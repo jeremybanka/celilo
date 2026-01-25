@@ -1,0 +1,379 @@
+# DNS Infrastructure Setup
+
+This document describes the DNS infrastructure deployment using Terraform and Ansible.
+
+## Overview
+
+The DNS setup consists of:
+- **dns-ext** (10.0.10.53) - External DNS server on VLAN 10
+- **dns-int** (10.0.30.53) - Internal DNS server on VLAN 30
+- Both run Knot DNS with dynamic DNS update capabilities
+
+## Prerequisites
+
+1. Proxmox setup complete (see [proxmox.md](proxmox.md))
+2. SSH access from your management machine to both VLANs
+3. SSH key added to ssh-agent (if your key has a passphrase)
+
+## Initial Setup
+
+### 1. Configure Terraform Variables
+
+Edit `terraform/dns/terraform.tfvars`:
+
+```hcl
+node_name       = "node3"
+lxc_template_id = "local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst"
+ssh_public_key  = "ssh-rsa AAAA..."
+
+dns_ext_ipv4 = "10.0.10.53/24"
+dns_int_ipv4 = "10.0.30.53/24"
+gw_vlan10    = "10.0.10.1"
+gw_vlan30    = "10.0.30.1"
+```
+
+### 2. Generate TSIG Secret for Dynamic DNS
+
+The TSIG secret is used to authenticate dynamic DNS updates. Generate one:
+
+```bash
+openssl rand -base64 32
+```
+
+Save this output - you'll need it in the next step.
+
+### 3. Configure Ansible Variables
+
+Edit `ansible/inventories/prod/group_vars/all.yml`:
+
+```yaml
+knot_listen_port: 53
+knot_user: knot
+knot_group: knot
+knot_conf_dir: /etc/knot
+knot_zone_dir: /var/lib/knot/zones
+knot_run_dir: /run/knot
+knot_control_socket: /run/knot/knot.sock
+lunacycle_zone: example.net
+
+# Management IP for DDNS ACL (IP that can send dynamic updates)
+mgmt_ip: 10.0.30.30  # Your management machine IP
+
+# TSIG secret for DDNS authentication
+knot_ddns_tsig_secret: "YOUR_GENERATED_SECRET_FROM_STEP_2"
+```
+
+### 4. Encrypt Sensitive Variables with Ansible Vault
+
+To keep the TSIG secret secure in version control:
+
+```bash
+cd ansible
+
+# Encrypt the file
+ansible-vault encrypt inventories/prod/group_vars/all.yml
+
+# You'll be prompted to create a vault password - save this securely!
+```
+
+**Save your vault password** - you'll need it to run Ansible playbooks.
+
+To edit the encrypted file later:
+
+```bash
+ansible-vault edit inventories/prod/group_vars/all.yml
+```
+
+To decrypt (if needed):
+
+```bash
+ansible-vault decrypt inventories/prod/group_vars/all.yml
+```
+
+### 5. Store Vault Password Securely
+
+Create a vault password file (gitignored):
+
+```bash
+echo "your-vault-password" > .vault_pass
+chmod 600 .vault_pass
+```
+
+Update `ansible/ansible.cfg` to use it:
+
+```ini
+[defaults]
+vault_password_file = .vault_pass
+# ... rest of config
+```
+
+Or use the `--ask-vault-pass` flag when running playbooks.
+
+## Deployment
+
+### Full Deployment
+
+Deploy everything with one command:
+
+```bash
+# Make sure you have your Proxmox API credentials sourced
+source .proxmox-api.env
+
+# If your SSH key has a passphrase, add it to ssh-agent
+eval $(ssh-agent)
+ssh-add ~/.ssh/id_rsa
+
+# Deploy
+just deploy-dns
+```
+
+This will:
+1. Initialize Terraform
+2. Apply Terraform configuration (create LXC containers)
+3. Run Ansible playbooks (configure DNS servers)
+
+### Step-by-Step Deployment
+
+If you prefer to run each step separately:
+
+```bash
+# 1. Plan Terraform changes
+just tf-plan
+
+# 2. Apply Terraform (create containers)
+just tf-apply
+
+# 3. Run Ansible (configure DNS)
+just ansible-dns
+```
+
+### Deploy to Different Node
+
+To deploy to a different Proxmox node:
+
+```bash
+TF_VAR_node_name=node1 just deploy-dns
+```
+
+## Verification
+
+### Check Container Status
+
+```bash
+# From Proxmox host
+pct list
+pct status 2101  # dns-ext
+pct status 2102  # dns-int
+```
+
+### Test DNS Connectivity
+
+```bash
+# Ping tests
+ping -c 2 10.0.10.53
+ping -c 2 10.0.30.53
+
+# SSH tests
+ssh root@10.0.10.53
+ssh root@10.0.30.53
+```
+
+### Test DNS Resolution
+
+```bash
+# Query DNS servers directly
+dig @10.0.10.53 example.net SOA
+dig @10.0.30.53 example.net SOA
+
+# Check if Knot is running
+ssh root@10.0.10.53 'systemctl status knot'
+ssh root@10.0.30.53 'systemctl status knot'
+```
+
+### Verify Dynamic DNS Updates
+
+Test that your management machine can send updates:
+
+```bash
+# Update a DNS record using nsupdate
+nsupdate <<EOF
+server 10.0.30.53
+zone example.net.
+key ddns_lunacycle YOUR_TSIG_SECRET
+update add test.example.net. 300 A 192.0.2.100
+send
+EOF
+
+# Query to verify
+dig @10.0.30.53 test.example.net A +short
+```
+
+## Maintenance
+
+### Update DNS Records
+
+To update zone records, edit the role variables in `inventories/prod/host_vars/` or `group_vars/`:
+
+```yaml
+knot_zones_records:
+  - { name: "@", type: "A", value: "203.0.113.10" }
+  - { name: "www", type: "A", value: "203.0.113.10" }
+  - { name: "mail", type: "MX", value: "10 mail.example.net." }
+```
+
+Then re-run:
+
+```bash
+just ansible-dns
+```
+
+### Regenerate TSIG Secret
+
+If you need to rotate the TSIG secret:
+
+```bash
+# Generate new secret
+openssl rand -base64 32
+
+# Update in vault
+ansible-vault edit ansible/inventories/prod/group_vars/all.yml
+
+# Redeploy
+just ansible-dns
+```
+
+### Update DNS Software
+
+To update Knot DNS or other packages:
+
+```bash
+# SSH to containers
+ssh root@10.0.10.53
+ssh root@10.0.30.53
+
+# Update packages
+apt update && apt upgrade -y
+systemctl restart knot
+```
+
+## Disaster Recovery
+
+### Backup DNS Configuration
+
+```bash
+# Backup zone files and configuration
+ssh root@10.0.30.53 'tar czf /tmp/dns-backup.tar.gz /etc/knot /var/lib/knot'
+scp root@10.0.30.53:/tmp/dns-backup.tar.gz ./backups/
+```
+
+### Rebuild from Scratch
+
+If you need to completely rebuild:
+
+```bash
+# Destroy everything
+just tf-destroy
+
+# Recreate
+just deploy-dns
+```
+
+Your DNS data is in the Ansible configurations, so rebuilding is safe.
+
+## Troubleshooting
+
+### Ansible Can't Connect
+
+```bash
+# Make sure ssh-agent has your key
+ssh-add -l
+
+# If not, add it
+eval $(ssh-agent)
+ssh-add ~/.ssh/id_rsa
+
+# Test SSH manually
+ssh root@10.0.30.53
+```
+
+### VLAN Connectivity Issues
+
+```bash
+# Check from Proxmox host
+pct enter 2101
+ip addr show
+ip route show
+ping 10.0.10.1  # Gateway
+
+# Verify VLAN tagging
+# On Proxmox host
+cat /etc/pve/lxc/2101.conf | grep net0
+```
+
+### Knot DNS Not Starting
+
+```bash
+# Check logs
+ssh root@10.0.30.53 'journalctl -u knot -n 50'
+
+# Validate config
+ssh root@10.0.30.53 'knotc conf-check'
+
+# Check zone files
+ssh root@10.0.30.53 'knotc zone-check example.net.'
+```
+
+### Vault Password Issues
+
+```bash
+# If you forgot your vault password, you'll need to decrypt with backup
+# or recreate the file
+
+# View encrypted file without decrypting
+ansible-vault view ansible/inventories/prod/group_vars/all.yml
+
+# Change vault password
+ansible-vault rekey ansible/inventories/prod/group_vars/all.yml
+```
+
+## Security Notes
+
+- The TSIG secret should be treated as a password and kept secure
+- Only machines with the correct source IP (in `mgmt_ip`) and TSIG key can update DNS
+- SSH keys are used for authentication - no password login
+- Containers are unprivileged for security
+- Keep vault password in a secure location (password manager)
+
+## Architecture Decisions
+
+### Why Two DNS Servers?
+
+- **dns-ext** (VLAN 10): Serves external/public zones
+- **dns-int** (VLAN 30): Serves internal/private zones
+
+This separation provides:
+- Network isolation
+- Different security policies per zone
+- Ability to expose external DNS without exposing internal
+
+### Why Knot DNS?
+
+- Modern, high-performance authoritative DNS server
+- Built-in DNSSEC support
+- Clean configuration syntax
+- Active development and good documentation
+- Dynamic DNS (DDNS) support with TSIG
+
+### VLAN Setup
+
+Containers use VLAN-tagged interfaces on a single bridge (`vmbr0`):
+- Proxmox host only needs IP on management VLAN (30)
+- Containers are tagged to their respective VLANs
+- No need for multiple bridges or IPs on insecure networks
+
+## References
+
+- [Knot DNS Documentation](https://www.knot-dns.cz/docs/)
+- [Ansible Vault Documentation](https://docs.ansible.com/ansible/latest/user_guide/vault.html)
+- [Proxmox LXC Documentation](https://pve.proxmox.com/wiki/Linux_Container)
+- [TSIG Authentication RFC 2845](https://tools.ietf.org/html/rfc2845)
