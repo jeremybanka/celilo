@@ -109,6 +109,15 @@ tf-validate:
 	cd "{{TF_DIR}}"
 	terraform validate
 
+tf-lint:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== terraform lint =="
+	cd "{{TF_DIR}}"
+	tflint --init
+	tflint
+
 tf-plan:
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -162,4 +171,4 @@ integration-test:
 	bash "{{ANSIBLE_DIR}}/tests/integration/dns_verify.sh" "$ext_ip" "$int_ip"
 
 # Convenience: run the whole pipeline
-check: tf-validate ansible-lint molecule-test
+check: tf-validate tf-lint ansible-lint molecule-test
