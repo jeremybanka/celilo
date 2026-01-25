@@ -1,6 +1,11 @@
 # justfile
 # Run from repo root: infra/
 # Requires: bash, sudo privileges for setup target
+#
+# Node Selection:
+#   By default, deploys to the node specified in terraform/dns/terraform.tfvars
+#   To deploy to a different node, override with environment variable:
+#     TF_VAR_node_name=node1 just deploy-dns
 
 export TF_IN_AUTOMATION := "1"
 
