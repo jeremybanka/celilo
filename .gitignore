@@ -1,3 +1,4 @@
 
 .venv/*
 .proxmox-api.env
+.claude/*

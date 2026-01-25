@@ -132,7 +132,7 @@ tf-apply:
 
 	echo "== terraform apply =="
 	cd "{{TF_DIR}}"
-	terraform apply -auto-approve
+	TF_LOG=INFO terraform apply -auto-approve
 
 tf-destroy:
 	#!/usr/bin/env bash
