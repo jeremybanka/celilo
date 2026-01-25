@@ -21,10 +21,81 @@ VENV := ".venv"
 default:
 	@just --list
 
-# 1) installation/setup of the management machine
+# ---- Setup Targets ----
+
+# Setup Ansible/Molecule only (works on Mac/Linux)
+setup-ansible:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Setting up Ansible and Molecule =="
+
+	# Check for Python
+	if ! command -v python3 >/dev/null 2>&1; then
+		echo "Error: python3 not found. Please install Python 3.8+."
+		exit 1
+	fi
+
+	# Create venv if it doesn't exist
+	if [ ! -d "{{VENV}}" ]; then
+		echo "Creating Python virtual environment..."
+		python3 -m venv "{{VENV}}"
+	fi
+
+	# Install/upgrade packages
+	echo "Installing Python packages..."
+	"{{VENV}}/bin/pip" install -U pip wheel
+	"{{VENV}}/bin/pip" install -U \
+		ansible \
+		ansible-lint \
+		molecule \
+		"molecule-plugins[docker]" \
+		pytest
+
+	# Verify installations
+	echo ""
+	echo "== Verifying installations =="
+	"{{VENV}}/bin/ansible" --version
+	"{{VENV}}/bin/molecule" --version
+
+	# Check Docker
+	if command -v docker >/dev/null 2>&1; then
+		echo "Docker: $(docker --version)"
+
+		# On Mac, check for Colima
+		if [ "$(uname)" = "Darwin" ] && command -v colima >/dev/null 2>&1; then
+			echo "Colima detected"
+			if colima status >/dev/null 2>&1; then
+				echo "✓ Colima is running"
+			else
+				echo "⚠ Colima is not running. Start it with: colima start"
+			fi
+		fi
+	else
+		echo ""
+		echo "WARNING: Docker not found!"
+		echo "Molecule requires Docker to run tests."
+		echo ""
+		if [ "$(uname)" = "Darwin" ]; then
+			echo "Install options for Mac:"
+			echo "  1. Colima (lightweight): brew install colima && colima start"
+			echo "  2. Docker Desktop: https://docs.docker.com/desktop/install/mac-install/"
+		else
+			echo "Install Docker: https://docs.docker.com/engine/install/"
+		fi
+	fi
+
+	echo ""
+	echo "== Setup complete! =="
+	echo "To activate: source {{VENV}}/bin/activate"
+	echo "To run tests: just molecule-test"
+
+# Full setup for Linux management machine
 setup:
 	#!/usr/bin/env bash
 	set -euo pipefail
+
+	echo "== Full setup (Linux only) =="
 
 	echo "== Installing base OS packages =="
 	sudo apt-get update
@@ -36,11 +107,9 @@ setup:
 		openssh-client
 
 	echo "== Installing just (if missing) =="
-	# It's fine to attempt install even if present; apt will no-op.
 	sudo apt-get install -y just || true
 
 	echo "== Installing Terraform =="
-	# Prefer HashiCorp apt repo for current versions; fallback to Ubuntu package if needed.
 	if ! command -v terraform >/dev/null 2>&1; then
 		if ! apt-cache policy terraform | grep -q Candidate; then
 			echo "Terraform not in current apt cache; adding HashiCorp repo..."
@@ -53,27 +122,13 @@ setup:
 		sudo apt-get install -y terraform
 	fi
 
-	echo "== Creating python venv and installing Ansible tooling =="
-	if [ ! -d "{{VENV}}" ]; then
-		python3 -m venv "{{VENV}}"
-	fi
+	echo "== Setting up Ansible/Molecule =="
+	just setup-ansible
 
-	"{{VENV}}/bin/pip" install -U pip wheel
-	"{{VENV}}/bin/pip" install -U \
-		ansible \
-		ansible-lint \
-		molecule \
-		"molecule-plugins[docker]" \
-		pytest
-
-	echo "== Verifying installs =="
+	echo "== Verifying Terraform =="
 	terraform version
-	"{{VENV}}/bin/ansible" --version
-	"{{VENV}}/bin/molecule" --version
-	docker --version || echo "Note: docker not found; molecule docker driver will fail until docker is installed."
 
-	echo "== Done =="
-	echo "Tip: 'source {{VENV}}/bin/activate' to use ansible/molecule from your shell."
+	echo "== Full setup complete! =="
 
 # Optional helper if you want docker for Molecule on the management host
 install-docker:
@@ -92,8 +147,40 @@ molecule-test:
 	set -euo pipefail
 
 	echo "== Molecule test for knot_authoritative =="
-	cd "{{ANSIBLE_DIR}}"
-	"../{{VENV}}/bin/molecule" test -s knot_authoritative
+
+	# Check if venv exists
+	if [ ! -d "{{VENV}}" ]; then
+		echo "Error: Virtual environment not found!"
+		echo "Run: just setup-ansible"
+		exit 1
+	fi
+
+	# Set up PATH to include venv binaries
+	export PATH="$(pwd)/{{VENV}}/bin:$PATH"
+
+	# Set roles path so Molecule can find them
+	export ANSIBLE_ROLES_PATH="$(pwd)/{{ANSIBLE_DIR}}/roles"
+
+	# Set up Docker environment for Colima (macOS)
+	if [ "$(uname)" = "Darwin" ]; then
+		if command -v colima >/dev/null 2>&1; then
+			export DOCKER_HOST="unix://${HOME}/.colima/default/docker.sock"
+		fi
+	fi
+
+	# Verify Docker is accessible
+	if ! docker ps >/dev/null 2>&1; then
+		echo "Error: Cannot connect to Docker!"
+		if [ "$(uname)" = "Darwin" ]; then
+			echo "If using Colima, ensure it's running: colima start"
+			echo "If using Docker Desktop, ensure it's running"
+		fi
+		exit 1
+	fi
+
+	# Change to the test directory where molecule expects to find scenarios
+	cd "{{ANSIBLE_DIR}}/tests"
+	molecule test -s knot_authoritative
 
 # 2) deploy-dns: terraform + ansible deploy
 deploy-dns: tf-init tf-apply ansible-dns
@@ -160,16 +247,36 @@ ansible-dns:
 	set -euo pipefail
 
 	echo "== ansible playbook: dns.yml =="
+
+	# Set up PATH to include venv binaries if venv exists
+	if [ -d "{{VENV}}" ]; then
+		export PATH="$(pwd)/{{VENV}}/bin:$PATH"
+	elif ! command -v ansible-playbook >/dev/null 2>&1; then
+		echo "Error: ansible-playbook not found!"
+		echo "Run: just setup-ansible"
+		exit 1
+	fi
+
 	cd "{{ANSIBLE_DIR}}"
-	"../{{VENV}}/bin/ansible-playbook" -i "{{INV}}" playbooks/dns.yml
+	ansible-playbook -i "{{INV}}" playbooks/dns.yml
 
 ansible-lint:
 	#!/usr/bin/env bash
 	set -euo pipefail
 
 	echo "== ansible-lint =="
+
+	# Set up PATH to include venv binaries if venv exists
+	if [ -d "{{VENV}}" ]; then
+		export PATH="$(pwd)/{{VENV}}/bin:$PATH"
+	elif ! command -v ansible-lint >/dev/null 2>&1; then
+		echo "Error: ansible-lint not found!"
+		echo "Run: just setup-ansible"
+		exit 1
+	fi
+
 	cd "{{ANSIBLE_DIR}}"
-	"../{{VENV}}/bin/ansible-lint"
+	ansible-lint
 
 # 4) integration-test: uses terraform outputs + script
 integration-test:
@@ -184,4 +291,9 @@ integration-test:
 	bash "{{ANSIBLE_DIR}}/tests/integration/dns_verify.sh" "$ext_ip" "$int_ip"
 
 # Convenience: run the whole pipeline
-check: tf-validate tf-lint ansible-lint molecule-test
+# Note: molecule-test requires Linux or working Docker setup
+# Use integration-test for end-to-end validation on deployed infrastructure
+check: tf-validate tf-lint ansible-lint
+
+# Full check including integration tests (requires deployed infrastructure)
+check-all: check integration-test
