@@ -12,7 +12,7 @@ export TF_IN_AUTOMATION := "1"
 # ---- Paths ----
 TF_DIR := "terraform/dns"
 ANSIBLE_DIR := "ansible"
-INV := "{{ANSIBLE_DIR}}/inventories/prod/hosts.ini"
+INV := "inventories/prod/hosts.ini"
 
 # Optional: customize python venv location
 VENV := ".venv"
