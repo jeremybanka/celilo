@@ -122,6 +122,10 @@ tf-plan:
 	#!/usr/bin/env bash
 	set -euo pipefail
 
+	if [ -f .proxmox-api.env ]; then
+		source .proxmox-api.env
+	fi
+
 	echo "== terraform plan =="
 	cd "{{TF_DIR}}"
 	terraform plan
@@ -129,6 +133,10 @@ tf-plan:
 tf-apply:
 	#!/usr/bin/env bash
 	set -euo pipefail
+
+	if [ -f .proxmox-api.env ]; then
+		source .proxmox-api.env
+	fi
 
 	echo "== terraform apply =="
 	cd "{{TF_DIR}}"
