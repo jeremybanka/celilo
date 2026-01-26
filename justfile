@@ -125,7 +125,18 @@ setup:
 	echo "== Installing Docker =="
 	if ! command -v docker >/dev/null 2>&1; then
 		sudo apt-get update
-		sudo apt-get install -y docker.io
+		if ! sudo apt-get install -y docker.io; then
+			echo ""
+			echo "ERROR: Failed to install docker.io"
+			echo "This is often due to conflicts with standalone containerd."
+			echo ""
+			echo "To resolve:"
+			echo "  1. Remove standalone containerd: sudo apt-get remove containerd"
+			echo "  2. Install Docker: sudo apt-get install -y docker.io"
+			echo ""
+			echo "See docs/docker-setup-containerd.md for details"
+			exit 1
+		fi
 		sudo systemctl enable docker
 		sudo systemctl start docker
 		sudo usermod -aG docker "$USER"
@@ -137,6 +148,7 @@ setup:
 			echo "Warning: Docker CLI found but daemon not accessible"
 			echo "If using containerd, you may need to install docker.io or docker-ce"
 			echo "Molecule requires the Docker API, not just containerd"
+			echo "See docs/docker-setup-containerd.md for details"
 		fi
 	fi
 
@@ -160,6 +172,29 @@ install-docker:
 	set -euo pipefail
 
 	echo "== Installing Docker Engine (Ubuntu packages) =="
+
+	# Check for containerd conflict
+	if dpkg -l | grep -q "^ii.*containerd[^.]"; then
+		echo ""
+		echo "WARNING: Standalone containerd package detected"
+		echo "This will conflict with docker.io installation"
+		echo ""
+		echo "Options:"
+		echo "  1. Remove containerd and install docker.io (recommended)"
+		echo "  2. Keep containerd and skip Docker (Molecule tests won't work)"
+		echo ""
+		echo "See docs/docker-setup-containerd.md for details"
+		echo ""
+		read -p "Remove containerd and install docker.io? (y/n) " -n 1 -r
+		echo
+		if [[ $REPLY =~ ^[Yy]$ ]]; then
+			sudo apt-get remove -y containerd
+		else
+			echo "Skipping Docker installation"
+			exit 0
+		fi
+	fi
+
 	sudo apt-get update
 	sudo apt-get install -y docker.io
 	sudo systemctl enable docker
