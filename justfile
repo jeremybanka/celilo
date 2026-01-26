@@ -133,7 +133,7 @@ tf-plan:
 
 	echo "== terraform plan =="
 	cd "{{TF_DIR}}"
-	terraform plan
+	TF_LOG=INFO terraform plan
 
 tf-apply:
 	#!/usr/bin/env bash
