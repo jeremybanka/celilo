@@ -6,7 +6,7 @@ This document describes the DNS infrastructure deployment using Terraform and An
 
 The DNS setup consists of:
 - **dns-ext** (192.0.2.20) - External DNS server hosted on Digital Ocean (manually managed)
-- **dns-int** (10.0.30.53) - Internal DNS server on VLAN 30
+- **dns-int** (10.0.30.53) - Internal DNS server on Proxmox VLAN 30 (Terraform managed)
 - Both run Knot DNS with dynamic DNS update capabilities
 
 ## Prerequisites
@@ -26,6 +26,7 @@ node_name       = "node3"
 lxc_template_id = "local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst"
 ssh_public_key  = "ssh-rsa AAAA..."
 
+# Only dns-int is managed by Terraform (dns-ext is on Digital Ocean)
 dns_int_ipv4 = "10.0.30.53/24"
 gw_vlan30    = "10.0.30.1"
 ```
@@ -127,8 +128,8 @@ just deploy-dns
 
 This will:
 1. Initialize Terraform
-2. Apply Terraform configuration (create LXC containers)
-3. Run Ansible playbooks (configure DNS servers)
+2. Apply Terraform configuration (create dns-int LXC container)
+3. Run Ansible playbooks (configure both DNS servers - internal on Proxmox, external on Digital Ocean)
 
 ### Step-by-Step Deployment
 
@@ -158,7 +159,7 @@ TF_VAR_node_name=node1 just deploy-dns
 ### Check Container Status
 
 ```bash
-# From Proxmox host
+# From Proxmox host (only dns-int is on Proxmox)
 pct list
 pct status 2102  # dns-int
 ```
@@ -167,8 +168,8 @@ pct status 2102  # dns-int
 
 ```bash
 # Ping tests
-ping -c 2 192.0.2.20
-ping -c 2 10.0.30.53
+ping -c 2 192.0.2.20  # dns-ext on Digital Ocean
+ping -c 2 10.0.30.53     # dns-int on Proxmox
 
 # SSH tests
 ssh root@192.0.2.20
@@ -179,8 +180,8 @@ ssh root@10.0.30.53
 
 ```bash
 # Query DNS servers directly
-dig @192.0.2.20 example.net SOA
-dig @10.0.30.53 example.net SOA
+dig @192.0.2.20 example.net SOA  # dns-ext
+dig @10.0.30.53 example.net SOA     # dns-int
 
 # Check if Knot is running
 ssh root@192.0.2.20 'systemctl status knot'
@@ -244,14 +245,16 @@ just ansible-dns
 To update Knot DNS or other packages:
 
 ```bash
-# SSH to containers
-ssh root@192.0.2.20
-ssh root@10.0.30.53
+# SSH to servers
+ssh root@192.0.2.20  # dns-ext on Digital Ocean
+ssh root@10.0.30.53     # dns-int on Proxmox
 
 # Update packages
 apt update && apt upgrade -y
 systemctl restart knot
 ```
+
+**Note**: dns-ext is hosted on Digital Ocean and must be maintained separately from the Terraform-managed infrastructure.
 
 ## Disaster Recovery
 
@@ -265,17 +268,19 @@ scp root@10.0.30.53:/tmp/dns-backup.tar.gz ./backups/
 
 ### Rebuild from Scratch
 
-If you need to completely rebuild:
+If you need to completely rebuild the internal DNS server:
 
 ```bash
-# Destroy everything
+# Destroy dns-int (dns-ext on Digital Ocean is not managed by Terraform)
 just tf-destroy
 
-# Recreate
+# Recreate dns-int
 just deploy-dns
 ```
 
 Your DNS data is in the Ansible configurations, so rebuilding is safe.
+
+**Note**: This only affects dns-int on Proxmox. The external DNS server on Digital Ocean must be managed separately.
 
 ## Troubleshooting
 
@@ -296,15 +301,15 @@ ssh root@10.0.30.53
 ### VLAN Connectivity Issues
 
 ```bash
-# Check from Proxmox host
-pct enter 2101
+# Check from Proxmox host (dns-int only)
+pct enter 2102
 ip addr show
 ip route show
-ping 10.0.10.1  # Gateway
+ping 10.0.30.1  # Gateway
 
 # Verify VLAN tagging
 # On Proxmox host
-cat /etc/pve/lxc/2101.conf | grep net0
+cat /etc/pve/lxc/2102.conf | grep net0
 ```
 
 ### Knot DNS Not Starting
@@ -345,11 +350,22 @@ ansible-vault rekey ansible/inventories/prod/group_vars/all.yml
 
 ### Why Two DNS Servers?
 
-- **dns-int** (VLAN 30): Serves internal/private zones
+- **dns-ext** (Digital Ocean): Serves external/public zones with a static public IP
+- **dns-int** (Proxmox VLAN 30): Serves internal/private zones
 
 This separation provides:
 - Network isolation
 - Different security policies per zone
+- Ability to expose external DNS without exposing internal
+- External DNS remains available even when ISP changes the home IP address
+
+### Why is dns-ext on Digital Ocean?
+
+The external DNS server was moved to Digital Ocean to address dynamic IP issues with residential ISPs:
+- Home ISPs frequently change public IP addresses
+- DNS servers need stable, static IPs for nameserver records
+- Hosting on Digital Ocean provides a reliable static public IP (192.0.2.20)
+- The server is manually managed rather than through Terraform since it's outside the local infrastructure
 
 ### Why Knot DNS?
 
@@ -361,10 +377,11 @@ This separation provides:
 
 ### VLAN Setup
 
-Containers use VLAN-tagged interfaces on a single bridge (`vmbr0`):
+The internal DNS container (dns-int) uses a VLAN-tagged interface on `vmbr0`:
+- dns-int is tagged to VLAN 30 (management/internal network)
 - Proxmox host only needs IP on management VLAN (30)
-- Containers are tagged to their respective VLANs
 - No need for multiple bridges or IPs on insecure networks
+- dns-ext on Digital Ocean uses its own public networking
 
 ## References
 
