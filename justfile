@@ -104,6 +104,7 @@ setup:
 		git jq make \
 		python3 python3-venv python3-pip pipx \
 		dnsutils \
+		knot-dnsutils \
 		openssh-client
 
 	echo "== Installing just (if missing) =="
@@ -138,8 +139,13 @@ install-docker:
 	echo "== Installing Docker Engine (Ubuntu packages) =="
 	sudo apt-get update
 	sudo apt-get install -y docker.io
+	sudo systemctl enable docker
+	sudo systemctl start docker
 	sudo usermod -aG docker "$USER"
-	echo "Log out / log in to pick up docker group membership."
+	echo ""
+	echo "== Docker installed =="
+	echo "Note: You need to log out and log back in for docker group membership to take effect."
+	echo "Or run: newgrp docker"
 
 # 3) molecule-test
 molecule-test:
@@ -277,6 +283,17 @@ ansible-lint:
 
 	cd "{{ANSIBLE_DIR}}"
 	ansible-lint
+
+# Update dynamic DNS with current public IP
+ddns-update:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Dynamic DNS Update =="
+	"{{ANSIBLE_DIR}}/scripts/ddns_update.sh"
+	echo ""
+	echo "Tip: Customize with environment variables:"
+	echo "  DNS_SERVER=192.0.2.20 OWNER=home.example.net. just ddns-update"
 
 # 4) integration-test: uses terraform outputs + script
 integration-test:

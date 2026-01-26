@@ -208,6 +208,20 @@ dig @10.0.30.53 test.example.net A +short
 
 ## Maintenance
 
+### Update Dynamic DNS with Current Public IP
+
+To automatically update your DNS records with your current public IP:
+
+```bash
+# Run from the management machine
+just ddns-update
+
+# Or with custom settings
+DNS_SERVER=192.0.2.20 OWNER=home.example.net. just ddns-update
+```
+
+This is useful for keeping your DNS records updated when your ISP changes your public IP address. The script automatically extracts the TSIG secret from Ansible vault, detects your current public IP, and updates the DNS record if it has changed.
+
 ### Update DNS Records
 
 To update zone records, edit the role variables in `inventories/prod/host_vars/` or `group_vars/`:
