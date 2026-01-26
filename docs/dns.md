@@ -91,18 +91,18 @@ ansible-vault decrypt inventories/prod/group_vars/all.yml
 
 ### 5. Store Vault Password Securely
 
-Create a vault password file (gitignored):
+Create a vault password file (gitignored) in the repo root:
 
 ```bash
 echo "your-vault-password" > .vault_pass
 chmod 600 .vault_pass
 ```
 
-Update `ansible/ansible.cfg` to use it:
+Update `ansible/ansible.cfg` to use it (uncomment the vault_password_file line):
 
 ```ini
 [defaults]
-vault_password_file = .vault_pass
+vault_password_file = ../.vault_pass
 # ... rest of config
 ```
 

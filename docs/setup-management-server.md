@@ -16,17 +16,10 @@ This installs:
 - dnsutils (for `dig`)
 - **knot-dnsutils** (for `knsupdate` - required by ddns_update.sh)
 - Terraform
+- **Docker** (for Molecule tests)
 - Ansible and Molecule in a Python virtualenv
 
-## Install Docker (for Molecule Tests)
-
-Molecule requires Docker to run integration tests:
-
-```bash
-just install-docker
-```
-
-After installation, you need to pick up the docker group membership:
+After setup, you need to pick up the docker group membership:
 
 ```bash
 # Option 1: Log out and log back in
@@ -36,7 +29,7 @@ logout
 newgrp docker
 ```
 
-Verify Docker is working:
+Then verify Docker is working:
 
 ```bash
 docker ps
@@ -116,4 +109,11 @@ Make sure you're running `just molecule-test` from the repo root, not from withi
 
 ### Ansible vault password issues
 
-The setup assumes you have a `.vault_pass` file in the repo root, or you'll need to use `--ask-vault-pass` when running Ansible commands.
+Create a `.vault_pass` file in the repo root to avoid password prompts:
+
+```bash
+echo "your-vault-password" > .vault_pass
+chmod 600 .vault_pass
+```
+
+Then uncomment the `vault_password_file` line in `ansible/ansible.cfg`. Without this, you'll need to use `--ask-vault-pass` when running Ansible commands.

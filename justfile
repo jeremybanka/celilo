@@ -73,15 +73,14 @@ setup-ansible:
 		fi
 	else
 		echo ""
-		echo "WARNING: Docker not found!"
-		echo "Molecule requires Docker to run tests."
-		echo ""
+		echo "Note: Docker not found; molecule docker driver will fail until docker is installed."
 		if [ "$(uname)" = "Darwin" ]; then
 			echo "Install options for Mac:"
 			echo "  1. Colima (lightweight): brew install colima && colima start"
 			echo "  2. Docker Desktop: https://docs.docker.com/desktop/install/mac-install/"
 		else
-			echo "Install Docker: https://docs.docker.com/engine/install/"
+			echo "Run 'just setup' for full Linux setup (includes Docker)"
+			echo "Or run 'just install-docker' to install Docker separately"
 		fi
 	fi
 
@@ -123,13 +122,37 @@ setup:
 		sudo apt-get install -y terraform
 	fi
 
+	echo "== Installing Docker =="
+	if ! command -v docker >/dev/null 2>&1; then
+		sudo apt-get update
+		sudo apt-get install -y docker.io
+		sudo systemctl enable docker
+		sudo systemctl start docker
+		sudo usermod -aG docker "$USER"
+		echo "Added $USER to docker group"
+	else
+		echo "Docker CLI already installed"
+		# Check if Docker daemon is accessible
+		if ! docker ps >/dev/null 2>&1; then
+			echo "Warning: Docker CLI found but daemon not accessible"
+			echo "If using containerd, you may need to install docker.io or docker-ce"
+			echo "Molecule requires the Docker API, not just containerd"
+		fi
+	fi
+
 	echo "== Setting up Ansible/Molecule =="
 	just setup-ansible
 
 	echo "== Verifying Terraform =="
 	terraform version
 
+	echo "== Verifying Docker =="
+	docker --version
+
+	echo ""
 	echo "== Full setup complete! =="
+	echo "Note: If Docker was just installed, you need to log out and back in"
+	echo "      for docker group membership to take effect. Or run: newgrp docker"
 
 # Optional helper if you want docker for Molecule on the management host
 install-docker:
