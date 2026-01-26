@@ -5,7 +5,7 @@ This document describes the DNS infrastructure deployment using Terraform and An
 ## Overview
 
 The DNS setup consists of:
-- **dns-ext** (10.0.10.53) - External DNS server on VLAN 10
+- **dns-ext** (192.0.2.20) - External DNS server hosted on Digital Ocean (manually managed)
 - **dns-int** (10.0.30.53) - Internal DNS server on VLAN 30
 - Both run Knot DNS with dynamic DNS update capabilities
 
@@ -26,9 +26,7 @@ node_name       = "node3"
 lxc_template_id = "local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst"
 ssh_public_key  = "ssh-rsa AAAA..."
 
-dns_ext_ipv4 = "10.0.10.53/24"
 dns_int_ipv4 = "10.0.30.53/24"
-gw_vlan10    = "10.0.10.1"
 gw_vlan30    = "10.0.30.1"
 ```
 
@@ -162,7 +160,6 @@ TF_VAR_node_name=node1 just deploy-dns
 ```bash
 # From Proxmox host
 pct list
-pct status 2101  # dns-ext
 pct status 2102  # dns-int
 ```
 
@@ -170,11 +167,11 @@ pct status 2102  # dns-int
 
 ```bash
 # Ping tests
-ping -c 2 10.0.10.53
+ping -c 2 192.0.2.20
 ping -c 2 10.0.30.53
 
 # SSH tests
-ssh root@10.0.10.53
+ssh root@192.0.2.20
 ssh root@10.0.30.53
 ```
 
@@ -182,11 +179,11 @@ ssh root@10.0.30.53
 
 ```bash
 # Query DNS servers directly
-dig @10.0.10.53 example.net SOA
+dig @192.0.2.20 example.net SOA
 dig @10.0.30.53 example.net SOA
 
 # Check if Knot is running
-ssh root@10.0.10.53 'systemctl status knot'
+ssh root@192.0.2.20 'systemctl status knot'
 ssh root@10.0.30.53 'systemctl status knot'
 ```
 
@@ -248,7 +245,7 @@ To update Knot DNS or other packages:
 
 ```bash
 # SSH to containers
-ssh root@10.0.10.53
+ssh root@192.0.2.20
 ssh root@10.0.30.53
 
 # Update packages
@@ -348,13 +345,11 @@ ansible-vault rekey ansible/inventories/prod/group_vars/all.yml
 
 ### Why Two DNS Servers?
 
-- **dns-ext** (VLAN 10): Serves external/public zones
 - **dns-int** (VLAN 30): Serves internal/private zones
 
 This separation provides:
 - Network isolation
 - Different security policies per zone
-- Ability to expose external DNS without exposing internal
 
 ### Why Knot DNS?
 
