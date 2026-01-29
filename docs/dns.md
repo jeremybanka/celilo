@@ -29,8 +29,8 @@ ansible/
 ```
 
 **Key Points:**
-- Most values (port 53, paths, zone name) are hard-coded in templates
-- Only secrets (`knot_ddns_tsig_secret`, `mgmt_ip`) and per-host DNS records are configurable
+- Most values (port 53, paths, zone name, management IP) are hard-coded in templates
+- Only the TSIG secret and per-host DNS records are configurable
 - Serial numbers are auto-generated from timestamp (no manual tracking needed)
 - Single consolidated `dns_server` role instead of multiple separate roles
 
@@ -54,14 +54,13 @@ When you run the playbook, it performs these tasks in order:
 1. **System setup**: Updates apt cache, installs packages (knot, dnsutils, vim, git, htop, etc.), sets timezone to UTC
 2. **Knot DNS**: Creates zone directory, renders Knot configuration, validates config, starts Knot service
 3. **Zone files**: Generates example.net zone file with auto-generated serial number and host-specific DNS records
-4. **Dynamic DNS**: Configures TSIG-authenticated updates (external DNS accepts from any IP with key, internal DNS restricted to management machine)
+4. **Dynamic DNS** (external only): Configures TSIG-authenticated updates on external DNS (accepts from any IP with valid key). Internal DNS does not support dynamic updates since it only serves static internal IPs.
 
-The role uses only 3 variables:
+The role uses only 2 variables:
 - `zone_records` (in host_vars) - DNS records specific to each server
 - `knot_ddns_tsig_secret` (in secrets.yml) - TSIG key for dynamic DNS updates
-- `mgmt_ip` (in secrets.yml) - Management machine IP allowed to update internal DNS
 
-Everything else (port 53, paths, zone name, etc.) is hard-coded in the templates.
+Everything else (port 53, paths, zone name, management IP 10.0.30.10) is hard-coded in the templates.
 
 ## Prerequisites
 
@@ -85,9 +84,11 @@ dns_int_ipv4 = "10.0.30.53/24"
 gw_vlan30    = "10.0.30.1"
 ```
 
-### 2. Generate TSIG Secret for Dynamic DNS
+### 2. Generate TSIG Secret for Dynamic DNS (External DNS Only)
 
-The TSIG secret is used to authenticate dynamic DNS updates. Generate one:
+The TSIG secret is used to authenticate dynamic DNS updates to the external DNS server. The internal DNS doesn't need dynamic DNS since it only serves static internal IPs.
+
+Generate a TSIG secret:
 
 ```bash
 openssl rand -base64 32
@@ -100,14 +101,11 @@ Save this output - you'll need it in the next step.
 Edit `ansible/inventory/secrets.yml`:
 
 ```yaml
-# Management IP for DDNS ACL (IP that can send dynamic updates)
-mgmt_ip: 10.0.30.30  # Your management machine IP
-
 # TSIG secret for DDNS authentication
 knot_ddns_tsig_secret: "YOUR_GENERATED_SECRET_FROM_STEP_2"
 ```
 
-**Note**: Most configuration values (port 53, paths, zone name) are now hard-coded in the templates for simplicity. Only secrets and host-specific records need to be configured.
+**Note**: Most configuration values (port 53, paths, zone name) are now hard-coded in the templates for simplicity. Only the TSIG secret and host-specific DNS records need to be configured. The TSIG secret is only used by the external DNS server for dynamic updates.
 
 ### 4. Encrypt Sensitive Variables with Ansible Vault
 
@@ -283,9 +281,9 @@ dig @10.0.30.53 test.example.net A +short
 
 ## Maintenance
 
-### Update Dynamic DNS with Current Public IP
+### Update Dynamic DNS with Current Public IP (External DNS Only)
 
-To automatically update your DNS records with your current public IP:
+To automatically update your external DNS records with your current public IP:
 
 ```bash
 # Run from the management machine
@@ -295,7 +293,9 @@ just ddns-update
 DNS_SERVER=192.0.2.20 OWNER=home.example.net. just ddns-update
 ```
 
-This is useful for keeping your DNS records updated when your ISP changes your public IP address. The script automatically extracts the TSIG secret from Ansible vault, detects your current public IP, and updates the DNS record if it has changed.
+This updates the **external DNS server** (dns-ext on Digital Ocean) only. The script automatically extracts the TSIG secret from Ansible vault, detects your current public IP, and updates the DNS record if it has changed.
+
+**Note**: The internal DNS server does not support dynamic updates since it only serves static internal IP addresses.
 
 ### Update DNS Records
 
@@ -440,7 +440,8 @@ ansible-vault rekey ansible/inventory/secrets.yml
 ## Security Notes
 
 - The TSIG secret should be treated as a password and kept secure
-- Only machines with the correct source IP (in `mgmt_ip`) and TSIG key can update DNS
+- Only the external DNS accepts dynamic updates (from any IP with valid TSIG key)
+- Internal DNS does not accept dynamic updates - it only serves static internal IPs
 - SSH keys are used for authentication - no password login
 - Containers are unprivileged for security
 - Keep vault password in a secure location (password manager)
