@@ -107,6 +107,14 @@ newgrp docker
 
 Make sure you're running `just molecule-test` from the repo root, not from within the ansible directory. The justfile handles the correct paths.
 
+### Molecule fails with "Failed to create temporary directory"
+
+If you see errors about creating temporary directories in `~/.ansible/tmp`, this is because Docker containers don't have proper home directories set up. The molecule.yml should already be configured to use `/tmp` instead, but if you see this error:
+
+1. Check that `config_options.defaults.remote_tmp` is set in `ansible/tests/molecule/knot_authoritative/molecule.yml`
+2. Make sure you're using a Docker image that supports Ansible (like `geerlingguy/docker-ubuntu2404-ansible`)
+3. Try running with `-vvv` for more details: `cd ansible/tests && molecule test -s knot_authoritative -- -vvv`
+
 ### Ansible vault password issues
 
 Create a `.vault_pass` file in the repo root to avoid password prompts:
