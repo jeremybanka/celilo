@@ -9,6 +9,31 @@ The DNS setup consists of:
 - **dns-int** (10.0.30.53) - Internal DNS server on Proxmox VLAN 30 (Terraform managed)
 - Both run Knot DNS with dynamic DNS update capabilities
 
+## Ansible Structure
+
+The Ansible configuration uses a simplified structure:
+
+```
+ansible/
+├── dns.yml                 # Main playbook (run this!)
+├── inventory/
+│   ├── hosts.ini          # Server list
+│   ├── secrets.yml        # Encrypted secrets (TSIG key, mgmt IP)
+│   └── host_vars/         # DNS records per server
+│       ├── dns-ext.yml    # External DNS records
+│       └── dns-int.yml    # Internal DNS records
+└── roles/dns_server/      # Single consolidated role
+    ├── tasks/main.yml     # All setup tasks
+    ├── handlers/main.yml  # Restart/reload handlers
+    └── templates/         # Config templates
+```
+
+**Key Points:**
+- Most values (port 53, paths, zone name) are hard-coded in templates
+- Only secrets (`knot_ddns_tsig_secret`, `mgmt_ip`) and per-host DNS records are configurable
+- Serial numbers are auto-generated from timestamp (no manual tracking needed)
+- Single consolidated `dns_server` role instead of multiple separate roles
+
 ## Prerequisites
 
 1. Proxmox setup complete (see [proxmox.md](proxmox.md))
@@ -43,24 +68,17 @@ Save this output - you'll need it in the next step.
 
 ### 3. Configure Ansible Variables
 
-Edit `ansible/inventories/prod/group_vars/all.yml`:
+Edit `ansible/inventory/secrets.yml`:
 
 ```yaml
-knot_listen_port: 53
-knot_user: knot
-knot_group: knot
-knot_conf_dir: /etc/knot
-knot_zone_dir: /var/lib/knot/zones
-knot_run_dir: /run/knot
-knot_control_socket: /run/knot/knot.sock
-lunacycle_zone: example.net
-
 # Management IP for DDNS ACL (IP that can send dynamic updates)
 mgmt_ip: 10.0.30.30  # Your management machine IP
 
 # TSIG secret for DDNS authentication
 knot_ddns_tsig_secret: "YOUR_GENERATED_SECRET_FROM_STEP_2"
 ```
+
+**Note**: Most configuration values (port 53, paths, zone name) are now hard-coded in the templates for simplicity. Only secrets and host-specific records need to be configured.
 
 ### 4. Encrypt Sensitive Variables with Ansible Vault
 
@@ -70,7 +88,7 @@ To keep the TSIG secret secure in version control:
 cd ansible
 
 # Encrypt the file
-ansible-vault encrypt inventories/prod/group_vars/all.yml
+ansible-vault encrypt inventory/secrets.yml
 
 # You'll be prompted to create a vault password - save this securely!
 ```
@@ -80,13 +98,13 @@ ansible-vault encrypt inventories/prod/group_vars/all.yml
 To edit the encrypted file later:
 
 ```bash
-ansible-vault edit inventories/prod/group_vars/all.yml
+ansible-vault edit inventory/secrets.yml
 ```
 
 To decrypt (if needed):
 
 ```bash
-ansible-vault decrypt inventories/prod/group_vars/all.yml
+ansible-vault decrypt inventory/secrets.yml
 ```
 
 ### 5. Store Vault Password Securely
@@ -98,12 +116,11 @@ echo "your-vault-password" > .vault_pass
 chmod 600 .vault_pass
 ```
 
-Update `ansible/ansible.cfg` to use it (uncomment the vault_password_file line):
+You can add this to `ansible/ansible.cfg` if desired:
 
 ```ini
 [defaults]
 vault_password_file = ../.vault_pass
-# ... rest of config
 ```
 
 Or use the `--ask-vault-pass` flag when running playbooks.
@@ -224,13 +241,21 @@ This is useful for keeping your DNS records updated when your ISP changes your p
 
 ### Update DNS Records
 
-To update zone records, edit the role variables in `inventories/prod/host_vars/` or `group_vars/`:
+To update zone records, edit the host-specific variables in `ansible/inventory/host_vars/`:
 
+**For external DNS** (`dns-ext.yml`):
 ```yaml
-knot_zones_records:
-  - { name: "@", type: "A", value: "203.0.113.10" }
+zone_records:
+  - { name: "ns1", type: "A", value: "192.0.2.20" }
   - { name: "www", type: "A", value: "203.0.113.10" }
-  - { name: "mail", type: "MX", value: "10 mail.example.net." }
+```
+
+**For internal DNS** (`dns-int.yml`):
+```yaml
+zone_records:
+  - { name: "ns1", type: "A", value: "10.0.30.53" }
+  - { name: "@", type: "A", value: "10.0.20.10" }
+  - { name: "grafana", type: "A", value: "10.0.30.40" }
 ```
 
 Then re-run:
@@ -238,6 +263,8 @@ Then re-run:
 ```bash
 just ansible-dns
 ```
+
+**Note**: The serial number is now auto-generated from timestamp on each run, so you don't need to manually increment it!
 
 ### Regenerate TSIG Secret
 
@@ -248,7 +275,7 @@ If you need to rotate the TSIG secret:
 openssl rand -base64 32
 
 # Update in vault
-ansible-vault edit ansible/inventories/prod/group_vars/all.yml
+ansible-vault edit ansible/inventory/secrets.yml
 
 # Redeploy
 just ansible-dns
@@ -346,10 +373,10 @@ ssh root@10.0.30.53 'knotc zone-check example.net.'
 # or recreate the file
 
 # View encrypted file without decrypting
-ansible-vault view ansible/inventories/prod/group_vars/all.yml
+ansible-vault view ansible/inventory/secrets.yml
 
 # Change vault password
-ansible-vault rekey ansible/inventories/prod/group_vars/all.yml
+ansible-vault rekey ansible/inventory/secrets.yml
 ```
 
 ## Security Notes
