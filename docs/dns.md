@@ -311,9 +311,47 @@ dig @10.0.30.53 test.example.net A +short
 
 ## Maintenance
 
-### Update Dynamic DNS with Current Public IP (External DNS Only)
+### Automatic Dynamic DNS Updates (Recommended)
 
-To automatically update your external DNS records with your current public IP:
+Set up a systemd timer to automatically update your external DNS every 5 minutes:
+
+```bash
+# Run from repo root
+just ansible-local
+
+# Or directly
+cd ansible
+ansible-playbook local-setup.yml
+```
+
+This creates a systemd user timer that runs the DDNS update script every 5 minutes. The timer will:
+1. Start automatically on boot (after 1 minute)
+2. Run every 5 minutes thereafter
+3. Update both `www.example.net` and `example.net` with your current public IP
+
+**Managing the timer:**
+
+```bash
+# Check status
+systemctl --user status ddns-update.timer
+
+# See when it will run next
+systemctl --user list-timers ddns-update.timer
+
+# View logs
+journalctl --user -u ddns-update.service -n 50
+
+# Manually trigger an update
+systemctl --user start ddns-update.service
+
+# Stop/disable the timer
+systemctl --user stop ddns-update.timer
+systemctl --user disable ddns-update.timer
+```
+
+### Manual Dynamic DNS Updates
+
+To manually update your external DNS records:
 
 ```bash
 # Run from the management machine (updates both www and apex)
@@ -330,7 +368,7 @@ This updates the **external DNS server** (dns-ext on Digital Ocean) only. By def
 1. Updates `www.example.net` A record with your current public IP
 2. Also updates the apex `example.net` A record to the same IP (so both domains resolve)
 
-The script automatically extracts the TSIG secret from Ansible vault, detects your current public IP, and updates the DNS records if they have changed.
+The script automatically extracts the TSIG secret from Ansible vault using the `.vault_pass` file, detects your current public IP, and updates the DNS records if they have changed.
 
 **Note**: The internal DNS server does not support dynamic updates since it only serves static internal IP addresses.
 

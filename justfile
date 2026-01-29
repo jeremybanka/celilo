@@ -324,6 +324,24 @@ ansible-dns:
 	cd "{{ANSIBLE_DIR}}"
 	ansible-playbook -i "{{INV}}" dns.yml
 
+ansible-local:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== ansible playbook: local-setup.yml =="
+
+	# Set up PATH to include venv binaries if venv exists
+	if [ -d "{{VENV}}" ]; then
+		export PATH="$(pwd)/{{VENV}}/bin:$PATH"
+	elif ! command -v ansible-playbook >/dev/null 2>&1; then
+		echo "Error: ansible-playbook not found!"
+		echo "Run: just setup-ansible"
+		exit 1
+	fi
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook local-setup.yml
+
 ansible-lint:
 	#!/usr/bin/env bash
 	set -euo pipefail
