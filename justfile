@@ -212,15 +212,8 @@ molecule-test:
 
 	echo "== Molecule test for dns_authoritative =="
 
-	# Check if venv exists
-	if [ ! -d "{{VENV}}" ]; then
-		echo "Error: Virtual environment not found!"
-		echo "Run: just setup-ansible"
-		exit 1
-	fi
-
-	# Set up PATH to include venv binaries
-	export PATH="$(pwd)/{{VENV}}/bin:$PATH"
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
 
 	# Set roles path so Molecule can find them
 	export ANSIBLE_ROLES_PATH="$(pwd)/{{ANSIBLE_DIR}}/roles"
@@ -312,14 +305,8 @@ ansible-dns:
 
 	echo "== ansible playbook: dns.yml =="
 
-	# Set up PATH to include venv binaries if venv exists
-	if [ -d "{{VENV}}" ]; then
-		export PATH="$(pwd)/{{VENV}}/bin:$PATH"
-	elif ! command -v ansible-playbook >/dev/null 2>&1; then
-		echo "Error: ansible-playbook not found!"
-		echo "Run: just setup-ansible"
-		exit 1
-	fi
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
 
 	cd "{{ANSIBLE_DIR}}"
 	ansible-playbook -i "{{INV}}" dns.yml
@@ -330,14 +317,8 @@ ansible-local:
 
 	echo "== ansible playbook: local-setup.yml =="
 
-	# Set up PATH to include venv binaries if venv exists
-	if [ -d "{{VENV}}" ]; then
-		export PATH="$(pwd)/{{VENV}}/bin:$PATH"
-	elif ! command -v ansible-playbook >/dev/null 2>&1; then
-		echo "Error: ansible-playbook not found!"
-		echo "Run: just setup-ansible"
-		exit 1
-	fi
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
 
 	cd "{{ANSIBLE_DIR}}"
 	ansible-playbook local-setup.yml
@@ -348,14 +329,8 @@ ansible-lint:
 
 	echo "== ansible-lint =="
 
-	# Set up PATH to include venv binaries if venv exists
-	if [ -d "{{VENV}}" ]; then
-		export PATH="$(pwd)/{{VENV}}/bin:$PATH"
-	elif ! command -v ansible-lint >/dev/null 2>&1; then
-		echo "Error: ansible-lint not found!"
-		echo "Run: just setup-ansible"
-		exit 1
-	fi
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
 
 	cd "{{ANSIBLE_DIR}}"
 	ansible-lint
