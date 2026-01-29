@@ -34,6 +34,35 @@ ansible/
 - Serial numbers are auto-generated from timestamp (no manual tracking needed)
 - Single consolidated `dns_server` role instead of multiple separate roles
 
+### How Ansible Works
+
+For those new to Ansible, here's how the components work together:
+
+- **Playbook** (`dns.yml`): The file you run with `ansible-playbook`. Says "apply dns_server role to both DNS hosts"
+- **Role** (`roles/dns_server/`): Collection of related tasks that configure DNS as a unit
+- **Tasks** (`tasks/main.yml`): Individual actions (install package, copy file, etc.) that run in order from top to bottom
+- **Handlers** (`handlers/main.yml`): Special tasks that only run when "notified" by other tasks (e.g., restart service only if config changed)
+- **Templates** (`templates/*.j2`): Configuration file templates with variables that get filled in per host
+- **Inventory** (`inventory/hosts.ini`): Defines which servers exist and how to connect to them
+- **Host Variables** (`host_vars/`): Variables specific to each server (like DNS records)
+- **Secrets** (`secrets.yml`): Vault-encrypted secrets shared across all hosts
+
+### What the dns_server Role Does
+
+When you run the playbook, it performs these tasks in order:
+
+1. **System setup**: Updates apt cache, installs packages (knot, dnsutils, vim, git, htop, etc.), sets timezone to UTC
+2. **Knot DNS**: Creates zone directory, renders Knot configuration, validates config, starts Knot service
+3. **Zone files**: Generates example.net zone file with auto-generated serial number and host-specific DNS records
+4. **Dynamic DNS**: Configures TSIG-authenticated updates (external DNS accepts from any IP with key, internal DNS restricted to management machine)
+
+The role uses only 3 variables:
+- `zone_records` (in host_vars) - DNS records specific to each server
+- `knot_ddns_tsig_secret` (in secrets.yml) - TSIG key for dynamic DNS updates
+- `mgmt_ip` (in secrets.yml) - Management machine IP allowed to update internal DNS
+
+Everything else (port 53, paths, zone name, etc.) is hard-coded in the templates.
+
 ## Prerequisites
 
 1. Proxmox setup complete (see [proxmox.md](proxmox.md))
@@ -124,6 +153,35 @@ vault_password_file = ../.vault_pass
 ```
 
 Or use the `--ask-vault-pass` flag when running playbooks.
+
+## Quick Reference
+
+### Running Ansible Directly
+
+If you want to run Ansible commands directly without using the justfile:
+
+```bash
+cd ansible
+
+# Apply configuration to both DNS servers
+ansible-playbook dns.yml --ask-vault-pass
+
+# Test connectivity first
+ansible all -m ping
+
+# Preview changes (dry run - shows what would change without making changes)
+ansible-playbook dns.yml --check --diff --ask-vault-pass
+
+# Apply to one host only
+ansible-playbook dns.yml --limit dns-int --ask-vault-pass
+ansible-playbook dns.yml --limit dns-ext --ask-vault-pass
+
+# Edit secrets
+ansible-vault edit inventory/secrets.yml
+
+# Edit DNS records
+# Edit inventory/host_vars/dns-ext.yml or dns-int.yml, then re-run playbook
+```
 
 ## Deployment
 
