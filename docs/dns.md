@@ -136,6 +136,28 @@ ansible-vault decrypt inventory/secrets.yml
 
 ### 5. Store Vault Password Securely
 
+You have three options for providing the vault password:
+
+**Option 1: Environment Variable (Recommended)**
+
+Set the `ANSIBLE_VAULT_PASSWORD` environment variable:
+
+```bash
+export ANSIBLE_VAULT_PASSWORD="your-vault-password"
+
+# Add to your shell profile (~/.bashrc, ~/.zshrc, etc.)
+echo 'export ANSIBLE_VAULT_PASSWORD="your-vault-password"' >> ~/.zshrc
+```
+
+Now you can run playbooks without any password prompts:
+
+```bash
+ansible-playbook dns.yml
+ansible-vault edit inventory/secrets.yml
+```
+
+**Option 2: Vault Password File**
+
 Create a vault password file (gitignored) in the repo root:
 
 ```bash
@@ -143,14 +165,20 @@ echo "your-vault-password" > .vault_pass
 chmod 600 .vault_pass
 ```
 
-You can add this to `ansible/ansible.cfg` if desired:
+Then configure `ansible/ansible.cfg`:
 
 ```ini
 [defaults]
 vault_password_file = ../.vault_pass
 ```
 
-Or use the `--ask-vault-pass` flag when running playbooks.
+**Option 3: Prompt Each Time**
+
+Use the `--ask-vault-pass` flag when running playbooks:
+
+```bash
+ansible-playbook dns.yml --ask-vault-pass
+```
 
 ## Quick Reference
 
@@ -162,17 +190,17 @@ If you want to run Ansible commands directly without using the justfile:
 cd ansible
 
 # Apply configuration to both DNS servers
-ansible-playbook dns.yml --ask-vault-pass
+ansible-playbook dns.yml
 
 # Test connectivity first
 ansible all -m ping
 
 # Preview changes (dry run - shows what would change without making changes)
-ansible-playbook dns.yml --check --diff --ask-vault-pass
+ansible-playbook dns.yml --check --diff
 
 # Apply to one host only
-ansible-playbook dns.yml --limit dns-int --ask-vault-pass
-ansible-playbook dns.yml --limit dns-ext --ask-vault-pass
+ansible-playbook dns.yml --limit dns-int
+ansible-playbook dns.yml --limit dns-ext
 
 # Edit secrets
 ansible-vault edit inventory/secrets.yml
@@ -180,6 +208,8 @@ ansible-vault edit inventory/secrets.yml
 # Edit DNS records
 # Edit inventory/host_vars/dns-ext.yml or dns-int.yml, then re-run playbook
 ```
+
+**Note**: These commands assume you've set the `ANSIBLE_VAULT_PASSWORD` environment variable. If not, add `--ask-vault-pass` to the playbook commands.
 
 ## Deployment
 
@@ -444,7 +474,7 @@ ansible-vault rekey ansible/inventory/secrets.yml
 - Internal DNS does not accept dynamic updates - it only serves static internal IPs
 - SSH keys are used for authentication - no password login
 - Containers are unprivileged for security
-- Keep vault password in a secure location (password manager)
+- Keep vault password secure (store in environment variable or password manager)
 
 ## Architecture Decisions
 

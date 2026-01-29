@@ -12,7 +12,7 @@ export TF_IN_AUTOMATION := "1"
 # ---- Paths ----
 TF_DIR := "terraform/dns"
 ANSIBLE_DIR := "ansible"
-INV := "inventories/prod/hosts.ini"
+INV := "inventory/hosts.ini"
 
 # Optional: customize python venv location
 VENV := ".venv"
@@ -210,7 +210,7 @@ molecule-test:
 	#!/usr/bin/env bash
 	set -euo pipefail
 
-	echo "== Molecule test for knot_authoritative =="
+	echo "== Molecule test for dns_server =="
 
 	# Check if venv exists
 	if [ ! -d "{{VENV}}" ]; then
@@ -244,7 +244,7 @@ molecule-test:
 
 	# Change to the test directory where molecule expects to find scenarios
 	cd "{{ANSIBLE_DIR}}/tests"
-	molecule test -s knot_authoritative
+	molecule test -s dns_server
 
 # 2) deploy-dns: terraform + ansible deploy
 deploy-dns: tf-init tf-apply ansible-dns
@@ -322,7 +322,7 @@ ansible-dns:
 	fi
 
 	cd "{{ANSIBLE_DIR}}"
-	ansible-playbook -i "{{INV}}" playbooks/dns.yml
+	ansible-playbook -i "{{INV}}" dns.yml
 
 ansible-lint:
 	#!/usr/bin/env bash
