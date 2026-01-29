@@ -15,31 +15,31 @@ The Ansible configuration uses a simplified structure:
 
 ```
 ansible/
-├── dns.yml                 # Main playbook (run this!)
+├── dns.yml                  # Main playbook (run this!)
 ├── inventory/
-│   ├── hosts.ini          # Server list
-│   ├── secrets.yml        # Encrypted secrets (TSIG key, mgmt IP)
-│   └── host_vars/         # DNS records per server
-│       ├── dns-ext.yml    # External DNS records
-│       └── dns-int.yml    # Internal DNS records
-└── roles/dns_server/      # Single consolidated role
-    ├── tasks/main.yml     # All setup tasks
-    ├── handlers/main.yml  # Restart/reload handlers
-    └── templates/         # Config templates
+│   ├── hosts.ini            # Server list
+│   ├── secrets.yml          # Encrypted secrets (TSIG key, mgmt IP)
+│   └── host_vars/           # DNS records per server
+│       ├── dns-ext.yml      # External DNS records
+│       └── dns-int.yml      # Internal DNS records
+└── roles/dns_authoritative/ # Single consolidated role
+    ├── tasks/main.yml       # All setup tasks
+    ├── handlers/main.yml    # Restart/reload handlers
+    └── templates/           # Config templates
 ```
 
 **Key Points:**
 - Most values (port 53, paths, zone name, management IP) are hard-coded in templates
 - Only the TSIG secret and per-host DNS records are configurable
 - Serial numbers are auto-generated from timestamp (no manual tracking needed)
-- Single consolidated `dns_server` role instead of multiple separate roles
+- Single consolidated `dns_authoritative` role instead of multiple separate roles
 
 ### How Ansible Works
 
 For those new to Ansible, here's how the components work together:
 
-- **Playbook** (`dns.yml`): The file you run with `ansible-playbook`. Says "apply dns_server role to both DNS hosts"
-- **Role** (`roles/dns_server/`): Collection of related tasks that configure DNS as a unit
+- **Playbook** (`dns.yml`): The file you run with `ansible-playbook`. Says "apply dns_authoritative role to both DNS hosts"
+- **Role** (`roles/dns_authoritative/`): Collection of related tasks that configure DNS as a unit
 - **Tasks** (`tasks/main.yml`): Individual actions (install package, copy file, etc.) that run in order from top to bottom
 - **Handlers** (`handlers/main.yml`): Special tasks that only run when "notified" by other tasks (e.g., restart service only if config changed)
 - **Templates** (`templates/*.j2`): Configuration file templates with variables that get filled in per host
@@ -47,7 +47,7 @@ For those new to Ansible, here's how the components work together:
 - **Host Variables** (`host_vars/`): Variables specific to each server (like DNS records)
 - **Secrets** (`secrets.yml`): Vault-encrypted secrets shared across all hosts
 
-### What the dns_server Role Does
+### What the dns_authoritative Role Does
 
 When you run the playbook, it performs these tasks in order:
 

@@ -210,7 +210,7 @@ molecule-test:
 	#!/usr/bin/env bash
 	set -euo pipefail
 
-	echo "== Molecule test for dns_server =="
+	echo "== Molecule test for dns_authoritative =="
 
 	# Check if venv exists
 	if [ ! -d "{{VENV}}" ]; then
@@ -244,7 +244,7 @@ molecule-test:
 
 	# Change to the test directory where molecule expects to find scenarios
 	cd "{{ANSIBLE_DIR}}/tests"
-	molecule test -s dns_server
+	molecule test -s dns_authoritative
 
 # 2) deploy-dns: terraform + ansible deploy
 deploy-dns: tf-init tf-apply ansible-dns
