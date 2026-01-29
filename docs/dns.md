@@ -316,14 +316,21 @@ dig @10.0.30.53 test.example.net A +short
 To automatically update your external DNS records with your current public IP:
 
 ```bash
-# Run from the management machine
+# Run from the management machine (updates both www and apex)
 just ddns-update
 
 # Or with custom settings
 DNS_SERVER=192.0.2.20 OWNER=home.example.net. just ddns-update
+
+# Update only www without updating apex
+UPDATE_APEX=false just ddns-update
 ```
 
-This updates the **external DNS server** (dns-ext on Digital Ocean) only. The script automatically extracts the TSIG secret from Ansible vault, detects your current public IP, and updates the DNS record if it has changed.
+This updates the **external DNS server** (dns-ext on Digital Ocean) only. By default, the script:
+1. Updates `www.example.net` A record with your current public IP
+2. Also updates the apex `example.net` A record to the same IP (so both domains resolve)
+
+The script automatically extracts the TSIG secret from Ansible vault, detects your current public IP, and updates the DNS records if they have changed.
 
 **Note**: The internal DNS server does not support dynamic updates since it only serves static internal IP addresses.
 

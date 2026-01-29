@@ -351,7 +351,8 @@ ddns-update:
 	"{{ANSIBLE_DIR}}/scripts/ddns_update.sh"
 	echo ""
 	echo "Tip: Customize with environment variables:"
-	echo "  DNS_SERVER=192.0.2.20 OWNER=home.example.net. just ddns-update"
+	echo "  OWNER=home.example.net. just ddns-update      # Update different subdomain"
+	echo "  UPDATE_APEX=false just ddns-update              # Don't update apex record"
 
 # 4) integration-test: uses terraform outputs + script
 integration-test:
