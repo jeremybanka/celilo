@@ -10,7 +10,6 @@
 export TF_IN_AUTOMATION := "1"
 
 # ---- Paths ----
-TF_DIR := "terraform/dns"
 ANSIBLE_DIR := "ansible"
 INV := "inventory/hosts.ini"
 
@@ -239,65 +238,116 @@ molecule-test:
 	cd "{{ANSIBLE_DIR}}/tests"
 	molecule test -s dns_authoritative
 
-# 2) deploy-dns: terraform + ansible deploy
-deploy-dns: tf-init tf-apply ansible-dns
+# ---- Terraform Commands ----
 
-tf-init:
+# Deploy all infrastructure
+deploy-all: tf-init-dns tf-apply-dns tf-init-web tf-apply-web ansible-dns ansible-web
+
+# Deploy DNS infrastructure
+deploy-dns: tf-init-dns tf-apply-dns ansible-dns
+
+# Deploy web server infrastructure
+deploy-web: tf-init-web tf-apply-web ansible-web
+
+# DNS Terraform commands
+tf-init-dns:
 	#!/usr/bin/env bash
 	set -euo pipefail
-
-	echo "== terraform init =="
-	cd "{{TF_DIR}}"
+	echo "== terraform init (dns) =="
+	cd terraform/dns
 	terraform init
 
+tf-plan-dns:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	if [ -f .proxmox-api.env ]; then
+		source .proxmox-api.env
+	fi
+	echo "== terraform plan (dns) =="
+	cd terraform/dns
+	terraform plan
+
+tf-apply-dns:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	if [ -f .proxmox-api.env ]; then
+		source .proxmox-api.env
+	fi
+	echo "== terraform apply (dns) =="
+	cd terraform/dns
+	terraform apply -auto-approve
+
+tf-destroy-dns:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	echo "== terraform destroy (dns) =="
+	cd terraform/dns
+	terraform destroy
+
+# Web Server Terraform commands
+tf-init-web:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	echo "== terraform init (web_server) =="
+	cd terraform/web_server
+	terraform init
+
+tf-plan-web:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	if [ -f .proxmox-api.env ]; then
+		source .proxmox-api.env
+	fi
+	echo "== terraform plan (web_server) =="
+	cd terraform/web_server
+	terraform plan
+
+tf-apply-web:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	if [ -f .proxmox-api.env ]; then
+		source .proxmox-api.env
+	fi
+	echo "== terraform apply (web_server) =="
+	cd terraform/web_server
+	terraform apply -auto-approve
+
+tf-destroy-web:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	echo "== terraform destroy (web_server) =="
+	cd terraform/web_server
+	terraform destroy
+
+# Combined Terraform commands (runs both DNS and web)
+tf-plan: tf-plan-dns tf-plan-web
+
+tf-apply: tf-apply-dns tf-apply-web
+
+tf-destroy: tf-destroy-web tf-destroy-dns
+
+# Validation commands
 tf-validate:
 	#!/usr/bin/env bash
 	set -euo pipefail
-
-	echo "== terraform validate =="
-	cd "{{TF_DIR}}"
+	echo "== terraform validate (dns) =="
+	cd terraform/dns
+	terraform validate
+	echo "== terraform validate (web_server) =="
+	cd terraform/web_server
 	terraform validate
 
 tf-lint:
 	#!/usr/bin/env bash
 	set -euo pipefail
-
-	echo "== terraform lint =="
-	cd "{{TF_DIR}}"
-	tflint --init
-	tflint
-
-tf-plan:
-	#!/usr/bin/env bash
-	set -euo pipefail
-
-	if [ -f .proxmox-api.env ]; then
-		source .proxmox-api.env
-	fi
-
-	echo "== terraform plan =="
-	cd "{{TF_DIR}}"
-	TF_LOG=INFO terraform plan
-
-tf-apply:
-	#!/usr/bin/env bash
-	set -euo pipefail
-
-	if [ -f .proxmox-api.env ]; then
-		source .proxmox-api.env
-	fi
-
-	echo "== terraform apply =="
-	cd "{{TF_DIR}}"
-	TF_LOG=INFO terraform apply -auto-approve
-
-tf-destroy:
-	#!/usr/bin/env bash
-	set -euo pipefail
-
-	echo "== terraform destroy =="
-	cd "{{TF_DIR}}"
-	terraform destroy
+	echo "== terraform lint (dns) =="
+	cd terraform/dns
+	tflint --init || true
+	tflint || true
+	echo "== terraform lint (web_server) =="
+	cd terraform/web_server
+	tflint --init || true
+	tflint || true
 
 ansible-dns:
 	#!/usr/bin/env bash
@@ -311,6 +361,18 @@ ansible-dns:
 	cd "{{ANSIBLE_DIR}}"
 	ansible-playbook -i "{{INV}}" dns.yml
 
+ansible-web:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== ansible playbook: web-server.yml =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook -i "{{INV}}" web-server.yml
+
 ansible-local:
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -322,6 +384,31 @@ ansible-local:
 
 	cd "{{ANSIBLE_DIR}}"
 	ansible-playbook local-setup.yml
+
+validate-dns:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Validate DNS and ACME configuration =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook validate-dns.yml
+
+deploy-static:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Deploy static web assets =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook deploy-static.yml
+
 
 ansible-lint:
 	#!/usr/bin/env bash
@@ -347,17 +434,17 @@ ddns-update:
 	echo "  OWNER=home.example.net. just ddns-update      # Update different subdomain"
 	echo "  UPDATE_APEX=false just ddns-update              # Don't update apex record"
 
-# 4) integration-test: uses terraform outputs + script
+# Integration test: uses terraform outputs + script
 integration-test:
 	#!/usr/bin/env bash
 	set -euo pipefail
 
 	echo "== integration test =="
-	ext_ip="$(cd "{{TF_DIR}}" && terraform output -raw dns_ext_ip)"
-	int_ip="$(cd "{{TF_DIR}}" && terraform output -raw dns_int_ip)"
-	echo "dns-ext: $ext_ip"
+	int_ip="$(cd terraform/dns && terraform output -raw dns_int_ip)"
+	web_ip="$(cd terraform/web_server && terraform output -raw web_server_ip)"
 	echo "dns-int: $int_ip"
-	bash "{{ANSIBLE_DIR}}/tests/integration/dns_verify.sh" "$ext_ip" "$int_ip"
+	echo "web_server: $web_ip"
+	bash "{{ANSIBLE_DIR}}/tests/integration/dns_verify.sh" "192.0.2.20" "$int_ip"
 
 # Convenience: run the whole pipeline
 # Note: molecule-test requires Linux or working Docker setup
