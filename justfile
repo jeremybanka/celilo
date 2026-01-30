@@ -400,6 +400,34 @@ ansible-authentik:
 	cd "{{ANSIBLE_DIR}}"
 	ansible-playbook -i "{{INV}}" authentik.yml
 
+# Deploy mail server with Postfix, Dovecot, OpenDKIM
+deploy-mail: tf-init tf-apply ansible-mail
+
+ansible-mail:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== ansible playbook: mail.yml =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook -i "{{INV}}" mail.yml
+
+# Validate mail server configuration and DNS records
+validate-mail:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Validate mail server configuration =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook validate-mail.yml
+
 ansible-lint:
 	#!/usr/bin/env bash
 	set -euo pipefail
