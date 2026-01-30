@@ -3,7 +3,7 @@
 # Requires: bash, sudo privileges for setup target
 #
 # Node Selection:
-#   By default, deploys to the node specified in terraform/dns/terraform.tfvars
+#   By default, deploys to the node specified in terraform/terraform.tfvars
 #   To deploy to a different node, override with environment variable:
 #     TF_VAR_node_name=node1 just deploy-dns
 
@@ -241,111 +241,62 @@ molecule-test:
 # ---- Terraform Commands ----
 
 # Deploy all infrastructure
-deploy-all: tf-init-dns tf-apply-dns tf-init-web tf-apply-web ansible-dns ansible-web
+deploy-all: tf-init tf-apply ansible-dns ansible-web
 
 # Deploy DNS infrastructure
-deploy-dns: tf-init-dns tf-apply-dns ansible-dns
+deploy-dns: tf-init tf-apply ansible-dns
 
 # Deploy web server infrastructure
-deploy-web: tf-init-web tf-apply-web ansible-web
+deploy-web: tf-init tf-apply ansible-web
 
-# DNS Terraform commands
-tf-init-dns:
+# Terraform commands
+tf-init:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	echo "== terraform init (dns) =="
-	cd terraform/dns
+	echo "== terraform init =="
+	cd terraform
 	terraform init
 
-tf-plan-dns:
+tf-plan:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	if [ -f .proxmox-api.env ]; then
 		source .proxmox-api.env
 	fi
-	echo "== terraform plan (dns) =="
-	cd terraform/dns
+	echo "== terraform plan =="
+	cd terraform
 	terraform plan
 
-tf-apply-dns:
+tf-apply:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	if [ -f .proxmox-api.env ]; then
 		source .proxmox-api.env
 	fi
-	echo "== terraform apply (dns) =="
-	cd terraform/dns
+	echo "== terraform apply =="
+	cd terraform
 	terraform apply -auto-approve
 
-tf-destroy-dns:
+tf-destroy:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	echo "== terraform destroy (dns) =="
-	cd terraform/dns
+	echo "== terraform destroy =="
+	cd terraform
 	terraform destroy
-
-# Web Server Terraform commands
-tf-init-web:
-	#!/usr/bin/env bash
-	set -euo pipefail
-	echo "== terraform init (web_server) =="
-	cd terraform/web_server
-	terraform init
-
-tf-plan-web:
-	#!/usr/bin/env bash
-	set -euo pipefail
-	if [ -f .proxmox-api.env ]; then
-		source .proxmox-api.env
-	fi
-	echo "== terraform plan (web_server) =="
-	cd terraform/web_server
-	terraform plan
-
-tf-apply-web:
-	#!/usr/bin/env bash
-	set -euo pipefail
-	if [ -f .proxmox-api.env ]; then
-		source .proxmox-api.env
-	fi
-	echo "== terraform apply (web_server) =="
-	cd terraform/web_server
-	terraform apply -auto-approve
-
-tf-destroy-web:
-	#!/usr/bin/env bash
-	set -euo pipefail
-	echo "== terraform destroy (web_server) =="
-	cd terraform/web_server
-	terraform destroy
-
-# Combined Terraform commands (runs both DNS and web)
-tf-plan: tf-plan-dns tf-plan-web
-
-tf-apply: tf-apply-dns tf-apply-web
-
-tf-destroy: tf-destroy-web tf-destroy-dns
 
 # Validation commands
 tf-validate:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	echo "== terraform validate (dns) =="
-	cd terraform/dns
-	terraform validate
-	echo "== terraform validate (web_server) =="
-	cd terraform/web_server
+	echo "== terraform validate =="
+	cd terraform
 	terraform validate
 
 tf-lint:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	echo "== terraform lint (dns) =="
-	cd terraform/dns
-	tflint --init || true
-	tflint || true
-	echo "== terraform lint (web_server) =="
-	cd terraform/web_server
+	echo "== terraform lint =="
+	cd terraform
 	tflint --init || true
 	tflint || true
 
@@ -452,8 +403,8 @@ integration-test:
 	set -euo pipefail
 
 	echo "== integration test =="
-	int_ip="$(cd terraform/dns && terraform output -raw dns_int_ip)"
-	web_ip="$(cd terraform/web_server && terraform output -raw web_server_ip)"
+	int_ip="$(cd terraform && terraform output -raw dns_int_ip)"
+	web_ip="$(cd terraform && terraform output -raw www_ip)"
 	echo "dns-int: $int_ip"
 	echo "web_server: $web_ip"
 	bash "{{ANSIBLE_DIR}}/tests/integration/dns_verify.sh" "192.0.2.20" "$int_ip"
