@@ -361,7 +361,19 @@ ansible-dns:
 	cd "{{ANSIBLE_DIR}}"
 	ansible-playbook -i "{{INV}}" dns.yml
 
-ansible-web:
+build-caddy:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Building custom Caddy binary =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook local-setup.yml
+
+ansible-web: build-caddy
 	#!/usr/bin/env bash
 	set -euo pipefail
 
