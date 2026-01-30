@@ -372,6 +372,33 @@ deploy-static:
 	cd "{{ANSIBLE_DIR}}"
 	ansible-playbook deploy-static.yml
 
+# Manage secrets in vault
+manage-secrets:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Ansible Vault Secrets Manager =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	python3 scripts/manage-secrets.py
+
+# Deploy Authentik identity management
+deploy-authentik: tf-init tf-apply ansible-authentik
+
+ansible-authentik:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== ansible playbook: authentik.yml =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook -i "{{INV}}" authentik.yml
 
 ansible-lint:
 	#!/usr/bin/env bash
