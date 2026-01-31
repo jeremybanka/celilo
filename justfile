@@ -22,7 +22,38 @@ default:
 
 # ---- Setup Targets ----
 
-# Setup Ansible/Molecule only (works on Mac/Linux)
+# Modern setup with uv (recommended)
+setup-uv:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Setting up with uv (modern Python package manager) =="
+
+	# Install uv if not present
+	if ! command -v uv >/dev/null 2>&1; then
+		echo "Installing uv..."
+		if [ "$(uname)" = "Darwin" ]; then
+			brew install uv
+		else
+			curl -LsSf https://astral.sh/uv/install.sh | sh
+			export PATH="$HOME/.cargo/bin:$PATH"
+		fi
+	fi
+
+	echo "Installing Python dependencies with uv..."
+	cd "{{ANSIBLE_DIR}}"
+	uv sync
+
+	echo ""
+	echo "== Setup complete! =="
+	echo "Run: just ansible-local   # Configure local tools (wireguard, doctl, PTR record)"
+	echo "Note: You may need to authenticate doctl first: doctl auth init"
+
+# Setup local management machine (wireguard-tools, doctl, PTR record)
+setup-local: setup-uv
+	just ansible-local
+
+# Setup Ansible/Molecule only (works on Mac/Linux) - Legacy venv method
 setup-ansible:
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -379,11 +410,43 @@ manage-secrets:
 
 	echo "== Ansible Vault Secrets Manager =="
 
-	# Activate venv
-	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
-
 	cd "{{ANSIBLE_DIR}}"
-	python3 scripts/manage-secrets.py
+	# Use uv to run with dependencies
+	uv run scripts/manage-secrets.py --vault-password-file .vault_pass
+
+# Deploy firewall configuration (briq)
+deploy-firewall: ansible-firewall
+
+ansible-firewall:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	echo "== ansible playbook: firewall.yml =="
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook -i "{{INV}}" firewall.yml --ask-vault-pass
+
+# Test Wireguard wg1 tunnel connectivity
+test-vpn:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	echo "=== Testing Wireguard wg1 Tunnel ==="
+	echo ""
+	echo "1. Checking briq tunnel status (wg1)..."
+	ssh root@192.168.0.254 'wg show wg1'
+	echo ""
+	echo "2. Checking dns-ext tunnel status (wg1)..."
+	ssh root@192.0.2.20 'wg show wg1'
+	echo ""
+	echo "3. Testing tunnel connectivity (briq → dns-ext)..."
+	ssh root@192.168.0.254 'ping -c 3 10.255.254.2'
+	echo ""
+	echo "4. Testing tunnel connectivity (dns-ext → mail server)..."
+	ssh root@192.0.2.20 'ping -c 3 10.0.10.20'
+	echo ""
+	echo "5. Testing SMTP port on dns-ext (public)..."
+	timeout 5 nc -zv 192.0.2.20 25 || echo "Note: SMTP port test may fail if tunnel not yet configured"
+	echo ""
+	echo "✅ VPN tests complete"
 
 # Deploy Authentik identity management
 deploy-authentik: tf-init tf-apply ansible-authentik
