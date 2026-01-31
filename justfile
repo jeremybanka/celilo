@@ -428,6 +428,103 @@ validate-mail:
 	cd "{{ANSIBLE_DIR}}"
 	ansible-playbook validate-mail.yml
 
+# Mailjet Domain Verification (Infrastructure as Code)
+# =====================================================
+
+# Step 1: Retrieve DNS records from Mailjet API
+mailjet-setup:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Retrieving Mailjet DNS records =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook mailjet-setup.yml
+
+# Step 2: Apply DNS records automatically
+mailjet-apply:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Applying Mailjet DNS records =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook mailjet-apply-dns.yml
+
+# Step 3: Check verification status
+mailjet-check:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Checking Mailjet verification =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook mailjet-check.yml
+
+# Complete Mailjet setup workflow (all steps)
+mailjet-complete:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Running complete Mailjet setup =="
+	echo ""
+	echo "Step 1: Retrieving DNS records..."
+	just mailjet-setup
+	echo ""
+	echo "Step 2: Applying DNS records..."
+	just mailjet-apply
+	echo ""
+	echo "Step 3: Waiting for DNS propagation (30 seconds)..."
+	sleep 30
+	echo ""
+	echo "Step 4: Checking verification status..."
+	just mailjet-check || echo "\nIf verification failed, wait a few more minutes and run: just mailjet-check"
+
+# Mail Server Management
+# ======================
+
+# Check mail server logs
+mail-logs:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible mail -i "{{INV}}" -m shell -a "journalctl -t postfix/smtp -t postfix/qmgr -n 50 --no-pager"
+
+# Check mail queue
+mail-queue:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible mail -i "{{INV}}" -m shell -a "postqueue -p"
+
+# Flush/retry mail queue
+mail-flush:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible mail -i "{{INV}}" -m shell -a "postqueue -f"
+
 ansible-lint:
 	#!/usr/bin/env bash
 	set -euo pipefail
