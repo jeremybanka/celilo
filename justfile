@@ -555,16 +555,36 @@ mailjet-complete:
 # Mail Server Management
 # ======================
 
-# Check mail server logs
+# Check mail server logs (recent SMTP traffic)
 mail-logs:
 	#!/usr/bin/env bash
 	set -euo pipefail
+	echo "=== Recent Postfix SMTP Logs ==="
+	ssh root@10.0.10.20 "journalctl -t postfix/smtp -t postfix/qmgr -t postfix/smtpd -t postfix/cleanup --since '1 hour ago' --no-pager"
 
-	# Activate venv
-	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+# Check mail server logs (full detail)
+mail-logs-full:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	echo "=== Full Postfix Logs (last 100 lines) ==="
+	ssh root@10.0.10.20 "journalctl -t postfix/smtp -t postfix/qmgr -t postfix/smtpd -t postfix/cleanup -t postfix/pickup -n 100 --no-pager"
 
-	cd "{{ANSIBLE_DIR}}"
-	ansible mail -i "{{INV}}" -m shell -a "journalctl -t postfix/smtp -t postfix/qmgr -n 50 --no-pager"
+# Follow mail server logs in real-time
+mail-logs-follow:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	echo "=== Following Postfix Logs (Ctrl+C to stop) ==="
+	ssh root@10.0.10.20 "journalctl -t postfix/smtp -t postfix/qmgr -t postfix/smtpd -t postfix/cleanup -t postfix/pickup -f"
+
+# Check envelope senders (verify sender_canonical is working)
+mail-check-envelope:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	echo "=== Recent Envelope Senders (from= field) ==="
+	ssh root@10.0.10.20 "journalctl -t postfix/qmgr --since '1 hour ago' --no-pager | grep 'from=<' | tail -20"
+	echo ""
+	echo "✓ Should show: from=<postmaster@example.net> (sender_canonical working)"
+	echo "✗ If showing other addresses, sender_canonical may not be applied"
 
 # Check mail queue
 mail-queue:
