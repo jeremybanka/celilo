@@ -5,7 +5,7 @@
 
 # Ansible vault password
 .vault_pass
-ansible/.vault_pass
+inventory/secrets.yml
 
 # Terraform state and local files
 terraform/**/.terraform/
@@ -15,3 +15,27 @@ terraform/**/terraform.tfstate.backup
 terraform/**/.terraform.tfstate.lock.info
 ansible/inventory/host_vars/*.backup.*
 
+# Python
+__pycache__/
+*.pyc
+*.pyo
+uv.lock
+
+# Ansible
+*.retry
+.ansible/
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Extra safety (never commit secrets)
+*secret*
+*password*
+*.key
+*.pem
+!*.j2
+!*.example

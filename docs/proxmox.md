@@ -47,7 +47,7 @@ Look for storage with type `nfs`, `dir`, `lvmthin`, or `zfs`. The storage named 
 
 ## 4. Configure Environment Variables
 
-On your local machine (where you run Terraform), create `.proxmox-api.env`:
+On your management machine (where you run Terraform), create `.proxmox-api.env`:
 
 ```bash
 export TF_VAR_proxmox_endpoint="https://YOUR-PROXMOX-IP:8006"

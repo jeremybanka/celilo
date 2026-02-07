@@ -1,5 +1,10 @@
-# Setup Guide for Management Machine (beso)
+# Setup Guide for Management Machine
 
+We're going to start with a management server. This the home base of your project. It could also be your laptop if you want, but it should really be another dedicated computer running linux. This machine will be the beating heart of your new internet presence. You want to trust it, and -- we're not trying to be paranoid here, but -- the reality of the situation is that any computer that was built by a billion-dollar corporation is inherently untrustworthy.
+
+This management server will have all your secrets and all of your data and it will control the rest of your infrastructure that you'll be building out. This system can optionally also provide all of the data to every server on your network uses through something called Network Attached Storage (or NAS). That way, not only does it control the network, but in a very real sense, it has all of your data in one place where you can back it up and ensure that it stays safe. More on backups later.
+
+Okay, so we're going to assume that you have a linux server set up with latest Ubuntu to begin this work. Setting 
 This guide covers setting up the Ubuntu management machine that runs Ansible and Terraform.
 
 ## Initial Setup
@@ -47,17 +52,20 @@ echo "your-vault-password" > .vault_pass
 chmod 600 .vault_pass
 ```
 
+### 3. Set up secrets
+
+- create all the secrets you'll be using in your project with `just manage-secrets` 
+
+**Manual inputs required**:
+- Mailjet API key/secret (from mailjet.com)
+- LDAP credentials (can be generated)
+- Wireguard keys (auto-generated)
+
+
+- [Proxmox API key with the right permissions](docs/proxmox.md). Copy the `.proxmox-api.env.example` file to `.proxmox-api.env` and fill it out with your proxmox information.
+
+
 This is required for the DDNS update script to access the TSIG secret from the encrypted vault.
-
-### 3. Set Up Local Services
-
-Configure the automatic DDNS update timer:
-
-```bash
-just ansible-local
-```
-
-This sets up a systemd user timer that runs every 5 minutes to keep your external DNS updated with your current public IP.
 
 ## Verify Setup
 
@@ -80,9 +88,6 @@ docker --version
 Once everything is set up:
 
 ```bash
-# Run molecule tests (requires Docker)
-just molecule-test
-
 # Run linting
 just ansible-lint
 
@@ -90,7 +95,22 @@ just ansible-lint
 just tf-validate
 ```
 
-## Configure Automatic DDNS Updates
+## Post setup
+
+Come back to this step once you've configured the rest of your services.
+
+### 1. Set Up Local Services
+
+Configure the automatic DDNS update timer:
+
+```bash
+just ansible-local
+```
+
+This sets up a systemd user timer that runs every 5 minutes to keep your external DNS updated with your current public IP.
+
+
+### 2. Configure Automatic DDNS Updates
 
 After initial setup, configure automatic DNS updates with a systemd timer:
 

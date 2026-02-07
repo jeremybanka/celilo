@@ -81,6 +81,8 @@ If you need custom mail routing or aliases, add LDAP attributes in Authentik:
    mailQuota: 1073741824           # 1GB in bytes (optional)
    ```
 
+(question for claude: there is no "Attributes" tab. Instead you can click "Edit user". In there is An "Attributes" section that defaults to `{}`. Is this JSON? Are you sure the above attributes are correct? How do we set up more than one alias?)
+
 ## Step 3: Verify LDAP Configuration
 
 ### Test LDAP Query from Mail Server
