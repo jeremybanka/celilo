@@ -73,15 +73,39 @@ curl -X POST https://auth.example.net/api/v3/core/users/ \
 If you need custom mail routing or aliases, add LDAP attributes in Authentik:
 
 1. **Go to Directory → Users → [username]**
-2. **Click "Attributes" tab**
-3. **Add mail-specific attributes:**
-   ```yaml
-   mail: newuser@example.net
-   mailAlias: alias@example.net  # Optional alias
-   mailQuota: 1073741824           # 1GB in bytes (optional)
+2. **Click "Edit User"**
+3. **Scroll to "Attributes" section** (defaults to `{}`)
+4. **Add mail-specific attributes in JSON format:**
+
+   **For single alias:**
+   ```json
+   {
+     "mail": "newuser@example.net",
+     "mailAlias": "alias@example.net",
+     "mailQuota": 1073741824
+   }
    ```
 
-(question for claude: there is no "Attributes" tab. Instead you can click "Edit user". In there is An "Attributes" section that defaults to `{}`. Is this JSON? Are you sure the above attributes are correct? How do we set up more than one alias?)
+   **For multiple aliases:**
+   ```json
+   {
+     "mail": "newuser@example.net",
+     "mailAlias": [
+       "alias1@example.net",
+       "alias2@example.net",
+       "firstname.lastname@example.net"
+     ],
+     "mailQuota": 1073741824
+   }
+   ```
+
+   **Notes:**
+   - **Format**: Valid JSON (use double quotes, proper syntax)
+   - **mail**: Primary email address (usually auto-set from Email field)
+   - **mailAlias**: String for one alias, array for multiple
+   - **mailQuota**: Optional, in bytes (1GB = 1073741824)
+
+5. **Click "Update"** to save
 
 ## Step 3: Verify LDAP Configuration
 
@@ -407,11 +431,28 @@ rm -rf /var/vmail/example.net/newuser
 ### Add Alias in Authentik
 
 1. **Go to Directory → Users → [username]**
-2. **Click "Attributes" tab**
-3. **Add:**
-   ```yaml
-   mailAlias: alias@example.net
+2. **Click "Edit User"**
+3. **In "Attributes" section, add:**
+
+   **Single alias:**
+   ```json
+   {
+     "mailAlias": "alias@example.net"
+   }
    ```
+
+   **Multiple aliases:**
+   ```json
+   {
+     "mailAlias": [
+       "alias1@example.net",
+       "alias2@example.net",
+       "firstname.lastname@example.net"
+     ]
+   }
+   ```
+
+4. **Click "Update"**
 
 ### Test Alias
 
@@ -423,14 +464,7 @@ postmap -q alias@example.net ldap:/etc/postfix/ldap-aliases.cf
 # Should return: newuser@example.net
 ```
 
-### Multiple Aliases
-
-```yaml
-mailAlias:
-  - alias1@example.net
-  - alias2@example.net
-  - firstname.lastname@example.net
-```
+**Note**: If the alias doesn't work immediately, wait ~30 seconds for LDAP cache to refresh, or restart Postfix: `ssh root@10.0.10.20 'systemctl reload postfix'`
 
 ## Quick Reference
 

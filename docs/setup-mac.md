@@ -1,6 +1,13 @@
 # Setup on macOS
 
-Quick guide to set up Molecule testing on your Mac laptop.
+Quick guide to set up Ansible development and Molecule testing on your Mac laptop.
+
+**For full deployment setup**, see [`ansible/SETUP.md`](../ansible/SETUP.md).
+
+This guide focuses on Mac-specific development tasks:
+- Testing Ansible roles with Molecule
+- Linting and validation
+- Local development workflow
 
 ## Prerequisites
 
@@ -59,18 +66,22 @@ brew install --cask docker
 
 **Note:** The justfile automatically detects Colima and sets up the correct Docker socket path.
 
-## Setup Ansible & Molecule
+## Setup Ansible & Dependencies
 
 From the project root:
 
 ```bash
-# One command to set up everything for testing
-just setup-ansible
+# Install uv and Python dependencies (modern approach)
+just setup-uv
 ```
 
 This will:
-- Create a Python virtual environment (`.venv/`)
-- Install Ansible, Molecule, and related tools
+- Install `uv` (modern Python package manager)
+- Install all dependencies from `pyproject.toml`:
+  - ansible
+  - ansible-lint
+  - molecule (for testing)
+  - pydantic (for secrets validation)
 - Verify Docker is available
 
 ## Run Tests
@@ -79,11 +90,12 @@ This will:
 # Run Molecule tests
 just molecule-test
 
-# Or step-by-step
+# Or step-by-step with uv
 cd ansible
-source ../.venv/bin/activate
-molecule test -s knot_authoritative
+uv run molecule test -s knot_authoritative
 ```
+
+**Note**: No need to activate a virtualenv - `uv run` handles dependencies automatically!
 
 ## What You Can Do on Mac
 
@@ -92,11 +104,13 @@ molecule test -s knot_authoritative
 - Lint Ansible code (`just ansible-lint`)
 - Edit and test Ansible roles locally
 - Develop and test without affecting production
+- Manage secrets (`just manage-secrets` if you have the vault password)
+- Run local Ansible tasks
 
-❌ **You CANNOT:**
-- Run Terraform commands (no Proxmox access from Mac)
-- Deploy infrastructure (`just deploy-dns` won't work)
-- Run Ansible against real servers (need to be on the management network)
+❌ **You CANNOT (typically):**
+- Run Terraform commands (requires Proxmox access)
+- Deploy infrastructure (`just deploy-dns` requires network access to Proxmox/DO)
+- Deploy to real servers (unless you have VPN access to management network)
 
 ## Workflow
 
@@ -144,12 +158,16 @@ python3 --version
 brew install python@3.11
 ```
 
-### Virtual Environment Issues
+### uv or Dependency Issues
 
 ```bash
-# Remove and recreate venv
+# Reinstall uv
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Reinstall dependencies
+cd ansible
 rm -rf .venv
-just setup-ansible
+uv sync
 ```
 
 ### Molecule Tests Failing
@@ -157,12 +175,11 @@ just setup-ansible
 ```bash
 # Run with debug output
 cd ansible
-source ../.venv/bin/activate
-molecule --debug test -s knot_authoritative
+uv run molecule --debug test -s knot_authoritative
 
 # Keep container for debugging
-molecule converge -s knot_authoritative
-molecule login -s knot_authoritative
+uv run molecule converge -s knot_authoritative
+uv run molecule login -s knot_authoritative
 ```
 
 ## IDE Setup
