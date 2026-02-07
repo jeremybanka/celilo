@@ -13,36 +13,91 @@ Without an API token, these features won't work.
 
 ## Step-by-Step
 
+### Method 1: Via Admin Interface (Recommended for Long-Lived Tokens)
+
 ### 1. Log in to Authentik
 
 ```
 https://auth.example.net/if/admin
 ```
 
-### 2. Navigate to Token Settings
+### 2. Navigate to Directory → Tokens
 
-1. Click your **user icon** in the top right corner
-2. Select **Settings** from the dropdown menu
-3. Click on the **Tokens** tab
+1. In the admin interface, click **Directory** in the left sidebar
+2. Click **Tokens**
+3. Click **Create** button (top right)
 
-### 3. Create a New Token
+### 3. Create the Token
 
-1. Click **Create Token** button
-2. Fill in the form:
+Fill in the form:
 
-   **Identifier:** `mail-manager`
-   - This is just a label for the token
-   - Use any descriptive name you prefer
+**Identifier:** `mail-manager-api`
+- This is the label for the token
+- Use a descriptive name
 
-   **Intent:** Select `API` from dropdown
-   - This grants API access
-   - Do NOT select other intents
+**User:** Select your admin user from dropdown
 
-   **Expiring:**
-   - Leave **unchecked** for a token that never expires
-   - OR set an expiration date if you prefer
+**Intent:** `API Token`
+- Select "API" from the dropdown
+- This grants full API access
 
-3. Click **Create**
+**Expires:** (Expiration date field)
+- Set to a far future date (e.g., `2030-01-01 00:00:00`)
+- This gives you years before needing to regenerate
+- You can also set it further if desired
+
+**Description:** (optional)
+- "Token for Mail Manager automated user creation"
+
+Click **Create**
+
+### 4. Copy the Token
+
+After creation, you'll see the token details page or a popup.
+
+⚠️ **IMPORTANT:** The token key will be shown. Copy it immediately - you won't be able to see it again!
+
+Look for a field like:
+```
+Key: akapi_abc123def456...
+```
+
+Or it might show in a dialog box after creation.
+
+Copy the entire token (starts with `akapi_`)
+
+---
+
+### Method 2: Via API (If Admin Interface Doesn't Work)
+
+If the admin interface doesn't have long-lived token options, create one via API:
+
+#### Step 1: Create a Short-Lived Token
+
+1. Go to your **user icon** → **Settings** → **Tokens**
+2. Click **Create Token**
+3. Identifier: `temp`
+4. Click **Create**
+5. Copy the token (it expires in 30 minutes)
+
+#### Step 2: Use It to Create a Long-Lived Token
+
+```bash
+# Replace TEMP_TOKEN with the token you just created
+curl -k -X POST https://auth.example.net/api/v3/core/tokens/ \
+  -H "Authorization: Bearer TEMP_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "identifier": "mail-manager-api",
+    "intent": "api",
+    "expiring": false,
+    "description": "Mail Manager API token"
+  }' | jq
+
+# Copy the "key" from the JSON response
+```
+
+The response will include the token key - copy it!
 
 ### 4. Copy the Token
 
