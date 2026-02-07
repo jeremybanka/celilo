@@ -414,6 +414,19 @@ manage-secrets:
 	# Use uv to run with dependencies
 	uv run scripts/manage-secrets.py --vault-password-file .vault_pass
 
+# Launch Mail Manager TUI
+mail-manager:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Mail Manager TUI =="
+	echo "Launching interactive mail management interface..."
+	echo ""
+
+	cd "{{ANSIBLE_DIR}}"
+	# Use uv to run with dependencies
+	uv run scripts/mail-manager.py
+
 # Deploy firewall configuration (briq)
 deploy-firewall: ansible-firewall
 
