@@ -15,11 +15,14 @@
         };
 
         # Python environment with all dependencies
-        pythonEnv = pkgs.python311.withPackages (ps: with ps; [
+        pythonEnv = pkgs.python313.withPackages (ps: with ps; [
           # Core infrastructure tools
           ansible
           pydantic
           pyyaml
+
+          # Cryptography (required for ansible-vault)
+          cryptography
 
           # Mail Manager TUI dependencies
           textual
@@ -40,9 +43,11 @@
             # Python environment with all packages
             pythonEnv
 
+            # Ansible tooling
+            ansible-lint
+
             # Infrastructure as Code
             terraform
-            ansible-lint
 
             # Network and DNS tools
             dig
@@ -61,7 +66,7 @@
             # Version control
             git
 
-            # Task runner (alternative to just if needed)
+            # Task runner
             just
 
             # Optional: Docker for molecule tests
@@ -71,12 +76,13 @@
           ];
 
           shellHook = ''
-            echo "🚀 Infrastructure Management Environment"
+            echo "🚀 Infrastructure Management Environment (Pure Nix)"
             echo ""
             echo "Available tools:"
-            echo "  • Python ${pythonEnv.pythonVersion} with ansible, textual, httpx"
+            echo "  • Python ${pythonEnv.pythonVersion} with ansible, textual, httpx, cryptography"
             echo "  • Terraform $(terraform version -json | jq -r .terraform_version)"
             echo "  • Ansible $(ansible --version | head -n1 | cut -d' ' -f3 | tr -d ']')"
+            echo "  • ansible-lint (for playbook linting)"
             echo "  • just (task runner)"
             echo "  • wireguard-tools (wg, wg-quick)"
             echo "  • doctl (DigitalOcean CLI)"
@@ -85,6 +91,9 @@
             echo "  just --list              # Show available commands"
             echo "  just mail-manager        # Launch Mail Manager TUI"
             echo "  just deploy-dns          # Deploy DNS infrastructure"
+            echo "  just ansible-lint        # Lint playbooks"
+            echo ""
+            echo "✨ Everything provided by Nix - fully reproducible!"
             echo ""
             echo "Environment active. Type 'exit' to leave."
 

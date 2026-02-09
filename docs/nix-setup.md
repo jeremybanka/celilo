@@ -87,18 +87,21 @@ just --version
 
 The Nix environment provides:
 
-### Python 3.11 with packages:
+### Python 3.13 with packages:
 - **ansible** (9.x+) - Infrastructure automation
 - **ansible-lint** - Playbook linting
+- **cryptography** - Required for ansible-vault
 - **textual** (0.47+) - TUI framework for Mail Manager
 - **httpx** - HTTP client for Authentik API
 - **pydantic** - Data validation
 - **pyyaml** - YAML parsing
 - **pytest** - Testing framework
-- **molecule** - Ansible role testing
+- **jinja2** - Template engine
+- **requests** - HTTP library
 
 ### System tools:
 - **terraform** - Infrastructure as Code
+- **ansible-lint** - Ansible playbook linter
 - **dig, kdig** - DNS query tools
 - **knot-dns** - DNS utilities (knsupdate, etc.)
 - **openssh** - SSH client
@@ -108,6 +111,8 @@ The Nix environment provides:
 - **git** - Version control
 - **just** - Task runner
 - **curl, netcat** - Network utilities
+
+**Everything from Nix - fully reproducible, no additional setup needed!**
 
 ## Usage Examples
 
