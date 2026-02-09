@@ -30,6 +30,7 @@
 
           # Testing dependencies
           pytest
+          molecule
 
           # Additional useful packages
           jinja2
@@ -69,20 +70,23 @@
             # Task runner
             just
 
-            # Optional: Docker for molecule tests
-            # Uncomment if you want Docker in the nix environment
-            # docker
-            # docker-compose
+            # Docker for molecule tests
+            # Note: On Linux, you may need to start the Docker daemon separately
+            # On macOS, Docker Desktop or Colima provides the daemon
+            docker
+            docker-compose
           ];
 
           shellHook = ''
             echo "🚀 Infrastructure Management Environment (Pure Nix)"
             echo ""
             echo "Available tools:"
-            echo "  • Python ${pythonEnv.pythonVersion} with ansible, textual, httpx, cryptography"
+            echo "  • Python ${pythonEnv.pythonVersion} with ansible, molecule, textual, httpx"
             echo "  • Terraform $(terraform version -json | jq -r .terraform_version)"
             echo "  • Ansible $(ansible --version | head -n1 | cut -d' ' -f3 | tr -d ']')"
             echo "  • ansible-lint (for playbook linting)"
+            echo "  • molecule (for role testing)"
+            echo "  • docker & docker-compose"
             echo "  • just (task runner)"
             echo "  • wireguard-tools (wg, wg-quick)"
             echo "  • doctl (DigitalOcean CLI)"
@@ -92,9 +96,20 @@
             echo "  just mail-manager        # Launch Mail Manager TUI"
             echo "  just deploy-dns          # Deploy DNS infrastructure"
             echo "  just ansible-lint        # Lint playbooks"
+            echo "  just molecule-test       # Test roles (requires Docker daemon)"
             echo ""
             echo "✨ Everything provided by Nix - fully reproducible!"
             echo ""
+
+            # Check Docker daemon availability
+            if ! docker info >/dev/null 2>&1; then
+              echo "⚠️  Docker daemon not running or not accessible"
+              echo "   For molecule tests, ensure Docker is running:"
+              echo "   - Linux: sudo systemctl start docker"
+              echo "   - macOS: Start Docker Desktop or 'colima start'"
+              echo ""
+            fi
+
             echo "Environment active. Type 'exit' to leave."
 
             # Set vault password file path for convenience
@@ -106,7 +121,7 @@
             # Ensure SSH agent is available
             if [ -z "$SSH_AUTH_SOCK" ]; then
               echo ""
-              echo "⚠️  Note: SSH agent not detected. You may need to run:"
+              echo "⚠️  SSH agent not detected. You may need to run:"
               echo "    eval \$(ssh-agent) && ssh-add"
             fi
           '';
