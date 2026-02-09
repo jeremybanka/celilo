@@ -3,6 +3,10 @@
 .proxmox-api.env
 .claude/*
 
+# Direnv
+.direnv/
+.envrc.local
+
 # Ansible vault password
 .vault_pass
 inventory/secrets.yml
