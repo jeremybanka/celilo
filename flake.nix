@@ -18,7 +18,6 @@
         pythonEnv = pkgs.python311.withPackages (ps: with ps; [
           # Core infrastructure tools
           ansible
-          ansible-lint
           pydantic
           pyyaml
 
@@ -28,7 +27,6 @@
 
           # Testing dependencies
           pytest
-          molecule
 
           # Additional useful packages
           jinja2
@@ -44,6 +42,7 @@
 
             # Infrastructure as Code
             terraform
+            ansible-lint
 
             # Network and DNS tools
             dig
