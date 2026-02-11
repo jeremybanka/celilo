@@ -272,7 +272,10 @@ molecule-test:
 # ---- Terraform Commands ----
 
 # Deploy all infrastructure
-deploy-all: tf-init tf-apply ansible-dns ansible-web
+deploy-all: tf-init tf-apply ansible-dns ansible-web ansible-elk
+
+# Deploy ELK infrastructure
+deploy-elk: tf-init tf-apply ansible-elk
 
 # Deploy DNS infrastructure
 deploy-dns: tf-init tf-apply ansible-dns
@@ -330,6 +333,19 @@ tf-lint:
 	cd terraform
 	tflint --init || true
 	tflint || true
+
+ansible-elk:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== ansible playbook: elk.yml =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook -i "{{INV}}" elk.yml
+
 
 ansible-dns:
 	#!/usr/bin/env bash
