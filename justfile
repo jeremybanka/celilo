@@ -40,6 +40,16 @@ setup-uv:
 		fi
 	fi
 
+	# Install wireguard-tools (needed for wg-manager TUI)
+	if ! command -v wg >/dev/null 2>&1; then
+		echo "Installing WireGuard tools..."
+		if [ "$(uname)" = "Darwin" ]; then
+			brew install wireguard-tools
+		else
+			sudo apt-get update && sudo apt-get install -y wireguard-tools
+		fi
+	fi
+
 	echo "Installing Python dependencies with uv..."
 	cd "{{ANSIBLE_DIR}}"
 	uv sync
@@ -134,7 +144,8 @@ setup:
 		python3 python3-venv python3-pip pipx \
 		dnsutils \
 		knot-dnsutils \
-		openssh-client
+		openssh-client \
+		wireguard-tools
 
 	echo "== Installing just (if missing) =="
 	sudo apt-get install -y just || true
@@ -419,6 +430,31 @@ deploy-static:
 	cd "{{ANSIBLE_DIR}}"
 	ansible-playbook deploy-static.yml
 
+# Fix uv environment (rebuild if corrupted, especially on NixOS)
+fix-uv:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Rebuilding uv environment =="
+	echo "This may take a few minutes as it rebuilds binary packages..."
+	cd "{{ANSIBLE_DIR}}"
+
+	# Remove .venv to force clean rebuild (keep uv.lock for version pinning)
+	rm -rf .venv
+
+	# On NixOS, pydantic-core needs to be built from source
+	# Force compilation instead of using binary wheels
+	if [ "$(uname)" = "Linux" ]; then
+		echo "Detected Linux - building pydantic-core from source..."
+		UV_PRERELEASE=disallow uv sync --no-binary pydantic-core --reinstall
+	else
+		uv sync --reinstall
+	fi
+
+	echo ""
+	echo "✓ uv environment rebuilt successfully"
+	echo "Try running your command again"
+
 # Manage secrets in vault
 manage-secrets:
 	#!/usr/bin/env bash
@@ -428,7 +464,8 @@ manage-secrets:
 
 	cd "{{ANSIBLE_DIR}}"
 	# Use uv to run with dependencies
-	uv run scripts/manage-secrets.py --vault-password-file .vault_pass
+	# Note: On NixOS, if you get pydantic errors, run: just fix-uv
+	uv run --isolated scripts/manage-secrets.py --vault-password-file .vault_pass
 
 # Launch Mail Manager TUI
 mail-manager:
@@ -441,7 +478,28 @@ mail-manager:
 
 	cd "{{ANSIBLE_DIR}}"
 	# Use uv to run with dependencies
-	uv run scripts/mail-manager.py
+	uv run --isolated scripts/mail-manager.py
+
+# Launch WireGuard Manager TUI
+wg-manager:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== WireGuard Manager TUI =="
+	echo "Launching interactive WireGuard peer management interface..."
+	echo ""
+
+	cd "{{ANSIBLE_DIR}}"
+	# Use uv to run with dependencies
+	uv run --isolated scripts/wg-manager.py
+
+# Migrate existing WireGuard peer from briq to peers.yml
+migrate-wg-peer:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Migrating WireGuard Peer from briq =="
+	"{{ANSIBLE_DIR}}/scripts/migrate-peer-from-briq.sh"
 
 # Deploy firewall configuration (briq)
 deploy-firewall: ansible-firewall
