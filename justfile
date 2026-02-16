@@ -440,19 +440,37 @@ fix-uv:
 	cd "{{ANSIBLE_DIR}}"
 
 	# Remove .venv to force clean rebuild (keep uv.lock for version pinning)
+	echo "Removing .venv directory..."
 	rm -rf .venv
 
-	# On NixOS, pydantic-core needs to be built from source
+	# On Linux/NixOS, pydantic-core needs to be built from source
 	# Force compilation instead of using binary wheels
-	if [ "$(uname)" = "Linux" ]; then
-		echo "Detected Linux - building pydantic-core from source..."
-		UV_PRERELEASE=disallow uv sync --no-binary pydantic-core --reinstall
+	if [ "$(uname)" = "Linux" ] || [ -d /nix/store ]; then
+		echo "Detected Linux/NixOS - building pydantic-core from source..."
+		echo "(This will take 2-3 minutes to compile...)"
+
+		# Use --no-binary for pydantic-core specifically
+		UV_PRERELEASE=disallow uv sync --no-binary pydantic-core --reinstall-package pydantic-core --reinstall-package pydantic
+
+		# Test that it works
+		echo ""
+		echo "Testing pydantic import..."
+		if uv run --no-binary pydantic-core python -c "import pydantic; print('✓ Pydantic imported successfully')"; then
+			echo ""
+			echo "✓ uv environment rebuilt and tested successfully"
+		else
+			echo ""
+			echo "❌ Warning: pydantic still not importing correctly"
+			echo "You may need to manually rebuild with:"
+			echo "  cd ansible && uv pip install --force-reinstall --no-binary :all: pydantic pydantic-core"
+		fi
 	else
 		uv sync --reinstall
+		echo ""
+		echo "✓ uv environment rebuilt successfully"
 	fi
 
 	echo ""
-	echo "✓ uv environment rebuilt successfully"
 	echo "Try running your command again"
 
 # Manage secrets in vault
@@ -463,9 +481,24 @@ manage-secrets:
 	echo "== Ansible Vault Secrets Manager =="
 
 	cd "{{ANSIBLE_DIR}}"
-	# Use uv to run with dependencies
-	# Note: On NixOS, if you get pydantic errors, run: just fix-uv
-	uv run --isolated scripts/manage-secrets.py --vault-password-file .vault_pass
+
+	# On NixOS, uv's --isolated flag doesn't work properly
+	# We need to explicitly activate the venv
+	if [ -d /nix/store ]; then
+		echo "Detected NixOS - using explicit venv activation..."
+
+		# Ensure .venv exists
+		if [ ! -d .venv ]; then
+			echo "No .venv found - running setup first..."
+			just setup-uv
+		fi
+
+		# Explicitly use the venv's python
+		.venv/bin/python scripts/manage-secrets.py --vault-password-file .vault_pass
+	else
+		# Non-NixOS systems can use uv run
+		uv run --isolated scripts/manage-secrets.py --vault-password-file .vault_pass
+	fi
 
 # Launch Mail Manager TUI
 mail-manager:
@@ -500,6 +533,13 @@ migrate-wg-peer:
 
 	echo "== Migrating WireGuard Peer from briq =="
 	"{{ANSIBLE_DIR}}/scripts/migrate-peer-from-briq.sh"
+
+# Remove private_key fields from peers.yml (security cleanup)
+clean-wg-keys:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	"{{ANSIBLE_DIR}}/scripts/remove-private-keys-from-peers.sh"
 
 # Deploy firewall configuration (briq)
 deploy-firewall: ansible-firewall
