@@ -735,6 +735,39 @@ mail-flush:
 	cd "{{ANSIBLE_DIR}}"
 	ansible mail -i "{{INV}}" -m shell -a "postqueue -f"
 
+# Deploy Stoat chat server (Phase 0)
+deploy-stoat: tf-init tf-apply ansible-stoat
+
+ansible-stoat:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== ansible playbook: stoat.yml =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook -i "{{INV}}" stoat.yml
+
+# Deploy admin web portal (Phase 0)
+deploy-admin-web: tf-init tf-apply ansible-admin-web
+
+ansible-admin-web:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== ansible playbook: admin-web.yml =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook -i "{{INV}}" admin-web.yml
+
+# Deploy both Phase 0 servers (Stoat + admin-web)
+deploy-phase0: deploy-stoat deploy-admin-web
+
 ansible-lint:
 	#!/usr/bin/env bash
 	set -euo pipefail
