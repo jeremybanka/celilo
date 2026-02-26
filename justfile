@@ -53,22 +53,23 @@ setup-uv:
 	echo "Installing Python dependencies with uv..."
 	cd "{{ANSIBLE_DIR}}"
 
-	# On Linux/NixOS, pydantic-core binary wheels are incompatible
-	# Build from source instead (takes ~2 minutes)
-	if [ "$(uname)" = "Linux" ] || [ -d /nix/store ]; then
-		echo "Detected Linux/NixOS - will build pydantic-core from source..."
-		rm -rf .venv
-		uv venv
-		uv pip install --no-binary pydantic-core ansible pydantic pyyaml textual httpx
+	# Use consistent approach on all platforms: create venv + pip install
+	# On Linux/NixOS, build pydantic-core from source (binary wheels incompatible)
+	rm -rf .venv
+	uv venv
 
-		# Test that it works
-		if .venv/bin/python -c "import pydantic" 2>/dev/null; then
-			echo "✓ Pydantic installed successfully"
-		else
-			echo "✗ Warning: pydantic import failed"
-		fi
+	if [ "$(uname)" = "Linux" ] || [ -d /nix/store ]; then
+		echo "Detected Linux/NixOS - building pydantic-core from source (takes ~2 min)..."
+		uv pip install --no-binary pydantic-core ansible pydantic pyyaml textual httpx
 	else
-		uv sync
+		uv pip install ansible pydantic pyyaml textual httpx
+	fi
+
+	# Verify pydantic works
+	if .venv/bin/python -c "import pydantic" 2>/dev/null; then
+		echo "✓ Dependencies installed successfully"
+	else
+		echo "✗ Warning: pydantic import failed"
 	fi
 
 	echo ""
