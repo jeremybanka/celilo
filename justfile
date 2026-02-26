@@ -52,7 +52,24 @@ setup-uv:
 
 	echo "Installing Python dependencies with uv..."
 	cd "{{ANSIBLE_DIR}}"
-	uv sync
+
+	# On Linux/NixOS, pydantic-core binary wheels are incompatible
+	# Build from source instead (takes ~2 minutes)
+	if [ "$(uname)" = "Linux" ] || [ -d /nix/store ]; then
+		echo "Detected Linux/NixOS - will build pydantic-core from source..."
+		rm -rf .venv
+		uv venv
+		uv pip install --no-binary pydantic-core ansible pydantic pyyaml textual httpx
+
+		# Test that it works
+		if .venv/bin/python -c "import pydantic" 2>/dev/null; then
+			echo "✓ Pydantic installed successfully"
+		else
+			echo "✗ Warning: pydantic import failed"
+		fi
+	else
+		uv sync
+	fi
 
 	echo ""
 	echo "== Setup complete! =="
@@ -430,49 +447,6 @@ deploy-static:
 	cd "{{ANSIBLE_DIR}}"
 	ansible-playbook deploy-static.yml
 
-# Fix uv environment (rebuild if corrupted, especially on NixOS)
-fix-uv:
-	#!/usr/bin/env bash
-	set -euo pipefail
-
-	echo "== Rebuilding uv environment =="
-	echo "This may take a few minutes as it rebuilds binary packages..."
-	cd "{{ANSIBLE_DIR}}"
-
-	# Remove .venv to force clean rebuild (keep uv.lock for version pinning)
-	echo "Removing .venv directory..."
-	rm -rf .venv
-
-	# On Linux/NixOS, pydantic-core needs to be built from source
-	# Force compilation instead of using binary wheels
-	if [ "$(uname)" = "Linux" ] || [ -d /nix/store ]; then
-		echo "Detected Linux/NixOS - building pydantic-core from source..."
-		echo "(This will take 2-3 minutes to compile...)"
-
-		# Use --no-binary for pydantic-core specifically
-		UV_PRERELEASE=disallow uv sync --no-binary pydantic-core --reinstall-package pydantic-core --reinstall-package pydantic
-
-		# Test that it works
-		echo ""
-		echo "Testing pydantic import..."
-		if uv run --no-binary pydantic-core python -c "import pydantic; print('✓ Pydantic imported successfully')"; then
-			echo ""
-			echo "✓ uv environment rebuilt and tested successfully"
-		else
-			echo ""
-			echo "❌ Warning: pydantic still not importing correctly"
-			echo "You may need to manually rebuild with:"
-			echo "  cd ansible && uv pip install --force-reinstall --no-binary :all: pydantic pydantic-core"
-		fi
-	else
-		uv sync --reinstall
-		echo ""
-		echo "✓ uv environment rebuilt successfully"
-	fi
-
-	echo ""
-	echo "Try running your command again"
-
 # Manage secrets in vault
 manage-secrets:
 	#!/usr/bin/env bash
@@ -482,23 +456,11 @@ manage-secrets:
 
 	cd "{{ANSIBLE_DIR}}"
 
-	# On NixOS, uv's --isolated flag doesn't work properly
-	# We need to explicitly activate the venv
-	if [ -d /nix/store ]; then
-		echo "Detected NixOS - using explicit venv activation..."
+	# Activate venv to ensure ansible-vault is in PATH
+	source "scripts/activate-venv.sh" "{{VENV}}"
 
-		# Ensure .venv exists
-		if [ ! -d .venv ]; then
-			echo "No .venv found - running setup first..."
-			just setup-uv
-		fi
-
-		# Explicitly use the venv's python
-		.venv/bin/python scripts/manage-secrets.py --vault-password-file .vault_pass
-	else
-		# Non-NixOS systems can use uv run
-		uv run --isolated scripts/manage-secrets.py --vault-password-file .vault_pass
-	fi
+	# Run the secrets manager
+	python scripts/manage-secrets.py --vault-password-file .vault_pass
 
 # Launch Mail Manager TUI
 mail-manager:
