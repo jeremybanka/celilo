@@ -476,6 +476,19 @@ mail-manager:
 	# Use uv to run with dependencies
 	uv run --isolated scripts/mail-manager.py
 
+# Launch Stoat Manager TUI
+stoat-manager:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Stoat Manager TUI =="
+	echo "Launching interactive Stoat chat management interface..."
+	echo ""
+
+	cd "{{ANSIBLE_DIR}}"
+	# Use uv to run with dependencies
+	uv run --isolated scripts/stoat-manager.py
+
 # Launch WireGuard Manager TUI
 wg-manager:
 	#!/usr/bin/env bash
