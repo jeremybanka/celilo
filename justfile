@@ -489,6 +489,19 @@ stoat-manager:
 	# Use uv to run with dependencies
 	uv run --isolated scripts/stoat-manager.py
 
+# Test Stoat Manager queries
+test-stoat-manager:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Testing Stoat Manager =="
+	echo "Running smoke tests for MongoDB queries..."
+	echo ""
+
+	cd "{{ANSIBLE_DIR}}"
+	# Use uv to run with dependencies
+	uv run --isolated scripts/test_stoat_manager.py
+
 # Launch WireGuard Manager TUI
 wg-manager:
 	#!/usr/bin/env bash
