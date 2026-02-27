@@ -800,3 +800,29 @@ check: tf-validate tf-lint ansible-lint
 
 # Full check including integration tests (requires deployed infrastructure)
 check-all: check integration-test
+
+# ---- Deployment State Sync ----
+
+# Sync deployment state files with beso (dry-run)
+sync-deployments-dry:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Deployment State Sync (Dry Run) =="
+	"{{ANSIBLE_DIR}}/scripts/sync-deployments.py" --dry-run
+
+# Sync deployment state files with beso (actual sync)
+sync-deployments:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Deployment State Sync =="
+	"{{ANSIBLE_DIR}}/scripts/sync-deployments.py"
+
+# Sync to beso via SECURE network (10.0.30.30)
+sync-deployments-secure:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Deployment State Sync (via SECURE network) =="
+	"{{ANSIBLE_DIR}}/scripts/sync-deployments.py" --remote-host root@10.0.30.30
