@@ -7,6 +7,9 @@
 .direnv/
 .envrc.local
 
+ansible/inventory/mailjet_dns_records.yml
+ansible/inventory/secrets.yml
+
 # Ansible vault password
 .vault_pass
 inventory/secrets.yml
