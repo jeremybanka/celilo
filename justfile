@@ -754,6 +754,21 @@ ansible-admin-web: build-caddy
 	cd "{{ANSIBLE_DIR}}"
 	ansible-playbook -i "{{INV}}" admin-web.yml
 
+# Deploy homebridge IoT hub
+deploy-homebridge: tf-init tf-apply ansible-homebridge
+
+ansible-homebridge:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== ansible playbook: homebridge.yml =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook -i "{{INV}}" homebridge.yml
+
 # Deploy both Phase 0 servers (Stoat + admin-web)
 deploy-phase0: deploy-stoat deploy-admin-web
 
