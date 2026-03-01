@@ -742,7 +742,7 @@ ansible-stoat:
 # Deploy admin web portal (Phase 0)
 deploy-admin-web: tf-init tf-apply ansible-admin-web
 
-ansible-admin-web:
+ansible-admin-web: build-caddy
 	#!/usr/bin/env bash
 	set -euo pipefail
 
