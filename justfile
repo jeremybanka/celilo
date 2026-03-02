@@ -772,6 +772,69 @@ ansible-homebridge:
 # Deploy both Phase 0 servers (Stoat + admin-web)
 deploy-phase0: deploy-stoat deploy-admin-web
 
+# ISP Router Configuration
+# ========================
+
+# Configure ISP router (all settings)
+router-config:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Configuring ISP router =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	ansible-playbook -i "{{ANSIBLE_DIR}}/{{INV}}" playbooks/isp_router.yml --ask-vault-pass
+
+# Configure ISP router DHCP settings only
+router-dhcp:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Configuring ISP router DHCP =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	ansible-playbook -i "{{ANSIBLE_DIR}}/{{INV}}" playbooks/isp_router.yml --tags dhcp --ask-vault-pass
+
+# Configure ISP router DNS mappings only
+router-dns:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Configuring ISP router DNS mappings =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	ansible-playbook -i "{{ANSIBLE_DIR}}/{{INV}}" playbooks/isp_router.yml --tags dns --ask-vault-pass
+
+# Configure ISP router port forwarding only
+router-portforward:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== Configuring ISP router port forwarding =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	ansible-playbook -i "{{ANSIBLE_DIR}}/{{INV}}" playbooks/isp_router.yml --tags port_forwarding --ask-vault-pass
+
+# Show current ISP router configuration (check mode)
+router-status:
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	echo "== ISP router status (dry-run) =="
+
+	# Activate venv
+	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
+
+	ansible-playbook -i "{{ANSIBLE_DIR}}/{{INV}}" playbooks/isp_router.yml --check -v --ask-vault-pass
+
 ansible-lint:
 	#!/usr/bin/env bash
 	set -euo pipefail
