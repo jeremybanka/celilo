@@ -785,7 +785,8 @@ router-config:
 	# Activate venv
 	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
 
-	ansible-playbook -i "{{ANSIBLE_DIR}}/{{INV}}" playbooks/isp_router.yml --ask-vault-pass
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook -i "{{INV}}" ../playbooks/isp_router.yml --vault-password-file .vault_pass
 
 # Configure ISP router DHCP settings only
 router-dhcp:
@@ -797,7 +798,8 @@ router-dhcp:
 	# Activate venv
 	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
 
-	ansible-playbook -i "{{ANSIBLE_DIR}}/{{INV}}" playbooks/isp_router.yml --tags dhcp --ask-vault-pass
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook -i "{{INV}}" ../playbooks/isp_router.yml --tags dhcp --vault-password-file .vault_pass
 
 # Configure ISP router DNS mappings only
 router-dns:
@@ -809,7 +811,8 @@ router-dns:
 	# Activate venv
 	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
 
-	ansible-playbook -i "{{ANSIBLE_DIR}}/{{INV}}" playbooks/isp_router.yml --tags dns --ask-vault-pass
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook -i "{{INV}}" ../playbooks/isp_router.yml --tags dns --vault-password-file .vault_pass
 
 # Configure ISP router port forwarding only
 router-portforward:
@@ -821,7 +824,8 @@ router-portforward:
 	# Activate venv
 	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
 
-	ansible-playbook -i "{{ANSIBLE_DIR}}/{{INV}}" playbooks/isp_router.yml --tags port_forwarding --ask-vault-pass
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook -i "{{INV}}" ../playbooks/isp_router.yml --tags port_forwarding --vault-password-file .vault_pass
 
 # Show current ISP router configuration (check mode)
 router-status:
@@ -833,7 +837,8 @@ router-status:
 	# Activate venv
 	source "{{ANSIBLE_DIR}}/scripts/activate-venv.sh" "{{VENV}}"
 
-	ansible-playbook -i "{{ANSIBLE_DIR}}/{{INV}}" playbooks/isp_router.yml --check -v --ask-vault-pass
+	cd "{{ANSIBLE_DIR}}"
+	ansible-playbook -i "{{INV}}" ../playbooks/isp_router.yml --check -v --vault-password-file .vault_pass
 
 ansible-lint:
 	#!/usr/bin/env bash
