@@ -1,0 +1,143 @@
+import { describe, expect, test } from 'vitest';
+import { hasVariables, isValidVariableFormat, parseVariables } from './parser';
+
+describe('parseVariables', () => {
+  test('should parse self variables', () => {
+    const content = 'ip: $self:container_ip';
+    const variables = parseVariables(content);
+
+    expect(variables).toHaveLength(1);
+    expect(variables[0]).toEqual({
+      type: 'self',
+      path: 'container_ip',
+      raw: '$self:container_ip',
+    });
+  });
+
+  test('should parse system variables', () => {
+    const content = 'server: $system:management.ip';
+    const variables = parseVariables(content);
+
+    expect(variables).toHaveLength(1);
+    expect(variables[0]).toEqual({
+      type: 'system',
+      path: 'management.ip',
+      raw: '$system:management.ip',
+    });
+  });
+
+  test('should parse secret variables', () => {
+    const content = 'key: $secret:api_key';
+    const variables = parseVariables(content);
+
+    expect(variables).toHaveLength(1);
+    expect(variables[0]).toEqual({
+      type: 'secret',
+      path: 'api_key',
+      raw: '$secret:api_key',
+    });
+  });
+
+  test('should parse capability variables', () => {
+    const content = 'dns: $capability:dns_external.nameserver';
+    const variables = parseVariables(content);
+
+    expect(variables).toHaveLength(1);
+    expect(variables[0]).toEqual({
+      type: 'capability',
+      path: 'dns_external.nameserver',
+      raw: '$capability:dns_external.nameserver',
+    });
+  });
+
+  test('should parse multiple variables in same content', () => {
+    const content = `
+      ip: $self:container_ip
+      dns: $capability:dns_external.nameserver
+      key: $secret:api_key
+    `;
+    const variables = parseVariables(content);
+
+    expect(variables).toHaveLength(3);
+    expect(variables[0]?.type).toBe('self');
+    expect(variables[1]?.type).toBe('capability');
+    expect(variables[2]?.type).toBe('secret');
+  });
+
+  test('should handle nested paths in capability variables', () => {
+    const content = '$capability:dns_external.config.primary.nameserver';
+    const variables = parseVariables(content);
+
+    expect(variables).toHaveLength(1);
+    expect(variables[0]?.path).toBe('dns_external.config.primary.nameserver');
+  });
+
+  test('should handle underscores and numbers in paths', () => {
+    const content = '$self:vlan_id_10';
+    const variables = parseVariables(content);
+
+    expect(variables).toHaveLength(1);
+    expect(variables[0]?.path).toBe('vlan_id_10');
+  });
+
+  test('should not parse paths starting with numbers', () => {
+    const content = '$self:123invalid';
+    const variables = parseVariables(content);
+
+    expect(variables).toHaveLength(0);
+  });
+
+  test('should return empty array for content without variables', () => {
+    const content = 'no variables here';
+    const variables = parseVariables(content);
+
+    expect(variables).toHaveLength(0);
+  });
+
+  test('should handle variables in complex template', () => {
+    const content = `
+resource "proxmox_lxc" "homebridge" {
+  hostname = "$self:hostname"
+  cores    = $self:cores
+  memory   = $self:memory
+  network {
+    ip = "$self:container_ip/24"
+    gw = "$system:management.ip"
+  }
+}
+    `;
+    const variables = parseVariables(content);
+
+    expect(variables.length).toBeGreaterThan(3);
+  });
+});
+
+describe('hasVariables', () => {
+  test('should return true for content with variables', () => {
+    expect(hasVariables('ip: $self:container_ip')).toBe(true);
+    expect(hasVariables('$secret:key')).toBe(true);
+  });
+
+  test('should return false for content without variables', () => {
+    expect(hasVariables('no variables')).toBe(false);
+    expect(hasVariables('dollar sign $ but not a variable')).toBe(false);
+  });
+});
+
+describe('isValidVariableFormat', () => {
+  test('should validate correct variable formats', () => {
+    expect(isValidVariableFormat('$self:container_ip')).toBe(true);
+    expect(isValidVariableFormat('$system:management.ip')).toBe(true);
+    expect(isValidVariableFormat('$secret:api_key')).toBe(true);
+    expect(isValidVariableFormat('$capability:dns_external.nameserver')).toBe(true);
+  });
+
+  test('should reject invalid variable formats', () => {
+    expect(isValidVariableFormat('self:container_ip')).toBe(false); // missing $
+    expect(isValidVariableFormat('$unknown:value')).toBe(false); // invalid type
+    expect(isValidVariableFormat('$self:')).toBe(false); // missing path
+    expect(isValidVariableFormat('$self')).toBe(false); // missing colon and path
+    expect(isValidVariableFormat('$self:123')).toBe(false); // path starts with number
+    expect(isValidVariableFormat('$self:path with spaces')).toBe(false); // spaces not allowed
+  });
+});

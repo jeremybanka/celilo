@@ -1,0 +1,129 @@
+import { z } from 'zod';
+
+/**
+ * Variable declaration sources
+ */
+export const VariableSourceSchema = z.enum(['user', 'capability', 'system', 'terraform']);
+
+/**
+ * Variable types
+ */
+export const VariableTypeSchema = z.enum(['string', 'number', 'boolean', 'array', 'object']);
+
+/**
+ * Variable declaration in manifest
+ * Declares variables that this plugin needs
+ */
+export const VariableDeclareSchema = z.object({
+  name: z.string().min(1),
+  type: VariableTypeSchema,
+  required: z.boolean(),
+  description: z.string().optional(),
+  source: VariableSourceSchema,
+  default: z.unknown().optional(),
+});
+
+/**
+ * Variable usage in manifest
+ * References variables from other sources (capabilities)
+ */
+export const VariableUseSchema = z.object({
+  name: z.string().min(1),
+  source: VariableSourceSchema,
+  from: z.string().min(1),
+});
+
+/**
+ * Capability requirement
+ * Plugin requires this capability from another plugin
+ */
+export const CapabilityRequirementSchema = z.object({
+  name: z.string().min(1),
+  version: z.string().min(1),
+});
+
+/**
+ * Capability provider
+ * Plugin provides this capability to other plugins
+ */
+export const CapabilityProviderSchema = z.object({
+  name: z.string().min(1),
+  version: z.string().min(1),
+  data: z.record(z.unknown()),
+  functions: z.array(z.string()).optional(),
+});
+
+/**
+ * Lifecycle hook definition
+ */
+export const LifecycleHookSchema = z.object({
+  script: z.string().min(1),
+  timeout: z.number().positive().optional(),
+});
+
+/**
+ * Plugin manifest schema
+ * Phase 0 scope - basic fields needed for plugin import and validation
+ */
+export const PluginManifestSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .regex(/^[a-z0-9-]+$/, 'Plugin ID must be lowercase letters, numbers, and hyphens only'),
+  name: z.string().min(1),
+  version: z.string().regex(/^\d+\.\d+\.\d+$/, 'Version must be semantic version (e.g., 1.0.0)'),
+  description: z.string().optional(),
+
+  requires: z
+    .object({
+      capabilities: z.array(CapabilityRequirementSchema).default([]),
+    })
+    .default({ capabilities: [] }),
+
+  provides: z
+    .object({
+      capabilities: z.array(CapabilityProviderSchema).default([]),
+    })
+    .default({ capabilities: [] }),
+
+  variables: z
+    .object({
+      declares: z.array(VariableDeclareSchema).default([]),
+      uses: z.array(VariableUseSchema).default([]),
+    })
+    .default({ declares: [], uses: [] }),
+
+  resources: z
+    .object({
+      terraform: z.array(z.string()).default([]),
+      ansible: z.array(z.string()).default([]),
+    })
+    .optional(),
+
+  hooks: z
+    .object({
+      on_install: LifecycleHookSchema.optional(),
+      on_uninstall: LifecycleHookSchema.optional(),
+      health_check: LifecycleHookSchema.optional(),
+    })
+    .optional(),
+
+  build: z
+    .object({
+      script: z.string().min(1),
+      artifacts: z.array(z.string()).default([]),
+    })
+    .optional(),
+});
+
+/**
+ * Type exports
+ */
+export type PluginManifest = z.infer<typeof PluginManifestSchema>;
+export type VariableDeclare = z.infer<typeof VariableDeclareSchema>;
+export type VariableUse = z.infer<typeof VariableUseSchema>;
+export type CapabilityRequirement = z.infer<typeof CapabilityRequirementSchema>;
+export type CapabilityProvider = z.infer<typeof CapabilityProviderSchema>;
+export type LifecycleHook = z.infer<typeof LifecycleHookSchema>;
+export type VariableSource = z.infer<typeof VariableSourceSchema>;
+export type VariableType = z.infer<typeof VariableTypeSchema>;

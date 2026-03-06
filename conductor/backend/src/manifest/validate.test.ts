@@ -1,0 +1,440 @@
+import { describe, expect, test } from 'vitest';
+import {
+  validateCapabilityRequirements,
+  validateManifest,
+  validateVariableSources,
+} from './validate';
+
+describe('validateManifest', () => {
+  test('should validate minimal valid manifest', () => {
+    const yaml = `
+id: homebridge
+name: Homebridge
+version: 1.0.0
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.id).toBe('homebridge');
+      expect(result.data.name).toBe('Homebridge');
+      expect(result.data.version).toBe('1.0.0');
+      expect(result.data.requires.capabilities).toEqual([]);
+      expect(result.data.provides.capabilities).toEqual([]);
+    }
+  });
+
+  test('should validate complete homebridge manifest', () => {
+    const yaml = `
+id: homebridge
+name: Homebridge
+version: 1.0.0
+description: HomeKit bridge for smart home devices
+
+requires:
+  capabilities: []
+
+provides:
+  capabilities: []
+
+variables:
+  declares:
+    - name: container_ip
+      type: string
+      required: true
+      description: IP address for Homebridge container
+      source: user
+    - name: homebridge_pin
+      type: string
+      required: true
+      description: HomeKit PIN code
+      source: user
+
+resources:
+  terraform:
+    - main.tf.tpl
+    - variables.tf.tpl
+    - outputs.tf.tpl
+  ansible:
+    - playbook.yml.tpl
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.id).toBe('homebridge');
+      expect(result.data.variables.declares).toHaveLength(2);
+      expect(result.data.resources?.terraform).toHaveLength(3);
+      expect(result.data.resources?.ansible).toHaveLength(1);
+    }
+  });
+
+  test('should validate dns-external manifest with capability provider', () => {
+    const yaml = `
+id: dns-external
+name: DNS External (Knot)
+version: 1.0.0
+
+requires:
+  capabilities: []
+
+provides:
+  capabilities:
+    - name: dns_external
+      version: 1.0.0
+      data:
+        nameserver: "$self:container_ip"
+        zone: "$self:zone"
+        api_endpoint: "http://$self:container_ip:8053"
+
+variables:
+  declares:
+    - name: zone
+      type: string
+      required: true
+      source: user
+    - name: container_ip
+      type: string
+      required: true
+      source: user
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.provides.capabilities).toHaveLength(1);
+      expect(result.data.provides.capabilities[0]?.name).toBe('dns_external');
+      expect(result.data.provides.capabilities[0]?.data).toHaveProperty('nameserver');
+    }
+  });
+
+  test('should validate caddy manifest with capability consumer', () => {
+    const yaml = `
+id: caddy
+name: Caddy Web Server
+version: 1.0.0
+
+requires:
+  capabilities:
+    - name: dns_external
+      version: "^1.0.0"
+
+provides:
+  capabilities:
+    - name: web
+      version: 1.0.0
+      data:
+        reverse_proxy_host: "$self:container_ip"
+
+variables:
+  declares:
+    - name: container_ip
+      type: string
+      required: true
+      source: user
+  uses:
+    - name: dns_nameserver
+      source: capability
+      from: dns_external.nameserver
+    - name: dns_zone
+      source: capability
+      from: dns_external.zone
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.requires.capabilities).toHaveLength(1);
+      expect(result.data.requires.capabilities[0]?.name).toBe('dns_external');
+      expect(result.data.variables.uses).toHaveLength(2);
+      expect(result.data.variables.uses[0]?.from).toBe('dns_external.nameserver');
+    }
+  });
+
+  test('should reject empty manifest', () => {
+    const result = validateManifest('');
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors[0]?.message).toContain('cannot be empty');
+    }
+  });
+
+  test('should reject manifest with missing id', () => {
+    const yaml = `
+name: Test Plugin
+version: 1.0.0
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors.some((e) => e.path === 'id')).toBe(true);
+    }
+  });
+
+  test('should reject manifest with invalid id format', () => {
+    const yaml = `
+id: Invalid_ID_With_Caps
+name: Test Plugin
+version: 1.0.0
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors.some((e) => e.path === 'id')).toBe(true);
+      expect(result.errors.some((e) => e.message.includes('lowercase'))).toBe(true);
+    }
+  });
+
+  test('should reject manifest with invalid version format', () => {
+    const yaml = `
+id: test-plugin
+name: Test Plugin
+version: 1.0
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const versionError = result.errors.find((e) => e.path === 'version');
+      expect(versionError).toBeDefined();
+      // Version must match pattern
+      expect(versionError?.message).toBeTruthy();
+    }
+  });
+
+  test('should reject malformed YAML', () => {
+    const yaml = `
+id: test
+name: Test
+version: 1.0.0
+bad_yaml: [unclosed array
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors[0]?.message).toContain('parse');
+    }
+  });
+
+  test('should validate manifest with lifecycle hooks', () => {
+    const yaml = `
+id: test-plugin
+name: Test Plugin
+version: 1.0.0
+
+hooks:
+  on_install:
+    script: ./scripts/install.sh
+    timeout: 300
+  on_uninstall:
+    script: ./scripts/uninstall.sh
+  health_check:
+    script: ./scripts/health.sh
+    timeout: 60
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.hooks?.on_install?.script).toBe('./scripts/install.sh');
+      expect(result.data.hooks?.on_install?.timeout).toBe(300);
+      expect(result.data.hooks?.health_check?.script).toBe('./scripts/health.sh');
+    }
+  });
+
+  test('should validate manifest with build script', () => {
+    const yaml = `
+id: caddy-custom
+name: Custom Caddy Build
+version: 1.0.0
+
+build:
+  script: ./build.sh
+  artifacts:
+    - caddy
+    - caddy.service
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.build?.script).toBe('./build.sh');
+      expect(result.data.build?.artifacts).toHaveLength(2);
+    }
+  });
+});
+
+describe('validateCapabilityRequirements', () => {
+  test('should pass when all required capabilities are available', () => {
+    const manifest = {
+      id: 'caddy',
+      name: 'Caddy',
+      version: '1.0.0',
+      requires: {
+        capabilities: [{ name: 'dns_external', version: '^1.0.0' }],
+      },
+      provides: { capabilities: [] },
+      variables: { declares: [], uses: [] },
+    };
+
+    const result = validateCapabilityRequirements(manifest, ['dns_external', 'idp']);
+
+    expect(result).toBeNull();
+  });
+
+  test('should fail when required capability is missing', () => {
+    const manifest = {
+      id: 'caddy',
+      name: 'Caddy',
+      version: '1.0.0',
+      requires: {
+        capabilities: [
+          { name: 'dns_external', version: '^1.0.0' },
+          { name: 'idp', version: '^1.0.0' },
+        ],
+      },
+      provides: { capabilities: [] },
+      variables: { declares: [], uses: [] },
+    };
+
+    const result = validateCapabilityRequirements(manifest, ['dns_external']);
+
+    expect(result).not.toBeNull();
+    if (result) {
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors[0]?.message).toContain('idp');
+    }
+  });
+
+  test('should pass when no capabilities required', () => {
+    const manifest = {
+      id: 'homebridge',
+      name: 'Homebridge',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      provides: { capabilities: [] },
+      variables: { declares: [], uses: [] },
+    };
+
+    const result = validateCapabilityRequirements(manifest, []);
+
+    expect(result).toBeNull();
+  });
+});
+
+describe('validateVariableSources', () => {
+  test('should pass when capability variables reference required capabilities', () => {
+    const manifest = {
+      id: 'caddy',
+      name: 'Caddy',
+      version: '1.0.0',
+      requires: {
+        capabilities: [{ name: 'dns_external', version: '^1.0.0' }],
+      },
+      provides: { capabilities: [] },
+      variables: {
+        declares: [],
+        uses: [
+          {
+            name: 'dns_nameserver',
+            source: 'capability' as const,
+            from: 'dns_external.nameserver',
+          },
+          { name: 'dns_zone', source: 'capability' as const, from: 'dns_external.zone' },
+        ],
+      },
+    };
+
+    const result = validateVariableSources(manifest);
+
+    expect(result).toBeNull();
+  });
+
+  test('should fail when capability variable references unrequired capability', () => {
+    const manifest = {
+      id: 'caddy',
+      name: 'Caddy',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      provides: { capabilities: [] },
+      variables: {
+        declares: [],
+        uses: [
+          {
+            name: 'dns_nameserver',
+            source: 'capability' as const,
+            from: 'dns_external.nameserver',
+          },
+        ],
+      },
+    };
+
+    const result = validateVariableSources(manifest);
+
+    expect(result).not.toBeNull();
+    if (result) {
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors[0]?.message).toContain('does not require it');
+    }
+  });
+
+  test('should fail when capability variable has invalid reference format', () => {
+    const manifest = {
+      id: 'test',
+      name: 'Test',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      provides: { capabilities: [] },
+      variables: {
+        declares: [],
+        uses: [{ name: 'bad_var', source: 'capability' as const, from: '' }],
+      },
+    };
+
+    const result = validateVariableSources(manifest);
+
+    expect(result).not.toBeNull();
+    if (result) {
+      expect(result.errors[0]?.message).toContain('invalid capability reference');
+    }
+  });
+
+  test('should pass when no variables use capabilities', () => {
+    const manifest = {
+      id: 'homebridge',
+      name: 'Homebridge',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      provides: { capabilities: [] },
+      variables: {
+        declares: [
+          {
+            name: 'container_ip',
+            type: 'string' as const,
+            required: true,
+            source: 'user' as const,
+          },
+        ],
+        uses: [],
+      },
+    };
+
+    const result = validateVariableSources(manifest);
+
+    expect(result).toBeNull();
+  });
+});

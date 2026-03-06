@@ -1,0 +1,87 @@
+/**
+ * Plugin generate command
+ */
+
+import { resolve } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { getDb } from '../../db/client';
+import { plugins } from '../../db/schema';
+import { generateTemplates } from '../../templates/generator';
+import { getArg, getFlag, validateRequiredArgs } from '../parser';
+import type { CommandResult } from '../types';
+
+/**
+ * Handle plugin generate command
+ *
+ * Usage: conductor plugin generate <plugin-id> [--output <path>]
+ *
+ * @param args - Command arguments
+ * @param flags - Command flags
+ * @returns Command result
+ */
+export async function handlePluginGenerate(
+  args: string[],
+  flags: Record<string, string | boolean>,
+): Promise<CommandResult> {
+  // Validate arguments
+  const error = validateRequiredArgs(args, 1);
+  if (error) {
+    return {
+      success: false,
+      error: `${error}\n\nUsage: conductor plugin generate <plugin-id> [--output <path>]`,
+    };
+  }
+
+  const pluginId = getArg(args, 0);
+  if (!pluginId) {
+    return {
+      success: false,
+      error: 'Plugin ID is required',
+    };
+  }
+
+  const db = getDb();
+
+  // Check if plugin exists
+  const plugin = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
+  if (!plugin) {
+    return {
+      success: false,
+      error: `Plugin not found: ${pluginId}`,
+    };
+  }
+
+  // Get plugin path and output path
+  const pluginPath = plugin.sourcePath;
+  const outputPathFlag = getFlag(flags, 'output', '');
+  const outputPath = outputPathFlag || `${pluginPath}/generated`;
+  const resolvedOutputPath = resolve(outputPath);
+
+  // Generate templates
+  const result = await generateTemplates({
+    pluginId,
+    pluginPath,
+    outputPath: resolvedOutputPath,
+    db,
+  });
+
+  if (!result.success) {
+    return {
+      success: false,
+      error: result.error,
+      details: result.details,
+    };
+  }
+
+  const filesList = result.files.map((f) => `  - ${f.path}`).join('\n');
+
+  return {
+    success: true,
+    message: `Successfully generated ${result.files.length} files:\n${filesList}\n\nOutput: ${result.outputPath}`,
+    data: {
+      fileCount: result.files.length,
+      outputPath: result.outputPath,
+      files: result.files,
+    },
+  };
+}

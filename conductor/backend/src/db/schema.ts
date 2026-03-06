@@ -1,0 +1,94 @@
+import { sql } from 'drizzle-orm';
+import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+
+/**
+ * Plugin lifecycle states
+ * Phase 0: IMPORTED, VALIDATED, CONFIGURED, GENERATING, ERROR
+ * Phase 1+: DEPLOYING, INSTALLED, UNINSTALLING
+ */
+export type PluginState =
+  | 'IMPORTED'
+  | 'VALIDATED'
+  | 'CONFIGURED'
+  | 'GENERATING'
+  | 'DEPLOYING'
+  | 'INSTALLED'
+  | 'ERROR'
+  | 'UNINSTALLING';
+
+/**
+ * Plugins table - stores plugin metadata and manifest data
+ */
+export const plugins = sqliteTable('plugins', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  version: text('version').notNull(),
+  description: text('description'),
+  state: text('state').$type<PluginState>().notNull().default('IMPORTED'),
+  manifestData: text('manifest_data', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+  sourcePath: text('source_path').notNull(),
+  importedAt: integer('imported_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  errorMessage: text('error_message'),
+});
+
+/**
+ * Plugin configuration - user-provided key-value pairs
+ * Stores configuration like container_ip, zone, etc.
+ */
+export const pluginConfigs = sqliteTable('plugin_configs', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  pluginId: text('plugin_id')
+    .notNull()
+    .references(() => plugins.id, { onDelete: 'cascade' }),
+  key: text('key').notNull(),
+  value: text('value').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+});
+
+/**
+ * Capabilities table - stores registered capabilities provided by plugins
+ * Example: dns-external plugin provides dns_external capability
+ */
+export const capabilities = sqliteTable('capabilities', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  pluginId: text('plugin_id')
+    .notNull()
+    .references(() => plugins.id, { onDelete: 'cascade' }),
+  capabilityName: text('capability_name').notNull(),
+  version: text('version').notNull(),
+  data: text('data', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+  registeredAt: integer('registered_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+});
+
+/**
+ * Secrets table - stores encrypted secrets per plugin
+ * Values are encrypted with AES-256-GCM using master key
+ */
+export const secrets = sqliteTable('secrets', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  pluginId: text('plugin_id')
+    .notNull()
+    .references(() => plugins.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  encryptedValue: text('encrypted_value').notNull(),
+  iv: text('iv').notNull(),
+  authTag: text('auth_tag').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+});
+
+/**
+ * Type exports for use in application code
+ */
+export type Plugin = typeof plugins.$inferSelect;
+export type NewPlugin = typeof plugins.$inferInsert;
+export type PluginConfig = typeof pluginConfigs.$inferSelect;
+export type NewPluginConfig = typeof pluginConfigs.$inferInsert;
+export type Capability = typeof capabilities.$inferSelect;
+export type NewCapability = typeof capabilities.$inferInsert;
+export type Secret = typeof secrets.$inferSelect;
+export type NewSecret = typeof secrets.$inferInsert;

@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1772820455297,
+      "tag": "0000_rainy_rockslide",
+      "breakpoints": true
+    }
+  ]
+}

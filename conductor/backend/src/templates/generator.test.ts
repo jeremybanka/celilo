@@ -1,0 +1,415 @@
+import { existsSync } from 'node:fs';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { createDbClient } from '../db/client';
+import { capabilities, pluginConfigs } from '../db/schema';
+import {
+  discoverTemplateFiles,
+  generateTemplates,
+  getOutputFilename,
+  isTemplateFile,
+  readTemplateFiles,
+  writeGeneratedFiles,
+} from './generator';
+import type { GeneratedFile } from './types';
+
+const TEST_PLUGIN_DIR = './test-plugin-templates';
+const TEST_OUTPUT_DIR = './test-generated';
+const TEST_DB_PATH = './test-templates.db';
+
+describe('Template Generator', () => {
+  let db: ReturnType<typeof createDbClient>;
+
+  beforeEach(async () => {
+    // Create test database
+    db = createDbClient({ path: TEST_DB_PATH });
+
+    db.$client.run(`
+      CREATE TABLE IF NOT EXISTS plugins (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        version TEXT NOT NULL,
+        description TEXT,
+        state TEXT NOT NULL DEFAULT 'IMPORTED',
+        manifest_data TEXT NOT NULL,
+        source_path TEXT NOT NULL,
+        imported_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        error_message TEXT
+      )
+    `);
+
+    db.$client.run(`
+      CREATE TABLE IF NOT EXISTS plugin_configs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        plugin_id TEXT NOT NULL,
+        key TEXT NOT NULL,
+        value TEXT NOT NULL,
+        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+      )
+    `);
+
+    db.$client.run(`
+      CREATE TABLE IF NOT EXISTS capabilities (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        plugin_id TEXT NOT NULL,
+        capability_name TEXT NOT NULL,
+        version TEXT NOT NULL,
+        data TEXT NOT NULL,
+        registered_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+      )
+    `);
+
+    db.$client.run(`
+      CREATE TABLE IF NOT EXISTS secrets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        plugin_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        encrypted_value TEXT NOT NULL,
+        iv TEXT NOT NULL,
+        auth_tag TEXT NOT NULL,
+        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+      )
+    `);
+
+    // Clean up test directories
+    if (existsSync(TEST_PLUGIN_DIR)) {
+      await rm(TEST_PLUGIN_DIR, { recursive: true });
+    }
+    if (existsSync(TEST_OUTPUT_DIR)) {
+      await rm(TEST_OUTPUT_DIR, { recursive: true });
+    }
+
+    await mkdir(TEST_PLUGIN_DIR, { recursive: true });
+    await mkdir(TEST_OUTPUT_DIR, { recursive: true });
+  });
+
+  afterEach(async () => {
+    db.$client.close();
+
+    if (existsSync(TEST_DB_PATH)) {
+      await rm(TEST_DB_PATH);
+    }
+    const walPath = `${TEST_DB_PATH}-wal`;
+    const shmPath = `${TEST_DB_PATH}-shm`;
+    if (existsSync(walPath)) {
+      await rm(walPath);
+    }
+    if (existsSync(shmPath)) {
+      await rm(shmPath);
+    }
+
+    if (existsSync(TEST_PLUGIN_DIR)) {
+      await rm(TEST_PLUGIN_DIR, { recursive: true });
+    }
+    if (existsSync(TEST_OUTPUT_DIR)) {
+      await rm(TEST_OUTPUT_DIR, { recursive: true });
+    }
+  });
+
+  describe('isTemplateFile', () => {
+    test('should identify .tpl files', () => {
+      expect(isTemplateFile('main.tf.tpl')).toBe(true);
+      expect(isTemplateFile('playbook.yml.tpl')).toBe(true);
+    });
+
+    test('should identify .j2 files', () => {
+      expect(isTemplateFile('config.json.j2')).toBe(true);
+      expect(isTemplateFile('template.yaml.j2')).toBe(true);
+    });
+
+    test('should reject non-template files', () => {
+      expect(isTemplateFile('main.tf')).toBe(false);
+      expect(isTemplateFile('playbook.yml')).toBe(false);
+      expect(isTemplateFile('README.md')).toBe(false);
+    });
+  });
+
+  describe('getOutputFilename', () => {
+    test('should remove .tpl extension', () => {
+      expect(getOutputFilename('main.tf.tpl')).toBe('main.tf');
+      expect(getOutputFilename('variables.tf.tpl')).toBe('variables.tf');
+    });
+
+    test('should remove .j2 extension', () => {
+      expect(getOutputFilename('config.json.j2')).toBe('config.json');
+      expect(getOutputFilename('playbook.yml.j2')).toBe('playbook.yml');
+    });
+
+    test('should return original if no template extension', () => {
+      expect(getOutputFilename('main.tf')).toBe('main.tf');
+      expect(getOutputFilename('README.md')).toBe('README.md');
+    });
+  });
+
+  describe('discoverTemplateFiles', () => {
+    test('should find template files in directory', async () => {
+      const dir = join(TEST_PLUGIN_DIR, 'terraform');
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'main.tf.tpl'), 'content');
+      await writeFile(join(dir, 'variables.tf.tpl'), 'content');
+      await writeFile(join(dir, 'README.md'), 'not a template');
+
+      const templates = await discoverTemplateFiles(dir);
+
+      expect(templates).toHaveLength(2);
+      expect(templates).toContain('main.tf.tpl');
+      expect(templates).toContain('variables.tf.tpl');
+      expect(templates).not.toContain('README.md');
+    });
+
+    test('should find templates recursively', async () => {
+      const dir = join(TEST_PLUGIN_DIR, 'ansible');
+      await mkdir(join(dir, 'roles', 'app', 'tasks'), { recursive: true });
+      await writeFile(join(dir, 'playbook.yml.tpl'), 'content');
+      await writeFile(join(dir, 'roles', 'app', 'tasks', 'main.yml.tpl'), 'content');
+
+      const templates = await discoverTemplateFiles(dir);
+
+      expect(templates).toHaveLength(2);
+      expect(templates).toContain('playbook.yml.tpl');
+      expect(templates).toContain(join('roles', 'app', 'tasks', 'main.yml.tpl'));
+    });
+
+    test('should return empty array for non-existent directory', async () => {
+      const templates = await discoverTemplateFiles('./nonexistent');
+
+      expect(templates).toHaveLength(0);
+    });
+
+    test('should handle empty directory', async () => {
+      const dir = join(TEST_PLUGIN_DIR, 'empty');
+      await mkdir(dir, { recursive: true });
+
+      const templates = await discoverTemplateFiles(dir);
+
+      expect(templates).toHaveLength(0);
+    });
+  });
+
+  describe('readTemplateFiles', () => {
+    test('should read template files with content', async () => {
+      const dir = join(TEST_PLUGIN_DIR, 'terraform');
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'main.tf.tpl'), 'resource "test" {}');
+      await writeFile(join(dir, 'variables.tf.tpl'), 'variable "test" {}');
+
+      const templates = await readTemplateFiles(TEST_PLUGIN_DIR, [
+        'terraform/main.tf.tpl',
+        'terraform/variables.tf.tpl',
+      ]);
+
+      expect(templates).toHaveLength(2);
+      expect(templates[0]?.content).toBe('resource "test" {}');
+      expect(templates[0]?.targetPath).toBe('terraform/main.tf');
+      expect(templates[1]?.content).toBe('variable "test" {}');
+      expect(templates[1]?.targetPath).toBe('terraform/variables.tf');
+    });
+  });
+
+  describe('writeGeneratedFiles', () => {
+    test('should write files to output directory', async () => {
+      const files: GeneratedFile[] = [
+        { path: 'terraform/main.tf', content: 'resource "test" {}' },
+        { path: 'ansible/playbook.yml', content: 'tasks: []' },
+      ];
+
+      await writeGeneratedFiles(TEST_OUTPUT_DIR, files);
+
+      expect(existsSync(join(TEST_OUTPUT_DIR, 'terraform', 'main.tf'))).toBe(true);
+      expect(existsSync(join(TEST_OUTPUT_DIR, 'ansible', 'playbook.yml'))).toBe(true);
+    });
+
+    test('should create nested directories', async () => {
+      const files: GeneratedFile[] = [
+        { path: 'ansible/roles/app/tasks/main.yml', content: 'tasks: []' },
+      ];
+
+      await writeGeneratedFiles(TEST_OUTPUT_DIR, files);
+
+      expect(
+        existsSync(join(TEST_OUTPUT_DIR, 'ansible', 'roles', 'app', 'tasks', 'main.yml')),
+      ).toBe(true);
+    });
+  });
+
+  describe('generateTemplates', () => {
+    test('should generate templates with variable resolution', async () => {
+      // Setup plugin
+      db.$client.run(
+        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', '{}')`,
+      );
+
+      db.insert(pluginConfigs)
+        .values([
+          { pluginId: 'test-plugin', key: 'container_ip', value: '192.168.0.50' },
+          { pluginId: 'test-plugin', key: 'hostname', value: 'test' },
+        ])
+        .run();
+
+      // Create template files
+      const terraformDir = join(TEST_PLUGIN_DIR, 'terraform');
+      await mkdir(terraformDir, { recursive: true });
+      await writeFile(
+        join(terraformDir, 'main.tf.tpl'),
+        `
+resource "proxmox_lxc" "container" {
+  hostname = "$self:hostname"
+  network {
+    ip = "$self:container_ip/24"
+    gateway = "$system:management.ip"
+  }
+}
+`,
+      );
+
+      // Generate
+      const result = await generateTemplates({
+        pluginId: 'test-plugin',
+        pluginPath: TEST_PLUGIN_DIR,
+        outputPath: TEST_OUTPUT_DIR,
+        db,
+      });
+
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.files).toHaveLength(1);
+        expect(result.files[0]?.path).toBe('terraform/main.tf');
+        expect(result.files[0]?.content).toContain('hostname = "test"');
+        expect(result.files[0]?.content).toContain('ip = "192.168.0.50/24"');
+        expect(result.files[0]?.content).toContain('gateway = "192.168.0.10"');
+
+        // Verify file was written
+        expect(existsSync(join(TEST_OUTPUT_DIR, 'terraform', 'main.tf'))).toBe(true);
+      }
+    });
+
+    test('should handle both terraform and ansible templates', async () => {
+      db.$client.run(
+        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', '{}')`,
+      );
+      db.insert(pluginConfigs)
+        .values({ pluginId: 'test-plugin', key: 'name', value: 'test' })
+        .run();
+
+      // Create templates
+      await mkdir(join(TEST_PLUGIN_DIR, 'terraform'), { recursive: true });
+      await mkdir(join(TEST_PLUGIN_DIR, 'ansible'), { recursive: true });
+      await writeFile(join(TEST_PLUGIN_DIR, 'terraform', 'main.tf.tpl'), 'name = "$self:name"');
+      await writeFile(join(TEST_PLUGIN_DIR, 'ansible', 'playbook.yml.tpl'), 'name: $self:name');
+
+      const result = await generateTemplates({
+        pluginId: 'test-plugin',
+        pluginPath: TEST_PLUGIN_DIR,
+        outputPath: TEST_OUTPUT_DIR,
+        db,
+      });
+
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.files).toHaveLength(2);
+        expect(result.files.some((f) => f.path.includes('terraform'))).toBe(true);
+        expect(result.files.some((f) => f.path.includes('ansible'))).toBe(true);
+      }
+    });
+
+    test('should fail if plugin path does not exist', async () => {
+      const result = await generateTemplates({
+        pluginId: 'test-plugin',
+        pluginPath: './nonexistent',
+        outputPath: TEST_OUTPUT_DIR,
+        db,
+      });
+
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error).toContain('does not exist');
+      }
+    });
+
+    test('should fail if no template files found', async () => {
+      db.$client.run(
+        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', '{}')`,
+      );
+
+      const result = await generateTemplates({
+        pluginId: 'test-plugin',
+        pluginPath: TEST_PLUGIN_DIR,
+        outputPath: TEST_OUTPUT_DIR,
+        db,
+      });
+
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error).toContain('No template files found');
+      }
+    });
+
+    test('should fail if variable resolution fails', async () => {
+      db.$client.run(
+        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', '{}')`,
+      );
+
+      await mkdir(join(TEST_PLUGIN_DIR, 'terraform'), { recursive: true });
+      await writeFile(
+        join(TEST_PLUGIN_DIR, 'terraform', 'main.tf.tpl'),
+        'missing = "$self:missing_var"',
+      );
+
+      const result = await generateTemplates({
+        pluginId: 'test-plugin',
+        pluginPath: TEST_PLUGIN_DIR,
+        outputPath: TEST_OUTPUT_DIR,
+        db,
+      });
+
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error).toContain('Failed to resolve variables');
+        expect(result.error).toContain('missing_var');
+      }
+    });
+
+    test('should resolve capability variables', async () => {
+      db.$client.run(
+        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', '{}')`,
+      );
+      db.$client.run(
+        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('dns-plugin', 'DNS', '1.0.0', '/path', '{}')`,
+      );
+
+      db.insert(capabilities)
+        .values({
+          pluginId: 'dns-plugin',
+          capabilityName: 'dns_external',
+          version: '1.0.0',
+          data: JSON.stringify({ nameserver: 'ns1.example.com' }),
+        })
+        .run();
+
+      await mkdir(join(TEST_PLUGIN_DIR, 'terraform'), { recursive: true });
+      await writeFile(
+        join(TEST_PLUGIN_DIR, 'terraform', 'main.tf.tpl'),
+        'dns = "$capability:dns_external.nameserver"',
+      );
+
+      const result = await generateTemplates({
+        pluginId: 'test-plugin',
+        pluginPath: TEST_PLUGIN_DIR,
+        outputPath: TEST_OUTPUT_DIR,
+        db,
+      });
+
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.files[0]?.content).toContain('dns = "ns1.example.com"');
+      }
+    });
+  });
+});

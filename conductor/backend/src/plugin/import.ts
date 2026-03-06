@@ -1,0 +1,249 @@
+import { existsSync, statSync } from 'node:fs';
+import { copyFile, mkdir, readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { getDb } from '../db/client';
+import { plugins } from '../db/schema';
+import type { NewPlugin } from '../db/schema';
+import type { PluginManifest } from '../manifest/schema';
+import { validateManifest } from '../manifest/validate';
+
+/**
+ * Plugin import options
+ */
+export interface PluginImportOptions {
+  sourcePath: string;
+  targetBasePath?: string;
+  db?: ReturnType<typeof getDb>;
+}
+
+/**
+ * Plugin import result
+ */
+export interface PluginImportSuccess {
+  success: true;
+  pluginId: string;
+  targetPath: string;
+}
+
+export interface PluginImportError {
+  success: false;
+  error: string;
+  details?: unknown;
+}
+
+export type PluginImportResult = PluginImportSuccess | PluginImportError;
+
+/**
+ * Default target base path for plugin storage
+ */
+const DEFAULT_TARGET_BASE = process.env.CONDUCTOR_PLUGIN_PATH || '/tmp/conductor/plugins';
+
+/**
+ * Validate plugin directory structure
+ *
+ * Policy function (Rule 10.1) - validates input only, no side effects
+ *
+ * @param sourcePath - Path to plugin directory
+ * @returns Error message if invalid, null if valid
+ */
+export function validatePluginDirectory(sourcePath: string): string | null {
+  // Check directory exists
+  if (!existsSync(sourcePath)) {
+    return `Plugin directory does not exist: ${sourcePath}`;
+  }
+
+  // Check it's a directory
+  const stats = statSync(sourcePath);
+  if (!stats.isDirectory()) {
+    return `Path is not a directory: ${sourcePath}`;
+  }
+
+  // Check manifest.yml exists
+  const manifestPath = join(sourcePath, 'manifest.yml');
+  if (!existsSync(manifestPath)) {
+    return 'manifest.yml not found in plugin directory';
+  }
+
+  return null;
+}
+
+/**
+ * Read and validate manifest from plugin directory
+ *
+ * Policy function - reads and validates, no database access
+ *
+ * @param sourcePath - Path to plugin directory
+ * @returns Validated manifest or error
+ */
+export async function readPluginManifest(
+  sourcePath: string,
+): Promise<{ success: true; manifest: PluginManifest } | { success: false; error: string }> {
+  const manifestPath = join(sourcePath, 'manifest.yml');
+
+  let yamlContent: string;
+  try {
+    yamlContent = await readFile(manifestPath, 'utf-8');
+  } catch (error) {
+    return {
+      success: false,
+      error: `Failed to read manifest.yml: ${error instanceof Error ? error.message : 'Unknown error'}`,
+    };
+  }
+
+  const validationResult = validateManifest(yamlContent);
+
+  if (!validationResult.success) {
+    const errorMessages = validationResult.errors.map((e) => `${e.path}: ${e.message}`).join(', ');
+    return {
+      success: false,
+      error: `Manifest validation failed: ${errorMessages}`,
+    };
+  }
+
+  return {
+    success: true,
+    manifest: validationResult.data,
+  };
+}
+
+/**
+ * Copy plugin files to target directory
+ *
+ * Execution function (Rule 10.1) - performs file I/O
+ *
+ * @param sourcePath - Source plugin directory
+ * @param targetPath - Target directory to copy to
+ */
+export async function copyPluginFiles(sourcePath: string, targetPath: string): Promise<void> {
+  // Create target directory
+  await mkdir(targetPath, { recursive: true });
+
+  // Get all files in source directory
+  async function copyRecursive(src: string, dest: string) {
+    const entries = await readdir(src, { withFileTypes: true });
+
+    for (const entry of entries) {
+      const srcPath = join(src, entry.name);
+      const destPath = join(dest, entry.name);
+
+      if (entry.isDirectory()) {
+        await mkdir(destPath, { recursive: true });
+        await copyRecursive(srcPath, destPath);
+      } else if (entry.isFile()) {
+        await copyFile(srcPath, destPath);
+      }
+    }
+  }
+
+  await copyRecursive(sourcePath, targetPath);
+}
+
+/**
+ * Insert plugin into database
+ *
+ * Execution function - performs database write
+ *
+ * @param manifest - Validated manifest
+ * @param targetPath - Target path where files are stored
+ * @param db - Database client (optional, for testing)
+ * @returns Inserted plugin record
+ */
+export async function insertPluginToDb(
+  manifest: PluginManifest,
+  targetPath: string,
+  db = getDb(),
+): Promise<void> {
+  const newPlugin: NewPlugin = {
+    id: manifest.id,
+    name: manifest.name,
+    version: manifest.version,
+    description: manifest.description,
+    sourcePath: targetPath,
+    manifestData: manifest as Record<string, unknown>,
+    state: 'IMPORTED',
+  };
+
+  db.insert(plugins).values(newPlugin).run();
+}
+
+/**
+ * Check if plugin already exists in database
+ *
+ * @param pluginId - Plugin ID to check
+ * @param db - Database client (optional, for testing)
+ * @returns True if plugin exists
+ */
+export function pluginExists(pluginId: string, db = getDb()): boolean {
+  const existing = db
+    .select()
+    .from(plugins)
+    .where(plugins.id === pluginId)
+    .get();
+  return existing !== undefined;
+}
+
+/**
+ * Import a plugin from a directory
+ *
+ * Orchestration function (Rule 10.1) - coordinates policy, planning, and execution
+ * This is the main entry point for plugin import
+ *
+ * @param options - Import options
+ * @returns Import result
+ */
+export async function importPlugin(options: PluginImportOptions): Promise<PluginImportResult> {
+  const { sourcePath, targetBasePath = DEFAULT_TARGET_BASE, db = getDb() } = options;
+
+  // Policy: Validate directory structure
+  const dirError = validatePluginDirectory(sourcePath);
+  if (dirError) {
+    return { success: false, error: dirError };
+  }
+
+  // Policy: Read and validate manifest
+  const manifestResult = await readPluginManifest(sourcePath);
+  if (!manifestResult.success) {
+    return { success: false, error: manifestResult.error };
+  }
+
+  const manifest = manifestResult.manifest;
+
+  // Policy: Check if plugin already exists
+  if (pluginExists(manifest.id, db)) {
+    return {
+      success: false,
+      error: `Plugin '${manifest.id}' already exists. Use update or remove it first.`,
+    };
+  }
+
+  // Planning: Determine target path
+  const targetPath = join(targetBasePath, manifest.id);
+
+  // Execution: Copy files
+  try {
+    await copyPluginFiles(sourcePath, targetPath);
+  } catch (error) {
+    return {
+      success: false,
+      error: 'Failed to copy plugin files',
+      details: error,
+    };
+  }
+
+  // Execution: Insert to database
+  try {
+    await insertPluginToDb(manifest, targetPath, db);
+  } catch (error) {
+    return {
+      success: false,
+      error: 'Failed to insert plugin to database',
+      details: error,
+    };
+  }
+
+  return {
+    success: true,
+    pluginId: manifest.id,
+    targetPath,
+  };
+}
