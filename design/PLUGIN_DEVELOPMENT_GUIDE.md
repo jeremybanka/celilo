@@ -1,0 +1,1026 @@
+# Plugin Development Guide
+
+## Status
+🚧 **DRAFT** - Not yet reviewed
+
+## Document Purpose
+
+This is a comprehensive guide for developers creating Conductor plugins.
+
+Covers:
+1. **Getting Started**: Plugin structure and minimal example
+2. **Manifest Reference**: Complete manifest.yaml documentation
+3. **Variable System**: How to declare and use variables
+4. **Capability System**: Providing and requiring capabilities
+5. **Function Calls**: Exposing and calling cross-plugin functions
+6. **UI Development**: Creating plugin UIs
+7. **Testing**: How to test your plugin
+8. **Best Practices**: Common patterns and anti-patterns
+
+## Related Documents
+- [Plugin Lifecycle](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - How plugins are installed
+- [UI/Frontend Architecture](./TECHNICAL_DESIGN_UI_FRONTEND.md) - UI integration details
+
+## Quick Start
+
+### Minimal Plugin Example
+
+Let's create a "hello-world" plugin:
+
+```
+hello-world/
+├── manifest.yaml
+├── terraform/
+│   └── main.tf
+└── ansible/
+    └── deploy.yml
+```
+
+**manifest.yaml**:
+```yaml
+api_version: "1.0"
+
+metadata:
+  name: hello-world
+  version: 1.0.0
+  description: "A simple hello world plugin"
+  author: "Your Name"
+  homepage: "https://github.com/yourusername/hello-world-plugin"
+
+capabilities:
+  requires: []
+  provides: []
+
+resources:
+  - type: lxc
+    name: hello-container
+
+variables:
+  declares: []
+  requires: []
+```
+
+**terraform/main.tf**:
+```hcl
+variable "plugin_id" {
+  type = string
+}
+
+resource "proxmox_lxc" "container" {
+  hostname     = var.plugin_id
+  ostemplate   = "local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst"
+  unprivileged = true
+  cores        = 1
+  memory       = 512
+  rootfs {
+    storage = "local-lvm"
+    size    = "8G"
+  }
+  network {
+    name   = "eth0"
+    bridge = "vmbr2"
+    ip     = "dhcp"
+  }
+}
+
+output "container_id" {
+  value = proxmox_lxc.container.vmid
+}
+
+output "ip_address" {
+  value = proxmox_lxc.container.network[0].ip
+}
+```
+
+**ansible/deploy.yml**:
+```yaml
+---
+- name: Deploy Hello World
+  hosts: all
+  become: yes
+
+  tasks:
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+
+    - name: Install nginx
+      apt:
+        name: nginx
+        state: present
+
+    - name: Create index.html
+      copy:
+        content: |
+          <html>
+            <body>
+              <h1>Hello from Conductor!</h1>
+              <p>This is a simple plugin example.</p>
+            </body>
+          </html>
+        dest: /var/www/html/index.html
+
+    - name: Ensure nginx is running
+      service:
+        name: nginx
+        state: started
+        enabled: yes
+```
+
+That's it! This plugin:
+1. Creates an LXC container in Proxmox
+2. Installs nginx
+3. Serves a simple HTML page
+
+### Testing Your Plugin
+
+```bash
+# Package plugin
+tar -czf hello-world.tar.gz hello-world/
+
+# Import into Conductor
+# (Use the web UI or API)
+```
+
+## Manifest Reference
+
+### Required Fields
+
+```yaml
+api_version: "1.0"  # Conductor API version
+
+metadata:
+  name: "plugin-name"           # Unique identifier (lowercase, hyphens)
+  version: 1.0.0                # Semantic version
+  description: "Short description"
+  author: "Your Name"
+  homepage: "https://..."       # Optional but recommended
+  license: "MIT"                # Optional
+```
+
+### Capabilities
+
+```yaml
+capabilities:
+  # What other plugins' capabilities you need
+  requires:
+    - name: dns_external        # Capability name
+      version: 1.0.0            # Required version
+
+  # What capabilities you provide
+  provides:
+    - name: web                 # Capability name
+      version: 1.0.0
+```
+
+### Resources
+
+```yaml
+resources:
+  - type: lxc                   # Resource type
+    name: app-container         # Resource identifier
+    description: "Application container"
+```
+
+### Variables
+
+```yaml
+variables:
+  # Variables your plugin declares (for internal use and $self: references)
+  declares:
+    - name: server_ip
+      source: terraform_output  # From Terraform output
+      output_name: ip_address
+      description: "Server IP address"
+
+    - name: domain
+      source: user_config       # From user configuration
+      path: domain
+      description: "Domain name for the service"
+
+  # Variables your plugin requires from other plugins
+  requires:
+    - name: dns_server
+      source: capability
+      capability: dns_external
+      path: server.ip.primary
+      description: "DNS server IP"
+```
+
+### Function Calls
+
+```yaml
+requires_function_calls:
+  # Functions to call during installation
+  - capability: idp
+    function: create_oidc_client
+    phase: configuration        # When to call: configuration, pre_deploy, post_deploy
+    parameters:
+      client_name: "$self:plugin_id"
+      redirect_uris:
+        - "https://$self:config.domain/callback"
+    returns:
+      oidc_client_id:
+        store_as: oidc_client_id
+        type: string
+      oidc_client_secret:
+        store_as: oidc_client_secret
+        type: secret
+
+lifecycle:
+  # Cleanup functions when plugin is uninstalled
+  on_uninstall:
+    - capability: idp
+      function: revoke_oidc_client
+      parameters:
+        client_id: "$self:oidc_client_id"
+```
+
+### User Configuration
+
+```yaml
+user_config:
+  required: true                # Does this plugin need user input?
+  schema_path: schema/user_config.json
+```
+
+### Secrets
+
+```yaml
+secrets:
+  required: true                # Does this plugin need secrets?
+  schema_path: schema/secrets.json
+```
+
+### Health Checks
+
+```yaml
+health_checks:
+  - name: http_service
+    type: http
+    endpoint: "http://$self:server_ip"
+    expected_status: 200
+    timeout: 5s
+
+  - name: service_running
+    type: command
+    command: "systemctl is-active myservice"
+    expected_exit_code: 0
+```
+
+### Build
+
+```yaml
+build:
+  required: true                # Does this plugin need to build artifacts?
+  script: build/build.sh
+  outputs:
+    - build/dist/binary
+```
+
+### Hooks
+
+```yaml
+hooks:
+  post_install:
+    - name: register_dns
+      type: api_call
+      endpoint: "$capability:dns_external.api.endpoint/register"
+      method: POST
+      body:
+        domain: "$self:config.domain"
+        ip: "$self:server_ip"
+```
+
+### UI
+
+```yaml
+ui:
+  module_path: ui/dist/remoteEntry.js  # Path to UI module
+```
+
+## Variable System
+
+### Variable Types
+
+**1. Self Variables** (`$self:<path>`):
+- Reference your own plugin's data
+- Examples:
+  - `$self:config.domain` - From user config
+  - `$self:server_ip` - From Terraform output
+  - `$self:plugin_id` - Plugin identifier
+
+**2. Capability Variables** (`$capability:<capability>.<path>`):
+- Reference data from plugins providing a capability
+- Examples:
+  - `$capability:dns_external.server.ip.primary`
+  - `$capability:idp.oidc.issuer_url`
+
+**3. Secret Variables** (`$secret:<name>`):
+- Reference encrypted secrets
+- Examples:
+  - `$secret:db_password`
+  - `$secret:oidc_client_secret`
+
+**4. System Variables** (`$system:<path>`):
+- Reference Conductor system configuration
+- Examples:
+  - `$system:networks.dmz.subnet`
+  - `$system:proxmox.api_endpoint`
+
+### Using Variables in Templates
+
+**Two-Stage Template Processing**:
+
+**Stage 1**: Conductor resolves its variables using `{{{ }}}`:
+```yaml
+# ansible/templates/config.conf.j2
+server {
+  listen 80;
+  server_name {{{ $self:config.domain }}};
+
+  location / {
+    proxy_pass http://{{{ $capability:web_backend.server.ip.primary }}}:8080;
+    resolver {{{ $capability:dns_resolver.server.ip.primary }}};
+  }
+}
+```
+
+**Stage 2**: Ansible resolves its variables using `{{ }}`:
+```yaml
+# After Conductor processing
+server {
+  listen 80;
+  server_name myapp.example.com;
+
+  location / {
+    proxy_pass http://10.0.20.25:8080;
+    resolver 10.0.10.10;
+
+    # Ansible variables still unresolved
+    access_log {{ log_path }}/access.log;
+  }
+}
+```
+
+### Variable Declaration Best Practices
+
+**DO**: Declare what you export
+```yaml
+variables:
+  declares:
+    - name: api_endpoint
+      source: computed
+      value: "https://$self:config.domain/api"
+```
+
+**DO**: Declare what you need from others
+```yaml
+variables:
+  requires:
+    - name: dns_server
+      source: capability
+      capability: dns_external
+      path: server.ip.primary
+```
+
+**DON'T**: Hardcode values that might change
+```yaml
+# Bad
+proxy_pass http://10.0.20.10:8080;
+
+# Good
+proxy_pass http://{{{ $capability:backend.server.ip.primary }}}:8080;
+```
+
+## Capability System
+
+### Providing a Capability
+
+**Step 1**: Declare in manifest
+```yaml
+capabilities:
+  provides:
+    - name: web
+      version: 1.0.0
+```
+
+**Step 2**: Register after deployment
+```typescript
+// In your plugin's post-install hook or API service
+await conductorAPI.registerCapability('web', {
+  name: 'web',
+  version: '1.0.0',
+  server: {
+    ip: { primary: '10.0.20.20' }
+  },
+  api: {
+    endpoint: 'http://10.0.20.20:8080'
+  }
+});
+```
+
+**Step 3**: Ensure schema compliance
+Your registration data must match `schemas/capabilities/web-v1.0.0.json`
+
+### Requiring a Capability
+
+```yaml
+capabilities:
+  requires:
+    - name: dns_external
+      version: 1.0.0
+```
+
+Conductor will:
+1. Check if any plugin provides `dns_external`
+2. Block installation until dependency is met
+3. Make capability data available via `$capability:dns_external.*`
+
+### Designing a New Capability
+
+**1. Define the schema** (`schemas/capabilities/mycap-v1.0.0.json`):
+```json
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["name", "version", "server"],
+  "properties": {
+    "name": { "const": "mycap" },
+    "version": { "pattern": "^1\\.0\\.\\d+$" },
+    "server": {
+      "type": "object",
+      "required": ["ip"],
+      "properties": {
+        "ip": {
+          "type": "object",
+          "required": ["primary"],
+          "properties": {
+            "primary": { "type": "string", "format": "ipv4" }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+**2. Document what the capability means**:
+- What service does this represent?
+- What functions must be provided?
+- What data must be registered?
+
+**3. Implement a plugin that provides it**
+
+**4. Implement a plugin that requires it** (to validate design)
+
+## Function Calls
+
+### Providing Functions
+
+**Step 1**: Declare in manifest
+```yaml
+capabilities:
+  provides:
+    - name: idp
+      version: 1.0.0
+```
+
+**Step 2**: Create API service with functions
+```typescript
+// plugins/myplugin/api/functions.ts
+
+import { router, publicProcedure } from './trpc';
+import { z } from 'zod';
+
+export const functionsRouter = router({
+  my_function: publicProcedure
+    .input(z.object({
+      param1: z.string(),
+      param2: z.number(),
+    }))
+    .mutation(async ({ input }) => {
+      // Do something
+      const result = await doSomething(input.param1, input.param2);
+
+      return {
+        output1: result.value,
+        output2: result.secret, // Will be encrypted if marked type: secret
+      };
+    }),
+});
+```
+
+**Step 3**: Register capability with functions
+```typescript
+await conductorAPI.registerCapability('idp', {
+  name: 'idp',
+  version: '1.0.0',
+  functions: {
+    api_endpoint: 'http://localhost:8080',
+    available_functions: ['my_function', 'another_function'],
+  },
+});
+```
+
+### Calling Functions
+
+```yaml
+requires_function_calls:
+  - capability: idp
+    function: my_function
+    phase: configuration
+    parameters:
+      param1: "$self:config.some_value"
+      param2: 42
+    returns:
+      output1:
+        store_as: my_output
+        type: string
+      output2:
+        store_as: my_secret
+        type: secret  # Will be encrypted
+```
+
+Access returned data:
+- `$self:my_output` - Plaintext
+- `$secret:my_secret` - Encrypted
+
+## User Configuration
+
+### Schema Definition
+
+**schema/user_config.json**:
+```json
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["domain", "admin_email"],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "format": "hostname",
+      "title": "Domain Name",
+      "description": "The domain name for this service (e.g., myapp.example.com)"
+    },
+    "admin_email": {
+      "type": "string",
+      "format": "email",
+      "title": "Admin Email",
+      "description": "Email address for the administrator"
+    },
+    "enable_feature_x": {
+      "type": "boolean",
+      "title": "Enable Feature X",
+      "default": false
+    }
+  }
+}
+```
+
+Conductor will:
+1. Generate a form from this schema
+2. Validate user input
+3. Store in `plugin_installations.user_config`
+4. Make available via `$self:config.*`
+
+### Accessing User Config
+
+```yaml
+# In Ansible templates
+domain: {{{ $self:config.domain }}}
+admin_email: {{{ $self:config.admin_email }}}
+```
+
+## Secrets
+
+### Schema Definition
+
+**schema/secrets.json**:
+```json
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["db_password", "api_key"],
+  "properties": {
+    "db_password": {
+      "type": "string",
+      "format": "password",
+      "source": "generated",
+      "strength": "high",
+      "description": "Database password (auto-generated)"
+    },
+    "api_key": {
+      "type": "string",
+      "source": "user",
+      "description": "External API key (user must provide)"
+    }
+  }
+}
+```
+
+**Sources**:
+- `generated`: Conductor generates (high entropy)
+- `user`: User must provide
+- `plugin_generated`: From function call (see Function Calls section)
+
+### Using Secrets
+
+```yaml
+# In Ansible templates
+database:
+  password: {{{ $secret:db_password }}}
+
+external_api:
+  key: {{{ $secret:api_key }}}
+```
+
+Secrets are:
+- Encrypted at rest (AES-256-GCM)
+- Never logged
+- Namespaced per plugin
+
+## Health Checks
+
+### HTTP Health Checks
+
+```yaml
+health_checks:
+  - name: web_service
+    type: http
+    endpoint: "http://$self:server_ip:8080/health"
+    expected_status: 200
+    timeout: 5s
+    headers:
+      Authorization: "Bearer $secret:health_check_token"
+```
+
+### Command Health Checks
+
+```yaml
+health_checks:
+  - name: database
+    type: command
+    command: "pg_isready -h localhost -U postgres"
+    expected_exit_code: 0
+    timeout: 3s
+```
+
+### TCP Health Checks
+
+```yaml
+health_checks:
+  - name: smtp_port
+    type: tcp
+    host: "$self:server_ip"
+    port: 25
+    timeout: 2s
+```
+
+## Plugin UI Development
+
+### Creating a Plugin UI
+
+**1. Initialize UI project**:
+```bash
+cd plugins/myplugin
+mkdir -p ui/src
+cd ui
+bun init
+```
+
+**2. Install dependencies**:
+```bash
+bun add react react-dom
+bun add -d vite @vitejs/plugin-react @originjs/vite-plugin-federation
+```
+
+**3. Create components**:
+```typescript
+// ui/src/Dashboard.tsx
+import React from 'react';
+
+interface PluginUIProps {
+  pluginId: string;
+  api: any; // tRPC client
+}
+
+const Dashboard: React.FC<PluginUIProps> = ({ pluginId, api }) => {
+  const { data: config } = api.plugin.getConfig.useQuery({ id: pluginId });
+
+  return (
+    <div>
+      <h1>My Plugin Dashboard</h1>
+      <p>Domain: {config?.domain}</p>
+    </div>
+  );
+};
+
+export default Dashboard;
+
+// ui/src/index.ts
+export { default as dashboard } from './Dashboard';
+```
+
+**4. Configure Vite**:
+```typescript
+// ui/vite.config.ts
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import federation from '@originjs/vite-plugin-federation';
+
+export default defineConfig({
+  plugins: [
+    react(),
+    federation({
+      name: 'myplugin_ui',
+      filename: 'remoteEntry.js',
+      exposes: {
+        './ui': './src/index.ts',
+      },
+      shared: ['react', 'react-dom'],
+    }),
+  ],
+});
+```
+
+**5. Build**:
+```bash
+bun run build
+```
+
+**6. Reference in manifest**:
+```yaml
+ui:
+  module_path: ui/dist/remoteEntry.js
+```
+
+## Testing
+
+### Local Testing
+
+**1. Test Terraform**:
+```bash
+cd terraform
+terraform init
+terraform plan -var="plugin_id=test-instance"
+```
+
+**2. Test Ansible**:
+```bash
+# Create test inventory
+echo "[test]
+192.168.1.100 ansible_user=root" > test_inventory
+
+# Run playbook
+ansible-playbook -i test_inventory ansible/deploy.yml
+```
+
+**3. Package plugin**:
+```bash
+tar -czf myplugin.tar.gz myplugin/
+```
+
+**4. Import to Conductor** (dev instance)
+
+### Integration Testing
+
+**Test full plugin lifecycle**:
+1. Import
+2. Validate
+3. Configure
+4. Deploy
+5. Health checks
+6. Uninstall
+7. Verify cleanup
+
+## Best Practices
+
+### DO
+
+✅ **Use variables, not hardcoded values**
+```yaml
+# Good
+server_name {{{ $self:config.domain }}};
+
+# Bad
+server_name myapp.example.com;
+```
+
+✅ **Make operations idempotent**
+```yaml
+- name: Install package
+  apt:
+    name: nginx
+    state: present  # Idempotent
+```
+
+✅ **Provide clear descriptions**
+```yaml
+metadata:
+  description: "Grafana monitoring and visualization platform"
+  # Not: "Grafana"
+```
+
+✅ **Use health checks**
+```yaml
+health_checks:
+  - name: api_responding
+    type: http
+    endpoint: "http://$self:server_ip/api/health"
+```
+
+✅ **Document your capability schema**
+```json
+{
+  "description": "Web capability provides reverse proxy services",
+  "properties": {
+    "server": {
+      "description": "Server connection information"
+    }
+  }
+}
+```
+
+### DON'T
+
+❌ **Don't use absolute paths**
+```yaml
+# Bad
+command: /usr/bin/mycommand
+
+# Good
+command: mycommand
+```
+
+❌ **Don't assume network configuration**
+```yaml
+# Bad
+ip: 10.0.20.10  # This might not be available
+
+# Good
+ip: dhcp
+# Or: Get from Conductor's network config
+```
+
+❌ **Don't store secrets in manifest or code**
+```yaml
+# Bad
+password: "hardcoded123"
+
+# Good
+password: {{{ $secret:db_password }}}
+```
+
+❌ **Don't make plugins too complex**
+- One plugin = one service
+- Don't try to do everything in one plugin
+
+❌ **Don't break idempotency**
+```yaml
+# Bad
+- name: Initialize
+  shell: "echo 'init' >> /var/log/init.log"
+  # This appends every time!
+
+# Good
+- name: Initialize
+  shell: "echo 'init' > /var/log/init.log"
+  args:
+    creates: /var/log/init.log
+```
+
+## Common Patterns
+
+### Pattern: Web Application + OIDC
+
+```yaml
+capabilities:
+  requires:
+    - name: dns_external
+    - name: web
+    - name: idp
+
+requires_function_calls:
+  - capability: idp
+    function: create_oidc_client
+    phase: configuration
+    parameters:
+      client_name: "$self:plugin_id"
+      redirect_uris: ["https://$self:config.domain/callback"]
+    returns:
+      oidc_client_id: { store_as: oidc_client_id, type: string }
+      oidc_client_secret: { store_as: oidc_client_secret, type: secret }
+```
+
+### Pattern: Database Plugin
+
+```yaml
+resources:
+  - type: lxc
+    name: db-container
+
+secrets:
+  postgres_password:
+    source: generated
+    strength: high
+
+variables:
+  declares:
+    - name: db_host
+      source: terraform_output
+      output_name: ip_address
+    - name: db_port
+      source: config
+      value: "5432"
+```
+
+### Pattern: Background Worker
+
+```yaml
+resources:
+  - type: lxc
+    name: worker-container
+
+capabilities:
+  requires:
+    - name: message_queue  # Requires a queue service
+
+variables:
+  requires:
+    - name: queue_url
+      source: capability
+      capability: message_queue
+      path: connection.url
+```
+
+## Troubleshooting
+
+### Plugin Won't Import
+
+**Error**: "Manifest validation failed"
+- Check manifest.yaml syntax (valid YAML?)
+- Ensure all required fields present
+- Validate against schema
+
+### Plugin Stuck in GENERATING
+
+**Error**: Variable resolution failed
+- Check logs: `conductor logs <plugin-id> --phase generating`
+- Verify all required variables are available
+- Check variable syntax (`:` vs `.`)
+
+### Terraform Apply Failed
+
+**Error**: "Resource creation failed"
+- Check Terraform logs
+- SSH to Proxmox and check manually
+- Verify Proxmox has resources available (storage, network)
+
+### Ansible Failed
+
+**Error**: "Task failed"
+- Check Ansible logs
+- SSH to container: `conductor ssh <plugin-id>`
+- Run Ansible in verbose mode
+
+### Health Checks Failing
+
+**Error**: "Health checks timed out"
+- SSH to container and test manually:
+  - `curl http://localhost:8080/health`
+  - `systemctl status myservice`
+- Check firewall rules
+- Increase timeout in health check definition
+
+## Example Plugins
+
+### Complete Examples
+
+1. **hello-world**: Minimal plugin (see Quick Start)
+2. **grafana**: Complex plugin with OIDC, database, web UI
+3. **dns-external**: Provides capability, no requirements
+4. **authentik**: IDP with function APIs
+
+### Where to Find Them
+
+```bash
+# Clone plugin examples repo
+git clone https://github.com/yourusername/conductor-plugins.git
+cd conductor-plugins/examples
+```
+
+## Next Steps
+
+1. Study the example plugins
+2. Create a simple plugin following Quick Start
+3. Test in a development Conductor instance
+4. Join the community: https://discord.gg/conductor
+5. Share your plugin!
+
+## Getting Help
+
+- **Documentation**: https://conductor.dev/docs
+- **Discord**: https://discord.gg/conductor
+- **GitHub Issues**: https://github.com/yourusername/conductor/issues
+- **Plugin Registry**: https://plugins.conductor.dev
