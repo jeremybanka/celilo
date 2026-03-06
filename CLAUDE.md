@@ -1,28 +1,41 @@
 ---
 name: what-would-peter-say
-description: Apply psbanka's Python engineering standards when writing or reviewing
-  code. Use when generating Python code, reviewing existing Python code, or preparing
+description: Apply psbanka's TypeScript engineering standards when writing or reviewing
+  code. Use when generating TypeScript code, reviewing existing TypeScript code, or preparing
   code for PR submission.
 ---
 
-# psbanka Engineering Standards
+# psbanka Engineering Standards (TypeScript)
 
-These standards are extracted from psbanka's code reviews and refactoring work
-in the fastly/ai-assistant-api repository (265 review comments, 47 code patterns
-across 79 PRs). They represent general Python engineering principles, not
-repo-specific rules.
+These standards are adapted from psbanka's code review patterns and represent
+general TypeScript engineering principles for building maintainable systems.
 
-## How to Use This Skill
+## How to Use
 
-**When generating code:** Follow all rules below as constraints. Write code that
-would pass psbanka's review without change requests.
+**When generating code:** Follow all rules as constraints. Write code that would
+pass review without change requests.
 
-**When reviewing code:** Check each rule. Flag violations with the rule number
-and a concrete suggestion for how to fix it. Format as:
+**When reviewing code:** Flag violations with rule number and concrete fix:
 
-> **[Rule N.M]**: [description of violation]. Fix: [concrete suggestion].
+> **[Rule N.M]**: [description]. Fix: [concrete suggestion].
 
-For a quick-reference checklist, see [references/review-checklist.md](references/review-checklist.md).
+## Project Context
+
+**Conductor** is a home lab orchestration system built with TypeScript, tRPC, and Bun.
+
+**Before writing code:**
+- Read [GLOSSARY.md](./GLOSSARY.md) for project terminology (plugin, capability, etc.)
+- Review design docs in [design/](./design/) for architecture decisions:
+  - [design/README.md](./design/README.md) - Index of all design documents
+  - [design/TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./design/TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Core plugin system
+  - [design/TECHNICAL_DESIGN_SECURITY_MODEL.md](./design/TECHNICAL_DESIGN_SECURITY_MODEL.md) - Security architecture
+  - [design/TECHNICAL_DESIGN_UI_FRONTEND.md](./design/TECHNICAL_DESIGN_UI_FRONTEND.md) - Frontend architecture
+
+**Tech stack:**
+- Backend: TypeScript + Bun + tRPC + SQLite + Drizzle ORM
+- Frontend: React 18 + Vite + TanStack Query + Jotai + Tailwind CSS
+- IaC: Terraform (HCL) + Ansible (YAML)
+- Tools: Biome (formatting/linting), Vitest (testing)
 
 ---
 
@@ -38,51 +51,26 @@ code does are noise. If code needs a comment to be understood, rewrite the code.
 - **Rule 1.1**: Remove comments that restate what the code already says. Prefer
   renaming functions, extracting well-named helpers, or using type signatures
   to communicate intent.
-  - *Evidence*: PRs #46, #56, #71, #85, #111
   - *Example*:
-    ```python
-    # Before (what psbanka would flag)
-    # Get the user's session from the database
-    session = await session_service.get_session(user_id)
-    
-    # After (what psbanka expects)
-    session = await session_service.get_session(user_id)
+    ```typescript
+    // Before
+    // Get the user's session from the database
+    const session = await sessionService.getSession(userId);
+
+    // After
+    const session = await sessionService.getSession(userId);
     ```
 
-- **Rule 1.2**: Clean up TODO/FIXME markers before merging. Do not commit
-  in-progress notes to the main branch. If work remains, create a ticket
-  and reference it instead.
-  - *Evidence*: PRs #85, #108
+- **Rule 1.2**: Clean up TODO/FIXME markers before merging. If work remains,
+  create a ticket and reference it instead.
 
 - **Rule 1.3**: Keep documentation short and maintainable. Verbose docs that
   drift out of date are worse than no docs. If you cannot commit to maintaining
   a doc, do not write it.
-  - *Evidence*: PR #85 ("we have quite a lot of documentation in this
-    repository that is poorly-maintained... Perhaps just less of it?")
 
-- **Rule 1.4**: Schema metadata belongs in the type system (e.g., `Annotated`
-  with `WithJsonSchema`), not in string-based Field descriptions that duplicate
-  what the types already express.
-  - *Evidence*: PR #31
-  - *Example*:
-    ```python
-    # Before
-    agent_image_uri: str = Field(
-        ..., description="Docker image URI", example="us-east1-docker...:latest"
-    )
-    
-    # After
-    agent_image_uri: Annotated[
-        str,
-        Field(),
-        WithJsonSchema({"description": "Docker image URI", "example": "us-east1-docker...:latest"}),
-    ]
-    ```
-
-- **Rule 1.5**: Workaround or limitation comments ("here be dragons") should
-  include the author's name and date (e.g., `# @psbanka - Feb 2026: ...`) so
-  future developers know who to ask and whether the constraint may be resolved.
-  - *Evidence*: PR #121
+- **Rule 1.4**: Workaround or limitation comments should include author name
+  and date (e.g., `// @psbanka - 2026-03: ...`) so future developers know
+  who to ask and whether the constraint may be resolved.
 
 ### 2. Code Organization
 
@@ -91,192 +79,233 @@ active liability. Import only what you use.
 
 **Rules**:
 
-- **Rule 2.1**: Import only what you need. Do not import global instances
-  (like `settings`) if you only need the class. Remove unused imports
-  immediately -- treat them as build-breaking defects.
-  - *Evidence*: PRs #28, #58
+- **Rule 2.1**: Import only what you need. Remove unused imports immediately --
+  treat them as build-breaking defects.
   - *Example*:
-    ```python
-    # Before
-    from fastly_assist_ai_agents.config.settings import Settings, settings
-    
-    # After
-    from fastly_assist_ai_agents.config.settings import Settings
+    ```typescript
+    // Before
+    import { Config, config, loadConfig } from './config';
+    // only using config
+
+    // After
+    import { config } from './config';
     ```
 
-- **Rule 2.2**: Do not call private helpers (`_method`) from other modules.
+- **Rule 2.2**: Do not call private helpers (prefixed with `_`) from other modules.
   If external access is needed, expose a public wrapper.
-  - *Evidence*: PR #47
   - *Example*:
-    ```python
-    # Before
-    return auth_service._get_mock_auth_info()
-    
-    # After
-    return auth_service.get_mock_auth_info()
+    ```typescript
+    // Before
+    return authService._getMockAuthInfo();
+
+    // After
+    return authService.getMockAuthInfo();
     ```
 
-- **Rule 2.3**: Wrap I/O side effects behind dependency-injected callables
-  (e.g., FastAPI `Depends`) to improve testability and reduce coupling.
-  - *Evidence*: PR #108
+- **Rule 2.3**: Wrap I/O side effects behind injectable dependencies to improve
+  testability and reduce coupling.
   - *Example*:
-    ```python
-    # Before
-    async def submitFeedback(request: Request, feedback: FeedbackRequest):
-    
-    # After
-    async def submitFeedback(
-        request: Request,
-        feedback: FeedbackRequest,
-        feedback_storer: FeedbackStorer = Depends(get_feedback_storer),
-    ):
+    ```typescript
+    // Before
+    async function submitFeedback(feedback: FeedbackRequest) {
+      await database.insert(feedback); // direct coupling
+    }
+
+    // After
+    async function submitFeedback(
+      feedback: FeedbackRequest,
+      feedbackStore: FeedbackStore
+    ) {
+      await feedbackStore.save(feedback);
+    }
     ```
 
 - **Rule 2.4**: Delete dead code and unused features rather than commenting
   them out. Reduce surface area when features are out of scope.
-  - *Evidence*: PRs #56, branch peba/better-chunk-cleanup
 
-- **Rule 2.5**: Promote shared utilities (logging, embeddings, config) into
-  a common package rather than duplicating across services.
-  - *Evidence*: PR #108
+- **Rule 2.5**: Promote shared utilities (logging, config, validation) into
+  a common package rather than duplicating across modules.
 
 ### 3. Type Safety
 
-**Philosophy**: Use the strictest types possible. `dict[str, Any]` is a code
-smell. The type system should prevent runtime errors and make code
-self-documenting.
+**Philosophy**: Use the strictest types possible. `Record<string, any>` is a code
+smell. The type system should prevent runtime errors and make code self-documenting.
 
 **Rules**:
 
-- **Rule 3.1**: Replace `dict[str, Any]` with `TypedDict` or concrete types
+- **Rule 3.1**: Replace `Record<string, any>` with proper interfaces or types
   to make data contracts explicit.
-  - *Evidence*: PRs #31, #47, #71
   - *Example*:
-    ```python
-    # Before
-    params: dict[str, Any] = {"by": by}
-    
-    # After
-    params: AggregateStatsParams = {"by": by}
+    ```typescript
+    // Before
+    const params: Record<string, any> = { by: by };
+
+    // After
+    interface AggregateStatsParams {
+      by: string;
+    }
+    const params: AggregateStatsParams = { by: by };
     ```
 
-- **Rule 3.2**: Annotate container variables with their element types.
+- **Rule 3.2**: Annotate arrays and collections with their element types.
   Unannotated collections hide the contract.
-  - *Evidence*: PR #31
   - *Example*:
-    ```python
-    # Before
-    sub_agents_list = [vcl_agent, docs_agent, stats_agent, waf_agent]
-    
-    # After
-    sub_agents_list: List[BaseAgent] = [vcl_agent, docs_agent, stats_agent, waf_agent]
+    ```typescript
+    // Before
+    const agents = [vclAgent, docsAgent, statsAgent];
+
+    // After
+    const agents: BaseAgent[] = [vclAgent, docsAgent, statsAgent];
     ```
 
-- **Rule 3.3**: Guard `Optional` values before use. Never pass `Optional[str]`
-  into APIs that expect `str` -- check first and return early.
-  - *Evidence*: PR #31
-
-- **Rule 3.4**: Avoid `Optional` when a default value exists. If a parameter
-  always resolves to a concrete type, represent it as such. **Exception**:
-  `None` is correct when it means "this entire section/feature is absent"
-  (e.g., an optional config block), as opposed to "this value was not
-  provided."
-  - *Evidence*: PR #31; backtest PR #137 (legitimate Optional for absent
-    config section)
+- **Rule 3.3**: Guard nullable values before use. Never pass `string | null`
+  into APIs that expect `string` -- check first and return early.
   - *Example*:
-    ```python
-    # Before
-    max_results: Optional[int] = kwargs.get("max_results", 10)
-    
-    # After
-    max_results: int = kwargs.get("max_results", 10)
+    ```typescript
+    // Before
+    function processUser(userId: string | null) {
+      return getUserName(userId); // Type error
+    }
+
+    // After
+    function processUser(userId: string | null) {
+      if (!userId) {
+        throw new Error("User ID is required");
+      }
+      return getUserName(userId);
+    }
     ```
 
-- **Rule 3.5**: Use targeted `# type: ignore` only for untyped third-party
-  libraries. Document why types are ignored. Never use broad type suppression.
-  - *Evidence*: PRs #47, #58
-
-- **Rule 3.6**: Prefer explicit keyword-only parameters over `**kwargs`
-  parsing. Make APIs self-documenting.
-  - *Evidence*: PR #47
+- **Rule 3.4**: Avoid nullable types when a default value exists. If a parameter
+  always resolves to a concrete type, represent it as such. **Exception**: `null`
+  is correct when it means "this entire section/feature is absent" (e.g., an
+  optional config block), not "this value was not provided."
   - *Example*:
-    ```python
-    # Before
-    def search(self, query: str, **kwargs) -> dict[str, Any]:
-    
-    # After
-    def search(
-        self, query: str, *, topic_filter: Optional[str] = None, max_results: int = 5, **kwargs: Any
-    ) -> OkOutput[DiscoveryEngineReturn] | ErrorOutput:
+    ```typescript
+    // Before
+    function search(maxResults: number | undefined = 10) {
+      // maxResults is always number here
+
+    // After
+    function search(maxResults: number = 10) {
+      // Type correctly reflects runtime reality
+    }
     ```
 
-- **Rule 3.7**: Type `ContextVar` values explicitly and annotate Pydantic
-  validator inputs with their expected types.
-  - *Evidence*: PRs #31, #47
+- **Rule 3.5**: Use targeted `@ts-expect-error` only for untyped third-party
+  libraries. Document why types are suppressed. Never use broad `@ts-ignore`.
+  - *Example*:
+    ```typescript
+    // Before
+    // @ts-ignore
+    const result = untypedLib.doThing();
 
-- **Rule 3.8**: Any data coming from outside the system's control must use Pydantic
-  for validation *and* typing. This includes configuration data, data coming from tooling like
-  falco, data coming back from services such as an LLM or a vector search. Any time there
-  is a possibility that real data does not comply with the shape that you think it should
-  have, Pydantic provides both validation and typing.
+    // After
+    // @ts-expect-error - untyped-lib doesn't provide types for doThing
+    const result = untypedLib.doThing() as ResultType;
+    ```
+
+- **Rule 3.6**: Prefer explicit parameters over rest parameter objects. Make
+  APIs self-documenting.
+  - *Example*:
+    ```typescript
+    // Before
+    function search(query: string, options: Record<string, any>) {
+      const topicFilter = options.topicFilter;
+      const maxResults = options.maxResults ?? 5;
+    }
+
+    // After
+    function search(
+      query: string,
+      options: { topicFilter?: string; maxResults?: number } = {}
+    ) {
+      const { topicFilter, maxResults = 5 } = options;
+    }
+    ```
+
+- **Rule 3.7**: Any data from outside the system must use runtime validation (Zod,
+  io-ts, etc.) AND static typing. This includes: config files, API responses,
+  user input, LLM outputs, database queries. Whenever real data might not match
+  expected shape, validate at the boundary.
+
+- **Rule 3.8**: Prefer `unknown` over `any` for truly unknown types. `unknown`
+  requires explicit type checking before use; `any` disables type checking entirely.
+  - *Example*:
+    ```typescript
+    // Before
+    function parseJson(input: string): any {
+      return JSON.parse(input);
+    }
+    const data = parseJson('...');
+    data.anything.works; // No type safety
+
+    // After
+    function parseJson(input: string): unknown {
+      return JSON.parse(input);
+    }
+    const data = parseJson('...');
+    // data.anything.works; // Type error - must validate first
+
+    if (isValidData(data)) {
+      data.validProperty; // Type-safe
+    }
+    ```
 
 ### 4. Configuration
 
 **Philosophy**: Configuration should be centralized, schema-validated, and
-fail-fast. Scattered `os.environ` calls and silent fallback chains are
+fail-fast. Scattered `process.env` calls and silent fallback chains are
 technical debt.
 
 **Rules**:
 
-- **Rule 4.1**: Use strict Pydantic v2 models for configuration with
-  `strict=True` and `extra="forbid"`. Load from per-environment YAML files
-  validated at startup.
-  - *Evidence*: PR #108, branch peba/make-config-sane
+- **Rule 4.1**: Use strict schema validation (Zod) for configuration. Load from
+  per-environment files, validate at startup, and fail fast on errors.
   - *Example*:
-    ```python
-    # Before
-    @dataclass
-    class Config:
-        @classmethod
-        def from_yaml_and_env(cls, config_profile: str = "default") -> Config:
-            project_id = env.get("PROJECT_ID", "")
-    
-    # After
-    class Config(BaseModel):
-        model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
-    
-        @classmethod
-        def from_yaml(cls) -> Config:
-            config_profile = os.environ.get("ENVIRONMENT")
-            config_file = config_dir / f"{config_profile}.yml"
-            if not config_file.exists():
-                log.error(f"Configuration file {config_file} not found. Aborting.")
-                sys.exit(9)
+    ```typescript
+    // Before
+    const config = {
+      projectId: process.env.PROJECT_ID || "",
+      apiKey: process.env.API_KEY // undefined if missing
+    };
+
+    // After
+    import { z } from 'zod';
+
+    const configSchema = z.object({
+      projectId: z.string().min(1),
+      apiKey: z.string().min(1),
+    }).strict();
+
+    const rawConfig = {
+      projectId: process.env.PROJECT_ID,
+      apiKey: process.env.API_KEY,
+    };
+
+    const config = configSchema.parse(rawConfig);
+    // Throws descriptive error if validation fails
     ```
 
-- **Rule 4.2**: Fail fast on missing required config. Raise with an
-  actionable error message rather than silently falling back to alternative
-  env vars.
-  - *Evidence*: PRs #31, #46, #71
+- **Rule 4.2**: Fail fast on missing required config. Throw with an actionable
+  error message rather than silently falling back to alternative env vars.
 
 - **Rule 4.3**: Use a single config source of truth with consistent naming
-  (`config.section.snake_case`). Do not scatter `os.environ.get()` calls
-  across modules.
-  - *Evidence*: PR #108
+  (`config.section.camelCase`). Do not scatter `process.env` calls across modules.
   - *Example*:
-    ```python
-    # Before
-    from fastly_assist_ai_agents.config.settings import settings
-    bucket_name = settings.instrumentation.GCS_BUCKET_NAME
-    
-    # After
-    from fastly_assist_ai_agents.common.config import config
-    bucket_name = config.instrumentation.gcs_bucket_name
+    ```typescript
+    // Before
+    const bucketName = process.env.GCS_BUCKET_NAME;
+    const region = process.env.GCS_REGION;
+
+    // After
+    import { config } from './config';
+    const bucketName = config.gcs.bucketName;
+    const region = config.gcs.region;
     ```
 
 - **Rule 4.4**: Do not write defensive code for pathological configuration
   scenarios. Trust validated config; guard at the boundary, not everywhere.
-  - *Evidence*: PRs #71, #85
 
 ### 5. Naming
 
@@ -286,28 +315,25 @@ If a function needs a comment, rename the function.
 **Rules**:
 
 - **Rule 5.1**: Function names should describe what they do, making comments
-  redundant. Prefer `extract_user_info_from_go_app_headers(request)` over
-  `get_user(request)` with a comment explaining the source.
-  - *Evidence*: PR #71
+  redundant. Prefer `extractUserInfoFromHeaders(request)` over `getUser(request)`
+  with a comment explaining the source.
 
-- **Rule 5.2**: Do not shadow imported names with local wrappers. Keep
-  imported names and local wrappers distinct to prevent confusion.
-  - *Evidence*: branch peba/PXENG-9158
+- **Rule 5.2**: Do not shadow imported names with local wrappers. Keep imported
+  names and local wrappers distinct to prevent confusion.
   - *Example*:
-    ```python
-    # Before
-    from agent import process_query as route_and_process_query
-    async def process_query(query: str, ...) -> dict[str, Any]:
-    
-    # After
-    from agent import process_query
-    async def format_process_query(query: str, ...) -> dict[str, Any]:
+    ```typescript
+    // Before
+    import { processQuery as routeAndProcessQuery } from './agent';
+    async function processQuery(query: string) { ... }
+
+    // After
+    import { processQuery } from './agent';
+    async function formatProcessQuery(query: string) { ... }
     ```
 
-- **Rule 5.3**: Expand abbreviations in variable names when their meaning
-  is not immediately obvious. `commit_timestamp` over `commit_ts`;
-  `targeted_env` only if the valid values are documented.
-  - *Evidence*: PR #195
+- **Rule 5.3**: Expand abbreviations in variable names when their meaning is not
+  immediately obvious. `commitTimestamp` over `commitTs`; abbreviations are only
+  acceptable when universally understood in context (e.g., `userId`, `httpRequest`).
 
 ### 6. Error Handling
 
@@ -316,78 +342,87 @@ Every error path should be observable.
 
 **Rules**:
 
-- **Rule 6.1**: Never use `assert` in production code -- it compiles out with
-  Python's `-O` flag. Use explicit `if` checks with `raise`.
-  - *Evidence*: PR #46
+- **Rule 6.1**: Validate config and required identifiers at initialization,
+  not at call time. Fail during startup, not at runtime.
+
+- **Rule 6.2**: Silent failures must be observable. If you swallow an exception,
+  add structured logging or metrics.
   - *Example*:
-    ```python
-    # Before
-    assert session_id is not None, "Session ID should be set"
-    
-    # After
-    if session_id is None:
-        raise ValueError("Session ID should be set by this point")
+    ```typescript
+    // Before
+    try {
+      await captureMetric(data);
+    } catch {}
+
+    // After
+    try {
+      await captureMetric(data);
+    } catch (error) {
+      logger.warn('Failed to capture metric', { error, data });
+      metrics.increment('metric_capture_failure');
+    }
     ```
 
-- **Rule 6.2**: Validate backend config and required identifiers at
-  initialization, not at call time. Fail during startup, not at runtime.
-  - *Evidence*: PR #31
-
-- **Rule 6.3**: Silent failures must be observable. If you swallow an
-  exception, add a Prometheus error counter or structured log warning.
-  - *Evidence*: PR #121 ("Otherwise we could be silently failing to capture
-    this data and never know it")
-
-- **Rule 6.4**: Validate external API payloads before indexing into them.
-  Treat third-party response shapes as untrusted.
-  - *Evidence*: PR #47
-
-- **Rule 6.5**: Default values for authentication and authorization fields
-  must be restrictive (deny-by-default). Use `None` or an explicit
-  `"unauthenticated"` marker, never a permissive role like `"user"`.
-  - *Evidence*: PR #71 (psbanka questioned `"user"` as fallback role)
+- **Rule 6.3**: Validate external API payloads before accessing properties.
+  Treat third-party response shapes as untrusted. Use runtime validation (Zod).
   - *Example*:
-    ```python
-    # Before
-    role: str = headers.get("X-User-Role", "user")
-    
-    # After
-    role: str | None = headers.get("X-User-Role")
-    if role is None:
-        raise AuthenticationError("Missing role header")
+    ```typescript
+    // Before
+    const data = await externalAPI.fetch();
+    return data.user.id; // Can throw if shape is unexpected
+
+    // After
+    const responseSchema = z.object({
+      user: z.object({ id: z.string() })
+    });
+    const data = responseSchema.parse(await externalAPI.fetch());
+    return data.user.id; // Type-safe and runtime-safe
+    ```
+
+- **Rule 6.4**: Default values for auth/authorization must be restrictive
+  (deny-by-default). Use `null` or explicit `"unauthenticated"` marker, never
+  a permissive role like `"user"`.
+  - *Example*:
+    ```typescript
+    // Before
+    const role = headers.get('x-user-role') ?? 'user';
+
+    // After
+    const role = headers.get('x-user-role');
+    if (!role) {
+      throw new AuthenticationError('Missing role header');
+    }
     ```
 
 ### 7. Testing
 
-**Philosophy**: Tests should validate real behavior and run in CI. Stale
-tests are worse than no tests.
+**Philosophy**: Tests should validate real behavior and run in CI. Stale tests
+are worse than no tests. Use Vitest as the test framework.
 
 **Rules**:
 
-- **Rule 7.1**: Classify tests accurately. If you mock external calls,
-  it is a unit test, not an integration test.
-  - *Evidence*: PRs #46, #119
+- **Rule 7.1**: Classify tests accurately. If you mock external calls, it's a
+  unit test, not an integration test.
 
-- **Rule 7.2**: Guard `Optional` values in tests with `self.fail()` before
-  dereferencing to satisfy type checkers and provide clear failure messages.
-  - *Evidence*: PR #29
+- **Rule 7.2**: Guard nullable values in tests before dereferencing. Use explicit
+  assertions that fail with clear messages.
   - *Example*:
-    ```python
-    # Before
-    retrieved = await self.service.get_session(session_id)
-    self.assertIsNotNone(retrieved)
-    self.assertEqual(retrieved.state.get("test"), "value")
-    
-    # After
-    retrieved = await self.service.get_session(session_id)
-    if retrieved is None:
-        self.fail("Session should still exist")
-    self.assertEqual(retrieved.state.get("test"), "value")
+    ```typescript
+    // Before
+    const session = await service.getSession(sessionId);
+    expect(session).toBeDefined();
+    expect(session.state.test).toBe('value'); // Type error if session nullable
+
+    // After
+    const session = await service.getSession(sessionId);
+    if (!session) {
+      throw new Error('Session should exist');
+    }
+    expect(session.state.test).toBe('value'); // Type-safe
     ```
 
-- **Rule 7.3**: Validate or remove stale tests. If tests are not running
-  in CI, either fix them or delete them -- they provide false confidence.
-  - *Evidence*: PR #108
+- **Rule 7.3**: Validate or remove stale tests. If tests are not running in CI,
+  either fix them or delete them -- they provide false confidence.
 
 ### 8. Formatting & Linting
 
@@ -396,81 +431,74 @@ violations as build-breaking defects.
 
 **Rules**:
 
-- **Rule 8.1**: Use ruff for formatting and linting. Keep imports
-  deterministic: stdlib first, then third-party, then local.
-  - *Evidence*: PRs #28, #29
+- **Rule 8.1**: Use Biome for formatting and linting. Keep imports organized:
+  external packages first, then local modules.
 
-- **Rule 8.2**: Do not use f-strings without interpolation. Use plain
-  string literals when there is nothing to format.
-  - *Evidence*: PR #28
+- **Rule 8.2**: Do not use template literals without interpolation. Use plain
+  string literals when there's nothing to format.
   - *Example*:
-    ```python
-    # Before
-    print(f"Successfully obtained identity token")
-    
-    # After
-    print("Successfully obtained identity token")
+    ```typescript
+    // Before
+    console.log(`Successfully obtained identity token`);
+
+    // After
+    console.log('Successfully obtained identity token');
     ```
 
-- **Rule 8.3**: Do not bind exception variables you do not use. Keep
-  except clauses minimal.
-  - *Evidence*: PR #28
+- **Rule 8.3**: Do not bind error variables you don't use. Keep catch blocks minimal.
   - *Example*:
-    ```python
-    # Before
-    except Exception as e:
-        await self._cleanup()
-        raise
-    
-    # After
-    except Exception:
-        await self._cleanup()
-        raise
+    ```typescript
+    // Before
+    try {
+      await operation();
+    } catch (error) {
+      await cleanup();
+      throw error;
+    }
+
+    // After
+    try {
+      await operation();
+    } catch {
+      await cleanup();
+      throw;
+    }
     ```
 
-- **Rule 8.4**: Prefer modern Python idioms. Use `from __future__ import
-  annotations` instead of `TYPE_CHECKING` blocks for forward references.
-  Prefer `getattr(obj, attr, default)` over `hasattr`/`getattr` chains.
-  - *Evidence*: PR #121
+- **Rule 8.4**: Prefer modern TypeScript patterns. Use optional chaining (`?.`)
+  and nullish coalescing (`??`) over explicit checks when appropriate.
   - *Example*:
-    ```python
-    # Before
-    from __future__ import annotations
-    from typing import TYPE_CHECKING
-    if TYPE_CHECKING:
-        from mymodule import MyType
-    
-    # After
-    from __future__ import annotations
-    from mymodule import MyType
-    
-    # Before
-    model = getattr(llm_request, "model") if hasattr(llm_request, "model") else "unknown"
-    
-    # After
-    model = getattr(llm_request, "model", "unknown")
+    ```typescript
+    // Before
+    const model = request.model !== undefined ? request.model : 'unknown';
+
+    // After
+    const model = request.model ?? 'unknown';
+
+    // Before
+    const name = user && user.profile && user.profile.name;
+
+    // After
+    const name = user?.profile?.name;
     ```
 
 ### 9. Git Workflow & PRs
 
-**Philosophy**: PRs are reviewable units of work. Each PR should do one thing
-well. Resolve review feedback before merging.
+**Philosophy**: PRs are reviewable units of work. Each PR should do one thing well.
+Resolve review feedback before merging.
 
 **Rules**:
 
-- **Rule 9.1**: PRs should match their stated purpose. Unexpected or
-  unrelated changes should go in separate PRs.
-  - *Evidence*: PRs #56, #119
+- **Rule 9.1**: PRs should match their stated purpose. Unexpected or unrelated
+  changes should go in separate PRs.
 
-- **Rule 9.2**: Resolve all review comments before merging. Do not merge
-  with open threads and fix later -- knowledge gets lost.
-  - *Evidence*: PR #46
+- **Rule 9.2**: Resolve all review comments before merging. Do not merge with
+  open threads and fix later -- knowledge gets lost.
 
-- **Rule 9.3**: Do not keep commented-out code or `|| echo` error-swallowing
-  patterns in CI scripts. If a step can fail, it should fail loudly.
-  - *Evidence*: PR #195
+- **Rule 9.3**: Do not keep commented-out code in production. If a step can fail,
+  it should fail loudly.
 
-  ### 10. Functions
+### 10. Functions
 
 **Philosophy**: Functions must be intuitively understandable, easily typeable, and easily testable. They must expose clean public APIs with full and complete typing that are easy to understand without opening the module they are exported from.
 
@@ -545,9 +573,9 @@ incorrectly composed and must be split.
   - make "advanced" behaviors discoverable without adding more parameters
 
   Type choice:
-  - Use a **dataclass / TypedDict / Protocol** for *internal-only* options.
-  - Use **Pydantic** when the options cross a boundary (tool entrypoint, HTTP,
-    CLI, config, DB/LLM/tool outputs) or when you need coercion + validation.
+  - Use a **type / interface** for *internal-only* options.
+  - Use **Zod schema** when the options cross a boundary (API endpoint, CLI,
+    config, external data) or when you need runtime validation.
 
   Rationale:
   Long parameter lists turn functions into mini-languages. They are hard to call
@@ -635,28 +663,29 @@ incorrectly composed and must be split.
   - If a tool function contains `if/elif` branching based on request parameters,
     it is likely violating this rule.
 
-- **Rule 10.6**: Functions must return typed domain objects, not ad-hoc dictionaries.
+- **Rule 10.6**: Functions must return typed domain objects, not ad-hoc objects.
 
   Any public function or service-layer function MUST return a typed model
-  (dataclass, Pydantic model, Protocol, or NamedTuple). Raw `dict` responses
-  are not allowed unless they are immediately converted into a typed object.
+  (interface, type, class, or Zod-validated object). Raw `Record<string, any>`
+  responses are not allowed unless immediately converted to a typed object.
 
   Rationale:
   AI-generated code frequently builds responses incrementally using mutable
-  dictionaries. This makes return shapes implicit, hard to evolve, and difficult
-  to type-check. Typed return models make contracts explicit and allow static
+  objects. This makes return shapes implicit, hard to evolve, and difficult to
+  type-check. Typed return models make contracts explicit and allow static
   analysis to enforce correctness.
 
   Allowed:
-  - `return SupportTicketsResponse(...)`
-  - `return ResultModel.from_rows(rows)`
+  - `return new SupportTicketsResponse(...)`
+  - `return ResultModel.fromRows(rows)`
+  - `return { status: 'success', data: tickets } satisfies ApiResponse`
 
   Not allowed:
-  - building a `result: dict[str, Any]` across many branches
-  - conditionally adding keys that are not part of a defined type
+  - building a `result: Record<string, any>` across many branches
+  - conditionally adding properties that aren't part of a defined type
 
   Enforcement heuristics:
-  - If a function constructs `dict[str, Any]` over multiple lines, require
+  - If a function constructs `Record<string, any>` over multiple lines, require
     a typed response model.
-  - If callers must inspect keys dynamically (`if "artifact" in result:`),
+  - If callers must check properties dynamically (`if ('artifact' in result)`),
     the return type is likely insufficiently structured.
