@@ -606,6 +606,25 @@ are worse than no tests. Use Vitest as the test framework.
   integration test workflow documented in `conductor/backend/INTEGRATION_TESTS.md`.
   Catching regressions before commit is mandatory.
 
+- **Rule 7.5**: Track known test failures explicitly. Before starting new work, check
+  `KNOWN_TEST_FAILURES.md` -- it should be EMPTY. If test failures exist:
+  - Fix them immediately, OR
+  - Document in `KNOWN_TEST_FAILURES.md` with root cause, fix required, priority, and owner
+  - **Goal**: Zero known failures before marking a feature complete
+  - Document format:
+    ```markdown
+    ## Failure Name (N tests)
+    **File:** path/to/test.ts
+    **Status:** Pre-existing | New | Investigating
+    **Root Cause:** Specific technical explanation
+    **Fix Required:** Concrete, actionable steps
+    **Priority:** Blocker | High | Medium | Low
+    **Owner:** Name or Unassigned
+    **Created:** YYYY-MM-DD
+    ```
+  - When fixed, move to "Recently Resolved" section, then archive after 30 days
+  - This prevents "this was already broken" confusion and ensures technical debt is visible
+
 ### 8. Formatting & Linting
 
 **Philosophy**: Let tools enforce formatting. Treat unused imports and linting

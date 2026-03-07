@@ -75,6 +75,135 @@ User selects provider during configuration interview.
 
 ---
 
+## Interactive Config Editor
+
+**Status:** Phase 1 enhancement (after complex types)
+**Priority:** Nice to have (UX improvement)
+
+### Problem
+Editing complex JSON structures via CLI is tedious for large configurations. Users must:
+1. Create a JSON file manually
+2. Validate JSON syntax themselves
+3. Run `conductor plugin config set <id> <key> @file.json`
+4. If there's an error, edit the file and repeat
+
+This workflow is functional but not optimal for iterative editing.
+
+### Solution
+
+Add an interactive edit mode similar to `kubectl edit`:
+
+```bash
+conductor plugin config edit dns-external zone_records
+# Opens $EDITOR with current JSON
+# Validates on save
+# Shows diff before applying
+# Prompts for confirmation
+```
+
+### User Experience
+
+```bash
+$ conductor plugin config edit dns-external zone_records
+
+# Opens editor (e.g., vim, nano, vscode) with:
+# [
+#   {"name": "www", "type": "A", "value": "203.0.113.10"},
+#   {"name": "mail", "type": "A", "value": "192.0.2.20"}
+# ]
+
+# User edits, saves, and quits editor
+
+✓ JSON is valid
+✓ Schema validation passed
+
+Changes to apply:
+  + Added: zone_records[2] = {"name": "@", "type": "MX", ...}
+  ~ Modified: zone_records[0].value: "203.0.113.10" → "71.36.99.100"
+
+Apply changes? [y/N]: y
+
+✓ Configuration updated
+```
+
+### Implementation Details
+
+1. **Detect editor:**
+   ```typescript
+   const editor = process.env.VISUAL || process.env.EDITOR || 'vi';
+   ```
+
+2. **Create temp file with current value:**
+   ```typescript
+   const tempFile = `/tmp/conductor-edit-${pluginId}-${key}-${Date.now()}.json`;
+   const currentValue = await getPluginConfig(pluginId, key);
+   await writeFile(tempFile, JSON.stringify(currentValue, null, 2));
+   ```
+
+3. **Open editor and wait:**
+   ```typescript
+   const child = spawn(editor, [tempFile], { stdio: 'inherit' });
+   await new Promise((resolve) => child.on('exit', resolve));
+   ```
+
+4. **Validate and show diff:**
+   ```typescript
+   const newContent = await readFile(tempFile, 'utf-8');
+   const newValue = JSON.parse(newContent);  // Validate JSON
+   await validateAgainstSchema(pluginId, key, newValue);  // Schema validation
+
+   const diff = generateDiff(currentValue, newValue);
+   console.log(diff);
+   ```
+
+5. **Prompt for confirmation:**
+   ```typescript
+   const confirmed = await prompt('Apply changes? [y/N]: ');
+   if (confirmed === 'y') {
+     await setPluginConfig(pluginId, key, newValue);
+   }
+   ```
+
+### Benefits
+- **Natural workflow** - Developers are used to editor-based config
+- **Syntax highlighting** - User's editor provides JSON highlighting
+- **Multi-line editing** - Easy to add/remove multiple records
+- **Immediate feedback** - Validation happens before applying
+- **Safer** - Shows diff and prompts for confirmation
+
+### Challenges
+- **Cross-platform** - Must work on Linux, macOS, Windows
+- **Headless environments** - Needs fallback for systems without GUI editor
+- **Temp file cleanup** - Must clean up temp files on error/interrupt
+- **Concurrent edits** - Lock mechanism to prevent simultaneous edits
+
+### Alternative: Web-Based Editor
+
+For users without terminal editor preference:
+
+```bash
+conductor plugin config edit-web dns-external zone_records
+# Opens http://localhost:8080/edit/dns-external/zone_records in browser
+# Monaco editor (VSCode editor) with JSON syntax highlighting
+# Real-time validation
+# Save button applies changes
+```
+
+This provides an even better UX but requires more implementation effort.
+
+### Priority Rationale
+
+This is a **nice-to-have** enhancement, not critical for Phase 0:
+- File-based input (`@file`) is sufficient for initial implementation
+- Most users will create zone record files once and rarely edit
+- Can be added later without breaking changes
+- Focus should be on core functionality first
+
+### Related Documents
+- [TECHNICAL_DESIGN_COMPLEX_VARIABLES.md](./TECHNICAL_DESIGN_COMPLEX_VARIABLES.md) - CLI syntax design
+
+---
+
 ## Other Future Ideas
 
 ### Plugin Marketplace

@@ -43,6 +43,7 @@ describe('CLI Integration', () => {
         plugin_id TEXT NOT NULL,
         key TEXT NOT NULL,
         value TEXT NOT NULL,
+        value_json TEXT,
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
         FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
@@ -261,7 +262,7 @@ description: Test plugin for CLI
       ]);
 
       expect(result.success).toBe(true);
-      expect(result.message).toContain('Set config for test-plugin: hostname = myhost');
+      expect(result.message).toContain('Set config for test-plugin: hostname');
 
       // Verify in database
       const db = getDb();
@@ -293,7 +294,7 @@ description: Test plugin for CLI
       ]);
 
       expect(result.success).toBe(true);
-      expect(result.message).toContain('Updated config for test-plugin');
+      expect(result.message).toContain('Set config for test-plugin: hostname');
 
       // Verify update
       const config = db

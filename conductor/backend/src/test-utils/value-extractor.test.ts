@@ -92,28 +92,20 @@ resource "proxmox_lxc" "homebridge" {
 
   describe('extractAnsibleValues', () => {
     test('should extract all ansible values correctly', async () => {
-      const ansibleContent = `
----
-- name: Configure DNS
-  ansible.builtin.copy:
-    content: |
-      [Resolve]
-      DNS=192.168.0.1
-      FallbackDNS=8.8.8.8 1.1.1.1
-    dest: /etc/systemd/resolved.conf.d/dns.conf
+      // Create proper inventory structure
+      await mkdir(`${TEST_DIR}/ansible/inventory/group_vars`, { recursive: true });
 
-- name: Add route
-  ansible.builtin.copy:
-    content: |
-      [Route]
-      Gateway=192.168.0.254
-    dest: /etc/systemd/network/10-eth0-route.network
+      // Create group_vars/all.yml with system config (not a playbook)
+      const groupVarsContent = `---
+# System-wide variables available to all hosts
+dns_primary: 192.168.0.1
+dns_fallback: 8.8.8.8 1.1.1.1
+routing_internal_gateway: 192.168.0.254
 `;
 
-      const ansiblePath = `${TEST_DIR}/main.yml`;
-      await writeFile(ansiblePath, ansibleContent);
+      await writeFile(`${TEST_DIR}/ansible/inventory/group_vars/all.yml`, groupVarsContent);
 
-      const values = await extractAnsibleValues(ansiblePath);
+      const values = await extractAnsibleValues(`${TEST_DIR}/ansible`);
 
       expect(values.dns_primary).toBe('192.168.0.1');
       expect(values.dns_fallback).toBe('8.8.8.8 1.1.1.1');
@@ -125,7 +117,7 @@ resource "proxmox_lxc" "homebridge" {
     test('should pass when all values match', async () => {
       // Setup test files
       await mkdir(`${TEST_DIR}/terraform`, { recursive: true });
-      await mkdir(`${TEST_DIR}/ansible/roles/homebridge/tasks`, { recursive: true });
+      await mkdir(`${TEST_DIR}/ansible/inventory/group_vars`, { recursive: true });
 
       const terraformContent = `
 resource "proxmox_lxc" "homebridge" {
@@ -147,20 +139,15 @@ resource "proxmox_lxc" "homebridge" {
 }
 `;
 
-      const ansibleContent = `
----
-- name: Configure DNS
-  content: |
-    DNS=192.168.0.1
-    FallbackDNS=8.8.8.8 1.1.1.1
-
-- name: Add route
-  content: |
-    Gateway=192.168.0.254
+      const groupVarsContent = `---
+# System-wide variables available to all hosts
+dns_primary: 192.168.0.1
+dns_fallback: 8.8.8.8 1.1.1.1
+routing_internal_gateway: 192.168.0.254
 `;
 
       await writeFile(`${TEST_DIR}/terraform/main.tf`, terraformContent);
-      await writeFile(`${TEST_DIR}/ansible/roles/homebridge/tasks/main.yml`, ansibleContent);
+      await writeFile(`${TEST_DIR}/ansible/inventory/group_vars/all.yml`, groupVarsContent);
 
       const expectedValues = {
         terraform: {
@@ -190,7 +177,7 @@ resource "proxmox_lxc" "homebridge" {
     test('should detect mismatches when values differ', async () => {
       // Setup test files with wrong values
       await mkdir(`${TEST_DIR}/terraform`, { recursive: true });
-      await mkdir(`${TEST_DIR}/ansible/roles/homebridge/tasks`, { recursive: true });
+      await mkdir(`${TEST_DIR}/ansible/inventory/group_vars`, { recursive: true });
 
       const terraformContent = `
 resource "proxmox_lxc" "homebridge" {
@@ -200,15 +187,13 @@ resource "proxmox_lxc" "homebridge" {
 }
 `;
 
-      const ansibleContent = `
----
-- name: Configure DNS
-  content: |
-    DNS=1.1.1.1
+      const groupVarsContent = `---
+# System-wide variables with wrong values
+dns_primary: 1.1.1.1
 `;
 
       await writeFile(`${TEST_DIR}/terraform/main.tf`, terraformContent);
-      await writeFile(`${TEST_DIR}/ansible/roles/homebridge/tasks/main.yml`, ansibleContent);
+      await writeFile(`${TEST_DIR}/ansible/inventory/group_vars/all.yml`, groupVarsContent);
 
       const expectedValues = {
         terraform: {

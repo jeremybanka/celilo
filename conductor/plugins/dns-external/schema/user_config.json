@@ -7,7 +7,8 @@
     "vps_ip",
     "vps_hostname",
     "primary_domain",
-    "home_gateway_ip"
+    "home_gateway_ip",
+    "zone_records"
   ],
   "properties": {
     "vps_ip": {
@@ -66,6 +67,50 @@
       "title": "Home Networks",
       "description": "Comma-separated list of home network CIDRs accessible via tunnel",
       "default": "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"
+    },
+    "zone_records": {
+      "type": "array",
+      "title": "DNS Zone Records",
+      "description": "Array of DNS records for the primary zone",
+      "items": {
+        "type": "object",
+        "required": ["name", "type", "value"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Record Name",
+            "description": "Record name (use @ for zone apex)",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "title": "Record Type",
+            "description": "DNS record type",
+            "enum": ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "SRV", "CAA"]
+          },
+          "value": {
+            "type": "string",
+            "title": "Record Value",
+            "description": "Record value (IP, hostname, text, etc.)",
+            "minLength": 1
+          },
+          "ttl": {
+            "type": "integer",
+            "title": "TTL",
+            "description": "Time to live in seconds",
+            "default": 300,
+            "minimum": 60,
+            "maximum": 86400
+          },
+          "priority": {
+            "type": "integer",
+            "title": "Priority",
+            "description": "Priority (for MX and SRV records)",
+            "minimum": 0,
+            "maximum": 65535
+          }
+        }
+      }
     }
   }
 }

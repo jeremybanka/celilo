@@ -43,11 +43,9 @@ The VPS acts as the public-facing DNS server while maintaining a secure tunnel t
 
 ## Phase 0 Limitations
 
-This Phase 0 implementation focuses on validating the plugin lifecycle and template generation system. The following limitations exist:
+This Phase 0 implementation focuses on validating the plugin lifecycle and template generation system. The following limitation exists:
 
 - **Manual VPS provisioning** - VPS must exist before plugin installation (automated provisioning in future)
-- **Manual zone record management** - DNS zone records are included as commented samples in the generated zone file. Users must edit `/var/lib/knot/zones/<domain>.zone` directly after deployment. Future phases will support dynamic zone record management via Conductor API.
-- **No array variables** - Conductor's variable resolution system currently supports only primitive types (strings, numbers, booleans). Complex data structures like zone record arrays will be supported in a future phase.
 
 ## Configuration
 
@@ -59,6 +57,7 @@ Required during installation:
 - **vps_hostname** - Hostname for SSH (e.g., `dns-ext.example.com`)
 - **primary_domain** - DNS zone to serve (e.g., `example.com`)
 - **home_gateway_ip** - Home firewall IP for WireGuard peer
+- **zone_records** - DNS zone records (array of objects, see below)
 
 Optional (with defaults):
 
@@ -67,6 +66,79 @@ Optional (with defaults):
 - **vps_tunnel_ip** - VPS side tunnel IP (default: `10.255.254.2/30`)
 - **tunnel_listen_port** - WireGuard port (default: `51821`)
 - **home_networks** - CIDRs accessible via tunnel (default: `10.0.10.0/24,10.0.20.0/24,10.0.30.0/24`)
+
+### DNS Zone Records
+
+The **zone_records** configuration defines all DNS records for your domain. Each record has:
+
+- **name** (string, required) - Record name (e.g., "www", "@", "mail")
+- **type** (enum, required) - Record type: `A`, `AAAA`, `CNAME`, `MX`, `TXT`, `NS`, `SRV`, `CAA`
+- **value** (string, required) - Record value (IP address, hostname, etc.)
+- **ttl** (integer, optional) - Time to live in seconds (default: 300)
+- **priority** (integer, optional) - Priority for MX/SRV records
+
+**Configuration via CLI:**
+
+Create a zone records file:
+
+```bash
+cat > zone-records.json <<EOF
+[
+  {
+    "name": "www",
+    "type": "A",
+    "value": "203.0.113.10",
+    "ttl": 300
+  },
+  {
+    "name": "mail",
+    "type": "A",
+    "value": "192.0.2.20",
+    "ttl": 300
+  },
+  {
+    "name": "@",
+    "type": "MX",
+    "value": "mail.example.com",
+    "priority": 10,
+    "ttl": 300
+  },
+  {
+    "name": "_acme-challenge",
+    "type": "TXT",
+    "value": "placeholder-for-letsencrypt",
+    "ttl": 60
+  }
+]
+EOF
+```
+
+Configure the plugin:
+
+```bash
+conductor plugin config set dns-external zone_records '@zone-records.json'
+```
+
+**Inline JSON also supported:**
+
+```bash
+conductor plugin config set dns-external zone_records '[{"name":"api","type":"A","value":"10.0.0.1"}]'
+```
+
+**Validation:**
+
+JSON Schema validation automatically checks:
+- Required fields (name, type, value)
+- Valid record types
+- Type correctness (ttl must be integer)
+- Priority field only for MX/SRV records
+
+Invalid configurations are rejected with clear error messages:
+
+```bash
+$ conductor plugin config set dns-external zone_records '@invalid-records.json'
+Error: Validation error: /0 must have required property 'type'
+```
 
 ### Secrets
 

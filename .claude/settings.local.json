@@ -126,7 +126,9 @@
       "Bash(jq:*)",
       "Bash(conductor system:*)",
       "Bash(ANSIBLE_VAULT_PASSWORD_FILE=/tmp/vault-password.txt ansible-lint:*)",
-      "Bash(git reset:*)"
+      "Bash(git reset:*)",
+      "Bash(CONDUCTOR_DB_PATH=/Users/operator/hobby/infra/conductor/backend/data/conductor.db bun run:*)",
+      "Bash(conductor plugin:*)"
     ]
   }
 }

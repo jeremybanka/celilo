@@ -287,6 +287,148 @@ Custom capabilities:
 - Are useful for plugin-specific integrations
 - Should be avoided when a standard capability exists
 
+### Configuration Validation
+
+Conductor uses two validation libraries for different purposes:
+
+**Ajv (JSON Schema)** - Plugin Configuration
+- **Location**: `schema/user_config.json` and `schema/secrets.json` in plugin directories
+- **Purpose**: Validates user input against plugin schemas during configuration
+- **Why**: Plugin authors write JSON, not TypeScript. JSON Schema is portable, tool-friendly, and industry standard
+- **Usage**: Automatic validation when setting plugin configuration values
+
+**Zod (TypeScript)** - Application Code
+- **Location**: TypeScript source files (`src/config/env.ts`, tRPC endpoints, internal services)
+- **Purpose**: Type-safe environment variables, internal API validation, and runtime type checking
+- **Why**: Compile-time + runtime type safety, automatic TypeScript type inference, single source of truth for types and validation
+- **Usage**: Environment variable validation, tRPC request/response validation, internal data validation
+
+**Example - Ajv for Plugin Configuration:**
+```json
+// conductor/plugins/dns-external/schema/user_config.json
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "zone_records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "type", "value"],
+        "properties": {
+          "name": {"type": "string"},
+          "type": {"enum": ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "SRV", "CAA"]},
+          "value": {"type": "string"},
+          "ttl": {"type": "integer", "default": 300},
+          "priority": {"type": "integer"}
+        }
+      }
+    }
+  }
+}
+```
+
+**Example - Zod for Application Code:**
+```typescript
+// src/config/env.ts
+import { z } from 'zod';
+
+const envSchema = z.object({
+  CONDUCTOR_DB_PATH: z.string().default('./conductor.db'),
+  CONDUCTOR_MASTER_KEY_PATH: z.string().default('./master.key'),
+  CONDUCTOR_DATA_DIR: z.string().default('./data'),
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  PORT: z.string().regex(/^\d+$/).transform(Number).default('3000'),
+});
+
+export const env = envSchema.parse(process.env);
+export type Env = z.infer<typeof envSchema>;
+```
+
+**Benefits of Dual Strategy:**
+- Plugin authors don't need TypeScript knowledge
+- Application code has compile-time type safety
+- JSON Schema serves as documentation for plugin configuration
+- Zod provides type inference for internal APIs
+- Clear separation: external validation (Ajv) vs internal validation (Zod)
+
+### Manifest Schema References
+
+For complex variable types (arrays, objects), the manifest uses schema references to avoid duplication:
+
+**Example - dns-external Plugin:**
+```yaml
+# manifest.yml
+variables:
+  declares:
+    - name: vps_ip
+      type: string
+      required: true
+      description: VPS IP address
+      schema: vps_ip  # References schema/user_config.json properties.vps_ip
+
+    - name: zone_records
+      type: array
+      required: true
+      description: DNS zone records for primary domain
+      schema: zone_records  # References schema/user_config.json properties.zone_records
+
+    - name: primary_domain
+      type: string
+      required: true
+      description: Primary domain name
+      schema: primary_domain  # References schema/user_config.json properties.primary_domain
+```
+
+**Corresponding JSON Schema:**
+```json
+// schema/user_config.json
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["vps_ip", "zone_records", "primary_domain"],
+  "properties": {
+    "vps_ip": {
+      "type": "string",
+      "format": "ipv4"
+    },
+    "zone_records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "type", "value"],
+        "properties": {
+          "name": {"type": "string"},
+          "type": {"enum": ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "SRV", "CAA"]},
+          "value": {"type": "string"},
+          "ttl": {"type": "integer", "minimum": 60, "default": 300},
+          "priority": {"type": "integer"}
+        }
+      }
+    },
+    "primary_domain": {
+      "type": "string",
+      "format": "hostname"
+    }
+  }
+}
+```
+
+**Benefits:**
+- **Single source of truth**: JSON Schema defines structure, manifest declares what variables exist
+- **No duplication**: Manifest doesn't repeat type definitions from schema
+- **Clear separation**: Manifest handles metadata (name, description, source), schema handles structure and validation
+- **Enables tooling**: Can auto-generate documentation, validate manifest references, provide IDE hints
+- **Backwards compatible**: `schema:` key is optional, simple primitives don't need complex schemas
+
+**Validation:**
+Future enhancement - lint command to verify manifest `schema:` references point to existing properties:
+```bash
+conductor plugin lint conductor/plugins/dns-external
+✓ manifest.yml valid
+✓ All schema references exist
+⚠ Warning: zone_records has schema reference but no description
+```
+
 ## 2. System Architecture Overview
 
 ### Management Server Components

@@ -194,6 +194,9 @@ describe('Database integration', () => {
   let db: ReturnType<typeof createDbClient>;
 
   beforeEach(() => {
+    // Set environment variable for test database
+    process.env.CONDUCTOR_DB_PATH = TEST_DB_PATH;
+
     db = createDbClient({ path: TEST_DB_PATH });
 
     // Create tables
@@ -218,6 +221,7 @@ describe('Database integration', () => {
         plugin_id TEXT NOT NULL,
         key TEXT NOT NULL,
         value TEXT NOT NULL,
+        value_json TEXT,
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
         FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
@@ -238,6 +242,8 @@ describe('Database integration', () => {
 
   afterEach(async () => {
     db.$client.close();
+    // Clean up environment variable
+    delete process.env.CONDUCTOR_DB_PATH;
     if (existsSync(TEST_DB_PATH)) {
       await rm(TEST_DB_PATH);
     }
@@ -257,12 +263,12 @@ describe('Database integration', () => {
         `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
       );
 
-      // Insert plugin config
+      // Insert plugin config with proper schema
       db.insert(pluginConfigs).values([
-        { pluginId: 'homebridge', key: 'vmid', value: '2110' },
-        { pluginId: 'homebridge', key: 'hostname', value: 'iot' },
-        { pluginId: 'homebridge', key: 'container_ip', value: '192.168.0.110/24' },
-        { pluginId: 'homebridge', key: 'cores', value: '1' },
+        { pluginId: 'homebridge', key: 'vmid', value: '2110', valueJson: null },
+        { pluginId: 'homebridge', key: 'hostname', value: 'iot', valueJson: null },
+        { pluginId: 'homebridge', key: 'container_ip', value: '192.168.0.110/24', valueJson: null },
+        { pluginId: 'homebridge', key: 'cores', value: '1', valueJson: null },
       ]).run();
 
       const vars = buildHostVars('homebridge', db.$client);
@@ -279,8 +285,8 @@ describe('Database integration', () => {
       );
 
       db.insert(pluginConfigs).values([
-        { pluginId: 'test', key: 'network.interface', value: 'eth0' },
-        { pluginId: 'test', key: 'network.ip', value: '192.168.0.1' },
+        { pluginId: 'test', key: 'network.interface', value: 'eth0', valueJson: null },
+        { pluginId: 'test', key: 'network.ip', value: '192.168.0.1', valueJson: null },
       ]).run();
 
       const vars = buildHostVars('test', db.$client);
@@ -295,9 +301,9 @@ describe('Database integration', () => {
       );
 
       db.insert(pluginConfigs).values([
-        { pluginId: 'test', key: 'hostname', value: 'iot' },
-        { pluginId: 'test', key: 'inventory.hostname', value: 'iot' },
-        { pluginId: 'test', key: 'inventory.ansible_host', value: '192.168.0.110' },
+        { pluginId: 'test', key: 'hostname', value: 'iot', valueJson: null },
+        { pluginId: 'test', key: 'inventory.hostname', value: 'iot', valueJson: null },
+        { pluginId: 'test', key: 'inventory.ansible_host', value: '192.168.0.110', valueJson: null },
       ]).run();
 
       const vars = buildHostVars('test', db.$client);
@@ -312,11 +318,13 @@ describe('Database integration', () => {
         `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('dns', 'DNS', '1.0.0', '/path', '{}')`,
       );
 
+      // Complex array type - store in valueJson column
       db.insert(pluginConfigs).values([
         {
           pluginId: 'dns',
           key: 'zone_records',
-          value: '[{"name":"ns1","type":"A","value":"192.0.2.20"}]',
+          value: '', // Empty for complex types
+          valueJson: '[{"name":"ns1","type":"A","value":"192.0.2.20"}]',
         },
       ]).run();
 

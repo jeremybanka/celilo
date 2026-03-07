@@ -13,6 +13,10 @@ interface DatabaseConfig {
 /**
  * Get default database path
  * Checks environment variable each time to support testing
+ *
+ * Note: We access process.env directly here instead of importing env
+ * to avoid circular dependencies and to support test environments
+ * that set CONDUCTOR_DB_PATH dynamically
  */
 function getDefaultDbPath(): string {
   return process.env.CONDUCTOR_DB_PATH || './conductor.db';

@@ -35,6 +35,7 @@ describe('Variable Context', () => {
         plugin_id TEXT NOT NULL,
         key TEXT NOT NULL,
         value TEXT NOT NULL,
+        value_json TEXT,
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
         FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE

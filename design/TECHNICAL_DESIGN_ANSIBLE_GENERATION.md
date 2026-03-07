@@ -216,6 +216,197 @@ export async function generateAnsibleSecrets(
 ): Promise<AnsibleSecretsResult>
 ```
 
+### 4a. Complex Variables (Arrays and Objects)
+
+Conductor's inventory generation fully supports complex variable types (arrays and objects) in addition to primitives (string, number, boolean).
+
+#### Storage in Database
+
+**Schema:** `plugin_configs` table uses dual-column approach
+
+```sql
+CREATE TABLE plugin_configs (
+  id INTEGER PRIMARY KEY,
+  plugin_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  value TEXT NOT NULL,           -- Primitives stored here
+  value_json TEXT,                -- Complex types stored here (arrays/objects)
+  created_at INTEGER,
+  updated_at INTEGER
+);
+```
+
+**Storage Rules:**
+- **Primitives** (string, number, boolean): Stored in `value` column, `value_json` is NULL
+- **Complex** (arrays, objects): Stored in `value_json` column as JSON, `value` is empty string
+
+**Example Rows:**
+
+| plugin_id | key | value | value_json |
+|-----------|-----|-------|------------|
+| dns-external | primary_domain | example.net | NULL |
+| dns-external | vps_ip | 192.0.2.20 | NULL |
+| dns-external | zone_records | | `[{"name":"www","type":"A","value":"203.0.113.10"}]` |
+
+#### Configuration via CLI
+
+**Setting complex variables** using @file syntax:
+
+```bash
+# Create zone records file
+cat > zone-records.json <<EOF
+[
+  {"name": "www", "type": "A", "value": "203.0.113.10"},
+  {"name": "mail", "type": "A", "value": "192.0.2.20"},
+  {"name": "@", "type": "MX", "value": "mail.example.com", "priority": 10}
+]
+EOF
+
+# Configure plugin (automatically validates against schema)
+conductor plugin config set dns-external zone_records '@zone-records.json'
+```
+
+**Inline JSON also supported:**
+
+```bash
+conductor plugin config set dns-external zone_records '[{"name":"api","type":"A","value":"10.0.0.1"}]'
+```
+
+#### Generation in host_vars
+
+**Backend:** `src/ansible/inventory.ts` - `buildHostVars()` function
+
+```typescript
+export function buildHostVars(
+  pluginId: string,
+  db: Database,
+): Record<string, unknown> {
+  const orm = drizzle(db);
+  const configs = orm
+    .select()
+    .from(pluginConfigs)
+    .where(eq(pluginConfigs.pluginId, pluginId))
+    .all();
+
+  const vars: Record<string, unknown> = {};
+
+  for (const config of configs) {
+    // Parse value from correct column
+    let parsedValue: unknown;
+    if (config.valueJson) {
+      // Complex type stored in valueJson
+      parsedValue = JSON.parse(config.valueJson);
+    } else {
+      // Primitive type stored in value
+      parsedValue = parseConfigValue(config.value);
+    }
+
+    // Store with underscore naming (Ansible convention)
+    const key = config.key.replace(/\./g, '_');
+    vars[key] = parsedValue;
+  }
+
+  return sortObjectKeys(vars);
+}
+```
+
+**Generated YAML in `inventory/host_vars/dns-ext.yml`:**
+
+```yaml
+---
+# Host-specific variables for dns-ext
+primary_domain: example.net
+vps_ip: 192.0.2.20
+
+# Complex type: array of objects
+zone_records:
+  - name: www
+    type: A
+    value: 203.0.113.10
+    ttl: 300
+  - name: mail
+    type: A
+    value: 192.0.2.20
+    ttl: 300
+  - name: "@"
+    type: MX
+    value: mail.example.com
+    priority: 10
+    ttl: 300
+```
+
+#### Usage in Ansible Templates
+
+**Template file:** `ansible/roles/dns_authoritative/templates/zonefile.j2`
+
+```jinja
+; Zone file for {{ primary_domain }}
+$TTL 300
+@       IN      SOA     ns1.{{ primary_domain }}. admin.{{ primary_domain }}. (
+                        {{ ansible_date_time.epoch }}
+                        3600
+                        1800
+                        604800
+                        300 )
+
+; Name servers
+@       IN      NS      ns1.{{ primary_domain }}.
+
+; Iterate over zone_records array
+{% for record in zone_records %}
+{% if record.type == 'MX' %}
+{{ record.name }}       IN      {{ record.type }}       {{ record.priority | default(10) }} {{ record.value }}
+{% else %}
+{{ record.name }}       IN      {{ record.type }}       {{ record.value }}
+{% endif %}
+{% endfor %}
+```
+
+**Ansible renders this at runtime** (not Conductor generation time):
+
+```dns
+; Zone file for example.net
+$TTL 300
+@       IN      SOA     ns1.example.net. admin.example.net. (
+                        1678901234
+                        3600
+                        1800
+                        604800
+                        300 )
+
+; Name servers
+@       IN      NS      ns1.example.net.
+
+; Iterate over zone_records array
+www             IN      A               203.0.113.10
+mail            IN      A               192.0.2.20
+@               IN      MX              10 mail.example.com
+```
+
+#### Key Insights
+
+1. **Complex variables flow naturally through the system:**
+   - Config → Database (value_json column)
+   - Database → Inventory (host_vars YAML)
+   - Inventory → Ansible variables
+   - Ansible templates → Final output
+
+2. **Ansible's Jinja2 engine handles all complexity:**
+   - Conductor just generates YAML structure
+   - Ansible loops, filters, conditionals work seamlessly
+   - No special handling needed in Conductor
+
+3. **Type preservation:**
+   - Arrays remain arrays
+   - Objects remain objects
+   - Nested structures preserved
+   - YAML serialization is lossless
+
+4. **Validation at boundaries:**
+   - JSON Schema validates structure when user sets config
+   - YAML generation preserves types
+   - Ansible runtime errors if template uses wrong paths
+
 ### 5. Template Files (No Conductor Variables)
 
 **Before (homebridge - INCORRECT):**

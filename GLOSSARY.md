@@ -118,6 +118,15 @@ Project-specific terminology for the Conductor home lab orchestration system.
 **Terraform State**
 : Stored per-plugin at `/data/plugins/<plugin_id>/terraform/terraform.tfstate`. Managed by Conductor.
 
+**Complex Variable Types**
+: Arrays and objects (in addition to primitives like string, number, boolean) that can be configured for plugins. Stored in the `value_json` column of the `plugin_configs` table. Examples: `zone_records` (array of DNS record objects), `ssl_certificates` (nested objects). Complex types flow through the configuration system into Ansible variables for runtime resolution.
+
+**JSON Schema**
+: Industry-standard format for describing and validating JSON data structures. Used in Conductor for plugin configuration schemas (`schema/user_config.json`). Provides validation, documentation, and enables future IDE autocomplete capabilities. Plugin authors define schemas to validate complex variable types.
+
+**Zod**
+: TypeScript-first schema validation library. Used in Conductor for application code validation (environment variables, tRPC endpoints, internal APIs). Provides type-safe validation with automatic TypeScript type inference. Complements JSON Schema by handling application-level validation while JSON Schema handles plugin configuration validation.
+
 ## UI/Frontend
 
 **Module Federation**

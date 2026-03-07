@@ -22,18 +22,21 @@ variables:
       required: true
       description: VPS IP address (from user config)
       source: user
+      schema: vps_ip
 
     - name: vps_hostname
       type: string
       required: true
       description: VPS hostname or FQDN
       source: user
+      schema: vps_hostname
 
     - name: primary_domain
       type: string
       required: true
       description: Primary DNS zone domain name
       source: user
+      schema: primary_domain
 
     - name: tunnel_type
       type: string
@@ -41,12 +44,14 @@ variables:
       description: Tunnel type (wireguard or ssh)
       source: user
       default: wireguard
+      schema: tunnel_type
 
     - name: home_gateway_ip
       type: string
       required: true
       description: Home firewall/gateway IP for WireGuard tunnel
       source: user
+      schema: home_gateway_ip
 
     - name: home_tunnel_ip
       type: string
@@ -54,6 +59,7 @@ variables:
       description: Home side IP for tunnel endpoint
       source: user
       default: 10.255.254.1/30
+      schema: home_tunnel_ip
 
     - name: vps_tunnel_ip
       type: string
@@ -61,6 +67,7 @@ variables:
       description: VPS side IP for tunnel endpoint
       source: user
       default: 10.255.254.2/30
+      schema: vps_tunnel_ip
 
     - name: tunnel_listen_port
       type: number
@@ -68,6 +75,7 @@ variables:
       description: WireGuard listen port on VPS
       source: user
       default: 51821
+      schema: tunnel_listen_port
 
     - name: home_networks
       type: string
@@ -75,6 +83,14 @@ variables:
       description: Comma-separated list of home network CIDRs accessible via tunnel
       source: user
       default: "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"
+      schema: home_networks
+
+    - name: zone_records
+      type: array
+      required: true
+      description: DNS zone records for primary domain
+      source: user
+      schema: zone_records
 
     # Ansible inventory configuration
     - name: inventory.hostname

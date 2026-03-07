@@ -35,6 +35,14 @@ export const plugins = sqliteTable('plugins', {
 /**
  * Plugin configuration - user-provided key-value pairs
  * Stores configuration like container_ip, zone, etc.
+ *
+ * For primitive types (string, number, boolean):
+ *   - value: contains the value (as string)
+ *   - valueJson: NULL
+ *
+ * For complex types (arrays, objects):
+ *   - value: empty string
+ *   - valueJson: JSON-stringified complex value
  */
 export const pluginConfigs = sqliteTable('plugin_configs', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -43,6 +51,7 @@ export const pluginConfigs = sqliteTable('plugin_configs', {
     .references(() => plugins.id, { onDelete: 'cascade' }),
   key: text('key').notNull(),
   value: text('value').notNull(),
+  valueJson: text('value_json'),  // JSON for complex types (arrays, objects)
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 });

@@ -176,9 +176,19 @@ export function buildHostVars(
       continue;
     }
 
-    // Parse value and store with underscore naming
+    // Parse value from correct column
+    let parsedValue: unknown;
+    if (config.valueJson) {
+      // Complex type stored in valueJson
+      parsedValue = JSON.parse(config.valueJson);
+    } else {
+      // Primitive type stored in value
+      parsedValue = parseConfigValue(config.value);
+    }
+
+    // Store with underscore naming
     const key = config.key.replace(/\./g, '_');
-    vars[key] = parseConfigValue(config.value);
+    vars[key] = parsedValue;
   }
 
   // Sort keys alphabetically for deterministic YAML output

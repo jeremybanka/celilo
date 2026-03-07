@@ -2,9 +2,15 @@
  * Plugin config command
  */
 
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
-import { pluginConfigs, plugins } from '../../db/schema';
+import { plugins } from '../../db/schema';
+import {
+  formatConfigValue,
+  getAllPluginConfigValues,
+  getPluginConfigValue,
+  setPluginConfigValue,
+} from '../../services/plugin-config';
 import { getArg, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
 
@@ -65,42 +71,20 @@ export async function handlePluginConfigSet(args: string[]): Promise<CommandResu
     };
   }
 
-  // Check if config already exists
-  const existingConfig = db
-    .select()
-    .from(pluginConfigs)
-    .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, key)))
-    .get();
-
-  if (existingConfig) {
-    // Update existing config
-    db.update(pluginConfigs)
-      .set({
-        value,
-        updatedAt: new Date(),
-      })
-      .where(eq(pluginConfigs.id, existingConfig.id))
-      .run();
+  // Set config value using service (handles primitive and complex types)
+  try {
+    await setPluginConfigValue(pluginId, key, value);
 
     return {
       success: true,
-      message: `Updated config for ${pluginId}: ${key} = ${value}`,
+      message: `Set config for ${pluginId}: ${key}`,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: `Failed to set config: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
-
-  // Insert new config
-  db.insert(pluginConfigs)
-    .values({
-      pluginId,
-      key,
-      value,
-    })
-    .run();
-
-  return {
-    success: true,
-    message: `Set config for ${pluginId}: ${key} = ${value}`,
-  };
 }
 
 /**
@@ -144,28 +128,26 @@ export async function handlePluginConfigGet(args: string[]): Promise<CommandResu
 
   if (key) {
     // Get specific config value
-    const config = db
-      .select()
-      .from(pluginConfigs)
-      .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, key)))
-      .get();
+    const configValue = getPluginConfigValue(pluginId, key);
 
-    if (!config) {
+    if (!configValue) {
       return {
         success: false,
         error: `Config key not found: ${key}`,
       };
     }
 
+    const formatted = formatConfigValue(configValue);
+
     return {
       success: true,
-      message: `${key} = ${config.value}`,
-      data: { key, value: config.value },
+      message: `${key} = ${formatted}`,
+      data: { key, value: configValue.value },
     };
   }
 
   // Get all config for plugin
-  const configs = db.select().from(pluginConfigs).where(eq(pluginConfigs.pluginId, pluginId)).all();
+  const configs = getAllPluginConfigValues(pluginId);
 
   if (configs.length === 0) {
     return {
@@ -176,12 +158,13 @@ export async function handlePluginConfigGet(args: string[]): Promise<CommandResu
 
   const lines = [`Configuration for ${pluginId}:`, ''];
   for (const config of configs) {
-    lines.push(`${config.key} = ${config.value}`);
+    const formatted = formatConfigValue(config);
+    lines.push(`${config.key} = ${formatted}`);
   }
 
   return {
     success: true,
     message: lines.join('\n'),
-    data: configs,
+    data: configs.map((c) => ({ key: c.key, value: c.value })),
   };
 }
