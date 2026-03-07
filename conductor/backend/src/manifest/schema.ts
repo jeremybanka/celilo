@@ -8,7 +8,7 @@ export const VariableSourceSchema = z.enum(['user', 'capability', 'system', 'ter
 /**
  * Variable types
  */
-export const VariableTypeSchema = z.enum(['string', 'number', 'boolean', 'array', 'object']);
+export const VariableTypeSchema = z.enum(['string', 'integer', 'number', 'boolean', 'array', 'object']);
 
 /**
  * Variable declaration in manifest
@@ -21,6 +21,10 @@ export const VariableDeclareSchema = z.object({
   description: z.string().optional(),
   source: VariableSourceSchema,
   default: z.unknown().optional(),
+  // Validation constraints (optional)
+  minimum: z.number().optional(),
+  maximum: z.number().optional(),
+  pattern: z.string().optional(),
 });
 
 /**
@@ -31,6 +35,22 @@ export const VariableUseSchema = z.object({
   name: z.string().min(1),
   source: VariableSourceSchema,
   from: z.string().min(1),
+});
+
+/**
+ * Secret declaration in manifest
+ * Declares secrets that this plugin needs
+ */
+export const SecretDeclareSchema = z.object({
+  name: z.string().min(1),
+  type: z.enum(['string', 'integer', 'number']).default('string'),
+  required: z.boolean().default(false),
+  description: z.string().optional(),
+  sensitive: z.boolean().default(true), // Don't log in CLI output
+  // Validation constraints (optional)
+  minimum: z.number().optional(),
+  maximum: z.number().optional(),
+  pattern: z.string().optional(),
 });
 
 /**
@@ -116,6 +136,12 @@ export const PluginManifestSchema = z.object({
     })
     .default({ declares: [], uses: [] }),
 
+  secrets: z
+    .object({
+      declares: z.array(SecretDeclareSchema).default([]),
+    })
+    .optional(),
+
   resources: z
     .object({
       terraform: z.array(z.string()).default([]),
@@ -151,6 +177,7 @@ export const PluginManifestSchema = z.object({
 export type PluginManifest = z.infer<typeof PluginManifestSchema>;
 export type VariableDeclare = z.infer<typeof VariableDeclareSchema>;
 export type VariableUse = z.infer<typeof VariableUseSchema>;
+export type SecretDeclare = z.infer<typeof SecretDeclareSchema>;
 export type CapabilityRequirement = z.infer<typeof CapabilityRequirementSchema>;
 export type CapabilityProvider = z.infer<typeof CapabilityProviderSchema>;
 export type LifecycleHook = z.infer<typeof LifecycleHookSchema>;

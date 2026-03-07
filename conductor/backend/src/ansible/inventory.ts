@@ -242,34 +242,52 @@ export function extractInventoryHost(
     .where(eq(pluginConfigs.pluginId, pluginId))
     .all();
 
-  const inventoryConfig: Record<string, string> = {};
+  const inventoryConfig: Record<string, unknown> = {};
   for (const config of configs) {
     if (config.key.startsWith('inventory.')) {
       const subKey = config.key.replace('inventory.', '');
-      inventoryConfig[subKey] = config.value;
+      // Parse value from correct column (same logic as buildHostVars)
+      if (config.valueJson) {
+        // Complex type stored in valueJson
+        inventoryConfig[subKey] = JSON.parse(config.valueJson);
+      } else {
+        // Primitive type stored in value
+        inventoryConfig[subKey] = config.value;
+      }
     }
   }
 
   // Validate required fields
-  if (!inventoryConfig.hostname || !inventoryConfig.ansible_host || !inventoryConfig.ansible_user) {
+  const hostname = inventoryConfig.hostname as string | undefined;
+  const ansibleHost = inventoryConfig.ansible_host as string | undefined;
+  const ansibleUser = inventoryConfig.ansible_user as string | undefined;
+
+  if (!hostname || !ansibleHost || !ansibleUser) {
     return null;
   }
 
-  // Parse groups (could be JSON array or comma-separated string)
+  // Parse groups (could be array already or comma-separated string)
   let groups: string[] = [];
-  if (inventoryConfig.groups) {
-    try {
-      groups = JSON.parse(inventoryConfig.groups);
-    } catch {
-      // Fallback to comma-separated
-      groups = inventoryConfig.groups.split(',').map((g) => g.trim());
+  const groupsValue = inventoryConfig.groups;
+  if (groupsValue) {
+    if (Array.isArray(groupsValue)) {
+      // Already an array (from valueJson)
+      groups = groupsValue as string[];
+    } else if (typeof groupsValue === 'string') {
+      try {
+        // Try parsing as JSON
+        groups = JSON.parse(groupsValue);
+      } catch {
+        // Fallback to comma-separated
+        groups = groupsValue.split(',').map((g) => g.trim());
+      }
     }
   }
 
   return {
-    hostname: inventoryConfig.hostname,
-    ansibleHost: inventoryConfig.ansible_host,
-    ansibleUser: inventoryConfig.ansible_user,
+    hostname,
+    ansibleHost,
+    ansibleUser,
     groups,
   };
 }

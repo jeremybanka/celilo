@@ -101,6 +101,13 @@ id: test-plugin
 name: Test Plugin
 version: 1.0.0
 description: Test plugin for CLI
+
+secrets:
+  declares:
+    - name: api_key
+      type: string
+      required: true
+      description: Test API key
 `,
     );
 
@@ -414,9 +421,25 @@ description: Test plugin for CLI
   describe('secret set', () => {
     beforeEach(() => {
       const db = getDb();
-      // Insert test plugin
+      // Insert test plugin with secrets manifest
+      const manifestData = JSON.stringify({
+        id: 'test-plugin',
+        name: 'Test Plugin',
+        version: '1.0.0',
+        secrets: {
+          declares: [
+            {
+              name: 'api_key',
+              type: 'string',
+              required: true,
+              description: 'Test API key',
+            },
+          ],
+        },
+      });
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test Plugin', '1.0.0', '/path', '{}')`,
+        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test Plugin', '1.0.0', '/path', ?)`,
+        [manifestData],
       );
     });
 
@@ -500,6 +523,22 @@ description: Test plugin for CLI
 
       expect(result.success).toBe(false);
       expect(result.error).toContain('Plugin not found: nonexistent');
+    });
+
+    test('should error on invalid secret name', async () => {
+      const result = await runCli([
+        'node',
+        'conductor',
+        'secret',
+        'set',
+        'test-plugin',
+        'invalid_secret_name',
+        'value',
+      ]);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('Invalid secret \'invalid_secret_name\'');
+      expect(result.error).toContain('Valid secrets: api_key');
     });
 
     test('should error on insufficient args', async () => {

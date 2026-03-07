@@ -164,22 +164,20 @@ describe('plugin-config service', () => {
       expect(result?.value).toBe('second');
     });
 
-    it('should handle primitive to complex transition', async () => {
-      await setPluginConfigValue('test-plugin', 'array_var', 'simple string');
-      await setPluginConfigValue('test-plugin', 'array_var', '[1, 2, 3]');
-
-      const result = getPluginConfigValue('test-plugin', 'array_var');
-      expect(result?.value).toEqual([1, 2, 3]);
-      expect(result?.isPrimitive).toBe(false);
+    it('should reject type mismatch based on manifest (primitive to complex)', async () => {
+      // array_var is declared as type: array in manifest
+      // Setting it to a string should fail manifest validation
+      await expect(
+        setPluginConfigValue('test-plugin', 'array_var', 'simple string')
+      ).rejects.toThrow('Expected array');
     });
 
-    it('should handle complex to primitive transition', async () => {
-      await setPluginConfigValue('test-plugin', 'string_var', '{"key":"value"}');
-      await setPluginConfigValue('test-plugin', 'string_var', 'simple');
-
-      const result = getPluginConfigValue('test-plugin', 'string_var');
-      expect(result?.value).toBe('simple');
-      expect(result?.isPrimitive).toBe(true);
+    it('should reject type mismatch based on manifest (complex to primitive)', async () => {
+      // string_var is declared as type: string in manifest
+      // Setting it to an object (via JSON) should fail manifest validation
+      await expect(
+        setPluginConfigValue('test-plugin', 'string_var', '{"key":"value"}')
+      ).rejects.toThrow('Expected string');
     });
   });
 

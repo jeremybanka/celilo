@@ -14,7 +14,13 @@ $TTL 300
 ns1  IN A  {{ vps_ip }}
 dns-ext  IN A  {{ vps_ip }}
 
-; Sample records - edit as needed
-; @  IN A  203.0.113.10
-; www  IN A  203.0.113.10
-; @  IN MX  10 mail.{{ primary_domain }}.
+; User-defined zone records
+{% for record in zone_records %}
+{% if record.type == 'MX' %}
+{{ record.name }}  IN {{ record.type }}  {{ record.priority | default(10) }} {{ record.value }}{% if record.ttl %}  {{ record.ttl }}{% endif %}
+
+{% else %}
+{{ record.name }}  IN {{ record.type }}  {{ record.value }}{% if record.ttl %}  {{ record.ttl }}{% endif %}
+
+{% endif %}
+{% endfor %}

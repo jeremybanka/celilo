@@ -8,8 +8,12 @@ import { and, eq } from 'drizzle-orm';
 import { readFile } from 'node:fs/promises';
 import { createDbClient, getDb } from '../db/client';
 import type { PluginConfig } from '../db/schema';
-import { pluginConfigs } from '../db/schema';
+import { pluginConfigs, plugins } from '../db/schema';
 import { formatValidationErrors, validateConfigValue } from './schema-validation';
+import {
+  validateAgainstManifest,
+  formatManifestValidationErrors,
+} from './manifest-validation';
 
 export interface ConfigValue {
   key: string;
@@ -182,7 +186,36 @@ export async function setPluginConfigValue(
   // Parse the value
   const parsedValue = await parseConfigValue(valueStr);
 
-  // Validate against schema (if schema exists)
+  // Get plugin manifest for validation
+  const plugin = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
+  if (!plugin) {
+    throw new Error(`Plugin not found: ${pluginId}`);
+  }
+
+  const manifest = plugin.manifestData as Record<string, unknown>;
+  const variables = manifest.variables as
+    | { declares?: Array<{ name: string; type?: string; minimum?: number; maximum?: number; pattern?: string }> }
+    | undefined;
+  const declaredVars = variables?.declares || [];
+  const variable = declaredVars.find((v) => v.name === key);
+
+  // Validate against manifest type (if type is declared)
+  if (variable?.type) {
+    const manifestValidation = validateAgainstManifest(parsedValue, {
+      name: variable.name,
+      type: variable.type as 'string' | 'integer' | 'number' | 'boolean' | 'array' | 'object',
+      minimum: variable.minimum,
+      maximum: variable.maximum,
+      pattern: variable.pattern,
+    });
+
+    if (!manifestValidation.valid) {
+      throw new Error(formatManifestValidationErrors(manifestValidation.errors || []));
+    }
+  }
+
+  // Validate against JSON Schema (if schema exists)
+  // This provides deeper validation for complex types
   const validation = await validateConfigValue(pluginId, key, parsedValue, db);
   if (!validation.valid) {
     throw new Error(formatValidationErrors(validation.errors || []));

@@ -113,13 +113,35 @@ variables:
       default: "root"
 
     - name: inventory.groups
-      type: string
+      type: array
       required: false
-      description: Ansible inventory groups (JSON array)
+      description: Ansible inventory groups
       source: user
-      default: '["dns_external"]'
+      default: ["dns_external"]
 
   uses: []
+
+secrets:
+  declares:
+    # Knot DNS DDNS TSIG key for secure dynamic updates
+    - name: knot_ddns_tsig_secret
+      type: string
+      required: true
+      description: Base64-encoded TSIG secret for Knot DDNS authentication
+      sensitive: true
+
+    # WireGuard tunnel credentials
+    - name: wireguard_vps_private_key
+      type: string
+      required: true
+      description: WireGuard private key for VPS tunnel endpoint
+      sensitive: true
+
+    - name: wireguard_home_public_key
+      type: string
+      required: true
+      description: WireGuard public key for home gateway peer
+      sensitive: true
 
 resources:
   ansible:

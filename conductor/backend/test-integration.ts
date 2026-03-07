@@ -229,8 +229,6 @@ async function runIntegrationTests(): Promise<void> {
     runCommand(`${CLI} secret set homebridge lutron_client_key "CONFIGURE_IN_UI"`);
     runCommand(`${CLI} secret set homebridge lutron_bridge_username "CONFIGURE_IN_UI"`);
     runCommand(`${CLI} secret set homebridge lutron_bridge_port "443"`);
-    runCommand(`${CLI} secret set homebridge tplink_username "CONFIGURE_IN_UI"`);
-    runCommand(`${CLI} secret set homebridge tplink_password "CONFIGURE_IN_UI"`);
     runCommand(`${CLI} secret set homebridge tuya_access_id "CONFIGURE_IN_UI"`);
     runCommand(`${CLI} secret set homebridge tuya_access_key "CONFIGURE_IN_UI"`);
 
@@ -291,8 +289,6 @@ async function runIntegrationTests(): Promise<void> {
     runCommand(`${CLI} secret set homebridge lutron_client_key "CONFIGURE_IN_UI"`);
     runCommand(`${CLI} secret set homebridge lutron_bridge_username "CONFIGURE_IN_UI"`);
     runCommand(`${CLI} secret set homebridge lutron_bridge_port "443"`);
-    runCommand(`${CLI} secret set homebridge tplink_username "CONFIGURE_IN_UI"`);
-    runCommand(`${CLI} secret set homebridge tplink_password "CONFIGURE_IN_UI"`);
     runCommand(`${CLI} secret set homebridge tuya_access_id "CONFIGURE_IN_UI"`);
     runCommand(`${CLI} secret set homebridge tuya_access_key "CONFIGURE_IN_UI"`);
 
@@ -399,8 +395,6 @@ async function runIntegrationTests(): Promise<void> {
     runCommand(`${CLI} secret set homebridge lutron_client_key "CONFIGURE_IN_UI"`);
     runCommand(`${CLI} secret set homebridge lutron_bridge_username "CONFIGURE_IN_UI"`);
     runCommand(`${CLI} secret set homebridge lutron_bridge_port "443"`);
-    runCommand(`${CLI} secret set homebridge tplink_username "CONFIGURE_IN_UI"`);
-    runCommand(`${CLI} secret set homebridge tplink_password "CONFIGURE_IN_UI"`);
     runCommand(`${CLI} secret set homebridge tuya_access_id "CONFIGURE_IN_UI"`);
     runCommand(`${CLI} secret set homebridge tuya_access_key "CONFIGURE_IN_UI"`);
 
@@ -666,11 +660,11 @@ async function runIntegrationTests(): Promise<void> {
 
       // Check that templates use Ansible Jinja2 syntax
       const dnsKnotConf = await readFile(
-        join(DNS_GENERATED_OUTPUT, 'ansible', 'roles', 'dns_authoritative', 'templates', 'knot.conf'),
+        join(DNS_GENERATED_OUTPUT, 'ansible', 'roles', 'dns_authoritative', 'templates', 'knot.conf.j2'),
         'utf-8',
       );
-      assertContains(dnsKnotConf, '{{ vps_ip }}', 'knot.conf uses Jinja2 syntax for vps_ip');
-      assertContains(dnsKnotConf, '{{ primary_domain }}', 'knot.conf uses Jinja2 syntax for primary_domain');
+      assertContains(dnsKnotConf, '{{ vps_ip }}', 'knot.conf.j2 uses Jinja2 syntax for vps_ip');
+      assertContains(dnsKnotConf, '{{ primary_domain }}', 'knot.conf.j2 uses Jinja2 syntax for primary_domain');
 
       // Check that host_vars contains actual values
       const dnsHostVars = await readFile(

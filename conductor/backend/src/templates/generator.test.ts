@@ -149,9 +149,10 @@ describe('Template Generator', () => {
       expect(getOutputFilename('variables.tf.tpl')).toBe('variables.tf');
     });
 
-    test('should remove .j2 extension', () => {
-      expect(getOutputFilename('config.json.j2')).toBe('config.json');
-      expect(getOutputFilename('playbook.yml.j2')).toBe('playbook.yml');
+    test('should keep .j2 extension (Ansible Jinja2 templates)', () => {
+      expect(getOutputFilename('config.json.j2')).toBe('config.json.j2');
+      expect(getOutputFilename('playbook.yml.j2')).toBe('playbook.yml.j2');
+      expect(getOutputFilename('knot.conf.j2')).toBe('knot.conf.j2');
     });
 
     test('should return original if no template extension', () => {

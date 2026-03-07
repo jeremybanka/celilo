@@ -18,6 +18,13 @@ import type { AnsibleCollection } from '../manifest/schema';
 const TEMPLATE_EXTENSIONS = ['.tpl', '.j2'];
 
 /**
+ * Extensions to strip after processing
+ * .tpl - Stripped (temporary extension for Conductor processing)
+ * .j2 - Kept (Ansible Jinja2 templates need this extension)
+ */
+const STRIP_EXTENSIONS = ['.tpl'];
+
+/**
  * Ansible file extensions (copy as-is, no Conductor resolution)
  */
 const ANSIBLE_EXTENSIONS = ['.yml', '.yaml'];
@@ -68,11 +75,14 @@ export function isProcessableFile(filename: string): boolean {
  *
  * Policy function - pure transformation
  *
+ * Strips .tpl extension (temporary processing extension)
+ * Keeps .j2 extension (Ansible Jinja2 templates need this)
+ *
  * @param templateFilename - Template file name
- * @returns Output file name without template extension
+ * @returns Output file name with appropriate extension
  */
 export function getOutputFilename(templateFilename: string): string {
-  for (const ext of TEMPLATE_EXTENSIONS) {
+  for (const ext of STRIP_EXTENSIONS) {
     if (templateFilename.endsWith(ext)) {
       return templateFilename.slice(0, -ext.length);
     }

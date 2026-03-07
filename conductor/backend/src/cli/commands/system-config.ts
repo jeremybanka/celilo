@@ -2,11 +2,44 @@
  * System config command
  */
 
+import Ajv from 'ajv';
 import { eq } from 'drizzle-orm';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { getDb } from '../../db/client';
 import { systemConfig } from '../../db/schema';
 import { getArg, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
+
+const ajv = new Ajv({ allErrors: true, strict: false });
+
+let systemConfigSchema: Record<string, unknown> | null = null;
+
+/**
+ * Load system config schema
+ */
+async function loadSystemConfigSchema(): Promise<Record<string, unknown>> {
+	if (systemConfigSchema) {
+		return systemConfigSchema;
+	}
+
+	// Schema is in conductor/schemas/system_config.json
+	// When run via wrapper script, cwd is conductor/
+	// When run directly from backend, cwd is backend/
+	let schemaPath = join(process.cwd(), 'schemas', 'system_config.json');
+
+	// If not found, try from backend directory
+	try {
+		await readFile(schemaPath, 'utf-8');
+	} catch {
+		schemaPath = join(process.cwd(), '..', 'schemas', 'system_config.json');
+	}
+
+	const schemaContent = await readFile(schemaPath, 'utf-8');
+	systemConfigSchema = JSON.parse(schemaContent) as Record<string, unknown>;
+
+	return systemConfigSchema;
+}
 
 /**
  * Handle system config set command
@@ -33,6 +66,50 @@ export async function handleSystemConfigSet(args: string[]): Promise<CommandResu
 		return {
 			success: false,
 			error: 'Key and value are required',
+		};
+	}
+
+	// Load and validate against system config schema
+	try {
+		const schema = await loadSystemConfigSchema();
+		const properties = schema.properties as Record<string, unknown> | undefined;
+
+		if (!properties) {
+			return {
+				success: false,
+				error: 'System config schema is invalid (no properties defined)',
+			};
+		}
+
+		// Check if key exists in schema
+		if (!properties[key]) {
+			const validKeys = Object.keys(properties).sort().join('\n  ');
+			return {
+				success: false,
+				error: `Invalid system config key '${key}'.\n\nValid keys:\n  ${validKeys}`,
+			};
+		}
+
+		// Validate value against property schema
+		const propertySchema = properties[key] as Record<string, unknown>;
+		const validate = ajv.compile(propertySchema);
+		const valid = validate(value);
+
+		if (!valid && validate.errors) {
+			const errors = validate.errors.map((err) => {
+				const path = err.instancePath ? `${err.instancePath} ` : '';
+				return `${path}${err.message}`;
+			});
+			return {
+				success: false,
+				error: `Validation error for '${key}':\n  ${errors.join('\n  ')}`,
+			};
+		}
+	} catch (err) {
+		// Schema loading error
+		return {
+			success: false,
+			error: `Failed to load system config schema: ${err instanceof Error ? err.message : String(err)}`,
 		};
 	}
 

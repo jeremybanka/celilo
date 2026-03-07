@@ -1,7 +1,30 @@
 import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
 import { createDbClient } from '../db/client';
+
+/**
+ * Find migrations folder relative to current working directory
+ */
+function findMigrationsFolder(): string {
+  // Try common locations
+  const candidates = [
+    './drizzle',                    // Running from backend directory
+    './backend/drizzle',           // Running from conductor directory
+    join(process.cwd(), 'drizzle'), // Absolute from backend
+    join(process.cwd(), 'backend', 'drizzle'), // Absolute from conductor
+  ];
+
+  for (const candidate of candidates) {
+    const metaPath = join(candidate, 'meta', '_journal.json');
+    if (existsSync(metaPath)) {
+      return candidate;
+    }
+  }
+
+  throw new Error('Could not find drizzle migrations folder. Tried: ' + candidates.join(', '));
+}
 
 /**
  * Setup test database with real migrations
@@ -21,8 +44,9 @@ export async function setupTestDatabase(testDbPath: string) {
   // Create database client
   const db = createDbClient({ path: testDbPath });
 
-  // Run real migrations
-  await migrate(db, { migrationsFolder: './drizzle' });
+  // Find and run migrations
+  const migrationsFolder = findMigrationsFolder();
+  await migrate(db, { migrationsFolder });
 
   return db;
 }

@@ -50,6 +50,23 @@ export async function handleSecretSet(args: string[]): Promise<CommandResult> {
     };
   }
 
+  // Validate secret name against manifest
+  const manifest = plugin.manifestData as Record<string, unknown>;
+  const secretsSection = manifest.secrets as
+    | { declares?: Array<{ name: string; type?: string; required?: boolean }> }
+    | undefined;
+  const declaredSecrets = secretsSection?.declares || [];
+
+  // Check if secret is declared in manifest
+  const declaredSecret = declaredSecrets.find((s) => s.name === name);
+  if (!declaredSecret) {
+    const validSecrets = declaredSecrets.map((s) => s.name).join(', ');
+    return {
+      success: false,
+      error: `Invalid secret '${name}' for plugin ${pluginId}.\n\nValid secrets: ${validSecrets || '(none declared)'}`,
+    };
+  }
+
   // Get or create master key
   let masterKey: Buffer;
   try {

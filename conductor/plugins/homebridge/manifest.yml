@@ -13,8 +13,10 @@ variables:
   declares:
     # Container infrastructure
     - name: vmid
-      type: string
+      type: integer
       required: true
+      minimum: 100
+      maximum: 999999999
       description: Proxmox VM ID for the container
       source: user
 
@@ -37,24 +39,30 @@ variables:
       source: user
 
     - name: vlan
-      type: string
+      type: integer
       required: true
+      minimum: 1
+      maximum: 4094
       description: VLAN tag for network
       source: user
 
     - name: cores
-      type: string
+      type: integer
       required: false
+      minimum: 1
+      maximum: 128
       description: Number of CPU cores
       source: user
-      default: "1"
+      default: 1
 
     - name: memory
-      type: string
+      type: integer
       required: false
+      minimum: 512
+      maximum: 524288
       description: Memory in MB
       source: user
-      default: "1024"
+      default: 1024
 
     - name: storage
       type: string
@@ -84,11 +92,13 @@ variables:
       source: user
 
     - name: bridge_port
-      type: string
+      type: integer
       required: false
+      minimum: 1
+      maximum: 65535
       description: Homebridge bridge port
       source: user
-      default: "51826"
+      default: 51826
 
     - name: bridge_pin
       type: string
@@ -117,13 +127,87 @@ variables:
       default: "root"
 
     - name: inventory.groups
-      type: string
+      type: array
       required: false
-      description: Ansible inventory groups (JSON array)
+      description: Ansible inventory groups
       source: user
-      default: '["homebridge"]'
+      default: ["homebridge"]
 
   uses: []  # No capability dependencies
+
+secrets:
+  declares:
+    # VeSync platform credentials
+    - name: vesync_username
+      type: string
+      required: true
+      description: VeSync account username for smart plug control
+
+    - name: vesync_password
+      type: string
+      required: true
+      description: VeSync account password
+      sensitive: true
+
+    # Leviton platform credentials
+    - name: leviton_email
+      type: string
+      required: true
+      description: Leviton account email for Decora Smart switch control
+
+    - name: leviton_password
+      type: string
+      required: true
+      description: Leviton account password
+      sensitive: true
+
+    # Lutron Caseta credentials and certificates
+    - name: lutron_bridge_id
+      type: string
+      required: true
+      description: Lutron bridge unique identifier
+
+    - name: lutron_ca_cert
+      type: string
+      required: true
+      description: Lutron bridge CA certificate (PEM format)
+      sensitive: true
+
+    - name: lutron_client_cert
+      type: string
+      required: true
+      description: Lutron client certificate (PEM format)
+      sensitive: true
+
+    - name: lutron_client_key
+      type: string
+      required: true
+      description: Lutron client private key (PEM format)
+      sensitive: true
+
+    - name: lutron_bridge_username
+      type: string
+      required: true
+      description: Lutron bridge username (MAC address format)
+
+    - name: lutron_bridge_port
+      type: integer
+      required: true
+      minimum: 1
+      maximum: 65535
+      description: Lutron bridge port number
+
+    # Tuya platform credentials
+    - name: tuya_access_id
+      type: string
+      required: true
+      description: Tuya Cloud API access ID
+
+    - name: tuya_access_key
+      type: string
+      required: true
+      description: Tuya Cloud API access key
+      sensitive: true
 
 resources:
   terraform:
