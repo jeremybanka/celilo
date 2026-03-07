@@ -51,9 +51,9 @@
 - name: Apply static route immediately
   ansible.builtin.command:
     cmd: ip route add 10.0.0.0/8 via {{ routing_internal_gateway }} dev eth0
-  register: route_add
+  register: homebridge_route_add
   failed_when: false
-  changed_when: route_add.rc == 0
+  changed_when: homebridge_route_add.rc == 0
 
 - name: Add NodeSource GPG key
   ansible.builtin.apt_key:
@@ -95,7 +95,7 @@
     - homebridge-tplink-smarthome
     - homebridge-tuya-platform  # Tuya/SmartLife devices
   ignore_errors: true  # Continue even if optional plugins fail
-  register: plugin_install
+  register: homebridge_plugin_install
 
 - name: Create homebridge user
   ansible.builtin.user:

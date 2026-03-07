@@ -266,6 +266,19 @@ export async function importPlugin(options: PluginImportOptions): Promise<Plugin
       };
     }
 
+    // Policy: Check for Ansible dependency conflicts and install collections
+    const { installCollectionsForPlugin } = await import('../ansible/dependencies');
+    const installResult = await installCollectionsForPlugin(manifest, db);
+
+    if (!installResult.success) {
+      if (tempDir) await cleanupTempDir(tempDir);
+      return {
+        success: false,
+        error: installResult.error || 'Failed to install Ansible collections',
+        details: installResult.details,
+      };
+    }
+
     // Planning: Determine target path
     const targetPath = join(targetBasePath, manifest.id);
 
@@ -306,6 +319,15 @@ export async function importPlugin(options: PluginImportOptions): Promise<Plugin
         // Non-fatal - plugin is already imported
         console.warn('Warning: Failed to store plugin integrity data', error);
       }
+    }
+
+    // Update dependency cache
+    try {
+      const { updateDependencyCache } = await import('../ansible/dependencies');
+      await updateDependencyCache(db);
+    } catch (error) {
+      // Non-fatal - cache is optional
+      console.warn('Warning: Failed to update dependency cache', error);
     }
 
     // Cleanup temp directory if used

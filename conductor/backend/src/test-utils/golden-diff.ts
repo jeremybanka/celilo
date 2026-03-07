@@ -71,6 +71,11 @@ export async function compareDirectories(
   // Check for files in golden but not in generated
   for (const relativePath of goldenRelativePaths) {
     if (!generatedRelativePaths.has(relativePath)) {
+      // Skip if matches exclude pattern
+      if (shouldSkip(relativePath)) {
+        filesSkipped++;
+        continue;
+      }
       differences.push({
         path: relativePath,
         type: 'missing-in-generated',
@@ -81,6 +86,11 @@ export async function compareDirectories(
   // Check for files in generated but not in golden
   for (const relativePath of generatedRelativePaths) {
     if (!goldenRelativePaths.has(relativePath)) {
+      // Skip if matches exclude pattern
+      if (shouldSkip(relativePath)) {
+        filesSkipped++;
+        continue;
+      }
       differences.push({
         path: relativePath,
         type: 'missing-in-golden',

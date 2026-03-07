@@ -60,6 +60,11 @@ export function generateHostsIni(hosts: InventoryHost[]): string {
     lines.push(''); // Blank line between groups
   }
 
+  // Add [all:vars] section with common variables
+  lines.push('[all:vars]');
+  lines.push('ansible_python_interpreter=/usr/bin/python3');
+  lines.push('');
+
   return lines.join('\n');
 }
 
@@ -69,14 +74,17 @@ export function generateHostsIni(hosts: InventoryHost[]): string {
  * Presentation function - formats host variables as YAML
  *
  * @param vars - Host variable object (supports primitives, arrays, nested objects)
+ * @param hostname - Optional hostname for comment
  * @returns YAML format string
  */
-export function generateHostVarsYaml(vars: Record<string, unknown>): string {
-  return stringifyYaml(vars, {
+export function generateHostVarsYaml(vars: Record<string, unknown>, hostname?: string): string {
+  const yamlContent = stringifyYaml(vars, {
     indent: 2,
     lineWidth: 0, // Don't wrap long lines
     sortMapEntries: true, // Deterministic output for testing
   });
+  const comment = hostname ? `# Host-specific variables for ${hostname}` : '';
+  return `---\n${comment ? `${comment}\n` : ''}${yamlContent}`;
 }
 
 /**
@@ -88,11 +96,12 @@ export function generateHostVarsYaml(vars: Record<string, unknown>): string {
  * @returns YAML format string
  */
 export function generateGroupVarsYaml(systemVars: Record<string, unknown>): string {
-  return stringifyYaml(systemVars, {
+  const yamlContent = stringifyYaml(systemVars, {
     indent: 2,
     lineWidth: 0,
     sortMapEntries: true,
   });
+  return `---\n# System-wide variables available to all hosts\n${yamlContent}`;
 }
 
 /**
@@ -114,13 +123,37 @@ export function parseConfigValue(value: string): unknown {
 }
 
 /**
+ * Sort object keys alphabetically (recursively for nested objects)
+ *
+ * Policy function - ensures deterministic output
+ *
+ * @param obj - Object to sort
+ * @returns New object with sorted keys
+ */
+function sortObjectKeys(obj: Record<string, unknown>): Record<string, unknown> {
+  const sorted: Record<string, unknown> = {};
+  const keys = Object.keys(obj).sort();
+
+  for (const key of keys) {
+    const value = obj[key];
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      sorted[key] = sortObjectKeys(value as Record<string, unknown>);
+    } else {
+      sorted[key] = value;
+    }
+  }
+
+  return sorted;
+}
+
+/**
  * Build host variables from plugin configuration
  *
  * Planning function (Rule 10.1) - transforms DB config into host vars structure
  *
  * @param pluginId - Plugin identifier
  * @param db - Database connection
- * @returns Host variables object
+ * @returns Host variables object with sorted keys
  */
 export function buildHostVars(
   pluginId: string,
@@ -128,7 +161,7 @@ export function buildHostVars(
 ): Record<string, unknown> {
   const orm = drizzle(db);
 
-  // Get all plugin config
+  // Get all plugin config, ordered by key for deterministic output
   const configs = orm
     .select()
     .from(pluginConfigs)
@@ -148,7 +181,8 @@ export function buildHostVars(
     vars[key] = parseConfigValue(config.value);
   }
 
-  return vars;
+  // Sort keys alphabetically for deterministic YAML output
+  return sortObjectKeys(vars);
 }
 
 /**
@@ -157,7 +191,7 @@ export function buildHostVars(
  * Planning function - transforms DB system config into group vars
  *
  * @param db - Database connection
- * @returns System variables object
+ * @returns System variables object with sorted keys
  */
 export function buildSystemVars(db: Database): Record<string, unknown> {
   const orm = drizzle(db);
@@ -172,7 +206,8 @@ export function buildSystemVars(db: Database): Record<string, unknown> {
     vars[key] = parseConfigValue(config.value);
   }
 
-  return vars;
+  // Sort keys alphabetically for deterministic YAML output
+  return sortObjectKeys(vars);
 }
 
 /**
@@ -271,7 +306,7 @@ export async function generateInventory(
       const hostVarsPath = join(inventoryPath, 'host_vars');
       await mkdir(hostVarsPath, { recursive: true });
 
-      const hostVarsYaml = generateHostVarsYaml(hostVars);
+      const hostVarsYaml = generateHostVarsYaml(hostVars, host.hostname);
       await writeFile(join(hostVarsPath, `${host.hostname}.yml`), hostVarsYaml, 'utf-8');
       createdFiles.push(`ansible/inventory/host_vars/${host.hostname}.yml`);
     }

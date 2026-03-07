@@ -113,7 +113,20 @@
       "Bash(ENVIRONMENT=dev bun run:*)",
       "Bash(ENVIRONMENT=dev sqlite3:*)",
       "Bash(pipx install:*)",
-      "Bash(ansible-lint:*)"
+      "Bash(ansible-lint:*)",
+      "Bash(mv:*)",
+      "Bash(CONDUCTOR_DB_PATH=data/conductor-test.db bun run:*)",
+      "Bash(CONDUCTOR_DB_PATH=./test-fixtures/golden-generation.db bun run:*)",
+      "Bash(CONDUCTOR_DB_PATH=./test-fixtures/golden-generation.db CONDUCTOR_DATA_DIR=./test-fixtures/golden-data bun run:*)",
+      "Bash(cp:*)",
+      "Bash(CONDUCTOR_DB_PATH=./data/conductor-test.db CONDUCTOR_DATA_DIR=./data/conductor-test-data bun run:*)",
+      "Bash(export:*)",
+      "Bash(ansible-galaxy collection:*)",
+      "Bash(shasum:*)",
+      "Bash(jq:*)",
+      "Bash(conductor system:*)",
+      "Bash(ANSIBLE_VAULT_PASSWORD_FILE=/tmp/vault-password.txt ansible-lint:*)",
+      "Bash(git reset:*)"
     ]
   }
 }

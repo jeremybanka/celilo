@@ -206,6 +206,13 @@ async function copyDirectoryRecursive(src: string, dest: string): Promise<void> 
     const srcPath = join(src, entry.name);
     const destPath = join(dest, entry.name);
 
+    // Skip secrets.yml - these files contain encrypted content with random IVs
+    // that changes on every generation, causing git noise without providing value
+    // (we exclude them from comparison in tests anyway)
+    if (entry.name === 'secrets.yml') {
+      continue;
+    }
+
     if (entry.isDirectory()) {
       await copyDirectoryRecursive(srcPath, destPath);
     } else {

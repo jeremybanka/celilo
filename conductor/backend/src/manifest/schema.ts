@@ -62,6 +62,29 @@ export const LifecycleHookSchema = z.object({
 });
 
 /**
+ * Ansible collection requirement
+ * Declares Ansible collections this plugin needs
+ */
+export const AnsibleCollectionSchema = z.object({
+  name: z
+    .string()
+    .min(1)
+    .regex(
+      /^[a-z0-9_]+\.[a-z0-9_]+$/,
+      'Collection name must be in format namespace.name (e.g., community.general)',
+    ),
+  version: z
+    .string()
+    .min(1)
+    .regex(
+      /^(>=|==|<=|>|<)\d+\.\d+\.\d+(,(<|>|<=|>=|==)\d+\.\d+\.\d+)?$/,
+      'Version must be semver constraint (e.g., >=8.0.0 or >=8.0.0,<10.0.0)',
+    ),
+  modules_used: z.array(z.string()).optional(),
+  reason: z.string().optional(),
+});
+
+/**
  * Plugin manifest schema
  * Phase 0 scope - basic fields needed for plugin import and validation
  */
@@ -114,6 +137,12 @@ export const PluginManifestSchema = z.object({
       artifacts: z.array(z.string()).default([]),
     })
     .optional(),
+
+  ansible: z
+    .object({
+      collections: z.array(AnsibleCollectionSchema).default([]),
+    })
+    .optional(),
 });
 
 /**
@@ -127,3 +156,4 @@ export type CapabilityProvider = z.infer<typeof CapabilityProviderSchema>;
 export type LifecycleHook = z.infer<typeof LifecycleHookSchema>;
 export type VariableSource = z.infer<typeof VariableSourceSchema>;
 export type VariableType = z.infer<typeof VariableTypeSchema>;
+export type AnsibleCollection = z.infer<typeof AnsibleCollectionSchema>;

@@ -502,16 +502,58 @@ To run Ansible validation tests, you need:
 pip install ansible
 
 # Install ansible-lint (strict mode validation)
-pip install ansible-lint
+# Recommended: Use pipx for isolated installation
+pipx install ansible-lint
 
-# Install required Ansible collections (for full validation)
-ansible-galaxy collection install community.general
-ansible-galaxy collection install ansible.posix
+# Or use pip
+pip install ansible-lint
+```
+
+**Ansible Collections:**
+
+Conductor **automatically installs** required Ansible collections to `~/.ansible/collections` during plugin import. This location is the standard user directory and works with:
+- ✅ Homebrew ansible
+- ✅ Pipx ansible-lint
+- ✅ System ansible (pip/apt/yum)
+- ✅ Any other installation method
+
+Collections are installed with:
+```bash
+conductor plugin import plugins/<plugin-id>
+# → Auto-installs collections defined in manifest.yml
+```
+
+**Manual Installation (if needed):**
+
+If you're running ansible-lint outside of the Conductor workflow, install collections manually:
+
+```bash
+ansible-galaxy collection install community.general -p ~/.ansible/collections
+ansible-galaxy collection install ansible.posix -p ~/.ansible/collections
+```
+
+Or use the generated `requirements.yml`:
+
+```bash
+cd generated/ansible
+ansible-galaxy collection install -r requirements.yml
+```
+
+**Troubleshooting:** If ansible-lint can't find collections, verify they're installed in the correct location:
+
+```bash
+# Check installation location
+ansible-galaxy collection list
+
+# Should show collections in ~/.ansible/collections
+# If collections are only in system locations (e.g., /opt/homebrew/...),
+# reinstall to user directory:
+ansible-galaxy collection install <name> -p ~/.ansible/collections --force
 ```
 
 If these tools are not installed, the tests will be skipped with warnings.
 
-**Note:** The Ansible collections are only needed for full validation including module resolution. For quick structural checks, you can use `ANSIBLE_LINT_NODEPS=1` to skip module validation.
+**Note:** For quick structural checks without collection validation, you can use `ANSIBLE_LINT_NODEPS=1` to skip module resolution.
 
 ### Validation Layers
 
@@ -698,11 +740,12 @@ mv secrets.yml.bak secrets.yml
    - Use environment variable instead: `ANSIBLE_VAULT_PASSWORD_FILE=/path/to/password.txt ansible-lint playbook.yml`
 
 5. **"couldn't resolve module/action 'community.general.timezone'" (or similar collection errors)**
-   - Cause: Required Ansible collections not installed in your environment
-   - This is an **environmental issue**, not a code generation problem
-   - Solution 1: Install missing collections: `ansible-galaxy collection install community.general`
+   - Cause: Collections installed in location not searched by ansible-lint
+   - Common with pipx-installed ansible-lint (uses isolated environment)
+   - Solution 1: Install to user directory: `ansible-galaxy collection install community.general -p ~/.ansible/collections --force`
    - Solution 2: Skip module checks: `ANSIBLE_LINT_NODEPS=1 ansible-lint playbook.yml`
-   - The automated integration tests treat this as a skip/warning, not a failure
+   - Solution 3: Reimport plugin to auto-install collections: `conductor plugin remove <id> && conductor plugin import plugins/<id>`
+   - **Note:** Conductor auto-installs collections to `~/.ansible/collections` which works with all Ansible installations. If you manually installed collections elsewhere, ansible-lint may not find them.
 
 **Detailed debugging:**
 

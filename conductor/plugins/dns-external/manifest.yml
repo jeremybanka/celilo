@@ -108,3 +108,11 @@ variables:
 resources:
   ansible:
     - playbook.yml
+
+ansible:
+  collections:
+    - name: community.general
+      version: ">=8.0.0"
+      modules_used:
+        - timezone
+      reason: "Required for system timezone configuration"

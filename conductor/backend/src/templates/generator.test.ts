@@ -361,7 +361,7 @@ resource "proxmox_lxc" "container" {
 
       expect(result.success).toBe(false);
       if (!result.success) {
-        expect(result.error).toContain('No template files found');
+        expect(result.error).toContain('No processable files found in plugin');
       }
     });
 

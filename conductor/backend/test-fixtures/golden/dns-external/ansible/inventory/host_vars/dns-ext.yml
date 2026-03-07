@@ -1,11 +1,11 @@
 ---
 # Host-specific variables for dns-ext
-vps_ip: 192.0.2.20
-vps_hostname: dns-ext.example.net
-primary_domain: example.net
-tunnel_type: wireguard
 home_gateway_ip: 203.0.113.10
-home_tunnel_ip: 10.255.254.1/30
-vps_tunnel_ip: 10.255.254.2/30
-tunnel_listen_port: 51821
 home_networks: 10.0.10.0/24,10.0.20.0/24,10.0.30.0/24
+home_tunnel_ip: 10.255.254.1/30
+primary_domain: example.net
+tunnel_listen_port: 51821
+tunnel_type: wireguard
+vps_hostname: dns-ext.example.net
+vps_ip: 192.0.2.20
+vps_tunnel_ip: 10.255.254.2/30

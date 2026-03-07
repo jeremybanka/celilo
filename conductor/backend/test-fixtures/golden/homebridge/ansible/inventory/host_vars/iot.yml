@@ -1,3 +1,5 @@
+---
+# Host-specific variables for iot
 bridge_name: Home Bridge
 bridge_pin: 031-45-154
 bridge_port: 51826

@@ -688,16 +688,16 @@ async function runIntegrationTests(): Promise<void> {
       });
 
       testsRun++;
-      if (dnsComparisonResult.matches) {
+      if (dnsComparisonResult.pass) {
         log(
-          `✓ PASS: Generated output matches golden files (${dnsComparisonResult.totalCompared} files compared, ${dnsComparisonResult.skippedFiles.length} skipped)`,
+          `✓ PASS: Generated output matches golden files (${dnsComparisonResult.filesCompared} files compared, ${dnsComparisonResult.filesSkipped} skipped)`,
           GREEN,
         );
         testsPassed++;
       } else {
         log('✗ FAIL: Generated output does not match golden files', RED);
         log('\nDifferences:', YELLOW);
-        log(formatDifferences(dnsComparisonResult), RED);
+        log(formatDifferences(dnsComparisonResult.differences), RED);
         testsFailed++;
       }
     }
