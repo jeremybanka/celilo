@@ -65,7 +65,7 @@ Usage:
 Subcommands:
   import <path>                        Import a plugin from directory
     Options:
-      --target <path>                  Target base directory (default: /tmp/conductor/plugins)
+      --target <path>                  Target base directory (default: platform-specific)
 
   list                                 List all installed plugins
 
@@ -124,7 +124,7 @@ Examples:
 
 Security:
   - Secrets are encrypted in the database (AES-256-GCM)
-  - Master key stored at: /tmp/conductor/master.key (or $CONDUCTOR_MASTER_KEY_PATH)
+  - Master key stored in platform-specific location (override with $CONDUCTOR_MASTER_KEY_PATH)
   - Ansible secrets encrypted with ansible-vault
   - Vault password derived from master key
 

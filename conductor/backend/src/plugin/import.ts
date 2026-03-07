@@ -1,6 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { getPluginStoragePath } from '../config/paths';
 import { getDb } from '../db/client';
 import { plugins } from '../db/schema';
 import type { NewPlugin } from '../db/schema';
@@ -34,9 +35,12 @@ export interface PluginImportError {
 export type PluginImportResult = PluginImportSuccess | PluginImportError;
 
 /**
- * Default target base path for plugin storage
+ * Get default target base path for plugin storage
+ * Uses platform-specific defaults with environment variable overrides
  */
-const DEFAULT_TARGET_BASE = process.env.CONDUCTOR_PLUGIN_PATH || '/tmp/conductor/plugins';
+function getDefaultTargetBase(): string {
+  return getPluginStoragePath();
+}
 
 /**
  * Validate plugin directory structure
@@ -192,7 +196,7 @@ export function pluginExists(pluginId: string, db = getDb()): boolean {
  * @returns Import result
  */
 export async function importPlugin(options: PluginImportOptions): Promise<PluginImportResult> {
-  const { sourcePath, targetBasePath = DEFAULT_TARGET_BASE, db = getDb() } = options;
+  const { sourcePath, targetBasePath = getDefaultTargetBase(), db = getDb() } = options;
 
   // Policy: Validate directory structure
   const dirError = validatePluginDirectory(sourcePath);

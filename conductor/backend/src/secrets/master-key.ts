@@ -2,14 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-
-/**
- * Default master key path
- * Phase 0: Local file for development
- * Production: /etc/conductor/master.key
- */
-const DEFAULT_MASTER_KEY_PATH =
-  process.env.CONDUCTOR_MASTER_KEY_PATH || '/tmp/conductor/master.key';
+import { getMasterKeyPath } from '../config/paths';
 
 /**
  * Master key length in bytes (256 bits = 32 bytes)
@@ -49,7 +42,7 @@ export function isValidMasterKey(key: Buffer): boolean {
  */
 export async function writeMasterKey(
   key: Buffer,
-  path: string = DEFAULT_MASTER_KEY_PATH,
+  path: string = getMasterKeyPath(),
 ): Promise<void> {
   if (!isValidMasterKey(key)) {
     throw new Error('Invalid master key: must be 32 bytes');
@@ -72,7 +65,7 @@ export async function writeMasterKey(
  * @returns Master key as Buffer
  * @throws Error if file doesn't exist or key is invalid
  */
-export async function readMasterKey(path: string = DEFAULT_MASTER_KEY_PATH): Promise<Buffer> {
+export async function readMasterKey(path: string = getMasterKeyPath()): Promise<Buffer> {
   if (!existsSync(path)) {
     throw new Error(`Master key file not found: ${path}`);
   }
@@ -96,7 +89,7 @@ export async function readMasterKey(path: string = DEFAULT_MASTER_KEY_PATH): Pro
  * @returns Master key as Buffer
  */
 export async function getOrCreateMasterKey(
-  path: string = DEFAULT_MASTER_KEY_PATH,
+  path: string = getMasterKeyPath(),
 ): Promise<Buffer> {
   // Check if key exists
   if (existsSync(path)) {
@@ -118,6 +111,6 @@ export async function getOrCreateMasterKey(
  * @param path - File path (optional)
  * @returns True if master key file exists
  */
-export function masterKeyExists(path: string = DEFAULT_MASTER_KEY_PATH): boolean {
+export function masterKeyExists(path: string = getMasterKeyPath()): boolean {
   return existsSync(path);
 }

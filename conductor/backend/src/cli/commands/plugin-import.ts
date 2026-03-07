@@ -3,6 +3,7 @@
  */
 
 import { resolve } from 'node:path';
+import { getPluginStoragePath } from '../../config/paths';
 import { getDb } from '../../db/client';
 import { importPlugin } from '../../plugin/import';
 import { getArg, getFlag, validateRequiredArgs } from '../parser';
@@ -40,7 +41,7 @@ export async function handlePluginImport(
 
   // Resolve paths
   const resolvedSourcePath = resolve(sourcePath);
-  const targetBasePath = getFlag(flags, 'target', '/tmp/conductor/plugins');
+  const targetBasePath = getFlag(flags, 'target', getPluginStoragePath());
   const resolvedTargetBasePath = resolve(targetBasePath);
 
   // Import plugin

@@ -1,0 +1,120 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { getDataDir, getMasterKeyPath, getPluginStoragePath } from './paths';
+
+describe('paths configuration', () => {
+  let originalEnv: NodeJS.ProcessEnv;
+  let originalPlatform: string;
+
+  beforeEach(() => {
+    // Save original environment
+    originalEnv = { ...process.env };
+    originalPlatform = process.platform;
+  });
+
+  afterEach(() => {
+    // Restore original environment
+    process.env = originalEnv;
+    // Note: Cannot restore process.platform as it's read-only
+  });
+
+  describe('getPluginStoragePath', () => {
+    it('returns custom path when CONDUCTOR_DATA_DIR is set', () => {
+      process.env.CONDUCTOR_DATA_DIR = '/custom/data';
+      delete process.env.ENVIRONMENT;
+
+      const path = getPluginStoragePath();
+      expect(path).toBe('/custom/data/plugins');
+    });
+
+    it('returns dev path when ENVIRONMENT=dev', () => {
+      delete process.env.CONDUCTOR_DATA_DIR;
+      process.env.ENVIRONMENT = 'dev';
+
+      const path = getPluginStoragePath();
+      expect(path).toMatch(/conductor-data\/plugins$/);
+    });
+
+    it('returns platform-specific path by default', () => {
+      delete process.env.CONDUCTOR_DATA_DIR;
+      delete process.env.ENVIRONMENT;
+
+      const path = getPluginStoragePath();
+
+      if (process.platform === 'darwin') {
+        expect(path).toMatch(/Library\/Application Support\/conductor\/plugins$/);
+      } else {
+        expect(path).toBe('/var/lib/conductor/plugins');
+      }
+    });
+
+    it('prioritizes CONDUCTOR_DATA_DIR over ENVIRONMENT=dev', () => {
+      process.env.CONDUCTOR_DATA_DIR = '/custom/data';
+      process.env.ENVIRONMENT = 'dev';
+
+      const path = getPluginStoragePath();
+      expect(path).toBe('/custom/data/plugins');
+    });
+  });
+
+  describe('getDataDir', () => {
+    it('returns custom path when CONDUCTOR_DATA_DIR is set', () => {
+      process.env.CONDUCTOR_DATA_DIR = '/custom/data';
+      delete process.env.ENVIRONMENT;
+
+      const path = getDataDir();
+      expect(path).toBe('/custom/data');
+    });
+
+    it('returns dev path when ENVIRONMENT=dev', () => {
+      delete process.env.CONDUCTOR_DATA_DIR;
+      process.env.ENVIRONMENT = 'dev';
+
+      const path = getDataDir();
+      expect(path).toMatch(/conductor-data$/);
+    });
+
+    it('returns platform-specific path by default', () => {
+      delete process.env.CONDUCTOR_DATA_DIR;
+      delete process.env.ENVIRONMENT;
+
+      const path = getDataDir();
+
+      if (process.platform === 'darwin') {
+        expect(path).toMatch(/Library\/Application Support\/conductor$/);
+      } else {
+        expect(path).toBe('/var/lib/conductor');
+      }
+    });
+  });
+
+  describe('getMasterKeyPath', () => {
+    it('returns custom path when CONDUCTOR_MASTER_KEY_PATH is set', () => {
+      process.env.CONDUCTOR_MASTER_KEY_PATH = '/custom/master.key';
+
+      const path = getMasterKeyPath();
+      expect(path).toBe('/custom/master.key');
+    });
+
+    it('returns data dir + master.key when CONDUCTOR_MASTER_KEY_PATH not set', () => {
+      delete process.env.CONDUCTOR_MASTER_KEY_PATH;
+      process.env.CONDUCTOR_DATA_DIR = '/custom/data';
+
+      const path = getMasterKeyPath();
+      expect(path).toBe('/custom/data/master.key');
+    });
+
+    it('uses platform-specific data dir by default', () => {
+      delete process.env.CONDUCTOR_MASTER_KEY_PATH;
+      delete process.env.CONDUCTOR_DATA_DIR;
+      delete process.env.ENVIRONMENT;
+
+      const path = getMasterKeyPath();
+
+      if (process.platform === 'darwin') {
+        expect(path).toMatch(/Library\/Application Support\/conductor\/master\.key$/);
+      } else {
+        expect(path).toBe('/var/lib/conductor/master.key');
+      }
+    });
+  });
+});

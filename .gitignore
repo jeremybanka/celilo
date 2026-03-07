@@ -39,10 +39,19 @@ uv.lock
 .DS_Store
 Thumbs.db
 
-# Extra safety (never commit secrets)
-*secret*
-*password*
+# Conductor runtime data and secrets
+conductor-data/
+conductor/backend/conductor-data/
+
+# Actual credential files (not source code)
 *.key
 *.pem
 !*.j2
 !*.example
+
+# But never ignore TypeScript/JavaScript source files
+!**/*.ts
+!**/*.js
+!**/*.json
+!**/*.yaml
+!**/*.yml

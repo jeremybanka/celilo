@@ -14,7 +14,7 @@ import {
   validatePluginDirectory,
 } from './import';
 
-const TEST_FIXTURES_DIR = './test-fixtures';
+const TEST_FIXTURES_DIR = './test-fixtures-temp'; // Temporary fixtures for this test (not the real golden files)
 const TEST_TARGET_DIR = './test-plugins-target';
 const TEST_DB_PATH = './test-import.db';
 

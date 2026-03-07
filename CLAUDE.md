@@ -47,6 +47,61 @@ pass review without change requests.
 - Integration tests: `bun run test:integration` (from backend directory)
 - Always run both before committing (see Rule 7.4 and Rule 9.4)
 
+## Architectural Decision Process
+
+**When implementing features with under-specified design:**
+
+1. **Read design docs first** - Check `design/` directory for relevant specifications
+2. **Identify gaps** - Note any architectural decisions not covered by existing design
+3. **Consult before implementing** - Present options and recommendations to user before writing code
+4. **Document decisions** - Update design docs with approved approach before or during implementation
+
+**Examples of decisions requiring consultation:**
+- Security mechanisms (encryption, authentication, secrets management)
+- Data storage locations and persistence models
+- File formats and integrity verification
+- Template resolution strategies
+- Error recovery workflows
+- Plugin lifecycle state transitions
+
+**Why:** Maintains architectural coherence, enables informed review, ensures project direction aligns with user's vision.
+
+## Comment Review Workflow
+
+**When the user says any of the following:**
+- `/review`
+- `/review-comments`
+- `RDR`
+- "review inline comments"
+- "review my comments"
+- ✅ (checkmark emoji)
+
+**Then follow this process:**
+
+1. **Read the file** that was just modified and identify all inline comments (HTML comments, YAML comments, etc.)
+2. **List each comment** with the surrounding context
+3. **Ask clarifying questions** about any comments that are ambiguous or require architectural decisions
+4. **Wait for user responses** to ALL questions before making any changes
+5. **After all questions are resolved:**
+   - Update the file to incorporate approved decisions
+   - Remove all inline comments
+   - Finalize the document
+
+**What this workflow means:**
+"I've added inline comments to a file you created or modified. Read them carefully, discuss anything unclear with me, then update the file once we've reached agreement on all points."
+
+**Example:**
+```
+User: ✅
+Assistant: I've reviewed the inline comments in PHASE0_PART_2.5_TECHNICAL_DESIGN_PLUGIN_PLACKAGING.md. Here are my questions:
+
+1. Line 11: You suggest .netapp instead of .cpl - should I update all references?
+2. Line 56: You ask about verifying signature.sig tampering - should we add signature checksum to DB?
+[... more questions ...]
+
+Once you've answered these, I'll finalize the document.
+```
+
 ---
 
 ## Standards by Category
