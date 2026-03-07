@@ -96,6 +96,22 @@ export const systemConfig = sqliteTable('system_config', {
 });
 
 /**
+ * Plugin integrity table - stores checksums and signature for package verification
+ * Used for runtime auditing to detect tampering, missing files, or extra files
+ */
+export const pluginIntegrity = sqliteTable('plugin_integrity', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  pluginId: text('plugin_id')
+    .notNull()
+    .unique()
+    .references(() => plugins.id, { onDelete: 'cascade' }),
+  checksums: text('checksums', { mode: 'json' }).$type<Record<string, string>>().notNull(), // { "path/to/file": "xxhash", ... }
+  signature: text('signature').notNull(),
+  importedAt: integer('imported_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+});
+
+/**
  * Type exports for use in application code
  */
 export type Plugin = typeof plugins.$inferSelect;
@@ -108,3 +124,5 @@ export type Secret = typeof secrets.$inferSelect;
 export type NewSecret = typeof secrets.$inferInsert;
 export type SystemConfig = typeof systemConfig.$inferSelect;
 export type NewSystemConfig = typeof systemConfig.$inferInsert;
+export type PluginIntegrity = typeof pluginIntegrity.$inferSelect;
+export type NewPluginIntegrity = typeof pluginIntegrity.$inferInsert;

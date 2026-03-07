@@ -3,10 +3,11 @@ import { copyFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { getPluginStoragePath } from '../config/paths';
 import { getDb } from '../db/client';
-import { plugins } from '../db/schema';
-import type { NewPlugin } from '../db/schema';
+import { pluginIntegrity, plugins } from '../db/schema';
+import type { NewPlugin, NewPluginIntegrity } from '../db/schema';
 import type { PluginManifest } from '../manifest/schema';
 import { validateManifest } from '../manifest/validate';
+import { cleanupTempDir, extractPackage, verifyPackageIntegrity } from './packaging/extract';
 
 /**
  * Plugin import options
@@ -130,6 +131,11 @@ export async function copyPluginFiles(sourcePath: string, targetPath: string): P
       const srcPath = join(src, entry.name);
       const destPath = join(dest, entry.name);
 
+      // Skip checksums.json and signature.sig - these are metadata files
+      if (entry.name === 'checksums.json' || entry.name === 'signature.sig') {
+        continue;
+      }
+
       if (entry.isDirectory()) {
         await mkdir(destPath, { recursive: true });
         await copyRecursive(srcPath, destPath);
@@ -187,7 +193,7 @@ export function pluginExists(pluginId: string, db = getDb()): boolean {
 }
 
 /**
- * Import a plugin from a directory
+ * Import a plugin from a directory or .netapp package
  *
  * Orchestration function (Rule 10.1) - coordinates policy, planning, and execution
  * This is the main entry point for plugin import
@@ -198,56 +204,128 @@ export function pluginExists(pluginId: string, db = getDb()): boolean {
 export async function importPlugin(options: PluginImportOptions): Promise<PluginImportResult> {
   const { sourcePath, targetBasePath = getDefaultTargetBase(), db = getDb() } = options;
 
-  // Policy: Validate directory structure
-  const dirError = validatePluginDirectory(sourcePath);
-  if (dirError) {
-    return { success: false, error: dirError };
-  }
+  let actualSourcePath = sourcePath;
+  let tempDir: string | null = null;
+  let checksums: Record<string, string> | null = null;
+  let signature: string | null = null;
 
-  // Policy: Read and validate manifest
-  const manifestResult = await readPluginManifest(sourcePath);
-  if (!manifestResult.success) {
-    return { success: false, error: manifestResult.error };
-  }
-
-  const manifest = manifestResult.manifest;
-
-  // Policy: Check if plugin already exists
-  if (pluginExists(manifest.id, db)) {
-    return {
-      success: false,
-      error: `Plugin '${manifest.id}' already exists. Use update or remove it first.`,
-    };
-  }
-
-  // Planning: Determine target path
-  const targetPath = join(targetBasePath, manifest.id);
-
-  // Execution: Copy files
   try {
-    await copyPluginFiles(sourcePath, targetPath);
+    // Check if source is a .netapp package
+    if (sourcePath.endsWith('.netapp')) {
+      // Extract and verify package
+      const extractResult = await extractPackage(sourcePath);
+      if (!extractResult.success || !extractResult.tempDir) {
+        return { success: false, error: extractResult.error || 'Failed to extract package' };
+      }
+
+      tempDir = extractResult.tempDir;
+
+      // Verify package integrity
+      const verifyResult = await verifyPackageIntegrity(tempDir);
+      if (!verifyResult.success) {
+        await cleanupTempDir(tempDir);
+        return {
+          success: false,
+          error: verifyResult.error || 'Package integrity verification failed',
+        };
+      }
+
+      // Read checksums and signature for database storage
+      const checksumsJson = await readFile(join(tempDir, 'checksums.json'), 'utf-8');
+      const checksumsData = JSON.parse(checksumsJson);
+      checksums = checksumsData.files;
+      signature = await readFile(join(tempDir, 'signature.sig'), 'utf-8');
+
+      // Use extracted directory as source
+      actualSourcePath = tempDir;
+    }
+
+    // Policy: Validate directory structure
+    const dirError = validatePluginDirectory(actualSourcePath);
+    if (dirError) {
+      if (tempDir) await cleanupTempDir(tempDir);
+      return { success: false, error: dirError };
+    }
+
+    // Policy: Read and validate manifest
+    const manifestResult = await readPluginManifest(actualSourcePath);
+    if (!manifestResult.success) {
+      if (tempDir) await cleanupTempDir(tempDir);
+      return { success: false, error: manifestResult.error };
+    }
+
+    const manifest = manifestResult.manifest;
+
+    // Policy: Check if plugin already exists
+    if (pluginExists(manifest.id, db)) {
+      if (tempDir) await cleanupTempDir(tempDir);
+      return {
+        success: false,
+        error: `Plugin '${manifest.id}' already exists. Use update or remove it first.`,
+      };
+    }
+
+    // Planning: Determine target path
+    const targetPath = join(targetBasePath, manifest.id);
+
+    // Execution: Copy files
+    try {
+      await copyPluginFiles(actualSourcePath, targetPath);
+    } catch (error) {
+      if (tempDir) await cleanupTempDir(tempDir);
+      return {
+        success: false,
+        error: 'Failed to copy plugin files',
+        details: error,
+      };
+    }
+
+    // Execution: Insert to database
+    try {
+      await insertPluginToDb(manifest, targetPath, db);
+    } catch (error) {
+      if (tempDir) await cleanupTempDir(tempDir);
+      return {
+        success: false,
+        error: 'Failed to insert plugin to database',
+        details: error,
+      };
+    }
+
+    // Execution: Store integrity data if from .netapp package
+    if (checksums && signature) {
+      try {
+        const integrityData: NewPluginIntegrity = {
+          pluginId: manifest.id,
+          checksums,
+          signature: signature.trim(),
+        };
+        db.insert(pluginIntegrity).values(integrityData).run();
+      } catch (error) {
+        // Non-fatal - plugin is already imported
+        console.warn('Warning: Failed to store plugin integrity data', error);
+      }
+    }
+
+    // Cleanup temp directory if used
+    if (tempDir) {
+      await cleanupTempDir(tempDir);
+    }
+
+    return {
+      success: true,
+      pluginId: manifest.id,
+      targetPath,
+    };
   } catch (error) {
+    // Cleanup on unexpected error
+    if (tempDir) {
+      await cleanupTempDir(tempDir);
+    }
     return {
       success: false,
-      error: 'Failed to copy plugin files',
+      error: 'Unexpected error during import',
       details: error,
     };
   }
-
-  // Execution: Insert to database
-  try {
-    await insertPluginToDb(manifest, targetPath, db);
-  } catch (error) {
-    return {
-      success: false,
-      error: 'Failed to insert plugin to database',
-      details: error,
-    };
-  }
-
-  return {
-    success: true,
-    pluginId: manifest.id,
-    targetPath,
-  };
 }

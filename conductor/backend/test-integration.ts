@@ -62,6 +62,10 @@ function runCommand(command: string, expectSuccess = true): string {
     if (!expectSuccess) {
       log(`✓ PASS: Command failed as expected: ${command}`, GREEN);
       testsPassed++;
+      // Return stderr for assertContains checks on error messages
+      if (error && typeof error === 'object' && 'stderr' in error) {
+        return (error as { stderr: string }).stderr;
+      }
       return '';
     }
 
@@ -105,8 +109,9 @@ async function runIntegrationTests(): Promise<void> {
 
   const CLI = 'bun run src/cli/index.ts';
   const TEST_DB = './data/conductor-test.db';
-  const GENERATED_OUTPUT = '/tmp/conductor/plugins/homebridge/generated';
+  const TEST_DATA_DIR = './data/conductor-test-data';
   const PLUGIN_PATH = '/Users/operator/hobby/infra/conductor/plugins/homebridge';
+  let GENERATED_OUTPUT = '';
 
   // Check if homebridge plugin exists
   if (!existsSync(PLUGIN_PATH)) {
@@ -115,8 +120,9 @@ async function runIntegrationTests(): Promise<void> {
     return;
   }
 
-  // Set test database environment variable
+  // Set test environment variables
   process.env.CONDUCTOR_DB_PATH = TEST_DB;
+  process.env.CONDUCTOR_DATA_DIR = TEST_DATA_DIR;
 
   try {
     // Clean slate
@@ -139,9 +145,9 @@ async function runIntegrationTests(): Promise<void> {
     if (existsSync(`${TEST_DB}-shm`)) {
       rmSync(`${TEST_DB}-shm`);
     }
-    if (existsSync(GENERATED_OUTPUT)) {
-      rmSync(GENERATED_OUTPUT, { recursive: true });
-      log('Removed existing generated output', YELLOW);
+    if (existsSync(TEST_DATA_DIR)) {
+      rmSync(TEST_DATA_DIR, { recursive: true });
+      log('Removed existing test data directory', YELLOW);
     }
 
     // Run migrations to create schema
@@ -175,6 +181,13 @@ async function runIntegrationTests(): Promise<void> {
 
     const listOutput = runCommand(`${CLI} plugin list`);
     assertContains(listOutput, 'homebridge', 'Plugin list shows homebridge');
+
+    // Get actual plugin storage path from database
+    const pluginStoragePath = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='homebridge';"`,
+      { encoding: 'utf-8' },
+    ).trim();
+    GENERATED_OUTPUT = `${pluginStoragePath}/generated`;
 
     logSection('Test 2: Homebridge Plugin - Configure');
 
@@ -215,6 +228,188 @@ async function runIntegrationTests(): Promise<void> {
     runCommand(`${CLI} secret set homebridge tuya_access_id "CONFIGURE_IN_UI"`);
     runCommand(`${CLI} secret set homebridge tuya_access_key "CONFIGURE_IN_UI"`);
 
+    // Test 3: Plugin Packaging and Integrity (before generate to keep plugin clean)
+    logSection('Test 3: Plugin Packaging and Integrity');
+
+    const TEST_PACKAGE = '/tmp/conductor/homebridge-test.netapp';
+    const TEST_PLUGIN_STORAGE = '/tmp/conductor/plugin-storage';
+
+    // Clean up any existing test artifacts
+    if (existsSync(TEST_PACKAGE)) {
+      rmSync(TEST_PACKAGE);
+    }
+    if (existsSync(TEST_PLUGIN_STORAGE)) {
+      rmSync(TEST_PLUGIN_STORAGE, { recursive: true });
+    }
+
+    logSection('Test 3.1: Build .netapp Package');
+
+    const buildOutput = runCommand(`${CLI} plugin build ${PLUGIN_PATH} --output ${TEST_PACKAGE}`);
+    assertContains(buildOutput, 'homebridge-test.netapp', 'Build output shows package path');
+    assertFileExists(TEST_PACKAGE, 'Built .netapp package exists');
+
+    logSection('Test 3.2: Remove and Re-import from .netapp');
+
+    // Remove the plugin first
+    runCommand(`${CLI} plugin remove homebridge`);
+
+    // Import from .netapp package
+    const importPackageOutput = runCommand(`${CLI} plugin import ${TEST_PACKAGE}`);
+    assertContains(importPackageOutput, 'homebridge', 'Import from .netapp shows plugin name');
+
+    // Re-configure and re-set secrets for later tests
+    runCommand(`${CLI} plugin config set homebridge vmid 2110`);
+    runCommand(`${CLI} plugin config set homebridge hostname iot`);
+    runCommand(`${CLI} plugin config set homebridge container_ip "192.168.0.110/24"`);
+    runCommand(`${CLI} plugin config set homebridge gateway 192.168.0.254`);
+    runCommand(`${CLI} plugin config set homebridge vlan 192`);
+    runCommand(`${CLI} plugin config set homebridge bridge_name "Home Bridge"`);
+    runCommand(`${CLI} plugin config set homebridge bridge_username "0E:21:4A:BC:DE:F0"`);
+    runCommand(`${CLI} plugin config set homebridge bridge_pin "031-45-154"`);
+    runCommand(`${CLI} plugin config set homebridge cores 1`);
+    runCommand(`${CLI} plugin config set homebridge memory 1024`);
+    runCommand(`${CLI} plugin config set homebridge storage datacenter`);
+    runCommand(`${CLI} plugin config set homebridge rootfs_size 20G`);
+    runCommand(`${CLI} plugin config set homebridge bridge_port 51826`);
+    runCommand(`${CLI} secret set homebridge vesync_username "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge vesync_password "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge leviton_email "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge leviton_password "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge lutron_bridge_id "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge lutron_ca_cert "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge lutron_client_cert "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge lutron_client_key "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge lutron_bridge_username "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge lutron_bridge_port "443"`);
+    runCommand(`${CLI} secret set homebridge tplink_username "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge tplink_password "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge tuya_access_id "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge tuya_access_key "CONFIGURE_IN_UI"`);
+
+    // Update GENERATED_OUTPUT for later tests
+    const pluginStoragePathAfterPackage = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='homebridge';"`,
+      { encoding: 'utf-8' },
+    ).trim();
+    GENERATED_OUTPUT = `${pluginStoragePathAfterPackage}/generated`;
+
+    logSection('Test 3.3: Audit Clean Plugin');
+
+    const auditClean = runCommand(`${CLI} plugin audit homebridge`);
+    assertContains(auditClean, 'passed integrity check', 'Audit passes on clean plugin');
+    assertContains(auditClean, 'No violations found', 'Audit shows no violations');
+
+    logSection('Test 3.4: Audit Detects Modified Files');
+
+    // Get plugin storage path from database
+    const pluginDbQuery = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='homebridge';"`,
+      { encoding: 'utf-8' },
+    ).trim();
+
+    // Modify a file
+    execSync(`echo "# TAMPERED" >> "${pluginDbQuery}/README.md"`);
+
+    const auditModified = runCommand(`${CLI} plugin audit homebridge`, false);
+    assertContains(auditModified, 'failed integrity check', 'Audit fails on modified file');
+    assertContains(auditModified, '[MODIFIED]', 'Audit shows MODIFIED violation');
+    assertContains(auditModified, 'README.md', 'Audit identifies modified file');
+
+    logSection('Test 3.5: Audit Detects Missing Files');
+
+    // Remove the plugin and re-import
+    runCommand(`${CLI} plugin remove homebridge`);
+    runCommand(`${CLI} plugin import ${TEST_PACKAGE}`);
+
+    // Get updated storage path
+    const pluginDbQuery2 = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='homebridge';"`,
+      { encoding: 'utf-8' },
+    ).trim();
+
+    // Delete a file
+    execSync(`rm "${pluginDbQuery2}/README.md"`);
+
+    const auditMissing = runCommand(`${CLI} plugin audit homebridge`, false);
+    assertContains(auditMissing, 'failed integrity check', 'Audit fails on missing file');
+    assertContains(auditMissing, '[MISSING]', 'Audit shows MISSING violation');
+    assertContains(auditMissing, 'README.md', 'Audit identifies missing file');
+
+    logSection('Test 3.6: Audit Detects Extra Files');
+
+    // Remove the plugin and re-import
+    runCommand(`${CLI} plugin remove homebridge`);
+    runCommand(`${CLI} plugin import ${TEST_PACKAGE}`);
+
+    // Get updated storage path
+    const pluginDbQuery3 = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='homebridge';"`,
+      { encoding: 'utf-8' },
+    ).trim();
+
+    // Add an extra file
+    execSync(`echo "malicious code" > "${pluginDbQuery3}/backdoor.sh"`);
+
+    const auditExtra = runCommand(`${CLI} plugin audit homebridge`, false);
+    assertContains(auditExtra, 'failed integrity check', 'Audit fails on extra file');
+    assertContains(auditExtra, '[EXTRA]', 'Audit shows EXTRA violation');
+    assertContains(auditExtra, 'backdoor.sh', 'Audit identifies extra file');
+
+    logSection('Test 3.7: Audit on Directory-Imported Plugin');
+
+    // Remove the plugin and import from directory (no integrity data)
+    runCommand(`${CLI} plugin remove homebridge`);
+    runCommand(`${CLI} plugin import ${PLUGIN_PATH}`);
+
+    // Re-configure for later tests
+    runCommand(`${CLI} plugin config set homebridge vmid 2110`);
+    runCommand(`${CLI} plugin config set homebridge hostname iot`);
+    runCommand(`${CLI} plugin config set homebridge container_ip "192.168.0.110/24"`);
+    runCommand(`${CLI} plugin config set homebridge gateway 192.168.0.254`);
+    runCommand(`${CLI} plugin config set homebridge vlan 192`);
+    runCommand(`${CLI} plugin config set homebridge bridge_name "Home Bridge"`);
+    runCommand(`${CLI} plugin config set homebridge bridge_username "0E:21:4A:BC:DE:F0"`);
+    runCommand(`${CLI} plugin config set homebridge bridge_pin "031-45-154"`);
+    runCommand(`${CLI} plugin config set homebridge cores 1`);
+    runCommand(`${CLI} plugin config set homebridge memory 1024`);
+    runCommand(`${CLI} plugin config set homebridge storage datacenter`);
+    runCommand(`${CLI} plugin config set homebridge rootfs_size 20G`);
+    runCommand(`${CLI} plugin config set homebridge bridge_port 51826`);
+    runCommand(`${CLI} secret set homebridge vesync_username "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge vesync_password "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge leviton_email "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge leviton_password "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge lutron_bridge_id "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge lutron_ca_cert "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge lutron_client_cert "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge lutron_client_key "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge lutron_bridge_username "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge lutron_bridge_port "443"`);
+    runCommand(`${CLI} secret set homebridge tplink_username "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge tplink_password "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge tuya_access_id "CONFIGURE_IN_UI"`);
+    runCommand(`${CLI} secret set homebridge tuya_access_key "CONFIGURE_IN_UI"`);
+
+    // Update GENERATED_OUTPUT for later tests
+    const pluginStoragePathAfterDir = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='homebridge';"`,
+      { encoding: 'utf-8' },
+    ).trim();
+    GENERATED_OUTPUT = `${pluginStoragePathAfterDir}/generated`;
+
+    const auditNoIntegrity = runCommand(`${CLI} plugin audit homebridge`, false);
+    assertContains(
+      auditNoIntegrity,
+      'No integrity data found',
+      'Audit reports missing integrity data for directory-imported plugin',
+    );
+
+    // Cleanup packaging test artifacts
+    if (existsSync(TEST_PACKAGE)) {
+      rmSync(TEST_PACKAGE);
+      log('Removed test .netapp package', YELLOW);
+    }
+
     logSection('Test 2: Homebridge Plugin - Generate');
 
     const generateOutput = runCommand(`${CLI} plugin generate homebridge`);
@@ -243,7 +438,7 @@ async function runIntegrationTests(): Promise<void> {
 
     // Check that system config variables were resolved
     const ansibleTasks = execSync(
-      `cat ${join(GENERATED_OUTPUT, 'ansible/roles/homebridge/tasks/main.yml')}`,
+      `cat "${join(GENERATED_OUTPUT, 'ansible/roles/homebridge/tasks/main.yml')}"`,
       { encoding: 'utf-8' },
     );
 
@@ -370,7 +565,12 @@ async function runIntegrationTests(): Promise<void> {
     if (existsSync(`${TEST_DB}-shm`)) {
       rmSync(`${TEST_DB}-shm`);
     }
+    if (existsSync(TEST_DATA_DIR)) {
+      rmSync(TEST_DATA_DIR, { recursive: true });
+      log('Removed test data directory', YELLOW);
+    }
     delete process.env.CONDUCTOR_DB_PATH;
+    delete process.env.CONDUCTOR_DATA_DIR;
   }
 
   // Summary

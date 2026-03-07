@@ -7,3 +7,10 @@ dist/
 .DS_Store
 *.db-shm
 *.db-wal
+
+# Plugin packages (build artifacts)
+*.netapp
+
+# Test data directories
+conductor-data/
+data/conductor-test-data/

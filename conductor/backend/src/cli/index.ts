@@ -4,6 +4,8 @@
  * Orchestration function (Rule 10.1) - routes commands to handlers
  */
 
+import { pluginAudit } from './commands/plugin-audit';
+import { handlePluginBuild } from './commands/plugin-build';
 import { handlePluginConfigGet, handlePluginConfigSet } from './commands/plugin-config';
 import { handlePluginGenerate } from './commands/plugin-generate';
 import { handlePluginImport } from './commands/plugin-import';
@@ -63,13 +65,19 @@ Usage:
   conductor plugin <subcommand> [args...] [options]
 
 Subcommands:
-  import <path>                        Import a plugin from directory
+  build <source-directory>             Build a plugin package (.netapp)
+    Options:
+      --output <path>                  Output path (default: ./<plugin-id>.netapp)
+
+  import <path>                        Import a plugin from directory or .netapp file
     Options:
       --target <path>                  Target base directory (default: platform-specific)
 
   list                                 List all installed plugins
 
   remove <id>                          Remove a plugin and all its data
+
+  audit <id>                           Verify plugin integrity (checksums)
 
   config set <id> <key> <value>        Set plugin configuration value
   config get <id> [key]                Get plugin configuration value(s)
@@ -79,10 +87,14 @@ Subcommands:
       --output <path>                  Output directory (default: <plugin>/generated)
 
 Examples:
+  conductor plugin build ./plugins/homebridge
+  conductor plugin build ./my-plugin --output /tmp/test.netapp
   conductor plugin import ./plugins/homebridge
+  conductor plugin import homebridge.netapp
   conductor plugin import /abs/path/to/plugin --target /custom/location
   conductor plugin list
   conductor plugin remove homebridge
+  conductor plugin audit homebridge
   conductor plugin config set homebridge hostname myhost
   conductor plugin config set homebridge container_ip "192.168.0.110/24"
   conductor plugin config get homebridge
@@ -231,6 +243,9 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handlePluginList();
       case 'remove':
         return handlePluginRemove(parsed.args);
+      case 'audit':
+        await pluginAudit(parsed.args);
+        return { success: true, message: '' };
       case 'config': {
         // Config requires additional subcommand (set/get)
         const configSubcommand = parsed.args[0];
@@ -254,6 +269,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       }
       case 'generate':
         return handlePluginGenerate(parsed.args, parsed.flags);
+      case 'build':
+        return handlePluginBuild(parsed.args, parsed.flags);
       default:
         return {
           success: false,
