@@ -1,9 +1,9 @@
 {
     "bridge": {
-        "name": "Home Bridge",
-        "username": "0E:21:4A:BC:DE:F0",
-        "port": 51826,
-        "pin": "031-45-154",
+        "name": "{{ bridge_name }}",
+        "username": "{{ bridge_username }}",
+        "port": {{ bridge_port }},
+        "pin": "{{ bridge_pin }}",
         "advertiser": "avahi"
     },
     "accessories": [],

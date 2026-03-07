@@ -31,8 +31,8 @@
     mode: '0644'
     content: |
       [Resolve]
-      DNS=$system:dns.primary
-      FallbackDNS=$system:dns.fallback
+      DNS={{ dns_primary }}
+      FallbackDNS={{ dns_fallback }}
   notify: Restart systemd-resolved
 
 - name: Add persistent static route via systemd-networkd
@@ -45,12 +45,12 @@
 
       [Route]
       Destination=10.0.0.0/8
-      Gateway=$system:routing.internal_gateway
+      Gateway={{ routing_internal_gateway }}
   notify: Restart systemd-networkd
 
 - name: Apply static route immediately
   ansible.builtin.command:
-    cmd: ip route add 10.0.0.0/8 via $system:routing.internal_gateway dev eth0
+    cmd: ip route add 10.0.0.0/8 via {{ routing_internal_gateway }} dev eth0
   register: route_add
   failed_when: false
   changed_when: route_add.rc == 0

@@ -65,9 +65,13 @@ export function isAnsibleInventoryAvailable(): boolean {
  * Fails on BOTH warnings and errors (strict mode)
  *
  * @param ansiblePath - Path to ansible directory containing playbook
+ * @param vaultPasswordFile - Optional path to vault password file
  * @returns Validation result
  */
-export async function validateWithAnsibleLint(ansiblePath: string): Promise<ValidationResult> {
+export async function validateWithAnsibleLint(
+  ansiblePath: string,
+  vaultPasswordFile?: string,
+): Promise<ValidationResult> {
   // Check if ansible-lint is available
   if (!isAnsibleLintAvailable()) {
     return {
@@ -96,10 +100,19 @@ export async function validateWithAnsibleLint(ansiblePath: string): Promise<Vali
 
   // Run ansible-lint
   // Note: ansible-lint exits with non-zero on warnings AND errors
-  const result = Bun.spawnSync(['ansible-lint', playbookPath], {
+  const args = ['ansible-lint', playbookPath];
+  const env = { ...process.env };
+
+  // If vault password file provided, set environment variable for ansible-vault
+  if (vaultPasswordFile) {
+    env.ANSIBLE_VAULT_PASSWORD_FILE = vaultPasswordFile;
+  }
+
+  const result = Bun.spawnSync(args, {
     stdout: 'pipe',
     stderr: 'pipe',
     cwd: ansiblePath,
+    env,
   });
 
   const stdout = result.stdout ? new TextDecoder().decode(result.stdout) : '';
@@ -127,11 +140,13 @@ export async function validateWithAnsibleLint(ansiblePath: string): Promise<Vali
  *
  * @param playbookPath - Path to playbook.yml
  * @param inventoryPath - Path to inventory directory or file
+ * @param vaultPasswordFile - Optional path to vault password file
  * @returns Validation result
  */
 export async function validatePlaybookSyntax(
   playbookPath: string,
   inventoryPath: string,
+  vaultPasswordFile?: string,
 ): Promise<ValidationResult> {
   // Check if ansible-playbook is available
   if (!isAnsiblePlaybookAvailable()) {
@@ -158,11 +173,19 @@ export async function validatePlaybookSyntax(
   }
 
   // Run ansible-playbook --syntax-check
+  const env = { ...process.env };
+
+  // If vault password file provided, set environment variable for ansible-vault
+  if (vaultPasswordFile) {
+    env.ANSIBLE_VAULT_PASSWORD_FILE = vaultPasswordFile;
+  }
+
   const result = Bun.spawnSync(
     ['ansible-playbook', '--syntax-check', '-i', inventoryPath, playbookPath],
     {
       stdout: 'pipe',
       stderr: 'pipe',
+      env,
     },
   );
 

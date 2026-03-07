@@ -96,6 +96,33 @@ variables:
       description: HomeKit PIN code (format XXX-XX-XXX)
       source: user
 
+    # Ansible inventory configuration
+    - name: inventory.hostname
+      type: string
+      required: true
+      description: Ansible inventory hostname
+      source: user
+
+    - name: inventory.ansible_host
+      type: string
+      required: true
+      description: Ansible SSH target IP address
+      source: user
+
+    - name: inventory.ansible_user
+      type: string
+      required: false
+      description: Ansible SSH user
+      source: user
+      default: "root"
+
+    - name: inventory.groups
+      type: string
+      required: false
+      description: Ansible inventory groups (JSON array)
+      source: user
+      default: '["homebridge"]'
+
   uses: []  # No capability dependencies
 
 resources:

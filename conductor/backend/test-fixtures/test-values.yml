@@ -11,6 +11,13 @@ system:
 
 plugins:
   homebridge:
+    # Ansible inventory configuration
+    inventory:
+      hostname: "iot"
+      ansible_host: "192.168.0.110"
+      ansible_user: "root"
+      groups: ["homebridge"]
+
     # Container infrastructure
     vmid: 2110
     hostname: "iot"

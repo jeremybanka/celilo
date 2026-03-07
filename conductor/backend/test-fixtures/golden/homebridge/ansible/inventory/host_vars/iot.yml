@@ -1,0 +1,13 @@
+bridge_name: Home Bridge
+bridge_pin: 031-45-154
+bridge_port: 51826
+bridge_username: 0E:21:4A:BC:DE:F0
+container_ip: 192.168.0.110/24
+cores: 1
+gateway: 192.168.0.254
+hostname: iot
+memory: 1024
+rootfs_size: 20G
+storage: datacenter
+vlan: 192
+vmid: 2110

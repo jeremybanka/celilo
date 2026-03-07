@@ -1,9 +1,9 @@
 {
     "bridge": {
-        "name": "$self:bridge_name",
-        "username": "$self:bridge_username",
-        "port": $self:bridge_port,
-        "pin": "$self:bridge_pin",
+        "name": "{{ bridge_name }}",
+        "username": "{{ bridge_username }}",
+        "port": {{ bridge_port }},
+        "pin": "{{ bridge_pin }}",
         "advertiser": "avahi"
     },
     "accessories": [],
@@ -18,14 +18,14 @@
             "platform": "config"
         },
         {
-            "username": "$secret:vesync_username",
-            "password": "$secret:vesync_password",
+            "username": "{{ vesync_username }}",
+            "password": "{{ vesync_password }}",
             "platform": "TSVESyncPlatform"
         },
         {
             "name": "Leviton",
-            "email": "$secret:leviton_email",
-            "password": "$secret:leviton_password",
+            "email": "{{ leviton_email }}",
+            "password": "{{ leviton_password }}",
             "platform": "MyLevitonDecoraSmart"
         },
         {
@@ -39,15 +39,15 @@
             },
             "secrets": [
                 {
-                    "bridgeid": "$secret:lutron_bridge_id",
-                    "ca": "$secret:lutron_ca_cert",
-                    "cert": "$secret:lutron_client_cert",
-                    "key": "$secret:lutron_client_key"
+                    "bridgeid": "{{ lutron_bridge_id }}",
+                    "ca": "{{ lutron_ca_cert }}",
+                    "cert": "{{ lutron_client_cert }}",
+                    "key": "{{ lutron_client_key }}"
                 }
             ],
             "_bridge": {
-                "username": "$secret:lutron_bridge_username",
-                "port": $secret:lutron_bridge_port
+                "username": "{{ lutron_bridge_username }}",
+                "port": {{ lutron_bridge_port }}
             }
         },
         {
@@ -66,8 +66,8 @@
             "options": {
                 "projectType": "2",
                 "endpoint": "https://openapi.tuyaus.com",
-                "accessId": "$secret:tuya_access_id",
-                "accessKey": "$secret:tuya_access_key"
+                "accessId": "{{ tuya_access_id }}",
+                "accessKey": "{{ tuya_access_key }}"
             }
         }
     ],

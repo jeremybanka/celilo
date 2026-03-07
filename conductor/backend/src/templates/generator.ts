@@ -265,8 +265,8 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   }
 
   // Execution: Generate encrypted Ansible secrets file (after inventory)
-  const ansibleInventoryPath = join(outputPath, 'ansible/inventory');
-  const secretsYamlPath = join(ansibleInventoryPath, 'secrets.yml');
+  const ansiblePath = join(outputPath, 'ansible');
+  const secretsYamlPath = join(ansiblePath, 'secrets.yml');
 
   const secretsResult = await generateAnsibleSecrets(pluginId, secretsYamlPath, db);
 
@@ -294,7 +294,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   // Add secrets.yml
   if (secretsResult.encryptedPath) {
     allFiles.push({
-      path: 'ansible/inventory/secrets.yml',
+      path: 'ansible/secrets.yml',
       content: '(encrypted with ansible-vault)',
     });
   }

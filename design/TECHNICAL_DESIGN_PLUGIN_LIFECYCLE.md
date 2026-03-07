@@ -2667,8 +2667,8 @@ export class VariableResolver {
   }
 
   /**
-   * Resolve all variables in a template
-   * For use with Jinja2 templates using {{{ $variable }}} syntax
+   * Resolve all variables for a plugin
+   * Returns resolved values for generating inventory files (host_vars, group_vars, secrets)
    */
   async getAllResolvedVariables(pluginId: string): Promise<Record<string, any>> {
     const installation = await this.db.query.plugin_installations.findFirst({
@@ -2713,86 +2713,35 @@ export class VariableResolver {
 
 ### Variable Usage in Templates
 
-**The Two-Stage Template Problem**: Ansible templates have two types of variables:
-1. **Conductor variables**: `{{{ $capability:dns_external.server.ip.primary }}}` - resolved by Conductor before Ansible runs
-2. **Ansible variables**: `{{ domain }}` - resolved by Ansible during playbook execution
+**Ansible Strategy: Inventory-Based Variable Resolution**
 
-We use different delimiters to distinguish them:
-- Conductor: `{{{ ... }}}` (triple braces)
-- Ansible: `{{ ... }}` (double braces)
+Conductor generates Ansible inventory files (hosts.ini, host_vars/, group_vars/) with all configuration values. Ansible templates use standard Jinja2 syntax (`{{ variable }}`) and Ansible resolves these variables at runtime.
 
-This allows two-stage processing:
-1. Conductor's Jinja2 pass (with `{{{` `}}}` delimiters) resolves Conductor variables
-2. Ansible's Jinja2 pass (with `{{` `}}` delimiters) resolves Ansible variables
+**Why This Approach?**
+1. **Supports all data types** - Arrays, objects, nested structures (Conductor's variable resolver only supports primitives)
+2. **Matches Ansible best practices** - Uses Ansible's native inventory and vault systems
+3. **Preserves Ansible capabilities** - Plugin authors can use Ansible facts, conditionals, loops
+4. **Easier debugging** - Standard Ansible variable resolution, users can inspect inventory files
 
-**Example template**:
+**Example Ansible Template**:
 ```jinja2
 {# ansible/roles/web_server/templates/nginx.conf.j2 #}
 
 upstream backend {
-    server {{{ $capability:web_backend.server.ip.primary }}}:8080;
+    server {{ backend_server_ip }}:8080;
 }
 
 server {
     listen 443 ssl;
-    server_name {{ domain }};  # Ansible variable
+    server_name {{ domain }};
 
     # DNS resolver
-    resolver {{{ $capability:dns_resolver.server.ip.primary }}};
+    resolver {{ dns_resolver_ip }};
 
-    # OIDC configuration
-    set $oidc_issuer "{{{ $capability:idp.oidc.issuer_url }}}";
-    set $oidc_client_id "{{{ $secret:oidc_client_id }}}";
-    set $oidc_client_secret "{{{ $secret:oidc_client_secret }}}";
-
-    location / {
-        proxy_pass http://backend;
-    }
-}
-```
-
-Before passing to Ansible, Conductor's VariableResolver processes the template:
-
-```typescript
-async prepareAnsibleTemplate(
-  pluginId: string,
-  templatePath: string
-): Promise<string> {
-  const template = await fs.readFile(templatePath, 'utf-8');
-
-  // Configure Jinja2 with custom delimiters for Conductor variables
-  const jinja = new Jinja2({
-    variable_start_string: '{{{',
-    variable_end_string: '}}}',
-  });
-
-  // Build context with all resolved variables
-  const context = await this.variableResolver.getAllResolvedVariables(pluginId);
-
-  // First pass: Resolve Conductor variables using {{{ }}}
-  const conductorResolved = jinja.renderString(template, context);
-
-  // Result still contains {{ }} for Ansible to process
-  // Now Ansible can resolve its own {{ jinja }} variables
-  return conductorResolved;
-}
-```
-
-Result after Conductor variable resolution (first pass):
-```nginx
-upstream backend {
-    server 10.0.20.15:8080;  # {{{ }}} resolved to actual IP
-}
-
-server {
-    listen 443 ssl;
-    server_name {{ domain }};  # Still has {{ }} for Ansible
-
-    resolver 10.0.10.10;  # {{{ }}} resolved
-
-    set $oidc_issuer "https://idp.example.net";  # {{{ }}} resolved
-    set $oidc_client_id "web_client_abc123";  # {{{ }}} resolved
-    set $oidc_client_secret "secret_xyz789";  # {{{ }}} resolved
+    # OIDC configuration (from secrets.yml via Ansible Vault)
+    set $oidc_issuer "{{ oidc_issuer_url }}";
+    set $oidc_client_id "{{ oidc_client_id }}";
+    set $oidc_client_secret "{{ oidc_client_secret }}";
 
     location / {
         proxy_pass http://backend;
@@ -2800,13 +2749,33 @@ server {
 }
 ```
 
-Then Ansible resolves its own variables (like `{{ domain }}`) during playbook execution.
+**Where Variables Come From**:
 
-**Key Benefits of Two-Stage Processing**:
-1. **Clear separation**: `{{{ }}}` = Conductor (cross-plugin), `{{ }}` = Ansible (runtime)
-2. **No ambiguity**: Parser knows exactly where variables end (closing delimiter)
-3. **Concatenation works**: Can do `{{{ $self:hostname }}}.foo` without confusion
-4. **Uses Jinja2**: Leverages existing, battle-tested templating engine
+```yaml
+# inventory/group_vars/all.yml (system config)
+dns_resolver_ip: 10.0.10.10
+
+# inventory/host_vars/web-01.yml (plugin config)
+backend_server_ip: 10.0.20.15
+domain: example.net
+oidc_issuer_url: https://idp.example.net
+
+# inventory/secrets.yml (Ansible Vault encrypted)
+oidc_client_id: web_client_abc123
+oidc_client_secret: secret_xyz789
+```
+
+**Conductor's Role**:
+1. Resolve cross-plugin references (e.g., get DNS server IP from dns-external plugin)
+2. Generate inventory files with resolved values
+3. Encrypt secrets in secrets.yml with Ansible Vault
+4. Let Ansible handle template rendering at runtime
+
+**Key Benefits**:
+1. **Clear separation**: Conductor orchestrates, Ansible executes
+2. **Full YAML support**: Arrays, objects, nested structures work naturally
+3. **Tool mastery**: Each tool does what it's best at
+4. **Standard patterns**: Matches reference implementations and Ansible documentation
 
 ## 6. Cross-Plugin Function Calls (Deep Dive)
 
@@ -3500,12 +3469,12 @@ Ansible performs two configurations:
 
 **1. Grafana application with OIDC:**
 
-The Ansible playbook deploys Grafana with environment variables configured for OIDC authentication. The template resolves Conductor variables before deployment.
+The Ansible playbook deploys Grafana with environment variables configured for OIDC authentication. Variables come from Ansible inventory (host_vars, group_vars, secrets.yml).
 
 **Note:** `docker_container` is an Ansible module that manages Docker containers. Ansible executes this playbook on the target host (the LXC container), which must have Docker installed. The module handles pulling the image, creating the container, and managing its lifecycle.
 
 ```yaml
-# From grafana plugin's ansible/deploy.yml
+# From grafana plugin's ansible/roles/grafana/tasks/main.yml
 - name: Deploy Grafana with OIDC configuration
   docker_container:
     name: grafana
@@ -3513,19 +3482,19 @@ The Ansible playbook deploys Grafana with environment variables configured for O
     ports:
       - "3000:3000"
     env:
-      # Basic Grafana config
-      GF_SERVER_ROOT_URL: "https://{{{ $self:config.domain }}}"
-      GF_SERVER_DOMAIN: "{{{ $self:config.domain }}}"
+      # Basic Grafana config (from host_vars)
+      GF_SERVER_ROOT_URL: "https://{{ domain }}"
+      GF_SERVER_DOMAIN: "{{ domain }}"
 
-      # OIDC Authentication - credentials from idp plugin
+      # OIDC Authentication - credentials from inventory
       GF_AUTH_GENERIC_OAUTH_ENABLED: "true"
       GF_AUTH_GENERIC_OAUTH_NAME: "Authentik"
-      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: "{{{ $secret:oidc_client_id }}}"
-      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: "{{{ $secret:oidc_client_secret }}}"
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: "{{ oidc_client_id }}"          # From secrets.yml
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: "{{ oidc_client_secret }}"  # From secrets.yml
       GF_AUTH_GENERIC_OAUTH_SCOPES: "openid email profile groups"
-      GF_AUTH_GENERIC_OAUTH_AUTH_URL: "{{{ $capability:idp.oidc.issuer_url }}}/application/o/authorize/"
-      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: "{{{ $capability:idp.oidc.issuer_url }}}/application/o/token/"
-      GF_AUTH_GENERIC_OAUTH_API_URL: "{{{ $capability:idp.oidc.issuer_url }}}/application/o/userinfo/"
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: "{{ oidc_issuer_url }}/application/o/authorize/"      # From host_vars
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: "{{ oidc_issuer_url }}/application/o/token/"        # From host_vars
+      GF_AUTH_GENERIC_OAUTH_API_URL: "{{ oidc_issuer_url }}/application/o/userinfo/"       # From host_vars
       GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP: "true"
       GF_AUTH_GENERIC_OAUTH_AUTO_LOGIN: "false"
 
@@ -3533,7 +3502,18 @@ The Ansible playbook deploys Grafana with environment variables configured for O
       GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: "contains(groups[*], 'grafana-admins') && 'Admin' || 'Viewer'"
 ```
 
-After Conductor's template processing, these become actual values:
+**Conductor generates inventory files** with resolved cross-plugin values:
+```yaml
+# inventory/host_vars/grafana-01.yml
+domain: grafana.example.net
+oidc_issuer_url: https://auth.example.net  # Resolved from idp plugin capability
+
+# inventory/secrets.yml (Ansible Vault encrypted)
+oidc_client_id: grafana_abc123               # Obtained from idp plugin function call
+oidc_client_secret: secret_xyz789            # Obtained from idp plugin function call
+```
+
+**At runtime**, Ansible resolves all `{{ variable }}` references from inventory:
 ```bash
 GF_SERVER_ROOT_URL=https://grafana.example.net
 GF_AUTH_GENERIC_OAUTH_CLIENT_ID=grafana_abc123
@@ -3795,125 +3775,217 @@ await exec('terraform apply', { env, cwd: terraformDir });
 
 ### 9.2 Ansible Inventory Generation
 
-Ansible templates use **inventory variables** that are resolved at Ansible runtime, not at Conductor generation time.
+Conductor generates a complete Ansible inventory structure matching reference implementation patterns. All variables are resolved at Ansible runtime from inventory files.
 
-**Why Runtime Resolution?**
-- Plugin authors can use Ansible's full feature set (facts, hostvars, conditionals)
-- Variables accessible to all tasks/roles in playbook
-- Supports complex Ansible patterns
-- Easier to debug - standard Ansible variable resolution
+**Generated Inventory Structure**:
+```
+ansible/
+├── inventory/
+│   ├── hosts.ini                 # Host definitions and groups
+│   ├── group_vars/
+│   │   └── all.yml              # System-wide variables
+│   ├── host_vars/
+│   │   └── <hostname>.yml       # Host-specific variables
+│   └── secrets.yml              # Ansible Vault encrypted secrets
+├── playbook.yml                  # Main playbook
+└── roles/                        # Plugin-specific roles
+```
 
-**Generated inventory.yml**:
+**Example: hosts.ini**
+```ini
+[homebridge]
+iot ansible_host=192.168.0.110 ansible_user=root
+
+[dns_servers]
+dns-ext ansible_host=192.0.2.20 ansible_user=root
+
+[all:vars]
+ansible_python_interpreter=/usr/bin/python3
+```
+
+**Example: group_vars/all.yml** (System Configuration)
 ```yaml
-all:
-  children:
-    dns_servers:
-      hosts:
-        dns-primary:
-          ansible_host: 192.168.1.10
-          ansible_user: root
-          ansible_python_interpreter: /usr/bin/python3
+---
+# System-wide variables available to all hosts
+dns_primary: 192.168.0.1
+dns_fallback: "8.8.8.8 1.1.1.1"
+routing_internal_gateway: 192.168.0.254
+```
 
-          # Plugin-specific variables (resolved at Ansible runtime)
-          ip_address: 192.168.1.10
-          netmask: 255.255.255.0
-          gateway: 192.168.1.1
-          dns_zone: "home.lan"
-          upstream_dns: "1.1.1.1"
+**Example: host_vars/dns-ext.yml** (Plugin Configuration)
+```yaml
+---
+# Host-specific variables for dns-ext
+primary_domain: example.net
+vps_ip: 192.0.2.20
+tunnel_type: wireguard
 
-    web_servers:
-      hosts:
-        nginx-01:
-          ansible_host: 192.168.1.20
-          backend_port: 3000
-          ssl_enabled: true
+# Arrays supported!
+zone_records:
+  - name: "ns1"
+    type: "A"
+    value: "192.0.2.20"
+  - name: "www"
+    type: "CNAME"
+    value: "example.net"
+
+# Nested objects supported!
+wireguard_config:
+  listen_port: 51821
+  tunnel_ip: 10.255.254.2/30
+  allowed_ips:
+    - 10.255.254.1/32
+    - 10.0.10.0/24
+```
+
+**Example: secrets.yml** (Ansible Vault Encrypted)
+```yaml
+$ANSIBLE_VAULT;1.1;AES256
+66386439653966636433623238613161613833373836303039613366663934646561356564633037
+[... encrypted content contains secrets like wireguard_private_key, api_keys, etc ...]
 ```
 
 **Ansible Template Usage**:
 ```yaml
 # roles/dns_server/tasks/main.yml
-- name: Configure network interface
-  template:
-    src: interfaces.j2
-    dest: /etc/network/interfaces
-  vars:
-    # These come from inventory, not baked in by Conductor
-    ip: "{{ ip_address }}"
-    mask: "{{ netmask }}"
-    gw: "{{ gateway }}"
+- name: Configure systemd-resolved
+  ansible.builtin.copy:
+    content: |
+      [Resolve]
+      DNS={{ dns_primary }}
+      FallbackDNS={{ dns_fallback }}
+      Gateway={{ routing_internal_gateway }}
+    dest: /etc/systemd/resolved.conf
 
-- name: Configure DNS zone
-  template:
-    src: zone.j2
-    dest: "/etc/bind/zones/{{ dns_zone }}"
-  vars:
-    zone_name: "{{ dns_zone }}"
-    upstream: "{{ upstream_dns }}"
+- name: Generate zone file
+  ansible.builtin.template:
+    src: zonefile.j2
+    dest: "/etc/knot/zones/{{ primary_domain }}.zone"
+
+# templates/zonefile.j2
+$ORIGIN {{ primary_domain }}.
+$TTL 300
+
+{% for record in zone_records %}
+{{ record.name }}  IN {{ record.type }}  {{ record.value }}
+{% endfor %}
+
+# wireguard configuration using nested object
+[Interface]
+ListenPort = {{ wireguard_config.listen_port }}
+Address = {{ wireguard_config.tunnel_ip }}
+PrivateKey = {{ wireguard_private_key }}  # From secrets.yml
 ```
 
-**Conductor's Role**:
-1. Generate `inventory.yml` with variables from plugin configuration
-2. Templates use Ansible's native `{{ variable }}` syntax
-3. Ansible resolves variables at runtime from inventory
+**Conductor's Generation Process**:
+1. Query plugin configuration and system configuration from database
+2. Resolve cross-plugin references (e.g., query dns-external plugin for IP)
+3. Generate `inventory/hosts.ini` with host definitions
+4. Generate `inventory/group_vars/all.yml` with system configuration
+5. Generate `inventory/host_vars/<hostname>.yml` with plugin configuration
+6. Generate `inventory/secrets.yml` encrypted with Ansible Vault
+7. Copy plugin templates as-is (no variable resolution by Conductor)
 
 **Benefits**:
-- Plugin authors can use Ansible facts: `{{ ansible_default_ipv4.address }}`
-- Supports conditionals: `when: ssl_enabled == true`
-- Loop over lists: `{{ hostvars | dict2items }}`
-- Reference other hosts: `{{ hostvars['dns-primary'].ip_address }}`
+- **Full YAML support**: Arrays, objects, nested structures work naturally
+- **Ansible facts**: `{{ ansible_default_ipv4.address }}`, `{{ ansible_facts }}`
+- **Conditionals**: `when: ssl_enabled == true`
+- **Loops**: `{% for item in zone_records %}`
+- **Cross-host references**: `{{ hostvars['dns-primary'].ip_address }}`
+- **Standard debugging**: Users can inspect inventory files directly
+- **Ejector button ready**: Users can edit inventory and encrypted secrets manually
 
 ### 9.3 Template Resolution Strategies
 
 Conductor uses different strategies for Ansible vs Terraform to respect each tool's capabilities.
 
-**Ansible: Jinja2 Variables (Runtime Resolution)**
+**Ansible: Inventory-Based Runtime Resolution**
 
-Ansible has native Jinja2 support and Vault encryption, so templates use Ansible variables:
+Ansible has native Jinja2 support, inventory variables, and Vault encryption. Conductor generates inventory files; Ansible resolves variables at runtime.
 
-```yaml
-# Template at generation time (Conductor's Jinja2 pass)
-# Uses {{{ }}} delimiters to avoid conflict with Ansible's {{ }}
-server_name: {{{ $self:config.hostname }}}
-upstream: {{{ $capability:dns_external.server.ip.primary }}}
+**Conductor's Generation Process**:
+```typescript
+// Conductor resolves cross-plugin references
+const dnsServerIp = await queryCapability('dns_external', 'server.ip.primary');
+const systemDns = await getSystemConfig('dns.primary');
 
-# After Conductor resolution
-server_name: myhost
-upstream: 192.168.1.10
+// Generate inventory files with resolved values
+await generateHostVars('web-01', {
+  backend_server_ip: dnsServerIp,      // Cross-plugin reference resolved
+  domain: pluginConfig.domain,          // Plugin config
+  ssl_enabled: pluginConfig.ssl_enabled
+});
 
-# Ansible template at runtime (Ansible's Jinja2 pass)
-# Uses {{ }} delimiters for Ansible variables
-database:
-  host: "{{ hostvars['db-primary'].ip_address }}"
-  port: "{{ database_port }}"
-  credentials: "{{ vault_db_password }}"  # From secrets.yml
+await generateGroupVars({
+  dns_primary: systemDns,               // System config
+  dns_fallback: '8.8.8.8 1.1.1.1'
+});
+
+await generateSecrets({
+  oidc_client_secret: encryptedSecret   // Encrypted with Ansible Vault
+});
 ```
 
-**Two-Pass Resolution**:
-1. **Conductor Pass** (`{{{ }}}` delimiters): Resolve `$self:`, `$capability:`, `$system:` variables
-2. **Ansible Pass** (`{{ }}` delimiters): Resolve inventory vars, facts, vault secrets
+**Generated Ansible Files** (no Conductor variables, pure Ansible):
+```yaml
+# inventory/host_vars/web-01.yml
+backend_server_ip: 10.0.20.15
+domain: example.net
+ssl_enabled: true
 
-**Terraform: Full Resolution (Generation Time)**
+# inventory/group_vars/all.yml
+dns_primary: 192.168.0.1
+dns_fallback: "8.8.8.8 1.1.1.1"
 
-Terraform has no native secret management, so Conductor uses environment variables:
+# roles/web_server/templates/nginx.conf.j2
+server {
+  server_name {{ domain }};           # Ansible resolves from host_vars
+  resolver {{ dns_primary }};         # Ansible resolves from group_vars
 
-```hcl
-# Template at generation time
-resource "lxc_container" "dns" {
-  hostname = "{{{ $self:config.hostname }}}"
-  ip_address = "{{{ $capability:dns_external.server.ip.primary }}}"
-
-  environment = {
-    API_KEY = var.api_key  # Secret passed via TF_VAR_api_key
+  location / {
+    proxy_pass http://{{ backend_server_ip }}:8080;
   }
 }
+```
 
-# After Conductor resolution (no runtime variables)
+**Ansible Runtime Resolution**:
+- Ansible loads inventory (hosts.ini, host_vars/, group_vars/)
+- Ansible decrypts secrets.yml with vault password
+- Ansible renders templates using Jinja2 with all variables available
+- Result: Configuration files deployed to target hosts
+
+**Terraform: Generation-Time Resolution**
+
+Terraform has no native secret management or inventory system. Conductor resolves all variables at generation time and uses environment variables for secrets.
+
+**Conductor's Generation Process**:
+```typescript
+// Resolve all variables (same as Ansible)
+const dnsServerIp = await queryCapability('dns_external', 'server.ip.primary');
+const hostname = pluginConfig.hostname;
+
+// Generate Terraform with resolved values directly in HCL
+await generateTerraform(`
+resource "lxc_container" "dns" {
+  hostname = "${hostname}"              # Directly injected
+  ip_address = "${dnsServerIp}"         # Directly injected
+
+  environment = {
+    API_KEY = var.api_key               # Secret via TF_VAR_api_key env var
+  }
+}
+`);
+```
+
+**Generated Terraform**:
+```hcl
+# main.tf (fully resolved, no Conductor variables)
 resource "lxc_container" "dns" {
   hostname = "myhost"
   ip_address = "192.168.1.10"
 
   environment = {
-    API_KEY = var.api_key  # Variable, not plaintext
+    API_KEY = var.api_key  # Variable, value from TF_VAR_api_key env var
   }
 }
 ```
@@ -3922,18 +3994,19 @@ resource "lxc_container" "dns" {
 
 | Aspect | Ansible | Terraform |
 |--------|---------|-----------|
+| **Variable Storage** | Inventory files (host_vars, group_vars) | Generated directly in HCL |
 | **Secret Management** | Ansible Vault (built-in) | Environment variables (TF_VAR_*) |
-| **Variable Resolution** | Runtime (inventory + facts) | Generation time (full resolution) |
-| **Template Syntax** | Two-pass Jinja2 | Single-pass |
-| **Why** | Leverage Ansible's powerful variable system | No native secret management |
+| **Variable Resolution** | Runtime (Ansible Jinja2 + inventory) | Generation time (Conductor) |
+| **Complex Data Types** | Arrays, objects, nested structures | Primitives only |
+| **Why This Approach** | Leverage Ansible's powerful variable system | No native secret/inventory management |
 
 **Security Implications**:
-- **Ansible**: Secrets encrypted in `secrets.yml` (Ansible Vault), referenced as variables
-- **Terraform**: Secrets never in files, passed via environment variables at runtime
+- **Ansible**: Secrets encrypted in `secrets.yml` (Ansible Vault), decrypted at runtime
+- **Terraform**: Secrets never in files, passed via environment variables (TF_VAR_*) at runtime
 
 **Ejector Button Support**:
-- **Ansible**: Users can edit inventory and encrypted secrets directly
-- **Terraform**: Users can manage secrets via external systems (Terraform Cloud, env files)
+- **Ansible**: Users can edit inventory and encrypted secrets directly with standard Ansible tools
+- **Terraform**: Users can manage secrets via external systems (Terraform Cloud, env files, Vault)
 
 ## 10. State Machine Details
 

@@ -316,10 +316,11 @@ ls -la /tmp/conductor/plugins/homebridge/generated
 
 Before committing any changes:
 
-- [ ] Unit tests pass: `bun test` (203 tests)
-- [ ] Integration tests pass: `bun run test:integration` (56 tests)
-  - [ ] Golden file comparison passes (6 files)
-  - [ ] Value extraction testing passes (12 values)
+- [ ] Unit tests pass: `bun test`
+- [ ] Integration tests pass: `bun run test:integration`
+  - [ ] Golden file comparison passes
+  - [ ] Value extraction testing passes
+  - [ ] Ansible validation passes (lint, syntax, inventory)
 - [ ] Help flags work: `--help`, `-h`, `help` command
 - [ ] Plugin remove command works
 - [ ] Relative paths work for plugin import
@@ -327,6 +328,9 @@ Before committing any changes:
 - [ ] Homebridge plugin workflow succeeds (remove → import → configure → generate)
 - [ ] Generated Terraform is valid HCL
 - [ ] Generated Ansible contains correct system config values
+- [ ] Generated Ansible passes ansible-lint (strict mode)
+- [ ] Generated Ansible has valid syntax (ansible-playbook --syntax-check)
+- [ ] Generated inventory is parseable (ansible-inventory --list)
 - [ ] No regressions in generated output (caught by golden files)
 
 ### If Integration Tests Fail
@@ -368,20 +372,35 @@ Before committing any changes:
 - ✓ Catches: wrong values even if structure matches
 - ✗ Does NOT catch: structural issues if values are right
 
-### Why All Three Layers?
+**Layer 4: Ansible Validation Tests**
+- ✓ Generated Ansible is actually runnable
+- ✓ Passes ansible-lint (warnings AND errors - strict mode)
+- ✓ Valid YAML and Jinja2 syntax
+- ✓ Inventory structure is parseable
+- ✓ Catches: missing inventory files, invalid Ansible syntax, lint issues
+- ✗ Does NOT catch: logical errors in playbooks (requires actual execution)
+
+### Why All Four Layers?
 
 Each layer catches different types of bugs:
 
 - **Functional tests** catch crashes and syntax errors
 - **Golden file tests** catch regressions and unintended changes
 - **Value extraction tests** verify semantic correctness
+- **Ansible validation tests** verify generated code is actually runnable
 
 Example: A bug that substitutes the wrong IP address would:
 - ✓ Pass functional tests (syntax is valid)
 - ✓ Pass golden file tests (if you updated golden with the bug)
 - ✗ **Fail value extraction tests** (catches the wrong IP)
 
-All three layers together provide comprehensive validation.
+Example: Missing inventory structure would:
+- ✓ Pass functional tests (files were generated)
+- ✓ Pass golden file tests (if golden files also missing inventory)
+- ✓ Pass value extraction tests (if they don't check inventory)
+- ✗ **Fail Ansible validation tests** (ansible-inventory parsing fails)
+
+All four layers together provide comprehensive validation.
 
 ### Test Configuration
 
@@ -406,6 +425,120 @@ This ensures:
 - Consistent test values across all test runs
 - Reproducible golden files
 - Clear expected values for validation
+
+---
+
+## Ansible Validation Tests
+
+Generated Ansible configurations must be validated to ensure they are actually runnable. These tests verify that Ansible can parse and execute the generated files.
+
+### Prerequisites
+
+To run Ansible validation tests, you need:
+
+```bash
+# Install Ansible
+pip install ansible
+
+# Install ansible-lint (strict mode validation)
+pip install ansible-lint
+```
+
+If these tools are not installed, the tests will be skipped with warnings.
+
+### Validation Layers
+
+#### 1. ansible-lint (Strict Mode)
+
+Validates generated playbooks against Ansible best practices and style guidelines.
+
+**Runs:** `ansible-lint playbook.yml`
+
+**Validates:**
+- YAML syntax and formatting
+- Ansible best practices
+- Common anti-patterns
+- Task naming conventions
+- Module usage
+
+**Strictness:** Fails on BOTH warnings AND errors. We can discuss specific warnings case-by-case and add ignore rules where justified, but default to strict validation.
+
+**What it catches:**
+- Syntax errors in playbooks
+- Missing required fields
+- Deprecated module usage
+- Style violations
+
+#### 2. Playbook Syntax Check
+
+Validates that Ansible can parse the playbook and inventory.
+
+**Runs:** `ansible-playbook --syntax-check -i inventory playbook.yml`
+
+**Validates:**
+- Valid YAML structure
+- Valid Jinja2 template syntax
+- Playbook structure correctness
+- Variable references are syntactically valid
+
+**What it catches:**
+- YAML parsing errors
+- Jinja2 template errors
+- Invalid task structures
+- Missing required playbook fields
+
+#### 3. Inventory Parsing
+
+Validates that the inventory structure is parseable and well-formed.
+
+**Runs:** `ansible-inventory -i inventory --list`
+
+**Validates:**
+- Inventory structure is valid
+- host_vars are loadable
+- group_vars are loadable
+- JSON output is parseable
+
+**What it catches:**
+- Missing inventory files (hosts.ini, host_vars/, group_vars/)
+- Invalid INI syntax in hosts.ini
+- Invalid YAML in host_vars/group_vars
+- Circular group dependencies
+
+### Expected Behavior
+
+**Current homebridge plugin (BEFORE fix):**
+- ❌ Should FAIL ansible-inventory validation (missing inventory structure)
+- ❌ Should FAIL ansible-playbook syntax check (no inventory to reference)
+- May pass or fail ansible-lint depending on existing issues
+
+**After implementing proper inventory generation (Phase 2-3):**
+- ✅ Should PASS all three validation tests
+- Generated structure matches reference implementation
+- Ansible can actually execute the playbooks
+
+### Debugging Failed Validation
+
+**ansible-lint failures:**
+```bash
+cd /tmp/conductor/plugins/homebridge/generated/ansible
+ansible-lint playbook.yml
+# Review specific lint violations
+```
+
+**Syntax check failures:**
+```bash
+cd /tmp/conductor/plugins/homebridge/generated/ansible
+ansible-playbook --syntax-check -i inventory playbook.yml
+# Review YAML/Jinja2 errors
+```
+
+**Inventory parsing failures:**
+```bash
+cd /tmp/conductor/plugins/homebridge/generated/ansible
+ansible-inventory -i inventory --list
+# Review inventory structure
+```
 
 ---
 

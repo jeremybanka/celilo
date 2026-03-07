@@ -4,7 +4,7 @@
   become: true
 
   vars_files:
-    - inventory/secrets.yml
+    - secrets.yml
 
   roles:
     - homebridge

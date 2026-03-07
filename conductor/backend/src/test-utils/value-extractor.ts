@@ -108,33 +108,38 @@ export async function extractTerraformValues(
 }
 
 /**
- * Extract values from Ansible tasks file
+ * Extract values from Ansible inventory files
  *
- * @param ansiblePath - Path to tasks/main.yml file
+ * Now that templates use Ansible Jinja2 syntax, actual values are stored
+ * in inventory YAML files, not hardcoded in templates.
+ *
+ * @param ansibleDir - Path to ansible directory (containing inventory/)
  * @returns Extracted Ansible values
  */
 export async function extractAnsibleValues(
-  ansiblePath: string,
+  ansibleDir: string,
 ): Promise<ExtractedValues['ansible']> {
-  const content = await readFile(ansiblePath, 'utf-8');
   const values: ExtractedValues['ansible'] = {};
 
-  // Extract DNS primary
-  const dnsMatch = content.match(/DNS=([^\n]+)/);
-  if (dnsMatch) {
-    values.dns_primary = dnsMatch[1]?.trim();
-  }
+  try {
+    // Read group_vars/all.yml which contains system config
+    const groupVarsPath = `${ansibleDir}/inventory/group_vars/all.yml`;
+    const groupVarsContent = await readFile(groupVarsPath, 'utf-8');
+    const groupVars = yaml.parse(groupVarsContent) as Record<string, unknown>;
 
-  // Extract DNS fallback
-  const fallbackMatch = content.match(/FallbackDNS=([^\n]+)/);
-  if (fallbackMatch) {
-    values.dns_fallback = fallbackMatch[1]?.trim();
-  }
-
-  // Extract gateway from route configuration
-  const gatewayMatch = content.match(/Gateway=([^\n]+)/);
-  if (gatewayMatch) {
-    values.gateway = gatewayMatch[1]?.trim();
+    // Extract system config values
+    if (typeof groupVars.dns_primary === 'string') {
+      values.dns_primary = groupVars.dns_primary;
+    }
+    if (typeof groupVars.dns_fallback === 'string') {
+      values.dns_fallback = groupVars.dns_fallback;
+    }
+    if (typeof groupVars.routing_internal_gateway === 'string') {
+      values.gateway = groupVars.routing_internal_gateway;
+    }
+  } catch (error) {
+    // If inventory files don't exist, return empty values
+    console.error('Failed to extract Ansible values from inventory:', error);
   }
 
   return values;
@@ -160,9 +165,9 @@ export async function compareExtractedValues(
   const terraformPath = `${generatedDir}/terraform/main.tf`;
   const extractedTerraform = await extractTerraformValues(terraformPath);
 
-  // Extract Ansible values
-  const ansiblePath = `${generatedDir}/ansible/roles/homebridge/tasks/main.yml`;
-  const extractedAnsible = await extractAnsibleValues(ansiblePath);
+  // Extract Ansible values from inventory
+  const ansibleDir = `${generatedDir}/ansible`;
+  const extractedAnsible = await extractAnsibleValues(ansibleDir);
 
   // Compare Terraform values
   for (const [key, expectedValue] of Object.entries(expectedValues.terraform)) {

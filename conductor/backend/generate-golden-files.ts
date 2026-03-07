@@ -25,6 +25,12 @@ interface TestValues {
   };
   plugins: {
     homebridge: {
+      inventory?: {
+        hostname: string;
+        ansible_host: string;
+        ansible_user: string;
+        groups: string[];
+      };
       vmid: number;
       hostname: string;
       container_ip: string;
@@ -132,6 +138,16 @@ async function configurePlugin(values: TestValues): Promise<void> {
   setConfig('bridge_pin', config.bridge_pin);
   setConfig('bridge_port', config.bridge_port);
 
+  // Set inventory configuration
+  if (config.inventory) {
+    setConfig('inventory.hostname', config.inventory.hostname);
+    setConfig('inventory.ansible_host', config.inventory.ansible_host);
+    setConfig('inventory.ansible_user', config.inventory.ansible_user);
+    execSync(
+      `bun run src/cli/index.ts plugin config set homebridge inventory.groups '${JSON.stringify(config.inventory.groups)}'`,
+    );
+  }
+
   // Set secrets
   for (const [key, value] of Object.entries(config.secrets)) {
     const valueStr = value.includes(' ') ? `"${value}"` : value;
@@ -202,6 +218,10 @@ async function main(): Promise<void> {
     console.log('  - ansible/roles/homebridge/tasks/main.yml');
     console.log('  - ansible/roles/homebridge/templates/config.json');
     console.log('  - ansible/roles/homebridge/handlers/main.yml');
+    console.log('  - ansible/inventory/hosts.ini');
+    console.log('  - ansible/inventory/host_vars/iot.yml');
+    console.log('  - ansible/inventory/group_vars/all.yml');
+    console.log('  - ansible/secrets.yml');
   } catch (error) {
     console.error('❌ Error generating golden files:', error);
     process.exit(1);
