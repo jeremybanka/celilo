@@ -204,6 +204,349 @@ This is a **nice-to-have** enhancement, not critical for Phase 0:
 
 ---
 
+## Automatic VMID Allocation
+
+**Status:** Future enhancement (Phase 1 or later)
+**Priority:** High (reduces configuration burden)
+**Current State:** Users must manually specify VMID for each plugin
+
+### Problem
+
+Every plugin that creates a Proxmox container requires the user to specify a unique VMID:
+
+```bash
+conductor plugin config set homebridge vmid 2110
+conductor plugin config set caddy vmid 2120
+conductor plugin config set dns-external vmid 2130
+```
+
+**Issues with current approach:**
+- User must track VMID assignments manually
+- Risk of VMID collisions (user accidentally uses same ID twice)
+- No validation that VMID is available on Proxmox
+- Extra cognitive load (users must remember/document VMID ranges)
+- Makes plugin installation less seamless
+
+### Desired State
+
+**Automatic VMID allocation with sensible defaults:**
+
+```bash
+conductor plugin install homebridge
+# Automatically allocates next available VMID (e.g., 2110)
+
+conductor plugin install caddy
+# Automatically allocates 2111
+
+conductor system config get vmid.next
+# Shows next available VMID
+```
+
+**Optional manual override:**
+```bash
+conductor plugin config set homebridge vmid 3000
+# User can still specify if desired
+```
+
+### Implementation Approach
+
+#### Option A: Simple Counter (Phase 0.5)
+
+**Database table:**
+```sql
+CREATE TABLE vmid_allocations (
+  vmid INTEGER PRIMARY KEY,
+  plugin_id TEXT NOT NULL,
+  allocated_at INTEGER NOT NULL,
+  FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+);
+
+-- System config stores next available VMID
+INSERT INTO system_config (key, value) VALUES ('vmid.next', '2100');
+```
+
+**Allocation logic:**
+```typescript
+async function allocateVMID(pluginId: string, db: Database): Promise<number> {
+  // Get next available VMID from system config
+  const next = await getSystemConfig('vmid.next', db);
+  const vmid = parseInt(next, 10);
+
+  // Reserve VMID for plugin
+  db.insert(vmid_allocations).values({
+    vmid,
+    plugin_id: pluginId,
+    allocated_at: Date.now(),
+  }).run();
+
+  // Increment counter
+  await setSystemConfig('vmid.next', String(vmid + 1), db);
+
+  return vmid;
+}
+```
+
+**Pros:**
+- Simple to implement
+- Fast (no network calls)
+- Predictable (sequential allocation)
+
+**Cons:**
+- Doesn't check if VMID actually available on Proxmox
+- Can't detect manually-created VMs
+- No handling of VMID deletion/reuse
+
+#### Option B: Proxmox Query (Phase 1)
+
+**Query Proxmox API for available VMIDs:**
+```typescript
+async function allocateVMID(pluginId: string, proxmoxClient: ProxmoxClient): Promise<number> {
+  // Query all existing VMIDs
+  const existingVMIDs = await proxmoxClient.listVMIDs();
+
+  // Find first available VMID in configured range
+  const range = await getSystemConfig('vmid.range', db);  // e.g., "2100-2999"
+  const [min, max] = range.split('-').map(Number);
+
+  for (let vmid = min; vmid <= max; vmid++) {
+    if (!existingVMIDs.includes(vmid)) {
+      // Reserve VMID
+      db.insert(vmid_allocations).values({
+        vmid,
+        plugin_id: pluginId,
+        allocated_at: Date.now(),
+      }).run();
+
+      return vmid;
+    }
+  }
+
+  throw new Error(`No available VMIDs in range ${range}`);
+}
+```
+
+**Pros:**
+- Accounts for manually-created VMs
+- Can detect and skip used VMIDs
+- More robust for mixed manual/automated workflows
+
+**Cons:**
+- Requires Proxmox connection
+- Slower (network call on every allocation)
+- More complex error handling
+
+#### Option C: Hybrid Approach (Recommended for Phase 1)
+
+**Combine counter with periodic Proxmox sync:**
+
+1. **Fast path:** Use counter for allocation (like Option A)
+2. **Background sync:** Periodically query Proxmox to detect conflicts
+3. **Conflict resolution:** If conflict detected, jump counter to safe range
+4. **User override:** Always check Proxmox when user specifies manual VMID
+
+```typescript
+// Fast allocation using counter
+async function allocateVMID(pluginId: string): Promise<number> {
+  const vmid = await getNextVMIDFromCounter();
+  await reserveVMID(vmid, pluginId);
+  return vmid;
+}
+
+// Background job (runs every 5 minutes)
+async function syncVMIDsWithProxmox() {
+  const allocatedVMIDs = await getAllocatedVMIDs();
+  const proxmoxVMIDs = await proxmoxClient.listVMIDs();
+
+  // Detect conflicts
+  for (const vmid of allocatedVMIDs) {
+    if (proxmoxVMIDs.includes(vmid)) {
+      console.warn(`VMID conflict detected: ${vmid}`);
+      // Mark for investigation
+    }
+  }
+
+  // Update counter to skip used range
+  const maxUsed = Math.max(...proxmoxVMIDs);
+  const currentNext = await getSystemConfig('vmid.next');
+  if (maxUsed >= currentNext) {
+    await setSystemConfig('vmid.next', String(maxUsed + 1));
+  }
+}
+```
+
+**Pros:**
+- Fast allocation (no blocking on Proxmox query)
+- Eventually consistent with Proxmox state
+- Detects conflicts without slowing down workflow
+- Gracefully handles mixed manual/automated usage
+
+**Cons:**
+- More complex implementation
+- Small window for race conditions (mitigated by background sync)
+
+### Configuration
+
+**System-level settings:**
+```bash
+# Set VMID allocation range
+conductor system config set vmid.range "2100-2999"
+
+# Set starting VMID
+conductor system config set vmid.next "2100"
+
+# Enable/disable auto-allocation
+conductor system config set vmid.auto_allocate "true"
+```
+
+**Per-plugin override:**
+```bash
+# Use auto-allocation (default)
+conductor plugin install homebridge
+# → Gets VMID 2110
+
+# Manual override
+conductor plugin config set homebridge vmid 3000
+# → Uses 3000 instead
+```
+
+### User Experience
+
+**Before (current):**
+```bash
+# User must track VMIDs manually
+conductor plugin config set homebridge vmid 2110
+conductor plugin config set caddy vmid 2120
+conductor plugin config set dns-external vmid 2130
+```
+
+**After (with auto-allocation):**
+```bash
+# Conductor manages VMIDs automatically
+conductor plugin install homebridge    # → VMID 2110
+conductor plugin install caddy         # → VMID 2111
+conductor plugin install dns-external  # → VMID 2112
+
+# Optional: View allocations
+conductor system vmid list
+# VMID  Plugin         Allocated
+# 2110  homebridge     2026-03-07 10:00
+# 2111  caddy          2026-03-07 10:15
+# 2112  dns-external   2026-03-07 10:30
+```
+
+### Benefits
+
+- **Reduced friction:** One less thing for users to configure
+- **Prevents conflicts:** System ensures VMID uniqueness
+- **Better UX:** Plugin installation becomes simpler
+- **Scalability:** Users can install many plugins without manual tracking
+- **Validation:** Can check against Proxmox to ensure VMID available
+
+### Challenges
+
+- **Migration:** Existing plugins with manual VMIDs need handling
+- **Multi-node:** More complex with multiple Proxmox nodes
+- **Backup/restore:** VMID mapping must be preserved
+- **Documentation:** Need to explain both auto and manual modes
+
+### Recommendation
+
+**Phase 0:** Manual VMID required (current state)
+**Phase 0.5:** Simple counter-based auto-allocation (Option A)
+**Phase 1:** Hybrid approach with Proxmox sync (Option C)
+
+This progressive enhancement allows us to ship Phase 0 without auto-allocation, then add it as a quality-of-life improvement.
+
+### Related Documents
+
+- [PHASE0_PART4_IMPLEMENTATION_PLAN.md](./PHASE0_PART4_IMPLEMENTATION_PLAN.md) - Current manual VMID configuration
+- [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Plugin installation workflow
+
+---
+
+## Variable Grouping and Naming Conventions
+
+**Status:** Deferred (Configuration simplification eliminated most manual variables)
+**Priority:** Low (revisit only if manual configuration returns)
+**Original Context:** Phase 0 Part 4 planning
+
+### Problem Statement
+
+Should plugin variables use flat structure (`vmid`, `hostname`, `container_ip`) or grouped structure with naming conventions (`vm_vmid`, `vm_hostname`, `vm_ip`) or true nested structure (`vm.vmid`, `vm.network.ip`)?
+
+**Original concern:** VM infrastructure variables (vmid, cores, memory, vlan) mixed with application-specific variables (admin_email, primary_domain) creates flat namespace that could become unwieldy.
+
+### Why Deferred
+
+**Configuration simplification (Phase 0 Part 4) eliminated this problem:**
+- VM infrastructure variables → automated (IPAM, well-known capabilities, zone config)
+- Inventory variables → auto-derived
+- Application variables → minimal (most from system config or capabilities)
+
+**Result:** Plugins now have 0-5 manual variables instead of 15+, making grouping less critical.
+
+### Three Options Analyzed
+
+**Option A: True Nested Structure (Dot Notation)**
+```yaml
+variables:
+  - name: vm.vmid
+  - name: vm.network.ip
+  - name: vm.resources.cores
+```
+
+**Pros:** Semantic grouping, bulk operations possible
+**Cons:** Complex path resolution, database query complexity, verbose templates
+
+---
+
+**Option B: Hybrid (Underscore Prefix + Dot for Special)**
+```yaml
+variables:
+  - name: vm_vmid          # Underscore = grouping convention
+  - name: vm_ip
+  - name: inventory.hostname  # Dot = special namespace
+```
+
+**Pros:** Simple implementation, visual grouping, backwards compatible
+**Cons:** Convention not enforced, no bulk operations
+
+---
+
+**Option C: Flat (Current)**
+```yaml
+variables:
+  - name: vmid
+  - name: container_ip
+  - name: cores
+```
+
+**Pros:** Simplest, no ambiguity
+**Cons:** No semantic grouping
+
+### Original Recommendation
+
+**Hybrid approach (Option B)** with naming conventions:
+- `vm_*` for infrastructure (vm_vmid, vm_cores)
+- No prefix for application variables (admin_email)
+- Dot notation for special namespaces (inventory.*, system.*)
+
+### When to Revisit
+
+Only revisit if:
+1. Plugins start requiring 10+ manual variables again
+2. Variable namespace collisions become frequent
+3. Users request semantic grouping for clarity
+
+For Phase 0, the reduced variable count makes this optimization unnecessary.
+
+### Related Documents
+
+- [CONFIGURATION_SIMPLIFICATION_DESIGN.md](./CONFIGURATION_SIMPLIFICATION_DESIGN.md) - Why we have 0 manual variables now
+- [VARIABLE_GROUPING_DECISION.md](./VARIABLE_GROUPING_DECISION.md) - Full analysis (archived)
+
+---
+
 ## Other Future Ideas
 
 ### Plugin Marketplace
