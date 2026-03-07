@@ -69,6 +69,89 @@ Yes, all the above. At least for now.
 Not going to worry about this for now. On Mgmt server
 -->
 
+### Plugin Integrity Verification
+
+Conductor provides cryptographic verification of plugin packages to detect tampering, missing files, and unauthorized modifications.
+
+#### Package Signing and Verification
+
+**Signing Process:**
+1. Plugin author builds package with `conductor plugin build`
+2. System computes xxHash64 checksums for all files
+3. Checksums JSON is signed with HMAC-SHA256 using master key
+4. Package (.netapp) contains: plugin files + checksums.json + signature.sig
+
+**Verification Process:**
+1. On import, signature is verified **before** parsing checksums
+2. Checksums are verified against all files in package
+3. Extra files not in checksums are rejected
+4. Verified checksums + signature stored in `plugin_integrity` table
+
+**Security Properties:**
+- **Authenticity**: Only someone with master key can create valid signatures
+- **Integrity**: Any modification to checksums.json is detected
+- **Completeness**: Missing files are detected
+- **Cleanliness**: Extra files (malware, backdoors) are detected
+
+#### Runtime Integrity Auditing
+
+**Command:** `conductor plugin audit <plugin-id>`
+
+**What it detects:**
+- **Modified files**: Checksums don't match stored values
+- **Missing files**: Files in checksums but not on disk
+- **Extra files**: Files on disk but not in checksums
+
+**When to audit:**
+- Before deploying plugin infrastructure
+- After system updates or maintenance
+- As part of security incident response
+- Periodically via cron job
+
+**Limitations:**
+- Only works for package-imported plugins (not directory imports)
+- Doesn't prevent time-of-check/time-of-use races
+- Doesn't verify plugin logic correctness
+
+#### Key Management
+
+**Master Key:**
+- Used for HMAC-SHA256 signing of plugin packages
+- Also used for encrypting secrets in database (see Section 3)
+- Stored in platform-specific secure location:
+  - Linux: `/var/lib/conductor/master.key`
+  - macOS: `~/Library/Application Support/conductor/master.key`
+  - Override: `CONDUCTOR_MASTER_KEY_PATH` environment variable
+- Generated automatically on first run if not exists
+- **Critical**: Backup this key securely - without it, packages can't be verified
+
+**Key Rotation:**
+- Phase 0: Not supported (single key for lifetime)
+- Future: Can add key versioning and rotation
+- Workaround: Re-import and re-build all packages with new key
+
+#### Design Decisions
+
+**Why xxHash64 for checksums?**
+- ~10x faster than MD5/SHA256
+- Good collision resistance for file integrity
+- Checksums protected by HMAC signature anyway
+
+**Why HMAC-SHA256 for signing?**
+- Simpler than GPG (no key distribution, expiration, web-of-trust)
+- Adequate for Phase 0 (single-user, local deployment)
+- Symmetric key easier to manage than asymmetric keypairs
+
+**Why fail-fast verification?**
+- Security: Verify signature before trusting any data
+- Performance: Don't waste time on tampered packages
+- UX: Clear immediate error on signature failure
+
+**Why store checksums in database?**
+- Enables runtime auditing without re-parsing package
+- Database as source of truth for integrity state
+- Cascade deletion when plugin removed
+
 ## 2. Authentication & Authorization
 
 <!-- COMMENT

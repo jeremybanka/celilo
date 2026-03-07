@@ -2,6 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { generateAnsibleSecrets } from '../ansible/secrets';
+import { generateInventory } from '../ansible/inventory';
 import { getDb } from '../db/client';
 import { buildResolutionContext } from '../variables/context';
 import { resolveTemplate } from '../variables/resolver';
@@ -241,7 +242,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     };
   }
 
-  // Execution: Write generated files (templates only, secrets handled separately)
+  // Execution: Write generated files (templates only, secrets and inventory handled separately)
   try {
     await writeGeneratedFiles(outputPath, generatedFiles);
   } catch (error) {
@@ -252,7 +253,18 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     };
   }
 
-  // Execution: Generate encrypted Ansible secrets file (after writing templates)
+  // Execution: Generate Ansible inventory structure
+  const inventoryResult = await generateInventory(pluginId, outputPath, db.$client);
+
+  if (!inventoryResult.success) {
+    return {
+      success: false,
+      error: 'Failed to generate Ansible inventory',
+      details: inventoryResult.error,
+    };
+  }
+
+  // Execution: Generate encrypted Ansible secrets file (after inventory)
   const ansibleInventoryPath = join(outputPath, 'ansible/inventory');
   const secretsYamlPath = join(ansibleInventoryPath, 'secrets.yml');
 
@@ -266,8 +278,20 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     };
   }
 
-  // Add secrets.yml to files list for reporting (but don't add to generatedFiles before writeGeneratedFiles)
+  // Combine all generated files for reporting
   const allFiles = [...generatedFiles];
+
+  // Add inventory files
+  if (inventoryResult.files) {
+    for (const filePath of inventoryResult.files) {
+      allFiles.push({
+        path: filePath,
+        content: '(inventory file)',
+      });
+    }
+  }
+
+  // Add secrets.yml
   if (secretsResult.encryptedPath) {
     allFiles.push({
       path: 'ansible/inventory/secrets.yml',

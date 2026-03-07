@@ -552,6 +552,103 @@ async function runIntegrationTests(): Promise<void> {
       log(formatValueMismatches(valueResult), RED);
       testsFailed++;
     }
+
+    logSection('Test 3: Ansible Validation');
+
+    // Import validation functions
+    const {
+      validateWithAnsibleLint,
+      validatePlaybookSyntax,
+      validateInventory,
+      isAnsibleLintAvailable,
+      isAnsiblePlaybookAvailable,
+      isAnsibleInventoryAvailable,
+    } = await import('./src/ansible/validation');
+
+    const ansiblePath = join(GENERATED_OUTPUT, 'ansible');
+    const playbookPath = join(ansiblePath, 'playbook.yml');
+    const inventoryPath = join(ansiblePath, 'inventory');
+
+    // Check if Ansible tools are available
+    const lintAvailable = isAnsibleLintAvailable();
+    const playbookAvailable = isAnsiblePlaybookAvailable();
+    const inventoryAvailable = isAnsibleInventoryAvailable();
+
+    if (!lintAvailable) {
+      log('⚠ SKIP: ansible-lint not installed', YELLOW);
+    }
+    if (!playbookAvailable) {
+      log('⚠ SKIP: ansible-playbook not installed', YELLOW);
+    }
+    if (!inventoryAvailable) {
+      log('⚠ SKIP: ansible-inventory not installed', YELLOW);
+    }
+
+    // Test 3.1: ansible-lint validation (strict mode - warnings and errors)
+    if (lintAvailable) {
+      testsRun++;
+      log('Running ansible-lint validation (strict mode)...', BLUE);
+      const lintResult = await validateWithAnsibleLint(ansiblePath);
+
+      if (lintResult.success) {
+        log('✓ PASS: Generated Ansible passes ansible-lint', GREEN);
+        testsPassed++;
+      } else {
+        log('✗ FAIL: Generated Ansible has ansible-lint issues', RED);
+        log(`  Error: ${lintResult.error}`, RED);
+        if (lintResult.stdout) {
+          log(`  Output:\n${lintResult.stdout}`, YELLOW);
+        }
+        if (lintResult.stderr) {
+          log(`  Stderr:\n${lintResult.stderr}`, YELLOW);
+        }
+        testsFailed++;
+      }
+    }
+
+    // Test 3.2: Playbook syntax validation
+    if (playbookAvailable && inventoryAvailable) {
+      testsRun++;
+      log('Running ansible-playbook syntax check...', BLUE);
+      const syntaxResult = await validatePlaybookSyntax(playbookPath, inventoryPath);
+
+      if (syntaxResult.success) {
+        log('✓ PASS: Playbook has valid syntax', GREEN);
+        testsPassed++;
+      } else {
+        log('✗ FAIL: Playbook syntax validation failed', RED);
+        log(`  Error: ${syntaxResult.error}`, RED);
+        if (syntaxResult.stdout) {
+          log(`  Output:\n${syntaxResult.stdout}`, YELLOW);
+        }
+        if (syntaxResult.stderr) {
+          log(`  Stderr:\n${syntaxResult.stderr}`, YELLOW);
+        }
+        testsFailed++;
+      }
+    }
+
+    // Test 3.3: Inventory parsing validation
+    if (inventoryAvailable) {
+      testsRun++;
+      log('Running ansible-inventory validation...', BLUE);
+      const inventoryResult = await validateInventory(inventoryPath);
+
+      if (inventoryResult.success) {
+        log('✓ PASS: Inventory is parseable', GREEN);
+        testsPassed++;
+      } else {
+        log('✗ FAIL: Inventory parsing failed', RED);
+        log(`  Error: ${inventoryResult.error}`, RED);
+        if (inventoryResult.stdout) {
+          log(`  Output:\n${inventoryResult.stdout}`, YELLOW);
+        }
+        if (inventoryResult.stderr) {
+          log(`  Stderr:\n${inventoryResult.stderr}`, YELLOW);
+        }
+        testsFailed++;
+      }
+    }
   } finally {
     // Cleanup
     logSection('Cleanup');

@@ -455,6 +455,217 @@ export const variables = sqliteTable('variables', {
 });
 ```
 
+## 2.5. Plugin Packaging and Distribution
+
+Conductor supports two methods for importing plugins:
+
+1. **Directory Import**: Import directly from a local directory (development/testing)
+2. **Package Import**: Import from a signed `.netapp` package (distribution/production)
+
+### 2.5.1. Package Format: `.netapp`
+
+The `.netapp` (Network Application Package) format is a gzipped tarball containing:
+
+```
+dns-external.netapp (tarball)
+├── manifest.yml            # Plugin metadata
+├── checksums.json          # xxHash64 checksums for all files
+├── signature.sig           # HMAC-SHA256 signature of checksums.json
+├── terraform/              # All plugin source files
+│   ├── main.tf
+│   ├── variables.tf
+│   └── outputs.tf
+├── ansible/
+│   ├── playbook.yml
+│   └── roles/
+└── schema/
+    ├── user_config.json
+    └── secrets.json
+```
+
+**checksums.json format:**
+
+```json
+{
+  "version": "1.0",
+  "generated": "2026-03-06T10:30:00Z",
+  "files": {
+    "manifest.yml": "a1b2c3d4e5f6...",
+    "terraform/main.tf": "1234567890ab...",
+    "ansible/playbook.yml": "9876543210fe...",
+    ...
+  }
+}
+```
+
+**signature.sig format:**
+
+```
+HMAC-SHA256(checksums.json, master_key)
+```
+
+The signature is computed over the entire `checksums.json` file using the Conductor master key. This provides both authenticity (only someone with the master key can create valid signatures) and integrity (any tampering with checksums.json will be detected).
+
+### 2.5.2. Building Packages
+
+**Command:**
+
+```bash
+conductor plugin build <source-directory> [--output <path>]
+```
+
+**Algorithm:**
+
+1. Validate plugin directory structure (must contain `manifest.yml`)
+2. Read manifest to extract plugin ID
+3. Scan directory recursively, excluding:
+   - `.git/`
+   - `node_modules/`
+   - `.DS_Store`
+   - Existing `*.netapp`, `checksums.json`, `signature.sig`
+4. Compute xxHash64 for each file (fast, collision-resistant)
+5. Generate `checksums.json` with all file hashes
+6. Sign `checksums.json` with HMAC-SHA256 using master key
+7. Create gzipped tarball containing:
+   - All plugin files
+   - `checksums.json`
+   - `signature.sig`
+8. Clean up temporary `checksums.json` and `signature.sig` from source directory
+
+**Output:** `<plugin-id>.netapp` (e.g., `dns-external.netapp`)
+
+### 2.5.3. Importing Packages
+
+**Command:**
+
+```bash
+# Import from directory (no integrity tracking)
+conductor plugin import ./plugins/dns-external
+
+# Import from package (with integrity tracking)
+conductor plugin import dns-external.netapp
+```
+
+**Package Import Algorithm:**
+
+1. Extract `.netapp` tarball to temporary directory
+2. Read `signature.sig` and `checksums.json`
+3. **Fail-fast signature verification:**
+   - Recompute HMAC-SHA256 of `checksums.json` using master key
+   - Compare with signature in `signature.sig`
+   - **If mismatch: reject immediately** (tampered package)
+4. Parse `checksums.json` (only after signature verified)
+5. Validate all expected files exist and have correct checksums
+6. Check for extra files not listed in `checksums.json`
+7. Validate `manifest.yml` structure
+8. Check if plugin already exists (reject duplicates)
+9. Copy files to plugin storage (excluding `checksums.json` and `signature.sig`)
+10. Insert plugin record into database (`plugins` table)
+11. Insert integrity record into database (`plugin_integrity` table)
+12. Clean up temporary extraction directory
+
+**Security properties:**
+- Signature verification happens before any trust decisions
+- Checksums are only trusted after signature is verified
+- Any tampering (modified files, missing files, extra files) is detected
+- Original package metadata is preserved for runtime auditing
+
+### 2.5.4. Runtime Integrity Auditing
+
+**Command:**
+
+```bash
+conductor plugin audit <plugin-id>
+```
+
+**Algorithm:**
+
+1. Retrieve plugin record from `plugins` table
+2. Retrieve integrity record from `plugin_integrity` table
+   - **If no integrity record:** Plugin was directory-imported (no verification possible)
+   - **If integrity record exists:** Proceed with audit
+3. Scan plugin directory for all files
+4. For each expected file (from stored checksums):
+   - Verify file exists (flag as **MISSING** if not)
+   - Recompute xxHash64 checksum
+   - Compare with stored checksum (flag as **MODIFIED** if mismatch)
+5. For each actual file in directory:
+   - Check if file is in expected checksums (flag as **EXTRA** if not)
+6. Report violations with clear categorization:
+   - `⚠ [MISSING]` - File expected but not found
+   - `✗ [MODIFIED]` - File checksum mismatch
+   - `! [EXTRA]` - File not in original package
+
+**Use cases:**
+- **Pre-deployment verification**: Audit before running Terraform/Ansible
+- **Post-update verification**: Audit after system updates
+- **Security incident response**: Detect unauthorized modifications
+- **Debugging**: Identify unexpected file changes
+
+**Example output:**
+
+```
+✓ Plugin 'dns-external' passed integrity check
+  No violations found.
+```
+
+```
+✗ Plugin 'dns-external' failed integrity check
+  Found 3 violation(s):
+
+  ✗ [MODIFIED] Checksum mismatch: terraform/main.tf
+  ⚠ [MISSING] Missing file: ansible/playbook.yml
+  ! [EXTRA] Unexpected file: backdoor.sh
+```
+
+### 2.5.5. Database Schema Extensions
+
+The packaging system adds a new table:
+
+```typescript
+export const pluginIntegrity = sqliteTable('plugin_integrity', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  pluginId: text('plugin_id').notNull().unique()
+    .references(() => plugins.id, { onDelete: 'cascade' }),
+  checksums: text('checksums', { mode: 'json' })
+    .$type<Record<string, string>>().notNull(),
+  signature: text('signature').notNull(),
+  importedAt: integer('imported_at', { mode: 'timestamp' })
+    .notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' })
+    .notNull().default(sql`(unixepoch())`),
+});
+```
+
+**Relationship:** One-to-one with `plugins` table. Only populated for package-imported plugins.
+
+### 2.5.6. Design Decisions
+
+**Why xxHash64 instead of SHA256?**
+- ~10x faster than MD5/SHA256
+- Collision-resistant for file integrity (not cryptographic use)
+- Checksums are protected by HMAC signature anyway
+
+**Why HMAC-SHA256 instead of GPG?**
+- Simpler: No key distribution, no expiration, no web-of-trust
+- Adequate for Phase 0: Single-user system, no external distribution
+- Future: Can add GPG signatures later for public plugin registry
+
+**Why fail-fast signature verification?**
+- Security: Don't parse untrusted data before verifying authenticity
+- Performance: Avoid wasted checksum computation on tampered packages
+- UX: Immediate clear error message on signature failure
+
+**Why exclude checksums.json and signature.sig from plugin storage?**
+- They're metadata about the package, not part of the plugin itself
+- Stored in database (`plugin_integrity` table) instead
+- Prevents confusion and ensures database is source of truth
+
+**Why allow directory imports?**
+- Development workflow: Faster iteration without building packages
+- Testing: Easier to test local changes
+- Trade-off: No integrity tracking for directory-imported plugins
+
 ## 3. Plugin Installation State Machine
 
 Each plugin installation goes through a well-defined state machine:

@@ -1,0 +1,301 @@
+import { writeFile, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { stringify as stringifyYaml } from 'yaml';
+import type { Database } from 'bun:sqlite';
+import { pluginConfigs, systemConfig } from '../db/schema';
+import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/bun-sqlite';
+
+/**
+ * Inventory generation result
+ */
+export interface InventoryResult {
+  success: boolean;
+  error?: string;
+  details?: unknown;
+  files?: string[];
+}
+
+/**
+ * Inventory host definition
+ */
+export interface InventoryHost {
+  hostname: string;
+  ansibleHost: string;
+  ansibleUser: string;
+  groups: string[];
+}
+
+/**
+ * Generate hosts.ini file in INI format
+ *
+ * Presentation function (Rule 10.1) - formats inventory structure
+ *
+ * @param hosts - Array of inventory host definitions
+ * @returns INI format string
+ */
+export function generateHostsIni(hosts: InventoryHost[]): string {
+  const lines: string[] = [];
+
+  // Group hosts by their groups
+  const groupMap = new Map<string, InventoryHost[]>();
+
+  for (const host of hosts) {
+    for (const group of host.groups) {
+      if (!groupMap.has(group)) {
+        groupMap.set(group, []);
+      }
+      groupMap.get(group)?.push(host);
+    }
+  }
+
+  // Generate INI sections for each group
+  for (const [group, groupHosts] of groupMap) {
+    lines.push(`[${group}]`);
+    for (const host of groupHosts) {
+      lines.push(
+        `${host.hostname} ansible_host=${host.ansibleHost} ansible_user=${host.ansibleUser}`,
+      );
+    }
+    lines.push(''); // Blank line between groups
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Generate host_vars YAML file
+ *
+ * Presentation function - formats host variables as YAML
+ *
+ * @param vars - Host variable object (supports primitives, arrays, nested objects)
+ * @returns YAML format string
+ */
+export function generateHostVarsYaml(vars: Record<string, unknown>): string {
+  return stringifyYaml(vars, {
+    indent: 2,
+    lineWidth: 0, // Don't wrap long lines
+    sortMapEntries: true, // Deterministic output for testing
+  });
+}
+
+/**
+ * Generate group_vars/all.yml with system configuration
+ *
+ * Presentation function - formats system config as YAML
+ *
+ * @param systemVars - System configuration object
+ * @returns YAML format string
+ */
+export function generateGroupVarsYaml(systemVars: Record<string, unknown>): string {
+  return stringifyYaml(systemVars, {
+    indent: 2,
+    lineWidth: 0,
+    sortMapEntries: true,
+  });
+}
+
+/**
+ * Parse plugin config value into appropriate type
+ *
+ * Policy function - normalizes config values
+ *
+ * @param value - Raw config value string
+ * @returns Parsed value (string, number, boolean, or JSON-parsed object/array)
+ */
+export function parseConfigValue(value: string): unknown {
+  // Try to parse as JSON (handles arrays, objects, numbers, booleans)
+  try {
+    return JSON.parse(value);
+  } catch {
+    // Not JSON, return as string
+    return value;
+  }
+}
+
+/**
+ * Build host variables from plugin configuration
+ *
+ * Planning function (Rule 10.1) - transforms DB config into host vars structure
+ *
+ * @param pluginId - Plugin identifier
+ * @param db - Database connection
+ * @returns Host variables object
+ */
+export function buildHostVars(
+  pluginId: string,
+  db: Database,
+): Record<string, unknown> {
+  const orm = drizzle(db);
+
+  // Get all plugin config
+  const configs = orm
+    .select()
+    .from(pluginConfigs)
+    .where(eq(pluginConfigs.pluginId, pluginId))
+    .all();
+
+  const vars: Record<string, unknown> = {};
+
+  for (const config of configs) {
+    // Skip inventory-specific keys (handled separately)
+    if (config.key.startsWith('inventory.')) {
+      continue;
+    }
+
+    // Parse value and store with underscore naming
+    const key = config.key.replace(/\./g, '_');
+    vars[key] = parseConfigValue(config.value);
+  }
+
+  return vars;
+}
+
+/**
+ * Build system variables from system configuration
+ *
+ * Planning function - transforms DB system config into group vars
+ *
+ * @param db - Database connection
+ * @returns System variables object
+ */
+export function buildSystemVars(db: Database): Record<string, unknown> {
+  const orm = drizzle(db);
+
+  const configs = orm.select().from(systemConfig).all();
+
+  const vars: Record<string, unknown> = {};
+
+  for (const config of configs) {
+    // Convert dot notation to underscore for Ansible variables
+    const key = config.key.replace(/\./g, '_');
+    vars[key] = parseConfigValue(config.value);
+  }
+
+  return vars;
+}
+
+/**
+ * Extract inventory host definition from plugin config
+ *
+ * Planning function - extracts inventory metadata from config
+ *
+ * @param pluginId - Plugin identifier
+ * @param db - Database connection
+ * @returns Inventory host definition or null if not configured
+ */
+export function extractInventoryHost(
+  pluginId: string,
+  db: Database,
+): InventoryHost | null {
+  const orm = drizzle(db);
+
+  // Get inventory.* config keys
+  const configs = orm
+    .select()
+    .from(pluginConfigs)
+    .where(eq(pluginConfigs.pluginId, pluginId))
+    .all();
+
+  const inventoryConfig: Record<string, string> = {};
+  for (const config of configs) {
+    if (config.key.startsWith('inventory.')) {
+      const subKey = config.key.replace('inventory.', '');
+      inventoryConfig[subKey] = config.value;
+    }
+  }
+
+  // Validate required fields
+  if (!inventoryConfig.hostname || !inventoryConfig.ansible_host || !inventoryConfig.ansible_user) {
+    return null;
+  }
+
+  // Parse groups (could be JSON array or comma-separated string)
+  let groups: string[] = [];
+  if (inventoryConfig.groups) {
+    try {
+      groups = JSON.parse(inventoryConfig.groups);
+    } catch {
+      // Fallback to comma-separated
+      groups = inventoryConfig.groups.split(',').map((g) => g.trim());
+    }
+  }
+
+  return {
+    hostname: inventoryConfig.hostname,
+    ansibleHost: inventoryConfig.ansible_host,
+    ansibleUser: inventoryConfig.ansible_user,
+    groups,
+  };
+}
+
+/**
+ * Generate Ansible inventory structure for a plugin
+ *
+ * Execution function (Rule 10.1) - performs file I/O
+ *
+ * @param pluginId - Plugin identifier
+ * @param outputPath - Base output path (e.g., /tmp/conductor/plugins/homebridge/generated)
+ * @param db - Database connection
+ * @returns Generation result with list of created files
+ */
+export async function generateInventory(
+  pluginId: string,
+  outputPath: string,
+  db: Database,
+): Promise<InventoryResult> {
+  try {
+    const inventoryPath = join(outputPath, 'ansible/inventory');
+    await mkdir(inventoryPath, { recursive: true });
+
+    const createdFiles: string[] = [];
+
+    // Extract inventory host definition
+    const host = extractInventoryHost(pluginId, db);
+    if (!host) {
+      // No inventory configured - this is not an error, just skip
+      return {
+        success: true,
+        files: [],
+      };
+    }
+
+    // Generate hosts.ini
+    const hostsIni = generateHostsIni([host]);
+    await writeFile(join(inventoryPath, 'hosts.ini'), hostsIni, 'utf-8');
+    createdFiles.push('ansible/inventory/hosts.ini');
+
+    // Generate host_vars/<hostname>.yml
+    const hostVars = buildHostVars(pluginId, db);
+    if (Object.keys(hostVars).length > 0) {
+      const hostVarsPath = join(inventoryPath, 'host_vars');
+      await mkdir(hostVarsPath, { recursive: true });
+
+      const hostVarsYaml = generateHostVarsYaml(hostVars);
+      await writeFile(join(hostVarsPath, `${host.hostname}.yml`), hostVarsYaml, 'utf-8');
+      createdFiles.push(`ansible/inventory/host_vars/${host.hostname}.yml`);
+    }
+
+    // Generate group_vars/all.yml with system config
+    const systemVars = buildSystemVars(db);
+    if (Object.keys(systemVars).length > 0) {
+      const groupVarsPath = join(inventoryPath, 'group_vars');
+      await mkdir(groupVarsPath, { recursive: true });
+
+      const groupVarsYaml = generateGroupVarsYaml(systemVars);
+      await writeFile(join(groupVarsPath, 'all.yml'), groupVarsYaml, 'utf-8');
+      createdFiles.push('ansible/inventory/group_vars/all.yml');
+    }
+
+    return {
+      success: true,
+      files: createdFiles,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: 'Failed to generate inventory',
+      details: error,
+    };
+  }
+}
