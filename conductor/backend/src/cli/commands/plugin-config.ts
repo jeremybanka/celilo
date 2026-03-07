@@ -48,6 +48,23 @@ export async function handlePluginConfigSet(args: string[]): Promise<CommandResu
     };
   }
 
+  // Validate key against manifest
+  const manifest = plugin.manifestData as Record<string, unknown>;
+  const variables = manifest.variables as
+    | { declares?: Array<{ name: string; required?: boolean; default?: string }> }
+    | undefined;
+  const declaredVars = variables?.declares || [];
+
+  // Check if key is declared in manifest
+  const declaredVar = declaredVars.find((v) => v.name === key);
+  if (!declaredVar) {
+    const validKeys = declaredVars.map((v) => v.name).join(', ');
+    return {
+      success: false,
+      error: `Invalid config key '${key}' for plugin ${pluginId}.\n\nValid keys: ${validKeys || '(none declared)'}`,
+    };
+  }
+
   // Check if config already exists
   const existingConfig = db
     .select()

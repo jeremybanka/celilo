@@ -1,0 +1,46 @@
+---
+# Canonical test configuration for integration tests and golden file generation
+# See ../INTEGRATION_TESTS.md for details
+
+system:
+  dns:
+    primary: "192.168.0.1"
+    fallback: "8.8.8.8 1.1.1.1"
+  routing:
+    internal_gateway: "192.168.0.254"
+
+plugins:
+  homebridge:
+    # Container infrastructure
+    vmid: 2110
+    hostname: "iot"
+    container_ip: "192.168.0.110/24"
+    gateway: "192.168.0.254"
+    vlan: 192
+    cores: 1
+    memory: 1024
+    storage: "datacenter"
+    rootfs_size: "20G"
+
+    # Homebridge settings
+    bridge_name: "Home Bridge"
+    bridge_username: "0E:21:4A:BC:DE:F0"
+    bridge_pin: "031-45-154"
+    bridge_port: 51826
+
+    # Secrets (placeholder values for testing)
+    secrets:
+      vesync_username: "CONFIGURE_IN_UI"
+      vesync_password: "CONFIGURE_IN_UI"
+      leviton_email: "CONFIGURE_IN_UI"
+      leviton_password: "CONFIGURE_IN_UI"
+      lutron_bridge_id: "CONFIGURE_IN_UI"
+      lutron_ca_cert: "CONFIGURE_IN_UI"
+      lutron_client_cert: "CONFIGURE_IN_UI"
+      lutron_client_key: "CONFIGURE_IN_UI"
+      lutron_bridge_username: "CONFIGURE_IN_UI"
+      lutron_bridge_port: "443"
+      tplink_username: "CONFIGURE_IN_UI"
+      tplink_password: "CONFIGURE_IN_UI"
+      tuya_access_id: "CONFIGURE_IN_UI"
+      tuya_access_key: "CONFIGURE_IN_UI"

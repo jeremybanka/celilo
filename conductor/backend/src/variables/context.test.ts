@@ -66,6 +66,17 @@ describe('Variable Context', () => {
         FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
       )
     `);
+
+    db.$client.run(`
+      CREATE TABLE IF NOT EXISTS system_config (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key TEXT NOT NULL UNIQUE,
+        value TEXT NOT NULL,
+        description TEXT,
+        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+      )
+    `);
   });
 
   afterEach(async () => {
@@ -160,10 +171,17 @@ describe('Variable Context', () => {
       });
     });
 
-    test('should include default system config', async () => {
+    test('should load system config from database', async () => {
+      db.$client.run(
+        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
+      );
+
+      db.$client.run(`INSERT INTO system_config (key, value) VALUES ('dns.primary', '192.168.0.1')`);
+      db.$client.run(`INSERT INTO system_config (key, value) VALUES ('network.domain', 'homelab.local')`);
+
       const context = await buildResolutionContext('homebridge', db);
 
-      expect(context.systemConfig['management.ip']).toBe('192.168.0.10');
+      expect(context.systemConfig['dns.primary']).toBe('192.168.0.1');
       expect(context.systemConfig['network.domain']).toBe('homelab.local');
     });
 
@@ -198,12 +216,14 @@ describe('Variable Context', () => {
         })
         .run();
 
+      db.$client.run(`INSERT INTO system_config (key, value) VALUES ('dns.primary', '192.168.0.1')`);
+
       const context = await buildResolutionContext('caddy', db);
 
       expect(context.selfConfig.container_ip).toBe('10.0.20.10');
       expect(context.secrets.ssl_cert).toBe('cert_data');
       expect(context.capabilities.dns_external).toBeDefined();
-      expect(context.systemConfig['management.ip']).toBe('192.168.0.10');
+      expect(context.systemConfig['dns.primary']).toBe('192.168.0.1');
     });
 
     test('should return empty maps for plugin with no data', async () => {
@@ -231,20 +251,19 @@ describe('Variable Context', () => {
       expect(context.capabilities).toEqual({ dns: { server: 'ns1' } });
     });
 
-    test('should use default system config', () => {
-      const context = buildContextFromData('test-plugin');
+    test('should use provided system config', () => {
+      const context = buildContextFromData('test-plugin', {
+        systemConfig: { 'dns.primary': '192.168.0.1', 'network.domain': 'homelab.local' },
+      });
 
-      expect(context.systemConfig['management.ip']).toBe('192.168.0.10');
+      expect(context.systemConfig['dns.primary']).toBe('192.168.0.1');
       expect(context.systemConfig['network.domain']).toBe('homelab.local');
     });
 
-    test('should merge custom system config with defaults', () => {
-      const context = buildContextFromData('test-plugin', {
-        systemConfig: { 'custom.value': 'test' },
-      });
+    test('should have empty system config when none provided', () => {
+      const context = buildContextFromData('test-plugin');
 
-      expect(context.systemConfig['management.ip']).toBe('192.168.0.10');
-      expect(context.systemConfig['custom.value']).toBe('test');
+      expect(context.systemConfig).toEqual({});
     });
 
     test('should return empty maps when no data provided', () => {

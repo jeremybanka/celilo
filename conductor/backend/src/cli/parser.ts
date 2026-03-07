@@ -34,11 +34,21 @@ export function parseArguments(argv: string[]): ParsedCommand {
     };
   }
 
-  const command = args[0] ?? 'help';
+  // Handle --help or -h as first argument
+  const firstArg = args[0];
+  if (firstArg === '--help' || firstArg === '-h') {
+    return {
+      command: 'help',
+      args: [],
+      flags: { help: true },
+    };
+  }
+
+  const command = firstArg ?? 'help';
   const remaining = args.slice(1);
 
   // Check if second argument is a subcommand (not a flag)
-  const hasSubcommand = remaining.length > 0 && !remaining[0]?.startsWith('--');
+  const hasSubcommand = remaining.length > 0 && !remaining[0]?.startsWith('-');
   const subcommand = hasSubcommand ? remaining[0] : undefined;
   const restArgs = hasSubcommand ? remaining.slice(1) : remaining;
 
@@ -51,17 +61,21 @@ export function parseArguments(argv: string[]): ParsedCommand {
     if (!arg) continue;
 
     if (arg.startsWith('--')) {
-      // Flag argument
+      // Long flag (--help, --output, etc.)
       const flagName = arg.slice(2);
       const nextArg = restArgs[i + 1];
 
       // Check if next arg is a value (not another flag)
-      if (nextArg && !nextArg.startsWith('--')) {
+      if (nextArg && !nextArg.startsWith('-')) {
         flags[flagName] = nextArg;
         i++; // Skip next arg
       } else {
         flags[flagName] = true;
       }
+    } else if (arg.startsWith('-') && arg.length > 1) {
+      // Short flag (-h, -v, etc.)
+      const flagName = arg.slice(1);
+      flags[flagName] = true;
     } else {
       // Positional argument
       parsedArgs.push(arg);

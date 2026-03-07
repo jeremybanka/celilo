@@ -97,20 +97,31 @@ conductor/backend/
 
 All tables use CASCADE DELETE when plugin is removed.
 
+## Dependencies
+
+### Required
+
+- **Bun** (v1.0+) - JavaScript runtime
+- **Ansible** (v2.9+) - Required for Ansible Vault secret encryption
+- **Terraform** (v1.0+) - Required for validating generated Terraform code
+
+See [../SETUP.md](../SETUP.md) for installation instructions.
+
 ## Setup
 
 ```bash
 # Install dependencies
 bun install
 
-# Generate migrations
+# Generate migrations (if schema changed)
 bunx drizzle-kit generate
 
 # Run migrations
 bun run db:migrate
 
 # Run tests
-bun test
+bun test                    # Unit tests (216 tests)
+bun run test:integration    # Integration tests (56 tests)
 
 # Lint and format
 bun run lint:fix
@@ -475,6 +486,191 @@ const decrypted = decryptSecret(encrypted, masterKey);
 // decrypted === 'test-secret'
 ```
 
+## Ansible Vault Integration
+
+### System Overview (`src/ansible/`, `src/secrets/vault.ts`)
+
+Conductor uses Ansible Vault to encrypt secrets in generated Ansible configurations, ensuring no plaintext secrets are written to disk.
+
+**Key Components**:
+- **`vault.ts`** - Derives vault password from master key (deterministic)
+- **`ansible/secrets.ts`** - Generates and encrypts secrets.yml file
+- **`ansible-resolver.ts`** - Converts `$secret:` variables to Jinja2 `{{ }}` syntax
+
+### Encryption Flow
+
+1. **Decrypt secrets** from database (using master key)
+2. **Format as YAML** with all plugin secrets
+3. **Derive vault password** from master key (SHA-256)
+4. **Encrypt with ansible-vault** (AES-256)
+5. **Write encrypted file** to `ansible/inventory/secrets.yml`
+
+### Vault Password Derivation
+
+```typescript
+import { deriveVaultPassword, getVaultPassword } from './secrets/vault';
+
+// Deterministic derivation from master key
+const masterKey = await getOrCreateMasterKey();
+const vaultPassword = deriveVaultPassword(masterKey);
+// Same master key always produces same vault password
+
+// Or use orchestration function
+const vaultPassword = await getVaultPassword();
+```
+
+**Algorithm**: `SHA-256(concat("ansible-vault:", masterKey))`
+
+**Properties**:
+- Deterministic (same master key → same vault password)
+- Domain-separated (prevents key reuse attacks)
+- Standard hash output (64 hex characters)
+
+### Generated Ansible Structure
+
+**Playbook** (`playbook.yml`):
+```yaml
+---
+- name: Deploy Plugin
+  hosts: plugin-host
+  become: true
+
+  vars_files:
+    - inventory/secrets.yml  # Encrypted with ansible-vault
+
+  roles:
+    - plugin-role
+```
+
+**Secrets File** (`inventory/secrets.yml`):
+```
+$ANSIBLE_VAULT;1.1;AES256
+35646166616130633832363334383234306139626264373935623630393937313639623334356138
+6561383035303565323364373934306632336461626562630a386237663365633039396631623639
+...
+```
+
+**Templates** (e.g., `templates/config.json`):
+```json
+{
+  "api_key": "{{ api_key }}",
+  "password": "{{ db_password }}"
+}
+```
+
+### Variable Resolution
+
+Ansible templates use different resolution from Terraform:
+
+**Terraform** (resolved at generation time):
+- `$self:hostname` → `"myhost"`
+- `$system:dns.primary` → `"192.168.0.1"`
+- `$secret:api_key` → `"actual_secret_value"` (**plaintext in file!**)
+
+**Ansible** (resolved at runtime):
+- `$self:hostname` → `"myhost"` (resolved at generation)
+- `$system:dns.primary` → `"192.168.0.1"` (resolved at generation)
+- `$secret:api_key` → `{{ api_key }}` (Jinja2 variable, resolved from encrypted secrets.yml)
+
+### CLI Usage
+
+**Get vault password**:
+```bash
+# Display vault password
+conductor system vault-password
+
+# Use with ansible-vault
+ansible-vault view inventory/secrets.yml \
+  --vault-password-file=<(conductor system vault-password)
+
+# Edit encrypted secrets
+ansible-vault edit inventory/secrets.yml \
+  --vault-password-file=<(conductor system vault-password)
+```
+
+**Run Ansible playbook**:
+```bash
+cd /tmp/conductor/plugins/homebridge/generated/ansible
+
+# Option 1: Process substitution (recommended)
+ansible-playbook playbook.yml \
+  --vault-password-file=<(conductor system vault-password)
+
+# Option 2: Environment variable
+export ANSIBLE_VAULT_PASSWORD=$(conductor system vault-password)
+echo "$ANSIBLE_VAULT_PASSWORD" | ansible-playbook playbook.yml --vault-password-file=/dev/stdin
+```
+
+### Security Considerations
+
+**Benefits**:
+- ✅ No plaintext secrets on disk
+- ✅ Industry-standard encryption (Ansible Vault AES-256)
+- ✅ Deterministic (same master key → same vault password)
+- ✅ Works with standard Ansible tooling
+- ✅ Secrets encrypted independently from conductor database
+
+**Requirements**:
+- ⚠️ **Ansible must be installed** - Generation fails without ansible-vault
+- ⚠️ Master key must be protected (file permissions 0600)
+- ⚠️ Vault password derivation is deterministic (anyone with master key can decrypt)
+
+**Threat Model**:
+- **Protects against**: Accidental secret exposure (logs, commits, backups)
+- **Does NOT protect against**: Attacker with master key access
+- **Assumption**: Master key is stored securely with restricted file permissions
+
+### Implementation Details
+
+**Files**:
+- `src/secrets/vault.ts` - Vault password derivation
+- `src/ansible/secrets.ts` - Secrets file generation and encryption
+- `src/variables/ansible-resolver.ts` - Jinja2 variable conversion
+- `src/templates/generator.ts` - Integration with template generation
+
+**Functions**:
+- `deriveVaultPassword(masterKey)` - Deterministic password derivation
+- `generateAnsibleSecrets(pluginId, outputPath, db)` - Full generation pipeline
+- `encryptWithAnsibleVault(yamlContent, password)` - Ansible Vault wrapper
+- `convertSecretsToJinja(content, context)` - Variable conversion for Ansible
+
+### Testing
+
+**Unit Tests** (13 tests):
+```bash
+bun test src/secrets/vault.test.ts
+bun test src/variables/ansible-resolver.test.ts
+```
+
+**Integration Tests**:
+```bash
+bun run test:integration
+# Validates:
+# - Secrets encrypted with ansible-vault
+# - Ansible templates use Jinja2 variables
+# - Vault password command works
+# - Generated secrets can be decrypted
+```
+
+**Manual Verification**:
+```bash
+# 1. Generate plugin
+conductor plugin generate homebridge
+
+# 2. Check secrets file is encrypted
+head /tmp/conductor/plugins/homebridge/generated/ansible/inventory/secrets.yml
+# Should start with: $ANSIBLE_VAULT;1.1;AES256
+
+# 3. Decrypt and verify
+ansible-vault view /tmp/conductor/plugins/homebridge/generated/ansible/inventory/secrets.yml \
+  --vault-password-file=<(conductor system vault-password)
+# Should show YAML with secret values
+
+# 4. Check templates use Jinja2
+cat /tmp/conductor/plugins/homebridge/generated/ansible/roles/homebridge/templates/config.json
+# Should contain {{ variable_name }}, not plaintext secrets
+```
+
 ## Template Generation
 
 ### System Overview (`src/templates/`)
@@ -718,10 +914,27 @@ conductor secret set <plugin-id> <name> <value>
 conductor secret set homebridge api_key mykey123
 ```
 
+**System Configuration**
+```bash
+# Set system-wide config
+conductor system config set <key> <value>
+conductor system config get [key]
+
+# Get Ansible Vault password
+conductor system vault-password
+
+# Examples
+conductor system config set dns.primary 192.168.0.1
+conductor system config get dns.primary
+ansible-vault view secrets.yml --vault-password-file=<(conductor system vault-password)
+```
+
 **Help**
 ```bash
 conductor help
-conductor  # No arguments shows help
+conductor --help
+conductor -h
+conductor plugin --help  # Command-specific help
 ```
 
 ### Argument Parsing
@@ -792,22 +1005,29 @@ Tests use environment variables to configure database and master key paths for i
 
 ### Entry Point
 
-The main entry point (`src/index.ts`) calls `main()` from the CLI module:
+The main entry point is `src/cli/index.ts`, which exports `main()`:
 ```typescript
-import { main } from './cli/index';
-
-await main();
+export async function main(): Promise<void> {
+  const result = await runCli(process.argv);
+  // Handle output and exit codes
+}
 ```
 
-To run:
+**Recommended:** Use the top-level wrapper script (from anywhere):
 ```bash
-bun run src/index.ts plugin list
-bun run src/index.ts plugin import ./path
+/path/to/conductor/conductor plugin list
+/path/to/conductor/conductor system config get
+```
+
+Or run directly from backend directory:
+```bash
+bun run src/cli/index.ts plugin list
+bun run src/cli/index.ts plugin import ./path
 ```
 
 Or build a binary:
 ```bash
-bun build src/index.ts --compile --outfile conductor
+bun build src/cli/index.ts --compile --outfile conductor
 ./conductor plugin list
 ```
 

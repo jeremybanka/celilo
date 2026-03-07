@@ -8,12 +8,15 @@ import { handlePluginConfigGet, handlePluginConfigSet } from './commands/plugin-
 import { handlePluginGenerate } from './commands/plugin-generate';
 import { handlePluginImport } from './commands/plugin-import';
 import { handlePluginList } from './commands/plugin-list';
+import { handlePluginRemove } from './commands/plugin-remove';
 import { handleSecretSet } from './commands/secret-set';
+import { handleSystemConfigGet, handleSystemConfigSet } from './commands/system-config';
+import { handleSystemVaultPassword } from './commands/system-vault-password';
 import { parseArguments } from './parser';
 import type { CommandResult } from './types';
 
 /**
- * Display help message
+ * Display general help message
  */
 function displayHelp(): CommandResult {
   const helpText = `
@@ -24,30 +27,167 @@ Usage:
   conductor <command> [subcommand] [args...] [options]
 
 Commands:
-  plugin import <path>                 Import a plugin from directory
-    Options:
-      --target <path>                  Target base directory (default: /tmp/conductor/plugins)
+  plugin    Manage plugins (import, list, configure, generate)
+  secret    Manage encrypted secrets
+  system    Manage system configuration
 
-  plugin list                          List all installed plugins
+  help, --help, -h    Show this help message
 
-  plugin config set <id> <key> <value> Set plugin configuration value
-  plugin config get <id> [key]         Get plugin configuration value(s)
-
-  plugin generate <id>                 Generate templates for plugin
-    Options:
-      --output <path>                  Output directory (default: <plugin>/generated)
-
-  secret set <id> <name> <value>       Set encrypted secret for plugin
-
-  help                                 Show this help message
+For command-specific help:
+  conductor plugin --help
+  conductor secret --help
+  conductor system --help
 
 Examples:
   conductor plugin import ./plugins/homebridge
   conductor plugin list
-  conductor plugin config set homebridge hostname myhost
-  conductor plugin config get homebridge
-  conductor plugin generate homebridge --output ./output
   conductor secret set homebridge api_key mykey123
+  conductor system config set dns.primary 192.168.0.1
+  conductor system vault-password
+`;
+
+  return {
+    success: true,
+    message: helpText.trim(),
+  };
+}
+
+/**
+ * Display plugin command help
+ */
+function displayPluginHelp(): CommandResult {
+  const helpText = `
+Conductor - Plugin Management
+
+Usage:
+  conductor plugin <subcommand> [args...] [options]
+
+Subcommands:
+  import <path>                        Import a plugin from directory
+    Options:
+      --target <path>                  Target base directory (default: /tmp/conductor/plugins)
+
+  list                                 List all installed plugins
+
+  remove <id>                          Remove a plugin and all its data
+
+  config set <id> <key> <value>        Set plugin configuration value
+  config get <id> [key]                Get plugin configuration value(s)
+
+  generate <id>                        Generate infrastructure code for plugin
+    Options:
+      --output <path>                  Output directory (default: <plugin>/generated)
+
+Examples:
+  conductor plugin import ./plugins/homebridge
+  conductor plugin import /abs/path/to/plugin --target /custom/location
+  conductor plugin list
+  conductor plugin remove homebridge
+  conductor plugin config set homebridge hostname myhost
+  conductor plugin config set homebridge container_ip "192.168.0.110/24"
+  conductor plugin config get homebridge
+  conductor plugin config get homebridge hostname
+  conductor plugin generate homebridge
+  conductor plugin generate homebridge --output /custom/output
+`;
+
+  return {
+    success: true,
+    message: helpText.trim(),
+  };
+}
+
+/**
+ * Display secret command help
+ */
+function displaySecretHelp(): CommandResult {
+  const helpText = `
+Conductor - Secret Management
+
+Usage:
+  conductor secret <subcommand> [args...]
+
+Subcommands:
+  set <plugin-id> <name> <value>       Set an encrypted secret for a plugin
+
+Description:
+  Secrets are encrypted with AES-256-GCM and stored securely in the database.
+  When generating Ansible configurations, secrets are written to an Ansible Vault
+  encrypted file (secrets.yml) and referenced in templates via Jinja2 variables.
+
+  Secrets are never written as plaintext to generated files.
+
+Examples:
+  conductor secret set homebridge api_key "your_api_key_here"
+  conductor secret set homebridge db_password "secure_password"
+  conductor secret set dns cloudflare_token "cf_token_12345"
+
+Security:
+  - Secrets are encrypted in the database (AES-256-GCM)
+  - Master key stored at: /tmp/conductor/master.key (or $CONDUCTOR_MASTER_KEY_PATH)
+  - Ansible secrets encrypted with ansible-vault
+  - Vault password derived from master key
+
+Related Commands:
+  conductor system vault-password      Get Ansible Vault password
+`;
+
+  return {
+    success: true,
+    message: helpText.trim(),
+  };
+}
+
+/**
+ * Display system command help
+ */
+function displaySystemHelp(): CommandResult {
+  const helpText = `
+Conductor - System Configuration
+
+Usage:
+  conductor system <subcommand> [args...]
+
+Subcommands:
+  config set <key> <value>             Set system-wide configuration value
+  config get [key]                     Get system configuration value(s)
+
+  vault-password                       Get Ansible Vault password for decrypting secrets.yml
+
+Description:
+  System configuration stores values that are shared across all plugins, such as
+  DNS servers, network settings, and routing information. These values can be
+  referenced in plugin templates using $system:key.path syntax.
+
+Examples:
+  # Set DNS configuration
+  conductor system config set dns.primary 192.168.0.1
+  conductor system config set dns.fallback "8.8.8.8 1.1.1.1"
+
+  # Set routing configuration
+  conductor system config set routing.internal_gateway 192.168.0.254
+
+  # Get specific value
+  conductor system config get dns.primary
+
+  # Get all system config
+  conductor system config get
+
+  # Get vault password for Ansible
+  conductor system vault-password
+
+Using Vault Password:
+  # View encrypted Ansible secrets
+  ansible-vault view secrets.yml \\
+    --vault-password-file=<(conductor system vault-password)
+
+  # Run Ansible playbook with encrypted secrets
+  ansible-playbook playbook.yml \\
+    --vault-password-file=<(conductor system vault-password)
+
+  # Edit encrypted secrets
+  ansible-vault edit secrets.yml \\
+    --vault-password-file=<(conductor system vault-password)
 `;
 
   return {
@@ -65,17 +205,22 @@ Examples:
 export async function runCli(argv: string[]): Promise<CommandResult> {
   const parsed = parseArguments(argv);
 
-  // Handle help
+  // Handle general help (only if no specific command, or command is 'help')
   if (parsed.command === 'help') {
     return displayHelp();
   }
 
   // Route commands
   if (parsed.command === 'plugin') {
+    // Handle plugin --help
+    if (parsed.flags.help || parsed.flags.h) {
+      return displayPluginHelp();
+    }
+
     if (!parsed.subcommand) {
       return {
         success: false,
-        error: 'Plugin subcommand required\n\nRun "conductor help" for usage',
+        error: 'Plugin subcommand required\n\nRun "conductor plugin --help" for usage',
       };
     }
 
@@ -84,6 +229,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handlePluginImport(parsed.args, parsed.flags);
       case 'list':
         return handlePluginList();
+      case 'remove':
+        return handlePluginRemove(parsed.args);
       case 'config': {
         // Config requires additional subcommand (set/get)
         const configSubcommand = parsed.args[0];
@@ -116,10 +263,15 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
   }
 
   if (parsed.command === 'secret') {
+    // Handle secret --help
+    if (parsed.flags.help || parsed.flags.h) {
+      return displaySecretHelp();
+    }
+
     if (!parsed.subcommand) {
       return {
         success: false,
-        error: 'Secret subcommand required\n\nRun "conductor help" for usage',
+        error: 'Secret subcommand required\n\nRun "conductor secret --help" for usage',
       };
     }
 
@@ -129,7 +281,51 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     return {
       success: false,
-      error: `Unknown secret subcommand: ${parsed.subcommand}\n\nRun "conductor help" for usage`,
+      error: `Unknown secret subcommand: ${parsed.subcommand}\n\nRun "conductor secret --help" for usage`,
+    };
+  }
+
+  if (parsed.command === 'system') {
+    // Handle system --help
+    if (parsed.flags.help || parsed.flags.h) {
+      return displaySystemHelp();
+    }
+
+    if (!parsed.subcommand) {
+      return {
+        success: false,
+        error: 'System subcommand required\n\nRun "conductor system --help" for usage',
+      };
+    }
+
+    if (parsed.subcommand === 'config') {
+      const configSubcommand = parsed.args[0];
+      if (!configSubcommand) {
+        return {
+          success: false,
+          error: 'Config action required (set or get)\n\nRun "conductor system --help" for usage',
+        };
+      }
+      const configArgs = parsed.args.slice(1);
+      if (configSubcommand === 'set') {
+        return handleSystemConfigSet(configArgs);
+      }
+      if (configSubcommand === 'get') {
+        return handleSystemConfigGet(configArgs);
+      }
+      return {
+        success: false,
+        error: `Unknown config action: ${configSubcommand}`,
+      };
+    }
+
+    if (parsed.subcommand === 'vault-password') {
+      return handleSystemVaultPassword();
+    }
+
+    return {
+      success: false,
+      error: `Unknown system subcommand: ${parsed.subcommand}\n\nRun "conductor system --help" for usage`,
     };
   }
 
@@ -162,4 +358,9 @@ export async function main(): Promise<void> {
     console.error('Fatal error:', error);
     process.exit(1);
   }
+}
+
+// Execute main only when run directly (not when imported by tests)
+if (import.meta.main) {
+  await main();
 }

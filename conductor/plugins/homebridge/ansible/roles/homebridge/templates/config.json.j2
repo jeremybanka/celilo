@@ -1,0 +1,75 @@
+{
+    "bridge": {
+        "name": "$self:bridge_name",
+        "username": "$self:bridge_username",
+        "port": $self:bridge_port,
+        "pin": "$self:bridge_pin",
+        "advertiser": "avahi"
+    },
+    "accessories": [],
+    "platforms": [
+        {
+            "name": "Config",
+            "port": 8581,
+            "auth": "form",
+            "theme": "auto",
+            "tempUnits": "f",
+            "lang": "auto",
+            "platform": "config"
+        },
+        {
+            "username": "$secret:vesync_username",
+            "password": "$secret:vesync_password",
+            "platform": "TSVESyncPlatform"
+        },
+        {
+            "name": "Leviton",
+            "email": "$secret:leviton_email",
+            "password": "$secret:leviton_password",
+            "platform": "MyLevitonDecoraSmart"
+        },
+        {
+            "name": "Lutron",
+            "platform": "LutronCasetaLeap",
+            "options": {
+                "filterPico": false,
+                "filterBlinds": true,
+                "clickSpeedDouble": "default",
+                "clickSpeedLong": "default"
+            },
+            "secrets": [
+                {
+                    "bridgeid": "$secret:lutron_bridge_id",
+                    "ca": "$secret:lutron_ca_cert",
+                    "cert": "$secret:lutron_client_cert",
+                    "key": "$secret:lutron_client_key"
+                }
+            ],
+            "_bridge": {
+                "username": "$secret:lutron_bridge_username",
+                "port": $secret:lutron_bridge_port
+            }
+        },
+        {
+            "name": "TplinkSmarthome",
+            "addCustomCharacteristics": false,
+            "deviceTypes": [
+                "plug",
+                "bulb"
+            ],
+            "devicesUseDiscoveryPort": false,
+            "platform": "TplinkSmarthome"
+        },
+        {
+            "name": "TuyaPlatform",
+            "platform": "TuyaPlatform",
+            "options": {
+                "projectType": "2",
+                "endpoint": "https://openapi.tuyaus.com",
+                "accessId": "$secret:tuya_access_id",
+                "accessKey": "$secret:tuya_access_key"
+            }
+        }
+    ],
+    "disabledPlugins": []
+}

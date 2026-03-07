@@ -1,9 +1,11 @@
 import { existsSync, statSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import { generateAnsibleSecrets } from '../ansible/secrets';
 import { getDb } from '../db/client';
 import { buildResolutionContext } from '../variables/context';
 import { resolveTemplate } from '../variables/resolver';
+import { convertSecretsToJinja } from '../variables/ansible-resolver';
 import type { GenerateOptions, GenerateResult, GeneratedFile, TemplateFile } from './types';
 
 /**
@@ -206,7 +208,11 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   }> = [];
 
   for (const template of templateFiles) {
-    const result = resolveTemplate(template.content, context);
+    // Use different resolution strategy for Ansible templates
+    const isAnsible = template.targetPath.includes('ansible/');
+    const result = isAnsible
+      ? convertSecretsToJinja(template.content, context)
+      : resolveTemplate(template.content, context);
 
     if (!result.success) {
       resolutionErrors.push({
@@ -235,7 +241,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     };
   }
 
-  // Execution: Write generated files
+  // Execution: Write generated files (templates only, secrets handled separately)
   try {
     await writeGeneratedFiles(outputPath, generatedFiles);
   } catch (error) {
@@ -246,9 +252,32 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     };
   }
 
+  // Execution: Generate encrypted Ansible secrets file (after writing templates)
+  const ansibleInventoryPath = join(outputPath, 'ansible/inventory');
+  const secretsYamlPath = join(ansibleInventoryPath, 'secrets.yml');
+
+  const secretsResult = await generateAnsibleSecrets(pluginId, secretsYamlPath, db);
+
+  if (!secretsResult.success) {
+    return {
+      success: false,
+      error: 'Failed to generate Ansible secrets',
+      details: secretsResult.error,
+    };
+  }
+
+  // Add secrets.yml to files list for reporting (but don't add to generatedFiles before writeGeneratedFiles)
+  const allFiles = [...generatedFiles];
+  if (secretsResult.encryptedPath) {
+    allFiles.push({
+      path: 'ansible/inventory/secrets.yml',
+      content: '(encrypted with ansible-vault)',
+    });
+  }
+
   return {
     success: true,
-    files: generatedFiles,
+    files: allFiles,
     outputPath,
   };
 }

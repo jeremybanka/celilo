@@ -78,6 +78,17 @@ describe('Template Generator', () => {
       )
     `);
 
+    db.$client.run(`
+      CREATE TABLE IF NOT EXISTS system_config (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key TEXT NOT NULL UNIQUE,
+        value TEXT NOT NULL,
+        description TEXT,
+        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+      )
+    `);
+
     // Clean up test directories
     if (existsSync(TEST_PLUGIN_DIR)) {
       await rm(TEST_PLUGIN_DIR, { recursive: true });
@@ -252,6 +263,9 @@ describe('Template Generator', () => {
           { pluginId: 'test-plugin', key: 'hostname', value: 'test' },
         ])
         .run();
+
+      // Insert system config
+      db.$client.run(`INSERT INTO system_config (key, value) VALUES ('management.ip', '192.168.0.10')`);
 
       // Create template files
       const terraformDir = join(TEST_PLUGIN_DIR, 'terraform');

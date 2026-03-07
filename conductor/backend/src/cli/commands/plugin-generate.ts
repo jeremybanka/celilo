@@ -2,6 +2,7 @@
  * Plugin generate command
  */
 
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
@@ -53,6 +54,21 @@ export async function handlePluginGenerate(
 
   // Get plugin path and output path
   const pluginPath = plugin.sourcePath;
+
+  // Check if plugin files exist (may have been deleted from /tmp)
+  if (!existsSync(pluginPath)) {
+    return {
+      success: false,
+      error: `Plugin files not found at: ${pluginPath}\n\n` +
+        `The plugin files may have been deleted (e.g., /tmp cleanup).\n\n` +
+        `To fix this:\n` +
+        `  1. Remove the plugin: conductor plugin remove ${pluginId}\n` +
+        `  2. Re-import it: conductor plugin import <original-plugin-path>\n` +
+        `  3. Reconfigure if needed: conductor plugin config set ${pluginId} <key> <value>\n` +
+        `  4. Regenerate: conductor plugin generate ${pluginId}`,
+    };
+  }
+
   const outputPathFlag = getFlag(flags, 'output', '');
   const outputPath = outputPathFlag || `${pluginPath}/generated`;
   const resolvedOutputPath = resolve(outputPath);

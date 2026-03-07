@@ -75,6 +75,17 @@ describe('CLI Integration', () => {
       )
     `);
 
+    db.$client.run(`
+      CREATE TABLE IF NOT EXISTS system_config (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key TEXT NOT NULL UNIQUE,
+        value TEXT NOT NULL,
+        description TEXT,
+        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+      )
+    `);
+
     // Clean up test directories
     if (existsSync(TEST_PLUGIN_DIR)) {
       await rm(TEST_PLUGIN_DIR, { recursive: true });
@@ -220,9 +231,20 @@ description: Test plugin for CLI
   describe('plugin config', () => {
     beforeEach(() => {
       const db = getDb();
-      // Insert test plugin
+      // Insert test plugin with variable declarations
+      const manifestData = JSON.stringify({
+        id: 'test-plugin',
+        name: 'Test Plugin',
+        version: '1.0.0',
+        variables: {
+          declares: [
+            { name: 'hostname', type: 'string', required: true },
+            { name: 'ip', type: 'string', required: false },
+          ],
+        },
+      });
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test Plugin', '1.0.0', '/path', '{}')`,
+        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test Plugin', '1.0.0', '/path', '${manifestData}')`,
       );
     });
 
@@ -280,6 +302,23 @@ description: Test plugin for CLI
         .where((c) => c.pluginId === 'test-plugin')
         .get();
       expect(config?.value).toBe('newhost');
+    });
+
+    test('should error on invalid config key', async () => {
+      const result = await runCli([
+        'node',
+        'conductor',
+        'plugin',
+        'config',
+        'set',
+        'test-plugin',
+        'invalid_key',
+        'value',
+      ]);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('Invalid config key');
+      expect(result.error).toContain('Valid keys: hostname');
     });
 
     test('should error on missing plugin for config set', async () => {

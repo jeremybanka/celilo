@@ -82,6 +82,20 @@ export const secrets = sqliteTable('secrets', {
 });
 
 /**
+ * System configuration - system-wide settings
+ * Used for $system: variables in templates
+ * Examples: DNS servers, network settings, domain names
+ */
+export const systemConfig = sqliteTable('system_config', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  key: text('key').notNull().unique(),
+  value: text('value').notNull(),
+  description: text('description'),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+});
+
+/**
  * Type exports for use in application code
  */
 export type Plugin = typeof plugins.$inferSelect;
@@ -92,3 +106,5 @@ export type Capability = typeof capabilities.$inferSelect;
 export type NewCapability = typeof capabilities.$inferInsert;
 export type Secret = typeof secrets.$inferSelect;
 export type NewSecret = typeof secrets.$inferInsert;
+export type SystemConfig = typeof systemConfig.$inferSelect;
+export type NewSystemConfig = typeof systemConfig.$inferInsert;

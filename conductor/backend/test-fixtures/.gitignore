@@ -1,0 +1,8 @@
+# Test database files (ephemeral)
+*.db
+*.db-shm
+*.db-wal
+golden-generation.db*
+
+# Temporary test output (ephemeral)
+/tmp/

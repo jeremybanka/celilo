@@ -37,6 +37,16 @@ pass review without change requests.
 - IaC: Terraform (HCL) + Ansible (YAML)
 - Tools: Biome (formatting/linting), Vitest (testing)
 
+**Running the CLI:**
+- Use the wrapper script: `conductor/conductor <command>` (works from any directory)
+- Or from backend: `bun run src/cli/index.ts <command>`
+- Entry point: `conductor/backend/src/cli/index.ts`
+
+**Testing:**
+- Unit tests: `bun test` (from backend directory)
+- Integration tests: `bun run test:integration` (from backend directory)
+- Always run both before committing (see Rule 7.4 and Rule 9.4)
+
 ---
 
 ## Standards by Category
@@ -424,6 +434,11 @@ are worse than no tests. Use Vitest as the test framework.
 - **Rule 7.3**: Validate or remove stale tests. If tests are not running in CI,
   either fix them or delete them -- they provide false confidence.
 
+- **Rule 7.4**: Run all tests before committing. ALWAYS run `bun test` and verify
+  all tests pass before staging changes. For Conductor specifically, also run the
+  integration test workflow documented in `conductor/backend/INTEGRATION_TESTS.md`.
+  Catching regressions before commit is mandatory.
+
 ### 8. Formatting & Linting
 
 **Philosophy**: Let tools enforce formatting. Treat unused imports and linting
@@ -497,6 +512,10 @@ Resolve review feedback before merging.
 
 - **Rule 9.3**: Do not keep commented-out code in production. If a step can fail,
   it should fail loudly.
+
+- **Rule 9.4**: Never commit without running tests. Before creating any commit,
+  run `bun test` to verify unit tests pass, and run integration tests if applicable.
+  A commit with broken tests is a defect. Fix tests first, then commit.
 
 ### 10. Functions
 

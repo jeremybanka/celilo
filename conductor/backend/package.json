@@ -3,8 +3,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "bun run src/index.ts",
+    "dev": "bun run src/cli/index.ts",
     "test": "bun test",
+    "test:integration": "bun run test-integration.ts",
+    "test:golden": "bun run generate-golden-files.ts",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",

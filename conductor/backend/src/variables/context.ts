@@ -1,19 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { getDb } from '../db/client';
-import { capabilities, pluginConfigs, secrets } from '../db/schema';
+import { capabilities, pluginConfigs, secrets, systemConfig } from '../db/schema';
 import type { ResolutionContext } from './types';
-
-/**
- * Default system configuration
- * Phase 0: Hardcoded values
- * Phase 1+: Load from database or environment
- */
-const DEFAULT_SYSTEM_CONFIG: Record<string, string> = {
-  'management.ip': '192.168.0.10',
-  'management.hostname': 'conductor',
-  'network.domain': 'homelab.local',
-  'network.dns_servers': '1.1.1.1,8.8.8.8',
-};
 
 /**
  * Build resolution context for a plugin
@@ -60,10 +48,18 @@ export async function buildResolutionContext(
     capabilitiesMap[row.capabilityName] = data as Record<string, unknown>;
   }
 
+  // Fetch system configuration (for $system: variables)
+  const systemConfigRows = db.select().from(systemConfig).all();
+
+  const systemConfigMap: Record<string, string> = {};
+  for (const row of systemConfigRows) {
+    systemConfigMap[row.key] = row.value;
+  }
+
   return {
     pluginId,
     selfConfig,
-    systemConfig: { ...DEFAULT_SYSTEM_CONFIG },
+    systemConfig: systemConfigMap,
     secrets: secretsMap,
     capabilities: capabilitiesMap,
   };
@@ -90,7 +86,7 @@ export function buildContextFromData(
   return {
     pluginId,
     selfConfig: data.selfConfig ?? {},
-    systemConfig: { ...DEFAULT_SYSTEM_CONFIG, ...data.systemConfig },
+    systemConfig: data.systemConfig ?? {},
     secrets: data.secrets ?? {},
     capabilities: data.capabilities ?? {},
   };

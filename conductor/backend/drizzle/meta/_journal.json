@@ -8,6 +8,13 @@
       "when": 1772820455297,
       "tag": "0000_rainy_rockslide",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1772839250228,
+      "tag": "0001_typical_zarek",
+      "breakpoints": true
     }
   ]
 }
