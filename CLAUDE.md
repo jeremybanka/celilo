@@ -102,6 +102,118 @@ Assistant: I've reviewed the inline comments in PHASE0_PART_2.5_TECHNICAL_DESIGN
 Once you've answered these, I'll finalize the document.
 ```
 
+## Plugin Development - Definition of Done
+
+**When creating or modifying Conductor plugins:**
+
+Conductor's role is to **generate** complete Infrastructure-as-Code projects (Terraform, Ansible) that match industry-standard structures. Conductor orchestrates; it does not replace tool-native systems.
+
+### Core Principles
+
+1. **Match Reference Implementation Structure**
+   - Generated output must match the structure in `reference_implementation/`
+   - Use tool-native conventions (Ansible inventory, host_vars, vault)
+   - Enable users to understand and modify generated files
+
+2. **Let Tools Do What They're Good At**
+   - Ansible resolves variables with Jinja2
+   - Terraform manages infrastructure state
+   - Conductor orchestrates generation and deployment
+
+3. **Support All Data Types**
+   - Primitives (string, number, boolean) → host_vars/group_vars
+   - Arrays → host_vars/group_vars (YAML lists)
+   - Objects → host_vars/group_vars (YAML objects)
+   - Secrets → Ansible Vault encrypted files
+
+### Ansible Plugin Requirements
+
+**MUST generate:**
+- `inventory/hosts.ini` - Host definitions with groups
+- `inventory/host_vars/<hostname>.yml` - Per-host configuration (supports arrays, objects)
+- `inventory/group_vars/all.yml` - System-wide configuration
+- `inventory/secrets.yml` - Ansible Vault encrypted secrets
+- `playbook.yml` - Main Ansible playbook
+- `roles/` - Role directories with tasks, templates, handlers
+
+**Templates MUST use:**
+- Ansible Jinja2 syntax: `{{ variable_name }}`
+- NOT Conductor syntax: `$self:variable_name` ❌
+
+**File extensions:**
+- `.yml`, `.yaml` - Pure Ansible files (no Conductor resolution)
+- `.j2` - Ansible Jinja2 templates
+- Do NOT use `.tpl` extension (legacy, being phased out)
+
+### Terraform Plugin Requirements
+
+**MUST generate:**
+- `main.tf` - Resource definitions
+- `variables.tf` - Input variable declarations
+- `outputs.tf` - Output value definitions
+- `terraform.tfvars` - Variable values (non-sensitive)
+- Secrets via `TF_VAR_*` environment variables (not in tfvars)
+
+### Definition of Done Checklist
+
+A plugin is complete when:
+
+- [ ] **Manifest valid** - `manifest.yml` defines all variables, capabilities, resources
+- [ ] **Schemas exist** - `schema/user_config.json` and `schema/secrets.json` (if needed)
+- [ ] **Templates use tool-native syntax** - Ansible uses `{{ var }}`, not `$self:var`
+- [ ] **Inventory structure generated** - hosts.ini, host_vars, group_vars, secrets.yml
+- [ ] **Supports complex data** - Arrays and objects work in host_vars
+- [ ] **Test values added** - Configuration in `test-fixtures/test-values.yml`
+- [ ] **Golden files created** - Reference output in `test-fixtures/golden/<plugin-id>/`
+- [ ] **Integration tests pass** - `bun run test:integration` succeeds
+- [ ] **Matches reference implementation** - Semantic equivalence to `reference_implementation/`
+- [ ] **README documents usage** - Installation, configuration, deployment instructions
+
+### Common Mistakes to Avoid
+
+❌ **Using Conductor variables in Ansible templates**
+```yaml
+# WRONG
+DNS={{ $system:dns.primary }}
+```
+
+✅ **Using Ansible variables**
+```yaml
+# CORRECT
+DNS={{ dns_primary }}
+```
+
+❌ **Trying to resolve arrays with Conductor**
+```yaml
+# WRONG - Conductor can't resolve arrays
+{% for item in $self:array_variable %}
+```
+
+✅ **Passing arrays to Ansible**
+```yaml
+# CORRECT - Array in host_vars, Ansible resolves
+{% for item in array_variable %}
+```
+
+❌ **Injecting secrets directly into templates**
+```yaml
+# WRONG - Secrets exposed in plaintext
+password: $secret:db_password
+```
+
+✅ **Using Ansible Vault**
+```yaml
+# CORRECT - Secrets in encrypted vault file
+password: {{ db_password }}  # From secrets.yml
+```
+
+### Related Documents
+
+- [TECHNICAL_DESIGN_ANSIBLE_GENERATION.md](./design/TECHNICAL_DESIGN_ANSIBLE_GENERATION.md) - Ansible generation architecture
+- [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./design/TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Plugin lifecycle
+- [INTEGRATION_TESTS.md](./conductor/backend/INTEGRATION_TESTS.md) - Testing requirements
+- [PLUGIN_DEVELOPMENT_GUIDE.md](./design/PLUGIN_DEVELOPMENT_GUIDE.md) - Plugin authoring guide
+
 ---
 
 ## Standards by Category
