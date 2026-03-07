@@ -1,6 +1,70 @@
 # Technical Design: Plugin Lifecycle and Variable Resolution
 
+State questions:  
+
 ## QUESTIONS FOR REVIEW
+- [Technical Design: Plugin Lifecycle and Variable Resolution](#technical-design-plugin-lifecycle-and-variable-resolution)
+  - [QUESTIONS FOR REVIEW](#questions-for-review)
+  - [Document Purpose](#document-purpose)
+  - [1. Plugin File Structure](#1-plugin-file-structure)
+    - [Key Files Explained](#key-files-explained)
+    - [Capability Schema Design](#capability-schema-design)
+      - [The Problem](#the-problem)
+      - [The Solution: Standard Capability Schemas](#the-solution-standard-capability-schemas)
+      - [Example: DNS External Capability Schema (v1.0.0)](#example-dns-external-capability-schema-v100)
+      - [Plugin Manifest Declaration](#plugin-manifest-declaration)
+      - [Validation Process](#validation-process)
+      - [Custom Capabilities](#custom-capabilities)
+  - [2. System Architecture Overview](#2-system-architecture-overview)
+    - [Management Server Components](#management-server-components)
+    - [Database Schema (Drizzle ORM)](#database-schema-drizzle-orm)
+  - [3. Plugin Installation State Machine](#3-plugin-installation-state-machine)
+  - [4. The dns-external Plugin Installation Story](#4-the-dns-external-plugin-installation-story)
+    - [Step 1: Importing the Plugin](#step-1-importing-the-plugin)
+    - [Step 2: Validating the Plugin](#step-2-validating-the-plugin)
+    - [Step 3: User Initiates Installation](#step-3-user-initiates-installation)
+    - [Step 3a: Checking Prerequisites](#step-3a-checking-prerequisites)
+    - [Step 4: User Interview](#step-4-user-interview)
+    - [Step 5: Additional Information (Variables and Secrets)](#step-5-additional-information-variables-and-secrets)
+    - [Step 6: Secret vs Non-Secret Data](#step-6-secret-vs-non-secret-data)
+    - [Step 7: Generate Terraform and Ansible Configs](#step-7-generate-terraform-and-ansible-configs)
+    - [Step 8: Build Steps](#step-8-build-steps)
+    - [Step 9: Pre-Deployment Verification](#step-9-pre-deployment-verification)
+    - [Step 10: Execute Terraform and Ansible](#step-10-execute-terraform-and-ansible)
+    - [Step 11: Health Checks](#step-11-health-checks)
+    - [Step 12: Post-Install Hooks](#step-12-post-install-hooks)
+    - [Step 13: Event Subscriptions](#step-13-event-subscriptions)
+    - [Step 14: Cascading Plugin Execution](#step-14-cascading-plugin-execution)
+    - [Summary of dns-external Installation](#summary-of-dns-external-installation)
+  - [5. Variable Resolution Framework (Deep Dive)](#5-variable-resolution-framework-deep-dive)
+    - [Variable Types and Syntax](#variable-types-and-syntax)
+    - [Variable Declaration in Manifest](#variable-declaration-in-manifest)
+    - [Variable Resolution Lifecycle](#variable-resolution-lifecycle)
+    - [VariableResolver Implementation](#variableresolver-implementation)
+    - [Variable Usage in Templates](#variable-usage-in-templates)
+  - [6. Cross-Plugin Function Calls (Deep Dive)](#6-cross-plugin-function-calls-deep-dive)
+    - [The Problem](#the-problem-1)
+      - [Conductor's Authentication Architecture](#conductors-authentication-architecture)
+      - [OIDC Flow with Grafana Example](#oidc-flow-with-grafana-example)
+    - [Solution: Function Call Requests in Manifest](#solution-function-call-requests-in-manifest)
+    - [Cross-Plugin Function Call Workflow](#cross-plugin-function-call-workflow)
+    - [Authentik Plugin Capability Declaration](#authentik-plugin-capability-declaration)
+    - [Capability Functions API Architecture](#capability-functions-api-architecture)
+    - [CrossPluginDataManager - Orchestrating Function Calls](#crossplugindatamanager---orchestrating-function-calls)
+    - [Plugin Lifecycle Management - Cleanup on Uninstall](#plugin-lifecycle-management---cleanup-on-uninstall)
+  - [7. Installing grafana Plugin (Complete Walkthrough)](#7-installing-grafana-plugin-complete-walkthrough)
+    - [Step 1-3: Import, Validate, Install](#step-1-3-import-validate-install)
+    - [Step 2a: Prerequisites Check](#step-2a-prerequisites-check)
+    - [Step 4-6: User Interview and Configuration](#step-4-6-user-interview-and-configuration)
+    - [Step 7-10: Terraform, Ansible, Deployment](#step-7-10-terraform-ansible-deployment)
+    - [Step 11-13: Health Checks, Hooks, Events](#step-11-13-health-checks-hooks-events)
+  - [8. Installing authentik Plugin (Brief Overview)](#8-installing-authentik-plugin-brief-overview)
+    - [Prerequisites](#prerequisites)
+    - [Capability Registration](#capability-registration)
+    - [Plugin API Service Deployment](#plugin-api-service-deployment)
+  - [9. Data Storage Locations](#9-data-storage-locations)
+  - [10. State Machine Details](#10-state-machine-details)
+  - [Summary](#summary)
 
 These are open design questions that need clarification before implementation:
 
@@ -3421,12 +3485,29 @@ When a request comes to `/api/functions/idp/*`, Conductor proxies it to `localho
 - Health check status: `health_checks` table
 - Deployment history: `deployments` table
 
-**Filesystem Storage**:
-- Plugin files: `/data/plugins/<plugin_id>/`
-- Generated Terraform: `/data/generated/terraform/<plugin_id>/`
-- Generated Ansible: `/data/generated/ansible/<plugin_id>/`
-- Terraform state: `/data/terraform.tfstate`
-- Build artifacts: `/data/plugins/<plugin_id>/build/`
+**Filesystem Storage (Platform-Specific)**:
+
+Conductor uses platform-specific defaults for data storage, supporting the "ejector button" scenario where users can manage generated configs directly.
+
+| Platform | Plugin Files | Master Key | Rationale |
+|----------|-------------|------------|-----------|
+| **Linux** | `/var/lib/conductor/plugins/<plugin_id>/` | `/var/lib/conductor/master.key` | Standard FHS location for application state. Survives reboots. |
+| **macOS** | `~/Library/Application Support/conductor/plugins/<plugin_id>/` | `~/Library/Application Support/conductor/master.key` | Standard macOS application data location. User-owned (no sudo). |
+| **Development** | `./conductor-data/plugins/<plugin_id>/` | `./conductor-data/master.key` | Relative to current directory when `ENVIRONMENT=dev`. |
+
+**Environment Variable Overrides**:
+- `CONDUCTOR_DATA_DIR` - Override base data directory (explicit override)
+- `CONDUCTOR_MASTER_KEY_PATH` - Override master key file location
+- `ENVIRONMENT=dev` - Enable development mode (uses `./conductor-data/`)
+
+**Generated Files** (within plugin directory):
+- Generated Terraform: `<plugin_dir>/generated/terraform/`
+- Generated Ansible: `<plugin_dir>/generated/ansible/`
+  - Playbook: `playbook.yml`
+  - Inventory: `inventory.yml` (with host variables)
+  - Encrypted secrets: `secrets.yml` (Ansible Vault encrypted)
+- Terraform state: `<plugin_dir>/generated/terraform/terraform.tfstate`
+- Build artifacts: `<plugin_dir>/build/`
 
 **Target Systems (LXC Containers)**:
 - Application configs: `/etc/conductor/<plugin_id>/`
@@ -3434,11 +3515,214 @@ When a request comes to `/api/functions/idp/*`, Conductor proxies it to `localho
 - Application data: `/var/lib/<service_name>/`
 - Logs: `/var/log/<service_name>/`
 
-**Why `/etc/conductor`?**
-- Transparent: Admin can SSH and inspect configs
-- Persistent: Survives Conductor management server failure
-- Debuggable: Services can run independently of Conductor
-- Standard: Follows Unix conventions
+**Why Platform-Specific Paths?**
+- **Persistent**: Survives reboots and /tmp cleanup
+- **Standard**: Follows platform conventions (FHS on Linux, Apple guidelines on macOS)
+- **Ejector Button**: Users can manage files directly after Conductor setup
+- **Development-Friendly**: Local `./conductor-data/` requires no special permissions
+- **Transparent**: Admin can inspect configs at well-known locations
+
+### 9.1 Terraform Secrets Management
+
+Terraform configurations use **environment variables** for secrets instead of plaintext values in generated files.
+
+**Pattern: TF_VAR_* Environment Variables**
+
+Generated `variables.tf`:
+```hcl
+variable "proxmox_api_token" {
+  type      = string
+  sensitive = true
+  description = "Proxmox API token for authentication"
+}
+
+variable "db_password" {
+  type      = string
+  sensitive = true
+  description = "Database password"
+}
+```
+
+Generated `main.tf`:
+```hcl
+provider "proxmox" {
+  pm_api_url   = "https://proxmox.example.com:8006/api2/json"
+  pm_api_token = var.proxmox_api_token  # No plaintext secret
+}
+
+resource "lxc_container" "app" {
+  # ...
+  environment = {
+    DB_PASSWORD = var.db_password  # No plaintext secret
+  }
+}
+```
+
+**Conductor Execution**:
+```typescript
+// When running terraform apply, Conductor injects secrets as env vars
+const secrets = await getPluginSecrets(pluginId);
+const env = {
+  ...process.env,
+  TF_VAR_proxmox_api_token: secrets.proxmox_api_token,
+  TF_VAR_db_password: secrets.db_password,
+};
+
+await exec('terraform apply', { env, cwd: terraformDir });
+```
+
+**Benefits**:
+- **No Plaintext**: Generated `.tf` files contain no secrets
+- **Ejector Button**: Users can manage secrets externally after Conductor setup
+- **Standard Pattern**: Uses Terraform's built-in variable system
+- **Clean Separation**: Configuration vs secrets clearly separated
+
+**Security Note**: After ejector button, users manage secrets via:
+- Terraform Cloud workspace variables
+- Environment variable files (`.env` with proper permissions)
+- External secret stores (HashiCorp Vault, AWS Secrets Manager)
+
+### 9.2 Ansible Inventory Generation
+
+Ansible templates use **inventory variables** that are resolved at Ansible runtime, not at Conductor generation time.
+
+**Why Runtime Resolution?**
+- Plugin authors can use Ansible's full feature set (facts, hostvars, conditionals)
+- Variables accessible to all tasks/roles in playbook
+- Supports complex Ansible patterns
+- Easier to debug - standard Ansible variable resolution
+
+**Generated inventory.yml**:
+```yaml
+all:
+  children:
+    dns_servers:
+      hosts:
+        dns-primary:
+          ansible_host: 192.168.1.10
+          ansible_user: root
+          ansible_python_interpreter: /usr/bin/python3
+
+          # Plugin-specific variables (resolved at Ansible runtime)
+          ip_address: 192.168.1.10
+          netmask: 255.255.255.0
+          gateway: 192.168.1.1
+          dns_zone: "home.lan"
+          upstream_dns: "1.1.1.1"
+
+    web_servers:
+      hosts:
+        nginx-01:
+          ansible_host: 192.168.1.20
+          backend_port: 3000
+          ssl_enabled: true
+```
+
+**Ansible Template Usage**:
+```yaml
+# roles/dns_server/tasks/main.yml
+- name: Configure network interface
+  template:
+    src: interfaces.j2
+    dest: /etc/network/interfaces
+  vars:
+    # These come from inventory, not baked in by Conductor
+    ip: "{{ ip_address }}"
+    mask: "{{ netmask }}"
+    gw: "{{ gateway }}"
+
+- name: Configure DNS zone
+  template:
+    src: zone.j2
+    dest: "/etc/bind/zones/{{ dns_zone }}"
+  vars:
+    zone_name: "{{ dns_zone }}"
+    upstream: "{{ upstream_dns }}"
+```
+
+**Conductor's Role**:
+1. Generate `inventory.yml` with variables from plugin configuration
+2. Templates use Ansible's native `{{ variable }}` syntax
+3. Ansible resolves variables at runtime from inventory
+
+**Benefits**:
+- Plugin authors can use Ansible facts: `{{ ansible_default_ipv4.address }}`
+- Supports conditionals: `when: ssl_enabled == true`
+- Loop over lists: `{{ hostvars | dict2items }}`
+- Reference other hosts: `{{ hostvars['dns-primary'].ip_address }}`
+
+### 9.3 Template Resolution Strategies
+
+Conductor uses different strategies for Ansible vs Terraform to respect each tool's capabilities.
+
+**Ansible: Jinja2 Variables (Runtime Resolution)**
+
+Ansible has native Jinja2 support and Vault encryption, so templates use Ansible variables:
+
+```yaml
+# Template at generation time (Conductor's Jinja2 pass)
+# Uses {{{ }}} delimiters to avoid conflict with Ansible's {{ }}
+server_name: {{{ $self:config.hostname }}}
+upstream: {{{ $capability:dns_external.server.ip.primary }}}
+
+# After Conductor resolution
+server_name: myhost
+upstream: 192.168.1.10
+
+# Ansible template at runtime (Ansible's Jinja2 pass)
+# Uses {{ }} delimiters for Ansible variables
+database:
+  host: "{{ hostvars['db-primary'].ip_address }}"
+  port: "{{ database_port }}"
+  credentials: "{{ vault_db_password }}"  # From secrets.yml
+```
+
+**Two-Pass Resolution**:
+1. **Conductor Pass** (`{{{ }}}` delimiters): Resolve `$self:`, `$capability:`, `$system:` variables
+2. **Ansible Pass** (`{{ }}` delimiters): Resolve inventory vars, facts, vault secrets
+
+**Terraform: Full Resolution (Generation Time)**
+
+Terraform has no native secret management, so Conductor uses environment variables:
+
+```hcl
+# Template at generation time
+resource "lxc_container" "dns" {
+  hostname = "{{{ $self:config.hostname }}}"
+  ip_address = "{{{ $capability:dns_external.server.ip.primary }}}"
+
+  environment = {
+    API_KEY = var.api_key  # Secret passed via TF_VAR_api_key
+  }
+}
+
+# After Conductor resolution (no runtime variables)
+resource "lxc_container" "dns" {
+  hostname = "myhost"
+  ip_address = "192.168.1.10"
+
+  environment = {
+    API_KEY = var.api_key  # Variable, not plaintext
+  }
+}
+```
+
+**Why Different Strategies?**
+
+| Aspect | Ansible | Terraform |
+|--------|---------|-----------|
+| **Secret Management** | Ansible Vault (built-in) | Environment variables (TF_VAR_*) |
+| **Variable Resolution** | Runtime (inventory + facts) | Generation time (full resolution) |
+| **Template Syntax** | Two-pass Jinja2 | Single-pass |
+| **Why** | Leverage Ansible's powerful variable system | No native secret management |
+
+**Security Implications**:
+- **Ansible**: Secrets encrypted in `secrets.yml` (Ansible Vault), referenced as variables
+- **Terraform**: Secrets never in files, passed via environment variables at runtime
+
+**Ejector Button Support**:
+- **Ansible**: Users can edit inventory and encrypted secrets directly
+- **Terraform**: Users can manage secrets via external systems (Terraform Cloud, env files)
 
 ## 10. State Machine Details
 

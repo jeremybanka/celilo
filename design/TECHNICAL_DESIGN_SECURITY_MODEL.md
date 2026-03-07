@@ -258,6 +258,200 @@ Great.
 Ok
 -->
 
+### 3.3 Layer 2: Ansible Vault Encryption
+
+In addition to database encryption (Layer 1), Conductor implements **Ansible Vault encryption** as a second layer for generated Ansible configurations.
+
+**Two-Layer Encryption Architecture**:
+
+| Layer | Scope | Algorithm | Purpose |
+|-------|-------|-----------|---------|
+| **Layer 1** | Database secrets table | AES-256-GCM | Protect secrets at rest in database |
+| **Layer 2** | Generated Ansible configs | Ansible Vault (AES-256) | Protect secrets in generated files |
+
+**Why Two Layers?**
+
+1. **Defense in Depth**: Multiple encryption boundaries
+2. **Different Threat Models**:
+   - Layer 1: Protects against database file theft
+   - Layer 2: Protects generated configs (supports "ejector button")
+3. **Tool Integration**: Ansible Vault integrates seamlessly with Ansible playbooks
+4. **Separation of Concerns**: Database security vs. generated file security
+
+**Ansible Vault Password Derivation**:
+
+The vault password is derived deterministically from the master key:
+
+```typescript
+import { createHash } from 'crypto';
+
+function deriveVaultPassword(masterKey: Buffer): string {
+  const hash = createHash('sha256');
+  hash.update('ansible-vault:');
+  hash.update(masterKey);
+  return hash.digest('hex');
+}
+```
+
+**Benefits of Deterministic Derivation**:
+- **Automation-Friendly**: No interactive password prompts needed
+- **Deterministic**: Same master key always produces same vault password
+- **Single Secret**: Only need to manage master key file
+- **Recovery**: Vault password recoverable from master key backup
+
+**Security Boundary**: The master key file is the single security boundary. Anyone with read access to the master key can:
+- Decrypt database secrets (Layer 1)
+- Derive vault password (Layer 2)
+- Decrypt Ansible secrets
+
+**Generated secrets.yml (Ansible Vault encrypted)**:
+
+```yaml
+# This file is encrypted with ansible-vault
+$ANSIBLE_VAULT;1.1;AES256
+66386439653037336366393464373265356433...
+```
+
+**Usage in Ansible Playbooks**:
+
+```yaml
+# playbook.yml
+- name: Configure service
+  hosts: app_servers
+  vars_files:
+    - secrets.yml  # Automatically decrypted by Ansible Vault
+  tasks:
+    - name: Configure API key
+      lineinfile:
+        path: /etc/app/config.yaml
+        line: "api_key: {{ api_key }}"  # From encrypted secrets.yml
+```
+
+**Ejector Button Support**:
+
+After setup, users can manage secrets directly:
+```bash
+# View encrypted secrets
+ansible-vault view generated/ansible/secrets.yml --vault-password-file <(echo "$VAULT_PASSWORD")
+
+# Edit encrypted secrets
+ansible-vault edit generated/ansible/secrets.yml --vault-password-file <(echo "$VAULT_PASSWORD")
+
+# Run playbook directly (without Conductor)
+ansible-playbook playbook.yml --vault-password-file <(echo "$VAULT_PASSWORD")
+```
+
+**Production Recommendations**:
+- Store master key in secure location (`/var/lib/conductor/master.key` with 0600 permissions)
+- Back up master key separately from database
+- Consider external KMS for master key in high-security environments
+
+### 3.4 Template Resolution Strategy Differences
+
+Conductor uses different secret injection strategies for Ansible vs Terraform based on each tool's native capabilities.
+
+**Ansible: Variable References + Encrypted Secrets File**
+
+Ansible has native Vault encryption, so templates reference variables that are resolved at runtime:
+
+```yaml
+# Generated playbook (uses Ansible variables)
+- name: Configure database
+  hosts: db_servers
+  vars_files:
+    - secrets.yml  # Encrypted with Ansible Vault
+  tasks:
+    - name: Set database password
+      postgresql_user:
+        name: appuser
+        password: "{{ db_password }}"  # From encrypted secrets.yml
+```
+
+**Generated secrets.yml** (Ansible Vault encrypted):
+```yaml
+# Encrypted with ansible-vault (Layer 2)
+db_password: "supersecret123"
+api_key: "sk-1234567890abcdef"
+smtp_password: "emailpass456"
+```
+
+**Security Properties**:
+- ✅ Secrets never in plaintext in generated files
+- ✅ Encrypted file can be version controlled (if vault password kept separate)
+- ✅ Standard Ansible workflow (ansible-vault edit secrets.yml)
+- ✅ Supports "ejector button" - users can manage directly
+
+**Terraform: Variable Declarations + Environment Variables**
+
+Terraform lacks native secret management, so Conductor uses environment variables:
+
+**Generated variables.tf**:
+```hcl
+variable "proxmox_api_token" {
+  type      = string
+  sensitive = true
+  description = "Proxmox API token (passed via TF_VAR_proxmox_api_token)"
+}
+
+variable "db_password" {
+  type      = string
+  sensitive = true
+  description = "Database password (passed via TF_VAR_db_password)"
+}
+```
+
+**Generated main.tf**:
+```hcl
+provider "proxmox" {
+  pm_api_url   = "https://proxmox.example.com:8006/api2/json"
+  pm_api_token = var.proxmox_api_token  # No plaintext
+}
+
+resource "lxc_container" "db" {
+  # ...
+  environment = {
+    DB_PASSWORD = var.db_password  # No plaintext
+  }
+}
+```
+
+**Conductor Execution**:
+```typescript
+// Inject secrets as environment variables
+const secrets = await getPluginSecrets(pluginId);
+const env = {
+  ...process.env,
+  TF_VAR_proxmox_api_token: secrets.proxmox_api_token,
+  TF_VAR_db_password: secrets.db_password,
+};
+
+await exec('terraform apply', { env, cwd: terraformDir });
+```
+
+**Security Properties**:
+- ✅ Secrets never in generated `.tf` files
+- ✅ Safe to version control generated configs (after ejector button)
+- ✅ Standard Terraform pattern (TF_VAR_* environment variables)
+- ✅ Supports "ejector button" - users can manage secrets externally
+
+**Comparison Table**:
+
+| Aspect | Ansible | Terraform |
+|--------|---------|-----------|
+| **Secret Storage** | Encrypted file (secrets.yml) | Environment variables (TF_VAR_*) |
+| **Encryption** | Ansible Vault (AES-256) | N/A (not in files) |
+| **Resolution Time** | Runtime (by Ansible) | Runtime (by Terraform from env) |
+| **Generated Files** | Variables only (`{{ var }}`) | Variables only (`var.name`) |
+| **Plaintext Risk** | None (encrypted file) | None (not in files) |
+| **Ejector Button** | Edit with `ansible-vault edit` | Manage via external systems |
+| **Native Support** | Yes (Ansible Vault built-in) | No (external secret management) |
+
+**Why Different Strategies?**
+- **Ansible**: Leverage built-in Vault encryption for secure file-based secrets
+- **Terraform**: Use environment variables since no native secret management exists
+- **Goal**: Never write plaintext secrets to any generated file
+- **Result**: Both approaches support "ejector button" while maintaining security
+
 ## 4. Network Security
 
 ### VLAN Architecture
