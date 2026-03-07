@@ -15,38 +15,27 @@ import * as yaml from 'yaml';
 const TEST_DB = './test-fixtures/golden-generation.db';
 const GOLDEN_DIR = './test-fixtures/golden';
 const TEST_VALUES_PATH = './test-fixtures/test-values.yml';
-const PLUGIN_PATH = '/Users/operator/hobby/infra/conductor/plugins/homebridge';
-const GENERATED_OUTPUT = '/tmp/conductor-golden/plugins/homebridge/generated';
+const PLUGINS_BASE_PATH = '/Users/operator/hobby/infra/conductor/plugins';
+
+interface InventoryConfig {
+  hostname: string;
+  ansible_host: string;
+  ansible_user: string;
+  groups: string[];
+}
+
+interface PluginConfig {
+  inventory?: InventoryConfig;
+  secrets?: Record<string, string>;
+  [key: string]: unknown;
+}
 
 interface TestValues {
   system: {
     dns: { primary: string; fallback: string };
     routing: { internal_gateway: string };
   };
-  plugins: {
-    homebridge: {
-      inventory?: {
-        hostname: string;
-        ansible_host: string;
-        ansible_user: string;
-        groups: string[];
-      };
-      vmid: number;
-      hostname: string;
-      container_ip: string;
-      gateway: string;
-      vlan: number;
-      cores: number;
-      memory: number;
-      storage: string;
-      rootfs_size: string;
-      bridge_name: string;
-      bridge_username: string;
-      bridge_pin: string;
-      bridge_port: number;
-      secrets: Record<string, string>;
-    };
-  };
+  plugins: Record<string, PluginConfig>;
 }
 
 async function loadTestValues(): Promise<TestValues> {
@@ -61,6 +50,7 @@ function execSync(command: string | string[]): string {
     env: {
       ...process.env,
       CONDUCTOR_DB_PATH: TEST_DB,
+      CONDUCTOR_DATA_DIR: './test-fixtures/golden-data',
     },
     stdout: 'pipe',
     stderr: 'pipe',
@@ -82,9 +72,16 @@ async function cleanState(): Promise<void> {
   if (existsSync(`${TEST_DB}-wal`)) rmSync(`${TEST_DB}-wal`);
   if (existsSync(`${TEST_DB}-shm`)) rmSync(`${TEST_DB}-shm`);
 
-  // Remove generated output
-  if (existsSync(GENERATED_OUTPUT)) {
-    rmSync(GENERATED_OUTPUT, { recursive: true });
+  // Remove test data directory
+  const testDataDir = './test-fixtures/golden-data';
+  if (existsSync(testDataDir)) {
+    rmSync(testDataDir, { recursive: true });
+  }
+
+  // Remove all generated output
+  const tmpBase = '/tmp/conductor-golden';
+  if (existsSync(tmpBase)) {
+    rmSync(tmpBase, { recursive: true });
   }
 
   // Ensure data directory exists
@@ -101,42 +98,57 @@ async function setupDatabase(): Promise<void> {
   execSync('bun run src/db/migrate.ts');
 }
 
-async function configurePlugin(values: TestValues): Promise<void> {
-  console.log('⚙️  Configuring plugin...');
+async function setupSystemConfig(system: TestValues['system']): Promise<void> {
+  console.log('🌐 Setting up system config...');
 
-  const config = values.plugins.homebridge;
-  const system = values.system;
-
-  // Set system config
   execSync(`bun run src/cli/index.ts system config set dns.primary ${system.dns.primary}`);
   execSync(`bun run src/cli/index.ts system config set dns.fallback "${system.dns.fallback}"`);
   execSync(
     `bun run src/cli/index.ts system config set routing.internal_gateway ${system.routing.internal_gateway}`,
   );
+}
+
+async function configurePlugin(pluginId: string, config: PluginConfig): Promise<void> {
+  console.log(`⚙️  Configuring ${pluginId}...`);
+
+  const pluginPath = join(PLUGINS_BASE_PATH, pluginId);
+
+  // Remove plugin if it exists (for idempotent runs)
+  try {
+    execSync(`bun run src/cli/index.ts plugin remove ${pluginId}`);
+  } catch {
+    // Plugin doesn't exist, that's fine
+  }
 
   // Import plugin
-  execSync(`bun run src/cli/index.ts plugin import ${PLUGIN_PATH}`);
+  execSync(`bun run src/cli/index.ts plugin import ${pluginPath}`);
 
   // Set plugin config
-  // Note: Escape values properly - shell will handle quotes
-  const setConfig = (key: string, value: string | number) => {
-    const valueStr = typeof value === 'string' && value.includes(' ') ? `"${value}"` : String(value);
-    execSync(`bun run src/cli/index.ts plugin config set homebridge ${key} ${valueStr}`);
+  const setConfig = (key: string, value: unknown) => {
+    if (value === undefined || value === null) return;
+
+    const valueStr =
+      typeof value === 'string' && value.includes(' ') ? `"${value}"` : String(value);
+    execSync(`bun run src/cli/index.ts plugin config set ${pluginId} ${key} ${valueStr}`);
   };
 
-  setConfig('vmid', config.vmid);
-  setConfig('hostname', config.hostname);
-  setConfig('container_ip', config.container_ip);
-  setConfig('gateway', config.gateway);
-  setConfig('vlan', config.vlan);
-  setConfig('cores', config.cores);
-  setConfig('memory', config.memory);
-  setConfig('storage', config.storage);
-  setConfig('rootfs_size', config.rootfs_size);
-  setConfig('bridge_name', config.bridge_name);
-  setConfig('bridge_username', config.bridge_username);
-  setConfig('bridge_pin', config.bridge_pin);
-  setConfig('bridge_port', config.bridge_port);
+  // Set all config values (except inventory and secrets which need special handling)
+  for (const [key, value] of Object.entries(config)) {
+    if (key === 'inventory' || key === 'secrets') continue;
+
+    // Handle nested inventory configuration
+    if (key.startsWith('inventory.')) {
+      if (key === 'inventory.groups' && typeof value === 'string') {
+        execSync(
+          `bun run src/cli/index.ts plugin config set ${pluginId} ${key} '${value}'`,
+        );
+      } else {
+        setConfig(key, value);
+      }
+    } else {
+      setConfig(key, value);
+    }
+  }
 
   // Set inventory configuration
   if (config.inventory) {
@@ -144,38 +156,43 @@ async function configurePlugin(values: TestValues): Promise<void> {
     setConfig('inventory.ansible_host', config.inventory.ansible_host);
     setConfig('inventory.ansible_user', config.inventory.ansible_user);
     execSync(
-      `bun run src/cli/index.ts plugin config set homebridge inventory.groups '${JSON.stringify(config.inventory.groups)}'`,
+      `bun run src/cli/index.ts plugin config set ${pluginId} inventory.groups '${JSON.stringify(config.inventory.groups)}'`,
     );
   }
 
   // Set secrets
-  for (const [key, value] of Object.entries(config.secrets)) {
-    const valueStr = value.includes(' ') ? `"${value}"` : value;
-    execSync(`bun run src/cli/index.ts secret set homebridge ${key} ${valueStr}`);
+  if (config.secrets) {
+    for (const [key, value] of Object.entries(config.secrets)) {
+      const valueStr = value.includes(' ') ? `"${value}"` : value;
+      execSync(`bun run src/cli/index.ts secret set ${pluginId} ${key} ${valueStr}`);
+    }
   }
 }
 
-async function generateTemplates(): Promise<void> {
-  console.log('🏗️  Generating templates...');
+async function generateTemplates(pluginId: string): Promise<string> {
+  console.log(`🏗️  Generating templates for ${pluginId}...`);
 
-  execSync(`bun run src/cli/index.ts plugin generate homebridge --output ${GENERATED_OUTPUT}`);
+  const generatedOutput = `/tmp/conductor-golden/plugins/${pluginId}/generated`;
+  execSync(`bun run src/cli/index.ts plugin generate ${pluginId} --output ${generatedOutput}`);
+
+  return generatedOutput;
 }
 
-async function copyToGolden(): Promise<void> {
-  console.log('📋 Copying to golden files...');
+async function copyToGolden(pluginId: string, generatedOutput: string): Promise<void> {
+  console.log(`📋 Copying ${pluginId} to golden files...`);
 
-  const goldenHomebridge = join(GOLDEN_DIR, 'homebridge');
+  const goldenPluginDir = join(GOLDEN_DIR, pluginId);
 
   // Ensure golden directory exists
-  if (existsSync(goldenHomebridge)) {
-    rmSync(goldenHomebridge, { recursive: true });
+  if (existsSync(goldenPluginDir)) {
+    rmSync(goldenPluginDir, { recursive: true });
   }
-  mkdirSync(goldenHomebridge, { recursive: true });
+  mkdirSync(goldenPluginDir, { recursive: true });
 
   // Copy generated files to golden
-  await copyDirectoryRecursive(GENERATED_OUTPUT, goldenHomebridge);
+  await copyDirectoryRecursive(generatedOutput, goldenPluginDir);
 
-  console.log(`✅ Golden files saved to: ${goldenHomebridge}`);
+  console.log(`✅ Golden files saved to: ${goldenPluginDir}`);
 }
 
 async function copyDirectoryRecursive(src: string, dest: string): Promise<void> {
@@ -205,23 +222,28 @@ async function main(): Promise<void> {
 
     await cleanState();
     await setupDatabase();
-    await configurePlugin(testValues);
-    await generateTemplates();
-    await copyToGolden();
+    await setupSystemConfig(testValues.system);
 
-    console.log('\n✨ Golden files generated successfully!');
-    console.log('\nGenerated files:');
-    console.log('  - terraform/main.tf');
-    console.log('  - terraform/variables.tf');
-    console.log('  - terraform/outputs.tf');
-    console.log('  - ansible/playbook.yml');
-    console.log('  - ansible/roles/homebridge/tasks/main.yml');
-    console.log('  - ansible/roles/homebridge/templates/config.json');
-    console.log('  - ansible/roles/homebridge/handlers/main.yml');
-    console.log('  - ansible/inventory/hosts.ini');
-    console.log('  - ansible/inventory/host_vars/iot.yml');
-    console.log('  - ansible/inventory/group_vars/all.yml');
-    console.log('  - ansible/secrets.yml');
+    // Process each plugin
+    const pluginIds = Object.keys(testValues.plugins);
+    console.log(`\n📦 Found ${pluginIds.length} plugin(s): ${pluginIds.join(', ')}\n`);
+
+    for (const pluginId of pluginIds) {
+      console.log(`\n${'='.repeat(60)}`);
+      console.log(`Processing: ${pluginId}`);
+      console.log('='.repeat(60));
+
+      const config = testValues.plugins[pluginId];
+      await configurePlugin(pluginId, config);
+      const generatedOutput = await generateTemplates(pluginId);
+      await copyToGolden(pluginId, generatedOutput);
+    }
+
+    console.log('\n✨ Golden files generated successfully for all plugins!');
+    console.log(`\n📁 Golden files location: ${GOLDEN_DIR}/`);
+    for (const pluginId of pluginIds) {
+      console.log(`   - ${pluginId}/`);
+    }
   } catch (error) {
     console.error('❌ Error generating golden files:', error);
     process.exit(1);

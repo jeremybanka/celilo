@@ -51,3 +51,30 @@ plugins:
       tplink_password: "CONFIGURE_IN_UI"
       tuya_access_id: "CONFIGURE_IN_UI"
       tuya_access_key: "CONFIGURE_IN_UI"
+
+  dns-external:
+    # Ansible inventory configuration
+    inventory:
+      hostname: "dns-ext"
+      ansible_host: "192.0.2.20"
+      ansible_user: "root"
+      groups: ["dns_external"]
+
+    # VPS configuration
+    vps_ip: "192.0.2.20"
+    vps_hostname: "dns-ext.example.net"
+    primary_domain: "example.net"
+
+    # Tunnel configuration
+    tunnel_type: "wireguard"
+    home_gateway_ip: "203.0.113.10"
+    home_tunnel_ip: "10.255.254.1/30"
+    vps_tunnel_ip: "10.255.254.2/30"
+    tunnel_listen_port: 51821
+    home_networks: "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"
+
+    # Secrets (placeholder values for testing)
+    secrets:
+      knot_ddns_tsig_secret: "dGVzdC1rbm90LWRkbnMtdHNpZy1zZWNyZXQtYmFzZTY0LWVuY29kZWQ="
+      wireguard_vps_private_key: "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="
+      wireguard_home_public_key: "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="

@@ -1,0 +1,35 @@
+locals {
+  homebridge_ip_address = split("/", proxmox_lxc.homebridge.network[0].ip)[0]
+}
+
+resource "proxmox_lxc" "homebridge" {
+  target_node = var.node_name
+  vmid        = $self:vmid
+  hostname    = "$self:hostname"
+  ostemplate  = var.lxc_template_id
+
+  cores  = $self:cores
+  memory = $self:memory
+
+  network {
+    name   = "eth0"
+    bridge = "vmbr0"
+    tag    = $self:vlan
+    ip     = "$self:container_ip"
+    gw     = "$self:gateway"
+  }
+
+  rootfs {
+    storage = "$self:storage"
+    size    = "$self:rootfs_size"
+  }
+
+  ssh_public_keys = var.ssh_public_key
+  unprivileged    = true
+  onboot          = true
+  start           = true
+
+  features {
+    nesting = false
+  }
+}

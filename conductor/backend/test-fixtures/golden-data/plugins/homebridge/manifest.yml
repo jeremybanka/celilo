@@ -1,0 +1,134 @@
+id: homebridge
+name: Homebridge
+version: 1.0.0
+description: HomeKit bridge for smart home devices (VeSync, Leviton, Lutron, TP-Link, Tuya)
+
+requires:
+  capabilities: []  # No dependencies - simplest plugin!
+
+provides:
+  capabilities: []  # Doesn't provide capabilities
+
+variables:
+  declares:
+    # Container infrastructure
+    - name: vmid
+      type: string
+      required: true
+      description: Proxmox VM ID for the container
+      source: user
+
+    - name: hostname
+      type: string
+      required: true
+      description: Container hostname
+      source: user
+
+    - name: container_ip
+      type: string
+      required: true
+      description: IP address for container (CIDR format, e.g. 192.168.0.50/24)
+      source: user
+
+    - name: gateway
+      type: string
+      required: true
+      description: Gateway IP address
+      source: user
+
+    - name: vlan
+      type: string
+      required: true
+      description: VLAN tag for network
+      source: user
+
+    - name: cores
+      type: string
+      required: false
+      description: Number of CPU cores
+      source: user
+      default: "1"
+
+    - name: memory
+      type: string
+      required: false
+      description: Memory in MB
+      source: user
+      default: "1024"
+
+    - name: storage
+      type: string
+      required: false
+      description: Proxmox storage backend
+      source: user
+      default: "datacenter"
+
+    - name: rootfs_size
+      type: string
+      required: false
+      description: Root filesystem size
+      source: user
+      default: "20G"
+
+    # Homebridge configuration
+    - name: bridge_name
+      type: string
+      required: true
+      description: Homebridge bridge name
+      source: user
+
+    - name: bridge_username
+      type: string
+      required: true
+      description: Homebridge bridge MAC address (format XX:XX:XX:XX:XX:XX)
+      source: user
+
+    - name: bridge_port
+      type: string
+      required: false
+      description: Homebridge bridge port
+      source: user
+      default: "51826"
+
+    - name: bridge_pin
+      type: string
+      required: true
+      description: HomeKit PIN code (format XXX-XX-XXX)
+      source: user
+
+    # Ansible inventory configuration
+    - name: inventory.hostname
+      type: string
+      required: true
+      description: Ansible inventory hostname
+      source: user
+
+    - name: inventory.ansible_host
+      type: string
+      required: true
+      description: Ansible SSH target IP address
+      source: user
+
+    - name: inventory.ansible_user
+      type: string
+      required: false
+      description: Ansible SSH user
+      source: user
+      default: "root"
+
+    - name: inventory.groups
+      type: string
+      required: false
+      description: Ansible inventory groups (JSON array)
+      source: user
+      default: '["homebridge"]'
+
+  uses: []  # No capability dependencies
+
+resources:
+  terraform:
+    - main.tf.tpl
+    - variables.tf.tpl
+    - outputs.tf.tpl
+  ansible:
+    - playbook.yml.tpl

@@ -1,0 +1,20 @@
+$ORIGIN {{ primary_domain }}.
+$TTL 300
+
+@   IN SOA ns1.{{ primary_domain }}. hostmaster.{{ primary_domain }}. (
+        {{ ansible_facts['date_time']['epoch'] }} ; serial (auto-generated from timestamp)
+        3600      ; refresh
+        600       ; retry
+        1209600   ; expire
+        300 )     ; minimum
+
+@   IN NS  ns1.{{ primary_domain }}.
+
+; DNS Server Records
+ns1  IN A  {{ vps_ip }}
+dns-ext  IN A  {{ vps_ip }}
+
+; Sample records - edit as needed
+; @  IN A  203.0.113.10
+; www  IN A  203.0.113.10
+; @  IN MX  10 mail.{{ primary_domain }}.

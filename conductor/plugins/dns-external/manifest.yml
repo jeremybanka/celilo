@@ -1,0 +1,110 @@
+id: dns-external
+name: DNS External (Authoritative)
+version: 1.0.0
+description: External authoritative DNS server with dynamic DNS support. Hosted on VPS with static public IP for internet-facing DNS queries. Provides WireGuard tunnel back to home lab.
+
+requires:
+  capabilities: []
+
+provides:
+  capabilities:
+    - name: dns_external
+      version: 1.0.0
+      data:
+        server:
+          ip:
+            primary: $self:vps_ip
+
+variables:
+  declares:
+    - name: vps_ip
+      type: string
+      required: true
+      description: VPS IP address (from user config)
+      source: user
+
+    - name: vps_hostname
+      type: string
+      required: true
+      description: VPS hostname or FQDN
+      source: user
+
+    - name: primary_domain
+      type: string
+      required: true
+      description: Primary DNS zone domain name
+      source: user
+
+    - name: tunnel_type
+      type: string
+      required: true
+      description: Tunnel type (wireguard or ssh)
+      source: user
+      default: wireguard
+
+    - name: home_gateway_ip
+      type: string
+      required: true
+      description: Home firewall/gateway IP for WireGuard tunnel
+      source: user
+
+    - name: home_tunnel_ip
+      type: string
+      required: true
+      description: Home side IP for tunnel endpoint
+      source: user
+      default: 10.255.254.1/30
+
+    - name: vps_tunnel_ip
+      type: string
+      required: true
+      description: VPS side IP for tunnel endpoint
+      source: user
+      default: 10.255.254.2/30
+
+    - name: tunnel_listen_port
+      type: number
+      required: false
+      description: WireGuard listen port on VPS
+      source: user
+      default: 51821
+
+    - name: home_networks
+      type: string
+      required: true
+      description: Comma-separated list of home network CIDRs accessible via tunnel
+      source: user
+      default: "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"
+
+    # Ansible inventory configuration
+    - name: inventory.hostname
+      type: string
+      required: true
+      description: Ansible inventory hostname
+      source: user
+
+    - name: inventory.ansible_host
+      type: string
+      required: true
+      description: Ansible SSH target IP address
+      source: user
+
+    - name: inventory.ansible_user
+      type: string
+      required: false
+      description: Ansible SSH user
+      source: user
+      default: "root"
+
+    - name: inventory.groups
+      type: string
+      required: false
+      description: Ansible inventory groups (JSON array)
+      source: user
+      default: '["dns_external"]'
+
+  uses: []
+
+resources:
+  ansible:
+    - playbook.yml

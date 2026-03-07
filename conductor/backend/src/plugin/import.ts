@@ -1,6 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { getPluginStoragePath } from '../config/paths';
 import { getDb } from '../db/client';
 import { pluginIntegrity, plugins } from '../db/schema';
@@ -187,7 +188,7 @@ export function pluginExists(pluginId: string, db = getDb()): boolean {
   const existing = db
     .select()
     .from(plugins)
-    .where(plugins.id === pluginId)
+    .where(eq(plugins.id, pluginId))
     .get();
   return existing !== undefined;
 }

@@ -2,7 +2,7 @@
  * Plugin config command
  */
 
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { pluginConfigs, plugins } from '../../db/schema';
 import { getArg, validateRequiredArgs } from '../parser';
@@ -69,8 +69,7 @@ export async function handlePluginConfigSet(args: string[]): Promise<CommandResu
   const existingConfig = db
     .select()
     .from(pluginConfigs)
-    .where(eq(pluginConfigs.pluginId, pluginId))
-    .where(eq(pluginConfigs.key, key))
+    .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, key)))
     .get();
 
   if (existingConfig) {
@@ -148,8 +147,7 @@ export async function handlePluginConfigGet(args: string[]): Promise<CommandResu
     const config = db
       .select()
       .from(pluginConfigs)
-      .where(eq(pluginConfigs.pluginId, pluginId))
-      .where(eq(pluginConfigs.key, key))
+      .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, key)))
       .get();
 
     if (!config) {

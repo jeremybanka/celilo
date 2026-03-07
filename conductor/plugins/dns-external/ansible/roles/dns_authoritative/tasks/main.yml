@@ -1,0 +1,67 @@
+---
+# COMMON SYSTEM SETUP
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install required packages
+  ansible.builtin.apt:
+    name:
+      - curl
+      - wget
+      - vim
+      - git
+      - htop
+      - net-tools
+      - dnsutils
+      - knot
+    state: present
+
+- name: Set timezone to UTC
+  community.general.timezone:
+    name: UTC
+
+# KNOT DNS SERVER SETUP
+- name: Ensure Knot zone directory exists
+  ansible.builtin.file:
+    path: /var/lib/knot/zones
+    state: directory
+    owner: knot
+    group: knot
+    mode: "0750"
+
+- name: Render Knot DNS configuration
+  ansible.builtin.template:
+    src: knot.conf.j2
+    dest: /etc/knot/knot.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart knot
+
+- name: Validate Knot DNS configuration
+  ansible.builtin.command: knotc conf-check
+  changed_when: false
+
+- name: Ensure Knot DNS service is enabled and started
+  ansible.builtin.service:
+    name: knot
+    state: started
+    enabled: true
+
+# DNS ZONE MANAGEMENT
+- name: Render DNS zone file
+  ansible.builtin.template:
+    src: zonefile.j2
+    dest: /var/lib/knot/zones/{{ primary_domain }}.zone
+    owner: knot
+    group: knot
+    mode: "0640"
+  notify: Reload dns zone
+
+# WIREGUARD TUNNEL SETUP
+- name: Configure Wireguard site-to-site tunnel
+  include_tasks: wireguard_tunnel.yml
+  when: tunnel_type == "wireguard"
+  tags: wireguard

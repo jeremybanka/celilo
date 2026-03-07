@@ -1,6 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { generateAnsibleSecrets } from '../ansible/secrets';
 import { generateInventory } from '../ansible/inventory';
 import { getDb } from '../db/client';
@@ -10,9 +10,14 @@ import { convertSecretsToJinja } from '../variables/ansible-resolver';
 import type { GenerateOptions, GenerateResult, GeneratedFile, TemplateFile } from './types';
 
 /**
- * Template file extensions
+ * Template file extensions (require Conductor variable resolution)
  */
 const TEMPLATE_EXTENSIONS = ['.tpl', '.j2'];
+
+/**
+ * Ansible file extensions (copy as-is, no Conductor resolution)
+ */
+const ANSIBLE_EXTENSIONS = ['.yml', '.yaml'];
 
 /**
  * Template directories to process
@@ -20,15 +25,39 @@ const TEMPLATE_EXTENSIONS = ['.tpl', '.j2'];
 const TEMPLATE_DIRS = ['terraform', 'ansible'];
 
 /**
- * Check if file is a template
+ * Check if file is a template that needs variable resolution
  *
  * Policy function (Rule 10.1) - validation only
  *
  * @param filename - File name to check
- * @returns True if file is a template
+ * @returns True if file is a template requiring resolution
  */
 export function isTemplateFile(filename: string): boolean {
   return TEMPLATE_EXTENSIONS.some((ext) => filename.endsWith(ext));
+}
+
+/**
+ * Check if file is an Ansible file that should be copied as-is
+ *
+ * Policy function - validation only
+ *
+ * @param filename - File name to check
+ * @returns True if file is an Ansible file to copy without resolution
+ */
+export function isAnsibleFile(filename: string): boolean {
+  return ANSIBLE_EXTENSIONS.some((ext) => filename.endsWith(ext));
+}
+
+/**
+ * Check if file should be processed (either template or Ansible file)
+ *
+ * Policy function - validation only
+ *
+ * @param filename - File name to check
+ * @returns True if file should be included in processing
+ */
+export function isProcessableFile(filename: string): boolean {
+  return isTemplateFile(filename) || isAnsibleFile(filename);
 }
 
 /**
@@ -53,9 +82,12 @@ export function getOutputFilename(templateFilename: string): string {
  *
  * Execution function (Rule 10.1) - performs file I/O
  *
+ * Note: Despite the name, this discovers both template files (.tpl, .j2)
+ * and Ansible files (.yml, .yaml) that should be processed
+ *
  * @param baseDir - Base directory to search
  * @param currentDir - Current directory (for recursion)
- * @returns Array of relative paths to template files
+ * @returns Array of relative paths to processable files
  */
 export async function discoverTemplateFiles(
   baseDir: string,
@@ -73,10 +105,15 @@ export async function discoverTemplateFiles(
     const fullPath = join(currentDir, entry.name);
 
     if (entry.isDirectory()) {
+      // Skip inventory directory - it's generated programmatically
+      if (entry.name === 'inventory') {
+        continue;
+      }
+
       // Recurse into subdirectories
       const subTemplates = await discoverTemplateFiles(baseDir, fullPath);
       templates.push(...subTemplates);
-    } else if (entry.isFile() && isTemplateFile(entry.name)) {
+    } else if (entry.isFile() && isProcessableFile(entry.name)) {
       // Get relative path from base directory
       const relativePath = relative(baseDir, fullPath);
       templates.push(relativePath);
@@ -130,7 +167,7 @@ export async function writeGeneratedFiles(
 ): Promise<void> {
   for (const file of files) {
     const fullPath = join(outputPath, file.path);
-    const dir = join(fullPath, '..');
+    const dir = dirname(fullPath);
 
     // Ensure directory exists
     await mkdir(dir, { recursive: true });
@@ -185,7 +222,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   if (allTemplates.length === 0) {
     return {
       success: false,
-      error: 'No template files found in plugin',
+      error: 'No processable files found in plugin (templates or Ansible files)',
     };
   }
 
@@ -201,7 +238,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     };
   }
 
-  // Policy: Resolve variables in templates
+  // Policy: Resolve variables in templates or copy Ansible files as-is
   const generatedFiles: GeneratedFile[] = [];
   const resolutionErrors: Array<{
     file: string;
@@ -209,22 +246,33 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   }> = [];
 
   for (const template of templateFiles) {
-    // Use different resolution strategy for Ansible templates
-    const isAnsible = template.targetPath.includes('ansible/');
-    const result = isAnsible
-      ? convertSecretsToJinja(template.content, context)
-      : resolveTemplate(template.content, context);
+    // Check if this is a pure Ansible file (should be copied as-is)
+    const isPureAnsibleFile = isAnsibleFile(template.sourcePath);
 
-    if (!result.success) {
-      resolutionErrors.push({
-        file: template.targetPath,
-        errors: result.errors,
-      });
-    } else {
+    if (isPureAnsibleFile) {
+      // Ansible files (playbook.yml, tasks/main.yml, etc.) - copy without resolution
       generatedFiles.push({
         path: template.targetPath,
-        content: result.content,
+        content: template.content,
       });
+    } else {
+      // Template files (.tpl, .j2) - apply variable resolution
+      const isAnsibleTemplate = template.targetPath.includes('ansible/');
+      const result = isAnsibleTemplate
+        ? convertSecretsToJinja(template.content, context)
+        : resolveTemplate(template.content, context);
+
+      if (!result.success) {
+        resolutionErrors.push({
+          file: template.targetPath,
+          errors: result.errors,
+        });
+      } else {
+        generatedFiles.push({
+          path: template.targetPath,
+          content: result.content,
+        });
+      }
     }
   }
 

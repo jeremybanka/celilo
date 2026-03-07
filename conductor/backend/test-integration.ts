@@ -584,7 +584,125 @@ async function runIntegrationTests(): Promise<void> {
       testsFailed++;
     }
 
-    logSection('Test 3: Ansible Validation');
+    // ========================================================================
+    // Test 4: DNS External Plugin Tests
+    // ========================================================================
+    const DNS_PLUGIN_PATH = '/Users/operator/hobby/infra/conductor/plugins/dns-external';
+
+    if (!existsSync(DNS_PLUGIN_PATH)) {
+      log('Skipping dns-external tests - plugin not found', YELLOW);
+    } else {
+      logSection('Test 4: DNS External Plugin - Import');
+
+      const dnsImportOutput = runCommand(`${CLI} plugin import ${DNS_PLUGIN_PATH}`);
+      assertContains(dnsImportOutput, 'dns-external', 'Import shows plugin name');
+
+      const pluginListDns = runCommand(`${CLI} plugin list`);
+      assertContains(pluginListDns, 'dns-external', 'Plugin list shows dns-external');
+
+      logSection('Test 4: DNS External Plugin - Configure');
+
+      // Set inventory configuration
+      runCommand(`${CLI} plugin config set dns-external inventory.hostname dns-ext`);
+      runCommand(`${CLI} plugin config set dns-external inventory.ansible_host 192.0.2.20`);
+      runCommand(`${CLI} plugin config set dns-external inventory.ansible_user root`);
+      runCommand(`${CLI} plugin config set dns-external inventory.groups '["dns_external"]'`);
+
+      // Set VPS configuration
+      runCommand(`${CLI} plugin config set dns-external vps_ip 192.0.2.20`);
+      runCommand(`${CLI} plugin config set dns-external vps_hostname dns-ext.example.net`);
+      runCommand(`${CLI} plugin config set dns-external primary_domain example.net`);
+
+      // Set tunnel configuration
+      runCommand(`${CLI} plugin config set dns-external tunnel_type wireguard`);
+      runCommand(`${CLI} plugin config set dns-external home_gateway_ip 203.0.113.10`);
+      runCommand(`${CLI} plugin config set dns-external home_tunnel_ip 10.255.254.1/30`);
+      runCommand(`${CLI} plugin config set dns-external vps_tunnel_ip 10.255.254.2/30`);
+      runCommand(`${CLI} plugin config set dns-external tunnel_listen_port 51821`);
+      runCommand(
+        `${CLI} plugin config set dns-external home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`,
+      );
+
+      const getDnsConfig = runCommand(`${CLI} plugin config get dns-external`);
+      assertContains(getDnsConfig, 'vps_ip', 'Config get shows vps_ip');
+      assertContains(getDnsConfig, 'primary_domain', 'Config get shows primary_domain');
+
+      logSection('Test 4: DNS External Plugin - Secrets');
+
+      runCommand(
+        `${CLI} secret set dns-external knot_ddns_tsig_secret "dGVzdC1rbm90LWRkbnMtdHNpZy1zZWNyZXQtYmFzZTY0LWVuY29kZWQ="`,
+      );
+      runCommand(
+        `${CLI} secret set dns-external wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="`,
+      );
+      runCommand(
+        `${CLI} secret set dns-external wireguard_home_public_key "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="`,
+      );
+
+      logSection('Test 4: DNS External Plugin - Generate');
+
+      const DNS_GENERATED_OUTPUT = join(TEST_DATA_DIR, 'plugins', 'dns-external', 'generated');
+      const dnsGenerateOutput = runCommand(
+        `${CLI} plugin generate dns-external --output ${DNS_GENERATED_OUTPUT}`,
+      );
+      assertContains(dnsGenerateOutput, 'ansible/playbook.yml', 'Generate output shows playbook');
+
+      // Verify generated files exist
+      assertFileExists(join(DNS_GENERATED_OUTPUT, 'ansible', 'playbook.yml'), 'Generated playbook.yml exists');
+      assertFileExists(
+        join(DNS_GENERATED_OUTPUT, 'ansible', 'inventory', 'hosts.ini'),
+        'Generated inventory/hosts.ini exists',
+      );
+      assertFileExists(
+        join(DNS_GENERATED_OUTPUT, 'ansible', 'inventory', 'host_vars', 'dns-ext.yml'),
+        'Generated host_vars/dns-ext.yml exists',
+      );
+      assertFileExists(
+        join(DNS_GENERATED_OUTPUT, 'ansible', 'inventory', 'group_vars', 'all.yml'),
+        'Generated group_vars/all.yml exists',
+      );
+
+      logSection('Test 4: DNS External Plugin - Verify Ansible Variable Usage');
+
+      // Check that templates use Ansible Jinja2 syntax
+      const dnsKnotConf = await readFile(
+        join(DNS_GENERATED_OUTPUT, 'ansible', 'roles', 'dns_authoritative', 'templates', 'knot.conf'),
+        'utf-8',
+      );
+      assertContains(dnsKnotConf, '{{ vps_ip }}', 'knot.conf uses Jinja2 syntax for vps_ip');
+      assertContains(dnsKnotConf, '{{ primary_domain }}', 'knot.conf uses Jinja2 syntax for primary_domain');
+
+      // Check that host_vars contains actual values
+      const dnsHostVars = await readFile(
+        join(DNS_GENERATED_OUTPUT, 'ansible', 'inventory', 'host_vars', 'dns-ext.yml'),
+        'utf-8',
+      );
+      assertContains(dnsHostVars, 'vps_ip: 192.0.2.20', 'host_vars contains vps_ip value');
+      assertContains(dnsHostVars, 'primary_domain: example.net', 'host_vars contains primary_domain value');
+
+      logSection('Test 4: DNS External Plugin - Golden File Comparison');
+
+      const dnsGoldenDir = './test-fixtures/golden/dns-external';
+      const dnsComparisonResult = await compareDirectories(dnsGoldenDir, DNS_GENERATED_OUTPUT, {
+        excludePatterns: ['secrets.yml'],
+      });
+
+      testsRun++;
+      if (dnsComparisonResult.matches) {
+        log(
+          `✓ PASS: Generated output matches golden files (${dnsComparisonResult.totalCompared} files compared, ${dnsComparisonResult.skippedFiles.length} skipped)`,
+          GREEN,
+        );
+        testsPassed++;
+      } else {
+        log('✗ FAIL: Generated output does not match golden files', RED);
+        log('\nDifferences:', YELLOW);
+        log(formatDifferences(dnsComparisonResult), RED);
+        testsFailed++;
+      }
+    }
+
+    logSection('Test 5: Ansible Validation');
 
     // Create vault password file for ansible-lint and ansible-playbook validation
     // We need to provide the same vault password that was used to encrypt secrets.yml

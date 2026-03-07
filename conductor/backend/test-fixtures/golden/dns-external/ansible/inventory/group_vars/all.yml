@@ -1,0 +1,5 @@
+---
+# System-wide variables available to all hosts
+dns_primary: 192.168.0.1
+dns_fallback: 8.8.8.8 1.1.1.1
+routing_internal_gateway: 192.168.0.254
