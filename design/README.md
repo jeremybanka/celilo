@@ -10,11 +10,12 @@ Original product requirements document (PRD) defining the vision, goals, and req
 ## Technical Design Documents
 
 ### [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) ✅ Complete
-**Status**: Reviewed and approved (updated for Bun API proxying)
+**Status**: Reviewed and approved (updated for Bun API proxying and plugin packaging)
 
 Complete technical design for the plugin lifecycle system, covering:
 - Plugin file structure and manifest format
 - Database schema and system architecture
+- **Plugin packaging and distribution** (`.netapp` format, build/import/audit commands) 🆕
 - State machine (IMPORTED → VALIDATED → CONFIGURED → GENERATING → DEPLOYING → INSTALLED)
 - Variable resolution framework (`$capability:`, `$secret:`, `$self:`, `$system:`)
 - Cross-plugin function calls and capability system (Conductor/Bun proxies plugin APIs)
@@ -22,13 +23,16 @@ Complete technical design for the plugin lifecycle system, covering:
 - Lifecycle management and cleanup (`on_uninstall` hooks)
 - Complete walkthrough with Grafana example
 
-**Note**: Updated to reflect that Conductor (Bun) handles API proxying for plugin APIs, not Caddy.
+**Recent Updates**:
+- Added Section 2.5: Plugin Packaging and Distribution (Phase 0 Part 2.5)
+- Conductor (Bun) handles API proxying for plugin APIs, not Caddy
 
 ### [TECHNICAL_DESIGN_SECURITY_MODEL.md](./TECHNICAL_DESIGN_SECURITY_MODEL.md) ✅ Complete
-**Status**: Reviewed and approved
+**Status**: Reviewed and approved (updated with plugin integrity verification)
 
 Security architecture covering:
 - Plugin isolation & sandboxing (systemd services on management server)
+- **Plugin integrity verification** (package signing, runtime auditing) 🆕
 - Authentication & authorization (admin/admin bootstrap → OIDC via Authentik)
 - Secrets management (AES-256-GCM encryption, master key in `/etc/conductor/master.key`)
 - Network security (VLAN architecture, firewall rules)
@@ -38,9 +42,14 @@ Security architecture covering:
 **Key Decisions**:
 - Plugin API services run as systemd services (containerization deferred)
 - Bootstrap with admin/admin, then switch to OIDC when Authentik is installed
-- Master key stored in `/etc/conductor/master.key`
+- Master key stored in `/etc/conductor/master.key` (also used for HMAC signing)
 - Firewall: ACCEPT initially, DENY ALL + explicit rules later
 - Single admin role (complex RBAC deferred)
+
+**Recent Updates**:
+- Added Section 1 (subsection): Plugin Integrity Verification (Phase 0 Part 2.5)
+- HMAC-SHA256 package signing with master key
+- Runtime auditing with `conductor plugin audit`
 
 ### [TECHNICAL_DESIGN_BOOTSTRAP.md](./TECHNICAL_DESIGN_BOOTSTRAP.md) 🚧 Draft
 **Status**: Not yet reviewed
@@ -84,6 +93,28 @@ Frontend architecture covering:
 - Dark mode support included
 - No offline support, mobile optimization, or internationalization
 - Desktop-first, English-only
+
+### [ANSIBLE_DEPENDENCIES.md](./ANSIBLE_DEPENDENCIES.md) ✅ Complete
+**Status**: Phase 0 implementation approved
+
+Ansible collection dependency management covering:
+- Plugin manifest declaration of Ansible collection requirements
+- Automatic generation of `requirements.yml` during plugin generation
+- Version constraint resolution and conflict detection
+- Three-phase implementation roadmap (manual → smart resolution → execution environments)
+- Testing strategy and migration path
+
+**Key Decisions**:
+- Phase 0: Manual dependency management with generated `requirements.yml`
+- Use permissive version ranges (`>=X.Y.Z`) to avoid conflicts
+- Defer auto-install and smart merging to Phase 2
+- Generate per-plugin requirements and README documentation
+- Collections installed to global Ansible path (no per-plugin isolation)
+
+**Recent Additions** (2026-03-07):
+- Phase 0 implementation: manifest schema, generation, documentation
+- Phase 2 design: smart merging, conflict detection, unified requirements
+- Phase 3 exploration: execution environments and container isolation
 
 ## Developer Guides
 

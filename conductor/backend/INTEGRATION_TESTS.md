@@ -10,9 +10,12 @@ cd conductor/backend
 bun run test:integration
 ```
 
-This runs the full automated test suite (56 tests) defined in `test-integration.ts`. The automated tests cover all the manual tests described below, plus:
+This runs the full automated test suite defined in `test-integration.ts`. The automated tests cover:
+- **Plugin Lifecycle** - Import, configure, generate workflow for homebridge and dns-external
+- **Plugin Packaging** - Build, import, and audit .netapp packages
 - **Golden File Testing** - Compares generated output against reference files
 - **Value Extraction Testing** - Validates that correct values are substituted
+- **Ansible Validation** - Lint, syntax check, and inventory parsing
 
 ### Test Layers
 
@@ -181,11 +184,17 @@ Verify the complete plugin workflow: remove → import → configure → generat
 ./conductor plugin config set homebridge storage datacenter
 ./conductor plugin config set homebridge rootfs_size 20G
 ./conductor plugin config set homebridge bridge_port 51826
+
+# Ansible inventory configuration
+./conductor plugin config set homebridge inventory.hostname iot
+./conductor plugin config set homebridge inventory.ansible_host 192.168.0.110
+./conductor plugin config set homebridge inventory.ansible_user root
+./conductor plugin config set homebridge inventory.groups '["homebridge"]'
 ```
 
 **Success criteria:**
 - All config set commands succeed
-- `./conductor plugin config get homebridge` shows all values
+- `./conductor plugin config get homebridge` shows all values including inventory settings
 
 #### 2d. Set Secrets
 
@@ -219,7 +228,7 @@ Verify the complete plugin workflow: remove → import → configure → generat
 
 **Success criteria:**
 - Exit code 0
-- Output shows 7 files generated:
+- Output shows 11 files generated:
   - `terraform/main.tf`
   - `terraform/variables.tf`
   - `terraform/outputs.tf`
@@ -227,6 +236,10 @@ Verify the complete plugin workflow: remove → import → configure → generat
   - `ansible/roles/homebridge/templates/config.json`
   - `ansible/roles/homebridge/handlers/main.yml`
   - `ansible/playbook.yml`
+  - `ansible/inventory/hosts.ini`
+  - `ansible/inventory/host_vars/iot.yml`
+  - `ansible/inventory/group_vars/all.yml`
+  - `ansible/secrets.yml` (encrypted with ansible-vault)
 - Output directory: `/tmp/conductor/plugins/homebridge/generated`
 
 #### 2f. Verify Generated Output
@@ -240,32 +253,36 @@ terraform fmt -check
 # Expected: No output (files are valid HCL)
 ```
 
-**Ansible DNS config check:**
+**Ansible inventory structure check:**
 ```bash
-grep -A5 "DNS=" /tmp/conductor/plugins/homebridge/generated/ansible/roles/homebridge/tasks/main.yml
+ls -la /tmp/conductor/plugins/homebridge/generated/ansible/inventory/
+# Expected: hosts.ini, host_vars/, group_vars/
+
+cat /tmp/conductor/plugins/homebridge/generated/ansible/inventory/hosts.ini
+# Expected: [homebridge] group with iot host
+
+cat /tmp/conductor/plugins/homebridge/generated/ansible/inventory/host_vars/iot.yml
+# Expected: YAML with vmid, container_ip, bridge settings, etc.
+
+cat /tmp/conductor/plugins/homebridge/generated/ansible/inventory/group_vars/all.yml
+# Expected: YAML with system-wide variables (dns_primary, dns_fallback, routing_internal_gateway)
 ```
 
-**Expected output:**
-```yaml
-DNS=192.168.0.1
-FallbackDNS=8.8.8.8 1.1.1.1
-```
-
-**Ansible routing config check:**
+**Ansible variable usage check:**
 ```bash
-grep -A3 "Gateway=" /tmp/conductor/plugins/homebridge/generated/ansible/roles/homebridge/tasks/main.yml
-```
-
-**Expected output:**
-```yaml
-Gateway=192.168.0.254
+grep "DNS={{ dns_primary }}" /tmp/conductor/plugins/homebridge/generated/ansible/roles/homebridge/tasks/main.yml
+grep "Gateway={{ routing_internal_gateway }}" /tmp/conductor/plugins/homebridge/generated/ansible/roles/homebridge/tasks/main.yml
+# Expected: Templates use Ansible Jinja2 syntax for system variables
 ```
 
 **Success criteria:**
 - Terraform files are valid HCL (terraform fmt passes)
-- System config variables (`$system:dns.primary`, etc.) resolved correctly
-- Plugin config variables (`$self:hostname`, etc.) resolved correctly
-- Secret variables (`$secret:vesync_username`, etc.) resolved correctly
+- Inventory files exist: `hosts.ini`, `host_vars/iot.yml`, `group_vars/all.yml`
+- host_vars contains actual values (not templates): `vmid: 2110`
+- Templates use Ansible Jinja2 syntax: `{{ dns_primary }}` not `$system:dns.primary`
+- System config variables resolved correctly in group_vars
+- Plugin config variables resolved correctly in host_vars
+- Secret variables encrypted in secrets.yml
 - Generated structure matches reference implementation in `reference_implementation/`
 
 ---
@@ -318,7 +335,7 @@ Before committing any changes:
 
 - [ ] Unit tests pass: `bun test`
 - [ ] Integration tests pass: `bun run test:integration`
-  - [ ] Golden file comparison passes
+  - [ ] Golden file comparison passes (homebridge and dns-external)
   - [ ] Value extraction testing passes
   - [ ] Ansible validation passes (lint, syntax, inventory)
 - [ ] Help flags work: `--help`, `-h`, `help` command
@@ -326,12 +343,19 @@ Before committing any changes:
 - [ ] Relative paths work for plugin import
 - [ ] System config can be set and retrieved
 - [ ] Homebridge plugin workflow succeeds (remove → import → configure → generate)
-- [ ] Generated Terraform is valid HCL
-- [ ] Generated Ansible contains correct system config values
+  - [ ] Generated Terraform is valid HCL
+  - [ ] Generated Ansible contains correct system config values
+  - [ ] Inventory files generated (hosts.ini, host_vars, group_vars)
+- [ ] DNS External plugin workflow succeeds (import → configure → generate)
+  - [ ] Generated Ansible uses Jinja2 syntax ({{ var }}, not $self:var)
+  - [ ] Inventory files generated correctly
+  - [ ] host_vars contains actual values
+  - [ ] Templates remain as templates ({{ var }})
 - [ ] Generated Ansible passes ansible-lint (strict mode)
 - [ ] Generated Ansible has valid syntax (ansible-playbook --syntax-check)
 - [ ] Generated inventory is parseable (ansible-inventory --list)
 - [ ] No regressions in generated output (caught by golden files)
+- [ ] Multi-plugin configs don't interfere with each other
 
 ### If Integration Tests Fail
 
@@ -400,7 +424,44 @@ Example: Missing inventory structure would:
 - ✓ Pass value extraction tests (if they don't check inventory)
 - ✗ **Fail Ansible validation tests** (ansible-inventory parsing fails)
 
+Example: Plugin config query bug (fixed 2026-03-07) where chained .where() clauses didn't AND properly:
+- ✓ Pass functional tests for single plugin (works with one plugin)
+- ✗ **Fail functional tests for multiple plugins** (configs get mixed up)
+- ✗ **Fail inventory validation** (wrong hostname/host in inventory files)
+- ✗ **Fail golden file tests** (if golden files have correct config)
+
 All four layers together provide comprehensive validation.
+
+### Critical Bug Fixes
+
+#### Plugin Config Query Bug (Fixed 2026-03-07)
+
+**Issue:** Plugin configuration queries were not properly filtering by both `pluginId` AND `key`, causing cross-plugin config contamination.
+
+**Root cause:** In `src/cli/commands/plugin-config.ts`, chained `.where()` calls don't AND conditions together in Drizzle ORM:
+
+```typescript
+// BROKEN - only applies the last where() clause
+.where(eq(pluginConfigs.pluginId, pluginId))
+.where(eq(pluginConfigs.key, key))
+```
+
+This caused setting `dns-external` inventory configs to update `homebridge` inventory configs instead, because it only matched on key name.
+
+**Fix:** Use Drizzle's `and()` operator to properly combine conditions:
+
+```typescript
+// FIXED - properly ANDs both conditions
+import { and, eq } from 'drizzle-orm';
+
+.where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, key)))
+```
+
+**Impact:** Without this fix, multi-plugin configurations would corrupt each other's settings. Particularly critical for inventory configuration (inventory.hostname, inventory.ansible_host, etc.) where multiple plugins use the same key names.
+
+**Verification:** Run `bun run test:integration` - dns-external inventory tests should now pass.
+
+---
 
 ### Test Configuration
 
@@ -442,9 +503,15 @@ pip install ansible
 
 # Install ansible-lint (strict mode validation)
 pip install ansible-lint
+
+# Install required Ansible collections (for full validation)
+ansible-galaxy collection install community.general
+ansible-galaxy collection install ansible.posix
 ```
 
 If these tools are not installed, the tests will be skipped with warnings.
+
+**Note:** The Ansible collections are only needed for full validation including module resolution. For quick structural checks, you can use `ANSIBLE_LINT_NODEPS=1` to skip module validation.
 
 ### Validation Layers
 
@@ -507,47 +574,264 @@ Validates that the inventory structure is parseable and well-formed.
 
 ### Expected Behavior
 
-**Current homebridge plugin (BEFORE fix):**
-- ❌ Should FAIL ansible-inventory validation (missing inventory structure)
-- ❌ Should FAIL ansible-playbook syntax check (no inventory to reference)
-- May pass or fail ansible-lint depending on existing issues
+Both homebridge and dns-external plugins should:
+- ✅ PASS all three validation tests
+- Generate complete inventory structure (hosts.ini, host_vars/, group_vars/)
+- Use Ansible Jinja2 syntax in templates ({{ var }})
+- Provide actual values in host_vars and group_vars
+- Ansible can parse and execute the generated playbooks
 
-**After implementing proper inventory generation (Phase 2-3):**
-- ✅ Should PASS all three validation tests
-- Generated structure matches reference implementation
-- Ansible can actually execute the playbooks
+### Manual Ansible Validation
+
+To manually run Ansible validation tools on generated output:
+
+#### Option 1: Test Environment (Easiest)
+
+```bash
+cd conductor/backend
+
+# Run integration tests (generates output and vault password file)
+bun run test:integration
+
+# Manually validate test output
+cd data/conductor-test-data/plugins/dns-external/generated/ansible
+
+# Run ansible-lint (uses ANSIBLE_VAULT_PASSWORD_FILE env var)
+ANSIBLE_VAULT_PASSWORD_FILE=../../../../vault-password.txt ansible-lint playbook.yml
+
+# Run syntax check
+ansible-playbook --syntax-check -i inventory --vault-password-file ../../../../vault-password.txt playbook.yml
+
+# Parse inventory (no vault password needed)
+ansible-inventory -i inventory --list
+```
+
+#### Option 2: Production Output
+
+For validating production-generated files in `~/Library/Application Support/conductor/`:
+
+```bash
+# Navigate to the generated ansible directory
+cd ~/Library/Application\ Support/conductor/plugins/dns-external/generated/ansible
+
+# Extract vault password to temp file
+conductor system vault-password > /tmp/vault-password.txt
+
+# Run all validations
+ANSIBLE_VAULT_PASSWORD_FILE=/tmp/vault-password.txt ansible-lint playbook.yml
+ansible-playbook --syntax-check -i inventory --vault-password-file /tmp/vault-password.txt playbook.yml
+ansible-inventory -i inventory --list
+
+# Clean up
+rm /tmp/vault-password.txt
+```
+
+**One-liner for quick checks:**
+
+```bash
+conductor system vault-password > /tmp/vault-password.txt && \
+  ANSIBLE_VAULT_PASSWORD_FILE=/tmp/vault-password.txt ansible-lint playbook.yml && \
+  rm /tmp/vault-password.txt
+```
+
+**Quick check without installing Ansible collections:**
+
+If you get "couldn't resolve module/action" errors and don't want to install collections:
+
+```bash
+conductor system vault-password > /tmp/vault-password.txt && \
+  ANSIBLE_VAULT_PASSWORD_FILE=/tmp/vault-password.txt \
+  ANSIBLE_LINT_NODEPS=1 \
+  ansible-lint playbook.yml && \
+  rm /tmp/vault-password.txt
+```
+
+This skips module resolution checks but still validates YAML syntax, Jinja2 templates, and Ansible best practices.
+
+**Note:** Process substitution (`<(command)`) does NOT work with `ansible-lint` because it spawns `ansible-playbook` as a subprocess which cannot access the file descriptor. You must use a temp file for `ansible-lint`. However, process substitution does work when calling `ansible-playbook` directly:
+
+```bash
+# This works (direct call to ansible-playbook)
+ansible-playbook --syntax-check -i inventory --vault-password-file <(conductor system vault-password) playbook.yml
+
+# This does NOT work (ansible-lint spawns subprocess)
+ANSIBLE_VAULT_PASSWORD_FILE=<(conductor system vault-password) ansible-lint playbook.yml
+```
+
+#### Option 3: Skip Secrets Validation
+
+For quick checks without decrypting secrets.yml:
+
+```bash
+cd ~/Library/Application\ Support/conductor/plugins/dns-external/generated/ansible
+
+# Temporarily rename secrets.yml
+mv secrets.yml secrets.yml.bak
+
+# Run validation (will skip secrets)
+ansible-lint playbook.yml
+ansible-playbook --syntax-check -i inventory playbook.yml
+ansible-inventory -i inventory --list
+
+# Restore secrets.yml
+mv secrets.yml.bak secrets.yml
+```
 
 ### Debugging Failed Validation
 
-**ansible-lint failures:**
+**Common Issues:**
+
+1. **"Attempting to decrypt but no vault secrets found"**
+   - Cause: Playbook references `secrets.yml` (vault-encrypted file) but no password provided
+   - Solution for `ansible-lint`: Set `ANSIBLE_VAULT_PASSWORD_FILE` environment variable
+   - Solution for `ansible-playbook`: Add `--vault-password-file` flag
+   - Get vault password: `conductor system vault-password`
+
+2. **"No inventory was parsed"**
+   - Solution: Add `-i inventory` flag to specify inventory directory
+
+3. **"ansible-lint: internal-error"**
+   - Check the detailed error output - often caused by missing vault password or invalid YAML
+
+4. **"ansible-lint: error: unrecognized arguments: --vault-password-file"**
+   - `ansible-lint` doesn't support `--vault-password-file` flag
+   - Use environment variable instead: `ANSIBLE_VAULT_PASSWORD_FILE=/path/to/password.txt ansible-lint playbook.yml`
+
+5. **"couldn't resolve module/action 'community.general.timezone'" (or similar collection errors)**
+   - Cause: Required Ansible collections not installed in your environment
+   - This is an **environmental issue**, not a code generation problem
+   - Solution 1: Install missing collections: `ansible-galaxy collection install community.general`
+   - Solution 2: Skip module checks: `ANSIBLE_LINT_NODEPS=1 ansible-lint playbook.yml`
+   - The automated integration tests treat this as a skip/warning, not a failure
+
+**Detailed debugging:**
+
 ```bash
-cd /tmp/conductor/plugins/homebridge/generated/ansible
-ansible-lint playbook.yml
-# Review specific lint violations
+# ansible-lint with verbose output
+ansible-lint -v playbook.yml
+
+# Syntax check with verbose output
+ansible-playbook --syntax-check -vv -i inventory playbook.yml
+
+# Inventory parsing with graph view
+ansible-inventory -i inventory --graph
 ```
 
-**Syntax check failures:**
+---
+
+---
+
+### Test 3: DNS External Plugin - Full Workflow
+
+Verify the dns-external plugin workflow with Ansible inventory generation.
+
+#### 3a. Import Plugin
+
 ```bash
-cd /tmp/conductor/plugins/homebridge/generated/ansible
-ansible-playbook --syntax-check -i inventory playbook.yml
-# Review YAML/Jinja2 errors
+./conductor plugin import plugins/dns-external
 ```
 
-**Inventory parsing failures:**
+**Success criteria:**
+- Exit code 0
+- Output: "Successfully imported plugin: dns-external"
+- Plugin appears in `./conductor plugin list`
+
+#### 3b. Configure Plugin
+
 ```bash
-cd /tmp/conductor/plugins/homebridge/generated/ansible
-ansible-inventory -i inventory --list
-# Review inventory structure
+# Ansible inventory configuration
+./conductor plugin config set dns-external inventory.hostname dns-ext
+./conductor plugin config set dns-external inventory.ansible_host 192.0.2.20
+./conductor plugin config set dns-external inventory.ansible_user root
+./conductor plugin config set dns-external inventory.groups '["dns_external"]'
+
+# VPS configuration
+./conductor plugin config set dns-external vps_ip 192.0.2.20
+./conductor plugin config set dns-external vps_hostname dns-ext.example.net
+./conductor plugin config set dns-external primary_domain example.net
+
+# Tunnel configuration
+./conductor plugin config set dns-external tunnel_type wireguard
+./conductor plugin config set dns-external home_gateway_ip 203.0.113.10
+./conductor plugin config set dns-external home_tunnel_ip 10.255.254.1/30
+./conductor plugin config set dns-external vps_tunnel_ip 10.255.254.2/30
+./conductor plugin config set dns-external tunnel_listen_port 51821
+./conductor plugin config set dns-external home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"
 ```
+
+**Success criteria:**
+- All config set commands succeed
+- `./conductor plugin config get dns-external` shows all values including inventory settings
+
+#### 3c. Set Secrets
+
+```bash
+./conductor secret set dns-external knot_ddns_tsig_secret "dGVzdC1rbm90LWRkbnMtdHNpZy1zZWNyZXQtYmFzZTY0LWVuY29kZWQ="
+./conductor secret set dns-external wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="
+./conductor secret set dns-external wireguard_home_public_key "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="
+```
+
+**Success criteria:**
+- All secret set commands succeed
+- No plaintext secrets visible in database file
+
+#### 3d. Generate Templates
+
+```bash
+./conductor plugin generate dns-external
+```
+
+**Success criteria:**
+- Exit code 0
+- Output shows 11 files generated:
+  - `ansible/playbook.yml`
+  - `ansible/roles/dns_authoritative/tasks/main.yml`
+  - `ansible/roles/dns_authoritative/tasks/wireguard_tunnel.yml`
+  - `ansible/roles/dns_authoritative/templates/knot.conf`
+  - `ansible/roles/dns_authoritative/templates/wg1.conf`
+  - `ansible/roles/dns_authoritative/templates/zonefile`
+  - `ansible/roles/dns_authoritative/handlers/main.yml`
+  - `ansible/inventory/hosts.ini`
+  - `ansible/inventory/host_vars/dns-ext.yml`
+  - `ansible/inventory/group_vars/all.yml`
+  - `ansible/secrets.yml` (encrypted with ansible-vault)
+
+#### 3e. Verify Generated Output
+
+**Ansible inventory structure check:**
+```bash
+ls -la /tmp/conductor/plugins/dns-external/generated/ansible/inventory/
+# Expected: hosts.ini, host_vars/, group_vars/
+
+cat /tmp/conductor/plugins/dns-external/generated/ansible/inventory/hosts.ini
+# Expected: [dns_external] group with dns-ext host
+
+cat /tmp/conductor/plugins/dns-external/generated/ansible/inventory/host_vars/dns-ext.yml
+# Expected: YAML with vps_ip, primary_domain, tunnel config, etc.
+
+cat /tmp/conductor/plugins/dns-external/generated/ansible/inventory/group_vars/all.yml
+# Expected: YAML with system-wide variables (dns_primary, dns_fallback, routing_internal_gateway)
+```
+
+**Ansible variable usage check:**
+```bash
+grep "{{ vps_ip }}" /tmp/conductor/plugins/dns-external/generated/ansible/roles/dns_authoritative/templates/knot.conf
+grep "{{ primary_domain }}" /tmp/conductor/plugins/dns-external/generated/ansible/roles/dns_authoritative/templates/knot.conf
+# Expected: Templates use Ansible Jinja2 syntax, not Conductor $self: syntax
+```
+
+**Success criteria:**
+- Inventory files exist: `hosts.ini`, `host_vars/dns-ext.yml`, `group_vars/all.yml`
+- host_vars contains actual values (not templates): `vps_ip: 192.0.2.20`
+- Templates use Ansible Jinja2 syntax: `{{ vps_ip }}` not `$self:vps_ip`
+- System config values appear in group_vars/all.yml
+- Generated structure matches Ansible inventory pattern
 
 ---
 
 ## Future Integration Tests
 
 As new plugins are added, document their integration test procedures here:
-
-### Test 3: DNS External Plugin (Phase 0 Part 3)
-*To be documented when implemented*
 
 ### Test 4: Capability Provider/Consumer Pattern
 *To be documented when implemented*
