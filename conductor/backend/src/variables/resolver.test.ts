@@ -2,6 +2,29 @@ import { describe, expect, test } from 'vitest';
 import { resolveTemplate, resolveVariable } from './resolver';
 import type { ResolutionContext, VariableReference } from './types';
 
+// Mock database for tests (capability secrets not tested here - see integration tests)
+const mockDb = {
+  $client: {
+    prepare: (query: string) => ({
+      get: () => {
+        // Return null for capability/plugin lookups (non-secret in unit tests)
+        // This makes isCapabilityFieldSecret() return false
+        return null;
+      },
+      all: () => [],
+      run: () => ({ changes: 0 }),
+    }),
+  },
+  select: () => ({
+    from: () => ({
+      where: () => ({
+        get: () => null,
+        all: () => [],
+      }),
+    }),
+  }),
+} as any;
+
 const createContext = (overrides?: Partial<ResolutionContext>): ResolutionContext => ({
   pluginId: 'test-plugin',
   selfConfig: {
@@ -41,7 +64,7 @@ const createContext = (overrides?: Partial<ResolutionContext>): ResolutionContex
 });
 
 describe('resolveVariable', () => {
-  test('should resolve self variable', () => {
+  test('should resolve self variable', async () => {
     const variable: VariableReference = {
       type: 'self',
       path: 'container_ip',
@@ -49,7 +72,7 @@ describe('resolveVariable', () => {
     };
     const context = createContext();
 
-    const result = resolveVariable(variable, context);
+    const result = await resolveVariable(variable, context, mockDb);
 
     expect(result.success).toBe(true);
     if (result.success) {
@@ -57,7 +80,7 @@ describe('resolveVariable', () => {
     }
   });
 
-  test('should resolve system variable', () => {
+  test('should resolve system variable', async () => {
     const variable: VariableReference = {
       type: 'system',
       path: 'management.ip',
@@ -65,7 +88,7 @@ describe('resolveVariable', () => {
     };
     const context = createContext();
 
-    const result = resolveVariable(variable, context);
+    const result = await resolveVariable(variable, context, mockDb);
 
     expect(result.success).toBe(true);
     if (result.success) {
@@ -73,7 +96,7 @@ describe('resolveVariable', () => {
     }
   });
 
-  test('should resolve secret variable', () => {
+  test('should resolve secret variable', async () => {
     const variable: VariableReference = {
       type: 'secret',
       path: 'api_key',
@@ -81,7 +104,7 @@ describe('resolveVariable', () => {
     };
     const context = createContext();
 
-    const result = resolveVariable(variable, context);
+    const result = await resolveVariable(variable, context, mockDb);
 
     expect(result.success).toBe(true);
     if (result.success) {
@@ -89,7 +112,7 @@ describe('resolveVariable', () => {
     }
   });
 
-  test('should resolve capability variable', () => {
+  test('should resolve capability variable', async () => {
     const variable: VariableReference = {
       type: 'capability',
       path: 'dns_external.nameserver',
@@ -97,7 +120,7 @@ describe('resolveVariable', () => {
     };
     const context = createContext();
 
-    const result = resolveVariable(variable, context);
+    const result = await resolveVariable(variable, context, mockDb);
 
     expect(result.success).toBe(true);
     if (result.success) {
@@ -105,7 +128,7 @@ describe('resolveVariable', () => {
     }
   });
 
-  test('should resolve nested capability variable', () => {
+  test('should resolve nested capability variable', async () => {
     const variable: VariableReference = {
       type: 'capability',
       path: 'dns_external.config.port',
@@ -113,7 +136,7 @@ describe('resolveVariable', () => {
     };
     const context = createContext();
 
-    const result = resolveVariable(variable, context);
+    const result = await resolveVariable(variable, context, mockDb);
 
     expect(result.success).toBe(true);
     if (result.success) {
@@ -121,7 +144,7 @@ describe('resolveVariable', () => {
     }
   });
 
-  test('should return error for missing self variable', () => {
+  test('should return error for missing self variable', async () => {
     const variable: VariableReference = {
       type: 'self',
       path: 'missing_var',
@@ -129,7 +152,7 @@ describe('resolveVariable', () => {
     };
     const context = createContext();
 
-    const result = resolveVariable(variable, context);
+    const result = await resolveVariable(variable, context, mockDb);
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -137,7 +160,7 @@ describe('resolveVariable', () => {
     }
   });
 
-  test('should return error for missing system variable', () => {
+  test('should return error for missing system variable', async () => {
     const variable: VariableReference = {
       type: 'system',
       path: 'missing.var',
@@ -145,7 +168,7 @@ describe('resolveVariable', () => {
     };
     const context = createContext();
 
-    const result = resolveVariable(variable, context);
+    const result = await resolveVariable(variable, context, mockDb);
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -153,7 +176,7 @@ describe('resolveVariable', () => {
     }
   });
 
-  test('should return error for missing secret', () => {
+  test('should return error for missing secret', async () => {
     const variable: VariableReference = {
       type: 'secret',
       path: 'missing_secret',
@@ -161,7 +184,7 @@ describe('resolveVariable', () => {
     };
     const context = createContext();
 
-    const result = resolveVariable(variable, context);
+    const result = await resolveVariable(variable, context, mockDb);
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -169,7 +192,7 @@ describe('resolveVariable', () => {
     }
   });
 
-  test('should return error for missing capability', () => {
+  test('should return error for missing capability', async () => {
     const variable: VariableReference = {
       type: 'capability',
       path: 'missing_capability.value',
@@ -177,7 +200,7 @@ describe('resolveVariable', () => {
     };
     const context = createContext();
 
-    const result = resolveVariable(variable, context);
+    const result = await resolveVariable(variable, context, mockDb);
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -185,7 +208,7 @@ describe('resolveVariable', () => {
     }
   });
 
-  test('should return error for capability variable without path', () => {
+  test('should return error for capability variable without path', async () => {
     const variable: VariableReference = {
       type: 'capability',
       path: 'dns_external',
@@ -193,7 +216,7 @@ describe('resolveVariable', () => {
     };
     const context = createContext();
 
-    const result = resolveVariable(variable, context);
+    const result = await resolveVariable(variable, context, mockDb);
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -201,7 +224,7 @@ describe('resolveVariable', () => {
     }
   });
 
-  test('should return error for missing capability data path', () => {
+  test('should return error for missing capability data path', async () => {
     const variable: VariableReference = {
       type: 'capability',
       path: 'dns_external.missing_field',
@@ -209,7 +232,7 @@ describe('resolveVariable', () => {
     };
     const context = createContext();
 
-    const result = resolveVariable(variable, context);
+    const result = await resolveVariable(variable, context, mockDb);
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -219,11 +242,11 @@ describe('resolveVariable', () => {
 });
 
 describe('resolveTemplate', () => {
-  test('should resolve template with single variable', () => {
+  test('should resolve template with single variable', async () => {
     const template = 'ip: $self:container_ip';
     const context = createContext();
 
-    const result = resolveTemplate(template, context);
+    const result = await resolveTemplate(template, context, mockDb);
 
     expect(result.success).toBe(true);
     if (result.success) {
@@ -231,7 +254,7 @@ describe('resolveTemplate', () => {
     }
   });
 
-  test('should resolve template with multiple variables', () => {
+  test('should resolve template with multiple variables', async () => {
     const template = `
 hostname: $self:hostname
 ip: $self:container_ip
@@ -239,7 +262,7 @@ domain: $system:network.domain
 `;
     const context = createContext();
 
-    const result = resolveTemplate(template, context);
+    const result = await resolveTemplate(template, context, mockDb);
 
     expect(result.success).toBe(true);
     if (result.success) {
@@ -249,7 +272,7 @@ domain: $system:network.domain
     }
   });
 
-  test('should resolve template with mixed variable types', () => {
+  test('should resolve template with mixed variable types', async () => {
     const template = `
 container_ip: $self:container_ip
 management_ip: $system:management.ip
@@ -258,7 +281,7 @@ api_key: $secret:api_key
 `;
     const context = createContext();
 
-    const result = resolveTemplate(template, context);
+    const result = await resolveTemplate(template, context, mockDb);
 
     expect(result.success).toBe(true);
     if (result.success) {
@@ -269,7 +292,7 @@ api_key: $secret:api_key
     }
   });
 
-  test('should resolve VM resource variables from manifest', () => {
+  test('should resolve VM resource variables from manifest', async () => {
     const template = `
 resource "proxmox_lxc" "grafana" {
   cores  = $self:resources.vm.cpu
@@ -282,7 +305,7 @@ resource "proxmox_lxc" "grafana" {
 `;
     const context = createContext();
 
-    const result = resolveTemplate(template, context);
+    const result = await resolveTemplate(template, context, mockDb);
 
     expect(result.success).toBe(true);
     if (result.success) {
@@ -293,7 +316,7 @@ resource "proxmox_lxc" "grafana" {
     }
   });
 
-  test('should resolve template with variables in complex structure', () => {
+  test('should resolve template with variables in complex structure', async () => {
     const template = `
 resource "proxmox_lxc" "container" {
   hostname = "$self:hostname"
@@ -310,7 +333,7 @@ resource "proxmox_lxc" "container" {
 `;
     const context = createContext();
 
-    const result = resolveTemplate(template, context);
+    const result = await resolveTemplate(template, context, mockDb);
 
     expect(result.success).toBe(true);
     if (result.success) {
@@ -323,11 +346,11 @@ resource "proxmox_lxc" "container" {
     }
   });
 
-  test('should return template unchanged if no variables', () => {
+  test('should return template unchanged if no variables', async () => {
     const template = 'no variables here';
     const context = createContext();
 
-    const result = resolveTemplate(template, context);
+    const result = await resolveTemplate(template, context, mockDb);
 
     expect(result.success).toBe(true);
     if (result.success) {
@@ -335,7 +358,7 @@ resource "proxmox_lxc" "container" {
     }
   });
 
-  test('should return errors for missing variables', () => {
+  test('should return errors for missing variables', async () => {
     const template = `
 ip: $self:container_ip
 missing: $self:missing_var
@@ -343,7 +366,7 @@ another_missing: $secret:missing_secret
 `;
     const context = createContext();
 
-    const result = resolveTemplate(template, context);
+    const result = await resolveTemplate(template, context, mockDb);
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -353,7 +376,7 @@ another_missing: $secret:missing_secret
     }
   });
 
-  test('should handle repeated variables', () => {
+  test('should handle repeated variables', async () => {
     const template = `
 ip1: $self:container_ip
 ip2: $self:container_ip
@@ -361,7 +384,7 @@ ip3: $self:container_ip
 `;
     const context = createContext();
 
-    const result = resolveTemplate(template, context);
+    const result = await resolveTemplate(template, context, mockDb);
 
     expect(result.success).toBe(true);
     if (result.success) {
@@ -372,7 +395,7 @@ ip3: $self:container_ip
     }
   });
 
-  test('should resolve auto-derived inventory variables', () => {
+  test('should resolve auto-derived inventory variables', async () => {
     const template = `
 [all]
 $self:hostname ansible_host=$self:inventory.ansible_host ansible_user=$self:inventory.ansible_user
@@ -382,7 +405,7 @@ $self:hostname
 `;
     const context = createContext();
 
-    const result = resolveTemplate(template, context);
+    const result = await resolveTemplate(template, context, mockDb);
 
     expect(result.success).toBe(true);
     if (result.success) {
@@ -391,7 +414,7 @@ $self:hostname
     }
   });
 
-  test('should use stripped IP in ansible_host', () => {
+  test('should use stripped IP in ansible_host', async () => {
     const template = `ansible_host: $self:inventory.ansible_host`;
     const context = createContext({
       selfConfig: {
@@ -402,7 +425,7 @@ $self:hostname
       },
     });
 
-    const result = resolveTemplate(template, context);
+    const result = await resolveTemplate(template, context, mockDb);
 
     expect(result.success).toBe(true);
     if (result.success) {
@@ -411,7 +434,7 @@ $self:hostname
     }
   });
 
-  test('should resolve inventory.groups from plugin ID', () => {
+  test('should resolve inventory.groups from plugin ID', async () => {
     const template = `
 ---
 all:
@@ -422,7 +445,7 @@ all:
 `;
     const context = createContext();
 
-    const result = resolveTemplate(template, context);
+    const result = await resolveTemplate(template, context, mockDb);
 
     expect(result.success).toBe(true);
     if (result.success) {

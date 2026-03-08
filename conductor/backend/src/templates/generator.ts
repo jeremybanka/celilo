@@ -392,8 +392,8 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       // Template files (.tpl, .j2) - apply variable resolution
       const isAnsibleTemplate = template.targetPath.includes('ansible/');
       const result = isAnsibleTemplate
-        ? convertSecretsToJinja(template.content, context)
-        : resolveTemplate(template.content, context);
+        ? await convertSecretsToJinja(template.content, context, db)
+        : await resolveTemplate(template.content, context, db);
 
       if (!result.success) {
         resolutionErrors.push({

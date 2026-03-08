@@ -20,6 +20,11 @@ provides:
           algorithm: hmac-sha256
         zone:
           primary_domain: $self:primary_domain
+      secrets:
+        - name: tsig
+          type: string
+          description: TSIG secret for dynamic DNS updates (base64-encoded)
+          readable_by: ["public_web"]
 
 variables:
   declares:
@@ -108,13 +113,6 @@ variables:
 
 secrets:
   declares:
-    # Knot DNS DDNS TSIG key for secure dynamic updates
-    - name: knot_ddns_tsig_secret
-      type: string
-      required: true
-      description: Base64-encoded TSIG secret for Knot DDNS authentication
-      sensitive: true
-
     # WireGuard tunnel credentials
     - name: wireguard_vps_private_key
       type: string

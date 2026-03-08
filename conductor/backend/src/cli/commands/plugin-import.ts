@@ -50,6 +50,7 @@ export async function handlePluginImport(
     sourcePath: resolvedSourcePath,
     targetBasePath: resolvedTargetBasePath,
     db,
+    flags,
   });
 
   if (!result.success) {

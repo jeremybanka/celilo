@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { integer, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
 
 /**
  * Plugin lifecycle states
@@ -72,6 +72,30 @@ export const capabilities = sqliteTable('capabilities', {
     .notNull()
     .default(sql`(unixepoch())`),
 });
+
+/**
+ * Capability secrets table - stores encrypted secrets owned by capabilities
+ * Values are encrypted with AES-256-GCM using master key
+ * Example: dns-external capability owns TSIG secret
+ */
+export const capabilitySecrets = sqliteTable(
+  'capability_secrets',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    capabilityId: integer('capability_id')
+      .notNull()
+      .references(() => capabilities.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    encryptedValue: text('encrypted_value').notNull(),
+    iv: text('iv').notNull(),
+    authTag: text('auth_tag').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+    updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  },
+  (table) => ({
+    uniqueCapabilitySecret: unique().on(table.capabilityId, table.name),
+  }),
+);
 
 /**
  * Secrets table - stores encrypted secrets per plugin

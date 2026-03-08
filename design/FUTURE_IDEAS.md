@@ -547,6 +547,286 @@ For Phase 0, the reduced variable count makes this optimization unnecessary.
 
 ---
 
+---
+
+## Dynamic Capability Secret Permissions
+
+**Status:** Deferred to Phase 1+
+**Current Approach:** Manifest-declared allowlists (Phase 0 Part 5)
+**Related:** [ACCESSING_SECURE_DATA_FROM_CAPABILITIES.md](./ACCESSING_SECURE_DATA_FROM_CAPABILITIES.md)
+
+### Problem
+
+Phase 0 uses manifest-declared capability-to-capability allowlists for secret access:
+
+```yaml
+# dns-external declares which capabilities can access its secrets
+provides:
+  capabilities:
+    - name: dns_external
+      secrets:
+        - name: tsig
+          readable_by: ["public_web"]
+```
+
+This works well when:
+- Capability author anticipates all consumers
+- Access requirements are static
+- Users trust capability authors to set correct allowlists
+
+But breaks down when:
+- User wants to grant ad-hoc access to custom plugin
+- Debugging requires temporary secret access
+- Security audit requires revoking access without modifying manifests
+
+### Proposed Solution: Runtime Permission Grants
+
+Allow users to grant/revoke secret access during plugin import or via CLI:
+
+#### User Experience
+
+**During Import (Interactive Prompt):**
+```bash
+$ conductor plugin import ../plugins/caddy
+
+Importing plugin: caddy
+
+┌─────────────────────────────────────────────────────────────┐
+│ Permission Request                                          │
+├─────────────────────────────────────────────────────────────┤
+│ Consumer: caddy (Caddy Web Server)                         │
+│ Provider: dns_external capability (from dns-external)       │
+│                                                             │
+│ Requested Access:                                           │
+│   • READ secret 'tsig' from dns_external capability        │
+│                                                             │
+│ Reason:                                                     │
+│   • Required for RFC2136 DNS-01 ACME challenges            │
+│                                                             │
+│ Security Note:                                              │
+│   This allows caddy to decrypt and read the TSIG secret    │
+│   owned by dns_external.                                   │
+└─────────────────────────────────────────────────────────────┘
+
+Grant permission? [y/N]: y
+
+✓ Permission granted
+✓ Plugin imported successfully
+```
+
+**With Auto-Grant Flag:**
+```bash
+conductor plugin import ../plugins/caddy --auto-grant-permissions
+```
+
+**Via CLI (Post-Import):**
+```bash
+# Grant access
+conductor capability grant-permission caddy dns_external tsig
+
+# Revoke access
+conductor capability revoke-permission caddy dns_external tsig
+
+# List grants
+conductor capability list-permissions
+# Consumer    Provider       Secret    Granted At           Granted By
+# caddy       dns_external   tsig      2026-03-08 10:00     user
+```
+
+#### Implementation Approach
+
+**Database Schema:**
+```sql
+CREATE TABLE `capability_permissions` (
+  `id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+  `consumer_plugin_id` text NOT NULL REFERENCES plugins(id) ON DELETE CASCADE,
+  `provider_capability_name` text NOT NULL,
+  `secret_name` text NOT NULL,
+  `granted_at` integer DEFAULT (unixepoch()) NOT NULL,
+  `granted_by` text DEFAULT 'user' NOT NULL,
+  UNIQUE(consumer_plugin_id, provider_capability_name, secret_name)
+);
+```
+
+**Resolution Logic:**
+```typescript
+// During variable resolution:
+// 1. Check manifest allowlist (capability-to-capability)
+// 2. If not in allowlist, check runtime permissions table
+// 3. If neither, deny access
+```
+
+**Precedence:**
+- Manifest allowlist always grants access (can't be revoked via CLI)
+- Runtime permissions supplement manifest allowlist
+- Users can grant broader access than manifest allows
+
+### Benefits
+
+- **Flexibility:** Grant ad-hoc access without modifying manifests
+- **Security Auditing:** Track who granted which permissions and when
+- **Debugging:** Temporary access for troubleshooting
+- **User Control:** Users have final say over secret access
+
+### Challenges
+
+- **State Management:** Need to track permissions in database
+- **UI Complexity:** More prompts during import (can use auto-grant flag)
+- **Security:** Users might grant access without understanding implications
+- **Documentation:** Need to explain both allowlist and runtime permission models
+
+### Why Deferred
+
+Phase 0 manifest-declared allowlists are simpler and sufficient for:
+- Well-known capability relationships (dns_external → public_web)
+- Plugin authors controlling their own ecosystems
+- Deterministic, reproducible setups
+
+Runtime permissions add complexity and user decisions that can be deferred until needed.
+
+---
+
+## Capability Functions API
+
+**Status:** Deferred to Phase 1+
+**Complexity:** High (requires plugin API framework)
+**Related:** [CONFIGURATION_SIMPLIFICATION_DESIGN.md](./CONFIGURATION_SIMPLIFICATION_DESIGN.md)
+
+### Problem
+
+Currently, plugins share secrets to enable cross-plugin operations. For example, caddy needs the TSIG secret to update DNS records.
+
+**Security concern:** Sharing secrets gives broad access. Caddy can perform any DNS operation, not just what's needed for ACME.
+
+### Proposed Solution: Function Calls Instead of Secret Sharing
+
+Instead of sharing the TSIG secret, dns-external exposes a function that caddy can call:
+
+```yaml
+# dns-external provides function
+provides:
+  capabilities:
+    - name: dns_external
+      functions:
+        - name: update_record
+          description: "Update DNS record dynamically"
+          parameters:
+            - name: record_name
+            - name: record_type
+            - name: record_value
+
+# caddy calls function
+requires:
+  capabilities:
+    - dns_external
+
+variables:
+  uses:
+    - name: dns_update_result
+      source: capability_function
+      from: dns_external.update_record
+      args:
+        record_name: "_acme-challenge.{{ domain }}"
+        record_type: "TXT"
+        record_value: "{{ acme_challenge }}"
+```
+
+### Why This Is Hard
+
+**Problem 1: Caddy doesn't know about Conductor**
+
+Caddy is a standalone binary that expects to make RFC2136 DNS updates directly. It doesn't have a plugin system or API to call Conductor functions.
+
+**Potential Solution:**
+- Wrap Caddy in a Conductor shim that intercepts DNS update requests
+- Extremely complex, fragile, and hard to maintain
+- Breaks whenever Caddy updates
+
+**Problem 2: Runtime vs. Generation-Time**
+
+Conductor generates static configuration files. Function calls would need to happen at runtime (when Caddy requests a certificate), not during generation.
+
+**Potential Solution:**
+- Run Conductor daemon alongside plugins
+- Plugins make API calls to daemon
+- Daemon routes calls to capability providers
+- Requires complete plugin lifecycle management system
+
+### Why Deferred
+
+This is a Phase 1+ feature that requires:
+- Plugin API framework
+- Runtime daemon/agent architecture
+- Plugin lifecycle management (start, stop, health checks)
+- API authentication and authorization
+- Error handling and retries
+
+For Phase 0, secret sharing via manifest allowlists is sufficient and much simpler.
+
+---
+
+## Capability Secret Rotation
+
+**Status:** Future enhancement
+**Priority:** Medium (nice to have for security best practices)
+
+### Problem
+
+Long-lived secrets (like TSIG keys) should be rotated periodically for security. Currently, rotating a capability secret requires:
+1. Generate new secret value
+2. Update capability secret in database
+3. Regenerate all consumer plugins
+4. Deploy updated configurations
+
+No tracking of when secret was last rotated or what the previous value was.
+
+### Proposed Solution
+
+Add rotation tracking to capability secrets:
+
+```sql
+ALTER TABLE capability_secrets ADD COLUMN previous_value text;
+ALTER TABLE capability_secrets ADD COLUMN previous_iv text;
+ALTER TABLE capability_secrets ADD COLUMN previous_auth_tag text;
+ALTER TABLE capability_secrets ADD COLUMN rotated_at integer;
+```
+
+**CLI Command:**
+```bash
+# Rotate secret (auto-generate new value)
+conductor capability rotate-secret dns_external tsig
+
+# Rotate with specific value
+conductor capability rotate-secret dns_external tsig --value "new-base64-encoded-secret"
+```
+
+**Rotation Flow:**
+1. Store current value in `previous_*` columns
+2. Generate new value and store in primary columns
+3. Record `rotated_at` timestamp
+4. Regenerate all plugins that access this secret
+5. Optionally deploy updated configurations
+
+**Grace Period:**
+Keep previous value for configurable time (e.g., 24 hours) to allow gradual rollout without breaking existing deployments.
+
+### Benefits
+
+- **Security Best Practice:** Regular secret rotation reduces breach impact
+- **Audit Trail:** Track when secrets were rotated
+- **Graceful Transition:** Previous value allows zero-downtime rotation
+- **Automation:** Can be integrated into scheduled rotation policies
+
+### Implementation Notes
+
+This requires:
+- Tracking which plugins depend on each capability secret
+- Automatic regeneration of dependent plugins
+- Deployment coordination (or at least clear warnings)
+- User notifications about required redeployments
+
+---
+
 ## Other Future Ideas
 
 ### Plugin Marketplace

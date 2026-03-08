@@ -63,6 +63,17 @@ export const CapabilityRequirementSchema = z.object({
 });
 
 /**
+ * Capability secret definition
+ * Defines a secret owned by a capability
+ */
+export const CapabilitySecretSchema = z.object({
+  name: z.string().min(1),
+  type: z.enum(['string', 'number', 'boolean']).default('string'),
+  description: z.string().optional(),
+  readable_by: z.array(z.string()).optional(), // Array of capability names that can access this secret
+});
+
+/**
  * Capability provider
  * Plugin provides this capability to other plugins
  */
@@ -70,6 +81,7 @@ export const CapabilityProviderSchema = z.object({
   name: z.string().min(1),
   version: z.string().min(1),
   data: z.record(z.unknown()),
+  secrets: z.array(CapabilitySecretSchema).optional(),
   functions: z.array(z.string()).optional(),
 });
 

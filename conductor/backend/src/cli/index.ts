@@ -77,6 +77,7 @@ Subcommands:
   import <path>                        Import a plugin from directory or .netapp file
     Options:
       --target <path>                  Target base directory (default: platform-specific)
+      --auto-generate-secrets          Auto-generate all secrets without prompting
 
   list                                 List all installed plugins
 

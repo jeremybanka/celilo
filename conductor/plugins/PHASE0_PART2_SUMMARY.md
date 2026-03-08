@@ -45,7 +45,7 @@ plugins/homebridge/
 
 ### 1. Import Plugin
 ```bash
-bun run src/index.ts plugin import /Users/operator/hobby/infra/conductor/plugins/homebridge
+bun run src/index.ts plugin import ../plugins/homebridge
 # ✅ Successfully imported plugin: homebridge
 ```
 

@@ -20,7 +20,7 @@ describe('Well-Known Capabilities Registry', () => {
     test('should have dns_external capability', () => {
       expect(WELL_KNOWN_CAPABILITIES.dns_external).toBeDefined();
       expect(WELL_KNOWN_CAPABILITIES.dns_external.canonical_hostname).toBe('dns-ext');
-      expect(WELL_KNOWN_CAPABILITIES.dns_external.required_zone).toBe('dmz');
+      expect(WELL_KNOWN_CAPABILITIES.dns_external.required_zone).toBe('external');
       expect(WELL_KNOWN_CAPABILITIES.dns_external.zone_enforced).toBe(true);
     });
 
@@ -143,6 +143,21 @@ describe('Well-Known Capabilities Registry', () => {
       expect(result.valid).toBe(true);
     });
 
+    test('should validate correct zone for dns_external (external zone)', () => {
+      const result = validateZoneRequirement('dns_external', 'external');
+
+      expect(result.valid).toBe(true);
+    });
+
+    test('should reject wrong zone for dns_external', () => {
+      const result = validateZoneRequirement('dns_external', 'dmz');
+
+      expect(result.valid).toBe(false);
+      expect(result.required_zone).toBe('external');
+      expect(result.error).toContain("Capability 'dns_external' requires zone='external'");
+      expect(result.error).toContain("Plugin specifies zone='dmz'");
+    });
+
     test('should reject unknown capability', () => {
       const result = validateZoneRequirement('unknown_capability', 'dmz');
 
@@ -219,9 +234,12 @@ describe('Well-Known Capabilities Registry', () => {
   });
 
   describe('Security zone requirements', () => {
-    test('public-facing services must be in DMZ', () => {
+    test('home lab public-facing services must be in DMZ', () => {
       expect(WELL_KNOWN_CAPABILITIES.public_web.required_zone).toBe('dmz');
-      expect(WELL_KNOWN_CAPABILITIES.dns_external.required_zone).toBe('dmz');
+    });
+
+    test('internet-hosted services must be in external zone', () => {
+      expect(WELL_KNOWN_CAPABILITIES.dns_external.required_zone).toBe('external');
     });
 
     test('authentication services must be in secure zone', () => {

@@ -340,7 +340,7 @@ export class CrossPluginDataManager {
 
     for (const [key, value] of Object.entries(params)) {
       if (typeof value === 'string') {
-        const result = resolveTemplate(value, context);
+        const result = await resolveTemplate(value, context, this.db);
         if (!result.success) {
           throw new Error(
             `Failed to resolve parameter '${key}': ${result.errors.map((e) => e.error).join(', ')}`,
@@ -352,7 +352,7 @@ export class CrossPluginDataManager {
         resolved[key] = await Promise.all(
           value.map(async (item) => {
             if (typeof item === 'string') {
-              const result = resolveTemplate(item, context);
+              const result = await resolveTemplate(item, context, this.db);
               if (!result.success) {
                 throw new Error(`Failed to resolve array element in '${key}'`);
               }

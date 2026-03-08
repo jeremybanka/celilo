@@ -2,26 +2,45 @@ import { describe, expect, test } from 'vitest';
 import { buildContextFromData } from './context';
 import { convertSecretsToJinja, isAnsibleTemplate } from './ansible-resolver';
 
+// Mock database for tests
+const mockDb = {
+  $client: {
+    prepare: () => ({
+      get: () => null,
+      all: () => [],
+      run: () => ({ changes: 0 }),
+    }),
+  },
+  select: () => ({
+    from: () => ({
+      where: () => ({
+        get: () => null,
+        all: () => [],
+      }),
+    }),
+  }),
+} as any;
+
 describe('Ansible Resolver', () => {
   describe('isAnsibleTemplate', () => {
-    test('should identify .j2 files', () => {
+    test('should identify .j2 files', async () => {
       expect(isAnsibleTemplate('config.json.j2')).toBe(true);
       expect(isAnsibleTemplate('template.j2')).toBe(true);
     });
 
-    test('should identify ansible/ directory files', () => {
+    test('should identify ansible/ directory files', async () => {
       expect(isAnsibleTemplate('ansible/playbook.yml')).toBe(true);
       expect(isAnsibleTemplate('ansible/roles/main.yml')).toBe(true);
     });
 
-    test('should reject non-ansible files', () => {
+    test('should reject non-ansible files', async () => {
       expect(isAnsibleTemplate('terraform/main.tf')).toBe(false);
       expect(isAnsibleTemplate('config.json')).toBe(false);
     });
   });
 
   describe('convertSecretsToJinja', () => {
-    test('should convert secret variables to Jinja2 format', () => {
+    test('should convert secret variables to Jinja2 format', async () => {
       const context = buildContextFromData('test', {
         secrets: {
           api_key: 'secret123',
@@ -30,7 +49,7 @@ describe('Ansible Resolver', () => {
       });
 
       const template = 'username: $secret:api_key\npassword: $secret:db_password';
-      const result = convertSecretsToJinja(template, context);
+      const result = await convertSecretsToJinja(template, context, mockDb);
 
       expect(result.success).toBe(true);
       if (result.success) {
@@ -38,7 +57,7 @@ describe('Ansible Resolver', () => {
       }
     });
 
-    test('should resolve non-secret variables normally', () => {
+    test('should resolve non-secret variables normally', async () => {
       const context = buildContextFromData('test', {
         selfConfig: {
           hostname: 'myhost',
@@ -50,7 +69,7 @@ describe('Ansible Resolver', () => {
       });
 
       const template = 'host: $self:hostname\nport: $self:port\ndns: $system:dns.primary';
-      const result = convertSecretsToJinja(template, context);
+      const result = await convertSecretsToJinja(template, context, mockDb);
 
       expect(result.success).toBe(true);
       if (result.success) {
@@ -58,7 +77,7 @@ describe('Ansible Resolver', () => {
       }
     });
 
-    test('should mix secret conversion and normal resolution', () => {
+    test('should mix secret conversion and normal resolution', async () => {
       const context = buildContextFromData('test', {
         selfConfig: {
           username: 'admin',
@@ -69,7 +88,7 @@ describe('Ansible Resolver', () => {
       });
 
       const template = 'user: $self:username\npass: $secret:password';
-      const result = convertSecretsToJinja(template, context);
+      const result = await convertSecretsToJinja(template, context, mockDb);
 
       expect(result.success).toBe(true);
       if (result.success) {
@@ -77,11 +96,11 @@ describe('Ansible Resolver', () => {
       }
     });
 
-    test('should return errors for missing non-secret variables', () => {
+    test('should return errors for missing non-secret variables', async () => {
       const context = buildContextFromData('test', {});
 
       const template = 'host: $self:missing_hostname';
-      const result = convertSecretsToJinja(template, context);
+      const result = await convertSecretsToJinja(template, context, mockDb);
 
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -90,11 +109,11 @@ describe('Ansible Resolver', () => {
       }
     });
 
-    test('should convert secrets even if not in context', () => {
+    test('should convert secrets even if not in context', async () => {
       const context = buildContextFromData('test', {});
 
       const template = 'pass: $secret:api_key';
-      const result = convertSecretsToJinja(template, context);
+      const result = await convertSecretsToJinja(template, context, mockDb);
 
       // Secrets are always converted to Jinja2, regardless of presence
       expect(result.success).toBe(true);
@@ -103,7 +122,7 @@ describe('Ansible Resolver', () => {
       }
     });
 
-    test('should handle multiple occurrences of same variable', () => {
+    test('should handle multiple occurrences of same variable', async () => {
       const context = buildContextFromData('test', {
         secrets: {
           token: 'xyz',
@@ -111,7 +130,7 @@ describe('Ansible Resolver', () => {
       });
 
       const template = 'auth: $secret:token\nbackup: $secret:token';
-      const result = convertSecretsToJinja(template, context);
+      const result = await convertSecretsToJinja(template, context, mockDb);
 
       expect(result.success).toBe(true);
       if (result.success) {

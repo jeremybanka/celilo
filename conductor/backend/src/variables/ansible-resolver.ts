@@ -9,19 +9,21 @@ import { resolveVariable } from './resolver';
 /**
  * Convert secret variables to Jinja2 format for Ansible
  *
- * Policy function (Rule 10.1) - pure transformation
+ * Execution function (Rule 10.1) - may perform database access
  *
  * Converts $secret:name to {{ name }} for Ansible templates
  * Resolves non-secret variables normally ($self:, $system:, $capability:)
  *
  * @param content - Template content with variables
  * @param context - Resolution context
+ * @param db - Database connection (required for capability variables)
  * @returns Resolved template with Jinja2 variables for secrets
  */
-export function convertSecretsToJinja(
+export async function convertSecretsToJinja(
   content: string,
   context: ResolutionContext,
-): TemplateResolveResult {
+  db: ReturnType<typeof import('../db/client').getDb>,
+): Promise<TemplateResolveResult> {
   // Parse all variables
   const variables = parseVariables(content);
 
@@ -41,7 +43,7 @@ export function convertSecretsToJinja(
       resolvedContent = resolvedContent.replaceAll(variable.raw, jinjaVar);
     } else {
       // Resolve non-secret variables normally
-      const result = resolveVariable(variable, context);
+      const result = await resolveVariable(variable, context, db);
 
       if (!result.success) {
         errors.push({ variable: result.variable, error: result.error });

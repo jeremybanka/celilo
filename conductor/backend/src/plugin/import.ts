@@ -17,6 +17,7 @@ export interface PluginImportOptions {
   sourcePath: string;
   targetBasePath?: string;
   db?: ReturnType<typeof getDb>;
+  flags?: Record<string, string | boolean>;
 }
 
 /**
@@ -203,7 +204,7 @@ export function pluginExists(pluginId: string, db = getDb()): boolean {
  * @returns Import result
  */
 export async function importPlugin(options: PluginImportOptions): Promise<PluginImportResult> {
-  const { sourcePath, targetBasePath = getDefaultTargetBase(), db = getDb() } = options;
+  const { sourcePath, targetBasePath = getDefaultTargetBase(), db = getDb(), flags = {} } = options;
 
   let actualSourcePath = sourcePath;
   let tempDir: string | null = null;
@@ -279,6 +280,21 @@ export async function importPlugin(options: PluginImportOptions): Promise<Plugin
       };
     }
 
+    // Execution: Validate capability access if plugin requires capabilities
+    if (manifest.requires?.capabilities && manifest.requires.capabilities.length > 0) {
+      const { validateCapabilityAccess } = await import('../capabilities/validation');
+      const accessResult = await validateCapabilityAccess(manifest, db.$client);
+
+      if (!accessResult.success) {
+        if (tempDir) await cleanupTempDir(tempDir);
+        return {
+          success: false,
+          error: accessResult.error || 'Capability access denied',
+          details: accessResult.details,
+        };
+      }
+    }
+
     // Planning: Determine target path
     const targetPath = join(targetBasePath, manifest.id);
 
@@ -304,6 +320,21 @@ export async function importPlugin(options: PluginImportOptions): Promise<Plugin
         error: 'Failed to insert plugin to database',
         details: error,
       };
+    }
+
+    // Execution: Register capabilities if plugin provides them
+    if (manifest.provides?.capabilities && manifest.provides.capabilities.length > 0) {
+      const { registerPluginCapabilities } = await import('../capabilities/registration');
+      const capResult = await registerPluginCapabilities(manifest.id, manifest, db.$client, flags);
+
+      if (!capResult.success) {
+        if (tempDir) await cleanupTempDir(tempDir);
+        return {
+          success: false,
+          error: capResult.error || 'Failed to register plugin capabilities',
+          details: capResult.details,
+        };
+      }
     }
 
     // Execution: Store integrity data if from .netapp package

@@ -33,16 +33,18 @@ function getNestedValue(obj: Record<string, unknown>, path: string): unknown {
 /**
  * Resolve a single variable reference
  *
- * Policy function (Rule 10.1) - resolves from provided context, no database access
+ * Execution function (Rule 10.1) - may perform database access for capability secrets
  *
  * @param variable - Variable reference to resolve
  * @param context - Resolution context with all data sources
+ * @param db - Database connection
  * @returns Resolved value or error
  */
-export function resolveVariable(
+export async function resolveVariable(
   variable: VariableReference,
   context: ResolutionContext,
-): ResolveResult {
+  db: ReturnType<typeof import('../db/client').getDb>,
+): Promise<ResolveResult> {
   switch (variable.type) {
     case 'self': {
       const value = context.selfConfig[variable.path];
@@ -104,6 +106,52 @@ export function resolveVariable(
         };
       }
 
+      if (pathParts.length === 0) {
+        return {
+          success: false,
+          variable: variable.raw,
+          error: `Capability variable must specify data path (e.g., ${capabilityName}.nameserver)`,
+        };
+      }
+
+      const fieldPath = pathParts.join('.');
+
+      // Check if this field is a secret
+      const { isCapabilityFieldSecret, checkCapabilitySecretAccess, getCapabilitySecret } =
+        await import('../capabilities/secrets');
+
+      const isSecret = isCapabilityFieldSecret(capabilityName, fieldPath, db.$client);
+
+      if (isSecret) {
+        // This is a secret - validate access and decrypt
+        const canAccess = checkCapabilitySecretAccess(
+          context.pluginId,
+          capabilityName,
+          fieldPath,
+          db.$client,
+        );
+
+        if (!canAccess) {
+          return {
+            success: false,
+            variable: variable.raw,
+            error: `Plugin '${context.pluginId}' does not have permission to access secret '${fieldPath}' from capability '${capabilityName}'`,
+          };
+        }
+
+        try {
+          const secretValue = await getCapabilitySecret(capabilityName, fieldPath, db.$client);
+          return { success: true, value: secretValue };
+        } catch (error) {
+          return {
+            success: false,
+            variable: variable.raw,
+            error: `Failed to retrieve secret '${fieldPath}' from capability '${capabilityName}': ${error instanceof Error ? error.message : 'Unknown error'}`,
+          };
+        }
+      }
+
+      // Not a secret - access capability data normally
       const capabilityData = context.capabilities[capabilityName];
       if (!capabilityData) {
         return {
@@ -113,20 +161,12 @@ export function resolveVariable(
         };
       }
 
-      if (pathParts.length === 0) {
-        return {
-          success: false,
-          variable: variable.raw,
-          error: `Capability variable must specify data path (e.g., ${capabilityName}.nameserver)`,
-        };
-      }
-
-      const value = getNestedValue(capabilityData, pathParts.join('.'));
+      const value = getNestedValue(capabilityData, fieldPath);
       if (value === undefined) {
         return {
           success: false,
           variable: variable.raw,
-          error: `Capability data '${pathParts.join('.')}' not found in '${capabilityName}'`,
+          error: `Capability data '${fieldPath}' not found in '${capabilityName}'`,
         };
       }
 
@@ -141,7 +181,7 @@ export function resolveVariable(
       return {
         success: false,
         variable: variable.raw,
-        error: `Capability data '${pathParts.join('.')}' is not a primitive value (got ${typeof value})`,
+        error: `Capability data '${fieldPath}' is not a primitive value (got ${typeof value})`,
       };
     }
 
@@ -162,12 +202,14 @@ export function resolveVariable(
  *
  * @param content - Template content with variables
  * @param context - Resolution context
+ * @param db - Database connection
  * @returns Resolved template or errors
  */
-export function resolveTemplate(
+export async function resolveTemplate(
   content: string,
   context: ResolutionContext,
-): TemplateResolveResult {
+  db: ReturnType<typeof import('../db/client').getDb>,
+): Promise<TemplateResolveResult> {
   // Parse all variables
   const variables = parseVariables(content);
 
@@ -180,7 +222,7 @@ export function resolveTemplate(
 
   // Resolve each variable
   for (const variable of variables) {
-    const result = resolveVariable(variable, context);
+    const result = await resolveVariable(variable, context, db);
 
     if (!result.success) {
       errors.push({ variable: result.variable, error: result.error });

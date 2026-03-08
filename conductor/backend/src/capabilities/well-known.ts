@@ -4,9 +4,22 @@
  * Phase 0: Hardcoded registry (extensibility deferred to Phase 1)
  */
 
+/**
+ * Network zones define security boundaries and deployment locations
+ *
+ * Home Lab Zones (VLAN-based):
+ * - dmz: Public-facing services in home lab (VLAN 10, e.g., 10.0.10.0/24)
+ * - app: Internal services in home lab (VLAN 20, e.g., 10.0.20.0/24)
+ * - secure: Auth/DB in home lab (VLAN 30, e.g., 10.0.30.0/24)
+ *
+ * External Zone (Cloud/VPS):
+ * - external: Services hosted outside home network (no VLAN, e.g., VPS on internet)
+ */
+export type NetworkZone = 'dmz' | 'app' | 'secure' | 'external';
+
 export interface WellKnownCapability {
   canonical_hostname: string;
-  required_zone: 'dmz' | 'app' | 'secure';
+  required_zone: NetworkZone;
   zone_enforced: boolean; // Always true for Phase 0
   data_schema: Record<string, unknown>;
 }
@@ -38,11 +51,11 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
   /**
    * dns_external - External authoritative DNS server
    * Example: Knot DNS on VPS with public IP
-   * Security: MUST be in DMZ zone (public DNS queries)
+   * Security: MUST be in external zone (internet-hosted, not in home lab)
    */
   dns_external: {
     canonical_hostname: 'dns-ext',
-    required_zone: 'dmz',
+    required_zone: 'external',
     zone_enforced: true,
     data_schema: {
       server: {
@@ -158,7 +171,7 @@ export function getSupportedCapabilities(): string[] {
 export interface ZoneValidationResult {
   valid: boolean;
   error?: string;
-  required_zone?: 'dmz' | 'app' | 'secure';
+  required_zone?: NetworkZone;
 }
 
 /**
@@ -167,7 +180,7 @@ export interface ZoneValidationResult {
  */
 export function validateZoneRequirement(
   capabilityName: string,
-  pluginZone: 'dmz' | 'app' | 'secure',
+  pluginZone: NetworkZone,
 ): ZoneValidationResult {
   if (!isWellKnown(capabilityName)) {
     return {
