@@ -359,42 +359,42 @@ describe('Database integration', () => {
   });
 
   describe('extractInventoryHost', () => {
-    test('extracts inventory host from config', () => {
+    test('extracts inventory host from config with auto-derivation', () => {
       db.$client.run(
         `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
       );
 
       db.insert(pluginConfigs).values([
-        { pluginId: 'homebridge', key: 'inventory.hostname', value: 'iot' },
-        { pluginId: 'homebridge', key: 'inventory.ansible_host', value: '192.168.0.110' },
-        { pluginId: 'homebridge', key: 'inventory.ansible_user', value: 'root' },
-        { pluginId: 'homebridge', key: 'inventory.groups', value: '["homebridge"]' },
+        { pluginId: 'homebridge', key: 'hostname', value: 'iot' },
+        { pluginId: 'homebridge', key: 'container_ip', value: '192.168.0.110/24' },
       ]).run();
 
       const host = extractInventoryHost('homebridge', db.$client);
 
       expect(host).not.toBeNull();
       expect(host?.hostname).toBe('iot');
-      expect(host?.ansibleHost).toBe('192.168.0.110');
-      expect(host?.ansibleUser).toBe('root');
-      expect(host?.groups).toEqual(['homebridge']);
+      expect(host?.ansibleHost).toBe('192.168.0.110'); // CIDR stripped
+      expect(host?.ansibleUser).toBe('root'); // Default
+      expect(host?.groups).toEqual(['homebridge']); // Plugin ID
     });
 
-    test('handles comma-separated groups', () => {
+    test('handles VPS-based plugins', () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test', 'Test', '1.0.0', '/path', '{}')`,
+        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('dns-external', 'DNS External', '1.0.0', '/path', '{}')`,
       );
 
       db.insert(pluginConfigs).values([
-        { pluginId: 'test', key: 'inventory.hostname', value: 'web' },
-        { pluginId: 'test', key: 'inventory.ansible_host', value: '10.0.10.10' },
-        { pluginId: 'test', key: 'inventory.ansible_user', value: 'root' },
-        { pluginId: 'test', key: 'inventory.groups', value: 'web_server, production' },
+        { pluginId: 'dns-external', key: 'hostname', value: 'dns-ext' },
+        { pluginId: 'dns-external', key: 'vps_ip', value: '192.0.2.20' },
       ]).run();
 
-      const host = extractInventoryHost('test', db.$client);
+      const host = extractInventoryHost('dns-external', db.$client);
 
-      expect(host?.groups).toEqual(['web_server', 'production']);
+      expect(host).not.toBeNull();
+      expect(host?.hostname).toBe('dns-ext');
+      expect(host?.ansibleHost).toBe('192.0.2.20'); // VPS IP used directly
+      expect(host?.ansibleUser).toBe('root');
+      expect(host?.groups).toEqual(['dns-external']);
     });
 
     test('returns null when required fields missing', () => {
@@ -403,8 +403,8 @@ describe('Database integration', () => {
       );
 
       db.insert(pluginConfigs).values([
-        { pluginId: 'test', key: 'inventory.hostname', value: 'iot' },
-        // Missing ansible_host and ansible_user
+        { pluginId: 'test', key: 'hostname', value: 'iot' },
+        // Missing container_ip or vps_ip for ansible_host
       ]).run();
 
       const host = extractInventoryHost('test', db.$client);

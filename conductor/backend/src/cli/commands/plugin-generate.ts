@@ -7,6 +7,8 @@ import { resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { plugins } from '../../db/schema';
+import type { PluginManifest } from '../../manifest/schema';
+import { getPluginBuildStatus, verifyArtifactsExist } from '../../services/plugin-build';
 import { generateTemplates } from '../../templates/generator';
 import { getArg, getFlag, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
@@ -67,6 +69,33 @@ export async function handlePluginGenerate(
         `  3. Reconfigure if needed: conductor plugin config set ${pluginId} <key> <value>\n` +
         `  4. Regenerate: conductor plugin generate ${pluginId}`,
     };
+  }
+
+  // Check if plugin requires build step
+  const manifest = plugin.manifestData as PluginManifest;
+  if (manifest.build) {
+    const buildStatus = await getPluginBuildStatus(pluginId, db);
+
+    if (!buildStatus || buildStatus.status !== 'success') {
+      return {
+        success: false,
+        error: `Plugin ${pluginId} requires build step before generation.\n\n` +
+          `Run: conductor plugin build ${pluginId}`,
+      };
+    }
+
+    // Verify artifacts still exist
+    if (buildStatus.artifacts.length > 0) {
+      const artifactsValid = verifyArtifactsExist(buildStatus.artifacts);
+
+      if (!artifactsValid) {
+        return {
+          success: false,
+          error: `Build artifacts missing or invalid.\n\n` +
+            `Rebuild: conductor plugin build ${pluginId}`,
+        };
+      }
+    }
   }
 
   const outputPathFlag = getFlag(flags, 'output', '');

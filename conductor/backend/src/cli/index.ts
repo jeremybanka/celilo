@@ -13,6 +13,8 @@ import { handlePluginList } from './commands/plugin-list';
 import { handlePluginRemove } from './commands/plugin-remove';
 import { handleSecretSet } from './commands/secret-set';
 import { handleSystemConfigGet, handleSystemConfigSet } from './commands/system-config';
+import { handleSystemSecretGet } from './commands/system-secret-get';
+import { handleSystemSecretSet } from './commands/system-secret-set';
 import { handleSystemVaultPassword } from './commands/system-vault-password';
 import { parseArguments } from './parser';
 import type { CommandResult } from './types';
@@ -65,9 +67,12 @@ Usage:
   conductor plugin <subcommand> [args...] [options]
 
 Subcommands:
-  build <source-directory>             Build a plugin package (.netapp)
+  build <source-directory|plugin-id>   Build plugin package or execute build scripts
+    Modes:
+      build <source-directory>         Create .netapp package from source
+      build <plugin-id>                Execute build scripts (Nix + Ansible)
     Options:
-      --output <path>                  Output path (default: ./<plugin-id>.netapp)
+      --output <path>                  Output path for package mode
 
   import <path>                        Import a plugin from directory or .netapp file
     Options:
@@ -87,8 +92,13 @@ Subcommands:
       --output <path>                  Output directory (default: <plugin>/generated)
 
 Examples:
+  # Package building
   conductor plugin build ./plugins/homebridge
   conductor plugin build ./my-plugin --output /tmp/test.netapp
+
+  # Plugin building (execute build scripts)
+  conductor plugin build caddy
+
   conductor plugin import ./plugins/homebridge
   conductor plugin import homebridge.netapp
   conductor plugin import /abs/path/to/plugin --target /custom/location
@@ -164,12 +174,21 @@ Subcommands:
   config set <key> <value>             Set system-wide configuration value
   config get [key]                     Get system configuration value(s)
 
+  secret set <key> <value>             Set encrypted system-level secret
+  secret get [key]                     Get decrypted system secret value(s)
+
   vault-password                       Get Ansible Vault password for decrypting secrets.yml
 
 Description:
   System configuration stores values that are shared across all plugins, such as
   DNS servers, network settings, and routing information. These values can be
   referenced in plugin templates using $system:key.path syntax.
+
+  System secrets store encrypted sensitive values like passwords and tokens.
+  Valid secret keys:
+    - proxmox.root_password        Container root password
+    - proxmox.api_token_id         Proxmox API token ID (e.g., "root@pam!terraform")
+    - proxmox.api_token_secret     Proxmox API token secret
 
 Examples:
   # Set DNS configuration
@@ -179,11 +198,18 @@ Examples:
   # Set routing configuration
   conductor system config set routing.internal_gateway 192.168.0.254
 
+  # Set system secrets (encrypted)
+  conductor system secret set proxmox.root_password "secure-password"
+  conductor system secret set proxmox.api_token_id "root@pam!terraform"
+  conductor system secret set proxmox.api_token_secret "xxxx-secret-xxxx"
+
   # Get specific value
   conductor system config get dns.primary
+  conductor system secret get proxmox.root_password
 
   # Get all system config
   conductor system config get
+  conductor system secret get
 
   # Get vault password for Ansible
   conductor system vault-password
@@ -333,6 +359,27 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       return {
         success: false,
         error: `Unknown config action: ${configSubcommand}`,
+      };
+    }
+
+    if (parsed.subcommand === 'secret') {
+      const secretSubcommand = parsed.args[0];
+      if (!secretSubcommand) {
+        return {
+          success: false,
+          error: 'Secret action required (set or get)\n\nRun "conductor system --help" for usage',
+        };
+      }
+      const secretArgs = parsed.args.slice(1);
+      if (secretSubcommand === 'set') {
+        return handleSystemSecretSet(secretArgs);
+      }
+      if (secretSubcommand === 'get') {
+        return handleSystemSecretGet(secretArgs);
+      }
+      return {
+        success: false,
+        error: `Unknown secret action: ${secretSubcommand}`,
       };
     }
 

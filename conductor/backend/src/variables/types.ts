@@ -7,7 +7,7 @@
  * Example: $self:container_ip -> { type: 'self', path: 'container_ip', raw: '$self:container_ip' }
  */
 export interface VariableReference {
-  type: 'self' | 'system' | 'secret' | 'capability';
+  type: 'self' | 'system' | 'system_secret' | 'secret' | 'capability';
   path: string;
   raw: string;
 }
@@ -19,6 +19,7 @@ export interface ResolutionContext {
   pluginId: string;
   selfConfig: Record<string, string>;
   systemConfig: Record<string, string>;
+  systemSecrets: Record<string, string>;
   secrets: Record<string, string>;
   capabilities: Record<string, Record<string, unknown>>;
 }

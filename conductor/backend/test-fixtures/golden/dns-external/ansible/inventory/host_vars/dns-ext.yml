@@ -3,6 +3,7 @@
 home_gateway_ip: 203.0.113.10
 home_networks: 10.0.10.0/24,10.0.20.0/24,10.0.30.0/24
 home_tunnel_ip: 10.255.254.1/30
+hostname: dns-ext
 primary_domain: example.net
 tunnel_listen_port: 51821
 tunnel_type: wireguard

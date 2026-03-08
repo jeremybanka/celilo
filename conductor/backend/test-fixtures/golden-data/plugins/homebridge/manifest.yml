@@ -106,108 +106,10 @@ variables:
       description: HomeKit PIN code (format XXX-XX-XXX)
       source: user
 
-    # Ansible inventory configuration
-    - name: inventory.hostname
-      type: string
-      required: true
-      description: Ansible inventory hostname
-      source: user
-
-    - name: inventory.ansible_host
-      type: string
-      required: true
-      description: Ansible SSH target IP address
-      source: user
-
-    - name: inventory.ansible_user
-      type: string
-      required: false
-      description: Ansible SSH user
-      source: user
-      default: "root"
-
-    - name: inventory.groups
-      type: array
-      required: false
-      description: Ansible inventory groups
-      source: user
-      default: ["homebridge"]
-
   uses: []  # No capability dependencies
 
 secrets:
-  declares:
-    # VeSync platform credentials
-    - name: vesync_username
-      type: string
-      required: true
-      description: VeSync account username for smart plug control
-
-    - name: vesync_password
-      type: string
-      required: true
-      description: VeSync account password
-      sensitive: true
-
-    # Leviton platform credentials
-    - name: leviton_email
-      type: string
-      required: true
-      description: Leviton account email for Decora Smart switch control
-
-    - name: leviton_password
-      type: string
-      required: true
-      description: Leviton account password
-      sensitive: true
-
-    # Lutron Caseta credentials and certificates
-    - name: lutron_bridge_id
-      type: string
-      required: true
-      description: Lutron bridge unique identifier
-
-    - name: lutron_ca_cert
-      type: string
-      required: true
-      description: Lutron bridge CA certificate (PEM format)
-      sensitive: true
-
-    - name: lutron_client_cert
-      type: string
-      required: true
-      description: Lutron client certificate (PEM format)
-      sensitive: true
-
-    - name: lutron_client_key
-      type: string
-      required: true
-      description: Lutron client private key (PEM format)
-      sensitive: true
-
-    - name: lutron_bridge_username
-      type: string
-      required: true
-      description: Lutron bridge username (MAC address format)
-
-    - name: lutron_bridge_port
-      type: integer
-      required: true
-      minimum: 1
-      maximum: 65535
-      description: Lutron bridge port number
-
-    # Tuya platform credentials
-    - name: tuya_access_id
-      type: string
-      required: true
-      description: Tuya Cloud API access ID
-
-    - name: tuya_access_key
-      type: string
-      required: true
-      description: Tuya Cloud API access key
-      sensitive: true
+  declares: []  # All platform credentials configured via Homebridge UI
 
 resources:
   terraform:

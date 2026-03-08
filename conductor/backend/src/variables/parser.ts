@@ -3,10 +3,10 @@ import type { VariableReference } from './types';
 /**
  * Regular expression to match variable references
  * Matches: $type:path.to.value
- * Examples: $self:container_ip, $capability:dns_external.nameserver, $secret:api_key
+ * Examples: $self:container_ip, $capability:dns_external.nameserver, $secret:api_key, $system_secret:proxmox.root_password
  * Path must start with letter or underscore, not digit
  */
-const VARIABLE_PATTERN = /\$(self|system|secret|capability):([a-zA-Z_][a-zA-Z0-9_.-]*)/g;
+const VARIABLE_PATTERN = /\$(self|system|system_secret|secret|capability):([a-zA-Z_][a-zA-Z0-9_.-]*)/g;
 
 /**
  * Parse template content to extract variable references
@@ -42,7 +42,7 @@ export function parseVariables(content: string): VariableReference[] {
  */
 export function hasVariables(content: string): boolean {
   // Create new regex without state to avoid issues with global flag
-  const pattern = /\$(self|system|secret|capability):([a-zA-Z0-9_][a-zA-Z0-9_.-]*)/;
+  const pattern = /\$(self|system|system_secret|secret|capability):([a-zA-Z0-9_][a-zA-Z0-9_.-]*)/;
   return pattern.test(content);
 }
 
@@ -54,6 +54,6 @@ export function hasVariables(content: string): boolean {
  */
 export function isValidVariableFormat(variable: string): boolean {
   // Path must start with letter or underscore, not digit
-  const pattern = /^\$(self|system|secret|capability):[a-zA-Z_][a-zA-Z0-9_.-]*$/;
+  const pattern = /^\$(self|system|system_secret|secret|capability):[a-zA-Z_][a-zA-Z0-9_.-]*$/;
   return pattern.test(variable);
 }

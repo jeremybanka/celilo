@@ -153,9 +153,6 @@ Verify the complete plugin workflow: remove → import → configure → generat
 ```bash
 # Using relative path (wrapper handles path resolution)
 ./conductor plugin import plugins/homebridge
-
-# Or using absolute path
-# ./conductor plugin import /Users/operator/hobby/infra/conductor/plugins/homebridge
 ```
 
 **Success criteria:**
@@ -293,7 +290,7 @@ grep "Gateway={{ routing_internal_gateway }}" /tmp/conductor/plugins/homebridge/
 
 ```bash
 # From conductor/backend directory
-cd /Users/operator/hobby/infra/conductor/backend
+cd conductor/backend
 
 # 1. Run unit tests
 bun test
@@ -312,7 +309,7 @@ bun run test:golden
 
 ```bash
 # From conductor root directory
-cd /Users/operator/hobby/infra/conductor
+cd conductor
 
 # 1. Clean state (optional)
 rm -rf backend/data/conductor.db backend/data/conductor.db-wal backend/data/conductor.db-shm

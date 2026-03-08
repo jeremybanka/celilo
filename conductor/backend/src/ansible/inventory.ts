@@ -223,7 +223,13 @@ export function buildSystemVars(db: Database): Record<string, unknown> {
 /**
  * Extract inventory host definition from plugin config
  *
- * Planning function - extracts inventory metadata from config
+ * Planning function - extracts inventory metadata from config (auto-derived)
+ *
+ * Uses auto-derived inventory variables from context resolution:
+ * - inventory.hostname (from hostname)
+ * - inventory.ansible_host (from container_ip or vps_ip)
+ * - inventory.ansible_user (defaults to "root")
+ * - inventory.groups (defaults to plugin ID)
  *
  * @param pluginId - Plugin identifier
  * @param db - Database connection
@@ -235,32 +241,54 @@ export function extractInventoryHost(
 ): InventoryHost | null {
   const orm = drizzle(db);
 
-  // Get inventory.* config keys
+  // Get all plugin config
   const configs = orm
     .select()
     .from(pluginConfigs)
     .where(eq(pluginConfigs.pluginId, pluginId))
     .all();
 
-  const inventoryConfig: Record<string, unknown> = {};
+  const pluginConfig: Record<string, string> = {};
   for (const config of configs) {
-    if (config.key.startsWith('inventory.')) {
-      const subKey = config.key.replace('inventory.', '');
-      // Parse value from correct column (same logic as buildHostVars)
-      if (config.valueJson) {
-        // Complex type stored in valueJson
-        inventoryConfig[subKey] = JSON.parse(config.valueJson);
-      } else {
-        // Primitive type stored in value
-        inventoryConfig[subKey] = config.value;
-      }
+    // Parse value from correct column (same logic as buildHostVars)
+    if (config.valueJson) {
+      // Complex type stored in valueJson
+      pluginConfig[config.key] = config.valueJson;
+    } else {
+      // Primitive type stored in value
+      pluginConfig[config.key] = config.value;
     }
   }
 
+  // Auto-derive inventory variables (same logic as context.ts)
+  const derived: Record<string, string> = {};
+
+  // Auto-derive hostname from hostname variable
+  if (pluginConfig.hostname) {
+    derived['inventory.hostname'] = pluginConfig.hostname;
+  }
+
+  // Auto-derive ansible_host from container_ip (strips CIDR) or vps_ip
+  if (pluginConfig.container_ip) {
+    const slashIndex = pluginConfig.container_ip.indexOf('/');
+    derived['inventory.ansible_host'] =
+      slashIndex === -1
+        ? pluginConfig.container_ip
+        : pluginConfig.container_ip.slice(0, slashIndex);
+  } else if (pluginConfig.vps_ip) {
+    derived['inventory.ansible_host'] = pluginConfig.vps_ip;
+  }
+
+  // Auto-derive ansible_user (default: root)
+  derived['inventory.ansible_user'] = pluginConfig['inventory.ansible_user'] || 'root';
+
+  // Auto-derive groups from plugin ID
+  derived['inventory.groups'] = pluginConfig['inventory.groups'] || pluginId;
+
   // Validate required fields
-  const hostname = inventoryConfig.hostname as string | undefined;
-  const ansibleHost = inventoryConfig.ansible_host as string | undefined;
-  const ansibleUser = inventoryConfig.ansible_user as string | undefined;
+  const hostname = derived['inventory.hostname'];
+  const ansibleHost = derived['inventory.ansible_host'];
+  const ansibleUser = derived['inventory.ansible_user'];
 
   if (!hostname || !ansibleHost || !ansibleUser) {
     return null;
@@ -268,19 +296,14 @@ export function extractInventoryHost(
 
   // Parse groups (could be array already or comma-separated string)
   let groups: string[] = [];
-  const groupsValue = inventoryConfig.groups;
+  const groupsValue = derived['inventory.groups'];
   if (groupsValue) {
-    if (Array.isArray(groupsValue)) {
-      // Already an array (from valueJson)
-      groups = groupsValue as string[];
-    } else if (typeof groupsValue === 'string') {
-      try {
-        // Try parsing as JSON
-        groups = JSON.parse(groupsValue);
-      } catch {
-        // Fallback to comma-separated
-        groups = groupsValue.split(',').map((g) => g.trim());
-      }
+    try {
+      // Try parsing as JSON
+      groups = JSON.parse(groupsValue);
+    } catch {
+      // Not JSON, treat as single group
+      groups = [groupsValue];
     }
   }
 

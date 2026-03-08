@@ -276,6 +276,137 @@ build:
       expect(result.data.build?.artifacts).toHaveLength(2);
     }
   });
+
+  test('should validate manifest with VM resource recommendations', () => {
+    const yaml = `
+id: grafana
+name: Grafana
+version: 1.0.0
+
+resources:
+  vm:
+    cpu: 2
+    memory: 2048
+    disk: 20
+    storage: local-lvm
+    zone: app
+  terraform:
+    - main.tf
+  ansible:
+    - playbook.yml
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.resources?.vm?.cpu).toBe(2);
+      expect(result.data.resources?.vm?.memory).toBe(2048);
+      expect(result.data.resources?.vm?.disk).toBe(20);
+      expect(result.data.resources?.vm?.storage).toBe('local-lvm');
+      expect(result.data.resources?.vm?.zone).toBe('app');
+    }
+  });
+
+  test('should validate manifest with minimal VM resources', () => {
+    const yaml = `
+id: simple-service
+name: Simple Service
+version: 1.0.0
+
+resources:
+  vm:
+    zone: dmz
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.resources?.vm?.zone).toBe('dmz');
+      expect(result.data.resources?.vm?.cpu).toBeUndefined();
+      expect(result.data.resources?.vm?.memory).toBeUndefined();
+    }
+  });
+
+  test('should reject negative CPU value', () => {
+    const yaml = `
+id: bad-plugin
+name: Bad Plugin
+version: 1.0.0
+
+resources:
+  vm:
+    cpu: -2
+    zone: app
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors[0]?.message).toContain('greater than 0');
+    }
+  });
+
+  test('should reject negative memory value', () => {
+    const yaml = `
+id: bad-plugin
+name: Bad Plugin
+version: 1.0.0
+
+resources:
+  vm:
+    memory: -1024
+    zone: app
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors[0]?.message).toContain('greater than 0');
+    }
+  });
+
+  test('should reject invalid zone value', () => {
+    const yaml = `
+id: bad-plugin
+name: Bad Plugin
+version: 1.0.0
+
+resources:
+  vm:
+    zone: invalid
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors[0]?.message).toContain('Invalid enum value');
+    }
+  });
+
+  test('should reject non-integer CPU value', () => {
+    const yaml = `
+id: bad-plugin
+name: Bad Plugin
+version: 1.0.0
+
+resources:
+  vm:
+    cpu: 2.5
+    zone: app
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors[0]?.message).toContain('integer');
+    }
+  });
 });
 
 describe('validateCapabilityRequirements', () => {

@@ -295,11 +295,14 @@ resource "proxmox_lxc" "container" {
 
       expect(result.success).toBe(true);
       if (result.success) {
-        expect(result.files).toHaveLength(1);
-        expect(result.files[0]?.path).toBe('terraform/main.tf');
-        expect(result.files[0]?.content).toContain('hostname = "test"');
-        expect(result.files[0]?.content).toContain('ip = "192.168.0.50/24"');
-        expect(result.files[0]?.content).toContain('gateway = "192.168.0.10"');
+        // Should include terraform template + inventory files (hosts.ini, host_vars, group_vars)
+        expect(result.files.length).toBeGreaterThanOrEqual(1);
+
+        const terraformFile = result.files.find(f => f.path === 'terraform/main.tf');
+        expect(terraformFile).toBeDefined();
+        expect(terraformFile?.content).toContain('hostname = "test"');
+        expect(terraformFile?.content).toContain('ip = "192.168.0.50/24"');
+        expect(terraformFile?.content).toContain('gateway = "192.168.0.10"');
 
         // Verify file was written
         expect(existsSync(join(TEST_OUTPUT_DIR, 'terraform', 'main.tf'))).toBe(true);

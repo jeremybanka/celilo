@@ -14,9 +14,21 @@ provides:
         server:
           ip:
             primary: $self:vps_ip
+          port: 53
+        tsig:
+          key_name: ddns_lunacycle
+          algorithm: hmac-sha256
+        zone:
+          primary_domain: $self:primary_domain
 
 variables:
   declares:
+    - name: hostname
+      type: string
+      required: true
+      description: Short hostname for the VPS (e.g., dns-ext)
+      source: user
+
     - name: vps_ip
       type: string
       required: true
@@ -27,7 +39,7 @@ variables:
     - name: vps_hostname
       type: string
       required: true
-      description: VPS hostname or FQDN
+      description: VPS FQDN (e.g., dns-ext.example.net)
       source: user
       schema: vps_hostname
 
@@ -91,33 +103,6 @@ variables:
       description: DNS zone records for primary domain
       source: user
       schema: zone_records
-
-    # Ansible inventory configuration
-    - name: inventory.hostname
-      type: string
-      required: true
-      description: Ansible inventory hostname
-      source: user
-
-    - name: inventory.ansible_host
-      type: string
-      required: true
-      description: Ansible SSH target IP address
-      source: user
-
-    - name: inventory.ansible_user
-      type: string
-      required: false
-      description: Ansible SSH user
-      source: user
-      default: "root"
-
-    - name: inventory.groups
-      type: array
-      required: false
-      description: Ansible inventory groups
-      source: user
-      default: ["dns_external"]
 
   uses: []
 

@@ -68,6 +68,18 @@ export function resolveVariable(
       return { success: true, value };
     }
 
+    case 'system_secret': {
+      const value = context.systemSecrets[variable.path];
+      if (value === undefined) {
+        return {
+          success: false,
+          variable: variable.raw,
+          error: `System secret '${variable.path}' not found`,
+        };
+      }
+      return { success: true, value };
+    }
+
     case 'secret': {
       const value = context.secrets[variable.path];
       if (value === undefined) {

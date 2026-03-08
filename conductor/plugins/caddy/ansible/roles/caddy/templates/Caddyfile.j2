@@ -1,0 +1,29 @@
+{
+	# Global options
+	email {{ email }}
+
+	# ACME DNS-01 challenge with RFC2136 (dynamic DNS)
+	acme_dns rfc2136 {
+		server {{ dns_server_ip }}:53
+		key_name {{ tsig_key_name }}
+		key_algorithm {{ tsig_algorithm }}
+		key_secret {{ tsig_secret }}
+	}
+}
+
+# Main site
+{{ hostname }}.{{ primary_domain }} {
+	# Automatic HTTPS via Let's Encrypt with DNS-01 challenge
+	tls {
+		dns rfc2136
+	}
+
+	# Reverse proxy configuration
+	# Add your backend services here
+	respond "Caddy reverse proxy is running"
+}
+
+# Admin API (localhost only)
+:2019 {
+	bind 127.0.0.1
+}

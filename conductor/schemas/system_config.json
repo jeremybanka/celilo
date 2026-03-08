@@ -43,7 +43,91 @@
       "type": "string",
       "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}/\\d{1,2}$",
       "description": "Secure network CIDR (e.g., 10.0.30.0/24)"
+    },
+    "network.dmz.vlan": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4094,
+      "description": "VLAN tag for DMZ zone (public-facing services)"
+    },
+    "network.dmz.gateway": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$",
+      "description": "Gateway IP address for DMZ zone"
+    },
+    "network.dmz.subnet": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}/\\d{1,2}$",
+      "description": "Subnet CIDR for DMZ zone (e.g., 10.0.10.0/24)"
+    },
+    "network.app.vlan": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4094,
+      "description": "VLAN tag for app zone (internal application services)"
+    },
+    "network.app.gateway": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$",
+      "description": "Gateway IP address for app zone"
+    },
+    "network.app.subnet": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}/\\d{1,2}$",
+      "description": "Subnet CIDR for app zone (e.g., 10.0.20.0/24)"
+    },
+    "network.secure.vlan": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4094,
+      "description": "VLAN tag for secure zone (authentication, databases)"
+    },
+    "network.secure.gateway": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$",
+      "description": "Gateway IP address for secure zone"
+    },
+    "network.secure.subnet": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}/\\d{1,2}$",
+      "description": "Subnet CIDR for secure zone (e.g., 10.0.30.0/24)"
+    },
+    "vm.defaults.storage": {
+      "type": "string",
+      "default": "datacenter",
+      "description": "Default Proxmox storage backend for VM rootfs"
+    },
+    "admin.email": {
+      "type": "string",
+      "format": "email",
+      "description": "System administrator email address"
+    },
+    "primary_domain": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
+      "description": "Primary domain name for the system (e.g., example.com)"
+    },
+    "proxmox.api_url": {
+      "type": "string",
+      "pattern": "^https?://",
+      "description": "Proxmox API URL (e.g., https://proxmox.example.com:8006/api2/json)"
+    },
+    "proxmox.target_node": {
+      "type": "string",
+      "description": "Default Proxmox node for VM/LXC deployment"
+    },
+    "proxmox.lxc_template": {
+      "type": "string",
+      "description": "Default LXC template (e.g., local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst)"
+    },
+    "network.dmz.bridge": {
+      "type": "string",
+      "description": "Proxmox bridge interface for DMZ zone (e.g., vmbr0)"
+    },
+    "ssh.public_key": {
+      "type": "string",
+      "description": "SSH public key for container access"
     }
   },
-  "additionalProperties": false
+  "additionalProperties": true
 }

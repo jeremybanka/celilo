@@ -47,6 +47,13 @@ pass review without change requests.
 - Integration tests: `bun run test:integration` (from backend directory)
 - Always run both before committing (see Rule 7.4 and Rule 9.4)
 
+**Path Conventions:**
+- NEVER hardcode absolute paths to specific user directories (e.g., `/Users/operator/...`)
+- Use relative paths from working directory (e.g., `../plugins/homebridge`)
+- Use `process.cwd()` or `__dirname` for dynamic path resolution when needed
+- In documentation, use relative paths or generic placeholders (e.g., `conductor/plugins/...`)
+- This ensures portability across development environments
+
 ## Architectural Decision Process
 
 **When implementing features with under-specified design:**
@@ -154,20 +161,120 @@ Conductor's role is to **generate** complete Infrastructure-as-Code projects (Te
 - `terraform.tfvars` - Variable values (non-sensitive)
 - Secrets via `TF_VAR_*` environment variables (not in tfvars)
 
+### Phase 0 Part 4 Requirements
+
+**Plugins MUST use Phase 0 Part 4 features:**
+
+- [ ] **Auto-derived inventory** - NO manual `inventory.*` variables in manifest
+  - `inventory.hostname` → auto-derived from `hostname`
+  - `inventory.ansible_host` → auto-derived from `container_ip` or `vps_ip`
+  - `inventory.ansible_user` → auto-defaults to "root"
+  - `inventory.groups` → auto-derived from plugin ID
+  - Users only configure: `hostname`, `container_ip`/`vps_ip` (NOT inventory keys)
+
+- [ ] **IPAM auto-allocation** (container-based plugins only)
+  - NO manual `vmid` or `container_ip` variables in manifest
+  - Use `ipam.subnet` variable for subnet allocation
+  - VMID and container IP auto-allocated during `plugin generate`
+  - VPS-based plugins skip this (use manual `vps_ip`)
+
+- [ ] **Minimal configuration** - Only app-specific settings required
+  - Core infrastructure (vmid, IPs, inventory) auto-managed
+  - Users configure: app name, ports, domain, app-specific options
+  - Target: < 5 required user variables for simple plugins
+
+### Idempotency Requirements
+
+**Ansible tasks MUST be idempotent:**
+
+- [ ] **One-time setup files** - Use `creates:` parameter for initial config
+  ```yaml
+  - name: Deploy app config (initial only)
+    template:
+      src: config.json.j2
+      dest: /var/lib/app/config.json
+    args:
+      creates: /var/lib/app/config.json
+  ```
+  - User-managed config files NOT overwritten on re-run
+  - Examples: Homebridge config.json, application databases
+
+- [ ] **No placeholder overwrites** - Secrets not reset to "CONFIGURE_IN_UI"
+  - If config managed by UI/app, generate minimal initial config only
+  - Do NOT template all possible platform configurations
+  - Let users add/configure platforms via application UI
+
+- [ ] **State preservation** - User changes persist across Ansible runs
+  - System changes (packages, services) → always managed by Ansible
+  - App configuration (plugins, platforms, users) → initial setup only
+
+### Capability System Requirements
+
+**For plugins that provide or consume cross-plugin data:**
+
+- [ ] **Capability declarations** in manifest.yml
+  ```yaml
+  provides:
+    capabilities:
+      - name: dns_external
+        version: 1.0.0
+        data:
+          server:
+            ip:
+              primary: $self:vps_ip
+          zone:
+            primary_domain: $self:primary_domain
+
+  requires:
+    capabilities:
+      - name: dns_external  # Declares dependency
+  ```
+
+- [ ] **Capability data schema** - All cross-plugin data included
+  - Server endpoints (IPs, ports, hostnames)
+  - Authentication (TSIG keys, API tokens - references only)
+  - Zone information (domains, nameservers)
+  - Use `$self:` and `$system:` variable references
+
+- [ ] **Capability variable usage** - Templates use `$capability:` syntax
+  ```hcl
+  # In Caddy plugin using dns_external capability
+  acme_dns = "$capability:dns_external.server.ip.primary"
+  domain = "$capability:dns_external.zone.primary_domain"
+  ```
+
+- [ ] **Capability version compatibility** - Semantic versioning
+  - Breaking changes increment major version
+  - Backward-compatible additions increment minor version
+
 ### Definition of Done Checklist
 
 A plugin is complete when:
 
+**Phase 0 Part 4 Compliance:**
+- [ ] **Auto-derived inventory** - No manual `inventory.*` variables; uses `hostname` + `container_ip`/`vps_ip`
+- [ ] **IPAM auto-allocation** - Container plugins use `ipam.subnet` (no manual vmid/IP)
+- [ ] **Minimal configuration** - < 5 required user variables (app-specific only)
+- [ ] **Idempotency** - User-managed configs use `creates:`, not overwritten
+- [ ] **Capabilities declared** - `provides` and `requires` sections in manifest (if applicable)
+
+**Technical Requirements:**
 - [ ] **Manifest valid** - `manifest.yml` defines all variables, capabilities, resources
 - [ ] **Schemas exist** - `schema/user_config.json` and `schema/secrets.json` (if needed)
 - [ ] **Templates use tool-native syntax** - Ansible uses `{{ var }}`, not `$self:var`
 - [ ] **Inventory structure generated** - hosts.ini, host_vars, group_vars, secrets.yml
 - [ ] **Supports complex data** - Arrays and objects work in host_vars
+
+**Testing:**
 - [ ] **Test values added** - Configuration in `test-fixtures/test-values.yml`
 - [ ] **Golden files created** - Reference output in `test-fixtures/golden/<plugin-id>/`
 - [ ] **Integration tests pass** - `bun run test:integration` succeeds
+- [ ] **Unit tests pass** - `bun test` succeeds
+
+**Quality:**
 - [ ] **Matches reference implementation** - Semantic equivalence to `reference_implementation/`
 - [ ] **README documents usage** - Installation, configuration, deployment instructions
+- [ ] **No hardcoded paths** - Uses relative paths and dynamic resolution
 
 ### Common Mistakes to Avoid
 

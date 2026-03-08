@@ -15,7 +15,7 @@ import * as yaml from 'yaml';
 const TEST_DB = './test-fixtures/golden-generation.db';
 const GOLDEN_DIR = './test-fixtures/golden';
 const TEST_VALUES_PATH = './test-fixtures/test-values.yml';
-const PLUGINS_BASE_PATH = '/Users/operator/hobby/infra/conductor/plugins';
+const PLUGINS_BASE_PATH = '../plugins';
 
 interface InventoryConfig {
   hostname: string;
@@ -31,10 +31,8 @@ interface PluginConfig {
 }
 
 interface TestValues {
-  system: {
-    dns: { primary: string; fallback: string };
-    routing: { internal_gateway: string };
-  };
+  system: Record<string, unknown>;
+  system_secrets?: Record<string, unknown>;
   plugins: Record<string, PluginConfig>;
 }
 
@@ -101,11 +99,57 @@ async function setupDatabase(): Promise<void> {
 async function setupSystemConfig(system: TestValues['system']): Promise<void> {
   console.log('🌐 Setting up system config...');
 
-  execSync(`bun run src/cli/index.ts system config set dns.primary ${system.dns.primary}`);
-  execSync(`bun run src/cli/index.ts system config set dns.fallback "${system.dns.fallback}"`);
-  execSync(
-    `bun run src/cli/index.ts system config set routing.internal_gateway ${system.routing.internal_gateway}`,
-  );
+  // Recursively set all system config values
+  function setConfigRecursive(obj: Record<string, unknown>, prefix = ''): void {
+    for (const [key, value] of Object.entries(obj)) {
+      const fullKey = prefix ? `${prefix}.${key}` : key;
+
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        // Recurse into nested objects
+        setConfigRecursive(value as Record<string, unknown>, fullKey);
+      } else {
+        // Set leaf value - keep numbers as numbers, quote strings with spaces
+        const valueStr =
+          typeof value === 'string' && (value.includes(' ') || value.includes('$'))
+            ? `"${value}"`
+            : typeof value === 'number'
+              ? String(value)
+              : String(value);
+        execSync(`bun run src/cli/index.ts system config set ${fullKey} ${valueStr}`);
+      }
+    }
+  }
+
+  setConfigRecursive(system);
+}
+
+async function setupSystemSecrets(
+  systemSecrets: TestValues['system_secrets'],
+): Promise<void> {
+  if (!systemSecrets) return;
+
+  console.log('🔐 Setting up system secrets...');
+
+  // Recursively set all system secret values
+  function setSecretRecursive(obj: Record<string, unknown>, prefix = ''): void {
+    for (const [key, value] of Object.entries(obj)) {
+      const fullKey = prefix ? `${prefix}.${key}` : key;
+
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        // Recurse into nested objects
+        setSecretRecursive(value as Record<string, unknown>, fullKey);
+      } else {
+        // Set leaf value
+        const valueStr =
+          typeof value === 'string' && (value.includes(' ') || value.includes('$'))
+            ? `"${value}"`
+            : String(value);
+        execSync(`bun run src/cli/index.ts system secret set ${fullKey} ${valueStr}`);
+      }
+    }
+  }
+
+  setSecretRecursive(systemSecrets);
 }
 
 async function configurePlugin(pluginId: string, config: PluginConfig): Promise<void> {
@@ -230,6 +274,7 @@ async function main(): Promise<void> {
     await cleanState();
     await setupDatabase();
     await setupSystemConfig(testValues.system);
+    await setupSystemSecrets(testValues.system_secrets);
 
     // Process each plugin
     const pluginIds = Object.keys(testValues.plugins);

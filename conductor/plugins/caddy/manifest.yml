@@ -1,0 +1,94 @@
+id: caddy
+name: Caddy Web Server
+version: 1.0.0
+description: Caddy reverse proxy with automatic HTTPS via RFC2136 DNS-01 ACME challenges. Provides public_web capability for HTTPS ingress.
+
+requires:
+  capabilities:
+    - name: dns_external
+      version: 1.0.0
+
+provides:
+  capabilities:
+    - name: public_web
+      version: 1.0.0
+      data:
+        hostname: $self:hostname
+        zone: dmz
+        https_port: 443
+        http_port: 80
+        acme:
+          provider: rfc2136
+          dns_server: $capability:dns_external.server.ip.primary
+          tsig_key: $capability:dns_external.tsig.key_name
+          tsig_algorithm: $capability:dns_external.tsig.algorithm
+
+resources:
+  vm:
+    cpu: 2
+    memory: 2048
+    disk: 20
+    storage: local-lvm
+    zone: dmz
+
+  terraform:
+    - main.tf.tpl
+    - variables.tf.tpl
+    - outputs.tf.tpl
+
+  ansible:
+    - playbook.yml.tpl
+
+build:
+  script: build/playbook.yml
+  artifacts:
+    - ~/caddy-build/caddy-linux-amd64
+
+variables:
+  declares:
+    - name: hostname
+      type: string
+      required: true
+      description: Container hostname (canonical hostname for public_web)
+      source: user
+
+    - name: primary_domain
+      type: string
+      required: true
+      description: Primary domain for HTTPS certificates
+      source: system
+
+    - name: email
+      type: string
+      required: true
+      description: Email for Let's Encrypt notifications
+      source: system
+
+  uses:
+    - name: dns_server_ip
+      source: capability
+      from: dns_external.server.ip.primary
+
+    - name: tsig_key_name
+      source: capability
+      from: dns_external.tsig.key_name
+
+    - name: tsig_algorithm
+      source: capability
+      from: dns_external.tsig.algorithm
+
+secrets:
+  declares:
+    - name: tsig_secret
+      type: string
+      required: true
+      description: TSIG secret for RFC2136 DNS updates (base64-encoded)
+      sensitive: true
+
+ansible:
+  collections:
+    - name: community.general
+      version: ">=8.0.0"
+      modules_used:
+        - systemd
+      reason: "Required for systemd service management"

@@ -90,10 +90,33 @@ export async function handleSystemConfigSet(args: string[]): Promise<CommandResu
 			};
 		}
 
-		// Validate value against property schema
+		// Parse value to correct type based on schema
 		const propertySchema = properties[key] as Record<string, unknown>;
+		const schemaType = propertySchema.type as string | undefined;
+
+		let parsedValue: string | number | boolean = value;
+		if (schemaType === 'integer' || schemaType === 'number') {
+			parsedValue = Number(value);
+			if (Number.isNaN(parsedValue)) {
+				return {
+					success: false,
+					error: `Value must be a ${schemaType}: ${value}`,
+				};
+			}
+		} else if (schemaType === 'boolean') {
+			if (value === 'true') parsedValue = true;
+			else if (value === 'false') parsedValue = false;
+			else {
+				return {
+					success: false,
+					error: `Value must be boolean (true/false): ${value}`,
+				};
+			}
+		}
+
+		// Validate parsed value against property schema
 		const validate = ajv.compile(propertySchema);
-		const valid = validate(value);
+		const valid = validate(parsedValue);
 
 		if (!valid && validate.errors) {
 			const errors = validate.errors.map((err) => {
@@ -105,6 +128,10 @@ export async function handleSystemConfigSet(args: string[]): Promise<CommandResu
 				error: `Validation error for '${key}':\n  ${errors.join('\n  ')}`,
 			};
 		}
+
+		// Store as string in database (for consistency)
+		// Note: All system config values are stored as strings
+		// Consumers must parse them based on their expected type
 	} catch (err) {
 		// Schema loading error
 		return {

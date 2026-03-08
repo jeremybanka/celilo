@@ -41,22 +41,17 @@ HomeKit bridge for smart home devices, providing iOS/macOS Home app integration 
 | `bridge_port` | No | 51826 | Homebridge bridge port |
 | `bridge_pin` | Yes | - | HomeKit PIN code (XXX-XX-XXX) |
 
-### Secrets
+### Platform Configuration
 
-Device platform credentials (all optional, configure via Homebridge UI after deployment):
+**All platform credentials are configured via the Homebridge web UI after deployment.**
 
-- `vesync_username` - VeSync account email
-- `vesync_password` - VeSync account password
-- `leviton_email` - Leviton account email
-- `leviton_password` - Leviton account password
-- `lutron_bridge_id` - Lutron Caseta bridge ID
-- `lutron_ca_cert` - Lutron CA certificate (PEM format)
-- `lutron_client_cert` - Lutron client certificate (PEM format)
-- `lutron_client_key` - Lutron client private key (PEM format)
-- `lutron_bridge_username` - Lutron bridge MAC address
-- `lutron_bridge_port` - Lutron bridge port
-- `tuya_access_id` - Tuya Cloud API access ID
-- `tuya_access_key` - Tuya Cloud API access key
+Conductor deploys a minimal Homebridge configuration with only the Config UI platform enabled. Users add and configure device platforms (VeSync, Leviton, Lutron, TP-Link, Tuya) through the web interface.
+
+**Why UI-based configuration?**
+- **Idempotency**: Ansible only creates the initial config file, never overwrites user changes
+- **Flexibility**: Users can add, remove, or reconfigure platforms without redeploying
+- **Security**: Credentials stored locally by Homebridge, not in Conductor's database
+- **Simplicity**: No need to define 10+ secrets in Conductor for platforms you may not use
 
 ## Usage
 
@@ -80,20 +75,6 @@ conductor plugin config set homebridge vlan 192
 conductor plugin config set homebridge bridge_name "Home Bridge"
 conductor plugin config set homebridge bridge_username "0E:21:4A:BC:DE:F0"
 conductor plugin config set homebridge bridge_pin "031-45-154"
-```
-
-### Set Secrets (Optional)
-
-```bash
-# VeSync
-conductor secret set homebridge vesync_username "user@example.com"
-conductor secret set homebridge vesync_password "password123"
-
-# Leviton
-conductor secret set homebridge leviton_email "user@example.com"
-conductor secret set homebridge leviton_password "password123"
-
-# Additional platform secrets as needed...
 ```
 
 ### Generate Templates
@@ -131,7 +112,21 @@ Default credentials:
 - Username: `admin`
 - Password: `admin`
 
-Configure additional platform credentials through the web UI if not set via secrets.
+### Adding Device Platforms
+
+1. Log into the Homebridge UI
+2. Navigate to **Plugins** tab
+3. Search for and install platform plugins (already pre-installed by Ansible):
+   - `homebridge-tsvesync` - VeSync devices
+   - `homebridge-myleviton` - Leviton Decora Smart switches
+   - `homebridge-lutron-caseta-leap` - Lutron Caseta lighting
+   - `homebridge-tplink-smarthome` - TP-Link devices
+   - `homebridge-tuya-platform` - Tuya/SmartLife devices
+4. Navigate to **Plugins** → **Settings** for each platform
+5. Enter your credentials and configure platform options
+6. Save and restart Homebridge
+
+**Important**: Platform configurations are stored in `/var/lib/homebridge/config.json` on the container. Ansible will not overwrite this file on subsequent runs, preserving your configuration.
 
 ## Network Configuration
 

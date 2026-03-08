@@ -113,13 +113,15 @@
     group: homebridge
     mode: '0755'
 
-- name: Deploy homebridge configuration
+- name: Deploy homebridge configuration (initial only)
   ansible.builtin.template:
     src: config.json.j2
     dest: /var/lib/homebridge/config.json
     owner: homebridge
     group: homebridge
     mode: '0600'
+  args:
+    creates: /var/lib/homebridge/config.json
   notify: Restart homebridge
 
 - name: Install homebridge as systemd service

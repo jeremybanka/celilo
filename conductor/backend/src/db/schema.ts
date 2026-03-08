@@ -105,6 +105,22 @@ export const systemConfig = sqliteTable('system_config', {
 });
 
 /**
+ * System secrets table - stores encrypted system-level secrets
+ * Values are encrypted with AES-256-GCM using master key
+ * Examples: Proxmox root password, API tokens, SSH keys
+ */
+export const systemSecrets = sqliteTable('system_secrets', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  key: text('key').notNull().unique(),
+  encryptedValue: text('encrypted_value').notNull(),
+  iv: text('iv').notNull(),
+  authTag: text('auth_tag').notNull(),
+  description: text('description'),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+});
+
+/**
  * Plugin integrity table - stores checksums and signature for package verification
  * Used for runtime auditing to detect tampering, missing files, or extra files
  */
@@ -121,6 +137,56 @@ export const pluginIntegrity = sqliteTable('plugin_integrity', {
 });
 
 /**
+ * IPAM (IP Address Management) allocations table
+ * Tracks VMID and IP address assignments per plugin
+ * Prevents conflicts and enables automatic allocation from zone subnets
+ */
+export const ipAllocations = sqliteTable('ip_allocations', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  pluginId: text('plugin_id')
+    .notNull()
+    .references(() => plugins.id, { onDelete: 'cascade' }),
+  vmid: integer('vmid').notNull().unique(),
+  containerIp: text('container_ip').notNull().unique(), // CIDR format (e.g., "10.0.10.10/24")
+  zone: text('zone').$type<'dmz' | 'app' | 'secure'>().notNull(),
+  allocatedAt: integer('allocated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+});
+
+/**
+ * IP reservations table
+ * Allows users to reserve IPs for infrastructure or external services
+ * IPAM allocator skips reserved IPs
+ */
+export const ipReservations = sqliteTable('ip_reservations', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  ipStart: text('ip_start').notNull(), // Single IP or range start
+  ipEnd: text('ip_end'), // NULL for single IP, end IP for range
+  zone: text('zone').$type<'dmz' | 'app' | 'secure'>().notNull(),
+  reason: text('reason').notNull(),
+  reservedAt: integer('reserved_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+});
+
+/**
+ * Plugin builds table
+ * Tracks build metadata for plugins with custom compilation requirements
+ * Example: Caddy with RFC2136 DNS provider, custom Go binaries
+ */
+export type BuildStatus = 'success' | 'failed' | 'in_progress';
+
+export const pluginBuilds = sqliteTable('plugin_builds', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  pluginId: text('plugin_id')
+    .notNull()
+    .references(() => plugins.id, { onDelete: 'cascade' }),
+  version: text('version').notNull(),
+  builtAt: integer('built_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  artifacts: text('artifacts', { mode: 'json' }).$type<string[]>().notNull(), // Array of artifact paths
+  environment: text('environment').$type<'nix' | 'system'>(),
+  status: text('status').$type<BuildStatus>().notNull(),
+  buildLog: text('build_log'), // Build output for debugging
+});
+
+/**
  * Type exports for use in application code
  */
 export type Plugin = typeof plugins.$inferSelect;
@@ -133,5 +199,13 @@ export type Secret = typeof secrets.$inferSelect;
 export type NewSecret = typeof secrets.$inferInsert;
 export type SystemConfig = typeof systemConfig.$inferSelect;
 export type NewSystemConfig = typeof systemConfig.$inferInsert;
+export type SystemSecret = typeof systemSecrets.$inferSelect;
+export type NewSystemSecret = typeof systemSecrets.$inferInsert;
 export type PluginIntegrity = typeof pluginIntegrity.$inferSelect;
 export type NewPluginIntegrity = typeof pluginIntegrity.$inferInsert;
+export type IpAllocation = typeof ipAllocations.$inferSelect;
+export type NewIpAllocation = typeof ipAllocations.$inferInsert;
+export type IpReservation = typeof ipReservations.$inferSelect;
+export type NewIpReservation = typeof ipReservations.$inferInsert;
+export type PluginBuild = typeof pluginBuilds.$inferSelect;
+export type NewPluginBuild = typeof pluginBuilds.$inferInsert;

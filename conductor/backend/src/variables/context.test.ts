@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createDbClient } from '../db/client';
-import { capabilities, pluginConfigs, secrets } from '../db/schema';
+import { capabilities, pluginConfigs, plugins, secrets } from '../db/schema';
 import { buildContextFromData, buildResolutionContext } from './context';
 
 const TEST_DB_PATH = './test-context.db';
@@ -113,10 +113,12 @@ describe('Variable Context', () => {
       const context = await buildResolutionContext('homebridge', db);
 
       expect(context.pluginId).toBe('homebridge');
-      expect(context.selfConfig).toEqual({
-        container_ip: '192.168.0.50',
-        hostname: 'homebridge',
-      });
+      expect(context.selfConfig.container_ip).toBe('192.168.0.50');
+      expect(context.selfConfig.hostname).toBe('homebridge');
+      // Auto-derived variables
+      expect(context.selfConfig['inventory.ansible_host']).toBe('192.168.0.50');
+      expect(context.selfConfig['inventory.ansible_user']).toBe('root');
+      expect(context.selfConfig['inventory.groups']).toBe('homebridge');
     });
 
     test('should build context with secrets', async () => {
@@ -231,10 +233,122 @@ describe('Variable Context', () => {
       const context = await buildResolutionContext('empty-plugin', db);
 
       expect(context.pluginId).toBe('empty-plugin');
-      expect(context.selfConfig).toEqual({});
+      // Should have auto-derived inventory variables
+      expect(context.selfConfig['inventory.ansible_user']).toBe('root');
+      expect(context.selfConfig['inventory.groups']).toBe('empty-plugin');
+      // Should not have ansible_host (no container_ip)
+      expect(context.selfConfig['inventory.ansible_host']).toBeUndefined();
       expect(context.secrets).toEqual({});
       expect(context.capabilities).toEqual({});
       expect(context.systemConfig).toBeDefined();
+    });
+
+    test('should include VM resources from manifest', async () => {
+      // Create plugin with VM resources
+      db.insert(plugins)
+        .values({
+          id: 'grafana',
+          name: 'Grafana',
+          version: '1.0.0',
+          sourcePath: '/test/grafana',
+          manifestData: {
+            id: 'grafana',
+            name: 'Grafana',
+            version: '1.0.0',
+            resources: {
+              vm: {
+                cpu: 2,
+                memory: 2048,
+                disk: 20,
+                storage: 'local-lvm',
+                zone: 'app',
+              },
+            },
+          },
+        })
+        .run();
+
+      const context = await buildResolutionContext('grafana', db);
+
+      expect(context.selfConfig['resources.vm.cpu']).toBe('2');
+      expect(context.selfConfig['resources.vm.memory']).toBe('2048');
+      expect(context.selfConfig['resources.vm.disk']).toBe('20');
+      expect(context.selfConfig['resources.vm.storage']).toBe('local-lvm');
+      expect(context.selfConfig['resources.vm.zone']).toBe('app');
+    });
+
+    test('should handle plugin without VM resources', async () => {
+      // Create plugin without VM resources
+      db.insert(plugins)
+        .values({
+          id: 'simple',
+          name: 'Simple Plugin',
+          version: '1.0.0',
+          sourcePath: '/test/simple',
+          manifestData: {
+            id: 'simple',
+            name: 'Simple Plugin',
+            version: '1.0.0',
+          },
+        })
+        .run();
+
+      const context = await buildResolutionContext('simple', db);
+
+      // Should not have resources.vm keys
+      expect(context.selfConfig['resources.vm.cpu']).toBeUndefined();
+      expect(context.selfConfig['resources.vm.memory']).toBeUndefined();
+    });
+
+    test('should auto-derive inventory variables from container_ip', async () => {
+      db.$client.run(
+        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', '{}')`,
+      );
+
+      db.insert(pluginConfigs)
+        .values({ pluginId: 'test-plugin', key: 'container_ip', value: '10.0.10.10/24' })
+        .run();
+
+      const context = await buildResolutionContext('test-plugin', db);
+
+      // Should strip CIDR from container_ip
+      expect(context.selfConfig['inventory.ansible_host']).toBe('10.0.10.10');
+      expect(context.selfConfig['inventory.ansible_user']).toBe('root');
+      expect(context.selfConfig['inventory.groups']).toBe('test-plugin');
+    });
+
+    test('should allow overriding ansible_user', async () => {
+      db.$client.run(
+        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('custom', 'Custom', '1.0.0', '/path', '{}')`,
+      );
+
+      db.insert(pluginConfigs)
+        .values([
+          { pluginId: 'custom', key: 'container_ip', value: '10.0.20.10' },
+          { pluginId: 'custom', key: 'inventory.ansible_user', value: 'admin' },
+        ])
+        .run();
+
+      const context = await buildResolutionContext('custom', db);
+
+      // Explicit config should override default
+      expect(context.selfConfig['inventory.ansible_user']).toBe('admin');
+      expect(context.selfConfig['inventory.ansible_host']).toBe('10.0.20.10');
+    });
+
+    test('should handle container_ip without CIDR', async () => {
+      db.$client.run(
+        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('no-cidr', 'No CIDR', '1.0.0', '/path', '{}')`,
+      );
+
+      db.insert(pluginConfigs)
+        .values({ pluginId: 'no-cidr', key: 'container_ip', value: '192.168.1.100' })
+        .run();
+
+      const context = await buildResolutionContext('no-cidr', db);
+
+      // Should work without CIDR notation
+      expect(context.selfConfig['inventory.ansible_host']).toBe('192.168.1.100');
     });
   });
 
@@ -247,7 +361,10 @@ describe('Variable Context', () => {
       });
 
       expect(context.pluginId).toBe('test-plugin');
-      expect(context.selfConfig).toEqual({ ip: '192.168.0.50' });
+      expect(context.selfConfig.ip).toBe('192.168.0.50');
+      // Auto-derived variables
+      expect(context.selfConfig['inventory.ansible_user']).toBe('root');
+      expect(context.selfConfig['inventory.groups']).toBe('test-plugin');
       expect(context.secrets).toEqual({ key: 'secret' });
       expect(context.capabilities).toEqual({ dns: { server: 'ns1' } });
     });
@@ -270,9 +387,21 @@ describe('Variable Context', () => {
     test('should return empty maps when no data provided', () => {
       const context = buildContextFromData('test-plugin');
 
-      expect(context.selfConfig).toEqual({});
+      // Should still have auto-derived inventory variables
+      expect(context.selfConfig['inventory.ansible_user']).toBe('root');
+      expect(context.selfConfig['inventory.groups']).toBe('test-plugin');
       expect(context.secrets).toEqual({});
       expect(context.capabilities).toEqual({});
+    });
+
+    test('should auto-derive inventory variables in buildContextFromData', () => {
+      const context = buildContextFromData('my-plugin', {
+        selfConfig: { container_ip: '10.0.30.15/24', hostname: 'my-host' },
+      });
+
+      expect(context.selfConfig['inventory.ansible_host']).toBe('10.0.30.15');
+      expect(context.selfConfig['inventory.ansible_user']).toBe('root');
+      expect(context.selfConfig['inventory.groups']).toBe('my-plugin');
     });
   });
 });

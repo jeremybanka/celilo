@@ -8,6 +8,14 @@ const createContext = (overrides?: Partial<ResolutionContext>): ResolutionContex
     container_ip: '192.168.0.50',
     hostname: 'homebridge',
     cores: '2',
+    'resources.vm.cpu': '2',
+    'resources.vm.memory': '2048',
+    'resources.vm.disk': '20',
+    'resources.vm.zone': 'app',
+    // Auto-derived inventory variables
+    'inventory.ansible_host': '192.168.0.50',
+    'inventory.ansible_user': 'root',
+    'inventory.groups': 'homebridge',
   },
   systemConfig: {
     'management.ip': '192.168.0.10',
@@ -261,6 +269,30 @@ api_key: $secret:api_key
     }
   });
 
+  test('should resolve VM resource variables from manifest', () => {
+    const template = `
+resource "proxmox_lxc" "grafana" {
+  cores  = $self:resources.vm.cpu
+  memory = $self:resources.vm.memory
+  rootfs {
+    size    = "$self:resources.vm.disk"
+    storage = "$self:resources.vm.zone"
+  }
+}
+`;
+    const context = createContext();
+
+    const result = resolveTemplate(template, context);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.content).toContain('cores  = 2');
+      expect(result.content).toContain('memory = 2048');
+      expect(result.content).toContain('size    = "20"');
+      expect(result.content).toContain('storage = "app"');
+    }
+  });
+
   test('should resolve template with variables in complex structure', () => {
     const template = `
 resource "proxmox_lxc" "container" {
@@ -337,6 +369,65 @@ ip3: $self:container_ip
       expect(result.content).toContain('ip2: 192.168.0.50');
       expect(result.content).toContain('ip3: 192.168.0.50');
       expect(result.content).not.toContain('$self:container_ip');
+    }
+  });
+
+  test('should resolve auto-derived inventory variables', () => {
+    const template = `
+[all]
+$self:hostname ansible_host=$self:inventory.ansible_host ansible_user=$self:inventory.ansible_user
+
+[homebridge]
+$self:hostname
+`;
+    const context = createContext();
+
+    const result = resolveTemplate(template, context);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.content).toContain('homebridge ansible_host=192.168.0.50 ansible_user=root');
+      expect(result.content).toContain('[homebridge]');
+    }
+  });
+
+  test('should use stripped IP in ansible_host', () => {
+    const template = `ansible_host: $self:inventory.ansible_host`;
+    const context = createContext({
+      selfConfig: {
+        container_ip: '10.0.10.10/24',
+        'inventory.ansible_host': '10.0.10.10', // Auto-derived (CIDR stripped)
+        'inventory.ansible_user': 'root',
+        'inventory.groups': 'test',
+      },
+    });
+
+    const result = resolveTemplate(template, context);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.content).toContain('ansible_host: 10.0.10.10');
+      expect(result.content).not.toContain('/24');
+    }
+  });
+
+  test('should resolve inventory.groups from plugin ID', () => {
+    const template = `
+---
+all:
+  children:
+    $self:inventory.groups:
+      hosts:
+        $self:hostname:
+`;
+    const context = createContext();
+
+    const result = resolveTemplate(template, context);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.content).toContain('homebridge:');
+      expect(result.content).toContain('hosts:');
     }
   });
 });
