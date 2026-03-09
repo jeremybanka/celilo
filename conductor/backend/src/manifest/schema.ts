@@ -136,7 +136,7 @@ export const PluginManifestSchema = z.object({
   id: z
     .string()
     .min(1)
-    .regex(/^[a-z0-9-]+$/, 'Plugin ID must be lowercase letters, numbers, and hyphens only'),
+    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'Plugin ID must use kebab-case (lowercase letters, numbers, hyphens between segments)'),
   name: z.string().min(1),
   version: z.string().regex(/^\d+\.\d+\.\d+$/, 'Version must be semantic version (e.g., 1.0.0)'),
   description: z.string().optional(),

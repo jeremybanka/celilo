@@ -31,6 +31,7 @@ variables:
       required: true
       description: Container hostname
       source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
 
     - name: container_ip
       type: string

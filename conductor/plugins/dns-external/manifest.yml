@@ -33,6 +33,7 @@ variables:
       required: true
       description: Short hostname for the VPS (e.g., dns-ext)
       source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
 
     - name: vps_ip
       type: string

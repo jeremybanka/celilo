@@ -57,6 +57,7 @@ variables:
       required: true
       description: Container hostname (canonical hostname for public_web)
       source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
 
     - name: primary_domain
       type: string
