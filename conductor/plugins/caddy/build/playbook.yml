@@ -6,15 +6,10 @@
 
   vars:
     go_install_dir: "{{ lookup('env', 'HOME') }}/.local/go"
-    caddy_build_dir: "{{ lookup('env', 'HOME') }}/caddy-build"
+    caddy_build_dir: "{{ playbook_dir }}"
     xcaddy_path: "{{ lookup('env', 'HOME') }}/go/bin/xcaddy"
 
   tasks:
-    - name: Ensure build directory exists
-      ansible.builtin.file:
-        path: "{{ caddy_build_dir }}"
-        state: directory
-        mode: "0755"
 
     - name: Check if xcaddy is installed
       ansible.builtin.stat:

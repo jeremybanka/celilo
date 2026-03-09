@@ -185,7 +185,34 @@ export const PluginManifestSchema = z.object({
   build: z
     .object({
       script: z.string().min(1),
-      artifacts: z.array(z.string()).default([]),
+      artifacts: z
+        .array(
+          z
+            .string()
+            .min(1)
+            .refine(
+              (path) => {
+                // Reject absolute paths
+                if (path.startsWith('/')) return false;
+                // Reject tilde expansion
+                if (path.startsWith('~')) return false;
+                // Reject path traversal attempts
+                if (path.includes('..')) return false;
+                // Reject leading ./
+                if (path.startsWith('./')) return false;
+                // Reject backslashes (Windows-style paths)
+                if (path.includes('\\')) return false;
+                // Reject null bytes
+                if (path.includes('\0')) return false;
+                return true;
+              },
+              {
+                message:
+                  'Build artifact paths must be relative to plugin directory. No absolute paths, tilde expansion, path traversal (..), backslashes, or null bytes allowed.',
+              },
+            ),
+        )
+        .default([]),
     })
     .optional(),
 

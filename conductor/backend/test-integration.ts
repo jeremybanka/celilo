@@ -489,6 +489,173 @@ async function runIntegrationTests(): Promise<void> {
       log('Removed test .netapp package', YELLOW);
     }
 
+    logSection('Test 3.8: Build Artifacts Packaging and Integrity');
+
+    // Test plugin with build artifacts
+    const ARTIFACT_PLUGIN_PATH = join(__dirname, 'test-fixtures/plugins/artifact-test');
+    const ARTIFACT_PACKAGE = '/tmp/conductor/artifact-test.netapp';
+    const ARTIFACT_BUILD_DIR = join(ARTIFACT_PLUGIN_PATH, 'build');
+
+    // Generate test artifacts (simulating build process)
+    log('Generating test artifacts...', BLUE);
+    if (!existsSync(ARTIFACT_BUILD_DIR)) {
+      execSync(`mkdir -p ${ARTIFACT_BUILD_DIR}`);
+    }
+    execSync(`echo "test binary content v1.0.0" > ${ARTIFACT_BUILD_DIR}/test-binary`);
+    execSync(
+      `echo '{"version": "1.0.0", "config": "test"}' > ${ARTIFACT_BUILD_DIR}/test-config.json`,
+    );
+
+    // Clean up any existing package
+    if (existsSync(ARTIFACT_PACKAGE)) {
+      rmSync(ARTIFACT_PACKAGE);
+    }
+
+    // Build .netapp package (includes build artifacts)
+    const artifactBuildOutput = runCommand(
+      `${CLI} plugin build ${ARTIFACT_PLUGIN_PATH} --output ${ARTIFACT_PACKAGE}`,
+    );
+    assertContains(
+      artifactBuildOutput,
+      'artifact-test.netapp',
+      'Build output shows artifact package path',
+    );
+    assertFileExists(ARTIFACT_PACKAGE, 'Built artifact package exists');
+
+    // Verify artifacts are included in tarball
+    log('Verifying artifacts in tarball...', BLUE);
+    const tarContents = execSync(`tar -tzf ${ARTIFACT_PACKAGE}`, { encoding: 'utf-8' });
+    if (!tarContents.includes('build/test-binary')) {
+      log('✗ FAIL: Artifact build/test-binary not found in tarball', RED);
+      testsFailed++;
+      testsRun++;
+    } else {
+      log('✓ PASS: Artifact build/test-binary included in tarball', GREEN);
+      testsPassed++;
+      testsRun++;
+    }
+    if (!tarContents.includes('build/test-config.json')) {
+      log('✗ FAIL: Artifact build/test-config.json not found in tarball', RED);
+      testsFailed++;
+      testsRun++;
+    } else {
+      log('✓ PASS: Artifact build/test-config.json included in tarball', GREEN);
+      testsPassed++;
+      testsRun++;
+    }
+
+    // Verify artifacts are checksummed
+    log('Verifying artifact checksums...', BLUE);
+    const checksumsJson = execSync(`tar -xzOf ${ARTIFACT_PACKAGE} checksums.json`, {
+      encoding: 'utf-8',
+    });
+    const checksums = JSON.parse(checksumsJson);
+    if (!checksums.files['build/test-binary']) {
+      log('✗ FAIL: Artifact build/test-binary has no checksum', RED);
+      testsFailed++;
+      testsRun++;
+    } else {
+      log(
+        `✓ PASS: Artifact build/test-binary checksummed (${checksums.files['build/test-binary']})`,
+        GREEN,
+      );
+      testsPassed++;
+      testsRun++;
+    }
+    if (!checksums.files['build/test-config.json']) {
+      log('✗ FAIL: Artifact build/test-config.json has no checksum', RED);
+      testsFailed++;
+      testsRun++;
+    } else {
+      log(
+        `✓ PASS: Artifact build/test-config.json checksummed (${checksums.files['build/test-config.json']})`,
+        GREEN,
+      );
+      testsPassed++;
+      testsRun++;
+    }
+
+    // Import package
+    const artifactImportOutput = runCommand(`${CLI} plugin import ${ARTIFACT_PACKAGE}`);
+    assertContains(
+      artifactImportOutput,
+      'artifact-test',
+      'Import from artifact package shows plugin name',
+    );
+
+    // Verify artifacts were extracted
+    const artifactPluginPath = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='artifact-test';"`,
+      { encoding: 'utf-8' },
+    ).trim();
+    assertFileExists(
+      `${artifactPluginPath}/build/test-binary`,
+      'Artifact build/test-binary extracted',
+    );
+    assertFileExists(
+      `${artifactPluginPath}/build/test-config.json`,
+      'Artifact build/test-config.json extracted',
+    );
+
+    // Audit should pass on clean plugin with artifacts
+    const artifactAuditClean = runCommand(`${CLI} plugin audit artifact-test`);
+    assertContains(
+      artifactAuditClean,
+      'passed integrity check',
+      'Audit passes on clean plugin with artifacts',
+    );
+    assertContains(artifactAuditClean, 'No violations found', 'Audit shows no violations');
+
+    // Tamper with artifact
+    log('Tampering with artifact...', BLUE);
+    execSync(`echo "TAMPERED" >> ${artifactPluginPath}/build/test-binary`);
+
+    // Audit should detect tampered artifact
+    const artifactAuditTampered = runCommand(`${CLI} plugin audit artifact-test`, false);
+    assertContains(
+      artifactAuditTampered,
+      'failed integrity check',
+      'Audit fails on tampered artifact',
+    );
+    assertContains(artifactAuditTampered, '[MODIFIED]', 'Audit shows MODIFIED violation');
+    assertContains(
+      artifactAuditTampered,
+      'build/test-binary',
+      'Audit identifies tampered artifact',
+    );
+
+    // Delete artifact
+    log('Removing artifact...', BLUE);
+    runCommand(`${CLI} plugin remove artifact-test`);
+    runCommand(`${CLI} plugin import ${ARTIFACT_PACKAGE}`);
+    const artifactPluginPath2 = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='artifact-test';"`,
+      { encoding: 'utf-8' },
+    ).trim();
+    execSync(`rm ${artifactPluginPath2}/build/test-binary`);
+
+    // Audit should detect missing artifact
+    const artifactAuditMissing = runCommand(`${CLI} plugin audit artifact-test`, false);
+    assertContains(
+      artifactAuditMissing,
+      'failed integrity check',
+      'Audit fails on missing artifact',
+    );
+    assertContains(artifactAuditMissing, '[MISSING]', 'Audit shows MISSING violation');
+    assertContains(
+      artifactAuditMissing,
+      'build/test-binary',
+      'Audit identifies missing artifact',
+    );
+
+    // Cleanup artifact test
+    runCommand(`${CLI} plugin remove artifact-test`);
+    execSync(`rm -f ${ARTIFACT_BUILD_DIR}/test-binary ${ARTIFACT_BUILD_DIR}/test-config.json`);
+    if (existsSync(ARTIFACT_PACKAGE)) {
+      rmSync(ARTIFACT_PACKAGE);
+      log('Removed artifact test package', YELLOW);
+    }
+
     logSection('Test 2: Homebridge Plugin - Generate');
 
     const generateOutput = runCommand(`${CLI} plugin generate homebridge`);
@@ -906,7 +1073,11 @@ async function runIntegrationTests(): Promise<void> {
       // Note: Build system test requires pre-built artifact or actual build execution
       // Actual build requires Nix environment + Go toolchain (~2-3 minutes)
       // For now, we verify the build metadata structure exists
-      const expectedArtifact = process.env.HOME + '/caddy-build/caddy-linux-amd64';
+      const caddyPluginPath = execSync(
+        `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='caddy';"`,
+        { encoding: 'utf-8' },
+      ).trim();
+      const expectedArtifact = `${caddyPluginPath}/build/caddy-linux-amd64`;
 
       if (existsSync(expectedArtifact)) {
         log(`✓ INFO: Build artifact found at ${expectedArtifact}`, GREEN);

@@ -1,0 +1,15 @@
+{
+  "version": "1.0",
+  "generated": "2026-03-07T05:20:37.460Z",
+  "files": {
+    "terraform/main.tf.tpl": "ed675668b3ae6e7c",
+    "terraform/variables.tf.tpl": "08df4feeb82fc3e3",
+    "terraform/outputs.tf.tpl": "8c0794c3f47e1f31",
+    "README.md": "39aef5327d567d6a",
+    "ansible/roles/homebridge/tasks/main.yml.tpl": "a1a98cf42c837c74",
+    "ansible/roles/homebridge/templates/config.json.j2": "02633dd0a2ad6d35",
+    "ansible/roles/homebridge/handlers/main.yml.tpl": "72e49dd8587b97f5",
+    "ansible/playbook.yml.tpl": "1e5cc8ec4bca1109",
+    "manifest.yml": "7f3b2650590dc1c9"
+  }
+}

@@ -264,26 +264,29 @@ describe('Plugin Build Service', () => {
       expect(result).toBe(false);
     });
 
-    test('should expand tilde in artifact paths', async () => {
-      // Create artifact in home directory
-      const home = process.env.HOME || process.env.USERPROFILE;
-      if (!home) {
-        throw new Error('HOME not set');
-      }
+    test('should handle multiple artifacts', async () => {
+      await mkdir(TEST_PLUGIN_DIR, { recursive: true });
+      const artifact1 = `${TEST_PLUGIN_DIR}/artifact1.txt`;
+      const artifact2 = `${TEST_PLUGIN_DIR}/artifact2.txt`;
+      await writeFile(artifact1, 'test1');
+      await writeFile(artifact2, 'test2');
 
-      const artifactPath = `${home}/test-artifact-${Date.now()}.txt`;
-      await writeFile(artifactPath, 'test');
+      const result = verifyArtifactsExist([artifact1, artifact2]);
 
-      try {
-        const result = verifyArtifactsExist([
-          artifactPath.replace(home, '~'),
-        ]);
+      expect(result).toBe(true);
+    });
 
-        expect(result).toBe(true);
-      } finally {
-        // Clean up
-        await rm(artifactPath);
-      }
+    test('should return false if any artifact in list is missing', async () => {
+      await mkdir(TEST_PLUGIN_DIR, { recursive: true });
+      const artifact1 = `${TEST_PLUGIN_DIR}/exists.txt`;
+      await writeFile(artifact1, 'test');
+
+      const result = verifyArtifactsExist([
+        artifact1,
+        '/nonexistent/missing.txt',
+      ]);
+
+      expect(result).toBe(false);
     });
   });
 });

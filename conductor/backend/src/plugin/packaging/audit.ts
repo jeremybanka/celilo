@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { pluginIntegrity, plugins } from '../../db/schema';
 import { computeFileChecksum } from './checksum';
@@ -56,7 +57,7 @@ export async function auditPlugin(
     const plugin = db
       .select()
       .from(plugins)
-      .where(plugins.id === pluginId)
+      .where(eq(plugins.id, pluginId))
       .get();
 
     if (!plugin) {
@@ -72,7 +73,7 @@ export async function auditPlugin(
     const integrity = db
       .select()
       .from(pluginIntegrity)
-      .where(pluginIntegrity.pluginId === pluginId)
+      .where(eq(pluginIntegrity.pluginId, pluginId))
       .get();
 
     if (!integrity) {

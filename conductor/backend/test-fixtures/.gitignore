@@ -6,3 +6,9 @@ golden-generation.db*
 
 # Temporary test output (ephemeral)
 /tmp/
+
+# Generated build artifacts (created by integration tests)
+# Keep build.sh scripts, but ignore generated artifacts
+# Note: These specific paths override the root !**/*.json rule
+/plugins/artifact-test/build/test-binary
+/plugins/artifact-test/build/test-config.json

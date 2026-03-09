@@ -9,6 +9,7 @@
 
 import { exec } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client';
@@ -102,46 +103,31 @@ async function executeBuildPlaybook(
 }
 
 /**
- * Expand tilde in artifact path
- * Policy function - string manipulation
- *
- * @param artifactPath - Path with possible tilde
- * @returns Expanded path
- */
-function expandTilde(artifactPath: string): string {
-  if (artifactPath.startsWith('~/')) {
-    const home = process.env.HOME || process.env.USERPROFILE;
-    if (!home) {
-      throw new Error('Cannot expand ~: HOME environment variable not set');
-    }
-    return artifactPath.replace('~', home);
-  }
-  return artifactPath;
-}
-
-/**
  * Verify build artifacts exist
  * Policy function - validates file existence
  *
- * @param artifacts - List of artifact paths from manifest
+ * @param artifacts - List of artifact paths from manifest (relative to plugin directory)
+ * @param pluginPath - Plugin directory path
  * @returns Array of [artifactPath, exists, size]
  */
 function verifyBuildArtifacts(
   artifacts: BuildArtifact[],
+  pluginPath: string,
 ): Array<{ path: string; exists: boolean; size?: number }> {
   const results: Array<{ path: string; exists: boolean; size?: number }> = [];
 
   for (const artifactPath of artifacts) {
-    const expandedPath = expandTilde(artifactPath);
-    const exists = existsSync(expandedPath);
+    // Resolve relative to plugin directory
+    const fullPath = join(pluginPath, artifactPath);
+    const exists = existsSync(fullPath);
     let size: number | undefined;
 
     if (exists) {
-      const stats = statSync(expandedPath);
+      const stats = statSync(fullPath);
       size = stats.size;
     }
 
-    results.push({ path: expandedPath, exists, size });
+    results.push({ path: fullPath, exists, size });
   }
 
   return results;
@@ -243,7 +229,7 @@ export async function buildPluginFromSource(
     // Verify artifacts
     if (artifacts && artifacts.length > 0) {
       console.log('Verifying build artifacts...');
-      const verification = verifyBuildArtifacts(artifacts);
+      const verification = verifyBuildArtifacts(artifacts, pluginPath);
       const allExist = verification.every((v) => v.exists);
 
       if (!allExist) {
@@ -352,13 +338,12 @@ export async function getPluginBuildStatus(
  * Verify build artifacts still exist
  * Policy function - validates current state of artifacts
  *
- * @param artifactPaths - List of artifact paths
+ * @param artifactPaths - List of full artifact paths (from database)
  * @returns True if all artifacts exist
  */
 export function verifyArtifactsExist(artifactPaths: string[]): boolean {
   for (const path of artifactPaths) {
-    const expandedPath = expandTilde(path);
-    if (!existsSync(expandedPath)) {
+    if (!existsSync(path)) {
       return false;
     }
   }

@@ -129,7 +129,24 @@
       "Bash(git reset:*)",
       "Bash(CONDUCTOR_DB_PATH=/Users/operator/hobby/infra/conductor/backend/data/conductor.db bun run:*)",
       "Bash(conductor plugin:*)",
-      "Bash(node:*)"
+      "Bash(node:*)",
+      "Bash(/Users/operator/hobby/infra/conductor/backend/PROGRESS.md:*)",
+      "Bash(./conductor/conductor plugin:*)",
+      "Bash(CONDUCTOR_DB_PATH=./test-db.db bun run:*)",
+      "Bash(CONDUCTOR_DB_PATH=./data/conductor-test.db bun run:*)",
+      "Bash(CONDUCTOR_DB_PATH=./test-gen.db:*)",
+      "Bash(/tmp/test-bad-manifest.yml:*)",
+      "Read(//tmp/**)",
+      "Bash(timeout 10 /Users/operator/hobby/infra/conductor/backend/node_modules/.bin/bun run:*)",
+      "Bash(CONDUCTOR_DB_PATH=/tmp/conductor/test-conductor.db CONDUCTOR_DATA_PATH=/tmp/conductor/test-data bun run:*)",
+      "Bash(bun:*)",
+      "Bash(CONDUCTOR_DB_PATH=./data/conductor-test.db CONDUCTOR_DATA_DIR=./data/conductor-test-data bun:*)",
+      "Bash(timeout 120 bun run:*)",
+      "Bash(CONDUCTOR_DB_PATH=/tmp/conductor-artifact-test/test.db CONDUCTOR_DATA_DIR=/tmp/conductor-artifact-test/data bun run:*)",
+      "Bash(tee /tmp/integration-test-final.log)",
+      "Bash(/tmp/test-good-manifest.yml:*)",
+      "Bash(cat:*)",
+      "Bash(test-fixtures/plugins/artifact-test/build/README.md:*)"
     ]
   }
 }

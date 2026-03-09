@@ -277,6 +277,152 @@ build:
     }
   });
 
+  test('should reject build artifacts with absolute paths', () => {
+    const yaml = `
+id: test-plugin
+name: Test
+version: 1.0.0
+
+build:
+  script: build.sh
+  artifacts:
+    - /usr/local/bin/binary
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors.some((e) => e.message.includes('Build artifact paths must be relative'))).toBe(true);
+    }
+  });
+
+  test('should reject build artifacts with tilde paths', () => {
+    const yaml = `
+id: test-plugin
+name: Test
+version: 1.0.0
+
+build:
+  script: build.sh
+  artifacts:
+    - ~/build/binary
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors.some((e) => e.message.includes('Build artifact paths must be relative'))).toBe(true);
+    }
+  });
+
+  test('should reject build artifacts with path traversal (leading ..)', () => {
+    const yaml = `
+id: test-plugin
+name: Test
+version: 1.0.0
+
+build:
+  script: build.sh
+  artifacts:
+    - ../../../etc/passwd
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors.some((e) => e.message.includes('path traversal'))).toBe(true);
+    }
+  });
+
+  test('should reject build artifacts with path traversal (middle ..)', () => {
+    const yaml = `
+id: test-plugin
+name: Test
+version: 1.0.0
+
+build:
+  script: build.sh
+  artifacts:
+    - build/../../../etc/passwd
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors.some((e) => e.message.includes('path traversal'))).toBe(true);
+    }
+  });
+
+  test('should reject build artifacts with leading ./', () => {
+    const yaml = `
+id: test-plugin
+name: Test
+version: 1.0.0
+
+build:
+  script: build.sh
+  artifacts:
+    - ./build/binary
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors.some((e) => e.message.includes('Build artifact paths must be relative'))).toBe(true);
+    }
+  });
+
+  test('should reject build artifacts with backslashes', () => {
+    const yaml = `
+id: test-plugin
+name: Test
+version: 1.0.0
+
+build:
+  script: build.sh
+  artifacts:
+    - build\\\\binary
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors.some((e) => e.message.includes('backslashes'))).toBe(true);
+    }
+  });
+
+  test('should accept valid relative build artifact paths', () => {
+    const yaml = `
+id: test-plugin
+name: Test
+version: 1.0.0
+
+build:
+  script: build.sh
+  artifacts:
+    - build/binary
+    - output/compiled.bin
+    - dist/package.tar.gz
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.build?.artifacts).toEqual([
+        'build/binary',
+        'output/compiled.bin',
+        'dist/package.tar.gz',
+      ]);
+    }
+  });
+
   test('should validate manifest with VM resource recommendations', () => {
     const yaml = `
 id: grafana
