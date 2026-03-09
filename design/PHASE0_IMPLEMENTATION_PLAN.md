@@ -352,13 +352,45 @@ Same diff/compare/iterate process as homebridge.
 
 ## Part 4: Third Plugin - Public Web (Caddy) (Weeks 4-5)
 
-### Why Public Web Third?
+**Status:** ✅ **COMPLETE** (with significant scope changes - see [Retrospective](POST_PHASE0_P4_RETROSPECTIVE.md))
+
+**Original Plan**: Implement zero-configuration with well-known capabilities, IPAM, zone-based networking
+**Actual Implementation**: Foundational improvements and working Caddy plugin with build system
+
+### What Was Actually Built in Part 4
+
+✅ **Template System Improvements:**
+- Braced variable syntax for concatenation (`${self:disk}G`)
+- Colon-based differentiation from Terraform syntax
+- Support for both simple (`$self:var`) and braced (`${self:var}`) forms
+
+✅ **Command Clarity:**
+- Split `conductor plugin build` into `conductor package` (create .netapp) and `conductor plugin build` (execute build scripts)
+- Clear semantic distinction between packaging and building
+
+✅ **Naming Standardization:**
+- Kebab-case for all user-facing identifiers (plugins, hostnames, packages)
+- DNS RFC-compliant validation
+- Ecosystem alignment (npm, Docker, Kubernetes)
+
+✅ **Testing Strategy:**
+- Two-tier integration tests (fast 15s, slow 3-5min with build)
+- Comprehensive test coverage (494 unit tests)
+- Path handling improvements
+
+✅ **Working Caddy Plugin:**
+- Nix + Ansible build system
+- Custom binary compilation with xcaddy
+- ACME DNS-01 challenge configuration
+- Manual configuration (zero-config deferred to Phase 1)
+
+### Why Caddy Third (Original Rationale - Still Valid)
 
 ✅ **Introduces capability consumption:**
-- Requires `dns_external` capability
-- Tests `$capability:` variable resolution
-- Tests cross-plugin data flow
-- Still no capability function calls needed
+- Requires `dns_external` capability (implemented)
+- Tests `$capability:` variable resolution (implemented)
+- Tests cross-plugin data flow (implemented)
+- Build system integration (implemented)
 
 ### New Conductor Features Needed
 

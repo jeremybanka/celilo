@@ -1,9 +1,42 @@
 # Phase 0 Part 4: Caddy Web Server Plugin - Implementation Plan
 
-**Status:** 📝 Planning
+**Status:** ⚠️ **DEFERRED TO PHASE 1** (see [Retrospective](POST_PHASE0_P4_RETROSPECTIVE.md))
 **Created:** 2026-03-07
-**Updated:** 2026-03-07
-**Goal:** Implement zero-configuration plugin installation with Caddy as first capability consumer
+**Updated:** 2026-03-09
+**Original Goal:** Implement zero-configuration plugin installation with Caddy as first capability consumer
+**Actual Implementation:** Foundational improvements (template syntax, command clarity, testing strategy, build system)
+
+---
+
+## ⚠️ IMPORTANT: This Plan Was Not Implemented As Written
+
+**What was actually built in Phase 0 Part 4:**
+- ✅ Template variable concatenation with braced syntax (`${self:disk}G`)
+- ✅ Command semantic clarity (`conductor package` vs `conductor plugin build`)
+- ✅ Kebab-case naming standardization across all identifiers
+- ✅ Two-tier testing strategy (fast/slow integration tests)
+- ✅ Working Caddy plugin with Nix + Ansible build system
+- ✅ Path handling improvements for directories with spaces
+
+**What was deferred to Phase 1:**
+- ⏳ Well-known capabilities registry
+- ⏳ IPAM system (automatic VMID/IP allocation)
+- ⏳ Zone-based networking configuration
+- ⏳ Cross-plugin function calls
+- ⏳ Plugin-recommended defaults
+- ⏳ Auto-derivation of inventory variables
+- ⏳ Zero-configuration plugin installation
+
+**Why the change:**
+During Part 4, we discovered that foundational infrastructure needed significant improvements before tackling zero-configuration features. The templating system had bugs, commands were ambiguous, testing was incomplete, and the build system had path handling issues. Addressing these foundational concerns consumed the sprint and proved to be the right engineering decision.
+
+**See:** [POST_PHASE0_P4_RETROSPECTIVE.md](POST_PHASE0_P4_RETROSPECTIVE.md) for full analysis.
+
+---
+
+## Original Plan (For Reference)
+
+> **Note**: Everything below this line describes the original ambitious plan that was deferred to Phase 1.
 
 ---
 

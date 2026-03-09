@@ -170,6 +170,20 @@ plugins/grafana/
 │   └── tsconfig.json
 └── manifest.yaml
 ```
+ 
+ <!-- COMMENT
+ Where are the tRPC implementations for this? Assuming this plugin needs to configure itself, there needs to be a tRPC backend to receive that configuration. Similarly for the dashboard. We need to bundle those trpc endpoints in with this package. therefore we should have a structure of `ui/frontend/src` `ui/backend/src` the plugin-maintainer can have whatever other directories they need (e.g. `ui/frontend/shared`). Everything you have currently in `ui/` should be moved to `ui/frontend`.
+ -->
+ 
+ <!-- COMMENT
+ Actually, we want `ui` to be devoted to the frontend only, as you have it. we want a `trpc/` directory as well where the trpc backend will live. This backend will be able to take configuration requests from the UI and will also be able, if it provides a *capability*, to take configuration requests from other plugins. Configuration requests will need to go through a state machine defined later.
+ -->
+
+ Use-case: stoat is being installed, it depends on dns-external. The UI made an API call to, let's say, `/plugins/install`
+ 
+ <!-- COMMENT
+ This should satisfy an interface for default using the typescript directive `satisfies`
+ -->
 
 **Plugin UI Entry Point**:
 ```typescript

@@ -142,6 +142,92 @@ tar -czf hello-world.tar.gz hello-world/
 # (Use the web UI or API)
 ```
 
+## Identifier Naming Conventions
+
+**CRITICAL**: Conductor uses **kebab-case** for all user-facing identifiers.
+
+### The Rule: Kebab-Case for Everything User-Facing
+
+**Pattern**: `^[a-z0-9]+(-[a-z0-9]+)*$`
+
+**What uses kebab-case**:
+- ✅ Plugin IDs: `dns-external`, `homebridge`, `caddy`
+- ✅ Plugin directory names: `plugins/dns-external/`
+- ✅ Package files: `dns-external.netapp`
+- ✅ DNS hostnames: `dns-ext`, `iot`, `www`
+- ✅ Ansible inventory names: `dns-ext`, `iot`
+- ✅ Capability names: `dns-external`, `public-web`
+
+**What uses camelCase**:
+- Only code variables (TypeScript/JavaScript):
+  ```typescript
+  const pluginId = 'dns-external';      // Variable: camelCase, value: kebab-case
+  const dnsExternal = loadPlugin(pluginId);
+  ```
+
+### Why Kebab-Case?
+
+**1. DNS RFC Compliance** (RFC 952/1123):
+- Hostnames CANNOT contain underscores
+- Plugin IDs become hostnames
+- `dns-external.example.com` ✅ Valid
+- `dns-external.example.com` ❌ Invalid
+
+**2. Ecosystem Alignment**:
+- npm packages: `@conductor/dns-external`
+- Docker images: `conductor/dns-external`
+- Kubernetes resources: `name: dns-external`
+- Git repositories: `github.com/conductor/dns-external`
+
+**3. Single Consistent Rule**:
+- Less cognitive load
+- No "when do I use underscore vs hyphen?" confusion
+
+### Examples
+
+```yaml
+# ✅ CORRECT manifest.yaml
+metadata:
+  name: dns-external          # Kebab-case plugin ID
+
+provides:
+  capabilities:
+    - name: dns-external      # Kebab-case capability name
+
+# ❌ WRONG - will be rejected
+metadata:
+  name: dns-external          # Underscores not allowed
+
+provides:
+  capabilities:
+    - name: DNS-External      # Uppercase not allowed
+```
+
+### Validation
+
+Conductor validates plugin IDs at import:
+
+```typescript
+// Validation regex
+/^[a-z0-9]+(-[a-z0-9]+)*$/
+
+// Valid examples
+'homebridge'        ✅
+'dns-external'      ✅
+'my-app-v2'         ✅
+
+// Invalid examples
+'dns-external'      ❌ Underscore
+'DNS-External'      ❌ Uppercase
+'-dns'              ❌ Leading hyphen
+'dns-'              ❌ Trailing hyphen
+'myApp'             ❌ camelCase
+```
+
+**For complete details, see**: [IDENTIFIER_NAMING_CONVENTIONS.md](./IDENTIFIER_NAMING_CONVENTIONS.md)
+
+---
+
 ## Manifest Reference
 
 ### Required Fields
@@ -164,7 +250,7 @@ metadata:
 capabilities:
   # What other plugins' capabilities you need
   requires:
-    - name: dns_external        # Capability name
+    - name: dns-external        # Capability name
       version: 1.0.0            # Required version
 
   # What capabilities you provide
@@ -202,7 +288,7 @@ variables:
   requires:
     - name: dns_server
       source: capability
-      capability: dns_external
+      capability: dns-external
       path: server.ip.primary
       description: "DNS server IP"
 ```
@@ -285,7 +371,7 @@ hooks:
   post_install:
     - name: register_dns
       type: api_call
-      endpoint: "$capability:dns_external.api.endpoint/register"
+      endpoint: "$capability:dns-external.api.endpoint/register"
       method: POST
       body:
         domain: "$self:config.domain"
@@ -301,6 +387,68 @@ ui:
 
 ## Variable System
 
+### Variable Syntax: Simple vs Braced
+
+Conductor supports **two syntaxes** for variable references:
+
+#### Simple Syntax: `$type:path`
+
+Used for standalone variables that don't need concatenation.
+
+```hcl
+# Terraform examples
+vmid = $self:vmid                    # Simple: standalone value
+hostname = "$self:hostname"          # Simple: in quotes
+cores = $self:resources.vm.cpu       # Simple: nested path
+```
+
+```yaml
+# Ansible examples
+app_port: $self:bridge_port
+domain: "$system:primary_domain"
+dns_server: "$capability:dns-external.server.ip.primary"
+```
+
+**When to use**: Variable stands alone, not concatenated with other text.
+
+#### Braced Syntax: `${type:path}`
+
+Used for concatenation, URL/path construction, and explicit delimiting.
+
+```hcl
+# Terraform examples
+size = "${self:resources.vm.disk}G"                     # Disk size with unit
+url = "${system:protocol}://${system:host}:${system:port}/api"
+image = "${system:registry}/${self:app_name}:${self:version}"
+```
+
+```yaml
+# Ansible examples
+api_endpoint: "${system:base_url}/api/v1"
+data_dir: "${system:base_path}/${self:app_name}/data"
+```
+
+**When to use**: Concatenating with suffixes, building URLs/paths, or avoiding ambiguity.
+
+#### Coexistence with Terraform/Ansible
+
+**Important**: Conductor uses **colon-based syntax** to avoid conflicts with Terraform.
+
+```hcl
+# Conductor variables (processed during generation)
+vmid = $self:vmid                         # Conductor (colon after type)
+size = "${self:resources.vm.disk}G"       # Conductor (colon after type)
+
+# Terraform variables (Terraform processes during apply)
+password = "${var.root_password}"         # Terraform (uses dot)
+ssh_keys = "${var.ssh_public_key}"        # Terraform (uses dot)
+ip = "${local.container_ip}"              # Terraform (uses dot)
+```
+
+**Conductor only matches patterns with colons.** Terraform variables use dots, so they coexist safely.
+
+**For complete details, see**: [TEMPLATE_VARIABLE_SYNTAX.md](./TEMPLATE_VARIABLE_SYNTAX.md)
+
 ### Variable Types
 
 **1. Self Variables** (`$self:<path>`):
@@ -313,7 +461,7 @@ ui:
 **2. Capability Variables** (`$capability:<capability>.<path>`):
 - Reference data from plugins providing a capability
 - Examples:
-  - `$capability:dns_external.server.ip.primary`
+  - `$capability:dns-external.server.ip.primary`
   - `$capability:idp.oidc.issuer_url`
 
 **3. Secret Variables** (`$secret:<name>`):
@@ -328,39 +476,43 @@ ui:
   - `$system:networks.dmz.subnet`
   - `$system:proxmox.api_endpoint`
 
+**5. System Secret Variables** (`$system_secret:<name>`):
+- Reference system-wide encrypted secrets
+- Examples:
+  - `$system_secret:proxmox.root_password`
+  - `$system_secret:backup.encryption_key`
+
 ### Using Variables in Templates
 
 **Two-Stage Template Processing**:
 
-**Stage 1**: Conductor resolves its variables using `{{{ }}}`:
-```yaml
-# ansible/templates/config.conf.j2
-server {
-  listen 80;
-  server_name {{{ $self:config.domain }}};
+**Stage 1**: Conductor resolves its variables (at generation time):
+```hcl
+# terraform/main.tf.tpl
+resource "proxmox_lxc" "app" {
+  # Conductor processes these
+  vmid = $self:vmid
+  hostname = "$self:hostname"
+  cores = $self:resources.vm.cpu
 
-  location / {
-    proxy_pass http://{{{ $capability:web_backend.server.ip.primary }}}:8080;
-    resolver {{{ $capability:dns_resolver.server.ip.primary }}};
+  rootfs {
+    size = "${self:resources.vm.disk}G"
   }
+
+  # Terraform processes these (Conductor ignores them)
+  password = "${var.root_password}"
+  ssh_keys = "${var.ssh_public_key}"
 }
 ```
 
-**Stage 2**: Ansible resolves its variables using `{{ }}`:
+**Stage 2**: Ansible/Terraform resolve their native syntax (at runtime):
 ```yaml
-# After Conductor processing
-server {
-  listen 80;
-  server_name myapp.example.com;
-
-  location / {
-    proxy_pass http://10.0.20.25:8080;
-    resolver 10.0.10.10;
-
-    # Ansible variables still unresolved
-    access_log {{ log_path }}/access.log;
-  }
-}
+# ansible/playbook.yml.tpl (after Conductor processing)
+- name: Configure DNS
+  vars:
+    dns_server: "192.168.0.1"          # Conductor already resolved
+    primary_domain: "example.com"      # Conductor already resolved
+    config_path: "{{ ansible_env.HOME }}"  # Ansible will resolve
 ```
 
 ### Variable Declaration Best Practices
@@ -380,7 +532,7 @@ variables:
   requires:
     - name: dns_server
       source: capability
-      capability: dns_external
+      capability: dns-external
       path: server.ip.primary
 ```
 
@@ -428,14 +580,14 @@ Your registration data must match `schemas/capabilities/web-v1.0.0.json`
 ```yaml
 capabilities:
   requires:
-    - name: dns_external
+    - name: dns-external
       version: 1.0.0
 ```
 
 Conductor will:
-1. Check if any plugin provides `dns_external`
+1. Check if any plugin provides `dns-external`
 2. Block installation until dependency is met
-3. Make capability data available via `$capability:dns_external.*`
+3. Make capability data available via `$capability:dns-external.*`
 
 ### Designing a New Capability
 
@@ -640,6 +792,274 @@ Secrets are:
 - Never logged
 - Namespaced per plugin
 
+## Build System Integration
+
+Some plugins need to build artifacts (binaries, Docker images, etc.) before deployment. Conductor supports automated builds through **Nix flakes** and **Ansible build playbooks**.
+
+### When to Use Builds
+
+**Use builds when**:
+- Plugin needs custom-compiled software (e.g., Caddy with DNS modules)
+- Plugin packages application from source
+- Plugin creates container images
+- Plugin generates configuration files that require preprocessing
+
+**Don't use builds when**:
+- Plugin uses standard packages from distribution repositories
+- Plugin only deploys pre-built Docker images
+- Plugin configuration is simple template expansion
+
+### Build Methods
+
+#### Method 1: Nix Flakes (Recommended for Binaries)
+
+**Best for**: Reproducible binary builds with complex dependencies.
+
+**Structure**:
+```
+plugins/caddy/
+├── manifest.yml
+├── flake.nix              # Nix build definition
+├── flake.lock             # Locked dependencies
+├── build/
+│   └── caddy-builder.nix  # Build logic
+└── terraform/
+    └── main.tf.tpl
+```
+
+**Example flake.nix**:
+```nix
+{
+  description = "Caddy web server with custom modules";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  };
+
+  outputs = { self, nixpkgs }: {
+    packages.x86_64-linux.caddy = nixpkgs.legacyPackages.x86_64-linux.buildGo122Module {
+      pname = "caddy";
+      version = "2.7.6";
+
+      src = nixpkgs.legacyPackages.x86_64-linux.fetchFromGitHub {
+        owner = "caddyserver";
+        repo = "caddy";
+        rev = "v2.7.6";
+        hash = "sha256-...";
+      };
+
+      # Custom modules via plugins
+      # ...
+    };
+  };
+}
+```
+
+**Manifest integration**:
+```yaml
+build:
+  required: true
+  method: nix_flake
+  flake_attribute: packages.x86_64-linux.caddy
+  outputs:
+    - result/bin/caddy        # Output artifact path
+```
+
+**Build command**:
+```bash
+# Conductor automatically runs
+nix build .#packages.x86_64-linux.caddy
+```
+
+**Benefits**:
+- Reproducible builds (same inputs → same output)
+- Dependency isolation
+- Binary caching (Nix store)
+- Cross-platform support
+
+#### Method 2: Ansible Build Playbooks
+
+**Best for**: Simple compilation, Docker builds, or asset generation.
+
+**Structure**:
+```
+plugins/myapp/
+├── manifest.yml
+├── build/
+│   ├── build.yml          # Ansible playbook
+│   └── tasks/
+│       └── compile.yml
+└── terraform/
+    └── main.tf.tpl
+```
+
+**Example build.yml**:
+```yaml
+---
+- name: Build Application
+  hosts: localhost
+  gather_facts: no
+
+  tasks:
+    - name: Install build dependencies
+      apt:
+        name:
+          - gcc
+          - make
+          - pkg-config
+        state: present
+
+    - name: Clone source
+      git:
+        repo: https://github.com/example/myapp.git
+        dest: /tmp/myapp
+        version: v1.2.3
+
+    - name: Compile
+      shell: |
+        cd /tmp/myapp
+        make build
+      args:
+        creates: /tmp/myapp/dist/myapp
+
+    - name: Copy artifact
+      copy:
+        src: /tmp/myapp/dist/myapp
+        dest: "{{ lookup('env', 'CONDUCTOR_BUILD_OUTPUT') }}/myapp"
+        mode: '0755'
+```
+
+**Manifest integration**:
+```yaml
+build:
+  required: true
+  method: ansible_playbook
+  playbook_path: build/build.yml
+  outputs:
+    - myapp                   # Artifact name
+```
+
+**Build command**:
+```bash
+# Conductor automatically runs
+ansible-playbook build/build.yml
+```
+
+**Benefits**:
+- Familiar Ansible syntax
+- Easy to integrate with existing workflows
+- Good for Docker builds (use `docker build` in tasks)
+
+### Build Artifacts Storage
+
+**After building**, Conductor stores artifacts in the plugin's build directory:
+
+```
+~/.conductor/plugins/<plugin-id>/build/
+├── caddy                   # Binary artifact
+├── config.json             # Generated config
+└── assets/                 # Asset directory
+```
+
+**Accessing artifacts in Terraform**:
+```hcl
+# terraform/main.tf.tpl
+resource "null_resource" "upload_binary" {
+  provisioner "file" {
+    source      = "${path.module}/../build/caddy"
+    destination = "/usr/local/bin/caddy"
+    connection {
+      host = $self:container_ip
+    }
+  }
+}
+```
+
+**Accessing artifacts in Ansible**:
+```yaml
+# ansible/playbook.yml
+- name: Deploy binary
+  copy:
+    src: "{{ lookup('env', 'CONDUCTOR_PLUGIN_DIR') }}/build/caddy"
+    dest: /usr/local/bin/caddy
+    mode: '0755'
+```
+
+### Build Caching
+
+**Nix builds**:
+- Automatically cached in Nix store
+- Rebuilds only if inputs change
+- Share cache across plugins
+
+**Ansible builds**:
+- Use `creates:` parameter to skip if output exists
+- Implement custom caching logic if needed
+
+### Testing Builds
+
+**Local testing**:
+```bash
+# Test Nix build
+cd plugins/caddy
+nix build .#caddy
+
+# Test Ansible build
+ansible-playbook build/build.yml \
+  -e "CONDUCTOR_BUILD_OUTPUT=$(pwd)/test-output"
+```
+
+**Integration tests**:
+- Fast tests skip builds (use pre-built artifacts)
+- Slow tests run full builds (`bun run test:integration-slow`)
+
+**For testing strategy, see**: [TESTING_STRATEGY.md](./TESTING_STRATEGY.md)
+
+### Build Best Practices
+
+**DO**:
+- ✅ Pin versions (Nix flake inputs, git tags, package versions)
+- ✅ Validate artifacts (checksums, signatures)
+- ✅ Keep builds deterministic (same inputs → same outputs)
+- ✅ Document build dependencies in README
+
+**DON'T**:
+- ❌ Download random scripts and execute them
+- ❌ Use `latest` tags or `main` branches
+- ❌ Assume build environment has specific tools installed
+- ❌ Hardcode paths in build scripts
+
+### Common Build Patterns
+
+**Pattern: Custom Binary with Modules**
+```yaml
+# Caddy with Cloudflare DNS module
+build:
+  method: nix_flake
+  flake_attribute: packages.x86_64-linux.caddy
+```
+
+**Pattern: Docker Image Build**
+```yaml
+# Build and save Docker image as tar
+build:
+  method: ansible_playbook
+  playbook_path: build/docker-build.yml
+  outputs:
+    - myapp-image.tar
+```
+
+**Pattern: Asset Compilation**
+```yaml
+# Compile frontend assets (webpack, vite, etc.)
+build:
+  method: ansible_playbook
+  playbook_path: build/compile-assets.yml
+  outputs:
+    - assets/bundle.js
+    - assets/styles.css
+```
+
 ## Health Checks
 
 ### HTTP Health Checks
@@ -755,13 +1175,135 @@ ui:
   module_path: ui/dist/remoteEntry.js
 ```
 
-## Testing
+## Testing Your Plugin
 
-### Local Testing
+Conductor uses a **three-tier testing strategy**: unit tests, fast integration tests, and slow integration tests. This section explains how to test your plugin at each level.
+
+### Testing Overview
+
+**Tier 1: Unit Tests** (< 1 second)
+- Test manifest parsing and validation
+- Test variable resolution logic
+- No external dependencies (database, filesystem, network)
+- Run on every code change
+
+**Tier 2: Fast Integration Tests** (10-20 seconds)
+- Test full plugin lifecycle (import, configure, generate)
+- Uses real database (in-memory SQLite)
+- Skips expensive builds (Nix, Docker)
+- Run before every commit
+
+**Tier 3: Slow Integration Tests** (3-5 minutes)
+- Test complete workflows including builds
+- Full Nix builds, Docker builds, real deployments
+- Run before releases and major merges
+
+**For complete testing strategy, see**: [TESTING_STRATEGY.md](./TESTING_STRATEGY.md)
+
+### Adding Your Plugin to Test Fixtures
+
+**1. Create test configuration** (`test-fixtures/test-values.yml`):
+```yaml
+plugins:
+  my-plugin:                              # Use kebab-case!
+    # User configuration
+    hostname: "my-app"
+    domain: "my-app.example.com"
+    admin_email: "admin@example.com"
+
+    # Infrastructure (for fast tests without IPAM)
+    vmid: 2150
+    container_ip: "10.0.20.150"
+    target_node: "pve"
+
+    # Secrets
+    api_key: "test-api-key-12345"
+    db_password: "test-db-password-67890"
+```
+
+**2. Generate golden files**:
+```bash
+cd conductor/backend
+
+# Generate expected output
+bun run src/cli/index.ts plugin generate my-plugin \
+  --test-mode \
+  --output test-fixtures/golden/my-plugin/
+
+# This creates:
+# test-fixtures/golden/my-plugin/
+# ├── terraform/
+# │   └── main.tf           # Expected Terraform output
+# ├── ansible/
+# │   ├── playbook.yml      # Expected Ansible playbook
+# │   └── inventory/
+# │       ├── hosts.ini
+# │       └── host_vars/
+# └── metadata.json          # Expected metadata
+```
+
+**3. Create integration test**:
+```typescript
+// test-integration/plugins/my-plugin.test.ts
+import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { setupTestDatabase, cleanupTestDatabase } from '../helpers/database';
+import { importPlugin, generatePlugin } from '@/plugin';
+
+describe('my-plugin', () => {
+  let testDb: Database;
+
+  beforeEach(async () => {
+    testDb = await setupTestDatabase();
+  });
+
+  afterEach(async () => {
+    await cleanupTestDatabase(testDb);
+  });
+
+  test('imports plugin successfully', async () => {
+    const result = await importPlugin({
+      pluginPath: './plugins/my-plugin',
+      db: testDb,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.plugin.id).toBe('my-plugin');
+  });
+
+  test('generates Terraform configuration', async () => {
+    await importPlugin({ pluginPath: './plugins/my-plugin', db: testDb });
+
+    const generated = await generatePlugin({
+      pluginId: 'my-plugin',
+      db: testDb,
+    });
+
+    // Compare against golden files
+    const expected = await readGoldenFile('my-plugin/terraform/main.tf');
+    expect(generated.terraform.main).toBe(expected);
+  });
+});
+```
+
+**4. Run tests**:
+```bash
+# Unit tests (if you added any)
+bun test
+
+# Fast integration tests (tests your plugin import/generate)
+bun run test:integration
+
+# Slow integration tests (tests your plugin build, if applicable)
+bun run test:integration-slow
+```
+
+### Local Manual Testing
+
+Before submitting to Conductor, test your plugin manually:
 
 **1. Test Terraform**:
 ```bash
-cd terraform
+cd plugins/my-plugin/terraform
 terraform init
 terraform plan -var="plugin_id=test-instance"
 ```
@@ -769,30 +1311,144 @@ terraform plan -var="plugin_id=test-instance"
 **2. Test Ansible**:
 ```bash
 # Create test inventory
-echo "[test]
-192.168.1.100 ansible_user=root" > test_inventory
+cat > test_inventory <<EOF
+[test]
+192.168.1.100 ansible_user=root
+EOF
 
 # Run playbook
 ansible-playbook -i test_inventory ansible/deploy.yml
 ```
 
-**3. Package plugin**:
+**3. Test manifest validation**:
 ```bash
-tar -czf myplugin.tar.gz myplugin/
+cd conductor/backend
+bun run src/cli/index.ts plugin validate ../plugins/my-plugin
 ```
 
-**4. Import to Conductor** (dev instance)
+**4. Test full import**:
+```bash
+# Import to local Conductor instance
+bun run src/cli/index.ts plugin import ../plugins/my-plugin
+```
 
-### Integration Testing
+### Testing with Paths Containing Spaces
 
-**Test full plugin lifecycle**:
-1. Import
-2. Validate
-3. Configure
-4. Deploy
-5. Health checks
-6. Uninstall
-7. Verify cleanup
+**CRITICAL**: Always test with paths containing spaces (macOS default).
+
+```typescript
+// In your test fixtures
+const testCases = [
+  { name: 'simple path', pluginPath: '/tmp/my-plugin' },
+  { name: 'path with spaces', pluginPath: '/tmp/test plugins/my plugin' },
+];
+
+for (const { name, pluginPath } of testCases) {
+  test(`handles ${name}`, async () => {
+    const result = await importPlugin({ pluginPath, db: testDb });
+    expect(result.success).toBe(true);
+  });
+}
+```
+
+### Testing Idempotency
+
+**Critical for Ansible playbooks**: Ensure re-running doesn't break things.
+
+**Test approach**:
+1. Run playbook → Verify success
+2. Run playbook again → Verify "ok" (no changes)
+3. Manually modify managed file → Run playbook → Verify restored
+4. Manually modify user-managed file → Run playbook → Verify NOT overwritten
+
+**Example**:
+```yaml
+# Ansible playbook
+- name: Deploy initial config
+  template:
+    src: config.json.j2
+    dest: /var/lib/app/config.json
+  args:
+    creates: /var/lib/app/config.json    # Only run if doesn't exist
+
+# Test:
+# 1. Run playbook → config.json created
+# 2. Modify config.json manually
+# 3. Run playbook → config.json NOT overwritten (user-managed)
+```
+
+### Testing Build System
+
+**If your plugin has builds** (`build.required: true`):
+
+**Test Nix build locally**:
+```bash
+cd plugins/my-plugin
+nix build .#packages.x86_64-linux.myapp
+
+# Verify artifact
+ls result/bin/myapp
+```
+
+**Test Ansible build locally**:
+```bash
+cd plugins/my-plugin
+CONDUCTOR_BUILD_OUTPUT=$(pwd)/test-output \
+  ansible-playbook build/build.yml
+
+# Verify artifact
+ls test-output/myapp
+```
+
+**Integration test with build**:
+```typescript
+test('builds plugin artifacts', async () => {
+  const result = await buildPlugin({
+    pluginId: 'my-plugin',
+    skipCache: true,
+  });
+
+  expect(result.success).toBe(true);
+  expect(result.artifacts).toContain('myapp');
+}, 300000); // 5 minute timeout for builds
+```
+
+### Common Test Failures
+
+**"Manifest validation failed"**:
+- Check YAML syntax with `yamllint manifest.yml`
+- Ensure plugin ID is kebab-case
+- Verify all required fields present
+
+**"Variable resolution failed"**:
+- Check colon syntax: `$self:config.domain` not `$self.config.domain`
+- Verify variable exists in test-values.yml
+- Check for typos in variable paths
+
+**"Path not found" (works on Linux, fails on macOS)**:
+- Quote all paths in shell commands: `cd "${path}"` not `cd ${path}`
+- Test with `test-fixtures/paths-with-spaces/`
+
+**"Test passes alone, fails in suite"**:
+- State leakage! Ensure cleanup in `afterEach()`
+- Database not reset between tests
+- Temporary files not deleted
+
+### Integration Testing Checklist
+
+Before submitting your plugin:
+
+- [ ] Plugin ID uses kebab-case (validated)
+- [ ] Test values added to `test-fixtures/test-values.yml`
+- [ ] Golden files generated and committed
+- [ ] Integration test created (imports successfully)
+- [ ] Integration test verifies generated output
+- [ ] Unit tests pass (`bun test`)
+- [ ] Fast integration tests pass (`bun run test:integration`)
+- [ ] Slow integration tests pass (if build required: `bun run test:integration-slow`)
+- [ ] Tested with paths containing spaces
+- [ ] Ansible playbook is idempotent (safe to re-run)
+- [ ] Manual testing in dev Conductor instance successful
 
 ## Best Practices
 
@@ -897,7 +1553,7 @@ password: {{{ $secret:db_password }}}
 ```yaml
 capabilities:
   requires:
-    - name: dns_external
+    - name: dns-external
     - name: web
     - name: idp
 
@@ -944,13 +1600,13 @@ resources:
 
 capabilities:
   requires:
-    - name: message_queue  # Requires a queue service
+    - name: message-queue  # Requires a queue service
 
 variables:
   requires:
     - name: queue_url
       source: capability
-      capability: message_queue
+      capability: message-queue
       path: connection.url
 ```
 

@@ -130,6 +130,74 @@ bun run format
 
 ## Development
 
+### Common Development Workflows
+
+**Full development cycle**:
+```bash
+# 1. Make code changes
+vim src/plugin/import.ts
+
+# 2. Run unit tests (< 1s)
+bun test src/plugin/import.test.ts
+
+# 3. Run all unit tests
+bun test
+
+# 4. Run fast integration tests (10-20s)
+bun run test:integration
+
+# 5. Before commit: Run both
+bun test && bun run test:integration
+
+# 6. Before major release: Run slow tests (3-5min)
+bun run test:integration-slow
+```
+
+**Working with the CLI**:
+```bash
+# Use the wrapper script (works from any directory)
+../../conductor plugin list
+
+# Or run directly from backend
+bun run src/cli/index.ts plugin list
+
+# Or use bun link for system-wide command
+bun link
+conductor plugin list  # From anywhere
+```
+
+**Testing plugin changes**:
+```bash
+# 1. Import test plugin
+bun run src/cli/index.ts plugin import ../../plugins/test-plugin
+
+# 2. Configure
+bun run src/cli/index.ts plugin config set test-plugin hostname test-app
+bun run src/cli/index.ts plugin config set test-plugin container_ip 10.0.20.100
+
+# 3. Generate
+bun run src/cli/index.ts plugin generate test-plugin
+
+# 4. Inspect generated files
+ls -la /tmp/conductor/plugins/test-plugin/generated/
+
+# 5. Clean up
+bun run src/cli/index.ts plugin remove test-plugin
+```
+
+**Working with secrets**:
+```bash
+# Set plugin secret
+bun run src/cli/index.ts secret set homebridge api_key test-key-123
+
+# Get Ansible Vault password (for inspecting secrets.yml)
+bun run src/cli/index.ts system vault-password
+
+# View encrypted Ansible secrets
+ansible-vault view /tmp/conductor/plugins/homebridge/generated/ansible/inventory/secrets.yml \
+  --vault-password-file=<(bun run src/cli/index.ts system vault-password)
+```
+
 ### Database Location
 
 - Development: `./conductor.db`
@@ -137,11 +205,52 @@ bun run format
 
 Override with `CONDUCTOR_DB_PATH` environment variable.
 
-### Running Tests
+### Testing Strategy
 
+**Three test tiers** (see [TESTING_STRATEGY.md](../../design/TESTING_STRATEGY.md) for details):
+
+**Tier 1: Unit Tests** (< 1 second)
 ```bash
-bun test                    # Run all tests
-bun test schema.test.ts     # Run specific test
+bun test                    # Run all unit tests (494 tests)
+bun test schema.test.ts     # Run specific test file
+bun test --watch            # Watch mode for active development
+```
+
+**Tier 2: Fast Integration Tests** (10-20 seconds)
+```bash
+bun run test:integration    # Tests plugin lifecycle without builds
+
+# What gets tested:
+# - Plugin import/validation
+# - Configuration management
+# - Template generation
+# - Variable resolution
+# - Database operations
+
+# What gets skipped:
+# - Nix builds
+# - Docker builds
+# - Slow plugin builds (Caddy)
+```
+
+**Tier 3: Slow Integration Tests** (3-5 minutes)
+```bash
+bun run test:integration-slow  # Full builds + end-to-end
+
+# Includes everything from fast tests PLUS:
+# - Full Nix builds (Caddy with modules)
+# - Docker builds
+# - Complete plugin packaging
+```
+
+**Before committing** (MANDATORY per Rule 7.4):
+```bash
+bun test && bun run test:integration
+```
+
+**Before releasing**:
+```bash
+bun test && bun run test:integration && bun run test:integration-slow
 ```
 
 ### Database Studio
@@ -153,6 +262,46 @@ bun run db:studio
 ```
 
 Opens web interface at http://localhost:4983
+
+### Debugging
+
+**Enable verbose output**:
+```bash
+# Set log level
+export CONDUCTOR_LOG_LEVEL=debug
+bun run src/cli/index.ts plugin import ./path
+
+# Or use Bun's debugger
+bun --inspect run src/cli/index.ts plugin import ./path
+```
+
+**Inspect database**:
+```bash
+# Use Drizzle Studio
+bun run db:studio
+
+# Or sqlite3 directly
+sqlite3 conductor.db
+sqlite> .tables
+sqlite> SELECT * FROM plugins;
+sqlite> SELECT * FROM plugin_configs WHERE plugin_id = 'homebridge';
+```
+
+**Check generated files**:
+```bash
+# Generated files location
+ls -la /tmp/conductor/plugins/<plugin-id>/generated/
+
+# View Terraform
+cat /tmp/conductor/plugins/<plugin-id>/generated/terraform/main.tf
+
+# View Ansible
+cat /tmp/conductor/plugins/<plugin-id>/generated/ansible/playbook.yml
+
+# Check encrypted secrets
+ansible-vault view /tmp/conductor/plugins/<plugin-id>/generated/ansible/inventory/secrets.yml \
+  --vault-password-file=<(bun run src/cli/index.ts system vault-password)
+```
 
 ## Architecture Decisions
 
@@ -1061,6 +1210,287 @@ All commands integrate with existing modules:
 - **Variable resolution** - Resolve template variables
 - **Secret encryption** - Encrypt/decrypt with master key
 - **Template generation** - Generate Terraform/Ansible code
+
+## Troubleshooting
+
+### Common Errors and Solutions
+
+#### "Plugin ID must use kebab-case"
+
+**Error**:
+```
+Error: Manifest validation failed
+Plugin ID must use kebab-case (lowercase letters, numbers, hyphens between segments)
+```
+
+**Cause**: Plugin ID uses underscores, uppercase, or invalid characters.
+
+**Solution**: Use kebab-case for all plugin IDs:
+```yaml
+# ❌ WRONG
+metadata:
+  name: dns_external   # Underscores
+
+# ✅ CORRECT
+metadata:
+  name: dns-external   # Kebab-case
+```
+
+**Pattern**: `/^[a-z0-9]+(-[a-z0-9]+)*$/`
+
+---
+
+#### "Variable resolution failed: Self variable not found"
+
+**Error**:
+```
+Failed to resolve variables in templates:
+terraform/main.tf:
+  $self:container_ip: Self variable 'container_ip' not found in plugin configuration
+```
+
+**Cause**: Template references variable that isn't configured.
+
+**Solution**: Set the missing variable:
+```bash
+conductor plugin config set <plugin-id> container_ip 10.0.20.100
+```
+
+Or check for typos in template:
+```hcl
+# Check spelling
+ip = "$self:container_ip"  # Not 'containerIP', 'container-ip', etc.
+```
+
+---
+
+#### "ENOENT: no such file or directory" (path with spaces)
+
+**Error**:
+```
+Error: ENOENT: no such file or directory, open '/Users/user/Application Support/conductor/...'
+```
+
+**Cause**: Unquoted path in shell command with spaces.
+
+**Solution**: Always quote paths in shell commands:
+```typescript
+// ❌ WRONG
+execSync(`cd ${pluginPath} && make build`);
+
+// ✅ CORRECT
+execSync(`cd "${pluginPath}" && make build`);
+
+// ✅ BEST
+import { shellEscape } from '@/utils/shell';
+execSync(`cd ${shellEscape(pluginPath)} && make build`);
+```
+
+---
+
+#### "Drizzle where clause returns all rows"
+
+**Error**: Query returns all plugins instead of filtering by ID.
+
+**Cause**: Using JavaScript operators instead of Drizzle operators.
+
+**Solution**: Use Drizzle operator functions:
+```typescript
+import { eq } from 'drizzle-orm';
+
+// ❌ WRONG - returns ALL rows!
+db.select().from(plugins).where(plugins.id === 'homebridge');
+
+// ✅ CORRECT - filters correctly
+db.select().from(plugins).where(eq(plugins.id, 'homebridge'));
+```
+
+**Always use**: `eq()`, `ne()`, `gt()`, `lt()`, `and()`, `or()`, etc.
+
+---
+
+#### "ansible-vault: command not found"
+
+**Error**:
+```
+Error: Failed to encrypt secrets with ansible-vault
+ansible-vault: command not found
+```
+
+**Cause**: Ansible is not installed or not in PATH.
+
+**Solution**: Install Ansible:
+```bash
+# macOS
+brew install ansible
+
+# Ubuntu/Debian
+sudo apt install ansible
+
+# Verify
+ansible-vault --version
+```
+
+---
+
+#### "Test passes alone, fails in suite"
+
+**Error**: Test passes when run individually, fails when run with others.
+
+**Cause**: State leakage between tests (shared database, temp files, environment).
+
+**Solution**: Add proper setup/teardown:
+```typescript
+import { describe, test, beforeEach, afterEach } from 'vitest';
+
+describe('Feature Tests', () => {
+  let testDb: Database;
+  let tempDir: string;
+
+  beforeEach(async () => {
+    testDb = await setupTestDatabase();      // Fresh database
+    tempDir = await createTempDirectory();   // Fresh directory
+  });
+
+  afterEach(async () => {
+    await cleanupTestDatabase(testDb);       // MUST await!
+    await removeTempDirectory(tempDir);      // MUST await!
+  });
+
+  test('isolated test', async () => {
+    // Test runs with clean state
+  });
+});
+```
+
+---
+
+#### "Cannot find module '@/something'"
+
+**Error**:
+```
+Error: Cannot find module '@/plugin/import'
+```
+
+**Cause**: TypeScript path aliases not resolved.
+
+**Solution**: Check `tsconfig.json` has correct paths:
+```json
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"]
+    }
+  }
+}
+```
+
+And run with Bun (which respects tsconfig paths):
+```bash
+bun run src/cli/index.ts  # ✅ Works
+node src/cli/index.ts     # ❌ Doesn't resolve @/ aliases
+```
+
+---
+
+#### "Master key permission denied"
+
+**Error**:
+```
+Error: EACCES: permission denied, open '/etc/conductor/master.key'
+```
+
+**Cause**: Master key file has wrong permissions or wrong owner.
+
+**Solution**: Fix permissions:
+```bash
+# Check current permissions
+ls -la /tmp/conductor/master.key
+
+# Fix permissions (owner read/write only)
+chmod 600 /tmp/conductor/master.key
+
+# Or regenerate (WARNING: invalidates all encrypted secrets!)
+rm /tmp/conductor/master.key
+conductor system vault-password  # Generates new key
+```
+
+---
+
+#### "Migration already exists"
+
+**Error**:
+```
+Error: Migration 0005_add_capability_secrets.sql already exists
+```
+
+**Cause**: Schema changed but migration not generated or conflicting migration number.
+
+**Solution**: Check for duplicates:
+```bash
+# List migrations
+ls drizzle/
+
+# Remove duplicate or conflicting migration
+rm drizzle/0005_duplicate.sql
+
+# Regenerate
+bunx drizzle-kit generate
+```
+
+---
+
+### Debug Checklist
+
+When debugging issues, check:
+
+1. **Test isolation**:
+   - [ ] `beforeEach`/`afterEach` properly clean up
+   - [ ] Tests can run in any order
+   - [ ] Tests use isolated database/filesystem
+
+2. **Path handling**:
+   - [ ] All shell commands quote paths
+   - [ ] Tested with paths containing spaces
+   - [ ] No hardcoded absolute paths
+
+3. **Drizzle queries**:
+   - [ ] Using operator functions (`eq()`, not `===`)
+   - [ ] Importing operators from `'drizzle-orm'`
+   - [ ] Not using callback form in `where()`
+
+4. **Identifier naming**:
+   - [ ] Plugin IDs use kebab-case
+   - [ ] No underscores or uppercase
+   - [ ] Pattern: `/^[a-z0-9]+(-[a-z0-9]+)*$/`
+
+5. **Variable resolution**:
+   - [ ] Using colon syntax (`$self:var`, not `$self.var`)
+   - [ ] Simple syntax for standalone values
+   - [ ] Braced syntax for concatenation (`${self:disk}G`)
+
+6. **Secrets**:
+   - [ ] Master key exists and has 0600 permissions
+   - [ ] Ansible installed for vault encryption
+   - [ ] Secrets encrypted in database
+
+---
+
+### Getting Help
+
+**Documentation**:
+- [CLAUDE.md](../../CLAUDE.md) - Engineering standards
+- [TESTING_STRATEGY.md](../../design/TESTING_STRATEGY.md) - Testing approach
+- [IDENTIFIER_NAMING_CONVENTIONS.md](../../design/IDENTIFIER_NAMING_CONVENTIONS.md) - Naming rules
+- [TEMPLATE_VARIABLE_SYNTAX.md](../../design/TEMPLATE_VARIABLE_SYNTAX.md) - Variable syntax
+
+**Debugging Tools**:
+- Drizzle Studio: `bun run db:studio`
+- Test watch mode: `bun test --watch`
+- Verbose logs: `export CONDUCTOR_LOG_LEVEL=debug`
+
+---
 
 ## Next Steps
 

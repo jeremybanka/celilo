@@ -134,7 +134,79 @@ Comprehensive guide for plugin developers, covering:
 - Best practices and common patterns
 - Troubleshooting guide
 
+## Phase 0 Implementation Documents
+
+### [PHASE0_IMPLEMENTATION_PLAN.md](PHASE0_IMPLEMENTATION_PLAN.md) ✅ Complete
+Overall Phase 0 plan with 5-plugin progression:
+- Part 1: Core infrastructure (2 weeks)
+- Part 2: Homebridge plugin (1 week) ✅ Complete
+- Part 3: DNS External plugin (1 week) ✅ Complete
+- Part 4: Caddy plugin (2 weeks) ✅ Complete (with scope changes)
+- Part 5: DNS Internal plugin (planned)
+- Part 6: Firewall plugin (planned)
+
+### [PHASE0_PART4_IMPLEMENTATION_PLAN.md](PHASE0_PART4_IMPLEMENTATION_PLAN.md) ⚠️ Deferred
+**Status**: Original plan deferred to Phase 1
+
+Original comprehensive plan for zero-configuration plugin installation with:
+- Well-known capabilities registry
+- IPAM system
+- Zone-based networking
+- Cross-plugin function calls
+- Auto-derivation
+
+**Actual Part 4 implementation** focused on foundational improvements instead.
+See [POST_PHASE0_P4_RETROSPECTIVE.md](POST_PHASE0_P4_RETROSPECTIVE.md) for analysis.
+
+### [POST_PHASE0_P4_RETROSPECTIVE.md](POST_PHASE0_P4_RETROSPECTIVE.md) ✅ Complete
+**Status**: Retrospective analysis
+
+Comprehensive retrospective covering:
+- What we learned (implementation plans are aspirational, user feedback is critical)
+- Emergent designs (command clarity, template syntax, naming conventions, testing strategy)
+- Surprises (zero-config was premature, Go deprecation, path handling issues)
+- Persistent problems (path handling, integration test complexity, documentation debt)
+- Project health assessment (healthy and on track)
+- Documentation audit recommendations
+
+### Design Review Documents
+
+- [POST_PHASE0_PART2_DESIGN_REVIEW.md](POST_PHASE0_PART2_DESIGN_REVIEW.md) - Part 2 review
+- [POST_PHASE0_PART3_DESIGN_REVIEW.md](POST_PHASE0_PART3_DESIGN_REVIEW.md) - Part 3 review
+- [POST_PHASE0_PART3_FIXES_SUMMARY.md](POST_PHASE0_PART3_FIXES_SUMMARY.md) - Part 3 fixes
+- [POST_PHASE0_PART3_TASKS.md](POST_PHASE0_PART3_TASKS.md) - Part 3 task tracking
+- [POST_PHASE0_PART3_VALIDATION_ISSUES.md](POST_PHASE0_PART3_VALIDATION_ISSUES.md) - Part 3 validation
+
+## Phase 1 Planning Documents
+
+### [PHASE1_FEATURES.md](PHASE1_FEATURES.md) 📝 Planning
+**Status**: Planning (Phase 0 completion required)
+
+Zero-configuration features deferred from Phase 0 Part 4:
+- Well-known capabilities registry
+- IPAM system (automatic VMID/IP allocation)
+- Zone-based network configuration
+- Cross-plugin function calls
+- Plugin-recommended defaults
+- Auto-derivation of inventory variables
+
+**Goal**: Achieve `conductor plugin install caddy` with zero manual configuration.
+
 ## Archive
+
+### Phase 0 Part 4 Implementation Notes
+
+The [archive/phase0_part4/](./archive/phase0_part4/) directory contains completed implementation notes from Part 4:
+- BUILD_ARTIFACTS_COMPLETE.md - Build artifacts system completion
+- BUILD_ARTIFACTS_IMPLEMENTATION.md - Build artifacts implementation notes
+- PACKAGE_COMMAND_REFACTOR.md - Command clarity improvements
+- TEMPLATE_SYNTAX_ENHANCEMENT.md - Braced variable syntax
+- IDENTIFIER_NAMING_AUDIT.md - Kebab-case standardization
+- DRIZZLE_WHERE_CLAUSE_FIX.md - Drizzle ORM query fixes
+
+These documents capture decisions made during Part 4 and are archived for reference.
+
+### Historical Documents
 
 The [archive/](./archive/) directory contains historical documents that have been superseded:
 

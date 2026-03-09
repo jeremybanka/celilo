@@ -2447,10 +2447,34 @@ Now let's examine exactly how variables work throughout the system.
 
 ### Variable Types and Syntax
 
-Variables use a specific syntax that indicates their source:
+Conductor supports two syntaxes for variable references:
+
+**Simple Syntax**: `$type:path` - Used for standalone variables
+```hcl
+vmid = $self:vmid                    # Stops at whitespace/punctuation
+hostname = "$self:hostname"          # Stops at closing quote
+```
+
+**Braced Syntax**: `${type:path}` - Used for concatenation and explicit delimiting
+```hcl
+size = "${self:disk}G"               # Concatenation with suffix
+url = "${system:base_url}/api"       # URL construction
+```
+
+**Colon Differentiation from Terraform**: The colon (`:`) after the type is critical:
+- **Conductor variables**: `${self:disk}` (has colon) → Conductor processes
+- **Terraform variables**: `${var.hostname}` (uses dot) → Terraform processes
+- **Terraform locals**: `${local.ip}` (uses dot) → Terraform processes
+
+This allows both syntaxes to coexist safely in `.tf.tpl` files without conflicts.
+
+---
+
+#### Variable Types
 
 1. **Capability variables**: `$capability:<capability_name>.<path>`
    - Example: `$capability:dns_external.server.ip.primary`
+   - Braced example: `${capability:dns_external.server.ip.primary}:53` (with port suffix)
    - Resolved by looking up the capability in the `capabilities` table
    - **Important**: Capabilities and their structure are canonical and defined by Conductor in `schemas/capabilities/`. The paths (like `server.ip.primary`) are standardized so any plugin needing DNS can reference these exact same paths regardless of which DNS implementation is installed.
    - **DNS Capability Types**: There are multiple DNS-related capabilities:
@@ -2460,11 +2484,13 @@ Variables use a specific syntax that indicates their source:
 
 2. **Secret variables**: `$secret:<secret_name>`
    - Example: `$secret:db_password`
+   - Braced example: `${secret:api_key}` (when part of URL or complex string)
    - Resolved by decrypting from `secrets` table
    - **Namespacing**: Secrets are automatically namespaced by plugin. When `caddy` plugin references `$secret:db_password`, it gets `caddy`'s db_password. When `authentik` references `$secret:db_password`, it gets `authentik`'s db_password. Secrets are always scoped to the plugin that owns them - no cross-plugin secret access except through explicit function calls (like requesting OIDC credentials from `authentik`).
 
 3. **Self variables**: `$self:<resource>.<attribute>`
    - Example: `$self:server.ip.primary`
+   - Braced example: `${self:resources.vm.disk}G` (disk size with unit suffix)
    - Resolved from plugin's own Terraform outputs or user configuration
    - **Source determination**: The `variables.declares` section in the plugin manifest specifies the source:
      - `source: terraform_output` → comes from Terraform (e.g., `$self:server.ip.primary`)
@@ -2473,6 +2499,7 @@ Variables use a specific syntax that indicates their source:
 
 4. **System variables**: `$system:<category>.<attribute>`
    - Example: `$system:networks.dmz.subnet`
+   - Braced example: `${system:protocol}://${system:host}:${system:port}/api` (URL construction)
    - Resolved from Conductor's system configuration
    - **Complete list of system variables** (defined by Conductor, always available):
      ```
@@ -2493,8 +2520,25 @@ Variables use a specific syntax that indicates their source:
 
 5. **User config variables**: `$self:config.<path>`
    - Example: `$self:config.primary_domain`
+   - Braced example: `${self:config.app_name}-${self:config.version}` (name construction)
    - Resolved from plugin's user_config (data collected during installation interview)
    - **Note**: Using `$self:config` makes it clear this is plugin-specific configuration, not system-wide
+
+#### When to Use Each Syntax
+
+**Use Simple Syntax** (`$type:path`) when:
+- Variable stands alone
+- Variable is in quotes and not concatenated
+- Clarity is prioritized
+
+**Use Braced Syntax** (`${type:path}`) when:
+- Concatenating with suffixes: `${self:disk}G`
+- Building URLs: `${system:protocol}://${system:host}/api`
+- Constructing paths: `${system:base_path}/${self:app_name}/data`
+- Mixing multiple variables in one string
+- Avoiding ambiguity in complex expressions
+
+**Reference**: See [design/archive/phase0_part4/TEMPLATE_SYNTAX_ENHANCEMENT.md](../archive/phase0_part4/TEMPLATE_SYNTAX_ENHANCEMENT.md) for implementation details and safety analysis.
 
 ### Variable Declaration in Manifest
 
