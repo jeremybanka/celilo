@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { createDbClient } from './client';
 import { capabilities, pluginConfigs, plugins, secrets } from './schema';
 import type { NewCapability, NewPlugin, NewPluginConfig, NewSecret } from './schema';
@@ -212,7 +213,7 @@ describe('Database Schema', () => {
 
     // Delete plugin
     db.delete(plugins)
-      .where(plugins.id === 'homebridge')
+      .where(eq(plugins.id, 'homebridge'))
       .run();
 
     // Config should be deleted

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { createDbClient } from '../db/client';
 import { plugins } from '../db/schema';
 import type { PluginManifest } from '../manifest/schema';
@@ -217,7 +218,7 @@ version: 1.0.0
       const result = db
         .select()
         .from(plugins)
-        .where(plugins.id === 'test-plugin')
+        .where(eq(plugins.id, 'test-plugin'))
         .get();
 
       expect(result).toBeDefined();
@@ -286,7 +287,7 @@ version: 1.0.0
       const dbRecord = db
         .select()
         .from(plugins)
-        .where(plugins.id === 'homebridge')
+        .where(eq(plugins.id, 'homebridge'))
         .get();
       expect(dbRecord).toBeDefined();
       expect(dbRecord?.name).toBe('Homebridge');

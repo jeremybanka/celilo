@@ -826,7 +826,9 @@ async function runIntegrationTests(): Promise<void> {
     } else {
       logSection('Test 4: DNS External Plugin - Import');
 
-      const dnsImportOutput = runCommand(`${CLI} plugin import ${DNS_PLUGIN_PATH}`);
+      const dnsImportOutput = runCommand(
+        `${CLI} plugin import ${DNS_PLUGIN_PATH} --auto-generate-secrets`,
+      );
       assertContains(dnsImportOutput, 'dns-external', 'Import shows plugin name');
 
       const pluginListDns = runCommand(`${CLI} plugin list`);
@@ -856,9 +858,8 @@ async function runIntegrationTests(): Promise<void> {
 
       logSection('Test 4: DNS External Plugin - Secrets');
 
-      runCommand(
-        `${CLI} secret set dns-external knot_ddns_tsig_secret "dGVzdC1rbm90LWRkbnMtdHNpZy1zZWNyZXQtYmFzZTY0LWVuY29kZWQ="`,
-      );
+      // Note: Capability secret 'tsig' was auto-generated during import (--auto-generate-secrets)
+      // Set plugin-specific secrets
       runCommand(
         `${CLI} secret set dns-external wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="`,
       );

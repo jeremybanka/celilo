@@ -54,6 +54,59 @@ pass review without change requests.
 - In documentation, use relative paths or generic placeholders (e.g., `conductor/plugins/...`)
 - This ensures portability across development environments
 
+**Drizzle ORM Query Conventions:**
+
+⚠️ **CRITICAL:** Drizzle where clauses have a common bug pattern that silently returns ALL rows instead of filtering.
+
+```typescript
+import { eq, gt, lt, gte, lte, ne, like, and, or } from 'drizzle-orm';
+
+// ❌ WRONG (returns ALL rows - condition ignored!)
+db.select()
+  .from(users)
+  .where(users.id === 123);
+
+// ❌ WRONG (returns ALL rows - callback form doesn't filter!)
+db.select()
+  .from(users)
+  .where((u) => u.id === 123);
+
+// ✅ CORRECT (uses Drizzle operator functions)
+db.select()
+  .from(users)
+  .where(eq(users.id, 123));
+```
+
+**Why it breaks:**
+- `table.col === val` evaluates to boolean in JavaScript BEFORE Drizzle sees it
+- Drizzle receives `true`/`false`, not a SQL expression
+- Result: WHERE clause ignored, returns ALL rows
+- Tests may accidentally pass if there's only one row in test data
+
+**Common operators:**
+- `eq(col, val)` - Equality (=)
+- `ne(col, val)` - Not equal (!=)
+- `gt(col, val)` - Greater than (>)
+- `lt(col, val)` - Less than (<)
+- `gte(col, val)` - Greater than or equal (>=)
+- `lte(col, val)` - Less than or equal (<=)
+- `like(col, pattern)` - Pattern matching (LIKE)
+- `and(cond1, cond2, ...)` - Combine conditions with AND
+- `or(cond1, cond2, ...)` - Combine conditions with OR
+
+**Multiple conditions:**
+```typescript
+// ✅ CORRECT
+db.select()
+  .from(users)
+  .where(and(
+    eq(users.role, 'admin'),
+    gt(users.loginCount, 10)
+  ));
+```
+
+**ALWAYS use operator functions. NEVER use JavaScript operators (===, !==, >, <, etc.) in where() clauses.**
+
 ## Architectural Decision Process
 
 **When implementing features with under-specified design:**

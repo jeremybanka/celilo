@@ -146,7 +146,12 @@
       "Bash(tee /tmp/integration-test-final.log)",
       "Bash(/tmp/test-good-manifest.yml:*)",
       "Bash(cat:*)",
-      "Bash(test-fixtures/plugins/artifact-test/build/README.md:*)"
+      "Bash(test-fixtures/plugins/artifact-test/build/README.md:*)",
+      "Bash(CONDUCTOR_DB_PATH=./data/conductor-test.db CONDUCTOR_DATA_DIR=./data/conductor-test-data timeout 10 bun run:*)",
+      "Bash(tee /tmp/integration-test-dns.log)",
+      "Bash(./scripts/check-drizzle-queries.sh:*)",
+      "Bash(/tmp/biome-research.md:*)",
+      "Bash(/tmp/biome-custom-rules-research.md:*)"
     ]
   }
 }

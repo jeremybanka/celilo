@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { closeDb, getDb } from '../db/client';
 import { pluginConfigs, plugins, secrets } from '../db/schema';
 import { encryptSecret } from '../secrets/encryption';
@@ -276,7 +277,7 @@ secrets:
       const config = db
         .select()
         .from(pluginConfigs)
-        .where((c) => c.pluginId === 'test-plugin')
+        .where(eq(pluginConfigs.pluginId, 'test-plugin'))
         .get();
       expect(config?.key).toBe('hostname');
       expect(config?.value).toBe('myhost');
@@ -307,7 +308,7 @@ secrets:
       const config = db
         .select()
         .from(pluginConfigs)
-        .where((c) => c.pluginId === 'test-plugin')
+        .where(eq(pluginConfigs.pluginId, 'test-plugin'))
         .get();
       expect(config?.value).toBe('newhost');
     });
@@ -462,7 +463,7 @@ secrets:
       const secret = db
         .select()
         .from(secrets)
-        .where((s) => s.pluginId === 'test-plugin')
+        .where(eq(secrets.pluginId, 'test-plugin'))
         .get();
       expect(secret?.name).toBe('api_key');
       expect(secret?.encryptedValue).toBeDefined();
@@ -504,7 +505,7 @@ secrets:
       const secret = db
         .select()
         .from(secrets)
-        .where((s) => s.pluginId === 'test-plugin')
+        .where(eq(secrets.pluginId, 'test-plugin'))
         .get();
       // New encrypted value should be different
       expect(secret?.encryptedValue).not.toBe(encrypted.encryptedValue);
@@ -575,7 +576,7 @@ secrets:
       const plugin = db
         .select()
         .from(plugins)
-        .where((p) => p.id === 'test-plugin')
+        .where(eq(plugins.id, 'test-plugin'))
         .get();
       expect(plugin?.name).toBe('Test Plugin');
       expect(plugin?.version).toBe('1.0.0');

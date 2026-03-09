@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { createDbClient } from '../db/client';
 import { pluginBuilds, plugins } from '../db/schema';
 import {
@@ -192,7 +193,7 @@ describe('Plugin Build Service', () => {
       const buildRecord = await db
         .select()
         .from(pluginBuilds)
-        .where((t) => t.pluginId === 'record-test')
+        .where(eq(pluginBuilds.pluginId, 'record-test'))
         .get();
 
       expect(buildRecord).toBeDefined();
