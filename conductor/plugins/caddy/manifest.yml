@@ -46,6 +46,12 @@ build:
 
 variables:
   declares:
+    - name: target_node
+      type: string
+      required: true
+      description: Proxmox node for VM/LXC deployment (defaults to system-wide setting)
+      source: user
+
     - name: hostname
       type: string
       required: true

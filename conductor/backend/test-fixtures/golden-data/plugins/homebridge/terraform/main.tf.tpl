@@ -3,7 +3,7 @@ locals {
 }
 
 resource "proxmox_lxc" "homebridge" {
-  target_node = var.node_name
+  target_node = "$self:target_node"
   vmid        = $self:vmid
   hostname    = "$self:hostname"
   ostemplate  = var.lxc_template_id

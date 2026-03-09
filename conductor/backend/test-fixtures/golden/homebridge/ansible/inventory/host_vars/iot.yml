@@ -11,5 +11,6 @@ hostname: iot
 memory: 1024
 rootfs_size: 20G
 storage: datacenter
+target_node: pve
 vlan: 192
 vmid: 2110

@@ -3,7 +3,7 @@ locals {
 }
 
 resource "proxmox_lxc" "homebridge" {
-  target_node = var.node_name
+  target_node = "pve"
   vmid        = 2110
   hostname    = "iot"
   ostemplate  = var.lxc_template_id

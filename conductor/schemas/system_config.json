@@ -112,9 +112,9 @@
       "pattern": "^https?://",
       "description": "Proxmox API URL (e.g., https://proxmox.example.com:8006/api2/json)"
     },
-    "proxmox.target_node": {
+    "proxmox.default_target_node": {
       "type": "string",
-      "description": "Default Proxmox node for VM/LXC deployment"
+      "description": "Default Proxmox node for VM/LXC deployment (can be overridden per-plugin)"
     },
     "proxmox.lxc_template": {
       "type": "string",

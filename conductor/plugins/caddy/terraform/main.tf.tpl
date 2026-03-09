@@ -13,7 +13,7 @@ provider "proxmox" {
 }
 
 resource "proxmox_lxc" "caddy" {
-  target_node  = "$system:proxmox.target_node"
+  target_node  = "$self:target_node"
   hostname     = "$self:hostname"
   ostemplate   = "$system:proxmox.lxc_template"
   password     = "$system_secret:proxmox.root_password"

@@ -10,7 +10,7 @@ system:
     internal_gateway: "192.168.0.254"
   proxmox:
     api_url: "https://proxmox.example.com:8006/api2/json"
-    target_node: "pve"
+    default_target_node: "pve"
     lxc_template: "local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst"
   network:
     dmz:
@@ -32,6 +32,7 @@ plugins:
   homebridge:
     # Container infrastructure
     vmid: 2110
+    target_node: "pve"
     hostname: "iot"
     container_ip: "192.168.0.110/24"
     gateway: "192.168.0.254"

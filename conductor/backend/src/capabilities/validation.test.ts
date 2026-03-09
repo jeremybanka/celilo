@@ -212,7 +212,7 @@ describe('Capability Access Validation', () => {
         version: '1.0.0',
         description: 'Web server',
         requires: {
-          capabilities: ['dns_external'],
+          capabilities: [{ name: 'dns_external', version: '1.0.0' }],
         },
       };
 
@@ -236,7 +236,7 @@ describe('Capability Access Validation', () => {
         version: '1.0.0',
         description: 'Test',
         requires: {
-          capabilities: ['monitoring'],
+          capabilities: [{ name: 'monitoring', version: '1.0.0' }],
         },
       };
 
@@ -276,7 +276,7 @@ describe('Capability Access Validation', () => {
         version: '1.0.0',
         description: 'Test',
         requires: {
-          capabilities: ['dns_external'],
+          capabilities: [{ name: 'dns_external', version: '1.0.0' }],
         },
       };
 
@@ -324,7 +324,7 @@ describe('Capability Access Validation', () => {
         version: '1.0.0',
         description: 'Web server',
         requires: {
-          capabilities: ['dns_external'],
+          capabilities: [{ name: 'dns_external', version: '1.0.0' }],
         },
         provides: {
           capabilities: [
@@ -381,7 +381,7 @@ describe('Capability Access Validation', () => {
         version: '1.0.0',
         description: 'Test',
         requires: {
-          capabilities: ['dns_external'],
+          capabilities: [{ name: 'dns_external', version: '1.0.0' }],
         },
         provides: {
           capabilities: [
@@ -442,7 +442,7 @@ describe('Capability Access Validation', () => {
         version: '1.0.0',
         description: 'Test',
         requires: {
-          capabilities: ['dns_external'],
+          capabilities: [{ name: 'dns_external', version: '1.0.0' }],
         },
         // No provides section
       };
@@ -492,7 +492,10 @@ describe('Capability Access Validation', () => {
         version: '1.0.0',
         description: 'Test',
         requires: {
-          capabilities: ['dns_external', 'database'],
+          capabilities: [
+            { name: 'dns_external', version: '1.0.0' },
+            { name: 'database', version: '1.0.0' },
+          ],
         },
         provides: {
           capabilities: [

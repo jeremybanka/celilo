@@ -164,7 +164,7 @@ async function runIntegrationTests(): Promise<void> {
     runCommand(`${CLI} system config set dns.fallback "8.8.8.8 1.1.1.1"`);
     runCommand(`${CLI} system config set routing.internal_gateway 192.168.0.254`);
     runCommand(`${CLI} system config set proxmox.api_url "https://proxmox.example.com:8006/api2/json"`);
-    runCommand(`${CLI} system config set proxmox.target_node pve`);
+    runCommand(`${CLI} system config set proxmox.default_target_node pve`);
     runCommand(`${CLI} system config set proxmox.lxc_template "local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst"`);
     runCommand(`${CLI} system config set network.dmz.bridge vmbr0`);
     runCommand(`${CLI} system config set network.dmz.vlan 10`);
@@ -254,6 +254,7 @@ async function runIntegrationTests(): Promise<void> {
 
     // Configure plugin
     runCommand(`${CLI} plugin config set homebridge vmid 2110`);
+    runCommand(`${CLI} plugin config set homebridge target_node pve`);
     runCommand(`${CLI} plugin config set homebridge hostname iot`);
     runCommand(`${CLI} plugin config set homebridge container_ip "192.168.0.110/24"`);
     runCommand(`${CLI} plugin config set homebridge gateway 192.168.0.254`);
@@ -366,6 +367,7 @@ async function runIntegrationTests(): Promise<void> {
 
     // Re-configure and re-set secrets for later tests
     runCommand(`${CLI} plugin config set homebridge vmid 2110`);
+    runCommand(`${CLI} plugin config set homebridge target_node pve`);
     runCommand(`${CLI} plugin config set homebridge hostname iot`);
     runCommand(`${CLI} plugin config set homebridge container_ip "192.168.0.110/24"`);
     runCommand(`${CLI} plugin config set homebridge gateway 192.168.0.254`);
@@ -456,6 +458,7 @@ async function runIntegrationTests(): Promise<void> {
 
     // Re-configure for later tests
     runCommand(`${CLI} plugin config set homebridge vmid 2110`);
+    runCommand(`${CLI} plugin config set homebridge target_node pve`);
     runCommand(`${CLI} plugin config set homebridge hostname iot`);
     runCommand(`${CLI} plugin config set homebridge container_ip "192.168.0.110/24"`);
     runCommand(`${CLI} plugin config set homebridge gateway 192.168.0.254`);
@@ -1060,8 +1063,31 @@ async function runIntegrationTests(): Promise<void> {
 
     if (!existsSync(CADDY_PLUGIN_PATH)) {
       log('Skipping Caddy tests - plugin not found', YELLOW);
+    } else if (!existsSync(DNS_PLUGIN_PATH)) {
+      log('Skipping Caddy tests - dns-external plugin required but not found', YELLOW);
     } else {
       logSection('Test 6.1: Caddy Plugin - Import and Build System');
+
+      // Import dns-external first (caddy requires dns_external capability)
+      // Check if it's already imported from Test 4
+      const dnsExistsCheck = execSync(`${CLI} plugin list`, { encoding: 'utf-8' });
+      if (!dnsExistsCheck.includes('dns-external')) {
+        runCommand(`${CLI} plugin import ${DNS_PLUGIN_PATH} --auto-generate-secrets`);
+        // Configure dns-external minimally
+        runCommand(`${CLI} plugin config set dns-external hostname dns-ext`);
+        runCommand(`${CLI} plugin config set dns-external vps_ip 192.0.2.20`);
+        runCommand(`${CLI} plugin config set dns-external vps_hostname dns-ext.example.net`);
+        runCommand(`${CLI} plugin config set dns-external primary_domain example.net`);
+        runCommand(`${CLI} plugin config set dns-external tunnel_type wireguard`);
+        runCommand(`${CLI} plugin config set dns-external home_gateway_ip 203.0.113.10`);
+        runCommand(`${CLI} plugin config set dns-external home_tunnel_ip 10.255.254.1/30`);
+        runCommand(`${CLI} plugin config set dns-external vps_tunnel_ip 10.255.254.2/30`);
+        runCommand(`${CLI} plugin config set dns-external tunnel_listen_port 51821`);
+        runCommand(`${CLI} plugin config set dns-external home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`);
+        runCommand(`${CLI} plugin config set dns-external zone_records '[]'`);
+        runCommand(`${CLI} secret set dns-external wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="`);
+        runCommand(`${CLI} secret set dns-external wireguard_home_public_key "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="`);
+      }
 
       // Import Caddy plugin
       const caddyImportOutput = runCommand(`${CLI} plugin import ${CADDY_PLUGIN_PATH}`);
@@ -1091,9 +1117,10 @@ async function runIntegrationTests(): Promise<void> {
 
       logSection('Test 6.2: Caddy Plugin - IPAM Auto-allocation');
 
-      // Configure with ONLY hostname and secret (no manual vmid/container_ip)
+      // Configure with target_node and hostname (no manual vmid/container_ip)
+      // Note: Caddy gets tsig secret from dns_external capability, no need to set it here
+      runCommand(`${CLI} plugin config set caddy target_node pve`);
       runCommand(`${CLI} plugin config set caddy hostname www`);
-      runCommand(`${CLI} secret set caddy tsig_secret "dGVzdC10c2lnLXNlY3JldC1iYXNlNjQtZW5jb2RlZA=="`);
 
       // Verify config shows only what we set (no manual allocation)
       const caddyConfigBefore = runCommand(`${CLI} plugin config get caddy`);
@@ -1143,14 +1170,11 @@ async function runIntegrationTests(): Promise<void> {
       }
 
       // Test 2: Install dns-external and verify generation succeeds
-      // Note: dns-external may already be configured from Test 4, but we reconfigure to ensure fresh state
-      try {
-        runCommand(`${CLI} plugin import ${DNS_PLUGIN_PATH}`);
-      } catch {
-        // Already imported, that's fine
-      }
+      // Note: We just removed it above, so we need to re-import it
+      runCommand(`${CLI} plugin import ${DNS_PLUGIN_PATH} --auto-generate-secrets`);
 
       // Configure dns-external (minimal for capability test)
+      runCommand(`${CLI} plugin config set dns-external hostname dns-ext`);
       runCommand(`${CLI} plugin config set dns-external vps_ip 192.0.2.20`);
       runCommand(`${CLI} plugin config set dns-external vps_hostname dns-ext.example.net`);
       runCommand(`${CLI} plugin config set dns-external primary_domain example.net`);
@@ -1162,10 +1186,7 @@ async function runIntegrationTests(): Promise<void> {
       runCommand(`${CLI} plugin config set dns-external home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`);
       runCommand(`${CLI} plugin config set dns-external zone_records '[]'`); // Empty zone records for test
 
-      // Set required secrets
-      runCommand(
-        `${CLI} secret set dns-external knot_ddns_tsig_secret "dGVzdC1rbm90LWRkbnMtdHNpZy1zZWNyZXQtYmFzZTY0LWVuY29kZWQ="`,
-      );
+      // Set required secrets (wireguard keys)
       runCommand(
         `${CLI} secret set dns-external wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="`,
       );

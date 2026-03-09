@@ -1,8 +1,3 @@
-variable "node_name" {
-  description = "Proxmox node name"
-  type        = string
-}
-
 variable "lxc_template_id" {
   description = "LXC template to use for containers"
   type        = string

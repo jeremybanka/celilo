@@ -36,18 +36,18 @@ export async function validateCapabilityAccess(
   // Check each required capability
   for (const requiredCapability of manifest.requires.capabilities) {
     // Get the provider plugin's manifest
-    const providerManifest = getProviderManifest(requiredCapability, db);
+    const providerManifest = getProviderManifest(requiredCapability.name, db);
 
     if (!providerManifest) {
       return {
         success: false,
-        error: `Required capability '${requiredCapability}' not found. No plugin provides this capability.`,
+        error: `Required capability '${requiredCapability.name}' not found. No plugin provides this capability.`,
       };
     }
 
     // Check if any secrets in the capability require access permissions
     const capabilityDef = providerManifest.provides?.capabilities?.find(
-      (cap) => cap.name === requiredCapability,
+      (cap) => cap.name === requiredCapability.name,
     );
 
     if (!capabilityDef?.secrets || capabilityDef.secrets.length === 0) {
@@ -66,7 +66,7 @@ export async function validateCapabilityAccess(
             success: false,
             error: formatAccessDeniedError(
               manifest.id,
-              requiredCapability,
+              requiredCapability.name,
               secret.name,
               consumerCapabilities,
               secret.readable_by,
