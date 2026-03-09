@@ -110,12 +110,92 @@ resource "proxmox_lxc" "homebridge" {
 
     expect(variables.length).toBeGreaterThan(3);
   });
+
+  test('should parse braced variables for concatenation', () => {
+    const content = 'size = "${self:disk}G"';
+    const variables = parseVariables(content);
+
+    expect(variables).toHaveLength(1);
+    expect(variables[0]).toEqual({
+      type: 'self',
+      path: 'disk',
+      raw: '${self:disk}',
+    });
+  });
+
+  test('should parse multiple braced variables', () => {
+    const content = 'url = "${system:protocol}://${system:host}:${system:port}"';
+    const variables = parseVariables(content);
+
+    expect(variables).toHaveLength(3);
+    expect(variables[0]?.raw).toBe('${system:protocol}');
+    expect(variables[1]?.raw).toBe('${system:host}');
+    expect(variables[2]?.raw).toBe('${system:port}');
+  });
+
+  test('should handle mix of braced and simple variables', () => {
+    const content = 'size = "${self:disk}G" and vmid = $self:vmid';
+    const variables = parseVariables(content);
+
+    expect(variables).toHaveLength(2);
+    expect(variables[0]?.raw).toBe('${self:disk}');
+    expect(variables[1]?.raw).toBe('$self:vmid');
+  });
+
+  test('should handle braced variables with nested paths', () => {
+    const content = 'api = "${capability:auth.endpoint.url}/v1"';
+    const variables = parseVariables(content);
+
+    expect(variables).toHaveLength(1);
+    expect(variables[0]).toEqual({
+      type: 'capability',
+      path: 'auth.endpoint.url',
+      raw: '${capability:auth.endpoint.url}',
+    });
+  });
+
+  test('should NOT match Terraform variables (no colon after type)', () => {
+    const content = `
+      hostname = "\${var.hostname}"
+      ip = "\${local.ip_address}"
+      id = "\${proxmox_lxc.caddy.id}"
+      cidr = "\${var.network.cidr}"
+    `;
+    const variables = parseVariables(content);
+
+    // Should find zero variables because Terraform uses dots, not colons
+    expect(variables).toHaveLength(0);
+  });
+
+  test('should match our syntax but not Terraform syntax in same file', () => {
+    const content = `
+      # Our syntax (with colon)
+      size = "\${self:disk}G"
+
+      # Terraform syntax (with dots)
+      hostname = "\${var.hostname}"
+
+      # Our syntax again
+      vmid = $self:vmid
+    `;
+    const variables = parseVariables(content);
+
+    // Should only find our 2 variables
+    expect(variables).toHaveLength(2);
+    expect(variables[0]?.raw).toBe('${self:disk}');
+    expect(variables[1]?.raw).toBe('$self:vmid');
+  });
 });
 
 describe('hasVariables', () => {
   test('should return true for content with variables', () => {
     expect(hasVariables('ip: $self:container_ip')).toBe(true);
     expect(hasVariables('$secret:key')).toBe(true);
+  });
+
+  test('should return true for content with braced variables', () => {
+    expect(hasVariables('size: "${self:disk}G"')).toBe(true);
+    expect(hasVariables('${system:url}')).toBe(true);
   });
 
   test('should return false for content without variables', () => {
@@ -132,6 +212,12 @@ describe('isValidVariableFormat', () => {
     expect(isValidVariableFormat('$capability:dns_external.nameserver')).toBe(true);
   });
 
+  test('should validate correct braced variable formats', () => {
+    expect(isValidVariableFormat('${self:disk}')).toBe(true);
+    expect(isValidVariableFormat('${system:url}')).toBe(true);
+    expect(isValidVariableFormat('${capability:auth.endpoint}')).toBe(true);
+  });
+
   test('should reject invalid variable formats', () => {
     expect(isValidVariableFormat('self:container_ip')).toBe(false); // missing $
     expect(isValidVariableFormat('$unknown:value')).toBe(false); // invalid type
@@ -139,5 +225,7 @@ describe('isValidVariableFormat', () => {
     expect(isValidVariableFormat('$self')).toBe(false); // missing colon and path
     expect(isValidVariableFormat('$self:123')).toBe(false); // path starts with number
     expect(isValidVariableFormat('$self:path with spaces')).toBe(false); // spaces not allowed
+    expect(isValidVariableFormat('${self:test')).toBe(false); // missing closing brace
+    expect(isValidVariableFormat('$self:test}')).toBe(false); // mismatched brace
   });
 });

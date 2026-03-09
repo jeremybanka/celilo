@@ -2,11 +2,19 @@ import type { VariableReference } from './types';
 
 /**
  * Regular expression to match variable references
- * Matches: $type:path.to.value
- * Examples: $self:container_ip, $capability:dns_external.nameserver, $secret:api_key, $system_secret:proxmox.root_password
+ * Supports two syntaxes:
+ * 1. ${type:path.to.value} - Explicit braces for concatenation (e.g., "${self:disk}G")
+ * 2. $type:path.to.value - Simple syntax for standalone variables (e.g., "vmid = $self:vmid")
+ *
+ * Examples:
+ * - $self:container_ip
+ * - ${self:disk}G
+ * - $capability:dns_external.nameserver
+ * - ${system:base_url}/api
+ *
  * Path must start with letter or underscore, not digit
  */
-const VARIABLE_PATTERN = /\$(self|system|system_secret|secret|capability):([a-zA-Z_][a-zA-Z0-9_.-]*)/g;
+const VARIABLE_PATTERN = /\$\{(self|system|system_secret|secret|capability):([a-zA-Z_][a-zA-Z0-9_.-]*)\}|\$(self|system|system_secret|secret|capability):([a-zA-Z_][a-zA-Z0-9_.-]*)/g;
 
 /**
  * Parse template content to extract variable references
@@ -21,7 +29,12 @@ export function parseVariables(content: string): VariableReference[] {
   const matches = content.matchAll(VARIABLE_PATTERN);
 
   for (const match of matches) {
-    const [raw, type, path] = match;
+    const [raw, bracedType, bracedPath, simpleType, simplePath] = match;
+
+    // Check which syntax matched (braced vs simple)
+    const type = bracedType || simpleType;
+    const path = bracedPath || simplePath;
+
     if (type && path) {
       variables.push({
         type: type as VariableReference['type'],
@@ -42,7 +55,8 @@ export function parseVariables(content: string): VariableReference[] {
  */
 export function hasVariables(content: string): boolean {
   // Create new regex without state to avoid issues with global flag
-  const pattern = /\$(self|system|system_secret|secret|capability):([a-zA-Z0-9_][a-zA-Z0-9_.-]*)/;
+  // Matches both ${type:path} and $type:path
+  const pattern = /\$\{?(self|system|system_secret|secret|capability):([a-zA-Z_][a-zA-Z0-9_.-]*)/;
   return pattern.test(content);
 }
 
@@ -54,6 +68,7 @@ export function hasVariables(content: string): boolean {
  */
 export function isValidVariableFormat(variable: string): boolean {
   // Path must start with letter or underscore, not digit
-  const pattern = /^\$(self|system|system_secret|secret|capability):[a-zA-Z_][a-zA-Z0-9_.-]*$/;
+  // Accepts both ${type:path} and $type:path
+  const pattern = /^(?:\$\{(self|system|system_secret|secret|capability):[a-zA-Z_][a-zA-Z0-9_.-]*\}|\$(self|system|system_secret|secret|capability):[a-zA-Z_][a-zA-Z0-9_.-]*)$/;
   return pattern.test(variable);
 }

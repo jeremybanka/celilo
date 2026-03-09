@@ -133,6 +133,57 @@ db.select()
 
 **ALWAYS use operator functions. NEVER use JavaScript operators (===, !==, >, <, etc.) in where() clauses.**
 
+**Conductor Variable Templating:**
+
+Conductor uses `.tpl` (template) files that contain Conductor variables which are resolved during plugin generation.
+
+**Variable Syntax (two forms):**
+```hcl
+# Simple syntax (for standalone variables)
+vmid = $self:vmid                    # Stops at whitespace/punctuation
+hostname = "$self:hostname"          # Stops at closing quote
+
+# Braced syntax (for concatenation)
+size = "${self:disk}G"               # Explicit delimiter for suffixes
+url = "${system:base_url}/api"       # Concatenation with other text
+```
+
+**Variable Types:**
+- `$self:path` - Plugin's own configuration
+- `$system:path` - System-wide configuration
+- `$secret:path` - Plugin secrets (encrypted)
+- `$system_secret:path` - System secrets (encrypted)
+- `$capability:name.path` - Cross-plugin capability data
+
+**Important: Colon-based syntax avoids conflicts with Terraform**
+- Conductor: `${self:disk}` (has colon) → We process
+- Terraform: `${var.hostname}` (uses dot) → We ignore
+- Terraform: `${local.ip}` (uses dot) → We ignore
+
+This allows both syntaxes to coexist safely in `.tf.tpl` files.
+
+**Template Processing:**
+- `.tf.tpl` → Conductor resolves variables → `main.tf` (Terraform then processes)
+- `.yml.tpl` → Conductor resolves variables → `playbook.yml` (Ansible then processes)
+
+**Examples:**
+```hcl
+# Terraform template (main.tf.tpl)
+resource "proxmox_lxc" "app" {
+  target_node = "$self:target_node"         # Conductor resolves
+  vmid = $self:vmid                         # Conductor resolves
+  hostname = "${var.hostname}"              # Terraform resolves (ignored by Conductor)
+
+  rootfs {
+    size = "${self:disk}G"                  # Conductor resolves with suffix
+  }
+
+  network {
+    ip = "${local.container_ip}"            # Terraform resolves (ignored by Conductor)
+  }
+}
+```
+
 ## Architectural Decision Process
 
 **When implementing features with under-specified design:**
@@ -228,8 +279,7 @@ Conductor's role is to **generate** complete Infrastructure-as-Code projects (Te
 
 **File extensions:**
 - `.yml`, `.yaml` - Pure Ansible files (no Conductor resolution)
-- `.j2` - Ansible Jinja2 templates
-- Do NOT use `.tpl` extension (legacy, being phased out)
+- `.j2` - Ansible Jinja2 templates (Ansible will resolve these, NOT Conductor)
 
 ### Terraform Plugin Requirements
 
