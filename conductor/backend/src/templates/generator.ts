@@ -4,13 +4,13 @@ import { dirname, join, relative } from 'node:path';
 import { generateAnsibleSecrets } from '../ansible/secrets';
 import { generateInventory } from '../ansible/inventory';
 import { getDb } from '../db/client';
-import { plugins } from '../db/schema';
+import { plugins, pluginConfigs } from '../db/schema';
 import { eq } from 'drizzle-orm';
 import { buildResolutionContext } from '../variables/context';
 import { resolveTemplate } from '../variables/resolver';
 import { convertSecretsToJinja } from '../variables/ansible-resolver';
 import type { GenerateOptions, GenerateResult, GeneratedFile, TemplateFile } from './types';
-import type { AnsibleCollection } from '../manifest/schema';
+import type { AnsibleCollection, PluginManifest } from '../manifest/schema';
 
 /**
  * Template file extensions (require Conductor variable resolution)
@@ -327,6 +327,47 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       success: false,
       error: `Plugin path does not exist: ${pluginPath}`,
     };
+  }
+
+  // Get plugin manifest for validation
+  const plugin = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
+  if (!plugin) {
+    return {
+      success: false,
+      error: `Plugin not found: ${pluginId}`,
+    };
+  }
+
+  // Validate required configuration fields
+  const manifest = plugin.manifestData as PluginManifest;
+  const requiredVars = manifest.variables?.declares?.filter((v) => v.required) || [];
+
+  if (requiredVars.length > 0) {
+    // Get current plugin configuration
+    const configs = db
+      .select()
+      .from(pluginConfigs)
+      .where(eq(pluginConfigs.pluginId, pluginId))
+      .all();
+
+    const configMap = new Map(
+      configs.map((c) => [c.key, c.value || c.valueJson]),
+    );
+
+    // Check for missing required variables
+    const missingVars = requiredVars.filter((v) => !configMap.has(v.name));
+
+    if (missingVars.length > 0) {
+      const varList = missingVars
+        .map((v) => `  • ${v.name}: ${v.description}`)
+        .join('\n');
+      return {
+        success: false,
+        error:
+          `Missing required configuration for plugin ${pluginId}:\n\n${varList}\n\n` +
+          `Set missing values with: conductor plugin config set ${pluginId} <key> <value>`,
+      };
+    }
   }
 
   // Policy: Build resolution context

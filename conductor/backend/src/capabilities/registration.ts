@@ -131,6 +131,14 @@ export async function promptForSecretValue(
     return randomValue.toString('base64');
   }
 
+  // Check if stdin is available (TTY check)
+  if (!process.stdin.isTTY) {
+    throw new Error(
+      `Cannot prompt for secret '${secretName}': stdin is not available.\n` +
+      `Use --auto-generate-secrets flag to auto-generate capability secrets.`
+    );
+  }
+
   // Prompt user for secret value
   console.log(`\nCapability secret required:`);
   console.log(`  • ${secretName}: ${description}`);

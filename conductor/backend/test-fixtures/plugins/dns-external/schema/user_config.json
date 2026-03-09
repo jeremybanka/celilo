@@ -1,0 +1,116 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "DNS External Configuration",
+  "description": "Configuration for external authoritative DNS server",
+  "required": [
+    "vps_ip",
+    "vps_hostname",
+    "primary_domain",
+    "home_gateway_ip",
+    "zone_records"
+  ],
+  "properties": {
+    "vps_ip": {
+      "type": "string",
+      "title": "VPS IP Address",
+      "description": "Public IP address of the VPS (e.g., 192.0.2.20)",
+      "pattern": "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$"
+    },
+    "vps_hostname": {
+      "type": "string",
+      "title": "VPS Hostname",
+      "description": "Hostname or FQDN of the VPS for SSH access",
+      "minLength": 1
+    },
+    "primary_domain": {
+      "type": "string",
+      "title": "Primary Domain",
+      "description": "Your primary domain name (e.g., example.com)",
+      "pattern": "^[a-z0-9]+([-\\.][a-z0-9]+)*\\.[a-z]{2,}$"
+    },
+    "tunnel_type": {
+      "type": "string",
+      "title": "Tunnel Type",
+      "description": "Type of tunnel to home lab",
+      "enum": ["wireguard", "ssh"],
+      "default": "wireguard"
+    },
+    "home_gateway_ip": {
+      "type": "string",
+      "title": "Home Gateway IP",
+      "description": "IP address of home firewall/gateway for WireGuard peer",
+      "pattern": "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$"
+    },
+    "home_tunnel_ip": {
+      "type": "string",
+      "title": "Home Tunnel IP",
+      "description": "Home side IP address for tunnel (CIDR format)",
+      "default": "10.255.254.1/30"
+    },
+    "vps_tunnel_ip": {
+      "type": "string",
+      "title": "VPS Tunnel IP",
+      "description": "VPS side IP address for tunnel (CIDR format)",
+      "default": "10.255.254.2/30"
+    },
+    "tunnel_listen_port": {
+      "type": "integer",
+      "title": "Tunnel Listen Port",
+      "description": "WireGuard listen port on VPS",
+      "default": 51821,
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "home_networks": {
+      "type": "string",
+      "title": "Home Networks",
+      "description": "Comma-separated list of home network CIDRs accessible via tunnel",
+      "default": "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"
+    },
+    "zone_records": {
+      "type": "array",
+      "title": "DNS Zone Records",
+      "description": "Array of DNS records for the primary zone",
+      "items": {
+        "type": "object",
+        "required": ["name", "type", "value"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Record Name",
+            "description": "Record name (use @ for zone apex)",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "title": "Record Type",
+            "description": "DNS record type",
+            "enum": ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "SRV", "CAA"]
+          },
+          "value": {
+            "type": "string",
+            "title": "Record Value",
+            "description": "Record value (IP, hostname, text, etc.)",
+            "minLength": 1
+          },
+          "ttl": {
+            "type": "integer",
+            "title": "TTL",
+            "description": "Time to live in seconds",
+            "default": 300,
+            "minimum": 60,
+            "maximum": 86400
+          },
+          "priority": {
+            "type": "integer",
+            "title": "Priority",
+            "description": "Priority (for MX and SRV records)",
+            "minimum": 0,
+            "maximum": 65535
+          }
+        }
+      }
+    }
+  }
+}

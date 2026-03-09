@@ -49,6 +49,33 @@ pass review without change requests.
 - Before committing: Always run `bun test && bun run test:integration` (see Rule 7.4 and Rule 9.4)
 - Before major releases: Run `bun run test:integration-slow` for full coverage
 
+---
+
+## Project Phase
+
+**Status**: Early Development (Phase 0)
+
+This project is in early development with:
+- ZERO customer data
+- No production deployments
+- No databases anyone cares about maintaining
+- Active architectural exploration
+
+**What this means**:
+- Feel free to break things and iterate quickly
+- Database migrations can be destructive
+- Schema changes don't need backward compatibility
+- Manual testing is acceptable
+- Documentation gaps are expected but should be filled
+
+**When we transition to Phase 1** (production-ready):
+- More careful migration strategies
+- Backward compatibility requirements
+- Formal release process
+- User communication for breaking changes
+
+---
+
 **Path Conventions:**
 
 **⚠️ CRITICAL: Shell Command Path Handling**

@@ -1,0 +1,335 @@
+import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+	setupIntegrationTest,
+	type IntegrationTestContext,
+} from '../../src/test-utils/integration';
+import { runCli } from '../../src/test-utils/cli';
+
+describe('DNS External Plugin - Full Generation Workflow', () => {
+	let ctx: IntegrationTestContext;
+	const pluginPath = './test-fixtures/plugins/dns-external';
+	const pluginId = 'dns-external';
+
+	beforeEach(async () => {
+		ctx = await setupIntegrationTest();
+
+		// Setup system config (required for generation)
+		runCli(ctx.cli, 'system config set dns.primary 192.168.0.1');
+		runCli(ctx.cli, 'system config set dns.fallback "8.8.8.8 1.1.1.1"');
+		runCli(
+			ctx.cli,
+			'system config set routing.internal_gateway 192.168.0.254',
+		);
+		runCli(ctx.cli, 'system config set primary_domain example.com');
+
+		// Import plugin (use --auto-generate-secrets to avoid interactive prompts for capability secrets)
+		runCli(ctx.cli, `plugin import ${pluginPath} --auto-generate-secrets`);
+
+		// Configure plugin
+		runCli(ctx.cli, `plugin config set ${pluginId} hostname dns-ext`);
+		runCli(ctx.cli, `plugin config set ${pluginId} vps_ip 192.0.2.20`);
+		runCli(
+			ctx.cli,
+			`plugin config set ${pluginId} vps_hostname dns-ext.example.net`,
+		);
+		runCli(
+			ctx.cli,
+			`plugin config set ${pluginId} primary_domain example.net`,
+		);
+		runCli(
+			ctx.cli,
+			`plugin config set ${pluginId} tsig_key_name ddns_lunacycle`,
+		);
+		runCli(ctx.cli, `plugin config set ${pluginId} tunnel_type wireguard`);
+		runCli(ctx.cli, `plugin config set ${pluginId} home_gateway_ip 203.0.113.10`);
+		runCli(
+			ctx.cli,
+			`plugin config set ${pluginId} home_tunnel_ip "10.255.254.1/30"`,
+		);
+		runCli(
+			ctx.cli,
+			`plugin config set ${pluginId} vps_tunnel_ip "10.255.254.2/30"`,
+		);
+		runCli(ctx.cli, `plugin config set ${pluginId} tunnel_listen_port 51821`);
+		runCli(
+			ctx.cli,
+			`plugin config set ${pluginId} home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`,
+		);
+		runCli(
+			ctx.cli,
+			`plugin config set ${pluginId} zone_records '[{"name":"@","type":"A","value":"192.0.2.20"},{"name":"www","type":"A","value":"192.0.2.20"}]'`,
+		);
+
+		// Set plugin secrets (capability secrets auto-generated during import)
+		runCli(
+			ctx.cli,
+			`secret set ${pluginId} wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="`,
+		);
+		runCli(
+			ctx.cli,
+			`secret set ${pluginId} wireguard_home_public_key "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="`,
+		);
+	});
+
+	afterEach(async () => {
+		await ctx.cleanup();
+	});
+
+	describe('file generation', () => {
+		test('generates all expected files', () => {
+			const output = runCli(ctx.cli, `plugin generate ${pluginId}`);
+
+			// Verify success message
+			expect(output).toContain('generated');
+
+			// Get generated directory
+			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
+
+			// Check ansible files
+			expect(existsSync(join(generatedDir, 'ansible/playbook.yml'))).toBe(
+				true,
+			);
+			expect(
+				existsSync(
+					join(
+						generatedDir,
+						'ansible/roles/dns_authoritative/tasks/main.yml',
+					),
+				),
+			).toBe(true);
+			expect(
+				existsSync(
+					join(
+						generatedDir,
+						'ansible/roles/dns_authoritative/tasks/wireguard_tunnel.yml',
+					),
+				),
+			).toBe(true);
+			expect(
+				existsSync(
+					join(
+						generatedDir,
+						'ansible/roles/dns_authoritative/templates/knot.conf.j2',
+					),
+				),
+			).toBe(true);
+			expect(
+				existsSync(
+					join(
+						generatedDir,
+						'ansible/roles/dns_authoritative/templates/wg1.conf.j2',
+					),
+				),
+			).toBe(true);
+			expect(
+				existsSync(
+					join(
+						generatedDir,
+						'ansible/roles/dns_authoritative/templates/zonefile.j2',
+					),
+				),
+			).toBe(true);
+			expect(
+				existsSync(
+					join(
+						generatedDir,
+						'ansible/roles/dns_authoritative/handlers/main.yml',
+					),
+				),
+			).toBe(true);
+
+			// Check inventory files
+			expect(
+				existsSync(join(generatedDir, 'ansible/inventory/hosts.ini')),
+			).toBe(true);
+			expect(
+				existsSync(
+					join(generatedDir, 'ansible/inventory/host_vars/dns-ext.yml'),
+				),
+			).toBe(true);
+			expect(
+				existsSync(join(generatedDir, 'ansible/inventory/group_vars/all.yml')),
+			).toBe(true);
+
+			// Check secrets file (dns-external declares secrets)
+			expect(existsSync(join(generatedDir, 'ansible/secrets.yml'))).toBe(true);
+		});
+
+		test('ansible inventory contains correct structure', () => {
+			runCli(ctx.cli, `plugin generate ${pluginId}`);
+
+			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
+			const hostsIni = readFileSync(
+				join(generatedDir, 'ansible/inventory/hosts.ini'),
+				'utf-8',
+			);
+
+			// Check inventory structure
+			expect(hostsIni).toContain('[dns-external]');
+			expect(hostsIni).toContain('dns-ext');
+		});
+
+		test('ansible host_vars contains actual values not templates', () => {
+			runCli(ctx.cli, `plugin generate ${pluginId}`);
+
+			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
+			const hostVars = readFileSync(
+				join(generatedDir, 'ansible/inventory/host_vars/dns-ext.yml'),
+				'utf-8',
+			);
+
+			// host_vars should have actual values (not $self: templates)
+			expect(hostVars).toContain('vps_ip:');
+			expect(hostVars).toContain('192.0.2.20');
+			expect(hostVars).toContain('primary_domain:');
+			expect(hostVars).toContain('example.net');
+			expect(hostVars).toContain('tunnel_type:');
+			expect(hostVars).toContain('wireguard');
+			expect(hostVars).not.toContain('$self:');
+		});
+
+		test('ansible group_vars contains system config values', () => {
+			runCli(ctx.cli, `plugin generate ${pluginId}`);
+
+			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
+			const groupVars = readFileSync(
+				join(generatedDir, 'ansible/inventory/group_vars/all.yml'),
+				'utf-8',
+			);
+
+			// group_vars should have system-wide config
+			expect(groupVars).toContain('dns_primary:');
+			expect(groupVars).toContain('192.168.0.1');
+			expect(groupVars).toContain('primary_domain:');
+			expect(groupVars).toContain('example.com');
+			expect(groupVars).not.toContain('$system:');
+		});
+
+		test('ansible templates use Jinja2 syntax not Conductor syntax', () => {
+			runCli(ctx.cli, `plugin generate ${pluginId}`);
+
+			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
+			const knotConf = readFileSync(
+				join(
+					generatedDir,
+					'ansible/roles/dns_authoritative/templates/knot.conf.j2',
+				),
+				'utf-8',
+			);
+
+			// Templates should use Ansible Jinja2 syntax
+			expect(knotConf).toMatch(/\{\{.*\}\}/); // Has Jinja2 variables
+			expect(knotConf).not.toContain('$self:'); // No Conductor syntax
+			expect(knotConf).not.toContain('$system:'); // No Conductor syntax
+			expect(knotConf).not.toContain('$secret:'); // No Conductor syntax
+		});
+
+		test('secrets are encrypted in ansible vault', () => {
+			runCli(ctx.cli, `plugin generate ${pluginId}`);
+
+			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
+			const secrets = readFileSync(
+				join(generatedDir, 'ansible/secrets.yml'),
+				'utf-8',
+			);
+
+			// Secrets file should be ansible-vault encrypted
+			expect(secrets).toContain('$ANSIBLE_VAULT');
+			// Should not contain plaintext plugin secret values
+			expect(secrets).not.toContain('YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE=');
+		});
+
+		test('wireguard tunnel configuration is generated', () => {
+			runCli(ctx.cli, `plugin generate ${pluginId}`);
+
+			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
+			const wgConf = readFileSync(
+				join(
+					generatedDir,
+					'ansible/roles/dns_authoritative/templates/wg1.conf.j2',
+				),
+				'utf-8',
+			);
+
+			// Check wireguard config has expected structure
+			expect(wgConf).toContain('[Interface]');
+			expect(wgConf).toContain('[Peer]');
+			// Should use Jinja2 variables, not plaintext secrets
+			expect(wgConf).toMatch(/\{\{.*\}\}/);
+		});
+
+		test('knot DNS configuration is generated', () => {
+			runCli(ctx.cli, `plugin generate ${pluginId}`);
+
+			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
+			const knotConf = readFileSync(
+				join(
+					generatedDir,
+					'ansible/roles/dns_authoritative/templates/knot.conf.j2',
+				),
+				'utf-8',
+			);
+
+			// Check knot config has expected structure
+			expect(knotConf).toContain('server:');
+			expect(knotConf).toContain('zone:');
+			// Should use Jinja2 variables for dynamic values
+			expect(knotConf).toMatch(/\{\{.*\}\}/);
+		});
+
+		test('zone file template is generated', () => {
+			runCli(ctx.cli, `plugin generate ${pluginId}`);
+
+			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
+			const zonefile = readFileSync(
+				join(
+					generatedDir,
+					'ansible/roles/dns_authoritative/templates/zonefile.j2',
+				),
+				'utf-8',
+			);
+
+			// Check zone file has DNS records structure
+			expect(zonefile).toContain('SOA');
+			// Should use Jinja2 variables for dynamic values
+			expect(zonefile).toMatch(/\{\{.*\}\}/);
+		});
+	});
+
+	describe('idempotency', () => {
+		test('generates successfully twice without errors', () => {
+			// First generation
+			const output1 = runCli(ctx.cli, `plugin generate ${pluginId}`);
+			expect(output1).toContain('generated');
+
+			// Second generation (should overwrite cleanly)
+			const output2 = runCli(ctx.cli, `plugin generate ${pluginId}`);
+			expect(output2).toContain('generated');
+
+			// Files should still exist and be valid
+			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
+			expect(existsSync(join(generatedDir, 'ansible/playbook.yml'))).toBe(
+				true,
+			);
+			expect(existsSync(join(generatedDir, 'ansible/secrets.yml'))).toBe(true);
+		});
+	});
+
+	describe('validation', () => {
+		test('fails if required config missing', () => {
+			// Remove plugin and reimport without full config
+			runCli(ctx.cli, `plugin remove ${pluginId}`);
+			runCli(ctx.cli, `plugin import ${pluginPath} --auto-generate-secrets`);
+
+			// Only set minimal config (missing vps_ip)
+			runCli(ctx.cli, `plugin config set ${pluginId} hostname dns-ext`);
+
+			// Generation should fail
+			expect(() => {
+				runCli(ctx.cli, `plugin generate ${pluginId}`);
+			}).toThrow();
+		});
+	});
+});
