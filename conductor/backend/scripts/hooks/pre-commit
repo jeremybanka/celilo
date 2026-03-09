@@ -1,0 +1,33 @@
+#!/bin/bash
+# Pre-commit hook to check code quality
+# This hook is installed by: conductor/backend/scripts/install-hooks.sh
+
+set -e
+
+echo "Running pre-commit checks..."
+
+# Find git root and backend directory
+GIT_ROOT=$(git rev-parse --show-toplevel)
+BACKEND_DIR="$GIT_ROOT/conductor/backend"
+
+# Check if backend directory exists
+if [ ! -d "$BACKEND_DIR" ]; then
+  echo "⚠ Warning: conductor/backend directory not found, skipping checks"
+  exit 0
+fi
+
+# Change to backend directory to run checks
+cd "$BACKEND_DIR"
+
+# Check for incorrect Drizzle where() patterns
+echo "  → Checking Drizzle ORM query patterns..."
+if ! ./scripts/check-drizzle-queries.sh; then
+  echo ""
+  echo "❌ Pre-commit check failed: Drizzle query issues found"
+  echo ""
+  echo "Fix the issues above, or use 'git commit --no-verify' to bypass (not recommended)"
+  exit 1
+fi
+
+echo "✅ All pre-commit checks passed"
+exit 0

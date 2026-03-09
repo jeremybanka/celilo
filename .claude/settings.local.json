@@ -151,7 +151,10 @@
       "Bash(tee /tmp/integration-test-dns.log)",
       "Bash(./scripts/check-drizzle-queries.sh:*)",
       "Bash(/tmp/biome-research.md:*)",
-      "Bash(/tmp/biome-custom-rules-research.md:*)"
+      "Bash(/tmp/biome-custom-rules-research.md:*)",
+      "Bash(scripts/hooks/pre-commit:*)",
+      "Bash(./scripts/install-hooks.sh:*)",
+      "Bash(bash:*)"
     ]
   }
 }
