@@ -65,7 +65,7 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
         port: 53,
       },
       tsig: {
-        key_name: 'ddns_lunacycle',
+        key_name: '$self:tsig_key_name',
         algorithm: 'hmac-sha256',
       },
       zone: {

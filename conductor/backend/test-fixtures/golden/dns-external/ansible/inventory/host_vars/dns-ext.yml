@@ -5,6 +5,7 @@ home_networks: 10.0.10.0/24,10.0.20.0/24,10.0.30.0/24
 home_tunnel_ip: 10.255.254.1/30
 hostname: dns-ext
 primary_domain: example.net
+tsig_key_name: ddns_lunacycle
 tunnel_listen_port: 51821
 tunnel_type: wireguard
 vps_hostname: dns-ext.example.net

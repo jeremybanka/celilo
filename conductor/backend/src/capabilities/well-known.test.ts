@@ -192,7 +192,7 @@ describe('Well-Known Capabilities Registry', () => {
           port: 53,
         },
         tsig: {
-          key_name: 'ddns_lunacycle',
+          key_name: '$self:tsig_key_name',
           algorithm: 'hmac-sha256',
         },
         zone: {

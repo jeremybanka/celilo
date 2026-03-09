@@ -16,7 +16,7 @@ provides:
             primary: $self:vps_ip
           port: 53
         tsig:
-          key_name: ddns_lunacycle
+          key_name: $self:tsig_key_name
           algorithm: hmac-sha256
         zone:
           primary_domain: $self:primary_domain
@@ -54,6 +54,13 @@ variables:
       description: Primary DNS zone domain name
       source: user
       schema: primary_domain
+
+    - name: tsig_key_name
+      type: string
+      required: false
+      description: TSIG key identifier for DNS updates
+      source: user
+      default: "conductor_ddns"
 
     - name: tunnel_type
       type: string

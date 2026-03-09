@@ -303,11 +303,11 @@ done
 ### 1. Use Absolute Paths for Plugin Import
 
 ```bash
-# Relative path (might not work from some directories)
+# Relative path (preferred - works from conductor root)
 ./conductor plugin import ../plugins/homebridge
 
-# Absolute path (always works)
-./conductor plugin import /Users/operator/hobby/infra/conductor/plugins/homebridge
+# Absolute path (use your actual path)
+./conductor plugin import /path/to/conductor/plugins/homebridge
 ```
 
 The wrapper script handles relative path conversion automatically for `plugin import`.

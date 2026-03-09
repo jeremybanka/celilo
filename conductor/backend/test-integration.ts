@@ -860,6 +860,7 @@ async function runIntegrationTests(): Promise<void> {
       runCommand(`${CLI} plugin config set dns-external vps_ip 192.0.2.20`);
       runCommand(`${CLI} plugin config set dns-external vps_hostname dns-ext.example.net`);
       runCommand(`${CLI} plugin config set dns-external primary_domain example.net`);
+      runCommand(`${CLI} plugin config set dns-external tsig_key_name ddns_lunacycle`);
 
       // Set tunnel configuration
       runCommand(`${CLI} plugin config set dns-external tunnel_type wireguard`);
@@ -1094,6 +1095,7 @@ async function runIntegrationTests(): Promise<void> {
         runCommand(`${CLI} plugin config set dns-external vps_ip 192.0.2.20`);
         runCommand(`${CLI} plugin config set dns-external vps_hostname dns-ext.example.net`);
         runCommand(`${CLI} plugin config set dns-external primary_domain example.net`);
+        runCommand(`${CLI} plugin config set dns-external tsig_key_name ddns_lunacycle`);
         runCommand(`${CLI} plugin config set dns-external tunnel_type wireguard`);
         runCommand(`${CLI} plugin config set dns-external home_gateway_ip 203.0.113.10`);
         runCommand(`${CLI} plugin config set dns-external home_tunnel_ip 10.255.254.1/30`);
@@ -1194,6 +1196,7 @@ async function runIntegrationTests(): Promise<void> {
       runCommand(`${CLI} plugin config set dns-external vps_ip 192.0.2.20`);
       runCommand(`${CLI} plugin config set dns-external vps_hostname dns-ext.example.net`);
       runCommand(`${CLI} plugin config set dns-external primary_domain example.net`);
+      runCommand(`${CLI} plugin config set dns-external tsig_key_name ddns_lunacycle`);
       runCommand(`${CLI} plugin config set dns-external tunnel_type wireguard`);
       runCommand(`${CLI} plugin config set dns-external home_gateway_ip 203.0.113.10`);
       runCommand(`${CLI} plugin config set dns-external home_tunnel_ip 10.255.254.1/30`);
