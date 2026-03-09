@@ -4,6 +4,8 @@ This document describes the integration tests that verify end-to-end functionali
 
 ## Automated Integration Tests
 
+### Fast Integration Tests (Regular Development)
+
 **Quick run:**
 ```bash
 cd conductor/backend
@@ -16,6 +18,44 @@ This runs the full automated test suite defined in `test-integration.ts`. The au
 - **Golden File Testing** - Compares generated output against reference files
 - **Value Extraction Testing** - Validates that correct values are substituted
 - **Ansible Validation** - Lint, syntax check, and inventory parsing
+
+**Duration**: ~10-15 seconds
+**Tests**: 250 tests
+
+**What gets skipped**:
+- Caddy plugin build (too slow - takes 2-3 minutes)
+- Tests dependent on Caddy build (IPAM, inventory, capability resolution)
+
+### Slow Integration Tests (Pre-Release)
+
+**For comprehensive testing before releases:**
+```bash
+cd conductor/backend
+bun run test:integration-slow
+```
+
+This runs the slow test suite defined in `test-integration-slow.ts`, which includes:
+- **All fast integration tests** (250 tests)
+- **Caddy plugin build** - Full build with Nix + Go + xcaddy (2-3 minutes)
+- **Build artifact verification** - Ensures artifact exists and is valid
+- **Complete test coverage** - Re-runs all tests with build complete (no skips)
+  - IPAM allocation verification
+  - Auto-derived inventory
+  - Capability data resolution
+
+**Duration**: 3-5 minutes
+**Tests**: 250 tests (same tests, but now all pass without skips)
+
+**Requirements**:
+- Nix package manager
+- Go toolchain (installed via Nix)
+- xcaddy (installed via Nix)
+
+**When to run**:
+- Before major releases
+- When testing build system changes
+- When testing capability system changes
+- In CI/CD (nightly or pre-release)
 
 ### Timeout Protection
 

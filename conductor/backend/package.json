@@ -6,6 +6,7 @@
     "dev": "bun run src/cli/index.ts",
     "test": "bun test",
     "test:integration": "bun run test-integration.ts",
+    "test:integration-slow": "bun run test-integration-slow.ts",
     "test:golden": "bun run generate-golden-files.ts",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",

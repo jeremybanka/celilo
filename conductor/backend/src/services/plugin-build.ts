@@ -79,10 +79,10 @@ async function executeBuildPlaybook(
   let command: string;
   if (useNix) {
     // Run inside Nix development shell
-    command = `cd ${pluginPath} && nix develop --command ansible-playbook ${playbookPath}`;
+    command = `cd "${pluginPath}" && nix develop --command ansible-playbook ${playbookPath}`;
   } else {
     // Run with system Ansible
-    command = `cd ${pluginPath} && ansible-playbook ${playbookPath}`;
+    command = `cd "${pluginPath}" && ansible-playbook ${playbookPath}`;
   }
 
   try {

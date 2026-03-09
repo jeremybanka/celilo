@@ -42,6 +42,7 @@ Thumbs.db
 # Conductor runtime data and secrets
 conductor-data/
 conductor/backend/conductor-data/
+conductor.db
 
 # Actual credential files (not source code)
 *.key

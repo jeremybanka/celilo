@@ -44,8 +44,10 @@ pass review without change requests.
 
 **Testing:**
 - Unit tests: `bun test` (from backend directory)
-- Integration tests: `bun run test:integration` (from backend directory)
-- Always run both before committing (see Rule 7.4 and Rule 9.4)
+- Fast integration tests: `bun run test:integration` (from backend directory)
+- Slow integration tests: `bun run test:integration-slow` (includes Caddy build, 3-5 minutes)
+- Before committing: Always run `bun test && bun run test:integration` (see Rule 7.4 and Rule 9.4)
+- Before major releases: Run `bun run test:integration-slow` for full coverage
 
 **Path Conventions:**
 - NEVER hardcode absolute paths to specific user directories (e.g., `/Users/operator/...`)
