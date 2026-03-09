@@ -50,6 +50,45 @@ pass review without change requests.
 - Before major releases: Run `bun run test:integration-slow` for full coverage
 
 **Path Conventions:**
+
+**⚠️ CRITICAL: Shell Command Path Handling**
+
+macOS default directories contain spaces (e.g., "Application Support"). **ALWAYS** escape paths in shell commands:
+
+```typescript
+// ❌ WRONG - breaks with spaces in path
+execSync(`cd ${pluginPath} && npm install`);
+execSync(`tar -czf archive.tar.gz ${directory}`);
+
+// ❌ WRONG - manual quoting is error-prone
+execSync(`cd "${pluginPath}" && npm install`);
+
+// ✅ CORRECT - use shellEscape utility
+import { shellEscape } from '@/utils/shell';
+execSync(`cd ${shellEscape(pluginPath)} && npm install`);
+execSync(`tar -czf archive.tar.gz ${shellEscape(directory)}`);
+```
+
+**Why this matters:**
+- Encountered 3 times during Phase 0 Part 4
+- Causes mysterious failures that are hard to debug
+- macOS paths like `/Users/user/Library/Application Support/conductor` WILL break unquoted commands
+- Security: prevents command injection from malicious paths
+
+**Shell Escape Utility (`src/utils/shell.ts`):**
+- `shellEscape(path)` - Escapes single path for shell usage
+- `shellEscapeArray(paths)` - Escapes array of paths
+- `safeShellEscape(path)` - Validates then escapes path
+- `needsEscaping(path)` - Checks if path contains special characters (for logging)
+
+**Testing requirement:** All path-handling code MUST be tested with paths containing:
+- Spaces: `/tmp/test plugin`
+- Single quotes: `/tmp/Bob's Files`
+- Special characters: `/tmp/$VAR`, `/tmp/test&bg`
+
+Test fixtures available: `test-fixtures/paths-with-spaces/`
+
+**General Path Rules:**
 - NEVER hardcode absolute paths to specific user directories (e.g., `/Users/operator/...`)
 - Use relative paths from working directory (e.g., `../plugins/homebridge`)
 - Use `process.cwd()` or `__dirname` for dynamic path resolution when needed
@@ -406,6 +445,8 @@ A plugin is complete when:
 - [ ] **Matches reference implementation** - Semantic equivalence to `reference_implementation/`
 - [ ] **README documents usage** - Installation, configuration, deployment instructions
 - [ ] **No hardcoded paths** - Uses relative paths and dynamic resolution
+- [ ] **Shell commands quote paths** - All shell commands use `shellEscape()` or array arguments
+- [ ] **Tested with paths containing spaces** - Plugin works with `test plugin` directory names
 
 ### Common Mistakes to Avoid
 

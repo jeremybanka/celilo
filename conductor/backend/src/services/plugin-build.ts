@@ -15,6 +15,7 @@ import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client';
 import { pluginBuilds, plugins } from '../db/schema';
 import type { BuildStatus, PluginManifest } from '../manifest/schema';
+import { shellEscape } from '../utils/shell';
 
 const execAsync = promisify(exec);
 
@@ -75,14 +76,14 @@ async function executeBuildPlaybook(
     throw new Error(`Build playbook not found: ${playbookPath}`);
   }
 
-  // Build command
+  // Build command (use shellEscape to handle paths with spaces/special chars)
   let command: string;
   if (useNix) {
     // Run inside Nix development shell
-    command = `cd "${pluginPath}" && nix develop --command ansible-playbook ${playbookPath}`;
+    command = `cd ${shellEscape(pluginPath)} && nix develop --command ansible-playbook ${shellEscape(playbookPath)}`;
   } else {
     // Run with system Ansible
-    command = `cd "${pluginPath}" && ansible-playbook ${playbookPath}`;
+    command = `cd ${shellEscape(pluginPath)} && ansible-playbook ${shellEscape(playbookPath)}`;
   }
 
   try {

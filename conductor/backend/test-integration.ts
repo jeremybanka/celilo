@@ -1074,6 +1074,79 @@ async function runIntegrationTests(): Promise<void> {
     }
 
     // ========================================================================
+    // Test 5.5: Path Handling with Spaces and Special Characters
+    // ========================================================================
+    logSection('Test 5.5: Path Handling - Plugin with Spaces in Path');
+
+    const PATHS_WITH_SPACES_PLUGIN = 'test-fixtures/paths-with-spaces/test plugin';
+
+    // Import plugin from path with spaces
+    const spacePluginImportOutput = runCommand(`${CLI} plugin import "${PATHS_WITH_SPACES_PLUGIN}"`);
+    assertContains(spacePluginImportOutput, 'test-plugin', 'Import shows plugin name');
+
+    // Verify plugin appears in list
+    const spacePluginListOutput = runCommand(`${CLI} plugin list`);
+    assertContains(spacePluginListOutput, 'test-plugin', 'Plugin list shows test-plugin');
+
+    // Configure plugin
+    runCommand(`${CLI} plugin config set test-plugin hostname test-app`);
+    runCommand(`${CLI} plugin config set test-plugin container_ip 10.0.20.200/24`);
+
+    // Generate templates (tests path handling in generation)
+    const spacePluginGenerateOutput = runCommand(`${CLI} plugin generate test-plugin`);
+    assertContains(spacePluginGenerateOutput, 'Generated', 'Generation succeeded with spaces in path');
+
+    // Verify generated files exist
+    const generatedDir = join(CONDUCTOR_DATA_DIR, 'plugins/test-plugin/generated');
+    if (existsSync(generatedDir)) {
+      log('✓ PASS: Generated directory exists', GREEN);
+      testsPassed++;
+      testsRun++;
+
+      // Check that main.tf was generated
+      const mainTfPath = join(generatedDir, 'terraform/main.tf');
+      if (existsSync(mainTfPath)) {
+        log('✓ PASS: Terraform files generated despite spaces in source path', GREEN);
+        testsPassed++;
+      } else {
+        log('✗ FAIL: Terraform files not generated', RED);
+        testsFailed++;
+      }
+      testsRun++;
+    } else {
+      log('✗ FAIL: Generated directory does not exist', RED);
+      testsFailed++;
+      testsRun++;
+    }
+
+    // Package plugin (tests path handling in packaging)
+    logSection('Test 5.5: Path Handling - Packaging with Spaces');
+    const packagePath = join(TEST_OUTPUT_DIR, 'test-plugin.netapp');
+    runCommand(`${CLI} package test-plugin --output "${packagePath}"`);
+
+    if (existsSync(packagePath)) {
+      log('✓ PASS: Package created successfully from path with spaces', GREEN);
+      testsPassed++;
+    } else {
+      log('✗ FAIL: Package not created', RED);
+      testsFailed++;
+    }
+    testsRun++;
+
+    // Remove plugin
+    runCommand(`${CLI} plugin remove test-plugin`);
+
+    // Re-import from package (tests extraction to path with potential spaces)
+    runCommand(`${CLI} plugin import "${packagePath}"`);
+    const reimportListOutput = runCommand(`${CLI} plugin list`);
+    assertContains(reimportListOutput, 'test-plugin', 'Plugin re-imported from package');
+
+    // Clean up
+    runCommand(`${CLI} plugin remove test-plugin`);
+
+    log('Path handling tests completed', BLUE);
+
+    // ========================================================================
     // Test 6: Caddy Plugin - Phase 0 Part 4 Features
     // ========================================================================
     const CADDY_PLUGIN_PATH = '../plugins/caddy';

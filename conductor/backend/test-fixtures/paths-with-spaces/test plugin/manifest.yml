@@ -1,0 +1,32 @@
+id: test-plugin
+name: Test Plugin with Spaces
+version: 1.0.0
+description: Test plugin for verifying path handling with spaces and special characters
+
+resources:
+  vm:
+    cpu: 1
+    memory: 512
+    disk: 8
+    storage: local-lvm
+    zone: app
+
+  terraform:
+    - main.tf
+
+variables:
+  declares:
+    - name: hostname
+      type: string
+      required: true
+      description: Container hostname
+      source: user
+
+    - name: container_ip
+      type: string
+      required: true
+      description: Container IP address
+      source: user
+
+secrets:
+  declares: []

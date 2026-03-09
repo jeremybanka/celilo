@@ -1,3 +1,8 @@
+# Archives
+design/archive
+docs/archive
+plans/archive
+design/PBANKA_NOTES_DO_NOT_TOUCH.md
 
 .venv/*
 .proxmox-api.env
