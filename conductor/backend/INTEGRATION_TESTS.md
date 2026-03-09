@@ -17,6 +17,22 @@ This runs the full automated test suite defined in `test-integration.ts`. The au
 - **Value Extraction Testing** - Validates that correct values are substituted
 - **Ansible Validation** - Lint, syntax check, and inventory parsing
 
+### Timeout Protection
+
+Each test command has a **60-second timeout** to prevent hanging tests from blocking the entire suite:
+
+- Hanging commands are automatically killed after 60s
+- Test is marked as FAILED with "TIMEOUT" indicator
+- **Tests continue running** - one hang doesn't block 247 other tests
+- See `INTEGRATION_TEST_TIMEOUTS.md` for details on configuration and debugging
+
+**Example timeout error:**
+```
+✗ FAIL (TIMEOUT): bun run src/cli/index.ts plugin generate caddy
+  Command exceeded timeout of 60000ms
+  This test was killed to prevent hanging the entire suite
+```
+
 ### Test Layers
 
 The automated tests validate three layers:

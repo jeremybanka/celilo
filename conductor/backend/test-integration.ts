@@ -24,6 +24,12 @@ const YELLOW = '\x1b[33m';
 const BLUE = '\x1b[34m';
 const RESET = '\x1b[0m';
 
+/**
+ * Default timeout for individual test commands (in milliseconds)
+ * This prevents hanging tests from blocking the entire test suite
+ */
+const DEFAULT_COMMAND_TIMEOUT = 60000; // 60 seconds
+
 let testsRun = 0;
 let testsPassed = 0;
 let testsFailed = 0;
@@ -40,7 +46,7 @@ function logSection(title: string): void {
   console.log();
 }
 
-function runCommand(command: string, expectSuccess = true): string {
+function runCommand(command: string, expectSuccess = true, timeoutMs = DEFAULT_COMMAND_TIMEOUT): string {
   testsRun++;
   try {
     const output = execSync(command, {
@@ -48,6 +54,7 @@ function runCommand(command: string, expectSuccess = true): string {
       encoding: 'utf-8',
       stdio: 'pipe',
       env: process.env,
+      timeout: timeoutMs,
     });
 
     if (expectSuccess) {
@@ -59,6 +66,15 @@ function runCommand(command: string, expectSuccess = true): string {
     }
     return output;
   } catch (error: unknown) {
+    // Check if this is a timeout error
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'ETIMEDOUT') {
+      log(`✗ FAIL (TIMEOUT): ${command}`, RED);
+      log(`  Command exceeded timeout of ${timeoutMs}ms`, RED);
+      log(`  This test was killed to prevent hanging the entire suite`, YELLOW);
+      testsFailed++;
+      return '';
+    }
+
     if (!expectSuccess) {
       log(`✓ PASS: Command failed as expected: ${command}`, GREEN);
       testsPassed++;
