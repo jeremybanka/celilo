@@ -343,7 +343,7 @@ async function runIntegrationTests(): Promise<void> {
 
     logSection('Test 3.1: Build .netapp Package');
 
-    const buildOutput = runCommand(`${CLI} plugin build ${PLUGIN_PATH} --output ${TEST_PACKAGE}`);
+    const buildOutput = runCommand(`${CLI} package ${PLUGIN_PATH} --output ${TEST_PACKAGE}`);
     assertContains(buildOutput, 'homebridge-test.netapp', 'Build output shows package path');
     assertFileExists(TEST_PACKAGE, 'Built .netapp package exists');
 
@@ -532,7 +532,7 @@ async function runIntegrationTests(): Promise<void> {
 
     // Build .netapp package (includes build artifacts)
     const artifactBuildOutput = runCommand(
-      `${CLI} plugin build ${ARTIFACT_PLUGIN_PATH} --output ${ARTIFACT_PACKAGE}`,
+      `${CLI} package ${ARTIFACT_PLUGIN_PATH} --output ${ARTIFACT_PACKAGE}`,
     );
     assertContains(
       artifactBuildOutput,

@@ -4,6 +4,7 @@
  * Orchestration function (Rule 10.1) - routes commands to handlers
  */
 
+import { handlePackage } from './commands/package';
 import { pluginAudit } from './commands/plugin-audit';
 import { handlePluginBuild } from './commands/plugin-build';
 import { handlePluginConfigGet, handlePluginConfigSet } from './commands/plugin-config';
@@ -31,23 +32,60 @@ Usage:
   conductor <command> [subcommand] [args...] [options]
 
 Commands:
-  plugin    Manage plugins (import, list, configure, generate)
+  package   Create distributable .netapp packages from plugin source
+  plugin    Manage plugins (import, list, configure, build, generate)
   secret    Manage encrypted secrets
   system    Manage system configuration
 
   help, --help, -h    Show this help message
 
 For command-specific help:
+  conductor package --help
   conductor plugin --help
   conductor secret --help
   conductor system --help
 
 Examples:
+  conductor package ./plugins/homebridge
   conductor plugin import ./plugins/homebridge
   conductor plugin list
+  conductor plugin build caddy
   conductor secret set homebridge api_key mykey123
   conductor system config set dns.primary 192.168.0.1
   conductor system vault-password
+`;
+
+  return {
+    success: true,
+    message: helpText.trim(),
+  };
+}
+
+/**
+ * Display package command help
+ */
+function displayPackageHelp(): CommandResult {
+  const helpText = `
+Conductor - Plugin Packaging
+
+Usage:
+  conductor package <source-directory> [options]
+
+Description:
+  Creates a distributable .netapp package from a plugin source directory.
+  The package includes checksums and a signature for integrity verification.
+
+Options:
+  --output <path>    Output path for the package (default: <source-dir>/<plugin-id>.netapp)
+
+Examples:
+  conductor package ./plugins/homebridge
+  conductor package ./my-plugin --output /tmp/test.netapp
+  conductor package ../custom-plugin
+
+Related Commands:
+  conductor plugin import <package.netapp>    Import a packaged plugin
+  conductor plugin audit <plugin-id>          Verify package integrity
 `;
 
   return {
@@ -67,13 +105,6 @@ Usage:
   conductor plugin <subcommand> [args...] [options]
 
 Subcommands:
-  build <source-directory|plugin-id>   Build plugin package or execute build scripts
-    Modes:
-      build <source-directory>         Create .netapp package from source
-      build <plugin-id>                Execute build scripts (Nix + Ansible)
-    Options:
-      --output <path>                  Output path for package mode
-
   import <path>                        Import a plugin from directory or .netapp file
     Options:
       --target <path>                  Target base directory (default: platform-specific)
@@ -88,18 +119,13 @@ Subcommands:
   config set <id> <key> <value>        Set plugin configuration value
   config get <id> [key]                Get plugin configuration value(s)
 
+  build <plugin-id>                    Execute build scripts (Nix + Ansible)
+
   generate <id>                        Generate infrastructure code for plugin
     Options:
       --output <path>                  Output directory (default: <plugin>/generated)
 
 Examples:
-  # Package building
-  conductor plugin build ./plugins/homebridge
-  conductor plugin build ./my-plugin --output /tmp/test.netapp
-
-  # Plugin building (execute build scripts)
-  conductor plugin build caddy
-
   conductor plugin import ./plugins/homebridge
   conductor plugin import homebridge.netapp
   conductor plugin import /abs/path/to/plugin --target /custom/location
@@ -110,6 +136,7 @@ Examples:
   conductor plugin config set homebridge container_ip "192.168.0.110/24"
   conductor plugin config get homebridge
   conductor plugin config get homebridge hostname
+  conductor plugin build caddy
   conductor plugin generate homebridge
   conductor plugin generate homebridge --output /custom/output
 `;
@@ -250,6 +277,18 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
   }
 
   // Route commands
+  if (parsed.command === 'package') {
+    // Handle package --help
+    if (parsed.flags.help || parsed.flags.h) {
+      return displayPackageHelp();
+    }
+
+    // Package is a simple command without subcommands
+    // If parser treated first arg as subcommand, prepend it to args
+    const packageArgs = parsed.subcommand ? [parsed.subcommand, ...parsed.args] : parsed.args;
+    return handlePackage(packageArgs, parsed.flags);
+  }
+
   if (parsed.command === 'plugin') {
     // Handle plugin --help
     if (parsed.flags.help || parsed.flags.h) {

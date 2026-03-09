@@ -54,6 +54,32 @@ pass review without change requests.
 - In documentation, use relative paths or generic placeholders (e.g., `conductor/plugins/...`)
 - This ensures portability across development environments
 
+**Identifier Naming Conventions:**
+
+Use **kebab-case** for all user-facing identifiers:
+- Plugin IDs: `dns-external`, `homebridge`, `caddy`
+- Plugin directory names: `conductor/plugins/dns-external/`
+- DNS hostnames: `dns-ext`, `iot`, `www`
+- Ansible inventory names: `dns-ext`, `iot`
+- Package files: `dns-external.netapp`
+
+Use **camelCase** only for code variables (TypeScript/JavaScript):
+- Variables: `dnsExternal`, `pluginId`, `hostName`
+- Functions: `loadPlugin()`, `getHostname()`
+
+**Rationale:**
+- DNS RFC-compliant (hostnames cannot contain underscores per RFC 952/1123)
+- Ecosystem alignment (npm, Docker, Kubernetes all use kebab-case)
+- Single consistent rule reduces cognitive load for users
+- Works in URLs, git repositories, filesystems without escaping
+
+**Validation Pattern:**
+```regex
+/^[a-z0-9]+(-[a-z0-9]+)*$/
+```
+- No underscores, no uppercase, no leading/trailing hyphens
+- Examples: `dns-external` ✅, `homebridge` ✅, `dns_external` ❌, `DNS-External` ❌
+
 **Drizzle ORM Query Conventions:**
 
 ⚠️ **CRITICAL:** Drizzle where clauses have a common bug pattern that silently returns ALL rows instead of filtering.
