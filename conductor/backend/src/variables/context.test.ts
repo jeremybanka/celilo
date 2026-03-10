@@ -615,6 +615,243 @@ describe('Variable Context', () => {
       const allocations = await db.select().from(ipAllocations).all();
       expect(allocations).toHaveLength(2);
     });
+
+    test('should auto-assign hostname from well-known capability', async () => {
+      // Create plugin providing public_web capability
+      db.insert(plugins)
+        .values({
+          id: 'caddy',
+          name: 'Caddy',
+          version: '1.0.0',
+          sourcePath: '/test/caddy',
+          manifestData: {
+            id: 'caddy',
+            name: 'Caddy',
+            version: '1.0.0',
+            provides: {
+              capabilities: [
+                {
+                  name: 'public_web',
+                  version: '1.0.0',
+                  data: {},
+                },
+              ],
+            },
+          },
+        })
+        .run();
+
+      const context = await buildResolutionContext('caddy', db);
+
+      // Should auto-assign canonical hostname
+      expect(context.selfConfig.hostname).toBe('www');
+
+      // Verify persisted to database
+      const configs = await db.select().from(pluginConfigs).where(eq(pluginConfigs.pluginId, 'caddy')).all();
+      const hostnameConfig = configs.find((c) => c.key === 'hostname');
+      expect(hostnameConfig?.value).toBe('www');
+    });
+
+    test('should auto-assign zone from well-known capability', async () => {
+      // Create plugin providing auth capability (requires secure zone)
+      db.insert(plugins)
+        .values({
+          id: 'authentik',
+          name: 'Authentik',
+          version: '1.0.0',
+          sourcePath: '/test/authentik',
+          manifestData: {
+            id: 'authentik',
+            name: 'Authentik',
+            version: '1.0.0',
+            provides: {
+              capabilities: [
+                {
+                  name: 'auth',
+                  version: '1.0.0',
+                  data: {},
+                },
+              ],
+            },
+          },
+        })
+        .run();
+
+      const context = await buildResolutionContext('authentik', db);
+
+      // Should auto-assign required zone
+      expect(context.selfConfig.zone).toBe('secure');
+      expect(context.selfConfig.hostname).toBe('auth');
+
+      // Verify persisted to database
+      const configs = await db.select().from(pluginConfigs).where(eq(pluginConfigs.pluginId, 'authentik')).all();
+      const zoneConfig = configs.find((c) => c.key === 'zone');
+      expect(zoneConfig?.value).toBe('secure');
+    });
+
+    test('should respect explicit hostname override', async () => {
+      // Create plugin with manual hostname config
+      db.insert(plugins)
+        .values({
+          id: 'custom-web',
+          name: 'Custom Web',
+          version: '1.0.0',
+          sourcePath: '/test/custom',
+          manifestData: {
+            id: 'custom-web',
+            name: 'Custom Web',
+            version: '1.0.0',
+            provides: {
+              capabilities: [
+                {
+                  name: 'public_web',
+                  version: '1.0.0',
+                  data: {},
+                },
+              ],
+            },
+          },
+        })
+        .run();
+
+      db.insert(pluginConfigs).values({ pluginId: 'custom-web', key: 'hostname', value: 'custom' }).run();
+
+      const context = await buildResolutionContext('custom-web', db);
+
+      // Should use explicit config
+      expect(context.selfConfig.hostname).toBe('custom');
+    });
+
+    test('should fail when hostname conflicts with existing plugin', async () => {
+      // Create first plugin with public_web
+      db.insert(plugins)
+        .values({
+          id: 'caddy',
+          name: 'Caddy',
+          version: '1.0.0',
+          sourcePath: '/test/caddy',
+          manifestData: {
+            id: 'caddy',
+            name: 'Caddy',
+            version: '1.0.0',
+            provides: {
+              capabilities: [{ name: 'public_web', version: '1.0.0', data: {} }],
+            },
+          },
+        })
+        .run();
+
+      // Generate context (assigns hostname=www)
+      await buildResolutionContext('caddy', db);
+
+      // Create second plugin also providing public_web
+      db.insert(plugins)
+        .values({
+          id: 'nginx',
+          name: 'Nginx',
+          version: '1.0.0',
+          sourcePath: '/test/nginx',
+          manifestData: {
+            id: 'nginx',
+            name: 'Nginx',
+            version: '1.0.0',
+            provides: {
+              capabilities: [{ name: 'public_web', version: '1.0.0', data: {} }],
+            },
+          },
+        })
+        .run();
+
+      // Should fail with hostname conflict
+      await expect(buildResolutionContext('nginx', db)).rejects.toThrow(
+        "Hostname 'www' (from capability 'public_web') is already used by plugin 'caddy'",
+      );
+    });
+
+    test('should fail when plugin zone conflicts with capability requirement', async () => {
+      // Create plugin with wrong zone for capability
+      db.insert(plugins)
+        .values({
+          id: 'bad-auth',
+          name: 'Bad Auth',
+          version: '1.0.0',
+          sourcePath: '/test/bad-auth',
+          manifestData: {
+            id: 'bad-auth',
+            name: 'Bad Auth',
+            version: '1.0.0',
+            provides: {
+              capabilities: [{ name: 'auth', version: '1.0.0', data: {} }],
+            },
+            resources: {
+              vm: {
+                zone: 'dmz', // Wrong zone for auth capability
+              },
+            },
+          },
+        })
+        .run();
+
+      // Should fail zone enforcement
+      await expect(buildResolutionContext('bad-auth', db)).rejects.toThrow(
+        "Capability 'auth' requires zone='secure' (security requirement). Plugin specifies zone='dmz'",
+      );
+    });
+
+    test('should skip well-known assignment for non-well-known capabilities', async () => {
+      // Create plugin with custom capability
+      db.insert(plugins)
+        .values({
+          id: 'custom-plugin',
+          name: 'Custom Plugin',
+          version: '1.0.0',
+          sourcePath: '/test/custom',
+          manifestData: {
+            id: 'custom-plugin',
+            name: 'Custom Plugin',
+            version: '1.0.0',
+            provides: {
+              capabilities: [{ name: 'custom_capability', version: '1.0.0', data: {} }],
+            },
+          },
+        })
+        .run();
+
+      const context = await buildResolutionContext('custom-plugin', db);
+
+      // Should not auto-assign anything
+      expect(context.selfConfig.hostname).toBeUndefined();
+      expect(context.selfConfig.zone).toBeUndefined();
+    });
+
+    test('should prioritize first well-known capability when multiple provided', async () => {
+      // Create plugin providing multiple well-known capabilities
+      db.insert(plugins)
+        .values({
+          id: 'multi-cap',
+          name: 'Multi Cap',
+          version: '1.0.0',
+          sourcePath: '/test/multi',
+          manifestData: {
+            id: 'multi-cap',
+            name: 'Multi Cap',
+            version: '1.0.0',
+            provides: {
+              capabilities: [
+                { name: 'public_web', version: '1.0.0', data: {} }, // First
+                { name: 'auth', version: '1.0.0', data: {} }, // Second
+              ],
+            },
+          },
+        })
+        .run();
+
+      const context = await buildResolutionContext('multi-cap', db);
+
+      // Should use first capability (public_web)
+      expect(context.selfConfig.hostname).toBe('www');
+      expect(context.selfConfig.zone).toBe('dmz');
+    });
   });
 
   describe('buildContextFromData', () => {

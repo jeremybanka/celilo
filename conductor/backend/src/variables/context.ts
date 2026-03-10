@@ -5,6 +5,7 @@ import { capabilities, pluginConfigs, plugins, secrets, systemConfig, systemSecr
 import { allocateResources, getAllocation } from '../ipam/allocator';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
+import { getWellKnownCapability, isWellKnown, validateZoneRequirement } from '../capabilities/well-known';
 import type { PluginManifest, VariableDeclare } from '../manifest/schema';
 import type { ResolutionContext } from './types';
 
@@ -21,6 +22,90 @@ function stripCidr(ipWithCidr: string): string {
     return ipWithCidr;
   }
   return ipWithCidr.slice(0, slashIndex);
+}
+
+/**
+ * Auto-assign hostname and zone from well-known capabilities
+ * Policy function - derives values from capability registry
+ *
+ * Phase 0 Part 4: Zero-config systems
+ * If plugin provides a well-known capability, auto-assign:
+ * - hostname from canonical_hostname
+ * - zone from required_zone
+ *
+ * Only assigns if not already set (explicit config wins)
+ *
+ * @param manifest - Plugin manifest
+ * @param selfConfig - Current plugin configuration
+ * @param db - Database client for hostname conflict detection
+ * @returns Object with assigned hostname and zone (if any)
+ * @throws Error if hostname conflict or zone enforcement fails
+ */
+async function autoAssignFromWellKnown(
+  manifest: PluginManifest,
+  selfConfig: Record<string, string>,
+  pluginId: string,
+  db: Database,
+): Promise<{ hostname?: string; zone?: string }> {
+  const providedCapabilities = manifest.provides?.capabilities ?? [];
+  const result: { hostname?: string; zone?: string } = {};
+
+  // Find first well-known capability (priority order)
+  for (const capability of providedCapabilities) {
+    if (!isWellKnown(capability.name)) {
+      continue;
+    }
+
+    const wellKnown = getWellKnownCapability(capability.name);
+
+    // Determine current zone (from config or manifest)
+    const currentZone = selfConfig.zone || manifest.resources?.vm?.zone;
+
+    // Validate zone enforcement FIRST (before assigning anything)
+    if (wellKnown.zone_enforced) {
+      if (currentZone && currentZone !== wellKnown.required_zone) {
+        // Plugin explicitly declares a different zone - fail
+        throw new Error(
+          `Capability '${capability.name}' requires zone='${wellKnown.required_zone}' (security requirement). ` +
+            `Plugin specifies zone='${currentZone}'.`,
+        );
+      }
+    }
+
+    // Auto-assign hostname if not already set
+    if (!selfConfig.hostname) {
+      // Check for hostname conflicts with other plugins
+      const existingPlugins = await db
+        .select()
+        .from(pluginConfigs)
+        .where(eq(pluginConfigs.key, 'hostname'))
+        .all();
+
+      const conflictingPlugin = existingPlugins.find(
+        (p) => p.value === wellKnown.canonical_hostname && p.pluginId !== pluginId,
+      );
+
+      if (conflictingPlugin) {
+        throw new Error(
+          `Hostname '${wellKnown.canonical_hostname}' (from capability '${capability.name}') ` +
+            `is already used by plugin '${conflictingPlugin.pluginId}'. ` +
+            `Either remove the conflicting plugin or manually set a different hostname.`,
+        );
+      }
+
+      result.hostname = wellKnown.canonical_hostname;
+    }
+
+    // Auto-assign zone if not already set (in config or manifest)
+    if (!currentZone) {
+      result.zone = wellKnown.required_zone;
+    }
+
+    // Only process first well-known capability (deterministic)
+    break;
+  }
+
+  return result;
 }
 
 /**
@@ -165,6 +250,36 @@ export async function buildResolutionContext(
       selfConfig[row.key] = row.valueJson; // Store JSON string
     } else {
       selfConfig[row.key] = row.value;
+    }
+  }
+
+  // Well-known capability auto-assignment (Phase 0 Part 4)
+  // Auto-assign hostname and zone if plugin provides well-known capability
+  if (plugin?.manifestData) {
+    const manifest = plugin.manifestData as PluginManifest;
+    const assigned = await autoAssignFromWellKnown(manifest, selfConfig, pluginId, db);
+
+    // Store assigned values in plugin config
+    if (assigned.hostname) {
+      await db
+        .insert(pluginConfigs)
+        .values({ pluginId, key: 'hostname', value: assigned.hostname })
+        .onConflictDoUpdate({
+          target: [pluginConfigs.pluginId, pluginConfigs.key],
+          set: { value: assigned.hostname },
+        });
+      selfConfig.hostname = assigned.hostname;
+    }
+
+    if (assigned.zone) {
+      await db
+        .insert(pluginConfigs)
+        .values({ pluginId, key: 'zone', value: assigned.zone })
+        .onConflictDoUpdate({
+          target: [pluginConfigs.pluginId, pluginConfigs.key],
+          set: { value: assigned.zone },
+        });
+      selfConfig.zone = assigned.zone;
     }
   }
 
