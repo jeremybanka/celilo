@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX `plugin_configs_plugin_id_key_unique` ON `plugin_configs` (`plugin_id`,`key`);

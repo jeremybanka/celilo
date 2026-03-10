@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { getPluginStoragePath } from '../config/paths';
 import { getDb } from '../db/client';
-import { pluginIntegrity, plugins } from '../db/schema';
+import { capabilities, pluginIntegrity, plugins } from '../db/schema';
 import type { NewPlugin, NewPluginIntegrity } from '../db/schema';
 import type { PluginManifest } from '../manifest/schema';
 import { validateManifest } from '../manifest/validate';
+import { getWellKnownCapability, isWellKnown } from '../capabilities/well-known';
 import { cleanupTempDir, extractPackage, verifyPackageIntegrity } from './packaging/extract';
 
 /**
@@ -195,6 +196,64 @@ export function pluginExists(pluginId: string, db = getDb()): boolean {
 }
 
 /**
+ * Validate well-known capabilities
+ *
+ * Policy function - checks if plugin's well-known capabilities are valid:
+ * 1. No other plugin provides the same well-known capability (uniqueness)
+ * 2. Plugin's zone matches capability's required zone (zone enforcement)
+ *
+ * @param manifest - Plugin manifest
+ * @param db - Database client
+ * @returns Error message if invalid, null if valid
+ */
+export async function validateWellKnownCapabilities(
+  manifest: PluginManifest,
+  db = getDb(),
+): Promise<string | null> {
+  const providedCapabilities = manifest.provides?.capabilities ?? [];
+
+  for (const capability of providedCapabilities) {
+    // Skip non-well-known capabilities
+    if (!isWellKnown(capability.name)) {
+      continue;
+    }
+
+    const wellKnown = getWellKnownCapability(capability.name);
+
+    // Check 1: Capability uniqueness - only one plugin can provide this capability
+    const existingCapability = await db
+      .select()
+      .from(capabilities)
+      .where(eq(capabilities.capabilityName, capability.name))
+      .all();
+
+    if (existingCapability.length > 0) {
+      const conflictingPlugin = existingCapability[0];
+      return (
+        `Well-known capability '${capability.name}' is already provided by plugin '${conflictingPlugin.pluginId}'. ` +
+        `A home lab can only have one plugin providing this capability. ` +
+        `Remove '${conflictingPlugin.pluginId}' before importing this plugin.`
+      );
+    }
+
+    // Check 2: Zone enforcement - plugin must be in the correct zone
+    const pluginZone = manifest.resources?.vm?.zone;
+
+    if (wellKnown.zone_enforced && pluginZone) {
+      if (pluginZone !== wellKnown.required_zone) {
+        return (
+          `Capability '${capability.name}' requires zone='${wellKnown.required_zone}' (security requirement). ` +
+          `Plugin manifest specifies zone='${pluginZone}'. ` +
+          `Update the plugin manifest to use the correct zone.`
+        );
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
  * Import a plugin from a directory or .netapp package
  *
  * Orchestration function (Rule 10.1) - coordinates policy, planning, and execution
@@ -264,6 +323,16 @@ export async function importPlugin(options: PluginImportOptions): Promise<Plugin
       return {
         success: false,
         error: `Plugin '${manifest.id}' already exists. Use update or remove it first.`,
+      };
+    }
+
+    // Policy: Validate well-known capabilities (import-time check)
+    const capabilityError = await validateWellKnownCapabilities(manifest, db);
+    if (capabilityError) {
+      if (tempDir) await cleanupTempDir(tempDir);
+      return {
+        success: false,
+        error: capabilityError,
       };
     }
 

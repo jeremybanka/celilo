@@ -54,7 +54,9 @@ export const pluginConfigs = sqliteTable('plugin_configs', {
   valueJson: text('value_json'),  // JSON for complex types (arrays, objects)
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
-});
+}, (table) => ({
+  uniquePluginKey: unique().on(table.pluginId, table.key),
+}));
 
 /**
  * Capabilities table - stores registered capabilities provided by plugins

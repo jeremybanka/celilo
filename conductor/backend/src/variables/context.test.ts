@@ -734,81 +734,9 @@ describe('Variable Context', () => {
       expect(context.selfConfig.hostname).toBe('custom');
     });
 
-    test('should fail when hostname conflicts with existing plugin', async () => {
-      // Create first plugin with public_web
-      db.insert(plugins)
-        .values({
-          id: 'caddy',
-          name: 'Caddy',
-          version: '1.0.0',
-          sourcePath: '/test/caddy',
-          manifestData: {
-            id: 'caddy',
-            name: 'Caddy',
-            version: '1.0.0',
-            provides: {
-              capabilities: [{ name: 'public_web', version: '1.0.0', data: {} }],
-            },
-          },
-        })
-        .run();
-
-      // Generate context (assigns hostname=www)
-      await buildResolutionContext('caddy', db);
-
-      // Create second plugin also providing public_web
-      db.insert(plugins)
-        .values({
-          id: 'nginx',
-          name: 'Nginx',
-          version: '1.0.0',
-          sourcePath: '/test/nginx',
-          manifestData: {
-            id: 'nginx',
-            name: 'Nginx',
-            version: '1.0.0',
-            provides: {
-              capabilities: [{ name: 'public_web', version: '1.0.0', data: {} }],
-            },
-          },
-        })
-        .run();
-
-      // Should fail with hostname conflict
-      await expect(buildResolutionContext('nginx', db)).rejects.toThrow(
-        "Hostname 'www' (from capability 'public_web') is already used by plugin 'caddy'",
-      );
-    });
-
-    test('should fail when plugin zone conflicts with capability requirement', async () => {
-      // Create plugin with wrong zone for capability
-      db.insert(plugins)
-        .values({
-          id: 'bad-auth',
-          name: 'Bad Auth',
-          version: '1.0.0',
-          sourcePath: '/test/bad-auth',
-          manifestData: {
-            id: 'bad-auth',
-            name: 'Bad Auth',
-            version: '1.0.0',
-            provides: {
-              capabilities: [{ name: 'auth', version: '1.0.0', data: {} }],
-            },
-            resources: {
-              vm: {
-                zone: 'dmz', // Wrong zone for auth capability
-              },
-            },
-          },
-        })
-        .run();
-
-      // Should fail zone enforcement
-      await expect(buildResolutionContext('bad-auth', db)).rejects.toThrow(
-        "Capability 'auth' requires zone='secure' (security requirement). Plugin specifies zone='dmz'",
-      );
-    });
+    // Note: Hostname conflict and zone enforcement tests moved to import-time validation
+    // See test-integration/plugin/zero-config.test.ts and src/plugin/import.test.ts
+    // These validations now happen during plugin import via validateWellKnownCapabilities()
 
     test('should skip well-known assignment for non-well-known capabilities', async () => {
       // Create plugin with custom capability

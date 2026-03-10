@@ -51,6 +51,7 @@ async function autoAssignFromWellKnown(
   const result: { hostname?: string; zone?: string } = {};
 
   // Find first well-known capability (priority order)
+  // Note: Capability uniqueness and zone enforcement are validated at import time
   for (const capability of providedCapabilities) {
     if (!isWellKnown(capability.name)) {
       continue;
@@ -61,38 +62,8 @@ async function autoAssignFromWellKnown(
     // Determine current zone (from config or manifest)
     const currentZone = selfConfig.zone || manifest.resources?.vm?.zone;
 
-    // Validate zone enforcement FIRST (before assigning anything)
-    if (wellKnown.zone_enforced) {
-      if (currentZone && currentZone !== wellKnown.required_zone) {
-        // Plugin explicitly declares a different zone - fail
-        throw new Error(
-          `Capability '${capability.name}' requires zone='${wellKnown.required_zone}' (security requirement). ` +
-            `Plugin specifies zone='${currentZone}'.`,
-        );
-      }
-    }
-
     // Auto-assign hostname if not already set
     if (!selfConfig.hostname) {
-      // Check for hostname conflicts with other plugins
-      const existingPlugins = await db
-        .select()
-        .from(pluginConfigs)
-        .where(eq(pluginConfigs.key, 'hostname'))
-        .all();
-
-      const conflictingPlugin = existingPlugins.find(
-        (p) => p.value === wellKnown.canonical_hostname && p.pluginId !== pluginId,
-      );
-
-      if (conflictingPlugin) {
-        throw new Error(
-          `Hostname '${wellKnown.canonical_hostname}' (from capability '${capability.name}') ` +
-            `is already used by plugin '${conflictingPlugin.pluginId}'. ` +
-            `Either remove the conflicting plugin or manually set a different hostname.`,
-        );
-      }
-
       result.hostname = wellKnown.canonical_hostname;
     }
 
@@ -447,6 +418,18 @@ export async function buildResolutionContext(
   if (plugin?.manifestData) {
     const manifest = plugin.manifestData as PluginManifest;
     const zone = selfConfig.zone || manifest.resources?.vm?.zone;
+
+    // If zone from manifest but not in selfConfig, store it as first-class config
+    if (zone && !selfConfig.zone) {
+      await db
+        .insert(pluginConfigs)
+        .values({ pluginId, key: 'zone', value: zone })
+        .onConflictDoUpdate({
+          target: [pluginConfigs.pluginId, pluginConfigs.key],
+          set: { value: zone },
+        });
+      selfConfig.zone = zone;
+    }
 
     // Only apply for container-based zones (not external/VPS)
     if (zone && zone !== 'external') {

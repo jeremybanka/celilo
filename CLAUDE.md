@@ -1009,6 +1009,15 @@ Resolve review feedback before merging.
   run `bun test` to verify unit tests pass, and run integration tests if applicable.
   A commit with broken tests is a defect. Fix tests first, then commit.
 
+- **Rule 9.5**: Always consult the user before committing changes. Present what will
+  be committed and ask for approval, especially when:
+  - Multiple files with different purposes are staged
+  - Documentation or planning files are included
+  - The commit scope is unclear or ambiguous
+  - Working documents (TESTING_GAPS.md, SPIKE_*.md, etc.) that may not be ready for commit
+
+  Never assume what should be committed. When in doubt, ask first.
+
 ### 10. Functions
 
 **Philosophy**: Functions must be intuitively understandable, easily typeable, and easily testable. They must expose clean public APIs with full and complete typing that are easy to understand without opening the module they are exported from.

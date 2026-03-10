@@ -10,6 +10,11 @@ CLI-only interface for:
 - Variable resolution
 - Template generation
 - Secret management
+- **Zero-configuration plugins** (Phase 0 Part 4):
+  - Automatic hostname/zone assignment from well-known capabilities
+  - Automatic VMID/IP allocation (IPAM)
+  - Automatic network config derivation from zones
+  - Automatic VM resource defaults from manifests
 
 ## Project Structure
 
@@ -140,13 +145,13 @@ vim src/plugin/import.ts
 # 2. Run unit tests (< 1s)
 bun test src/plugin/import.test.ts
 
-# 3. Run all unit tests
+# 3. Run all unit tests (includes zero-config integration tests)
 bun test
 
-# 4. Run fast integration tests (10-20s)
+# 4. Run CLI-based integration tests (10-20s)
 bun run test:integration
 
-# 5. Before commit: Run both
+# 5. Before commit: Run all tests
 bun test && bun run test:integration
 
 # 6. Before major release: Run slow tests (3-5min)
@@ -198,6 +203,52 @@ ansible-vault view /tmp/conductor/plugins/homebridge/generated/ansible/inventory
   --vault-password-file=<(bun run src/cli/index.ts system vault-password)
 ```
 
+**Zero-Configuration Workflow** (Phase 0 Part 4):
+```bash
+# One-time system setup: Configure network zones
+conductor system config set network.dmz.subnet "10.0.10.0/24"
+conductor system config set network.dmz.gateway "10.0.10.1"
+conductor system config set network.dmz.vlan "10"
+conductor system config set network.dmz.bridge "vmbr0"
+
+# Import plugin with well-known capability (e.g., Caddy with public_web)
+conductor plugin import ./plugins/caddy
+
+# Configure ONLY app-specific settings (infrastructure auto-configured!)
+conductor plugin config set caddy domain "example.com"
+
+# Generate - everything else is automatic!
+conductor plugin generate caddy
+
+# Debug: Show all configuration (user + auto-derived)
+conductor plugin show-config caddy
+
+# Debug: Show zone and network settings
+conductor plugin show-zone caddy
+
+# IPAM Management: Reserve VMIDs/IPs for existing infrastructure
+conductor ipam vmid reserve 2100 --reason "Existing Proxmox VM"
+conductor ipam ip reserve 10.0.10.1-10.0.10.9 --zone dmz --reason "Infrastructure"
+
+# IPAM Management: List allocations and reservations
+conductor ipam list-allocations
+conductor ipam vmid list-reservations
+conductor ipam ip list-reservations
+```
+
+**What Gets Auto-Configured**:
+- ✅ **Hostname** - From well-known capabilities (e.g., `public_web` → `www`)
+- ✅ **Zone** - From well-known capabilities (e.g., `public_web` → `dmz`)
+- ✅ **VMID** - Auto-allocated from 2100+ (IPAM)
+- ✅ **Container IP** - Auto-allocated from zone subnet (IPAM)
+- ✅ **Gateway** - From `network.{zone}.gateway` system config
+- ✅ **VLAN** - From `network.{zone}.vlan` system config
+- ✅ **Subnet** - From `network.{zone}.subnet` system config
+- ✅ **Bridge** - From `network.{zone}.bridge` system config
+- ✅ **VM Resources** - cores, memory, disk, storage from manifest defaults
+
+See [../../design/PLUGIN_DEVELOPMENT_GUIDE.md](../../design/PLUGIN_DEVELOPMENT_GUIDE.md) for complete zero-config documentation.
+
 ### Database Location
 
 - Development: `./conductor.db`
@@ -218,14 +269,21 @@ bun test --watch            # Watch mode for active development
 
 **Tier 2: Fast Integration Tests** (10-20 seconds)
 ```bash
-bun run test:integration    # Tests plugin lifecycle without builds
+bun run test:integration    # Tests plugin lifecycle without builds (CLI-based, uses vitest)
+bun test test-integration/  # Zero-config tests (direct imports, uses bun test)
 
-# What gets tested:
-# - Plugin import/validation
+# CLI-based integration tests (vitest):
+# - Plugin import/validation via CLI
 # - Configuration management
 # - Template generation
-# - Variable resolution
-# - Database operations
+# - Ansible/Terraform generation
+#
+# Zero-config integration tests (bun test only):
+# - Well-known capability auto-assignment
+# - IPAM auto-allocation
+# - Zone-based networking
+# - VM resource defaults
+# Note: These use direct imports and require bun test (vitest incompatible)
 
 # What gets skipped:
 # - Nix builds
