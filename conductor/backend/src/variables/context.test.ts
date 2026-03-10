@@ -852,6 +852,147 @@ describe('Variable Context', () => {
       expect(context.selfConfig.hostname).toBe('www');
       expect(context.selfConfig.zone).toBe('dmz');
     });
+
+    test('should auto-apply VM resource defaults from manifest', async () => {
+      // Create plugin with VM resource defaults
+      db.insert(plugins)
+        .values({
+          id: 'app-with-resources',
+          name: 'App With Resources',
+          version: '1.0.0',
+          sourcePath: '/test/app',
+          manifestData: {
+            id: 'app-with-resources',
+            name: 'App With Resources',
+            version: '1.0.0',
+            resources: {
+              vm: {
+                cpu: 2,
+                memory: 2048,
+                disk: 20,
+                storage: 'local-lvm',
+              },
+            },
+          },
+        })
+        .run();
+
+      const context = await buildResolutionContext('app-with-resources', db);
+
+      // Should auto-apply all VM resource defaults
+      expect(context.selfConfig.cores).toBe('2');
+      expect(context.selfConfig.memory).toBe('2048');
+      expect(context.selfConfig.disk).toBe('20');
+      expect(context.selfConfig.storage).toBe('local-lvm');
+
+      // Verify persisted to database
+      const configs = await db
+        .select()
+        .from(pluginConfigs)
+        .where(eq(pluginConfigs.pluginId, 'app-with-resources'))
+        .all();
+
+      expect(configs.find((c) => c.key === 'cores')?.value).toBe('2');
+      expect(configs.find((c) => c.key === 'memory')?.value).toBe('2048');
+      expect(configs.find((c) => c.key === 'disk')?.value).toBe('20');
+      expect(configs.find((c) => c.key === 'storage')?.value).toBe('local-lvm');
+    });
+
+    test('should respect user overrides for VM resources', async () => {
+      // Create plugin with VM resource defaults
+      db.insert(plugins)
+        .values({
+          id: 'custom-resources',
+          name: 'Custom Resources',
+          version: '1.0.0',
+          sourcePath: '/test/custom',
+          manifestData: {
+            id: 'custom-resources',
+            name: 'Custom Resources',
+            version: '1.0.0',
+            resources: {
+              vm: {
+                cpu: 2,
+                memory: 2048,
+              },
+            },
+          },
+        })
+        .run();
+
+      // User explicitly sets higher memory
+      db.insert(pluginConfigs)
+        .values([
+          { pluginId: 'custom-resources', key: 'cores', value: '4' },
+          { pluginId: 'custom-resources', key: 'memory', value: '4096' },
+        ])
+        .run();
+
+      const context = await buildResolutionContext('custom-resources', db);
+
+      // Should use user overrides, not manifest defaults
+      expect(context.selfConfig.cores).toBe('4');
+      expect(context.selfConfig.memory).toBe('4096');
+    });
+
+    test('should handle plugins without VM resources', async () => {
+      // Create plugin with no VM resources section
+      db.insert(plugins)
+        .values({
+          id: 'no-resources',
+          name: 'No Resources',
+          version: '1.0.0',
+          sourcePath: '/test/no-res',
+          manifestData: {
+            id: 'no-resources',
+            name: 'No Resources',
+            version: '1.0.0',
+          },
+        })
+        .run();
+
+      const context = await buildResolutionContext('no-resources', db);
+
+      // Should not have any VM resource values
+      expect(context.selfConfig.cores).toBeUndefined();
+      expect(context.selfConfig.memory).toBeUndefined();
+      expect(context.selfConfig.disk).toBeUndefined();
+      expect(context.selfConfig.storage).toBeUndefined();
+    });
+
+    test('should only apply defined VM resource fields', async () => {
+      // Create plugin with partial VM resources
+      db.insert(plugins)
+        .values({
+          id: 'partial-resources',
+          name: 'Partial Resources',
+          version: '1.0.0',
+          sourcePath: '/test/partial',
+          manifestData: {
+            id: 'partial-resources',
+            name: 'Partial Resources',
+            version: '1.0.0',
+            resources: {
+              vm: {
+                cpu: 1,
+                memory: 512,
+                // No disk or storage specified
+              },
+            },
+          },
+        })
+        .run();
+
+      const context = await buildResolutionContext('partial-resources', db);
+
+      // Should apply specified fields
+      expect(context.selfConfig.cores).toBe('1');
+      expect(context.selfConfig.memory).toBe('512');
+
+      // Should not have unspecified fields
+      expect(context.selfConfig.disk).toBeUndefined();
+      expect(context.selfConfig.storage).toBeUndefined();
+    });
   });
 
   describe('buildContextFromData', () => {

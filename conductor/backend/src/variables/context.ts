@@ -283,6 +283,42 @@ export async function buildResolutionContext(
     }
   }
 
+  // VM resource defaults (Phase 0 Part 4)
+  // Auto-apply VM resource defaults from manifest if not already configured
+  if (plugin?.manifestData) {
+    const manifest = plugin.manifestData as PluginManifest;
+    const vmResources = manifest.resources?.vm;
+
+    if (vmResources) {
+      // Map manifest fields to plugin variable names and apply defaults
+      const resourceMappings: Array<{ manifestKey: keyof typeof vmResources; configKey: string }> = [
+        { manifestKey: 'cpu', configKey: 'cores' }, // manifest.resources.vm.cpu → cores variable
+        { manifestKey: 'memory', configKey: 'memory' },
+        { manifestKey: 'disk', configKey: 'disk' },
+        { manifestKey: 'storage', configKey: 'storage' },
+      ];
+
+      for (const { manifestKey, configKey } of resourceMappings) {
+        const value = vmResources[manifestKey];
+
+        // Only apply if manifest specifies a value and config doesn't already have it
+        if (value !== undefined && !selfConfig[configKey]) {
+          const valueStr = String(value);
+
+          await db
+            .insert(pluginConfigs)
+            .values({ pluginId, key: configKey, value: valueStr })
+            .onConflictDoUpdate({
+              target: [pluginConfigs.pluginId, pluginConfigs.key],
+              set: { value: valueStr },
+            });
+
+          selfConfig[configKey] = valueStr;
+        }
+      }
+    }
+  }
+
   // IPAM auto-allocation (Phase 0 Part 4)
   // If plugin declares vmid/container_ip but they're not configured, allocate automatically
   if (plugin?.manifestData) {
