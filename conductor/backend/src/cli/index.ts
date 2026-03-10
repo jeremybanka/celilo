@@ -21,6 +21,7 @@ import { handlePluginGenerate } from './commands/plugin-generate';
 import { handlePluginImport } from './commands/plugin-import';
 import { handlePluginList } from './commands/plugin-list';
 import { handlePluginRemove } from './commands/plugin-remove';
+import { handlePluginShowConfig, handlePluginShowZone } from './commands/plugin-show';
 import { handleSecretSet } from './commands/secret-set';
 import { handleSystemConfigGet, handleSystemConfigSet } from './commands/system-config';
 import { handleSystemSecretGet } from './commands/system-secret-get';
@@ -130,6 +131,9 @@ Subcommands:
   config set <id> <key> <value>        Set plugin configuration value
   config get <id> [key]                Get plugin configuration value(s)
 
+  show-config <id>                     Show all config including auto-derived values
+  show-zone <id>                       Show plugin's network zone and config
+
   build <plugin-id>                    Execute build scripts (Nix + Ansible)
 
   generate <id>                        Generate infrastructure code for plugin
@@ -147,6 +151,8 @@ Examples:
   conductor plugin config set homebridge container_ip "192.168.0.110/24"
   conductor plugin config get homebridge
   conductor plugin config get homebridge hostname
+  conductor plugin show-config homebridge
+  conductor plugin show-zone homebridge
   conductor plugin build caddy
   conductor plugin generate homebridge
   conductor plugin generate homebridge --output /custom/output
@@ -405,6 +411,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handlePluginGenerate(parsed.args, parsed.flags);
       case 'build':
         return handlePluginBuild(parsed.args, parsed.flags);
+      case 'show-config':
+        return handlePluginShowConfig(parsed.args);
+      case 'show-zone':
+        return handlePluginShowZone(parsed.args);
       default:
         return {
           success: false,

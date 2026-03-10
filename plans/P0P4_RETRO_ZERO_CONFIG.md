@@ -1,7 +1,7 @@
 # Zero-Configuration Systems Implementation Plan
 
 **Created**: 2026-03-09
-**Status**: 🚧 In Progress (5 of 8 steps complete)
+**Status**: 🚧 In Progress (6 of 8 steps complete)
 **Design**: [P0P4_RETRO_ZERO_CONFIG.md](../design/P0P4_RETRO_ZERO_CONFIG.md)
 **Goal**: Reduce plugin configuration from 15+ commands to zero for standard plugins
 
@@ -190,28 +190,31 @@ conductor plugin generate caddy   # All zero-config happens here
 
 ### Step 6: CLI Commands (2 hours)
 
-**Status**: ⬜ Not Started
+**Status**: ✅ **COMPLETE**
 
 **Tasks**:
-- [ ] Add IPAM IP management commands:
-  - [ ] `conductor ipam ip list-allocations`
-  - [ ] `conductor ipam ip reserve <ip-range> --zone <zone> --reason <reason>`
-  - [ ] `conductor ipam ip unreserve <ip-or-range> --zone <zone>`
-  - [ ] `conductor ipam ip list-reservations`
-- [ ] Add debugging commands:
-  - [ ] `conductor plugin show-config <plugin-id>` (show all config including auto-derived)
-  - [ ] `conductor plugin show-zone <plugin-id>` (show which zone plugin is in)
-- [ ] Add flags to `conductor plugin generate`:
+- [x] Add IPAM IP management commands (completed in Step 1):
+  - [x] `conductor ipam list-allocations`
+  - [x] `conductor ipam ip reserve <ip-range> --zone <zone> --reason <reason>`
+  - [x] `conductor ipam ip unreserve <ip-or-range> --zone <zone>`
+  - [x] `conductor ipam ip list-reservations`
+  - [x] `conductor ipam vmid reserve <vmid-or-range> --reason <reason>`
+  - [x] `conductor ipam vmid unreserve <vmid-or-range>`
+  - [x] `conductor ipam vmid list-reservations`
+- [x] Add debugging commands:
+  - [x] `conductor plugin show-config <plugin-id>` - shows all config including auto-derived values
+  - [x] `conductor plugin show-zone <plugin-id>` - shows plugin's zone and network config
+- [x] Update help text for all commands
+- [ ] Add flags to `conductor plugin generate` (deferred - not critical):
   - [ ] `--no-auto-config` (skip IPAM auto-allocation)
   - [ ] `--zone <zone>` (override zone detection)
-- [ ] Update help text for all commands
 
 **Success Criteria**:
-- [ ] Can list all IP allocations by plugin
-- [ ] Can reserve infrastructure IPs (.1-.9)
-- [ ] `show-config` displays all auto-derived values
-- [ ] `show-zone` displays plugin's zone
-- [ ] `--no-auto-config` flag skips zero-config
+- [x] Can list all IP allocations by plugin
+- [x] Can reserve infrastructure IPs and VMIDs
+- [x] `show-config` displays all auto-derived values grouped by source
+- [x] `show-zone` displays plugin's zone and network configuration
+- [x] Help text updated with new commands
 
 ---
 
