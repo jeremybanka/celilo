@@ -2,6 +2,71 @@
 
 This document describes the integration tests that verify end-to-end functionality.
 
+## Test Suites
+
+Conductor has two integration test suites:
+
+### 1. Vitest-Based Tests (Recommended for Development)
+
+**Location:** `test-integration/**/*.test.ts`
+
+**Run with:**
+```bash
+cd conductor/backend
+bun run test:integration
+```
+
+**Characteristics:**
+- ✅ **Proper isolation** - Each test gets fresh database and data directory
+- ✅ **Parallel execution** - 4 tests run concurrently
+- ✅ **Modern tooling** - Vitest with watch mode, filtering, debugging
+- ✅ **Reliable** - No test cross-contamination
+- ⏱️ **Duration:** ~75 seconds (47 tests)
+
+**Coverage:**
+- System configuration (13 tests)
+- Plugin lifecycle (8 tests)
+- Plugin packaging and integrity (15 tests)
+- Path handling with spaces (8 tests)
+- Plugin generation errors (3 tests)
+
+**Use for:**
+- Day-to-day development
+- Testing new features
+- Debugging specific functionality
+- CI/CD (recommended)
+
+See `test-integration/README.md` for detailed documentation.
+
+### 2. Legacy Test Suite (Comprehensive Coverage)
+
+**Location:** `test-integration.ts` and `test-integration-slow.ts`
+
+**Run with:**
+```bash
+cd conductor/backend
+bun run test:integration        # Fast tests (skip Caddy build)
+bun run test:integration-slow   # Full tests (include Caddy build)
+```
+
+**Characteristics:**
+- ✅ **Comprehensive** - 250 tests covering all functionality
+- ✅ **Fast** - 10-15 seconds (shared database, no isolation)
+- ✅ **Golden files** - Byte-for-byte comparison with reference output
+- ⚠️ **Shared state** - Tests run sequentially, share database
+- ⏱️ **Duration:** 10-15 seconds (fast), 3-5 minutes (slow)
+
+**Use for:**
+- Pre-commit verification (fast suite)
+- Pre-release validation (slow suite)
+- Golden file comparison
+- Full coverage verification
+
+**Migration status:**
+- New Vitest suite covers ~28% of test cases
+- Remaining tests deferred until plugin fixtures available
+- Both suites will coexist until full migration complete
+
 ## Automated Integration Tests
 
 ### Fast Integration Tests (Regular Development)
