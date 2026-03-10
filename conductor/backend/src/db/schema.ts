@@ -191,6 +191,18 @@ export const ipReservations = sqliteTable('ip_reservations', {
 });
 
 /**
+ * VMID reservations table
+ * Allows users to reserve VMIDs for existing VMs or external systems
+ * IPAM allocator skips reserved VMIDs
+ */
+export const vmidReservations = sqliteTable('vmid_reservations', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  vmid: integer('vmid').notNull().unique(),
+  reason: text('reason').notNull(),
+  reservedAt: integer('reserved_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+});
+
+/**
  * Plugin builds table
  * Tracks build metadata for plugins with custom compilation requirements
  * Example: Caddy with RFC2136 DNS provider, custom Go binaries
@@ -231,5 +243,7 @@ export type IpAllocation = typeof ipAllocations.$inferSelect;
 export type NewIpAllocation = typeof ipAllocations.$inferInsert;
 export type IpReservation = typeof ipReservations.$inferSelect;
 export type NewIpReservation = typeof ipReservations.$inferInsert;
+export type VmidReservation = typeof vmidReservations.$inferSelect;
+export type NewVmidReservation = typeof vmidReservations.$inferInsert;
 export type PluginBuild = typeof pluginBuilds.$inferSelect;
 export type NewPluginBuild = typeof pluginBuilds.$inferInsert;

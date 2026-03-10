@@ -6,8 +6,8 @@
 
 import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client';
-import { ipAllocations, ipReservations, systemConfig } from '../db/schema';
-import type { NewIpAllocation, NewIpReservation } from '../db/schema';
+import { ipAllocations, ipReservations, systemConfig, vmidReservations } from '../db/schema';
+import type { NewIpAllocation, NewIpReservation, NewVmidReservation } from '../db/schema';
 import { generateIPsInSubnet, isIPInRange, isInSubnet, stripCIDR } from './subnet-parser';
 
 export interface IPAMAllocation {
@@ -62,19 +62,26 @@ export async function allocateResources(
 /**
  * Allocate next available VMID
  * Starts from 2100 and increments sequentially
+ * Skips reserved VMIDs
  */
 export async function allocateVMID(db: Database): Promise<number> {
   // Get all allocated VMIDs
   const allocations = await db.select().from(ipAllocations).all();
+  const allocatedVMIDs = new Set(allocations.map((a) => a.vmid));
 
-  if (allocations.length === 0) {
-    // First allocation starts at 2100
-    return 2100;
+  // Get all reserved VMIDs
+  const reservations = await db.select().from(vmidReservations).all();
+  const reservedVMIDs = new Set(reservations.map((r) => r.vmid));
+
+  // Find next available VMID starting from 2100
+  let candidateVMID = allocations.length === 0 ? 2100 : Math.max(...allocations.map((a) => a.vmid)) + 1;
+
+  // Keep incrementing until we find an unreserved VMID
+  while (allocatedVMIDs.has(candidateVMID) || reservedVMIDs.has(candidateVMID)) {
+    candidateVMID++;
   }
 
-  // Find max VMID and increment
-  const maxVmid = Math.max(...allocations.map((a) => a.vmid));
-  return maxVmid + 1;
+  return candidateVMID;
 }
 
 /**
@@ -220,4 +227,62 @@ export async function isIPAvailable(
   const isReserved = reservations.some((r) => isIPInRange(stripCIDR(ip), r.ipStart, r.ipEnd));
 
   return !isReserved;
+}
+
+/**
+ * Reserve a VMID
+ * Prevents IPAM from allocating reserved VMIDs
+ */
+export async function reserveVMID(vmid: number, reason: string, db: Database): Promise<void> {
+  // Check if VMID is already allocated
+  const allocations = await db.select().from(ipAllocations).where(eq(ipAllocations.vmid, vmid)).all();
+
+  if (allocations.length > 0) {
+    throw new Error(`VMID ${vmid} is already allocated to plugin ${allocations[0].pluginId}`);
+  }
+
+  // Check if VMID is already reserved
+  const reservations = await db.select().from(vmidReservations).where(eq(vmidReservations.vmid, vmid)).all();
+
+  if (reservations.length > 0) {
+    throw new Error(`VMID ${vmid} is already reserved: ${reservations[0].reason}`);
+  }
+
+  const newReservation: NewVmidReservation = {
+    vmid,
+    reason,
+  };
+
+  await db.insert(vmidReservations).values(newReservation).run();
+}
+
+/**
+ * Remove VMID reservation
+ */
+export async function unreserveVMID(vmid: number, db: Database): Promise<void> {
+  await db.delete(vmidReservations).where(eq(vmidReservations.vmid, vmid)).run();
+}
+
+/**
+ * List all VMID reservations
+ */
+export async function listVMIDReservations(db: Database) {
+  return await db.select().from(vmidReservations).all();
+}
+
+/**
+ * Check if a specific VMID is available
+ */
+export async function isVMIDAvailable(vmid: number, db: Database): Promise<boolean> {
+  // Check if allocated
+  const allocations = await db.select().from(ipAllocations).where(eq(ipAllocations.vmid, vmid)).all();
+
+  if (allocations.length > 0) {
+    return false;
+  }
+
+  // Check if reserved
+  const reservations = await db.select().from(vmidReservations).where(eq(vmidReservations.vmid, vmid)).all();
+
+  return reservations.length === 0;
 }

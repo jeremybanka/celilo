@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createDbClient } from '../db/client';
-import { ipAllocations, ipReservations, plugins, systemConfig } from '../db/schema';
+import { ipAllocations, ipReservations, plugins, systemConfig, vmidReservations } from '../db/schema';
 import type { NewPlugin } from '../db/schema';
 import {
   allocateIPFromSubnet,
@@ -12,9 +12,13 @@ import {
   getAllocation,
   getAllocatedIPsInSubnet,
   isIPAvailable,
+  isVMIDAvailable,
   listReservations,
+  listVMIDReservations,
   reserveIP,
+  reserveVMID,
   unreserveIP,
+  unreserveVMID,
 } from './allocator';
 
 describe('IPAM Allocator', () => {
@@ -70,6 +74,15 @@ describe('IPAM Allocator', () => {
         ip_start TEXT NOT NULL,
         ip_end TEXT,
         zone TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        reserved_at INTEGER NOT NULL DEFAULT (unixepoch())
+      )
+    `);
+
+    db.$client.run(`
+      CREATE TABLE vmid_reservations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        vmid INTEGER NOT NULL UNIQUE,
         reason TEXT NOT NULL,
         reserved_at INTEGER NOT NULL DEFAULT (unixepoch())
       )
@@ -366,6 +379,90 @@ describe('IPAM Allocator', () => {
       await reserveIP('10.0.10.50', 'dmz', 'Test', null, db);
 
       const available = await isIPAvailable('10.0.10.50/24', 'dmz', db);
+      expect(available).toBe(false);
+    });
+  });
+
+  describe('VMID Reservations', () => {
+    test('should reserve VMID', async () => {
+      await reserveVMID(2100, 'Test reservation', db);
+
+      const reservations = await db.select().from(vmidReservations).all();
+      expect(reservations).toHaveLength(1);
+      expect(reservations[0].vmid).toBe(2100);
+      expect(reservations[0].reason).toBe('Test reservation');
+    });
+
+    test('should throw error if VMID already allocated', async () => {
+      await allocateResources('test-plugin', 'dmz', db);
+
+      await expect(reserveVMID(2100, 'Test', db)).rejects.toThrow(
+        'VMID 2100 is already allocated to plugin test-plugin',
+      );
+    });
+
+    test('should throw error if VMID already reserved', async () => {
+      await reserveVMID(2100, 'First reservation', db);
+
+      await expect(reserveVMID(2100, 'Second reservation', db)).rejects.toThrow(
+        'VMID 2100 is already reserved: First reservation',
+      );
+    });
+
+    test('should unreserve VMID', async () => {
+      await reserveVMID(2100, 'Test', db);
+      await unreserveVMID(2100, db);
+
+      const reservations = await db.select().from(vmidReservations).all();
+      expect(reservations).toHaveLength(0);
+    });
+
+    test('should list VMID reservations', async () => {
+      await reserveVMID(2100, 'First', db);
+      await reserveVMID(2101, 'Second', db);
+
+      const reservations = await listVMIDReservations(db);
+      expect(reservations).toHaveLength(2);
+      expect(reservations[0].vmid).toBe(2100);
+      expect(reservations[1].vmid).toBe(2101);
+    });
+
+    test('should skip reserved VMIDs during allocation', async () => {
+      await reserveVMID(2100, 'Reserved for external VM', db);
+
+      const vmid = await allocateVMID(db);
+
+      expect(vmid).toBe(2101);
+    });
+
+    test('should skip multiple reserved VMIDs', async () => {
+      await reserveVMID(2100, 'First', db);
+      await reserveVMID(2101, 'Second', db);
+      await reserveVMID(2102, 'Third', db);
+
+      const vmid = await allocateVMID(db);
+
+      expect(vmid).toBe(2103);
+    });
+  });
+
+  describe('isVMIDAvailable', () => {
+    test('should return true for available VMID', async () => {
+      const available = await isVMIDAvailable(2100, db);
+      expect(available).toBe(true);
+    });
+
+    test('should return false for allocated VMID', async () => {
+      await allocateResources('test-plugin', 'dmz', db);
+
+      const available = await isVMIDAvailable(2100, db);
+      expect(available).toBe(false);
+    });
+
+    test('should return false for reserved VMID', async () => {
+      await reserveVMID(2100, 'Test', db);
+
+      const available = await isVMIDAvailable(2100, db);
       expect(available).toBe(false);
     });
   });

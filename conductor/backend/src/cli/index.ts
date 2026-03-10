@@ -4,6 +4,15 @@
  * Orchestration function (Rule 10.1) - routes commands to handlers
  */
 
+import {
+	handleIpamIpListReservations,
+	handleIpamIpReserve,
+	handleIpamIpUnreserve,
+	handleIpamListAllocations,
+	handleIpamVmidListReservations,
+	handleIpamVmidReserve,
+	handleIpamVmidUnreserve,
+} from './commands/ipam';
 import { handlePackage } from './commands/package';
 import { pluginAudit } from './commands/plugin-audit';
 import { handlePluginBuild } from './commands/plugin-build';
@@ -36,6 +45,7 @@ Commands:
   plugin    Manage plugins (import, list, configure, build, generate)
   secret    Manage encrypted secrets
   system    Manage system configuration
+  ipam      Manage IP address and VMID allocations and reservations
 
   help, --help, -h    Show this help message
 
@@ -44,6 +54,7 @@ For command-specific help:
   conductor plugin --help
   conductor secret --help
   conductor system --help
+  conductor ipam --help
 
 Examples:
   conductor package ./plugins/homebridge
@@ -180,6 +191,63 @@ Security:
 
 Related Commands:
   conductor system vault-password      Get Ansible Vault password
+`;
+
+  return {
+    success: true,
+    message: helpText.trim(),
+  };
+}
+
+/**
+ * Display IPAM command help
+ */
+function displayIpamHelp(): CommandResult {
+  const helpText = `
+Conductor - IPAM (IP Address Management)
+
+Usage:
+  conductor ipam <resource> <action> [args...] [options]
+
+Resources:
+  vmid          Manage VMID reservations and allocations
+  ip            Manage IP address reservations
+  list-allocations    List all IPAM allocations (VMIDs and IPs)
+
+VMID Commands:
+  conductor ipam vmid reserve <vmid-or-range> --reason <reason>
+  conductor ipam vmid unreserve <vmid-or-range>
+  conductor ipam vmid list-reservations
+
+IP Commands:
+  conductor ipam ip reserve <ip-range> --zone <zone> --reason <reason>
+  conductor ipam ip unreserve <ip-or-range> --zone <zone>
+  conductor ipam ip list-reservations
+
+Description:
+  IPAM automatically allocates VMIDs and IP addresses during plugin generation.
+  Reservations prevent automatic allocation of specific VMIDs or IPs.
+
+  VMIDs start at 2100 and increment sequentially.
+  IPs are allocated from zone subnets (network.{zone}.subnet).
+
+Examples:
+  # Reserve VMID for existing VM
+  conductor ipam vmid reserve 2100 --reason "Existing Proxmox VM"
+  conductor ipam vmid reserve 2100-2110 --reason "Reserved range"
+
+  # Reserve infrastructure IPs
+  conductor ipam ip reserve 10.0.10.1-10.0.10.9 --zone dmz --reason "Infrastructure"
+  conductor ipam ip reserve 192.168.0.1 --zone home --reason "Gateway"
+
+  # List allocations and reservations
+  conductor ipam list-allocations
+  conductor ipam vmid list-reservations
+  conductor ipam ip list-reservations
+
+  # Remove reservations
+  conductor ipam vmid unreserve 2100
+  conductor ipam ip unreserve 10.0.10.1 --zone dmz
 `;
 
   return {
@@ -430,6 +498,80 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     return {
       success: false,
       error: `Unknown system subcommand: ${parsed.subcommand}\n\nRun "conductor system --help" for usage`,
+    };
+  }
+
+  if (parsed.command === 'ipam') {
+    // Handle ipam --help
+    if (parsed.flags.help || parsed.flags.h) {
+      return displayIpamHelp();
+    }
+
+    if (!parsed.subcommand) {
+      return {
+        success: false,
+        error: 'IPAM subcommand required\n\nRun "conductor ipam --help" for usage',
+      };
+    }
+
+    // Handle list-allocations (no additional subcommand)
+    if (parsed.subcommand === 'list-allocations') {
+      return handleIpamListAllocations(parsed.args, parsed.flags);
+    }
+
+    // VMID commands
+    if (parsed.subcommand === 'vmid') {
+      const vmidSubcommand = parsed.args[0];
+      if (!vmidSubcommand) {
+        return {
+          success: false,
+          error: 'VMID action required (reserve, unreserve, list-reservations)\n\nRun "conductor ipam --help" for usage',
+        };
+      }
+      const vmidArgs = parsed.args.slice(1);
+      if (vmidSubcommand === 'reserve') {
+        return handleIpamVmidReserve(vmidArgs, parsed.flags);
+      }
+      if (vmidSubcommand === 'unreserve') {
+        return handleIpamVmidUnreserve(vmidArgs, parsed.flags);
+      }
+      if (vmidSubcommand === 'list-reservations') {
+        return handleIpamVmidListReservations(vmidArgs, parsed.flags);
+      }
+      return {
+        success: false,
+        error: `Unknown VMID action: ${vmidSubcommand}`,
+      };
+    }
+
+    // IP commands
+    if (parsed.subcommand === 'ip') {
+      const ipSubcommand = parsed.args[0];
+      if (!ipSubcommand) {
+        return {
+          success: false,
+          error: 'IP action required (reserve, unreserve, list-reservations)\n\nRun "conductor ipam --help" for usage',
+        };
+      }
+      const ipArgs = parsed.args.slice(1);
+      if (ipSubcommand === 'reserve') {
+        return handleIpamIpReserve(ipArgs, parsed.flags);
+      }
+      if (ipSubcommand === 'unreserve') {
+        return handleIpamIpUnreserve(ipArgs, parsed.flags);
+      }
+      if (ipSubcommand === 'list-reservations') {
+        return handleIpamIpListReservations(ipArgs, parsed.flags);
+      }
+      return {
+        success: false,
+        error: `Unknown IP action: ${ipSubcommand}`,
+      };
+    }
+
+    return {
+      success: false,
+      error: `Unknown IPAM subcommand: ${parsed.subcommand}\n\nRun "conductor ipam --help" for usage`,
     };
   }
 

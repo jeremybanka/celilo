@@ -1,0 +1,311 @@
+# Zero-Configuration Systems Implementation Plan
+
+**Created**: 2026-03-09
+**Status**: 🚧 In Progress (1 of 8 steps complete)
+**Design**: [P0P4_RETRO_ZERO_CONFIG.md](../design/P0P4_RETRO_ZERO_CONFIG.md)
+**Goal**: Reduce plugin configuration from 15+ commands to zero for standard plugins
+
+---
+
+## Overview
+
+Implement zero-configuration plugin installation where `conductor plugin generate` automatically:
+- Assigns hostname and zone (from well-known capabilities)
+- Applies VM resource defaults (from manifest)
+- Allocates VMID and IP address (from IPAM)
+- Derives network config (from zone configuration)
+
+**User Experience Target**:
+```bash
+conductor plugin import caddy     # Just registers plugin
+conductor plugin generate caddy   # All zero-config happens here
+# → Ready to deploy (no intermediate config needed)
+```
+
+**Implementation Location**: All zero-config logic executes in `src/variables/context.ts` during `buildResolutionContext()`
+
+**Total Effort**: 15-19 hours
+
+---
+
+## Implementation Steps
+
+### Step 1: VMID Reservation System (1-2 hours)
+
+**Status**: ✅ **COMPLETE**
+
+**Tasks**:
+- [x] Create database migration for `vmidReservations` table
+  - ✅ Added table schema to `src/db/schema.ts`
+  - ✅ Generated migration `drizzle/0007_puzzling_magus.sql`
+- [x] Add VMID reservation functions to `src/ipam/allocator.ts`:
+  - [x] `reserveVMID(vmid, reason, db)`
+  - [x] `unreserveVMID(vmid, db)`
+  - [x] `listVMIDReservations(db)`
+  - [x] `isVMIDAvailable(vmid, db)`
+  - [x] Update `allocateVMID(db)` to skip reserved VMIDs
+- [x] Create CLI commands in `src/cli/commands/ipam.ts`:
+  - [x] `conductor ipam vmid reserve <vmid-or-range> --reason <reason>`
+  - [x] `conductor ipam vmid unreserve <vmid-or-range>`
+  - [x] `conductor ipam vmid list-reservations`
+  - [x] `conductor ipam ip reserve <ip-range> --zone <zone> --reason <reason>`
+  - [x] `conductor ipam ip unreserve <ip-or-range> --zone <zone>`
+  - [x] `conductor ipam ip list-reservations`
+  - [x] `conductor ipam list-allocations`
+- [x] Wire up commands in `src/cli/index.ts`
+- [x] Add help text for IPAM commands
+
+**Success Criteria**:
+- [x] Can reserve VMID 2100 manually (CLI implemented)
+- [x] Next auto-allocation skips 2100 and uses 2101 (logic implemented)
+- [x] Can unreserve VMID 2100 (CLI implemented)
+- [x] List shows all reserved VMIDs with reasons (CLI implemented)
+
+---
+
+### Step 2: IPAM Integration in Generation (3-4 hours)
+
+**Status**: ⬜ Not Started
+
+**Tasks**:
+- [ ] Update `src/variables/context.ts` in `buildResolutionContext()`:
+  - [ ] Scan manifest variables for `source: $system.ipam.*` pattern
+  - [ ] Detect `source: $system.ipam.vmid` → allocate VMID
+  - [ ] Detect `source: $system.ipam.<zone>.ip` → allocate IP from zone
+  - [ ] Implement transactional allocation (all-or-nothing)
+  - [ ] Add rollback on failure (deallocate all if any fails)
+  - [ ] Store allocations as plugin config after success
+- [ ] Add error handling:
+  - [ ] No more VMIDs available
+  - [ ] No more IPs in zone subnet
+  - [ ] VMID/IP conflict detection
+- [ ] Update Caddy manifest with IPAM variables:
+  - [ ] `vmid` with `source: $system.ipam.vmid`
+  - [ ] `container_ip` with `source: $system.ipam.dmz.ip`
+- [ ] Test with Caddy plugin
+
+**Success Criteria**:
+- [ ] Caddy generate allocates vmid >= 2100
+- [ ] Caddy generate allocates IP from DMZ subnet
+- [ ] Second plugin gets next sequential vmid and IP
+- [ ] If allocation fails, no partial allocations remain
+- [ ] Can see allocations in database
+
+---
+
+### Step 3: Well-Known Auto-Assignment (2 hours)
+
+**Status**: ⬜ Not Started
+
+**Tasks**:
+- [ ] Update `src/variables/context.ts` to check `provides.capabilities`:
+  - [ ] If capability is well-known, auto-assign hostname and zone
+  - [ ] Only assign if not already set by user
+  - [ ] Store as plugin config
+- [ ] Add conflict detection:
+  - [ ] Check if hostname already used by another plugin
+  - [ ] Fail generation with helpful error message
+- [ ] Add zone enforcement validation:
+  - [ ] If plugin declares zone different from well-known required zone, fail
+  - [ ] Error message: "Capability X requires zone Y"
+- [ ] Update Caddy manifest:
+  - [ ] Add `provides.capabilities: [{ name: public_web }]`
+- [ ] Test with Caddy plugin
+
+**Success Criteria**:
+- [ ] Caddy generate auto-assigns hostname="www"
+- [ ] Caddy generate auto-assigns zone="dmz"
+- [ ] Second "public_web" plugin fails with hostname conflict
+- [ ] Manual hostname override works (user can set before generate)
+
+---
+
+### Step 4: VM Resource Defaults (1 hour)
+
+**Status**: ⬜ Not Started
+
+**Tasks**:
+- [ ] Update `src/variables/context.ts` to check `manifest.resources.vm`:
+  - [ ] Copy each field to plugin config if not already set
+  - [ ] Fields: cores, memory, storage, rootfs_size
+- [ ] Ensure user manual overrides are respected
+- [ ] Test with Caddy manifest defaults
+
+**Success Criteria**:
+- [ ] Caddy generate auto-applies cores=2, memory=2048
+- [ ] Manual override before generate works
+- [ ] Plugins without `resources.vm` section work normally
+
+---
+
+### Step 5: Zone-Based Networking (2-3 hours)
+
+**Status**: ⬜ Not Started
+
+**Tasks**:
+- [ ] Update `src/variables/context.ts` to auto-derive network config:
+  - [ ] Determine plugin's zone (from well-known capability or explicit)
+  - [ ] Fetch system config `network.{zone}.*`
+  - [ ] Auto-populate if not manually set:
+    - [ ] gateway
+    - [ ] default_gateway (if exists, e.g., home zone)
+    - [ ] vlan
+    - [ ] subnet
+    - [ ] bridge
+- [ ] Add zone determination logic:
+  - [ ] From well-known capability required zone
+  - [ ] From plugin config zone field
+  - [ ] Fallback error if zone cannot be determined
+- [ ] Test that gateway/vlan/subnet auto-populate correctly
+
+**Success Criteria**:
+- [ ] Caddy (dmz zone) gets gateway=10.0.10.1, vlan=10, subnet=10.0.10.0/24
+- [ ] Homebridge (home zone) gets gateway=192.168.0.254, vlan=192
+- [ ] Manual override works (user can set before generate)
+- [ ] External zone (VPS) skips auto-derivation
+
+---
+
+### Step 6: CLI Commands (2 hours)
+
+**Status**: ⬜ Not Started
+
+**Tasks**:
+- [ ] Add IPAM IP management commands:
+  - [ ] `conductor ipam ip list-allocations`
+  - [ ] `conductor ipam ip reserve <ip-range> --zone <zone> --reason <reason>`
+  - [ ] `conductor ipam ip unreserve <ip-or-range> --zone <zone>`
+  - [ ] `conductor ipam ip list-reservations`
+- [ ] Add debugging commands:
+  - [ ] `conductor plugin show-config <plugin-id>` (show all config including auto-derived)
+  - [ ] `conductor plugin show-zone <plugin-id>` (show which zone plugin is in)
+- [ ] Add flags to `conductor plugin generate`:
+  - [ ] `--no-auto-config` (skip IPAM auto-allocation)
+  - [ ] `--zone <zone>` (override zone detection)
+- [ ] Update help text for all commands
+
+**Success Criteria**:
+- [ ] Can list all IP allocations by plugin
+- [ ] Can reserve infrastructure IPs (.1-.9)
+- [ ] `show-config` displays all auto-derived values
+- [ ] `show-zone` displays plugin's zone
+- [ ] `--no-auto-config` flag skips zero-config
+
+---
+
+### Step 7: Documentation (2 hours)
+
+**Status**: ⬜ Not Started
+
+**Tasks**:
+- [ ] Update `design/PLUGIN_DEVELOPMENT_GUIDE.md`:
+  - [ ] Add zero-config patterns section
+  - [ ] Document `source: $system.ipam.*` syntax
+  - [ ] Document well-known capability auto-assignment
+  - [ ] Show before/after examples
+- [ ] Update `conductor/backend/README.md`:
+  - [ ] Update CLI examples to show zero-config workflow
+  - [ ] Add IPAM management command examples
+  - [ ] Update plugin development quickstart
+- [ ] Create migration guide:
+  - [ ] How to migrate existing manual configs to zero-config
+  - [ ] Caddy migration example
+  - [ ] Backward compatibility notes
+
+**Success Criteria**:
+- [ ] PLUGIN_DEVELOPMENT_GUIDE.md shows zero-config patterns
+- [ ] README.md shows `import → generate` workflow
+- [ ] Migration guide helps users adopt zero-config
+
+---
+
+### Step 8: Testing (3-4 hours)
+
+**Status**: ⬜ Not Started
+
+**Tasks**:
+- [ ] Add integration test: `test-integration/plugin/zero-config.test.ts`
+  - [ ] Test well-known capability auto-assignment (hostname, zone)
+  - [ ] Test VM resource defaults (cores, memory)
+  - [ ] Test IPAM allocation (vmid, container_ip)
+  - [ ] Test zone auto-derivation (gateway, vlan, subnet)
+  - [ ] Test conflict detection (duplicate hostname)
+  - [ ] Test zone enforcement (wrong zone for capability)
+  - [ ] Test manual override (user can set values before generate)
+  - [ ] Test deallocation on plugin removal
+  - [ ] Test second plugin gets next sequential vmid/IP
+- [ ] Update golden files for Caddy:
+  - [ ] Update manifest with well-known capability
+  - [ ] Update manifest with IPAM variables
+  - [ ] Regenerate golden files
+- [ ] Run full test suite:
+  - [ ] `bun test` (unit tests)
+  - [ ] `bun run test:integration` (integration tests)
+
+**Success Criteria**:
+- [ ] All zero-config tests pass
+- [ ] Golden files updated
+- [ ] No regressions in existing tests
+- [ ] Test coverage for all zero-config features
+
+---
+
+## Success Criteria
+
+### Zero-Config Caddy Plugin Working
+
+**Before** (15 commands):
+```bash
+conductor plugin import caddy
+conductor plugin config set caddy vmid 2120
+conductor plugin config set caddy hostname www
+conductor plugin config set caddy container_ip "10.0.10.10/24"
+conductor plugin config set caddy gateway "10.0.10.254"
+conductor plugin config set caddy vlan 10
+conductor plugin config set caddy cores 2
+conductor plugin config set caddy memory 2048
+conductor plugin config set caddy storage "datacenter"
+conductor plugin config set caddy rootfs_size "8G"
+conductor plugin config set caddy target_node "pve"
+conductor plugin config set caddy bridge "vmbr0"
+conductor plugin config set caddy subnet "10.0.10.0/24"
+conductor plugin generate caddy
+```
+
+**After** (0 infrastructure commands):
+```bash
+conductor plugin import caddy     # Just registers plugin
+conductor plugin generate caddy   # All zero-config happens here
+# → Auto-assigns: hostname=www, zone=dmz
+# → Auto-applies: cores=2, memory=2048, storage=datacenter, rootfs_size=8G
+# → Auto-allocates: vmid=2120, container_ip=10.0.10.10/24
+# → Auto-derives: gateway=10.0.10.254, vlan=10, subnet=10.0.10.0/24
+# → Ready to deploy
+```
+
+### All Verification Tests Pass
+
+- [ ] Caddy generate auto-assigns hostname "www" and zone "dmz" (from well-known capability)
+- [ ] Caddy generate auto-applies VM defaults from manifest (cores, memory, storage)
+- [ ] IPAM allocates vmid >= 2100 and container_ip from dmz subnet (during generate)
+- [ ] Zone networking auto-populates gateway, vlan, subnet from system config (during generate)
+- [ ] Manual override still works (user can set different hostname before generate)
+- [ ] Conflict detection prevents duplicate hostnames
+- [ ] Zone enforcement prevents wrong zone assignment
+- [ ] IPAM deallocation works on plugin removal
+- [ ] Second plugin gets next sequential vmid and IP
+
+---
+
+## Related Documents
+
+- [P0P4_RETRO_ZERO_CONFIG.md](../design/P0P4_RETRO_ZERO_CONFIG.md) - Design document
+- [P0PART4_RETROSPECTIVE_IMPLEMENTATION_PLAN.md](./P0PART4_RETROSPECTIVE_IMPLEMENTATION_PLAN.md) - Parent retrospective plan
+- [PLUGIN_DEVELOPMENT_GUIDE.md](../design/PLUGIN_DEVELOPMENT_GUIDE.md) - Plugin authoring guide (to be updated)
+
+---
+
+**Created**: 2026-03-09
+**Last Updated**: 2026-03-09
+**Owner**: Paul Banka, Claude
+**Status**: Ready to begin implementation
