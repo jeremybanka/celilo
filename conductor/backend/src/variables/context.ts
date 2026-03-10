@@ -1,8 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { getDb } from '../db/client';
+import type { Database } from '../db/client';
 import { capabilities, pluginConfigs, plugins, secrets, systemConfig, systemSecrets } from '../db/schema';
+import { allocateResources, getAllocation } from '../ipam/allocator';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
+import type { PluginManifest, VariableDeclare } from '../manifest/schema';
 import type { ResolutionContext } from './types';
 
 /**
@@ -18,6 +21,72 @@ function stripCidr(ipWithCidr: string): string {
     return ipWithCidr;
   }
   return ipWithCidr.slice(0, slashIndex);
+}
+
+/**
+ * Determine if plugin needs IPAM auto-allocation
+ * Policy function - checks manifest and config
+ *
+ * A plugin needs IPAM if:
+ * 1. It declares vmid and container_ip variables (container-based), AND
+ * 2. These values are not already set in plugin config
+ *
+ * @param manifest - Plugin manifest
+ * @param selfConfig - Current plugin configuration
+ * @returns true if IPAM allocation needed
+ */
+function needsIpamAllocation(manifest: PluginManifest, selfConfig: Record<string, string>): boolean {
+  const variables = manifest.variables?.declares ?? [];
+
+  const hasVmid = variables.some((v) => v.name === 'vmid');
+  const hasContainerIp = variables.some((v) => v.name === 'container_ip');
+
+  // Plugin must declare both vmid and container_ip to be container-based
+  if (!hasVmid || !hasContainerIp) {
+    return false;
+  }
+
+  // Check if already allocated (both must be present)
+  const vmidSet = selfConfig.vmid !== undefined && selfConfig.vmid !== '';
+  const ipSet = selfConfig.container_ip !== undefined && selfConfig.container_ip !== '';
+
+  // Need allocation if either is missing
+  return !vmidSet || !ipSet;
+}
+
+/**
+ * Determine network zone for plugin
+ * Policy function - extracts zone from manifest or config
+ *
+ * Zone determination priority:
+ * 1. Explicit zone in plugin config (user override)
+ * 2. VM resources zone in manifest
+ * 3. Default to 'dmz'
+ *
+ * @param manifest - Plugin manifest
+ * @param selfConfig - Current plugin configuration
+ * @returns Network zone ('dmz', 'app', or 'secure')
+ */
+function determinePluginZone(
+  manifest: PluginManifest,
+  selfConfig: Record<string, string>,
+): 'dmz' | 'app' | 'secure' {
+  // Priority 1: Explicit zone in config
+  if (selfConfig.zone) {
+    const zone = selfConfig.zone;
+    if (zone === 'dmz' || zone === 'app' || zone === 'secure') {
+      return zone;
+    }
+  }
+
+  // Priority 2: VM resources zone in manifest
+  const vmZone = manifest.resources?.vm?.zone;
+  if (vmZone === 'dmz' || vmZone === 'app' || vmZone === 'secure') {
+    return vmZone;
+  }
+
+  // Default: dmz (public-facing services)
+  return 'dmz';
 }
 
 /**
@@ -96,6 +165,57 @@ export async function buildResolutionContext(
       selfConfig[row.key] = row.valueJson; // Store JSON string
     } else {
       selfConfig[row.key] = row.value;
+    }
+  }
+
+  // IPAM auto-allocation (Phase 0 Part 4)
+  // If plugin declares vmid/container_ip but they're not configured, allocate automatically
+  if (plugin?.manifestData) {
+    const manifest = plugin.manifestData as PluginManifest;
+
+    if (needsIpamAllocation(manifest, selfConfig)) {
+      const zone = determinePluginZone(manifest, selfConfig);
+
+      // Use transaction to ensure atomicity
+      await db.transaction(async (tx) => {
+        // Check if allocation already exists in ipAllocations table
+        const existing = await getAllocation(pluginId, tx as Database);
+
+        let vmid: number;
+        let containerIp: string;
+
+        if (existing) {
+          // Use existing allocation
+          vmid = existing.vmid;
+          containerIp = existing.containerIp;
+        } else {
+          // Allocate new resources (persists to ipAllocations)
+          const allocation = await allocateResources(pluginId, zone, tx as Database);
+          vmid = allocation.vmid;
+          containerIp = allocation.containerIp;
+        }
+
+        // Ensure values are in plugin config (upsert to handle existing keys)
+        await tx
+          .insert(pluginConfigs)
+          .values({ pluginId, key: 'vmid', value: String(vmid) })
+          .onConflictDoUpdate({
+            target: [pluginConfigs.pluginId, pluginConfigs.key],
+            set: { value: String(vmid) },
+          });
+
+        await tx
+          .insert(pluginConfigs)
+          .values({ pluginId, key: 'container_ip', value: containerIp })
+          .onConflictDoUpdate({
+            target: [pluginConfigs.pluginId, pluginConfigs.key],
+            set: { value: containerIp },
+          });
+
+        // Update selfConfig with allocated values
+        selfConfig.vmid = String(vmid);
+        selfConfig.container_ip = containerIp;
+      });
     }
   }
 

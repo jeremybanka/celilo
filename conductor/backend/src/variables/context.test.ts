@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { createDbClient } from '../db/client';
-import { capabilities, pluginConfigs, plugins, secrets } from '../db/schema';
+import { capabilities, ipAllocations, pluginConfigs, plugins, secrets, systemConfig } from '../db/schema';
 import { buildContextFromData, buildResolutionContext } from './context';
 
 const TEST_DB_PATH = './test-context.db';
@@ -38,6 +39,7 @@ describe('Variable Context', () => {
         value_json TEXT,
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        UNIQUE(plugin_id, key),
         FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
       )
     `);
@@ -78,6 +80,46 @@ describe('Variable Context', () => {
         updated_at INTEGER NOT NULL DEFAULT (unixepoch())
       )
     `);
+
+    db.$client.run(`
+      CREATE TABLE IF NOT EXISTS ip_allocations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        plugin_id TEXT NOT NULL,
+        vmid INTEGER NOT NULL UNIQUE,
+        container_ip TEXT NOT NULL UNIQUE,
+        zone TEXT NOT NULL,
+        allocated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+      )
+    `);
+
+    db.$client.run(`
+      CREATE TABLE IF NOT EXISTS vmid_reservations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        vmid INTEGER NOT NULL UNIQUE,
+        reason TEXT NOT NULL,
+        reserved_at INTEGER NOT NULL DEFAULT (unixepoch())
+      )
+    `);
+
+    db.$client.run(`
+      CREATE TABLE IF NOT EXISTS ip_reservations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ip_start TEXT NOT NULL,
+        ip_end TEXT,
+        zone TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        reserved_at INTEGER NOT NULL DEFAULT (unixepoch())
+      )
+    `);
+
+    // Insert network config for DMZ zone (required for IPAM allocation)
+    db.insert(systemConfig)
+      .values({
+        key: 'network.dmz.subnet',
+        value: '10.0.10.0/24',
+      })
+      .run();
   });
 
   afterEach(async () => {
@@ -349,6 +391,229 @@ describe('Variable Context', () => {
 
       // Should work without CIDR notation
       expect(context.selfConfig['inventory.ansible_host']).toBe('192.168.1.100');
+    });
+
+    test('should auto-allocate IPAM resources when plugin declares vmid and container_ip', async () => {
+      // Create plugin with manifest that declares vmid and container_ip
+      db.insert(plugins)
+        .values({
+          id: 'auto-plugin',
+          name: 'Auto Plugin',
+          version: '1.0.0',
+          sourcePath: '/test/auto',
+          manifestData: {
+            id: 'auto-plugin',
+            name: 'Auto Plugin',
+            version: '1.0.0',
+            variables: {
+              declares: [
+                { name: 'vmid', type: 'integer', required: true, source: 'user' },
+                { name: 'container_ip', type: 'string', required: true, source: 'user' },
+              ],
+            },
+            resources: {
+              vm: {
+                zone: 'dmz',
+              },
+            },
+          },
+        })
+        .run();
+
+      const context = await buildResolutionContext('auto-plugin', db);
+
+      // Should have auto-allocated vmid and container_ip
+      expect(context.selfConfig.vmid).toBe('2100');
+      expect(context.selfConfig.container_ip).toBe('10.0.10.10/24');
+
+      // Verify allocation persisted to database
+      const allocations = await db.select().from(ipAllocations).all();
+      expect(allocations).toHaveLength(1);
+      expect(allocations[0].pluginId).toBe('auto-plugin');
+      expect(allocations[0].vmid).toBe(2100);
+      expect(allocations[0].containerIp).toBe('10.0.10.10/24');
+
+      // Verify config persisted to database
+      const configs = await db
+        .select()
+        .from(pluginConfigs)
+        .where(eq(pluginConfigs.pluginId, 'auto-plugin'))
+        .all();
+      const vmidConfig = configs.find((c) => c.key === 'vmid');
+      const ipConfig = configs.find((c) => c.key === 'container_ip');
+      expect(vmidConfig?.value).toBe('2100');
+      expect(ipConfig?.value).toBe('10.0.10.10/24');
+    });
+
+    test('should reuse existing allocation if already allocated', async () => {
+      // Create plugin
+      db.insert(plugins)
+        .values({
+          id: 'existing-alloc',
+          name: 'Existing Allocation',
+          version: '1.0.0',
+          sourcePath: '/test/existing',
+          manifestData: {
+            id: 'existing-alloc',
+            name: 'Existing Allocation',
+            version: '1.0.0',
+            variables: {
+              declares: [
+                { name: 'vmid', type: 'integer', required: true, source: 'user' },
+                { name: 'container_ip', type: 'string', required: true, source: 'user' },
+              ],
+            },
+          },
+        })
+        .run();
+
+      // Pre-create allocation
+      db.insert(ipAllocations)
+        .values({
+          pluginId: 'existing-alloc',
+          vmid: 2150,
+          containerIp: '10.0.10.50/24',
+          zone: 'dmz',
+        })
+        .run();
+
+      const context = await buildResolutionContext('existing-alloc', db);
+
+      // Should reuse existing allocation
+      expect(context.selfConfig.vmid).toBe('2150');
+      expect(context.selfConfig.container_ip).toBe('10.0.10.50/24');
+
+      // Should not create duplicate allocation
+      const allocations = await db.select().from(ipAllocations).all();
+      expect(allocations).toHaveLength(1);
+    });
+
+    test('should skip IPAM allocation if vmid and container_ip already configured', async () => {
+      // Create plugin with existing config
+      db.insert(plugins)
+        .values({
+          id: 'manual-config',
+          name: 'Manual Config',
+          version: '1.0.0',
+          sourcePath: '/test/manual',
+          manifestData: {
+            id: 'manual-config',
+            name: 'Manual Config',
+            version: '1.0.0',
+            variables: {
+              declares: [
+                { name: 'vmid', type: 'integer', required: true, source: 'user' },
+                { name: 'container_ip', type: 'string', required: true, source: 'user' },
+              ],
+            },
+          },
+        })
+        .run();
+
+      db.insert(pluginConfigs)
+        .values([
+          { pluginId: 'manual-config', key: 'vmid', value: '9999' },
+          { pluginId: 'manual-config', key: 'container_ip', value: '192.168.99.99/24' },
+        ])
+        .run();
+
+      const context = await buildResolutionContext('manual-config', db);
+
+      // Should use existing config
+      expect(context.selfConfig.vmid).toBe('9999');
+      expect(context.selfConfig.container_ip).toBe('192.168.99.99/24');
+
+      // Should not create allocation
+      const allocations = await db.select().from(ipAllocations).all();
+      expect(allocations).toHaveLength(0);
+    });
+
+    test('should skip IPAM allocation for VPS plugins without container_ip', async () => {
+      // Create VPS plugin (no container_ip variable)
+      db.insert(plugins)
+        .values({
+          id: 'vps-plugin',
+          name: 'VPS Plugin',
+          version: '1.0.0',
+          sourcePath: '/test/vps',
+          manifestData: {
+            id: 'vps-plugin',
+            name: 'VPS Plugin',
+            version: '1.0.0',
+            variables: {
+              declares: [{ name: 'vps_ip', type: 'string', required: true, source: 'user' }],
+            },
+          },
+        })
+        .run();
+
+      const context = await buildResolutionContext('vps-plugin', db);
+
+      // Should not allocate IPAM resources
+      expect(context.selfConfig.vmid).toBeUndefined();
+      expect(context.selfConfig.container_ip).toBeUndefined();
+
+      const allocations = await db.select().from(ipAllocations).all();
+      expect(allocations).toHaveLength(0);
+    });
+
+    test('should allocate sequential VMIDs for multiple plugins', async () => {
+      // Create first plugin
+      db.insert(plugins)
+        .values({
+          id: 'plugin1',
+          name: 'Plugin 1',
+          version: '1.0.0',
+          sourcePath: '/test/p1',
+          manifestData: {
+            id: 'plugin1',
+            name: 'Plugin 1',
+            version: '1.0.0',
+            variables: {
+              declares: [
+                { name: 'vmid', type: 'integer', required: true, source: 'user' },
+                { name: 'container_ip', type: 'string', required: true, source: 'user' },
+              ],
+            },
+          },
+        })
+        .run();
+
+      // Create second plugin
+      db.insert(plugins)
+        .values({
+          id: 'plugin2',
+          name: 'Plugin 2',
+          version: '1.0.0',
+          sourcePath: '/test/p2',
+          manifestData: {
+            id: 'plugin2',
+            name: 'Plugin 2',
+            version: '1.0.0',
+            variables: {
+              declares: [
+                { name: 'vmid', type: 'integer', required: true, source: 'user' },
+                { name: 'container_ip', type: 'string', required: true, source: 'user' },
+              ],
+            },
+          },
+        })
+        .run();
+
+      // Allocate for both
+      const context1 = await buildResolutionContext('plugin1', db);
+      const context2 = await buildResolutionContext('plugin2', db);
+
+      // Should have sequential VMIDs
+      expect(context1.selfConfig.vmid).toBe('2100');
+      expect(context2.selfConfig.vmid).toBe('2101');
+
+      // Should have sequential IPs
+      expect(context1.selfConfig.container_ip).toBe('10.0.10.10/24');
+      expect(context2.selfConfig.container_ip).toBe('10.0.10.11/24');
+
+      const allocations = await db.select().from(ipAllocations).all();
+      expect(allocations).toHaveLength(2);
     });
   });
 
