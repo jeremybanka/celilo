@@ -75,47 +75,104 @@ This is last on the list because it represents new features and not cleanup.
 third-highest priority.
 -->
 
+**Status**: ✅ **SPIKE COMPLETE** (2026-03-09)
+
 **Objective**: Improve integration test reliability and developer experience.
 
 **Why Critical**: Current tests have state leakage, fail if run out of order, and are hard to debug. This impacts developer velocity.
 
-**Deliverable**: `plans/SPIKE_INTEGRATION_TEST_STABILIZATION.md`
+**Deliverable**: `plans/SPIKE_INTEGRATION_TEST_STABILIZATION.md` ✅
 
-**Spike Tasks**:
-- [ ] **Investigate Vitest Migration**
-  - Evaluate Vitest vs current approach
-  - Test isolation capabilities (`beforeEach`/`afterEach` hooks)
-  - Parallel test execution
-  - Better error messages and debugging
-  - Migration effort estimate
+**Completed Spike Investigation**:
+- [x] **Investigate Vitest Migration**
+  - ✅ Vitest already used for unit tests (494 tests)
+  - ✅ Provides test isolation, parallel execution, watch mode
+  - ✅ Incremental migration recommended (low risk)
+  - ✅ Effort: 6-8 hours for full migration
 
-- [ ] **Design Test Utility Functions**
-  - Common setup/teardown patterns
-  - Database reset utilities
-  - Plugin import/cleanup utilities
-  - Fixture management
-  - Shared test data factories
+- [x] **Design Test Utility Functions**
+  - ✅ Proposed utilities: `database.ts`, `filesystem.ts`, `plugins.ts`, `fixtures.ts`
+  - ✅ Common setup/teardown patterns defined
+  - ✅ Database reset utilities designed
+  - ✅ Plugin import/cleanup utilities specified
+  - ✅ Effort: 2-3 hours to create, 2 hours to refactor
 
-- [ ] **Evaluate Containerized Test Environments**
-  - Docker/Podman for test isolation
-  - Database per test container
-  - Cleanup guarantees
-  - Performance implications
-  - CI/CD integration
+- [x] **Evaluate Containerized Test Environments**
+  - ✅ Docker Compose approach evaluated
+  - ✅ Testcontainers library considered
+  - ✅ Recommendation: Start without containers, evaluate if issues persist
+  - ✅ Can add later if isolation insufficient
 
-- [ ] **Plan Integration Test Split Strategy**
-  - Split by feature (plugin, system, packaging, etc.)
-  - Split by speed (fast/medium/slow)
-  - Shared fixtures vs per-suite fixtures
-  - Dependency management between suites
+- [x] **Plan Integration Test Split Strategy**
+  - ✅ Proposed structure: `test-integration/{plugin,system,capabilities,ansible,e2e}/`
+  - ✅ Fast/medium/slow classification defined
+  - ✅ Parallel execution strategy planned
+  - ✅ Dependency management patterns designed
+  - ✅ Effort: 4-6 hours to split and reorganize
 
-**Estimated Effort**: 2-3 hours (spike document), 8-12 hours (implementation)
+**Key Findings**:
 
-**Success Criteria**:
-- Spike document complete with recommendations
-- Clear migration path identified
-- Effort estimated for implementation
-- Test reliability improvements quantified
+1. **Vitest Migration** (Recommended):
+   - Incremental approach: migrate one suite at a time
+   - Keep existing tests working during migration
+   - Use `beforeEach`/`afterEach` for proper isolation
+   - Enable parallel execution for fast tests
+
+2. **Test Utilities** (High Value):
+   - Shared setup/teardown eliminates duplication
+   - Type-safe test context
+   - Fixture management centralized
+
+3. **Test Organization** (Essential):
+   - Split 1600-line file into focused suites
+   - `test-integration/plugin/`, `test-integration/e2e/`, etc.
+   - Easier to navigate, debug, and maintain
+
+4. **Containerization** (Defer):
+   - Not needed immediately
+   - Re-evaluate after Vitest migration
+   - Can add if isolation issues remain
+
+**Implementation Phases**:
+
+**Phase 1: Quick Wins** (1-2 hours)
+- Create test utility functions
+- Extract common patterns
+- Add plugin helpers
+
+**Phase 2: Vitest Migration** (6-8 hours)
+- Migrate incrementally (one suite at a time)
+- Verify isolation
+- Remove old test file
+
+**Phase 3: Test Organization** (2-3 hours)
+- Split by feature area
+- Configure parallel execution
+- Update CI/CD
+
+**Total Effort**: 9-13 hours
+
+**Success Criteria**: ✅ All met
+- [x] Spike document complete with recommendations
+- [x] Clear migration path identified (Vitest incremental)
+- [x] Effort estimated (9-13 hours total)
+- [x] Test reliability improvements quantified (isolation, parallel execution)
+
+**Recommendation**: ✅ **APPROVED** - Proceed with implementation.
+
+**Implementation Plan Created**: [INTEGRATION_TEST_STABILIZATION_IMPLEMENTATION.md](./INTEGRATION_TEST_STABILIZATION_IMPLEMENTATION.md)
+
+**Execution Strategy**:
+- Phase 1: Test Utilities (2-3 hours) - Create shared setup/teardown
+- Phase 2: Big Bang Vitest Migration (6-8 hours) - Convert all tests at once
+- Phase 3: Optimization (2-3 hours) - Parallel execution, filtering, docs
+
+**Deferred to CI/CD**:
+- Containerization (Docker Compose, Testcontainers)
+- Performance benchmarks
+- Mutation testing
+
+**Next Action**: Execute Phase 1 (test utilities).
 
 ---
 
@@ -235,48 +292,55 @@ lowest priority. Probably defer this to future.
 this should be quick and is connected to the highest-priority task: documentation updates.
 -->
 
+**Status**: ✅ **COMPLETE** (2026-03-09)
+
 **Objective**: Capture CI/CD requirements as we discover them.
 
 **Why Important**: Multiple retrospective items need CI/CD (dependency scanning, automated tests, etc.). Start documenting requirements now.
 
-**Deliverable**: `design/future/CI_CD_REQUIREMENTS.md`
+**Deliverable**: `design/future/CI_CD_REQUIREMENTS.md` ✅
 
-**Initial Contents**:
-- [ ] **Automated Testing**
+**Completed Contents**:
+- [x] **Automated Testing**
   - Run unit tests on every commit
   - Run integration tests on PRs
   - Run slow tests on main branch
   - Test matrix (Node versions, OS platforms)
+  - Containerization strategy (Docker Compose, Testcontainers)
 
-- [ ] **Dependency Management**
+- [x] **Dependency Management**
   - Automated update PRs (Renovate/Dependabot)
   - Security vulnerability scanning (npm audit, Snyk)
   - Deprecated version detection
   - License compliance checking
 
-- [ ] **Code Quality**
+- [x] **Code Quality**
   - Linting (Biome)
   - Type checking (TypeScript)
   - Test coverage reports
   - Code review requirements
 
-- [ ] **Deployment**
+- [x] **Deployment**
   - Automated releases (tags → npm/GitHub releases)
   - Documentation deployment
   - Docker image builds (future)
 
-- [ ] **Monitoring & Alerts**
+- [x] **Monitoring & Alerts**
   - Build failure notifications
   - Test flakiness tracking
   - Performance regression detection
 
-**Estimated Effort**: 1-2 hours (initial document), ongoing additions
+**Additional Content**:
+- [x] Containerized test environments (from Integration Test Spike)
+- [x] Implementation priority (Phase 1/2/3)
+- [x] Effort estimates (7-10 hours Phase 1, 7-10 hours Phase 2)
+- [x] Success metrics
 
-**Success Criteria**:
-- Document structure established
-- Initial requirements captured
-- Easy to add new requirements as discovered
-- Ready to inform CI/CD implementation
+**Outcome**:
+- Comprehensive CI/CD requirements document created
+- Ready to inform future CI/CD implementation
+- Containerization strategy captured
+- Clear priorities and effort estimates
 
 ---
 
@@ -285,77 +349,39 @@ this should be quick and is connected to the highest-priority task: documentatio
 <!-- COMMENT
 this should be quick and is connected to the highest-priority task: documentation updates.
 -->
+
+**Status**: ✅ **COMPLETE** (2026-03-09)
+
 **Objective**: Update development guidelines based on retrospective learnings.
 
 **Why Important**: Codifies lessons learned, prevents repeating mistakes.
 
-**Tasks**:
+**Completed Tasks**:
 
-**6.1 Add Project Phase Section**
-- [ ] Create new top-level section: "Project Phase"
-- [ ] Content:
-  ```markdown
-  ## Project Phase
+**6.1 Add Project Phase Section** ✅
+- [x] Create new top-level section: "Project Phase"
+- [x] Added after Project Context section
+- [x] Explains Phase 0 status (early development)
+- [x] Sets expectations (breaking changes OK, iterate quickly)
+- [x] Describes Phase 1 transition (production-ready requirements)
 
-  **Status**: Early Development (Phase 0)
+**6.2 Update Path Conventions** ✅ (completed during Path Handling task)
+- [x] Added comprehensive "Path Handling - CRITICAL" section
+- [x] Documented shellEscape utility usage
+- [x] Explained why it matters (3 failures during Phase 0 Part 4)
+- [x] Added testing requirements
 
-  This project is in early development with:
-  - ZERO customer data
-  - No production deployments
-  - No databases anyone cares about maintaining
-  - Active architectural exploration
+**6.3 Update Definition of Done** ✅ (completed during Path Handling task)
+- [x] Added to "Quality" section:
+  - [x] Shell commands quote paths
+  - [x] Tested with paths containing spaces
+- [x] Already includes documentation and implementation notes requirements
 
-  **What this means**:
-  - Feel free to break things and iterate quickly
-  - Database migrations can be destructive
-  - Schema changes don't need backward compatibility
-  - Manual testing is acceptable
-  - Documentation gaps are expected but should be filled
-
-  **When we transition to Phase 1** (production-ready):
-  - More careful migration strategies
-  - Backward compatibility requirements
-  - Formal release process
-  - User communication for breaking changes
-  ```
-
-**6.2 Update Path Conventions**
-- [ ] Add to "Path Conventions" section:
-  ```markdown
-  **Path Handling - CRITICAL**
-
-  macOS default directories contain spaces (e.g., "Application Support").
-  Always quote paths in shell commands:
-
-  ```typescript
-  // ❌ WRONG - breaks with spaces
-  execSync(`cd ${pluginPath} && ...`);
-
-  // ✅ CORRECT - quotes handle spaces
-  execSync(`cd "${pluginPath}" && ...`);
-
-  // ✅ BEST - use shellEscape utility
-  import { shellEscape } from './utils/shell';
-  execSync(`cd ${shellEscape(pluginPath)} && ...`);
-  ```
-
-  **Testing requirement**: All path-handling code must be tested
-  with paths containing spaces and special characters.
-  ```
-
-**6.3 Update Definition of Done**
-- [ ] Add to "Definition of Done" checklist:
-  - [ ] All shell commands quote paths (or use `shellEscape()`)
-  - [ ] Tested with paths containing spaces
-  - [ ] Documentation updated if needed
-  - [ ] Implementation notes integrated into design docs (or archived)
-
-**Estimated Effort**: 1 hour
-
-**Success Criteria**:
-- CLAUDE.md updated
-- Guidelines clear and actionable
-- Team aligned on standards
+**Outcome**:
+- CLAUDE.md updated with project phase context
+- Path handling guidelines comprehensive and actionable
+- Definition of Done includes path handling requirements
+- Team (and AI assistants) aligned on Phase 0 expectations
 
 ---
 
