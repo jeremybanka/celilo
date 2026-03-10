@@ -442,6 +442,38 @@ export async function buildResolutionContext(
     // System secrets are optional
   }
 
+  // Zone-based networking (Phase 0 Part 4)
+  // Auto-derive network config from zone (gateway, vlan, subnet, bridge)
+  if (plugin?.manifestData) {
+    const manifest = plugin.manifestData as PluginManifest;
+    const zone = selfConfig.zone || manifest.resources?.vm?.zone;
+
+    // Only apply for container-based zones (not external/VPS)
+    if (zone && zone !== 'external') {
+      const networkFields = ['gateway', 'vlan', 'subnet', 'bridge'];
+
+      for (const field of networkFields) {
+        // Only apply if not already configured by user
+        if (!selfConfig[field]) {
+          const systemConfigKey = `network.${zone}.${field}`;
+          const value = systemConfigMap[systemConfigKey];
+
+          if (value) {
+            await db
+              .insert(pluginConfigs)
+              .values({ pluginId, key: field, value })
+              .onConflictDoUpdate({
+                target: [pluginConfigs.pluginId, pluginConfigs.key],
+                set: { value },
+              });
+
+            selfConfig[field] = value;
+          }
+        }
+      }
+    }
+  }
+
   // Auto-derive inventory variables
   const derivedVars = autoDeriveInventoryVariables(pluginId, selfConfig);
 

@@ -115,10 +115,22 @@ describe('Variable Context', () => {
 
     // Insert network config for DMZ zone (required for IPAM allocation)
     db.insert(systemConfig)
-      .values({
-        key: 'network.dmz.subnet',
-        value: '10.0.10.0/24',
-      })
+      .values([
+        { key: 'network.dmz.subnet', value: '10.0.10.0/24' },
+        { key: 'network.dmz.gateway', value: '10.0.10.1' },
+        { key: 'network.dmz.vlan', value: '10' },
+        { key: 'network.dmz.bridge', value: 'vmbr0' },
+        // App zone config
+        { key: 'network.app.subnet', value: '10.0.20.0/24' },
+        { key: 'network.app.gateway', value: '10.0.20.1' },
+        { key: 'network.app.vlan', value: '20' },
+        { key: 'network.app.bridge', value: 'vmbr0' },
+        // Secure zone config
+        { key: 'network.secure.subnet', value: '10.0.30.0/24' },
+        { key: 'network.secure.gateway', value: '10.0.30.1' },
+        { key: 'network.secure.vlan', value: '30' },
+        { key: 'network.secure.bridge', value: 'vmbr0' },
+      ])
       .run();
   });
 
@@ -992,6 +1004,254 @@ describe('Variable Context', () => {
       // Should not have unspecified fields
       expect(context.selfConfig.disk).toBeUndefined();
       expect(context.selfConfig.storage).toBeUndefined();
+    });
+
+    test('should auto-derive network config from dmz zone', async () => {
+      // Create plugin in DMZ zone
+      db.insert(plugins)
+        .values({
+          id: 'dmz-plugin',
+          name: 'DMZ Plugin',
+          version: '1.0.0',
+          sourcePath: '/test/dmz',
+          manifestData: {
+            id: 'dmz-plugin',
+            name: 'DMZ Plugin',
+            version: '1.0.0',
+            resources: {
+              vm: {
+                zone: 'dmz',
+              },
+            },
+          },
+        })
+        .run();
+
+      const context = await buildResolutionContext('dmz-plugin', db);
+
+      // Should auto-derive all network config from DMZ zone
+      expect(context.selfConfig.gateway).toBe('10.0.10.1');
+      expect(context.selfConfig.vlan).toBe('10');
+      expect(context.selfConfig.subnet).toBe('10.0.10.0/24');
+      expect(context.selfConfig.bridge).toBe('vmbr0');
+
+      // Verify persisted to database
+      const configs = await db.select().from(pluginConfigs).where(eq(pluginConfigs.pluginId, 'dmz-plugin')).all();
+
+      expect(configs.find((c) => c.key === 'gateway')?.value).toBe('10.0.10.1');
+      expect(configs.find((c) => c.key === 'vlan')?.value).toBe('10');
+      expect(configs.find((c) => c.key === 'subnet')?.value).toBe('10.0.10.0/24');
+      expect(configs.find((c) => c.key === 'bridge')?.value).toBe('vmbr0');
+    });
+
+    test('should auto-derive network config from app zone', async () => {
+      // Create plugin in app zone
+      db.insert(plugins)
+        .values({
+          id: 'app-plugin',
+          name: 'App Plugin',
+          version: '1.0.0',
+          sourcePath: '/test/app',
+          manifestData: {
+            id: 'app-plugin',
+            name: 'App Plugin',
+            version: '1.0.0',
+            resources: {
+              vm: {
+                zone: 'app',
+              },
+            },
+          },
+        })
+        .run();
+
+      const context = await buildResolutionContext('app-plugin', db);
+
+      // Should auto-derive network config from app zone
+      expect(context.selfConfig.gateway).toBe('10.0.20.1');
+      expect(context.selfConfig.vlan).toBe('20');
+      expect(context.selfConfig.subnet).toBe('10.0.20.0/24');
+      expect(context.selfConfig.bridge).toBe('vmbr0');
+    });
+
+    test('should auto-derive network config from secure zone', async () => {
+      // Create plugin in secure zone
+      db.insert(plugins)
+        .values({
+          id: 'secure-plugin',
+          name: 'Secure Plugin',
+          version: '1.0.0',
+          sourcePath: '/test/secure',
+          manifestData: {
+            id: 'secure-plugin',
+            name: 'Secure Plugin',
+            version: '1.0.0',
+            resources: {
+              vm: {
+                zone: 'secure',
+              },
+            },
+          },
+        })
+        .run();
+
+      const context = await buildResolutionContext('secure-plugin', db);
+
+      // Should auto-derive network config from secure zone
+      expect(context.selfConfig.gateway).toBe('10.0.30.1');
+      expect(context.selfConfig.vlan).toBe('30');
+      expect(context.selfConfig.subnet).toBe('10.0.30.0/24');
+      expect(context.selfConfig.bridge).toBe('vmbr0');
+    });
+
+    test('should use zone from config if specified', async () => {
+      // Create plugin with zone in config (not manifest)
+      db.insert(plugins)
+        .values({
+          id: 'config-zone',
+          name: 'Config Zone',
+          version: '1.0.0',
+          sourcePath: '/test/config-zone',
+          manifestData: {
+            id: 'config-zone',
+            name: 'Config Zone',
+            version: '1.0.0',
+          },
+        })
+        .run();
+
+      db.insert(pluginConfigs).values({ pluginId: 'config-zone', key: 'zone', value: 'app' }).run();
+
+      const context = await buildResolutionContext('config-zone', db);
+
+      // Should use zone from config and derive network settings
+      expect(context.selfConfig.gateway).toBe('10.0.20.1');
+      expect(context.selfConfig.vlan).toBe('20');
+    });
+
+    test('should respect user overrides for network config', async () => {
+      // Create plugin with zone
+      db.insert(plugins)
+        .values({
+          id: 'custom-network',
+          name: 'Custom Network',
+          version: '1.0.0',
+          sourcePath: '/test/custom-net',
+          manifestData: {
+            id: 'custom-network',
+            name: 'Custom Network',
+            version: '1.0.0',
+            resources: {
+              vm: {
+                zone: 'dmz',
+              },
+            },
+          },
+        })
+        .run();
+
+      // User explicitly sets different gateway
+      db.insert(pluginConfigs)
+        .values([
+          { pluginId: 'custom-network', key: 'gateway', value: '10.0.10.254' },
+          { pluginId: 'custom-network', key: 'vlan', value: '100' },
+        ])
+        .run();
+
+      const context = await buildResolutionContext('custom-network', db);
+
+      // Should use user overrides, not zone defaults
+      expect(context.selfConfig.gateway).toBe('10.0.10.254');
+      expect(context.selfConfig.vlan).toBe('100');
+
+      // Should still auto-derive unset fields
+      expect(context.selfConfig.subnet).toBe('10.0.10.0/24');
+      expect(context.selfConfig.bridge).toBe('vmbr0');
+    });
+
+    test('should skip zone-based networking for external zone', async () => {
+      // Create VPS plugin (external zone)
+      db.insert(plugins)
+        .values({
+          id: 'vps-external',
+          name: 'VPS External',
+          version: '1.0.0',
+          sourcePath: '/test/vps',
+          manifestData: {
+            id: 'vps-external',
+            name: 'VPS External',
+            version: '1.0.0',
+            resources: {
+              vm: {
+                zone: 'external',
+              },
+            },
+          },
+        })
+        .run();
+
+      const context = await buildResolutionContext('vps-external', db);
+
+      // Should not auto-derive network config for external zone
+      expect(context.selfConfig.gateway).toBeUndefined();
+      expect(context.selfConfig.vlan).toBeUndefined();
+      expect(context.selfConfig.subnet).toBeUndefined();
+      expect(context.selfConfig.bridge).toBeUndefined();
+    });
+
+    test('should handle missing system network config gracefully', async () => {
+      // Create plugin in zone without system config
+      db.insert(plugins)
+        .values({
+          id: 'no-net-config',
+          name: 'No Net Config',
+          version: '1.0.0',
+          sourcePath: '/test/no-net',
+          manifestData: {
+            id: 'no-net-config',
+            name: 'No Net Config',
+            version: '1.0.0',
+            resources: {
+              vm: {
+                zone: 'dmz',
+              },
+            },
+          },
+        })
+        .run();
+
+      // Remove all network config from system
+      await db.delete(systemConfig).run();
+
+      const context = await buildResolutionContext('no-net-config', db);
+
+      // Should not fail, just not have network config
+      expect(context.selfConfig.gateway).toBeUndefined();
+      expect(context.selfConfig.vlan).toBeUndefined();
+    });
+
+    test('should handle plugin without zone', async () => {
+      // Create plugin without zone specified
+      db.insert(plugins)
+        .values({
+          id: 'no-zone',
+          name: 'No Zone',
+          version: '1.0.0',
+          sourcePath: '/test/no-zone',
+          manifestData: {
+            id: 'no-zone',
+            name: 'No Zone',
+            version: '1.0.0',
+          },
+        })
+        .run();
+
+      const context = await buildResolutionContext('no-zone', db);
+
+      // Should not auto-derive network config (no zone)
+      expect(context.selfConfig.gateway).toBeUndefined();
+      expect(context.selfConfig.vlan).toBeUndefined();
+      expect(context.selfConfig.subnet).toBeUndefined();
     });
   });
 
