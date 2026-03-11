@@ -60,7 +60,7 @@ describe('Fixture Test Utilities', () => {
 		test('excludes secrets from config', async () => {
 			const config = await getPluginTestConfig('dns-external');
 			expect(config).toBeDefined();
-			expect(config.hostname).toBe('dns-ext');
+			expect(config.vps_ip).toBe('192.0.2.20');
 			expect(config.secrets).toBeUndefined();
 		});
 
