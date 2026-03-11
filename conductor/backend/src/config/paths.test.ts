@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { getDataDir, getMasterKeyPath, getPluginStoragePath } from './paths';
+import { getDataDir, getDbPath, getMasterKeyPath, getPluginStoragePath } from './paths';
 
 describe('paths configuration', () => {
   let originalEnv: NodeJS.ProcessEnv;
@@ -115,6 +115,58 @@ describe('paths configuration', () => {
       } else {
         expect(path).toBe('/var/lib/conductor/master.key');
       }
+    });
+  });
+
+  describe('getDbPath', () => {
+    it('returns custom path when CONDUCTOR_DB_PATH is set', () => {
+      process.env.CONDUCTOR_DB_PATH = '/custom/path/conductor.db';
+      delete process.env.CONDUCTOR_DATA_DIR;
+      delete process.env.ENVIRONMENT;
+
+      const path = getDbPath();
+      expect(path).toBe('/custom/path/conductor.db');
+    });
+
+    it('returns data dir + conductor.db on macOS in production', () => {
+      delete process.env.CONDUCTOR_DB_PATH;
+      delete process.env.CONDUCTOR_DATA_DIR;
+      delete process.env.ENVIRONMENT;
+
+      const path = getDbPath();
+
+      if (process.platform === 'darwin') {
+        expect(path).toMatch(/Library\/Application Support\/conductor\/conductor\.db$/);
+      } else {
+        expect(path).toBe('/var/lib/conductor/conductor.db');
+      }
+    });
+
+    it('returns conductor-data/conductor.db in development mode', () => {
+      delete process.env.CONDUCTOR_DB_PATH;
+      delete process.env.CONDUCTOR_DATA_DIR;
+      process.env.ENVIRONMENT = 'dev';
+
+      const path = getDbPath();
+      expect(path).toMatch(/conductor-data\/conductor\.db$/);
+    });
+
+    it('respects CONDUCTOR_DATA_DIR override', () => {
+      delete process.env.CONDUCTOR_DB_PATH;
+      process.env.CONDUCTOR_DATA_DIR = '/custom/data';
+      delete process.env.ENVIRONMENT;
+
+      const path = getDbPath();
+      expect(path).toBe('/custom/data/conductor.db');
+    });
+
+    it('prioritizes CONDUCTOR_DB_PATH over CONDUCTOR_DATA_DIR', () => {
+      process.env.CONDUCTOR_DB_PATH = '/explicit/db.db';
+      process.env.CONDUCTOR_DATA_DIR = '/custom/data';
+      delete process.env.ENVIRONMENT;
+
+      const path = getDbPath();
+      expect(path).toBe('/explicit/db.db');
     });
   });
 });

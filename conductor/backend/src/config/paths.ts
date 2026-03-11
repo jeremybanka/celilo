@@ -72,3 +72,22 @@ export function getMasterKeyPath(): string {
   // Use base data directory + master.key
   return join(getDataDir(), 'master.key');
 }
+
+/**
+ * Get database file path
+ *
+ * Priority:
+ * 1. CONDUCTOR_DB_PATH environment variable (explicit override)
+ * 2. <data-dir>/conductor.db (platform-specific)
+ *
+ * @returns Absolute path to database file
+ */
+export function getDbPath(): string {
+  // Explicit override
+  if (process.env.CONDUCTOR_DB_PATH) {
+    return process.env.CONDUCTOR_DB_PATH;
+  }
+
+  // Use data directory + conductor.db
+  return join(getDataDir(), 'conductor.db');
+}

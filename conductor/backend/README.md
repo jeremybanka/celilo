@@ -251,10 +251,14 @@ See [../../design/PLUGIN_DEVELOPMENT_GUIDE.md](../../design/PLUGIN_DEVELOPMENT_G
 
 ### Database Location
 
-- Development: `./conductor.db`
-- Production: `/data/conductor/conductor.db`
+**Default locations**:
+- **macOS**: `~/Library/Application Support/conductor/conductor.db`
+- **Linux**: `/var/lib/conductor/conductor.db`
+- **Development** (`ENVIRONMENT=dev`): `./conductor-data/conductor.db`
 
-Override with `CONDUCTOR_DB_PATH` environment variable.
+**Override**: Set `CONDUCTOR_DB_PATH` environment variable to use a custom location.
+
+**Override base directory**: Set `CONDUCTOR_DATA_DIR` to change where all Conductor data (including database) is stored.
 
 ### Testing Strategy
 
