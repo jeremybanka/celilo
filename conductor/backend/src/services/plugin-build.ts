@@ -57,6 +57,21 @@ function detectNixEnvironment(pluginPath: string): boolean {
 }
 
 /**
+ * Check if nix command is available
+ * Policy function - validates nix availability
+ *
+ * @returns True if nix command can be executed
+ */
+async function isNixAvailable(): Promise<boolean> {
+  try {
+    await execAsync('nix --version');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Execute build playbook
  * Execution function - runs ansible-playbook command
  *
@@ -213,13 +228,17 @@ export async function buildPluginFromSource(
   const { script, artifacts } = manifest.build;
   const pluginPath = plugin.sourcePath;
 
-  // Detect Nix environment
-  const useNix = detectNixEnvironment(pluginPath);
+  // Detect Nix environment and verify availability
+  const nixDetected = detectNixEnvironment(pluginPath);
+  const nixAvailable = nixDetected ? await isNixAvailable() : false;
+  const useNix = nixDetected && nixAvailable;
   const environment: 'nix' | 'system' = useNix ? 'nix' : 'system';
 
   console.log(`Building ${pluginId}...`);
   if (useNix) {
     console.log('ℹ Entering Nix environment (flake.nix detected)...');
+  } else if (nixDetected && !nixAvailable) {
+    console.log('⚠️  flake.nix detected but nix command not available - using system Ansible');
   }
 
   try {
