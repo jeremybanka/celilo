@@ -53,20 +53,29 @@ This Phase 0 implementation focuses on validating the plugin lifecycle and templ
 
 ### User Configuration
 
-Required during installation:
+**Required** (only one!):
 
 - **vps_ip** - Public IP address of VPS (e.g., `192.0.2.20`)
-- **vps_hostname** - Hostname for SSH (e.g., `dns-ext.example.com`)
-- **primary_domain** - DNS zone to serve (e.g., `example.com`)
-- **home_gateway_ip** - Home firewall IP for WireGuard peer
 
-Optional (with defaults):
+```bash
+conductor plugin config set dns-external vps_ip 192.0.2.20
+conductor plugin generate dns-external
+```
 
-- **tunnel_type** - `wireguard` or `ssh` (default: `wireguard`)
+**Auto-derived** (no user configuration needed):
+
+- **hostname** - Auto-assigned: `dns-ext` (from well-known capability)
+- **primary_domain** - From system config `system.primary_domain`
+- **vps_hostname** - Auto-derived: `{hostname}.{primary_domain}` (e.g., `dns-ext.example.com`)
+
+**Optional** (with sensible defaults):
+
+- **tsig_key_name** - TSIG key identifier (default: `conductor_ddns`)
 - **home_tunnel_ip** - Home side tunnel IP (default: `10.255.254.1/30`)
 - **vps_tunnel_ip** - VPS side tunnel IP (default: `10.255.254.2/30`)
-- **tunnel_listen_port** - WireGuard port (default: `51821`)
+- **tunnel_listen_port** - WireGuard listen port (default: `51821`)
 - **home_networks** - CIDRs accessible via tunnel (default: `10.0.10.0/24,10.0.20.0/24,10.0.30.0/24`)
+- **zone_records** - DNS zone records (default: `[]` - empty, add via UI later)
 
 ### Secrets
 

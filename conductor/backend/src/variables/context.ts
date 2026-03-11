@@ -8,6 +8,7 @@ import { getOrCreateMasterKey } from '../secrets/master-key';
 import { getWellKnownCapability, isWellKnown, validateZoneRequirement } from '../capabilities/well-known';
 import type { PluginManifest, VariableDeclare } from '../manifest/schema';
 import type { ResolutionContext } from './types';
+import { applyDeclarativeDerivations } from './declarative-derivation';
 
 /**
  * Strip CIDR notation from IP address
@@ -453,6 +454,38 @@ export async function buildResolutionContext(
             selfConfig[field] = value;
           }
         }
+      }
+    }
+  }
+
+  // Declarative variable derivation (Phase 0 Part 4)
+  // Apply template-based derivations from manifest
+  if (plugin?.manifestData) {
+    const manifest = plugin.manifestData as PluginManifest;
+    const context: ResolutionContext = {
+      pluginId,
+      selfConfig,
+      systemConfig: systemConfigMap,
+      systemSecrets: systemSecretsMap,
+      secrets: secretsMap,
+      capabilities: capabilitiesMap,
+    };
+
+    // Apply declarative derivations from manifest
+    applyDeclarativeDerivations(manifest, context);
+
+    // Persist derived values to database
+    for (const [key, value] of Object.entries(context.selfConfig)) {
+      if (selfConfig[key] === undefined) {
+        await db
+          .insert(pluginConfigs)
+          .values({ pluginId, key, value })
+          .onConflictDoUpdate({
+            target: [pluginConfigs.pluginId, pluginConfigs.key],
+            set: { value },
+          });
+
+        selfConfig[key] = value;
       }
     }
   }

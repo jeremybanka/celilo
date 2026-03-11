@@ -21,6 +21,10 @@ export const VariableDeclareSchema = z.object({
   description: z.string().optional(),
   source: VariableSourceSchema,
   default: z.unknown().optional(),
+  // Declarative derivation (Phase 0 Part 4)
+  // Template string for auto-deriving variable value
+  // Supports: $system:key, {variable}, $capability:name.path
+  derive_from: z.string().optional(),
   // Validation constraints (optional)
   minimum: z.number().optional(),
   maximum: z.number().optional(),

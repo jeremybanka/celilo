@@ -1,5 +1,8 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { Database } from 'bun:sqlite';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
+import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
 import { getDbPath } from '../config/paths';
 import * as schema from './schema';
 
@@ -12,7 +15,46 @@ interface DatabaseConfig {
 }
 
 /**
- * Create database client
+ * Find migrations folder relative to current working directory
+ */
+function findMigrationsFolder(): string {
+  // Try common locations
+  const candidates = [
+    './drizzle',                    // Running from backend directory
+    './backend/drizzle',           // Running from conductor directory
+    join(process.cwd(), 'drizzle'), // Absolute from backend
+    join(process.cwd(), 'backend', 'drizzle'), // Absolute from conductor
+    join(import.meta.dir, '../../drizzle'), // Relative to this file
+  ];
+
+  for (const candidate of candidates) {
+    const metaPath = join(candidate, 'meta', '_journal.json');
+    if (existsSync(metaPath)) {
+      return candidate;
+    }
+  }
+
+  throw new Error(`Could not find drizzle migrations folder. Tried: ${candidates.join(', ')}`);
+}
+
+/**
+ * Check if database needs initialization (tables don't exist)
+ */
+function needsMigration(sqlite: Database): boolean {
+  try {
+    // Check if plugins table exists
+    const result = sqlite.query(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='plugins'"
+    ).get();
+    return !result;
+  } catch {
+    // If query fails, assume we need migration
+    return true;
+  }
+}
+
+/**
+ * Create database client and run migrations if needed
  */
 export function createDbClient(config?: Partial<DatabaseConfig>) {
   const dbPath = config?.path ?? getDbPath();
@@ -31,7 +73,21 @@ export function createDbClient(config?: Partial<DatabaseConfig>) {
     sqlite.run('PRAGMA journal_mode = WAL');
   }
 
-  return drizzle(sqlite, { schema });
+  const db = drizzle(sqlite, { schema });
+
+  // Auto-run migrations if database is new
+  if (!readonly && needsMigration(sqlite)) {
+    try {
+      const migrationsFolder = findMigrationsFolder();
+      migrate(db, { migrationsFolder });
+      console.log('Database initialized with migrations');
+    } catch (error) {
+      console.error('Failed to run migrations:', error);
+      throw error;
+    }
+  }
+
+  return db;
 }
 
 /**

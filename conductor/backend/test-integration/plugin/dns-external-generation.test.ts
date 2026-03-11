@@ -42,8 +42,6 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 			ctx.cli,
 			`plugin config set ${pluginId} tsig_key_name ddns_lunacycle`,
 		);
-		runCli(ctx.cli, `plugin config set ${pluginId} tunnel_type wireguard`);
-		runCli(ctx.cli, `plugin config set ${pluginId} home_gateway_ip 203.0.113.10`);
 		runCli(
 			ctx.cli,
 			`plugin config set ${pluginId} home_tunnel_ip "10.255.254.1/30"`,
@@ -185,8 +183,8 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 			expect(hostVars).toContain('192.0.2.20');
 			expect(hostVars).toContain('primary_domain:');
 			expect(hostVars).toContain('example.net');
-			expect(hostVars).toContain('tunnel_type:');
-			expect(hostVars).toContain('wireguard');
+			expect(hostVars).toContain('vps_hostname:');
+			expect(hostVars).toContain('dns-ext.example.net'); // Auto-derived
 			expect(hostVars).not.toContain('$self:');
 		});
 
