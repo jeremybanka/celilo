@@ -142,6 +142,292 @@ tar -czf hello-world.tar.gz hello-world/
 # (Use the web UI or API)
 ```
 
+## Zero-Configuration Plugins (Phase 0 Part 4)
+
+**NEW**: Conductor now supports zero-configuration plugins that automatically derive infrastructure settings during generation. This reduces configuration from 15+ manual commands to zero for standard plugins.
+
+### What Gets Auto-Configured
+
+When you run `conductor plugin generate`, Conductor automatically assigns:
+
+1. **Hostname & Zone** - From well-known capabilities
+2. **VMID & Container IP** - From IPAM (IP Address Management)
+3. **Network Configuration** - Gateway, VLAN, subnet, bridge from zone
+4. **VM Resources** - CPU cores, memory, disk, storage from manifest defaults
+
+### Before vs After
+
+**Before** (Manual Configuration - 15+ commands):
+```bash
+conductor plugin import caddy
+conductor plugin config set caddy vmid 2120
+conductor plugin config set caddy hostname www
+conductor plugin config set caddy container_ip "10.0.10.10/24"
+conductor plugin config set caddy gateway "10.0.10.254"
+conductor plugin config set caddy vlan 10
+conductor plugin config set caddy subnet "10.0.10.0/24"
+conductor plugin config set caddy bridge "vmbr0"
+conductor plugin config set caddy cores 2
+conductor plugin config set caddy memory 2048
+conductor plugin config set caddy storage "datacenter"
+conductor plugin config set caddy disk 20
+# ... plus app-specific config
+conductor plugin generate caddy
+```
+
+**After** (Zero-Config):
+```bash
+conductor plugin import caddy
+conductor plugin generate caddy  # All infrastructure auto-configured!
+```
+
+### How to Enable Zero-Config
+
+#### 1. Provide a Well-Known Capability
+
+Well-known capabilities automatically assign hostname and zone:
+
+```yaml
+# manifest.yml
+provides:
+  capabilities:
+    - name: public_web    # Well-known capability
+      version: 1.0.0
+      data:
+        server:
+          ip:
+            primary: $self:container_ip
+          port: 443
+```
+
+**Well-Known Capabilities:**
+- `public_web` → hostname=`www`, zone=`dmz` (Public-facing services)
+- `dns_external` → hostname=`dns-ext`, zone=`external` (VPS-hosted DNS)
+- `dns_internal` → hostname=`dns-int`, zone=`app` (Internal DNS resolver)
+- `auth` → hostname=`auth`, zone=`secure` (Authentication/IdP)
+- `database` → hostname=`db`, zone=`secure` (Database servers)
+
+#### 2. Declare Container Variables (for IPAM)
+
+Declare `vmid` and `container_ip` variables to enable automatic IPAM allocation:
+
+```yaml
+# manifest.yml
+variables:
+  declares:
+    - name: vmid
+      type: integer
+      required: true
+      source: user
+      description: "Proxmox VM ID (auto-allocated from 2100+)"
+
+    - name: container_ip
+      type: string
+      required: true
+      source: user
+      description: "Container IP address with CIDR (auto-allocated from zone subnet)"
+```
+
+Conductor will automatically:
+- Allocate next available VMID (starting from 2100)
+- Allocate next available IP from the zone's subnet
+- Skip reserved VMIDs and IPs
+- Ensure sequential allocation across plugins
+
+#### 3. Specify VM Resource Defaults
+
+Add recommended VM resources in your manifest:
+
+```yaml
+# manifest.yml
+resources:
+  vm:
+    cpu: 2          # Recommended CPU cores
+    memory: 2048    # Recommended memory in MB
+    disk: 20        # Recommended disk size in GB
+    storage: "datacenter"  # Recommended Proxmox storage
+    zone: dmz       # Required network zone
+```
+
+Conductor will automatically apply these defaults if not manually configured.
+
+#### 4. Network Config from Zone
+
+Network configuration is automatically derived from the plugin's zone:
+
+```yaml
+# System configuration (one-time setup)
+network.dmz.gateway: 10.0.10.1
+network.dmz.vlan: 10
+network.dmz.subnet: 10.0.10.0/24
+network.dmz.bridge: vmbr0
+
+network.app.gateway: 10.0.20.1
+network.app.vlan: 20
+network.app.subnet: 10.0.20.0/24
+network.app.bridge: vmbr0
+
+network.secure.gateway: 10.0.30.1
+network.secure.vlan: 30
+network.secure.subnet: 10.0.30.0/24
+network.secure.bridge: vmbr0
+```
+
+Plugins automatically get gateway, VLAN, subnet, and bridge based on their zone.
+
+### Complete Zero-Config Example
+
+**manifest.yml**:
+```yaml
+id: caddy
+name: Caddy Reverse Proxy
+version: 1.0.0
+description: Automatic HTTPS reverse proxy with Caddy
+
+# Well-known capability → auto-assigns hostname=www, zone=dmz
+provides:
+  capabilities:
+    - name: public_web
+      version: 1.0.0
+      data:
+        server:
+          ip:
+            primary: $self:container_ip
+          port: 443
+
+# Declare container variables → enables IPAM auto-allocation
+variables:
+  declares:
+    - name: vmid
+      type: integer
+      required: true
+      source: user
+
+    - name: container_ip
+      type: string
+      required: true
+      source: user
+
+    # App-specific variables (user still configures these)
+    - name: domain
+      type: string
+      required: true
+      source: user
+      description: "Primary domain name"
+
+# VM resource defaults → auto-applied if not configured
+resources:
+  vm:
+    cpu: 2
+    memory: 2048
+    disk: 20
+    storage: "datacenter"
+```
+
+**Usage**:
+```bash
+# Import plugin
+conductor plugin import ./plugins/caddy
+
+# Configure ONLY app-specific settings
+conductor plugin config set caddy domain "example.com"
+
+# Generate - everything else is automatic!
+conductor plugin generate caddy
+```
+
+**Result**: Plugin has:
+- ✅ hostname = `www` (from `public_web` capability)
+- ✅ zone = `dmz` (from `public_web` capability)
+- ✅ vmid = `2100` (auto-allocated by IPAM)
+- ✅ container_ip = `10.0.10.10/24` (auto-allocated from dmz subnet)
+- ✅ gateway = `10.0.10.1` (from dmz zone config)
+- ✅ vlan = `10` (from dmz zone config)
+- ✅ subnet = `10.0.10.0/24` (from dmz zone config)
+- ✅ bridge = `vmbr0` (from dmz zone config)
+- ✅ cores = `2` (from manifest defaults)
+- ✅ memory = `2048` (from manifest defaults)
+- ✅ disk = `20` (from manifest defaults)
+- ✅ storage = `datacenter` (from manifest defaults)
+
+### Manual Overrides
+
+Users can still override any auto-configured value:
+
+```bash
+# Override hostname
+conductor plugin config set caddy hostname custom-web
+
+# Override VMID
+conductor plugin config set caddy vmid 9999
+
+# Override network config
+conductor plugin config set caddy gateway "10.0.10.254"
+
+conductor plugin generate caddy  # Uses overrides
+```
+
+**Rule**: Explicit configuration always wins over auto-configuration.
+
+### Debugging Zero-Config
+
+Use debugging commands to see what was auto-configured:
+
+```bash
+# Show all configuration (user + auto-derived)
+conductor plugin show-config caddy
+
+# Show zone and network configuration
+conductor plugin show-zone caddy
+
+# List all IPAM allocations
+conductor ipam list-allocations
+```
+
+### IPAM Management
+
+Reserve VMIDs and IPs for existing infrastructure:
+
+```bash
+# Reserve VMID for existing VM
+conductor ipam vmid reserve 2100 --reason "Existing Proxmox VM"
+
+# Reserve IP range for infrastructure
+conductor ipam ip reserve 10.0.10.1-10.0.10.9 --zone dmz --reason "Infrastructure IPs"
+
+# List reservations
+conductor ipam vmid list-reservations
+conductor ipam ip list-reservations
+```
+
+### VPS/External Plugins
+
+Plugins in the `external` zone (VPS/cloud) skip network auto-derivation:
+
+```yaml
+resources:
+  vm:
+    zone: external  # VPS plugin - no VLAN/bridge needed
+
+variables:
+  declares:
+    - name: vps_ip     # Manual IP instead of container_ip
+      type: string
+      required: true
+      source: user
+```
+
+### Migration from Manual Config
+
+Existing plugins with manual configuration continue to work unchanged. To adopt zero-config:
+
+1. **Add well-known capability** to manifest (if applicable)
+2. **Add VM resource defaults** to manifest
+3. **Remove manual config** (or keep as overrides)
+4. **Regenerate** plugin
+
+Backward compatibility: Plugins without well-known capabilities or IPAM variables continue to work with manual configuration.
+
 ## Identifier Naming Conventions
 
 **CRITICAL**: Conductor uses **kebab-case** for all user-facing identifiers.
@@ -949,6 +1235,74 @@ ansible-playbook build/build.yml
 - Familiar Ansible syntax
 - Easy to integrate with existing workflows
 - Good for Docker builds (use `docker build` in tasks)
+
+#### Nix Environment Detection and Fallback
+
+**Automatic Nix Detection**:
+
+Conductor automatically detects if a plugin uses Nix by checking for `flake.nix` in the plugin directory. If detected, builds run inside `nix develop` shell with all dependencies from the flake.
+
+**Fallback Behavior**:
+
+If `flake.nix` exists but the `nix` command is not available in PATH, Conductor will:
+1. Log a warning: `⚠️  flake.nix detected but nix command not available - using system Ansible`
+2. Fall back to running the build playbook with system Ansible
+3. Continue the build (may succeed or fail depending on dependencies)
+
+**Example** (Caddy plugin):
+```yaml
+# manifest.yml
+build:
+  script: build/playbook.yml
+  artifacts:
+    - build/caddy-linux-amd64
+```
+
+```bash
+# With nix available:
+$ conductor plugin build caddy
+Building caddy...
+ℹ Entering Nix environment (flake.nix detected)...
+# Uses: nix develop --command ansible-playbook build/playbook.yml
+
+# Without nix in PATH:
+$ conductor plugin build caddy
+Building caddy...
+⚠️  flake.nix detected but nix command not available - using system Ansible
+# Uses: ansible-playbook build/playbook.yml
+```
+
+**When Fallback Works**:
+- Build playbook installs its own dependencies (Go, compilers, etc.)
+- Dependencies are available system-wide
+- Example: Caddy build installs `xcaddy` via Go, doesn't require Nix
+
+**When Fallback Fails**:
+- Build requires Nix-specific tools not available system-wide
+- Build expects Nix-provided environment variables
+- Dependency versions differ between Nix and system
+
+**Best Practice**:
+
+If your build absolutely requires Nix, add validation to your playbook:
+
+```yaml
+# build/playbook.yml
+- name: Build with Nix dependencies
+  hosts: localhost
+
+  tasks:
+    - name: Verify Nix environment
+      ansible.builtin.command: nix --version
+      register: nix_check
+      failed_when: nix_check.rc != 0
+      changed_when: false
+
+    - name: Fail if Nix unavailable
+      ansible.builtin.fail:
+        msg: "This build requires Nix. Install from https://nixos.org/"
+      when: nix_check.rc != 0
+```
 
 ### Build Artifacts Storage
 
