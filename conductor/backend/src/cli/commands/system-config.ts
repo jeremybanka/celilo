@@ -2,44 +2,14 @@
  * System config command
  */
 
-import Ajv from 'ajv';
 import { eq } from 'drizzle-orm';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { getDb } from '../../db/client';
 import { systemConfig } from '../../db/schema';
+import { applyDerivations } from '../../services/system-config-derivation';
+import { loadSystemConfigSchema } from '../../services/system-config-schema-loader';
+import { validateKey, validateValue } from '../../services/system-config-validator';
 import { getArg, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
-
-const ajv = new Ajv({ allErrors: true, strict: false });
-
-let systemConfigSchema: Record<string, unknown> | null = null;
-
-/**
- * Load system config schema
- */
-async function loadSystemConfigSchema(): Promise<Record<string, unknown>> {
-	if (systemConfigSchema) {
-		return systemConfigSchema;
-	}
-
-	// Schema is in conductor/schemas/system_config.json
-	// When run via wrapper script, cwd is conductor/
-	// When run directly from backend, cwd is backend/
-	let schemaPath = join(process.cwd(), 'schemas', 'system_config.json');
-
-	// If not found, try from backend directory
-	try {
-		await readFile(schemaPath, 'utf-8');
-	} catch {
-		schemaPath = join(process.cwd(), '..', 'schemas', 'system_config.json');
-	}
-
-	const schemaContent = await readFile(schemaPath, 'utf-8');
-	systemConfigSchema = JSON.parse(schemaContent) as Record<string, unknown>;
-
-	return systemConfigSchema;
-}
 
 /**
  * Handle system config set command
@@ -69,109 +39,56 @@ export async function handleSystemConfigSet(args: string[]): Promise<CommandResu
 		};
 	}
 
-	// Load and validate against system config schema
-	try {
-		const schema = await loadSystemConfigSchema();
-		const properties = schema.properties as Record<string, unknown> | undefined;
+	// Load schema
+	const schema = await loadSystemConfigSchema();
 
-		if (!properties) {
-			return {
-				success: false,
-				error: 'System config schema is invalid (no properties defined)',
-			};
-		}
+	// Validate key exists
+	const keyValidation = validateKey(key, schema);
+	if (!keyValidation.valid) {
+		return { success: false, error: keyValidation.error };
+	}
 
-		// Check if key exists in schema
-		if (!properties[key]) {
-			const validKeys = Object.keys(properties).sort().join('\n  ');
-			return {
-				success: false,
-				error: `Invalid system config key '${key}'.\n\nValid keys:\n  ${validKeys}`,
-			};
-		}
-
-		// Parse value to correct type based on schema
-		const propertySchema = properties[key] as Record<string, unknown>;
-		const schemaType = propertySchema.type as string | undefined;
-
-		let parsedValue: string | number | boolean = value;
-		if (schemaType === 'integer' || schemaType === 'number') {
-			parsedValue = Number(value);
-			if (Number.isNaN(parsedValue)) {
-				return {
-					success: false,
-					error: `Value must be a ${schemaType}: ${value}`,
-				};
-			}
-		} else if (schemaType === 'boolean') {
-			if (value === 'true') parsedValue = true;
-			else if (value === 'false') parsedValue = false;
-			else {
-				return {
-					success: false,
-					error: `Value must be boolean (true/false): ${value}`,
-				};
-			}
-		}
-
-		// Validate parsed value against property schema
-		const validate = ajv.compile(propertySchema);
-		const valid = validate(parsedValue);
-
-		if (!valid && validate.errors) {
-			const errors = validate.errors.map((err) => {
-				const path = err.instancePath ? `${err.instancePath} ` : '';
-				return `${path}${err.message}`;
-			});
-			return {
-				success: false,
-				error: `Validation error for '${key}':\n  ${errors.join('\n  ')}`,
-			};
-		}
-
-		// Store as string in database (for consistency)
-		// Note: All system config values are stored as strings
-		// Consumers must parse them based on their expected type
-	} catch (err) {
-		// Schema loading error
-		return {
-			success: false,
-			error: `Failed to load system config schema: ${err instanceof Error ? err.message : String(err)}`,
-		};
+	// Validate value
+	const valueValidation = validateValue(key, value, schema.properties[key]);
+	if (!valueValidation.valid) {
+		return { success: false, error: valueValidation.error };
 	}
 
 	const db = getDb();
 
-	// Check if config already exists
-	const existingConfig = db
-		.select()
-		.from(systemConfig)
-		.where(eq(systemConfig.key, key))
-		.get();
+	// Store value in database
+	const existingConfig = await db.select().from(systemConfig).where(eq(systemConfig.key, key)).get();
 
 	if (existingConfig) {
 		// Update existing config
-		db.update(systemConfig)
+		await db
+			.update(systemConfig)
 			.set({
 				value,
 				updatedAt: new Date(),
 			})
 			.where(eq(systemConfig.id, existingConfig.id))
 			.run();
-
-		return {
-			success: true,
-			message: `Updated system config: ${key} = ${value}`,
-		};
+	} else {
+		// Insert new config
+		await db
+			.insert(systemConfig)
+			.values({
+				key,
+				value,
+			})
+			.run();
 	}
 
-	// Insert new config
-	db.insert(systemConfig)
-		.values({
-			key,
-			value,
-		})
-		.run();
+	// Apply derivations if this is a base value
+	try {
+		await applyDerivations(key, value, db);
+	} catch (err) {
+		return {
+			success: false,
+			error: `Failed to apply derivations: ${err instanceof Error ? err.message : String(err)}`,
+		};
+	}
 
 	return {
 		success: true,

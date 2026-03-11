@@ -140,10 +140,14 @@ describe('Plugin Build Service', () => {
 
       const result = await buildPluginFromSource('nix-plugin', db);
 
-      // Verify Nix detection message was logged
-      expect(consoleLogSpy).toHaveBeenCalledWith(
-        expect.stringContaining('Nix environment'),
+      // Verify Nix detection or fallback message was logged
+      // If nix is available: "ℹ Entering Nix environment"
+      // If nix not available: "⚠️  flake.nix detected but nix command not available"
+      const logCalls = consoleLogSpy.mock.calls.map(call => call[0]);
+      const hasNixMessage = logCalls.some(msg =>
+        msg.includes('Nix environment') || msg.includes('flake.nix detected')
       );
+      expect(hasNixMessage).toBe(true);
 
       consoleLogSpy.mockRestore();
 
