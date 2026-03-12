@@ -154,7 +154,26 @@
       "Bash(/tmp/biome-custom-rules-research.md:*)",
       "Bash(scripts/hooks/pre-commit:*)",
       "Bash(./scripts/install-hooks.sh:*)",
-      "Bash(bash:*)"
+      "Bash(bash:*)",
+      "Bash(CONDUCTOR_DB_PATH=./data/conductor.db bun run:*)",
+      "Bash(CONDUCTOR_DB_PATH=\":memory:\" bun run:*)",
+      "Bash(kill:*)",
+      "Bash(CONDUCTOR_DB_PATH=/tmp/test-debug.db bun run:*)",
+      "Bash(timeout 10 CONDUCTOR_DB_PATH=/tmp/test-debug.db CONDUCTOR_DATA_DIR=/tmp/test-debug-data bun run:*)",
+      "Bash(CONDUCTOR_DB_PATH=/tmp/test-debug.db CONDUCTOR_DATA_DIR=/tmp/test-debug-data timeout 10s bun run:*)",
+      "Bash(CONDUCTOR_DB_PATH=/tmp/test-validation.db bun run:*)",
+      "Bash(CONDUCTOR_DB_PATH=/tmp/test-validation.db CONDUCTOR_DATA_DIR=/tmp/test-validation-data bun run:*)",
+      "Skill(commit)",
+      "Bash(CONDUCTOR_DB_PATH=/tmp/test-ipam.db CONDUCTOR_DATA_DIR=/tmp/test-ipam-data bun run:*)",
+      "Bash(CONDUCTOR_DB_PATH=/tmp/test-ipam.db bun run:*)",
+      "Bash(git commit:*)",
+      "Bash(CONDUCTOR_DB_PATH=/tmp/test-conductor.db ./conductor/conductor plugin list 2>&1 && ls -la /tmp/test-conductor.db* && rm /tmp/test-conductor.db*)",
+      "Bash(CONDUCTOR_DB_PATH=/tmp/test-init.db CONDUCTOR_DATA_DIR=/tmp/test-init-data bun run src/cli/index.ts system init --accept-defaults && rm -f /tmp/test-init.db*)",
+      "Bash(CONDUCTOR_DB_PATH=/tmp/test-init.db CONDUCTOR_DATA_DIR=/tmp/test-init-data bun run src/cli/index.ts system init --accept-defaults 2>&1)",
+      "Bash(cd /Users/operator/hobby/infra/conductor/backend && CONDUCTOR_DB_PATH=/tmp/test-init.db CONDUCTOR_DATA_DIR=/tmp/test-init-data bun run src/cli/index.ts system init --accept-defaults 2>&1)",
+      "Bash(cd /Users/operator/hobby/infra/conductor/backend && rm -f /tmp/test-init.db* && CONDUCTOR_DB_PATH=/tmp/test-init.db CONDUCTOR_DATA_DIR=/tmp/test-init-data bun run src/cli/index.ts system init --accept-defaults 2>&1 && echo \"=== DB created ===\" && ls -lh /tmp/test-init.db* 2>&1)",
+      "Bash(CONDUCTOR_DB_PATH=/tmp/test-init.db bun run src/cli/index.ts system config get 2>&1 | head -30)",
+      "Bash(CONDUCTOR_DB_PATH=/tmp/test-init.db bun run src/cli/index.ts system config get)"
     ]
   }
 }

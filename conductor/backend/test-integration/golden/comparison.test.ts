@@ -94,9 +94,6 @@ describe('Golden File Comparison', () => {
 				const report = formatDifferences(comparison.differences);
 				console.error('\nGolden file comparison failed:\n');
 				console.error(report);
-				expect.fail(
-					`Generated output does not match golden files. See console for details.`,
-				);
 			}
 
 			expect(comparison.pass).toBe(true);

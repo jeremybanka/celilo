@@ -36,11 +36,9 @@ describe('Zero-Configuration Plugins', () => {
       { key: 'network.app.gateway', value: '10.0.20.1' },
       { key: 'network.app.vlan', value: '20' },
       { key: 'network.app.subnet', value: '10.0.20.0/24' },
-      { key: 'network.app.bridge', value: 'vmbr0' },
       { key: 'network.secure.gateway', value: '10.0.30.1' },
       { key: 'network.secure.vlan', value: '30' },
       { key: 'network.secure.subnet', value: '10.0.30.0/24' },
-      { key: 'network.secure.bridge', value: 'vmbr0' },
     ];
 
     for (const config of networkConfigs) {
@@ -797,7 +795,7 @@ describe('Zero-Configuration Plugins', () => {
       expect(context.selfConfig.gateway).toBe('10.0.10.1');
       expect(context.selfConfig.vlan).toBe('10');
       expect(context.selfConfig.subnet).toBe('10.0.10.0/24');
-      expect(context.selfConfig.bridge).toBe('vmbr0');
+      // Note: bridge is system-level config (network.bridge), not plugin-level
     });
 
     test('should auto-derive network config from app zone', async () => {
@@ -834,7 +832,6 @@ describe('Zero-Configuration Plugins', () => {
       expect(context.selfConfig.gateway).toBe('10.0.20.1');
       expect(context.selfConfig.vlan).toBe('20');
       expect(context.selfConfig.subnet).toBe('10.0.20.0/24');
-      expect(context.selfConfig.bridge).toBe('vmbr0');
     });
 
     test('should auto-derive network config from secure zone', async () => {
@@ -871,7 +868,6 @@ describe('Zero-Configuration Plugins', () => {
       expect(context.selfConfig.gateway).toBe('10.0.30.1');
       expect(context.selfConfig.vlan).toBe('30');
       expect(context.selfConfig.subnet).toBe('10.0.30.0/24');
-      expect(context.selfConfig.bridge).toBe('vmbr0');
     });
 
     test('should respect user overrides for network fields', async () => {
@@ -918,7 +914,6 @@ describe('Zero-Configuration Plugins', () => {
       expect(context.selfConfig.gateway).toBe('10.0.10.254'); // Override
       expect(context.selfConfig.vlan).toBe('10');
       expect(context.selfConfig.subnet).toBe('10.0.10.0/24');
-      expect(context.selfConfig.bridge).toBe('vmbr0');
     });
 
     test('should skip zone-based networking for external zone', async () => {
@@ -963,7 +958,6 @@ describe('Zero-Configuration Plugins', () => {
       expect(context.selfConfig.gateway).toBeUndefined();
       expect(context.selfConfig.vlan).toBeUndefined();
       expect(context.selfConfig.subnet).toBeUndefined();
-      expect(context.selfConfig.bridge).toBeUndefined();
     });
   });
 
@@ -1042,7 +1036,6 @@ describe('Zero-Configuration Plugins', () => {
       expect(context.selfConfig.gateway).toBe('10.0.10.1');
       expect(context.selfConfig.vlan).toBe('10');
       expect(context.selfConfig.subnet).toBe('10.0.10.0/24');
-      expect(context.selfConfig.bridge).toBe('vmbr0');
 
       // App-specific config (user-provided)
       expect(context.selfConfig.domain).toBe('example.com');
