@@ -20,6 +20,7 @@
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
+    "@inquirer/prompts": "^8.3.0",
     "ajv": "^8.18.0",
     "drizzle-orm": "^0.36.4",
     "tar": "^7.5.10",

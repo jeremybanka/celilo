@@ -24,6 +24,7 @@ import { handlePluginRemove } from './commands/plugin-remove';
 import { handlePluginShowConfig, handlePluginShowZone } from './commands/plugin-show';
 import { handleSecretSet } from './commands/secret-set';
 import { handleSystemConfigGet, handleSystemConfigSet } from './commands/system-config';
+import { handleSystemInit } from './commands/system-init';
 import { handleSystemSecretGet } from './commands/system-secret-get';
 import { handleSystemSecretSet } from './commands/system-secret-set';
 import { handleSystemVaultPassword } from './commands/system-vault-password';
@@ -273,6 +274,8 @@ Usage:
   conductor system <subcommand> [args...]
 
 Subcommands:
+  init [--accept-defaults]             Initialize system with guided setup or defaults
+
   config set <key> <value>             Set system-wide configuration value
   config get [key]                     Get system configuration value(s)
 
@@ -282,6 +285,9 @@ Subcommands:
   vault-password                       Get Ansible Vault password for decrypting secrets.yml
 
 Description:
+  System initialization (init) guides you through first-time setup with interactive
+  prompts or applies sensible defaults for testing.
+
   System configuration stores values that are shared across all plugins, such as
   DNS servers, network settings, and routing information. These values can be
   referenced in plugin templates using $system:key.path syntax.
@@ -293,6 +299,10 @@ Description:
     - proxmox.api_token_secret     Proxmox API token secret
 
 Examples:
+  # Initialize system (first-time setup)
+  conductor system init
+  conductor system init --accept-defaults
+
   # Set DNS configuration
   conductor system config set dns.primary 192.168.0.1
   conductor system config set dns.fallback "8.8.8.8 1.1.1.1"
@@ -457,6 +467,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         success: false,
         error: 'System subcommand required\n\nRun "conductor system --help" for usage',
       };
+    }
+
+    if (parsed.subcommand === 'init') {
+      return handleSystemInit(parsed.args, parsed.flags);
     }
 
     if (parsed.subcommand === 'config') {
