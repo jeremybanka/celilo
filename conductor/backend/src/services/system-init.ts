@@ -10,67 +10,78 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
-import { loadSystemConfigSchema } from './system-config-schema-loader';
-import { applyDerivations } from './system-config-derivation';
 import { systemConfig } from '../db/schema';
 
 /**
- * System configuration defaults
- *
- * These match the defaults in system_config.yml but are duplicated here
- * for programmatic access and to make --accept-defaults work without prompts.
+ * System configuration schema interface
  */
-export interface SystemDefaults {
-	// Network zones
-	'network.dmz.subnet': string;
-	'network.dmz.vlan': number;
-	'network.dmz.bridge': string;
-	'network.app.subnet': string;
-	'network.app.vlan': number;
-	'network.app.bridge': string;
-	'network.secure.subnet': string;
-	'network.secure.vlan': number;
-	'network.secure.bridge': string;
-	'network.internal.subnet': string;
-	'network.internal.vlan': number;
-	'network.internal.bridge': string;
+interface SystemConfigSchema {
+	properties: Record<
+		string,
+		{
+			type: string;
+			default?: string | number;
+			description?: string;
+			pattern?: string;
+			minimum?: number;
+			maximum?: number;
+			format?: string;
+		}
+	>;
+}
 
-	// Proxmox
-	'proxmox.api_url': string;
-	'proxmox.default_target_node': string;
-	'proxmox.lxc_template': string;
+/**
+ * Load system config schema from JSON file
+ */
+function loadSchema(): SystemConfigSchema {
+	// Try common locations
+	const candidates = [
+		'./schemas/system_config.json', // From backend directory
+		'../schemas/system_config.json', // From conductor directory
+		join(process.cwd(), 'schemas', 'system_config.json'),
+		join(process.cwd(), '..', 'schemas', 'system_config.json'),
+	];
 
-	// VM defaults
-	'vm.defaults.storage': string;
+	for (const candidate of candidates) {
+		if (existsSync(candidate)) {
+			return JSON.parse(readFileSync(candidate, 'utf-8'));
+		}
+	}
 
-	// System settings
-	primary_domain: string;
-	'admin.email': string;
-
-	// DNS
-	'dns.primary': string;
-	'dns.fallback': string;
-
-	// Legacy keys (for backwards compatibility)
-	'routing.internal_gateway': string;
-	'management_server.ip': string;
+	throw new Error('Could not find system_config.json schema file');
 }
 
 /**
  * Get default configuration values from schema
  */
-export async function getDefaultConfiguration(): Promise<SystemDefaults> {
-	const schema = await loadSystemConfigSchema();
-
-	const defaults: Partial<SystemDefaults> = {};
+export function getDefaultConfiguration(): Record<string, string | number> {
+	const schema = loadSchema();
+	const defaults: Record<string, string | number> = {};
 
 	for (const [key, property] of Object.entries(schema.properties)) {
 		if (property.default !== undefined) {
-			defaults[key as keyof SystemDefaults] = property.default as string | number;
+			defaults[key] = property.default;
 		}
 	}
 
-	return defaults as SystemDefaults;
+	return defaults;
+}
+
+/**
+ * Compute gateway IP from subnet CIDR
+ * Returns the first usable IP address in the subnet
+ *
+ * @param subnet - CIDR notation (e.g., "10.0.10.0/24")
+ * @returns Gateway IP (e.g., "10.0.10.1")
+ */
+function computeGateway(subnet: string): string {
+	const [network, _bits] = subnet.split('/');
+	const octets = network.split('.').map(Number);
+
+	// First usable IP (network address + 1)
+	octets[3] += 1;
+
+	return octets.join('.');
 }
 
 /**
@@ -85,7 +96,6 @@ export async function getDefaultConfiguration(): Promise<SystemDefaults> {
  */
 export function autoDetectSSHKey(): string | null {
 	const sshDir = join(homedir(), '.ssh');
-
 	const keyFiles = ['id_ed25519.pub', 'id_rsa.pub', 'id_ecdsa.pub'];
 
 	for (const keyFile of keyFiles) {
@@ -109,39 +119,63 @@ export function autoDetectSSHKey(): string | null {
 /**
  * Initialize system configuration with defaults
  *
+ * This function does all the "smart" work:
+ * - Loads defaults from schema
+ * - Computes gateway IPs from subnets
+ * - Derives admin email from primary domain
+ * - Auto-detects SSH keys
+ * - Applies user overrides
+ * - Stores everything in the database
+ *
  * @param db - Database instance
  * @param overrides - Optional overrides for specific keys (used for interactive mode)
  * @returns Configuration that was applied (for summary display)
  */
-export async function initializeSystem(
+export function initializeSystem(
 	db: BunSQLiteDatabase,
 	overrides: Partial<Record<string, string | number>> = {},
-): Promise<{ config: Record<string, string | number>; derived: string[] }> {
-	const defaults = await getDefaultConfiguration();
+): Record<string, string | number> {
+	const defaults = getDefaultConfiguration();
+
+	// Start with defaults
+	let config = { ...defaults };
+
+	// Apply user overrides
+	config = { ...config, ...overrides };
 
 	// Auto-detect SSH key if not provided
-	if (!overrides['ssh.public_key']) {
+	if (!config['ssh.public_key']) {
 		const detectedKey = autoDetectSSHKey();
 		if (detectedKey) {
-			overrides['ssh.public_key'] = detectedKey;
+			config['ssh.public_key'] = detectedKey;
 		}
 	}
 
-	// Merge defaults with overrides
-	const finalConfig = { ...defaults, ...overrides };
+	// Compute gateway IPs from subnets (if subnet was provided but not gateway)
+	const zones = ['dmz', 'app', 'secure', 'internal'];
+	for (const zone of zones) {
+		const subnetKey = `network.${zone}.subnet`;
+		const gatewayKey = `network.${zone}.gateway`;
 
-	// Track derived keys
-	const derivedKeys: string[] = [];
+		// If user provided a subnet, compute gateway from it
+		if (config[subnetKey] && !overrides[gatewayKey]) {
+			config[gatewayKey] = computeGateway(String(config[subnetKey]));
+		}
+	}
 
-	// Apply all configuration values
-	// Base values trigger auto-derivation
-	const schema = await loadSystemConfigSchema();
+	// Derive admin email from primary domain (if domain provided but not email)
+	if (config.primary_domain && !overrides['admin.email']) {
+		config['admin.email'] = `admin@${config.primary_domain}`;
+	}
 
-	for (const [key, value] of Object.entries(finalConfig)) {
-		// Convert number to string for storage
+	// Store all configuration in database
+	for (const [key, value] of Object.entries(config)) {
+		if (value === undefined || value === null) {
+			continue; // Skip undefined/null values
+		}
+
 		const valueStr = String(value);
 
-		// Insert or update config
 		db.insert(systemConfig)
 			.values({ key, value: valueStr })
 			.onConflictDoUpdate({
@@ -149,21 +183,9 @@ export async function initializeSystem(
 				set: { value: valueStr },
 			})
 			.run();
-
-		// Apply derivations if this is a base value
-		const property = schema.properties[key];
-		if (property?.base_value && property.derives) {
-			for (const derivedKey of property.derives) {
-				await applyDerivations(key, valueStr, db);
-				derivedKeys.push(derivedKey);
-			}
-		}
 	}
 
-	return {
-		config: finalConfig,
-		derived: derivedKeys,
-	};
+	return config;
 }
 
 /**

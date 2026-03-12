@@ -26,7 +26,7 @@ describe('System Init Command', () => {
 		expect(output).toContain('Initializing Conductor');
 		expect(output).toContain('Proxmox configuration');
 		expect(output).toContain('Network zones');
-		expect(output).toContain('network settings auto-derived');
+		expect(output).toContain('Gateway IPs auto-computed');
 		expect(output).toContain('System initialization complete');
 	});
 
@@ -71,37 +71,30 @@ describe('System Init Command', () => {
 	test('sets all network zone configuration', () => {
 		runCli(ctx.cli, 'system init --accept-defaults');
 
+		// Single bridge for all zones
+		expect(runCli(ctx.cli, 'system config get network.bridge')).toContain(
+			'vmbr0',
+		);
+
 		// DMZ zone
 		expect(runCli(ctx.cli, 'system config get network.dmz.vlan')).toContain(
 			'10',
-		);
-		expect(runCli(ctx.cli, 'system config get network.dmz.bridge')).toContain(
-			'vmbr0',
 		);
 
 		// App zone
 		expect(runCli(ctx.cli, 'system config get network.app.vlan')).toContain(
 			'20',
 		);
-		expect(runCli(ctx.cli, 'system config get network.app.bridge')).toContain(
-			'vmbr0',
-		);
 
 		// Secure zone
 		expect(
 			runCli(ctx.cli, 'system config get network.secure.vlan'),
 		).toContain('30');
-		expect(
-			runCli(ctx.cli, 'system config get network.secure.bridge'),
-		).toContain('vmbr0');
 
-		// Internal zone (different bridge)
+		// Internal zone
 		expect(
 			runCli(ctx.cli, 'system config get network.internal.vlan'),
 		).toContain('192');
-		expect(
-			runCli(ctx.cli, 'system config get network.internal.bridge'),
-		).toContain('vmbr1');
 	});
 
 	test('sets system-wide configuration', () => {

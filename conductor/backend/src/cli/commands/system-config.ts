@@ -2,14 +2,36 @@
  * System config command
  */
 
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { systemConfig } from '../../db/schema';
-import { applyDerivations } from '../../services/system-config-derivation';
-import { loadSystemConfigSchema } from '../../services/system-config-schema-loader';
+import type { SystemConfigSchema } from '../../services/system-config-schema-types';
 import { validateKey, validateValue } from '../../services/system-config-validator';
 import { getArg, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
+
+/**
+ * Load system config schema from JSON file
+ */
+function loadSchema(): SystemConfigSchema {
+	// Try common locations
+	const candidates = [
+		'./schemas/system_config.json', // From backend directory
+		'../schemas/system_config.json', // From conductor directory
+		join(process.cwd(), 'schemas', 'system_config.json'),
+		join(process.cwd(), '..', 'schemas', 'system_config.json'),
+	];
+
+	for (const candidate of candidates) {
+		if (existsSync(candidate)) {
+			return JSON.parse(readFileSync(candidate, 'utf-8'));
+		}
+	}
+
+	throw new Error('Could not find system_config.json schema file');
+}
 
 /**
  * Handle system config set command
@@ -19,7 +41,7 @@ import type { CommandResult } from '../types';
  * @param args - Command arguments
  * @returns Command result
  */
-export async function handleSystemConfigSet(args: string[]): Promise<CommandResult> {
+export function handleSystemConfigSet(args: string[]): CommandResult {
 	// Validate arguments
 	const error = validateRequiredArgs(args, 2);
 	if (error) {
@@ -40,7 +62,7 @@ export async function handleSystemConfigSet(args: string[]): Promise<CommandResu
 	}
 
 	// Load schema
-	const schema = await loadSystemConfigSchema();
+	const schema = loadSchema();
 
 	// Validate key exists
 	const keyValidation = validateKey(key, schema);
@@ -57,12 +79,15 @@ export async function handleSystemConfigSet(args: string[]): Promise<CommandResu
 	const db = getDb();
 
 	// Store value in database
-	const existingConfig = await db.select().from(systemConfig).where(eq(systemConfig.key, key)).get();
+	const existingConfig = db
+		.select()
+		.from(systemConfig)
+		.where(eq(systemConfig.key, key))
+		.get();
 
 	if (existingConfig) {
 		// Update existing config
-		await db
-			.update(systemConfig)
+		db.update(systemConfig)
 			.set({
 				value,
 				updatedAt: new Date(),
@@ -71,23 +96,12 @@ export async function handleSystemConfigSet(args: string[]): Promise<CommandResu
 			.run();
 	} else {
 		// Insert new config
-		await db
-			.insert(systemConfig)
+		db.insert(systemConfig)
 			.values({
 				key,
 				value,
 			})
 			.run();
-	}
-
-	// Apply derivations if this is a base value
-	try {
-		await applyDerivations(key, value, db);
-	} catch (err) {
-		return {
-			success: false,
-			error: `Failed to apply derivations: ${err instanceof Error ? err.message : String(err)}`,
-		};
 	}
 
 	return {
@@ -104,13 +118,17 @@ export async function handleSystemConfigSet(args: string[]): Promise<CommandResu
  * @param args - Command arguments
  * @returns Command result
  */
-export async function handleSystemConfigGet(args: string[]): Promise<CommandResult> {
+export function handleSystemConfigGet(args: string[]): CommandResult {
 	const key = getArg(args, 0);
 	const db = getDb();
 
 	if (key) {
 		// Get specific config value
-		const config = db.select().from(systemConfig).where(eq(systemConfig.key, key)).get();
+		const config = db
+			.select()
+			.from(systemConfig)
+			.where(eq(systemConfig.key, key))
+			.get();
 
 		if (!config) {
 			return {

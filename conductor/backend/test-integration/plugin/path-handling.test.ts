@@ -35,7 +35,7 @@ describe('Path Handling with Spaces', () => {
 			ctx.cli,
 			'system config set proxmox.lxc_template "local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst"',
 		);
-		runCli(ctx.cli, 'system config set network.dmz.bridge vmbr0');
+		runCli(ctx.cli, 'system config set network.bridge vmbr0');
 		runCli(ctx.cli, 'system config set network.dmz.vlan 10');
 		runCli(ctx.cli, 'system config set network.dmz.gateway 10.0.10.1');
 		runCli(ctx.cli, 'system config set network.dmz.subnet "10.0.10.0/24"');

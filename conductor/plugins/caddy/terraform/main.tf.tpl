@@ -32,7 +32,7 @@ resource "proxmox_lxc" "caddy" {
 
   network {
     name   = "eth0"
-    bridge = "$system:network.dmz.bridge"
+    bridge = "$system:network.bridge"
     tag    = $system:network.dmz.vlan
     ip     = "$self:container_ip"
     gw     = "$system:network.dmz.gateway"

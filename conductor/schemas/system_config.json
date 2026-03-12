@@ -1,0 +1,175 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://conductor.dev/schemas/system_config.json",
+  "title": "Conductor System Configuration Schema",
+  "description": "Defines allowed system-wide configuration keys and validation rules",
+  "type": "object",
+  "properties": {
+    "proxmox.api_url": {
+      "type": "string",
+      "pattern": "^https?://",
+      "default": "https://proxmox.local:8006/api2/json",
+      "description": "Proxmox API URL"
+    },
+    "proxmox.default_target_node": {
+      "type": "string",
+      "default": "pve",
+      "description": "Default Proxmox node for VM/LXC deployment (can be overridden per-plugin)"
+    },
+    "proxmox.lxc_template": {
+      "type": "string",
+      "default": "local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst",
+      "description": "Default LXC template"
+    },
+    "network.bridge": {
+      "type": "string",
+      "default": "vmbr0",
+      "description": "Proxmox bridge interface for all network zones (VLAN-aware)"
+    },
+    "network.dmz.subnet": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}/\\d{1,2}$",
+      "default": "10.0.10.0/24",
+      "description": "DMZ subnet CIDR"
+    },
+    "network.dmz.gateway": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$",
+      "default": "10.0.10.1",
+      "description": "DMZ gateway IP address"
+    },
+    "network.dmz.vlan": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4094,
+      "default": 10,
+      "description": "VLAN tag for DMZ zone (public-facing services)"
+    },
+    "network.app.subnet": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}/\\d{1,2}$",
+      "default": "10.0.20.0/24",
+      "description": "App subnet CIDR"
+    },
+    "network.app.gateway": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$",
+      "default": "10.0.20.1",
+      "description": "App gateway IP address"
+    },
+    "network.app.vlan": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4094,
+      "default": 20,
+      "description": "VLAN tag for app zone (internal application services)"
+    },
+    "network.secure.subnet": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}/\\d{1,2}$",
+      "default": "10.0.30.0/24",
+      "description": "Secure subnet CIDR"
+    },
+    "network.secure.gateway": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$",
+      "default": "10.0.30.1",
+      "description": "Secure gateway IP address"
+    },
+    "network.secure.vlan": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4094,
+      "default": 30,
+      "description": "VLAN tag for secure zone (authentication, databases)"
+    },
+    "network.internal.subnet": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}/\\d{1,2}$",
+      "default": "192.168.0.0/24",
+      "description": "Internal subnet CIDR (home devices, trusted)"
+    },
+    "network.internal.gateway": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$",
+      "default": "192.168.0.1",
+      "description": "Internal gateway IP address"
+    },
+    "network.internal.vlan": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4094,
+      "default": 192,
+      "description": "VLAN tag for internal zone"
+    },
+    "vm.defaults.storage": {
+      "type": "string",
+      "default": "local-lvm",
+      "description": "Default Proxmox storage backend for VM rootfs"
+    },
+    "primary_domain": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
+      "default": "homelab.local",
+      "description": "Primary domain name for the system"
+    },
+    "admin.email": {
+      "type": "string",
+      "format": "email",
+      "default": "admin@homelab.local",
+      "description": "System administrator email address"
+    },
+    "dns.primary": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$",
+      "default": "1.1.1.1",
+      "description": "Primary DNS server IP address"
+    },
+    "dns.fallback": {
+      "type": "string",
+      "default": "8.8.8.8 8.8.4.4",
+      "description": "Fallback DNS servers (space-separated IP addresses)"
+    },
+    "ssh.public_key": {
+      "type": "string",
+      "description": "SSH public key for container access"
+    },
+    "networks.dmz": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}/\\d{1,2}$",
+      "default": "10.0.10.0/24",
+      "description": "DMZ network CIDR (legacy - use network.dmz.subnet instead)"
+    },
+    "networks.app": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}/\\d{1,2}$",
+      "default": "10.0.20.0/24",
+      "description": "Application network CIDR (legacy - use network.app.subnet instead)"
+    },
+    "networks.secure": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}/\\d{1,2}$",
+      "default": "10.0.30.0/24",
+      "description": "Secure network CIDR (legacy - use network.secure.subnet instead)"
+    },
+    "networks.home": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}/\\d{1,2}$",
+      "default": "192.168.0.0/24",
+      "description": "Home network CIDR (legacy - use network.internal.subnet instead)"
+    },
+    "routing.internal_gateway": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$",
+      "default": "192.168.0.1",
+      "description": "Internal network gateway IP address (legacy)"
+    },
+    "management_server.ip": {
+      "type": "string",
+      "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$",
+      "default": "192.168.0.103",
+      "description": "Management server IP address (legacy)"
+    }
+  },
+  "additionalProperties": true
+}

@@ -47,11 +47,11 @@ describe('System Init Service', () => {
 	});
 
 	describe('initializeSystem', () => {
-		test('creates all default configuration', async () => {
-			const result = await initializeSystem(db);
+		test('creates all default configuration', () => {
+			const config = initializeSystem(db);
 
-			expect(result.config).toBeDefined();
-			expect(result.derived).toBeDefined();
+			expect(config).toBeDefined();
+			expect(typeof config).toBe('object');
 
 			// Verify base values were created
 			const proxmoxUrl = db
@@ -65,10 +65,10 @@ describe('System Init Service', () => {
 			);
 		});
 
-		test('auto-derives gateway IPs from subnets', async () => {
-			await initializeSystem(db);
+		test('computes gateway IPs from subnets', () => {
+			initializeSystem(db);
 
-			// Check DMZ gateway was derived
+			// Check DMZ gateway was computed
 			const dmzGateway = db
 				.select()
 				.from(systemConfig)
@@ -77,7 +77,7 @@ describe('System Init Service', () => {
 
 			expect(dmzGateway?.value).toBe('10.0.10.1');
 
-			// Check app gateway was derived
+			// Check app gateway was computed
 			const appGateway = db
 				.select()
 				.from(systemConfig)
@@ -87,8 +87,8 @@ describe('System Init Service', () => {
 			expect(appGateway?.value).toBe('10.0.20.1');
 		});
 
-		test('applies overrides instead of defaults', async () => {
-			const result = await initializeSystem(db, {
+		test('applies overrides instead of defaults', () => {
+			initializeSystem(db, {
 				primary_domain: 'custom.com',
 				'network.dmz.subnet': '192.168.10.0/24',
 			});
@@ -102,7 +102,7 @@ describe('System Init Service', () => {
 
 			expect(domain?.value).toBe('custom.com');
 
-			// Verify derived gateway uses custom subnet
+			// Verify computed gateway uses custom subnet
 			const dmzGateway = db
 				.select()
 				.from(systemConfig)
@@ -112,12 +112,12 @@ describe('System Init Service', () => {
 			expect(dmzGateway?.value).toBe('192.168.10.1');
 		});
 
-		test('includes SSH key if auto-detected', async () => {
-			const result = await initializeSystem(db);
+		test('includes SSH key if auto-detected', () => {
+			const config = initializeSystem(db);
 
 			const detectedKey = autoDetectSSHKey();
 			if (detectedKey) {
-				expect(result.config['ssh.public_key']).toBe(detectedKey);
+				expect(config['ssh.public_key']).toBe(detectedKey);
 
 				const sshKey = db
 					.select()
@@ -136,8 +136,8 @@ describe('System Init Service', () => {
 			expect(initialized).toBe(false);
 		});
 
-		test('returns true after initialization', async () => {
-			await initializeSystem(db);
+		test('returns true after initialization', () => {
+			initializeSystem(db);
 
 			const initialized = isSystemInitialized(db);
 			expect(initialized).toBe(true);

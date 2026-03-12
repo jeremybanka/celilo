@@ -32,7 +32,7 @@ describe('Zero-Configuration Plugins', () => {
       { key: 'network.dmz.gateway', value: '10.0.10.1' },
       { key: 'network.dmz.vlan', value: '10' },
       { key: 'network.dmz.subnet', value: '10.0.10.0/24' },
-      { key: 'network.dmz.bridge', value: 'vmbr0' },
+      { key: 'network.bridge', value: 'vmbr0' },
       { key: 'network.app.gateway', value: '10.0.20.1' },
       { key: 'network.app.vlan', value: '20' },
       { key: 'network.app.subnet', value: '10.0.20.0/24' },

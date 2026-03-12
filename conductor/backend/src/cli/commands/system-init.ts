@@ -63,21 +63,21 @@ export async function handleSystemInit(
 /**
  * Initialize system with default values (non-interactive)
  */
-async function initWithDefaults(): Promise<CommandResult> {
+function initWithDefaults(): CommandResult {
 	const db = getDb();
 
 	console.log('Initializing Conductor with default configuration...\n');
 
 	// Apply defaults without any prompts
-	const result = await initializeSystem(db);
+	const config = initializeSystem(db);
 
-	const sshKeyDetected = result.config['ssh.public_key'] !== undefined;
+	const sshKeyDetected = config['ssh.public_key'] !== undefined;
 
 	console.log('✓ Proxmox configuration (defaults)');
 	console.log('✓ Network zones (dmz, app, secure, internal)');
-	const uniqueDerivedKeys = [...new Set(result.derived)];
-	console.log(`  - ${uniqueDerivedKeys.length} network settings auto-derived`);
+	console.log('  - Gateway IPs auto-computed from subnets');
 	console.log('✓ System settings');
+	console.log(`  - Admin email: ${config['admin.email']}`);
 
 	if (sshKeyDetected) {
 		console.log('✓ SSH key (auto-detected)');
@@ -90,7 +90,9 @@ async function initWithDefaults(): Promise<CommandResult> {
 	console.log('  - conductor system secret set proxmox.root_password <password>');
 	console.log('  - conductor system config set proxmox.api_url <your-proxmox-url>');
 	if (!sshKeyDetected) {
-		console.log('  - conductor system config set ssh.public_key "$(cat ~/.ssh/id_ed25519.pub)"');
+		console.log(
+			'  - conductor system config set ssh.public_key "$(cat ~/.ssh/id_ed25519.pub)"',
+		);
 	}
 
 	console.log('\nSystem initialization complete!');
@@ -106,7 +108,7 @@ async function initWithDefaults(): Promise<CommandResult> {
  */
 async function initInteractive(): Promise<CommandResult> {
 	const db = getDb();
-	const defaults = await getDefaultConfiguration();
+	const defaults = getDefaultConfiguration();
 
 	console.log('╔══════════════════════════════════════════════════════╗');
 	console.log('║  Welcome to Conductor! Let\'s configure your system.  ║');
@@ -147,14 +149,14 @@ async function initInteractive(): Promise<CommandResult> {
 	console.log('\n\nNetwork Configuration');
 	console.log('────────────────────');
 	console.log('Configure network zones for your infrastructure.');
-	console.log('Each zone will auto-derive gateway settings from the subnet.\n');
+	console.log('Gateway IPs will be auto-computed from subnets.\n');
 
 	overrides['network.dmz.subnet'] = await input({
 		message: 'DMZ network (public services):',
 		default: defaults['network.dmz.subnet'],
 	});
 	console.log(
-		`  Will configure: subnet, gateway (.1), VLAN ${defaults['network.dmz.vlan']}, bridge ${defaults['network.dmz.bridge']}`,
+		`  Will configure: subnet, gateway (.1), VLAN ${defaults['network.dmz.vlan']}`,
 	);
 
 	overrides['network.app.subnet'] = await input({
@@ -162,7 +164,7 @@ async function initInteractive(): Promise<CommandResult> {
 		default: defaults['network.app.subnet'],
 	});
 	console.log(
-		`  Will configure: subnet, gateway (.1), VLAN ${defaults['network.app.vlan']}, bridge ${defaults['network.app.bridge']}`,
+		`  Will configure: subnet, gateway (.1), VLAN ${defaults['network.app.vlan']}`,
 	);
 
 	overrides['network.secure.subnet'] = await input({
@@ -170,7 +172,7 @@ async function initInteractive(): Promise<CommandResult> {
 		default: defaults['network.secure.subnet'],
 	});
 	console.log(
-		`  Will configure: subnet, gateway (.1), VLAN ${defaults['network.secure.vlan']}, bridge ${defaults['network.secure.bridge']}`,
+		`  Will configure: subnet, gateway (.1), VLAN ${defaults['network.secure.vlan']}`,
 	);
 
 	overrides['network.internal.subnet'] = await input({
@@ -178,7 +180,7 @@ async function initInteractive(): Promise<CommandResult> {
 		default: defaults['network.internal.subnet'],
 	});
 	console.log(
-		`  Will configure: subnet, gateway (.1), VLAN ${defaults['network.internal.vlan']}, bridge ${defaults['network.internal.bridge']}`,
+		`  Will configure: subnet, gateway (.1), VLAN ${defaults['network.internal.vlan']}`,
 	);
 
 	// System Settings
@@ -230,15 +232,16 @@ async function initInteractive(): Promise<CommandResult> {
 
 	// Apply configuration
 	console.log('\n\nApplying configuration...');
-	const result = await initializeSystem(db, overrides);
+	const config = initializeSystem(db, overrides);
 
 	// Summary
 	console.log('\n\nConfiguration Summary');
 	console.log('────────────────────');
 	console.log('✓ Proxmox configured (API, node, template)');
 	console.log('✓ Network zones configured (dmz, app, secure, internal)');
-	console.log(`  - ${result.derived.length} network settings auto-derived`);
+	console.log('  - Gateway IPs auto-computed from subnets');
 	console.log('✓ System settings configured (domain, email, DNS)');
+	console.log(`  - Admin email: ${config['admin.email']}`);
 	console.log('✓ SSH key configured');
 
 	console.log('\nSystem initialization complete! 🎉\n');

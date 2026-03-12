@@ -1,19 +1,11 @@
 /**
  * System Config Schema Types
  *
- * TypeScript types for the YAML-based system configuration schema
+ * TypeScript types for the JSON Schema-based system configuration
  */
 
 /**
- * Derivation function definition
- */
-export interface DerivationDefinition {
-	source: string;
-	function: string;
-}
-
-/**
- * System config property schema
+ * System config property schema (JSON Schema compatible)
  */
 export interface SystemConfigProperty {
 	type: 'string' | 'integer' | 'boolean' | 'array' | 'object';
@@ -21,11 +13,8 @@ export interface SystemConfigProperty {
 	minimum?: number;
 	maximum?: number;
 	default?: string | number | boolean;
-	description: string;
+	description?: string;
 	format?: 'email';
-	base_value?: boolean;
-	derives?: string[];
-	derived_from?: DerivationDefinition;
 }
 
 /**
