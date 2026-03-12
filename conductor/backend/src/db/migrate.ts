@@ -1,5 +1,5 @@
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
-import { closeDb, createDbClient } from './client';
+import { closeDb, createDbClient, findMigrationsFolder } from './client';
 
 /**
  * Run database migrations
@@ -10,7 +10,8 @@ export async function runMigrations(dbPath?: string) {
   const db = createDbClient(dbPath ? { path: dbPath } : undefined);
 
   try {
-    await migrate(db, { migrationsFolder: './drizzle' });
+    const migrationsFolder = findMigrationsFolder();
+    await migrate(db, { migrationsFolder });
     console.log('Migrations completed successfully');
   } catch (error) {
     console.error('Migration failed:', error);

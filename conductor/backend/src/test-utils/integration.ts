@@ -1,4 +1,3 @@
-import { execSync } from 'node:child_process';
 import { existsSync, rmSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -60,10 +59,7 @@ export async function setupIntegrationTest(): Promise<IntegrationTestContext> {
 	// CLI with isolated environment
 	const cli = `CONDUCTOR_DB_PATH="${dbPath}" CONDUCTOR_DATA_DIR="${dataDir}" bun run src/cli/index.ts`;
 
-	// Run migrations (disconnect stdin to prevent hanging on prompts)
-	execSync(`CONDUCTOR_DB_PATH="${dbPath}" bun run src/db/migrate.ts`, {
-		stdio: ['ignore', 'pipe', 'pipe'],
-	});
+	// Note: Migrations are auto-run by createDbClient() in setupTestDatabaseFile()
 
 	// Unified cleanup function
 	const cleanup = async () => {

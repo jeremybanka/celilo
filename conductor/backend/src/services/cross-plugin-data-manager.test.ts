@@ -15,71 +15,7 @@ describe('CrossPluginDataManager', () => {
     testDbPath = `./test-cross-plugin-${Date.now()}-${Math.random()}.db`;
     db = createDbClient({ path: testDbPath });
 
-    // Create tables
-    db.$client.run(`
-      CREATE TABLE plugins (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        version TEXT NOT NULL,
-        description TEXT,
-        state TEXT NOT NULL DEFAULT 'IMPORTED',
-        manifest_data TEXT NOT NULL,
-        source_path TEXT NOT NULL,
-        imported_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        error_message TEXT
-      )
-    `);
-
-    db.$client.run(`
-      CREATE TABLE plugin_configs (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
-        key TEXT NOT NULL,
-        value TEXT NOT NULL,
-        value_json TEXT,
-        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
-      )
-    `);
-
-    db.$client.run(`
-      CREATE TABLE secrets (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
-        name TEXT NOT NULL,
-        encrypted_value TEXT NOT NULL,
-        iv TEXT NOT NULL,
-        auth_tag TEXT NOT NULL,
-        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
-      )
-    `);
-
-    db.$client.run(`
-      CREATE TABLE capabilities (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
-        capability_name TEXT NOT NULL,
-        version TEXT NOT NULL,
-        data TEXT NOT NULL,
-        registered_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
-      )
-    `);
-
-    db.$client.run(`
-      CREATE TABLE system_config (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        key TEXT NOT NULL UNIQUE,
-        value TEXT NOT NULL,
-        description TEXT,
-        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        updated_at INTEGER NOT NULL DEFAULT (unixepoch())
-      )
-    `);
+    // Tables are automatically created by auto-migration in createDbClient()
 
     // Insert test plugin
     const testPlugin: NewPlugin = {

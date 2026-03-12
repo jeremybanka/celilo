@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { drizzle, type BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
+import { findMigrationsFolder } from '../db/client';
 
 /**
  * Create isolated test database (in-memory)
@@ -30,7 +31,8 @@ import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
 export async function setupTestDatabase(): Promise<BunSQLiteDatabase> {
 	const sqlite = new Database(':memory:');
 	const db = drizzle(sqlite);
-	await migrate(db, { migrationsFolder: './drizzle' });
+	const migrationsFolder = findMigrationsFolder();
+	await migrate(db, { migrationsFolder });
 	return db;
 }
 
@@ -58,7 +60,8 @@ export async function setupTestDatabaseFile(): Promise<{
 	const dbPath = join(tempDir, 'test.db');
 	const sqlite = new Database(dbPath);
 	const db = drizzle(sqlite);
-	await migrate(db, { migrationsFolder: './drizzle' });
+	const migrationsFolder = findMigrationsFolder();
+	await migrate(db, { migrationsFolder });
 
 	const cleanup = async () => {
 		sqlite.close();

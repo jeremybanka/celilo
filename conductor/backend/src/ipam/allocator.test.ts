@@ -29,64 +29,7 @@ describe('IPAM Allocator', () => {
     testDbPath = `./test-ipam-${Date.now()}-${Math.random()}.db`;
     db = createDbClient({ path: testDbPath });
 
-    // Create tables
-    db.$client.run(`
-      CREATE TABLE plugins (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        version TEXT NOT NULL,
-        description TEXT,
-        state TEXT NOT NULL DEFAULT 'IMPORTED',
-        manifest_data TEXT NOT NULL,
-        source_path TEXT NOT NULL,
-        imported_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        error_message TEXT
-      )
-    `);
-
-    db.$client.run(`
-      CREATE TABLE system_config (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        key TEXT NOT NULL UNIQUE,
-        value TEXT NOT NULL,
-        description TEXT,
-        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        updated_at INTEGER NOT NULL DEFAULT (unixepoch())
-      )
-    `);
-
-    db.$client.run(`
-      CREATE TABLE ip_allocations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
-        vmid INTEGER NOT NULL UNIQUE,
-        container_ip TEXT NOT NULL UNIQUE,
-        zone TEXT NOT NULL,
-        allocated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
-      )
-    `);
-
-    db.$client.run(`
-      CREATE TABLE ip_reservations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        ip_start TEXT NOT NULL,
-        ip_end TEXT,
-        zone TEXT NOT NULL,
-        reason TEXT NOT NULL,
-        reserved_at INTEGER NOT NULL DEFAULT (unixepoch())
-      )
-    `);
-
-    db.$client.run(`
-      CREATE TABLE vmid_reservations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        vmid INTEGER NOT NULL UNIQUE,
-        reason TEXT NOT NULL,
-        reserved_at INTEGER NOT NULL DEFAULT (unixepoch())
-      )
-    `);
+    // Tables are automatically created by auto-migration in createDbClient()
 
     // Insert test plugin
     const testPlugin: NewPlugin = {

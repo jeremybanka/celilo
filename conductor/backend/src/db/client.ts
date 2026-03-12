@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Database } from 'bun:sqlite';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
@@ -17,14 +18,17 @@ interface DatabaseConfig {
 /**
  * Find migrations folder relative to current working directory
  */
-function findMigrationsFolder(): string {
+export function findMigrationsFolder(): string {
+  // Get directory of current file (works in both Bun and Node/vitest)
+  const currentDir = dirname(fileURLToPath(import.meta.url));
+
   // Try common locations
   const candidates = [
     './drizzle',                    // Running from backend directory
     './backend/drizzle',           // Running from conductor directory
     join(process.cwd(), 'drizzle'), // Absolute from backend
     join(process.cwd(), 'backend', 'drizzle'), // Absolute from conductor
-    join(import.meta.dir, '../../drizzle'), // Relative to this file
+    join(currentDir, '../../drizzle'), // Relative to this file
   ];
 
   for (const candidate of candidates) {
