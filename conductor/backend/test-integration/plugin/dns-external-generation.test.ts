@@ -1,16 +1,60 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Database } from 'bun:sqlite';
 import {
 	setupIntegrationTest,
 	type IntegrationTestContext,
 } from '../../src/test-utils/integration';
 import { runCli } from '../../src/test-utils/cli';
+import { getOrCreateMasterKey } from '../../src/secrets/master-key';
+import { encryptSecret } from '../../src/secrets/encryption';
 
 describe('DNS External Plugin - Full Generation Workflow', () => {
 	let ctx: IntegrationTestContext;
 	const pluginPath = './test-fixtures/plugins/dns-external';
 	const pluginId = 'dns-external';
+
+	/**
+	 * Helper to set capability secret directly in database
+	 * (In Phase 0, no CLI command exists for this)
+	 */
+	async function setCapabilitySecret(
+		capabilityName: string,
+		secretName: string,
+		secretValue: string,
+	) {
+		const masterKey = await getOrCreateMasterKey();
+		const encrypted = encryptSecret(secretValue, masterKey);
+
+		// Open database connection
+		const db = new Database(ctx.dbPath);
+
+		// Get capability ID
+		const capability = db.prepare(
+			`SELECT id FROM capabilities WHERE plugin_id = ? AND capability_name = ?`,
+		).get(pluginId, capabilityName) as { id: number } | undefined;
+
+		if (!capability) {
+			db.close();
+			throw new Error(`Capability ${capabilityName} not found for plugin ${pluginId}`);
+		}
+
+		// Update secret with encrypted value
+		db.prepare(
+			`UPDATE capability_secrets
+			 SET encrypted_value = ?, iv = ?, auth_tag = ?, updated_at = unixepoch()
+			 WHERE capability_id = ? AND name = ?`,
+		).run(
+			encrypted.encryptedValue,
+			encrypted.iv,
+			encrypted.authTag,
+			capability.id,
+			secretName,
+		);
+
+		db.close();
+	}
 
 	beforeEach(async () => {
 		ctx = await setupIntegrationTest();
@@ -24,8 +68,12 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 		);
 		runCli(ctx.cli, 'system config set primary_domain example.com');
 
-		// Import plugin (use --auto-generate-secrets to avoid interactive prompts for capability secrets)
-		runCli(ctx.cli, `plugin import ${pluginPath} --auto-generate-secrets`);
+		// Import plugin (capability secret metadata will be registered, values set below)
+		runCli(ctx.cli, `plugin import ${pluginPath}`);
+
+		// Set capability secret (dns_external.tsig)
+		// In production, this would be prompted during `plugin generate`
+		await setCapabilitySecret('dns_external', 'tsig', 'dGVzdC10c2lnLWtleS1mb3ItZG5zLWV4dGVybmFsCg==');
 
 		// Configure plugin
 		runCli(ctx.cli, `plugin config set ${pluginId} hostname dns-ext`);
@@ -316,10 +364,13 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 	});
 
 	describe('validation', () => {
-		test('fails if required config missing', () => {
+		test('fails if required config missing', async () => {
 			// Remove plugin and reimport without full config
 			runCli(ctx.cli, `plugin remove ${pluginId}`);
-			runCli(ctx.cli, `plugin import ${pluginPath} --auto-generate-secrets`);
+			runCli(ctx.cli, `plugin import ${pluginPath}`);
+
+			// Set capability secret
+			await setCapabilitySecret('dns_external', 'tsig', 'dGVzdC10c2lnLWtleS1mb3ItZG5zLWV4dGVybmFsCg==');
 
 			// Only set minimal config (missing vps_ip)
 			runCli(ctx.cli, `plugin config set ${pluginId} hostname dns-ext`);
@@ -328,6 +379,21 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 			expect(() => {
 				runCli(ctx.cli, `plugin generate ${pluginId}`);
 			}).toThrow();
-		});
+		}, 10000); // Increase timeout for import operations
+
+		test('fails if capability secret missing', () => {
+			// Remove plugin and reimport
+			runCli(ctx.cli, `plugin remove ${pluginId}`);
+			runCli(ctx.cli, `plugin import ${pluginPath}`);
+
+			// Configure plugin fully but don't set capability secret
+			runCli(ctx.cli, `plugin config set ${pluginId} hostname dns-ext`);
+			runCli(ctx.cli, `plugin config set ${pluginId} vps_ip 192.0.2.20`);
+
+			// Generation should fail with missing capability secret error
+			expect(() => {
+				runCli(ctx.cli, `plugin generate ${pluginId}`);
+			}).toThrow(/Missing required capability secrets/);
+		}, 10000); // Increase timeout for import operations
 	});
 });

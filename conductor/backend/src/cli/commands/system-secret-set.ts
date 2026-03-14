@@ -3,11 +3,7 @@
  * Sets encrypted system-level secrets
  */
 
-import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
-import { systemSecrets } from '../../db/schema';
-import { encryptSecret } from '../../secrets/encryption';
-import { getOrCreateMasterKey } from '../../secrets/master-key';
 import { getArg, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
 
@@ -59,69 +55,22 @@ export async function handleSystemSecretSet(args: string[]): Promise<CommandResu
     };
   }
 
-  // Get or create master key
-  let masterKey: Buffer;
+  // Store system secret using utility function
+  const { storeSystemSecret } = await import('../../secrets/storage');
+
   try {
-    masterKey = await getOrCreateMasterKey();
-  } catch (err) {
-    return {
-      success: false,
-      error: 'Failed to access master key',
-      details: err,
-    };
-  }
-
-  // Encrypt secret
-  let encrypted: { encryptedValue: string; iv: string; authTag: string };
-  try {
-    encrypted = encryptSecret(value, masterKey);
-  } catch (err) {
-    return {
-      success: false,
-      error: 'Failed to encrypt secret',
-      details: err,
-    };
-  }
-
-  const db = getDb();
-
-  // Check if secret already exists
-  const existingSecret = db
-    .select()
-    .from(systemSecrets)
-    .where(eq(systemSecrets.key, key))
-    .get();
-
-  if (existingSecret) {
-    // Update existing secret
-    db.update(systemSecrets)
-      .set({
-        encryptedValue: encrypted.encryptedValue,
-        iv: encrypted.iv,
-        authTag: encrypted.authTag,
-        updatedAt: new Date(),
-      })
-      .where(eq(systemSecrets.id, existingSecret.id))
-      .run();
+    const db = getDb();
+    await storeSystemSecret(key, value, db);
 
     return {
       success: true,
-      message: `Updated system secret: ${key}`,
+      message: `Set system secret: ${key}`,
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error: 'Failed to store system secret',
+      details: err,
     };
   }
-
-  // Insert new secret
-  db.insert(systemSecrets)
-    .values({
-      key,
-      encryptedValue: encrypted.encryptedValue,
-      iv: encrypted.iv,
-      authTag: encrypted.authTag,
-    })
-    .run();
-
-  return {
-    success: true,
-    message: `Set system secret: ${key}`,
-  };
 }

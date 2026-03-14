@@ -61,16 +61,14 @@ export async function registerPluginCapabilities(
         )
         .get(pluginId, capability.name, capability.version, JSON.stringify(capabilityData)) as { id: number };
 
-      // Register capability secrets if defined
+      // Register capability secret metadata (values will be prompted during generation)
       if (capability.secrets && capability.secrets.length > 0) {
         for (const secret of capability.secrets) {
-          const secretValue = await promptForSecretValue(
-            secret.name,
-            secret.description || '',
-            flags['auto-generate-secrets'] === true,
-          );
-
-          await storeCapabilitySecret(capabilityRecord.id, secret.name, secretValue, masterKey, db);
+          // Store secret metadata only (no value yet)
+          db.prepare(
+            `INSERT INTO capability_secrets (capability_id, name, description, created_at, updated_at)
+             VALUES (?, ?, ?, unixepoch(), unixepoch())`,
+          ).run(capabilityRecord.id, secret.name, secret.description || null);
         }
       }
     }

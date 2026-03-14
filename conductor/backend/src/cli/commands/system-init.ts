@@ -5,7 +5,6 @@
  * or applies defaults for non-interactive use.
  */
 
-import { input, password, confirm } from '@inquirer/prompts';
 import type { CommandResult } from '../types';
 import { getDb } from '../../db/client';
 import {
@@ -14,6 +13,22 @@ import {
 	initializeSystem,
 	isSystemInitialized,
 } from '../../services/system-init';
+import {
+	conductorIntro,
+	conductorOutro,
+	promptText,
+	promptPassword,
+	promptConfirm,
+} from '../prompts';
+import {
+	validateProxmoxUrl,
+	validateSubnet,
+	validateDomain,
+	validateEmail,
+	validateIpAddress,
+	validateRequired,
+	validateRequiredNoDefault,
+} from '../validators';
 
 /**
  * Handle system init command
@@ -32,10 +47,10 @@ export async function handleSystemInit(
 	if (isSystemInitialized(db)) {
 		const shouldProceed = acceptDefaults
 			? false // Don't overwrite in automated mode
-			: await confirm({
+			: await promptConfirm({
 					message:
 						'System appears to be already initialized. Reinitialize and overwrite existing configuration?',
-					default: false,
+					initialValue: false,
 				});
 
 		if (!shouldProceed) {
@@ -110,142 +125,139 @@ async function initInteractive(): Promise<CommandResult> {
 	const db = getDb();
 	const defaults = getDefaultConfiguration();
 
-	console.log('╔══════════════════════════════════════════════════════╗');
-	console.log('║  Welcome to Conductor! Let\'s configure your system.  ║');
-	console.log('╚══════════════════════════════════════════════════════╝\n');
+	await conductorIntro('🎛️  Welcome to Conductor System Setup');
 
 	const overrides: Record<string, string | number> = {};
 
 	// Proxmox Configuration
-	console.log('Proxmox Configuration');
-	console.log('─────────────────────');
-
-	overrides['proxmox.api_url'] = await input({
-		message: 'Proxmox API URL:',
-		default: defaults['proxmox.api_url'],
+	overrides['proxmox.api_url'] = await promptText({
+		message: 'Proxmox API URL',
+		defaultValue: defaults['proxmox.api_url'],
+		placeholder: 'https://proxmox.example.com:8006',
+		validate: validateProxmoxUrl,
 	});
 
-	overrides['proxmox.default_target_node'] = await input({
-		message: 'Default target node:',
-		default: defaults['proxmox.default_target_node'],
+	overrides['proxmox.default_target_node'] = await promptText({
+		message: 'Default target node',
+		defaultValue: defaults['proxmox.default_target_node'],
+		placeholder: 'pve',
+		validate: validateRequired('Target node'),
 	});
 
-	overrides['proxmox.lxc_template'] = await input({
-		message: 'LXC template:',
-		default: defaults['proxmox.lxc_template'],
+	overrides['proxmox.lxc_template'] = await promptText({
+		message: 'LXC template',
+		defaultValue: defaults['proxmox.lxc_template'],
+		placeholder: 'local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst',
+		validate: validateRequired('LXC template'),
 	});
 
-	const proxmoxPassword = await password({
-		message: 'Proxmox root password:',
-		mask: '•',
+	const proxmoxPassword = await promptPassword({
+		message: 'Proxmox root password',
+		validate: validateRequiredNoDefault('Proxmox root password'),
 	});
 
 	if (proxmoxPassword) {
-		// Store as secret (not implemented here, would use secret storage)
-		console.log('  Password will be encrypted and stored securely');
+		// Store system secret with encryption
+		const { storeSystemSecret } = await import('../../secrets/storage');
+		try {
+			await storeSystemSecret('proxmox.root_password', proxmoxPassword, db);
+			console.log('  ✓ Password encrypted and stored securely');
+		} catch (error) {
+			console.error('  ✗ Failed to store password:', error);
+			throw new Error('Failed to encrypt and store Proxmox password');
+		}
 	}
 
 	// Network Configuration
-	console.log('\n\nNetwork Configuration');
-	console.log('────────────────────');
-	console.log('Configure network zones for your infrastructure.');
-	console.log('Gateway IPs will be auto-computed from subnets.\n');
-
-	overrides['network.dmz.subnet'] = await input({
-		message: 'DMZ network (public services):',
-		default: defaults['network.dmz.subnet'],
+	overrides['network.dmz.subnet'] = await promptText({
+		message: 'DMZ network (public services)',
+		defaultValue: defaults['network.dmz.subnet'],
+		placeholder: '10.0.10.0/24',
+		validate: validateSubnet,
 	});
-	console.log(
-		`  Will configure: subnet, gateway (.1), VLAN ${defaults['network.dmz.vlan']}`,
-	);
 
-	overrides['network.app.subnet'] = await input({
-		message: 'App network (internal apps):',
-		default: defaults['network.app.subnet'],
+	overrides['network.app.subnet'] = await promptText({
+		message: 'App network (internal apps)',
+		defaultValue: defaults['network.app.subnet'],
+		placeholder: '10.0.20.0/24',
+		validate: validateSubnet,
 	});
-	console.log(
-		`  Will configure: subnet, gateway (.1), VLAN ${defaults['network.app.vlan']}`,
-	);
 
-	overrides['network.secure.subnet'] = await input({
-		message: 'Secure network (databases, auth):',
-		default: defaults['network.secure.subnet'],
+	overrides['network.secure.subnet'] = await promptText({
+		message: 'Secure network (databases, auth)',
+		defaultValue: defaults['network.secure.subnet'],
+		placeholder: '10.0.30.0/24',
+		validate: validateSubnet,
 	});
-	console.log(
-		`  Will configure: subnet, gateway (.1), VLAN ${defaults['network.secure.vlan']}`,
-	);
 
-	overrides['network.internal.subnet'] = await input({
-		message: 'Internal network (home devices):',
-		default: defaults['network.internal.subnet'],
+	overrides['network.internal.subnet'] = await promptText({
+		message: 'Internal network (home devices)',
+		defaultValue: defaults['network.internal.subnet'],
+		placeholder: '192.168.1.0/24',
+		validate: validateSubnet,
 	});
-	console.log(
-		`  Will configure: subnet, gateway (.1), VLAN ${defaults['network.internal.vlan']}`,
-	);
 
 	// System Settings
-	console.log('\n\nSystem Settings');
-	console.log('───────────────');
-
-	overrides.primary_domain = await input({
-		message: 'Primary domain:',
-		default: defaults.primary_domain,
-	});
-	console.log('  Used for FQDN construction (e.g., service.homelab.local)');
-
-	overrides['admin.email'] = await input({
-		message: 'Admin email:',
-		default: defaults['admin.email'],
+	overrides.primary_domain = await promptText({
+		message: 'Primary domain',
+		defaultValue: defaults.primary_domain,
+		placeholder: 'homelab.local',
+		validate: validateDomain,
 	});
 
-	overrides['dns.primary'] = await input({
-		message: 'Primary DNS server:',
-		default: defaults['dns.primary'],
+	overrides['admin.email'] = await promptText({
+		message: 'Admin email',
+		defaultValue: defaults['admin.email'],
+		placeholder: 'admin@example.com',
+		validate: validateEmail,
 	});
 
-	overrides['dns.fallback'] = await input({
-		message: 'Fallback DNS servers:',
-		default: defaults['dns.fallback'],
+	overrides['dns.primary'] = await promptText({
+		message: 'Primary DNS server',
+		defaultValue: defaults['dns.primary'],
+		placeholder: '1.1.1.1',
+		validate: validateIpAddress,
+	});
+
+	overrides['dns.fallback'] = await promptText({
+		message: 'Fallback DNS servers',
+		defaultValue: defaults['dns.fallback'],
+		placeholder: '1.0.0.1,8.8.8.8',
+		validate: validateRequired('Fallback DNS servers'),
 	});
 
 	// SSH Key
 	const detectedKey = autoDetectSSHKey();
 	if (detectedKey) {
-		console.log('\n✓ Auto-detected SSH key from ~/.ssh/');
-		const useDetected = await confirm({
-			message: 'Use detected SSH key?',
-			default: true,
+		const useDetected = await promptConfirm({
+			message: '✓ Auto-detected SSH key from ~/.ssh/ - Use it?',
+			initialValue: true,
 		});
 
 		if (useDetected) {
 			overrides['ssh.public_key'] = detectedKey;
 		} else {
-			overrides['ssh.public_key'] = await input({
-				message: 'SSH public key:',
+			overrides['ssh.public_key'] = await promptText({
+				message: 'SSH public key',
+				placeholder: 'ssh-ed25519 AAAA...',
+				validate: validateRequired('SSH public key'),
 			});
 		}
 	} else {
-		overrides['ssh.public_key'] = await input({
-			message: 'SSH public key (paste your ~/.ssh/id_*.pub content):',
+		overrides['ssh.public_key'] = await promptText({
+			message: 'SSH public key',
+			placeholder: 'ssh-ed25519 AAAA...',
+			validate: validateRequired('SSH public key'),
 		});
 	}
 
 	// Apply configuration
-	console.log('\n\nApplying configuration...');
 	const config = initializeSystem(db, overrides);
 
-	// Summary
-	console.log('\n\nConfiguration Summary');
-	console.log('────────────────────');
-	console.log('✓ Proxmox configured (API, node, template)');
-	console.log('✓ Network zones configured (dmz, app, secure, internal)');
-	console.log('  - Gateway IPs auto-computed from subnets');
-	console.log('✓ System settings configured (domain, email, DNS)');
-	console.log(`  - Admin email: ${config['admin.email']}`);
-	console.log('✓ SSH key configured');
+	// Show completion
+	await conductorOutro('✅ System initialization complete!');
 
-	console.log('\nSystem initialization complete! 🎉\n');
-	console.log('Next steps:');
+	console.log('\nNext steps:');
 	console.log('  1. Import a plugin:  conductor plugin import <path>');
 	console.log('  2. Configure plugin:  conductor plugin config set <plugin-id> <key> <value>');
 	console.log('  3. Generate infra:    conductor plugin generate <plugin-id>');

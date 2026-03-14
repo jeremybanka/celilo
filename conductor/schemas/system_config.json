@@ -127,8 +127,8 @@
     },
     "dns.fallback": {
       "type": "string",
-      "default": "8.8.8.8 8.8.4.4",
-      "description": "Fallback DNS servers (space-separated IP addresses)"
+      "default": "1.0.0.1,8.8.8.8",
+      "description": "Fallback DNS servers (comma-separated IP addresses)"
     },
     "ssh.public_key": {
       "type": "string",

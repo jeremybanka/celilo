@@ -7,17 +7,12 @@
  * Example: Caddy with RFC2136 DNS provider
  */
 
-import { exec } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client';
 import { pluginBuilds, plugins } from '../db/schema';
 import type { BuildStatus, PluginManifest } from '../manifest/schema';
-import { shellEscape } from '../utils/shell';
-
-const execAsync = promisify(exec);
 
 /**
  * Build result
@@ -63,59 +58,72 @@ function detectNixEnvironment(pluginPath: string): boolean {
  * @returns True if nix command can be executed
  */
 async function isNixAvailable(): Promise<boolean> {
-  try {
-    await execAsync('nix --version');
-    return true;
-  } catch {
-    return false;
-  }
+  const { spawn } = await import('node:child_process');
+
+  return new Promise((resolve) => {
+    const child = spawn('nix', ['--version'], {
+      stdio: 'ignore',
+    });
+
+    child.on('close', (code) => {
+      resolve(code === 0);
+    });
+
+    child.on('error', () => {
+      resolve(false);
+    });
+  });
 }
 
 /**
- * Execute build playbook
- * Execution function - runs ansible-playbook command
+ * Execute build playbook with streaming progress
+ * Execution function - runs ansible-playbook with fuel-gauge progress indicator
  *
  * @param pluginPath - Path to plugin directory
  * @param playbookPath - Path to build playbook (relative to plugin)
  * @param useNix - Whether to run inside Nix environment
- * @returns Build output
+ * @returns Build result with output
  */
 async function executeBuildPlaybook(
   pluginPath: string,
   playbookPath: string,
   useNix: boolean,
-): Promise<{ stdout: string; stderr: string }> {
+): Promise<{ success: boolean; output: string; error?: string }> {
   const fullPlaybookPath = `${pluginPath}/${playbookPath}`;
 
   if (!existsSync(fullPlaybookPath)) {
     throw new Error(`Build playbook not found: ${playbookPath}`);
   }
 
-  // Build command (use shellEscape to handle paths with spaces/special chars)
+  // Import streaming executor
+  const { executeBuildWithProgress } = await import('./build-stream');
+
+  // Build command and args
   let command: string;
+  let args: string[];
+
   if (useNix) {
     // Run inside Nix development shell
-    command = `cd ${shellEscape(pluginPath)} && nix develop --command ansible-playbook ${shellEscape(playbookPath)}`;
+    command = 'nix';
+    args = ['develop', '--command', 'ansible-playbook', playbookPath];
   } else {
     // Run with system Ansible
-    command = `cd ${shellEscape(pluginPath)} && ansible-playbook ${shellEscape(playbookPath)}`;
+    command = 'ansible-playbook';
+    args = [playbookPath];
   }
 
-  try {
-    const result = await execAsync(command, {
-      maxBuffer: 10 * 1024 * 1024, // 10MB buffer for build output
-    });
-    return result;
-  } catch (error) {
-    // execAsync throws on non-zero exit code
-    if (error && typeof error === 'object' && 'stdout' in error && 'stderr' in error) {
-      return {
-        stdout: (error as { stdout: string }).stdout,
-        stderr: (error as { stderr: string }).stderr,
-      };
-    }
-    throw error;
-  }
+  // Execute with streaming progress
+  const result = await executeBuildWithProgress({
+    command,
+    args,
+    cwd: pluginPath,
+  });
+
+  return {
+    success: result.success,
+    output: result.output,
+    error: result.error,
+  };
 }
 
 /**
@@ -234,7 +242,6 @@ export async function buildPluginFromSource(
   const useNix = nixDetected && nixAvailable;
   const environment: 'nix' | 'system' = useNix ? 'nix' : 'system';
 
-  console.log(`Building ${pluginId}...`);
   if (useNix) {
     console.log('ℹ Entering Nix environment (flake.nix detected)...');
   } else if (nixDetected && !nixAvailable) {
@@ -242,9 +249,32 @@ export async function buildPluginFromSource(
   }
 
   try {
-    // Execute build script
-    const { stdout, stderr } = await executeBuildPlaybook(pluginPath, script, useNix);
-    const buildLog = `${stdout}\n${stderr}`.trim();
+    // Execute build script with streaming progress
+    const buildResult = await executeBuildPlaybook(pluginPath, script, useNix);
+
+    // Check if build command failed
+    if (!buildResult.success) {
+      const errorMsg = buildResult.error || 'Build command failed';
+
+      // Record failed build
+      await recordBuildMetadata(
+        pluginId,
+        manifest.version,
+        [],
+        'failed',
+        buildResult.output,
+        environment,
+        db,
+      );
+
+      return {
+        success: false,
+        error: errorMsg,
+        buildLog: buildResult.output,
+      };
+    }
+
+    const buildLog = buildResult.output.trim();
 
     // Verify artifacts
     if (artifacts && artifacts.length > 0) {

@@ -88,9 +88,10 @@ export const capabilitySecrets = sqliteTable(
       .notNull()
       .references(() => capabilities.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
-    encryptedValue: text('encrypted_value').notNull(),
-    iv: text('iv').notNull(),
-    authTag: text('auth_tag').notNull(),
+    description: text('description'), // Added to store secret description
+    encryptedValue: text('encrypted_value'), // Nullable - allows metadata-only storage during import
+    iv: text('iv'), // Nullable - populated when secret value is set
+    authTag: text('auth_tag'), // Nullable - populated when secret value is set
     createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
     updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   },

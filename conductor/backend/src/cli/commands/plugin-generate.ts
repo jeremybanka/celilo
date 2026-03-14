@@ -6,12 +6,17 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
-import { plugins } from '../../db/schema';
+import { plugins, pluginConfigs } from '../../db/schema';
 import type { PluginManifest } from '../../manifest/schema';
 import { getPluginBuildStatus, verifyArtifactsExist } from '../../services/plugin-build';
 import { generateTemplates } from '../../templates/generator';
 import { getArg, getFlag, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
+import { promptForMissingConfig } from '../interactive-config';
+import {
+  validateCapabilitySecrets,
+  promptForMissingCapabilitySecrets,
+} from '../../capabilities/secret-validation';
 
 /**
  * Handle plugin generate command
@@ -102,13 +107,82 @@ export async function handlePluginGenerate(
   const outputPath = outputPathFlag || `${pluginPath}/generated`;
   const resolvedOutputPath = resolve(outputPath);
 
-  // Generate templates
-  const result = await generateTemplates({
+  // Check for missing capability secrets
+  const secretValidation = await validateCapabilitySecrets(pluginId, db.$client);
+
+  if (!secretValidation.success) {
+    // If missing secrets and in interactive mode, prompt user
+    if (process.stdin.isTTY && secretValidation.missingSecrets) {
+      const promptResult = await promptForMissingCapabilitySecrets(
+        pluginId,
+        secretValidation.missingSecrets,
+        db.$client,
+      );
+
+      if (!promptResult.success) {
+        return {
+          success: false,
+          error: promptResult.error || 'Failed to collect capability secrets',
+        };
+      }
+    } else {
+      // Non-interactive: error with helpful message
+      return {
+        success: false,
+        error: secretValidation.error || 'Missing capability secrets',
+      };
+    }
+  }
+
+  // Try to generate templates
+  let result = await generateTemplates({
     pluginId,
     pluginPath,
     outputPath: resolvedOutputPath,
     db,
   });
+
+  // If missing config, prompt for it and retry
+  if (!result.success && result.error?.includes('Missing required configuration')) {
+    // Get missing required variables
+    const requiredVars = manifest.variables?.declares?.filter((v) => v.required) || [];
+
+    if (requiredVars.length > 0) {
+      // Get current plugin configuration
+      const configs = db
+        .select()
+        .from(pluginConfigs)
+        .where(eq(pluginConfigs.pluginId, pluginId))
+        .all();
+
+      const configMap = new Map(
+        configs.map((c) => [c.key, c.value || c.valueJson]),
+      );
+
+      // Find missing variables
+      const missingVars = requiredVars.filter((v) => !configMap.has(v.name));
+
+      if (missingVars.length > 0) {
+        // Prompt for missing config
+        const collected = await promptForMissingConfig(pluginId, missingVars, db);
+
+        if (!collected) {
+          return {
+            success: false,
+            error: 'Failed to collect required configuration',
+          };
+        }
+
+        // Retry generation with new config
+        result = await generateTemplates({
+          pluginId,
+          pluginPath,
+          outputPath: resolvedOutputPath,
+          db,
+        });
+      }
+    }
+  }
 
   if (!result.success) {
     return {
