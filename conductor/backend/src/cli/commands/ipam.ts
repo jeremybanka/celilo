@@ -438,6 +438,119 @@ export async function handleIpamIpListReservations(
 }
 
 /**
+ * Handle IPAM show command - comprehensive summary
+ *
+ * Usage: conductor ipam show
+ *
+ * @param args - Command arguments
+ * @param flags - Command flags
+ * @returns Command result
+ */
+export async function handleIpamShow(
+	args: string[],
+	flags: Record<string, string | boolean>,
+): Promise<CommandResult> {
+	const db = getDb();
+
+	try {
+		const { ipAllocations } = await import('../../db/schema');
+		const allocations = await db.select().from(ipAllocations).all();
+		const ipReservations = await listReservations(db);
+		const vmidReservations = await listVMIDReservations(db);
+
+		const lines: string[] = ['IPAM Allocations Summary', ''];
+
+		// VMID section
+		lines.push('VMID Allocations:');
+		if (allocations.length === 0) {
+			lines.push('  (none)');
+		} else {
+			for (const allocation of allocations) {
+				lines.push(`  ${allocation.vmid}: ${allocation.pluginId} (allocated)`);
+			}
+		}
+		lines.push('');
+
+		lines.push('VMID Reservations:');
+		if (vmidReservations.length === 0) {
+			lines.push('  (none)');
+		} else {
+			for (const reservation of vmidReservations) {
+				lines.push(`  ${reservation.vmid}: ${reservation.reason}`);
+			}
+		}
+		lines.push('');
+
+		// IP section - group by zone
+		const zones = ['dmz', 'app', 'secure'];
+		for (const zone of zones) {
+			const zoneAllocations = allocations.filter((a) => a.zone === zone);
+			const zoneReservations = ipReservations.filter((r) => r.zone === zone);
+
+			if (zoneAllocations.length === 0 && zoneReservations.length === 0) {
+				continue; // Skip empty zones
+			}
+
+			const zoneName = zone.toUpperCase();
+			lines.push(`IP Allocations (${zoneName}):`);
+
+			if (zoneAllocations.length === 0) {
+				lines.push('  (none)');
+			} else {
+				for (const allocation of zoneAllocations) {
+					lines.push(`  ${allocation.containerIp}: ${allocation.pluginId} (allocated)`);
+				}
+			}
+			lines.push('');
+
+			lines.push(`IP Reservations (${zoneName}):`);
+			if (zoneReservations.length === 0) {
+				lines.push('  (none)');
+			} else {
+				for (const reservation of zoneReservations) {
+					const range = reservation.ipEnd
+						? `${reservation.ipStart}-${reservation.ipEnd}`
+						: reservation.ipStart;
+					lines.push(`  ${range}: ${reservation.reason}`);
+				}
+			}
+			lines.push('');
+		}
+
+		// Summary
+		lines.push('Summary:');
+		lines.push(`  VMIDs: ${allocations.length} allocated, ${vmidReservations.length} reserved`);
+
+		const totalIpAllocations = allocations.length;
+		const totalIpReservations = ipReservations.reduce((sum, r) => {
+			if (r.ipEnd) {
+				// Calculate range size
+				const startOctet = Number.parseInt(r.ipStart.split('.')[3], 10);
+				const endOctet = Number.parseInt(r.ipEnd.split('.')[3], 10);
+				return sum + (endOctet - startOctet + 1);
+			}
+			return sum + 1;
+		}, 0);
+		lines.push(`  IPs: ${totalIpAllocations} allocated, ${totalIpReservations} reserved`);
+
+		return {
+			success: true,
+			message: lines.join('\n'),
+			data: {
+				allocations,
+				ipReservations,
+				vmidReservations,
+			},
+		};
+	} catch (err) {
+		return {
+			success: false,
+			error: err instanceof Error ? err.message : String(err),
+		};
+	}
+}
+
+/**
  * Handle IPAM list-allocations command
  *
  * Usage: conductor ipam list-allocations

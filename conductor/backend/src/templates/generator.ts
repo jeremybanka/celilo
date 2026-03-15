@@ -370,10 +370,87 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     }
   }
 
+  // IPAM Auto-Allocation (Phase 0 Part 4)
+  // Check if plugin uses auto-allocation (has zone but no manual vmid variable)
+  const zone = manifest.resources?.vm?.zone;
+  const hasManualVmid = manifest.variables?.declares?.some((v) => v.name === 'vmid');
+
+  if (zone && !hasManualVmid) {
+    // Plugin uses IPAM auto-allocation
+    const { allocateForPlugin, getAllocation } = await import('../ipam/auto-allocator');
+
+    try {
+      let allocation = getAllocation(pluginId, db);
+
+      if (!allocation) {
+        // First generation - allocate VMID and IP
+        allocation = await allocateForPlugin(pluginId, zone, db, db.$client);
+        console.log(`Allocated VMID ${allocation.vmid} and IP ${allocation.containerIp} for ${pluginId}`);
+      } else {
+        // Reuse existing allocation
+        console.log(`Using existing allocation: VMID ${allocation.vmid}, IP ${allocation.containerIp}`);
+      }
+
+      // Store allocation in config temporarily (will be available in context)
+      // These are "virtual" config values - not stored in plugin_configs table
+      // Insert VMID
+      db.insert(pluginConfigs).values({
+        pluginId,
+        key: '__ipam_vmid',
+        value: String(allocation.vmid),
+        valueJson: null,
+      }).onConflictDoUpdate({
+        target: [pluginConfigs.pluginId, pluginConfigs.key],
+        set: {
+          value: String(allocation.vmid),
+        },
+      }).run();
+
+      // Insert container IP
+      db.insert(pluginConfigs).values({
+        pluginId,
+        key: '__ipam_container_ip',
+        value: allocation.containerIp,
+        valueJson: null,
+      }).onConflictDoUpdate({
+        target: [pluginConfigs.pluginId, pluginConfigs.key],
+        set: {
+          value: allocation.containerIp,
+        },
+      }).run();
+    } catch (error) {
+      return {
+        success: false,
+        error: `IPAM allocation failed: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
+  }
+
   // Policy: Build resolution context
   let context: Awaited<ReturnType<typeof buildResolutionContext>>;
   try {
     context = await buildResolutionContext(pluginId, db);
+
+    // Add IPAM-allocated values to context (if present)
+    const vmidConfig = db
+      .select()
+      .from(pluginConfigs)
+      .where(eq(pluginConfigs.pluginId, pluginId))
+      .where(eq(pluginConfigs.key, '__ipam_vmid'))
+      .get();
+
+    const ipConfig = db
+      .select()
+      .from(pluginConfigs)
+      .where(eq(pluginConfigs.pluginId, pluginId))
+      .where(eq(pluginConfigs.key, '__ipam_container_ip'))
+      .get();
+
+    if (vmidConfig && ipConfig) {
+      // Add to context as if they were regular config values
+      context.selfConfig.vmid = String(vmidConfig.value!);
+      context.selfConfig.container_ip = ipConfig.value!;
+    }
   } catch (error) {
     return {
       success: false,

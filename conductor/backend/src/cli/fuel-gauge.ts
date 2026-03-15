@@ -41,6 +41,7 @@ export class FuelGauge {
 	private readonly output: NodeJS.WriteStream;
 	private readonly skipAnimation: boolean;
 	private running = false;
+	private hasNewOutput = false; // Track if new output arrived
 
 	constructor(title: string, options: FuelGaugeOptions = {}) {
 		this.title = title;
@@ -63,10 +64,14 @@ export class FuelGauge {
 		// Hide cursor
 		this.output.write('\x1B[?25l');
 
-		// Start animation loop (60fps)
+		// Draw initial frame
+		this.draw();
+
+		// Start animation loop (check for new output every 100ms)
+		// Only renders when new output arrives, not continuously
 		this.intervalId = setInterval(() => {
 			this.render();
-		}, 16);
+		}, 100);
 	}
 
 	/**
@@ -80,6 +85,9 @@ export class FuelGauge {
 		if (this.outputLines.length > 100) {
 			this.outputLines.shift();
 		}
+
+		// Mark that we have new output to render
+		this.hasNewOutput = true;
 	}
 
 	/**
@@ -184,6 +192,11 @@ export class FuelGauge {
 	 * Render the fuel-gauge (called by animation loop)
 	 */
 	private render(): void {
+		// Only render when there's new output to show
+		if (!this.hasNewOutput) {
+			return;
+		}
+
 		// Calculate terminal width
 		const termWidth = this.output.columns || 80;
 		const barWidth = Math.max(termWidth - 4, 20); // Leave margins
@@ -199,6 +212,9 @@ export class FuelGauge {
 		// Clear previous render and draw new frame
 		this.clearDisplay();
 		this.draw();
+
+		// Reset flag after rendering
+		this.hasNewOutput = false;
 	}
 
 	/**

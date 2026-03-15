@@ -18,6 +18,9 @@ _conductor() {
   case $state in
     args)
       case $line[1] in
+        status)
+          # No additional arguments
+          ;;
         plugin)
           _conductor_plugin
           ;;
@@ -41,6 +44,7 @@ _conductor() {
 # Main commands
 _conductor_commands() {
   local commands=(
+    'status:Show system and plugin status'
     'plugin:Manage plugins (import, generate, configure)'
     'system:System configuration and initialization'
     'secret:Manage plugin secrets'
@@ -294,6 +298,9 @@ _conductor_ipam() {
   case $state in
     args)
       case $line[1] in
+        show)
+          # No additional arguments
+          ;;
         list-allocations)
           # No additional arguments
           ;;
@@ -385,6 +392,7 @@ _conductor_ipam_ip_commands() {
 
 _conductor_ipam_commands() {
   local commands=(
+    'show:Show comprehensive IPAM summary'
     'list-allocations:Show all plugin IPAM allocations'
     'vmid:Manage VMID reservations'
     'ip:Manage IP address reservations'
@@ -452,8 +460,36 @@ _conductor_system_secret_keys() {
   _describe 'secret key' secret_keys
 }
 
-# Dynamic completions - plugin config keys (generic)
+# Dynamic completions - plugin config keys (query from manifest)
 _conductor_config_keys() {
+  local plugin_id=$line[1]
+  local db_path="${CONDUCTOR_DB_PATH:-$HOME/Library/Application Support/conductor/conductor.db}"
+
+  # Try to get plugin-specific keys from manifest
+  if [[ -n "$plugin_id" ]] && [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    local manifest_json=$(sqlite3 "$db_path" "SELECT manifest_data FROM plugins WHERE id = '$plugin_id';" 2>/dev/null)
+
+    if [[ -n "$manifest_json" ]]; then
+      local -a config_keys
+
+      # Parse variables.declares array from manifest JSON
+      while IFS='|' read -r key desc required; do
+        local desc_text="$desc"
+        if [[ "$required" == "true" ]]; then
+          desc_text="$desc (required)"
+        fi
+        config_keys+=("$key:$desc_text")
+      done < <(echo "$manifest_json" | jq -r '.variables.declares[]? | "\(.name)|\(.description // "No description")|\(.required // false)"' 2>/dev/null)
+
+      # If we got plugin-specific keys, use them
+      if [[ ${#config_keys[@]} -gt 0 ]]; then
+        _describe 'config key' config_keys
+        return 0
+      fi
+    fi
+  fi
+
+  # Fallback to generic keys if plugin-specific lookup fails
   local config_keys=(
     'hostname:Container hostname'
     'container_ip:Container IP address'
@@ -465,6 +501,9 @@ _conductor_config_keys() {
     'memory:Memory in MB'
     'storage:Storage location'
     'rootfs_size:Root filesystem size'
+    'bridge_name:Homebridge bridge name'
+    'bridge_username:Homebridge MAC address'
+    'bridge_pin:HomeKit PIN code'
   )
   _describe 'config key' config_keys
 }

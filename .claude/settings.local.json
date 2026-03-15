@@ -184,7 +184,8 @@
       "Bash(zsh -i -c 'autoload -Uz compinit && compinit && complete -p conductor' 2>&1)",
       "Bash(zsh -i -c 'autoload -Uz compinit && compinit && echo $_comps[conductor]' 2>&1)",
       "Bash(zsh -i -c 'type _conductor 2>&1')",
-      "Bash(zsh -i -c 'echo $_comps[conductor] 2>&1')"
+      "Bash(zsh -i -c 'echo $_comps[conductor] 2>&1')",
+      "Bash(./conductor/conductor ipam:*)"
     ]
   }
 }

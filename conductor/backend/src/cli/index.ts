@@ -9,6 +9,7 @@ import {
 	handleIpamIpReserve,
 	handleIpamIpUnreserve,
 	handleIpamListAllocations,
+	handleIpamShow,
 	handleIpamVmidListReservations,
 	handleIpamVmidReserve,
 	handleIpamVmidUnreserve,
@@ -28,6 +29,7 @@ import { handleSystemInit } from './commands/system-init';
 import { handleSystemSecretGet } from './commands/system-secret-get';
 import { handleSystemSecretSet } from './commands/system-secret-set';
 import { handleSystemVaultPassword } from './commands/system-vault-password';
+import { handleStatus } from './commands/status';
 import { parseArguments } from './parser';
 import type { CommandResult } from './types';
 
@@ -360,6 +362,11 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     return displayHelp();
   }
 
+  // Handle status command
+  if (parsed.command === 'status') {
+    return handleStatus();
+  }
+
   // Route commands
   if (parsed.command === 'package') {
     // Handle package --help
@@ -536,6 +543,11 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         success: false,
         error: 'IPAM subcommand required\n\nRun "conductor ipam --help" for usage',
       };
+    }
+
+    // Handle show command (comprehensive summary)
+    if (parsed.subcommand === 'show') {
+      return handleIpamShow(parsed.args, parsed.flags);
     }
 
     // Handle list-allocations (no additional subcommand)

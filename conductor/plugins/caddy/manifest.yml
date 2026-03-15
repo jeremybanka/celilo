@@ -60,21 +60,6 @@ variables:
       source: user
       pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
 
-    - name: vmid
-      type: integer
-      required: true
-      minimum: 100
-      maximum: 999999999
-      description: Proxmox VM ID (unique identifier)
-      source: user
-
-    - name: container_ip
-      type: string
-      required: true
-      description: Container IP address
-      source: user
-      pattern: "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$"
-
     - name: primary_domain
       type: string
       required: false

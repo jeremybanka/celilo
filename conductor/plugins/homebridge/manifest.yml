@@ -11,20 +11,13 @@ provides:
 
 variables:
   declares:
-    # Container infrastructure
-    - name: vmid
-      type: integer
-      required: true
-      minimum: 100
-      maximum: 999999999
-      description: Proxmox VM ID for the container
-      source: user
-
+    # Container infrastructure (vmid and container_ip auto-allocated via IPAM)
     - name: target_node
       type: string
-      required: true
+      required: false
       description: Proxmox node for VM/LXC deployment (defaults to system-wide setting)
-      source: user
+      source: system
+      derive_from: "$system:proxmox.default_target_node"
 
     - name: hostname
       type: string
@@ -32,26 +25,6 @@ variables:
       description: Container hostname
       source: user
       pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
-
-    - name: container_ip
-      type: string
-      required: true
-      description: IP address for container (CIDR format, e.g. 192.168.0.50/24)
-      source: user
-
-    - name: gateway
-      type: string
-      required: true
-      description: Gateway IP address
-      source: user
-
-    - name: vlan
-      type: integer
-      required: true
-      minimum: 1
-      maximum: 4094
-      description: VLAN tag for network
-      source: user
 
     - name: cores
       type: integer
@@ -119,6 +92,13 @@ secrets:
   declares: []  # All platform credentials configured via Homebridge UI
 
 resources:
+  vm:
+    cpu: 1
+    memory: 1024
+    disk: 20
+    storage: datacenter
+    zone: app
+
   terraform:
     - main.tf.tpl
     - variables.tf.tpl

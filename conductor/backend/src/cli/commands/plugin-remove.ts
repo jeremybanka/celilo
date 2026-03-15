@@ -5,6 +5,7 @@
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { plugins } from '../../db/schema';
+import { deallocateForPlugin } from '../../ipam/auto-allocator';
 import { getArg, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
 
@@ -46,6 +47,9 @@ export async function handlePluginRemove(args: string[]): Promise<CommandResult>
       error: `Plugin not found: ${pluginId}`,
     };
   }
+
+  // Deallocate IPAM resources (if any)
+  await deallocateForPlugin(pluginId, db);
 
   // Delete plugin (cascade will remove configs, secrets, etc.)
   db.delete(plugins).where(eq(plugins.id, pluginId)).run();
