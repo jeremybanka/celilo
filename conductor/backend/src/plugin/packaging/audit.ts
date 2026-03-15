@@ -81,7 +81,7 @@ export async function auditPlugin(
         success: false,
         pluginId,
         violations: [],
-        error: `No integrity data found for plugin '${pluginId}'. Plugin may have been imported from a directory instead of a .netapp package.`,
+        error: `No integrity data found for plugin '${pluginId}'.`,
       };
     }
 

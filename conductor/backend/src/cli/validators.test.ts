@@ -9,6 +9,7 @@ import {
 	validateDomain,
 	validateEmail,
 	validateIpAddress,
+	validateIpAddressList,
 	validateRequired,
 	validateRequiredNoDefault,
 } from './validators';
@@ -217,5 +218,40 @@ describe('validateRequiredNoDefault', () => {
 	test('uses custom field name in error message', () => {
 		const validator = validateRequiredNoDefault('Custom password');
 		expect(validator('')).toBe('Custom password is required');
+	});
+});
+
+describe('validateIpAddressList', () => {
+	test('accepts single IP address', () => {
+		expect(validateIpAddressList('1.1.1.1')).toBeUndefined();
+		expect(validateIpAddressList('192.168.1.100')).toBeUndefined();
+	});
+
+	test('accepts space-separated IP addresses', () => {
+		expect(validateIpAddressList('8.8.8.8 1.1.1.1')).toBeUndefined();
+		expect(validateIpAddressList('192.168.0.1 10.0.0.1 1.1.1.1')).toBeUndefined();
+	});
+
+	test('accepts multiple spaces between IPs', () => {
+		expect(validateIpAddressList('8.8.8.8  1.1.1.1')).toBeUndefined();
+		expect(validateIpAddressList('1.1.1.1   8.8.8.8   1.0.0.1')).toBeUndefined();
+	});
+
+	test('rejects comma-separated IPs', () => {
+		expect(validateIpAddressList('1.1.1.1,8.8.8.8')).toContain('Invalid IP address');
+	});
+
+	test('rejects invalid IP in list', () => {
+		expect(validateIpAddressList('8.8.8.8 999.999.999.999')).toContain("Invalid IP address '999.999.999.999'");
+		expect(validateIpAddressList('192.168.0.1 not-an-ip')).toContain("Invalid IP address 'not-an-ip'");
+	});
+
+	test('allows undefined (for default values)', () => {
+		expect(validateIpAddressList(undefined)).toBeUndefined();
+	});
+
+	test('rejects empty input', () => {
+		expect(validateIpAddressList('')).toBe('At least one IP address is required');
+		expect(validateIpAddressList('   ')).toBe('At least one IP address is required');
 	});
 });

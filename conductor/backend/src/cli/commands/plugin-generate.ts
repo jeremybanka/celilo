@@ -163,6 +163,15 @@ export async function handlePluginGenerate(
       const missingVars = requiredVars.filter((v) => !configMap.has(v.name));
 
       if (missingVars.length > 0) {
+        // Only prompt if in interactive mode
+        if (!process.stdin.isTTY) {
+          // Non-interactive: return error
+          return {
+            success: false,
+            error: result.error || 'Missing required configuration',
+          };
+        }
+
         // Prompt for missing config
         const collected = await promptForMissingConfig(pluginId, missingVars, db);
 

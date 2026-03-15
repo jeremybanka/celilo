@@ -406,19 +406,34 @@ export async function importPlugin(options: PluginImportOptions): Promise<Plugin
       }
     }
 
-    // Execution: Store integrity data if from .netapp package
-    if (checksums && signature) {
-      try {
-        const integrityData: NewPluginIntegrity = {
-          pluginId: manifest.id,
-          checksums,
-          signature: signature.trim(),
-        };
-        db.insert(pluginIntegrity).values(integrityData).run();
-      } catch (error) {
-        // Non-fatal - plugin is already imported
-        console.warn('Warning: Failed to store plugin integrity data', error);
+    // Execution: Store integrity data
+    // For .netapp packages: store checksums + signature
+    // For directory imports: calculate and store checksums (no signature)
+    try {
+      let finalChecksums: Record<string, string>;
+      let finalSignature: string | null = null;
+
+      if (checksums && signature) {
+        // From .netapp package - already verified
+        finalChecksums = checksums;
+        finalSignature = signature.trim();
+      } else {
+        // From directory - calculate checksums now
+        const { computeChecksums } = await import('./packaging/build');
+        const checksumsData = await computeChecksums(targetPath);
+        finalChecksums = checksumsData.files;
+        // No signature for directory imports
       }
+
+      const integrityData: NewPluginIntegrity = {
+        pluginId: manifest.id,
+        checksums: finalChecksums,
+        signature: finalSignature,
+      };
+      db.insert(pluginIntegrity).values(integrityData).run();
+    } catch (error) {
+      // Non-fatal - plugin is already imported
+      console.warn('Warning: Failed to store plugin integrity data', error);
     }
 
     // Update dependency cache

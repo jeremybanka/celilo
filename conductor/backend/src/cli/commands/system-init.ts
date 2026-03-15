@@ -26,6 +26,7 @@ import {
 	validateDomain,
 	validateEmail,
 	validateIpAddress,
+	validateIpAddressList,
 	validateRequired,
 	validateRequiredNoDefault,
 } from '../validators';
@@ -208,7 +209,7 @@ async function initInteractive(): Promise<CommandResult> {
 	overrides['admin.email'] = await promptText({
 		message: 'Admin email',
 		defaultValue: defaults['admin.email'],
-		placeholder: 'admin@example.com',
+		placeholder: `admin@${overrides.primary_domain || 'example.com'}`,
 		validate: validateEmail,
 	});
 
@@ -220,10 +221,10 @@ async function initInteractive(): Promise<CommandResult> {
 	});
 
 	overrides['dns.fallback'] = await promptText({
-		message: 'Fallback DNS servers',
+		message: 'Fallback DNS servers (space-separated)',
 		defaultValue: defaults['dns.fallback'],
-		placeholder: '1.0.0.1,8.8.8.8',
-		validate: validateRequired('Fallback DNS servers'),
+		placeholder: '8.8.8.8 1.1.1.1',
+		validate: validateIpAddressList,
 	});
 
 	// SSH Key

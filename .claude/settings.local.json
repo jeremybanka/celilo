@@ -173,7 +173,18 @@
       "Bash(cd /Users/operator/hobby/infra/conductor/backend && CONDUCTOR_DB_PATH=/tmp/test-init.db CONDUCTOR_DATA_DIR=/tmp/test-init-data bun run src/cli/index.ts system init --accept-defaults 2>&1)",
       "Bash(cd /Users/operator/hobby/infra/conductor/backend && rm -f /tmp/test-init.db* && CONDUCTOR_DB_PATH=/tmp/test-init.db CONDUCTOR_DATA_DIR=/tmp/test-init-data bun run src/cli/index.ts system init --accept-defaults 2>&1 && echo \"=== DB created ===\" && ls -lh /tmp/test-init.db* 2>&1)",
       "Bash(CONDUCTOR_DB_PATH=/tmp/test-init.db bun run src/cli/index.ts system config get 2>&1 | head -30)",
-      "Bash(CONDUCTOR_DB_PATH=/tmp/test-init.db bun run src/cli/index.ts system config get)"
+      "Bash(CONDUCTOR_DB_PATH=/tmp/test-init.db bun run src/cli/index.ts system config get)",
+      "Bash(CONDUCTOR_DB_PATH=/tmp/test-fresh-db.db timeout 8 bun run src/cli/index.ts system init 2>&1 | head -30 || echo \"[TIMEOUT OR ERROR]\")",
+      "Bash(cd:*)",
+      "Bash(zsh -c \"source /Users/operator/hobby/infra/conductor/completions/_conductor && echo 'Completion script syntax OK'\")",
+      "Bash(xattr:*)",
+      "Bash(zsh -c 'echo $fpath | tr \" \" \"\\\\n\" | grep completions' 2>&1)",
+      "Bash(zsh -i -c 'echo $fpath | tr \" \" \"\\\\n\" | grep completions' 2>&1)",
+      "Bash(zsh -i -c 'autoload -Uz compinit && compinit && type _conductor' 2>&1)",
+      "Bash(zsh -i -c 'autoload -Uz compinit && compinit && complete -p conductor' 2>&1)",
+      "Bash(zsh -i -c 'autoload -Uz compinit && compinit && echo $_comps[conductor]' 2>&1)",
+      "Bash(zsh -i -c 'type _conductor 2>&1')",
+      "Bash(zsh -i -c 'echo $_comps[conductor] 2>&1')"
     ]
   }
 }

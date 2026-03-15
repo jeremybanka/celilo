@@ -2,6 +2,7 @@ import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { execSync } from 'node:child_process';
 import { existsSync, rmSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { Database } from 'bun:sqlite';
 import {
 	setupIntegrationTest,
 	type IntegrationTestContext,
@@ -258,22 +259,32 @@ describe('Plugin Packaging and Integrity', () => {
 			}
 		});
 
-		test('audit reports missing integrity data for directory import', () => {
-			// Remove and import from directory (no integrity data)
+		test('audit passes for directory import with checksums', () => {
+			// Remove and import from directory
 			runCli(ctx.cli, `plugin remove ${pluginId}`);
 			runCli(ctx.cli, `plugin import ${pluginPath}`);
 
-			// Audit should fail with specific message
-			expect(() => {
-				runCli(ctx.cli, `plugin audit ${pluginId}`);
-			}).toThrow();
+			// Audit should succeed - directory imports now have checksums calculated during import
+			const output = runCli(ctx.cli, `plugin audit ${pluginId}`);
+			expect(output).toContain('passed integrity check');
+			expect(output).toContain('No violations found');
 
-			// Check error message
+			// Verify integrity data was stored (checksums but no signature)
+			const db = new Database(ctx.dbPath);
 			try {
-				runCli(ctx.cli, `plugin audit ${pluginId}`);
-			} catch (error: unknown) {
-				const stderr = (error as { stderr: Buffer }).stderr.toString();
-				expect(stderr).toContain('No integrity data found');
+				const integrity = db
+					.prepare('SELECT checksums, signature FROM plugin_integrity WHERE plugin_id = ?')
+					.get(pluginId) as { checksums: string; signature: string | null } | undefined;
+
+				expect(integrity).toBeDefined();
+				if (integrity) {
+					const checksums = JSON.parse(integrity.checksums);
+					expect(Object.keys(checksums).length).toBeGreaterThan(0);
+					// Directory imports have no signature
+					expect(integrity.signature).toBeNull();
+				}
+			} finally {
+				db.close();
 			}
 		});
 	});

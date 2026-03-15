@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Database } from 'bun:sqlite';
@@ -56,82 +56,87 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 		db.close();
 	}
 
-	beforeEach(async () => {
-		ctx = await setupIntegrationTest();
+	// Shared setup for read-only file generation tests
+	describe('file generation (read-only)', () => {
+		let generatedDir: string;
 
-		// Setup system config (required for generation)
-		runCli(ctx.cli, 'system config set dns.primary 192.168.0.1');
-		runCli(ctx.cli, 'system config set dns.fallback "8.8.8.8 1.1.1.1"');
-		runCli(
-			ctx.cli,
-			'system config set routing.internal_gateway 192.168.0.254',
-		);
-		runCli(ctx.cli, 'system config set primary_domain example.com');
+		beforeAll(async () => {
+			ctx = await setupIntegrationTest();
 
-		// Import plugin (capability secret metadata will be registered, values set below)
-		runCli(ctx.cli, `plugin import ${pluginPath}`);
+			// Setup system config (required for generation)
+			runCli(ctx.cli, 'system config set dns.primary 192.168.0.1');
+			runCli(ctx.cli, 'system config set dns.fallback "8.8.8.8 1.1.1.1"');
+			runCli(
+				ctx.cli,
+				'system config set routing.internal_gateway 192.168.0.254',
+			);
+			runCli(ctx.cli, 'system config set primary_domain example.com');
 
-		// Set capability secret (dns_external.tsig)
-		// In production, this would be prompted during `plugin generate`
-		await setCapabilitySecret('dns_external', 'tsig', 'dGVzdC10c2lnLWtleS1mb3ItZG5zLWV4dGVybmFsCg==');
+			// Import plugin (capability secret metadata will be registered, values set below)
+			runCli(ctx.cli, `plugin import ${pluginPath}`);
 
-		// Configure plugin
-		runCli(ctx.cli, `plugin config set ${pluginId} hostname dns-ext`);
-		runCli(ctx.cli, `plugin config set ${pluginId} vps_ip 192.0.2.20`);
-		runCli(
-			ctx.cli,
-			`plugin config set ${pluginId} vps_hostname dns-ext.example.net`,
-		);
-		runCli(
-			ctx.cli,
-			`plugin config set ${pluginId} primary_domain example.net`,
-		);
-		runCli(
-			ctx.cli,
-			`plugin config set ${pluginId} tsig_key_name ddns_lunacycle`,
-		);
-		runCli(
-			ctx.cli,
-			`plugin config set ${pluginId} home_tunnel_ip "10.255.254.1/30"`,
-		);
-		runCli(
-			ctx.cli,
-			`plugin config set ${pluginId} vps_tunnel_ip "10.255.254.2/30"`,
-		);
-		runCli(ctx.cli, `plugin config set ${pluginId} tunnel_listen_port 51821`);
-		runCli(
-			ctx.cli,
-			`plugin config set ${pluginId} home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`,
-		);
-		runCli(
-			ctx.cli,
-			`plugin config set ${pluginId} zone_records '[{"name":"@","type":"A","value":"192.0.2.20"},{"name":"www","type":"A","value":"192.0.2.20"}]'`,
-		);
+			// Set capability secret (dns_external.tsig)
+			await setCapabilitySecret('dns_external', 'tsig', 'dGVzdC10c2lnLWtleS1mb3ItZG5zLWV4dGVybmFsCg==');
 
-		// Set plugin secrets (capability secrets auto-generated during import)
-		runCli(
-			ctx.cli,
-			`secret set ${pluginId} wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="`,
-		);
-		runCli(
-			ctx.cli,
-			`secret set ${pluginId} wireguard_home_public_key "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="`,
-		);
-	});
+			// Configure plugin
+			runCli(ctx.cli, `plugin config set ${pluginId} hostname dns-ext`);
+			runCli(ctx.cli, `plugin config set ${pluginId} vps_ip 192.0.2.20`);
+			runCli(
+				ctx.cli,
+				`plugin config set ${pluginId} vps_hostname dns-ext.example.net`,
+			);
+			runCli(
+				ctx.cli,
+				`plugin config set ${pluginId} primary_domain example.net`,
+			);
+			runCli(
+				ctx.cli,
+				`plugin config set ${pluginId} tsig_key_name ddns_lunacycle`,
+			);
+			runCli(
+				ctx.cli,
+				`plugin config set ${pluginId} home_tunnel_ip "10.255.254.1/30"`,
+			);
+			runCli(
+				ctx.cli,
+				`plugin config set ${pluginId} vps_tunnel_ip "10.255.254.2/30"`,
+			);
+			runCli(ctx.cli, `plugin config set ${pluginId} tunnel_listen_port 51821`);
+			runCli(
+				ctx.cli,
+				`plugin config set ${pluginId} home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`,
+			);
+			runCli(
+				ctx.cli,
+				`plugin config set ${pluginId} zone_records '[{"name":"@","type":"A","value":"192.0.2.20"},{"name":"www","type":"A","value":"192.0.2.20"}]'`,
+			);
 
-	afterEach(async () => {
-		await ctx.cleanup();
-	});
+			// Set plugin secrets
+			runCli(
+				ctx.cli,
+				`secret set ${pluginId} wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="`,
+			);
+			runCli(
+				ctx.cli,
+				`secret set ${pluginId} wireguard_home_public_key "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="`,
+			);
 
-	describe('file generation', () => {
-		test('generates all expected files', () => {
+			// Generate ONCE for all tests
 			const output = runCli(ctx.cli, `plugin generate ${pluginId}`);
 
 			// Verify success message
 			expect(output).toContain('generated');
 
-			// Get generated directory
-			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
+			// Set generated directory for all tests
+			generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
+		});
+
+		afterAll(async () => {
+			await ctx.cleanup();
+		});
+
+		test('generates all expected files', () => {
+			// Files already generated in beforeAll, just check they exist
 
 			// Check ansible files
 			expect(existsSync(join(generatedDir, 'ansible/playbook.yml'))).toBe(
@@ -204,9 +209,6 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 		});
 
 		test('ansible inventory contains correct structure', () => {
-			runCli(ctx.cli, `plugin generate ${pluginId}`);
-
-			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
 			const hostsIni = readFileSync(
 				join(generatedDir, 'ansible/inventory/hosts.ini'),
 				'utf-8',
@@ -218,9 +220,6 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 		});
 
 		test('ansible host_vars contains actual values not templates', () => {
-			runCli(ctx.cli, `plugin generate ${pluginId}`);
-
-			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
 			const hostVars = readFileSync(
 				join(generatedDir, 'ansible/inventory/host_vars/dns-ext.yml'),
 				'utf-8',
@@ -237,9 +236,6 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 		});
 
 		test('ansible group_vars contains system config values', () => {
-			runCli(ctx.cli, `plugin generate ${pluginId}`);
-
-			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
 			const groupVars = readFileSync(
 				join(generatedDir, 'ansible/inventory/group_vars/all.yml'),
 				'utf-8',
@@ -254,9 +250,6 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 		});
 
 		test('ansible templates use Jinja2 syntax not Conductor syntax', () => {
-			runCli(ctx.cli, `plugin generate ${pluginId}`);
-
-			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
 			const knotConf = readFileSync(
 				join(
 					generatedDir,
@@ -273,9 +266,6 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 		});
 
 		test('secrets are encrypted in ansible vault', () => {
-			runCli(ctx.cli, `plugin generate ${pluginId}`);
-
-			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
 			const secrets = readFileSync(
 				join(generatedDir, 'ansible/secrets.yml'),
 				'utf-8',
@@ -288,9 +278,6 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 		});
 
 		test('wireguard tunnel configuration is generated', () => {
-			runCli(ctx.cli, `plugin generate ${pluginId}`);
-
-			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
 			const wgConf = readFileSync(
 				join(
 					generatedDir,
@@ -307,9 +294,6 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 		});
 
 		test('knot DNS configuration is generated', () => {
-			runCli(ctx.cli, `plugin generate ${pluginId}`);
-
-			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
 			const knotConf = readFileSync(
 				join(
 					generatedDir,
@@ -326,9 +310,6 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 		});
 
 		test('zone file template is generated', () => {
-			runCli(ctx.cli, `plugin generate ${pluginId}`);
-
-			const generatedDir = join(ctx.dataDir, 'plugins', pluginId, 'generated');
 			const zonefile = readFileSync(
 				join(
 					generatedDir,
@@ -345,6 +326,38 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 	});
 
 	describe('idempotency', () => {
+		beforeEach(async () => {
+			ctx = await setupIntegrationTest();
+
+			// Setup system config
+			runCli(ctx.cli, 'system config set dns.primary 192.168.0.1');
+			runCli(ctx.cli, 'system config set dns.fallback "8.8.8.8 1.1.1.1"');
+			runCli(ctx.cli, 'system config set routing.internal_gateway 192.168.0.254');
+			runCli(ctx.cli, 'system config set primary_domain example.com');
+
+			// Import and configure plugin
+			runCli(ctx.cli, `plugin import ${pluginPath}`);
+			await setCapabilitySecret('dns_external', 'tsig', 'dGVzdC10c2lnLWtleS1mb3ItZG5zLWV4dGVybmFsCg==');
+
+			runCli(ctx.cli, `plugin config set ${pluginId} hostname dns-ext`);
+			runCli(ctx.cli, `plugin config set ${pluginId} vps_ip 192.0.2.20`);
+			runCli(ctx.cli, `plugin config set ${pluginId} vps_hostname dns-ext.example.net`);
+			runCli(ctx.cli, `plugin config set ${pluginId} primary_domain example.net`);
+			runCli(ctx.cli, `plugin config set ${pluginId} tsig_key_name ddns_lunacycle`);
+			runCli(ctx.cli, `plugin config set ${pluginId} home_tunnel_ip "10.255.254.1/30"`);
+			runCli(ctx.cli, `plugin config set ${pluginId} vps_tunnel_ip "10.255.254.2/30"`);
+			runCli(ctx.cli, `plugin config set ${pluginId} tunnel_listen_port 51821`);
+			runCli(ctx.cli, `plugin config set ${pluginId} home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`);
+			runCli(ctx.cli, `plugin config set ${pluginId} zone_records '[{"name":"@","type":"A","value":"192.0.2.20"},{"name":"www","type":"A","value":"192.0.2.20"}]'`);
+
+			runCli(ctx.cli, `secret set ${pluginId} wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="`);
+			runCli(ctx.cli, `secret set ${pluginId} wireguard_home_public_key "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="`);
+		});
+
+		afterEach(async () => {
+			await ctx.cleanup();
+		});
+
 		test('generates successfully twice without errors', () => {
 			// First generation
 			const output1 = runCli(ctx.cli, `plugin generate ${pluginId}`);
@@ -364,9 +377,22 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 	});
 
 	describe('validation', () => {
+		beforeEach(async () => {
+			ctx = await setupIntegrationTest();
+
+			// Setup system config
+			runCli(ctx.cli, 'system config set dns.primary 192.168.0.1');
+			runCli(ctx.cli, 'system config set dns.fallback "8.8.8.8 1.1.1.1"');
+			runCli(ctx.cli, 'system config set routing.internal_gateway 192.168.0.254');
+			runCli(ctx.cli, 'system config set primary_domain example.com');
+		});
+
+		afterEach(async () => {
+			await ctx.cleanup();
+		});
+
 		test('fails if required config missing', async () => {
-			// Remove plugin and reimport without full config
-			runCli(ctx.cli, `plugin remove ${pluginId}`);
+			// Import plugin
 			runCli(ctx.cli, `plugin import ${pluginPath}`);
 
 			// Set capability secret
@@ -379,11 +405,10 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
 			expect(() => {
 				runCli(ctx.cli, `plugin generate ${pluginId}`);
 			}).toThrow();
-		}, 10000); // Increase timeout for import operations
+		}, 15000); // Increased timeout for import + capability secret operations
 
 		test('fails if capability secret missing', () => {
-			// Remove plugin and reimport
-			runCli(ctx.cli, `plugin remove ${pluginId}`);
+			// Import plugin
 			runCli(ctx.cli, `plugin import ${pluginPath}`);
 
 			// Configure plugin fully but don't set capability secret

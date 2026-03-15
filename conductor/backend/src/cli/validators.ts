@@ -161,3 +161,28 @@ export function validateRequiredNoDefault(fieldName: string) {
 		}
 	};
 }
+
+/**
+ * Validate space-separated list of IP addresses
+ */
+export function validateIpAddressList(value: string | undefined): string | void {
+	// Allow undefined (default will be used)
+	if (value === undefined) {
+		return;
+	}
+
+	if (!value.trim()) {
+		return 'At least one IP address is required';
+	}
+
+	// Split by spaces (any amount of whitespace)
+	const ips = value.trim().split(/\s+/);
+
+	// Validate each IP
+	for (const ip of ips) {
+		const error = validateIpAddress(ip);
+		if (error) {
+			return `Invalid IP address '${ip}': ${error}`;
+		}
+	}
+}

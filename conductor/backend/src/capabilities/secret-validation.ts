@@ -114,15 +114,24 @@ export async function promptForMissingCapabilitySecrets(
 
       const value = await promptPassword({
         message: secret.secretName,
+        placeholder: 'Press Enter to auto-generate',
         validate: (val) => {
-          if (!val || val.trim() === '') {
-            return 'Secret value cannot be empty';
-          }
+          // Allow empty input - will auto-generate
+          return undefined;
         },
       });
 
+      // Auto-generate if user pressed Enter
+      let finalValue = value;
+      if (!value || value.trim() === '') {
+        const { randomBytes } = await import('node:crypto');
+        const randomValue = randomBytes(32);
+        finalValue = randomValue.toString('base64');
+        console.log(`  🔑 Auto-generated base64-encoded secret`);
+      }
+
       // Encrypt and store the secret value
-      const encrypted = encryptSecret(value, masterKey);
+      const encrypted = encryptSecret(finalValue, masterKey);
 
       db.prepare(
         `UPDATE capability_secrets

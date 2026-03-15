@@ -94,7 +94,7 @@ async function scanDirectory(dir: string, baseDir: string): Promise<string[]> {
  * @param sourceDir - Plugin source directory
  * @returns Checksums data
  */
-async function computeChecksums(sourceDir: string): Promise<ChecksumsData> {
+export async function computeChecksums(sourceDir: string): Promise<ChecksumsData> {
   const files = await scanDirectory(sourceDir, sourceDir);
   const checksums: Record<string, string> = {};
 

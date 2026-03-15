@@ -10,7 +10,6 @@ import pc from 'picocolors';
  * Interactive prompt wrapper with conductor branding
  */
 export async function conductorIntro(title: string): Promise<void> {
-	console.clear();
 	p.intro(title);
 }
 

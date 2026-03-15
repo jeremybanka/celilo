@@ -158,7 +158,7 @@ export const pluginIntegrity = sqliteTable('plugin_integrity', {
     .unique()
     .references(() => plugins.id, { onDelete: 'cascade' }),
   checksums: text('checksums', { mode: 'json' }).$type<Record<string, string>>().notNull(), // { "path/to/file": "xxhash", ... }
-  signature: text('signature').notNull(),
+  signature: text('signature'), // Nullable - null for directory imports, populated for .netapp packages
   importedAt: integer('imported_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 });

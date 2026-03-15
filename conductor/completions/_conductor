@@ -1,0 +1,473 @@
+#compdef conductor
+
+# Conductor CLI completion for zsh
+# Installation:
+#   1. Copy this file to a directory in your $fpath (e.g., ~/.zsh/completions/)
+#   2. Add to ~/.zshrc: fpath=(~/.zsh/completions $fpath)
+#   3. Reload: exec zsh
+
+_conductor() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  # Main command structure
+  _arguments -C \
+    '1: :_conductor_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        plugin)
+          _conductor_plugin
+          ;;
+        system)
+          _conductor_system
+          ;;
+        secret)
+          _conductor_secret
+          ;;
+        package)
+          _conductor_package
+          ;;
+        ipam)
+          _conductor_ipam
+          ;;
+      esac
+      ;;
+  esac
+}
+
+# Main commands
+_conductor_commands() {
+  local commands=(
+    'plugin:Manage plugins (import, generate, configure)'
+    'system:System configuration and initialization'
+    'secret:Manage plugin secrets'
+    'package:Create plugin packages (.netapp files)'
+    'ipam:IP address management (allocate, reserve, release)'
+    'help:Show help information'
+  )
+  _describe 'command' commands
+}
+
+# Plugin subcommands
+_conductor_plugin() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_conductor_plugin_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        import)
+          _arguments \
+            '--target[Target directory]:directory:_directories' \
+            '--auto-generate-secrets[Auto-generate capability secrets]' \
+            '*:plugin path:_files -/'
+          ;;
+        remove|audit|show-config|show-zone|build|generate)
+          _arguments '*:plugin id:_conductor_plugin_ids'
+          ;;
+        config)
+          _conductor_plugin_config
+          ;;
+        list)
+          # No additional arguments
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_conductor_plugin_commands() {
+  local commands=(
+    'import:Import plugin from directory or package'
+    'list:List all installed plugins'
+    'remove:Remove a plugin and its data'
+    'audit:Verify plugin integrity'
+    'config:Get or set plugin configuration'
+    'show-config:Show all configuration including derived values'
+    'show-zone:Show plugin network zone and config'
+    'build:Execute plugin build scripts'
+    'generate:Generate infrastructure code'
+  )
+  _describe 'plugin command' commands
+}
+
+# Plugin config subcommands
+_conductor_plugin_config() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_conductor_plugin_config_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        set)
+          _arguments \
+            '1:plugin id:_conductor_plugin_ids' \
+            '2:config key:_conductor_config_keys' \
+            '3:value:'
+          ;;
+        get)
+          _arguments \
+            '1:plugin id:_conductor_plugin_ids' \
+            '2:config key:_conductor_config_keys'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_conductor_plugin_config_commands() {
+  local commands=(
+    'set:Set configuration value'
+    'get:Get configuration value'
+  )
+  _describe 'config command' commands
+}
+
+# System subcommands
+_conductor_system() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_conductor_system_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        init)
+          _arguments '--defaults[Use default values without prompting]'
+          ;;
+        config)
+          _conductor_system_config
+          ;;
+        secret)
+          _conductor_system_secret
+          ;;
+        vault-password)
+          # No additional arguments
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_conductor_system_commands() {
+  local commands=(
+    'init:Initialize system configuration'
+    'config:Get or set system configuration'
+    'secret:Get or set system secrets'
+    'vault-password:Display Ansible vault password'
+  )
+  _describe 'system command' commands
+}
+
+# System config subcommands
+_conductor_system_config() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_conductor_system_config_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        set)
+          _arguments \
+            '1:config key:_conductor_system_config_keys' \
+            '2:value:'
+          ;;
+        get)
+          _arguments '1:config key:_conductor_system_config_keys'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_conductor_system_config_commands() {
+  local commands=(
+    'set:Set configuration value'
+    'get:Get configuration value'
+  )
+  _describe 'config command' commands
+}
+
+# System secret subcommands
+_conductor_system_secret() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_conductor_system_secret_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        set)
+          _arguments \
+            '1:secret key:_conductor_system_secret_keys' \
+            '2:value:'
+          ;;
+        get)
+          _arguments '1:secret key:_conductor_system_secret_keys'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_conductor_system_secret_commands() {
+  local commands=(
+    'set:Set secret value'
+    'get:Get secret value'
+  )
+  _describe 'secret command' commands
+}
+
+# Secret command (top-level)
+_conductor_secret() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_conductor_secret_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        set)
+          _arguments \
+            '1:plugin id:_conductor_plugin_ids' \
+            '2:secret key:' \
+            '3:value:'
+          ;;
+        get)
+          _arguments \
+            '1:plugin id:_conductor_plugin_ids' \
+            '2:secret key:'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_conductor_secret_commands() {
+  local commands=(
+    'set:Set plugin secret'
+    'get:Get plugin secret'
+  )
+  _describe 'secret command' commands
+}
+
+# Package command
+_conductor_package() {
+  _arguments \
+    '--output[Output file path]:output file:_files' \
+    '*:plugin path:_directories'
+}
+
+# IPAM subcommands
+_conductor_ipam() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_conductor_ipam_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        list-allocations)
+          # No additional arguments
+          ;;
+        vmid)
+          _conductor_ipam_vmid
+          ;;
+        ip)
+          _conductor_ipam_ip
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_conductor_ipam_vmid() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_conductor_ipam_vmid_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        reserve)
+          _arguments \
+            '1:vmid-or-range:' \
+            '--reason[Reservation reason]:reason:'
+          ;;
+        unreserve)
+          _arguments '1:vmid-or-range:'
+          ;;
+        list-reservations)
+          # No additional arguments
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_conductor_ipam_vmid_commands() {
+  local commands=(
+    'reserve:Reserve VMID or range'
+    'unreserve:Unreserve VMID or range'
+    'list-reservations:List all VMID reservations'
+  )
+  _describe 'vmid command' commands
+}
+
+_conductor_ipam_ip() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_conductor_ipam_ip_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        reserve)
+          _arguments \
+            '1:ip-or-range:' \
+            '--zone[Network zone]:zone:(dmz app secure)' \
+            '--reason[Reservation reason]:reason:'
+          ;;
+        unreserve)
+          _arguments \
+            '1:ip-or-range:' \
+            '--zone[Network zone]:zone:(dmz app secure)'
+          ;;
+        list-reservations)
+          # No additional arguments
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_conductor_ipam_ip_commands() {
+  local commands=(
+    'reserve:Reserve IP address or range'
+    'unreserve:Unreserve IP address or range'
+    'list-reservations:List all IP reservations'
+  )
+  _describe 'ip command' commands
+}
+
+_conductor_ipam_commands() {
+  local commands=(
+    'list-allocations:Show all plugin IPAM allocations'
+    'vmid:Manage VMID reservations'
+    'ip:Manage IP address reservations'
+  )
+  _describe 'ipam command' commands
+}
+
+# Dynamic completions - plugin IDs
+_conductor_plugin_ids() {
+  local -a plugin_ids
+  local db_path="${CONDUCTOR_DB_PATH:-$HOME/Library/Application Support/conductor/conductor.db}"
+
+  # Try to query database for plugin IDs
+  if [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1; then
+    plugin_ids=(${(f)"$(sqlite3 "$db_path" "SELECT id FROM plugins;" 2>/dev/null)"})
+
+    if [[ ${#plugin_ids[@]} -gt 0 ]]; then
+      _describe 'plugin id' plugin_ids
+      return
+    fi
+  fi
+
+  # Fallback: suggest common plugin names
+  local common_plugins=(
+    'homebridge:IoT bridge plugin'
+    'caddy:Reverse proxy plugin'
+    'dns-external:External DNS plugin'
+  )
+  _describe 'plugin id' common_plugins
+}
+
+# Dynamic completions - system config keys
+_conductor_system_config_keys() {
+  local config_keys=(
+    'proxmox.api_url:Proxmox API URL'
+    'proxmox.default_target_node:Default Proxmox node'
+    'proxmox.lxc_template:LXC container template'
+    'network.bridge:Network bridge name'
+    'network.dmz.subnet:DMZ subnet'
+    'network.dmz.vlan:DMZ VLAN ID'
+    'network.dmz.gateway:DMZ gateway IP'
+    'network.app.subnet:App subnet'
+    'network.app.vlan:App VLAN ID'
+    'network.app.gateway:App gateway IP'
+    'network.secure.subnet:Secure subnet'
+    'network.secure.vlan:Secure VLAN ID'
+    'network.secure.gateway:Secure gateway IP'
+    'network.internal.subnet:Internal subnet'
+    'network.internal.gateway:Internal gateway IP'
+    'dns.primary:Primary DNS server'
+    'dns.fallback:Fallback DNS servers'
+    'routing.internal_gateway:Internal gateway IP'
+    'ssh.public_key:SSH public key'
+    'primary_domain:Primary domain name'
+    'admin.email:Administrator email'
+  )
+  _describe 'config key' config_keys
+}
+
+# Dynamic completions - system secret keys
+_conductor_system_secret_keys() {
+  local secret_keys=(
+    'proxmox.root_password:Proxmox root password'
+  )
+  _describe 'secret key' secret_keys
+}
+
+# Dynamic completions - plugin config keys (generic)
+_conductor_config_keys() {
+  local config_keys=(
+    'hostname:Container hostname'
+    'container_ip:Container IP address'
+    'vmid:Proxmox VM ID'
+    'target_node:Proxmox target node'
+    'gateway:Network gateway'
+    'vlan:VLAN ID'
+    'cores:CPU cores'
+    'memory:Memory in MB'
+    'storage:Storage location'
+    'rootfs_size:Root filesystem size'
+  )
+  _describe 'config key' config_keys
+}
+
+# Run the main completion function
+_conductor "$@"
