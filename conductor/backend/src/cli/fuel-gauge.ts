@@ -26,6 +26,7 @@ const colors = {
 export interface FuelGaugeOptions {
 	output?: NodeJS.WriteStream;
 	skipAnimation?: boolean; // For testing
+	onBackground?: () => void; // Callback when ESC pressed
 }
 
 /**
@@ -41,13 +42,16 @@ export class FuelGauge {
 	private readonly errorDisplayLines = 8; // Show more lines on error
 	private readonly output: NodeJS.WriteStream;
 	private readonly skipAnimation: boolean;
+	private readonly onBackground?: () => void;
 	private running = false;
 	private hasNewOutput = false; // Track if new output arrived
+	private keyListener?: (chunk: Buffer) => void;
 
 	constructor(title: string, options: FuelGaugeOptions = {}) {
 		this.title = title;
 		this.output = options.output || stdout;
 		this.skipAnimation = options.skipAnimation || false;
+		this.onBackground = options.onBackground;
 	}
 
 	/**
@@ -64,6 +68,21 @@ export class FuelGauge {
 
 		// Hide cursor
 		this.output.write('\x1B[?25l');
+
+		// Set up keyboard listener for ESC key
+		if (this.onBackground && process.stdin.isTTY) {
+			process.stdin.setRawMode(true);
+			process.stdin.resume();
+
+			this.keyListener = (chunk: Buffer) => {
+				// ESC key is 0x1b
+				if (chunk[0] === 0x1b && chunk.length === 1) {
+					this.background();
+				}
+			};
+
+			process.stdin.on('data', this.keyListener);
+		}
 
 		// Draw initial frame
 		this.draw();
@@ -92,15 +111,30 @@ export class FuelGauge {
 	}
 
 	/**
+	 * Background the animation (user pressed ESC)
+	 */
+	private background(): void {
+		if (!this.running) return;
+
+		// Clean up
+		this.cleanup();
+
+		// Show message
+		p.log.info(`${this.title} (backgrounded)`);
+
+		// Notify caller
+		if (this.onBackground) {
+			this.onBackground();
+		}
+	}
+
+	/**
 	 * Stop the animation and finalize
 	 *
 	 * @param success - If true, clear output; if false, show error lines
 	 */
 	stop(success: boolean): void {
-		if (this.intervalId) {
-			clearInterval(this.intervalId);
-			this.intervalId = null;
-		}
+		if (!this.running) return;
 
 		this.running = false;
 
@@ -109,11 +143,8 @@ export class FuelGauge {
 			return;
 		}
 
-		// Clear the rendered lines
-		this.clearDisplay();
-
-		// Show cursor
-		this.output.write('\x1B[?25h');
+		// Clean up resources
+		this.cleanup();
 
 		if (success) {
 			// Success: clean terminal, just show completion message
@@ -130,6 +161,31 @@ export class FuelGauge {
 				}
 			}
 			console.log('');
+		}
+	}
+
+	/**
+	 * Clean up resources (keyboard listener, animation, cursor)
+	 */
+	private cleanup(): void {
+		// Stop animation
+		if (this.intervalId) {
+			clearInterval(this.intervalId);
+			this.intervalId = null;
+		}
+
+		// Remove keyboard listener
+		if (this.keyListener && process.stdin.isTTY) {
+			process.stdin.off('data', this.keyListener);
+			process.stdin.setRawMode(false);
+			process.stdin.pause();
+			this.keyListener = undefined;
+		}
+
+		// Clear display and show cursor
+		if (!this.skipAnimation) {
+			this.clearDisplay();
+			this.output.write('\x1B[?25h');
 		}
 	}
 
@@ -253,9 +309,10 @@ export class FuelGauge {
 			this.output.write('\n');
 		}
 
-		// Fuel-gauge bar
+		// Fuel-gauge bar with hint text
 		const termWidth = this.output.columns || 80;
-		const barWidth = Math.max(termWidth - 4, 20);
+		const hintText = '(esc to bg; ^C to cancel)';
+		const barWidth = Math.max(termWidth - 4 - hintText.length - 2, 20); // Leave room for hint
 		const plainBar = this.buildProgressBar(this.barPosition, barWidth, this.barDirection);
 
 		// Apply colors (cyan for gradient blocks, muted purple for empty dots)
@@ -269,6 +326,9 @@ export class FuelGauge {
 				coloredBar += colors.cyan(char);
 			}
 		}
+
+		// Add hint text in muted purple
+		coloredBar += `  ${colors.mutedPurple(hintText)}`;
 
 		this.output.write(coloredBar);
 		this.output.write('\n');

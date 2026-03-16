@@ -20,6 +20,7 @@ export interface BuildStreamResult {
 	exitCode: number;
 	output: string;
 	error?: string;
+	backgrounded?: boolean; // True if user pressed ESC to background
 }
 
 /**
@@ -42,9 +43,21 @@ export async function executeBuildWithProgress(
 	return new Promise((resolve) => {
 		const outputLines: string[] = [];
 		const errorLines: string[] = [];
+		let backgrounded = false;
 
 		// Start fuel-gauge progress indicator
-		const gauge = new FuelGauge('Building plugin');
+		const gauge = new FuelGauge('Building plugin', {
+			onBackground: () => {
+				// User pressed ESC - return control immediately
+				backgrounded = true;
+				resolve({
+					success: true,
+					exitCode: 0,
+					output: '',
+					backgrounded: true,
+				});
+			},
+		});
 		gauge.start();
 
 		// Spawn child process
@@ -56,6 +69,8 @@ export async function executeBuildWithProgress(
 
 		// Capture stdout - feed to fuel-gauge for display
 		child.stdout.on('data', (data) => {
+			if (backgrounded) return; // Don't process output after backgrounding
+
 			const text = data.toString();
 			outputLines.push(text);
 
@@ -72,6 +87,8 @@ export async function executeBuildWithProgress(
 
 		// Capture stderr - also feed to fuel-gauge
 		child.stderr.on('data', (data) => {
+			if (backgrounded) return; // Don't process output after backgrounding
+
 			const text = data.toString();
 			errorLines.push(text);
 
@@ -88,6 +105,8 @@ export async function executeBuildWithProgress(
 
 		// Handle completion
 		child.on('close', (exitCode) => {
+			if (backgrounded) return; // Already resolved when backgrounded
+
 			const output = outputLines.join('');
 			const errorOutput = errorLines.join('');
 
@@ -113,6 +132,8 @@ export async function executeBuildWithProgress(
 
 		// Handle spawn errors
 		child.on('error', (error) => {
+			if (backgrounded) return; // Already resolved when backgrounded
+
 			// Error: show output for debugging
 			gauge.stop(false);
 			resolve({
