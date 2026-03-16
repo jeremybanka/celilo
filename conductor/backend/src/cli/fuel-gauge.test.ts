@@ -8,44 +8,60 @@ import { FuelGauge } from './fuel-gauge';
 
 describe('FuelGauge', () => {
 	describe('buildProgressBar', () => {
-		test('builds bar with eye at position 0', () => {
+		test('builds bar with gradient at position 0 moving right', () => {
 			const gauge = new FuelGauge('Test', { skipAnimation: true });
-			const bar = gauge.buildProgressBar(0, 20);
+			const bar = gauge.buildProgressBar(0, 20, 1);
 
-			// Eye (10 chars) at position 0
-			expect(bar).toBe('██████████──────────');
+			// Gradient (4 chars) at position 0, moving right: ░▒▓█
+			expect(bar).toBe('░▒▓█················');
 		});
 
-		test('builds bar with eye at middle position', () => {
+		test('builds bar with gradient at position 0 moving left', () => {
 			const gauge = new FuelGauge('Test', { skipAnimation: true });
-			const bar = gauge.buildProgressBar(5, 20);
+			const bar = gauge.buildProgressBar(0, 20, -1);
 
-			// Eye at position 5
-			expect(bar).toBe('─────██████████─────');
+			// Gradient (4 chars) at position 0, moving left: █▓▒░
+			expect(bar).toBe('█▓▒░················');
 		});
 
-		test('builds bar with eye at end position', () => {
+		test('builds bar with gradient at middle position moving right', () => {
 			const gauge = new FuelGauge('Test', { skipAnimation: true });
-			const bar = gauge.buildProgressBar(10, 20);
+			const bar = gauge.buildProgressBar(5, 20, 1);
 
-			// Eye at position 10 (right edge)
-			expect(bar).toBe('──────────██████████');
+			// Gradient at position 5, moving right
+			expect(bar).toBe('·····░▒▓█···········');
+		});
+
+		test('builds bar with gradient at middle position moving left', () => {
+			const gauge = new FuelGauge('Test', { skipAnimation: true });
+			const bar = gauge.buildProgressBar(5, 20, -1);
+
+			// Gradient at position 5, moving left
+			expect(bar).toBe('·····█▓▒░···········');
+		});
+
+		test('builds bar with gradient at end position', () => {
+			const gauge = new FuelGauge('Test', { skipAnimation: true });
+			const bar = gauge.buildProgressBar(16, 20, 1);
+
+			// Gradient at position 16 (near right edge)
+			expect(bar).toBe('················░▒▓█');
 		});
 
 		test('handles narrow bar width', () => {
 			const gauge = new FuelGauge('Test', { skipAnimation: true });
-			const bar = gauge.buildProgressBar(0, 15);
+			const bar = gauge.buildProgressBar(0, 15, 1);
 
 			expect(bar).toHaveLength(15);
-			expect(bar).toMatch(/^█+─+$/);
+			expect(bar).toMatch(/^[░▒▓█]+·+$/);
 		});
 
 		test('handles wide bar width', () => {
 			const gauge = new FuelGauge('Test', { skipAnimation: true });
-			const bar = gauge.buildProgressBar(20, 100);
+			const bar = gauge.buildProgressBar(20, 100, 1);
 
 			expect(bar).toHaveLength(100);
-			expect(bar).toMatch(/^─+█+─+$/);
+			expect(bar).toMatch(/^·+[░▒▓█]+·+$/);
 		});
 	});
 

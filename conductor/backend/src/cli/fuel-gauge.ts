@@ -19,6 +19,7 @@ import * as p from '@clack/prompts';
 const colors = {
 	cyan: (text: string) => `\x1b[36m${text}\x1b[0m`,
 	dim: (text: string) => `\x1b[2m${text}\x1b[0m`,
+	mutedPurple: (text: string) => `\x1b[38;5;238m${text}\x1b[0m`, // 256-color very dark gray-purple (barely visible)
 	reset: '\x1b[0m',
 };
 
@@ -144,17 +145,28 @@ export class FuelGauge {
 	 *
 	 * @param position - Current position of the "eye"
 	 * @param width - Total width of the bar
+	 * @param direction - Direction of movement (1 = right, -1 = left)
 	 * @returns Progress bar string with ANSI colors
 	 */
-	buildProgressBar(position: number, width: number): string {
-		const barFill = '█';
-		const barEmpty = '─';
-		const barLength = 10; // Width of the moving "eye"
+	buildProgressBar(position: number, width: number, direction: number): string {
+		const gradient = ['█', '▓', '▒', '░'];
+		const barEmpty = '·';
+		const barLength = gradient.length;
 
 		let bar = '';
 		for (let i = 0; i < width; i++) {
-			if (i >= position && i < position + barLength) {
-				bar += barFill;
+			const offset = i - position;
+
+			if (offset >= 0 && offset < barLength) {
+				if (direction === 1) {
+					// Moving right: gradient reversed so solid block is at the front (right side)
+					// Result: ░▒▓█
+					bar += gradient[barLength - 1 - offset];
+				} else {
+					// Moving left: gradient normal so solid block is at the front (left side)
+					// Result: █▓▒░
+					bar += gradient[offset];
+				}
 			} else {
 				bar += barEmpty;
 			}
@@ -203,7 +215,7 @@ export class FuelGauge {
 
 		// Update bar position (Cylon effect)
 		this.barPosition += this.barDirection;
-		if (this.barPosition >= barWidth - 10) {
+		if (this.barPosition >= barWidth - 4) {
 			this.barDirection = -1; // Move left
 		} else if (this.barPosition <= 0) {
 			this.barDirection = 1; // Move right
@@ -244,15 +256,17 @@ export class FuelGauge {
 		// Fuel-gauge bar
 		const termWidth = this.output.columns || 80;
 		const barWidth = Math.max(termWidth - 4, 20);
-		const plainBar = this.buildProgressBar(this.barPosition, barWidth);
+		const plainBar = this.buildProgressBar(this.barPosition, barWidth, this.barDirection);
 
-		// Apply colors (cyan for filled, dim for empty)
+		// Apply colors (cyan for gradient blocks, muted purple for empty dots)
 		let coloredBar = '  ';
 		for (let i = 0; i < plainBar.length; i++) {
-			if (plainBar[i] === '█') {
-				coloredBar += colors.cyan('█');
+			const char = plainBar[i];
+			if (char === '·') {
+				coloredBar += colors.mutedPurple('·');
 			} else {
-				coloredBar += colors.dim('─');
+				// All gradient characters (█▓▒░) get cyan color
+				coloredBar += colors.cyan(char);
 			}
 		}
 
