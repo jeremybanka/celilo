@@ -13,8 +13,8 @@ system:
     default_target_node: "pve"
     lxc_template: "local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst"
   network:
+    bridge: "vmbr0"
     dmz:
-      bridge: "vmbr0"
       vlan: 10
       gateway: "10.0.10.1"
       subnet: "10.0.10.0/24"
@@ -71,11 +71,12 @@ plugins:
       wireguard_vps_private_key: "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="
       wireguard_home_public_key: "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="
 
-  test-plugin:
+  # test-plugin: Excluded from golden file generation
     # Test plugin for path handling with spaces
     # Located in: test-fixtures/paths-with-spaces/test plugin/
-    hostname: "test-app"
-    container_ip: "10.0.20.200/24"
+    # Only used for import/config/packaging tests, not generation
+    # hostname: "test-app"
+    # container_ip: "10.0.20.200/24"
 
   # caddy: Phase 0 Part 4 plugin with IPAM auto-allocation
   # Golden files not generated for Caddy since VMID/IP are dynamically allocated

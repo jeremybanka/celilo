@@ -11,6 +11,7 @@ import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as yaml from 'yaml';
+import { Database } from 'bun:sqlite';
 
 const TEST_DB = './test-fixtures/golden-generation.db';
 const GOLDEN_DIR = './test-fixtures/golden';
@@ -155,7 +156,11 @@ async function setupSystemSecrets(
 async function configurePlugin(pluginId: string, config: PluginConfig): Promise<void> {
   console.log(`⚙️  Configuring ${pluginId}...`);
 
-  const pluginPath = join(PLUGINS_BASE_PATH, pluginId);
+  // Special case for test-plugin which lives in test-fixtures
+  const pluginPath =
+    pluginId === 'test-plugin'
+      ? './test-fixtures/paths-with-spaces/test plugin'
+      : join(PLUGINS_BASE_PATH, pluginId);
 
   // Remove plugin if it exists (for idempotent runs)
   try {
@@ -164,8 +169,8 @@ async function configurePlugin(pluginId: string, config: PluginConfig): Promise<
     // Plugin doesn't exist, that's fine
   }
 
-  // Import plugin
-  execSync(`bun run src/cli/index.ts plugin import ${pluginPath}`);
+  // Import plugin (quote path for spaces)
+  execSync(`bun run src/cli/index.ts plugin import "${pluginPath}"`);
 
   // Set plugin config
   const setConfig = (key: string, value: unknown) => {
@@ -213,13 +218,88 @@ async function configurePlugin(pluginId: string, config: PluginConfig): Promise<
   }
 }
 
+async function populateCapabilitySecretsFromPluginSecrets(pluginId: string): Promise<void> {
+  // For plugins that PROVIDE capabilities with secrets, copy from plugin secrets to capability secrets
+  // This is a workaround for Phase 0 - proper secret_ref mapping will be implemented later
+
+  // Only needed for dns-external in Phase 0
+  if (pluginId === 'dns-external') {
+    try {
+      const db = new Database(TEST_DB);
+
+      // Get the capability ID
+      const capability = db
+        .prepare('SELECT id FROM capabilities WHERE plugin_id = ? AND capability_name = ?')
+        .get(pluginId, 'dns_external') as { id: number } | undefined;
+
+      if (!capability) {
+        console.log('  ⚠️  Capability dns_external not found');
+        db.close();
+        return;
+      }
+
+      // Get plugin secret value and copy to capability secret
+      const pluginSecret = db
+        .prepare('SELECT encrypted_value, iv, auth_tag FROM secrets WHERE plugin_id = ? AND name = ?')
+        .get(pluginId, 'knot_ddns_tsig_secret') as
+        | { encrypted_value: Buffer; iv: Buffer; auth_tag: Buffer }
+        | undefined;
+
+      if (!pluginSecret) {
+        console.log('  ⚠️  Plugin secret knot_ddns_tsig_secret not found');
+        db.close();
+        return;
+      }
+
+      db.prepare(
+        `UPDATE capability_secrets
+         SET encrypted_value = ?, iv = ?, auth_tag = ?, updated_at = unixepoch()
+         WHERE capability_id = ? AND name = ?`,
+      ).run(pluginSecret.encrypted_value, pluginSecret.iv, pluginSecret.auth_tag, capability.id, 'tsig');
+
+      console.log('  🔐 Auto-populated capability secret from plugin secret');
+      db.close();
+    } catch (error) {
+      // If this fails, generation will prompt for the secret
+      console.log(`  ⚠️  Could not auto-populate capability secret: ${error}`);
+    }
+  }
+}
+
 async function generateTemplates(pluginId: string): Promise<string> {
   console.log(`🏗️  Generating templates for ${pluginId}...`);
+
+  // Auto-populate capability secrets from plugin secrets if needed
+  await populateCapabilitySecretsFromPluginSecrets(pluginId);
 
   const generatedOutput = `/tmp/conductor-golden/plugins/${pluginId}/generated`;
   execSync(`bun run src/cli/index.ts plugin generate ${pluginId} --output ${generatedOutput}`);
 
   return generatedOutput;
+}
+
+async function validateTerraform(generatedOutput: string): Promise<void> {
+  const terraformDir = join(generatedOutput, 'terraform');
+
+  if (!existsSync(terraformDir)) {
+    console.log('⏭️  No Terraform directory, skipping validation');
+    return;
+  }
+
+  console.log('🔍 Validating generated Terraform...');
+
+  try {
+    // Run terraform init
+    execSync(`cd "${terraformDir}" && terraform init -backend=false`);
+    console.log('  ✓ terraform init passed');
+
+    // Run terraform validate
+    execSync(`cd "${terraformDir}" && terraform validate`);
+    console.log('  ✓ terraform validate passed');
+  } catch (error) {
+    console.error('❌ Terraform validation failed!');
+    throw error;
+  }
 }
 
 async function copyToGolden(pluginId: string, generatedOutput: string): Promise<void> {
@@ -250,10 +330,11 @@ async function copyDirectoryRecursive(src: string, dest: string): Promise<void> 
     const srcPath = join(src, entry.name);
     const destPath = join(dest, entry.name);
 
-    // Skip secrets.yml - these files contain encrypted content with random IVs
-    // that changes on every generation, causing git noise without providing value
-    // (we exclude them from comparison in tests anyway)
-    if (entry.name === 'secrets.yml') {
+    // Skip files that shouldn't be in golden files:
+    // - secrets.yml: encrypted content with random IVs
+    // - .terraform/: terraform init artifacts (platform-specific binaries)
+    // - .terraform.lock.hcl: terraform lock file (platform-specific hashes)
+    if (entry.name === 'secrets.yml' || entry.name === '.terraform' || entry.name === '.terraform.lock.hcl') {
       continue;
     }
 
@@ -288,6 +369,7 @@ async function main(): Promise<void> {
       const config = testValues.plugins[pluginId];
       await configurePlugin(pluginId, config);
       const generatedOutput = await generateTemplates(pluginId);
+      await validateTerraform(generatedOutput);
       await copyToGolden(pluginId, generatedOutput);
     }
 

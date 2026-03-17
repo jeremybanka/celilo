@@ -18,6 +18,7 @@ import { handlePackage } from './commands/package';
 import { pluginAudit } from './commands/plugin-audit';
 import { handlePluginBuild } from './commands/plugin-build';
 import { handlePluginConfigGet, handlePluginConfigSet } from './commands/plugin-config';
+import { handlePluginDeploy } from './commands/plugin-deploy';
 import { handlePluginGenerate } from './commands/plugin-generate';
 import { handlePluginImport } from './commands/plugin-import';
 import { handlePluginList } from './commands/plugin-list';
@@ -143,6 +144,8 @@ Subcommands:
     Options:
       --output <path>                  Output directory (default: <plugin>/generated)
 
+  deploy <plugin-id>                   Deploy plugin to infrastructure (auto-generates/builds if needed)
+
 Examples:
   conductor plugin import ./plugins/homebridge
   conductor plugin import homebridge.netapp
@@ -159,6 +162,8 @@ Examples:
   conductor plugin build caddy
   conductor plugin generate homebridge
   conductor plugin generate homebridge --output /custom/output
+  conductor plugin deploy homebridge
+  conductor plugin deploy caddy
 `;
 
   return {
@@ -428,6 +433,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handlePluginGenerate(parsed.args, parsed.flags);
       case 'build':
         return handlePluginBuild(parsed.args, parsed.flags);
+      case 'deploy':
+        return handlePluginDeploy(parsed.args, parsed.flags);
       case 'show-config':
         return handlePluginShowConfig(parsed.args);
       case 'show-zone':

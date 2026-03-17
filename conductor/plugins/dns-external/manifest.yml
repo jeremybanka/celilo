@@ -25,6 +25,7 @@ provides:
           type: string
           description: TSIG secret for dynamic DNS updates (base64-encoded)
           readable_by: ["public_web"]
+          secret_ref: $secret:knot_ddns_tsig_secret
 
 variables:
   declares:
@@ -115,6 +116,13 @@ variables:
 
 secrets:
   declares:
+    # TSIG secret for dynamic DNS updates (exposed via capability)
+    - name: knot_ddns_tsig_secret
+      type: string
+      required: true
+      description: TSIG secret for dynamic DNS updates (base64-encoded)
+      sensitive: true
+
     # WireGuard tunnel credentials
     - name: wireguard_vps_private_key
       type: string

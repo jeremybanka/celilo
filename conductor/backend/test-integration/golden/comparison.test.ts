@@ -1,5 +1,6 @@
 import { describe, test, expect, beforeAll, afterAll } from 'vitest';
 import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import {
 	setupIntegrationTest,
 	type IntegrationTestContext,
@@ -97,6 +98,47 @@ describe('Golden File Comparison', () => {
 			}
 
 			expect(comparison.pass).toBe(true);
+		});
+
+		test('generated Terraform is valid', async () => {
+			const generatedDir = join(
+				ctx.dataDir,
+				'plugins',
+				pluginId,
+				'generated',
+			);
+			const terraformDir = join(generatedDir, 'terraform');
+
+			if (!existsSync(terraformDir)) {
+				// Plugin doesn't use Terraform, skip test
+				return;
+			}
+
+			// Run terraform init
+			const initProc = Bun.spawnSync(['terraform', 'init', '-backend=false'], {
+				cwd: terraformDir,
+				stdout: 'pipe',
+				stderr: 'pipe',
+			});
+
+			if (!initProc.success) {
+				console.error('terraform init failed:');
+				console.error(initProc.stderr.toString());
+			}
+			expect(initProc.success).toBe(true);
+
+			// Run terraform validate
+			const validateProc = Bun.spawnSync(['terraform', 'validate'], {
+				cwd: terraformDir,
+				stdout: 'pipe',
+				stderr: 'pipe',
+			});
+
+			if (!validateProc.success) {
+				console.error('terraform validate failed:');
+				console.error(validateProc.stderr.toString());
+			}
+			expect(validateProc.success).toBe(true);
 		});
 	});
 });

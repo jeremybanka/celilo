@@ -11,7 +11,13 @@ provides:
 
 variables:
   declares:
-    # Container infrastructure (vmid and container_ip auto-allocated via IPAM)
+    # Container infrastructure
+    - name: vmid
+      type: integer
+      required: true
+      description: Proxmox VM/LXC ID
+      source: user
+
     - name: target_node
       type: string
       required: false
@@ -25,6 +31,24 @@ variables:
       description: Container hostname
       source: user
       pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+
+    - name: container_ip
+      type: string
+      required: true
+      description: Container IP address with CIDR notation (e.g., 192.168.0.110/24)
+      source: user
+
+    - name: gateway
+      type: string
+      required: true
+      description: Network gateway IP address
+      source: user
+
+    - name: vlan
+      type: integer
+      required: true
+      description: VLAN tag
+      source: user
 
     - name: cores
       type: integer
@@ -103,5 +127,6 @@ resources:
     - main.tf.tpl
     - variables.tf.tpl
     - outputs.tf.tpl
+    - terraform.tfvars.tpl
   ansible:
     - playbook.yml.tpl

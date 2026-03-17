@@ -12,6 +12,7 @@ export interface BuildStreamOptions {
 	args: string[];
 	cwd: string;
 	env?: Record<string, string>;
+	stdin?: string;
 	onOutput?: (line: string) => void;
 }
 
@@ -38,7 +39,7 @@ export interface BuildStreamResult {
 export async function executeBuildWithProgress(
 	options: BuildStreamOptions,
 ): Promise<BuildStreamResult> {
-	const { command, args, cwd, env, onOutput } = options;
+	const { command, args, cwd, env, stdin, onOutput } = options;
 
 	return new Promise((resolve) => {
 		const outputLines: string[] = [];
@@ -64,8 +65,14 @@ export async function executeBuildWithProgress(
 		const child = spawn(command, args, {
 			cwd,
 			env: { ...process.env, ...env },
-			stdio: ['ignore', 'pipe', 'pipe'],
+			stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
 		});
+
+		// Pass stdin data if provided
+		if (stdin && child.stdin) {
+			child.stdin.write(stdin);
+			child.stdin.end();
+		}
 
 		// Capture stdout - feed to fuel-gauge for display
 		child.stdout.on('data', (data) => {

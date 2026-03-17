@@ -1,3 +1,17 @@
+terraform {
+  required_providers {
+    proxmox = {
+      source  = "telmate/proxmox"
+      version = "~> 2.9"
+    }
+  }
+}
+
+provider "proxmox" {
+  pm_api_url      = "$system:proxmox.api_url"
+  pm_tls_insecure = true
+}
+
 locals {
   homebridge_ip_address = split("/", proxmox_lxc.homebridge.network[0].ip)[0]
 }

@@ -4,11 +4,7 @@
   "title": "DNS External Configuration",
   "description": "Configuration for external authoritative DNS server",
   "required": [
-    "vps_ip",
-    "vps_hostname",
-    "primary_domain",
-    "home_gateway_ip",
-    "zone_records"
+    "vps_ip"
   ],
   "properties": {
     "vps_ip": {
@@ -28,19 +24,6 @@
       "title": "Primary Domain",
       "description": "Your primary domain name (e.g., example.com)",
       "pattern": "^[a-z0-9]+([-\\.][a-z0-9]+)*\\.[a-z]{2,}$"
-    },
-    "tunnel_type": {
-      "type": "string",
-      "title": "Tunnel Type",
-      "description": "Type of tunnel to home lab",
-      "enum": ["wireguard", "ssh"],
-      "default": "wireguard"
-    },
-    "home_gateway_ip": {
-      "type": "string",
-      "title": "Home Gateway IP",
-      "description": "IP address of home firewall/gateway for WireGuard peer",
-      "pattern": "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$"
     },
     "home_tunnel_ip": {
       "type": "string",
@@ -72,6 +55,7 @@
       "type": "array",
       "title": "DNS Zone Records",
       "description": "Array of DNS records for the primary zone",
+      "default": [],
       "items": {
         "type": "object",
         "required": ["name", "type", "value"],

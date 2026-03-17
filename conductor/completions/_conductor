@@ -73,7 +73,7 @@ _conductor_plugin() {
             '--auto-generate-secrets[Auto-generate capability secrets]' \
             '*:plugin path:_files -/'
           ;;
-        remove|audit|show-config|show-zone|build|generate)
+        remove|audit|show-config|show-zone|build|generate|deploy)
           _arguments '*:plugin id:_conductor_plugin_ids'
           ;;
         config)
@@ -98,6 +98,7 @@ _conductor_plugin_commands() {
     'show-zone:Show plugin network zone and config'
     'build:Execute plugin build scripts'
     'generate:Generate infrastructure code'
+    'deploy:Deploy plugin to infrastructure (auto-generates/builds if needed)'
   )
   _describe 'plugin command' commands
 }

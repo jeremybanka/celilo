@@ -3,7 +3,7 @@
 admin_email: admin@example.com
 dns_fallback: 8.8.8.8 1.1.1.1
 dns_primary: 192.168.0.1
-network_dmz_bridge: vmbr0
+network_bridge: vmbr0
 network_dmz_gateway: 10.0.10.1
 network_dmz_subnet: 10.0.10.0/24
 network_dmz_vlan: 10

@@ -119,9 +119,17 @@ secrets:
   declares: []  # All platform credentials configured via Homebridge UI
 
 resources:
+  vm:
+    cpu: 1
+    memory: 1024
+    disk: 20
+    storage: datacenter
+    zone: app
+
   terraform:
     - main.tf.tpl
     - variables.tf.tpl
     - outputs.tf.tpl
+    - terraform.tfvars.tpl
   ansible:
     - playbook.yml.tpl
