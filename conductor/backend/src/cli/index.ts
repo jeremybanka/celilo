@@ -24,7 +24,15 @@ import { handlePluginImport } from './commands/plugin-import';
 import { handlePluginList } from './commands/plugin-list';
 import { handlePluginRemove } from './commands/plugin-remove';
 import { handlePluginShowConfig, handlePluginShowZone } from './commands/plugin-show';
+import { handleMachineAdd } from './commands/machine-add';
+import { handleMachineList } from './commands/machine-list';
+import { handleMachineRemove } from './commands/machine-remove';
+import { handleMachineStatus } from './commands/machine-status';
 import { handleSecretSet } from './commands/secret-set';
+import { handleServiceAddDigitalOcean } from './commands/service-add-digitalocean';
+import { handleServiceAddProxmox } from './commands/service-add-proxmox';
+import { handleServiceList } from './commands/service-list';
+import { handleServiceRemove } from './commands/service-remove';
 import { handleSystemConfigGet, handleSystemConfigSet } from './commands/system-config';
 import { handleSystemInit } from './commands/system-init';
 import { handleSystemSecretGet } from './commands/system-secret-get';
@@ -49,6 +57,8 @@ Commands:
   package   Create distributable .netapp packages from plugin source
   plugin    Manage plugins (import, list, configure, build, generate)
   secret    Manage encrypted secrets
+  service   Manage container services (Proxmox, Digital Ocean)
+  machine   Manage machine pool (bring-your-own-hardware)
   system    Manage system configuration
   ipam      Manage IP address and VMID allocations and reservations
 
@@ -58,6 +68,8 @@ For command-specific help:
   conductor package --help
   conductor plugin --help
   conductor secret --help
+  conductor service --help
+  conductor machine --help
   conductor system --help
   conductor ipam --help
 
@@ -205,6 +217,138 @@ Security:
 
 Related Commands:
   conductor system vault-password      Get Ansible Vault password
+`;
+
+  return {
+    success: true,
+    message: helpText.trim(),
+  };
+}
+
+/**
+ * Display service command help
+ */
+function displayServiceHelp(): CommandResult {
+  const helpText = `
+Conductor - Container Service Management
+
+Usage:
+  conductor service <subcommand> [args...] [options]
+
+Subcommands:
+  add proxmox           Configure a Proxmox container service
+  add digitalocean      Configure a Digital Ocean VPS service
+  list                  List all configured container services
+    Options:
+      --zone <zone>     Filter by network zone
+  remove <id>           Remove a container service
+    Options:
+      --force           Skip confirmation prompts
+
+Description:
+  Container services are API-driven infrastructure providers that can automatically
+  provision containers/VMs for plugins. Conductor prefers container services over
+  manually-added machines when selecting infrastructure during plugin generation.
+
+  Supported providers:
+    - Proxmox: LXC containers on home lab hardware
+    - Digital Ocean: Cloud VPS instances
+
+Examples:
+  # Add container services
+  conductor service add proxmox
+  conductor service add digitalocean
+
+  # List all services
+  conductor service list
+
+  # List services for specific zone
+  conductor service list --zone dmz
+
+  # Remove service
+  conductor service remove <service-id>
+  conductor service remove <service-id> --force
+
+Related Commands:
+  conductor plugin generate <plugin-id>    Generate infrastructure code (uses services)
+  conductor plugin deploy <plugin-id>      Deploy plugin to infrastructure
+`;
+
+  return {
+    success: true,
+    message: helpText.trim(),
+  };
+}
+
+/**
+ * Display machine command help
+ */
+function displayMachineHelp(): CommandResult {
+  const helpText = `
+Conductor - Machine Pool Management
+
+Usage:
+  conductor machine <subcommand> [args...] [options]
+
+Subcommands:
+  add                   Add a machine to the pool with auto-detection
+    Interactive mode (prompts for input):
+      conductor machine add
+
+    Non-interactive mode:
+      conductor machine add --ip <ip> --ssh-user <user> --ssh-key-file <path>
+    Options:
+      --ip <ip>              Machine IP address
+      --ssh-user <user>      SSH username (default: root)
+      --ssh-key-file <path>  Path to SSH private key
+
+  list                  List all machines in the pool
+    Options:
+      --zone <zone>        Filter by network zone
+
+  status <hostname>     Show detailed machine status with live connectivity
+
+  remove <hostname>     Remove a machine from the pool
+    Options:
+      --force              Skip confirmation prompts
+
+Description:
+  The machine pool contains bring-your-own-hardware: existing machines like
+  Raspberry Pis, VPS instances, or bare metal servers that you manually add
+  to Conductor.
+
+  When adding a machine, Conductor automatically:
+    - Tests SSH connectivity
+    - Detects hostname, CPU, memory, disk
+    - Detects network zone from IP address
+    - Encrypts and stores SSH key for Ansible deployments
+
+  Conductor prefers container services over machine pool when selecting
+  infrastructure during plugin generation.
+
+Examples:
+  # Add machine interactively
+  conductor machine add
+
+  # Add machine non-interactively
+  conductor machine add --ip 192.168.1.100 --ssh-user ubuntu --ssh-key-file ~/.ssh/id_ed25519
+
+  # List all machines
+  conductor machine list
+
+  # List machines in specific zone
+  conductor machine list --zone dmz
+
+  # Show machine status
+  conductor machine status pi-01
+
+  # Remove machine
+  conductor machine remove pi-01
+  conductor machine remove pi-01 --force
+
+Related Commands:
+  conductor service list              List container services
+  conductor plugin generate <id>      Generate infrastructure code (selects infrastructure)
 `;
 
   return {
@@ -470,6 +614,90 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     };
   }
 
+  if (parsed.command === 'service') {
+    // Handle service --help
+    if (parsed.flags.help || parsed.flags.h) {
+      return displayServiceHelp();
+    }
+
+    if (!parsed.subcommand) {
+      return {
+        success: false,
+        error: 'Service subcommand required\n\nRun "conductor service --help" for usage',
+      };
+    }
+
+    if (parsed.subcommand === 'add') {
+      // Add requires provider type
+      const provider = parsed.args[0];
+      if (!provider) {
+        return {
+          success: false,
+          error: 'Provider type required (proxmox or digitalocean)\n\nRun "conductor service --help" for usage',
+        };
+      }
+      const addArgs = parsed.args.slice(1);
+      if (provider === 'proxmox') {
+        return handleServiceAddProxmox(addArgs, parsed.flags);
+      }
+      if (provider === 'digitalocean') {
+        return handleServiceAddDigitalOcean(addArgs, parsed.flags);
+      }
+      return {
+        success: false,
+        error: `Unknown provider: ${provider}\n\nSupported providers: proxmox, digitalocean`,
+      };
+    }
+
+    if (parsed.subcommand === 'list') {
+      return handleServiceList(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'remove') {
+      return handleServiceRemove(parsed.args, parsed.flags);
+    }
+
+    return {
+      success: false,
+      error: `Unknown service subcommand: ${parsed.subcommand}\n\nRun "conductor service --help" for usage`,
+    };
+  }
+
+  if (parsed.command === 'machine') {
+    // Handle machine --help
+    if (parsed.flags.help || parsed.flags.h) {
+      return displayMachineHelp();
+    }
+
+    if (!parsed.subcommand) {
+      return {
+        success: false,
+        error: 'Machine subcommand required\n\nRun "conductor machine --help" for usage',
+      };
+    }
+
+    if (parsed.subcommand === 'add') {
+      return handleMachineAdd(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'list') {
+      return handleMachineList(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'status') {
+      return handleMachineStatus(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'remove') {
+      return handleMachineRemove(parsed.args, parsed.flags);
+    }
+
+    return {
+      success: false,
+      error: `Unknown machine subcommand: ${parsed.subcommand}\n\nRun "conductor machine --help" for usage`,
+    };
+  }
+
   if (parsed.command === 'system') {
     // Handle system --help
     if (parsed.flags.help || parsed.flags.h) {
@@ -625,11 +853,157 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 }
 
 /**
+ * Server Mode - Persistent CLI Process
+ *
+ * Accepts commands via stdin, executes them, and returns results via stdout.
+ * Used by test infrastructure for efficient command execution without spawning
+ * fresh processes.
+ *
+ * Protocol:
+ * - Input (stdin): JSON lines with `{ command: string, id: number }`
+ * - Output (stdout): JSON lines with `{ id: number, success: boolean, message?: string, error?: string, exitCode: number, duration: number }`
+ * - Special command "__exit__" terminates server
+ * - Special command "__ping__" returns pong (health check)
+ */
+/**
+ * Parse command string respecting quotes
+ * Handles: system config set dns.fallback "8.8.8.8 1.1.1.1"
+ * Returns: ['system', 'config', 'set', 'dns.fallback', '8.8.8.8 1.1.1.1']
+ */
+function parseCommand(command: string): string[] {
+  const args: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  let quoteChar = '';
+
+  for (let i = 0; i < command.length; i++) {
+    const char = command[i];
+
+    if ((char === '"' || char === "'") && !inQuotes) {
+      // Start of quoted string
+      inQuotes = true;
+      quoteChar = char;
+    } else if (char === quoteChar && inQuotes) {
+      // End of quoted string
+      inQuotes = false;
+      quoteChar = '';
+    } else if (char === ' ' && !inQuotes) {
+      // Space outside quotes - word boundary
+      if (current) {
+        args.push(current);
+        current = '';
+      }
+    } else {
+      // Regular character
+      current += char;
+    }
+  }
+
+  // Add final argument
+  if (current) {
+    args.push(current);
+  }
+
+  return args;
+}
+
+async function serverMode(): Promise<void> {
+  const readline = await import('node:readline');
+
+  // Signal ready
+  console.log(JSON.stringify({ type: 'ready', pid: process.pid }));
+
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+    terminal: false,
+  });
+
+  // Keep process alive - don't exit when stdin ends
+  rl.on('close', () => {
+    // Stdin closed - exit gracefully
+    process.exit(0);
+  });
+
+  for await (const line of rl) {
+    try {
+      const request = JSON.parse(line) as { command: string; id: number };
+
+      // Health check
+      if (request.command === '__ping__') {
+        console.log(
+          JSON.stringify({
+            id: request.id,
+            success: true,
+            message: 'pong',
+            exitCode: 0,
+            duration: 0,
+          }),
+        );
+        continue;
+      }
+
+      // Exit command
+      if (request.command === '__exit__') {
+        console.log(
+          JSON.stringify({
+            id: request.id,
+            success: true,
+            message: 'exiting',
+            exitCode: 0,
+            duration: 0,
+          }),
+        );
+        process.exit(0);
+      }
+
+      // Execute command
+      const startTime = Date.now();
+      const argv = ['bun', 'conductor', ...parseCommand(request.command)];
+      const result = await runCli(argv);
+      const duration = Date.now() - startTime;
+
+      // Send response
+      console.log(
+        JSON.stringify({
+          id: request.id,
+          success: result.success,
+          message: result.message,
+          error: result.error,
+          details: result.details,
+          exitCode: result.success ? 0 : 1,
+          duration,
+        }),
+      );
+    } catch (error) {
+      // Parse or execution error
+      console.error(
+        JSON.stringify({
+          id: -1,
+          success: false,
+          error: `Server error: ${error}`,
+          exitCode: 1,
+          duration: 0,
+        }),
+      );
+    }
+  }
+}
+
+/**
  * Main CLI entry point
  *
- * Executes CLI and handles output/exit codes
+ * Executes CLI and handles output/exit codes.
+ * If CLI_SERVER_MODE=true, runs in persistent server mode for testing.
  */
 export async function main(): Promise<void> {
+  // Check for server mode
+  if (process.env.CLI_SERVER_MODE === 'true') {
+    await serverMode();
+    return;
+  }
+
+  // Normal single-command execution
   try {
     const result = await runCli(process.argv);
 

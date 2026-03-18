@@ -2,11 +2,7 @@ import { describe, test, expect, beforeAll, afterAll } from 'vitest';
 import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import {
-	setupIntegrationTest,
-	type IntegrationTestContext,
-} from '../../src/test-utils/integration';
-import { runCli } from '../../src/test-utils/cli';
+import { homebridgePlugin, type HomebridgePluginFixture } from '../../src/test-utils/plugin-fixtures';
 import {
 	validateWithAnsibleLint,
 	validatePlaybookSyntax,
@@ -18,73 +14,30 @@ import {
 import { getVaultPassword } from '../../src/secrets/vault';
 
 describe('Ansible Validation', () => {
-	let ctx: IntegrationTestContext;
+	let fixture: HomebridgePluginFixture;
 	let vaultPasswordPath: string;
-	const pluginPath = './test-fixtures/plugins/homebridge';
-	const pluginId = 'homebridge';
 
 	beforeAll(async () => {
-		ctx = await setupIntegrationTest();
-
-		// Setup system config (required for generation)
-		runCli(ctx.cli, 'system config set dns.primary 192.168.0.1');
-		runCli(ctx.cli, 'system config set dns.fallback "8.8.8.8 1.1.1.1"');
-		runCli(ctx.cli, 'system config set routing.internal_gateway 192.168.0.254');
-		runCli(
-			ctx.cli,
-			'system config set proxmox.api_url "https://proxmox.example.com:8006/api2/json"',
-		);
-		runCli(ctx.cli, 'system config set proxmox.default_target_node pve');
-		runCli(
-			ctx.cli,
-			'system config set proxmox.lxc_template "local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst"',
-		);
-		runCli(ctx.cli, 'system config set network.bridge vmbr0');
-		runCli(ctx.cli, 'system config set network.dmz.vlan 10');
-		runCli(ctx.cli, 'system config set network.dmz.gateway 10.0.10.1');
-		runCli(ctx.cli, 'system config set network.dmz.subnet "10.0.10.0/24"');
-		runCli(
-			ctx.cli,
-			'system config set ssh.public_key "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@conductor"',
-		);
-		runCli(ctx.cli, 'system config set primary_domain example.com');
-		runCli(ctx.cli, 'system config set admin.email admin@example.com');
-		runCli(ctx.cli, 'system secret set proxmox.root_password test-password');
-		runCli(ctx.cli, 'system secret set proxmox.api_token_id root@pam!terraform');
-		runCli(ctx.cli, 'system secret set proxmox.api_token_secret test-token-secret');
-
-		// Import and configure plugin
-		runCli(ctx.cli, `plugin import ${pluginPath}`);
-		runCli(ctx.cli, `plugin config set ${pluginId} vmid 2110`);
-		runCli(ctx.cli, `plugin config set ${pluginId} target_node pve`);
-		runCli(ctx.cli, `plugin config set ${pluginId} hostname iot`);
-		runCli(ctx.cli, `plugin config set ${pluginId} container_ip "10.0.10.100/24"`);
-		runCli(ctx.cli, `plugin config set ${pluginId} gateway 10.0.10.1`);
-		runCli(ctx.cli, `plugin config set ${pluginId} vlan 10`);
-		runCli(ctx.cli, `plugin config set ${pluginId} bridge_name "Home Bridge"`);
-		runCli(
-			ctx.cli,
-			`plugin config set ${pluginId} bridge_username "0E:21:4A:BC:DE:F0"`,
-		);
-		runCli(ctx.cli, `plugin config set ${pluginId} bridge_pin "031-45-154"`);
-		runCli(ctx.cli, `plugin config set ${pluginId} cores 1`);
-		runCli(ctx.cli, `plugin config set ${pluginId} memory 1024`);
-		runCli(ctx.cli, `plugin config set ${pluginId} storage datacenter`);
-		runCli(ctx.cli, `plugin config set ${pluginId} rootfs_size 20G`);
-		runCli(ctx.cli, `plugin config set ${pluginId} bridge_port 51826`);
-
-		// Generate templates
-		runCli(ctx.cli, `plugin generate ${pluginId}`);
+		// Phase 5: 53 lines of setup replaced with 5 lines!
+		fixture = await homebridgePlugin({
+			generated: true,
+			withSystemConfig: true,
+			withMockInfrastructure: true,
+			// Use different IP/vlan from other tests for variety
+			containerIp: '10.0.10.100/24',
+			gateway: '10.0.10.1',
+			vlan: 10,
+		});
 
 		// Create vault password file for Ansible validation tools
-		const masterKeyPath = join(ctx.dataDir, 'master.key');
+		const masterKeyPath = join(fixture.context.dataDir, 'master.key');
 		const vaultPassword = await getVaultPassword(masterKeyPath);
-		vaultPasswordPath = join(ctx.dataDir, 'vault-password.txt');
+		vaultPasswordPath = join(fixture.context.dataDir, 'vault-password.txt');
 		await writeFile(vaultPasswordPath, vaultPassword, 'utf-8');
-	});
+	}, 60000); // Increase timeout for first-time setup
 
 	afterAll(async () => {
-		await ctx.cleanup();
+		await fixture.cleanup();
 	});
 
 	describe('ansible-lint validation', () => {
@@ -92,9 +45,9 @@ describe('Ansible Validation', () => {
 			'passes ansible-lint validation',
 			async () => {
 				const ansiblePath = join(
-					ctx.dataDir,
+					fixture.context.dataDir,
 					'plugins',
-					pluginId,
+					fixture.pluginId,
 					'generated',
 					'ansible',
 				);
@@ -134,9 +87,9 @@ describe('Ansible Validation', () => {
 			!isAnsiblePlaybookAvailable() || !isAnsibleInventoryAvailable(),
 		)('passes playbook syntax check', async () => {
 			const generatedDir = join(
-				ctx.dataDir,
+				fixture.context.dataDir,
 				'plugins',
-				pluginId,
+				fixture.pluginId,
 				'generated',
 			);
 			const playbookPath = join(generatedDir, 'ansible', 'playbook.yml');
@@ -166,9 +119,9 @@ describe('Ansible Validation', () => {
 			'inventory is parseable',
 			async () => {
 				const inventoryPath = join(
-					ctx.dataDir,
+					fixture.context.dataDir,
 					'plugins',
-					pluginId,
+					fixture.pluginId,
 					'generated',
 					'ansible',
 					'inventory',
@@ -192,9 +145,9 @@ describe('Ansible Validation', () => {
 	describe('inventory structure', () => {
 		test('has required inventory files', () => {
 			const inventoryPath = join(
-				ctx.dataDir,
+				fixture.context.dataDir,
 				'plugins',
-				pluginId,
+				fixture.pluginId,
 				'generated',
 				'ansible',
 				'inventory',
