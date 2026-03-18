@@ -106,7 +106,7 @@ export const VMResourceSchema = z.object({
   memory: z.number().int().positive().optional().describe('Recommended memory in MB'),
   disk: z.number().int().positive().optional().describe('Recommended disk size in GB'),
   storage: z.string().optional().describe('Proxmox storage backend (defaults to system config)'),
-  zone: z.enum(['dmz', 'app', 'secure']).describe('Required security zone for this plugin'),
+  zone: z.enum(['dmz', 'app', 'secure', 'internal']).describe('Required security zone for this plugin'),
 });
 
 /**

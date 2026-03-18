@@ -189,6 +189,24 @@ export function initializeSystem(
 }
 
 /**
+ * Load existing system configuration from database
+ *
+ * @param db - Database instance
+ * @returns Map of existing configuration values
+ */
+export function loadExistingConfiguration(db: BunSQLiteDatabase): Record<string, string> {
+	const existing: Record<string, string> = {};
+
+	const rows = db.select().from(systemConfig).all();
+
+	for (const row of rows) {
+		existing[row.key] = row.value;
+	}
+
+	return existing;
+}
+
+/**
  * Check if system is already initialized
  *
  * System is considered initialized if critical configuration exists:

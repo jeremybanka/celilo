@@ -122,23 +122,23 @@ function needsIpamAllocation(manifest: PluginManifest, selfConfig: Record<string
  *
  * @param manifest - Plugin manifest
  * @param selfConfig - Current plugin configuration
- * @returns Network zone ('dmz', 'app', or 'secure')
+ * @returns Network zone ('dmz', 'app', 'secure', or 'internal')
  */
 function determinePluginZone(
   manifest: PluginManifest,
   selfConfig: Record<string, string>,
-): 'dmz' | 'app' | 'secure' {
+): 'dmz' | 'app' | 'secure' | 'internal' {
   // Priority 1: Explicit zone in config
   if (selfConfig.zone) {
     const zone = selfConfig.zone;
-    if (zone === 'dmz' || zone === 'app' || zone === 'secure') {
+    if (zone === 'dmz' || zone === 'app' || zone === 'secure' || zone === 'internal') {
       return zone;
     }
   }
 
   // Priority 2: VM resources zone in manifest
   const vmZone = manifest.resources?.vm?.zone;
-  if (vmZone === 'dmz' || vmZone === 'app' || vmZone === 'secure') {
+  if (vmZone === 'dmz' || vmZone === 'app' || vmZone === 'secure' || vmZone === 'internal') {
     return vmZone;
   }
 
@@ -252,6 +252,30 @@ export async function buildResolutionContext(
           set: { value: assigned.zone },
         });
       selfConfig.zone = assigned.zone;
+    }
+  }
+
+  // Variable defaults (Phase 0 Part 4)
+  // Auto-apply default values from variable declarations if not already configured
+  if (plugin?.manifestData) {
+    const manifest = plugin.manifestData as PluginManifest;
+    const variables = manifest.variables?.declares ?? [];
+
+    for (const variable of variables) {
+      // Only apply if variable has a default and config doesn't already have it
+      if (variable.default !== undefined && !selfConfig[variable.name]) {
+        const valueStr = String(variable.default);
+
+        await db
+          .insert(pluginConfigs)
+          .values({ pluginId, key: variable.name, value: valueStr })
+          .onConflictDoUpdate({
+            target: [pluginConfigs.pluginId, pluginConfigs.key],
+            set: { value: valueStr },
+          });
+
+        selfConfig[variable.name] = valueStr;
+      }
     }
   }
 

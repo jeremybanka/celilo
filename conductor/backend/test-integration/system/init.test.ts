@@ -114,13 +114,13 @@ describe('System Init Command', () => {
 		);
 	});
 
-	test('warns about existing configuration on re-init', () => {
+	test('is idempotent - can re-run safely', () => {
 		// First init
 		runCli(ctx.cli, 'system init --accept-defaults');
 
-		// Second init should not prompt (auto-skip in non-interactive mode)
+		// Second init should complete successfully (idempotent)
 		const output = runCli(ctx.cli, 'system init --accept-defaults');
-		expect(output).toContain('System initialization cancelled');
+		expect(output).toContain('System initialized with defaults');
 	});
 
 	test('detects SSH key if available', () => {

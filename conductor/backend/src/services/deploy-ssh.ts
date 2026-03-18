@@ -5,6 +5,7 @@
  */
 
 import { spawn } from 'node:child_process';
+import { FuelGauge } from '../cli/fuel-gauge';
 
 export interface SSHResult {
 	success: boolean;
@@ -30,14 +31,18 @@ export async function waitForSSH(
 	const timeoutMs = timeoutSeconds * 1000;
 	let attempt = 0;
 
-	console.log(`Waiting for SSH access to ${user}@${host}...`);
+	const gauge = new FuelGauge(`Waiting for SSH access to ${user}@${host}`);
+	gauge.start();
 
 	while (Date.now() - startTime < timeoutMs) {
 		attempt++;
 
+		gauge.addOutput(`Attempt ${attempt} - connecting to ${user}@${host}...`);
+
 		const connected = await trySSHConnection(host, user);
 
 		if (connected) {
+			gauge.stop(true);
 			console.log(`✓ SSH ready after ${attempt} attempt${attempt === 1 ? '' : 's'}`);
 			return { success: true, attempts: attempt };
 		}
@@ -47,9 +52,11 @@ export async function waitForSSH(
 		await sleep(backoffDelay);
 	}
 
+	gauge.stop(false);
+
 	return {
 		success: false,
-		error: `SSH connection timeout after ${timeoutSeconds} seconds (${attempt} attempts)\n\nPossible causes:\n  - Container failed to start\n  - SSH service not configured\n  - Firewall blocking connection\n  - Wrong IP address`,
+		error: `SSH connection timeout after ${timeoutSeconds} seconds (${attempt} attempts)\n\nTarget: ${user}@${host}\n\nPossible causes:\n  - Container failed to start\n  - SSH service not configured\n  - Firewall blocking connection\n  - Wrong IP address`,
 		attempts: attempt,
 	};
 }

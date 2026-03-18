@@ -5,7 +5,7 @@
  */
 
 import { join } from 'node:path';
-import { deriveVaultPassword } from '../secrets/vault';
+import { getVaultPassword } from '../secrets/vault';
 import { executeBuildWithProgress } from './build-stream';
 
 export interface AnsibleResult {
@@ -27,7 +27,7 @@ export async function executeAnsible(generatedPath: string): Promise<AnsibleResu
 	const playbookPath = join(ansibleDir, 'playbook.yml');
 
 	// Get Ansible Vault password
-	const vaultPassword = deriveVaultPassword();
+	const vaultPassword = await getVaultPassword();
 
 	console.log('Deploying software...');
 

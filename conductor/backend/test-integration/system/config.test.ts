@@ -66,12 +66,16 @@ describe('System Configuration', () => {
 
 		test('sets and retrieves system secrets', () => {
 			runCli(ctx.cli, 'system secret set proxmox.root_password test-password');
+		runCli(ctx.cli, 'system secret set proxmox.api_token_id root@pam\!terraform');
+		runCli(ctx.cli, 'system secret set proxmox.api_token_secret test-token-secret');
 
 			// Secrets should be encrypted - we can't directly verify the value
 			// but we can verify the command succeeds
 			const result = runCli(
 				ctx.cli,
 				'system secret set proxmox.root_password test-password',
+		runCli(ctx.cli, 'system secret set proxmox.api_token_id root@pam\!terraform');
+		runCli(ctx.cli, 'system secret set proxmox.api_token_secret test-token-secret');
 			);
 			expect(result).toBeDefined();
 		});

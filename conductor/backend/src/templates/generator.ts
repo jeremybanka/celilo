@@ -1,5 +1,5 @@
 import { existsSync, statSync } from 'node:fs';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { generateAnsibleSecrets } from '../ansible/secrets';
 import { generateInventory } from '../ansible/inventory';
@@ -187,6 +187,11 @@ export async function writeGeneratedFiles(
 
     // Write file
     await writeFile(fullPath, file.content, 'utf-8');
+
+    // Set restrictive permissions on sensitive files (owner read/write only)
+    if (file.path.includes('terraform.tfvars') || file.path.includes('secrets.yml')) {
+      await chmod(fullPath, 0o600);
+    }
   }
 }
 

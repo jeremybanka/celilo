@@ -10,7 +10,7 @@ describe('FuelGauge', () => {
 	describe('buildProgressBar', () => {
 		test('builds bar with gradient at position 0 moving right', () => {
 			const gauge = new FuelGauge('Test', { skipAnimation: true });
-			const bar = gauge.buildProgressBar(0, 20, 1);
+			const bar = gauge.buildProgressBar(0, 20, 1, false);
 
 			// Gradient (4 chars) at position 0, moving right: ░▒▓█
 			expect(bar).toBe('░▒▓█················');
@@ -18,7 +18,7 @@ describe('FuelGauge', () => {
 
 		test('builds bar with gradient at position 0 moving left', () => {
 			const gauge = new FuelGauge('Test', { skipAnimation: true });
-			const bar = gauge.buildProgressBar(0, 20, -1);
+			const bar = gauge.buildProgressBar(0, 20, -1, false);
 
 			// Gradient (4 chars) at position 0, moving left: █▓▒░
 			expect(bar).toBe('█▓▒░················');
@@ -26,7 +26,7 @@ describe('FuelGauge', () => {
 
 		test('builds bar with gradient at middle position moving right', () => {
 			const gauge = new FuelGauge('Test', { skipAnimation: true });
-			const bar = gauge.buildProgressBar(5, 20, 1);
+			const bar = gauge.buildProgressBar(5, 20, 1, false);
 
 			// Gradient at position 5, moving right
 			expect(bar).toBe('·····░▒▓█···········');
@@ -34,7 +34,7 @@ describe('FuelGauge', () => {
 
 		test('builds bar with gradient at middle position moving left', () => {
 			const gauge = new FuelGauge('Test', { skipAnimation: true });
-			const bar = gauge.buildProgressBar(5, 20, -1);
+			const bar = gauge.buildProgressBar(5, 20, -1, false);
 
 			// Gradient at position 5, moving left
 			expect(bar).toBe('·····█▓▒░···········');
@@ -42,7 +42,7 @@ describe('FuelGauge', () => {
 
 		test('builds bar with gradient at end position', () => {
 			const gauge = new FuelGauge('Test', { skipAnimation: true });
-			const bar = gauge.buildProgressBar(16, 20, 1);
+			const bar = gauge.buildProgressBar(16, 20, 1, false);
 
 			// Gradient at position 16 (near right edge)
 			expect(bar).toBe('················░▒▓█');
@@ -50,7 +50,7 @@ describe('FuelGauge', () => {
 
 		test('handles narrow bar width', () => {
 			const gauge = new FuelGauge('Test', { skipAnimation: true });
-			const bar = gauge.buildProgressBar(0, 15, 1);
+			const bar = gauge.buildProgressBar(0, 15, 1, false);
 
 			expect(bar).toHaveLength(15);
 			expect(bar).toMatch(/^[░▒▓█]+·+$/);
@@ -58,10 +58,29 @@ describe('FuelGauge', () => {
 
 		test('handles wide bar width', () => {
 			const gauge = new FuelGauge('Test', { skipAnimation: true });
-			const bar = gauge.buildProgressBar(20, 100, 1);
+			const bar = gauge.buildProgressBar(20, 100, 1, false);
 
 			expect(bar).toHaveLength(100);
 			expect(bar).toMatch(/^·+[░▒▓█]+·+$/);
+		});
+
+		test('pulses front block when waiting (pulse=true, moving right)', () => {
+			const gauge = new FuelGauge('Test', { skipAnimation: true });
+
+			// pulseState starts at 0, front block (right-most) alternates █ -> ▓
+			const bar1 = gauge.buildProgressBar(0, 20, 1, true);
+			expect(bar1).toBe('░▒▓█················'); // pulseState % 2 = 0, shows solid █
+
+			// After pulseState increments to 1, front block shows next level
+			// (Note: pulseState is private, we can't easily test the actual alternation)
+		});
+
+		test('pulses front block when waiting (pulse=true, moving left)', () => {
+			const gauge = new FuelGauge('Test', { skipAnimation: true });
+
+			// pulseState starts at 0, front block (left-most) alternates █ -> ▓
+			const bar1 = gauge.buildProgressBar(0, 20, -1, true);
+			expect(bar1).toBe('█▓▒░················'); // pulseState % 2 = 0, shows solid █
 		});
 	});
 

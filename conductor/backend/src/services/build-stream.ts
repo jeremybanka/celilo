@@ -14,6 +14,7 @@ export interface BuildStreamOptions {
 	env?: Record<string, string>;
 	stdin?: string;
 	onOutput?: (line: string) => void;
+	title?: string; // Custom title for progress indicator (defaults to "Building plugin")
 }
 
 export interface BuildStreamResult {
@@ -39,7 +40,7 @@ export interface BuildStreamResult {
 export async function executeBuildWithProgress(
 	options: BuildStreamOptions,
 ): Promise<BuildStreamResult> {
-	const { command, args, cwd, env, stdin, onOutput } = options;
+	const { command, args, cwd, env, stdin, onOutput, title = 'Building plugin' } = options;
 
 	return new Promise((resolve) => {
 		const outputLines: string[] = [];
@@ -47,10 +48,12 @@ export async function executeBuildWithProgress(
 		let backgrounded = false;
 
 		// Start fuel-gauge progress indicator
-		const gauge = new FuelGauge('Building plugin', {
+		const gauge = new FuelGauge(title, {
 			onBackground: () => {
 				// User pressed ESC - return control immediately
 				backgrounded = true;
+				// Clean up signal handler when backgrounding
+				process.off('SIGINT', sigintHandler);
 				resolve({
 					success: true,
 					exitCode: 0,
@@ -67,6 +70,14 @@ export async function executeBuildWithProgress(
 			env: { ...process.env, ...env },
 			stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
 		});
+
+		// Forward SIGINT (Ctrl+C) to child process
+		const sigintHandler = () => {
+			if (child && !child.killed) {
+				child.kill('SIGINT');
+			}
+		};
+		process.on('SIGINT', sigintHandler);
 
 		// Pass stdin data if provided
 		if (stdin && child.stdin) {
@@ -114,6 +125,9 @@ export async function executeBuildWithProgress(
 		child.on('close', (exitCode) => {
 			if (backgrounded) return; // Already resolved when backgrounded
 
+			// Clean up signal handler
+			process.off('SIGINT', sigintHandler);
+
 			const output = outputLines.join('');
 			const errorOutput = errorLines.join('');
 
@@ -126,7 +140,7 @@ export async function executeBuildWithProgress(
 					output: output + errorOutput,
 				});
 			} else {
-				// Error: show last 8 lines for debugging
+				// Error: show full output for debugging
 				gauge.stop(false);
 				resolve({
 					success: false,
@@ -140,6 +154,9 @@ export async function executeBuildWithProgress(
 		// Handle spawn errors
 		child.on('error', (error) => {
 			if (backgrounded) return; // Already resolved when backgrounded
+
+			// Clean up signal handler
+			process.off('SIGINT', sigintHandler);
 
 			// Error: show output for debugging
 			gauge.stop(false);

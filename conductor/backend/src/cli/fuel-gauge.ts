@@ -39,13 +39,16 @@ export class FuelGauge {
 	private barDirection = 1; // 1 = right, -1 = left
 	private intervalId: NodeJS.Timeout | null = null;
 	private readonly maxDisplayLines = 4; // Show 3-4 lines of output
-	private readonly errorDisplayLines = 8; // Show more lines on error
+	private readonly errorDisplayLines = 100; // Show full output on error
 	private readonly output: NodeJS.WriteStream;
 	private readonly skipAnimation: boolean;
 	private readonly onBackground?: () => void;
 	private running = false;
 	private hasNewOutput = false; // Track if new output arrived
+	private pulseState = 0; // Track pulse animation state (0-3)
 	private keyListener?: (chunk: Buffer) => void;
+	private sigintHandler?: () => void;
+	private alreadyCleanedUp = false; // Track if we've already cleaned up terminal
 
 	constructor(title: string, options: FuelGaugeOptions = {}) {
 		this.title = title;
@@ -68,6 +71,38 @@ export class FuelGauge {
 
 		// Hide cursor
 		this.output.write('\x1B[?25l');
+
+		// Set up SIGINT handler to restore terminal on Ctrl+C
+		// This ensures cursor is shown and terminal is clean even if process is interrupted
+		this.sigintHandler = () => {
+			// Only restore terminal state once
+			if (this.alreadyCleanedUp) {
+				// If already cleaned up, exit immediately (second Ctrl+C)
+				process.exit(130);
+			}
+			this.alreadyCleanedUp = true;
+
+			// Restore terminal: show cursor and clear display
+			if (!this.skipAnimation) {
+				this.clearDisplay();
+				this.output.write('\x1B[?25h'); // Show cursor
+			}
+
+			// Stop animation and remove listeners
+			if (this.intervalId) {
+				clearInterval(this.intervalId);
+				this.intervalId = null;
+			}
+			if (this.keyListener && process.stdin.isTTY) {
+				process.stdin.off('data', this.keyListener);
+				process.stdin.setRawMode(false);
+				process.stdin.pause();
+			}
+
+			// Exit with standard SIGINT code (128 + 2)
+			process.exit(130);
+		};
+		process.on('SIGINT', this.sigintHandler);
 
 		// Set up keyboard listener for ESC key
 		if (this.onBackground && process.stdin.isTTY) {
@@ -168,10 +203,20 @@ export class FuelGauge {
 	 * Clean up resources (keyboard listener, animation, cursor)
 	 */
 	private cleanup(): void {
+		// Prevent double cleanup
+		if (this.alreadyCleanedUp) return;
+		this.alreadyCleanedUp = true;
+
 		// Stop animation
 		if (this.intervalId) {
 			clearInterval(this.intervalId);
 			this.intervalId = null;
+		}
+
+		// Remove SIGINT handler
+		if (this.sigintHandler) {
+			process.off('SIGINT', this.sigintHandler);
+			this.sigintHandler = undefined;
 		}
 
 		// Remove keyboard listener
@@ -202,9 +247,10 @@ export class FuelGauge {
 	 * @param position - Current position of the "eye"
 	 * @param width - Total width of the bar
 	 * @param direction - Direction of movement (1 = right, -1 = left)
+	 * @param pulse - Whether to pulse the front block (when waiting for output)
 	 * @returns Progress bar string with ANSI colors
 	 */
-	buildProgressBar(position: number, width: number, direction: number): string {
+	buildProgressBar(position: number, width: number, direction: number, pulse: boolean): string {
 		const gradient = ['█', '▓', '▒', '░'];
 		const barEmpty = '·';
 		const barLength = gradient.length;
@@ -214,14 +260,29 @@ export class FuelGauge {
 			const offset = i - position;
 
 			if (offset >= 0 && offset < barLength) {
+				let charIndex: number;
+				let isFrontBlock = false;
+
 				if (direction === 1) {
 					// Moving right: gradient reversed so solid block is at the front (right side)
-					// Result: ░▒▓█
-					bar += gradient[barLength - 1 - offset];
+					// Result: ░▒▓█ (front block is at offset 3)
+					charIndex = barLength - 1 - offset;
+					isFrontBlock = offset === barLength - 1;
 				} else {
 					// Moving left: gradient normal so solid block is at the front (left side)
-					// Result: █▓▒░
-					bar += gradient[offset];
+					// Result: █▓▒░ (front block is at offset 0)
+					charIndex = offset;
+					isFrontBlock = offset === 0;
+				}
+
+				// Apply pulse effect to front block when waiting
+				if (pulse && isFrontBlock) {
+					// Pulse between solid (█) and next level (▓) like a blinking cursor
+					// Slow down the pulse: toggle every 600ms (6 render cycles at 100ms each)
+					const pulseToggle = Math.floor(this.pulseState / 6) % 2;
+					bar += gradient[pulseToggle];
+				} else {
+					bar += gradient[charIndex];
 				}
 			} else {
 				bar += barEmpty;
@@ -260,22 +321,23 @@ export class FuelGauge {
 	 * Render the fuel-gauge (called by animation loop)
 	 */
 	private render(): void {
-		// Only render when there's new output to show
-		if (!this.hasNewOutput) {
-			return;
-		}
-
 		// Calculate terminal width
 		const termWidth = this.output.columns || 80;
 		const barWidth = Math.max(termWidth - 4, 20); // Leave margins
 
-		// Update bar position (Cylon effect)
-		this.barPosition += this.barDirection;
-		if (this.barPosition >= barWidth - 4) {
-			this.barDirection = -1; // Move left
-		} else if (this.barPosition <= 0) {
-			this.barDirection = 1; // Move right
+		// Only move bar position when new output arrives (Cylon effect)
+		if (this.hasNewOutput) {
+			this.barPosition += this.barDirection;
+			if (this.barPosition >= barWidth - 4) {
+				this.barDirection = -1; // Move left
+			} else if (this.barPosition <= 0) {
+				this.barDirection = 1; // Move right
+			}
 		}
+
+		// Always increment pulse state to keep timing constant
+		// This prevents jank when bar moves - pulse continues at same rate
+		this.pulseState++;
 
 		// Clear previous render and draw new frame
 		this.clearDisplay();
@@ -313,7 +375,8 @@ export class FuelGauge {
 		const termWidth = this.output.columns || 80;
 		const hintText = '(esc to bg; ^C to cancel)';
 		const barWidth = Math.max(termWidth - 4 - hintText.length - 2, 20); // Leave room for hint
-		const plainBar = this.buildProgressBar(this.barPosition, barWidth, this.barDirection);
+		const shouldPulse = !this.hasNewOutput; // Pulse when waiting for output
+		const plainBar = this.buildProgressBar(this.barPosition, barWidth, this.barDirection, shouldPulse);
 
 		// Apply colors (cyan for gradient blocks, muted purple for empty dots)
 		let coloredBar = '  ';

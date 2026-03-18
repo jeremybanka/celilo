@@ -38,14 +38,10 @@ export async function planDeployment(
 	manifest: PluginManifest,
 	db: Database,
 ): Promise<DeploymentPlan> {
-	// Check if Terraform state exists
-	const tfStatePath = join(generatedPath, 'terraform', 'terraform.tfstate');
-	const hasExistingState = existsSync(tfStatePath);
-
-	// Determine if Terraform execution needed
-	// Always run Terraform if no state exists (first deployment)
-	// Otherwise, we'll check for changes during execution
-	const needsTerraform = !hasExistingState;
+	// Always run Terraform to ensure infrastructure matches desired state
+	// Terraform is idempotent and will only apply changes if needed
+	// This ensures we detect drift and apply any pending changes
+	const needsTerraform = true;
 
 	// Extract target host information from plugin config
 	const targetHost = await extractTargetHost(pluginId, db);

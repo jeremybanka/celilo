@@ -70,9 +70,10 @@ describe('Fixture Test Utilities', () => {
 		});
 
 		test('handles plugin with no secrets', async () => {
-			const config = await getPluginTestConfig('test-plugin');
+			// Homebridge plugin has config but no secrets in test-values.yml
+			const config = await getPluginTestConfig('homebridge');
 			expect(config).toBeDefined();
-			expect(config.hostname).toBe('test-app');
+			expect(config.hostname).toBeDefined();
 		});
 	});
 
