@@ -37,7 +37,7 @@ describe('Artifact Test Plugin', () => {
 		runCli(ctx.cli, 'system config set primary_domain example.com');
 		runCli(ctx.cli, 'system config set admin.email admin@example.com');
 		runCli(ctx.cli, 'system secret set proxmox.root_password test-password');
-		runCli(ctx.cli, 'system secret set proxmox.api_token_id root@pam\!terraform');
+		runCli(ctx.cli, 'system secret set proxmox.api_token_id root@pam!terraform');
 		runCli(ctx.cli, 'system secret set proxmox.api_token_secret test-token-secret');
 	});
 

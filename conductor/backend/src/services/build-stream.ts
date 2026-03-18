@@ -47,8 +47,13 @@ export async function executeBuildWithProgress(
 		const errorLines: string[] = [];
 		let backgrounded = false;
 
+		// Detect test environment or non-TTY to skip animation
+		// In tests, process.stdout.isTTY is undefined
+		const isTest = !process.stdout.isTTY;
+
 		// Start fuel-gauge progress indicator
 		const gauge = new FuelGauge(title, {
+			skipAnimation: isTest, // Skip animation in tests/non-TTY to avoid SIGINT conflicts
 			onBackground: () => {
 				// User pressed ESC - return control immediately
 				backgrounded = true;

@@ -72,37 +72,37 @@ export class FuelGauge {
 		// Hide cursor
 		this.output.write('\x1B[?25l');
 
-		// Set up SIGINT handler to restore terminal on Ctrl+C
+		// Set up SIGINT handler to restore terminal on Ctrl+C (not in test mode)
 		// This ensures cursor is shown and terminal is clean even if process is interrupted
-		this.sigintHandler = () => {
-			// Only restore terminal state once
-			if (this.alreadyCleanedUp) {
-				// If already cleaned up, exit immediately (second Ctrl+C)
-				process.exit(130);
-			}
-			this.alreadyCleanedUp = true;
+		if (!this.skipAnimation) {
+			this.sigintHandler = () => {
+				// Only restore terminal state once
+				if (this.alreadyCleanedUp) {
+					// If already cleaned up, exit immediately (second Ctrl+C)
+					process.exit(130);
+				}
+				this.alreadyCleanedUp = true;
 
-			// Restore terminal: show cursor and clear display
-			if (!this.skipAnimation) {
+				// Restore terminal: show cursor and clear display
 				this.clearDisplay();
 				this.output.write('\x1B[?25h'); // Show cursor
-			}
 
-			// Stop animation and remove listeners
-			if (this.intervalId) {
-				clearInterval(this.intervalId);
-				this.intervalId = null;
-			}
-			if (this.keyListener && process.stdin.isTTY) {
-				process.stdin.off('data', this.keyListener);
-				process.stdin.setRawMode(false);
-				process.stdin.pause();
-			}
+				// Stop animation and remove listeners
+				if (this.intervalId) {
+					clearInterval(this.intervalId);
+					this.intervalId = null;
+				}
+				if (this.keyListener && process.stdin.isTTY) {
+					process.stdin.off('data', this.keyListener);
+					process.stdin.setRawMode(false);
+					process.stdin.pause();
+				}
 
-			// Exit with standard SIGINT code (128 + 2)
-			process.exit(130);
-		};
-		process.on('SIGINT', this.sigintHandler);
+				// Exit with standard SIGINT code (128 + 2)
+				process.exit(130);
+			};
+			process.on('SIGINT', this.sigintHandler);
+		}
 
 		// Set up keyboard listener for ESC key
 		if (this.onBackground && process.stdin.isTTY) {

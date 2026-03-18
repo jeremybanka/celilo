@@ -19,6 +19,7 @@ export function runCli(
 	return execSync(`${cli} ${command}`, {
 		encoding: options.encoding || 'utf-8',
 		stdio: ['ignore', 'pipe', 'pipe'], // stdin ignored, stdout/stderr captured
+		timeout: 30000, // 30 second timeout to prevent tests hanging indefinitely
 	});
 }
 
