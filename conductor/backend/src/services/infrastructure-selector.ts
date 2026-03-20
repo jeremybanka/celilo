@@ -1,5 +1,5 @@
-import type { PluginManifest } from '../manifest/schema';
 import type { Plugin } from '../db/schema';
+import type { PluginManifest } from '../manifest/schema';
 import type {
   InfrastructureSelection,
   Machine,

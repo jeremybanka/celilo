@@ -344,7 +344,8 @@ describe('Capability Registration', () => {
 
       const result = buildCapabilityData(capability, manifest);
 
-      // Modify result
+      // Modify result to test deep copy
+      // biome-ignore lint/suspicious/noExplicitAny: intentionally mutating result to verify deep copy behavior
       (result as any).server.ip = 'modified';
 
       // Original should be unchanged

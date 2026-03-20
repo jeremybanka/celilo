@@ -113,7 +113,7 @@ export class CLIContext {
     beforeEach: [],
     afterEach: [],
   };
-  private static customMethods: Record<string, Function> = {};
+  private static customMethods: Record<string, (...args: unknown[]) => unknown> = {};
   private events = new EventEmitter();
 
   private constructor(
@@ -656,13 +656,18 @@ export class CLIContext {
    * await cli.expectPluginInstalled('homebridge');
    * ```
    */
-  static register(name: string, fn: Function): void;
-  static register(plugins: Record<string, Function>): void;
-  static register(nameOrPlugins: string | Record<string, Function>, fn?: Function): void {
+  static register(name: string, fn: (...args: unknown[]) => unknown): void;
+  static register(plugins: Record<string, (...args: unknown[]) => unknown>): void;
+  static register(
+    nameOrPlugins: string | Record<string, (...args: unknown[]) => unknown>,
+    fn?: (...args: unknown[]) => unknown,
+  ): void {
     if (typeof nameOrPlugins === 'string' && fn) {
       CLIContext.customMethods[nameOrPlugins] = fn;
       // Add to prototype
-      (CLIContext.prototype as unknown as Record<string, Function>)[nameOrPlugins] = fn;
+      (CLIContext.prototype as unknown as Record<string, (...args: unknown[]) => unknown>)[
+        nameOrPlugins
+      ] = fn;
     } else if (typeof nameOrPlugins === 'object') {
       for (const [name, func] of Object.entries(nameOrPlugins)) {
         CLIContext.register(name, func);

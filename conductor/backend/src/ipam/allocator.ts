@@ -221,7 +221,10 @@ export async function listReservations(db: DbOrTransaction) {
 /**
  * Get all allocated IPs in a subnet (for debugging/status)
  */
-export async function getAllocatedIPsInSubnet(subnet: string, db: DbOrTransaction): Promise<string[]> {
+export async function getAllocatedIPsInSubnet(
+  subnet: string,
+  db: DbOrTransaction,
+): Promise<string[]> {
   const allocations = await db.select().from(ipAllocations).all();
 
   return allocations
@@ -266,7 +269,11 @@ export async function isIPAvailable(
  * Reserve a VMID
  * Prevents IPAM from allocating reserved VMIDs
  */
-export async function reserveVMID(vmid: number, reason: string, db: DbOrTransaction): Promise<void> {
+export async function reserveVMID(
+  vmid: number,
+  reason: string,
+  db: DbOrTransaction,
+): Promise<void> {
   // Check if VMID is already allocated
   const allocations = await db
     .select()

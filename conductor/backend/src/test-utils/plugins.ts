@@ -151,10 +151,7 @@ export async function importMultipleTestPlugins(
  * await cleanupMultipleTestPlugins(pluginIds, db);
  * ```
  */
-export async function cleanupMultipleTestPlugins(
-  pluginIds: string[],
-  db: DbClient,
-): Promise<void> {
+export async function cleanupMultipleTestPlugins(pluginIds: string[], db: DbClient): Promise<void> {
   for (const pluginId of pluginIds) {
     await cleanupTestPlugin(pluginId, db);
   }
@@ -176,10 +173,7 @@ export async function cleanupMultipleTestPlugins(
  * expect(state).toBe('IMPORTED');
  * ```
  */
-export async function getPluginState(
-  pluginId: string,
-  db: DbClient,
-): Promise<string | null> {
+export async function getPluginState(pluginId: string, db: DbClient): Promise<string | null> {
   const result = await db
     .select({ state: plugins.state })
     .from(plugins)

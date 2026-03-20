@@ -84,6 +84,7 @@ describe('promptForMissingConfig', () => {
     ];
 
     // Mock promptText to return a value
+    // biome-ignore lint/suspicious/noExplicitAny: vitest mock requires any for type casting
     (prompts.promptText as any).mockResolvedValue('test-host');
 
     const result = await promptForMissingConfig('test-plugin', missingVars, db);
@@ -109,6 +110,7 @@ describe('promptForMissingConfig', () => {
     ];
 
     // Mock promptText to return a value (secrets use regular text prompts)
+    // biome-ignore lint/suspicious/noExplicitAny: vitest mock requires any for type casting
     (prompts.promptText as any).mockResolvedValue('secret-token-123');
 
     const result = await promptForMissingConfig('test-plugin', missingVars, db);
@@ -139,6 +141,7 @@ describe('promptForMissingConfig', () => {
       },
     ];
 
+    // biome-ignore lint/suspicious/noExplicitAny: vitest mock requires any for type casting
     (prompts.promptText as any).mockResolvedValueOnce('test-host').mockResolvedValueOnce('8080');
 
     const result = await promptForMissingConfig('test-plugin', missingVars, db);
@@ -159,6 +162,7 @@ describe('promptForMissingConfig', () => {
     ];
 
     // Mock promptText to throw an error
+    // biome-ignore lint/suspicious/noExplicitAny: vitest mock requires any for type casting
     (prompts.promptText as any).mockRejectedValue(new Error('User cancelled'));
 
     const result = await promptForMissingConfig('test-plugin', missingVars, db);
@@ -178,6 +182,7 @@ describe('promptForMissingConfig', () => {
       },
     ];
 
+    // biome-ignore lint/suspicious/noExplicitAny: vitest mock requires any for type casting
     (prompts.promptText as any).mockResolvedValue('9090');
 
     const result = await promptForMissingConfig('test-plugin', missingVars, db);

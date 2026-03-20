@@ -73,19 +73,6 @@ interface HomebridgePluginFixture {
 }
 
 /**
- * Generate a MAC address for Homebridge bridge username
- */
-function generateMacAddress(): string {
-  const bytes = Array.from({ length: 6 }, () =>
-    Math.floor(Math.random() * 256)
-      .toString(16)
-      .padStart(2, '0')
-      .toUpperCase(),
-  );
-  return bytes.join(':');
-}
-
-/**
  * Homebridge plugin fixture
  *
  * Sets up Homebridge plugin with all required configuration.

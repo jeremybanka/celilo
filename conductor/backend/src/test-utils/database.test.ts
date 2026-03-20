@@ -77,7 +77,7 @@ describe('Database Test Utilities', () => {
     });
 
     test('cleanup removes database file', async () => {
-      const { db, path: dbPath, cleanup } = await setupTestDatabaseFile();
+      const { path: dbPath, cleanup } = await setupTestDatabaseFile();
 
       expect(existsSync(dbPath)).toBe(true);
 

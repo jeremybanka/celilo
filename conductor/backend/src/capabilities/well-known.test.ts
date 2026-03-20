@@ -221,10 +221,12 @@ describe('Well-Known Capabilities Registry', () => {
       const schema1 = getCapabilityDataSchema('public_web');
       const schema2 = getCapabilityDataSchema('public_web');
 
-      // Modify one schema
+      // Modify one schema to test cloning
+      // biome-ignore lint/suspicious/noExplicitAny: intentionally mutating to verify independent copies
       (schema1 as any).server.port = 8080;
 
       // Other schema should be unchanged
+      // biome-ignore lint/suspicious/noExplicitAny: accessing mutated property for comparison
       expect((schema2 as any).server.port).toBe(443);
     });
 

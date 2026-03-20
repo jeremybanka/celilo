@@ -225,6 +225,7 @@ describe('ssh-key-manager', () => {
 
       // Key should be cleaned up after callback
       expect(capturedPath).not.toBeNull();
+      // biome-ignore lint/style/noNonNullAssertion: checked with not.toBeNull() above
       expect(existsSync(capturedPath!)).toBe(false);
     });
 
@@ -251,6 +252,7 @@ describe('ssh-key-manager', () => {
 
       // Key should still be cleaned up despite error
       expect(capturedPath).not.toBeNull();
+      // biome-ignore lint/style/noNonNullAssertion: checked with not.toBeNull() above
       expect(existsSync(capturedPath!)).toBe(false);
     });
 

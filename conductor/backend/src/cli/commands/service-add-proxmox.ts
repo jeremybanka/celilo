@@ -35,14 +35,14 @@ export async function handleServiceAddProxmox(
     const zones = await p.multiselect<NetworkZone>({
       message: 'Zones this service can provision to:',
       options: [
-        { value: 'internal', label: 'internal' },
-        { value: 'dmz', label: 'dmz' },
-        { value: 'app', label: 'app' },
-        { value: 'secure', label: 'secure' },
-        { value: 'external', label: 'external' },
-      ] as any,
+        { value: 'internal' as NetworkZone, label: 'internal' },
+        { value: 'dmz' as NetworkZone, label: 'dmz' },
+        { value: 'app' as NetworkZone, label: 'app' },
+        { value: 'secure' as NetworkZone, label: 'secure' },
+        { value: 'external' as NetworkZone, label: 'external' },
+      ],
       required: true,
-      initialValues: ['internal', 'dmz', 'app', 'secure'], // Common defaults
+      initialValues: ['internal', 'dmz', 'app', 'secure'] as NetworkZone[], // Common defaults
     });
 
     if (p.isCancel(zones)) {

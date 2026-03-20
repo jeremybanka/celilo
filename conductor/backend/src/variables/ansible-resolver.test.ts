@@ -19,6 +19,7 @@ const mockDb = {
       }),
     }),
   }),
+  // biome-ignore lint/suspicious/noExplicitAny: mock database for testing, full type not needed
 } as any;
 
 describe('Ansible Resolver', () => {

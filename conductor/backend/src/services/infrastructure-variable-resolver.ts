@@ -66,11 +66,15 @@ export async function resolveInfrastructureVariables(
   let properties: Record<string, string>;
 
   if (infraSelection.infrastructureType === 'machine') {
+    if (!infraSelection.machineId) {
+      throw new Error('Machine infrastructure selected but machineId is null');
+    }
+
     // Load machine from database
     const machine = await db
       .select()
       .from(machines)
-      .where(eq(machines.id, infraSelection.machineId!))
+      .where(eq(machines.id, infraSelection.machineId))
       .get();
 
     if (!machine) {

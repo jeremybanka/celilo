@@ -17,6 +17,7 @@ import {
 import type { AnsibleCollection, PluginManifest } from '../manifest/schema';
 import { validateZoneRequirements } from '../manifest/validate';
 import { selectInfrastructure } from '../services/infrastructure-selector';
+import type { InfrastructureSelection } from '../types/infrastructure';
 import { convertSecretsToJinja } from '../variables/ansible-resolver';
 import { buildResolutionContext } from '../variables/context';
 import { resolveTemplate } from '../variables/resolver';
@@ -397,7 +398,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   // Infrastructure Selection (Phase 5)
   // Select infrastructure for this plugin and store in database
   // Only required for plugins that specify resources.machine (container-based or machine-poolbased)
-  let infrastructureSelection;
+  let infrastructureSelection: InfrastructureSelection | undefined;
   const hasResourcesSpec = manifest.resources?.machine;
 
   if (hasResourcesSpec) {
@@ -445,7 +446,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     // Plugin doesn't require infrastructure provisioning (e.g., VPS-based plugins)
     // Skip infrastructure selection
     log.info('Skipping infrastructure selection (no resources.machine specified)');
-    infrastructureSelection = null;
+    infrastructureSelection = undefined;
   }
 
   // IPAM Auto-Allocation (Phase 0 Part 4)
@@ -549,7 +550,9 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
 
     if (vmidConfig && ipConfig) {
       // Add to context as if they were regular config values
+      // biome-ignore lint/style/noNonNullAssertion: value is NOT NULL in schema, guaranteed to exist
       context.selfConfig.vmid = String(vmidConfig.value!);
+      // biome-ignore lint/style/noNonNullAssertion: value is NOT NULL in schema, guaranteed to exist
       context.selfConfig.container_ip = ipConfig.value!;
     }
   } catch (error) {
