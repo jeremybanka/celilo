@@ -339,7 +339,7 @@ export async function buildResolutionContext(
       // Use transaction to ensure atomicity
       await db.transaction(async (tx) => {
         // Check if allocation already exists in ipAllocations table
-        const existing = await getAllocation(pluginId, tx as any);
+        const existing = await getAllocation(pluginId, tx);
 
         let vmid: number;
         let containerIp: string;
@@ -354,7 +354,7 @@ export async function buildResolutionContext(
           if (zone === 'internal') {
             throw new Error('IPAM allocation not yet supported for internal zone');
           }
-          const allocation = await allocateResources(pluginId, zone, tx as any);
+          const allocation = await allocateResources(pluginId, zone, tx);
           vmid = allocation.vmid;
           containerIp = allocation.containerIp;
         }
@@ -412,7 +412,18 @@ export async function buildResolutionContext(
   const capabilitiesMap: Record<string, Record<string, unknown>> = {};
   for (const row of capabilityRows) {
     // Parse JSON data if it's a string
-    const data = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
+    let data: unknown;
+    if (typeof row.data === 'string') {
+      try {
+        data = JSON.parse(row.data);
+      } catch (error) {
+        throw new Error(
+          `Failed to parse capability data for ${row.capabilityName}: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
+        );
+      }
+    } else {
+      data = row.data;
+    }
     capabilitiesMap[row.capabilityName] = data as Record<string, unknown>;
   }
 

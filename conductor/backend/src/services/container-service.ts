@@ -1,10 +1,30 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { getDb } from '../db/client';
 import { type NetworkZone, containerServices } from '../db/schema';
 import { decryptSecret, encryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import type { ContainerService, TestResult } from '../types/infrastructure';
+import { EncryptionEnvelopeSchema, parseJsonWithValidation } from '../validation/schemas';
+
+/**
+ * Zod schemas for provider-specific credentials
+ * Validates external data from database storage (Rule 3.7)
+ */
+const ProxmoxCredentialsSchema = z.object({
+  api_url: z.string().url(),
+  token_id: z.string().min(1),
+  token_secret: z.string().min(1),
+});
+
+const DigitalOceanCredentialsSchema = z.object({
+  api_token: z.string().min(1),
+});
+
+export type ProxmoxCredentials = z.infer<typeof ProxmoxCredentialsSchema>;
+export type DigitalOceanCredentials = z.infer<typeof DigitalOceanCredentialsSchema>;
+export type ServiceCredentials = ProxmoxCredentials | DigitalOceanCredentials;
 
 /**
  * Container service filters
@@ -116,17 +136,34 @@ export async function getContainerServiceByName(name: string): Promise<Container
 
 /**
  * Get decrypted API credentials for a service
+ * Returns validated, typed credentials based on provider (Rule 3.7)
  */
-export async function getServiceCredentials(serviceId: string): Promise<Record<string, unknown>> {
+export async function getServiceCredentials(serviceId: string): Promise<ServiceCredentials> {
   const service = await getContainerService(serviceId);
   if (!service) {
     throw new Error(`Container service not found: ${serviceId}`);
   }
 
   const masterKey = await getOrCreateMasterKey();
-  const encrypted = JSON.parse(service.apiCredentialsEncrypted);
+  const encrypted = parseJsonWithValidation(
+    service.apiCredentialsEncrypted,
+    EncryptionEnvelopeSchema,
+    'service credentials encryption envelope',
+  );
   const decrypted = decryptSecret(encrypted, masterKey);
-  return JSON.parse(decrypted);
+  const parsed = JSON.parse(decrypted);
+
+  // Validate based on provider type
+  if (service.providerName === 'proxmox') {
+    return ProxmoxCredentialsSchema.parse(parsed);
+  }
+  if (service.providerName === 'digitalocean') {
+    return DigitalOceanCredentialsSchema.parse(parsed);
+  }
+
+  throw new Error(
+    `Unsupported provider for credential validation: ${service.providerName}. Supported providers: proxmox, digitalocean`,
+  );
 }
 
 /**

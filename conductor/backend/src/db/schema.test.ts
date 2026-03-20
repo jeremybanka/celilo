@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { createDbClient, type DbClient } from './client';
+import { type DbClient, createDbClient } from './client';
 import { capabilities, pluginConfigs, plugins, secrets } from './schema';
 import type { NewCapability, NewPlugin, NewPluginConfig, NewSecret } from './schema';
 

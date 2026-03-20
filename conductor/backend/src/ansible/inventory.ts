@@ -174,7 +174,13 @@ export function buildHostVars(pluginId: string, db: DbClient): Record<string, un
     let parsedValue: unknown;
     if (config.valueJson) {
       // Complex type stored in valueJson
-      parsedValue = JSON.parse(config.valueJson);
+      try {
+        parsedValue = JSON.parse(config.valueJson);
+      } catch (error) {
+        throw new Error(
+          `Failed to parse config value for ${config.key}: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
+        );
+      }
     } else {
       // Primitive type stored in value
       parsedValue = parseConfigValue(config.value);

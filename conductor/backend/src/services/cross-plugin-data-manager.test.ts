@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { createDbClient, type DbClient } from '../db/client';
+import { type DbClient, createDbClient } from '../db/client';
 import { capabilities, pluginConfigs, plugins, secrets, systemConfig } from '../db/schema';
 import type { NewPlugin } from '../db/schema';
 import { CrossPluginDataManager } from './cross-plugin-data-manager';

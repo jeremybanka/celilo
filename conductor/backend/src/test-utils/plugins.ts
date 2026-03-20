@@ -6,7 +6,7 @@
  */
 
 import { eq } from 'drizzle-orm';
-import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
+import type { DbClient } from '../db/client';
 import { plugins } from '../db/schema';
 import { importPlugin } from '../plugin/import';
 import { setPluginConfigValue } from '../services/plugin-config';
@@ -57,7 +57,7 @@ export interface ImportTestPluginOptions {
  */
 export async function importTestPlugin(
   pluginPath: string,
-  db: BunSQLiteDatabase,
+  db: DbClient,
   options: ImportTestPluginOptions = {},
 ): Promise<string> {
   // Import plugin
@@ -100,7 +100,7 @@ export async function importTestPlugin(
  * await cleanupTestPlugin(pluginId, db);
  * ```
  */
-export async function cleanupTestPlugin(pluginId: string, db: BunSQLiteDatabase): Promise<void> {
+export async function cleanupTestPlugin(pluginId: string, db: DbClient): Promise<void> {
   await db.delete(plugins).where(eq(plugins.id, pluginId));
 }
 
@@ -128,7 +128,7 @@ export async function importMultipleTestPlugins(
     path: string;
     options?: ImportTestPluginOptions;
   }>,
-  db: BunSQLiteDatabase,
+  db: DbClient,
 ): Promise<string[]> {
   const pluginIds: string[] = [];
   for (const spec of pluginSpecs) {
@@ -153,7 +153,7 @@ export async function importMultipleTestPlugins(
  */
 export async function cleanupMultipleTestPlugins(
   pluginIds: string[],
-  db: BunSQLiteDatabase,
+  db: DbClient,
 ): Promise<void> {
   for (const pluginId of pluginIds) {
     await cleanupTestPlugin(pluginId, db);
@@ -178,7 +178,7 @@ export async function cleanupMultipleTestPlugins(
  */
 export async function getPluginState(
   pluginId: string,
-  db: BunSQLiteDatabase,
+  db: DbClient,
 ): Promise<string | null> {
   const result = await db
     .select({ state: plugins.state })

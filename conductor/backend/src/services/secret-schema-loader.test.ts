@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { getDb, type DbClient } from '../db/client';
+import { type DbClient, getDb } from '../db/client';
 import { plugins } from '../db/schema';
 import {
   type SecretsSchema,

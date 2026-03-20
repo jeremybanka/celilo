@@ -12,7 +12,7 @@
  */
 
 import { and, eq } from 'drizzle-orm';
-import { createDbClient, type DbClient } from '../db/client';
+import { type DbClient, createDbClient } from '../db/client';
 import { capabilities, pluginConfigs, secrets } from '../db/schema';
 import { decryptSecret, encryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
@@ -207,7 +207,13 @@ export class CrossPluginDataManager {
 
     // Return complex type from valueJson
     if (config.valueJson) {
-      return JSON.parse(config.valueJson);
+      try {
+        return JSON.parse(config.valueJson);
+      } catch (error) {
+        throw new Error(
+          `Failed to parse config value for ${pluginId}.${path}: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
+        );
+      }
     }
 
     // Return primitive type from value

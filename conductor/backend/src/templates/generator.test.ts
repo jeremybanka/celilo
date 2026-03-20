@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { createDbClient, type DbClient } from '../db/client';
+import { type DbClient, createDbClient } from '../db/client';
 import { capabilities, pluginConfigs } from '../db/schema';
 import {
   discoverTemplateFiles,
@@ -611,7 +611,7 @@ resource "proxmox_lxc" "container" {
       });
 
       if (!result.success) {
-        console.error('Generation failed:',result.error);
+        console.error('Generation failed:', result.error);
         if (result.details) console.error('Details:', result.details);
       }
       expect(result.success).toBe(true);

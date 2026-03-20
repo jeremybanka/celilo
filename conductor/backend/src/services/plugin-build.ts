@@ -209,10 +209,7 @@ async function recordBuildMetadata(
  * @param db - Database client
  * @returns Build result
  */
-export async function buildPluginFromSource(
-  pluginId: string,
-  db: DbClient,
-): Promise<BuildResult> {
+export async function buildPluginFromSource(pluginId: string, db: DbClient): Promise<BuildResult> {
   // Fetch plugin from database
   const plugin = await db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
 

@@ -7,6 +7,12 @@
 
 import { log } from '../cli/prompts';
 import type { AnsibleCollection } from '../manifest/schema';
+import {
+  GalaxyCollectionListSchema,
+  GalaxyFilesSchema,
+  GalaxyManifestSchema,
+  parseJsonWithValidation,
+} from '../validation/schemas';
 
 /**
  * Parsed version constraint
@@ -344,7 +350,6 @@ export async function getAllAnsibleRequirements(
   db: ReturnType<typeof import('../db/client').getDb>,
 ): Promise<CollectionRequirement[]> {
   const { plugins } = await import('../db/schema');
-  const { eq } = await import('drizzle-orm');
 
   const allPlugins = db.select().from(plugins).all();
 
@@ -469,23 +474,6 @@ function getDependencyCachePath(): string {
 }
 
 /**
- * Load dependency cache
- */
-async function loadDependencyCache(): Promise<DependencyCacheEntry | null> {
-  const { readFile, access } = await import('node:fs/promises');
-  const { constants } = await import('node:fs');
-
-  try {
-    const cachePath = getDependencyCachePath();
-    await access(cachePath, constants.R_OK);
-    const content = await readFile(cachePath, 'utf-8');
-    return JSON.parse(content);
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Save dependency cache
  */
 async function saveDependencyCache(cache: DependencyCacheEntry): Promise<void> {
@@ -561,7 +549,11 @@ export async function getInstalledCollections(): Promise<Map<string, InstalledCo
 
   try {
     const { stdout } = await execAsync('ansible-galaxy collection list --format json');
-    const data = JSON.parse(stdout);
+    const data = parseJsonWithValidation(
+      stdout,
+      GalaxyCollectionListSchema,
+      'ansible-galaxy collection list output',
+    );
 
     const collections = new Map<string, InstalledCollection>();
 
@@ -655,7 +647,11 @@ async function verifyCollectionIntegrity(collectionInfo: InstalledCollection): P
       'MANIFEST.json',
     );
     const manifestContent = await readFile(manifestPath, 'utf-8');
-    const manifest = JSON.parse(manifestContent);
+    const manifest = parseJsonWithValidation(
+      manifestContent,
+      GalaxyManifestSchema,
+      'Ansible Galaxy MANIFEST.json',
+    );
 
     // Verify FILES.json checksum
     const filesJsonPath = join(
@@ -679,8 +675,12 @@ async function verifyCollectionIntegrity(collectionInfo: InstalledCollection): P
 
     // Sample verify a few files from FILES.json
     const filesContent = await readFile(filesJsonPath, 'utf-8');
-    const filesData = JSON.parse(filesContent);
-    const files = (filesData.files || []).filter(
+    const filesData = parseJsonWithValidation(
+      filesContent,
+      GalaxyFilesSchema,
+      'Ansible Galaxy FILES.json',
+    );
+    const files = filesData.files.filter(
       (f: { ftype: string; chksum_sha256?: string }) => f.ftype === 'file' && f.chksum_sha256,
     );
 

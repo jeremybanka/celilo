@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { createDbClient, type DbClient } from '../db/client';
+import { type DbClient, createDbClient } from '../db/client';
 import {
   capabilities,
   ipAllocations,
@@ -217,10 +217,10 @@ describe('Variable Context', () => {
             pluginId: 'dns-external',
             capabilityName: 'dns_external',
             version: '1.0.0',
-            data: JSON.stringify({
+            data: {
               nameserver: 'ns1.example.com',
               zone: 'example.com',
-            }),
+            },
           },
         ])
         .run();
@@ -280,7 +280,7 @@ describe('Variable Context', () => {
           pluginId: 'dns-external',
           capabilityName: 'dns_external',
           version: '1.0.0',
-          data: JSON.stringify({ nameserver: 'ns1.example.com' }),
+          data: { nameserver: 'ns1.example.com' },
         })
         .run();
 

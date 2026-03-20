@@ -143,10 +143,7 @@ export async function allocateIPFromSubnet(
  * Deallocate resources for a plugin
  * Removes VMID and IP allocation
  */
-export async function deallocateResources(
-  pluginId: string,
-  db: DbClient,
-): Promise<void> {
+export async function deallocateResources(pluginId: string, db: DbClient): Promise<void> {
   await db.delete(ipAllocations).where(eq(ipAllocations.pluginId, pluginId)).run();
 }
 
@@ -219,10 +216,7 @@ export async function listReservations(db: DbClient) {
 /**
  * Get all allocated IPs in a subnet (for debugging/status)
  */
-export async function getAllocatedIPsInSubnet(
-  subnet: string,
-  db: DbClient,
-): Promise<string[]> {
+export async function getAllocatedIPsInSubnet(subnet: string, db: DbClient): Promise<string[]> {
   const allocations = await db.select().from(ipAllocations).all();
 
   return allocations
@@ -267,11 +261,7 @@ export async function isIPAvailable(
  * Reserve a VMID
  * Prevents IPAM from allocating reserved VMIDs
  */
-export async function reserveVMID(
-  vmid: number,
-  reason: string,
-  db: DbClient,
-): Promise<void> {
+export async function reserveVMID(vmid: number, reason: string, db: DbClient): Promise<void> {
   // Check if VMID is already allocated
   const allocations = await db
     .select()
@@ -305,10 +295,7 @@ export async function reserveVMID(
 /**
  * Remove VMID reservation
  */
-export async function unreserveVMID(
-  vmid: number,
-  db: DbClient,
-): Promise<void> {
+export async function unreserveVMID(vmid: number, db: DbClient): Promise<void> {
   await db.delete(vmidReservations).where(eq(vmidReservations.vmid, vmid)).run();
 }
 
@@ -322,10 +309,7 @@ export async function listVMIDReservations(db: DbClient) {
 /**
  * Check if a specific VMID is available
  */
-export async function isVMIDAvailable(
-  vmid: number,
-  db: DbClient,
-): Promise<boolean> {
+export async function isVMIDAvailable(vmid: number, db: DbClient): Promise<boolean> {
   // Check if allocated
   const allocations = await db
     .select()

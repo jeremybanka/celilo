@@ -6,7 +6,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { and, eq } from 'drizzle-orm';
-import { type createDbClient, getDb } from '../db/client';
+import { type DbClient, getDb } from '../db/client';
 import { pluginConfigs, plugins } from '../db/schema';
 import { formatManifestValidationErrors, validateAgainstManifest } from './manifest-validation';
 import { formatValidationErrors, validateConfigValue } from './schema-validation';
@@ -91,12 +91,18 @@ export function getPluginConfigValue(
 
   // Check if complex type (stored in valueJson)
   if (config.valueJson) {
-    const parsed = JSON.parse(config.valueJson);
-    return {
-      key: config.key,
-      value: parsed,
-      isPrimitive: false,
-    };
+    try {
+      const parsed = JSON.parse(config.valueJson);
+      return {
+        key: config.key,
+        value: parsed,
+        isPrimitive: false,
+      };
+    } catch (error) {
+      throw new Error(
+        `Failed to parse config value for ${pluginId}.${config.key}: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
+      );
+    }
   }
 
   // Primitive type (stored in value)
@@ -124,21 +130,24 @@ export function getPluginConfigValue(
 /**
  * Get all plugin configuration values
  */
-export function getAllPluginConfigValues(
-  pluginId: string,
-  db: DbClient = getDb(),
-): ConfigValue[] {
+export function getAllPluginConfigValues(pluginId: string, db: DbClient = getDb()): ConfigValue[] {
   const configs = db.select().from(pluginConfigs).where(eq(pluginConfigs.pluginId, pluginId)).all();
 
-  return configs.map((config) => {
+  return configs.map((config: typeof pluginConfigs.$inferSelect) => {
     // Check if complex type
     if (config.valueJson) {
-      const parsed = JSON.parse(config.valueJson);
-      return {
-        key: config.key,
-        value: parsed,
-        isPrimitive: false,
-      };
+      try {
+        const parsed = JSON.parse(config.valueJson);
+        return {
+          key: config.key,
+          value: parsed,
+          isPrimitive: false,
+        };
+      } catch (error) {
+        throw new Error(
+          `Failed to parse config value for ${pluginId}.${config.key}: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
+        );
+      }
     }
 
     // Primitive type

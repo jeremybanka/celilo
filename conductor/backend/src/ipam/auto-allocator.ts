@@ -26,10 +26,7 @@ export interface IpamAllocation {
  * @param db - Drizzle database instance
  * @returns Existing allocation or null
  */
-export function getAllocation(
-  pluginId: string,
-  db: DbClient,
-): IpamAllocation | null {
+export function getAllocation(pluginId: string, db: DbClient): IpamAllocation | null {
   const allocation = db
     .select()
     .from(ipAllocations)
@@ -261,10 +258,7 @@ export async function allocateForPlugin(
  * @param db - Drizzle database instance
  * @returns True if allocation was removed, false if none existed
  */
-export async function deallocateForPlugin(
-  pluginId: string,
-  db: DbClient,
-): Promise<boolean> {
+export async function deallocateForPlugin(pluginId: string, db: DbClient): Promise<boolean> {
   // Check if allocation exists before deleting
   const existing = getAllocation(pluginId, db);
   if (!existing) {

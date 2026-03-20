@@ -39,9 +39,12 @@ export {
 
 // Plugin utilities
 export {
-  addPluginFromFixture,
-  configurePluginFromTestValues,
-  generatePlugin,
+  importTestPlugin,
+  cleanupTestPlugin,
+  importMultipleTestPlugins,
+  cleanupMultipleTestPlugins,
+  getPluginState,
+  type ImportTestPluginOptions,
 } from './plugins';
 
 // Fixture utilities
@@ -56,7 +59,20 @@ export {
 } from './fixtures';
 
 // Golden file testing
-export { diffGeneratedFiles } from './golden-diff';
+export {
+  compareDirectories,
+  formatDifferences,
+  type FileDifference,
+  type ComparisonResult,
+  type ComparisonOptions,
+} from './golden-diff';
 
 // Value extraction
-export { extractVariablesFromTemplates, type VariableReference } from './value-extractor';
+export {
+  extractTerraformValues,
+  extractAnsibleValues,
+  compareExtractedValues,
+  formatValueMismatches,
+  type ExtractedValues,
+  type ValueExtractionResult,
+} from './value-extractor';

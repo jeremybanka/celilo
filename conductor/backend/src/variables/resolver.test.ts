@@ -44,6 +44,7 @@ const createContext = (overrides?: Partial<ResolutionContext>): ResolutionContex
     'management.ip': '192.168.0.10',
     'network.domain': 'homelab.local',
   },
+  systemSecrets: {},
   secrets: {
     api_key: 'secret123',
     db_password: 'pass456',

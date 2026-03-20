@@ -75,7 +75,14 @@ export function checkCapabilitySecretAccess(
     return false;
   }
 
-  const consumerManifest = JSON.parse(consumerResult.manifest_data) as PluginManifest;
+  let consumerManifest: PluginManifest;
+  try {
+    consumerManifest = JSON.parse(consumerResult.manifest_data) as PluginManifest;
+  } catch (error) {
+    throw new Error(
+      `Failed to parse manifest for ${consumerId}: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
+    );
+  }
 
   // Get list of capabilities provided by consumer
   const consumerCapabilities = (consumerManifest.provides?.capabilities || []).map(

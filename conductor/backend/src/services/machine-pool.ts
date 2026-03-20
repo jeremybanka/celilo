@@ -5,6 +5,7 @@ import { type NetworkZone, machines, pluginInfrastructure } from '../db/schema';
 import { decryptSecret, encryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import type { Machine, ResourceAllocation } from '../types/infrastructure';
+import { EncryptionEnvelopeSchema, parseJsonWithValidation } from '../validation/schemas';
 
 /**
  * Machine filters
@@ -134,7 +135,11 @@ export async function getMachineSshKey(machineId: string): Promise<string> {
   }
 
   const masterKey = await getOrCreateMasterKey();
-  const encrypted = JSON.parse(machine.sshKeyEncrypted);
+  const encrypted = parseJsonWithValidation(
+    machine.sshKeyEncrypted,
+    EncryptionEnvelopeSchema,
+    'SSH key encryption envelope',
+  );
   return decryptSecret(encrypted, masterKey);
 }
 
@@ -145,12 +150,9 @@ export async function listMachines(filters?: MachineFilters): Promise<Machine[]>
   const db = getDb();
 
   // Apply zone filter
-  let results;
-  if (filters?.zone) {
-    results = await db.select().from(machines).where(eq(machines.zone, filters.zone));
-  } else {
-    results = await db.select().from(machines);
-  }
+  const results = filters?.zone
+    ? await db.select().from(machines).where(eq(machines.zone, filters.zone))
+    : await db.select().from(machines);
 
   return results.map((row) => {
     // Drizzle auto-parses JSON with mode: 'json'

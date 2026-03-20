@@ -2,13 +2,15 @@ import { existsSync, statSync } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { getWellKnownCapability, isWellKnown } from '../capabilities/well-known';
 import { getPluginStoragePath } from '../config/paths';
-import { getDb, type DbClient } from '../db/client';
+import { type DbClient, getDb } from '../db/client';
 import { capabilities, pluginIntegrity, plugins } from '../db/schema';
 import type { NewPlugin, NewPluginIntegrity } from '../db/schema';
 import type { PluginManifest } from '../manifest/schema';
 import { validateManifest, validateZoneRequirements } from '../manifest/validate';
+import { parseJsonWithValidation } from '../validation/schemas';
 import { cleanupTempDir, extractPackage, verifyPackageIntegrity } from './packaging/extract';
 
 /**
@@ -291,7 +293,14 @@ export async function importPlugin(options: PluginImportOptions): Promise<Plugin
 
       // Read checksums and signature for database storage
       const checksumsJson = await readFile(join(tempDir, 'checksums.json'), 'utf-8');
-      const checksumsData = JSON.parse(checksumsJson);
+      const ChecksumsFileSchema = z.object({
+        files: z.record(z.string(), z.string()),
+      });
+      const checksumsData = parseJsonWithValidation(
+        checksumsJson,
+        ChecksumsFileSchema,
+        'package checksums.json',
+      );
       checksums = checksumsData.files;
       signature = await readFile(join(tempDir, 'signature.sig'), 'utf-8');
 

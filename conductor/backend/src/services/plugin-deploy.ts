@@ -12,7 +12,7 @@ import type { DbClient } from '../db/client';
 import { machines, plugins } from '../db/schema';
 import type { PluginManifest } from '../manifest/schema';
 import { interviewForMissingConfig, interviewForMissingSecrets } from './config-interview';
-import { getServiceCredentials } from './container-service';
+import { getContainerService, getServiceCredentials } from './container-service';
 import { executeAnsible } from './deploy-ansible';
 import { planDeployment } from './deploy-planner';
 import { waitForSSH } from './deploy-ssh';
@@ -165,11 +165,7 @@ export async function deployPlugin(
 
       // Handle regular config with standard interview
       if (regularConfig.length > 0) {
-        const configResult = await interviewForMissingConfig(
-          pluginId,
-          regularConfig,
-          db,
-        );
+        const configResult = await interviewForMissingConfig(pluginId, regularConfig, db);
 
         if (!configResult.success) {
           return {
@@ -195,13 +191,31 @@ export async function deployPlugin(
     // Phase 3: Terraform (if needed)
     let terraformOutputs: Record<string, unknown> | null = null;
     if (plan.needsTerraform) {
-      // Extract service credentials if using container service
-      let serviceCredentials: Record<string, unknown> | undefined;
+      // Convert service credentials to TF_VAR_* environment variables
+      const terraformEnvVars: Record<string, string> = {};
       if (plan.infrastructure?.type === 'container_service' && plan.infrastructure.serviceId) {
-        serviceCredentials = await getServiceCredentials(plan.infrastructure.serviceId);
+        const service = await getContainerService(plan.infrastructure.serviceId);
+        if (!service) {
+          return {
+            success: false,
+            error: `Container service not found: ${plan.infrastructure.serviceId}`,
+            phases,
+          };
+        }
+
+        const credentials = await getServiceCredentials(plan.infrastructure.serviceId);
+
+        // Convert credentials to Terraform environment variables based on provider
+        if (service.providerName === 'digitalocean' && 'api_token' in credentials) {
+          terraformEnvVars.TF_VAR_digitalocean_token = credentials.api_token;
+        } else if (service.providerName === 'proxmox' && 'api_url' in credentials) {
+          terraformEnvVars.TF_VAR_proxmox_api_url = credentials.api_url;
+          terraformEnvVars.TF_VAR_proxmox_token_id = credentials.token_id;
+          terraformEnvVars.TF_VAR_proxmox_token_secret = credentials.token_secret;
+        }
       }
 
-      const terraformResult = await executeTerraform(generatedPath, phases, serviceCredentials);
+      const terraformResult = await executeTerraform(generatedPath, phases, terraformEnvVars);
 
       if (!terraformResult.success) {
         return {

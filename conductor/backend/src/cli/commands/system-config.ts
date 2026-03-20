@@ -26,7 +26,13 @@ function loadSchema(): SystemConfigSchema {
 
   for (const candidate of candidates) {
     if (existsSync(candidate)) {
-      return JSON.parse(readFileSync(candidate, 'utf-8'));
+      try {
+        return JSON.parse(readFileSync(candidate, 'utf-8'));
+      } catch (error) {
+        throw new Error(
+          `Failed to parse system_config.json schema: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
+        );
+      }
     }
   }
 

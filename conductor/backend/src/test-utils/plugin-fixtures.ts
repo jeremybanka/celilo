@@ -124,17 +124,17 @@ export async function homebridgePlugin(
         id: 'test-proxmox',
         name: 'Test Proxmox',
         providerName: 'proxmox',
-        zones: JSON.stringify(['internal', 'dmz', 'app', 'secure']),
+        zones: ['internal', 'dmz', 'app', 'secure'],
         apiCredentialsEncrypted: JSON.stringify({
           encryptedValue: 'dummy',
           iv: 'dummy',
           authTag: 'dummy',
         }),
-        providerConfig: JSON.stringify({
+        providerConfig: {
           default_target_node: 'pve',
           lxc_template: 'local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst',
           storage: 'local-lvm',
-        }),
+        },
         createdAt: new Date(),
         updatedAt: new Date(),
       });
@@ -297,10 +297,10 @@ export async function caddyPlugin(options: CaddyPluginOptions = {}): Promise<Cad
   const dnsExternalId = 'dns-external';
 
   // Setup dns-external dependency first
-  await cli.run(`plugin add ${dnsExternalId}`).expectSuccess();
-  await cli.run(`plugin config set ${dnsExternalId} hostname dns-ext`).expectSuccess();
-  await cli.run(`plugin config set ${dnsExternalId} cores 1`).expectSuccess();
-  await cli.run(`plugin config set ${dnsExternalId} memory 512`).expectSuccess();
+  (await cli.run(`plugin add ${dnsExternalId}`)).expectSuccess();
+  (await cli.run(`plugin config set ${dnsExternalId} hostname dns-ext`)).expectSuccess();
+  (await cli.run(`plugin config set ${dnsExternalId} cores 1`)).expectSuccess();
+  (await cli.run(`plugin config set ${dnsExternalId} memory 512`)).expectSuccess();
 
   // Setup caddy
   const config = {
@@ -311,17 +311,17 @@ export async function caddyPlugin(options: CaddyPluginOptions = {}): Promise<Cad
     dns_provider: options.dnsProvider ?? 'cloudflare',
   };
 
-  await cli.run(`plugin add ${pluginId}`).expectSuccess();
+  (await cli.run(`plugin add ${pluginId}`)).expectSuccess();
 
   for (const [key, value] of Object.entries(config)) {
     const valueStr = typeof value === 'boolean' ? String(value) : value;
-    await cli.run(`plugin config set ${pluginId} ${key} "${valueStr}"`).expectSuccess();
+    (await cli.run(`plugin config set ${pluginId} ${key} "${valueStr}"`)).expectSuccess();
   }
 
   // Generate if requested
   if (options.generated) {
-    await cli.run(`plugin generate ${dnsExternalId}`).expectSuccess();
-    await cli.run(`plugin generate ${pluginId}`).expectSuccess();
+    (await cli.run(`plugin generate ${dnsExternalId}`)).expectSuccess();
+    (await cli.run(`plugin generate ${pluginId}`)).expectSuccess();
   }
 
   const cleanup = async () => {
@@ -393,18 +393,18 @@ export async function dnsExternalPlugin(
     provider: options.provider ?? 'cloudflare',
   };
 
-  await cli.run(`plugin add ${pluginId}`).expectSuccess();
+  (await cli.run(`plugin add ${pluginId}`)).expectSuccess();
 
   for (const [key, value] of Object.entries(config)) {
-    await cli.run(`plugin config set ${pluginId} ${key} "${value}"`).expectSuccess();
+    (await cli.run(`plugin config set ${pluginId} ${key} "${value}"`)).expectSuccess();
   }
 
   // Set API token as secret
-  await cli.run(`plugin secret set ${pluginId} api_token "${apiToken}"`).expectSuccess();
+  (await cli.run(`plugin secret set ${pluginId} api_token "${apiToken}"`)).expectSuccess();
 
   // Generate if requested
   if (options.generated) {
-    await cli.run(`plugin generate ${pluginId}`).expectSuccess();
+    (await cli.run(`plugin generate ${pluginId}`)).expectSuccess();
   }
 
   const cleanup = async () => {

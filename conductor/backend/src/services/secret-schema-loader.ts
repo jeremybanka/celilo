@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { type createDbClient, getDb } from '../db/client';
+import { type DbClient, getDb } from '../db/client';
 import { plugins } from '../db/schema';
 
 /**
@@ -57,10 +57,7 @@ export interface SecretPropertySchema {
 /**
  * Get plugin source path from database
  */
-function getPluginSourcePath(
-  pluginId: string,
-  db: DbClient = getDb(),
-): string | null {
+function getPluginSourcePath(pluginId: string, db: DbClient = getDb()): string | null {
   try {
     const plugin = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
     return plugin?.sourcePath || null;
@@ -95,7 +92,16 @@ export async function loadSecretsSchema(
 
   try {
     const schemaContent = await readFile(schemaPath, 'utf-8');
-    const schema = JSON.parse(schemaContent) as SecretsSchema;
+    let schema: SecretsSchema;
+    try {
+      schema = JSON.parse(schemaContent) as SecretsSchema;
+    } catch (parseError) {
+      console.error(
+        `Failed to parse secrets schema JSON for ${pluginId}:`,
+        parseError instanceof Error ? parseError.message : parseError,
+      );
+      return null;
+    }
 
     // Validate basic structure
     if (!schema.properties || typeof schema.properties !== 'object') {

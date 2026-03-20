@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { AnsibleInventorySchema, parseJsonWithValidation } from '../validation/schemas';
 
 /**
  * Validation result structure
@@ -250,18 +251,9 @@ export async function validateInventory(inventoryPath: string): Promise<Validati
     };
   }
 
-  // Try to parse JSON output
+  // Try to parse and validate JSON output
   try {
-    const inventory = JSON.parse(stdout);
-
-    // Basic validation - should have _meta and at least one group
-    if (!inventory._meta) {
-      return {
-        success: false,
-        error: 'Invalid inventory structure: missing _meta',
-        stdout,
-      };
-    }
+    const inventory = parseJsonWithValidation(stdout, AnsibleInventorySchema, 'Ansible inventory');
 
     return {
       success: true,

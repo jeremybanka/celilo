@@ -16,7 +16,7 @@ export interface TerraformResult {
  *
  * @param generatedPath - Path to generated plugin artifacts
  * @param phases - Phase tracking object to update during execution
- * @param serviceCredentials - Optional service credentials to pass as TF_VAR_* environment variables
+ * @param extraEnvVars - Optional environment variables (e.g., TF_VAR_* for credentials)
  * @returns Terraform execution result
  */
 export async function executeTerraform(
@@ -26,27 +26,15 @@ export async function executeTerraform(
     terraformPlan?: boolean;
     terraformApply?: boolean;
   },
-  serviceCredentials?: Record<string, unknown>,
+  extraEnvVars?: Record<string, string>,
 ): Promise<TerraformResult> {
   const terraformDir = join(generatedPath, 'terraform');
 
   // Build environment variables for Terraform
-  // Pass service credentials as TF_VAR_* variables
   const terraformEnv: Record<string, string> = {
     TF_IN_AUTOMATION: '1', // Disable interactive prompts
+    ...extraEnvVars, // Merge in any additional env vars (e.g., TF_VAR_* credentials)
   };
-
-  if (serviceCredentials) {
-    for (const [key, value] of Object.entries(serviceCredentials)) {
-      // Convert credential keys to TF_VAR format
-      // e.g., api_token -> TF_VAR_digitalocean_token
-      // Assumes variable in Terraform is named <provider>_token
-      if (key === 'api_token' || key === 'token') {
-        // For now, use a simple mapping - could be made more sophisticated
-        terraformEnv.TF_VAR_digitalocean_token = String(value);
-      }
-    }
-  }
 
   // 1. Always run terraform init -upgrade
   // This ensures provider versions are updated when templates change

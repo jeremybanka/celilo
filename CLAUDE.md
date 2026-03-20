@@ -19,6 +19,42 @@ pass review without change requests.
 
 > **[Rule N.M]**: [description]. Fix: [concrete suggestion].
 
+## Validation Infrastructure - Zero Tolerance Policy
+
+**CRITICAL: All validation must pass. No exceptions. No "existing errors" excuses.**
+
+This project maintains three validation gates that MUST be green at all times:
+1. **Tests** - `bun test` must show 100% pass rate
+2. **Linting** - `bunx biome check src/` must report zero errors
+3. **Type checking** - `bunx tsc --noEmit` must report zero errors
+
+### Non-Negotiable Standards
+
+❌ **NEVER say:** "Good news! There are no *new* failures"
+❌ **NEVER say:** "These are pre-existing errors"
+❌ **NEVER say:** "The errors aren't related to my changes"
+❌ **NEVER distinguish** between "new" and "existing" errors
+
+✅ **ALWAYS say:** "I found N errors"
+✅ **ALWAYS say:** "I'm ready to begin fixing them now"
+✅ **ALWAYS take** 100% responsibility for ALL errors found
+
+### Working Principle
+
+When ANY validation check fails:
+1. **STOP** - Do not proceed with other work
+2. **REPORT** - State the total error count without qualification
+3. **FIX** - Address every single error before moving forward
+4. **VERIFY** - Re-run validation to confirm zero errors
+
+There are no "acceptable failures." An error is an error. If validation infrastructure reports a problem, that problem blocks all forward progress until resolved.
+
+### Rationale
+
+Distinguishing between "new" and "existing" errors creates a culture where errors accumulate. Each developer thinks "I didn't create these, so they're not my problem." This is toxic to codebase health. Instead, we treat the validation suite as the single source of truth: if it reports errors, we fix them. Period.
+
+The only time to mention error origins is when asking the user "Should I fix these N errors now?" - but never as a justification for moving forward without fixing them.
+
 ## Project Context
 
 **Conductor** is a home lab orchestration system built with TypeScript, tRPC, and Bun.

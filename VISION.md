@@ -18,3 +18,18 @@ There is value in having the `public-web` plugin be installed without `public-dn
 We also need the capability of having a `border-gateway` which connects `internal` and `external` routers. This can be the same as the `firewall` system or it can be separate. If you add a `border-gateway` plugin to your system, you're saying "I can port-forward from the internet to the internal network and I can reach the external network". This plugin allows for *manual configuration* or *automated configuration* of the border-gateway system.
 
 The `public-web` plugin doesn't reach its full maturity until it has both `firewall` and `border-gateway` plugins installed into the network, but it *will* function without either one!
+
+Actions:
+1. rename `dns-external` to `vps`
+2. create a `firewall` capability which provides the ability to add network zones
+3. create a `border-gateway` capability which is needed for 
+
+
+
+
+
+
+
+
+
+

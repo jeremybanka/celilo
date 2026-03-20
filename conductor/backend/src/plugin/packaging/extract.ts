@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { extract as tarExtract } from 'tar';
+import { z } from 'zod';
+import { parseJsonWithValidation } from '../../validation/schemas';
 import { computeFileChecksum } from './checksum';
 import { verifySignature } from './signature';
 
@@ -124,7 +126,14 @@ export async function verifyPackageIntegrity(
     }
 
     // 4. Parse checksums only after signature verified
-    const checksumsData = JSON.parse(checksumsJson);
+    const ChecksumsFileSchema = z.object({
+      files: z.record(z.string(), z.string()),
+    });
+    const checksumsData = parseJsonWithValidation(
+      checksumsJson,
+      ChecksumsFileSchema,
+      'package checksums.json',
+    );
     const expectedChecksums: Record<string, string> = checksumsData.files;
 
     // 5. Validate all expected files exist and have correct checksums

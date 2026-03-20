@@ -15,6 +15,7 @@ describe('Capability Secret Access', () => {
         name: 'DNS External',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
         provides: {
           capabilities: [
             {
@@ -36,6 +37,7 @@ describe('Capability Secret Access', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {
@@ -53,6 +55,7 @@ describe('Capability Secret Access', () => {
 
     test('should return true for any secret in the list', () => {
       const providerManifest: PluginManifest = {
+        requires: { capabilities: [] },
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -76,6 +79,7 @@ describe('Capability Secret Access', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {
@@ -92,6 +96,7 @@ describe('Capability Secret Access', () => {
 
     test('should return false when field is not in secrets list', () => {
       const providerManifest: PluginManifest = {
+        requires: { capabilities: [] },
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -111,6 +116,7 @@ describe('Capability Secret Access', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {
@@ -128,6 +134,7 @@ describe('Capability Secret Access', () => {
 
     test('should return false when capability has no secrets', () => {
       const providerManifest: PluginManifest = {
+        requires: { capabilities: [] },
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -142,6 +149,7 @@ describe('Capability Secret Access', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {
@@ -171,6 +179,7 @@ describe('Capability Secret Access', () => {
 
     test('should match exact secret name', () => {
       const providerManifest: PluginManifest = {
+        requires: { capabilities: [] },
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -190,6 +199,7 @@ describe('Capability Secret Access', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {
@@ -212,6 +222,7 @@ describe('Capability Secret Access', () => {
   describe('checkCapabilitySecretAccess', () => {
     test('should return true when consumer matches allowlist', () => {
       const providerManifest: PluginManifest = {
+        requires: { capabilities: [] },
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -248,6 +259,7 @@ describe('Capability Secret Access', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {
@@ -277,6 +289,7 @@ describe('Capability Secret Access', () => {
 
     test('should return false when consumer does not match allowlist', () => {
       const providerManifest: PluginManifest = {
+        requires: { capabilities: [] },
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -313,6 +326,7 @@ describe('Capability Secret Access', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {
@@ -340,6 +354,7 @@ describe('Capability Secret Access', () => {
 
     test('should return true when secret has no readable_by restriction', () => {
       const providerManifest: PluginManifest = {
+        requires: { capabilities: [] },
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -395,6 +410,7 @@ describe('Capability Secret Access', () => {
 
     test('should return true when readable_by is empty array', () => {
       const providerManifest: PluginManifest = {
+        requires: { capabilities: [] },
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -466,6 +482,7 @@ describe('Capability Secret Access', () => {
 
     test('should return false when consumer not found', () => {
       const providerManifest: PluginManifest = {
+        requires: { capabilities: [] },
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -486,6 +503,7 @@ describe('Capability Secret Access', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {
@@ -514,6 +532,7 @@ describe('Capability Secret Access', () => {
 
     test('should return false when secret not found in capability', () => {
       const providerManifest: PluginManifest = {
+        requires: { capabilities: [] },
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -572,6 +591,7 @@ describe('Capability Secret Access', () => {
 
     test('should return false when capability has no secrets', () => {
       const providerManifest: PluginManifest = {
+        requires: { capabilities: [] },
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',

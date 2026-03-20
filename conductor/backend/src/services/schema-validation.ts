@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import Ajv, { type ValidateFunction } from 'ajv';
 import { eq } from 'drizzle-orm';
-import { type createDbClient, getDb } from '../db/client';
+import { type DbClient, getDb } from '../db/client';
 import { plugins } from '../db/schema';
 
 const ajv = new Ajv({ allErrors: true, strict: false });
@@ -21,10 +21,7 @@ interface ValidationResult {
 /**
  * Get plugin source path from database
  */
-function getPluginSourcePath(
-  pluginId: string,
-  db: DbClient = getDb(),
-): string | null {
+function getPluginSourcePath(pluginId: string, db: DbClient = getDb()): string | null {
   try {
     const plugin = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
     return plugin?.sourcePath || null;
@@ -55,7 +52,15 @@ async function loadPluginSchema(
 
   try {
     const schemaContent = await readFile(schemaPath, 'utf-8');
-    return JSON.parse(schemaContent) as Record<string, unknown>;
+    try {
+      return JSON.parse(schemaContent) as Record<string, unknown>;
+    } catch (parseError) {
+      console.error(
+        `Failed to parse user_config.json schema for ${pluginId}:`,
+        parseError instanceof Error ? parseError.message : parseError,
+      );
+      return null;
+    }
   } catch (error) {
     console.error(`Failed to load schema for ${pluginId}:`, error);
     return null;

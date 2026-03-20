@@ -118,7 +118,13 @@ export function getProviderManifest(capabilityName: string, db: Database): Plugi
     return null;
   }
 
-  return JSON.parse(result.manifest_data) as PluginManifest;
+  try {
+    return JSON.parse(result.manifest_data) as PluginManifest;
+  } catch (error) {
+    throw new Error(
+      `Failed to parse manifest for plugin providing capability ${capabilityName}: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
+    );
+  }
 }
 
 /**

@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
-import { createDbClient, type DbClient } from '../db/client';
+import { type DbClient, createDbClient } from '../db/client';
 
 /**
  * Find migrations folder relative to current working directory
@@ -57,10 +57,7 @@ export async function setupTestDatabase(testDbPath: string) {
  * @param db - Database client to close
  * @param testDbPath - Path to test database file to delete
  */
-export async function cleanupTestDatabase(
-  db: DbClient,
-  testDbPath: string,
-) {
+export async function cleanupTestDatabase(db: DbClient, testDbPath: string) {
   // Close database connection
   db.$client.close();
 

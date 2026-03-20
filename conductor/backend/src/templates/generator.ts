@@ -6,7 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import { generateInventory } from '../ansible/inventory';
 import { generateAnsibleSecrets } from '../ansible/secrets';
 import { log } from '../cli/prompts';
-import { getDb, type DbClient } from '../db/client';
+import { type DbClient, getDb } from '../db/client';
 import {
   containerServices,
   machines,

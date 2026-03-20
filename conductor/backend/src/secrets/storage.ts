@@ -70,10 +70,7 @@ export async function storeSystemSecret(
  * @returns Decrypted secret value or null if not found
  * @throws Error if decryption fails
  */
-export async function getSystemSecret(
-  key: string,
-  db: DbClient = getDb(),
-): Promise<string | null> {
+export async function getSystemSecret(key: string, db: DbClient = getDb()): Promise<string | null> {
   const secret = db.select().from(systemSecrets).where(eq(systemSecrets.key, key)).get();
 
   if (!secret) {
@@ -102,10 +99,7 @@ export async function getSystemSecret(
  * @param db - Database client (optional, for testing)
  * @returns True if secret exists
  */
-export function systemSecretExists(
-  key: string,
-  db: DbClient = getDb(),
-): boolean {
+export function systemSecretExists(key: string, db: DbClient = getDb()): boolean {
   const secret = db.select().from(systemSecrets).where(eq(systemSecrets.key, key)).get();
 
   return secret !== undefined;

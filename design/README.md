@@ -76,6 +76,26 @@ Error handling and recovery strategies, covering:
 - Manual intervention tools (SSH access, log viewing)
 - Error messages and user communication
 
+### [CONTAINER_SERVICES.md](./CONTAINER_SERVICES.md) 🚧 Draft
+**Status**: Not yet reviewed
+
+Infrastructure abstraction and machine pool management, covering:
+- Container services (Proxmox, Digital Ocean, AWS, GCP, Azure)
+- Machine pool (bring-your-own-hardware)
+- Infrastructure selection algorithm (prefer container services, fall back to machines)
+- CLI commands (`service add`, `machine add`, resource management)
+- Breaking change: `resources.vm` → `resources.machine` in manifests
+- Terraform generation for multiple providers
+- Migration path from hardcoded Proxmox to pluggable services
+
+**Key Decisions**:
+- Container services are optional and explicitly configured (no assumptions)
+- Container services checked first (default network policy - easier to provision/maintain)
+- Machine pool as fallback for when no container services configured
+- Digital Ocean support via Terraform provider exclusively
+- Phase 1 removes Proxmox assumption from `system init`
+- Machines support multiple plugins (resource tracking)
+
 ### [TECHNICAL_DESIGN_UI_FRONTEND.md](./TECHNICAL_DESIGN_UI_FRONTEND.md) ✅ Complete
 **Status**: Reviewed and approved
 

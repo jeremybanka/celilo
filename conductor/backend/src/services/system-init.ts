@@ -44,7 +44,13 @@ function loadSchema(): SystemConfigSchema {
 
   for (const candidate of candidates) {
     if (existsSync(candidate)) {
-      return JSON.parse(readFileSync(candidate, 'utf-8'));
+      try {
+        return JSON.parse(readFileSync(candidate, 'utf-8'));
+      } catch (error) {
+        throw new Error(
+          `Failed to parse system_config.json schema: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
+        );
+      }
     }
   }
 
@@ -194,9 +200,7 @@ export function initializeSystem(
  * @param db - Database instance
  * @returns Map of existing configuration values
  */
-export function loadExistingConfiguration(
-  db: DbClient,
-): Record<string, string> {
+export function loadExistingConfiguration(db: DbClient): Record<string, string> {
   const existing: Record<string, string> = {};
 
   const rows = db.select().from(systemConfig).all();

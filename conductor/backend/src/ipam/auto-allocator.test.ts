@@ -5,16 +5,18 @@
 import { Database } from 'bun:sqlite';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
 import { beforeEach, describe, expect, test } from 'vitest';
+import type { DbClient } from '../db/client';
+import * as schema from '../db/schema';
 import { allocateForPlugin, deallocateForPlugin, getAllocation } from './auto-allocator';
 
 describe('IPAM Auto-Allocator', () => {
   let db: Database;
-  let drizzleDb: ReturnType<typeof drizzle>;
+  let drizzleDb: DbClient;
 
   beforeEach(() => {
     // Create in-memory database for testing
     db = new Database(':memory:');
-    drizzleDb = drizzle(db);
+    drizzleDb = drizzle(db, { schema });
 
     // Create required tables
     db.exec(`

@@ -152,6 +152,7 @@ secrets:
       const result = await runCli(['node', 'conductor']);
 
       expect(result.success).toBe(true);
+      if (!result.success) return;
       expect(result.message).toContain('Conductor - Home Lab Orchestration System');
       expect(result.message).toContain('Usage:');
       expect(result.message).toContain('plugin import');
@@ -162,6 +163,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'help']);
 
       expect(result.success).toBe(true);
+      if (!result.success) return;
       expect(result.message).toContain('Conductor - Home Lab Orchestration System');
     });
   });
@@ -171,6 +173,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'unknown']);
 
       expect(result.success).toBe(false);
+      if (result.success) return;
       expect(result.error).toContain('Unknown command: unknown');
     });
 
@@ -178,6 +181,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'plugin', 'unknown']);
 
       expect(result.success).toBe(false);
+      if (result.success) return;
       expect(result.error).toContain('Unknown plugin subcommand: unknown');
     });
 
@@ -185,6 +189,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'plugin']);
 
       expect(result.success).toBe(false);
+      if (result.success) return;
       expect(result.error).toContain('Plugin subcommand required');
     });
   });
@@ -194,6 +199,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'plugin', 'list']);
 
       expect(result.success).toBe(true);
+      if (!result.success) return;
       expect(result.message).toBe('No plugins installed');
     });
 
@@ -207,6 +213,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'plugin', 'list']);
 
       expect(result.success).toBe(true);
+      if (!result.success) return;
       expect(result.message).toContain('test-plugin');
       expect(result.message).toContain('v1.0.0');
       expect(result.message).toContain('IMPORTED');
@@ -221,6 +228,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'plugin', 'list']);
 
       expect(result.success).toBe(true);
+      if (!result.success) return;
       expect(result.message).toContain('A test plugin');
     });
 
@@ -233,6 +241,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'plugin', 'list']);
 
       expect(result.success).toBe(true);
+      if (!result.success) return;
       expect(result.message).toContain('Error: Something went wrong');
     });
   });
@@ -270,6 +279,7 @@ secrets:
       ]);
 
       expect(result.success).toBe(true);
+      if (!result.success) return;
       expect(result.message).toContain('Set config for test-plugin: hostname');
 
       // Verify in database
@@ -302,6 +312,7 @@ secrets:
       ]);
 
       expect(result.success).toBe(true);
+      if (!result.success) return;
       expect(result.message).toContain('Set config for test-plugin: hostname');
 
       // Verify update
@@ -326,6 +337,7 @@ secrets:
       ]);
 
       expect(result.success).toBe(false);
+      if (result.success) return;
       expect(result.error).toContain('Invalid config key');
       expect(result.error).toContain('Valid keys: hostname');
     });
@@ -343,6 +355,7 @@ secrets:
       ]);
 
       expect(result.success).toBe(false);
+      if (result.success) return;
       expect(result.error).toContain('Plugin not found: nonexistent');
     });
 
@@ -363,6 +376,7 @@ secrets:
       ]);
 
       expect(result.success).toBe(true);
+      if (!result.success) return;
       expect(result.message).toBe('hostname = myhost');
     });
 
@@ -378,6 +392,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'plugin', 'config', 'get', 'test-plugin']);
 
       expect(result.success).toBe(true);
+      if (!result.success) return;
       expect(result.message).toContain('hostname = myhost');
       expect(result.message).toContain('ip = 192.168.0.50');
     });
@@ -394,6 +409,7 @@ secrets:
       ]);
 
       expect(result.success).toBe(false);
+      if (result.success) return;
       expect(result.error).toContain('Config key not found: missing');
     });
 
@@ -401,6 +417,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'plugin', 'config', 'get', 'test-plugin']);
 
       expect(result.success).toBe(true);
+      if (!result.success) return;
       expect(result.message).toContain('No configuration set for test-plugin');
     });
 
@@ -408,6 +425,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'plugin', 'config', 'set', 'test-plugin']);
 
       expect(result.success).toBe(false);
+      if (result.success) return;
       expect(result.error).toContain('Missing required arguments');
     });
 
@@ -415,6 +433,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'plugin', 'config']);
 
       expect(result.success).toBe(false);
+      if (result.success) return;
       expect(result.error).toContain('Config action required');
     });
   });
@@ -456,6 +475,7 @@ secrets:
       ]);
 
       expect(result.success).toBe(true);
+      if (!result.success) return;
       expect(result.message).toContain('Set secret for test-plugin: api_key');
 
       // Verify in database
@@ -495,6 +515,7 @@ secrets:
       ]);
 
       expect(result.success).toBe(true);
+      if (!result.success) return;
       expect(result.message).toContain('Updated secret for test-plugin');
 
       // Verify update
@@ -515,6 +536,7 @@ secrets:
       ]);
 
       expect(result.success).toBe(false);
+      if (result.success) return;
       expect(result.error).toContain('Plugin not found: nonexistent');
     });
 
@@ -530,6 +552,7 @@ secrets:
       ]);
 
       expect(result.success).toBe(false);
+      if (result.success) return;
       expect(result.error).toContain("Invalid secret 'invalid_secret_name'");
       expect(result.error).toContain('Valid secrets: api_key');
     });
@@ -538,6 +561,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'secret', 'set', 'test-plugin']);
 
       expect(result.success).toBe(false);
+      if (result.success) return;
       expect(result.error).toContain('Missing required arguments');
     });
   });
@@ -547,6 +571,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'plugin', 'import']);
 
       expect(result.success).toBe(false);
+      if (result.success) return;
       expect(result.error).toContain('Missing required arguments');
     });
 
@@ -554,6 +579,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'plugin', 'import', './nonexistent']);
 
       expect(result.success).toBe(false);
+      if (result.success) return;
       expect(result.error).toContain('does not exist');
     });
 
@@ -561,6 +587,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'plugin', 'import', TEST_PLUGIN_DIR]);
 
       expect(result.success).toBe(true);
+      if (!result.success) return;
       expect(result.message).toContain('Successfully imported plugin: test-plugin');
 
       // Verify in database
@@ -596,6 +623,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'plugin', 'generate', 'test-plugin']);
 
       expect(result.success).toBe(true);
+      if (!result.success) return;
       expect(result.message).toContain('Successfully generated 1 files');
       expect(result.message).toContain('terraform/main.tf');
     });
@@ -604,6 +632,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'plugin', 'generate', 'nonexistent']);
 
       expect(result.success).toBe(false);
+      if (result.success) return;
       expect(result.error).toContain('Plugin not found: nonexistent');
     });
 
@@ -611,6 +640,7 @@ secrets:
       const result = await runCli(['node', 'conductor', 'plugin', 'generate']);
 
       expect(result.success).toBe(false);
+      if (result.success) return;
       expect(result.error).toContain('Missing required arguments');
     });
   });

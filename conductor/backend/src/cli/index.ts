@@ -5,6 +5,7 @@
  */
 
 import * as p from '@clack/prompts';
+import { CLIServerRequestSchema, parseJsonWithValidation } from '../validation/schemas';
 import {
   handleIpamIpListReservations,
   handleIpamIpReserve,
@@ -931,7 +932,7 @@ async function serverMode(): Promise<void> {
 
   for await (const line of rl) {
     try {
-      const request = JSON.parse(line) as { command: string; id: number };
+      const request = parseJsonWithValidation(line, CLIServerRequestSchema, 'CLI server request');
 
       // Health check
       if (request.command === '__ping__') {
