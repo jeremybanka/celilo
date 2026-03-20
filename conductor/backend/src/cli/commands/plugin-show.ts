@@ -60,7 +60,7 @@ export async function handlePluginShowConfig(args: string[]): Promise<CommandRes
 
     for (const [key, value] of Object.entries(context.selfConfig)) {
       // Skip internal/derived keys that aren't useful for display
-      if (key.startsWith('resources.vm.')) continue;
+      if (key.startsWith('resources.machine.')) continue;
 
       const line = `  ${key} = ${value}`;
 
@@ -152,7 +152,7 @@ export async function handlePluginShowZone(args: string[]): Promise<CommandResul
     const context = await buildResolutionContext(pluginId, db);
     const manifest = plugin.manifestData as PluginManifest;
 
-    const zone = context.selfConfig.zone || manifest.resources?.vm?.zone;
+    const zone = context.selfConfig.zone || manifest.resources?.machine?.zone;
 
     if (!zone) {
       return {

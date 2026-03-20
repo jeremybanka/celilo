@@ -7,6 +7,8 @@
 import { join } from 'node:path';
 import { getVaultPassword } from '../secrets/vault';
 import { executeBuildWithProgress } from './build-stream';
+import { shellEscape } from '../utils/shell';
+import { log } from '../cli/prompts';
 
 export interface AnsibleResult {
 	success: boolean;
@@ -29,12 +31,13 @@ export async function executeAnsible(generatedPath: string): Promise<AnsibleResu
 	// Get Ansible Vault password
 	const vaultPassword = await getVaultPassword();
 
-	console.log('Deploying software...');
+	log.info('Deploying software...');
 
 	// Execute ansible-playbook with streaming progress
+	// Note: Paths escaped for shell execution (macOS paths contain spaces)
 	const result = await executeBuildWithProgress({
 		command: 'ansible-playbook',
-		args: ['-i', inventoryPath, '--vault-password-file', '/dev/stdin', playbookPath],
+		args: ['-i', shellEscape(inventoryPath), '--vault-password-file', '/dev/stdin', shellEscape(playbookPath)],
 		cwd: ansibleDir,
 		stdin: vaultPassword,
 	});
@@ -47,7 +50,7 @@ export async function executeAnsible(generatedPath: string): Promise<AnsibleResu
 		};
 	}
 
-	console.log('✓ Software deployed');
+	log.success('Software deployed');
 	return {
 		success: true,
 		output: result.output,

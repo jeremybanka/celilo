@@ -201,15 +201,28 @@ export async function handlePluginGenerate(
     };
   }
 
+  // Build infrastructure info message
+  let infrastructureMsg = '';
+  if (result.infrastructure) {
+    const infra = result.infrastructure;
+
+    if (infra.type === 'machine') {
+      infrastructureMsg = `\n📦 Infrastructure: Existing machine "${infra.machineName || infra.machineId}" (zone: ${infra.zone})`;
+    } else if (infra.type === 'container_service') {
+      infrastructureMsg = `\n📦 Infrastructure: Container service "${infra.serviceName || infra.serviceId}" (zone: ${infra.zone})`;
+    }
+  }
+
   const filesList = result.files.map((f) => `  - ${f.path}`).join('\n');
 
   return {
     success: true,
-    message: `Successfully generated ${result.files.length} files:\n${filesList}\n\nOutput: ${result.outputPath}`,
+    message: `Successfully generated ${result.files.length} files:\n${filesList}\n\nOutput: ${result.outputPath}${infrastructureMsg}`,
     data: {
       fileCount: result.files.length,
       outputPath: result.outputPath,
       files: result.files,
+      infrastructure: result.infrastructure,
     },
   };
 }

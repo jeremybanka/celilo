@@ -1,0 +1,217 @@
+/**
+ * Machine Add Command
+ * Add a machine to the machine pool with auto-detection
+ */
+
+import { existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { CommandResult } from '../types';
+import { conductorIntro, conductorOutro, promptText } from '../prompts';
+import { validateIpAddress, validateRequired } from '../validators';
+import { addMachine } from '../../services/machine-pool';
+import { detectMachineInfo, testSshConnection } from '../../services/machine-detector';
+import { detectZoneFromIp } from '../../services/zone-detector';
+import { getDb } from '../../db/client';
+import { loadExistingConfiguration } from '../../services/system-init';
+import * as p from '@clack/prompts';
+
+/**
+ * Auto-detect SSH private key from system configuration
+ *
+ * Reads ssh.public_key from system config and finds matching private key in ~/.ssh/
+ *
+ * @returns Path to SSH private key, or null if not found
+ */
+function findSshPrivateKey(): string | null {
+  try {
+    const db = getDb();
+    const config = loadExistingConfiguration(db);
+    const publicKey = config['ssh.public_key'];
+
+    if (!publicKey) {
+      return null;
+    }
+
+    // Extract key type from public key (e.g., "ssh-ed25519", "ssh-rsa")
+    const keyType = publicKey.split(' ')[0];
+
+    const sshDir = join(process.env.HOME || '~', '.ssh');
+    if (!existsSync(sshDir)) {
+      return null;
+    }
+
+    // Common private key filenames based on type
+    const keyFileMap: Record<string, string[]> = {
+      'ssh-ed25519': ['id_ed25519'],
+      'ssh-rsa': ['id_rsa'],
+      'ecdsa-sha2-nistp256': ['id_ecdsa'],
+      'ecdsa-sha2-nistp384': ['id_ecdsa'],
+      'ecdsa-sha2-nistp521': ['id_ecdsa'],
+    };
+
+    const candidateFiles = keyFileMap[keyType] || ['id_rsa', 'id_ed25519', 'id_ecdsa'];
+
+    // Try common key files
+    for (const keyFile of candidateFiles) {
+      const keyPath = join(sshDir, keyFile);
+      if (existsSync(keyPath)) {
+        // Verify this is the matching private key by checking if public key exists
+        const pubKeyPath = `${keyPath}.pub`;
+        if (existsSync(pubKeyPath)) {
+          const pubKeyContent = readFileSync(pubKeyPath, 'utf8').trim();
+          // Check if public keys match (compare key type and key data, ignore comment)
+          const [sysType, sysKey] = publicKey.split(' ');
+          const [fileType, fileKey] = pubKeyContent.split(' ');
+          if (sysType === fileType && sysKey === fileKey) {
+            return keyPath;
+          }
+        }
+      }
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Handle machine add command
+ *
+ * @param args - Command arguments (unused for interactive mode)
+ * @param flags - Command flags (--ip, --ssh-user, --ssh-key-file for non-interactive)
+ */
+export async function handleMachineAdd(
+  args: string[],
+  flags: Record<string, boolean | string> = {}
+): Promise<CommandResult> {
+  try {
+    conductorIntro('Add Machine to Pool');
+
+    // Interactive or non-interactive mode
+    const isInteractive = !flags.ip;
+
+    let ipAddress: string;
+    let sshUser: string;
+    let sshKeyPath: string;
+
+    if (isInteractive) {
+      // Interactive prompts
+      ipAddress = await promptText({
+        message: 'Machine IP address:',
+        validate: validateIpAddress,
+      });
+
+      sshUser = await promptText({
+        message: 'SSH username:',
+        defaultValue: 'root',
+        placeholder: 'root',
+        validate: validateRequired('SSH username'),
+      });
+
+      // Auto-detect SSH key from system config
+      const detectedKeyPath = findSshPrivateKey();
+      if (!detectedKeyPath) {
+        return {
+          success: false,
+          error:
+            'Cannot find SSH private key.\n\n' +
+            'The ssh.public_key system config is set, but no matching private key was found in ~/.ssh/\n\n' +
+            'Make sure your SSH key pair exists and matches the configured public key:\n' +
+            `  conductor system config get ssh.public_key`,
+        };
+      }
+
+      sshKeyPath = detectedKeyPath;
+      console.log(`\nUsing SSH key: ${sshKeyPath}`);
+    } else {
+      // Non-interactive mode
+      if (typeof flags.ip !== 'string') {
+        return { success: false, error: '--ip flag is required for non-interactive mode' };
+      }
+      ipAddress = flags.ip;
+
+      sshUser = typeof flags['ssh-user'] === 'string' ? flags['ssh-user'] : 'root';
+
+      if (typeof flags['ssh-key-file'] !== 'string') {
+        return { success: false, error: '--ssh-key-file flag is required' };
+      }
+      sshKeyPath = flags['ssh-key-file'];
+
+      // Validate file exists
+      const expandedPath = sshKeyPath.replace(/^~/, process.env.HOME || '~');
+      if (!existsSync(expandedPath)) {
+        return { success: false, error: `SSH key file not found: ${expandedPath}` };
+      }
+    }
+
+    // Expand tilde in path
+    const expandedKeyPath = sshKeyPath.replace(/^~/, process.env.HOME || '~');
+
+    // Read SSH key content
+    const sshKey = readFileSync(expandedKeyPath, 'utf8');
+
+    console.log('\nTesting SSH connection...');
+
+    // Test SSH connectivity
+    const canConnect = await testSshConnection(ipAddress, sshUser, expandedKeyPath);
+    if (!canConnect) {
+      return {
+        success: false,
+        error: `Cannot connect to ${sshUser}@${ipAddress} with provided SSH key`,
+      };
+    }
+
+    console.log('✓ SSH connection successful\n');
+
+    console.log('Detecting machine information...');
+
+    // Auto-detect machine info
+    const detectedInfo = await detectMachineInfo(ipAddress, sshUser, expandedKeyPath);
+
+    console.log('✓ Machine detected:');
+    console.log(`  Hostname: ${detectedInfo.hostname}`);
+    console.log(`  OS: ${detectedInfo.osInfo}`);
+    console.log(`  CPU: ${detectedInfo.hardware.cpu_cores} cores`);
+    console.log(`  Memory: ${detectedInfo.hardware.memory_mb} MB`);
+    console.log(`  Disk: ${detectedInfo.hardware.disk_gb} GB\n`);
+
+    // Auto-detect zone from IP
+    console.log('Detecting network zone...');
+    const zone = await detectZoneFromIp(ipAddress);
+    console.log(`✓ Zone: ${zone}\n`);
+
+    // Add machine to pool
+    const machine = await addMachine({
+      hostname: detectedInfo.hostname,
+      zone,
+      ipAddress,
+      sshUser,
+      sshKey,
+      hardware: detectedInfo.hardware,
+      assignedPluginIds: [], // New machine has no assigned plugins
+    });
+
+    conductorOutro(
+      `Machine '${detectedInfo.hostname}' added successfully!\n\n` +
+      `Details:\n` +
+      `  Zone: ${zone}\n` +
+      `  IP: ${ipAddress}\n` +
+      `  Hardware: ${detectedInfo.hardware.cpu_cores} cores, ${detectedInfo.hardware.memory_mb} MB RAM, ${detectedInfo.hardware.disk_gb} GB disk\n\n` +
+      `Next steps:\n` +
+      `  - List machines: conductor machine list\n` +
+      `  - Check status: conductor machine status ${detectedInfo.hostname}`
+    );
+
+    return {
+      success: true,
+      message: `Added machine: ${machine.id}`,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: `Failed to add machine: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+}

@@ -7,7 +7,7 @@ import { getDb } from '../db/client';
 import { capabilities, pluginIntegrity, plugins } from '../db/schema';
 import type { NewPlugin, NewPluginIntegrity } from '../db/schema';
 import type { PluginManifest } from '../manifest/schema';
-import { validateManifest } from '../manifest/validate';
+import { validateManifest, validateZoneRequirements } from '../manifest/validate';
 import { getWellKnownCapability, isWellKnown } from '../capabilities/well-known';
 import { cleanupTempDir, extractPackage, verifyPackageIntegrity } from './packaging/extract';
 
@@ -105,6 +105,16 @@ export async function readPluginManifest(
     return {
       success: false,
       error: `Manifest validation failed: ${errorMessages}`,
+    };
+  }
+
+  // Phase 6: Validate zone requirements for capabilities
+  const zoneValidation = validateZoneRequirements(validationResult.data);
+  if (zoneValidation) {
+    const errorMessages = zoneValidation.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+    return {
+      success: false,
+      error: `Zone validation failed:\n${errorMessages}`,
     };
   }
 
@@ -237,7 +247,7 @@ export async function validateWellKnownCapabilities(
     }
 
     // Check 2: Zone enforcement - plugin must be in the correct zone
-    const pluginZone = manifest.resources?.vm?.zone;
+    const pluginZone = manifest.resources?.machine?.zone;
 
     if (wellKnown.zone_enforced && pluginZone) {
       if (pluginZone !== wellKnown.required_zone) {

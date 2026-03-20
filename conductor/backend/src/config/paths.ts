@@ -91,3 +91,18 @@ export function getDbPath(): string {
   // Use data directory + conductor.db
   return join(getDataDir(), 'conductor.db');
 }
+
+/**
+ * Shorten a path by replacing the conductor data directory with $CONDUCTOR_DATA
+ * For display purposes in CLI output.
+ *
+ * @param absolutePath - Absolute path to shorten
+ * @returns Shortened path with $CONDUCTOR_DATA prefix
+ */
+export function shortenPath(absolutePath: string): string {
+  const dataDir = getDataDir();
+  if (absolutePath.startsWith(dataDir)) {
+    return absolutePath.replace(dataDir, '$CONDUCTOR_DATA');
+  }
+  return absolutePath;
+}

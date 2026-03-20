@@ -6,29 +6,29 @@
 
 import { getDb } from '../../db/client';
 import { deployPlugin } from '../../services/plugin-deploy';
-import { getArg, validateRequiredArgs } from '../parser';
+import { getArg, getFlag, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
 
 /**
  * Handle plugin deploy command
  *
  * Usage:
- *   conductor plugin deploy <plugin-id>
+ *   conductor plugin deploy <plugin-id> [--no-interactive]
  *
  * @param args - Command arguments
- * @param _flags - Command flags (unused)
+ * @param flags - Command flags
  * @returns Command result
  */
 export async function handlePluginDeploy(
 	args: string[],
-	_flags: Record<string, string | boolean>,
+	flags: Record<string, string | boolean>,
 ): Promise<CommandResult> {
 	// Validate arguments
 	const error = validateRequiredArgs(args, 1);
 	if (error) {
 		return {
 			success: false,
-			error: `${error}\n\nUsage:\n  conductor plugin deploy <plugin-id>`,
+			error: `${error}\n\nUsage:\n  conductor plugin deploy <plugin-id> [--no-interactive]`,
 		};
 	}
 
@@ -41,7 +41,9 @@ export async function handlePluginDeploy(
 	}
 
 	const db = getDb();
-	const result = await deployPlugin(pluginId, db);
+	const noInteractive = getFlag(flags, 'no-interactive', false);
+
+	const result = await deployPlugin(pluginId, db, { noInteractive });
 
 	if (!result.success) {
 		return {

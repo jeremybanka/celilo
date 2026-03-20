@@ -73,6 +73,23 @@ describe('generateHostsIni', () => {
     expect(result).toContain('iot ansible_host=192.168.0.110 ansible_user=root');
     expect(result).toContain('dns-ext ansible_host=192.0.2.20 ansible_user=root');
   });
+
+  test('includes SSH private key file path when provided', () => {
+    const hosts: InventoryHost[] = [
+      {
+        hostname: 'machine-host',
+        ansibleHost: '192.168.1.100',
+        ansibleUser: 'ubuntu',
+        groups: ['machines'],
+        ansibleSshPrivateKeyFile: '${CONDUCTOR_DIR}/tmp/ansible-keys/machine-1.key',
+      },
+    ];
+
+    const result = generateHostsIni(hosts);
+
+    expect(result).toContain('[machines]');
+    expect(result).toContain('machine-host ansible_host=192.168.1.100 ansible_user=ubuntu ansible_ssh_private_key_file=${CONDUCTOR_DIR}/tmp/ansible-keys/machine-1.key');
+  });
 });
 
 describe('generateHostVarsYaml', () => {
@@ -271,7 +288,7 @@ describe('Database integration', () => {
         { pluginId: 'homebridge', key: 'cores', value: '1', valueJson: null },
       ]).run();
 
-      const vars = buildHostVars('homebridge', db.$client);
+      const vars = buildHostVars('homebridge', db);
 
       expect(vars.vmid).toBe(2110);
       expect(vars.hostname).toBe('iot');
@@ -289,7 +306,7 @@ describe('Database integration', () => {
         { pluginId: 'test', key: 'network.ip', value: '192.168.0.1', valueJson: null },
       ]).run();
 
-      const vars = buildHostVars('test', db.$client);
+      const vars = buildHostVars('test', db);
 
       expect(vars.network_interface).toBe('eth0');
       expect(vars.network_ip).toBe('192.168.0.1');
@@ -306,7 +323,7 @@ describe('Database integration', () => {
         { pluginId: 'test', key: 'inventory.ansible_host', value: '192.168.0.110', valueJson: null },
       ]).run();
 
-      const vars = buildHostVars('test', db.$client);
+      const vars = buildHostVars('test', db);
 
       expect(vars.hostname).toBe('iot');
       expect(vars.inventory_hostname).toBeUndefined();
@@ -328,7 +345,7 @@ describe('Database integration', () => {
         },
       ]).run();
 
-      const vars = buildHostVars('dns', db.$client);
+      const vars = buildHostVars('dns', db);
 
       expect(Array.isArray(vars.zone_records)).toBe(true);
       expect(vars.zone_records).toEqual([
@@ -345,7 +362,7 @@ describe('Database integration', () => {
         { key: 'routing.internal_gateway', value: '192.168.0.254' },
       ]).run();
 
-      const vars = buildSystemVars(db.$client);
+      const vars = buildSystemVars(db);
 
       expect(vars.dns_primary).toBe('192.168.0.1');
       expect(vars.dns_fallback).toBe('8.8.8.8 1.1.1.1');
@@ -353,7 +370,7 @@ describe('Database integration', () => {
     });
 
     test('returns empty object when no system config', () => {
-      const vars = buildSystemVars(db.$client);
+      const vars = buildSystemVars(db);
       expect(vars).toEqual({});
     });
   });
@@ -369,7 +386,7 @@ describe('Database integration', () => {
         { pluginId: 'homebridge', key: 'container_ip', value: '192.168.0.110/24' },
       ]).run();
 
-      const host = extractInventoryHost('homebridge', db.$client);
+      const host = extractInventoryHost('homebridge', db);
 
       expect(host).not.toBeNull();
       expect(host?.hostname).toBe('iot');
@@ -407,7 +424,7 @@ describe('Database integration', () => {
         // Missing container_ip or vps_ip for ansible_host
       ]).run();
 
-      const host = extractInventoryHost('test', db.$client);
+      const host = extractInventoryHost('test', db);
 
       expect(host).toBeNull();
     });

@@ -11,8 +11,7 @@
  * Future: Full function call orchestration, lifecycle management
  */
 
-import { eq } from 'drizzle-orm';
-import type { Database } from 'bun:sqlite';
+import { eq, and } from 'drizzle-orm';
 import { createDbClient } from '../db/client';
 import { capabilities, pluginConfigs, secrets } from '../db/schema';
 import { encryptSecret, decryptSecret } from '../secrets/encryption';
@@ -108,8 +107,10 @@ export class CrossPluginDataManager {
     const existing = this.db
       .select()
       .from(pluginConfigs)
-      .where(eq(pluginConfigs.pluginId, pluginId))
-      .where(eq(pluginConfigs.key, key))
+      .where(and(
+        eq(pluginConfigs.pluginId, pluginId),
+        eq(pluginConfigs.key, key)
+      ))
       .get();
 
     if (existing) {
@@ -155,8 +156,10 @@ export class CrossPluginDataManager {
     const existing = this.db
       .select()
       .from(secrets)
-      .where(eq(secrets.pluginId, pluginId))
-      .where(eq(secrets.name, name))
+      .where(and(
+        eq(secrets.pluginId, pluginId),
+        eq(secrets.name, name)
+      ))
       .get();
 
     if (existing) {
@@ -201,8 +204,10 @@ export class CrossPluginDataManager {
     const config = this.db
       .select()
       .from(pluginConfigs)
-      .where(eq(pluginConfigs.pluginId, pluginId))
-      .where(eq(pluginConfigs.key, key))
+      .where(and(
+        eq(pluginConfigs.pluginId, pluginId),
+        eq(pluginConfigs.key, key)
+      ))
       .get();
 
     if (!config) {
@@ -241,8 +246,10 @@ export class CrossPluginDataManager {
     const secret = this.db
       .select()
       .from(secrets)
-      .where(eq(secrets.pluginId, pluginId))
-      .where(eq(secrets.name, name))
+      .where(and(
+        eq(secrets.pluginId, pluginId),
+        eq(secrets.name, name)
+      ))
       .get();
 
     if (!secret) {

@@ -8,10 +8,9 @@
  * - Persistent storage in ip_allocations table
  */
 
-import type { Database } from 'bun:sqlite';
 import { eq } from 'drizzle-orm';
+import { createDbClient } from '../db/client';
 import { ipAllocations } from '../db/schema';
-import type { Database as DrizzleDb } from '../db/client';
 
 export interface IpamAllocation {
 	pluginId: string;
@@ -29,7 +28,7 @@ export interface IpamAllocation {
  */
 export function getAllocation(
 	pluginId: string,
-	db: DrizzleDb,
+	db: ReturnType<typeof createDbClient>,
 ): IpamAllocation | null {
 	const allocation = db
 		.select()
@@ -62,7 +61,7 @@ export function getAllocation(
  * @returns Next available VMID
  * @throws Error if no VMIDs available
  */
-function allocateVMID(db: Database): number {
+function allocateVMID(db: ReturnType<typeof createDbClient>["$client"]): number {
 	// Get all allocated VMIDs
 	const allocatedRows = db
 		.prepare('SELECT vmid FROM ip_allocations')
@@ -132,7 +131,7 @@ function parseSubnet(subnet: string): {
  * @returns Next available IP address
  * @throws Error if no IPs available or subnet not configured
  */
-function allocateIP(zone: string, db: Database): string {
+function allocateIP(zone: string, db: ReturnType<typeof createDbClient>["$client"]): string {
 	// Get zone subnet from system config
 	const subnetRow = db
 		.prepare(`SELECT value FROM system_config WHERE key = ?`)
@@ -221,8 +220,8 @@ function allocateIP(zone: string, db: Database): string {
 export async function allocateForPlugin(
 	pluginId: string,
 	zone: string,
-	drizzleDb: DrizzleDb,
-	sqliteDb: Database,
+	drizzleDb: ReturnType<typeof createDbClient>,
+	sqliteDb: ReturnType<typeof createDbClient>["$client"],
 ): Promise<IpamAllocation> {
 	// Check if already allocated
 	const existing = getAllocation(pluginId, drizzleDb);
@@ -237,13 +236,12 @@ export async function allocateForPlugin(
 	const containerIp = allocateIP(zone, sqliteDb);
 
 	// Store allocation
-	drizzleDb.insert(ipAllocations).values({
+	await drizzleDb.insert(ipAllocations).values({
 		pluginId,
 		vmid,
 		containerIp,
-		zone,
-		allocatedAt: new Date(),
-	}).run();
+		zone: zone as 'dmz' | 'app' | 'secure',
+	});
 
 	return {
 		pluginId,
@@ -265,12 +263,17 @@ export async function allocateForPlugin(
  */
 export async function deallocateForPlugin(
 	pluginId: string,
-	db: DrizzleDb,
+	db: ReturnType<typeof createDbClient>,
 ): Promise<boolean> {
-	const result = db
-		.delete(ipAllocations)
-		.where(eq(ipAllocations.pluginId, pluginId))
-		.run();
+	// Check if allocation exists before deleting
+	const existing = getAllocation(pluginId, db);
+	if (!existing) {
+		return false;
+	}
 
-	return result.changes > 0;
+	await db
+		.delete(ipAllocations)
+		.where(eq(ipAllocations.pluginId, pluginId));
+
+	return true;
 }

@@ -2,7 +2,7 @@
  * Secret set command
  */
 
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { plugins, secrets } from '../../db/schema';
 import { encryptSecret } from '../../secrets/encryption';
@@ -95,8 +95,10 @@ export async function handleSecretSet(args: string[]): Promise<CommandResult> {
   const existingSecret = db
     .select()
     .from(secrets)
-    .where(eq(secrets.pluginId, pluginId))
-    .where(eq(secrets.name, name))
+    .where(and(
+      eq(secrets.pluginId, pluginId),
+      eq(secrets.name, name)
+    ))
     .get();
 
   if (existingSecret) {

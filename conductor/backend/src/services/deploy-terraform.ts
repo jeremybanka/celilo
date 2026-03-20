@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { validateTerraformPlanSafety } from './terraform-safety';
 import { executeBuildWithProgress } from './build-stream';
+import { log } from '../cli/prompts';
 
 export interface TerraformResult {
 	success: boolean;
@@ -22,6 +23,7 @@ export interface TerraformResult {
  *
  * @param generatedPath - Path to generated plugin artifacts
  * @param phases - Phase tracking object to update during execution
+ * @param serviceCredentials - Optional service credentials to pass as TF_VAR_* environment variables
  * @returns Terraform execution result
  */
 export async function executeTerraform(
@@ -31,8 +33,27 @@ export async function executeTerraform(
 		terraformPlan?: boolean;
 		terraformApply?: boolean;
 	},
+	serviceCredentials?: Record<string, unknown>,
 ): Promise<TerraformResult> {
 	const terraformDir = join(generatedPath, 'terraform');
+
+	// Build environment variables for Terraform
+	// Pass service credentials as TF_VAR_* variables
+	const terraformEnv: Record<string, string> = {
+		TF_IN_AUTOMATION: '1', // Disable interactive prompts
+	};
+
+	if (serviceCredentials) {
+		for (const [key, value] of Object.entries(serviceCredentials)) {
+			// Convert credential keys to TF_VAR format
+			// e.g., api_token -> TF_VAR_digitalocean_token
+			// Assumes variable in Terraform is named <provider>_token
+			if (key === 'api_token' || key === 'token') {
+				// For now, use a simple mapping - could be made more sophisticated
+				terraformEnv['TF_VAR_digitalocean_token'] = String(value);
+			}
+		}
+	}
 
 	// 1. Always run terraform init -upgrade
 	// This ensures provider versions are updated when templates change
@@ -42,6 +63,7 @@ export async function executeTerraform(
 		['-upgrade'],
 		terraformDir,
 		'Initializing Terraform',
+		terraformEnv,
 	);
 	if (!initResult.success) {
 		if (phases) phases.terraformInit = false;
@@ -56,9 +78,7 @@ export async function executeTerraform(
 		args: ['plan', '-detailed-exitcode', '-no-color'],
 		cwd: terraformDir,
 		title: 'Planning infrastructure',
-		env: {
-			TF_IN_AUTOMATION: '1', // Disable interactive prompts
-		},
+		env: terraformEnv,
 	});
 
 	// Terraform plan exit codes:
@@ -85,7 +105,7 @@ export async function executeTerraform(
 
 	// Check exit code: 0 = no changes, 2 = changes present
 	if (planExitCode === 0) {
-		console.log('✓ No infrastructure changes needed');
+		log.message('  No changes needed');
 		if (phases) phases.terraformApply = true;
 		return { success: true, output: planResult.output, exitCode: 0 };
 	}
@@ -103,20 +123,20 @@ export async function executeTerraform(
 	}
 
 	// 3. Run terraform apply with streaming progress
-	const applyResult = await executeTerraformCommand('apply', ['-auto-approve'], terraformDir, 'Applying infrastructure');
+	const applyResult = await executeTerraformCommand('apply', ['-auto-approve'], terraformDir, 'Applying infrastructure', terraformEnv);
 
 	if (!applyResult.success) {
 		// Check if failure is due to "already exists" - this happens when Terraform
 		// loses connection during creation but the resource was actually created
 		if (applyResult.output.includes('already exists')) {
-			console.log('⚠ Resource already exists - attempting automatic recovery...');
+			log.warn('Resource already exists - attempting automatic recovery...');
 
 			// Try to import existing resource into state
 			const importResult = await attemptAutoImport(terraformDir, applyResult.output);
 
 			if (importResult.success) {
-				console.log('✓ Resource imported into Terraform state');
-				console.log('  Retrying deployment...');
+				log.success('Resource imported into Terraform state');
+				log.message('  Retrying deployment...');
 
 				// Retry apply after successful import
 				const retryResult = await executeTerraformCommand(
@@ -124,6 +144,7 @@ export async function executeTerraform(
 					['-auto-approve'],
 					terraformDir,
 					'Applying infrastructure',
+					terraformEnv,
 				);
 
 				if (!retryResult.success) {
@@ -132,10 +153,10 @@ export async function executeTerraform(
 				}
 
 				if (phases) phases.terraformApply = true;
-				console.log('✓ Infrastructure deployed (recovered from state drift)');
+				log.success('Infrastructure deployed (recovered from state drift)');
 				return retryResult;
 			} else {
-				console.log('✗ Automatic recovery failed - manual import required');
+				log.error('Automatic recovery failed - manual import required');
 				if (phases) phases.terraformApply = false;
 				return {
 					...applyResult,
@@ -149,7 +170,7 @@ export async function executeTerraform(
 	}
 
 	if (phases) phases.terraformApply = true;
-	console.log('✓ Infrastructure deployed');
+	log.success('Infrastructure deployed');
 	return applyResult;
 }
 
@@ -199,7 +220,7 @@ async function attemptAutoImport(
 	}
 
 	// Attempt the import
-	console.log(`  Importing ${resourceName} as ${resourceId}...`);
+	log.info(`  Importing ${resourceName} as ${resourceId}...`);
 
 	const result = await executeBuildWithProgress({
 		command: 'terraform',
@@ -225,6 +246,7 @@ async function attemptAutoImport(
  * @param args - Additional arguments
  * @param cwd - Working directory
  * @param title - Progress indicator title
+ * @param env - Environment variables
  * @returns Execution result
  */
 async function executeTerraformCommand(
@@ -232,6 +254,7 @@ async function executeTerraformCommand(
 	args: string[],
 	cwd: string,
 	title: string,
+	env: Record<string, string>,
 ): Promise<TerraformResult> {
 	// Execute with streaming progress
 	const result = await executeBuildWithProgress({
@@ -239,9 +262,7 @@ async function executeTerraformCommand(
 		args: [command, ...args],
 		cwd,
 		title,
-		env: {
-			TF_IN_AUTOMATION: '1', // Disable interactive prompts
-		},
+		env,
 	});
 
 	return {
@@ -250,4 +271,37 @@ async function executeTerraformCommand(
 		error: result.error,
 		exitCode: result.exitCode,
 	};
+}
+
+/**
+ * Parse Terraform outputs after successful apply
+ * Execution function - queries Terraform state for outputs
+ *
+ * @param terraformDir - Terraform working directory
+ * @returns Parsed Terraform outputs or null if none exist
+ */
+export async function parseTerraformOutputs(
+	terraformDir: string,
+): Promise<Record<string, unknown> | null> {
+	const result = await executeBuildWithProgress({
+		command: 'terraform',
+		args: ['output', '-json'],
+		cwd: terraformDir,
+		title: 'Reading Terraform outputs',
+		env: { TF_IN_AUTOMATION: '1' },
+	});
+
+	if (!result.success) {
+		// No outputs defined is not an error - return null
+		if (result.output.includes('no outputs')) {
+			return null;
+		}
+		throw new Error(`Failed to read Terraform outputs: ${result.error}`);
+	}
+
+	try {
+		return JSON.parse(result.output) as Record<string, unknown>;
+	} catch (error) {
+		throw new Error(`Failed to parse Terraform outputs JSON: ${error instanceof Error ? error.message : 'Unknown error'}`);
+	}
 }

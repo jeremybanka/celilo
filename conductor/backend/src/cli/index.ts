@@ -38,9 +38,11 @@ import { handleSystemInit } from './commands/system-init';
 import { handleSystemSecretGet } from './commands/system-secret-get';
 import { handleSystemSecretSet } from './commands/system-secret-set';
 import { handleSystemVaultPassword } from './commands/system-vault-password';
+import { handleMigrateProxmoxConfig } from './commands/migrate-proxmox-config';
 import { handleStatus } from './commands/status';
 import { parseArguments } from './parser';
 import type { CommandResult } from './types';
+import * as p from '@clack/prompts';
 
 /**
  * Display general help message
@@ -54,15 +56,16 @@ Usage:
   conductor <command> [subcommand] [args...] [options]
 
 Commands:
-  package   Create distributable .netapp packages from plugin source
-  plugin    Manage plugins (import, list, configure, build, generate)
-  secret    Manage encrypted secrets
-  service   Manage container services (Proxmox, Digital Ocean)
-  machine   Manage machine pool (bring-your-own-hardware)
-  system    Manage system configuration
-  ipam      Manage IP address and VMID allocations and reservations
+  package                  Create distributable .netapp packages from plugin source
+  plugin                   Manage plugins (import, list, configure, build, generate)
+  secret                   Manage encrypted secrets
+  service                  Manage container services (Proxmox, Digital Ocean)
+  machine                  Manage machine pool (bring-your-own-hardware)
+  system                   Manage system configuration
+  ipam                     Manage IP address and VMID allocations and reservations
+  migrate-proxmox-config   Migrate legacy Proxmox config to container services
 
-  help, --help, -h    Show this help message
+  help, --help, -h         Show this help message
 
 For command-specific help:
   conductor package --help
@@ -514,6 +517,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
   // Handle status command
   if (parsed.command === 'status') {
     return handleStatus();
+  }
+
+  if (parsed.command === 'migrate-proxmox-config') {
+    return handleMigrateProxmoxConfig(parsed.args, parsed.flags);
   }
 
   // Route commands
@@ -968,9 +975,9 @@ async function serverMode(): Promise<void> {
         JSON.stringify({
           id: request.id,
           success: result.success,
-          message: result.message,
-          error: result.error,
-          details: result.details,
+          message: result.success ? result.message : undefined,
+          error: !result.success ? result.error : undefined,
+          details: !result.success ? result.details : undefined,
           exitCode: result.success ? 0 : 1,
           duration,
         }),
@@ -1008,11 +1015,16 @@ export async function main(): Promise<void> {
     const result = await runCli(process.argv);
 
     if (result.success) {
-      console.log(result.message);
+      // Handle multi-line messages: first line with marker, rest without
+      const lines = result.message.split('\n');
+      p.log.success(lines[0]);
+      for (let i = 1; i < lines.length; i++) {
+        p.log.message(lines[i]);
+      }
       process.exit(0);
     }
 
-    console.error(`Error: ${result.error}`);
+    p.log.error(`Error: ${result.error}`);
     if (result.details) {
       console.error('Details:', result.details);
     }

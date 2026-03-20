@@ -226,6 +226,70 @@ export const pluginBuilds = sqliteTable('plugin_builds', {
 });
 
 /**
+ * Network zones type
+ * - internal: Home network (192.168.0.0/24)
+ * - dmz: Public-facing services in home lab (10.0.10.0/24)
+ * - app: Internal application services (10.0.20.0/24)
+ * - secure: Authentication and database services (10.0.30.0/24)
+ * - external: Internet-hosted services (outside home network)
+ */
+export type NetworkZone = 'internal' | 'dmz' | 'app' | 'secure' | 'external';
+
+/**
+ * Container services table
+ * Stores container service providers (Proxmox, Digital Ocean, etc.)
+ * that can provision new containers/VMs on demand
+ */
+export const containerServices = sqliteTable('container_services', {
+  id: text('id').primaryKey(), // UUID
+  name: text('name').notNull(),
+  providerName: text('provider_name').$type<'proxmox' | 'digitalocean' | 'aws' | 'gcp' | 'azure'>().notNull(),
+  zones: text('zones', { mode: 'json' }).$type<NetworkZone[]>().notNull(),
+  apiCredentialsEncrypted: text('api_credentials_encrypted').notNull(),
+  providerConfig: text('provider_config', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+});
+
+/**
+ * Machines table
+ * Stores pre-existing machines (Raspberry Pi, VPS, bare metal)
+ * that users have added to the pool for hosting plugins
+ */
+export const machines = sqliteTable('machines', {
+  id: text('id').primaryKey(), // UUID
+  hostname: text('hostname').notNull(),
+  zone: text('zone').$type<NetworkZone>().notNull(),
+  ipAddress: text('ip_address').notNull(),
+  sshUser: text('ssh_user').notNull(),
+  sshKeyEncrypted: text('ssh_key_encrypted').notNull(),
+  hardware: text('hardware', { mode: 'json' }).$type<{
+    cpu_cores: number;
+    memory_mb: number;
+    disk_gb: number;
+  }>().notNull(),
+  assignedPluginIds: text('assigned_plugin_ids', { mode: 'json' }).$type<string[]>().notNull().default(sql`'[]'`),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+});
+
+/**
+ * Plugin infrastructure table
+ * Tracks which infrastructure (machine or container service) is used for each plugin
+ */
+export const pluginInfrastructure = sqliteTable('plugin_infrastructure', {
+  id: text('id').primaryKey(), // UUID
+  pluginId: text('plugin_id')
+    .notNull()
+    .references(() => plugins.id, { onDelete: 'cascade' }),
+  infrastructureType: text('infrastructure_type').$type<'machine' | 'container_service'>().notNull(),
+  machineId: text('machine_id').references(() => machines.id),
+  serviceId: text('service_id').references(() => containerServices.id),
+  containerMetadata: text('container_metadata', { mode: 'json' }).$type<Record<string, unknown>>(), // VMID, droplet ID, etc.
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+});
+
+/**
  * Type exports for use in application code
  */
 export type Plugin = typeof plugins.$inferSelect;
@@ -250,3 +314,9 @@ export type VmidReservation = typeof vmidReservations.$inferSelect;
 export type NewVmidReservation = typeof vmidReservations.$inferInsert;
 export type PluginBuild = typeof pluginBuilds.$inferSelect;
 export type NewPluginBuild = typeof pluginBuilds.$inferInsert;
+export type ContainerService = typeof containerServices.$inferSelect;
+export type NewContainerService = typeof containerServices.$inferInsert;
+export type Machine = typeof machines.$inferSelect;
+export type NewMachine = typeof machines.$inferInsert;
+export type PluginInfrastructure = typeof pluginInfrastructure.$inferSelect;
+export type NewPluginInfrastructure = typeof pluginInfrastructure.$inferInsert;

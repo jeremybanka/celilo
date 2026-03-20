@@ -2,6 +2,7 @@ import { parse as parseYaml } from 'yaml';
 import type { ZodError } from 'zod';
 import { PluginManifestSchema } from './schema';
 import type { PluginManifest } from './schema';
+import { validatePluginZoneRequirements, isZoneRequired } from '../services/zone-policy';
 
 /**
  * Validation result types
@@ -156,6 +157,60 @@ export function validateVariableSources(manifest: PluginManifest): ValidationErr
         errors.push({
           path: `variables.uses.${varUse.name}`,
           message: `Variable '${varUse.name}' references capability '${capabilityName}' but plugin does not require it`,
+        });
+      }
+    }
+  }
+
+  if (errors.length > 0) {
+    return { success: false, errors };
+  }
+
+  return null;
+}
+
+/**
+ * Validate zone requirements for plugin capabilities
+ *
+ * Policy function - checks that plugin provides capabilities in correct zones
+ *
+ * Phase 6: Zone-based policy enforcement
+ * - Plugins providing well-known capabilities must be deployed to specific zones
+ * - Example: dns_external must be in 'external' zone (internet-facing)
+ * - Example: public_web must be in 'dmz' zone (defense perimeter)
+ *
+ * @param manifest - Validated manifest
+ * @returns Validation errors if zone requirements are violated
+ */
+export function validateZoneRequirements(manifest: PluginManifest): ValidationError | null {
+  const errors: Array<{ path: string; message: string }> = [];
+
+  // Check if plugin has infrastructure spec (resources.machine)
+  const resourcesAny = manifest.resources as any;
+  const hasInfrastructureSpec = resourcesAny?.machine;
+
+  // If plugin requires infrastructure, zone field is mandatory
+  if (hasInfrastructureSpec) {
+    const zone = resourcesAny?.machine?.zone;
+
+    if (!zone) {
+      errors.push({
+        path: 'resources.machine.zone',
+        message: 'Zone field is required for plugins with infrastructure requirements',
+      });
+      // Can't validate zone requirements without a zone
+      return { success: false, errors };
+    }
+
+    // Validate zone requirements for provided capabilities
+    if (manifest.provides.capabilities.length > 0) {
+      const capabilityNames = manifest.provides.capabilities.map((cap) => cap.name);
+      const zoneValidation = validatePluginZoneRequirements(capabilityNames, zone);
+
+      if (!zoneValidation.valid && zoneValidation.error) {
+        errors.push({
+          path: 'resources.machine.zone',
+          message: zoneValidation.error,
         });
       }
     }

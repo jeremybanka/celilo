@@ -4,12 +4,12 @@
  * Determines what deployment steps are needed based on current state
  */
 
-import type { Database } from 'bun:sqlite';
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { pluginConfigs, plugins } from '../db/schema';
+import { pluginConfigs, plugins, pluginInfrastructure, machines } from '../db/schema';
 import type { PluginManifest } from '../manifest/schema';
+import { log } from '../cli/prompts';
+import type { createDbClient } from '../db/client';
 
 export interface DeploymentPlan {
 	needsTerraform: boolean;
@@ -20,11 +20,21 @@ export interface DeploymentPlan {
 		ip: string;
 		user: string;
 	};
+	// Phase 5: Infrastructure-aware deployment
+	infrastructure?: {
+		type: 'machine' | 'container_service';
+		machineId?: string;
+		serviceId?: string;
+	};
 }
 
 /**
  * Determine what deployment steps are needed
  * Planning function - analyzes state and returns plan
+ *
+ * Phase 5: Infrastructure-aware planning
+ * - Machine infrastructure: skip Terraform (machine already exists)
+ * - Container service: run Terraform (need to provision container)
  *
  * @param pluginId - Plugin identifier
  * @param generatedPath - Path to generated artifacts
@@ -36,21 +46,55 @@ export async function planDeployment(
 	pluginId: string,
 	generatedPath: string,
 	manifest: PluginManifest,
-	db: Database,
+	db: ReturnType<typeof createDbClient>,
 ): Promise<DeploymentPlan> {
-	// Always run Terraform to ensure infrastructure matches desired state
-	// Terraform is idempotent and will only apply changes if needed
-	// This ensures we detect drift and apply any pending changes
-	const needsTerraform = true;
+	// Phase 5: Check infrastructure selection
+	const infrastructure = await db
+		.select()
+		.from(pluginInfrastructure)
+		.where(eq(pluginInfrastructure.pluginId, pluginId))
+		.get();
+
+	if (!infrastructure) {
+		throw new Error(
+			`No infrastructure selected for plugin ${pluginId}. ` +
+			`Run 'conductor plugin generate ${pluginId}' first to select infrastructure ` +
+			`(container service or machine) and generate templates.`
+		);
+	}
+
+	let needsTerraform: boolean;
+	let needsSSHWait: boolean;
+
+	if (infrastructure.infrastructureType === 'machine') {
+		// Machine infrastructure: skip Terraform (machine already exists)
+		// No SSH wait needed (machine already running)
+		needsTerraform = false;
+		needsSSHWait = false;
+	} else if (infrastructure.infrastructureType === 'container_service') {
+		// Container service: run Terraform to provision container
+		needsTerraform = true;
+		needsSSHWait = true;
+	} else {
+		throw new Error(
+			`Unknown infrastructure type: ${infrastructure.infrastructureType}`
+		);
+	}
 
 	// Extract target host information from plugin config
 	const targetHost = await extractTargetHost(pluginId, db);
 
 	return {
 		needsTerraform,
-		needsSSHWait: needsTerraform, // Wait for SSH only after Terraform creates/modifies infrastructure
+		needsSSHWait,
 		ansiblePlaybook: join(generatedPath, 'ansible', 'playbook.yml'),
 		targetHost,
+		// Phase 5: Include infrastructure info in plan
+		infrastructure: infrastructure ? {
+			type: infrastructure.infrastructureType as 'machine' | 'container_service',
+			machineId: infrastructure.machineId || undefined,
+			serviceId: infrastructure.serviceId || undefined,
+		} : undefined,
 	};
 }
 
@@ -58,13 +102,16 @@ export async function planDeployment(
  * Extract target host information from plugin configuration
  * Execution function - queries database
  *
+ * Phase 10: Must be called AFTER infrastructure variable resolution
+ * to pick up infrastructure-derived variables like ip.primary
+ *
  * @param pluginId - Plugin identifier
  * @param db - Database connection
  * @returns Target host information
  */
-async function extractTargetHost(
+export async function extractTargetHost(
 	pluginId: string,
-	db: Database,
+	db: ReturnType<typeof createDbClient>,
 ): Promise<{ hostname: string; ip: string; user: string }> {
 	// Get plugin configuration
 	const configs = await db
@@ -85,14 +132,19 @@ async function extractTargetHost(
 	// Extract hostname
 	const hostname = configMap.get('hostname') || pluginId;
 
-	// Extract IP (container_ip takes precedence over vps_ip)
+	// Extract IP - Phase 10: support infrastructure-derived variables
+	// Priority: container_ip > ip.primary > vps_ip (backward compatibility)
 	let ip = '';
 	const containerIp = configMap.get('container_ip');
+	const ipPrimary = configMap.get('ip.primary');
 	const vpsIp = configMap.get('vps_ip');
 
 	if (containerIp) {
 		// Container IP format: "10.0.10.10/24" - extract just IP
 		ip = containerIp.split('/')[0];
+	} else if (ipPrimary) {
+		// Phase 10: infrastructure-derived IP (already plain format)
+		ip = ipPrimary;
 	} else if (vpsIp) {
 		ip = vpsIp;
 	}

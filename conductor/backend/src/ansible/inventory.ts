@@ -1,10 +1,9 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { stringify as stringifyYaml } from 'yaml';
-import type { Database } from 'bun:sqlite';
-import { pluginConfigs, systemConfig } from '../db/schema';
+import { createDbClient } from '../db/client';
+import { pluginConfigs, systemConfig, machines } from '../db/schema';
 import { eq } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/bun-sqlite';
 
 /**
  * Inventory generation result
@@ -24,6 +23,7 @@ export interface InventoryHost {
   ansibleHost: string;
   ansibleUser: string;
   groups: string[];
+  ansibleSshPrivateKeyFile?: string;
 }
 
 /**
@@ -53,9 +53,11 @@ export function generateHostsIni(hosts: InventoryHost[]): string {
   for (const [group, groupHosts] of groupMap) {
     lines.push(`[${group}]`);
     for (const host of groupHosts) {
-      lines.push(
-        `${host.hostname} ansible_host=${host.ansibleHost} ansible_user=${host.ansibleUser}`,
-      );
+      let hostLine = `${host.hostname} ansible_host=${host.ansibleHost} ansible_user=${host.ansibleUser}`;
+      if (host.ansibleSshPrivateKeyFile) {
+        hostLine += ` ansible_ssh_private_key_file=${host.ansibleSshPrivateKeyFile}`;
+      }
+      lines.push(hostLine);
     }
     lines.push(''); // Blank line between groups
   }
@@ -63,6 +65,7 @@ export function generateHostsIni(hosts: InventoryHost[]): string {
   // Add [all:vars] section with common variables
   lines.push('[all:vars]');
   lines.push('ansible_python_interpreter=/usr/bin/python3');
+  lines.push('ansible_ssh_common_args=-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null');
   lines.push('');
 
   return lines.join('\n');
@@ -157,12 +160,10 @@ function sortObjectKeys(obj: Record<string, unknown>): Record<string, unknown> {
  */
 export function buildHostVars(
   pluginId: string,
-  db: Database,
+  db: ReturnType<typeof createDbClient>,
 ): Record<string, unknown> {
-  const orm = drizzle(db);
-
   // Get all plugin config, ordered by key for deterministic output
-  const configs = orm
+  const configs = db
     .select()
     .from(pluginConfigs)
     .where(eq(pluginConfigs.pluginId, pluginId))
@@ -203,10 +204,8 @@ export function buildHostVars(
  * @param db - Database connection
  * @returns System variables object with sorted keys
  */
-export function buildSystemVars(db: Database): Record<string, unknown> {
-  const orm = drizzle(db);
-
-  const configs = orm.select().from(systemConfig).all();
+export function buildSystemVars(db: ReturnType<typeof createDbClient>): Record<string, unknown> {
+  const configs = db.select().from(systemConfig).all();
 
   const vars: Record<string, unknown> = {};
 
@@ -237,12 +236,10 @@ export function buildSystemVars(db: Database): Record<string, unknown> {
  */
 export function extractInventoryHost(
   pluginId: string,
-  db: Database,
+  db: ReturnType<typeof createDbClient>,
 ): InventoryHost | null {
-  const orm = drizzle(db);
-
   // Get all plugin config
-  const configs = orm
+  const configs = db
     .select()
     .from(pluginConfigs)
     .where(eq(pluginConfigs.pluginId, pluginId))
@@ -268,13 +265,16 @@ export function extractInventoryHost(
     derived['inventory.hostname'] = pluginConfig.hostname;
   }
 
-  // Auto-derive ansible_host from container_ip (strips CIDR) or vps_ip
+  // Auto-derive ansible_host from infrastructure variables
+  // Priority: container_ip > ip.primary > vps_ip (for backward compatibility)
   if (pluginConfig.container_ip) {
     const slashIndex = pluginConfig.container_ip.indexOf('/');
     derived['inventory.ansible_host'] =
       slashIndex === -1
         ? pluginConfig.container_ip
         : pluginConfig.container_ip.slice(0, slashIndex);
+  } else if (pluginConfig['ip.primary']) {
+    derived['inventory.ansible_host'] = pluginConfig['ip.primary'];
   } else if (pluginConfig.vps_ip) {
     derived['inventory.ansible_host'] = pluginConfig.vps_ip;
   }
@@ -316,19 +316,34 @@ export function extractInventoryHost(
 }
 
 /**
+ * Infrastructure selection info (passed from generator)
+ */
+export interface InfrastructureInfo {
+  type: 'machine' | 'container_service';
+  machineId?: string;
+  serviceId?: string;
+}
+
+/**
  * Generate Ansible inventory structure for a plugin
  *
  * Execution function (Rule 10.1) - performs file I/O
  *
+ * Phase 5: Enhanced to support both container services and machine pool
+ * - Container services: use placeholder IP (will be updated after Terraform)
+ * - Machines: use machine IP, SSH user, and SSH key path from database
+ *
  * @param pluginId - Plugin identifier
  * @param outputPath - Base output path (e.g., /tmp/conductor/plugins/homebridge/generated)
  * @param db - Database connection
+ * @param infrastructure - Optional infrastructure selection info (Phase 5)
  * @returns Generation result with list of created files
  */
 export async function generateInventory(
   pluginId: string,
   outputPath: string,
-  db: Database,
+  db: ReturnType<typeof createDbClient>,
+  infrastructure?: InfrastructureInfo,
 ): Promise<InventoryResult> {
   try {
     const inventoryPath = join(outputPath, 'ansible/inventory');
@@ -336,14 +351,52 @@ export async function generateInventory(
 
     const createdFiles: string[] = [];
 
-    // Extract inventory host definition
-    const host = extractInventoryHost(pluginId, db);
-    if (!host) {
-      // No inventory configured - this is not an error, just skip
-      return {
-        success: true,
-        files: [],
+    // Phase 5: Handle machine infrastructure
+    let host: InventoryHost | null = null;
+
+    if (infrastructure?.type === 'machine' && infrastructure.machineId) {
+      // Machine infrastructure: load machine from database
+      const machine = db
+        .select()
+        .from(machines)
+        .where(eq(machines.id, infrastructure.machineId))
+        .get();
+
+      if (!machine) {
+        return {
+          success: false,
+          error: `Machine not found: ${infrastructure.machineId}`,
+        };
+      }
+
+      // Get hostname from plugin config (if available) or use machine hostname
+      const configs = db
+        .select()
+        .from(pluginConfigs)
+        .where(eq(pluginConfigs.pluginId, pluginId))
+        .all();
+      const pluginHostname = configs.find((c: typeof pluginConfigs.$inferSelect) => c.key === 'hostname')?.value;
+
+      // Build host definition from machine
+      host = {
+        hostname: pluginHostname || machine.hostname,
+        ansibleHost: machine.ipAddress,
+        ansibleUser: machine.sshUser,
+        groups: [pluginId], // Use plugin ID as group
+        // SSH key will be written to temp file during deployment
+        // Path format: $CONDUCTOR_DIR/tmp/ansible-keys/<machine-id>.key
+        ansibleSshPrivateKeyFile: `\$\{CONDUCTOR_DIR\}/tmp/ansible-keys/${machine.id}.key`,
       };
+    } else {
+      // Container service or no infrastructure: use plugin config
+      host = extractInventoryHost(pluginId, db);
+      if (!host) {
+        // No inventory configured - this is not an error, just skip
+        return {
+          success: true,
+          files: [],
+        };
+      }
     }
 
     // Generate hosts.ini

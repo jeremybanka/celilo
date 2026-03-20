@@ -22,14 +22,12 @@ import {
 	promptConfirm,
 } from '../prompts';
 import {
-	validateProxmoxUrl,
 	validateSubnet,
 	validateDomain,
 	validateEmail,
 	validateIpAddress,
 	validateIpAddressList,
 	validateRequired,
-	validateRequiredNoDefault,
 } from '../validators';
 
 /**
@@ -61,7 +59,7 @@ export async function handleSystemInit(
 	} catch (error) {
 		return {
 			success: false,
-			message: `System initialization failed: ${error instanceof Error ? error.message : String(error)}`,
+			error: `System initialization failed: ${error instanceof Error ? error.message : String(error)}`,
 		};
 	}
 }
@@ -79,7 +77,6 @@ function initWithDefaults(): CommandResult {
 
 	const sshKeyDetected = config['ssh.public_key'] !== undefined;
 
-	console.log('✓ Proxmox configuration (defaults)');
 	console.log('✓ Network zones (dmz, app, secure, internal)');
 	console.log('  - Gateway IPs auto-computed from subnets');
 	console.log('✓ System settings');
@@ -91,13 +88,17 @@ function initWithDefaults(): CommandResult {
 		console.log('⚠ SSH key not detected - you will need to set it manually');
 	}
 
-	console.log('\n⚠ Warning: Using default values for testing/development only.');
-	console.log('Update these before production use:');
-	console.log('  - conductor system secret set proxmox.root_password <password>');
-	console.log('  - conductor system config set proxmox.api_url <your-proxmox-url>');
+	console.log('\n📦 Next: Configure infrastructure');
+	console.log('  Container services:');
+	console.log('    - conductor service add proxmox');
+	console.log('    - conductor service add digitalocean');
+	console.log('  Existing hardware:');
+	console.log('    - conductor machine add');
+
 	if (!sshKeyDetected) {
+		console.log('\n⚠ SSH key required:');
 		console.log(
-			'  - conductor system config set ssh.public_key "$(cat ~/.ssh/id_ed25519.pub)"',
+			'  conductor system config set ssh.public_key "$(cat ~/.ssh/id_ed25519.pub)"',
 		);
 	}
 
@@ -134,113 +135,6 @@ async function initInteractive(): Promise<CommandResult> {
 	await conductorIntro('🎛️  Welcome to Conductor System Setup');
 
 	const overrides: Record<string, string | number> = {};
-
-	// Proxmox Configuration
-	overrides['proxmox.api_url'] = await promptText({
-		message: 'Proxmox API URL',
-		defaultValue: String(defaults['proxmox.api_url']),
-		placeholder: String(defaults['proxmox.api_url']) || 'https://proxmox.example.com:8006',
-		validate: validateProxmoxUrl,
-	});
-
-	overrides['proxmox.default_target_node'] = await promptText({
-		message: 'Default target node',
-		defaultValue: String(defaults['proxmox.default_target_node']),
-		placeholder: String(defaults['proxmox.default_target_node']) || 'pve',
-		validate: validateRequired('Target node'),
-	});
-
-	overrides['proxmox.lxc_template'] = await promptText({
-		message: 'LXC template',
-		defaultValue: String(defaults['proxmox.lxc_template']),
-		placeholder: String(defaults['proxmox.lxc_template']) || 'local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst',
-		validate: validateRequired('LXC template'),
-	});
-
-	// Import secret storage functions once
-	const { systemSecretExists, storeSystemSecret } = await import('../../secrets/storage');
-
-	const passwordExists = systemSecretExists('proxmox.root_password', db);
-	const proxmoxPassword = await promptPassword({
-		message: passwordExists
-			? 'Proxmox root password (press Enter to keep existing)'
-			: 'Proxmox root password',
-		validate: (value) => {
-			if (passwordExists && !value) {
-				return; // Allow empty to keep existing
-			}
-			if (!value) {
-				return 'Proxmox root password is required';
-			}
-		},
-	});
-
-	if (proxmoxPassword) {
-		try {
-			await storeSystemSecret('proxmox.root_password', proxmoxPassword, db);
-			console.log('  ✓ Password encrypted and stored securely');
-		} catch (error) {
-			console.error('  ✗ Failed to store password:', error);
-			throw new Error('Failed to encrypt and store Proxmox password');
-		}
-	}
-
-	// Proxmox API Token (required for Terraform)
-	console.log('\n💡 Proxmox API Token Setup');
-	console.log('   Terraform requires API token authentication.');
-	console.log('   Create token: pveum user token add root@pam terraform --privsep 0');
-	console.log('   See: reference_implementation/docs/proxmox.md\n');
-
-	const tokenIdExists = systemSecretExists('proxmox.token_id', db);
-	const tokenId = await promptText({
-		message: tokenIdExists
-			? 'Proxmox API token ID (press Enter to keep existing)'
-			: 'Proxmox API token ID',
-		placeholder: 'root@pam!terraform',
-		validate: (value) => {
-			if (tokenIdExists && !value) {
-				return; // Allow empty to keep existing
-			}
-			if (!value) {
-				return 'Proxmox API token ID is required';
-			}
-		},
-	});
-
-	if (tokenId) {
-		try {
-			await storeSystemSecret('proxmox.token_id', tokenId, db);
-			console.log('  ✓ Token ID stored securely');
-		} catch (error) {
-			console.error('  ✗ Failed to store token ID:', error);
-			throw new Error('Failed to store Proxmox token ID');
-		}
-	}
-
-	const tokenSecretExists = systemSecretExists('proxmox.token_secret', db);
-	const tokenSecret = await promptPassword({
-		message: tokenSecretExists
-			? 'Proxmox API token secret (press Enter to keep existing)'
-			: 'Proxmox API token secret',
-		validate: (value) => {
-			if (tokenSecretExists && !value) {
-				return; // Allow empty to keep existing
-			}
-			if (!value) {
-				return 'Proxmox API token secret is required';
-			}
-		},
-	});
-
-	if (tokenSecret) {
-		try {
-			await storeSystemSecret('proxmox.token_secret', tokenSecret, db);
-			console.log('  ✓ Token secret encrypted and stored securely');
-		} catch (error) {
-			console.error('  ✗ Failed to store token secret:', error);
-			throw new Error('Failed to store Proxmox token secret');
-		}
-	}
 
 	// Network Configuration
 	overrides['network.dmz.subnet'] = await promptText({
@@ -365,9 +259,16 @@ async function initInteractive(): Promise<CommandResult> {
 	await conductorOutro('✅ System initialization complete!');
 
 	console.log('\nNext steps:');
-	console.log('  1. Import a plugin:  conductor plugin import <path>');
-	console.log('  2. Configure plugin:  conductor plugin config set <plugin-id> <key> <value>');
-	console.log('  3. Generate infra:    conductor plugin generate <plugin-id>');
+	console.log('  1. Configure infrastructure:');
+	console.log('     Container services:');
+	console.log('       - conductor service add proxmox');
+	console.log('       - conductor service add digitalocean');
+	console.log('     Existing hardware:');
+	console.log('       - conductor machine add');
+	console.log('');
+	console.log('  2. Import a plugin:    conductor plugin import <path>');
+	console.log('  3. Configure plugin:   conductor plugin config set <plugin-id> <key> <value>');
+	console.log('  4. Generate infra:     conductor plugin generate <plugin-id>');
 
 	return {
 		success: true,

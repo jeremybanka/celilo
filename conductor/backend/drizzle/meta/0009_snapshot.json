@@ -57,12 +57,8 @@
           "name": "capabilities_plugin_id_plugins_id_fk",
           "tableFrom": "capabilities",
           "tableTo": "plugins",
-          "columnsFrom": [
-            "plugin_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["plugin_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -143,10 +139,7 @@
       "indexes": {
         "capability_secrets_capability_id_name_unique": {
           "name": "capability_secrets_capability_id_name_unique",
-          "columns": [
-            "capability_id",
-            "name"
-          ],
+          "columns": ["capability_id", "name"],
           "isUnique": true
         }
       },
@@ -155,12 +148,8 @@
           "name": "capability_secrets_capability_id_capabilities_id_fk",
           "tableFrom": "capability_secrets",
           "tableTo": "capabilities",
-          "columnsFrom": [
-            "capability_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["capability_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -219,16 +208,12 @@
       "indexes": {
         "ip_allocations_vmid_unique": {
           "name": "ip_allocations_vmid_unique",
-          "columns": [
-            "vmid"
-          ],
+          "columns": ["vmid"],
           "isUnique": true
         },
         "ip_allocations_container_ip_unique": {
           "name": "ip_allocations_container_ip_unique",
-          "columns": [
-            "container_ip"
-          ],
+          "columns": ["container_ip"],
           "isUnique": true
         }
       },
@@ -237,12 +222,8 @@
           "name": "ip_allocations_plugin_id_plugins_id_fk",
           "tableFrom": "ip_allocations",
           "tableTo": "plugins",
-          "columnsFrom": [
-            "plugin_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["plugin_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -371,12 +352,8 @@
           "name": "plugin_builds_plugin_id_plugins_id_fk",
           "tableFrom": "plugin_builds",
           "tableTo": "plugins",
-          "columnsFrom": [
-            "plugin_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["plugin_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -443,10 +420,7 @@
       "indexes": {
         "plugin_configs_plugin_id_key_unique": {
           "name": "plugin_configs_plugin_id_key_unique",
-          "columns": [
-            "plugin_id",
-            "key"
-          ],
+          "columns": ["plugin_id", "key"],
           "isUnique": true
         }
       },
@@ -455,12 +429,8 @@
           "name": "plugin_configs_plugin_id_plugins_id_fk",
           "tableFrom": "plugin_configs",
           "tableTo": "plugins",
-          "columnsFrom": [
-            "plugin_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["plugin_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -520,9 +490,7 @@
       "indexes": {
         "plugin_integrity_plugin_id_unique": {
           "name": "plugin_integrity_plugin_id_unique",
-          "columns": [
-            "plugin_id"
-          ],
+          "columns": ["plugin_id"],
           "isUnique": true
         }
       },
@@ -531,12 +499,8 @@
           "name": "plugin_integrity_plugin_id_plugins_id_fk",
           "tableFrom": "plugin_integrity",
           "tableTo": "plugins",
-          "columnsFrom": [
-            "plugin_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["plugin_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -696,12 +660,8 @@
           "name": "secrets_plugin_id_plugins_id_fk",
           "tableFrom": "secrets",
           "tableTo": "plugins",
-          "columnsFrom": [
-            "plugin_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["plugin_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -761,9 +721,7 @@
       "indexes": {
         "system_config_key_unique": {
           "name": "system_config_key_unique",
-          "columns": [
-            "key"
-          ],
+          "columns": ["key"],
           "isUnique": true
         }
       },
@@ -837,9 +795,7 @@
       "indexes": {
         "system_secrets_key_unique": {
           "name": "system_secrets_key_unique",
-          "columns": [
-            "key"
-          ],
+          "columns": ["key"],
           "isUnique": true
         }
       },
@@ -884,9 +840,7 @@
       "indexes": {
         "vmid_reservations_vmid_unique": {
           "name": "vmid_reservations_vmid_unique",
-          "columns": [
-            "vmid"
-          ],
+          "columns": ["vmid"],
           "isUnique": true
         }
       },

@@ -125,7 +125,7 @@ export async function handleStatus(): Promise<CommandResult> {
 				lines.push(`    Status: ${statusInfo.status}`);
 
 				// Type: VPS or Container
-				const zone = manifest.resources?.vm?.zone;
+				const zone = manifest.resources?.machine?.zone;
 				if (zone) {
 					lines.push(`    Type: Container (${zone.toUpperCase()})`);
 

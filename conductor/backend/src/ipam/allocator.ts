@@ -4,8 +4,8 @@
  * Prevents conflicts and tracks allocations
  */
 
-import { eq } from 'drizzle-orm';
-import type { Database } from '../db/client';
+import { eq, and } from 'drizzle-orm';
+import { createDbClient } from '../db/client';
 import { ipAllocations, ipReservations, systemConfig, vmidReservations } from '../db/schema';
 import type { NewIpAllocation, NewIpReservation, NewVmidReservation } from '../db/schema';
 import { generateIPsInSubnet, isIPInRange, isInSubnet, stripCIDR } from './subnet-parser';
@@ -22,7 +22,7 @@ export interface IPAMAllocation {
 export async function allocateResources(
   pluginId: string,
   zone: 'dmz' | 'app' | 'secure',
-  db: Database,
+  db: ReturnType<typeof createDbClient>,
 ): Promise<IPAMAllocation> {
   // Allocate VMID (sequential from 2100)
   const vmid = await allocateVMID(db);
@@ -64,17 +64,17 @@ export async function allocateResources(
  * Starts from 2100 and increments sequentially
  * Skips reserved VMIDs
  */
-export async function allocateVMID(db: Database): Promise<number> {
+export async function allocateVMID(db: ReturnType<typeof createDbClient>): Promise<number> {
   // Get all allocated VMIDs
   const allocations = await db.select().from(ipAllocations).all();
-  const allocatedVMIDs = new Set(allocations.map((a) => a.vmid));
+  const allocatedVMIDs = new Set(allocations.map((a: typeof ipAllocations.$inferSelect) => a.vmid));
 
   // Get all reserved VMIDs
   const reservations = await db.select().from(vmidReservations).all();
-  const reservedVMIDs = new Set(reservations.map((r) => r.vmid));
+  const reservedVMIDs = new Set(reservations.map((r: typeof vmidReservations.$inferSelect) => r.vmid));
 
   // Find next available VMID starting from 2100
-  let candidateVMID = allocations.length === 0 ? 2100 : Math.max(...allocations.map((a) => a.vmid)) + 1;
+  let candidateVMID = allocations.length === 0 ? 2100 : Math.max(...allocations.map((a: typeof ipAllocations.$inferSelect) => a.vmid)) + 1;
 
   // Keep incrementing until we find an unreserved VMID
   while (allocatedVMIDs.has(candidateVMID) || reservedVMIDs.has(candidateVMID)) {
@@ -92,11 +92,11 @@ export async function allocateVMID(db: Database): Promise<number> {
 export async function allocateIPFromSubnet(
   subnet: string,
   zone: 'dmz' | 'app' | 'secure',
-  db: Database,
+  db: ReturnType<typeof createDbClient>,
 ): Promise<string> {
   // Get all allocated IPs in this subnet
   const allocations = await db.select().from(ipAllocations).where(eq(ipAllocations.zone, zone)).all();
-  const allocatedIPs = new Set(allocations.map((a) => a.containerIp));
+  const allocatedIPs = new Set(allocations.map((a: typeof ipAllocations.$inferSelect) => a.containerIp));
 
   // Get all reservations in this zone
   const reservations = await db.select().from(ipReservations).where(eq(ipReservations.zone, zone)).all();
@@ -109,7 +109,7 @@ export async function allocateIPFromSubnet(
     }
 
     // Skip if reserved
-    const isReserved = reservations.some((r) =>
+    const isReserved = reservations.some((r: typeof ipReservations.$inferSelect) =>
       isIPInRange(stripCIDR(candidateIP), r.ipStart, r.ipEnd),
     );
 
@@ -128,14 +128,14 @@ export async function allocateIPFromSubnet(
  * Deallocate resources for a plugin
  * Removes VMID and IP allocation
  */
-export async function deallocateResources(pluginId: string, db: Database): Promise<void> {
+export async function deallocateResources(pluginId: string, db: ReturnType<typeof createDbClient>): Promise<void> {
   await db.delete(ipAllocations).where(eq(ipAllocations.pluginId, pluginId)).run();
 }
 
 /**
  * Get allocation for a plugin
  */
-export async function getAllocation(pluginId: string, db: Database): Promise<IPAMAllocation | null> {
+export async function getAllocation(pluginId: string, db: ReturnType<typeof createDbClient>): Promise<IPAMAllocation | null> {
   const allocations = await db
     .select()
     .from(ipAllocations)
@@ -162,7 +162,7 @@ export async function reserveIP(
   zone: 'dmz' | 'app' | 'secure',
   reason: string,
   ipEnd: string | null,
-  db: Database,
+  db: ReturnType<typeof createDbClient>,
 ): Promise<void> {
   const newReservation: NewIpReservation = {
     ipStart: stripCIDR(ipStart),
@@ -177,29 +177,30 @@ export async function reserveIP(
 /**
  * Remove IP reservation
  */
-export async function unreserveIP(ipStart: string, zone: 'dmz' | 'app' | 'secure', db: Database): Promise<void> {
+export async function unreserveIP(ipStart: string, zone: 'dmz' | 'app' | 'secure', db: ReturnType<typeof createDbClient>): Promise<void> {
   const ip = stripCIDR(ipStart);
   await db
     .delete(ipReservations)
-    .where(eq(ipReservations.ipStart, ip))
-    .where(eq(ipReservations.zone, zone))
-    .run();
+    .where(and(
+      eq(ipReservations.ipStart, ip),
+      eq(ipReservations.zone, zone)
+    ));
 }
 
 /**
  * List all IP reservations
  */
-export async function listReservations(db: Database) {
+export async function listReservations(db: ReturnType<typeof createDbClient>) {
   return await db.select().from(ipReservations).all();
 }
 
 /**
  * Get all allocated IPs in a subnet (for debugging/status)
  */
-export async function getAllocatedIPsInSubnet(subnet: string, db: Database): Promise<string[]> {
+export async function getAllocatedIPsInSubnet(subnet: string, db: ReturnType<typeof createDbClient>): Promise<string[]> {
   const allocations = await db.select().from(ipAllocations).all();
 
-  return allocations.filter((a) => isInSubnet(a.containerIp, subnet)).map((a) => a.containerIp);
+  return allocations.filter((a: typeof ipAllocations.$inferSelect) => isInSubnet(a.containerIp, subnet)).map((a: typeof ipAllocations.$inferSelect) => a.containerIp);
 }
 
 /**
@@ -208,7 +209,7 @@ export async function getAllocatedIPsInSubnet(subnet: string, db: Database): Pro
 export async function isIPAvailable(
   ip: string,
   zone: 'dmz' | 'app' | 'secure',
-  db: Database,
+  db: ReturnType<typeof createDbClient>,
 ): Promise<boolean> {
   // Check if allocated
   const allocations = await db
@@ -224,7 +225,7 @@ export async function isIPAvailable(
   // Check if reserved
   const reservations = await db.select().from(ipReservations).where(eq(ipReservations.zone, zone)).all();
 
-  const isReserved = reservations.some((r) => isIPInRange(stripCIDR(ip), r.ipStart, r.ipEnd));
+  const isReserved = reservations.some((r: typeof ipReservations.$inferSelect) => isIPInRange(stripCIDR(ip), r.ipStart, r.ipEnd));
 
   return !isReserved;
 }
@@ -233,7 +234,7 @@ export async function isIPAvailable(
  * Reserve a VMID
  * Prevents IPAM from allocating reserved VMIDs
  */
-export async function reserveVMID(vmid: number, reason: string, db: Database): Promise<void> {
+export async function reserveVMID(vmid: number, reason: string, db: ReturnType<typeof createDbClient>): Promise<void> {
   // Check if VMID is already allocated
   const allocations = await db.select().from(ipAllocations).where(eq(ipAllocations.vmid, vmid)).all();
 
@@ -259,21 +260,21 @@ export async function reserveVMID(vmid: number, reason: string, db: Database): P
 /**
  * Remove VMID reservation
  */
-export async function unreserveVMID(vmid: number, db: Database): Promise<void> {
+export async function unreserveVMID(vmid: number, db: ReturnType<typeof createDbClient>): Promise<void> {
   await db.delete(vmidReservations).where(eq(vmidReservations.vmid, vmid)).run();
 }
 
 /**
  * List all VMID reservations
  */
-export async function listVMIDReservations(db: Database) {
+export async function listVMIDReservations(db: ReturnType<typeof createDbClient>) {
   return await db.select().from(vmidReservations).all();
 }
 
 /**
  * Check if a specific VMID is available
  */
-export async function isVMIDAvailable(vmid: number, db: Database): Promise<boolean> {
+export async function isVMIDAvailable(vmid: number, db: ReturnType<typeof createDbClient>): Promise<boolean> {
   // Check if allocated
   const allocations = await db.select().from(ipAllocations).where(eq(ipAllocations.vmid, vmid)).all();
 

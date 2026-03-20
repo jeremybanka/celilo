@@ -3,7 +3,7 @@
  * Prompts for missing plugin configuration during generate
  */
 
-import type { Database } from '../db/client';
+import { createDbClient } from '../db/client';
 import type { VariableDeclare } from '../manifest/schema';
 import { setPluginConfigValue } from '../services/plugin-config';
 import { promptText, promptPassword, conductorIntro } from './prompts';
@@ -28,7 +28,7 @@ export interface MissingVariable {
 export async function promptForMissingConfig(
 	pluginId: string,
 	missingVars: VariableDeclare[],
-	db: Database,
+	db: ReturnType<typeof createDbClient>,
 ): Promise<boolean> {
 	await conductorIntro(`🔧 Configuration needed for ${pluginId}`);
 

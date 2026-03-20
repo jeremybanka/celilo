@@ -3,7 +3,7 @@
  */
 
 import { resolve } from 'node:path';
-import { getPluginStoragePath } from '../../config/paths';
+import { getPluginStoragePath, shortenPath } from '../../config/paths';
 import { getDb } from '../../db/client';
 import { importPlugin } from '../../plugin/import';
 import { getArg, getFlag, validateRequiredArgs } from '../parser';
@@ -63,7 +63,7 @@ export async function handlePluginImport(
 
   return {
     success: true,
-    message: `Successfully imported plugin: ${result.pluginId}\nFiles copied to: ${result.targetPath}`,
+    message: `Successfully imported plugin: ${result.pluginId}\nFiles copied to: ${shortenPath(result.targetPath)}`,
     data: {
       pluginId: result.pluginId,
       targetPath: result.targetPath,

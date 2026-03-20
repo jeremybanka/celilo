@@ -4,7 +4,7 @@
  */
 
 import { eq } from 'drizzle-orm';
-import type { Database } from '../db/client';
+import { createDbClient } from '../db/client';
 import { getDb } from '../db/client';
 import { systemSecrets } from '../db/schema';
 import { encryptSecret } from './encryption';
@@ -25,7 +25,7 @@ import { getOrCreateMasterKey } from './master-key';
 export async function storeSystemSecret(
 	key: string,
 	value: string,
-	db: Database = getDb(),
+	db: ReturnType<typeof createDbClient> = getDb(),
 ): Promise<void> {
 	// Get or create master key
 	const masterKey = await getOrCreateMasterKey();
@@ -76,7 +76,7 @@ export async function storeSystemSecret(
  */
 export async function getSystemSecret(
 	key: string,
-	db: Database = getDb(),
+	db: ReturnType<typeof createDbClient> = getDb(),
 ): Promise<string | null> {
 	const secret = db
 		.select()
@@ -110,7 +110,7 @@ export async function getSystemSecret(
  * @param db - Database client (optional, for testing)
  * @returns True if secret exists
  */
-export function systemSecretExists(key: string, db: Database = getDb()): boolean {
+export function systemSecretExists(key: string, db: ReturnType<typeof createDbClient> = getDb()): boolean {
 	const secret = db
 		.select()
 		.from(systemSecrets)

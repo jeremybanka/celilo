@@ -6,6 +6,7 @@
  */
 
 import type { AnsibleCollection } from '../manifest/schema';
+import { log } from '../cli/prompts';
 
 /**
  * Parsed version constraint
@@ -758,7 +759,7 @@ export async function installAnsibleCollections(
 
       if (needsInstall) {
         const constraintStr = formatConstraints(req.constraints);
-        console.log(`  Installing ${req.name} ${constraintStr}...`);
+        // Suppress individual install messages - show summary instead
 
         try {
           // Install collection to user directory (~/.ansible/collections)
@@ -769,7 +770,6 @@ export async function installAnsibleCollections(
           // - Any other installation method
           await execAsync(
             `ansible-galaxy collection install "${req.name}:${constraintStr}" -p ~/.ansible/collections`,
-            { stdio: 'pipe' },
           );
 
           installed.push(`${req.name} ${constraintStr}`);
@@ -796,7 +796,7 @@ export async function installAnsibleCollections(
       } else {
         // Already installed and satisfies constraints
         const existingVersionStr = formatVersion(existing.version);
-        console.log(`  ✓ ${req.name} ${existingVersionStr} already installed`);
+        // Suppress individual skipped messages - show summary instead
         skipped.push(`${req.name} ${existingVersionStr}`);
 
         // Verify integrity of existing collection
@@ -858,16 +858,38 @@ export async function installCollectionsForPlugin(
   }
 
   // Install collections
-  console.log('Installing Ansible collections...');
   const installResult = await installAnsibleCollections(conflictCheck.resolved);
 
   if (installResult.success) {
-    if (installResult.installed.length > 0) {
-      console.log(`✓ Installed ${installResult.installed.length} collection(s)`);
+    // Build complete message with all details
+    const lines = ['Installing Ansible collections...'];
+
+    // List each installed collection
+    for (const item of installResult.installed) {
+      lines.push(`  ${item} installed`);
     }
-    if (installResult.skipped.length > 0) {
-      console.log(`✓ ${installResult.skipped.length} collection(s) already installed`);
+
+    // List each skipped collection
+    for (const item of installResult.skipped) {
+      lines.push(`  ${item} already installed`);
     }
+
+    // Show summary if multiple collections
+    const total = installResult.installed.length + installResult.skipped.length;
+    if (total > 1) {
+      const parts: string[] = [];
+      if (installResult.installed.length > 0) {
+        parts.push(`${installResult.installed.length} installed`);
+      }
+      if (installResult.skipped.length > 0) {
+        parts.push(`${installResult.skipped.length} skipped`);
+      }
+      lines.push(`  ${parts.join(', ')}`);
+    }
+
+    log.info(lines.join('\n'));
+  } else {
+    log.info('Installing Ansible collections...');
   }
 
   return installResult;

@@ -3,7 +3,7 @@ import { z } from 'zod';
 /**
  * Variable declaration sources
  */
-export const VariableSourceSchema = z.enum(['user', 'capability', 'system', 'terraform']);
+export const VariableSourceSchema = z.enum(['user', 'capability', 'system', 'terraform', 'infrastructure']);
 
 /**
  * Variable types
@@ -98,15 +98,15 @@ export const LifecycleHookSchema = z.object({
 });
 
 /**
- * VM resource recommendations
- * Plugin declares recommended VM resources (CPU, memory, disk, storage)
+ * Machine resource recommendations
+ * Plugin declares recommended machine resources (CPU, memory, disk, storage)
  */
-export const VMResourceSchema = z.object({
+export const MachineResourceSchema = z.object({
   cpu: z.number().int().positive().optional().describe('Recommended CPU cores'),
   memory: z.number().int().positive().optional().describe('Recommended memory in MB'),
   disk: z.number().int().positive().optional().describe('Recommended disk size in GB'),
   storage: z.string().optional().describe('Proxmox storage backend (defaults to system config)'),
-  zone: z.enum(['dmz', 'app', 'secure', 'internal']).describe('Required security zone for this plugin'),
+  zone: z.enum(['internal', 'dmz', 'app', 'secure', 'external']).describe('Required security zone for this plugin'),
 });
 
 /**
@@ -172,7 +172,7 @@ export const PluginManifestSchema = z.object({
 
   resources: z
     .object({
-      vm: VMResourceSchema.optional(),
+      machine: MachineResourceSchema.optional(),
       terraform: z.array(z.string()).default([]),
       ansible: z.array(z.string()).default([]),
     })
@@ -240,4 +240,4 @@ export type LifecycleHook = z.infer<typeof LifecycleHookSchema>;
 export type VariableSource = z.infer<typeof VariableSourceSchema>;
 export type VariableType = z.infer<typeof VariableTypeSchema>;
 export type AnsibleCollection = z.infer<typeof AnsibleCollectionSchema>;
-export type VMResource = z.infer<typeof VMResourceSchema>;
+export type MachineResource = z.infer<typeof MachineResourceSchema>;

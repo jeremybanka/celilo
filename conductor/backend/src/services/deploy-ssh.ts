@@ -6,6 +6,7 @@
 
 import { spawn } from 'node:child_process';
 import { FuelGauge } from '../cli/fuel-gauge';
+import { log } from '../cli/prompts';
 
 export interface SSHResult {
 	success: boolean;
@@ -43,7 +44,7 @@ export async function waitForSSH(
 
 		if (connected) {
 			gauge.stop(true);
-			console.log(`✓ SSH ready after ${attempt} attempt${attempt === 1 ? '' : 's'}`);
+			log.success(`SSH ready after ${attempt} attempt${attempt === 1 ? '' : 's'}`);
 			return { success: true, attempts: attempt };
 		}
 

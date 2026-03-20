@@ -70,10 +70,12 @@ export async function executeBuildWithProgress(
 		gauge.start();
 
 		// Spawn child process
+		// Use shell: true to support script wrappers (e.g., tfenv's terraform script)
 		const child = spawn(command, args, {
 			cwd,
 			env: { ...process.env, ...env },
 			stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+			shell: true,
 		});
 
 		// Forward SIGINT (Ctrl+C) to child process
@@ -91,14 +93,15 @@ export async function executeBuildWithProgress(
 		}
 
 		// Capture stdout - feed to fuel-gauge for display
-		child.stdout.on('data', (data) => {
+		if (child.stdout) {
+			child.stdout.on('data', (data) => {
 			if (backgrounded) return; // Don't process output after backgrounding
 
 			const text = data.toString();
 			outputLines.push(text);
 
 			// Feed lines to fuel-gauge for scrolling display
-			const lines = text.split('\n').filter((l) => l.trim());
+			const lines = text.split('\n').filter((l: string) => l.trim());
 			for (const line of lines) {
 				gauge.addOutput(line);
 			}
@@ -107,16 +110,18 @@ export async function executeBuildWithProgress(
 				onOutput(text);
 			}
 		});
+	}
 
 		// Capture stderr - also feed to fuel-gauge
-		child.stderr.on('data', (data) => {
+		if (child.stderr) {
+			child.stderr.on('data', (data) => {
 			if (backgrounded) return; // Don't process output after backgrounding
 
 			const text = data.toString();
 			errorLines.push(text);
 
 			// Show stderr in fuel-gauge too
-			const lines = text.split('\n').filter((l) => l.trim());
+			const lines = text.split('\n').filter((l: string) => l.trim());
 			for (const line of lines) {
 				gauge.addOutput(line);
 			}
@@ -125,9 +130,10 @@ export async function executeBuildWithProgress(
 				onOutput(text);
 			}
 		});
+	}
 
 		// Handle completion
-		child.on('close', (exitCode) => {
+		child.on('close', (exitCode: number | null) => {
 			if (backgrounded) return; // Already resolved when backgrounded
 
 			// Clean up signal handler

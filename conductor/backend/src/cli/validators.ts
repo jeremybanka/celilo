@@ -6,7 +6,7 @@
 /**
  * Validate URL format (must start with https:// and include port)
  */
-export function validateProxmoxUrl(value: string | undefined): string | void {
+export function validateProxmoxUrl(value: string | undefined): string | Error | undefined {
 	// Allow undefined (default will be used)
 	if (value === undefined) {
 		return;
@@ -35,7 +35,7 @@ export function validateProxmoxUrl(value: string | undefined): string | void {
 /**
  * Validate subnet CIDR notation (e.g., 10.0.10.0/24)
  */
-export function validateSubnet(value: string | undefined): string | void {
+export function validateSubnet(value: string | undefined): string | Error | undefined {
 	// Allow undefined (default will be used)
 	if (value === undefined) {
 		return;
@@ -71,7 +71,7 @@ export function validateSubnet(value: string | undefined): string | void {
 /**
  * Validate domain name format
  */
-export function validateDomain(value: string | undefined): string | void {
+export function validateDomain(value: string | undefined): string | Error | undefined {
 	// Allow undefined (default will be used)
 	if (value === undefined) {
 		return;
@@ -91,7 +91,7 @@ export function validateDomain(value: string | undefined): string | void {
 /**
  * Validate email format
  */
-export function validateEmail(value: string | undefined): string | void {
+export function validateEmail(value: string | undefined): string | Error | undefined {
 	// Allow undefined (default will be used)
 	if (value === undefined) {
 		return;
@@ -110,7 +110,7 @@ export function validateEmail(value: string | undefined): string | void {
 /**
  * Validate IP address format
  */
-export function validateIpAddress(value: string | undefined): string | void {
+export function validateIpAddress(value: string | undefined): string | Error | undefined {
 	// Allow undefined (default will be used)
 	if (value === undefined) {
 		return;
@@ -138,7 +138,7 @@ export function validateIpAddress(value: string | undefined): string | void {
  * Validate non-empty string (allows undefined for prompts with default values)
  */
 export function validateRequired(fieldName: string) {
-	return (value: string | undefined): string | void => {
+	return (value: string | undefined): string | Error | undefined => {
 		// Allow undefined (default will be used)
 		if (value === undefined) {
 			return;
@@ -154,7 +154,7 @@ export function validateRequired(fieldName: string) {
  * Validate required field with no defaults (for password fields)
  */
 export function validateRequiredNoDefault(fieldName: string) {
-	return (value: string | undefined): string | void => {
+	return (value: string | undefined): string | Error | undefined => {
 		// Reject undefined - no default value for this field
 		if (value === undefined || !value.trim()) {
 			return `${fieldName} is required`;
@@ -165,7 +165,7 @@ export function validateRequiredNoDefault(fieldName: string) {
 /**
  * Validate space-separated list of IP addresses
  */
-export function validateIpAddressList(value: string | undefined): string | void {
+export function validateIpAddressList(value: string | undefined): string | Error | undefined {
 	// Allow undefined (default will be used)
 	if (value === undefined) {
 		return;

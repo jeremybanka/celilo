@@ -446,11 +446,11 @@ resources:
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.resources?.vm?.cpu).toBe(2);
-      expect(result.data.resources?.vm?.memory).toBe(2048);
-      expect(result.data.resources?.vm?.disk).toBe(20);
-      expect(result.data.resources?.vm?.storage).toBe('local-lvm');
-      expect(result.data.resources?.vm?.zone).toBe('app');
+      expect(result.data.resources?.machine?.cpu).toBe(2);
+      expect(result.data.resources?.machine?.memory).toBe(2048);
+      expect(result.data.resources?.machine?.disk).toBe(20);
+      expect(result.data.resources?.machine?.storage).toBe('local-lvm');
+      expect(result.data.resources?.machine?.zone).toBe('app');
     }
   });
 
@@ -469,9 +469,9 @@ resources:
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.resources?.vm?.zone).toBe('dmz');
-      expect(result.data.resources?.vm?.cpu).toBeUndefined();
-      expect(result.data.resources?.vm?.memory).toBeUndefined();
+      expect(result.data.resources?.machine?.zone).toBe('dmz');
+      expect(result.data.resources?.machine?.cpu).toBeUndefined();
+      expect(result.data.resources?.machine?.memory).toBeUndefined();
     }
   });
 
