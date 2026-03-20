@@ -211,7 +211,7 @@ export class CrossPluginDataManager {
         return JSON.parse(config.valueJson);
       } catch (error) {
         throw new Error(
-          `Failed to parse config value for ${pluginId}.${path}: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
+          `Failed to parse config value for ${pluginId}.${key}: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
         );
       }
     }

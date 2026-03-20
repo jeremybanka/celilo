@@ -6,7 +6,7 @@
 
 // Persistent CLI testing (new)
 export { CLIContext, ResponseBuilder, type RunOptions } from './cli-context';
-export { CLIResult, CLIResultImpl } from './cli-result';
+export { type CLIResult, CLIResultImpl } from './cli-result';
 export {
   fixtures,
   homebridgePlugin,
@@ -25,16 +25,15 @@ export { setupIntegrationTest, type IntegrationTestContext } from './integration
 export {
   setupTestDatabase,
   setupTestDatabaseFile,
-  type TestDatabase,
-  type TestDatabaseFile,
+  cleanupTestDatabase,
 } from './database';
 
 // Filesystem utilities
 export {
-  setupTempDirectory,
-  copyDirectory,
-  verifyFileContent,
-  type TempDirectory,
+  createTempDirectory,
+  removeTempDirectory,
+  copyFixture,
+  createTempDirectoryWithCleanup,
 } from './filesystem';
 
 // Plugin utilities

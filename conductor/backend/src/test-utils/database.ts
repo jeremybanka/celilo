@@ -9,9 +9,10 @@ import { Database } from 'bun:sqlite';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type BunSQLiteDatabase, drizzle } from 'drizzle-orm/bun-sqlite';
+import { drizzle } from 'drizzle-orm/bun-sqlite';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
-import { findMigrationsFolder } from '../db/client';
+import { type DbClient, findMigrationsFolder } from '../db/client';
+import * as schema from '../db/schema';
 
 /**
  * Create isolated test database (in-memory)
@@ -28,9 +29,9 @@ import { findMigrationsFolder } from '../db/client';
  * await cleanupTestDatabase(db);
  * ```
  */
-export async function setupTestDatabase(): Promise<BunSQLiteDatabase> {
+export async function setupTestDatabase(): Promise<DbClient> {
   const sqlite = new Database(':memory:');
-  const db = drizzle(sqlite);
+  const db = drizzle(sqlite, { schema });
   const migrationsFolder = findMigrationsFolder();
   await migrate(db, { migrationsFolder });
   return db;
@@ -52,14 +53,14 @@ export async function setupTestDatabase(): Promise<BunSQLiteDatabase> {
  * ```
  */
 export async function setupTestDatabaseFile(): Promise<{
-  db: BunSQLiteDatabase;
+  db: DbClient;
   path: string;
   cleanup: () => Promise<void>;
 }> {
   const tempDir = await mkdtemp(join(tmpdir(), 'conductor-test-'));
   const dbPath = join(tempDir, 'test.db');
   const sqlite = new Database(dbPath);
-  const db = drizzle(sqlite);
+  const db = drizzle(sqlite, { schema });
   const migrationsFolder = findMigrationsFolder();
   await migrate(db, { migrationsFolder });
 
@@ -86,7 +87,7 @@ export async function setupTestDatabaseFile(): Promise<{
  * await cleanupTestDatabase(db);
  * ```
  */
-export async function cleanupTestDatabase(db: BunSQLiteDatabase): Promise<void> {
+export async function cleanupTestDatabase(db: DbClient): Promise<void> {
   db.$client.close();
 }
 
@@ -105,8 +106,8 @@ export async function cleanupTestDatabase(db: BunSQLiteDatabase): Promise<void> 
  * await cleanupMultipleTestDatabases([db1, db2]);
  * ```
  */
-export async function setupMultipleTestDatabases(count: number): Promise<BunSQLiteDatabase[]> {
-  const databases: BunSQLiteDatabase[] = [];
+export async function setupMultipleTestDatabases(count: number): Promise<DbClient[]> {
+  const databases: DbClient[] = [];
   for (let i = 0; i < count; i++) {
     databases.push(await setupTestDatabase());
   }
@@ -118,7 +119,7 @@ export async function setupMultipleTestDatabases(count: number): Promise<BunSQLi
  *
  * @param databases - Array of databases to close
  */
-export async function cleanupMultipleTestDatabases(databases: BunSQLiteDatabase[]): Promise<void> {
+export async function cleanupMultipleTestDatabases(databases: DbClient[]): Promise<void> {
   for (const db of databases) {
     await cleanupTestDatabase(db);
   }

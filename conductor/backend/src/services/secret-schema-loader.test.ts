@@ -33,8 +33,6 @@ describe('secret-schema-loader', () => {
         sourcePath: tempDir,
         version: '1.0.0',
         manifestData: {},
-        createdAt: new Date(),
-        updatedAt: new Date(),
       })
       .run();
   });

@@ -691,6 +691,13 @@ async function verifyCollectionIntegrity(collectionInfo: InstalledCollection): P
 
     while (verified < 5 && attempts < maxAttempts) {
       const file = files[Math.floor(Math.random() * files.length)];
+
+      // Skip files without checksums
+      if (!file.chksum_sha256) {
+        attempts++;
+        continue;
+      }
+
       const filePath = join(
         collectionInfo.path,
         collectionInfo.name.split('.')[0],

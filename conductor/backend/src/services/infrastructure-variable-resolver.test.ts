@@ -1,25 +1,24 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { createDbClient } from '@/db/client';
-import type { Database } from '@/db/client';
+import { type DbClient, createDbClient } from '@/db/client';
 import { machines, pluginConfigs, pluginInfrastructure, plugins } from '@/db/schema';
 import type { PluginManifest } from '@/manifest/schema';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { resolveInfrastructureVariables } from './infrastructure-variable-resolver';
 
 const TEST_DB_PATH = './test-infra-resolver.db';
 
-let db: Database;
+let db: DbClient;
 
 // Helper function to create a plugin record (required for foreign key)
-async function createTestPlugin(pluginId: string, manifest: PluginManifest, database: Database) {
+async function createTestPlugin(pluginId: string, manifest: PluginManifest, database: DbClient) {
   await database.insert(plugins).values({
     id: pluginId,
     name: manifest.name,
     version: manifest.version,
     description: manifest.description || null,
-    state: 'GENERATED',
+    state: 'CONFIGURED',
     manifestData: manifest as Record<string, unknown>,
     sourcePath: `/tmp/plugins/${pluginId}`,
   });
@@ -114,16 +113,14 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
     const ipConfig = await db
       .select()
       .from(pluginConfigs)
-      .where(eq(pluginConfigs.pluginId, pluginId))
-      .where(eq(pluginConfigs.key, 'ip.primary'))
+      .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, 'ip.primary')))
       .get();
     expect(ipConfig?.value).toBe('203.0.113.42');
 
     const hostnameConfig = await db
       .select()
       .from(pluginConfigs)
-      .where(eq(pluginConfigs.pluginId, pluginId))
-      .where(eq(pluginConfigs.key, 'hostname'))
+      .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, 'hostname')))
       .get();
     expect(hostnameConfig?.value).toBe('dns-ext');
   });
@@ -660,8 +657,7 @@ describe('resolveInfrastructureVariables - Edge Cases', () => {
     const configs = await db
       .select()
       .from(pluginConfigs)
-      .where(eq(pluginConfigs.pluginId, pluginId))
-      .where(eq(pluginConfigs.key, 'ip.primary'))
+      .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, 'ip.primary')))
       .all();
     expect(configs).toHaveLength(1);
   });

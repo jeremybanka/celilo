@@ -77,6 +77,7 @@ describe('promptForMissingConfig', () => {
       {
         name: 'hostname',
         type: 'string',
+        source: 'user',
         description: 'Container hostname',
         required: true,
       },
@@ -100,7 +101,8 @@ describe('promptForMissingConfig', () => {
     const missingVars: VariableDeclare[] = [
       {
         name: 'api_token',
-        type: 'secret',
+        type: 'string',
+        source: 'user',
         description: 'API access token',
         required: true,
       },
@@ -124,12 +126,14 @@ describe('promptForMissingConfig', () => {
       {
         name: 'hostname',
         type: 'string',
+        source: 'user',
         description: 'Container hostname',
         required: true,
       },
       {
         name: 'port',
         type: 'number',
+        source: 'user',
         description: 'Service port',
         required: true,
       },
@@ -148,6 +152,7 @@ describe('promptForMissingConfig', () => {
       {
         name: 'hostname',
         type: 'string',
+        source: 'user',
         description: 'Container hostname',
         required: true,
       },
@@ -166,6 +171,7 @@ describe('promptForMissingConfig', () => {
       {
         name: 'port',
         type: 'number',
+        source: 'user',
         description: 'Service port',
         required: false,
         default: 8080,

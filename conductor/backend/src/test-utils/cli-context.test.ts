@@ -96,10 +96,18 @@ describe('CLIContext - Phase 3 (Persistent Process)', () => {
     test('multiple hooks run in order', async () => {
       const calls: string[] = [];
 
-      cli.beforeEach(async () => calls.push('before1'));
-      cli.beforeEach(async () => calls.push('before2'));
-      cli.afterEach(async () => calls.push('after1'));
-      cli.afterEach(async () => calls.push('after2'));
+      cli.beforeEach(async () => {
+        calls.push('before1');
+      });
+      cli.beforeEach(async () => {
+        calls.push('before2');
+      });
+      cli.afterEach(async () => {
+        calls.push('after1');
+      });
+      cli.afterEach(async () => {
+        calls.push('after2');
+      });
 
       await cli.run('plugin list');
 
@@ -217,7 +225,9 @@ describe('CLIContext - Phase 3 (Persistent Process)', () => {
     test('cloned context copies hooks', async () => {
       const calls: string[] = [];
 
-      cli.beforeEach(async () => calls.push('before'));
+      cli.beforeEach(async () => {
+        calls.push('before');
+      });
 
       const cloned = await cli.clone();
       await cloned.run('plugin list');

@@ -21,6 +21,9 @@ describe('Capability Registration', () => {
         name: 'Test Plugin',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -50,6 +53,9 @@ describe('Capability Registration', () => {
         name: 'Test Plugin',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -85,6 +91,9 @@ describe('Capability Registration', () => {
         name: 'DNS External',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -118,6 +127,9 @@ describe('Capability Registration', () => {
         name: 'Test Plugin',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -143,6 +155,9 @@ describe('Capability Registration', () => {
         name: 'Test Plugin',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -169,6 +184,9 @@ describe('Capability Registration', () => {
         name: 'Test Plugin',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -193,6 +211,9 @@ describe('Capability Registration', () => {
         name: 'Test Plugin',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -220,6 +241,9 @@ describe('Capability Registration', () => {
         name: 'Test Plugin',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -252,6 +276,9 @@ describe('Capability Registration', () => {
         name: 'Test Plugin',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -280,6 +307,9 @@ describe('Capability Registration', () => {
         name: 'Test Plugin',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -307,6 +337,9 @@ describe('Capability Registration', () => {
         name: 'Test Plugin',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);

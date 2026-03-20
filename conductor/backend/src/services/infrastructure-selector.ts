@@ -1,3 +1,4 @@
+import type { PluginManifest } from '../manifest/schema';
 import type { Plugin } from '../db/schema';
 import type {
   InfrastructureSelection,
@@ -21,10 +22,10 @@ export class InfrastructureError extends Error {
  * Extract resource requirements from plugin manifest
  */
 function getResourceRequirements(plugin: Plugin): ResourceRequirements {
-  const manifest = plugin.manifestData;
+  const manifest = plugin.manifestData as PluginManifest;
 
   // Check for resources.machine
-  const resources = (manifest.resources as any)?.machine;
+  const resources = manifest.resources?.machine;
 
   if (!resources) {
     throw new InfrastructureError(

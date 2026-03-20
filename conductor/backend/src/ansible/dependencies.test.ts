@@ -282,10 +282,10 @@ describe('mergeAnsibleRequirements', () => {
     const posix = result.resolved.find((r) => r.name === 'ansible.posix');
 
     expect(general).toBeDefined();
-    expect(formatConstraints(general?.constraints)).toBe('>=9.0.0');
+    expect(formatConstraints(general!.constraints)).toBe('>=9.0.0');
 
     expect(posix).toBeDefined();
-    expect(formatConstraints(posix?.constraints)).toBe('>=1.5.0');
+    expect(formatConstraints(posix!.constraints)).toBe('>=1.5.0');
   });
 });
 

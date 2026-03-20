@@ -85,6 +85,7 @@ describe('Capability Access Validation', () => {
         name: 'DNS External',
         version: '1.0.0',
         description: 'External DNS',
+        requires: { capabilities: [] },
         provides: {
           capabilities: [
             {
@@ -102,6 +103,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {
@@ -140,6 +142,7 @@ describe('Capability Access Validation', () => {
         name: 'Test Plugin',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
         provides: {
           capabilities: [
             {
@@ -149,6 +152,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {
@@ -174,6 +178,9 @@ describe('Capability Access Validation', () => {
         name: 'Test Plugin',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {} as Database;
@@ -192,6 +199,8 @@ describe('Capability Access Validation', () => {
         requires: {
           capabilities: [],
         },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {} as Database;
@@ -210,6 +219,8 @@ describe('Capability Access Validation', () => {
         requires: {
           capabilities: [{ name: 'dns_external', version: '1.0.0' }],
         },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {
@@ -234,6 +245,8 @@ describe('Capability Access Validation', () => {
         requires: {
           capabilities: [{ name: 'monitoring', version: '1.0.0' }],
         },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const providerManifest: PluginManifest = {
@@ -241,6 +254,7 @@ describe('Capability Access Validation', () => {
         name: 'Provider',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
         provides: {
           capabilities: [
             {
@@ -250,6 +264,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {
@@ -274,6 +289,8 @@ describe('Capability Access Validation', () => {
         requires: {
           capabilities: [{ name: 'dns_external', version: '1.0.0' }],
         },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const providerManifest: PluginManifest = {
@@ -281,6 +298,7 @@ describe('Capability Access Validation', () => {
         name: 'DNS External',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
         provides: {
           capabilities: [
             {
@@ -298,6 +316,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {
@@ -331,6 +350,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const providerManifest: PluginManifest = {
@@ -338,6 +358,7 @@ describe('Capability Access Validation', () => {
         name: 'DNS External',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
         provides: {
           capabilities: [
             {
@@ -355,6 +376,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {
@@ -388,6 +410,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const providerManifest: PluginManifest = {
@@ -395,6 +418,7 @@ describe('Capability Access Validation', () => {
         name: 'DNS External',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
         provides: {
           capabilities: [
             {
@@ -412,6 +436,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {
@@ -440,7 +465,8 @@ describe('Capability Access Validation', () => {
         requires: {
           capabilities: [{ name: 'dns_external', version: '1.0.0' }],
         },
-        // No provides section
+        provides: { capabilities: [] }, // No provides section - empty
+        variables: { declares: [], uses: [] },
       };
 
       const providerManifest: PluginManifest = {
@@ -448,6 +474,7 @@ describe('Capability Access Validation', () => {
         name: 'DNS External',
         version: '1.0.0',
         description: 'Test',
+        requires: { capabilities: [] },
         provides: {
           capabilities: [
             {
@@ -465,6 +492,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       const mockDb = {
@@ -502,6 +530,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
+        variables: { declares: [], uses: [] },
       };
 
       let callCount = 0;

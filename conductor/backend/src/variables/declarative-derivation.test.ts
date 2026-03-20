@@ -337,6 +337,8 @@ describe('applyDeclarativeDerivations', () => {
         id: 'test-plugin',
         name: 'Test Plugin',
         version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
         variables: {
           declares: [
             {
@@ -347,6 +349,7 @@ describe('applyDeclarativeDerivations', () => {
               derive_from: '$system:primary_domain',
             },
           ],
+          uses: [],
         },
       };
 
@@ -369,6 +372,8 @@ describe('applyDeclarativeDerivations', () => {
         id: 'test-plugin',
         name: 'Test Plugin',
         version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
         variables: {
           declares: [
             {
@@ -386,6 +391,7 @@ describe('applyDeclarativeDerivations', () => {
               derive_from: '{hostname}.{primary_domain}',
             },
           ],
+          uses: [],
         },
       };
 
@@ -411,6 +417,8 @@ describe('applyDeclarativeDerivations', () => {
         id: 'test-plugin',
         name: 'Test Plugin',
         version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
         variables: {
           declares: [
             {
@@ -421,6 +429,7 @@ describe('applyDeclarativeDerivations', () => {
               derive_from: '$system:primary_domain',
             },
           ],
+          uses: [],
         },
       };
 
@@ -446,6 +455,8 @@ describe('applyDeclarativeDerivations', () => {
         id: 'test-plugin',
         name: 'Test Plugin',
         version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
         variables: {
           declares: [
             // First: derive primary_domain from system
@@ -473,6 +484,7 @@ describe('applyDeclarativeDerivations', () => {
               derive_from: 'https://{vps_hostname}',
             },
           ],
+          uses: [],
         },
       };
 
@@ -499,6 +511,8 @@ describe('applyDeclarativeDerivations', () => {
         id: 'test-plugin',
         name: 'Test Plugin',
         version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
         variables: {
           declares: [
             {
@@ -509,6 +523,7 @@ describe('applyDeclarativeDerivations', () => {
               derive_from: '$system:primary_domain',
             },
           ],
+          uses: [],
         },
       };
 
@@ -531,6 +546,8 @@ describe('applyDeclarativeDerivations', () => {
         id: 'test-plugin',
         name: 'Test Plugin',
         version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
         variables: {
           declares: [
             {
@@ -541,6 +558,7 @@ describe('applyDeclarativeDerivations', () => {
               derive_from: '$system:primary_domain',
             },
           ],
+          uses: [],
         },
       };
 
@@ -565,6 +583,8 @@ describe('applyDeclarativeDerivations', () => {
         id: 'test-plugin',
         name: 'Test Plugin',
         version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
         variables: {
           declares: [
             {
@@ -575,6 +595,7 @@ describe('applyDeclarativeDerivations', () => {
               derive_from: '$system:port', // Invalid: number type
             },
           ],
+          uses: [],
         },
       };
 
@@ -599,6 +620,8 @@ describe('applyDeclarativeDerivations', () => {
         id: 'test-plugin',
         name: 'Test Plugin',
         version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
         variables: {
           declares: [
             {
@@ -609,6 +632,7 @@ describe('applyDeclarativeDerivations', () => {
               // No derive_from
             },
           ],
+          uses: [],
         },
       };
 
@@ -632,6 +656,9 @@ describe('applyDeclarativeDerivations', () => {
         id: 'test-plugin',
         name: 'Test Plugin',
         version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: { declares: [], uses: [] },
       };
 
       const context: ResolutionContext = {

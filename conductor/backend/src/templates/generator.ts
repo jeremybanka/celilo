@@ -398,7 +398,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   // Select infrastructure for this plugin and store in database
   // Only required for plugins that specify resources.machine (container-based or machine-poolbased)
   let infrastructureSelection;
-  const hasResourcesSpec = (manifest.resources as any)?.machine;
+  const hasResourcesSpec = manifest.resources?.machine;
 
   if (hasResourcesSpec) {
     // Check if infrastructure already selected (from previous generation)

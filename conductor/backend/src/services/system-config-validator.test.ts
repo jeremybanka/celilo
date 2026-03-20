@@ -18,18 +18,21 @@ describe('validateValue', () => {
     it('rejects non-numeric value', () => {
       const result = validateValue('network.dmz.vlan', 'abc', property);
       expect(result.valid).toBe(false);
+      if (result.valid) return;
       expect(result.error).toContain('must be an integer');
     });
 
     it('rejects value below minimum', () => {
       const result = validateValue('network.dmz.vlan', '0', property);
       expect(result.valid).toBe(false);
+      if (result.valid) return;
       expect(result.error).toContain('>= 1');
     });
 
     it('rejects value above maximum', () => {
       const result = validateValue('network.dmz.vlan', '5000', property);
       expect(result.valid).toBe(false);
+      if (result.valid) return;
       expect(result.error).toContain('<= 4094');
     });
 
@@ -55,6 +58,7 @@ describe('validateValue', () => {
     it('rejects invalid format', () => {
       const result = validateValue('dns.primary', 'invalid', property);
       expect(result.valid).toBe(false);
+      if (result.valid) return;
       expect(result.error).toContain('does not match required pattern');
     });
 
@@ -104,6 +108,7 @@ describe('validateValue', () => {
     it('rejects invalid email format', () => {
       const result = validateValue('admin.email', 'not-an-email', property);
       expect(result.valid).toBe(false);
+      if (result.valid) return;
       expect(result.error).toContain('valid email address');
     });
 
@@ -141,11 +146,13 @@ describe('validateKey', () => {
   it('rejects invalid key', () => {
     const result = validateKey('invalid.key', schema);
     expect(result.valid).toBe(false);
+    if (result.valid) return;
     expect(result.error).toContain('Invalid system config key');
   });
 
   it('shows valid keys in error message', () => {
     const result = validateKey('invalid.key', schema);
+    if (result.valid) return;
     expect(result.error).toContain('network.dmz.subnet');
     expect(result.error).toContain('network.dmz.gateway');
     expect(result.error).toContain('proxmox.api_url');

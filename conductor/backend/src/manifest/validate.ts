@@ -186,12 +186,11 @@ export function validateZoneRequirements(manifest: PluginManifest): ValidationEr
   const errors: Array<{ path: string; message: string }> = [];
 
   // Check if plugin has infrastructure spec (resources.machine)
-  const resourcesAny = manifest.resources as any;
-  const hasInfrastructureSpec = resourcesAny?.machine;
+  const hasInfrastructureSpec = manifest.resources?.machine;
 
   // If plugin requires infrastructure, zone field is mandatory
   if (hasInfrastructureSpec) {
-    const zone = resourcesAny?.machine?.zone;
+    const zone = manifest.resources?.machine?.zone;
 
     if (!zone) {
       errors.push({

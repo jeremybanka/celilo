@@ -3,8 +3,8 @@
  */
 
 import { eq } from 'drizzle-orm';
-import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
 import { beforeEach, describe, expect, test } from 'vitest';
+import type { DbClient } from '../db/client';
 import { systemConfig } from '../db/schema';
 import { setupTestDatabase } from '../test-utils/database';
 import {
@@ -15,7 +15,7 @@ import {
 } from './system-init';
 
 describe('System Init Service', () => {
-  let db: BunSQLiteDatabase;
+  let db: DbClient;
 
   beforeEach(async () => {
     db = await setupTestDatabase();

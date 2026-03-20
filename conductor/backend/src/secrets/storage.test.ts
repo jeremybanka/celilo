@@ -10,19 +10,21 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import type { DbClient } from '../db/client';
+import * as schema from '../db/schema';
 import { systemSecrets } from '../db/schema';
 import { getSystemSecret, storeSystemSecret, systemSecretExists } from './storage';
 
 describe('secret storage', () => {
   let testDir: string;
-  let testDb: ReturnType<typeof drizzle>;
+  let testDb: DbClient;
 
   beforeEach(() => {
     // Create temporary directory and database
     testDir = mkdtempSync(join(tmpdir(), 'conductor-test-'));
     const dbPath = join(testDir, 'test.db');
     const sqlite = new Database(dbPath);
-    testDb = drizzle(sqlite);
+    testDb = drizzle(sqlite, { schema });
 
     // Run migrations
     migrate(testDb, { migrationsFolder: './drizzle' });

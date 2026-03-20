@@ -36,13 +36,11 @@ export async function promptForMissingConfig(
 
   for (const variable of missingVars) {
     try {
-      let value: string;
-
       // Regular text prompt for all variable types
       // (Secrets are handled separately through the secrets system)
       const placeholder = variable.default ? String(variable.default) : variable.description || '';
 
-      value = await promptText({
+      const value = await promptText({
         message: variable.name,
         placeholder,
         validate: variable.required ? validateRequired(variable.name) : undefined,

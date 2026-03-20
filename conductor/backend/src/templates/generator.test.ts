@@ -453,7 +453,7 @@ resource "proxmox_lxc" "container" {
           pluginId: 'dns-plugin',
           capabilityName: 'dns_external',
           version: '1.0.0',
-          data: JSON.stringify({ nameserver: 'ns1.example.com' }),
+          data: { nameserver: 'ns1.example.com' },
         })
         .run();
 
