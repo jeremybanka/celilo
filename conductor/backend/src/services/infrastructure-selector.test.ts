@@ -254,4 +254,204 @@ describe('infrastructure-selector', () => {
       expect(result.type).toBe('container_service');
     });
   });
+
+  describe('hardware validation', () => {
+    it('rejects machine with insufficient CPU', async () => {
+      const db = createDbClient({ path: testDbPath });
+
+      // Create test plugin requiring 2 CPU cores
+      await db.insert(plugins).values({
+        id: 'test-plugin',
+        name: 'Test Plugin',
+        version: '1.0.0',
+        manifestData: {
+          resources: {
+            machine: {
+              cpu: 2,
+              memory: 2048,
+              disk: 20,
+              zone: 'dmz',
+            },
+          },
+        },
+        sourcePath: '/test',
+        state: 'CONFIGURED',
+      });
+
+      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+
+      // Add machine with only 1 CPU core
+      await addMachine({
+        hostname: 'underpowered-machine',
+        zone: 'dmz',
+        ipAddress: '10.0.10.100',
+        sshUser: 'root',
+        sshKey: 'test-key',
+        hardware: { cpu_cores: 1, memory_mb: 4096, disk_gb: 128 },
+        assignedPluginIds: [],
+      });
+
+      // Should throw InfrastructureError
+      await expect(selectInfrastructure(plugin)).rejects.toThrow(InfrastructureError);
+      await expect(selectInfrastructure(plugin)).rejects.toThrow(/No infrastructure available/);
+    });
+
+    it('rejects machine with insufficient memory', async () => {
+      const db = createDbClient({ path: testDbPath });
+
+      // Create test plugin requiring 2GB memory
+      await db.insert(plugins).values({
+        id: 'test-plugin',
+        name: 'Test Plugin',
+        version: '1.0.0',
+        manifestData: {
+          resources: {
+            machine: {
+              cpu: 2,
+              memory: 2048,
+              disk: 20,
+              zone: 'dmz',
+            },
+          },
+        },
+        sourcePath: '/test',
+        state: 'CONFIGURED',
+      });
+
+      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+
+      // Add machine with only 1GB memory
+      await addMachine({
+        hostname: 'low-memory-machine',
+        zone: 'dmz',
+        ipAddress: '10.0.10.100',
+        sshUser: 'root',
+        sshKey: 'test-key',
+        hardware: { cpu_cores: 4, memory_mb: 1024, disk_gb: 128 },
+        assignedPluginIds: [],
+      });
+
+      await expect(selectInfrastructure(plugin)).rejects.toThrow(InfrastructureError);
+    });
+
+    it('rejects machine with insufficient disk', async () => {
+      const db = createDbClient({ path: testDbPath });
+
+      // Create test plugin requiring 20GB disk
+      await db.insert(plugins).values({
+        id: 'test-plugin',
+        name: 'Test Plugin',
+        version: '1.0.0',
+        manifestData: {
+          resources: {
+            machine: {
+              cpu: 2,
+              memory: 2048,
+              disk: 20,
+              zone: 'dmz',
+            },
+          },
+        },
+        sourcePath: '/test',
+        state: 'CONFIGURED',
+      });
+
+      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+
+      // Add machine with only 10GB disk
+      await addMachine({
+        hostname: 'small-disk-machine',
+        zone: 'dmz',
+        ipAddress: '10.0.10.100',
+        sshUser: 'root',
+        sshKey: 'test-key',
+        hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 10 },
+        assignedPluginIds: [],
+      });
+
+      await expect(selectInfrastructure(plugin)).rejects.toThrow(InfrastructureError);
+    });
+
+    it('accepts machine with sufficient resources', async () => {
+      const db = createDbClient({ path: testDbPath });
+
+      // Create test plugin with modest requirements
+      await db.insert(plugins).values({
+        id: 'test-plugin',
+        name: 'Test Plugin',
+        version: '1.0.0',
+        manifestData: {
+          resources: {
+            machine: {
+              cpu: 2,
+              memory: 2048,
+              disk: 20,
+              zone: 'dmz',
+            },
+          },
+        },
+        sourcePath: '/test',
+        state: 'CONFIGURED',
+      });
+
+      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+
+      // Add machine with more than sufficient resources
+      const machine = await addMachine({
+        hostname: 'powerful-machine',
+        zone: 'dmz',
+        ipAddress: '10.0.10.100',
+        sshUser: 'root',
+        sshKey: 'test-key',
+        hardware: { cpu_cores: 8, memory_mb: 16384, disk_gb: 256 },
+        assignedPluginIds: [],
+      });
+
+      const result = await selectInfrastructure(plugin);
+
+      expect(result.type).toBe('machine');
+      expect(result.machineId).toBe(machine.id);
+    });
+
+    it('accepts machine with exact resource match', async () => {
+      const db = createDbClient({ path: testDbPath });
+
+      // Create test plugin
+      await db.insert(plugins).values({
+        id: 'test-plugin',
+        name: 'Test Plugin',
+        version: '1.0.0',
+        manifestData: {
+          resources: {
+            machine: {
+              cpu: 4,
+              memory: 4096,
+              disk: 128,
+              zone: 'internal',
+            },
+          },
+        },
+        sourcePath: '/test',
+        state: 'CONFIGURED',
+      });
+
+      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+
+      // Add machine with exact resources
+      const machine = await addMachine({
+        hostname: 'exact-match-machine',
+        zone: 'internal',
+        ipAddress: '192.168.1.100',
+        sshUser: 'ubuntu',
+        sshKey: 'test-key',
+        hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
+        assignedPluginIds: [],
+      });
+
+      const result = await selectInfrastructure(plugin);
+
+      expect(result.type).toBe('machine');
+      expect(result.machineId).toBe(machine.id);
+    });
+  });
 });
