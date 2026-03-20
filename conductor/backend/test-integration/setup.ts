@@ -5,12 +5,9 @@
  * Provides common test database, fixtures, and assertions.
  */
 
-import { beforeAll, afterAll, expect } from 'vitest';
 import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
-import {
-	setupTestDatabase,
-	cleanupTestDatabase,
-} from '../src/test-utils/database';
+import { afterAll, beforeAll, expect } from 'vitest';
+import { cleanupTestDatabase, setupTestDatabase } from '../src/test-utils/database';
 import { loadTestValues } from '../src/test-utils/fixtures';
 
 /**
@@ -19,33 +16,33 @@ import { loadTestValues } from '../src/test-utils/fixtures';
  * Shared across all integration tests.
  */
 interface TestContext {
-	db: BunSQLiteDatabase | null;
+  db: BunSQLiteDatabase | null;
 }
 
 export const testContext: TestContext = {
-	db: null,
+  db: null,
 };
 
 /**
  * Global setup - runs once before all tests
  */
 beforeAll(async () => {
-	// Create test database
-	testContext.db = await setupTestDatabase();
+  // Create test database
+  testContext.db = await setupTestDatabase();
 
-	// Preload test values (optional, for faster tests)
-	await loadTestValues();
+  // Preload test values (optional, for faster tests)
+  await loadTestValues();
 });
 
 /**
  * Global teardown - runs once after all tests
  */
 afterAll(async () => {
-	// Cleanup test database
-	if (testContext.db) {
-		await cleanupTestDatabase(testContext.db);
-		testContext.db = null;
-	}
+  // Cleanup test database
+  if (testContext.db) {
+    await cleanupTestDatabase(testContext.db);
+    testContext.db = null;
+  }
 });
 
 /**
@@ -68,12 +65,10 @@ afterAll(async () => {
  * ```
  */
 export function getTestDb(): BunSQLiteDatabase {
-	if (!testContext.db) {
-		throw new Error(
-			'Test database not initialized. Ensure setup.ts is imported.',
-		);
-	}
-	return testContext.db;
+  if (!testContext.db) {
+    throw new Error('Test database not initialized. Ensure setup.ts is imported.');
+  }
+  return testContext.db;
 }
 
 /**
@@ -88,17 +83,14 @@ export function getTestDb(): BunSQLiteDatabase {
  * await expect('artifact-test').toExistInDatabase(db);
  * ```
  */
-export async function expectPluginExists(
-	pluginId: string,
-	db: BunSQLiteDatabase,
-): Promise<void> {
-	const { plugins } = await import('../src/db/schema');
-	const { eq } = await import('drizzle-orm');
+export async function expectPluginExists(pluginId: string, db: BunSQLiteDatabase): Promise<void> {
+  const { plugins } = await import('../src/db/schema');
+  const { eq } = await import('drizzle-orm');
 
-	const result = await db.select().from(plugins).where(eq(plugins.id, pluginId));
+  const result = await db.select().from(plugins).where(eq(plugins.id, pluginId));
 
-	expect(result.length).toBeGreaterThan(0);
-	expect(result[0].id).toBe(pluginId);
+  expect(result.length).toBeGreaterThan(0);
+  expect(result[0].id).toBe(pluginId);
 }
 
 /**
@@ -110,15 +102,15 @@ export async function expectPluginExists(
  * ```
  */
 export async function expectPluginNotExists(
-	pluginId: string,
-	db: BunSQLiteDatabase,
+  pluginId: string,
+  db: BunSQLiteDatabase,
 ): Promise<void> {
-	const { plugins } = await import('../src/db/schema');
-	const { eq } = await import('drizzle-orm');
+  const { plugins } = await import('../src/db/schema');
+  const { eq } = await import('drizzle-orm');
 
-	const result = await db.select().from(plugins).where(eq(plugins.id, pluginId));
+  const result = await db.select().from(plugins).where(eq(plugins.id, pluginId));
 
-	expect(result).toHaveLength(0);
+  expect(result).toHaveLength(0);
 }
 
 /**
@@ -130,20 +122,20 @@ export async function expectPluginNotExists(
  * ```
  */
 export async function expectPluginState(
-	pluginId: string,
-	expectedState: string,
-	db: BunSQLiteDatabase,
+  pluginId: string,
+  expectedState: string,
+  db: BunSQLiteDatabase,
 ): Promise<void> {
-	const { plugins } = await import('../src/db/schema');
-	const { eq } = await import('drizzle-orm');
+  const { plugins } = await import('../src/db/schema');
+  const { eq } = await import('drizzle-orm');
 
-	const result = await db
-		.select({ state: plugins.state })
-		.from(plugins)
-		.where(eq(plugins.id, pluginId));
+  const result = await db
+    .select({ state: plugins.state })
+    .from(plugins)
+    .where(eq(plugins.id, pluginId));
 
-	expect(result.length).toBeGreaterThan(0);
-	expect(result[0].state).toBe(expectedState);
+  expect(result.length).toBeGreaterThan(0);
+  expect(result[0].state).toBe(expectedState);
 }
 
 /**
@@ -155,8 +147,8 @@ export async function expectPluginState(
  * ```
  */
 export function expectFileExists(filePath: string): void {
-	const { existsSync } = require('node:fs');
-	expect(existsSync(filePath)).toBe(true);
+  const { existsSync } = require('node:fs');
+  expect(existsSync(filePath)).toBe(true);
 }
 
 /**
@@ -168,6 +160,6 @@ export function expectFileExists(filePath: string): void {
  * ```
  */
 export function expectFileNotExists(filePath: string): void {
-	const { existsSync } = require('node:fs');
-	expect(existsSync(filePath)).toBe(false);
+  const { existsSync } = require('node:fs');
+  expect(existsSync(filePath)).toBe(false);
 }

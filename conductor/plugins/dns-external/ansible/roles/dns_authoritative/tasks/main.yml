@@ -63,5 +63,4 @@
 # WIREGUARD TUNNEL SETUP
 - name: Configure Wireguard site-to-site tunnel
   include_tasks: wireguard_tunnel.yml
-  when: tunnel_type == "wireguard"
   tags: wireguard

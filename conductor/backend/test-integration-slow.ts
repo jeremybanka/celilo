@@ -63,7 +63,7 @@ async function main() {
       encoding: 'utf-8',
     });
     log('✓ Fast integration tests passed', GREEN);
-  } catch (error) {
+  } catch (_error) {
     log('✗ Fast integration tests failed - aborting slow tests', RED);
     process.exit(1);
   }
@@ -104,7 +104,7 @@ async function main() {
       });
       log('✓ Caddy plugin imported', GREEN);
     }
-  } catch (error) {
+  } catch (_error) {
     log('✗ Failed to import Caddy plugin', RED);
     process.exit(1);
   }
@@ -124,7 +124,7 @@ async function main() {
     });
     const buildDuration = Math.round((Date.now() - buildStartTime) / 1000);
     log(`✓ Caddy build completed in ${buildDuration} seconds`, GREEN);
-  } catch (error) {
+  } catch (_error) {
     log('✗ Caddy build failed', RED);
     log('', RED);
     log('Common causes:', RED);
@@ -149,14 +149,14 @@ async function main() {
         encoding: 'utf-8',
         stdio: 'pipe',
       }).trim();
-      const sizeMB = (parseInt(stats, 10) / 1024 / 1024).toFixed(1);
+      const sizeMB = (Number.parseInt(stats, 10) / 1024 / 1024).toFixed(1);
       log(`✓ Build artifact exists: ${expectedArtifact}`, GREEN);
       log(`  Size: ${sizeMB} MB`, GREEN);
     } else {
       log(`✗ Build artifact not found: ${expectedArtifact}`, RED);
       process.exit(1);
     }
-  } catch (error) {
+  } catch (_error) {
     log('✗ Failed to verify build artifact', RED);
     process.exit(1);
   }
@@ -177,7 +177,7 @@ async function main() {
     });
     log('', GREEN);
     log('✓ Full integration tests passed (with Caddy build)', GREEN);
-  } catch (error) {
+  } catch (_error) {
     log('✗ Integration tests failed', RED);
     process.exit(1);
   }

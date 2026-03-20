@@ -3,12 +3,12 @@
  * Configure a Digital Ocean VPS service
  */
 
-import type { CommandResult } from '../types';
-import { conductorIntro, conductorOutro, promptText, promptPassword } from '../prompts';
-import { validateRequired } from '../validators';
-import { addContainerService } from '../../services/container-service';
-import type { NetworkZone } from '../../db/schema';
 import * as p from '@clack/prompts';
+import type { NetworkZone } from '../../db/schema';
+import { addContainerService } from '../../services/container-service';
+import { conductorIntro, conductorOutro, promptPassword, promptText } from '../prompts';
+import type { CommandResult } from '../types';
+import { validateRequired } from '../validators';
 
 /**
  * Handle service add digitalocean command
@@ -17,8 +17,8 @@ import * as p from '@clack/prompts';
  * @param flags - Command flags
  */
 export async function handleServiceAddDigitalOcean(
-  args: string[],
-  flags: Record<string, boolean | string> = {}
+  _args: string[],
+  _flags: Record<string, boolean | string> = {},
 ): Promise<CommandResult> {
   try {
     conductorIntro('Add Digital Ocean VPS Service');
@@ -32,17 +32,17 @@ export async function handleServiceAddDigitalOcean(
     });
 
     // Prompt for zones (multi-select)
-    const zones = await p.multiselect<{ value: NetworkZone; label: string }[], NetworkZone>({
+    const zones = await p.multiselect<NetworkZone>({
       message: 'Zones this service can provision to:',
       options: [
-        { value: 'internal', label: 'internal' },
-        { value: 'dmz', label: 'dmz' },
-        { value: 'app', label: 'app' },
-        { value: 'secure', label: 'secure' },
-        { value: 'external', label: 'external' },
+        { value: 'internal' as NetworkZone, label: 'internal' },
+        { value: 'dmz' as NetworkZone, label: 'dmz' },
+        { value: 'app' as NetworkZone, label: 'app' },
+        { value: 'secure' as NetworkZone, label: 'secure' },
+        { value: 'external' as NetworkZone, label: 'external' },
       ],
       required: true,
-      initialValues: ['external'], // Digital Ocean is typically for external-facing services
+      initialValues: ['external' as NetworkZone], // Digital Ocean is typically for external-facing services
     });
 
     if (p.isCancel(zones)) {
@@ -87,7 +87,7 @@ export async function handleServiceAddDigitalOcean(
     const service = await addContainerService({
       name,
       providerName: 'digitalocean',
-      zones: zones as unknown as NetworkZone[],
+      zones: zones as NetworkZone[],
       apiCredentials: {
         api_token: apiToken,
       },
@@ -98,7 +98,9 @@ export async function handleServiceAddDigitalOcean(
       },
     });
 
-    conductorOutro(`Service '${name}' added successfully!\n\nNext steps:\n  - Generate plugin: conductor plugin generate <plugin-id>\n  - List services: conductor service list`);
+    conductorOutro(
+      `Service '${name}' added successfully!\n\nNext steps:\n  - Generate plugin: conductor plugin generate <plugin-id>\n  - List services: conductor service list`,
+    );
 
     return {
       success: true,

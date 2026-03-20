@@ -36,6 +36,15 @@ _conductor() {
         ipam)
           _conductor_ipam
           ;;
+        service)
+          _conductor_service
+          ;;
+        machine)
+          _conductor_machine
+          ;;
+        migrate-proxmox-config)
+          # No additional arguments
+          ;;
       esac
       ;;
   esac
@@ -50,6 +59,9 @@ _conductor_commands() {
     'secret:Manage plugin secrets'
     'package:Create plugin packages (.netapp files)'
     'ipam:IP address management (allocate, reserve, release)'
+    'service:Manage container services (Proxmox, DigitalOcean)'
+    'machine:Manage existing machines (Raspberry Pi, VPS, bare metal)'
+    'migrate-proxmox-config:Migrate legacy Proxmox configuration'
     'help:Show help information'
   )
   _describe 'command' commands
@@ -285,6 +297,167 @@ _conductor_package() {
   _arguments \
     '--output[Output file path]:output file:_files' \
     '*:plugin path:_directories'
+}
+
+# Service subcommands
+_conductor_service() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_conductor_service_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        add)
+          _conductor_service_add
+          ;;
+        list)
+          _arguments '--zone[Filter by zone]:zone:(dmz app secure internal external)'
+          ;;
+        remove)
+          _arguments \
+            '1:service name:_conductor_service_names' \
+            '--force[Force removal without confirmation]'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_conductor_service_commands() {
+  local commands=(
+    'add:Add a new container service'
+    'list:List all container services'
+    'remove:Remove a container service'
+  )
+  _describe 'service command' commands
+}
+
+_conductor_service_add() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_conductor_service_add_types' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        proxmox)
+          _arguments \
+            '--api-url[Proxmox API URL]:url:' \
+            '--token-id[API token ID]:token:' \
+            '--token-secret[API token secret]:secret:' \
+            '--node[Target node]:node:' \
+            '--zone[Network zone]:zone:(dmz app secure internal)' \
+            '--name[Service name]:name:'
+          ;;
+        digitalocean)
+          _arguments \
+            '--api-token[DigitalOcean API token]:token:' \
+            '--region[Region]:region:' \
+            '--zone[Network zone]:zone:(dmz app secure external)' \
+            '--name[Service name]:name:'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_conductor_service_add_types() {
+  local types=(
+    'proxmox:Add Proxmox container service'
+    'digitalocean:Add DigitalOcean container service'
+  )
+  _describe 'service type' types
+}
+
+# Dynamic completions - service names
+_conductor_service_names() {
+  local -a service_names
+  local db_path="${CONDUCTOR_DB_PATH:-$HOME/Library/Application Support/conductor/conductor.db}"
+
+  # Try to query database for service names
+  if [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1; then
+    service_names=(${(f)"$(sqlite3 "$db_path" "SELECT name FROM container_services;" 2>/dev/null)"})
+
+    if [[ ${#service_names[@]} -gt 0 ]]; then
+      _describe 'service name' service_names
+      return
+    fi
+  fi
+
+  # Fallback: no suggestions
+  _message 'service name'
+}
+
+# Machine subcommands
+_conductor_machine() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_conductor_machine_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        add)
+          _arguments \
+            '--ip[Machine IP address]:ip:' \
+            '--ssh-user[SSH username]:user:' \
+            '--ssh-key-file[SSH private key file]:file:_files' \
+            '--zone[Network zone]:zone:(dmz app secure internal external)' \
+            '--name[Machine name]:name:'
+          ;;
+        list)
+          _arguments '--zone[Filter by zone]:zone:(dmz app secure internal external)'
+          ;;
+        status)
+          _arguments '*:hostname:_conductor_machine_hostnames'
+          ;;
+        remove)
+          _arguments \
+            '1:hostname:_conductor_machine_hostnames' \
+            '--force[Force removal without confirmation]'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_conductor_machine_commands() {
+  local commands=(
+    'add:Add an existing machine to the pool'
+    'list:List all machines'
+    'status:Show machine status and assigned plugins'
+    'remove:Remove a machine from the pool'
+  )
+  _describe 'machine command' commands
+}
+
+# Dynamic completions - machine hostnames
+_conductor_machine_hostnames() {
+  local -a machine_hostnames
+  local db_path="${CONDUCTOR_DB_PATH:-$HOME/Library/Application Support/conductor/conductor.db}"
+
+  # Try to query database for machine hostnames
+  if [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1; then
+    machine_hostnames=(${(f)"$(sqlite3 "$db_path" "SELECT hostname FROM machines;" 2>/dev/null)"})
+
+    if [[ ${#machine_hostnames[@]} -gt 0 ]]; then
+      _describe 'hostname' machine_hostnames
+      return
+    fi
+  fi
+
+  # Fallback: no suggestions
+  _message 'hostname'
 }
 
 # IPAM subcommands

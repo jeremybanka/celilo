@@ -1,13 +1,13 @@
 import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { createDbClient } from './client';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { createDbClient, type DbClient } from './client';
 import { capabilities, pluginConfigs, plugins, secrets } from './schema';
 import type { NewCapability, NewPlugin, NewPluginConfig, NewSecret } from './schema';
 
 describe('Database Schema', () => {
-  let db: ReturnType<typeof createDbClient>;
+  let db: DbClient;
   let testDbPath: string;
 
   beforeEach(async () => {
@@ -212,9 +212,7 @@ describe('Database Schema', () => {
     db.insert(pluginConfigs).values(newConfig).run();
 
     // Delete plugin
-    db.delete(plugins)
-      .where(eq(plugins.id, 'homebridge'))
-      .run();
+    db.delete(plugins).where(eq(plugins.id, 'homebridge')).run();
 
     // Config should be deleted
     const configs = db.select().from(pluginConfigs).all();

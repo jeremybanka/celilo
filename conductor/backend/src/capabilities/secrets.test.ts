@@ -1,11 +1,11 @@
-import { describe, expect, test } from 'vitest';
 import type { Database } from 'bun:sqlite';
+import { describe, expect, test } from 'vitest';
+import type { PluginManifest } from '../manifest/schema';
 import {
-  isCapabilityFieldSecret,
   checkCapabilitySecretAccess,
   getCapabilitySecret,
+  isCapabilityFieldSecret,
 } from './secrets';
-import type { PluginManifest } from '../manifest/schema';
 
 describe('Capability Secret Access', () => {
   describe('isCapabilityFieldSecret', () => {
@@ -252,7 +252,7 @@ describe('Capability Secret Access', () => {
 
       const mockDb = {
         prepare: (query: string) => ({
-          get: (param: string) => {
+          get: (_param: string) => {
             // Provider manifest query
             if (query.includes('JOIN capabilities')) {
               return {
@@ -449,7 +449,7 @@ describe('Capability Secret Access', () => {
 
     test('should return false when provider not found', () => {
       const mockDb = {
-        prepare: (query: string) => ({
+        prepare: (_query: string) => ({
           get: () => undefined,
         }),
       } as unknown as Database;
@@ -635,7 +635,7 @@ describe('Capability Secret Access', () => {
     test('should throw error when secret not found', async () => {
       const mockDb = {
         prepare: (query: string) => ({
-          get: (param?: unknown) => {
+          get: (_param?: unknown) => {
             // Return capability ID
             if (query.includes('SELECT id FROM capabilities')) {
               return { id: 1 };
@@ -656,7 +656,7 @@ describe('Capability Secret Access', () => {
       // For now, we test that it queries correctly and attempts decryption
       const mockDb = {
         prepare: (query: string) => ({
-          get: (param1?: unknown, param2?: unknown) => {
+          get: (_param1?: unknown, _param2?: unknown) => {
             if (query.includes('SELECT id FROM capabilities')) {
               return { id: 1 };
             }

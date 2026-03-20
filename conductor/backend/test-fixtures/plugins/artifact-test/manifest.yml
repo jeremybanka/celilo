@@ -4,7 +4,7 @@ version: 1.0.0
 description: Test plugin for verifying build artifact packaging and integrity
 
 resources:
-  vm:
+  machine:
     cpu: 1
     memory: 512
     disk: 10

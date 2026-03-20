@@ -1,106 +1,95 @@
-import { describe, test, expect, beforeAll, afterAll } from 'vitest';
-import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { cp, mkdir } from 'node:fs/promises';
-import { homebridgePlugin, type HomebridgePluginFixture } from '../../src/test-utils/plugin-fixtures';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { compareDirectories, formatDifferences } from '../../src/test-utils/golden-diff';
+import {
+  type HomebridgePluginFixture,
+  homebridgePlugin,
+} from '../../src/test-utils/plugin-fixtures';
 
 describe('Golden File Comparison', () => {
-	let fixture: HomebridgePluginFixture;
+  let fixture: HomebridgePluginFixture;
 
-	beforeAll(async () => {
-		// Phase 5: 53 lines of setup replaced with 4 lines!
-		fixture = await homebridgePlugin({
-			generated: true,
-			withSystemConfig: true,
-			withMockInfrastructure: true,
-		});
-	}, 60000); // Increase timeout for first-time setup
+  beforeAll(async () => {
+    // Phase 5: 53 lines of setup replaced with 4 lines!
+    fixture = await homebridgePlugin({
+      generated: true,
+      withSystemConfig: true,
+      withMockInfrastructure: true,
+    });
+  }, 60000); // Increase timeout for first-time setup
 
-	afterAll(async () => {
-		await fixture.cleanup();
-	});
+  afterAll(async () => {
+    await fixture.cleanup();
+  });
 
-	describe('homebridge golden files', () => {
-		test('generated output matches golden reference', async () => {
-			const generatedDir = join(
-				fixture.context.dataDir,
-				'plugins',
-				fixture.pluginId,
-				'generated',
-			);
-			const goldenDir = join(
-				process.cwd(),
-				'test-fixtures',
-				'golden',
-				fixture.pluginId,
-			);
+  describe('homebridge golden files', () => {
+    test('generated output matches golden reference', async () => {
+      const generatedDir = join(fixture.context.dataDir, 'plugins', fixture.pluginId, 'generated');
+      const goldenDir = join(process.cwd(), 'test-fixtures', 'golden', fixture.pluginId);
 
-			// Check if --update-golden flag is present via env var or argv
-			const updateGolden = process.env.UPDATE_GOLDEN === 'true' || process.argv.includes('--update-golden');
+      // Check if --update-golden flag is present via env var or argv
+      const updateGolden =
+        process.env.UPDATE_GOLDEN === 'true' || process.argv.includes('--update-golden');
 
-			if (updateGolden) {
-				console.log(`Updating golden files at: ${goldenDir}`);
-				// Ensure golden directory exists
-				await mkdir(goldenDir, { recursive: true });
-				// Copy generated files to golden directory
-				await cp(generatedDir, goldenDir, { recursive: true });
-				console.log('Golden files updated successfully!');
-				return; // Skip comparison when updating
-			}
+      if (updateGolden) {
+        console.log(`Updating golden files at: ${goldenDir}`);
+        // Ensure golden directory exists
+        await mkdir(goldenDir, { recursive: true });
+        // Copy generated files to golden directory
+        await cp(generatedDir, goldenDir, { recursive: true });
+        console.log('Golden files updated successfully!');
+        return; // Skip comparison when updating
+      }
 
-			const comparison = await compareDirectories(goldenDir, generatedDir, {
-				excludePatterns: ['ansible/secrets.yml'], // Encrypted file with random IV/auth tag
-			});
+      const comparison = await compareDirectories(goldenDir, generatedDir, {
+        excludePatterns: ['ansible/secrets.yml'], // Encrypted file with random IV/auth tag
+      });
 
-			if (!comparison.pass) {
-				const report = formatDifferences(comparison.differences);
-				console.error('\nGolden file comparison failed:\n');
-				console.error(report);
-			}
+      if (!comparison.pass) {
+        const report = formatDifferences(comparison.differences);
+        console.error('\nGolden file comparison failed:\n');
+        console.error(report);
+      }
 
-			expect(comparison.pass).toBe(true);
-		});
+      expect(comparison.pass).toBe(true);
+    });
 
-		test('generated Terraform is valid', async () => {
-			const generatedDir = join(
-				fixture.context.dataDir,
-				'plugins',
-				fixture.pluginId,
-				'generated',
-			);
-			const terraformDir = join(generatedDir, 'terraform');
+    test('generated Terraform is valid', async () => {
+      const generatedDir = join(fixture.context.dataDir, 'plugins', fixture.pluginId, 'generated');
+      const terraformDir = join(generatedDir, 'terraform');
 
-			if (!existsSync(terraformDir)) {
-				// Plugin doesn't use Terraform, skip test
-				return;
-			}
+      if (!existsSync(terraformDir)) {
+        // Plugin doesn't use Terraform, skip test
+        return;
+      }
 
-			// Run terraform init
-			const initProc = Bun.spawnSync(['terraform', 'init', '-backend=false'], {
-				cwd: terraformDir,
-				stdout: 'pipe',
-				stderr: 'pipe',
-			});
+      // Run terraform init
+      const initProc = Bun.spawnSync(['terraform', 'init', '-backend=false'], {
+        cwd: terraformDir,
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
 
-			if (!initProc.success) {
-				console.error('terraform init failed:');
-				console.error(initProc.stderr.toString());
-			}
-			expect(initProc.success).toBe(true);
+      if (!initProc.success) {
+        console.error('terraform init failed:');
+        console.error(initProc.stderr.toString());
+      }
+      expect(initProc.success).toBe(true);
 
-			// Run terraform validate
-			const validateProc = Bun.spawnSync(['terraform', 'validate'], {
-				cwd: terraformDir,
-				stdout: 'pipe',
-				stderr: 'pipe',
-			});
+      // Run terraform validate
+      const validateProc = Bun.spawnSync(['terraform', 'validate'], {
+        cwd: terraformDir,
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
 
-			if (!validateProc.success) {
-				console.error('terraform validate failed:');
-				console.error(validateProc.stderr.toString());
-			}
-			expect(validateProc.success).toBe(true);
-		});
-	});
+      if (!validateProc.success) {
+        console.error('terraform validate failed:');
+        console.error(validateProc.stderr.toString());
+      }
+      expect(validateProc.success).toBe(true);
+    });
+  });
 });

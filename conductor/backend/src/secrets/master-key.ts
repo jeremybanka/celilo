@@ -88,9 +88,7 @@ export async function readMasterKey(path: string = getMasterKeyPath()): Promise<
  * @param path - File path (optional)
  * @returns Master key as Buffer
  */
-export async function getOrCreateMasterKey(
-  path: string = getMasterKeyPath(),
-): Promise<Buffer> {
+export async function getOrCreateMasterKey(path: string = getMasterKeyPath()): Promise<Buffer> {
   // Check if key exists
   if (existsSync(path)) {
     return readMasterKey(path);

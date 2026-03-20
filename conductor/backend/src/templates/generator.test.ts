@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { createDbClient } from '../db/client';
+import { createDbClient, type DbClient } from '../db/client';
 import { capabilities, pluginConfigs } from '../db/schema';
 import {
   discoverTemplateFiles,
@@ -19,7 +19,7 @@ const TEST_OUTPUT_DIR = './test-generated';
 const TEST_DB_PATH = './test-templates.db';
 
 describe('Template Generator', () => {
-  let db: ReturnType<typeof createDbClient>;
+  let db: DbClient;
 
   beforeEach(async () => {
     // Create test database
@@ -87,6 +87,49 @@ describe('Template Generator', () => {
         description TEXT,
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+      )
+    `);
+
+    db.$client.run(`
+      CREATE TABLE IF NOT EXISTS machines (
+        id TEXT PRIMARY KEY,
+        hostname TEXT NOT NULL,
+        zone TEXT NOT NULL,
+        ip_address TEXT NOT NULL,
+        ssh_user TEXT NOT NULL,
+        ssh_key_encrypted TEXT NOT NULL,
+        hardware TEXT NOT NULL,
+        assigned_plugin_ids TEXT DEFAULT '[]' NOT NULL,
+        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+      )
+    `);
+
+    db.$client.run(`
+      CREATE TABLE IF NOT EXISTS container_services (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        provider_name TEXT NOT NULL,
+        zones TEXT NOT NULL,
+        api_credentials_encrypted TEXT NOT NULL,
+        provider_config TEXT NOT NULL,
+        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+      )
+    `);
+
+    db.$client.run(`
+      CREATE TABLE IF NOT EXISTS plugin_infrastructure (
+        id TEXT PRIMARY KEY,
+        plugin_id TEXT NOT NULL,
+        infrastructure_type TEXT NOT NULL,
+        machine_id TEXT,
+        service_id TEXT,
+        container_metadata TEXT,
+        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE,
+        FOREIGN KEY (machine_id) REFERENCES machines(id),
+        FOREIGN KEY (service_id) REFERENCES container_services(id)
       )
     `);
 
@@ -267,7 +310,9 @@ describe('Template Generator', () => {
         .run();
 
       // Insert system config
-      db.$client.run(`INSERT INTO system_config (key, value) VALUES ('management.ip', '192.168.0.10')`);
+      db.$client.run(
+        `INSERT INTO system_config (key, value) VALUES ('management.ip', '192.168.0.10')`,
+      );
 
       // Create template files
       const terraformDir = join(TEST_PLUGIN_DIR, 'terraform');
@@ -298,7 +343,7 @@ resource "proxmox_lxc" "container" {
         // Should include terraform template + inventory files (hosts.ini, host_vars, group_vars)
         expect(result.files.length).toBeGreaterThanOrEqual(1);
 
-        const terraformFile = result.files.find(f => f.path === 'terraform/main.tf');
+        const terraformFile = result.files.find((f) => f.path === 'terraform/main.tf');
         expect(terraformFile).toBeDefined();
         expect(terraformFile?.content).toContain('hostname = "test"');
         expect(terraformFile?.content).toContain('ip = "192.168.0.50/24"');
@@ -428,6 +473,157 @@ resource "proxmox_lxc" "container" {
       expect(result.success).toBe(true);
       if (result.success) {
         expect(result.files[0]?.content).toContain('dns = "ns1.example.com"');
+      }
+    });
+
+    test('should skip terraform generation for machine infrastructure', async () => {
+      // Setup plugin with machine infrastructure
+      const manifestWithResources = JSON.stringify({
+        provides: { capabilities: [] },
+        requires: { capabilities: [] },
+        resources: {
+          machine: {
+            cpu: 1,
+            memory: 1024,
+            disk: 10,
+            zone: 'internal',
+          },
+        },
+      });
+      db.$client.run(
+        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', ?)`,
+        [manifestWithResources],
+      );
+      db.insert(pluginConfigs)
+        .values({ pluginId: 'test-plugin', key: 'name', value: 'test' })
+        .run();
+
+      // Insert dummy machine (required for foreign key)
+      db.$client.run(
+        `INSERT INTO machines (id, hostname, zone, ip_address, ssh_user, ssh_key_encrypted, hardware) VALUES ('machine-1', 'test-machine', 'internal', '192.168.0.100', 'root', 'encrypted', '{}')`,
+      );
+
+      // Insert infrastructure selection for machine
+      db.$client.run(
+        `INSERT INTO plugin_infrastructure (id, plugin_id, infrastructure_type, machine_id) VALUES ('test-infra-1', 'test-plugin', 'machine', 'machine-1')`,
+      );
+
+      // Create both terraform and ansible templates
+      await mkdir(join(TEST_PLUGIN_DIR, 'terraform'), { recursive: true });
+      await mkdir(join(TEST_PLUGIN_DIR, 'ansible'), { recursive: true });
+      await writeFile(join(TEST_PLUGIN_DIR, 'terraform', 'main.tf.tpl'), 'name = "$self:name"');
+      await writeFile(join(TEST_PLUGIN_DIR, 'ansible', 'playbook.yml.tpl'), 'name: $self:name');
+
+      const result = await generateTemplates({
+        pluginId: 'test-plugin',
+        pluginPath: TEST_PLUGIN_DIR,
+        outputPath: TEST_OUTPUT_DIR,
+        db,
+      });
+
+      expect(result.success).toBe(true);
+      if (result.success) {
+        // Debug: print generated files
+        console.log(
+          'Generated files:',
+          result.files.map((f) => f.path),
+        );
+
+        // Should have ansible files, but NO terraform files
+        expect(result.files.length).toBeGreaterThanOrEqual(1);
+        const terraformFiles = result.files.filter((f) => f.path.includes('terraform'));
+        expect(terraformFiles).toEqual([]);
+        expect(result.files.some((f) => f.path.includes('ansible'))).toBe(true);
+
+        // Verify terraform file was NOT written
+        expect(existsSync(join(TEST_OUTPUT_DIR, 'terraform', 'main.tf'))).toBe(false);
+        // Verify ansible file WAS written
+        expect(existsSync(join(TEST_OUTPUT_DIR, 'ansible', 'playbook.yml'))).toBe(true);
+
+        // Phase 5: Verify inventory includes machine IP and SSH key path
+        expect(existsSync(join(TEST_OUTPUT_DIR, 'ansible', 'inventory', 'hosts.ini'))).toBe(true);
+        const hostsIni = await readFile(
+          join(TEST_OUTPUT_DIR, 'ansible', 'inventory', 'hosts.ini'),
+          'utf-8',
+        );
+        expect(hostsIni).toContain('ansible_host=192.168.0.100'); // Machine IP
+        expect(hostsIni).toContain('ansible_user=root'); // Machine SSH user
+        expect(hostsIni).toContain(
+          'ansible_ssh_private_key_file=${CONDUCTOR_DIR}/tmp/ansible-keys/machine-1.key',
+        ); // SSH key path
+      }
+    });
+
+    test('should generate terraform for container service infrastructure', async () => {
+      // Setup system config for IPAM (internal zone network)
+      db.$client.run(
+        `INSERT INTO system_config (key, value) VALUES ('network.internal.subnet', '192.168.100.0/24')`,
+      );
+      db.$client.run(
+        `INSERT INTO system_config (key, value) VALUES ('network.internal.gateway', '192.168.100.1')`,
+      );
+      db.$client.run(
+        `INSERT INTO system_config (key, value) VALUES ('network.internal.vlan', '100')`,
+      );
+
+      // Setup plugin with container service infrastructure
+      const manifestWithResources = JSON.stringify({
+        provides: { capabilities: [] },
+        requires: { capabilities: [] },
+        resources: {
+          machine: {
+            cpu: 1,
+            memory: 1024,
+            disk: 10,
+            zone: 'internal',
+          },
+        },
+      });
+      db.$client.run(
+        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', ?)`,
+        [manifestWithResources],
+      );
+      db.insert(pluginConfigs)
+        .values({ pluginId: 'test-plugin', key: 'name', value: 'test' })
+        .run();
+
+      // Insert dummy container service (required for foreign key)
+      db.$client.run(
+        `INSERT INTO container_services (id, name, provider_name, zones, api_credentials_encrypted, provider_config) VALUES ('service-1', 'test-service', 'proxmox', '["internal"]', '{}', '{}')`,
+      );
+
+      // Insert infrastructure selection for container service
+      db.$client.run(
+        `INSERT INTO plugin_infrastructure (id, plugin_id, infrastructure_type, service_id) VALUES ('test-infra-1', 'test-plugin', 'container_service', 'service-1')`,
+      );
+
+      // Create both terraform and ansible templates
+      await mkdir(join(TEST_PLUGIN_DIR, 'terraform'), { recursive: true });
+      await mkdir(join(TEST_PLUGIN_DIR, 'ansible'), { recursive: true });
+      await writeFile(join(TEST_PLUGIN_DIR, 'terraform', 'main.tf.tpl'), 'name = "$self:name"');
+      await writeFile(join(TEST_PLUGIN_DIR, 'ansible', 'playbook.yml.tpl'), 'name: $self:name');
+
+      const result = await generateTemplates({
+        pluginId: 'test-plugin',
+        pluginPath: TEST_PLUGIN_DIR,
+        outputPath: TEST_OUTPUT_DIR,
+        db,
+      });
+
+      if (!result.success) {
+        console.error('Generation failed:',result.error);
+        if (result.details) console.error('Details:', result.details);
+      }
+      expect(result.success).toBe(true);
+      if (result.success) {
+        // Should have both terraform and ansible files
+        expect(result.files.length).toBe(2);
+        expect(result.files.some((f) => f.path.includes('terraform'))).toBe(true);
+        expect(result.files.some((f) => f.path.includes('ansible'))).toBe(true);
+
+        // Verify both files were written
+        expect(existsSync(join(TEST_OUTPUT_DIR, 'terraform', 'main.tf'))).toBe(true);
+        expect(existsSync(join(TEST_OUTPUT_DIR, 'ansible', 'playbook.yml'))).toBe(true);
       }
     });
   });

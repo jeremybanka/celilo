@@ -1,16 +1,16 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { describe, expect, test, beforeEach, afterEach } from 'bun:test';
-import { createDbClient } from '../db/client';
+import { createDbClient, type DbClient } from '../db/client';
 import { pluginConfigs, systemConfig } from '../db/schema';
 import {
-  generateHostsIni,
-  generateHostVarsYaml,
-  generateGroupVarsYaml,
-  parseConfigValue,
   buildHostVars,
   buildSystemVars,
   extractInventoryHost,
+  generateGroupVarsYaml,
+  generateHostVarsYaml,
+  generateHostsIni,
+  parseConfigValue,
 } from './inventory';
 import type { InventoryHost } from './inventory';
 
@@ -88,7 +88,9 @@ describe('generateHostsIni', () => {
     const result = generateHostsIni(hosts);
 
     expect(result).toContain('[machines]');
-    expect(result).toContain('machine-host ansible_host=192.168.1.100 ansible_user=ubuntu ansible_ssh_private_key_file=${CONDUCTOR_DIR}/tmp/ansible-keys/machine-1.key');
+    expect(result).toContain(
+      'machine-host ansible_host=192.168.1.100 ansible_user=ubuntu ansible_ssh_private_key_file=${CONDUCTOR_DIR}/tmp/ansible-keys/machine-1.key',
+    );
   });
 });
 
@@ -208,7 +210,7 @@ describe('parseConfigValue', () => {
 });
 
 describe('Database integration', () => {
-  let db: ReturnType<typeof createDbClient>;
+  let db: DbClient;
 
   beforeEach(() => {
     // Set environment variable for test database
@@ -260,7 +262,7 @@ describe('Database integration', () => {
   afterEach(async () => {
     db.$client.close();
     // Clean up environment variable
-    delete process.env.CONDUCTOR_DB_PATH;
+    process.env.CONDUCTOR_DB_PATH = undefined;
     if (existsSync(TEST_DB_PATH)) {
       await rm(TEST_DB_PATH);
     }
@@ -281,12 +283,19 @@ describe('Database integration', () => {
       );
 
       // Insert plugin config with proper schema
-      db.insert(pluginConfigs).values([
-        { pluginId: 'homebridge', key: 'vmid', value: '2110', valueJson: null },
-        { pluginId: 'homebridge', key: 'hostname', value: 'iot', valueJson: null },
-        { pluginId: 'homebridge', key: 'container_ip', value: '192.168.0.110/24', valueJson: null },
-        { pluginId: 'homebridge', key: 'cores', value: '1', valueJson: null },
-      ]).run();
+      db.insert(pluginConfigs)
+        .values([
+          { pluginId: 'homebridge', key: 'vmid', value: '2110', valueJson: null },
+          { pluginId: 'homebridge', key: 'hostname', value: 'iot', valueJson: null },
+          {
+            pluginId: 'homebridge',
+            key: 'container_ip',
+            value: '192.168.0.110/24',
+            valueJson: null,
+          },
+          { pluginId: 'homebridge', key: 'cores', value: '1', valueJson: null },
+        ])
+        .run();
 
       const vars = buildHostVars('homebridge', db);
 
@@ -301,10 +310,12 @@ describe('Database integration', () => {
         `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test', 'Test', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(pluginConfigs).values([
-        { pluginId: 'test', key: 'network.interface', value: 'eth0', valueJson: null },
-        { pluginId: 'test', key: 'network.ip', value: '192.168.0.1', valueJson: null },
-      ]).run();
+      db.insert(pluginConfigs)
+        .values([
+          { pluginId: 'test', key: 'network.interface', value: 'eth0', valueJson: null },
+          { pluginId: 'test', key: 'network.ip', value: '192.168.0.1', valueJson: null },
+        ])
+        .run();
 
       const vars = buildHostVars('test', db);
 
@@ -317,11 +328,18 @@ describe('Database integration', () => {
         `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test', 'Test', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(pluginConfigs).values([
-        { pluginId: 'test', key: 'hostname', value: 'iot', valueJson: null },
-        { pluginId: 'test', key: 'inventory.hostname', value: 'iot', valueJson: null },
-        { pluginId: 'test', key: 'inventory.ansible_host', value: '192.168.0.110', valueJson: null },
-      ]).run();
+      db.insert(pluginConfigs)
+        .values([
+          { pluginId: 'test', key: 'hostname', value: 'iot', valueJson: null },
+          { pluginId: 'test', key: 'inventory.hostname', value: 'iot', valueJson: null },
+          {
+            pluginId: 'test',
+            key: 'inventory.ansible_host',
+            value: '192.168.0.110',
+            valueJson: null,
+          },
+        ])
+        .run();
 
       const vars = buildHostVars('test', db);
 
@@ -336,31 +354,33 @@ describe('Database integration', () => {
       );
 
       // Complex array type - store in valueJson column
-      db.insert(pluginConfigs).values([
-        {
-          pluginId: 'dns',
-          key: 'zone_records',
-          value: '', // Empty for complex types
-          valueJson: '[{"name":"ns1","type":"A","value":"192.0.2.20"}]',
-        },
-      ]).run();
+      db.insert(pluginConfigs)
+        .values([
+          {
+            pluginId: 'dns',
+            key: 'zone_records',
+            value: '', // Empty for complex types
+            valueJson: '[{"name":"ns1","type":"A","value":"192.0.2.20"}]',
+          },
+        ])
+        .run();
 
       const vars = buildHostVars('dns', db);
 
       expect(Array.isArray(vars.zone_records)).toBe(true);
-      expect(vars.zone_records).toEqual([
-        { name: 'ns1', type: 'A', value: '192.0.2.20' },
-      ]);
+      expect(vars.zone_records).toEqual([{ name: 'ns1', type: 'A', value: '192.0.2.20' }]);
     });
   });
 
   describe('buildSystemVars', () => {
     test('builds system vars from system config', () => {
-      db.insert(systemConfig).values([
-        { key: 'dns.primary', value: '192.168.0.1' },
-        { key: 'dns.fallback', value: '8.8.8.8 1.1.1.1' },
-        { key: 'routing.internal_gateway', value: '192.168.0.254' },
-      ]).run();
+      db.insert(systemConfig)
+        .values([
+          { key: 'dns.primary', value: '192.168.0.1' },
+          { key: 'dns.fallback', value: '8.8.8.8 1.1.1.1' },
+          { key: 'routing.internal_gateway', value: '192.168.0.254' },
+        ])
+        .run();
 
       const vars = buildSystemVars(db);
 
@@ -381,10 +401,12 @@ describe('Database integration', () => {
         `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(pluginConfigs).values([
-        { pluginId: 'homebridge', key: 'hostname', value: 'iot' },
-        { pluginId: 'homebridge', key: 'container_ip', value: '192.168.0.110/24' },
-      ]).run();
+      db.insert(pluginConfigs)
+        .values([
+          { pluginId: 'homebridge', key: 'hostname', value: 'iot' },
+          { pluginId: 'homebridge', key: 'container_ip', value: '192.168.0.110/24' },
+        ])
+        .run();
 
       const host = extractInventoryHost('homebridge', db);
 
@@ -400,12 +422,14 @@ describe('Database integration', () => {
         `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('dns-external', 'DNS External', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(pluginConfigs).values([
-        { pluginId: 'dns-external', key: 'hostname', value: 'dns-ext' },
-        { pluginId: 'dns-external', key: 'vps_ip', value: '192.0.2.20' },
-      ]).run();
+      db.insert(pluginConfigs)
+        .values([
+          { pluginId: 'dns-external', key: 'hostname', value: 'dns-ext' },
+          { pluginId: 'dns-external', key: 'vps_ip', value: '192.0.2.20' },
+        ])
+        .run();
 
-      const host = extractInventoryHost('dns-external', db.$client);
+      const host = extractInventoryHost('dns-external', db);
 
       expect(host).not.toBeNull();
       expect(host?.hostname).toBe('dns-ext');
@@ -419,10 +443,12 @@ describe('Database integration', () => {
         `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test', 'Test', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(pluginConfigs).values([
-        { pluginId: 'test', key: 'hostname', value: 'iot' },
-        // Missing container_ip or vps_ip for ansible_host
-      ]).run();
+      db.insert(pluginConfigs)
+        .values([
+          { pluginId: 'test', key: 'hostname', value: 'iot' },
+          // Missing container_ip or vps_ip for ansible_host
+        ])
+        .run();
 
       const host = extractInventoryHost('test', db);
 
@@ -430,7 +456,7 @@ describe('Database integration', () => {
     });
 
     test('returns null when no inventory config', () => {
-      const host = extractInventoryHost('nonexistent', db.$client);
+      const host = extractInventoryHost('nonexistent', db);
       expect(host).toBeNull();
     });
   });

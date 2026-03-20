@@ -1,10 +1,6 @@
 import { parseVariables } from './parser';
-import type {
-  ResolutionContext,
-  TemplateResolveResult,
-  VariableReference,
-} from './types';
 import { resolveVariable } from './resolver';
+import type { ResolutionContext, TemplateResolveResult } from './types';
 
 /**
  * Convert secret variables to Jinja2 format for Ansible

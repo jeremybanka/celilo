@@ -1,6 +1,6 @@
 ---
 - name: Configure DNS External (Authoritative)
-  hosts: dns_external
+  hosts: dns-external
   become: true
 
   vars_files:

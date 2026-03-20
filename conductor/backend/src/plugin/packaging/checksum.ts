@@ -22,7 +22,7 @@ async function getHasher() {
 export async function computeFileChecksum(filePath: string): Promise<string> {
   const hasher = await getHasher();
   const content = await readFile(filePath);
-  return hasher.h64ToString(content);
+  return hasher.h64ToString(content as any);
 }
 
 /**
@@ -33,5 +33,5 @@ export async function computeFileChecksum(filePath: string): Promise<string> {
  */
 export async function computeBufferChecksum(data: Buffer): Promise<string> {
   const hasher = await getHasher();
-  return hasher.h64ToString(data);
+  return hasher.h64ToString(data as any);
 }

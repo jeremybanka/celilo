@@ -10,9 +10,9 @@
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import type { Database } from '../db/client';
-import { pluginBuilds, plugins } from '../db/schema';
-import type { BuildStatus, PluginManifest } from '../manifest/schema';
+import type { DbClient } from '../db/client';
+import { type BuildStatus, pluginBuilds, plugins } from '../db/schema';
+import type { PluginManifest } from '../manifest/schema';
 
 /**
  * Build result
@@ -189,7 +189,7 @@ async function recordBuildMetadata(
   status: BuildStatus,
   buildLog: string,
   environment: 'nix' | 'system' | null,
-  db: Database,
+  db: DbClient,
 ): Promise<void> {
   await db.insert(pluginBuilds).values({
     pluginId,
@@ -211,7 +211,7 @@ async function recordBuildMetadata(
  */
 export async function buildPluginFromSource(
   pluginId: string,
-  db: Database,
+  db: DbClient,
 ): Promise<BuildResult> {
   // Fetch plugin from database
   const plugin = await db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
@@ -362,7 +362,7 @@ export async function buildPluginFromSource(
  */
 export async function getPluginBuildStatus(
   pluginId: string,
-  db: Database,
+  db: DbClient,
 ): Promise<BuildStatusRecord | null> {
   const build = await db
     .select()

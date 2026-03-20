@@ -12,9 +12,9 @@ import type { CommandResult } from '../types';
  * These are system-level secrets that can be stored encrypted
  */
 const VALID_SYSTEM_SECRET_KEYS = [
-  'proxmox.root_password',           // Container root password
-  'proxmox.api_token_id',            // Proxmox API token ID (e.g., "root@pam!terraform")
-  'proxmox.api_token_secret',        // Proxmox API token secret
+  'proxmox.root_password', // Container root password
+  'proxmox.api_token_id', // Proxmox API token ID (e.g., "root@pam!terraform")
+  'proxmox.api_token_secret', // Proxmox API token secret
 ] as const;
 
 type SystemSecretKey = (typeof VALID_SYSTEM_SECRET_KEYS)[number];

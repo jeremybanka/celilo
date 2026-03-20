@@ -1,7 +1,7 @@
-import { existsSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Database } from 'bun:sqlite';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
 import { getDbPath } from '../config/paths';
@@ -24,8 +24,8 @@ export function findMigrationsFolder(): string {
 
   // Try common locations
   const candidates = [
-    './drizzle',                    // Running from backend directory
-    './backend/drizzle',           // Running from conductor directory
+    './drizzle', // Running from backend directory
+    './backend/drizzle', // Running from conductor directory
     join(process.cwd(), 'drizzle'), // Absolute from backend
     join(process.cwd(), 'backend', 'drizzle'), // Absolute from conductor
     join(currentDir, '../../drizzle'), // Relative to this file
@@ -47,9 +47,9 @@ export function findMigrationsFolder(): string {
 function needsMigration(sqlite: Database): boolean {
   try {
     // Check if plugins table exists
-    const result = sqlite.query(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name='plugins'"
-    ).get();
+    const result = sqlite
+      .query("SELECT name FROM sqlite_master WHERE type='table' AND name='plugins'")
+      .get();
     return !result;
   } catch {
     // If query fails, assume we need migration
@@ -95,9 +95,15 @@ export function createDbClient(config?: Partial<DatabaseConfig>) {
 }
 
 /**
+ * Conductor database client type
+ * Convenience type to avoid repeating ReturnType<typeof createDbClient>
+ */
+export type DbClient = ReturnType<typeof createDbClient>;
+
+/**
  * Global database instance (singleton)
  */
-let dbInstance: ReturnType<typeof createDbClient> | null = null;
+let dbInstance: DbClient | null = null;
 let dbPath: string | null = null;
 
 /**

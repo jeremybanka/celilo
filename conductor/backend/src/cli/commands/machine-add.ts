@@ -6,15 +6,14 @@
 import { existsSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { CommandResult } from '../types';
-import { conductorIntro, conductorOutro, promptText } from '../prompts';
-import { validateIpAddress, validateRequired } from '../validators';
-import { addMachine } from '../../services/machine-pool';
-import { detectMachineInfo, testSshConnection } from '../../services/machine-detector';
-import { detectZoneFromIp } from '../../services/zone-detector';
 import { getDb } from '../../db/client';
+import { detectMachineInfo, testSshConnection } from '../../services/machine-detector';
+import { addMachine } from '../../services/machine-pool';
 import { loadExistingConfiguration } from '../../services/system-init';
-import * as p from '@clack/prompts';
+import { detectZoneFromIp } from '../../services/zone-detector';
+import { conductorIntro, conductorOutro, promptText } from '../prompts';
+import type { CommandResult } from '../types';
+import { validateIpAddress, validateRequired } from '../validators';
 
 /**
  * Auto-detect SSH private key from system configuration
@@ -83,8 +82,8 @@ function findSshPrivateKey(): string | null {
  * @param flags - Command flags (--ip, --ssh-user, --ssh-key-file for non-interactive)
  */
 export async function handleMachineAdd(
-  args: string[],
-  flags: Record<string, boolean | string> = {}
+  _args: string[],
+  flags: Record<string, boolean | string> = {},
 ): Promise<CommandResult> {
   try {
     conductorIntro('Add Machine to Pool');
@@ -119,7 +118,7 @@ export async function handleMachineAdd(
             'Cannot find SSH private key.\n\n' +
             'The ssh.public_key system config is set, but no matching private key was found in ~/.ssh/\n\n' +
             'Make sure your SSH key pair exists and matches the configured public key:\n' +
-            `  conductor system config get ssh.public_key`,
+            '  conductor system config get ssh.public_key',
         };
       }
 
@@ -194,14 +193,7 @@ export async function handleMachineAdd(
     });
 
     conductorOutro(
-      `Machine '${detectedInfo.hostname}' added successfully!\n\n` +
-      `Details:\n` +
-      `  Zone: ${zone}\n` +
-      `  IP: ${ipAddress}\n` +
-      `  Hardware: ${detectedInfo.hardware.cpu_cores} cores, ${detectedInfo.hardware.memory_mb} MB RAM, ${detectedInfo.hardware.disk_gb} GB disk\n\n` +
-      `Next steps:\n` +
-      `  - List machines: conductor machine list\n` +
-      `  - Check status: conductor machine status ${detectedInfo.hostname}`
+      `Machine '${detectedInfo.hostname}' added successfully!\n\nDetails:\n  Zone: ${zone}\n  IP: ${ipAddress}\n  Hardware: ${detectedInfo.hardware.cpu_cores} cores, ${detectedInfo.hardware.memory_mb} MB RAM, ${detectedInfo.hardware.disk_gb} GB disk\n\nNext steps:\n  - List machines: conductor machine list\n  - Check status: conductor machine status ${detectedInfo.hostname}`,
     );
 
     return {

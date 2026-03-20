@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { buildCapabilityData, promptForSecretValue } from './registration';
 import type { PluginManifest } from '../manifest/schema';
+import { buildCapabilityData, promptForSecretValue } from './registration';
 
 describe('Capability Registration', () => {
   describe('buildCapabilityData', () => {

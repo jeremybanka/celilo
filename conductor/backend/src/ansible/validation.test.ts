@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  isAnsibleInventoryAvailable,
   isAnsibleLintAvailable,
   isAnsiblePlaybookAvailable,
-  isAnsibleInventoryAvailable,
-  validateWithAnsibleLint,
-  validatePlaybookSyntax,
   validateInventory,
+  validatePlaybookSyntax,
+  validateWithAnsibleLint,
 } from './validation';
 
 describe('Ansible Tool Availability', () => {

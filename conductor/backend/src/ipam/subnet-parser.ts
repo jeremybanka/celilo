@@ -37,7 +37,7 @@ export function parseSubnet(subnet: string): SubnetInfo {
   }
 
   // Calculate total hosts (2^(32-maskBits) - 2 for network and broadcast)
-  const totalHosts = Math.pow(2, 32 - maskBits) - 2;
+  const totalHosts = 2 ** (32 - maskBits) - 2;
 
   // For simplicity, we only support /24 and larger subnets
   if (maskBits > 24) {
@@ -129,6 +129,8 @@ export function isIPInRange(ip: string, rangeStart: string, rangeEnd: string | n
  * Example: "10.0.10.50" → 167773234
  */
 function ipToNumber(ip: string): number {
-  const octets = stripCIDR(ip).split('.').map((o) => Number.parseInt(o, 10));
+  const octets = stripCIDR(ip)
+    .split('.')
+    .map((o) => Number.parseInt(o, 10));
   return (octets[0] << 24) + (octets[1] << 16) + (octets[2] << 8) + octets[3];
 }

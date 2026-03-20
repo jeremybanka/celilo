@@ -1,13 +1,13 @@
 import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { createDbClient } from '../db/client';
+import { createDbClient, type DbClient } from '../db/client';
 import { capabilities, pluginConfigs, plugins, secrets, systemConfig } from '../db/schema';
 import type { NewPlugin } from '../db/schema';
 import { CrossPluginDataManager } from './cross-plugin-data-manager';
 
 describe('CrossPluginDataManager', () => {
-  let db: ReturnType<typeof createDbClient>;
+  let db: DbClient;
   let manager: CrossPluginDataManager;
   let testDbPath: string;
 
@@ -385,9 +385,9 @@ describe('CrossPluginDataManager', () => {
       const uninitializedManager = new CrossPluginDataManager(db);
 
       // Should throw when trying to use secrets without initialization
-      await expect(
-        uninitializedManager.storeSecret('test-plugin', 'key', 'value'),
-      ).rejects.toThrow('not initialized');
+      await expect(uninitializedManager.storeSecret('test-plugin', 'key', 'value')).rejects.toThrow(
+        'not initialized',
+      );
     });
 
     test('should work after initialization', async () => {

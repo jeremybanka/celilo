@@ -9,9 +9,9 @@ import { FuelGauge } from '../cli/fuel-gauge';
 import { log } from '../cli/prompts';
 
 export interface SSHResult {
-	success: boolean;
-	error?: string;
-	attempts?: number;
+  success: boolean;
+  error?: string;
+  attempts?: number;
 }
 
 /**
@@ -24,42 +24,42 @@ export interface SSHResult {
  * @returns SSH readiness result
  */
 export async function waitForSSH(
-	host: string,
-	user: string = 'root',
-	timeoutSeconds: number = 120,
+  host: string,
+  user = 'root',
+  timeoutSeconds = 120,
 ): Promise<SSHResult> {
-	const startTime = Date.now();
-	const timeoutMs = timeoutSeconds * 1000;
-	let attempt = 0;
+  const startTime = Date.now();
+  const timeoutMs = timeoutSeconds * 1000;
+  let attempt = 0;
 
-	const gauge = new FuelGauge(`Waiting for SSH access to ${user}@${host}`);
-	gauge.start();
+  const gauge = new FuelGauge(`Waiting for SSH access to ${user}@${host}`);
+  gauge.start();
 
-	while (Date.now() - startTime < timeoutMs) {
-		attempt++;
+  while (Date.now() - startTime < timeoutMs) {
+    attempt++;
 
-		gauge.addOutput(`Attempt ${attempt} - connecting to ${user}@${host}...`);
+    gauge.addOutput(`Attempt ${attempt} - connecting to ${user}@${host}...`);
 
-		const connected = await trySSHConnection(host, user);
+    const connected = await trySSHConnection(host, user);
 
-		if (connected) {
-			gauge.stop(true);
-			log.success(`SSH ready after ${attempt} attempt${attempt === 1 ? '' : 's'}`);
-			return { success: true, attempts: attempt };
-		}
+    if (connected) {
+      gauge.stop(true);
+      log.success(`SSH ready after ${attempt} attempt${attempt === 1 ? '' : 's'}`);
+      return { success: true, attempts: attempt };
+    }
 
-		// Calculate backoff delay: 1s, 1.5s, 2.25s, ..., max 10s
-		const backoffDelay = Math.min(1000 * Math.pow(1.5, attempt - 1), 10000);
-		await sleep(backoffDelay);
-	}
+    // Calculate backoff delay: 1s, 1.5s, 2.25s, ..., max 10s
+    const backoffDelay = Math.min(1000 * 1.5 ** (attempt - 1), 10000);
+    await sleep(backoffDelay);
+  }
 
-	gauge.stop(false);
+  gauge.stop(false);
 
-	return {
-		success: false,
-		error: `SSH connection timeout after ${timeoutSeconds} seconds (${attempt} attempts)\n\nTarget: ${user}@${host}\n\nPossible causes:\n  - Container failed to start\n  - SSH service not configured\n  - Firewall blocking connection\n  - Wrong IP address`,
-		attempts: attempt,
-	};
+  return {
+    success: false,
+    error: `SSH connection timeout after ${timeoutSeconds} seconds (${attempt} attempts)\n\nTarget: ${user}@${host}\n\nPossible causes:\n  - Container failed to start\n  - SSH service not configured\n  - Firewall blocking connection\n  - Wrong IP address`,
+    attempts: attempt,
+  };
 }
 
 /**
@@ -71,53 +71,53 @@ export async function waitForSSH(
  * @returns True if connection successful
  */
 async function trySSHConnection(host: string, user: string): Promise<boolean> {
-	return new Promise((resolve) => {
-		// Try SSH connection with short timeout
-		const child = spawn(
-			'ssh',
-			[
-				'-o',
-				'ConnectTimeout=5',
-				'-o',
-				'StrictHostKeyChecking=no',
-				'-o',
-				'UserKnownHostsFile=/dev/null',
-				'-o',
-				'LogLevel=ERROR',
-				`${user}@${host}`,
-				'echo',
-				'ready',
-			],
-			{
-				stdio: ['ignore', 'pipe', 'pipe'],
-			},
-		);
+  return new Promise((resolve) => {
+    // Try SSH connection with short timeout
+    const child = spawn(
+      'ssh',
+      [
+        '-o',
+        'ConnectTimeout=5',
+        '-o',
+        'StrictHostKeyChecking=no',
+        '-o',
+        'UserKnownHostsFile=/dev/null',
+        '-o',
+        'LogLevel=ERROR',
+        `${user}@${host}`,
+        'echo',
+        'ready',
+      ],
+      {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
 
-		let output = '';
+    let output = '';
 
-		child.stdout.on('data', (data) => {
-			output += data.toString();
-		});
+    child.stdout.on('data', (data) => {
+      output += data.toString();
+    });
 
-		child.on('close', (exitCode) => {
-			// Success if command executed and returned "ready"
-			if (exitCode === 0 && output.trim() === 'ready') {
-				resolve(true);
-			} else {
-				resolve(false);
-			}
-		});
+    child.on('close', (exitCode) => {
+      // Success if command executed and returned "ready"
+      if (exitCode === 0 && output.trim() === 'ready') {
+        resolve(true);
+      } else {
+        resolve(false);
+      }
+    });
 
-		child.on('error', () => {
-			resolve(false);
-		});
+    child.on('error', () => {
+      resolve(false);
+    });
 
-		// Timeout after 6 seconds
-		setTimeout(() => {
-			child.kill();
-			resolve(false);
-		}, 6000);
-	});
+    // Timeout after 6 seconds
+    setTimeout(() => {
+      child.kill();
+      resolve(false);
+    }, 6000);
+  });
 }
 
 /**
@@ -127,5 +127,5 @@ async function trySSHConnection(host: string, user: string): Promise<boolean> {
  * @param ms - Milliseconds to sleep
  */
 function sleep(ms: number): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve, ms));
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }

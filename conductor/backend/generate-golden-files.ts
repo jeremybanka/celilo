@@ -7,11 +7,11 @@
  * Usage: bun run generate-golden-files.ts
  */
 
+import { Database } from 'bun:sqlite';
 import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as yaml from 'yaml';
-import { Database } from 'bun:sqlite';
 
 const TEST_DB = './test-fixtures/golden-generation.db';
 const GOLDEN_DIR = './test-fixtures/golden';
@@ -124,9 +124,7 @@ async function setupSystemConfig(system: TestValues['system']): Promise<void> {
   setConfigRecursive(system);
 }
 
-async function setupSystemSecrets(
-  systemSecrets: TestValues['system_secrets'],
-): Promise<void> {
+async function setupSystemSecrets(systemSecrets: TestValues['system_secrets']): Promise<void> {
   if (!systemSecrets) return;
 
   console.log('🔐 Setting up system secrets...');
@@ -188,9 +186,7 @@ async function configurePlugin(pluginId: string, config: PluginConfig): Promise<
     // Handle nested inventory configuration
     if (key.startsWith('inventory.')) {
       if (key === 'inventory.groups' && typeof value === 'string') {
-        execSync(
-          `bun run src/cli/index.ts plugin config set ${pluginId} ${key} '${value}'`,
-        );
+        execSync(`bun run src/cli/index.ts plugin config set ${pluginId} ${key} '${value}'`);
       } else {
         setConfig(key, value);
       }
@@ -240,7 +236,9 @@ async function populateCapabilitySecretsFromPluginSecrets(pluginId: string): Pro
 
       // Get plugin secret value and copy to capability secret
       const pluginSecret = db
-        .prepare('SELECT encrypted_value, iv, auth_tag FROM secrets WHERE plugin_id = ? AND name = ?')
+        .prepare(
+          'SELECT encrypted_value, iv, auth_tag FROM secrets WHERE plugin_id = ? AND name = ?',
+        )
         .get(pluginId, 'knot_ddns_tsig_secret') as
         | { encrypted_value: Buffer; iv: Buffer; auth_tag: Buffer }
         | undefined;
@@ -255,7 +253,13 @@ async function populateCapabilitySecretsFromPluginSecrets(pluginId: string): Pro
         `UPDATE capability_secrets
          SET encrypted_value = ?, iv = ?, auth_tag = ?, updated_at = unixepoch()
          WHERE capability_id = ? AND name = ?`,
-      ).run(pluginSecret.encrypted_value, pluginSecret.iv, pluginSecret.auth_tag, capability.id, 'tsig');
+      ).run(
+        pluginSecret.encrypted_value,
+        pluginSecret.iv,
+        pluginSecret.auth_tag,
+        capability.id,
+        'tsig',
+      );
 
       console.log('  🔐 Auto-populated capability secret from plugin secret');
       db.close();
@@ -334,7 +338,11 @@ async function copyDirectoryRecursive(src: string, dest: string): Promise<void> 
     // - secrets.yml: encrypted content with random IVs
     // - .terraform/: terraform init artifacts (platform-specific binaries)
     // - .terraform.lock.hcl: terraform lock file (platform-specific hashes)
-    if (entry.name === 'secrets.yml' || entry.name === '.terraform' || entry.name === '.terraform.lock.hcl') {
+    if (
+      entry.name === 'secrets.yml' ||
+      entry.name === '.terraform' ||
+      entry.name === '.terraform.lock.hcl'
+    ) {
       continue;
     }
 

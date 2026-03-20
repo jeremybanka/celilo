@@ -5,7 +5,7 @@ import type { ResolutionContext, VariableReference } from './types';
 // Mock database for tests (capability secrets not tested here - see integration tests)
 const mockDb = {
   $client: {
-    prepare: (query: string) => ({
+    prepare: (_query: string) => ({
       get: () => {
         // Return null for capability/plugin lookups (non-secret in unit tests)
         // This makes isCapabilityFieldSecret() return false
@@ -31,10 +31,10 @@ const createContext = (overrides?: Partial<ResolutionContext>): ResolutionContex
     container_ip: '192.168.0.50',
     hostname: 'homebridge',
     cores: '2',
-    'resources.vm.cpu': '2',
-    'resources.vm.memory': '2048',
-    'resources.vm.disk': '20',
-    'resources.vm.zone': 'app',
+    'resources.machine.cpu': '2',
+    'resources.machine.memory': '2048',
+    'resources.machine.disk': '20',
+    'resources.machine.zone': 'app',
     // Auto-derived inventory variables
     'inventory.ansible_host': '192.168.0.50',
     'inventory.ansible_user': 'root',
@@ -295,11 +295,11 @@ api_key: $secret:api_key
   test('should resolve VM resource variables from manifest', async () => {
     const template = `
 resource "proxmox_lxc" "grafana" {
-  cores  = $self:resources.vm.cpu
-  memory = $self:resources.vm.memory
+  cores  = $self:resources.machine.cpu
+  memory = $self:resources.machine.memory
   rootfs {
-    size    = "$self:resources.vm.disk"
-    storage = "$self:resources.vm.zone"
+    size    = "$self:resources.machine.disk"
+    storage = "$self:resources.machine.zone"
   }
 }
 `;
@@ -415,7 +415,7 @@ $self:hostname
   });
 
   test('should use stripped IP in ansible_host', async () => {
-    const template = `ansible_host: $self:inventory.ansible_host`;
+    const template = 'ansible_host: $self:inventory.ansible_host';
     const context = createContext({
       selfConfig: {
         container_ip: '10.0.10.10/24',

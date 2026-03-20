@@ -41,21 +41,21 @@
  * ```
  */
 export function shellEscape(path: string): string {
-	if (!path) {
-		throw new Error('Cannot escape empty or null path');
-	}
+  if (!path) {
+    throw new Error('Cannot escape empty or null path');
+  }
 
-	// Single-quote escaping strategy:
-	// 1. Wrap entire string in single quotes
-	// 2. Any single quotes inside are escaped as: '\''
-	//    - Close the quoted string with '
-	//    - Add an escaped single quote \'
-	//    - Open a new quoted string with '
-	//
-	// Example: Bob's -> 'Bob'\''s'
-	const escaped = path.replace(/'/g, "'\\''");
+  // Single-quote escaping strategy:
+  // 1. Wrap entire string in single quotes
+  // 2. Any single quotes inside are escaped as: '\''
+  //    - Close the quoted string with '
+  //    - Add an escaped single quote \'
+  //    - Open a new quoted string with '
+  //
+  // Example: Bob's -> 'Bob'\''s'
+  const escaped = path.replace(/'/g, "'\\''");
 
-	return `'${escaped}'`;
+  return `'${escaped}'`;
 }
 
 /**
@@ -75,7 +75,7 @@ export function shellEscape(path: string): string {
  * ```
  */
 export function shellEscapeArray(paths: string[]): string[] {
-	return paths.map((p) => shellEscape(p));
+  return paths.map((p) => shellEscape(p));
 }
 
 /**
@@ -96,14 +96,14 @@ export function shellEscapeArray(paths: string[]): string[] {
  * ```
  */
 export function needsEscaping(path: string): boolean {
-	// Characters that require escaping in shell:
-	// - Spaces
-	// - Quotes (single and double)
-	// - Shell special characters: $ ` ! & | ; < > ( ) [ ] { } * ? ~ #
-	// - Backslash
-	const specialChars = /[ '"$`!&|;<>()[\]{}*?~#\\]/;
+  // Characters that require escaping in shell:
+  // - Spaces
+  // - Quotes (single and double)
+  // - Shell special characters: $ ` ! & | ; < > ( ) [ ] { } * ? ~ #
+  // - Backslash
+  const specialChars = /[ '"$`!&|;<>()[\]{}*?~#\\]/;
 
-	return specialChars.test(path);
+  return specialChars.test(path);
 }
 
 /**
@@ -123,19 +123,19 @@ export function needsEscaping(path: string): boolean {
  * ```
  */
 export function validatePath(path: string): void {
-	if (!path || path.trim().length === 0) {
-		throw new Error('Path cannot be empty or whitespace-only');
-	}
+  if (!path || path.trim().length === 0) {
+    throw new Error('Path cannot be empty or whitespace-only');
+  }
 
-	// Check for null bytes (security risk)
-	if (path.includes('\0')) {
-		throw new Error('Path cannot contain null bytes');
-	}
+  // Check for null bytes (security risk)
+  if (path.includes('\0')) {
+    throw new Error('Path cannot contain null bytes');
+  }
 
-	// Check for extremely long paths (likely an error)
-	if (path.length > 4096) {
-		throw new Error('Path exceeds maximum length (4096 characters)');
-	}
+  // Check for extremely long paths (likely an error)
+  if (path.length > 4096) {
+    throw new Error('Path exceeds maximum length (4096 characters)');
+  }
 }
 
 /**
@@ -154,6 +154,6 @@ export function validatePath(path: string): void {
  * ```
  */
 export function safeShellEscape(path: string): string {
-	validatePath(path);
-	return shellEscape(path);
+  validatePath(path);
+  return shellEscape(path);
 }

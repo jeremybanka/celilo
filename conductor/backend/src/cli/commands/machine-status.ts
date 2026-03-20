@@ -3,11 +3,11 @@
  * Show detailed machine status with live connectivity and resource usage
  */
 
-import type { CommandResult } from '../types';
-import { conductorIntro } from '../prompts';
-import { getMachineByHostname, getMachineSshKey, getPluginResourcesOnMachine } from '../../services/machine-pool';
-import { testSshConnection, detectMachineInfo } from '../../services/machine-detector';
+import { detectMachineInfo, testSshConnection } from '../../services/machine-detector';
+import { getMachineByHostname, getPluginResourcesOnMachine } from '../../services/machine-pool';
 import { ManagedSshKey } from '../../services/ssh-key-manager';
+import { conductorIntro } from '../prompts';
+import type { CommandResult } from '../types';
 
 /**
  * Handle machine status command
@@ -17,7 +17,7 @@ import { ManagedSshKey } from '../../services/ssh-key-manager';
  */
 export async function handleMachineStatus(
   args: string[],
-  flags: Record<string, boolean | string> = {}
+  _flags: Record<string, boolean | string> = {},
 ): Promise<CommandResult> {
   try {
     conductorIntro('Machine Status');

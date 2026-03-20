@@ -3,9 +3,10 @@
  * List all machines in the machine pool
  */
 
-import type { CommandResult } from '../types';
+import type { NetworkZone } from '../../db/schema';
+import { type MachineFilters, listMachines } from '../../services/machine-pool';
 import { conductorIntro } from '../prompts';
-import { listMachines } from '../../services/machine-pool';
+import type { CommandResult } from '../types';
 
 /**
  * Handle machine list command
@@ -14,16 +15,16 @@ import { listMachines } from '../../services/machine-pool';
  * @param flags - Command flags (--zone filter)
  */
 export async function handleMachineList(
-  args: string[],
-  flags: Record<string, boolean | string> = {}
+  _args: string[],
+  flags: Record<string, boolean | string> = {},
 ): Promise<CommandResult> {
   try {
     conductorIntro('Machine Pool');
 
     // Apply zone filter if provided
-    const filters: { zone?: string } = {};
+    const filters: MachineFilters = {};
     if (flags.zone && typeof flags.zone === 'string') {
-      filters.zone = flags.zone;
+      filters.zone = flags.zone as NetworkZone;
     }
 
     const machines = await listMachines(filters);
@@ -38,14 +39,15 @@ export async function handleMachineList(
     console.log('');
     for (const machine of machines) {
       const assignedCount = machine.assignedPluginIds.length;
-      const assignedText = assignedCount === 0
-        ? 'None (available)'
-        : machine.assignedPluginIds.join(', ');
+      const assignedText =
+        assignedCount === 0 ? 'None (available)' : machine.assignedPluginIds.join(', ');
 
       console.log(`${machine.hostname} (${machine.zone})`);
       console.log(`  IP:       ${machine.ipAddress}`);
       console.log(`  SSH:      ${machine.sshUser}@${machine.ipAddress}`);
-      console.log(`  Hardware: ${machine.hardware.cpu_cores} cores, ${machine.hardware.memory_mb} MB RAM, ${machine.hardware.disk_gb} GB disk`);
+      console.log(
+        `  Hardware: ${machine.hardware.cpu_cores} cores, ${machine.hardware.memory_mb} MB RAM, ${machine.hardware.disk_gb} GB disk`,
+      );
       console.log(`  Assigned: ${assignedText}`);
       console.log('');
     }

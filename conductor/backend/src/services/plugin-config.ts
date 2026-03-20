@@ -4,16 +4,12 @@
  * Supports both primitive types (string, number, boolean) and complex types (arrays, objects)
  */
 
-import { and, eq } from 'drizzle-orm';
 import { readFile } from 'node:fs/promises';
-import { createDbClient, getDb } from '../db/client';
-import type { PluginConfig } from '../db/schema';
+import { and, eq } from 'drizzle-orm';
+import { type createDbClient, getDb } from '../db/client';
 import { pluginConfigs, plugins } from '../db/schema';
+import { formatManifestValidationErrors, validateAgainstManifest } from './manifest-validation';
 import { formatValidationErrors, validateConfigValue } from './schema-validation';
-import {
-  validateAgainstManifest,
-  formatManifestValidationErrors,
-} from './manifest-validation';
 
 export interface ConfigValue {
   key: string;
@@ -81,9 +77,8 @@ export async function parseConfigValue(
 export function getPluginConfigValue(
   pluginId: string,
   key: string,
-  db: ReturnType<typeof createDbClient> = getDb(),
+  db: DbClient = getDb(),
 ): ConfigValue | null {
-
   const config = db
     .select()
     .from(pluginConfigs)
@@ -131,14 +126,9 @@ export function getPluginConfigValue(
  */
 export function getAllPluginConfigValues(
   pluginId: string,
-  db: ReturnType<typeof createDbClient> = getDb(),
+  db: DbClient = getDb(),
 ): ConfigValue[] {
-
-  const configs = db
-    .select()
-    .from(pluginConfigs)
-    .where(eq(pluginConfigs.pluginId, pluginId))
-    .all();
+  const configs = db.select().from(pluginConfigs).where(eq(pluginConfigs.pluginId, pluginId)).all();
 
   return configs.map((config) => {
     // Check if complex type
@@ -181,7 +171,7 @@ export async function setPluginConfigValue(
   pluginId: string,
   key: string,
   valueStr: string,
-  db: ReturnType<typeof createDbClient> = getDb(),
+  db: DbClient = getDb(),
 ): Promise<void> {
   // Parse the value
   const parsedValue = await parseConfigValue(valueStr);
@@ -194,7 +184,15 @@ export async function setPluginConfigValue(
 
   const manifest = plugin.manifestData as Record<string, unknown>;
   const variables = manifest.variables as
-    | { declares?: Array<{ name: string; type?: string; minimum?: number; maximum?: number; pattern?: string }> }
+    | {
+        declares?: Array<{
+          name: string;
+          type?: string;
+          minimum?: number;
+          maximum?: number;
+          pattern?: string;
+        }>;
+      }
     | undefined;
   const declaredVars = variables?.declares || [];
   const variable = declaredVars.find((v) => v.name === key);

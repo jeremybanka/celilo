@@ -8,21 +8,21 @@ import { spawn } from 'node:child_process';
 import { FuelGauge } from '../cli/fuel-gauge';
 
 export interface BuildStreamOptions {
-	command: string;
-	args: string[];
-	cwd: string;
-	env?: Record<string, string>;
-	stdin?: string;
-	onOutput?: (line: string) => void;
-	title?: string; // Custom title for progress indicator (defaults to "Building plugin")
+  command: string;
+  args: string[];
+  cwd: string;
+  env?: Record<string, string>;
+  stdin?: string;
+  onOutput?: (line: string) => void;
+  title?: string; // Custom title for progress indicator (defaults to "Building plugin")
 }
 
 export interface BuildStreamResult {
-	success: boolean;
-	exitCode: number;
-	output: string;
-	error?: string;
-	backgrounded?: boolean; // True if user pressed ESC to background
+  success: boolean;
+  exitCode: number;
+  output: string;
+  error?: string;
+  backgrounded?: boolean; // True if user pressed ESC to background
 }
 
 /**
@@ -38,145 +38,145 @@ export interface BuildStreamResult {
  * @returns Build result with success status and output
  */
 export async function executeBuildWithProgress(
-	options: BuildStreamOptions,
+  options: BuildStreamOptions,
 ): Promise<BuildStreamResult> {
-	const { command, args, cwd, env, stdin, onOutput, title = 'Building plugin' } = options;
+  const { command, args, cwd, env, stdin, onOutput, title = 'Building plugin' } = options;
 
-	return new Promise((resolve) => {
-		const outputLines: string[] = [];
-		const errorLines: string[] = [];
-		let backgrounded = false;
+  return new Promise((resolve) => {
+    const outputLines: string[] = [];
+    const errorLines: string[] = [];
+    let backgrounded = false;
 
-		// Detect test environment or non-TTY to skip animation
-		// In tests, process.stdout.isTTY is undefined
-		const isTest = !process.stdout.isTTY;
+    // Detect test environment or non-TTY to skip animation
+    // In tests, process.stdout.isTTY is undefined
+    const isTest = !process.stdout.isTTY;
 
-		// Start fuel-gauge progress indicator
-		const gauge = new FuelGauge(title, {
-			skipAnimation: isTest, // Skip animation in tests/non-TTY to avoid SIGINT conflicts
-			onBackground: () => {
-				// User pressed ESC - return control immediately
-				backgrounded = true;
-				// Clean up signal handler when backgrounding
-				process.off('SIGINT', sigintHandler);
-				resolve({
-					success: true,
-					exitCode: 0,
-					output: '',
-					backgrounded: true,
-				});
-			},
-		});
-		gauge.start();
+    // Start fuel-gauge progress indicator
+    const gauge = new FuelGauge(title, {
+      skipAnimation: isTest, // Skip animation in tests/non-TTY to avoid SIGINT conflicts
+      onBackground: () => {
+        // User pressed ESC - return control immediately
+        backgrounded = true;
+        // Clean up signal handler when backgrounding
+        process.off('SIGINT', sigintHandler);
+        resolve({
+          success: true,
+          exitCode: 0,
+          output: '',
+          backgrounded: true,
+        });
+      },
+    });
+    gauge.start();
 
-		// Spawn child process
-		// Use shell: true to support script wrappers (e.g., tfenv's terraform script)
-		const child = spawn(command, args, {
-			cwd,
-			env: { ...process.env, ...env },
-			stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
-			shell: true,
-		});
+    // Spawn child process
+    // Use shell: true to support script wrappers (e.g., tfenv's terraform script)
+    const child = spawn(command, args, {
+      cwd,
+      env: { ...process.env, ...env },
+      stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+      shell: true,
+    });
 
-		// Forward SIGINT (Ctrl+C) to child process
-		const sigintHandler = () => {
-			if (child && !child.killed) {
-				child.kill('SIGINT');
-			}
-		};
-		process.on('SIGINT', sigintHandler);
+    // Forward SIGINT (Ctrl+C) to child process
+    const sigintHandler = () => {
+      if (child && !child.killed) {
+        child.kill('SIGINT');
+      }
+    };
+    process.on('SIGINT', sigintHandler);
 
-		// Pass stdin data if provided
-		if (stdin && child.stdin) {
-			child.stdin.write(stdin);
-			child.stdin.end();
-		}
+    // Pass stdin data if provided
+    if (stdin && child.stdin) {
+      child.stdin.write(stdin);
+      child.stdin.end();
+    }
 
-		// Capture stdout - feed to fuel-gauge for display
-		if (child.stdout) {
-			child.stdout.on('data', (data) => {
-			if (backgrounded) return; // Don't process output after backgrounding
+    // Capture stdout - feed to fuel-gauge for display
+    if (child.stdout) {
+      child.stdout.on('data', (data) => {
+        if (backgrounded) return; // Don't process output after backgrounding
 
-			const text = data.toString();
-			outputLines.push(text);
+        const text = data.toString();
+        outputLines.push(text);
 
-			// Feed lines to fuel-gauge for scrolling display
-			const lines = text.split('\n').filter((l: string) => l.trim());
-			for (const line of lines) {
-				gauge.addOutput(line);
-			}
+        // Feed lines to fuel-gauge for scrolling display
+        const lines = text.split('\n').filter((l: string) => l.trim());
+        for (const line of lines) {
+          gauge.addOutput(line);
+        }
 
-			if (onOutput) {
-				onOutput(text);
-			}
-		});
-	}
+        if (onOutput) {
+          onOutput(text);
+        }
+      });
+    }
 
-		// Capture stderr - also feed to fuel-gauge
-		if (child.stderr) {
-			child.stderr.on('data', (data) => {
-			if (backgrounded) return; // Don't process output after backgrounding
+    // Capture stderr - also feed to fuel-gauge
+    if (child.stderr) {
+      child.stderr.on('data', (data) => {
+        if (backgrounded) return; // Don't process output after backgrounding
 
-			const text = data.toString();
-			errorLines.push(text);
+        const text = data.toString();
+        errorLines.push(text);
 
-			// Show stderr in fuel-gauge too
-			const lines = text.split('\n').filter((l: string) => l.trim());
-			for (const line of lines) {
-				gauge.addOutput(line);
-			}
+        // Show stderr in fuel-gauge too
+        const lines = text.split('\n').filter((l: string) => l.trim());
+        for (const line of lines) {
+          gauge.addOutput(line);
+        }
 
-			if (onOutput) {
-				onOutput(text);
-			}
-		});
-	}
+        if (onOutput) {
+          onOutput(text);
+        }
+      });
+    }
 
-		// Handle completion
-		child.on('close', (exitCode: number | null) => {
-			if (backgrounded) return; // Already resolved when backgrounded
+    // Handle completion
+    child.on('close', (exitCode: number | null) => {
+      if (backgrounded) return; // Already resolved when backgrounded
 
-			// Clean up signal handler
-			process.off('SIGINT', sigintHandler);
+      // Clean up signal handler
+      process.off('SIGINT', sigintHandler);
 
-			const output = outputLines.join('');
-			const errorOutput = errorLines.join('');
+      const output = outputLines.join('');
+      const errorOutput = errorLines.join('');
 
-			if (exitCode === 0) {
-				// Success: clean terminal, no output left behind
-				gauge.stop(true);
-				resolve({
-					success: true,
-					exitCode: exitCode || 0,
-					output: output + errorOutput,
-				});
-			} else {
-				// Error: show full output for debugging
-				gauge.stop(false);
-				resolve({
-					success: false,
-					exitCode: exitCode || 1,
-					output: output + errorOutput,
-					error: `Build exited with code ${exitCode}`,
-				});
-			}
-		});
+      if (exitCode === 0) {
+        // Success: clean terminal, no output left behind
+        gauge.stop(true);
+        resolve({
+          success: true,
+          exitCode: exitCode || 0,
+          output: output + errorOutput,
+        });
+      } else {
+        // Error: show full output for debugging
+        gauge.stop(false);
+        resolve({
+          success: false,
+          exitCode: exitCode || 1,
+          output: output + errorOutput,
+          error: `Build exited with code ${exitCode}`,
+        });
+      }
+    });
 
-		// Handle spawn errors
-		child.on('error', (error) => {
-			if (backgrounded) return; // Already resolved when backgrounded
+    // Handle spawn errors
+    child.on('error', (error) => {
+      if (backgrounded) return; // Already resolved when backgrounded
 
-			// Clean up signal handler
-			process.off('SIGINT', sigintHandler);
+      // Clean up signal handler
+      process.off('SIGINT', sigintHandler);
 
-			// Error: show output for debugging
-			gauge.stop(false);
-			resolve({
-				success: false,
-				exitCode: 1,
-				output: outputLines.join(''),
-				error: error.message,
-			});
-		});
-	});
+      // Error: show output for debugging
+      gauge.stop(false);
+      resolve({
+        success: false,
+        exitCode: 1,
+        output: outputLines.join(''),
+        error: error.message,
+      });
+    });
+  });
 }

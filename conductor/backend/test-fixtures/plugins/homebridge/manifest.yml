@@ -119,7 +119,7 @@ secrets:
   declares: []  # All platform credentials configured via Homebridge UI
 
 resources:
-  vm:
+  machine:
     cpu: 1
     memory: 1024
     disk: 20

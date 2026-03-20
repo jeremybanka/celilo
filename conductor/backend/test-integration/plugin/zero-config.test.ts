@@ -12,14 +12,20 @@
  * See package.json "test:integration:plugin:zero-config" script.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
-import { plugins, pluginConfigs, ipAllocations, systemConfig, capabilities } from '../../src/db/schema';
-import { buildResolutionContext } from '../../src/variables/context';
-import { validateWellKnownCapabilities } from '../../src/plugin/import';
-import type { PluginManifest } from '../../src/manifest/schema';
 import { eq } from 'drizzle-orm';
-import { setupTestDatabase, cleanupTestDatabase } from '../../src/test-utils/database';
+import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import {
+  capabilities,
+  ipAllocations,
+  pluginConfigs,
+  plugins,
+  systemConfig,
+} from '../../src/db/schema';
+import type { PluginManifest } from '../../src/manifest/schema';
+import { validateWellKnownCapabilities } from '../../src/plugin/import';
+import { cleanupTestDatabase, setupTestDatabase } from '../../src/test-utils/database';
+import { buildResolutionContext } from '../../src/variables/context';
 
 describe('Zero-Configuration Plugins', () => {
   let db: BunSQLiteDatabase;
@@ -80,7 +86,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'dmz',
           },
         },
@@ -144,7 +150,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'secure',
           },
         },
@@ -188,7 +194,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'dmz',
           },
         },
@@ -253,7 +259,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'dmz',
           },
         },
@@ -262,7 +268,9 @@ describe('Zero-Configuration Plugins', () => {
       // Should fail at import time with capability conflict
       const error = await validateWellKnownCapabilities(manifest, db);
       expect(error).toBeTruthy();
-      expect(error).toMatch(/well-known capability 'public_web' is already provided by plugin 'test-caddy'/i);
+      expect(error).toMatch(
+        /well-known capability 'public_web' is already provided by plugin 'test-caddy'/i,
+      );
     });
 
     test('should fail when plugin zone conflicts with capability requirement', async () => {
@@ -287,7 +295,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'dmz', // Wrong zone! auth requires secure
           },
         },
@@ -321,7 +329,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'app',
           },
         },
@@ -360,7 +368,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'dmz',
           },
         },
@@ -407,7 +415,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'dmz',
           },
         },
@@ -425,7 +433,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'dmz',
           },
         },
@@ -479,7 +487,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'dmz',
           },
         },
@@ -530,7 +538,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'dmz',
           },
         },
@@ -584,12 +592,10 @@ describe('Zero-Configuration Plugins', () => {
         version: '1.0.0',
         description: 'Test plugin',
         variables: {
-          declares: [
-            { name: 'vps_ip', type: 'string', required: true, source: 'user' },
-          ],
+          declares: [{ name: 'vps_ip', type: 'string', required: true, source: 'user' }],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'external',
           },
         },
@@ -645,7 +651,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             cpu: 2,
             memory: 2048,
             disk: 20,
@@ -687,7 +693,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             cpu: 2,
             memory: 2048,
             disk: 20,
@@ -773,7 +779,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'dmz',
           },
         },
@@ -811,7 +817,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'app',
           },
         },
@@ -847,7 +853,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'secure',
           },
         },
@@ -883,7 +889,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'dmz',
           },
         },
@@ -923,12 +929,10 @@ describe('Zero-Configuration Plugins', () => {
         version: '1.0.0',
         description: 'Test plugin',
         variables: {
-          declares: [
-            { name: 'vps_ip', type: 'string', required: true, source: 'user' },
-          ],
+          declares: [{ name: 'vps_ip', type: 'string', required: true, source: 'user' }],
         },
         resources: {
-          vm: {
+          machine: {
             zone: 'external',
           },
         },
@@ -985,7 +989,7 @@ describe('Zero-Configuration Plugins', () => {
           ],
         },
         resources: {
-          vm: {
+          machine: {
             cpu: 2,
             memory: 2048,
             disk: 20,

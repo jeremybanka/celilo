@@ -11,8 +11,8 @@ $TTL 300
 @   IN NS  ns1.{{ primary_domain }}.
 
 ; DNS Server Records
-ns1  IN A  {{ vps_ip }}
-dns-ext  IN A  {{ vps_ip }}
+ns1  IN A  {{ ip_primary }}
+dns-ext  IN A  {{ ip_primary }}
 
 ; User-defined zone records
 {% for record in zone_records %}

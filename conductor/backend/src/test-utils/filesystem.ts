@@ -25,7 +25,7 @@ import { join } from 'node:path';
  * ```
  */
 export async function createTempDirectory(): Promise<string> {
-	return await mkdtemp(join(tmpdir(), 'conductor-test-'));
+  return await mkdtemp(join(tmpdir(), 'conductor-test-'));
 }
 
 /**
@@ -44,13 +44,13 @@ export async function createTempDirectory(): Promise<string> {
  * ```
  */
 export async function removeTempDirectory(dir: string): Promise<void> {
-	try {
-		await rm(dir, { recursive: true, force: true });
-	} catch (error) {
-		// Retry once after 100ms (helps with file locking issues)
-		await new Promise((resolve) => setTimeout(resolve, 100));
-		await rm(dir, { recursive: true, force: true });
-	}
+  try {
+    await rm(dir, { recursive: true, force: true });
+  } catch (_error) {
+    // Retry once after 100ms (helps with file locking issues)
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -70,11 +70,8 @@ export async function removeTempDirectory(dir: string): Promise<void> {
  * await removeTempDirectory(tempDir);
  * ```
  */
-export async function copyFixture(
-	fixturePath: string,
-	destPath: string,
-): Promise<void> {
-	await cp(fixturePath, destPath, { recursive: true });
+export async function copyFixture(fixturePath: string, destPath: string): Promise<void> {
+  await cp(fixturePath, destPath, { recursive: true });
 }
 
 /**
@@ -92,14 +89,12 @@ export async function copyFixture(
  * await removeMultipleTempDirectories([dir1, dir2]);
  * ```
  */
-export async function createMultipleTempDirectories(
-	count: number,
-): Promise<string[]> {
-	const directories: string[] = [];
-	for (let i = 0; i < count; i++) {
-		directories.push(await createTempDirectory());
-	}
-	return directories;
+export async function createMultipleTempDirectories(count: number): Promise<string[]> {
+  const directories: string[] = [];
+  for (let i = 0; i < count; i++) {
+    directories.push(await createTempDirectory());
+  }
+  return directories;
 }
 
 /**
@@ -114,12 +109,10 @@ export async function createMultipleTempDirectories(
  * await removeMultipleTempDirectories(dirs);
  * ```
  */
-export async function removeMultipleTempDirectories(
-	directories: string[],
-): Promise<void> {
-	for (const dir of directories) {
-		await removeTempDirectory(dir);
-	}
+export async function removeMultipleTempDirectories(directories: string[]): Promise<void> {
+  for (const dir of directories) {
+    await removeTempDirectory(dir);
+  }
 }
 
 /**
@@ -138,12 +131,12 @@ export async function removeMultipleTempDirectories(
  * ```
  */
 export async function createTempDirectoryWithCleanup(): Promise<{
-	path: string;
-	cleanup: () => Promise<void>;
+  path: string;
+  cleanup: () => Promise<void>;
 }> {
-	const path = await createTempDirectory();
-	const cleanup = async () => {
-		await removeTempDirectory(path);
-	};
-	return { path, cleanup };
+  const path = await createTempDirectory();
+  const cleanup = async () => {
+    await removeTempDirectory(path);
+  };
+  return { path, cleanup };
 }

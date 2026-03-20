@@ -16,21 +16,21 @@ import type { CommandResult } from '../types';
  * Load system config schema from JSON file
  */
 function loadSchema(): SystemConfigSchema {
-	// Try common locations
-	const candidates = [
-		'./schemas/system_config.json', // From backend directory
-		'../schemas/system_config.json', // From conductor directory
-		join(process.cwd(), 'schemas', 'system_config.json'),
-		join(process.cwd(), '..', 'schemas', 'system_config.json'),
-	];
+  // Try common locations
+  const candidates = [
+    './schemas/system_config.json', // From backend directory
+    '../schemas/system_config.json', // From conductor directory
+    join(process.cwd(), 'schemas', 'system_config.json'),
+    join(process.cwd(), '..', 'schemas', 'system_config.json'),
+  ];
 
-	for (const candidate of candidates) {
-		if (existsSync(candidate)) {
-			return JSON.parse(readFileSync(candidate, 'utf-8'));
-		}
-	}
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      return JSON.parse(readFileSync(candidate, 'utf-8'));
+    }
+  }
 
-	throw new Error('Could not find system_config.json schema file');
+  throw new Error('Could not find system_config.json schema file');
 }
 
 /**
@@ -42,72 +42,68 @@ function loadSchema(): SystemConfigSchema {
  * @returns Command result
  */
 export function handleSystemConfigSet(args: string[]): CommandResult {
-	// Validate arguments
-	const error = validateRequiredArgs(args, 2);
-	if (error) {
-		return {
-			success: false,
-			error: `${error}\n\nUsage: conductor system config set <key> <value>`,
-		};
-	}
+  // Validate arguments
+  const error = validateRequiredArgs(args, 2);
+  if (error) {
+    return {
+      success: false,
+      error: `${error}\n\nUsage: conductor system config set <key> <value>`,
+    };
+  }
 
-	const key = getArg(args, 0);
-	const value = getArg(args, 1);
+  const key = getArg(args, 0);
+  const value = getArg(args, 1);
 
-	if (!key || !value) {
-		return {
-			success: false,
-			error: 'Key and value are required',
-		};
-	}
+  if (!key || !value) {
+    return {
+      success: false,
+      error: 'Key and value are required',
+    };
+  }
 
-	// Load schema
-	const schema = loadSchema();
+  // Load schema
+  const schema = loadSchema();
 
-	// Validate key exists
-	const keyValidation = validateKey(key, schema);
-	if (!keyValidation.valid) {
-		return { success: false, error: keyValidation.error };
-	}
+  // Validate key exists
+  const keyValidation = validateKey(key, schema);
+  if (!keyValidation.valid) {
+    return { success: false, error: keyValidation.error };
+  }
 
-	// Validate value
-	const valueValidation = validateValue(key, value, schema.properties[key]);
-	if (!valueValidation.valid) {
-		return { success: false, error: valueValidation.error };
-	}
+  // Validate value
+  const valueValidation = validateValue(key, value, schema.properties[key]);
+  if (!valueValidation.valid) {
+    return { success: false, error: valueValidation.error };
+  }
 
-	const db = getDb();
+  const db = getDb();
 
-	// Store value in database
-	const existingConfig = db
-		.select()
-		.from(systemConfig)
-		.where(eq(systemConfig.key, key))
-		.get();
+  // Store value in database
+  const existingConfig = db.select().from(systemConfig).where(eq(systemConfig.key, key)).get();
 
-	if (existingConfig) {
-		// Update existing config
-		db.update(systemConfig)
-			.set({
-				value,
-				updatedAt: new Date(),
-			})
-			.where(eq(systemConfig.id, existingConfig.id))
-			.run();
-	} else {
-		// Insert new config
-		db.insert(systemConfig)
-			.values({
-				key,
-				value,
-			})
-			.run();
-	}
+  if (existingConfig) {
+    // Update existing config
+    db.update(systemConfig)
+      .set({
+        value,
+        updatedAt: new Date(),
+      })
+      .where(eq(systemConfig.id, existingConfig.id))
+      .run();
+  } else {
+    // Insert new config
+    db.insert(systemConfig)
+      .values({
+        key,
+        value,
+      })
+      .run();
+  }
 
-	return {
-		success: true,
-		message: `Set system config: ${key} = ${value}`,
-	};
+  return {
+    success: true,
+    message: `Set system config: ${key} = ${value}`,
+  };
 }
 
 /**
@@ -119,52 +115,48 @@ export function handleSystemConfigSet(args: string[]): CommandResult {
  * @returns Command result
  */
 export function handleSystemConfigGet(args: string[]): CommandResult {
-	const key = getArg(args, 0);
-	const db = getDb();
+  const key = getArg(args, 0);
+  const db = getDb();
 
-	if (key) {
-		// Get specific config value
-		const config = db
-			.select()
-			.from(systemConfig)
-			.where(eq(systemConfig.key, key))
-			.get();
+  if (key) {
+    // Get specific config value
+    const config = db.select().from(systemConfig).where(eq(systemConfig.key, key)).get();
 
-		if (!config) {
-			return {
-				success: false,
-				error: `System config key not found: ${key}`,
-			};
-		}
+    if (!config) {
+      return {
+        success: false,
+        error: `System config key not found: ${key}`,
+      };
+    }
 
-		return {
-			success: true,
-			message: `${key} = ${config.value}`,
-			data: { key, value: config.value },
-		};
-	}
+    return {
+      success: true,
+      message: `${key} = ${config.value}`,
+      data: { key, value: config.value },
+    };
+  }
 
-	// Get all system config
-	const configs = db.select().from(systemConfig).all();
+  // Get all system config
+  const configs = db.select().from(systemConfig).all();
 
-	if (configs.length === 0) {
-		return {
-			success: true,
-			message: 'No system configuration set',
-		};
-	}
+  if (configs.length === 0) {
+    return {
+      success: true,
+      message: 'No system configuration set',
+    };
+  }
 
-	const lines = ['System configuration:', ''];
-	for (const config of configs) {
-		lines.push(`${config.key} = ${config.value}`);
-		if (config.description) {
-			lines.push(`  ${config.description}`);
-		}
-	}
+  const lines = ['System configuration:', ''];
+  for (const config of configs) {
+    lines.push(`${config.key} = ${config.value}`);
+    if (config.description) {
+      lines.push(`  ${config.description}`);
+    }
+  }
 
-	return {
-		success: true,
-		message: lines.join('\n'),
-		data: configs,
-	};
+  return {
+    success: true,
+    message: lines.join('\n'),
+    data: configs,
+  };
 }

@@ -6,26 +6,25 @@
 
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { pluginConfigs, plugins, pluginInfrastructure, machines } from '../db/schema';
+import type { DbClient } from '../db/client';
+import { pluginConfigs, pluginInfrastructure } from '../db/schema';
 import type { PluginManifest } from '../manifest/schema';
-import { log } from '../cli/prompts';
-import type { createDbClient } from '../db/client';
 
 export interface DeploymentPlan {
-	needsTerraform: boolean;
-	needsSSHWait: boolean;
-	ansiblePlaybook: string;
-	targetHost: {
-		hostname: string;
-		ip: string;
-		user: string;
-	};
-	// Phase 5: Infrastructure-aware deployment
-	infrastructure?: {
-		type: 'machine' | 'container_service';
-		machineId?: string;
-		serviceId?: string;
-	};
+  needsTerraform: boolean;
+  needsSSHWait: boolean;
+  ansiblePlaybook: string;
+  targetHost: {
+    hostname: string;
+    ip: string;
+    user: string;
+  };
+  // Phase 5: Infrastructure-aware deployment
+  infrastructure?: {
+    type: 'machine' | 'container_service';
+    machineId?: string;
+    serviceId?: string;
+  };
 }
 
 /**
@@ -43,59 +42,57 @@ export interface DeploymentPlan {
  * @returns Deployment plan
  */
 export async function planDeployment(
-	pluginId: string,
-	generatedPath: string,
-	manifest: PluginManifest,
-	db: ReturnType<typeof createDbClient>,
+  pluginId: string,
+  generatedPath: string,
+  _manifest: PluginManifest,
+  db: DbClient,
 ): Promise<DeploymentPlan> {
-	// Phase 5: Check infrastructure selection
-	const infrastructure = await db
-		.select()
-		.from(pluginInfrastructure)
-		.where(eq(pluginInfrastructure.pluginId, pluginId))
-		.get();
+  // Phase 5: Check infrastructure selection
+  const infrastructure = await db
+    .select()
+    .from(pluginInfrastructure)
+    .where(eq(pluginInfrastructure.pluginId, pluginId))
+    .get();
 
-	if (!infrastructure) {
-		throw new Error(
-			`No infrastructure selected for plugin ${pluginId}. ` +
-			`Run 'conductor plugin generate ${pluginId}' first to select infrastructure ` +
-			`(container service or machine) and generate templates.`
-		);
-	}
+  if (!infrastructure) {
+    throw new Error(
+      `No infrastructure selected for plugin ${pluginId}. Run 'conductor plugin generate ${pluginId}' first to select infrastructure (container service or machine) and generate templates.`,
+    );
+  }
 
-	let needsTerraform: boolean;
-	let needsSSHWait: boolean;
+  let needsTerraform: boolean;
+  let needsSSHWait: boolean;
 
-	if (infrastructure.infrastructureType === 'machine') {
-		// Machine infrastructure: skip Terraform (machine already exists)
-		// No SSH wait needed (machine already running)
-		needsTerraform = false;
-		needsSSHWait = false;
-	} else if (infrastructure.infrastructureType === 'container_service') {
-		// Container service: run Terraform to provision container
-		needsTerraform = true;
-		needsSSHWait = true;
-	} else {
-		throw new Error(
-			`Unknown infrastructure type: ${infrastructure.infrastructureType}`
-		);
-	}
+  if (infrastructure.infrastructureType === 'machine') {
+    // Machine infrastructure: skip Terraform (machine already exists)
+    // No SSH wait needed (machine already running)
+    needsTerraform = false;
+    needsSSHWait = false;
+  } else if (infrastructure.infrastructureType === 'container_service') {
+    // Container service: run Terraform to provision container
+    needsTerraform = true;
+    needsSSHWait = true;
+  } else {
+    throw new Error(`Unknown infrastructure type: ${infrastructure.infrastructureType}`);
+  }
 
-	// Extract target host information from plugin config
-	const targetHost = await extractTargetHost(pluginId, db);
+  // Extract target host information from plugin config
+  const targetHost = await extractTargetHost(pluginId, db);
 
-	return {
-		needsTerraform,
-		needsSSHWait,
-		ansiblePlaybook: join(generatedPath, 'ansible', 'playbook.yml'),
-		targetHost,
-		// Phase 5: Include infrastructure info in plan
-		infrastructure: infrastructure ? {
-			type: infrastructure.infrastructureType as 'machine' | 'container_service',
-			machineId: infrastructure.machineId || undefined,
-			serviceId: infrastructure.serviceId || undefined,
-		} : undefined,
-	};
+  return {
+    needsTerraform,
+    needsSSHWait,
+    ansiblePlaybook: join(generatedPath, 'ansible', 'playbook.yml'),
+    targetHost,
+    // Phase 5: Include infrastructure info in plan
+    infrastructure: infrastructure
+      ? {
+          type: infrastructure.infrastructureType as 'machine' | 'container_service',
+          machineId: infrastructure.machineId || undefined,
+          serviceId: infrastructure.serviceId || undefined,
+        }
+      : undefined,
+  };
 }
 
 /**
@@ -110,51 +107,51 @@ export async function planDeployment(
  * @returns Target host information
  */
 export async function extractTargetHost(
-	pluginId: string,
-	db: ReturnType<typeof createDbClient>,
+  pluginId: string,
+  db: DbClient,
 ): Promise<{ hostname: string; ip: string; user: string }> {
-	// Get plugin configuration
-	const configs = await db
-		.select()
-		.from(pluginConfigs)
-		.where(eq(pluginConfigs.pluginId, pluginId))
-		.all();
+  // Get plugin configuration
+  const configs = await db
+    .select()
+    .from(pluginConfigs)
+    .where(eq(pluginConfigs.pluginId, pluginId))
+    .all();
 
-	// Build config map
-	const configMap = new Map<string, string>();
-	for (const config of configs) {
-		const value = config.valueJson || config.value;
-		if (value) {
-			configMap.set(config.key, value);
-		}
-	}
+  // Build config map
+  const configMap = new Map<string, string>();
+  for (const config of configs) {
+    const value = config.valueJson || config.value;
+    if (value) {
+      configMap.set(config.key, value);
+    }
+  }
 
-	// Extract hostname
-	const hostname = configMap.get('hostname') || pluginId;
+  // Extract hostname
+  const hostname = configMap.get('hostname') || pluginId;
 
-	// Extract IP - Phase 10: support infrastructure-derived variables
-	// Priority: container_ip > ip.primary > vps_ip (backward compatibility)
-	let ip = '';
-	const containerIp = configMap.get('container_ip');
-	const ipPrimary = configMap.get('ip.primary');
-	const vpsIp = configMap.get('vps_ip');
+  // Extract IP - Phase 10: support infrastructure-derived variables
+  // Priority: container_ip > ip.primary > vps_ip (backward compatibility)
+  let ip = '';
+  const containerIp = configMap.get('container_ip');
+  const ipPrimary = configMap.get('ip.primary');
+  const vpsIp = configMap.get('vps_ip');
 
-	if (containerIp) {
-		// Container IP format: "10.0.10.10/24" - extract just IP
-		ip = containerIp.split('/')[0];
-	} else if (ipPrimary) {
-		// Phase 10: infrastructure-derived IP (already plain format)
-		ip = ipPrimary;
-	} else if (vpsIp) {
-		ip = vpsIp;
-	}
+  if (containerIp) {
+    // Container IP format: "10.0.10.10/24" - extract just IP
+    ip = containerIp.split('/')[0];
+  } else if (ipPrimary) {
+    // Phase 10: infrastructure-derived IP (already plain format)
+    ip = ipPrimary;
+  } else if (vpsIp) {
+    ip = vpsIp;
+  }
 
-	// Extract ansible user (defaults to root)
-	const user = configMap.get('ansible_user') || 'root';
+  // Extract ansible user (defaults to root)
+  const user = configMap.get('ansible_user') || 'root';
 
-	return {
-		hostname,
-		ip,
-		user,
-	};
+  return {
+    hostname,
+    ip,
+    user,
+  };
 }

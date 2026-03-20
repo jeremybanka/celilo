@@ -1,20 +1,16 @@
 import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { createDbClient } from '../db/client';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { createDbClient, type DbClient } from '../db/client';
 import { pluginBuilds, plugins } from '../db/schema';
-import {
-  buildPluginFromSource,
-  getPluginBuildStatus,
-  verifyArtifactsExist,
-} from './plugin-build';
+import { buildPluginFromSource, getPluginBuildStatus, verifyArtifactsExist } from './plugin-build';
 
 const TEST_DB_PATH = './test-plugin-build.db';
 const TEST_PLUGIN_DIR = './test-plugin-build-dir';
 
 describe('Plugin Build Service', () => {
-  let db: ReturnType<typeof createDbClient>;
+  let db: DbClient;
 
   beforeEach(() => {
     db = createDbClient({ path: TEST_DB_PATH });
@@ -138,14 +134,14 @@ describe('Plugin Build Service', () => {
       // Mock console.log to capture output
       const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
-      const result = await buildPluginFromSource('nix-plugin', db);
+      const _result = await buildPluginFromSource('nix-plugin', db);
 
       // Verify Nix detection or fallback message was logged
       // If nix is available: "ℹ Entering Nix environment"
       // If nix not available: "⚠️  flake.nix detected but nix command not available"
-      const logCalls = consoleLogSpy.mock.calls.map(call => call[0]);
-      const hasNixMessage = logCalls.some(msg =>
-        msg.includes('Nix environment') || msg.includes('flake.nix detected')
+      const logCalls = consoleLogSpy.mock.calls.map((call) => call[0]);
+      const hasNixMessage = logCalls.some(
+        (msg) => msg.includes('Nix environment') || msg.includes('flake.nix detected'),
       );
       expect(hasNixMessage).toBe(true);
 
@@ -286,10 +282,7 @@ describe('Plugin Build Service', () => {
       const artifact1 = `${TEST_PLUGIN_DIR}/exists.txt`;
       await writeFile(artifact1, 'test');
 
-      const result = verifyArtifactsExist([
-        artifact1,
-        '/nonexistent/missing.txt',
-      ]);
+      const result = verifyArtifactsExist([artifact1, '/nonexistent/missing.txt']);
 
       expect(result).toBe(false);
     });

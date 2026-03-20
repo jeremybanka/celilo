@@ -6,8 +6,8 @@
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { plugins } from '../../db/schema';
-import { buildResolutionContext } from '../../variables/context';
 import type { PluginManifest } from '../../manifest/schema';
+import { buildResolutionContext } from '../../variables/context';
 import { getArg, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
 
@@ -170,11 +170,7 @@ export async function handlePluginShowZone(args: string[]): Promise<CommandResul
 
     const description = zoneDescriptions[zone] || 'Unknown zone';
 
-    const lines = [
-      `Plugin: ${pluginId}`,
-      `Zone: ${zone} - ${description}`,
-      '',
-    ];
+    const lines = [`Plugin: ${pluginId}`, `Zone: ${zone} - ${description}`, ''];
 
     // Show network config if available
     if (zone !== 'external') {
@@ -190,12 +186,18 @@ export async function handlePluginShowZone(args: string[]): Promise<CommandResul
     return {
       success: true,
       message: lines.join('\n'),
-      data: { zone, network: zone !== 'external' ? {
-        gateway: context.selfConfig.gateway,
-        vlan: context.selfConfig.vlan,
-        subnet: context.selfConfig.subnet,
-        bridge: context.selfConfig.bridge,
-      } : null },
+      data: {
+        zone,
+        network:
+          zone !== 'external'
+            ? {
+                gateway: context.selfConfig.gateway,
+                vlan: context.selfConfig.vlan,
+                subnet: context.selfConfig.subnet,
+                bridge: context.selfConfig.bridge,
+              }
+            : null,
+      },
     };
   } catch (error) {
     return {

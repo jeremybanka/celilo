@@ -5,15 +5,15 @@
  */
 
 import { join } from 'node:path';
-import { getVaultPassword } from '../secrets/vault';
-import { executeBuildWithProgress } from './build-stream';
-import { shellEscape } from '../utils/shell';
 import { log } from '../cli/prompts';
+import { getVaultPassword } from '../secrets/vault';
+import { shellEscape } from '../utils/shell';
+import { executeBuildWithProgress } from './build-stream';
 
 export interface AnsibleResult {
-	success: boolean;
-	output: string;
-	error?: string;
+  success: boolean;
+  output: string;
+  error?: string;
 }
 
 /**
@@ -24,35 +24,41 @@ export interface AnsibleResult {
  * @returns Ansible execution result
  */
 export async function executeAnsible(generatedPath: string): Promise<AnsibleResult> {
-	const ansibleDir = join(generatedPath, 'ansible');
-	const inventoryPath = join(ansibleDir, 'inventory', 'hosts.ini');
-	const playbookPath = join(ansibleDir, 'playbook.yml');
+  const ansibleDir = join(generatedPath, 'ansible');
+  const inventoryPath = join(ansibleDir, 'inventory', 'hosts.ini');
+  const playbookPath = join(ansibleDir, 'playbook.yml');
 
-	// Get Ansible Vault password
-	const vaultPassword = await getVaultPassword();
+  // Get Ansible Vault password
+  const vaultPassword = await getVaultPassword();
 
-	log.info('Deploying software...');
+  log.info('Deploying software...');
 
-	// Execute ansible-playbook with streaming progress
-	// Note: Paths escaped for shell execution (macOS paths contain spaces)
-	const result = await executeBuildWithProgress({
-		command: 'ansible-playbook',
-		args: ['-i', shellEscape(inventoryPath), '--vault-password-file', '/dev/stdin', shellEscape(playbookPath)],
-		cwd: ansibleDir,
-		stdin: vaultPassword,
-	});
+  // Execute ansible-playbook with streaming progress
+  // Note: Paths escaped for shell execution (macOS paths contain spaces)
+  const result = await executeBuildWithProgress({
+    command: 'ansible-playbook',
+    args: [
+      '-i',
+      shellEscape(inventoryPath),
+      '--vault-password-file',
+      '/dev/stdin',
+      shellEscape(playbookPath),
+    ],
+    cwd: ansibleDir,
+    stdin: vaultPassword,
+  });
 
-	if (!result.success) {
-		return {
-			success: false,
-			output: result.output,
-			error: result.error || 'Ansible deployment failed',
-		};
-	}
+  if (!result.success) {
+    return {
+      success: false,
+      output: result.output,
+      error: result.error || 'Ansible deployment failed',
+    };
+  }
 
-	log.success('Software deployed');
-	return {
-		success: true,
-		output: result.output,
-	};
+  log.success('Software deployed');
+  return {
+    success: true,
+    output: result.output,
+  };
 }

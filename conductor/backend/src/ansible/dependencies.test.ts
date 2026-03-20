@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
-  parseSemanticVersion,
+  type CollectionRequirement,
+  type VersionConstraint,
   compareVersions,
+  formatConstraints,
+  intersectConstraints,
+  mergeAnsibleRequirements,
+  parseSemanticVersion,
   parseVersionConstraint,
   satisfiesConstraint,
   satisfiesConstraints,
-  intersectConstraints,
-  mergeAnsibleRequirements,
-  formatConstraints,
-  type CollectionRequirement,
-  type VersionConstraint,
 } from './dependencies';
 
 describe('parseSemanticVersion', () => {
@@ -159,8 +159,8 @@ describe('intersectConstraints', () => {
 
     const result = intersectConstraints([c1, c2]);
     expect(result).toHaveLength(2);
-    expect(result![0]).toEqual({ operator: '>=', version: { major: 9, minor: 0, patch: 0 } });
-    expect(result![1]).toEqual({ operator: '<', version: { major: 10, minor: 0, patch: 0 } });
+    expect(result?.[0]).toEqual({ operator: '>=', version: { major: 9, minor: 0, patch: 0 } });
+    expect(result?.[1]).toEqual({ operator: '<', version: { major: 10, minor: 0, patch: 0 } });
   });
 
   it('detects conflicting ranges', () => {
@@ -248,10 +248,10 @@ describe('mergeAnsibleRequirements', () => {
 
     expect(result.success).toBe(false);
     expect(result.conflicts).toHaveLength(1);
-    expect(result.conflicts![0].collection).toBe('community.general');
-    expect(result.conflicts![0].requirements).toHaveLength(2);
-    expect(result.conflicts![0].requirements[0].pluginId).toBe('plugin-a');
-    expect(result.conflicts![0].requirements[1].pluginId).toBe('plugin-b');
+    expect(result.conflicts?.[0].collection).toBe('community.general');
+    expect(result.conflicts?.[0].requirements).toHaveLength(2);
+    expect(result.conflicts?.[0].requirements[0].pluginId).toBe('plugin-a');
+    expect(result.conflicts?.[0].requirements[1].pluginId).toBe('plugin-b');
   });
 
   it('handles multiple collections', () => {
@@ -282,10 +282,10 @@ describe('mergeAnsibleRequirements', () => {
     const posix = result.resolved.find((r) => r.name === 'ansible.posix');
 
     expect(general).toBeDefined();
-    expect(formatConstraints(general!.constraints)).toBe('>=9.0.0');
+    expect(formatConstraints(general?.constraints)).toBe('>=9.0.0');
 
     expect(posix).toBeDefined();
-    expect(formatConstraints(posix!.constraints)).toBe('>=1.5.0');
+    expect(formatConstraints(posix?.constraints)).toBe('>=1.5.0');
   });
 });
 

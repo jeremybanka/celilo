@@ -42,12 +42,145 @@ pass review without change requests.
 - Or from backend: `bun run src/cli/index.ts <command>`
 - Entry point: `conductor/backend/src/cli/index.ts`
 
+**⚠️ CRITICAL: CLI User-Facing Identifiers**
+
+**Users should NEVER see or use UUIDs.** All CLI commands must use human-readable names:
+
+**Machine commands:**
+- Use `hostname` (e.g., "iot", "dns-ext", "homebridge")
+- ❌ NEVER show machine UUID in output
+- ✅ Show hostname, IP, hardware specs
+
+**Service commands:**
+- Use `name` (e.g., "Proxmox Home Lab", "Digital Ocean VPS")
+- ❌ NEVER show service UUID in output
+- ✅ Show name, provider, zones
+
+**Plugin commands:**
+- Use `plugin ID` (e.g., "homebridge", "dns-external") - these are already human-readable kebab-case names
+- ✅ Plugin IDs are designed to be user-facing
+
+**Examples:**
+```bash
+# ✅ CORRECT
+conductor machine remove iot
+conductor machine status homebridge
+conductor service remove "Proxmox Home Lab"
+conductor plugin remove dns-external
+
+# ❌ WRONG
+conductor machine remove f473fcaa-2322-4724-b8fd-7f490e6ae5ed
+conductor service remove a5d0d0b9-04c3-4ea5-9329-027f1f19324f
+```
+
+**Implementation:**
+- Commands accept names as arguments
+- Look up by name: `getMachineByHostname()`, `getContainerServiceByName()`
+- Use internal ID only for database operations
+- Output shows names, not IDs
+
+**⚠️ CRITICAL: CLI Interactive Prompts**
+
+**Default values MUST be visible to users.** When using `promptText()` with a `defaultValue`, ALWAYS add an identical `placeholder`.
+
+**Why:** Users cannot see default values otherwise. They don't know:
+1. That they can just press Enter
+2. What value will be used if they press Enter
+
+**Rule:** `defaultValue` → MUST have matching `placeholder`
+
+```typescript
+// ❌ WRONG - user can't see the default
+sshUser = await promptText({
+  message: 'SSH username:',
+  defaultValue: 'root',  // Hidden from user!
+  validate: validateRequired('SSH username'),
+});
+
+// ✅ CORRECT - user sees the default
+sshUser = await promptText({
+  message: 'SSH username:',
+  defaultValue: 'root',
+  placeholder: 'root',  // Visible in prompt field
+  validate: validateRequired('SSH username'),
+});
+```
+
+**Display behavior:**
+- `placeholder` shows grayed-out text in the input field
+- When user presses Enter without typing, `defaultValue` is used
+- Both must match to avoid confusion
+
+**Exception:** Use `placeholder` without `defaultValue` when showing examples:
+```typescript
+ipAddress = await promptText({
+  message: 'Machine IP address:',
+  placeholder: 'e.g., 192.168.1.100',  // Example, not a default
+  validate: validateIpAddress,
+});
+```
+
 **Testing:**
 - Unit tests: `bun test` (from backend directory)
 - Fast integration tests: `bun run test:integration` (from backend directory)
 - Slow integration tests: `bun run test:integration-slow` (includes Caddy build, 3-5 minutes)
 - Before committing: Always run `bun test && bun run test:integration` (see Rule 7.4 and Rule 9.4)
 - Before major releases: Run `bun run test:integration-slow` for full coverage
+
+**⚠️ CRITICAL: Test Database Isolation**
+
+**NEVER use production database in tests.** All automated tests MUST use isolated test databases.
+
+**Production database location:**
+- macOS: `~/Library/Application Support/conductor/conductor.db`
+- Linux: `/var/lib/conductor/conductor.db`
+
+**Test isolation:**
+- Unit tests: Set `process.env.CONDUCTOR_DB_PATH` to temp file before any database access
+- Integration tests: Use `setupIntegrationTest()` which returns `ctx.cli` with isolated environment
+- NEVER call `getDb()` or run CLI without setting test environment variables first
+
+**Example (unit test):**
+```typescript
+import { getDb } from '@/db/client';
+
+const TEST_DB_PATH = '/tmp/test-conductor.db';
+
+beforeEach(() => {
+  process.env.CONDUCTOR_DB_PATH = TEST_DB_PATH;
+});
+
+test('my test', () => {
+  const db = getDb(); // Uses test database
+  // ...
+});
+```
+
+**Example (integration test):**
+```typescript
+import { setupIntegrationTest } from '@/test-utils/integration';
+import { runCli } from '@/test-utils/cli';
+
+let ctx: IntegrationTestContext;
+
+beforeEach(async () => {
+  ctx = await setupIntegrationTest(); // Creates isolated DB
+});
+
+afterEach(async () => {
+  await ctx.cleanup(); // Removes test DB
+});
+
+test('my test', () => {
+  const output = runCli(ctx.cli, 'service list'); // Uses isolated DB
+  // ...
+});
+```
+
+**Verification:**
+- After running tests, check production database has no test data
+- `bun run test` should create/delete temp databases only
+- If production DB contains test data, tests are misconfigured
 
 ---
 
@@ -271,6 +404,54 @@ resource "proxmox_lxc" "app" {
 
 **Why:** Maintains architectural coherence, enables informed review, ensures project direction aligns with user's vision.
 
+## Design Document Process
+
+**When planning features that involve architectural decisions:**
+
+1. **Create design document** - ALWAYS create a design document in `conductor/backend/designs/` directory
+   - Name format: `FEATURE_NAME.md` (e.g., `CONFIG_INTERVIEW.md`)
+   - Include: Context, user vision, design decisions, implementation plan, verification
+   - This is REQUIRED 100% of the time when planning features
+
+2. **User review required** - Design documents are for user review and comments
+   - User will add inline HTML comments: `<!-- COMMENT ... -->`
+   - Wait for user approval before implementing
+   - Design phase is collaborative exploration, not solo decision-making
+
+3. **Document location**:
+   - Feature designs: `conductor/backend/designs/FEATURE_NAME.md`
+   - High-level architecture: `design/TECHNICAL_DESIGN_*.md` (root-level)
+   - Plugin guides: `design/PLUGIN_DEVELOPMENT_GUIDE.md`
+
+**Template structure:**
+```markdown
+# Feature Name
+
+## Context
+Why is this needed? What problem does it solve?
+
+## User's Vision
+What does the user want to achieve?
+
+## Design Decisions
+Key architectural choices with rationale
+
+## Implementation Plan
+Phased approach with file changes
+
+## Testing Strategy
+How will we verify it works?
+
+## Critical Files
+New, modified, and reference files
+```
+
+**This ensures:**
+- User can review and comment before implementation starts
+- Architectural decisions are documented
+- Implementation plan is clear and approved
+- No surprises during code review
+
 ## Comment Review Workflow
 
 **When the user says any of the following:**
@@ -312,6 +493,42 @@ Once you've answered these, I'll finalize the document.
 **When creating or modifying Conductor plugins:**
 
 Conductor's role is to **generate** complete Infrastructure-as-Code projects (Terraform, Ansible) that match industry-standard structures. Conductor orchestrates; it does not replace tool-native systems.
+
+### Universal Infrastructure Abstraction
+
+**CRITICAL:** NO plugin should be hardcoded to use only container services OR only machines. ALL plugins use the same infrastructure selection algorithm:
+
+1. **First priority:** Container services in the required zone
+   - Proxmox, Digital Ocean, etc.
+   - Creates new containers via Terraform
+   - Provisions and configures via Ansible
+
+2. **Second priority:** Machines in the pool for that zone
+   - Existing VPS, Raspberry Pi, bare metal
+   - No Terraform (machine already exists)
+   - Configures via Ansible only
+
+3. **No infrastructure:** Clear error with guidance
+
+**Example:** dns-external plugin in `external` zone:
+- If Digital Ocean service configured → creates new droplet
+- If existing VPS in machine pool → uses that VPS
+- If neither → error: "Add service or machine for external zone"
+
+**Plugin manifest:** Use `source: infrastructure` for derived variables:
+```yaml
+variables:
+  declares:
+    - name: public_ip
+      source: infrastructure  # NOT user input!
+      derive_from: "$infrastructure:public_ip"
+      description: Auto-derived from selected infrastructure
+```
+
+**Implementation:** Generator must inject infrastructure-derived values:
+- Container service → from Terraform output or provider API
+- Machine → from machine.ipAddress, machine.hostname
+- Before template generation, populate these into plugin_configs
 
 ### Core Principles
 

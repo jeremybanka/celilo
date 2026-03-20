@@ -1,5 +1,4 @@
-import { createWriteStream } from 'node:fs';
-import { readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 import { create as tarCreate } from 'tar';
 import { validatePluginDirectory } from '../import';

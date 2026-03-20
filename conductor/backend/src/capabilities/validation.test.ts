@@ -1,11 +1,7 @@
-import { describe, expect, test } from 'vitest';
 import type { Database } from 'bun:sqlite';
-import {
-  checkAllowlist,
-  getProviderManifest,
-  validateCapabilityAccess,
-} from './validation';
+import { describe, expect, test } from 'vitest';
 import type { PluginManifest } from '../manifest/schema';
+import { checkAllowlist, getProviderManifest, validateCapabilityAccess } from './validation';
 
 describe('Capability Access Validation', () => {
   describe('checkAllowlist', () => {
@@ -109,7 +105,7 @@ describe('Capability Access Validation', () => {
       };
 
       const mockDb = {
-        prepare: (query: string) => ({
+        prepare: (_query: string) => ({
           get: (capabilityName: string) => {
             if (capabilityName === 'dns_external') {
               return {

@@ -3,12 +3,12 @@
  * Configure a Proxmox container service
  */
 
-import type { CommandResult } from '../types';
-import { conductorIntro, conductorOutro, promptText, promptPassword } from '../prompts';
-import { validateRequired, validateProxmoxUrl } from '../validators';
-import { addContainerService } from '../../services/container-service';
-import type { NetworkZone } from '../../db/schema';
 import * as p from '@clack/prompts';
+import type { NetworkZone } from '../../db/schema';
+import { addContainerService } from '../../services/container-service';
+import { conductorIntro, conductorOutro, promptPassword, promptText } from '../prompts';
+import type { CommandResult } from '../types';
+import { validateProxmoxUrl, validateRequired } from '../validators';
 
 /**
  * Handle service add proxmox command
@@ -17,8 +17,8 @@ import * as p from '@clack/prompts';
  * @param flags - Command flags
  */
 export async function handleServiceAddProxmox(
-  args: string[],
-  flags: Record<string, boolean | string> = {}
+  _args: string[],
+  _flags: Record<string, boolean | string> = {},
 ): Promise<CommandResult> {
   try {
     conductorIntro('Add Proxmox Container Service');
@@ -118,7 +118,9 @@ export async function handleServiceAddProxmox(
       },
     });
 
-    conductorOutro(`Service '${name}' added successfully!\n\nNext steps:\n  - Generate plugin: conductor plugin generate <plugin-id>\n  - List services: conductor service list`);
+    conductorOutro(
+      `Service '${name}' added successfully!\n\nNext steps:\n  - Generate plugin: conductor plugin generate <plugin-id>\n  - List services: conductor service list`,
+    );
 
     return {
       success: true,

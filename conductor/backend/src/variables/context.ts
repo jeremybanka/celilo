@@ -1,14 +1,21 @@
 import { eq } from 'drizzle-orm';
+import { getWellKnownCapability, isWellKnown } from '../capabilities/well-known';
 import { getDb } from '../db/client';
-import type { Database } from '../db/client';
-import { capabilities, pluginConfigs, plugins, secrets, systemConfig, systemSecrets } from '../db/schema';
+import type { DbClient } from '../db/client';
+import {
+  capabilities,
+  pluginConfigs,
+  plugins,
+  secrets,
+  systemConfig,
+  systemSecrets,
+} from '../db/schema';
 import { allocateResources, getAllocation } from '../ipam/allocator';
+import type { PluginManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
-import { getWellKnownCapability, isWellKnown, validateZoneRequirement } from '../capabilities/well-known';
-import type { PluginManifest, VariableDeclare } from '../manifest/schema';
-import type { ResolutionContext } from './types';
 import { applyDeclarativeDerivations } from './declarative-derivation';
+import type { ResolutionContext } from './types';
 
 /**
  * Strip CIDR notation from IP address
@@ -45,8 +52,8 @@ function stripCidr(ipWithCidr: string): string {
 async function autoAssignFromWellKnown(
   manifest: PluginManifest,
   selfConfig: Record<string, string>,
-  pluginId: string,
-  db: Database,
+  _pluginId: string,
+  _db: DbClient,
 ): Promise<{ hostname?: string; zone?: string }> {
   const providedCapabilities = manifest.provides?.capabilities ?? [];
   const result: { hostname?: string; zone?: string } = {};
@@ -61,7 +68,7 @@ async function autoAssignFromWellKnown(
     const wellKnown = getWellKnownCapability(capability.name);
 
     // Determine current zone (from config or manifest)
-    const currentZone = selfConfig.zone || manifest.resources?.vm?.zone;
+    const currentZone = selfConfig.zone || manifest.resources?.machine?.zone;
 
     // Auto-assign hostname if not already set
     if (!selfConfig.hostname) {
@@ -92,7 +99,10 @@ async function autoAssignFromWellKnown(
  * @param selfConfig - Current plugin configuration
  * @returns true if IPAM allocation needed
  */
-function needsIpamAllocation(manifest: PluginManifest, selfConfig: Record<string, string>): boolean {
+function needsIpamAllocation(
+  manifest: PluginManifest,
+  selfConfig: Record<string, string>,
+): boolean {
   const variables = manifest.variables?.declares ?? [];
 
   const hasVmid = variables.some((v) => v.name === 'vmid');
@@ -137,7 +147,7 @@ function determinePluginZone(
   }
 
   // Priority 2: VM resources zone in manifest
-  const vmZone = manifest.resources?.vm?.zone;
+  const vmZone = manifest.resources?.machine?.zone;
   if (vmZone === 'dmz' || vmZone === 'app' || vmZone === 'secure' || vmZone === 'internal') {
     return vmZone;
   }
@@ -283,19 +293,22 @@ export async function buildResolutionContext(
   // Auto-apply VM resource defaults from manifest if not already configured
   if (plugin?.manifestData) {
     const manifest = plugin.manifestData as PluginManifest;
-    const vmResources = manifest.resources?.vm;
+    const machineResources = manifest.resources?.machine;
 
-    if (vmResources) {
+    if (machineResources) {
       // Map manifest fields to plugin variable names and apply defaults
-      const resourceMappings: Array<{ manifestKey: keyof typeof vmResources; configKey: string }> = [
-        { manifestKey: 'cpu', configKey: 'cores' }, // manifest.resources.vm.cpu → cores variable
+      const resourceMappings: Array<{
+        manifestKey: keyof typeof machineResources;
+        configKey: string;
+      }> = [
+        { manifestKey: 'cpu', configKey: 'cores' }, // manifest.resources.machine.cpu → cores variable
         { manifestKey: 'memory', configKey: 'memory' },
         { manifestKey: 'disk', configKey: 'disk' },
         { manifestKey: 'storage', configKey: 'storage' },
       ];
 
       for (const { manifestKey, configKey } of resourceMappings) {
-        const value = vmResources[manifestKey];
+        const value = machineResources[manifestKey];
 
         // Only apply if manifest specifies a value and config doesn't already have it
         if (value !== undefined && !selfConfig[configKey]) {
@@ -326,7 +339,7 @@ export async function buildResolutionContext(
       // Use transaction to ensure atomicity
       await db.transaction(async (tx) => {
         // Check if allocation already exists in ipAllocations table
-        const existing = await getAllocation(pluginId, tx as Database);
+        const existing = await getAllocation(pluginId, tx as any);
 
         let vmid: number;
         let containerIp: string;
@@ -337,7 +350,11 @@ export async function buildResolutionContext(
           containerIp = existing.containerIp;
         } else {
           // Allocate new resources (persists to ipAllocations)
-          const allocation = await allocateResources(pluginId, zone, tx as Database);
+          // Type assertion: internal zones are not yet supported by IPAM
+          if (zone === 'internal') {
+            throw new Error('IPAM allocation not yet supported for internal zone');
+          }
+          const allocation = await allocateResources(pluginId, zone, tx as any);
           vmid = allocation.vmid;
           containerIp = allocation.containerIp;
         }
@@ -370,11 +387,11 @@ export async function buildResolutionContext(
   if (plugin?.manifestData) {
     const manifest = plugin.manifestData as Record<string, unknown>;
     const resources = manifest.resources as Record<string, unknown> | undefined;
-    if (resources?.vm) {
-      // Add resources.vm.* to selfConfig
-      const vmResources = resources.vm as Record<string, unknown>;
-      for (const [key, value] of Object.entries(vmResources)) {
-        selfConfig[`resources.vm.${key}`] = String(value);
+    if (resources?.machine) {
+      // Add resources.machine.* to selfConfig
+      const machineResources = resources.machine as Record<string, unknown>;
+      for (const [key, value] of Object.entries(machineResources)) {
+        selfConfig[`resources.machine.${key}`] = String(value);
       }
     }
   }
@@ -433,7 +450,7 @@ export async function buildResolutionContext(
         }
       }
     }
-  } catch (err) {
+  } catch (_err) {
     // Table might not exist in test/old databases - that's okay
     // System secrets are optional
   }
@@ -442,7 +459,7 @@ export async function buildResolutionContext(
   // Auto-derive network config from zone (gateway, vlan, subnet, bridge)
   if (plugin?.manifestData) {
     const manifest = plugin.manifestData as PluginManifest;
-    const zone = selfConfig.zone || manifest.resources?.vm?.zone;
+    const zone = selfConfig.zone || manifest.resources?.machine?.zone;
 
     // If zone from manifest but not in selfConfig, store it as first-class config
     if (zone && !selfConfig.zone) {

@@ -3,13 +3,7 @@
   "type": "object",
   "title": "DNS External Configuration",
   "description": "Configuration for external authoritative DNS server",
-  "required": [
-    "vps_ip",
-    "vps_hostname",
-    "primary_domain",
-    "home_gateway_ip",
-    "zone_records"
-  ],
+  "required": ["vps_ip", "vps_hostname", "primary_domain", "home_gateway_ip", "zone_records"],
   "properties": {
     "vps_ip": {
       "type": "string",

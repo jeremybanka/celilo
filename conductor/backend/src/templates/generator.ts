@@ -1,16 +1,26 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { chmod, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
-import { generateAnsibleSecrets } from '../ansible/secrets';
+import { and, eq } from 'drizzle-orm';
 import { generateInventory } from '../ansible/inventory';
-import { getDb } from '../db/client';
-import { plugins, pluginConfigs } from '../db/schema';
-import { eq } from 'drizzle-orm';
+import { generateAnsibleSecrets } from '../ansible/secrets';
+import { log } from '../cli/prompts';
+import { getDb, type DbClient } from '../db/client';
+import {
+  containerServices,
+  machines,
+  pluginConfigs,
+  pluginInfrastructure,
+  plugins,
+} from '../db/schema';
+import type { AnsibleCollection, PluginManifest } from '../manifest/schema';
+import { validateZoneRequirements } from '../manifest/validate';
+import { selectInfrastructure } from '../services/infrastructure-selector';
+import { convertSecretsToJinja } from '../variables/ansible-resolver';
 import { buildResolutionContext } from '../variables/context';
 import { resolveTemplate } from '../variables/resolver';
-import { convertSecretsToJinja } from '../variables/ansible-resolver';
 import type { GenerateOptions, GenerateResult, GeneratedFile, TemplateFile } from './types';
-import type { AnsibleCollection, PluginManifest } from '../manifest/schema';
 
 /**
  * Template file extensions (require Conductor variable resolution)
@@ -25,9 +35,11 @@ const TEMPLATE_EXTENSIONS = ['.tpl', '.j2'];
 const STRIP_EXTENSIONS = ['.tpl'];
 
 /**
- * Ansible file extensions (copy as-is, no Conductor resolution)
+ * File extensions to copy as-is (no Conductor variable resolution)
+ * - Ansible files (.yml, .yaml)
+ * - Terraform files (.tf) - regular Terraform syntax, no Conductor variables
  */
-const ANSIBLE_EXTENSIONS = ['.yml', '.yaml'];
+const COPY_AS_IS_EXTENSIONS = ['.yml', '.yaml', '.tf'];
 
 /**
  * Template directories to process
@@ -47,15 +59,16 @@ export function isTemplateFile(filename: string): boolean {
 }
 
 /**
- * Check if file is an Ansible file that should be copied as-is
+ * Check if file should be copied as-is without Conductor variable resolution
+ * Includes Ansible files (.yml, .yaml) and Terraform files (.tf)
  *
  * Policy function - validation only
  *
  * @param filename - File name to check
- * @returns True if file is an Ansible file to copy without resolution
+ * @returns True if file should be copied without Conductor resolution
  */
-export function isAnsibleFile(filename: string): boolean {
-  return ANSIBLE_EXTENSIONS.some((ext) => filename.endsWith(ext));
+export function isCopyAsIsFile(filename: string): boolean {
+  return COPY_AS_IS_EXTENSIONS.some((ext) => filename.endsWith(ext));
 }
 
 /**
@@ -67,7 +80,7 @@ export function isAnsibleFile(filename: string): boolean {
  * @returns True if file should be included in processing
  */
 export function isProcessableFile(filename: string): boolean {
-  return isTemplateFile(filename) || isAnsibleFile(filename);
+  return isTemplateFile(filename) || isCopyAsIsFile(filename);
 }
 
 /**
@@ -207,8 +220,8 @@ export async function writeGeneratedFiles(
  */
 async function generateAnsibleDocs(
   pluginId: string,
-  outputPath: string,
-  db: ReturnType<typeof getDb>,
+  _outputPath: string,
+  db: DbClient,
 ): Promise<GeneratedFile[]> {
   const generatedDocs: GeneratedFile[] = [];
 
@@ -355,17 +368,13 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       .where(eq(pluginConfigs.pluginId, pluginId))
       .all();
 
-    const configMap = new Map(
-      configs.map((c) => [c.key, c.value || c.valueJson]),
-    );
+    const configMap = new Map(configs.map((c) => [c.key, c.value || c.valueJson]));
 
     // Check for missing required variables
     const missingVars = requiredVars.filter((v) => !configMap.has(v.name));
 
     if (missingVars.length > 0) {
-      const varList = missingVars
-        .map((v) => `  • ${v.name}: ${v.description}`)
-        .join('\n');
+      const varList = missingVars.map((v) => `  • ${v.name}: ${v.description}`).join('\n');
       return {
         success: false,
         error:
@@ -375,13 +384,90 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     }
   }
 
-  // IPAM Auto-Allocation (Phase 0 Part 4)
-  // Check if plugin uses auto-allocation (has zone but no manual vmid variable)
-  const zone = manifest.resources?.vm?.zone;
-  const hasManualVmid = manifest.variables?.declares?.some((v) => v.name === 'vmid');
+  // Phase 6: Validate zone requirements before infrastructure selection
+  const zoneValidation = validateZoneRequirements(manifest);
+  if (zoneValidation) {
+    const errorMessages = zoneValidation.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+    return {
+      success: false,
+      error: `Zone validation failed:\n${errorMessages}`,
+    };
+  }
 
-  if (zone && !hasManualVmid) {
-    // Plugin uses IPAM auto-allocation
+  // Infrastructure Selection (Phase 5)
+  // Select infrastructure for this plugin and store in database
+  // Only required for plugins that specify resources.machine (container-based or machine-poolbased)
+  let infrastructureSelection;
+  const hasResourcesSpec = (manifest.resources as any)?.machine;
+
+  if (hasResourcesSpec) {
+    // Check if infrastructure already selected (from previous generation)
+    const existing = db
+      .select()
+      .from(pluginInfrastructure)
+      .where(eq(pluginInfrastructure.pluginId, pluginId))
+      .get();
+
+    if (existing) {
+      // Reuse existing infrastructure assignment
+      infrastructureSelection = {
+        type: existing.infrastructureType as 'machine' | 'container_service',
+        machineId: existing.machineId || undefined,
+        serviceId: existing.serviceId || undefined,
+      };
+      log.success(`Infrastructure selected: ${infrastructureSelection.type} (existing)`);
+    } else {
+      // First-time generation: select new infrastructure
+      try {
+        infrastructureSelection = await selectInfrastructure(plugin);
+        log.success(`Infrastructure selected: ${infrastructureSelection.type}`);
+
+        // Store infrastructure selection in database
+        db.insert(pluginInfrastructure)
+          .values({
+            id: randomUUID(),
+            pluginId,
+            infrastructureType: infrastructureSelection.type,
+            machineId: infrastructureSelection.machineId || null,
+            serviceId: infrastructureSelection.serviceId || null,
+            containerMetadata: null, // Will be populated after Terraform apply
+            createdAt: new Date(),
+          })
+          .run();
+      } catch (error) {
+        return {
+          success: false,
+          error: `Infrastructure selection failed: ${error instanceof Error ? error.message : String(error)}`,
+        };
+      }
+    }
+  } else {
+    // Plugin doesn't require infrastructure provisioning (e.g., VPS-based plugins)
+    // Skip infrastructure selection
+    log.info('Skipping infrastructure selection (no resources.machine specified)');
+    infrastructureSelection = null;
+  }
+
+  // IPAM Auto-Allocation (Phase 0 Part 4)
+  // Only allocate for Proxmox container services (not Digital Ocean or machines)
+  // Digital Ocean gets IPs from Terraform outputs; Proxmox needs local IPAM
+  const zone = manifest.resources?.machine?.zone;
+  const hasManualVmid = manifest.variables?.declares?.some((v) => v.name === 'vmid');
+  const isContainerService = infrastructureSelection?.type === 'container_service';
+
+  // Check if this is a Proxmox service (only Proxmox needs IPAM)
+  let isProxmoxService = false;
+  if (isContainerService && infrastructureSelection?.serviceId) {
+    const service = await db
+      .select()
+      .from(containerServices)
+      .where(eq(containerServices.id, infrastructureSelection.serviceId))
+      .get();
+    isProxmoxService = service?.providerName === 'proxmox';
+  }
+
+  if (zone && !hasManualVmid && isProxmoxService) {
+    // Plugin uses IPAM auto-allocation (Proxmox only)
     const { allocateForPlugin, getAllocation } = await import('../ipam/auto-allocator');
 
     try {
@@ -390,39 +476,49 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       if (!allocation) {
         // First generation - allocate VMID and IP
         allocation = await allocateForPlugin(pluginId, zone, db, db.$client);
-        console.log(`Allocated VMID ${allocation.vmid} and IP ${allocation.containerIp} for ${pluginId}`);
+        log.info(
+          `Allocated VMID ${allocation.vmid} and IP ${allocation.containerIp} for ${pluginId}`,
+        );
       } else {
         // Reuse existing allocation
-        console.log(`Using existing allocation: VMID ${allocation.vmid}, IP ${allocation.containerIp}`);
+        log.info(
+          `Using existing allocation: VMID ${allocation.vmid}, IP ${allocation.containerIp}`,
+        );
       }
 
       // Store allocation in config temporarily (will be available in context)
       // These are "virtual" config values - not stored in plugin_configs table
       // Insert VMID
-      db.insert(pluginConfigs).values({
-        pluginId,
-        key: '__ipam_vmid',
-        value: String(allocation.vmid),
-        valueJson: null,
-      }).onConflictDoUpdate({
-        target: [pluginConfigs.pluginId, pluginConfigs.key],
-        set: {
+      db.insert(pluginConfigs)
+        .values({
+          pluginId,
+          key: '__ipam_vmid',
           value: String(allocation.vmid),
-        },
-      }).run();
+          valueJson: null,
+        })
+        .onConflictDoUpdate({
+          target: [pluginConfigs.pluginId, pluginConfigs.key],
+          set: {
+            value: String(allocation.vmid),
+          },
+        })
+        .run();
 
       // Insert container IP
-      db.insert(pluginConfigs).values({
-        pluginId,
-        key: '__ipam_container_ip',
-        value: allocation.containerIp,
-        valueJson: null,
-      }).onConflictDoUpdate({
-        target: [pluginConfigs.pluginId, pluginConfigs.key],
-        set: {
+      db.insert(pluginConfigs)
+        .values({
+          pluginId,
+          key: '__ipam_container_ip',
           value: allocation.containerIp,
-        },
-      }).run();
+          valueJson: null,
+        })
+        .onConflictDoUpdate({
+          target: [pluginConfigs.pluginId, pluginConfigs.key],
+          set: {
+            value: allocation.containerIp,
+          },
+        })
+        .run();
     } catch (error) {
       return {
         success: false,
@@ -440,15 +536,15 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     const vmidConfig = db
       .select()
       .from(pluginConfigs)
-      .where(eq(pluginConfigs.pluginId, pluginId))
-      .where(eq(pluginConfigs.key, '__ipam_vmid'))
+      .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, '__ipam_vmid')))
       .get();
 
     const ipConfig = db
       .select()
       .from(pluginConfigs)
-      .where(eq(pluginConfigs.pluginId, pluginId))
-      .where(eq(pluginConfigs.key, '__ipam_container_ip'))
+      .where(
+        and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, '__ipam_container_ip')),
+      )
       .get();
 
     if (vmidConfig && ipConfig) {
@@ -467,6 +563,12 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   // Execution: Discover template files
   const allTemplates: string[] = [];
   for (const dir of TEMPLATE_DIRS) {
+    // Phase 5: Skip terraform for machines (infrastructure already exists)
+    if (dir === 'terraform' && infrastructureSelection?.type === 'machine') {
+      log.success('Terraform skipped (using existing machine)');
+      continue;
+    }
+
     const dirPath = join(pluginPath, dir);
     if (existsSync(dirPath) && statSync(dirPath).isDirectory()) {
       const templates = await discoverTemplateFiles(dirPath, dirPath);
@@ -503,7 +605,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
 
   for (const template of templateFiles) {
     // Check if this is a pure Ansible file (should be copied as-is)
-    const isPureAnsibleFile = isAnsibleFile(template.sourcePath);
+    const isPureAnsibleFile = isCopyAsIsFile(template.sourcePath);
 
     if (isPureAnsibleFile) {
       // Ansible files (playbook.yml, tasks/main.yml, etc.) - copy without resolution
@@ -558,7 +660,13 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   }
 
   // Execution: Generate Ansible inventory structure
-  const inventoryResult = await generateInventory(pluginId, outputPath, db.$client);
+  // Phase 5: Pass infrastructure selection to inventory generator
+  const inventoryResult = await generateInventory(
+    pluginId,
+    outputPath,
+    db,
+    infrastructureSelection || undefined,
+  );
 
   if (!inventoryResult.success) {
     return {
@@ -618,9 +726,47 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     console.warn('Warning: Failed to generate Ansible documentation', error);
   }
 
+  // Build infrastructure info for CLI output
+  let infrastructureInfo: import('./types').InfrastructureInfo | undefined;
+  if (infrastructureSelection) {
+    const zone = manifest.resources?.machine?.zone || 'unknown';
+
+    if (infrastructureSelection.type === 'machine' && infrastructureSelection.machineId) {
+      const machine = await db
+        .select()
+        .from(machines)
+        .where(eq(machines.id, infrastructureSelection.machineId))
+        .get();
+
+      infrastructureInfo = {
+        type: 'machine',
+        machineId: infrastructureSelection.machineId,
+        machineName: machine?.hostname,
+        zone,
+      };
+    } else if (
+      infrastructureSelection.type === 'container_service' &&
+      infrastructureSelection.serviceId
+    ) {
+      const service = await db
+        .select()
+        .from(containerServices)
+        .where(eq(containerServices.id, infrastructureSelection.serviceId))
+        .get();
+
+      infrastructureInfo = {
+        type: 'container_service',
+        serviceId: infrastructureSelection.serviceId,
+        serviceName: service?.name,
+        zone,
+      };
+    }
+  }
+
   return {
     success: true,
     files: allFiles,
     outputPath,
+    infrastructure: infrastructureInfo,
   };
 }

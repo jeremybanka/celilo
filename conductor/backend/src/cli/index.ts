@@ -4,16 +4,21 @@
  * Orchestration function (Rule 10.1) - routes commands to handlers
  */
 
+import * as p from '@clack/prompts';
 import {
-	handleIpamIpListReservations,
-	handleIpamIpReserve,
-	handleIpamIpUnreserve,
-	handleIpamListAllocations,
-	handleIpamShow,
-	handleIpamVmidListReservations,
-	handleIpamVmidReserve,
-	handleIpamVmidUnreserve,
+  handleIpamIpListReservations,
+  handleIpamIpReserve,
+  handleIpamIpUnreserve,
+  handleIpamListAllocations,
+  handleIpamShow,
+  handleIpamVmidListReservations,
+  handleIpamVmidReserve,
+  handleIpamVmidUnreserve,
 } from './commands/ipam';
+import { handleMachineAdd } from './commands/machine-add';
+import { handleMachineList } from './commands/machine-list';
+import { handleMachineRemove } from './commands/machine-remove';
+import { handleMachineStatus } from './commands/machine-status';
 import { handlePackage } from './commands/package';
 import { pluginAudit } from './commands/plugin-audit';
 import { handlePluginBuild } from './commands/plugin-build';
@@ -24,25 +29,19 @@ import { handlePluginImport } from './commands/plugin-import';
 import { handlePluginList } from './commands/plugin-list';
 import { handlePluginRemove } from './commands/plugin-remove';
 import { handlePluginShowConfig, handlePluginShowZone } from './commands/plugin-show';
-import { handleMachineAdd } from './commands/machine-add';
-import { handleMachineList } from './commands/machine-list';
-import { handleMachineRemove } from './commands/machine-remove';
-import { handleMachineStatus } from './commands/machine-status';
 import { handleSecretSet } from './commands/secret-set';
 import { handleServiceAddDigitalOcean } from './commands/service-add-digitalocean';
 import { handleServiceAddProxmox } from './commands/service-add-proxmox';
 import { handleServiceList } from './commands/service-list';
 import { handleServiceRemove } from './commands/service-remove';
+import { handleStatus } from './commands/status';
 import { handleSystemConfigGet, handleSystemConfigSet } from './commands/system-config';
 import { handleSystemInit } from './commands/system-init';
 import { handleSystemSecretGet } from './commands/system-secret-get';
 import { handleSystemSecretSet } from './commands/system-secret-set';
 import { handleSystemVaultPassword } from './commands/system-vault-password';
-import { handleMigrateProxmoxConfig } from './commands/migrate-proxmox-config';
-import { handleStatus } from './commands/status';
 import { parseArguments } from './parser';
 import type { CommandResult } from './types';
-import * as p from '@clack/prompts';
 
 /**
  * Display general help message
@@ -63,7 +62,6 @@ Commands:
   machine                  Manage machine pool (bring-your-own-hardware)
   system                   Manage system configuration
   ipam                     Manage IP address and VMID allocations and reservations
-  migrate-proxmox-config   Migrate legacy Proxmox config to container services
 
   help, --help, -h         Show this help message
 
@@ -519,10 +517,6 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     return handleStatus();
   }
 
-  if (parsed.command === 'migrate-proxmox-config') {
-    return handleMigrateProxmoxConfig(parsed.args, parsed.flags);
-  }
-
   // Route commands
   if (parsed.command === 'package') {
     // Handle package --help
@@ -640,7 +634,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       if (!provider) {
         return {
           success: false,
-          error: 'Provider type required (proxmox or digitalocean)\n\nRun "conductor service --help" for usage',
+          error:
+            'Provider type required (proxmox or digitalocean)\n\nRun "conductor service --help" for usage',
         };
       }
       const addArgs = parsed.args.slice(1);
@@ -803,7 +798,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       if (!vmidSubcommand) {
         return {
           success: false,
-          error: 'VMID action required (reserve, unreserve, list-reservations)\n\nRun "conductor ipam --help" for usage',
+          error:
+            'VMID action required (reserve, unreserve, list-reservations)\n\nRun "conductor ipam --help" for usage',
         };
       }
       const vmidArgs = parsed.args.slice(1);
@@ -828,7 +824,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       if (!ipSubcommand) {
         return {
           success: false,
-          error: 'IP action required (reserve, unreserve, list-reservations)\n\nRun "conductor ipam --help" for usage',
+          error:
+            'IP action required (reserve, unreserve, list-reservations)\n\nRun "conductor ipam --help" for usage',
         };
       }
       const ipArgs = parsed.args.slice(1);

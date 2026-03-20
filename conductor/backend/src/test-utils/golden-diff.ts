@@ -61,12 +61,8 @@ export async function compareDirectories(
   const generatedFiles = await getAllFiles(generatedDir);
 
   // Convert to relative paths for comparison
-  const goldenRelativePaths = new Set(
-    goldenFiles.map((f) => relative(goldenDir, f)),
-  );
-  const generatedRelativePaths = new Set(
-    generatedFiles.map((f) => relative(generatedDir, f)),
-  );
+  const goldenRelativePaths = new Set(goldenFiles.map((f) => relative(goldenDir, f)));
+  const generatedRelativePaths = new Set(generatedFiles.map((f) => relative(generatedDir, f)));
 
   // Check for files in golden but not in generated
   for (const relativePath of goldenRelativePaths) {

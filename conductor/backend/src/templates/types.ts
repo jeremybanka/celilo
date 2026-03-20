@@ -20,12 +20,25 @@ export interface GeneratedFile {
 }
 
 /**
+ * Infrastructure information for generated templates
+ */
+export interface InfrastructureInfo {
+  type: 'machine' | 'container_service';
+  machineId?: string;
+  machineName?: string;
+  serviceId?: string;
+  serviceName?: string;
+  zone: string;
+}
+
+/**
  * Template generation result
  */
 export interface GenerateSuccess {
   success: true;
   files: GeneratedFile[];
   outputPath: string;
+  infrastructure?: InfrastructureInfo;
 }
 
 export interface GenerateError {

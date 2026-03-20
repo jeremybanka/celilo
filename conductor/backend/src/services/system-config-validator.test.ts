@@ -1,153 +1,153 @@
 import { describe, expect, it } from 'vitest';
-import { validateKey, validateValue } from './system-config-validator';
 import type { SystemConfigProperty, SystemConfigSchema } from './system-config-schema-types';
+import { validateKey, validateValue } from './system-config-validator';
 
 describe('validateValue', () => {
-	describe('integer type validation', () => {
-		const property: SystemConfigProperty = {
-			type: 'integer',
-			minimum: 1,
-			maximum: 4094,
-			description: 'VLAN tag',
-		};
+  describe('integer type validation', () => {
+    const property: SystemConfigProperty = {
+      type: 'integer',
+      minimum: 1,
+      maximum: 4094,
+      description: 'VLAN tag',
+    };
 
-		it('accepts valid integer', () => {
-			expect(validateValue('network.dmz.vlan', '10', property).valid).toBe(true);
-		});
+    it('accepts valid integer', () => {
+      expect(validateValue('network.dmz.vlan', '10', property).valid).toBe(true);
+    });
 
-		it('rejects non-numeric value', () => {
-			const result = validateValue('network.dmz.vlan', 'abc', property);
-			expect(result.valid).toBe(false);
-			expect(result.error).toContain('must be an integer');
-		});
+    it('rejects non-numeric value', () => {
+      const result = validateValue('network.dmz.vlan', 'abc', property);
+      expect(result.valid).toBe(false);
+      expect(result.error).toContain('must be an integer');
+    });
 
-		it('rejects value below minimum', () => {
-			const result = validateValue('network.dmz.vlan', '0', property);
-			expect(result.valid).toBe(false);
-			expect(result.error).toContain('>= 1');
-		});
+    it('rejects value below minimum', () => {
+      const result = validateValue('network.dmz.vlan', '0', property);
+      expect(result.valid).toBe(false);
+      expect(result.error).toContain('>= 1');
+    });
 
-		it('rejects value above maximum', () => {
-			const result = validateValue('network.dmz.vlan', '5000', property);
-			expect(result.valid).toBe(false);
-			expect(result.error).toContain('<= 4094');
-		});
+    it('rejects value above maximum', () => {
+      const result = validateValue('network.dmz.vlan', '5000', property);
+      expect(result.valid).toBe(false);
+      expect(result.error).toContain('<= 4094');
+    });
 
-		it('accepts boundary values', () => {
-			expect(validateValue('network.dmz.vlan', '1', property).valid).toBe(true);
-			expect(validateValue('network.dmz.vlan', '4094', property).valid).toBe(true);
-		});
-	});
+    it('accepts boundary values', () => {
+      expect(validateValue('network.dmz.vlan', '1', property).valid).toBe(true);
+      expect(validateValue('network.dmz.vlan', '4094', property).valid).toBe(true);
+    });
+  });
 
-	describe('string pattern validation', () => {
-		const property: SystemConfigProperty = {
-			type: 'string',
-			pattern: '^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$',
-			description: 'IP address',
-		};
+  describe('string pattern validation', () => {
+    const property: SystemConfigProperty = {
+      type: 'string',
+      pattern: '^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$',
+      description: 'IP address',
+    };
 
-		it('accepts valid IP addresses', () => {
-			expect(validateValue('dns.primary', '1.1.1.1', property).valid).toBe(true);
-			expect(validateValue('dns.primary', '192.168.0.1', property).valid).toBe(true);
-			expect(validateValue('dns.primary', '10.0.0.1', property).valid).toBe(true);
-		});
+    it('accepts valid IP addresses', () => {
+      expect(validateValue('dns.primary', '1.1.1.1', property).valid).toBe(true);
+      expect(validateValue('dns.primary', '192.168.0.1', property).valid).toBe(true);
+      expect(validateValue('dns.primary', '10.0.0.1', property).valid).toBe(true);
+    });
 
-		it('rejects invalid format', () => {
-			const result = validateValue('dns.primary', 'invalid', property);
-			expect(result.valid).toBe(false);
-			expect(result.error).toContain('does not match required pattern');
-		});
+    it('rejects invalid format', () => {
+      const result = validateValue('dns.primary', 'invalid', property);
+      expect(result.valid).toBe(false);
+      expect(result.error).toContain('does not match required pattern');
+    });
 
-		it('rejects incomplete IP', () => {
-			const result = validateValue('dns.primary', '192.168.0', property);
-			expect(result.valid).toBe(false);
-		});
-	});
+    it('rejects incomplete IP', () => {
+      const result = validateValue('dns.primary', '192.168.0', property);
+      expect(result.valid).toBe(false);
+    });
+  });
 
-	describe('CIDR pattern validation', () => {
-		const property: SystemConfigProperty = {
-			type: 'string',
-			pattern: '^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}/\\d{1,2}$',
-			description: 'Subnet CIDR',
-		};
+  describe('CIDR pattern validation', () => {
+    const property: SystemConfigProperty = {
+      type: 'string',
+      pattern: '^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}/\\d{1,2}$',
+      description: 'Subnet CIDR',
+    };
 
-		it('accepts valid CIDR notation', () => {
-			expect(validateValue('network.dmz.subnet', '10.0.10.0/24', property).valid).toBe(true);
-			expect(validateValue('network.dmz.subnet', '192.168.0.0/16', property).valid).toBe(true);
-			expect(validateValue('network.dmz.subnet', '172.16.0.0/12', property).valid).toBe(true);
-		});
+    it('accepts valid CIDR notation', () => {
+      expect(validateValue('network.dmz.subnet', '10.0.10.0/24', property).valid).toBe(true);
+      expect(validateValue('network.dmz.subnet', '192.168.0.0/16', property).valid).toBe(true);
+      expect(validateValue('network.dmz.subnet', '172.16.0.0/12', property).valid).toBe(true);
+    });
 
-		it('rejects CIDR without prefix length', () => {
-			const result = validateValue('network.dmz.subnet', '10.0.10.0', property);
-			expect(result.valid).toBe(false);
-		});
+    it('rejects CIDR without prefix length', () => {
+      const result = validateValue('network.dmz.subnet', '10.0.10.0', property);
+      expect(result.valid).toBe(false);
+    });
 
-		it('rejects invalid CIDR format', () => {
-			const result = validateValue('network.dmz.subnet', '10.0.10.0/abc', property);
-			expect(result.valid).toBe(false);
-		});
-	});
+    it('rejects invalid CIDR format', () => {
+      const result = validateValue('network.dmz.subnet', '10.0.10.0/abc', property);
+      expect(result.valid).toBe(false);
+    });
+  });
 
-	describe('email format validation', () => {
-		const property: SystemConfigProperty = {
-			type: 'string',
-			format: 'email',
-			description: 'Email address',
-		};
+  describe('email format validation', () => {
+    const property: SystemConfigProperty = {
+      type: 'string',
+      format: 'email',
+      description: 'Email address',
+    };
 
-		it('accepts valid email addresses', () => {
-			expect(validateValue('admin.email', 'admin@example.com', property).valid).toBe(true);
-			expect(validateValue('admin.email', 'user@homelab.local', property).valid).toBe(true);
-			expect(validateValue('admin.email', 'test.user@sub.domain.com', property).valid).toBe(true);
-		});
+    it('accepts valid email addresses', () => {
+      expect(validateValue('admin.email', 'admin@example.com', property).valid).toBe(true);
+      expect(validateValue('admin.email', 'user@homelab.local', property).valid).toBe(true);
+      expect(validateValue('admin.email', 'test.user@sub.domain.com', property).valid).toBe(true);
+    });
 
-		it('rejects invalid email format', () => {
-			const result = validateValue('admin.email', 'not-an-email', property);
-			expect(result.valid).toBe(false);
-			expect(result.error).toContain('valid email address');
-		});
+    it('rejects invalid email format', () => {
+      const result = validateValue('admin.email', 'not-an-email', property);
+      expect(result.valid).toBe(false);
+      expect(result.error).toContain('valid email address');
+    });
 
-		it('rejects email without domain', () => {
-			const result = validateValue('admin.email', 'admin@', property);
-			expect(result.valid).toBe(false);
-		});
-	});
+    it('rejects email without domain', () => {
+      const result = validateValue('admin.email', 'admin@', property);
+      expect(result.valid).toBe(false);
+    });
+  });
 });
 
 describe('validateKey', () => {
-	const schema: SystemConfigSchema = {
-		properties: {
-			'network.dmz.subnet': {
-				type: 'string',
-				description: 'DMZ subnet',
-			},
-			'network.dmz.gateway': {
-				type: 'string',
-				description: 'DMZ gateway',
-			},
-			'proxmox.api_url': {
-				type: 'string',
-				description: 'Proxmox API URL',
-			},
-		},
-	};
+  const schema: SystemConfigSchema = {
+    properties: {
+      'network.dmz.subnet': {
+        type: 'string',
+        description: 'DMZ subnet',
+      },
+      'network.dmz.gateway': {
+        type: 'string',
+        description: 'DMZ gateway',
+      },
+      'proxmox.api_url': {
+        type: 'string',
+        description: 'Proxmox API URL',
+      },
+    },
+  };
 
-	it('accepts valid keys', () => {
-		expect(validateKey('network.dmz.subnet', schema).valid).toBe(true);
-		expect(validateKey('network.dmz.gateway', schema).valid).toBe(true);
-		expect(validateKey('proxmox.api_url', schema).valid).toBe(true);
-	});
+  it('accepts valid keys', () => {
+    expect(validateKey('network.dmz.subnet', schema).valid).toBe(true);
+    expect(validateKey('network.dmz.gateway', schema).valid).toBe(true);
+    expect(validateKey('proxmox.api_url', schema).valid).toBe(true);
+  });
 
-	it('rejects invalid key', () => {
-		const result = validateKey('invalid.key', schema);
-		expect(result.valid).toBe(false);
-		expect(result.error).toContain('Invalid system config key');
-	});
+  it('rejects invalid key', () => {
+    const result = validateKey('invalid.key', schema);
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('Invalid system config key');
+  });
 
-	it('shows valid keys in error message', () => {
-		const result = validateKey('invalid.key', schema);
-		expect(result.error).toContain('network.dmz.subnet');
-		expect(result.error).toContain('network.dmz.gateway');
-		expect(result.error).toContain('proxmox.api_url');
-	});
+  it('shows valid keys in error message', () => {
+    const result = validateKey('invalid.key', schema);
+    expect(result.error).toContain('network.dmz.subnet');
+    expect(result.error).toContain('network.dmz.gateway');
+    expect(result.error).toContain('proxmox.api_url');
+  });
 });

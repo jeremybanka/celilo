@@ -14,7 +14,8 @@ import type { VariableReference } from './types';
  *
  * Path must start with letter or underscore, not digit
  */
-const VARIABLE_PATTERN = /\$\{(self|system|system_secret|secret|capability):([a-zA-Z_][a-zA-Z0-9_.-]*)\}|\$(self|system|system_secret|secret|capability):([a-zA-Z_][a-zA-Z0-9_.-]*)/g;
+const VARIABLE_PATTERN =
+  /\$\{(self|system|system_secret|secret|capability):([a-zA-Z_][a-zA-Z0-9_.-]*)\}|\$(self|system|system_secret|secret|capability):([a-zA-Z_][a-zA-Z0-9_.-]*)/g;
 
 /**
  * Parse template content to extract variable references
@@ -69,6 +70,7 @@ export function hasVariables(content: string): boolean {
 export function isValidVariableFormat(variable: string): boolean {
   // Path must start with letter or underscore, not digit
   // Accepts both ${type:path} and $type:path
-  const pattern = /^(?:\$\{(self|system|system_secret|secret|capability):[a-zA-Z_][a-zA-Z0-9_.-]*\}|\$(self|system|system_secret|secret|capability):[a-zA-Z_][a-zA-Z0-9_.-]*)$/;
+  const pattern =
+    /^(?:\$\{(self|system|system_secret|secret|capability):[a-zA-Z_][a-zA-Z0-9_.-]*\}|\$(self|system|system_secret|secret|capability):[a-zA-Z_][a-zA-Z0-9_.-]*)$/;
   return pattern.test(variable);
 }

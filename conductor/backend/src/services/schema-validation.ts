@@ -3,13 +3,13 @@
  * Validates plugin configuration values against JSON Schema definitions
  */
 
-import Ajv, { type ValidateFunction } from 'ajv';
-import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createDbClient, getDb } from '../db/client';
-import { plugins } from '../db/schema';
+import Ajv, { type ValidateFunction } from 'ajv';
 import { eq } from 'drizzle-orm';
+import { type createDbClient, getDb } from '../db/client';
+import { plugins } from '../db/schema';
 
 const ajv = new Ajv({ allErrors: true, strict: false });
 
@@ -23,7 +23,7 @@ interface ValidationResult {
  */
 function getPluginSourcePath(
   pluginId: string,
-  db: ReturnType<typeof createDbClient> = getDb(),
+  db: DbClient = getDb(),
 ): string | null {
   try {
     const plugin = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
@@ -41,7 +41,7 @@ function getPluginSourcePath(
  */
 async function loadPluginSchema(
   pluginId: string,
-  db: ReturnType<typeof createDbClient> = getDb(),
+  db: DbClient = getDb(),
 ): Promise<Record<string, unknown> | null> {
   const sourcePath = getPluginSourcePath(pluginId, db);
   if (!sourcePath) {
@@ -69,7 +69,7 @@ async function loadPluginSchema(
 async function getPropertySchema(
   pluginId: string,
   propertyName: string,
-  db: ReturnType<typeof createDbClient> = getDb(),
+  db: DbClient = getDb(),
 ): Promise<Record<string, unknown> | null> {
   const schema = await loadPluginSchema(pluginId, db);
   if (!schema) {
@@ -97,7 +97,7 @@ export async function validateConfigValue(
   pluginId: string,
   key: string,
   value: unknown,
-  db: ReturnType<typeof createDbClient> = getDb(),
+  db: DbClient = getDb(),
 ): Promise<ValidationResult> {
   // Load property schema
   const propertySchema = await getPropertySchema(pluginId, key, db);
@@ -115,7 +115,9 @@ export async function validateConfigValue(
     // Schema compilation error - invalid schema definition
     return {
       valid: false,
-      errors: [`Invalid schema for property ${key}: ${error instanceof Error ? error.message : String(error)}`],
+      errors: [
+        `Invalid schema for property ${key}: ${error instanceof Error ? error.message : String(error)}`,
+      ],
     };
   }
 

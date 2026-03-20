@@ -1,16 +1,22 @@
 import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { createDbClient } from '../db/client';
-import { ipAllocations, ipReservations, plugins, systemConfig, vmidReservations } from '../db/schema';
+import { createDbClient, type DbClient } from '../db/client';
+import {
+  ipAllocations,
+  ipReservations,
+  plugins,
+  systemConfig,
+  vmidReservations,
+} from '../db/schema';
 import type { NewPlugin } from '../db/schema';
 import {
   allocateIPFromSubnet,
   allocateResources,
   allocateVMID,
   deallocateResources,
-  getAllocation,
   getAllocatedIPsInSubnet,
+  getAllocation,
   isIPAvailable,
   isVMIDAvailable,
   listReservations,
@@ -22,7 +28,7 @@ import {
 } from './allocator';
 
 describe('IPAM Allocator', () => {
-  let db: ReturnType<typeof createDbClient>;
+  let db: DbClient;
   let testDbPath: string;
 
   beforeEach(async () => {
@@ -198,8 +204,20 @@ describe('IPAM Allocator', () => {
       // Insert additional test plugins
       db.insert(plugins)
         .values([
-          { id: 'plugin1', name: 'Plugin 1', version: '1.0.0', sourcePath: '/test1', manifestData: {} },
-          { id: 'plugin2', name: 'Plugin 2', version: '1.0.0', sourcePath: '/test2', manifestData: {} },
+          {
+            id: 'plugin1',
+            name: 'Plugin 1',
+            version: '1.0.0',
+            sourcePath: '/test1',
+            manifestData: {},
+          },
+          {
+            id: 'plugin2',
+            name: 'Plugin 2',
+            version: '1.0.0',
+            sourcePath: '/test2',
+            manifestData: {},
+          },
         ])
         .run();
 
@@ -284,8 +302,20 @@ describe('IPAM Allocator', () => {
       // Insert additional test plugins
       db.insert(plugins)
         .values([
-          { id: 'plugin1', name: 'Plugin 1', version: '1.0.0', sourcePath: '/test1', manifestData: {} },
-          { id: 'plugin2', name: 'Plugin 2', version: '1.0.0', sourcePath: '/test2', manifestData: {} },
+          {
+            id: 'plugin1',
+            name: 'Plugin 1',
+            version: '1.0.0',
+            sourcePath: '/test1',
+            manifestData: {},
+          },
+          {
+            id: 'plugin2',
+            name: 'Plugin 2',
+            version: '1.0.0',
+            sourcePath: '/test2',
+            manifestData: {},
+          },
         ])
         .run();
 

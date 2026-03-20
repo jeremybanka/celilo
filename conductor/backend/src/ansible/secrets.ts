@@ -2,7 +2,6 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import type { Database } from 'bun:sqlite';
 import { secrets } from '../db/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
@@ -40,7 +39,7 @@ export function formatSecretsYaml(secrets: Record<string, string>): string {
     lines.push(`${key}: ${escaped}`);
   }
 
-  return lines.join('\n') + '\n';
+  return `${lines.join('\n')}\n`;
 }
 
 /**
@@ -135,7 +134,9 @@ export async function encryptWithAnsibleVault(
     );
 
     if (encryptResult.exitCode !== 0) {
-      const stderr = encryptResult.stderr ? new TextDecoder().decode(encryptResult.stderr) : 'Unknown error';
+      const stderr = encryptResult.stderr
+        ? new TextDecoder().decode(encryptResult.stderr)
+        : 'Unknown error';
       return {
         success: false,
         error: `ansible-vault encryption failed: ${stderr}`,

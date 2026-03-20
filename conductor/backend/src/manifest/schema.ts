@@ -3,12 +3,25 @@ import { z } from 'zod';
 /**
  * Variable declaration sources
  */
-export const VariableSourceSchema = z.enum(['user', 'capability', 'system', 'terraform', 'infrastructure']);
+export const VariableSourceSchema = z.enum([
+  'user',
+  'capability',
+  'system',
+  'terraform',
+  'infrastructure',
+]);
 
 /**
  * Variable types
  */
-export const VariableTypeSchema = z.enum(['string', 'integer', 'number', 'boolean', 'array', 'object']);
+export const VariableTypeSchema = z.enum([
+  'string',
+  'integer',
+  'number',
+  'boolean',
+  'array',
+  'object',
+]);
 
 /**
  * Variable declaration in manifest
@@ -106,7 +119,9 @@ export const MachineResourceSchema = z.object({
   memory: z.number().int().positive().optional().describe('Recommended memory in MB'),
   disk: z.number().int().positive().optional().describe('Recommended disk size in GB'),
   storage: z.string().optional().describe('Proxmox storage backend (defaults to system config)'),
-  zone: z.enum(['internal', 'dmz', 'app', 'secure', 'external']).describe('Required security zone for this plugin'),
+  zone: z
+    .enum(['internal', 'dmz', 'app', 'secure', 'external'])
+    .describe('Required security zone for this plugin'),
 });
 
 /**
@@ -140,7 +155,10 @@ export const PluginManifestSchema = z.object({
   id: z
     .string()
     .min(1)
-    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'Plugin ID must use kebab-case (lowercase letters, numbers, hyphens between segments)'),
+    .regex(
+      /^[a-z0-9]+(-[a-z0-9]+)*$/,
+      'Plugin ID must use kebab-case (lowercase letters, numbers, hyphens between segments)',
+    ),
   name: z.string().min(1),
   version: z.string().regex(/^\d+\.\d+\.\d+$/, 'Version must be semantic version (e.g., 1.0.0)'),
   description: z.string().optional(),

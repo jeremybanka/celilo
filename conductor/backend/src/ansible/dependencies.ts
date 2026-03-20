@@ -5,8 +5,8 @@
  * and automatic collection installation.
  */
 
-import type { AnsibleCollection } from '../manifest/schema';
 import { log } from '../cli/prompts';
+import type { AnsibleCollection } from '../manifest/schema';
 
 /**
  * Parsed version constraint
@@ -261,7 +261,7 @@ export function mergeAnsibleRequirements(
     if (!byCollection.has(req.name)) {
       byCollection.set(req.name, []);
     }
-    byCollection.get(req.name)!.push(req);
+    byCollection.get(req.name)?.push(req);
   }
 
   const resolved: MergedRequirement[] = [];
@@ -399,10 +399,7 @@ export function formatConflictError(conflicts: DependencyMergeResult['conflicts'
     return 'No conflicts detected';
   }
 
-  const lines: string[] = [
-    'Cannot import plugin: Ansible dependency conflicts detected',
-    '',
-  ];
+  const lines: string[] = ['Cannot import plugin: Ansible dependency conflicts detected', ''];
 
   for (const conflict of conflicts) {
     lines.push(`Conflict: ${conflict.collection}`);
@@ -422,7 +419,7 @@ export function formatConflictError(conflicts: DependencyMergeResult['conflicts'
   lines.push('1. Update existing plugins to support newer versions:');
   lines.push('   Check if plugin authors have released compatible updates');
   lines.push('');
-  lines.push('2. Use a different version of the plugin you\'re importing:');
+  lines.push("2. Use a different version of the plugin you're importing:");
   lines.push('   Some older versions may have more permissive dependencies');
   lines.push('');
   lines.push('3. Contact plugin authors:');
@@ -519,7 +516,7 @@ export async function updateDependencyCache(
       if (!pluginMap.has(req.pluginId)) {
         pluginMap.set(req.pluginId, []);
       }
-      pluginMap.get(req.pluginId)!.push(req);
+      pluginMap.get(req.pluginId)?.push(req);
     }
 
     const pluginRequirements = Array.from(pluginMap.entries()).map(([pluginId, reqs]) => ({
@@ -586,16 +583,13 @@ export async function getInstalledCollections(): Promise<Map<string, InstalledCo
               version: parseSemanticVersion(versionStr),
               path: path as string,
             });
-          } catch {
-            // Skip collections with invalid version strings
-            continue;
-          }
+          } catch {}
         }
       }
     }
 
     return collections;
-  } catch (error) {
+  } catch (_error) {
     // If ansible-galaxy not found or other error, return empty map
     return new Map();
   }
@@ -636,7 +630,7 @@ async function verifyFileChecksum(
     hash.update(content);
     const actualChecksum = hash.digest('hex');
     return actualChecksum === expectedChecksum;
-  } catch (error: unknown) {
+  } catch (_error: unknown) {
     // File doesn't exist or can't be read - this is OK, not all files are installed
     return null;
   }
@@ -687,8 +681,7 @@ async function verifyCollectionIntegrity(collectionInfo: InstalledCollection): P
     const filesContent = await readFile(filesJsonPath, 'utf-8');
     const filesData = JSON.parse(filesContent);
     const files = (filesData.files || []).filter(
-      (f: { ftype: string; chksum_sha256?: string }) =>
-        f.ftype === 'file' && f.chksum_sha256,
+      (f: { ftype: string; chksum_sha256?: string }) => f.ftype === 'file' && f.chksum_sha256,
     );
 
     // Verify up to 5 random files that exist

@@ -25,7 +25,7 @@ import { parse as parseYaml } from 'yaml';
  * ```
  */
 export function getFixturePath(fixtureName: string): string {
-	return join(process.cwd(), 'test-fixtures', fixtureName);
+  return join(process.cwd(), 'test-fixtures', fixtureName);
 }
 
 /**
@@ -36,9 +36,9 @@ export function getFixturePath(fixtureName: string): string {
  * Plugin values can include config and secrets
  */
 export interface TestValues {
-	system?: Record<string, unknown>;
-	system_secrets?: Record<string, unknown>;
-	plugins?: Record<string, Record<string, unknown>>;
+  system?: Record<string, unknown>;
+  system_secrets?: Record<string, unknown>;
+  plugins?: Record<string, Record<string, unknown>>;
 }
 
 /**
@@ -57,9 +57,9 @@ export interface TestValues {
  * ```
  */
 export async function loadTestValues(): Promise<TestValues> {
-	const testValuesPath = getFixturePath('test-values.yml');
-	const content = await readFile(testValuesPath, 'utf-8');
-	return parseYaml(content) as TestValues;
+  const testValuesPath = getFixturePath('test-values.yml');
+  const content = await readFile(testValuesPath, 'utf-8');
+  return parseYaml(content) as TestValues;
 }
 
 /**
@@ -78,20 +78,18 @@ export async function loadTestValues(): Promise<TestValues> {
  * expect(config.vmid).toBe(2110);
  * ```
  */
-export async function getPluginTestConfig(
-	pluginId: string,
-): Promise<Record<string, unknown>> {
-	const testValues = await loadTestValues();
-	const pluginData = testValues.plugins?.[pluginId];
-	if (!pluginData) {
-		return {};
-	}
+export async function getPluginTestConfig(pluginId: string): Promise<Record<string, unknown>> {
+  const testValues = await loadTestValues();
+  const pluginData = testValues.plugins?.[pluginId];
+  if (!pluginData) {
+    return {};
+  }
 
-	// Return all data except 'secrets'
-	const { secrets, ...config } = pluginData as Record<string, unknown> & {
-		secrets?: unknown;
-	};
-	return config;
+  // Return all data except 'secrets'
+  const { secrets, ...config } = pluginData as Record<string, unknown> & {
+    secrets?: unknown;
+  };
+  return config;
 }
 
 /**
@@ -109,21 +107,19 @@ export async function getPluginTestConfig(
  * expect(secrets.knot_ddns_tsig_secret).toBeTruthy();
  * ```
  */
-export async function getPluginTestSecrets(
-	pluginId: string,
-): Promise<Record<string, unknown>> {
-	const testValues = await loadTestValues();
-	const pluginData = testValues.plugins?.[pluginId];
-	if (!pluginData) {
-		return {};
-	}
+export async function getPluginTestSecrets(pluginId: string): Promise<Record<string, unknown>> {
+  const testValues = await loadTestValues();
+  const pluginData = testValues.plugins?.[pluginId];
+  if (!pluginData) {
+    return {};
+  }
 
-	const secrets = (pluginData as Record<string, unknown>).secrets;
-	if (!secrets || typeof secrets !== 'object') {
-		return {};
-	}
+  const secrets = (pluginData as Record<string, unknown>).secrets;
+  if (!secrets || typeof secrets !== 'object') {
+    return {};
+  }
 
-	return secrets as Record<string, unknown>;
+  return secrets as Record<string, unknown>;
 }
 
 /**
@@ -140,8 +136,8 @@ export async function getPluginTestSecrets(
  * ```
  */
 export async function getSystemTestConfig(): Promise<Record<string, unknown>> {
-	const testValues = await loadTestValues();
-	return testValues.system ?? {};
+  const testValues = await loadTestValues();
+  return testValues.system ?? {};
 }
 
 /**
@@ -158,6 +154,6 @@ export async function getSystemTestConfig(): Promise<Record<string, unknown>> {
  * ```
  */
 export async function getSystemTestSecrets(): Promise<Record<string, unknown>> {
-	const testValues = await loadTestValues();
-	return testValues.system_secrets ?? {};
+  const testValues = await loadTestValues();
+  return testValues.system_secrets ?? {};
 }

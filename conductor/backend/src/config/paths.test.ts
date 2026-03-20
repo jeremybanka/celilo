@@ -3,12 +3,12 @@ import { getDataDir, getDbPath, getMasterKeyPath, getPluginStoragePath } from '.
 
 describe('paths configuration', () => {
   let originalEnv: NodeJS.ProcessEnv;
-  let originalPlatform: string;
+  let _originalPlatform: string;
 
   beforeEach(() => {
     // Save original environment
     originalEnv = { ...process.env };
-    originalPlatform = process.platform;
+    _originalPlatform = process.platform;
   });
 
   afterEach(() => {
@@ -20,14 +20,14 @@ describe('paths configuration', () => {
   describe('getPluginStoragePath', () => {
     it('returns custom path when CONDUCTOR_DATA_DIR is set', () => {
       process.env.CONDUCTOR_DATA_DIR = '/custom/data';
-      delete process.env.ENVIRONMENT;
+      process.env.ENVIRONMENT = undefined;
 
       const path = getPluginStoragePath();
       expect(path).toBe('/custom/data/plugins');
     });
 
     it('returns dev path when ENVIRONMENT=dev', () => {
-      delete process.env.CONDUCTOR_DATA_DIR;
+      process.env.CONDUCTOR_DATA_DIR = undefined;
       process.env.ENVIRONMENT = 'dev';
 
       const path = getPluginStoragePath();
@@ -35,8 +35,8 @@ describe('paths configuration', () => {
     });
 
     it('returns platform-specific path by default', () => {
-      delete process.env.CONDUCTOR_DATA_DIR;
-      delete process.env.ENVIRONMENT;
+      process.env.CONDUCTOR_DATA_DIR = undefined;
+      process.env.ENVIRONMENT = undefined;
 
       const path = getPluginStoragePath();
 
@@ -59,14 +59,14 @@ describe('paths configuration', () => {
   describe('getDataDir', () => {
     it('returns custom path when CONDUCTOR_DATA_DIR is set', () => {
       process.env.CONDUCTOR_DATA_DIR = '/custom/data';
-      delete process.env.ENVIRONMENT;
+      process.env.ENVIRONMENT = undefined;
 
       const path = getDataDir();
       expect(path).toBe('/custom/data');
     });
 
     it('returns dev path when ENVIRONMENT=dev', () => {
-      delete process.env.CONDUCTOR_DATA_DIR;
+      process.env.CONDUCTOR_DATA_DIR = undefined;
       process.env.ENVIRONMENT = 'dev';
 
       const path = getDataDir();
@@ -74,8 +74,8 @@ describe('paths configuration', () => {
     });
 
     it('returns platform-specific path by default', () => {
-      delete process.env.CONDUCTOR_DATA_DIR;
-      delete process.env.ENVIRONMENT;
+      process.env.CONDUCTOR_DATA_DIR = undefined;
+      process.env.ENVIRONMENT = undefined;
 
       const path = getDataDir();
 
@@ -96,7 +96,7 @@ describe('paths configuration', () => {
     });
 
     it('returns data dir + master.key when CONDUCTOR_MASTER_KEY_PATH not set', () => {
-      delete process.env.CONDUCTOR_MASTER_KEY_PATH;
+      process.env.CONDUCTOR_MASTER_KEY_PATH = undefined;
       process.env.CONDUCTOR_DATA_DIR = '/custom/data';
 
       const path = getMasterKeyPath();
@@ -104,9 +104,9 @@ describe('paths configuration', () => {
     });
 
     it('uses platform-specific data dir by default', () => {
-      delete process.env.CONDUCTOR_MASTER_KEY_PATH;
-      delete process.env.CONDUCTOR_DATA_DIR;
-      delete process.env.ENVIRONMENT;
+      process.env.CONDUCTOR_MASTER_KEY_PATH = undefined;
+      process.env.CONDUCTOR_DATA_DIR = undefined;
+      process.env.ENVIRONMENT = undefined;
 
       const path = getMasterKeyPath();
 
@@ -121,17 +121,17 @@ describe('paths configuration', () => {
   describe('getDbPath', () => {
     it('returns custom path when CONDUCTOR_DB_PATH is set', () => {
       process.env.CONDUCTOR_DB_PATH = '/custom/path/conductor.db';
-      delete process.env.CONDUCTOR_DATA_DIR;
-      delete process.env.ENVIRONMENT;
+      process.env.CONDUCTOR_DATA_DIR = undefined;
+      process.env.ENVIRONMENT = undefined;
 
       const path = getDbPath();
       expect(path).toBe('/custom/path/conductor.db');
     });
 
     it('returns data dir + conductor.db on macOS in production', () => {
-      delete process.env.CONDUCTOR_DB_PATH;
-      delete process.env.CONDUCTOR_DATA_DIR;
-      delete process.env.ENVIRONMENT;
+      process.env.CONDUCTOR_DB_PATH = undefined;
+      process.env.CONDUCTOR_DATA_DIR = undefined;
+      process.env.ENVIRONMENT = undefined;
 
       const path = getDbPath();
 
@@ -143,8 +143,8 @@ describe('paths configuration', () => {
     });
 
     it('returns conductor-data/conductor.db in development mode', () => {
-      delete process.env.CONDUCTOR_DB_PATH;
-      delete process.env.CONDUCTOR_DATA_DIR;
+      process.env.CONDUCTOR_DB_PATH = undefined;
+      process.env.CONDUCTOR_DATA_DIR = undefined;
       process.env.ENVIRONMENT = 'dev';
 
       const path = getDbPath();
@@ -152,9 +152,9 @@ describe('paths configuration', () => {
     });
 
     it('respects CONDUCTOR_DATA_DIR override', () => {
-      delete process.env.CONDUCTOR_DB_PATH;
+      process.env.CONDUCTOR_DB_PATH = undefined;
       process.env.CONDUCTOR_DATA_DIR = '/custom/data';
-      delete process.env.ENVIRONMENT;
+      process.env.ENVIRONMENT = undefined;
 
       const path = getDbPath();
       expect(path).toBe('/custom/data/conductor.db');
@@ -163,7 +163,7 @@ describe('paths configuration', () => {
     it('prioritizes CONDUCTOR_DB_PATH over CONDUCTOR_DATA_DIR', () => {
       process.env.CONDUCTOR_DB_PATH = '/explicit/db.db';
       process.env.CONDUCTOR_DATA_DIR = '/custom/data';
-      delete process.env.ENVIRONMENT;
+      process.env.ENVIRONMENT = undefined;
 
       const path = getDbPath();
       expect(path).toBe('/explicit/db.db');

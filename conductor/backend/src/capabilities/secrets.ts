@@ -4,9 +4,9 @@
  */
 
 import type { Database } from 'bun:sqlite';
+import type { PluginManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
-import type { PluginManifest } from '../manifest/schema';
 import { checkAllowlist, getProviderManifest } from './validation';
 
 /**
@@ -78,7 +78,9 @@ export function checkCapabilitySecretAccess(
   const consumerManifest = JSON.parse(consumerResult.manifest_data) as PluginManifest;
 
   // Get list of capabilities provided by consumer
-  const consumerCapabilities = (consumerManifest.provides?.capabilities || []).map((cap) => cap.name);
+  const consumerCapabilities = (consumerManifest.provides?.capabilities || []).map(
+    (cap) => cap.name,
+  );
 
   // Find secret definition in provider manifest
   const capabilityDef = providerManifest.provides?.capabilities?.find(
@@ -123,9 +125,7 @@ export async function getCapabilitySecret(
 ): Promise<string> {
   // Get capability ID
   const capabilityResult = db
-    .prepare(
-      'SELECT id FROM capabilities WHERE capability_name = ? LIMIT 1',
-    )
+    .prepare('SELECT id FROM capabilities WHERE capability_name = ? LIMIT 1')
     .get(capabilityName) as { id: number } | undefined;
 
   if (!capabilityResult) {

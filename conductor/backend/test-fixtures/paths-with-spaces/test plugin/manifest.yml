@@ -4,7 +4,7 @@ version: 1.0.0
 description: Test plugin for verifying path handling with spaces and special characters
 
 resources:
-  vm:
+  machine:
     cpu: 1
     memory: 512
     disk: 8

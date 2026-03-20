@@ -2,13 +2,13 @@
  * Tests for plugin configuration service
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeDb, createDbClient } from '../db/client';
-import { plugins } from '../db/schema';
 import { runMigrations } from '../db/migrate';
+import { plugins } from '../db/schema';
 import {
   formatConfigValue,
   getAllPluginConfigValues,
@@ -59,7 +59,7 @@ describe('plugin-config service', () => {
   afterEach(() => {
     closeDb();
     // Clean up environment variable
-    delete process.env.CONDUCTOR_DB_PATH;
+    process.env.CONDUCTOR_DB_PATH = undefined;
     // Clean up test database
     rmSync(testDir, { recursive: true, force: true });
   });
@@ -168,7 +168,7 @@ describe('plugin-config service', () => {
       // array_var is declared as type: array in manifest
       // Setting it to a string should fail manifest validation
       await expect(
-        setPluginConfigValue('test-plugin', 'array_var', 'simple string')
+        setPluginConfigValue('test-plugin', 'array_var', 'simple string'),
       ).rejects.toThrow('Expected array');
     });
 
@@ -176,7 +176,7 @@ describe('plugin-config service', () => {
       // string_var is declared as type: string in manifest
       // Setting it to an object (via JSON) should fail manifest validation
       await expect(
-        setPluginConfigValue('test-plugin', 'string_var', '{"key":"value"}')
+        setPluginConfigValue('test-plugin', 'string_var', '{"key":"value"}'),
       ).rejects.toThrow('Expected string');
     });
   });

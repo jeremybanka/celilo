@@ -293,7 +293,9 @@ build:
 
     expect(result.success).toBe(false);
     if (!result.success) {
-      expect(result.errors.some((e) => e.message.includes('Build artifact paths must be relative'))).toBe(true);
+      expect(
+        result.errors.some((e) => e.message.includes('Build artifact paths must be relative')),
+      ).toBe(true);
     }
   });
 
@@ -313,7 +315,9 @@ build:
 
     expect(result.success).toBe(false);
     if (!result.success) {
-      expect(result.errors.some((e) => e.message.includes('Build artifact paths must be relative'))).toBe(true);
+      expect(
+        result.errors.some((e) => e.message.includes('Build artifact paths must be relative')),
+      ).toBe(true);
     }
   });
 
@@ -373,7 +377,9 @@ build:
 
     expect(result.success).toBe(false);
     if (!result.success) {
-      expect(result.errors.some((e) => e.message.includes('Build artifact paths must be relative'))).toBe(true);
+      expect(
+        result.errors.some((e) => e.message.includes('Build artifact paths must be relative')),
+      ).toBe(true);
     }
   });
 
@@ -430,7 +436,7 @@ name: Grafana
 version: 1.0.0
 
 resources:
-  vm:
+  machine:
     cpu: 2
     memory: 2048
     disk: 20
@@ -461,7 +467,7 @@ name: Simple Service
 version: 1.0.0
 
 resources:
-  vm:
+  machine:
     zone: dmz
 `;
 
@@ -482,7 +488,7 @@ name: Bad Plugin
 version: 1.0.0
 
 resources:
-  vm:
+  machine:
     cpu: -2
     zone: app
 `;
@@ -502,7 +508,7 @@ name: Bad Plugin
 version: 1.0.0
 
 resources:
-  vm:
+  machine:
     memory: -1024
     zone: app
 `;
@@ -522,7 +528,7 @@ name: Bad Plugin
 version: 1.0.0
 
 resources:
-  vm:
+  machine:
     zone: invalid
 `;
 
@@ -541,7 +547,7 @@ name: Bad Plugin
 version: 1.0.0
 
 resources:
-  vm:
+  machine:
     cpu: 2.5
     zone: app
 `;

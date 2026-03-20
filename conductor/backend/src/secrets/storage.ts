@@ -4,7 +4,7 @@
  */
 
 import { eq } from 'drizzle-orm';
-import { createDbClient } from '../db/client';
+import type { DbClient } from '../db/client';
 import { getDb } from '../db/client';
 import { systemSecrets } from '../db/schema';
 import { encryptSecret } from './encryption';
@@ -23,45 +23,41 @@ import { getOrCreateMasterKey } from './master-key';
  * @throws Error if master key access fails or encryption fails
  */
 export async function storeSystemSecret(
-	key: string,
-	value: string,
-	db: ReturnType<typeof createDbClient> = getDb(),
+  key: string,
+  value: string,
+  db: DbClient = getDb(),
 ): Promise<void> {
-	// Get or create master key
-	const masterKey = await getOrCreateMasterKey();
+  // Get or create master key
+  const masterKey = await getOrCreateMasterKey();
 
-	// Encrypt secret
-	const encrypted = encryptSecret(value, masterKey);
+  // Encrypt secret
+  const encrypted = encryptSecret(value, masterKey);
 
-	// Check if secret already exists
-	const existingSecret = db
-		.select()
-		.from(systemSecrets)
-		.where(eq(systemSecrets.key, key))
-		.get();
+  // Check if secret already exists
+  const existingSecret = db.select().from(systemSecrets).where(eq(systemSecrets.key, key)).get();
 
-	if (existingSecret) {
-		// Update existing secret
-		db.update(systemSecrets)
-			.set({
-				encryptedValue: encrypted.encryptedValue,
-				iv: encrypted.iv,
-				authTag: encrypted.authTag,
-				updatedAt: new Date(),
-			})
-			.where(eq(systemSecrets.id, existingSecret.id))
-			.run();
-	} else {
-		// Insert new secret
-		db.insert(systemSecrets)
-			.values({
-				key,
-				encryptedValue: encrypted.encryptedValue,
-				iv: encrypted.iv,
-				authTag: encrypted.authTag,
-			})
-			.run();
-	}
+  if (existingSecret) {
+    // Update existing secret
+    db.update(systemSecrets)
+      .set({
+        encryptedValue: encrypted.encryptedValue,
+        iv: encrypted.iv,
+        authTag: encrypted.authTag,
+        updatedAt: new Date(),
+      })
+      .where(eq(systemSecrets.id, existingSecret.id))
+      .run();
+  } else {
+    // Insert new secret
+    db.insert(systemSecrets)
+      .values({
+        key,
+        encryptedValue: encrypted.encryptedValue,
+        iv: encrypted.iv,
+        authTag: encrypted.authTag,
+      })
+      .run();
+  }
 }
 
 /**
@@ -75,30 +71,26 @@ export async function storeSystemSecret(
  * @throws Error if decryption fails
  */
 export async function getSystemSecret(
-	key: string,
-	db: ReturnType<typeof createDbClient> = getDb(),
+  key: string,
+  db: DbClient = getDb(),
 ): Promise<string | null> {
-	const secret = db
-		.select()
-		.from(systemSecrets)
-		.where(eq(systemSecrets.key, key))
-		.get();
+  const secret = db.select().from(systemSecrets).where(eq(systemSecrets.key, key)).get();
 
-	if (!secret) {
-		return null;
-	}
+  if (!secret) {
+    return null;
+  }
 
-	const masterKey = await getOrCreateMasterKey();
-	const { decryptSecret } = await import('./encryption');
+  const masterKey = await getOrCreateMasterKey();
+  const { decryptSecret } = await import('./encryption');
 
-	return decryptSecret(
-		{
-			encryptedValue: secret.encryptedValue,
-			iv: secret.iv,
-			authTag: secret.authTag,
-		},
-		masterKey,
-	);
+  return decryptSecret(
+    {
+      encryptedValue: secret.encryptedValue,
+      iv: secret.iv,
+      authTag: secret.authTag,
+    },
+    masterKey,
+  );
 }
 
 /**
@@ -110,12 +102,11 @@ export async function getSystemSecret(
  * @param db - Database client (optional, for testing)
  * @returns True if secret exists
  */
-export function systemSecretExists(key: string, db: ReturnType<typeof createDbClient> = getDb()): boolean {
-	const secret = db
-		.select()
-		.from(systemSecrets)
-		.where(eq(systemSecrets.key, key))
-		.get();
+export function systemSecretExists(
+  key: string,
+  db: DbClient = getDb(),
+): boolean {
+  const secret = db.select().from(systemSecrets).where(eq(systemSecrets.key, key)).get();
 
-	return secret !== undefined;
+  return secret !== undefined;
 }

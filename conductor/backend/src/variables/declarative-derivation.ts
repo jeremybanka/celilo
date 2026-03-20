@@ -11,18 +11,18 @@ import type { ResolutionContext } from './types';
  * @returns Value at path or undefined if not found
  */
 function getNestedProperty(obj: Record<string, unknown>, path: string): unknown {
-	const parts = path.split('.');
-	let current: unknown = obj;
+  const parts = path.split('.');
+  let current: unknown = obj;
 
-	for (const part of parts) {
-		if (current && typeof current === 'object' && part in (current as Record<string, unknown>)) {
-			current = (current as Record<string, unknown>)[part];
-		} else {
-			return undefined;
-		}
-	}
+  for (const part of parts) {
+    if (current && typeof current === 'object' && part in (current as Record<string, unknown>)) {
+      current = (current as Record<string, unknown>)[part];
+    } else {
+      return undefined;
+    }
+  }
 
-	return current;
+  return current;
 }
 
 /**
@@ -41,51 +41,54 @@ function getNestedProperty(obj: Record<string, unknown>, path: string): unknown 
  * @throws Error if required dependencies are missing
  */
 export function resolveDeclarativeDerivation(
-	variable: VariableDeclare,
-	context: ResolutionContext,
+  variable: VariableDeclare,
+  context: ResolutionContext,
 ): string | undefined {
-	if (!variable.derive_from) {
-		return undefined;
-	}
+  if (!variable.derive_from) {
+    return undefined;
+  }
 
-	const template = variable.derive_from;
-	let result = template;
+  const template = variable.derive_from;
+  let result = template;
 
-	// Replace $system:key patterns
-	result = result.replace(/\$system:([a-zA-Z0-9_.]+)/g, (match, key) => {
-		const value = context.systemConfig[key];
-		if (value === undefined) {
-			throw new Error(`Missing system config: ${key} (required by variable '${variable.name}')`);
-		}
-		return value;
-	});
+  // Replace $system:key patterns
+  result = result.replace(/\$system:([a-zA-Z0-9_.]+)/g, (_match, key) => {
+    const value = context.systemConfig[key];
+    if (value === undefined) {
+      throw new Error(`Missing system config: ${key} (required by variable '${variable.name}')`);
+    }
+    return value;
+  });
 
-	// Replace {variable_name} patterns
-	result = result.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, varName) => {
-		const value = context.selfConfig[varName];
-		if (value === undefined) {
-			throw new Error(`Missing variable: ${varName} (required by variable '${variable.name}')`);
-		}
-		return value;
-	});
+  // Replace {variable_name} patterns
+  result = result.replace(/\{([a-zA-Z0-9_]+)\}/g, (_match, varName) => {
+    const value = context.selfConfig[varName];
+    if (value === undefined) {
+      throw new Error(`Missing variable: ${varName} (required by variable '${variable.name}')`);
+    }
+    return value;
+  });
 
-	// Replace $capability:name.path patterns
-	result = result.replace(/\$capability:([a-zA-Z0-9_]+)\.([a-zA-Z0-9_.]+)/g, (match, capName, path) => {
-		const capData = context.capabilities[capName];
-		if (!capData) {
-			throw new Error(`Missing capability: ${capName} (required by variable '${variable.name}')`);
-		}
+  // Replace $capability:name.path patterns
+  result = result.replace(
+    /\$capability:([a-zA-Z0-9_]+)\.([a-zA-Z0-9_.]+)/g,
+    (_match, capName, path) => {
+      const capData = context.capabilities[capName];
+      if (!capData) {
+        throw new Error(`Missing capability: ${capName} (required by variable '${variable.name}')`);
+      }
 
-		const value = getNestedProperty(capData, path);
-		if (value === undefined) {
-			throw new Error(
-				`Missing capability field: ${capName}.${path} (required by variable '${variable.name}')`,
-			);
-		}
-		return String(value);
-	});
+      const value = getNestedProperty(capData, path);
+      if (value === undefined) {
+        throw new Error(
+          `Missing capability field: ${capName}.${path} (required by variable '${variable.name}')`,
+        );
+      }
+      return String(value);
+    },
+  );
 
-	return result;
+  return result;
 }
 
 /**
@@ -104,41 +107,41 @@ export function resolveDeclarativeDerivation(
  * @param context - Resolution context (will be mutated with derived values)
  */
 export function applyDeclarativeDerivations(
-	manifest: PluginManifest,
-	context: ResolutionContext,
+  manifest: PluginManifest,
+  context: ResolutionContext,
 ): void {
-	const variables = manifest.variables?.declares ?? [];
+  const variables = manifest.variables?.declares ?? [];
 
-	for (const variable of variables) {
-		// Skip if user already provided value
-		if (context.selfConfig[variable.name] !== undefined) {
-			continue;
-		}
+  for (const variable of variables) {
+    // Skip if user already provided value
+    if (context.selfConfig[variable.name] !== undefined) {
+      continue;
+    }
 
-		// Skip if no derivation defined
-		if (!variable.derive_from) {
-			continue;
-		}
+    // Skip if no derivation defined
+    if (!variable.derive_from) {
+      continue;
+    }
 
-		// Only works for string types
-		if (variable.type !== 'string') {
-			throw new Error(
-				`Declarative derivation only supports string types (variable: ${variable.name}, type: ${variable.type})`,
-			);
-		}
+    // Only works for string types
+    if (variable.type !== 'string') {
+      throw new Error(
+        `Declarative derivation only supports string types (variable: ${variable.name}, type: ${variable.type})`,
+      );
+    }
 
-		try {
-			const derived = resolveDeclarativeDerivation(variable, context);
-			if (derived !== undefined) {
-				context.selfConfig[variable.name] = derived;
-			}
-		} catch (error) {
-			// If derivation fails due to missing dependencies, handle based on required flag
-			if (variable.required) {
-				// Required variable - propagate error
-				throw error;
-			}
-			// Optional variable - silently skip (will use default or remain unset)
-		}
-	}
+    try {
+      const derived = resolveDeclarativeDerivation(variable, context);
+      if (derived !== undefined) {
+        context.selfConfig[variable.name] = derived;
+      }
+    } catch (error) {
+      // If derivation fails due to missing dependencies, handle based on required flag
+      if (variable.required) {
+        // Required variable - propagate error
+        throw error;
+      }
+      // Optional variable - silently skip (will use default or remain unset)
+    }
+  }
 }

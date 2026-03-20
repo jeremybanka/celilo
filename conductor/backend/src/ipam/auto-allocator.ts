@@ -9,14 +9,14 @@
  */
 
 import { eq } from 'drizzle-orm';
-import { createDbClient } from '../db/client';
+import type { DbClient } from '../db/client';
 import { ipAllocations } from '../db/schema';
 
 export interface IpamAllocation {
-	pluginId: string;
-	vmid: number;
-	containerIp: string;
-	zone: string;
+  pluginId: string;
+  vmid: number;
+  containerIp: string;
+  zone: string;
 }
 
 /**
@@ -27,25 +27,25 @@ export interface IpamAllocation {
  * @returns Existing allocation or null
  */
 export function getAllocation(
-	pluginId: string,
-	db: ReturnType<typeof createDbClient>,
+  pluginId: string,
+  db: DbClient,
 ): IpamAllocation | null {
-	const allocation = db
-		.select()
-		.from(ipAllocations)
-		.where(eq(ipAllocations.pluginId, pluginId))
-		.get();
+  const allocation = db
+    .select()
+    .from(ipAllocations)
+    .where(eq(ipAllocations.pluginId, pluginId))
+    .get();
 
-	if (!allocation) {
-		return null;
-	}
+  if (!allocation) {
+    return null;
+  }
 
-	return {
-		pluginId: allocation.pluginId,
-		vmid: allocation.vmid,
-		containerIp: allocation.containerIp,
-		zone: allocation.zone,
-	};
+  return {
+    pluginId: allocation.pluginId,
+    vmid: allocation.vmid,
+    containerIp: allocation.containerIp,
+    zone: allocation.zone,
+  };
 }
 
 /**
@@ -61,40 +61,40 @@ export function getAllocation(
  * @returns Next available VMID
  * @throws Error if no VMIDs available
  */
-function allocateVMID(db: ReturnType<typeof createDbClient>["$client"]): number {
-	// Get all allocated VMIDs
-	const allocatedRows = db
-		.prepare('SELECT vmid FROM ip_allocations')
-		.all() as Array<{ vmid: number }>;
+function allocateVMID(db: DbClient['$client']): number {
+  // Get all allocated VMIDs
+  const allocatedRows = db.prepare('SELECT vmid FROM ip_allocations').all() as Array<{
+    vmid: number;
+  }>;
 
-	// Get all reserved VMIDs (including ranges)
-	const reservedRows = db
-		.prepare('SELECT vmid FROM vmid_reservations')
-		.all() as Array<{ vmid: number }>;
+  // Get all reserved VMIDs (including ranges)
+  const reservedRows = db.prepare('SELECT vmid FROM vmid_reservations').all() as Array<{
+    vmid: number;
+  }>;
 
-	const used = new Set<number>();
+  const used = new Set<number>();
 
-	// Add allocated VMIDs
-	for (const row of allocatedRows) {
-		used.add(row.vmid);
-	}
+  // Add allocated VMIDs
+  for (const row of allocatedRows) {
+    used.add(row.vmid);
+  }
 
-	// Add reserved VMIDs
-	for (const row of reservedRows) {
-		used.add(row.vmid);
-	}
+  // Add reserved VMIDs
+  for (const row of reservedRows) {
+    used.add(row.vmid);
+  }
 
-	// Find first available VMID starting from 200
-	const START_VMID = 200;
-	const MAX_VMID = 999999999;
+  // Find first available VMID starting from 200
+  const START_VMID = 200;
+  const MAX_VMID = 999999999;
 
-	for (let candidate = START_VMID; candidate <= MAX_VMID; candidate++) {
-		if (!used.has(candidate)) {
-			return candidate;
-		}
-	}
+  for (let candidate = START_VMID; candidate <= MAX_VMID; candidate++) {
+    if (!used.has(candidate)) {
+      return candidate;
+    }
+  }
 
-	throw new Error('No available VMIDs in pool (200-999999999)');
+  throw new Error('No available VMIDs in pool (200-999999999)');
 }
 
 /**
@@ -104,14 +104,14 @@ function allocateVMID(db: ReturnType<typeof createDbClient>["$client"]): number 
  * @returns Parsed subnet components
  */
 function parseSubnet(subnet: string): {
-	octets: number[];
-	prefix: number;
+  octets: number[];
+  prefix: number;
 } {
-	const [network, prefixStr] = subnet.split('/');
-	const octets = network.split('.').map(Number);
-	const prefix = Number.parseInt(prefixStr, 10);
+  const [network, prefixStr] = subnet.split('/');
+  const octets = network.split('.').map(Number);
+  const prefix = Number.parseInt(prefixStr, 10);
 
-	return { octets, prefix };
+  return { octets, prefix };
 }
 
 /**
@@ -131,78 +131,78 @@ function parseSubnet(subnet: string): {
  * @returns Next available IP address
  * @throws Error if no IPs available or subnet not configured
  */
-function allocateIP(zone: string, db: ReturnType<typeof createDbClient>["$client"]): string {
-	// Get zone subnet from system config
-	const subnetRow = db
-		.prepare(`SELECT value FROM system_config WHERE key = ?`)
-		.get(`network.${zone}.subnet`) as { value: string } | undefined;
+function allocateIP(zone: string, db: DbClient['$client']): string {
+  // Get zone subnet from system config
+  const subnetRow = db
+    .prepare('SELECT value FROM system_config WHERE key = ?')
+    .get(`network.${zone}.subnet`) as { value: string } | undefined;
 
-	if (!subnetRow) {
-		throw new Error(
-			`Zone subnet not configured: network.${zone}.subnet\n` +
-				`Run: conductor system config set network.${zone}.subnet <cidr>`,
-		);
-	}
+  if (!subnetRow) {
+    throw new Error(
+      `Zone subnet not configured: network.${zone}.subnet\n` +
+        `Run: conductor system config set network.${zone}.subnet <cidr>`,
+    );
+  }
 
-	const subnet = subnetRow.value;
-	const { octets, prefix } = parseSubnet(subnet);
-	const [a, b, c] = octets;
+  const subnet = subnetRow.value;
+  const { octets, prefix } = parseSubnet(subnet);
+  const [a, b, c] = octets;
 
-	// IP allocation range: .10 to .254
-	// .0 = network address
-	// .1 = gateway (reserved)
-	// .2-.9 = infrastructure (reserved for manual use)
-	// .10-.254 = auto-allocation pool
-	// .255 = broadcast address
-	const START_OCTET = 10;
-	const END_OCTET = 254;
+  // IP allocation range: .10 to .254
+  // .0 = network address
+  // .1 = gateway (reserved)
+  // .2-.9 = infrastructure (reserved for manual use)
+  // .10-.254 = auto-allocation pool
+  // .255 = broadcast address
+  const START_OCTET = 10;
+  const END_OCTET = 254;
 
-	// Get all allocated IPs in this zone
-	const allocatedRows = db
-		.prepare('SELECT container_ip FROM ip_allocations WHERE zone = ?')
-		.all(zone) as Array<{ container_ip: string }>;
+  // Get all allocated IPs in this zone
+  const allocatedRows = db
+    .prepare('SELECT container_ip FROM ip_allocations WHERE zone = ?')
+    .all(zone) as Array<{ container_ip: string }>;
 
-	// Get all reserved IPs in this zone
-	const reservedRows = db
-		.prepare('SELECT ip_start, ip_end FROM ip_reservations WHERE zone = ?')
-		.all(zone) as Array<{ ip_start: string; ip_end: string | null }>;
+  // Get all reserved IPs in this zone
+  const reservedRows = db
+    .prepare('SELECT ip_start, ip_end FROM ip_reservations WHERE zone = ?')
+    .all(zone) as Array<{ ip_start: string; ip_end: string | null }>;
 
-	const used = new Set<string>();
+  const used = new Set<string>();
 
-	// Add allocated IPs (strip CIDR suffix for comparison)
-	for (const row of allocatedRows) {
-		const ipOnly = row.container_ip.split('/')[0];
-		used.add(ipOnly);
-	}
+  // Add allocated IPs (strip CIDR suffix for comparison)
+  for (const row of allocatedRows) {
+    const ipOnly = row.container_ip.split('/')[0];
+    used.add(ipOnly);
+  }
 
-	// Add reserved IPs (including ranges)
-	for (const row of reservedRows) {
-		if (row.ip_end) {
-			// Handle IP range: "10.0.10.1-10.0.10.9"
-			const startOctet = Number.parseInt(row.ip_start.split('.')[3], 10);
-			const endOctet = Number.parseInt(row.ip_end.split('.')[3], 10);
+  // Add reserved IPs (including ranges)
+  for (const row of reservedRows) {
+    if (row.ip_end) {
+      // Handle IP range: "10.0.10.1-10.0.10.9"
+      const startOctet = Number.parseInt(row.ip_start.split('.')[3], 10);
+      const endOctet = Number.parseInt(row.ip_end.split('.')[3], 10);
 
-			for (let i = startOctet; i <= endOctet; i++) {
-				used.add(`${a}.${b}.${c}.${i}`);
-			}
-		} else {
-			// Single IP reservation
-			used.add(row.ip_start);
-		}
-	}
+      for (let i = startOctet; i <= endOctet; i++) {
+        used.add(`${a}.${b}.${c}.${i}`);
+      }
+    } else {
+      // Single IP reservation
+      used.add(row.ip_start);
+    }
+  }
 
-	// Find first available IP
-	for (let octet = START_OCTET; octet <= END_OCTET; octet++) {
-		const candidate = `${a}.${b}.${c}.${octet}`;
-		if (!used.has(candidate)) {
-			return `${candidate}/${prefix}`;
-		}
-	}
+  // Find first available IP
+  for (let octet = START_OCTET; octet <= END_OCTET; octet++) {
+    const candidate = `${a}.${b}.${c}.${octet}`;
+    if (!used.has(candidate)) {
+      return `${candidate}/${prefix}`;
+    }
+  }
 
-	throw new Error(
-		`No available IPs in zone ${zone} subnet ${subnet}\n` +
-			`Allocated: ${allocatedRows.length}, Reserved: ${reservedRows.length}`,
-	);
+  throw new Error(
+    `No available IPs in zone ${zone} subnet ${subnet}\n` +
+      `Allocated: ${allocatedRows.length}, Reserved: ${reservedRows.length}`,
+  );
 }
 
 /**
@@ -218,37 +218,37 @@ function allocateIP(zone: string, db: ReturnType<typeof createDbClient>["$client
  * @returns Allocated VMID and IP
  */
 export async function allocateForPlugin(
-	pluginId: string,
-	zone: string,
-	drizzleDb: ReturnType<typeof createDbClient>,
-	sqliteDb: ReturnType<typeof createDbClient>["$client"],
+  pluginId: string,
+  zone: string,
+  drizzleDb: DbClient,
+  sqliteDb: DbClient['$client'],
 ): Promise<IpamAllocation> {
-	// Check if already allocated
-	const existing = getAllocation(pluginId, drizzleDb);
-	if (existing) {
-		return existing;
-	}
+  // Check if already allocated
+  const existing = getAllocation(pluginId, drizzleDb);
+  if (existing) {
+    return existing;
+  }
 
-	// Allocate VMID
-	const vmid = allocateVMID(sqliteDb);
+  // Allocate VMID
+  const vmid = allocateVMID(sqliteDb);
 
-	// Allocate IP from zone subnet
-	const containerIp = allocateIP(zone, sqliteDb);
+  // Allocate IP from zone subnet
+  const containerIp = allocateIP(zone, sqliteDb);
 
-	// Store allocation
-	await drizzleDb.insert(ipAllocations).values({
-		pluginId,
-		vmid,
-		containerIp,
-		zone: zone as 'dmz' | 'app' | 'secure',
-	});
+  // Store allocation
+  await drizzleDb.insert(ipAllocations).values({
+    pluginId,
+    vmid,
+    containerIp,
+    zone: zone as 'dmz' | 'app' | 'secure',
+  });
 
-	return {
-		pluginId,
-		vmid,
-		containerIp,
-		zone,
-	};
+  return {
+    pluginId,
+    vmid,
+    containerIp,
+    zone,
+  };
 }
 
 /**
@@ -262,18 +262,16 @@ export async function allocateForPlugin(
  * @returns True if allocation was removed, false if none existed
  */
 export async function deallocateForPlugin(
-	pluginId: string,
-	db: ReturnType<typeof createDbClient>,
+  pluginId: string,
+  db: DbClient,
 ): Promise<boolean> {
-	// Check if allocation exists before deleting
-	const existing = getAllocation(pluginId, db);
-	if (!existing) {
-		return false;
-	}
+  // Check if allocation exists before deleting
+  const existing = getAllocation(pluginId, db);
+  if (!existing) {
+    return false;
+  }
 
-	await db
-		.delete(ipAllocations)
-		.where(eq(ipAllocations.pluginId, pluginId));
+  await db.delete(ipAllocations).where(eq(ipAllocations.pluginId, pluginId));
 
-	return true;
+  return true;
 }

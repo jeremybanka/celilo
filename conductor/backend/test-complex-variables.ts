@@ -131,13 +131,16 @@ async function main() {
     console.log('✅ zone_records has 2 items');
 
     const firstRecord = recordsConfig.value[0] as Record<string, unknown>;
-    if (firstRecord.name !== 'api' || firstRecord.type !== 'A' || firstRecord.value !== '10.0.0.1') {
+    if (
+      firstRecord.name !== 'api' ||
+      firstRecord.type !== 'A' ||
+      firstRecord.value !== '10.0.0.1'
+    ) {
       throw new Error('❌ First record does not match expected values');
     }
     console.log('✅ First record matches expected values');
 
     console.log('\n✨ All tests passed!');
-
   } catch (error) {
     console.error('\n❌ Test failed:', error);
     process.exit(1);

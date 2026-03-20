@@ -2,13 +2,13 @@ import { existsSync, statSync } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
+import { getWellKnownCapability, isWellKnown } from '../capabilities/well-known';
 import { getPluginStoragePath } from '../config/paths';
-import { getDb } from '../db/client';
+import { getDb, type DbClient } from '../db/client';
 import { capabilities, pluginIntegrity, plugins } from '../db/schema';
 import type { NewPlugin, NewPluginIntegrity } from '../db/schema';
 import type { PluginManifest } from '../manifest/schema';
 import { validateManifest, validateZoneRequirements } from '../manifest/validate';
-import { getWellKnownCapability, isWellKnown } from '../capabilities/well-known';
 import { cleanupTempDir, extractPackage, verifyPackageIntegrity } from './packaging/extract';
 
 /**
@@ -17,7 +17,7 @@ import { cleanupTempDir, extractPackage, verifyPackageIntegrity } from './packag
 export interface PluginImportOptions {
   sourcePath: string;
   targetBasePath?: string;
-  db?: ReturnType<typeof getDb>;
+  db?: DbClient;
   flags?: Record<string, string | boolean>;
 }
 
@@ -197,11 +197,7 @@ export async function insertPluginToDb(
  * @returns True if plugin exists
  */
 export function pluginExists(pluginId: string, db = getDb()): boolean {
-  const existing = db
-    .select()
-    .from(plugins)
-    .where(eq(plugins.id, pluginId))
-    .get();
+  const existing = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
   return existing !== undefined;
 }
 
@@ -239,11 +235,7 @@ export async function validateWellKnownCapabilities(
 
     if (existingCapability.length > 0) {
       const conflictingPlugin = existingCapability[0];
-      return (
-        `Well-known capability '${capability.name}' is already provided by plugin '${conflictingPlugin.pluginId}'. ` +
-        `A home lab can only have one plugin providing this capability. ` +
-        `Remove '${conflictingPlugin.pluginId}' before importing this plugin.`
-      );
+      return `Well-known capability '${capability.name}' is already provided by plugin '${conflictingPlugin.pluginId}'. A home lab can only have one plugin providing this capability. Remove '${conflictingPlugin.pluginId}' before importing this plugin.`;
     }
 
     // Check 2: Zone enforcement - plugin must be in the correct zone
@@ -251,11 +243,7 @@ export async function validateWellKnownCapabilities(
 
     if (wellKnown.zone_enforced && pluginZone) {
       if (pluginZone !== wellKnown.required_zone) {
-        return (
-          `Capability '${capability.name}' requires zone='${wellKnown.required_zone}' (security requirement). ` +
-          `Plugin manifest specifies zone='${pluginZone}'. ` +
-          `Update the plugin manifest to use the correct zone.`
-        );
+        return `Capability '${capability.name}' requires zone='${wellKnown.required_zone}' (security requirement). Plugin manifest specifies zone='${pluginZone}'. Update the plugin manifest to use the correct zone.`;
       }
     }
   }

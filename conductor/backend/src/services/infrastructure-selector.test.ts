@@ -1,0 +1,257 @@
+/**
+ * Tests for infrastructure selector service
+ */
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { closeDb, createDbClient } from '../db/client';
+import { runMigrations } from '../db/migrate';
+import { plugins } from '../db/schema';
+import type { Plugin } from '../db/schema';
+import { addContainerService } from './container-service';
+import { InfrastructureError, selectInfrastructure } from './infrastructure-selector';
+import { addMachine } from './machine-pool';
+
+describe('infrastructure-selector', () => {
+  let testDbPath: string;
+  let testDir: string;
+
+  beforeEach(async () => {
+    // Create temp directory for test database
+    testDir = mkdtempSync(join(tmpdir(), 'conductor-test-'));
+    testDbPath = join(testDir, 'test.db');
+
+    // Set environment variable for database path
+    process.env.CONDUCTOR_DB_PATH = testDbPath;
+
+    // Initialize database and run migrations
+    await runMigrations(testDbPath);
+
+    // Create a dummy master key for encryption
+    const masterKeyPath = join(testDir, 'master.key');
+    process.env.CONDUCTOR_MASTER_KEY_PATH = masterKeyPath;
+    const fs = await import('node:fs/promises');
+    await fs.writeFile(masterKeyPath, 'a'.repeat(64), 'utf8');
+  });
+
+  afterEach(() => {
+    // Close database connection
+    closeDb();
+
+    // Clean up test directory
+    if (testDir) {
+      rmSync(testDir, { recursive: true, force: true });
+    }
+
+    // Clear environment variables
+    process.env.CONDUCTOR_DB_PATH = undefined;
+    process.env.CONDUCTOR_MASTER_KEY_PATH = undefined;
+  });
+
+  describe('selectInfrastructure', () => {
+    it('prefers container service over machine pool', async () => {
+      const db = createDbClient({ path: testDbPath });
+
+      // Create test plugin
+      await db.insert(plugins).values({
+        id: 'test-plugin',
+        name: 'Test Plugin',
+        version: '1.0.0',
+        manifestData: {
+          resources: {
+            machine: {
+              cpu: 2,
+              memory: 2048,
+              disk: 20,
+              zone: 'dmz',
+            },
+          },
+        },
+        sourcePath: '/test',
+        state: 'CONFIGURED',
+      });
+
+      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+
+      // Add both container service and machine for same zone
+      const service = await addContainerService({
+        name: 'Test Proxmox',
+        providerName: 'proxmox',
+        zones: ['dmz'],
+        providerConfig: {},
+        apiCredentials: { api_url: 'https://test' },
+      });
+
+      await addMachine({
+        hostname: 'test-machine',
+        zone: 'dmz',
+        ipAddress: '10.0.10.100',
+        sshUser: 'root',
+        sshKey: 'test-key',
+        hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
+        assignedPluginIds: [],
+      });
+
+      const result = await selectInfrastructure(plugin);
+
+      expect(result.type).toBe('container_service');
+      expect(result.serviceId).toBe(service.id);
+    });
+
+    it('uses machine pool when no container services available', async () => {
+      const db = createDbClient({ path: testDbPath });
+
+      // Create test plugin
+      await db.insert(plugins).values({
+        id: 'test-plugin',
+        name: 'Test Plugin',
+        version: '1.0.0',
+        manifestData: {
+          resources: {
+            machine: {
+              cpu: 2,
+              memory: 2048,
+              disk: 20,
+              zone: 'internal',
+            },
+          },
+        },
+        sourcePath: '/test',
+        state: 'CONFIGURED',
+      });
+
+      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+
+      // Add only machine (no container services)
+      const machine = await addMachine({
+        hostname: 'test-machine',
+        zone: 'internal',
+        ipAddress: '192.168.1.100',
+        sshUser: 'root',
+        sshKey: 'test-key',
+        hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
+        assignedPluginIds: [],
+      });
+
+      const result = await selectInfrastructure(plugin);
+
+      expect(result.type).toBe('machine');
+      expect(result.machineId).toBe(machine.id);
+    });
+
+    it('throws error when no infrastructure available', async () => {
+      const db = createDbClient({ path: testDbPath });
+
+      // Create test plugin
+      await db.insert(plugins).values({
+        id: 'test-plugin',
+        name: 'Test Plugin',
+        version: '1.0.0',
+        manifestData: {
+          resources: {
+            machine: {
+              cpu: 2,
+              memory: 2048,
+              disk: 20,
+              zone: 'external',
+            },
+          },
+        },
+        sourcePath: '/test',
+        state: 'CONFIGURED',
+      });
+
+      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+
+      // No infrastructure added
+      await expect(selectInfrastructure(plugin)).rejects.toThrow(InfrastructureError);
+      await expect(selectInfrastructure(plugin)).rejects.toThrow(/No infrastructure available/);
+    });
+
+    it('throws error when plugin manifest missing resources', async () => {
+      const db = createDbClient({ path: testDbPath });
+
+      // Create test plugin without resources
+      await db.insert(plugins).values({
+        id: 'test-plugin',
+        name: 'Test Plugin',
+        version: '1.0.0',
+        manifestData: {},
+        sourcePath: '/test',
+        state: 'CONFIGURED',
+      });
+
+      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+
+      await expect(selectInfrastructure(plugin)).rejects.toThrow(InfrastructureError);
+      await expect(selectInfrastructure(plugin)).rejects.toThrow(/missing resources.machine/);
+    });
+
+    it('throws error when plugin manifest missing zone', async () => {
+      const db = createDbClient({ path: testDbPath });
+
+      // Create test plugin without zone
+      await db.insert(plugins).values({
+        id: 'test-plugin',
+        name: 'Test Plugin',
+        version: '1.0.0',
+        manifestData: {
+          resources: {
+            machine: {
+              cpu: 2,
+              memory: 2048,
+              disk: 20,
+            },
+          },
+        },
+        sourcePath: '/test',
+        state: 'CONFIGURED',
+      });
+
+      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+
+      await expect(selectInfrastructure(plugin)).rejects.toThrow(InfrastructureError);
+      await expect(selectInfrastructure(plugin)).rejects.toThrow(/missing resources.machine.zone/);
+    });
+
+    it('supports backward compatibility with resources.machine', async () => {
+      const db = createDbClient({ path: testDbPath });
+
+      // Create test plugin with resources.machine format
+      await db.insert(plugins).values({
+        id: 'test-plugin',
+        name: 'Test Plugin',
+        version: '1.0.0',
+        manifestData: {
+          resources: {
+            machine: {
+              cpu: 2,
+              memory: 2048,
+              disk: 20,
+              zone: 'dmz',
+            },
+          },
+        },
+        sourcePath: '/test',
+        state: 'CONFIGURED',
+      });
+
+      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+
+      // Add container service
+      await addContainerService({
+        name: 'Test Proxmox',
+        providerName: 'proxmox',
+        zones: ['dmz'],
+        providerConfig: {},
+        apiCredentials: { api_url: 'https://test' },
+      });
+
+      const result = await selectInfrastructure(plugin);
+
+      expect(result.type).toBe('container_service');
+    });
+  });
+});

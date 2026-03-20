@@ -46,19 +46,12 @@ async function scanDirectory(dir: string, baseDir: string): Promise<string[]> {
  * @param db - Database client (optional, for testing)
  * @returns Audit result with any violations found
  */
-export async function auditPlugin(
-  pluginId: string,
-  db = getDb(),
-): Promise<AuditResult> {
+export async function auditPlugin(pluginId: string, db = getDb()): Promise<AuditResult> {
   const violations: IntegrityViolation[] = [];
 
   try {
     // Get plugin record
-    const plugin = db
-      .select()
-      .from(plugins)
-      .where(eq(plugins.id, pluginId))
-      .get();
+    const plugin = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
 
     if (!plugin) {
       return {

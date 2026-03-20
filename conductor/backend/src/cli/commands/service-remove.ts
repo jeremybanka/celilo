@@ -3,13 +3,16 @@
  * Remove a container service
  */
 
-import type { CommandResult } from '../types';
-import { conductorIntro, conductorOutro } from '../prompts';
-import { getContainerServiceByName, removeContainerService } from '../../services/container-service';
+import * as p from '@clack/prompts';
+import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { pluginInfrastructure } from '../../db/schema';
-import { eq } from 'drizzle-orm';
-import * as p from '@clack/prompts';
+import {
+  getContainerServiceByName,
+  removeContainerService,
+} from '../../services/container-service';
+import { conductorIntro, conductorOutro } from '../prompts';
+import type { CommandResult } from '../types';
 
 /**
  * Handle service remove command
@@ -19,7 +22,7 @@ import * as p from '@clack/prompts';
  */
 export async function handleServiceRemove(
   args: string[],
-  flags: Record<string, boolean | string> = {}
+  flags: Record<string, boolean | string> = {},
 ): Promise<CommandResult> {
   try {
     conductorIntro('Remove Container Service');

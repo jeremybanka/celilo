@@ -1,21 +1,21 @@
 import { existsSync, rmSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
-import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setupTestDatabaseFile } from './database';
 
 /**
  * Integration test context with isolated database and data directory
  */
 export interface IntegrationTestContext {
-	/** Path to test database file */
-	dbPath: string;
-	/** Path to test data directory */
-	dataDir: string;
-	/** CLI command prefix with environment variables */
-	cli: string;
-	/** Cleanup function (closes DB and removes temp directories) */
-	cleanup: () => Promise<void>;
+  /** Path to test database file */
+  dbPath: string;
+  /** Path to test data directory */
+  dataDir: string;
+  /** CLI command prefix with environment variables */
+  cli: string;
+  /** Cleanup function (closes DB and removes temp directories) */
+  cleanup: () => Promise<void>;
 }
 
 /**
@@ -48,34 +48,34 @@ export interface IntegrationTestContext {
  * ```
  */
 export async function setupIntegrationTest(): Promise<IntegrationTestContext> {
-	// Setup isolated database
-	const testDb = await setupTestDatabaseFile();
-	const dbPath = testDb.path;
-	const dbCleanup = testDb.cleanup;
+  // Setup isolated database
+  const testDb = await setupTestDatabaseFile();
+  const dbPath = testDb.path;
+  const dbCleanup = testDb.cleanup;
 
-	// Setup isolated data directory (use mkdtemp to avoid timestamp collisions in parallel tests)
-	const dataDir = await mkdtemp(join(tmpdir(), 'conductor-test-'));
+  // Setup isolated data directory (use mkdtemp to avoid timestamp collisions in parallel tests)
+  const dataDir = await mkdtemp(join(tmpdir(), 'conductor-test-'));
 
-	// CLI with isolated environment
-	const cli = `CONDUCTOR_DB_PATH="${dbPath}" CONDUCTOR_DATA_DIR="${dataDir}" bun run src/cli/index.ts`;
+  // CLI with isolated environment
+  const cli = `CONDUCTOR_DB_PATH="${dbPath}" CONDUCTOR_DATA_DIR="${dataDir}" bun run src/cli/index.ts`;
 
-	// Note: Migrations are auto-run by createDbClient() in setupTestDatabaseFile()
+  // Note: Migrations are auto-run by createDbClient() in setupTestDatabaseFile()
 
-	// Unified cleanup function
-	const cleanup = async () => {
-		// Cleanup data directory
-		if (existsSync(dataDir)) {
-			rmSync(dataDir, { recursive: true, force: true });
-		}
+  // Unified cleanup function
+  const cleanup = async () => {
+    // Cleanup data directory
+    if (existsSync(dataDir)) {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
 
-		// Cleanup database
-		await dbCleanup();
-	};
+    // Cleanup database
+    await dbCleanup();
+  };
 
-	return {
-		dbPath,
-		dataDir,
-		cli,
-		cleanup,
-	};
+  return {
+    dbPath,
+    dataDir,
+    cli,
+    cleanup,
+  };
 }

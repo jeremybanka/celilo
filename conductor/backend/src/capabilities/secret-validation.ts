@@ -4,11 +4,9 @@
  */
 
 import type { Database } from 'bun:sqlite';
-import { capabilitySecrets, capabilities } from '../db/schema';
-import { eq, and, isNull } from 'drizzle-orm';
-import { getOrCreateMasterKey } from '../secrets/master-key';
-import { encryptSecret } from '../secrets/encryption';
 import { conductorIntro, promptPassword } from '../cli/prompts';
+import { encryptSecret } from '../secrets/encryption';
+import { getOrCreateMasterKey } from '../secrets/master-key';
 
 export interface MissingCapabilitySecret {
   capabilityId: number;
@@ -38,9 +36,7 @@ export async function validateCapabilitySecrets(
 ): Promise<SecretValidationResult> {
   // Get all capabilities provided by this plugin
   const pluginCapabilities = db
-    .prepare(
-      `SELECT id, capability_name FROM capabilities WHERE plugin_id = ?`,
-    )
+    .prepare('SELECT id, capability_name FROM capabilities WHERE plugin_id = ?')
     .all(pluginId) as Array<{ id: number; capability_name: string }>;
 
   if (pluginCapabilities.length === 0) {
@@ -113,9 +109,8 @@ export async function promptForMissingCapabilitySecrets(
       console.log(`  ${description}\n`);
 
       const value = await promptPassword({
-        message: secret.secretName,
-        placeholder: 'Press Enter to auto-generate',
-        validate: (val) => {
+        message: `${secret.secretName} (Press Enter to auto-generate)`,
+        validate: (_val) => {
           // Allow empty input - will auto-generate
           return undefined;
         },
@@ -127,7 +122,7 @@ export async function promptForMissingCapabilitySecrets(
         const { randomBytes } = await import('node:crypto');
         const randomValue = randomBytes(32);
         finalValue = randomValue.toString('base64');
-        console.log(`  🔑 Auto-generated base64-encoded secret`);
+        console.log('  🔑 Auto-generated base64-encoded secret');
       }
 
       // Encrypt and store the secret value
@@ -147,7 +142,9 @@ export async function promptForMissingCapabilitySecrets(
 
       console.log(`  ✓ Saved ${secret.secretName}`);
     } catch (error) {
-      console.error(`\n✗ Failed to save ${secret.secretName}: ${error instanceof Error ? error.message : String(error)}`);
+      console.error(
+        `\n✗ Failed to save ${secret.secretName}: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return {
         success: false,
         error: `Failed to collect capability secret: ${secret.secretName}`,

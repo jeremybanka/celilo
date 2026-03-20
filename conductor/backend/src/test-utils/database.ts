@@ -9,7 +9,7 @@ import { Database } from 'bun:sqlite';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { drizzle, type BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
+import { type BunSQLiteDatabase, drizzle } from 'drizzle-orm/bun-sqlite';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
 import { findMigrationsFolder } from '../db/client';
 
@@ -29,11 +29,11 @@ import { findMigrationsFolder } from '../db/client';
  * ```
  */
 export async function setupTestDatabase(): Promise<BunSQLiteDatabase> {
-	const sqlite = new Database(':memory:');
-	const db = drizzle(sqlite);
-	const migrationsFolder = findMigrationsFolder();
-	await migrate(db, { migrationsFolder });
-	return db;
+  const sqlite = new Database(':memory:');
+  const db = drizzle(sqlite);
+  const migrationsFolder = findMigrationsFolder();
+  await migrate(db, { migrationsFolder });
+  return db;
 }
 
 /**
@@ -52,23 +52,23 @@ export async function setupTestDatabase(): Promise<BunSQLiteDatabase> {
  * ```
  */
 export async function setupTestDatabaseFile(): Promise<{
-	db: BunSQLiteDatabase;
-	path: string;
-	cleanup: () => Promise<void>;
+  db: BunSQLiteDatabase;
+  path: string;
+  cleanup: () => Promise<void>;
 }> {
-	const tempDir = await mkdtemp(join(tmpdir(), 'conductor-test-'));
-	const dbPath = join(tempDir, 'test.db');
-	const sqlite = new Database(dbPath);
-	const db = drizzle(sqlite);
-	const migrationsFolder = findMigrationsFolder();
-	await migrate(db, { migrationsFolder });
+  const tempDir = await mkdtemp(join(tmpdir(), 'conductor-test-'));
+  const dbPath = join(tempDir, 'test.db');
+  const sqlite = new Database(dbPath);
+  const db = drizzle(sqlite);
+  const migrationsFolder = findMigrationsFolder();
+  await migrate(db, { migrationsFolder });
 
-	const cleanup = async () => {
-		sqlite.close();
-		await rm(tempDir, { recursive: true, force: true });
-	};
+  const cleanup = async () => {
+    sqlite.close();
+    await rm(tempDir, { recursive: true, force: true });
+  };
 
-	return { db, path: dbPath, cleanup };
+  return { db, path: dbPath, cleanup };
 }
 
 /**
@@ -86,10 +86,8 @@ export async function setupTestDatabaseFile(): Promise<{
  * await cleanupTestDatabase(db);
  * ```
  */
-export async function cleanupTestDatabase(
-	db: BunSQLiteDatabase,
-): Promise<void> {
-	db.$client.close();
+export async function cleanupTestDatabase(db: BunSQLiteDatabase): Promise<void> {
+  db.$client.close();
 }
 
 /**
@@ -107,14 +105,12 @@ export async function cleanupTestDatabase(
  * await cleanupMultipleTestDatabases([db1, db2]);
  * ```
  */
-export async function setupMultipleTestDatabases(
-	count: number,
-): Promise<BunSQLiteDatabase[]> {
-	const databases: BunSQLiteDatabase[] = [];
-	for (let i = 0; i < count; i++) {
-		databases.push(await setupTestDatabase());
-	}
-	return databases;
+export async function setupMultipleTestDatabases(count: number): Promise<BunSQLiteDatabase[]> {
+  const databases: BunSQLiteDatabase[] = [];
+  for (let i = 0; i < count; i++) {
+    databases.push(await setupTestDatabase());
+  }
+  return databases;
 }
 
 /**
@@ -122,10 +118,8 @@ export async function setupMultipleTestDatabases(
  *
  * @param databases - Array of databases to close
  */
-export async function cleanupMultipleTestDatabases(
-	databases: BunSQLiteDatabase[],
-): Promise<void> {
-	for (const db of databases) {
-		await cleanupTestDatabase(db);
-	}
+export async function cleanupMultipleTestDatabases(databases: BunSQLiteDatabase[]): Promise<void> {
+  for (const db of databases) {
+    await cleanupTestDatabase(db);
+  }
 }

@@ -4,22 +4,25 @@
  * Prompts users for missing required configuration during deployment
  */
 
-import { promptText, promptPassword, log } from '../cli/prompts';
+import { and, eq } from 'drizzle-orm';
+import { log, promptPassword, promptText } from '../cli/prompts';
+import type { DbClient } from '../db/client';
 import { pluginConfigs, secrets } from '../db/schema';
 import { encryptSecret } from '../secrets/encryption';
+import { deriveSecret, generateSecret } from '../secrets/generators';
 import { getOrCreateMasterKey } from '../secrets/master-key';
-import type { createDbClient } from '../db/client';
+import { getSecretMetadata, loadSecretsSchema } from './secret-schema-loader';
 
 export interface MissingVariable {
-	name: string;
-	source: 'user' | 'secret' | 'capability' | 'system';
-	description?: string;
+  name: string;
+  source: 'user' | 'secret' | 'capability' | 'system';
+  description?: string;
 }
 
 export interface InterviewResult {
-	success: boolean;
-	configured: string[];
-	error?: string;
+  success: boolean;
+  configured: string[];
+  error?: string;
 }
 
 /**
@@ -31,95 +34,354 @@ export interface InterviewResult {
  * @returns Interview result
  */
 export async function interviewForMissingConfig(
-	pluginId: string,
-	missingVariables: MissingVariable[],
-	db: ReturnType<typeof createDbClient>,
+  pluginId: string,
+  missingVariables: MissingVariable[],
+  db: DbClient,
 ): Promise<InterviewResult> {
-	const configured: string[] = [];
+  const configured: string[] = [];
 
-	log.info(`Plugin '${pluginId}' requires configuration. Please provide the following:`);
+  log.info(`Plugin '${pluginId}' requires configuration. Please provide the following:`);
 
-	for (const variable of missingVariables) {
-		try {
-			let value: string;
+  for (const variable of missingVariables) {
+    try {
+      let value: string;
 
-			if (variable.source === 'secret') {
-				// Prompt for secret (masked input)
-				const message = variable.description
-					? `${variable.name} - ${variable.description}:`
-					: `${variable.name}:`;
+      if (variable.source === 'secret') {
+        // Prompt for secret (masked input)
+        const message = variable.description
+          ? `${variable.name} - ${variable.description}:`
+          : `${variable.name}:`;
 
-				value = await promptPassword({
-					message,
-					validate: (val) => {
-						if (!val || val.trim() === '') {
-							return 'This field is required';
-						}
-					},
-				});
+        value = await promptPassword({
+          message,
+          validate: (val) => {
+            if (!val || val.trim() === '') {
+              return 'This field is required';
+            }
+          },
+        });
 
-				// Encrypt and store secret
-				const masterKey = await getOrCreateMasterKey();
-				const encrypted = encryptSecret(value, masterKey);
-				await db
-					.insert(secrets)
-					.values({
-						pluginId,
-						name: variable.name,
-						encryptedValue: encrypted.encryptedValue,
-						iv: encrypted.iv,
-						authTag: encrypted.authTag,
-					})
-					.run();
+        // Encrypt and store secret
+        const masterKey = await getOrCreateMasterKey();
+        const encrypted = encryptSecret(value, masterKey);
+        await db
+          .insert(secrets)
+          .values({
+            pluginId,
+            name: variable.name,
+            encryptedValue: encrypted.encryptedValue,
+            iv: encrypted.iv,
+            authTag: encrypted.authTag,
+          })
+          .run();
 
-				configured.push(`${variable.name} (secret)`);
-			} else {
-				// Prompt for regular config (visible input)
-				const message = variable.description
-					? `${variable.name} - ${variable.description}:`
-					: `${variable.name}:`;
+        configured.push(`${variable.name} (secret)`);
+      } else {
+        // Prompt for regular config (visible input)
+        const message = variable.description
+          ? `${variable.name} - ${variable.description}:`
+          : `${variable.name}:`;
 
-				value = await promptText({
-					message,
-					validate: (val) => {
-						if (!val || val.trim() === '') {
-							return 'This field is required';
-						}
-					},
-				});
+        value = await promptText({
+          message,
+          validate: (val) => {
+            if (!val || val.trim() === '') {
+              return 'This field is required';
+            }
+          },
+        });
 
-				// Store config
-				await db
-					.insert(pluginConfigs)
-					.values({
-						pluginId,
-						key: variable.name,
-						value,
-						valueJson: null,
-						createdAt: new Date(),
-						updatedAt: new Date(),
-					})
-					.onConflictDoUpdate({
-						target: [pluginConfigs.pluginId, pluginConfigs.key],
-						set: {
-							value,
-							updatedAt: new Date(),
-						},
-					});
+        // Store config
+        await db
+          .insert(pluginConfigs)
+          .values({
+            pluginId,
+            key: variable.name,
+            value,
+            valueJson: null,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .onConflictDoUpdate({
+            target: [pluginConfigs.pluginId, pluginConfigs.key],
+            set: {
+              value,
+              updatedAt: new Date(),
+            },
+          });
 
-				configured.push(variable.name);
-			}
-		} catch (error) {
-			return {
-				success: false,
-				configured,
-				error: `Failed to configure ${variable.name}: ${error instanceof Error ? error.message : 'Unknown error'}`,
-			};
-		}
-	}
+        configured.push(variable.name);
+      }
+    } catch (error) {
+      return {
+        success: false,
+        configured,
+        error: `Failed to configure ${variable.name}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
 
-	return {
-		success: true,
-		configured,
-	};
+  return {
+    success: true,
+    configured,
+  };
+}
+
+/**
+ * Validate plugin secrets against manifest declarations
+ *
+ * Policy function (Rule 10.1) - reads database and manifest, no side effects
+ *
+ * @param pluginId - Plugin identifier
+ * @param db - Database connection
+ * @returns Array of missing secrets with metadata
+ */
+export async function validatePluginSecrets(
+  pluginId: string,
+  db: DbClient,
+): Promise<MissingVariable[]> {
+  const missingSecrets: MissingVariable[] = [];
+
+  // Load secrets schema
+  const schema = await loadSecretsSchema(pluginId, db);
+  if (!schema) {
+    // No schema file = no secrets declared
+    return [];
+  }
+
+  // Check each declared secret
+  for (const [secretName, propertySchema] of Object.entries(schema.properties)) {
+    // Check if secret exists in database
+    const existing = db
+      .select()
+      .from(secrets)
+      .where(and(eq(secrets.pluginId, pluginId), eq(secrets.name, secretName)))
+      .get();
+
+    if (!existing) {
+      missingSecrets.push({
+        name: secretName,
+        source: 'secret',
+        description: propertySchema.description || propertySchema.title,
+      });
+    }
+  }
+
+  return missingSecrets;
+}
+
+/**
+ * Interview user for missing plugin secrets with schema-aware logic
+ *
+ * Execution function (Rule 10.1) - performs I/O (prompts, database writes)
+ *
+ * Handles three secret source types:
+ * - "generated": Auto-generate, never prompt
+ * - "user_provided": Always prompt, required
+ * - "generated_optional": Prompt with "Press Enter to auto-generate"
+ *
+ * Also handles derived secrets (derive_from field)
+ *
+ * @param pluginId - Plugin identifier
+ * @param missingSecrets - Secrets that need to be configured
+ * @param db - Database connection
+ * @returns Interview result
+ */
+export async function interviewForMissingSecrets(
+  pluginId: string,
+  missingSecrets: MissingVariable[],
+  db: DbClient,
+): Promise<InterviewResult> {
+  const configured: string[] = [];
+
+  log.info(`Plugin '${pluginId}' requires secrets. Configuring:`);
+
+  const masterKey = await getOrCreateMasterKey();
+
+  // Sort secrets to ensure derived secrets come after their source secrets
+  // Build dependency map
+  const metadataMap = new Map<string, Awaited<ReturnType<typeof getSecretMetadata>>>();
+  for (const variable of missingSecrets) {
+    const metadata = await getSecretMetadata(pluginId, variable.name, db);
+    metadataMap.set(variable.name, metadata);
+  }
+
+  // Topological sort: ensure derived secrets come immediately after their source
+  const sorted: typeof missingSecrets = [];
+  const processed = new Set<string>();
+
+  function addWithDependents(secret: (typeof missingSecrets)[0]) {
+    if (processed.has(secret.name)) return;
+
+    processed.add(secret.name);
+    sorted.push(secret);
+
+    // Immediately add any secrets that derive from this one
+    for (const s of missingSecrets) {
+      const meta = metadataMap.get(s.name);
+      if (meta?.deriveFrom === secret.name && !processed.has(s.name)) {
+        addWithDependents(s);
+      }
+    }
+  }
+
+  // Process all non-derived secrets first (in original order), each followed by its dependents
+  for (const secret of missingSecrets) {
+    const meta = metadataMap.get(secret.name);
+    if (!meta?.deriveFrom) {
+      addWithDependents(secret);
+    }
+  }
+
+  // Add any remaining secrets (shouldn't happen if derivation graph is valid)
+  for (const secret of missingSecrets) {
+    if (!processed.has(secret.name)) {
+      addWithDependents(secret);
+    }
+  }
+
+  for (const variable of sorted) {
+    try {
+      // Get metadata from schema (already loaded during sorting)
+      const metadata = metadataMap.get(variable.name);
+
+      // If no metadata, default to user_provided (safe default)
+      const source = metadata?.source || 'user_provided';
+
+      let value: string;
+
+      // Handle derived secrets first
+      if (metadata?.deriveFrom) {
+        // Look up source secret
+        const sourceSecret = db
+          .select()
+          .from(secrets)
+          .where(and(eq(secrets.pluginId, pluginId), eq(secrets.name, metadata.deriveFrom)))
+          .get();
+
+        if (!sourceSecret) {
+          return {
+            success: false,
+            configured,
+            error: `Cannot derive ${variable.name}: source secret ${metadata.deriveFrom} not found`,
+          };
+        }
+
+        // Decrypt source secret
+        const decryptedSource = await import('../secrets/encryption').then((m) =>
+          m.decryptSecret(
+            {
+              encryptedValue: sourceSecret.encryptedValue,
+              iv: sourceSecret.iv,
+              authTag: sourceSecret.authTag,
+            },
+            masterKey,
+          ),
+        );
+
+        // Derive value
+        if (!metadata.deriveMethod) {
+          return {
+            success: false,
+            configured,
+            error: `Cannot derive ${variable.name}: derive_method not specified in schema`,
+          };
+        }
+
+        value = deriveSecret({
+          sourceSecret: decryptedSource,
+          deriveMethod: metadata.deriveMethod,
+        });
+
+        log.info(`🔗 Derived ${variable.name} from ${metadata.deriveFrom}`);
+      } else if (source === 'generated') {
+        // Auto-generate without prompting
+        const format = metadata?.format || 'base64';
+        const length = metadata?.length || 32;
+
+        value = generateSecret({ format, length });
+
+        log.info(`🔑 Auto-generated ${format} secret: ${variable.name}`);
+      } else if (source === 'user_provided') {
+        // Always prompt, required
+        // Check if we're in interactive mode
+        if (!process.stdin.isTTY) {
+          // Non-interactive: skip this secret and continue processing others
+          // The caller will handle the remaining user-provided secrets
+          continue;
+        }
+
+        const message = variable.description
+          ? `${variable.name} - ${variable.description}:`
+          : `${variable.name}:`;
+
+        value = await promptPassword({
+          message,
+          validate: (val) => {
+            if (!val || val.trim() === '') {
+              return 'This field is required';
+            }
+          },
+        });
+
+        log.info(`✓ Saved ${variable.name}`);
+      } else if (source === 'generated_optional') {
+        // Prompt with auto-generate option
+        const message = variable.description
+          ? `${variable.name} - ${variable.description} (Press Enter to auto-generate):`
+          : `${variable.name} (Press Enter to auto-generate):`;
+
+        const userValue = await promptPassword({
+          message,
+          validate: () => undefined, // Allow empty
+        });
+
+        if (!userValue || userValue.trim() === '') {
+          // Auto-generate
+          const format = metadata?.format || 'base64';
+          const length = metadata?.length || 32;
+
+          value = generateSecret({ format, length });
+
+          log.info(`🔑 Auto-generated ${format} secret: ${variable.name}`);
+        } else {
+          // Use user-provided value
+          value = userValue;
+          log.info(`✓ Saved ${variable.name}`);
+        }
+      } else {
+        return {
+          success: false,
+          configured,
+          error: `Unknown secret source type: ${source}`,
+        };
+      }
+
+      // Encrypt and store secret
+      const encrypted = encryptSecret(value, masterKey);
+      await db
+        .insert(secrets)
+        .values({
+          pluginId,
+          name: variable.name,
+          encryptedValue: encrypted.encryptedValue,
+          iv: encrypted.iv,
+          authTag: encrypted.authTag,
+        })
+        .run();
+
+      configured.push(`${variable.name} (secret)`);
+    } catch (error) {
+      return {
+        success: false,
+        configured,
+        error: `Failed to configure ${variable.name}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+
+  return {
+    success: true,
+    configured,
+  };
 }

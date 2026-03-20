@@ -3,9 +3,13 @@
  * List all configured container services
  */
 
-import type { CommandResult } from '../types';
+import type { NetworkZone } from '../../db/schema';
+import {
+  type ContainerServiceFilters,
+  listContainerServices,
+} from '../../services/container-service';
 import { conductorIntro } from '../prompts';
-import { listContainerServices } from '../../services/container-service';
+import type { CommandResult } from '../types';
 
 /**
  * Handle service list command
@@ -14,16 +18,16 @@ import { listContainerServices } from '../../services/container-service';
  * @param flags - Command flags (--zone filter)
  */
 export async function handleServiceList(
-  args: string[],
-  flags: Record<string, boolean | string> = {}
+  _args: string[],
+  flags: Record<string, boolean | string> = {},
 ): Promise<CommandResult> {
   try {
     conductorIntro('Container Services');
 
     // Apply zone filter if provided
-    const filters: { zones?: string[] } = {};
+    const filters: ContainerServiceFilters = {};
     if (flags.zone && typeof flags.zone === 'string') {
-      filters.zones = [flags.zone];
+      filters.zones = [flags.zone as NetworkZone];
     }
 
     const services = await listContainerServices(filters);

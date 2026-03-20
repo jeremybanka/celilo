@@ -12,11 +12,8 @@ provides:
 variables:
   declares:
     # Container infrastructure
-    - name: vmid
-      type: integer
-      required: true
-      description: Proxmox VM/LXC ID
-      source: user
+    # Note: vmid and container_ip are auto-allocated by IPAM based on zone (app)
+    # Note: gateway and vlan are auto-derived from zone configuration
 
     - name: target_node
       type: string
@@ -27,28 +24,11 @@ variables:
 
     - name: hostname
       type: string
-      required: true
-      description: Container hostname
+      required: false
+      description: Container hostname (used for DNS and Ansible inventory)
       source: user
       pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
-
-    - name: container_ip
-      type: string
-      required: true
-      description: Container IP address with CIDR notation (e.g., 192.168.0.110/24)
-      source: user
-
-    - name: gateway
-      type: string
-      required: true
-      description: Network gateway IP address
-      source: user
-
-    - name: vlan
-      type: integer
-      required: true
-      description: VLAN tag
-      source: user
+      default: "iot"
 
     - name: cores
       type: integer
@@ -85,15 +65,17 @@ variables:
     # Homebridge configuration
     - name: bridge_name
       type: string
-      required: true
+      required: false
       description: Homebridge bridge name
       source: user
+      default: "Homebridge"
 
     - name: bridge_username
       type: string
-      required: true
+      required: false
       description: Homebridge bridge MAC address (format XX:XX:XX:XX:XX:XX)
       source: user
+      default: "0E:1A:2B:3C:4D:5E"
 
     - name: bridge_port
       type: integer
@@ -106,9 +88,10 @@ variables:
 
     - name: bridge_pin
       type: string
-      required: true
+      required: false
       description: HomeKit PIN code (format XXX-XX-XXX)
       source: user
+      default: "031-45-154"
 
   uses: []  # No capability dependencies
 
@@ -116,16 +99,17 @@ secrets:
   declares: []  # All platform credentials configured via Homebridge UI
 
 resources:
-  vm:
+  machine:
     cpu: 1
     memory: 1024
     disk: 20
     storage: datacenter
-    zone: app
+    zone: internal
 
   terraform:
     - main.tf.tpl
     - variables.tf.tpl
     - outputs.tf.tpl
+    - terraform.tfvars.tpl
   ansible:
     - playbook.yml.tpl

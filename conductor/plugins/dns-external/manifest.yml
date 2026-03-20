@@ -13,7 +13,7 @@ provides:
       data:
         server:
           ip:
-            primary: $self:vps_ip
+            primary: $self:ip.primary
           port: 53
         tsig:
           key_name: $self:tsig_key_name
@@ -29,22 +29,30 @@ provides:
 
 variables:
   declares:
-    # Only ONE required user input!
-    - name: vps_ip
+    # Auto-derived from infrastructure (works with both services and machines)
+    # - If container service: IP from newly created droplet (Digital Ocean)
+    # - If machine: IP from existing machine in pool
+    - name: ip.primary
       type: string
-      required: true
-      description: VPS IP address (e.g., 192.0.2.20)
-      source: user
-      schema: vps_ip
-      pattern: "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$"
+      required: false
+      description: Public IP address - auto-derived from infrastructure
+      source: infrastructure
 
-    # Auto-derived from well-known capability (Phase 0 Part 4)
+    # Auto-derived from infrastructure
     - name: hostname
       type: string
       required: false
-      description: Short hostname for the VPS (e.g., dns-ext)
-      source: user
+      description: Hostname - auto-derived from infrastructure or defaults
+      source: infrastructure
+      default: "dns-ext"
       pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+
+    # Infrastructure ID (droplet ID or machine ID)
+    - name: id
+      type: string
+      required: false
+      description: Infrastructure ID - auto-derived
+      source: infrastructure
 
     # Declarative derivation - simple template
     - name: primary_domain
@@ -130,13 +138,37 @@ secrets:
       description: WireGuard private key for VPS tunnel endpoint
       sensitive: true
 
+    - name: wireguard_vps_public_key
+      type: string
+      required: true
+      description: WireGuard public key for VPS (derived from private key)
+      sensitive: true
+
+    - name: wireguard_home_private_key
+      type: string
+      required: true
+      description: WireGuard private key for home gateway peer
+      sensitive: true
+
     - name: wireguard_home_public_key
       type: string
       required: true
-      description: WireGuard public key for home gateway peer
+      description: WireGuard public key of home gateway peer (derived from home private key)
       sensitive: true
 
 resources:
+  machine:
+    cpu: 1
+    memory: 512
+    disk: 10
+    zone: external
+
+  terraform:
+    - main.tf
+    - variables.tf
+    - outputs.tf
+    - terraform.tfvars.tpl
+
   ansible:
     - playbook.yml
 

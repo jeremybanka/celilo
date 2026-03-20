@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { buildContextFromData } from './context';
 import { convertSecretsToJinja, isAnsibleTemplate } from './ansible-resolver';
+import { buildContextFromData } from './context';
 
 // Mock database for tests
 const mockDb = {

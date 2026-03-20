@@ -5,8 +5,8 @@
  * Simplifies integration test setup/teardown.
  */
 
-import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
 import { eq } from 'drizzle-orm';
+import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
 import { plugins } from '../db/schema';
 import { importPlugin } from '../plugin/import';
 import { setPluginConfigValue } from '../services/plugin-config';
@@ -15,20 +15,20 @@ import { setPluginConfigValue } from '../services/plugin-config';
  * Options for importing test plugins
  */
 export interface ImportTestPluginOptions {
-	/**
-	 * Plugin configuration (key-value pairs)
-	 */
-	config?: Record<string, string | number | boolean>;
+  /**
+   * Plugin configuration (key-value pairs)
+   */
+  config?: Record<string, string | number | boolean>;
 
-	/**
-	 * Plugin secrets (will be encrypted)
-	 */
-	secrets?: Record<string, string>;
+  /**
+   * Plugin secrets (will be encrypted)
+   */
+  secrets?: Record<string, string>;
 
-	/**
-	 * Skip validation (useful for testing error cases)
-	 */
-	skipValidation?: boolean;
+  /**
+   * Skip validation (useful for testing error cases)
+   */
+  skipValidation?: boolean;
 }
 
 /**
@@ -56,32 +56,32 @@ export interface ImportTestPluginOptions {
  * ```
  */
 export async function importTestPlugin(
-	pluginPath: string,
-	db: BunSQLiteDatabase,
-	options: ImportTestPluginOptions = {},
+  pluginPath: string,
+  db: BunSQLiteDatabase,
+  options: ImportTestPluginOptions = {},
 ): Promise<string> {
-	// Import plugin
-	const result = await importPlugin({ sourcePath: pluginPath, db });
+  // Import plugin
+  const result = await importPlugin({ sourcePath: pluginPath, db });
 
-	// Check if import was successful
-	if (!result.success) {
-		throw new Error(`Failed to import plugin: ${result.error}`);
-	}
+  // Check if import was successful
+  if (!result.success) {
+    throw new Error(`Failed to import plugin: ${result.error}`);
+  }
 
-	// Apply configuration if provided
-	if (options.config) {
-		for (const [key, value] of Object.entries(options.config)) {
-			await setPluginConfigValue(result.pluginId, key, String(value), db);
-		}
-	}
+  // Apply configuration if provided
+  if (options.config) {
+    for (const [key, value] of Object.entries(options.config)) {
+      await setPluginConfigValue(result.pluginId, key, String(value), db);
+    }
+  }
 
-	// TODO: Apply secrets when secret management is implemented
-	if (options.secrets) {
-		// For now, secrets are not yet implemented
-		// This will be added in Phase 1+
-	}
+  // TODO: Apply secrets when secret management is implemented
+  if (options.secrets) {
+    // For now, secrets are not yet implemented
+    // This will be added in Phase 1+
+  }
 
-	return result.pluginId;
+  return result.pluginId;
 }
 
 /**
@@ -100,11 +100,8 @@ export async function importTestPlugin(
  * await cleanupTestPlugin(pluginId, db);
  * ```
  */
-export async function cleanupTestPlugin(
-	pluginId: string,
-	db: BunSQLiteDatabase,
-): Promise<void> {
-	await db.delete(plugins).where(eq(plugins.id, pluginId));
+export async function cleanupTestPlugin(pluginId: string, db: BunSQLiteDatabase): Promise<void> {
+  await db.delete(plugins).where(eq(plugins.id, pluginId));
 }
 
 /**
@@ -127,18 +124,18 @@ export async function cleanupTestPlugin(
  * ```
  */
 export async function importMultipleTestPlugins(
-	pluginSpecs: Array<{
-		path: string;
-		options?: ImportTestPluginOptions;
-	}>,
-	db: BunSQLiteDatabase,
+  pluginSpecs: Array<{
+    path: string;
+    options?: ImportTestPluginOptions;
+  }>,
+  db: BunSQLiteDatabase,
 ): Promise<string[]> {
-	const pluginIds: string[] = [];
-	for (const spec of pluginSpecs) {
-		const pluginId = await importTestPlugin(spec.path, db, spec.options);
-		pluginIds.push(pluginId);
-	}
-	return pluginIds;
+  const pluginIds: string[] = [];
+  for (const spec of pluginSpecs) {
+    const pluginId = await importTestPlugin(spec.path, db, spec.options);
+    pluginIds.push(pluginId);
+  }
+  return pluginIds;
 }
 
 /**
@@ -155,12 +152,12 @@ export async function importMultipleTestPlugins(
  * ```
  */
 export async function cleanupMultipleTestPlugins(
-	pluginIds: string[],
-	db: BunSQLiteDatabase,
+  pluginIds: string[],
+  db: BunSQLiteDatabase,
 ): Promise<void> {
-	for (const pluginId of pluginIds) {
-		await cleanupTestPlugin(pluginId, db);
-	}
+  for (const pluginId of pluginIds) {
+    await cleanupTestPlugin(pluginId, db);
+  }
 }
 
 /**
@@ -180,13 +177,13 @@ export async function cleanupMultipleTestPlugins(
  * ```
  */
 export async function getPluginState(
-	pluginId: string,
-	db: BunSQLiteDatabase,
+  pluginId: string,
+  db: BunSQLiteDatabase,
 ): Promise<string | null> {
-	const result = await db
-		.select({ state: plugins.state })
-		.from(plugins)
-		.where(eq(plugins.id, pluginId));
+  const result = await db
+    .select({ state: plugins.state })
+    .from(plugins)
+    .where(eq(plugins.id, pluginId));
 
-	return result.length > 0 ? result[0].state : null;
+  return result.length > 0 ? result[0].state : null;
 }

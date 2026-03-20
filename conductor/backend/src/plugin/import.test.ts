@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { createDbClient } from '../db/client';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { createDbClient, type DbClient } from '../db/client';
 import { plugins } from '../db/schema';
 import type { PluginManifest } from '../manifest/schema';
 import {
@@ -20,7 +20,7 @@ const TEST_TARGET_DIR = './test-plugins-target';
 const TEST_DB_PATH = './test-import.db';
 
 describe('Plugin Import', () => {
-  let db: ReturnType<typeof createDbClient>;
+  let db: DbClient;
 
   beforeEach(async () => {
     // Create test database
@@ -215,11 +215,7 @@ version: 1.0.0
 
       await insertPluginToDb(manifest, '/target/path', db);
 
-      const result = db
-        .select()
-        .from(plugins)
-        .where(eq(plugins.id, 'test-plugin'))
-        .get();
+      const result = db.select().from(plugins).where(eq(plugins.id, 'test-plugin')).get();
 
       expect(result).toBeDefined();
       expect(result?.name).toBe('Test Plugin');
@@ -284,11 +280,7 @@ version: 1.0.0
       }
 
       // Verify database
-      const dbRecord = db
-        .select()
-        .from(plugins)
-        .where(eq(plugins.id, 'homebridge'))
-        .get();
+      const dbRecord = db.select().from(plugins).where(eq(plugins.id, 'homebridge')).get();
       expect(dbRecord).toBeDefined();
       expect(dbRecord?.name).toBe('Homebridge');
     });

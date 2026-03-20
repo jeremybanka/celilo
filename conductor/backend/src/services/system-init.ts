@@ -9,62 +9,62 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
+import type { DbClient } from '../db/client';
 import { systemConfig } from '../db/schema';
 
 /**
  * System configuration schema interface
  */
 interface SystemConfigSchema {
-	properties: Record<
-		string,
-		{
-			type: string;
-			default?: string | number;
-			description?: string;
-			pattern?: string;
-			minimum?: number;
-			maximum?: number;
-			format?: string;
-		}
-	>;
+  properties: Record<
+    string,
+    {
+      type: string;
+      default?: string | number;
+      description?: string;
+      pattern?: string;
+      minimum?: number;
+      maximum?: number;
+      format?: string;
+    }
+  >;
 }
 
 /**
  * Load system config schema from JSON file
  */
 function loadSchema(): SystemConfigSchema {
-	// Try common locations
-	const candidates = [
-		'./schemas/system_config.json', // From backend directory
-		'../schemas/system_config.json', // From conductor directory
-		join(process.cwd(), 'schemas', 'system_config.json'),
-		join(process.cwd(), '..', 'schemas', 'system_config.json'),
-	];
+  // Try common locations
+  const candidates = [
+    './schemas/system_config.json', // From backend directory
+    '../schemas/system_config.json', // From conductor directory
+    join(process.cwd(), 'schemas', 'system_config.json'),
+    join(process.cwd(), '..', 'schemas', 'system_config.json'),
+  ];
 
-	for (const candidate of candidates) {
-		if (existsSync(candidate)) {
-			return JSON.parse(readFileSync(candidate, 'utf-8'));
-		}
-	}
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      return JSON.parse(readFileSync(candidate, 'utf-8'));
+    }
+  }
 
-	throw new Error('Could not find system_config.json schema file');
+  throw new Error('Could not find system_config.json schema file');
 }
 
 /**
  * Get default configuration values from schema
  */
 export function getDefaultConfiguration(): Record<string, string | number> {
-	const schema = loadSchema();
-	const defaults: Record<string, string | number> = {};
+  const schema = loadSchema();
+  const defaults: Record<string, string | number> = {};
 
-	for (const [key, property] of Object.entries(schema.properties)) {
-		if (property.default !== undefined) {
-			defaults[key] = property.default;
-		}
-	}
+  for (const [key, property] of Object.entries(schema.properties)) {
+    if (property.default !== undefined) {
+      defaults[key] = property.default;
+    }
+  }
 
-	return defaults;
+  return defaults;
 }
 
 /**
@@ -75,13 +75,13 @@ export function getDefaultConfiguration(): Record<string, string | number> {
  * @returns Gateway IP (e.g., "10.0.10.1")
  */
 function computeGateway(subnet: string): string {
-	const [network, _bits] = subnet.split('/');
-	const octets = network.split('.').map(Number);
+  const [network, _bits] = subnet.split('/');
+  const octets = network.split('.').map(Number);
 
-	// First usable IP (network address + 1)
-	octets[3] += 1;
+  // First usable IP (network address + 1)
+  octets[3] += 1;
 
-	return octets.join('.');
+  return octets.join('.');
 }
 
 /**
@@ -95,25 +95,22 @@ function computeGateway(subnet: string): string {
  * @returns SSH public key content or null if none found
  */
 export function autoDetectSSHKey(): string | null {
-	const sshDir = join(homedir(), '.ssh');
-	const keyFiles = ['id_ed25519.pub', 'id_rsa.pub', 'id_ecdsa.pub'];
+  const sshDir = join(homedir(), '.ssh');
+  const keyFiles = ['id_ed25519.pub', 'id_rsa.pub', 'id_ecdsa.pub'];
 
-	for (const keyFile of keyFiles) {
-		const keyPath = join(sshDir, keyFile);
-		if (existsSync(keyPath)) {
-			try {
-				const keyContent = readFileSync(keyPath, 'utf-8').trim();
-				if (keyContent) {
-					return keyContent;
-				}
-			} catch {
-				// Ignore errors reading key file, try next one
-				continue;
-			}
-		}
-	}
+  for (const keyFile of keyFiles) {
+    const keyPath = join(sshDir, keyFile);
+    if (existsSync(keyPath)) {
+      try {
+        const keyContent = readFileSync(keyPath, 'utf-8').trim();
+        if (keyContent) {
+          return keyContent;
+        }
+      } catch {}
+    }
+  }
 
-	return null;
+  return null;
 }
 
 /**
@@ -132,60 +129,63 @@ export function autoDetectSSHKey(): string | null {
  * @returns Configuration that was applied (for summary display)
  */
 export function initializeSystem(
-	db: BunSQLiteDatabase,
-	overrides: Partial<Record<string, string | number>> = {},
+  db: DbClient,
+  overrides: Partial<Record<string, string | number>> = {},
 ): Record<string, string | number> {
-	const defaults = getDefaultConfiguration();
+  const defaults = getDefaultConfiguration();
 
-	// Start with defaults
-	let config = { ...defaults };
+  // Start with defaults
+  let config = { ...defaults };
 
-	// Apply user overrides
-	config = { ...config, ...overrides };
+  // Apply user overrides (filter out undefined values)
+  const definedOverrides = Object.fromEntries(
+    Object.entries(overrides).filter(([_, v]) => v !== undefined),
+  ) as Record<string, string | number>;
+  config = { ...config, ...definedOverrides };
 
-	// Auto-detect SSH key if not provided
-	if (!config['ssh.public_key']) {
-		const detectedKey = autoDetectSSHKey();
-		if (detectedKey) {
-			config['ssh.public_key'] = detectedKey;
-		}
-	}
+  // Auto-detect SSH key if not provided
+  if (!config['ssh.public_key']) {
+    const detectedKey = autoDetectSSHKey();
+    if (detectedKey) {
+      config['ssh.public_key'] = detectedKey;
+    }
+  }
 
-	// Compute gateway IPs from subnets (if subnet was provided but not gateway)
-	const zones = ['dmz', 'app', 'secure', 'internal'];
-	for (const zone of zones) {
-		const subnetKey = `network.${zone}.subnet`;
-		const gatewayKey = `network.${zone}.gateway`;
+  // Compute gateway IPs from subnets (if subnet was provided but not gateway)
+  const zones = ['dmz', 'app', 'secure', 'internal'];
+  for (const zone of zones) {
+    const subnetKey = `network.${zone}.subnet`;
+    const gatewayKey = `network.${zone}.gateway`;
 
-		// If user provided a subnet, compute gateway from it
-		if (config[subnetKey] && !overrides[gatewayKey]) {
-			config[gatewayKey] = computeGateway(String(config[subnetKey]));
-		}
-	}
+    // If user provided a subnet, compute gateway from it
+    if (config[subnetKey] && !overrides[gatewayKey]) {
+      config[gatewayKey] = computeGateway(String(config[subnetKey]));
+    }
+  }
 
-	// Derive admin email from primary domain (if domain provided but not email)
-	if (config.primary_domain && !overrides['admin.email']) {
-		config['admin.email'] = `admin@${config.primary_domain}`;
-	}
+  // Derive admin email from primary domain (if domain provided but not email)
+  if (config.primary_domain && !overrides['admin.email']) {
+    config['admin.email'] = `admin@${config.primary_domain}`;
+  }
 
-	// Store all configuration in database
-	for (const [key, value] of Object.entries(config)) {
-		if (value === undefined || value === null) {
-			continue; // Skip undefined/null values
-		}
+  // Store all configuration in database
+  for (const [key, value] of Object.entries(config)) {
+    if (value === undefined || value === null) {
+      continue; // Skip undefined/null values
+    }
 
-		const valueStr = String(value);
+    const valueStr = String(value);
 
-		db.insert(systemConfig)
-			.values({ key, value: valueStr })
-			.onConflictDoUpdate({
-				target: systemConfig.key,
-				set: { value: valueStr },
-			})
-			.run();
-	}
+    db.insert(systemConfig)
+      .values({ key, value: valueStr })
+      .onConflictDoUpdate({
+        target: systemConfig.key,
+        set: { value: valueStr },
+      })
+      .run();
+  }
 
-	return config;
+  return config;
 }
 
 /**
@@ -194,50 +194,44 @@ export function initializeSystem(
  * @param db - Database instance
  * @returns Map of existing configuration values
  */
-export function loadExistingConfiguration(db: BunSQLiteDatabase): Record<string, string> {
-	const existing: Record<string, string> = {};
+export function loadExistingConfiguration(
+  db: DbClient,
+): Record<string, string> {
+  const existing: Record<string, string> = {};
 
-	const rows = db.select().from(systemConfig).all();
+  const rows = db.select().from(systemConfig).all();
 
-	for (const row of rows) {
-		existing[row.key] = row.value;
-	}
+  for (const row of rows) {
+    existing[row.key] = row.value;
+  }
 
-	return existing;
+  return existing;
 }
 
 /**
  * Check if system is already initialized
  *
  * System is considered initialized if critical configuration exists:
- * - proxmox.api_url
  * - At least one network zone subnet
  * - ssh.public_key
+ * - primary_domain
  *
  * @param db - Database instance
  * @returns true if system appears to be initialized
  */
-export function isSystemInitialized(db: BunSQLiteDatabase): boolean {
-	const criticalKeys = [
-		'proxmox.api_url',
-		'network.dmz.subnet',
-		'ssh.public_key',
-	];
+export function isSystemInitialized(db: DbClient): boolean {
+  const criticalKeys = ['network.dmz.subnet', 'ssh.public_key', 'primary_domain'];
 
-	let foundKeys = 0;
+  let foundKeys = 0;
 
-	for (const key of criticalKeys) {
-		const result = db
-			.select()
-			.from(systemConfig)
-			.where(eq(systemConfig.key, key))
-			.get();
+  for (const key of criticalKeys) {
+    const result = db.select().from(systemConfig).where(eq(systemConfig.key, key)).get();
 
-		if (result) {
-			foundKeys++;
-		}
-	}
+    if (result) {
+      foundKeys++;
+    }
+  }
 
-	// Consider initialized if at least 2 of 3 critical keys exist
-	return foundKeys >= 2;
+  // Consider initialized if at least 2 of 3 critical keys exist
+  return foundKeys >= 2;
 }

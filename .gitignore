@@ -37,6 +37,9 @@ uv.lock
 *.retry
 .ansible/
 
+# Backup files
+*.bak
+
 # Logs
 *.log
 

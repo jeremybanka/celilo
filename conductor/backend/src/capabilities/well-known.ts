@@ -153,7 +153,9 @@ export function isWellKnown(capabilityName: string): boolean {
  */
 export function getWellKnownCapability(capabilityName: string): WellKnownCapability {
   if (!isWellKnown(capabilityName)) {
-    throw new Error(`Unknown capability: ${capabilityName}. Supported capabilities: ${getSupportedCapabilities().join(', ')}`);
+    throw new Error(
+      `Unknown capability: ${capabilityName}. Supported capabilities: ${getSupportedCapabilities().join(', ')}`,
+    );
   }
   return WELL_KNOWN_CAPABILITIES[capabilityName];
 }

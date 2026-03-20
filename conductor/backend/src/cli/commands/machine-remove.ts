@@ -3,10 +3,10 @@
  * Remove a machine from the machine pool
  */
 
-import type { CommandResult } from '../types';
-import { conductorIntro, conductorOutro } from '../prompts';
-import { getMachineByHostname, removeMachine } from '../../services/machine-pool';
 import * as p from '@clack/prompts';
+import { getMachineByHostname, removeMachine } from '../../services/machine-pool';
+import { conductorIntro, conductorOutro } from '../prompts';
+import type { CommandResult } from '../types';
 
 /**
  * Handle machine remove command
@@ -16,7 +16,7 @@ import * as p from '@clack/prompts';
  */
 export async function handleMachineRemove(
   args: string[],
-  flags: Record<string, boolean | string> = {}
+  flags: Record<string, boolean | string> = {},
 ): Promise<CommandResult> {
   try {
     conductorIntro('Remove Machine');
@@ -41,7 +41,9 @@ export async function handleMachineRemove(
 
     // Check for assigned plugins
     if (machine.assignedPluginIds.length > 0) {
-      console.log(`\nError: Machine '${hostname}' has ${machine.assignedPluginIds.length} assigned plugin(s):`);
+      console.log(
+        `\nError: Machine '${hostname}' has ${machine.assignedPluginIds.length} assigned plugin(s):`,
+      );
       for (const pluginId of machine.assignedPluginIds) {
         console.log(`  - ${pluginId}`);
       }

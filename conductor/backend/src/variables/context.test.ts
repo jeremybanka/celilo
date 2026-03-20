@@ -1,15 +1,22 @@
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { createDbClient } from '../db/client';
-import { capabilities, ipAllocations, pluginConfigs, plugins, secrets, systemConfig } from '../db/schema';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { createDbClient, type DbClient } from '../db/client';
+import {
+  capabilities,
+  ipAllocations,
+  pluginConfigs,
+  plugins,
+  secrets,
+  systemConfig,
+} from '../db/schema';
 import { buildContextFromData, buildResolutionContext } from './context';
 
 const TEST_DB_PATH = './test-context.db';
 
 describe('Variable Context', () => {
-  let db: ReturnType<typeof createDbClient>;
+  let db: DbClient;
 
   beforeEach(() => {
     db = createDbClient({ path: TEST_DB_PATH });
@@ -233,8 +240,12 @@ describe('Variable Context', () => {
         `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
       );
 
-      db.$client.run(`INSERT INTO system_config (key, value) VALUES ('dns.primary', '192.168.0.1')`);
-      db.$client.run(`INSERT INTO system_config (key, value) VALUES ('network.domain', 'homelab.local')`);
+      db.$client.run(
+        `INSERT INTO system_config (key, value) VALUES ('dns.primary', '192.168.0.1')`,
+      );
+      db.$client.run(
+        `INSERT INTO system_config (key, value) VALUES ('network.domain', 'homelab.local')`,
+      );
 
       const context = await buildResolutionContext('homebridge', db);
 
@@ -273,7 +284,9 @@ describe('Variable Context', () => {
         })
         .run();
 
-      db.$client.run(`INSERT INTO system_config (key, value) VALUES ('dns.primary', '192.168.0.1')`);
+      db.$client.run(
+        `INSERT INTO system_config (key, value) VALUES ('dns.primary', '192.168.0.1')`,
+      );
 
       const context = await buildResolutionContext('caddy', db);
 
@@ -310,7 +323,7 @@ describe('Variable Context', () => {
             name: 'Grafana',
             version: '1.0.0',
             resources: {
-              vm: {
+              machine: {
                 cpu: 2,
                 memory: 2048,
                 disk: 20,
@@ -324,11 +337,11 @@ describe('Variable Context', () => {
 
       const context = await buildResolutionContext('grafana', db);
 
-      expect(context.selfConfig['resources.vm.cpu']).toBe('2');
-      expect(context.selfConfig['resources.vm.memory']).toBe('2048');
-      expect(context.selfConfig['resources.vm.disk']).toBe('20');
-      expect(context.selfConfig['resources.vm.storage']).toBe('local-lvm');
-      expect(context.selfConfig['resources.vm.zone']).toBe('app');
+      expect(context.selfConfig['resources.machine.cpu']).toBe('2');
+      expect(context.selfConfig['resources.machine.memory']).toBe('2048');
+      expect(context.selfConfig['resources.machine.disk']).toBe('20');
+      expect(context.selfConfig['resources.machine.storage']).toBe('local-lvm');
+      expect(context.selfConfig['resources.machine.zone']).toBe('app');
     });
 
     test('should handle plugin without VM resources', async () => {
@@ -349,9 +362,9 @@ describe('Variable Context', () => {
 
       const context = await buildResolutionContext('simple', db);
 
-      // Should not have resources.vm keys
-      expect(context.selfConfig['resources.vm.cpu']).toBeUndefined();
-      expect(context.selfConfig['resources.vm.memory']).toBeUndefined();
+      // Should not have resources.machine keys
+      expect(context.selfConfig['resources.machine.cpu']).toBeUndefined();
+      expect(context.selfConfig['resources.machine.memory']).toBeUndefined();
     });
 
     test('should auto-derive inventory variables from container_ip', async () => {
@@ -424,7 +437,7 @@ describe('Variable Context', () => {
               ],
             },
             resources: {
-              vm: {
+              machine: {
                 zone: 'dmz',
               },
             },
@@ -659,7 +672,11 @@ describe('Variable Context', () => {
       expect(context.selfConfig.hostname).toBe('www');
 
       // Verify persisted to database
-      const configs = await db.select().from(pluginConfigs).where(eq(pluginConfigs.pluginId, 'caddy')).all();
+      const configs = await db
+        .select()
+        .from(pluginConfigs)
+        .where(eq(pluginConfigs.pluginId, 'caddy'))
+        .all();
       const hostnameConfig = configs.find((c) => c.key === 'hostname');
       expect(hostnameConfig?.value).toBe('www');
     });
@@ -696,7 +713,11 @@ describe('Variable Context', () => {
       expect(context.selfConfig.hostname).toBe('auth');
 
       // Verify persisted to database
-      const configs = await db.select().from(pluginConfigs).where(eq(pluginConfigs.pluginId, 'authentik')).all();
+      const configs = await db
+        .select()
+        .from(pluginConfigs)
+        .where(eq(pluginConfigs.pluginId, 'authentik'))
+        .all();
       const zoneConfig = configs.find((c) => c.key === 'zone');
       expect(zoneConfig?.value).toBe('secure');
     });
@@ -726,7 +747,9 @@ describe('Variable Context', () => {
         })
         .run();
 
-      db.insert(pluginConfigs).values({ pluginId: 'custom-web', key: 'hostname', value: 'custom' }).run();
+      db.insert(pluginConfigs)
+        .values({ pluginId: 'custom-web', key: 'hostname', value: 'custom' })
+        .run();
 
       const context = await buildResolutionContext('custom-web', db);
 
@@ -806,7 +829,7 @@ describe('Variable Context', () => {
             name: 'App With Resources',
             version: '1.0.0',
             resources: {
-              vm: {
+              machine: {
                 cpu: 2,
                 memory: 2048,
                 disk: 20,
@@ -851,7 +874,7 @@ describe('Variable Context', () => {
             name: 'Custom Resources',
             version: '1.0.0',
             resources: {
-              vm: {
+              machine: {
                 cpu: 2,
                 memory: 2048,
               },
@@ -913,7 +936,7 @@ describe('Variable Context', () => {
             name: 'Partial Resources',
             version: '1.0.0',
             resources: {
-              vm: {
+              machine: {
                 cpu: 1,
                 memory: 512,
                 // No disk or storage specified
@@ -947,7 +970,7 @@ describe('Variable Context', () => {
             name: 'DMZ Plugin',
             version: '1.0.0',
             resources: {
-              vm: {
+              machine: {
                 zone: 'dmz',
               },
             },
@@ -964,7 +987,11 @@ describe('Variable Context', () => {
       expect(context.selfConfig.bridge).toBe('vmbr0');
 
       // Verify persisted to database
-      const configs = await db.select().from(pluginConfigs).where(eq(pluginConfigs.pluginId, 'dmz-plugin')).all();
+      const configs = await db
+        .select()
+        .from(pluginConfigs)
+        .where(eq(pluginConfigs.pluginId, 'dmz-plugin'))
+        .all();
 
       expect(configs.find((c) => c.key === 'gateway')?.value).toBe('10.0.10.1');
       expect(configs.find((c) => c.key === 'vlan')?.value).toBe('10');
@@ -985,7 +1012,7 @@ describe('Variable Context', () => {
             name: 'App Plugin',
             version: '1.0.0',
             resources: {
-              vm: {
+              machine: {
                 zone: 'app',
               },
             },
@@ -1015,7 +1042,7 @@ describe('Variable Context', () => {
             name: 'Secure Plugin',
             version: '1.0.0',
             resources: {
-              vm: {
+              machine: {
                 zone: 'secure',
               },
             },
@@ -1070,7 +1097,7 @@ describe('Variable Context', () => {
             name: 'Custom Network',
             version: '1.0.0',
             resources: {
-              vm: {
+              machine: {
                 zone: 'dmz',
               },
             },
@@ -1110,7 +1137,7 @@ describe('Variable Context', () => {
             name: 'VPS External',
             version: '1.0.0',
             resources: {
-              vm: {
+              machine: {
                 zone: 'external',
               },
             },
@@ -1140,7 +1167,7 @@ describe('Variable Context', () => {
             name: 'No Net Config',
             version: '1.0.0',
             resources: {
-              vm: {
+              machine: {
                 zone: 'dmz',
               },
             },

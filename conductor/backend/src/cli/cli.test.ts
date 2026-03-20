@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { eq } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { closeDb, getDb } from '../db/client';
 import { pluginConfigs, plugins, secrets } from '../db/schema';
 import { encryptSecret } from '../secrets/encryption';
@@ -460,11 +460,7 @@ secrets:
 
       // Verify in database
       const db = getDb();
-      const secret = db
-        .select()
-        .from(secrets)
-        .where(eq(secrets.pluginId, 'test-plugin'))
-        .get();
+      const secret = db.select().from(secrets).where(eq(secrets.pluginId, 'test-plugin')).get();
       expect(secret?.name).toBe('api_key');
       expect(secret?.encryptedValue).toBeDefined();
       expect(secret?.iv).toBeDefined();
@@ -502,11 +498,7 @@ secrets:
       expect(result.message).toContain('Updated secret for test-plugin');
 
       // Verify update
-      const secret = db
-        .select()
-        .from(secrets)
-        .where(eq(secrets.pluginId, 'test-plugin'))
-        .get();
+      const secret = db.select().from(secrets).where(eq(secrets.pluginId, 'test-plugin')).get();
       // New encrypted value should be different
       expect(secret?.encryptedValue).not.toBe(encrypted.encryptedValue);
     });
@@ -538,7 +530,7 @@ secrets:
       ]);
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Invalid secret \'invalid_secret_name\'');
+      expect(result.error).toContain("Invalid secret 'invalid_secret_name'");
       expect(result.error).toContain('Valid secrets: api_key');
     });
 
@@ -573,11 +565,7 @@ secrets:
 
       // Verify in database
       const db = getDb();
-      const plugin = db
-        .select()
-        .from(plugins)
-        .where(eq(plugins.id, 'test-plugin'))
-        .get();
+      const plugin = db.select().from(plugins).where(eq(plugins.id, 'test-plugin')).get();
       expect(plugin?.name).toBe('Test Plugin');
       expect(plugin?.version).toBe('1.0.0');
     });

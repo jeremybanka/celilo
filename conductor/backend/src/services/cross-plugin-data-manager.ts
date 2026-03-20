@@ -11,13 +11,13 @@
  * Future: Full function call orchestration, lifecycle management
  */
 
-import { eq, and } from 'drizzle-orm';
-import { createDbClient } from '../db/client';
+import { and, eq } from 'drizzle-orm';
+import { createDbClient, type DbClient } from '../db/client';
 import { capabilities, pluginConfigs, secrets } from '../db/schema';
-import { encryptSecret, decryptSecret } from '../secrets/encryption';
+import { decryptSecret, encryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
-import { resolveTemplate } from '../variables/resolver';
 import { buildResolutionContext } from '../variables/context';
+import { resolveTemplate } from '../variables/resolver';
 
 /**
  * Configuration data type
@@ -43,10 +43,10 @@ export interface CapabilityInfo {
  * Orchestrates data exchange between plugins
  */
 export class CrossPluginDataManager {
-  private db: ReturnType<typeof createDbClient>;
+  private db: DbClient;
   private masterKey: Buffer | null = null;
 
-  constructor(db?: ReturnType<typeof createDbClient>) {
+  constructor(db?: DbClient) {
     this.db = db || createDbClient();
   }
 
@@ -107,10 +107,7 @@ export class CrossPluginDataManager {
     const existing = this.db
       .select()
       .from(pluginConfigs)
-      .where(and(
-        eq(pluginConfigs.pluginId, pluginId),
-        eq(pluginConfigs.key, key)
-      ))
+      .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, key)))
       .get();
 
     if (existing) {
@@ -156,10 +153,7 @@ export class CrossPluginDataManager {
     const existing = this.db
       .select()
       .from(secrets)
-      .where(and(
-        eq(secrets.pluginId, pluginId),
-        eq(secrets.name, name)
-      ))
+      .where(and(eq(secrets.pluginId, pluginId), eq(secrets.name, name)))
       .get();
 
     if (existing) {
@@ -204,10 +198,7 @@ export class CrossPluginDataManager {
     const config = this.db
       .select()
       .from(pluginConfigs)
-      .where(and(
-        eq(pluginConfigs.pluginId, pluginId),
-        eq(pluginConfigs.key, key)
-      ))
+      .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, key)))
       .get();
 
     if (!config) {
@@ -246,10 +237,7 @@ export class CrossPluginDataManager {
     const secret = this.db
       .select()
       .from(secrets)
-      .where(and(
-        eq(secrets.pluginId, pluginId),
-        eq(secrets.name, name)
-      ))
+      .where(and(eq(secrets.pluginId, pluginId), eq(secrets.name, name)))
       .get();
 
     if (!secret) {

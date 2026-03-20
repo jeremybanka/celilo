@@ -1,8 +1,8 @@
 import { parse as parseYaml } from 'yaml';
 import type { ZodError } from 'zod';
+import { validatePluginZoneRequirements } from '../services/zone-policy';
 import { PluginManifestSchema } from './schema';
 import type { PluginManifest } from './schema';
-import { validatePluginZoneRequirements, isZoneRequired } from '../services/zone-policy';
 
 /**
  * Validation result types

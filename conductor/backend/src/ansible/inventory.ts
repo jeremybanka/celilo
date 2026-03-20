@@ -1,9 +1,9 @@
-import { writeFile, mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { stringify as stringifyYaml } from 'yaml';
-import { createDbClient } from '../db/client';
-import { pluginConfigs, systemConfig, machines } from '../db/schema';
 import { eq } from 'drizzle-orm';
+import { stringify as stringifyYaml } from 'yaml';
+import type { DbClient } from '../db/client';
+import { machines, pluginConfigs, systemConfig } from '../db/schema';
 
 /**
  * Inventory generation result
@@ -158,16 +158,9 @@ function sortObjectKeys(obj: Record<string, unknown>): Record<string, unknown> {
  * @param db - Database connection
  * @returns Host variables object with sorted keys
  */
-export function buildHostVars(
-  pluginId: string,
-  db: ReturnType<typeof createDbClient>,
-): Record<string, unknown> {
+export function buildHostVars(pluginId: string, db: DbClient): Record<string, unknown> {
   // Get all plugin config, ordered by key for deterministic output
-  const configs = db
-    .select()
-    .from(pluginConfigs)
-    .where(eq(pluginConfigs.pluginId, pluginId))
-    .all();
+  const configs = db.select().from(pluginConfigs).where(eq(pluginConfigs.pluginId, pluginId)).all();
 
   const vars: Record<string, unknown> = {};
 
@@ -204,7 +197,7 @@ export function buildHostVars(
  * @param db - Database connection
  * @returns System variables object with sorted keys
  */
-export function buildSystemVars(db: ReturnType<typeof createDbClient>): Record<string, unknown> {
+export function buildSystemVars(db: DbClient): Record<string, unknown> {
   const configs = db.select().from(systemConfig).all();
 
   const vars: Record<string, unknown> = {};
@@ -234,16 +227,9 @@ export function buildSystemVars(db: ReturnType<typeof createDbClient>): Record<s
  * @param db - Database connection
  * @returns Inventory host definition or null if not configured
  */
-export function extractInventoryHost(
-  pluginId: string,
-  db: ReturnType<typeof createDbClient>,
-): InventoryHost | null {
+export function extractInventoryHost(pluginId: string, db: DbClient): InventoryHost | null {
   // Get all plugin config
-  const configs = db
-    .select()
-    .from(pluginConfigs)
-    .where(eq(pluginConfigs.pluginId, pluginId))
-    .all();
+  const configs = db.select().from(pluginConfigs).where(eq(pluginConfigs.pluginId, pluginId)).all();
 
   const pluginConfig: Record<string, string> = {};
   for (const config of configs) {
@@ -342,7 +328,7 @@ export interface InfrastructureInfo {
 export async function generateInventory(
   pluginId: string,
   outputPath: string,
-  db: ReturnType<typeof createDbClient>,
+  db: DbClient,
   infrastructure?: InfrastructureInfo,
 ): Promise<InventoryResult> {
   try {
@@ -375,7 +361,9 @@ export async function generateInventory(
         .from(pluginConfigs)
         .where(eq(pluginConfigs.pluginId, pluginId))
         .all();
-      const pluginHostname = configs.find((c: typeof pluginConfigs.$inferSelect) => c.key === 'hostname')?.value;
+      const pluginHostname = configs.find(
+        (c: typeof pluginConfigs.$inferSelect) => c.key === 'hostname',
+      )?.value;
 
       // Build host definition from machine
       host = {

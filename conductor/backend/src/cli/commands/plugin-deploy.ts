@@ -6,7 +6,7 @@
 
 import { getDb } from '../../db/client';
 import { deployPlugin } from '../../services/plugin-deploy';
-import { getArg, getFlag, validateRequiredArgs } from '../parser';
+import { getArg, hasFlag, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
 
 /**
@@ -20,42 +20,42 @@ import type { CommandResult } from '../types';
  * @returns Command result
  */
 export async function handlePluginDeploy(
-	args: string[],
-	flags: Record<string, string | boolean>,
+  args: string[],
+  flags: Record<string, string | boolean>,
 ): Promise<CommandResult> {
-	// Validate arguments
-	const error = validateRequiredArgs(args, 1);
-	if (error) {
-		return {
-			success: false,
-			error: `${error}\n\nUsage:\n  conductor plugin deploy <plugin-id> [--no-interactive]`,
-		};
-	}
+  // Validate arguments
+  const error = validateRequiredArgs(args, 1);
+  if (error) {
+    return {
+      success: false,
+      error: `${error}\n\nUsage:\n  conductor plugin deploy <plugin-id> [--no-interactive]`,
+    };
+  }
 
-	const pluginId = getArg(args, 0);
-	if (!pluginId) {
-		return {
-			success: false,
-			error: 'Plugin ID is required',
-		};
-	}
+  const pluginId = getArg(args, 0);
+  if (!pluginId) {
+    return {
+      success: false,
+      error: 'Plugin ID is required',
+    };
+  }
 
-	const db = getDb();
-	const noInteractive = getFlag(flags, 'no-interactive', false);
+  const db = getDb();
+  const noInteractive = hasFlag(flags, 'no-interactive');
 
-	const result = await deployPlugin(pluginId, db, { noInteractive });
+  const result = await deployPlugin(pluginId, db, { noInteractive });
 
-	if (!result.success) {
-		return {
-			success: false,
-			error: result.error || 'Deployment failed',
-			details: result.phases,
-		};
-	}
+  if (!result.success) {
+    return {
+      success: false,
+      error: result.error || 'Deployment failed',
+      details: result.phases,
+    };
+  }
 
-	return {
-		success: true,
-		message: `✓ Plugin '${pluginId}' deployed successfully`,
-		data: result.phases,
-	};
+  return {
+    success: true,
+    message: `✓ Plugin '${pluginId}' deployed successfully`,
+    data: result.phases,
+  };
 }

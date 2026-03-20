@@ -5,18 +5,19 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
+import {
+  promptForMissingCapabilitySecrets,
+  validateCapabilitySecrets,
+} from '../../capabilities/secret-validation';
 import { getDb } from '../../db/client';
-import { plugins, pluginConfigs } from '../../db/schema';
+import { pluginConfigs, plugins } from '../../db/schema';
 import type { PluginManifest } from '../../manifest/schema';
+import { interviewForMissingSecrets, validatePluginSecrets } from '../../services/config-interview';
 import { getPluginBuildStatus, verifyArtifactsExist } from '../../services/plugin-build';
 import { generateTemplates } from '../../templates/generator';
+import { promptForMissingConfig } from '../interactive-config';
 import { getArg, getFlag, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
-import { promptForMissingConfig } from '../interactive-config';
-import {
-  validateCapabilitySecrets,
-  promptForMissingCapabilitySecrets,
-} from '../../capabilities/secret-validation';
 
 /**
  * Handle plugin generate command
@@ -66,13 +67,7 @@ export async function handlePluginGenerate(
   if (!existsSync(pluginPath)) {
     return {
       success: false,
-      error: `Plugin files not found at: ${pluginPath}\n\n` +
-        `The plugin files may have been deleted (e.g., /tmp cleanup).\n\n` +
-        `To fix this:\n` +
-        `  1. Remove the plugin: conductor plugin remove ${pluginId}\n` +
-        `  2. Re-import it: conductor plugin import <original-plugin-path>\n` +
-        `  3. Reconfigure if needed: conductor plugin config set ${pluginId} <key> <value>\n` +
-        `  4. Regenerate: conductor plugin generate ${pluginId}`,
+      error: `Plugin files not found at: ${pluginPath}\n\nThe plugin files may have been deleted (e.g., /tmp cleanup).\n\nTo fix this:\n  1. Remove the plugin: conductor plugin remove ${pluginId}\n  2. Re-import it: conductor plugin import <original-plugin-path>\n  3. Reconfigure if needed: conductor plugin config set ${pluginId} <key> <value>\n  4. Regenerate: conductor plugin generate ${pluginId}`,
     };
   }
 
@@ -84,7 +79,8 @@ export async function handlePluginGenerate(
     if (!buildStatus || buildStatus.status !== 'success') {
       return {
         success: false,
-        error: `Plugin ${pluginId} requires build step before generation.\n\n` +
+        error:
+          `Plugin ${pluginId} requires build step before generation.\n\n` +
           `Run: conductor plugin build ${pluginId}`,
       };
     }
@@ -96,8 +92,7 @@ export async function handlePluginGenerate(
       if (!artifactsValid) {
         return {
           success: false,
-          error: `Build artifacts missing or invalid.\n\n` +
-            `Rebuild: conductor plugin build ${pluginId}`,
+          error: `Build artifacts missing or invalid.\n\nRebuild: conductor plugin build ${pluginId}`,
         };
       }
     }
@@ -134,6 +129,21 @@ export async function handlePluginGenerate(
     }
   }
 
+  // Check for missing plugin secrets
+  const pluginSecretsMissing = await validatePluginSecrets(pluginId, db);
+
+  if (pluginSecretsMissing.length > 0) {
+    // Always try to interview for missing secrets
+    // Auto-generated secrets work in non-interactive mode
+    const result = await interviewForMissingSecrets(pluginId, pluginSecretsMissing, db);
+    if (!result.success) {
+      return {
+        success: false,
+        error: result.error || 'Failed to collect plugin secrets',
+      };
+    }
+  }
+
   // Try to generate templates
   let result = await generateTemplates({
     pluginId,
@@ -155,9 +165,7 @@ export async function handlePluginGenerate(
         .where(eq(pluginConfigs.pluginId, pluginId))
         .all();
 
-      const configMap = new Map(
-        configs.map((c) => [c.key, c.value || c.valueJson]),
-      );
+      const configMap = new Map(configs.map((c) => [c.key, c.value || c.valueJson]));
 
       // Find missing variables
       const missingVars = requiredVars.filter((v) => !configMap.has(v.name));

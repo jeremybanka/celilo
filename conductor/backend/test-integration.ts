@@ -12,9 +12,9 @@ import { join, resolve } from 'node:path';
 import * as yaml from 'yaml';
 import { compareDirectories, formatDifferences } from './src/test-utils/golden-diff';
 import {
+  type ExtractedValues,
   compareExtractedValues,
   formatValueMismatches,
-  type ExtractedValues,
 } from './src/test-utils/value-extractor';
 
 // ANSI colors for output
@@ -46,7 +46,11 @@ function logSection(title: string): void {
   console.log();
 }
 
-function runCommand(command: string, expectSuccess = true, timeoutMs = DEFAULT_COMMAND_TIMEOUT): string {
+function runCommand(
+  command: string,
+  expectSuccess = true,
+  timeoutMs = DEFAULT_COMMAND_TIMEOUT,
+): string {
   testsRun++;
   try {
     const output = execSync(command, {
@@ -70,7 +74,7 @@ function runCommand(command: string, expectSuccess = true, timeoutMs = DEFAULT_C
     if (error && typeof error === 'object' && 'code' in error && error.code === 'ETIMEDOUT') {
       log(`✗ FAIL (TIMEOUT): ${command}`, RED);
       log(`  Command exceeded timeout of ${timeoutMs}ms`, RED);
-      log(`  This test was killed to prevent hanging the entire suite`, YELLOW);
+      log('  This test was killed to prevent hanging the entire suite', YELLOW);
       testsFailed++;
       return '';
     }
@@ -179,14 +183,20 @@ async function runIntegrationTests(): Promise<void> {
     runCommand(`${CLI} system config set dns.primary 192.168.0.1`);
     runCommand(`${CLI} system config set dns.fallback "8.8.8.8 1.1.1.1"`);
     runCommand(`${CLI} system config set routing.internal_gateway 192.168.0.254`);
-    runCommand(`${CLI} system config set proxmox.api_url "https://proxmox.example.com:8006/api2/json"`);
+    runCommand(
+      `${CLI} system config set proxmox.api_url "https://proxmox.example.com:8006/api2/json"`,
+    );
     runCommand(`${CLI} system config set proxmox.default_target_node pve`);
-    runCommand(`${CLI} system config set proxmox.lxc_template "local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst"`);
+    runCommand(
+      `${CLI} system config set proxmox.lxc_template "local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst"`,
+    );
     runCommand(`${CLI} system config set network.dmz.bridge vmbr0`);
     runCommand(`${CLI} system config set network.dmz.vlan 10`);
     runCommand(`${CLI} system config set network.dmz.gateway 10.0.10.1`);
     runCommand(`${CLI} system config set network.dmz.subnet "10.0.10.0/24"`);
-    runCommand(`${CLI} system config set ssh.public_key "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@conductor"`);
+    runCommand(
+      `${CLI} system config set ssh.public_key "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@conductor"`,
+    );
     runCommand(`${CLI} system config set primary_domain example.com`);
     runCommand(`${CLI} system config set admin.email admin@example.com`);
 
@@ -303,7 +313,10 @@ async function runIntegrationTests(): Promise<void> {
     assertContains(vmidLowError, 'must be >= 100', 'Rejects VMID < 100');
 
     // Out of range port number
-    const portHighError = runCommand(`${CLI} plugin config set homebridge bridge_port 70000`, false);
+    const portHighError = runCommand(
+      `${CLI} plugin config set homebridge bridge_port 70000`,
+      false,
+    );
     assertContains(portHighError, 'must be <= 65535', 'Rejects port > 65535');
 
     // Zero port (minimum is 1)
@@ -325,7 +338,11 @@ async function runIntegrationTests(): Promise<void> {
 
     // Test type coercion - CLI accepts integers for integer fields
     const coresTypeCoercion = runCommand(`${CLI} plugin config set homebridge cores 2`);
-    assertContains(coresTypeCoercion, 'Set config for homebridge', 'Accepts integer for integer field');
+    assertContains(
+      coresTypeCoercion,
+      'Set config for homebridge',
+      'Accepts integer for integer field',
+    );
 
     // Test 3: Plugin Packaging and Integrity (before generate to keep plugin clean)
     logSection('Test 3: Plugin Packaging and Integrity');
@@ -661,11 +678,7 @@ async function runIntegrationTests(): Promise<void> {
       'Audit fails on missing artifact',
     );
     assertContains(artifactAuditMissing, '[MISSING]', 'Audit shows MISSING violation');
-    assertContains(
-      artifactAuditMissing,
-      'build/test-binary',
-      'Audit identifies missing artifact',
-    );
+    assertContains(artifactAuditMissing, 'build/test-binary', 'Audit identifies missing artifact');
 
     // Cleanup artifact test
     runCommand(`${CLI} plugin remove artifact-test`);
@@ -794,7 +807,10 @@ async function runIntegrationTests(): Promise<void> {
     };
 
     const config = testValues.plugins.homebridge;
-    const expectedValues: { terraform: ExtractedValues['terraform']; ansible: ExtractedValues['ansible'] } = {
+    const expectedValues: {
+      terraform: ExtractedValues['terraform'];
+      ansible: ExtractedValues['ansible'];
+    } = {
       terraform: {
         vmid: config.vmid as number,
         hostname: config.hostname as string,
@@ -896,7 +912,10 @@ async function runIntegrationTests(): Promise<void> {
       assertContains(dnsGenerateOutput, 'ansible/playbook.yml', 'Generate output shows playbook');
 
       // Verify generated files exist
-      assertFileExists(join(DNS_GENERATED_OUTPUT, 'ansible', 'playbook.yml'), 'Generated playbook.yml exists');
+      assertFileExists(
+        join(DNS_GENERATED_OUTPUT, 'ansible', 'playbook.yml'),
+        'Generated playbook.yml exists',
+      );
       assertFileExists(
         join(DNS_GENERATED_OUTPUT, 'ansible', 'inventory', 'hosts.ini'),
         'Generated inventory/hosts.ini exists',
@@ -914,11 +933,22 @@ async function runIntegrationTests(): Promise<void> {
 
       // Check that templates use Ansible Jinja2 syntax
       const dnsKnotConf = await readFile(
-        join(DNS_GENERATED_OUTPUT, 'ansible', 'roles', 'dns_authoritative', 'templates', 'knot.conf.j2'),
+        join(
+          DNS_GENERATED_OUTPUT,
+          'ansible',
+          'roles',
+          'dns_authoritative',
+          'templates',
+          'knot.conf.j2',
+        ),
         'utf-8',
       );
       assertContains(dnsKnotConf, '{{ vps_ip }}', 'knot.conf.j2 uses Jinja2 syntax for vps_ip');
-      assertContains(dnsKnotConf, '{{ primary_domain }}', 'knot.conf.j2 uses Jinja2 syntax for primary_domain');
+      assertContains(
+        dnsKnotConf,
+        '{{ primary_domain }}',
+        'knot.conf.j2 uses Jinja2 syntax for primary_domain',
+      );
 
       // Check that host_vars contains actual values
       const dnsHostVars = await readFile(
@@ -926,7 +956,11 @@ async function runIntegrationTests(): Promise<void> {
         'utf-8',
       );
       assertContains(dnsHostVars, 'vps_ip: 192.0.2.20', 'host_vars contains vps_ip value');
-      assertContains(dnsHostVars, 'primary_domain: example.net', 'host_vars contains primary_domain value');
+      assertContains(
+        dnsHostVars,
+        'primary_domain: example.net',
+        'host_vars contains primary_domain value',
+      );
 
       logSection('Test 4: DNS External Plugin - Golden File Comparison');
 
@@ -1033,7 +1067,11 @@ async function runIntegrationTests(): Promise<void> {
     if (playbookAvailable && inventoryAvailable) {
       testsRun++;
       log('Running ansible-playbook syntax check...', BLUE);
-      const syntaxResult = await validatePlaybookSyntax(playbookPath, inventoryPath, vaultPasswordPath);
+      const syntaxResult = await validatePlaybookSyntax(
+        playbookPath,
+        inventoryPath,
+        vaultPasswordPath,
+      );
 
       if (syntaxResult.success) {
         log('✓ PASS: Playbook has valid syntax', GREEN);
@@ -1081,7 +1119,9 @@ async function runIntegrationTests(): Promise<void> {
     const PATHS_WITH_SPACES_PLUGIN = 'test-fixtures/paths-with-spaces/test plugin';
 
     // Import plugin from path with spaces
-    const spacePluginImportOutput = runCommand(`${CLI} plugin import "${PATHS_WITH_SPACES_PLUGIN}"`);
+    const spacePluginImportOutput = runCommand(
+      `${CLI} plugin import "${PATHS_WITH_SPACES_PLUGIN}"`,
+    );
     assertContains(spacePluginImportOutput, 'test-plugin', 'Import shows plugin name');
 
     // Verify plugin appears in list
@@ -1094,7 +1134,11 @@ async function runIntegrationTests(): Promise<void> {
 
     // Generate templates (tests path handling in generation)
     const spacePluginGenerateOutput = runCommand(`${CLI} plugin generate test-plugin`);
-    assertContains(spacePluginGenerateOutput, 'Generated', 'Generation succeeded with spaces in path');
+    assertContains(
+      spacePluginGenerateOutput,
+      'Generated',
+      'Generation succeeded with spaces in path',
+    );
 
     // Verify generated files exist
     const generatedDir = join(CONDUCTOR_DATA_DIR, 'plugins/test-plugin/generated');
@@ -1174,10 +1218,16 @@ async function runIntegrationTests(): Promise<void> {
         runCommand(`${CLI} plugin config set dns-external home_tunnel_ip 10.255.254.1/30`);
         runCommand(`${CLI} plugin config set dns-external vps_tunnel_ip 10.255.254.2/30`);
         runCommand(`${CLI} plugin config set dns-external tunnel_listen_port 51821`);
-        runCommand(`${CLI} plugin config set dns-external home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`);
+        runCommand(
+          `${CLI} plugin config set dns-external home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`,
+        );
         runCommand(`${CLI} plugin config set dns-external zone_records '[]'`);
-        runCommand(`${CLI} secret set dns-external wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="`);
-        runCommand(`${CLI} secret set dns-external wireguard_home_public_key "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="`);
+        runCommand(
+          `${CLI} secret set dns-external wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="`,
+        );
+        runCommand(
+          `${CLI} secret set dns-external wireguard_home_public_key "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="`,
+        );
       }
 
       // Import Caddy plugin
@@ -1202,7 +1252,10 @@ async function runIntegrationTests(): Promise<void> {
         testsRun++;
         testsPassed++;
       } else {
-        log('⚠ SKIP: Build artifact test (requires manual build: conductor plugin build caddy)', YELLOW);
+        log(
+          '⚠ SKIP: Build artifact test (requires manual build: conductor plugin build caddy)',
+          YELLOW,
+        );
         log(`  Expected artifact: ${expectedArtifact}`, YELLOW);
       }
 
@@ -1219,7 +1272,10 @@ async function runIntegrationTests(): Promise<void> {
 
       // Verify NO manual vmid or container_ip in config
       if (caddyConfigBefore.includes('vmid:') || caddyConfigBefore.includes('container_ip:')) {
-        log('✗ FAIL: Caddy config contains manual vmid/container_ip (should be auto-allocated)', RED);
+        log(
+          '✗ FAIL: Caddy config contains manual vmid/container_ip (should be auto-allocated)',
+          RED,
+        );
         testsFailed++;
         testsRun++;
       } else {
@@ -1275,7 +1331,9 @@ async function runIntegrationTests(): Promise<void> {
       runCommand(`${CLI} plugin config set dns-external home_tunnel_ip 10.255.254.1/30`);
       runCommand(`${CLI} plugin config set dns-external vps_tunnel_ip 10.255.254.2/30`);
       runCommand(`${CLI} plugin config set dns-external tunnel_listen_port 51821`);
-      runCommand(`${CLI} plugin config set dns-external home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`);
+      runCommand(
+        `${CLI} plugin config set dns-external home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`,
+      );
       runCommand(`${CLI} plugin config set dns-external zone_records '[]'`); // Empty zone records for test
 
       // Set required secrets (wireguard keys)
@@ -1337,7 +1395,7 @@ async function runIntegrationTests(): Promise<void> {
         const vmidMatch = caddyTerraform.match(/vmid\s*=\s*(\d+)/);
         testsRun++;
         if (vmidMatch) {
-          const allocatedVmid = parseInt(vmidMatch[1], 10);
+          const allocatedVmid = Number.parseInt(vmidMatch[1], 10);
           if (allocatedVmid >= 2100) {
             log(`✓ PASS: VMID auto-allocated (${allocatedVmid} >= 2100)`, GREEN);
             testsPassed++;
@@ -1456,7 +1514,7 @@ async function runIntegrationTests(): Promise<void> {
       };
 
       testsRun++;
-      if (caddyManifestParsed.requires?.capabilities?.some(cap => cap.name === 'dns_external')) {
+      if (caddyManifestParsed.requires?.capabilities?.some((cap) => cap.name === 'dns_external')) {
         log('✓ PASS: Caddy manifest declares dns_external capability requirement', GREEN);
         testsPassed++;
       } else {
@@ -1476,7 +1534,7 @@ async function runIntegrationTests(): Promise<void> {
       };
 
       testsRun++;
-      if (dnsManifestParsed.provides?.capabilities?.some(cap => cap.name === 'dns_external')) {
+      if (dnsManifestParsed.provides?.capabilities?.some((cap) => cap.name === 'dns_external')) {
         log('✓ PASS: dns-external manifest declares dns_external capability provision', GREEN);
         testsPassed++;
       } else {
@@ -1486,7 +1544,7 @@ async function runIntegrationTests(): Promise<void> {
 
       // Verify capability data schema is defined
       const dnsExternalCap = dnsManifestParsed.provides?.capabilities?.find(
-        cap => cap.name === 'dns_external'
+        (cap) => cap.name === 'dns_external',
       );
       testsRun++;
       if (dnsExternalCap?.data) {
@@ -1502,7 +1560,10 @@ async function runIntegrationTests(): Promise<void> {
       if (capData) {
         testsRun++;
         if (capData.server || capData.tsig || capData.zone) {
-          log('✓ PASS: dns_external capability schema includes expected sections (server/tsig/zone)', GREEN);
+          log(
+            '✓ PASS: dns_external capability schema includes expected sections (server/tsig/zone)',
+            GREEN,
+          );
           testsPassed++;
         } else {
           log('✗ FAIL: dns_external capability schema missing expected sections', RED);
@@ -1515,7 +1576,13 @@ async function runIntegrationTests(): Promise<void> {
 
     // If Caddy was successfully generated, verify capability data was resolved
     const caddyGeneratedPath = join(TEST_DATA_DIR, 'plugins', 'caddy', 'generated');
-    const caddyHostVarsPath = join(caddyGeneratedPath, 'ansible', 'inventory', 'host_vars', 'www.yml');
+    const caddyHostVarsPath = join(
+      caddyGeneratedPath,
+      'ansible',
+      'inventory',
+      'host_vars',
+      'www.yml',
+    );
 
     if (existsSync(caddyHostVarsPath)) {
       const caddyHostVarsContent = await readFile(caddyHostVarsPath, 'utf-8');
@@ -1546,7 +1613,13 @@ async function runIntegrationTests(): Promise<void> {
     // Verify that capability data references resolve correctly
     // Read dns-external generated output to compare with Caddy's resolved values
     const dnsGeneratedPath = join(TEST_DATA_DIR, 'plugins', 'dns-external', 'generated');
-    const dnsHostVarsPath = join(dnsGeneratedPath, 'ansible', 'inventory', 'host_vars', 'dns-ext.yml');
+    const dnsHostVarsPath = join(
+      dnsGeneratedPath,
+      'ansible',
+      'inventory',
+      'host_vars',
+      'dns-ext.yml',
+    );
 
     if (existsSync(dnsHostVarsPath) && existsSync(caddyHostVarsPath)) {
       const dnsHostVarsContent = await readFile(dnsHostVarsPath, 'utf-8');
@@ -1612,18 +1685,15 @@ async function runIntegrationTests(): Promise<void> {
       };
 
       const caddyRequires = caddyManifestParsed.requires?.capabilities?.find(
-        cap => cap.name === 'dns_external'
+        (cap) => cap.name === 'dns_external',
       );
       const dnsProvides = dnsManifestParsed.provides?.capabilities?.find(
-        cap => cap.name === 'dns_external'
+        (cap) => cap.name === 'dns_external',
       );
 
       testsRun++;
       if (caddyRequires?.version === dnsProvides?.version) {
-        log(
-          `✓ PASS: Capability versions match (${caddyRequires?.version})`,
-          GREEN,
-        );
+        log(`✓ PASS: Capability versions match (${caddyRequires?.version})`, GREEN);
         testsPassed++;
       } else {
         log(
@@ -1650,8 +1720,8 @@ async function runIntegrationTests(): Promise<void> {
       rmSync(TEST_DATA_DIR, { recursive: true });
       log('Removed test data directory', YELLOW);
     }
-    delete process.env.CONDUCTOR_DB_PATH;
-    delete process.env.CONDUCTOR_DATA_DIR;
+    process.env.CONDUCTOR_DB_PATH = undefined;
+    process.env.CONDUCTOR_DATA_DIR = undefined;
   }
 
   // Summary

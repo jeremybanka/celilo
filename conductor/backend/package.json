@@ -14,9 +14,11 @@
     "test:integration:plugin:zero-config": "bun test test-integration/plugin/zero-config.test.ts",
     "test:integration:grep": "vitest run test-integration -t",
     "test:golden": "bun run generate-golden-files.ts",
+    "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
+    "check": "bun run typecheck && bun run lint",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun run src/db/migrate.ts",
     "db:studio": "drizzle-kit studio"
@@ -34,6 +36,7 @@
     "@biomejs/biome": "^1.9.4",
     "@types/bun": "^1.1.14",
     "drizzle-kit": "^0.30.0",
+    "typescript": "^5.9.3",
     "vitest": "^2.1.8"
   }
 }

@@ -44,19 +44,23 @@ export const plugins = sqliteTable('plugins', {
  *   - value: empty string
  *   - valueJson: JSON-stringified complex value
  */
-export const pluginConfigs = sqliteTable('plugin_configs', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  pluginId: text('plugin_id')
-    .notNull()
-    .references(() => plugins.id, { onDelete: 'cascade' }),
-  key: text('key').notNull(),
-  value: text('value').notNull(),
-  valueJson: text('value_json'),  // JSON for complex types (arrays, objects)
-  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
-  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
-}, (table) => ({
-  uniquePluginKey: unique().on(table.pluginId, table.key),
-}));
+export const pluginConfigs = sqliteTable(
+  'plugin_configs',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    pluginId: text('plugin_id')
+      .notNull()
+      .references(() => plugins.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    value: text('value').notNull(),
+    valueJson: text('value_json'), // JSON for complex types (arrays, objects)
+    createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+    updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  },
+  (table) => ({
+    uniquePluginKey: unique().on(table.pluginId, table.key),
+  }),
+);
 
 /**
  * Capabilities table - stores registered capabilities provided by plugins
@@ -243,10 +247,14 @@ export type NetworkZone = 'internal' | 'dmz' | 'app' | 'secure' | 'external';
 export const containerServices = sqliteTable('container_services', {
   id: text('id').primaryKey(), // UUID
   name: text('name').notNull(),
-  providerName: text('provider_name').$type<'proxmox' | 'digitalocean' | 'aws' | 'gcp' | 'azure'>().notNull(),
+  providerName: text('provider_name')
+    .$type<'proxmox' | 'digitalocean' | 'aws' | 'gcp' | 'azure'>()
+    .notNull(),
   zones: text('zones', { mode: 'json' }).$type<NetworkZone[]>().notNull(),
   apiCredentialsEncrypted: text('api_credentials_encrypted').notNull(),
-  providerConfig: text('provider_config', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+  providerConfig: text('provider_config', { mode: 'json' })
+    .$type<Record<string, unknown>>()
+    .notNull(),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 });
@@ -263,12 +271,17 @@ export const machines = sqliteTable('machines', {
   ipAddress: text('ip_address').notNull(),
   sshUser: text('ssh_user').notNull(),
   sshKeyEncrypted: text('ssh_key_encrypted').notNull(),
-  hardware: text('hardware', { mode: 'json' }).$type<{
-    cpu_cores: number;
-    memory_mb: number;
-    disk_gb: number;
-  }>().notNull(),
-  assignedPluginIds: text('assigned_plugin_ids', { mode: 'json' }).$type<string[]>().notNull().default(sql`'[]'`),
+  hardware: text('hardware', { mode: 'json' })
+    .$type<{
+      cpu_cores: number;
+      memory_mb: number;
+      disk_gb: number;
+    }>()
+    .notNull(),
+  assignedPluginIds: text('assigned_plugin_ids', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'`),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 });
@@ -282,7 +295,9 @@ export const pluginInfrastructure = sqliteTable('plugin_infrastructure', {
   pluginId: text('plugin_id')
     .notNull()
     .references(() => plugins.id, { onDelete: 'cascade' }),
-  infrastructureType: text('infrastructure_type').$type<'machine' | 'container_service'>().notNull(),
+  infrastructureType: text('infrastructure_type')
+    .$type<'machine' | 'container_service'>()
+    .notNull(),
   machineId: text('machine_id').references(() => machines.id),
   serviceId: text('service_id').references(() => containerServices.id),
   containerMetadata: text('container_metadata', { mode: 'json' }).$type<Record<string, unknown>>(), // VMID, droplet ID, etc.

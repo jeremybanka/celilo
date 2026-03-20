@@ -24,7 +24,7 @@ provides:
           tsig_algorithm: $capability:dns_external.tsig.algorithm
 
 resources:
-  vm:
+  machine:
     cpu: 2
     memory: 2048
     disk: 20

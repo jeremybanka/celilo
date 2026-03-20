@@ -5,7 +5,6 @@
 
 import type { Database } from 'bun:sqlite';
 import { randomBytes } from 'node:crypto';
-import { capabilities, capabilitySecrets } from '../db/schema';
 import type { PluginManifest } from '../manifest/schema';
 import { encryptSecret } from '../secrets/encryption';
 import type { EncryptedSecret } from '../secrets/encryption';
@@ -39,14 +38,14 @@ export async function registerPluginCapabilities(
   pluginId: string,
   manifest: PluginManifest,
   db: Database,
-  flags: Record<string, unknown> = {},
+  _flags: Record<string, unknown> = {},
 ): Promise<RegistrationResult> {
   if (!manifest.provides?.capabilities || manifest.provides.capabilities.length === 0) {
     return { success: true }; // No capabilities to register
   }
 
   try {
-    const masterKey = await getOrCreateMasterKey();
+    const _masterKey = await getOrCreateMasterKey();
 
     for (const capability of manifest.provides.capabilities) {
       // Build capability data by resolving $self: variables
@@ -59,7 +58,9 @@ export async function registerPluginCapabilities(
            VALUES (?, ?, ?, ?, unixepoch())
            RETURNING id`,
         )
-        .get(pluginId, capability.name, capability.version, JSON.stringify(capabilityData)) as { id: number };
+        .get(pluginId, capability.name, capability.version, JSON.stringify(capabilityData)) as {
+        id: number;
+      };
 
       // Register capability secret metadata (values will be prompted during generation)
       if (capability.secrets && capability.secrets.length > 0) {
@@ -97,7 +98,7 @@ export async function registerPluginCapabilities(
  */
 export function buildCapabilityData(
   capability: { data?: Record<string, unknown> },
-  manifest: PluginManifest,
+  _manifest: PluginManifest,
 ): Record<string, unknown> {
   if (!capability.data) {
     return {};
@@ -132,13 +133,12 @@ export async function promptForSecretValue(
   // Check if stdin is available (TTY check)
   if (!process.stdin.isTTY) {
     throw new Error(
-      `Cannot prompt for secret '${secretName}': stdin is not available.\n` +
-      `Use --auto-generate-secrets flag to auto-generate capability secrets.`
+      `Cannot prompt for secret '${secretName}': stdin is not available.\nUse --auto-generate-secrets flag to auto-generate capability secrets.`,
     );
   }
 
   // Prompt user for secret value
-  console.log(`\nCapability secret required:`);
+  console.log('\nCapability secret required:');
   console.log(`  • ${secretName}: ${description}`);
   console.log(`\nEnter value for ${secretName} (or press Enter to auto-generate):`);
 
@@ -157,7 +157,7 @@ export async function promptForSecretValue(
         // User pressed Enter - auto-generate
         const randomValue = randomBytes(32);
         const generated = randomValue.toString('base64');
-        console.log(`  ✓ Auto-generated secret (hmac-sha256)`);
+        console.log('  ✓ Auto-generated secret (hmac-sha256)');
         resolve(generated);
       } else {
         resolve(answer.trim());

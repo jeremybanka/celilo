@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
-import { createDbClient } from '../db/client';
+import { createDbClient, type DbClient } from '../db/client';
 
 /**
  * Find migrations folder relative to current working directory
@@ -10,8 +10,8 @@ import { createDbClient } from '../db/client';
 function findMigrationsFolder(): string {
   // Try common locations
   const candidates = [
-    './drizzle',                    // Running from backend directory
-    './backend/drizzle',           // Running from conductor directory
+    './drizzle', // Running from backend directory
+    './backend/drizzle', // Running from conductor directory
     join(process.cwd(), 'drizzle'), // Absolute from backend
     join(process.cwd(), 'backend', 'drizzle'), // Absolute from conductor
   ];
@@ -23,7 +23,7 @@ function findMigrationsFolder(): string {
     }
   }
 
-  throw new Error('Could not find drizzle migrations folder. Tried: ' + candidates.join(', '));
+  throw new Error(`Could not find drizzle migrations folder. Tried: ${candidates.join(', ')}`);
 }
 
 /**
@@ -58,7 +58,7 @@ export async function setupTestDatabase(testDbPath: string) {
  * @param testDbPath - Path to test database file to delete
  */
 export async function cleanupTestDatabase(
-  db: ReturnType<typeof createDbClient>,
+  db: DbClient,
   testDbPath: string,
 ) {
   // Close database connection

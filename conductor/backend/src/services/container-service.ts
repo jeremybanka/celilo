@@ -1,10 +1,10 @@
-import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { getDb } from '../db/client';
-import { containerServices, type NetworkZone } from '../db/schema';
-import type { ContainerService, TestResult } from '../types/infrastructure';
-import { encryptSecret, decryptSecret } from '../secrets/encryption';
+import { type NetworkZone, containerServices } from '../db/schema';
+import { decryptSecret, encryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
+import type { ContainerService, TestResult } from '../types/infrastructure';
 
 /**
  * Container service filters
@@ -19,7 +19,7 @@ export interface ContainerServiceFilters {
 export async function addContainerService(
   service: Omit<ContainerService, 'id' | 'createdAt' | 'updatedAt' | 'apiCredentialsEncrypted'> & {
     apiCredentials: Record<string, unknown>;
-  }
+  },
 ): Promise<ContainerService> {
   const db = getDb();
   const id = randomUUID();
@@ -133,7 +133,7 @@ export async function getServiceCredentials(serviceId: string): Promise<Record<s
  * List container services with optional filters
  */
 export async function listContainerServices(
-  filters?: ContainerServiceFilters
+  filters?: ContainerServiceFilters,
 ): Promise<ContainerService[]> {
   const db = getDb();
 
@@ -153,7 +153,7 @@ export async function listContainerServices(
   // Apply zone filter
   if (filters?.zones && filters.zones.length > 0) {
     services = services.filter((service) =>
-      filters.zones!.some((zone) => service.zones.includes(zone))
+      filters.zones?.some((zone) => service.zones.includes(zone)),
     );
   }
 
