@@ -25,7 +25,7 @@ describe('System Init Service', () => {
     test('returns all default values from schema', async () => {
       const defaults = await getDefaultConfiguration();
 
-      expect(defaults['proxmox.api_url']).toBe('https://proxmox.local:8006/api2/json');
+      expect(defaults['network.bridge']).toBe('vmbr0');
       expect(defaults['network.dmz.subnet']).toBe('10.0.10.0/24');
       expect(defaults['network.dmz.vlan']).toBe(10);
       expect(defaults.primary_domain).toBe('homelab.local');
@@ -52,13 +52,13 @@ describe('System Init Service', () => {
       expect(typeof config).toBe('object');
 
       // Verify base values were created
-      const proxmoxUrl = db
+      const networkBridge = db
         .select()
         .from(systemConfig)
-        .where(eq(systemConfig.key, 'proxmox.api_url'))
+        .where(eq(systemConfig.key, 'network.bridge'))
         .get();
 
-      expect(proxmoxUrl?.value).toBe('https://proxmox.local:8006/api2/json');
+      expect(networkBridge?.value).toBe('vmbr0');
     });
 
     test('computes gateway IPs from subnets', () => {

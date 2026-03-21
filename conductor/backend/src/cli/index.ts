@@ -456,14 +456,12 @@ Description:
   prompts or applies sensible defaults for testing.
 
   System configuration stores values that are shared across all plugins, such as
-  DNS servers, network settings, and routing information. These values can be
+  DNS servers, network settings, and domain information. These values can be
   referenced in plugin templates using $system:key.path syntax.
 
   System secrets store encrypted sensitive values like passwords and tokens.
-  Valid secret keys:
-    - proxmox.root_password        Container root password
-    - proxmox.api_token_id         Proxmox API token ID (e.g., "root@pam!terraform")
-    - proxmox.api_token_secret     Proxmox API token secret
+  Note: Provider-specific credentials (Proxmox, DigitalOcean, etc.) are managed
+  via 'conductor service' commands, not system secrets.
 
 Examples:
   # Initialize system (first-time setup)
@@ -474,17 +472,12 @@ Examples:
   conductor system config set dns.primary 192.168.0.1
   conductor system config set dns.fallback "8.8.8.8 1.1.1.1"
 
-  # Set routing configuration
-  conductor system config set routing.internal_gateway 192.168.0.254
-
-  # Set system secrets (encrypted)
-  conductor system secret set proxmox.root_password "secure-password"
-  conductor system secret set proxmox.api_token_id "root@pam!terraform"
-  conductor system secret set proxmox.api_token_secret "xxxx-secret-xxxx"
+  # Set network configuration
+  conductor system config set network.bridge vmbr0
+  conductor system config set network.dmz.subnet 10.0.10.0/24
 
   # Get specific value
   conductor system config get dns.primary
-  conductor system secret get proxmox.root_password
 
   # Get all system config
   conductor system config get
@@ -553,9 +546,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
   if (parsed.command === 'completion') {
     // Completion is a simple command without subcommands
     // If parser treated first arg as subcommand, prepend it to args
-    const completionArgs = parsed.subcommand
-      ? [parsed.subcommand, ...parsed.args]
-      : parsed.args;
+    const completionArgs = parsed.subcommand ? [parsed.subcommand, ...parsed.args] : parsed.args;
     return handleCompletion(completionArgs, parsed.flags);
   }
 

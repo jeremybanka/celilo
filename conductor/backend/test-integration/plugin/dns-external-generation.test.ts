@@ -60,7 +60,7 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
       // Setup system config (required for generation)
       runCli(ctx.cli, 'system config set dns.primary 192.168.0.1');
       runCli(ctx.cli, 'system config set dns.fallback "8.8.8.8 1.1.1.1"');
-      runCli(ctx.cli, 'system config set routing.internal_gateway 192.168.0.254');
+      runCli(ctx.cli, 'system config set network.internal.gateway 192.168.0.254');
       runCli(ctx.cli, 'system config set primary_domain example.com');
 
       // Import plugin (capability secret metadata will be registered, values set below)
@@ -256,7 +256,7 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
       // Setup system config
       runCli(ctx.cli, 'system config set dns.primary 192.168.0.1');
       runCli(ctx.cli, 'system config set dns.fallback "8.8.8.8 1.1.1.1"');
-      runCli(ctx.cli, 'system config set routing.internal_gateway 192.168.0.254');
+      runCli(ctx.cli, 'system config set network.internal.gateway 192.168.0.254');
       runCli(ctx.cli, 'system config set primary_domain example.com');
 
       // Import and configure plugin
@@ -321,7 +321,7 @@ describe('DNS External Plugin - Full Generation Workflow', () => {
       // Setup system config
       runCli(ctx.cli, 'system config set dns.primary 192.168.0.1');
       runCli(ctx.cli, 'system config set dns.fallback "8.8.8.8 1.1.1.1"');
-      runCli(ctx.cli, 'system config set routing.internal_gateway 192.168.0.254');
+      runCli(ctx.cli, 'system config set network.internal.gateway 192.168.0.254');
       runCli(ctx.cli, 'system config set primary_domain example.com');
     });
 

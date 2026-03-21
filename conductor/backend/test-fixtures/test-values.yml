@@ -6,12 +6,6 @@ system:
   dns:
     primary: "192.168.0.1"
     fallback: "8.8.8.8 1.1.1.1"
-  routing:
-    internal_gateway: "192.168.0.254"
-  proxmox:
-    api_url: "https://proxmox.example.com:8006/api2/json"
-    default_target_node: "pve"
-    lxc_template: "local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst"
   network:
     bridge: "vmbr0"
     dmz:
@@ -23,10 +17,6 @@ system:
   primary_domain: "example.com"
   admin:
     email: "admin@example.com"
-
-system_secrets:
-  proxmox:
-    root_password: "test-root-password"
 
 plugins:
   homebridge:

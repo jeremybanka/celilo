@@ -152,20 +152,6 @@ export async function homebridgePlugin(
     (await cli.run('system config set dns.primary 192.168.0.1')).expectSuccess();
     (await cli.run(`system config set dns.fallback '8.8.8.8 1.1.1.1'`)).expectSuccess();
 
-    // Routing
-    (await cli.run('system config set routing.internal_gateway 192.168.0.254')).expectSuccess();
-
-    // Proxmox configuration
-    (
-      await cli.run('system config set proxmox.api_url https://proxmox.example.com:8006/api2/json')
-    ).expectSuccess();
-    (await cli.run('system config set proxmox.default_target_node pve')).expectSuccess();
-    (
-      await cli.run(
-        'system config set proxmox.lxc_template local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst',
-      )
-    ).expectSuccess();
-
     // Network configuration
     (await cli.run('system config set network.bridge vmbr0')).expectSuccess();
     (await cli.run('system config set network.dmz.vlan 10')).expectSuccess();
@@ -182,11 +168,6 @@ export async function homebridgePlugin(
     // Domain and admin
     (await cli.run('system config set primary_domain example.com')).expectSuccess();
     (await cli.run('system config set admin.email admin@example.com')).expectSuccess();
-
-    // Proxmox secrets
-    (await cli.run('system secret set proxmox.root_password test-password')).expectSuccess();
-    (await cli.run('system secret set proxmox.api_token_id root@pam!terraform')).expectSuccess();
-    (await cli.run('system secret set proxmox.api_token_secret test-token-secret')).expectSuccess();
   }
 
   // Default configuration

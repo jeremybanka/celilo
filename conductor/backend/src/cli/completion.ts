@@ -1,0 +1,199 @@
+/**
+ * Shell Completion Support
+ * Provides tab completion suggestions for bash/zsh
+ */
+
+import { getDb } from '../db/client';
+import { plugins } from '../db/schema';
+import { listContainerServices } from '../services/container-service';
+import { listMachines } from '../services/machine-pool';
+
+/**
+ * Get completion suggestions based on current command context
+ *
+ * @param words - Array of words typed so far
+ * @param current - Index of word being completed
+ * @returns Array of completion suggestions
+ */
+export async function getCompletions(words: string[], current: number): Promise<string[]> {
+  // Remove 'conductor' from words if present
+  const args = words[0] === 'conductor' ? words.slice(1) : words;
+  const currentIndex = words[0] === 'conductor' ? current - 1 : current;
+
+  // Complete top-level commands
+  // currentIndex === 0 means we're completing the first word (the command)
+  if (currentIndex === 0) {
+    const commands = [
+      'help',
+      'plugin',
+      'service',
+      'machine',
+      'secret',
+      'system',
+      'status',
+      'version',
+    ];
+    return filterSuggestions(commands, args[0] || '');
+  }
+
+  const command = args[0];
+
+  // Plugin subcommands
+  if (command === 'plugin' && currentIndex === 1) {
+    const subcommands = [
+      'import',
+      'list',
+      'config',
+      'secret',
+      'generate',
+      'deploy',
+      'destroy',
+      'remove',
+      'build',
+      'status',
+    ];
+    return filterSuggestions(subcommands, args[1] || '');
+  }
+
+  // Service subcommands
+  if (command === 'service' && currentIndex === 1) {
+    const subcommands = ['add', 'list', 'verify', 'remove'];
+    return filterSuggestions(subcommands, args[1] || '');
+  }
+
+  // Service add providers
+  if (command === 'service' && args[1] === 'add' && currentIndex === 2) {
+    const providers = ['proxmox', 'digitalocean'];
+    return filterSuggestions(providers, args[2] || '');
+  }
+
+  // Service verify - complete with service IDs
+  if (command === 'service' && args[1] === 'verify' && currentIndex === 2) {
+    const services = await listContainerServices();
+    const serviceIds = services.map((s) => s.serviceId);
+    return filterSuggestions(serviceIds, args[2] || '');
+  }
+
+  // Service remove - complete with service IDs
+  if (command === 'service' && args[1] === 'remove' && currentIndex === 2) {
+    const services = await listContainerServices();
+    const serviceIds = services.map((s) => s.serviceId);
+    return filterSuggestions(serviceIds, args[2] || '');
+  }
+
+  // Machine subcommands
+  if (command === 'machine' && currentIndex === 1) {
+    const subcommands = ['add', 'list', 'remove', 'detect'];
+    return filterSuggestions(subcommands, args[1] || '');
+  }
+
+  // Machine remove - complete with machine hostnames
+  if (command === 'machine' && args[1] === 'remove' && currentIndex === 2) {
+    const machines = await listMachines();
+    const hostnames = machines.map((m) => m.hostname);
+    return filterSuggestions(hostnames, args[2] || '');
+  }
+
+  // Plugin commands that take plugin ID
+  if (command === 'plugin' && currentIndex === 2) {
+    const pluginCommands = [
+      'config',
+      'secret',
+      'generate',
+      'deploy',
+      'destroy',
+      'remove',
+      'build',
+      'status',
+    ];
+    if (pluginCommands.includes(args[1] || '')) {
+      const db = getDb();
+      const pluginRows = db.select().from(plugins).all();
+      const pluginIds = pluginRows.map((p: { id: string }) => p.id);
+      return filterSuggestions(pluginIds, args[2] || '');
+    }
+  }
+
+  // System subcommands
+  if (command === 'system' && currentIndex === 1) {
+    const subcommands = ['init', 'config', 'secret', 'vault-password'];
+    return filterSuggestions(subcommands, args[1] || '');
+  }
+
+  // System config operations
+  if (command === 'system' && args[1] === 'config' && currentIndex === 2) {
+    const operations = ['get', 'set'];
+    return filterSuggestions(operations, args[2] || '');
+  }
+
+  // System secret operations
+  if (command === 'system' && args[1] === 'secret' && currentIndex === 2) {
+    const operations = ['get', 'set'];
+    return filterSuggestions(operations, args[2] || '');
+  }
+
+  return [];
+}
+
+/**
+ * Filter suggestions based on current input
+ */
+function filterSuggestions(options: string[], current: string): string[] {
+  if (!current) return options;
+  return options.filter((opt) => opt.startsWith(current));
+}
+
+/**
+ * Generate bash completion script
+ */
+export function generateBashCompletion(): string {
+  return `# Conductor bash completion
+_conductor_completion() {
+    local cur prev words cword
+    _init_completion || return
+
+    # Get completions from conductor
+    local completions=$(conductor --get-completions "\${COMP_WORDS[@]}" "\${COMP_CWORD}")
+
+    # Apply completions
+    COMPREPLY=( $(compgen -W "$completions" -- "$cur") )
+    return 0
+}
+
+complete -F _conductor_completion conductor
+`;
+}
+
+/**
+ * Generate zsh completion script
+ */
+export function generateZshCompletion(): string {
+  return `#compdef conductor
+
+_conductor() {
+    local -a completions
+    local -a words_array
+    local current_word
+
+    # Get current word index (CURRENT is 1-based)
+    current_word=\${CURRENT}
+
+    # Get words from command line
+    words_array=("\${words[@]}")
+
+    # Call conductor to get completions (returns newline-separated list)
+    local result
+    result=$(conductor --get-completions "\${words_array[@]}" "$current_word" 2>/dev/null)
+
+    # Split result into array by newlines
+    completions=("\${(@f)result}")
+
+    # Provide completions
+    if (( \${#completions} > 0 )); then
+        compadd -a completions
+    fi
+}
+
+compdef _conductor conductor
+`;
+}

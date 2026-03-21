@@ -113,16 +113,11 @@ describe('Fixture Test Utilities', () => {
   });
 
   describe('getSystemTestSecrets', () => {
-    test('returns system secrets', async () => {
+    test('returns system secrets (currently empty after container-services migration)', async () => {
       const secrets = await getSystemTestSecrets();
       expect(secrets).toBeDefined();
-      expect(secrets.proxmox).toBeDefined();
-    });
-
-    test('contains nested secrets', async () => {
-      const secrets = await getSystemTestSecrets();
-      const proxmox = secrets.proxmox as Record<string, unknown>;
-      expect(proxmox.root_password).toBe('test-root-password');
+      expect(typeof secrets).toBe('object');
+      // Note: Proxmox credentials are now per-service, not system-wide secrets
     });
   });
 });

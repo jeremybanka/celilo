@@ -16,7 +16,7 @@ describe('Artifact Test Plugin', () => {
     // Setup system config (required for plugin generation)
     runCli(ctx.cli, 'system config set dns.primary 192.168.0.1');
     runCli(ctx.cli, 'system config set dns.fallback "8.8.8.8 1.1.1.1"');
-    runCli(ctx.cli, 'system config set routing.internal_gateway 192.168.0.254');
+    runCli(ctx.cli, 'system config set network.internal.gateway 192.168.0.254');
     runCli(
       ctx.cli,
       'system config set proxmox.api_url "https://proxmox.example.com:8006/api2/json"',

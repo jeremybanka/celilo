@@ -1,0 +1,36 @@
+/**
+ * Tests for shell completion
+ */
+
+import { describe, expect, it } from 'vitest';
+import { getCompletions } from './completion';
+
+describe('getCompletions', () => {
+  it('completes top-level commands', async () => {
+    const suggestions = await getCompletions(['p'], 0);
+    expect(suggestions).toContain('plugin');
+    expect(suggestions).not.toContain('service');
+  });
+
+  it('completes service subcommands', async () => {
+    const suggestions = await getCompletions(['service', 'v'], 1);
+    expect(suggestions).toContain('verify');
+    expect(suggestions).not.toContain('add');
+  });
+
+  it('completes service add providers', async () => {
+    const suggestions = await getCompletions(['service', 'add', 'p'], 2);
+    expect(suggestions).toContain('proxmox');
+    expect(suggestions).not.toContain('digitalocean');
+  });
+
+  it('returns empty array for unknown context', async () => {
+    const suggestions = await getCompletions(['unknown', 'command'], 2);
+    expect(suggestions).toEqual([]);
+  });
+
+  it('handles completion at different positions', async () => {
+    const suggestions = await getCompletions(['plugin', 'li'], 1);
+    expect(suggestions).toContain('list');
+  });
+});

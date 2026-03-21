@@ -30,7 +30,7 @@ describe('Value Extraction Testing', () => {
     ansible: {
       dns_primary: '192.168.0.1',
       dns_fallback: '8.8.8.8 1.1.1.1',
-      gateway: '192.168.0.254',
+      // gateway removed - no longer a system-level config after container-services migration
     },
   };
 
@@ -86,7 +86,7 @@ describe('Value Extraction Testing', () => {
 
       expect(extracted.dns_primary).toBe(expectedValues.ansible.dns_primary);
       expect(extracted.dns_fallback).toBe(expectedValues.ansible.dns_fallback);
-      expect(extracted.gateway).toBe(expectedValues.ansible.gateway);
+      // gateway no longer checked - removed from system config
     });
   });
 

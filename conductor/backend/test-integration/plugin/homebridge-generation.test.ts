@@ -93,8 +93,8 @@ describe('Homebridge Plugin - Full Generation Workflow', () => {
       // group_vars should have system-wide config
       expect(groupVars).toContain('dns_primary:');
       expect(groupVars).toContain('192.168.0.1');
-      expect(groupVars).toContain('routing_internal_gateway:');
-      expect(groupVars).toContain('192.168.0.254');
+      expect(groupVars).toContain('network_bridge:');
+      expect(groupVars).toContain('vmbr0');
       expect(groupVars).not.toContain('$system:');
     });
 

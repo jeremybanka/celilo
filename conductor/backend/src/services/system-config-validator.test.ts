@@ -130,9 +130,9 @@ describe('validateKey', () => {
         type: 'string',
         description: 'DMZ gateway',
       },
-      'proxmox.api_url': {
+      'network.bridge': {
         type: 'string',
-        description: 'Proxmox API URL',
+        description: 'Network bridge',
       },
     },
   };
@@ -140,7 +140,7 @@ describe('validateKey', () => {
   it('accepts valid keys', () => {
     expect(validateKey('network.dmz.subnet', schema).valid).toBe(true);
     expect(validateKey('network.dmz.gateway', schema).valid).toBe(true);
-    expect(validateKey('proxmox.api_url', schema).valid).toBe(true);
+    expect(validateKey('network.bridge', schema).valid).toBe(true);
   });
 
   it('rejects invalid key', () => {
@@ -155,6 +155,6 @@ describe('validateKey', () => {
     if (result.valid) return;
     expect(result.error).toContain('network.dmz.subnet');
     expect(result.error).toContain('network.dmz.gateway');
-    expect(result.error).toContain('proxmox.api_url');
+    expect(result.error).toContain('network.bridge');
   });
 });

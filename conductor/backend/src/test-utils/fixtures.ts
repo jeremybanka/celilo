@@ -150,7 +150,8 @@ export async function getSystemTestConfig(): Promise<Record<string, unknown>> {
  * @example
  * ```typescript
  * const secrets = await getSystemTestSecrets();
- * expect(secrets.proxmox?.root_password).toBeTruthy();
+ * // Note: Provider credentials are now per-service, not system-wide
+ * expect(secrets).toBeDefined();
  * ```
  */
 export async function getSystemTestSecrets(): Promise<Record<string, unknown>> {

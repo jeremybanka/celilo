@@ -378,7 +378,7 @@ describe('Database integration', () => {
         .values([
           { key: 'dns.primary', value: '192.168.0.1' },
           { key: 'dns.fallback', value: '8.8.8.8 1.1.1.1' },
-          { key: 'routing.internal_gateway', value: '192.168.0.254' },
+          { key: 'network.bridge', value: 'vmbr0' },
         ])
         .run();
 
@@ -386,7 +386,7 @@ describe('Database integration', () => {
 
       expect(vars.dns_primary).toBe('192.168.0.1');
       expect(vars.dns_fallback).toBe('8.8.8.8 1.1.1.1');
-      expect(vars.routing_internal_gateway).toBe('192.168.0.254');
+      expect(vars.network_bridge).toBe('vmbr0');
     });
 
     test('returns empty object when no system config', () => {
