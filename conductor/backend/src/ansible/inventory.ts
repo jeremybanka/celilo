@@ -321,14 +321,14 @@ export interface InfrastructureInfo {
  *
  * Execution function (Rule 10.1) - performs file I/O
  *
- * Phase 5: Enhanced to support both container services and machine pool
+ * Enhanced to support both container services and machine pool
  * - Container services: use placeholder IP (will be updated after Terraform)
  * - Machines: use machine IP, SSH user, and SSH key path from database
  *
  * @param pluginId - Plugin identifier
  * @param outputPath - Base output path (e.g., /tmp/conductor/plugins/homebridge/generated)
  * @param db - Database connection
- * @param infrastructure - Optional infrastructure selection info (Phase 5)
+ * @param infrastructure - Optional infrastructure selection info
  * @returns Generation result with list of created files
  */
 export async function generateInventory(
@@ -343,7 +343,6 @@ export async function generateInventory(
 
     const createdFiles: string[] = [];
 
-    // Phase 5: Handle machine infrastructure
     let host: InventoryHost | null = null;
 
     if (infrastructure?.type === 'machine' && infrastructure.machineId) {

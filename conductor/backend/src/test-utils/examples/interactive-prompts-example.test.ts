@@ -161,7 +161,7 @@ describe.skip('Interactive Prompts Examples (Illustrative)', () => {
 });
 
 /**
- * Current Status: Phase 4 Complete
+ * Current Status: Complete
  *
  * The interactive prompt API is fully implemented and tested:
  * - ✅ outputBuffer populated with all CLI output

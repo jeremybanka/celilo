@@ -49,7 +49,7 @@ describe('parseTerraformOutputs', () => {
 // 2. Integration tests with real terraform (slow)
 // 3. Dependency injection of the executor (architectural change)
 //
-// For Phase 10, we'll rely on:
+// We'll rely on:
 // - Manual testing with real plugins
 // - Integration tests in test-integration/
 // - Unit tests of property-extractor (already passing)

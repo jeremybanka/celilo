@@ -36,7 +36,7 @@ function stripCidr(ipWithCidr: string): string {
  * Auto-assign hostname and zone from well-known capabilities
  * Policy function - derives values from capability registry
  *
- * Phase 0 Part 4: Zero-config systems
+ * Zero-config systems
  * If plugin provides a well-known capability, auto-assign:
  * - hostname from canonical_hostname
  * - zone from required_zone
@@ -235,7 +235,7 @@ export async function buildResolutionContext(
     }
   }
 
-  // Well-known capability auto-assignment (Phase 0 Part 4)
+  // Well-known capability auto-assignment
   // Auto-assign hostname and zone if plugin provides well-known capability
   if (plugin?.manifestData) {
     const manifest = plugin.manifestData as PluginManifest;
@@ -265,7 +265,7 @@ export async function buildResolutionContext(
     }
   }
 
-  // Variable defaults (Phase 0 Part 4)
+  // Variable defaults
   // Auto-apply default values from variable declarations if not already configured
   if (plugin?.manifestData) {
     const manifest = plugin.manifestData as PluginManifest;
@@ -289,7 +289,7 @@ export async function buildResolutionContext(
     }
   }
 
-  // VM resource defaults (Phase 0 Part 4)
+  // VM resource defaults
   // Auto-apply VM resource defaults from manifest if not already configured
   if (plugin?.manifestData) {
     const manifest = plugin.manifestData as PluginManifest;
@@ -328,7 +328,7 @@ export async function buildResolutionContext(
     }
   }
 
-  // IPAM auto-allocation (Phase 0 Part 4)
+  // IPAM auto-allocation
   // If plugin declares vmid/container_ip but they're not configured, allocate automatically
   if (plugin?.manifestData) {
     const manifest = plugin.manifestData as PluginManifest;
@@ -401,8 +401,6 @@ export async function buildResolutionContext(
 
   const secretsMap: Record<string, string> = {};
   for (const row of secretRows) {
-    // Note: In Phase 0, we're storing plaintext for testing
-    // Phase 0.5 will add actual encryption/decryption
     secretsMap[row.name] = row.encryptedValue;
   }
 
@@ -466,7 +464,7 @@ export async function buildResolutionContext(
     // System secrets are optional
   }
 
-  // Zone-based networking (Phase 0 Part 4)
+  // Zone-based networking
   // Auto-derive network config from zone (gateway, vlan, subnet, bridge)
   if (plugin?.manifestData) {
     const manifest = plugin.manifestData as PluginManifest;
@@ -510,7 +508,7 @@ export async function buildResolutionContext(
     }
   }
 
-  // Declarative variable derivation (Phase 0 Part 4)
+  // Declarative variable derivation
   // Apply template-based derivations from manifest
   if (plugin?.manifestData) {
     const manifest = plugin.manifestData as PluginManifest;

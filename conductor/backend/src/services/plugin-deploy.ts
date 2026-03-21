@@ -91,7 +91,6 @@ export async function deployPlugin(
   const phases: DeployResult['phases'] = {};
 
   try {
-    // Phase 1: Validation & Auto-Preparation
     log.info(`Deploying plugin: ${pluginId}`);
     const validation = await validateAndPrepareDeployment(pluginId, db);
     phases.validation = validation.success;
@@ -184,11 +183,9 @@ export async function deployPlugin(
       log.message('  Plugin built');
     }
 
-    // Phase 2: Planning
     const plan = await planDeployment(pluginId, generatedPath, manifest, db);
     phases.planning = true;
 
-    // Phase 3: Terraform (if needed)
     let terraformOutputs: Record<string, unknown> | null = null;
     if (plan.needsTerraform) {
       // Convert service credentials to TF_VAR_* environment variables
@@ -235,7 +232,7 @@ export async function deployPlugin(
       phases.terraformApply = true;
     }
 
-    // Phase 3.5: Resolve Infrastructure Variables
+    // Resolve Infrastructure Variables
     // This happens after Terraform (if applicable) but before Ansible
     // - Machine infrastructure: reads from machine record
     // - Proxmox container: reads from IPAM allocation (from generate phase)
@@ -280,7 +277,6 @@ export async function deployPlugin(
       log.success('Ansible inventory updated');
     }
 
-    // Phase 4: SSH Wait (if needed)
     if (plan.needsSSHWait) {
       // Re-extract target host to get infrastructure-derived IP (ip.primary)
       // This must happen AFTER infrastructure variable resolution
@@ -300,7 +296,6 @@ export async function deployPlugin(
       phases.sshWait = true;
     }
 
-    // Phase 5: Machine SSH Key Setup (if using machine infrastructure)
     let machineId: string | undefined;
     if (plan.infrastructure?.type === 'machine' && plan.infrastructure.machineId) {
       machineId = plan.infrastructure.machineId;
@@ -309,7 +304,6 @@ export async function deployPlugin(
     }
 
     try {
-      // Phase 6: Ansible Deployment
       const ansibleResult = await executeAnsible(generatedPath);
       phases.ansible = ansibleResult.success;
       if (!ansibleResult.success) {
@@ -320,7 +314,6 @@ export async function deployPlugin(
         };
       }
 
-      // Phase 7: Post-Deployment Updates
       if (plan.infrastructure?.type === 'machine' && plan.infrastructure.machineId) {
         // Update machine's assigned_plugin_ids
         await updateMachineAssignment(pluginId, plan.infrastructure.machineId, db);

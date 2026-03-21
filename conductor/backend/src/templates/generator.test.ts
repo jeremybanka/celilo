@@ -540,7 +540,6 @@ resource "proxmox_lxc" "container" {
         // Verify ansible file WAS written
         expect(existsSync(join(TEST_OUTPUT_DIR, 'ansible', 'playbook.yml'))).toBe(true);
 
-        // Phase 5: Verify inventory includes machine IP and SSH key path
         expect(existsSync(join(TEST_OUTPUT_DIR, 'ansible', 'inventory', 'hosts.ini'))).toBe(true);
         const hostsIni = await readFile(
           join(TEST_OUTPUT_DIR, 'ansible', 'inventory', 'hosts.ini'),

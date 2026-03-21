@@ -1,7 +1,7 @@
 /**
  * CLIContext Tests
  *
- * Phase 3: Tests persistent process implementation with CLI server mode
+ * Tests persistent process implementation with CLI server mode
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { CLIContext } from './cli-context';
 import { type IntegrationTestContext, setupIntegrationTest } from './integration';
 
-describe('CLIContext - Phase 3 (Persistent Process)', () => {
+describe('CLIContext - Persistent Process', () => {
   let ctx: IntegrationTestContext;
   let cli: CLIContext;
 
@@ -262,9 +262,8 @@ describe('CLIContext - Phase 3 (Persistent Process)', () => {
     });
   });
 
-  describe('Phase 3 features (now enabled!)', () => {
+  describe('interactive features', () => {
     test('interactive prompts are now available', () => {
-      // Phase 3: Interactive prompts work with persistent process
       // These will be tested in integration tests
       expect(cli.on).toBeDefined();
       expect(cli.expectOutput).toBeDefined();

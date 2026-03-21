@@ -54,7 +54,7 @@ describe('Well-Known Capabilities Registry', () => {
       }
     });
 
-    test('all capabilities should have zone_enforced=true in Phase 0', () => {
+    test('all capabilities should have zone_enforced=true', () => {
       for (const [name, capability] of Object.entries(WELL_KNOWN_CAPABILITIES)) {
         expect(capability.zone_enforced, `${name} should have zone_enforced=true`).toBe(true);
       }

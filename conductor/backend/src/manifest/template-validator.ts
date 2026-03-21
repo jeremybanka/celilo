@@ -64,7 +64,7 @@ function pathExistsInManifest(manifest: PluginManifest, path: string): boolean {
  * Auto-allocated variables that are injected during plugin generation
  * These don't need to be declared in the manifest
  *
- * Phase 0 Part 4: IPAM auto-allocation and zone-based derivation
+ * IPAM auto-allocation and zone-based derivation
  */
 const AUTO_ALLOCATED_VARIABLES = new Set([
   'vmid', // Auto-allocated by IPAM (container-based plugins)

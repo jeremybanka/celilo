@@ -1,7 +1,7 @@
 /**
  * CLIContext Server Mode Tests
  *
- * Phase 3: Basic tests for persistent process functionality
+ * Basic tests for persistent process functionality
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { CLIContext } from './cli-context';
 
-describe('CLIContext - Server Mode (Phase 3)', () => {
+describe('CLIContext - Server Mode', () => {
   test('starts persistent process successfully', async () => {
     // Create temp directories for isolated test
     const dbPath = join(await mkdtemp(join(tmpdir(), 'cli-test-')), 'test.db');

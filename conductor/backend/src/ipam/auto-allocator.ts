@@ -2,7 +2,6 @@
  * IPAM Auto-Allocator
  * Automatic VMID and IP allocation for container-based plugins
  *
- * Phase 0 Part 4 Feature:
  * - Plugins declare zone, Conductor auto-allocates vmid/IP
  * - Sequential allocation with reservation support
  * - Persistent storage in ip_allocations table

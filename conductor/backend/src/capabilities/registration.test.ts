@@ -36,7 +36,7 @@ describe('Capability Registration', () => {
       });
     });
 
-    test('should preserve $self: variables (not resolved in Phase 0)', () => {
+    test('should preserve $self: variables (not resolved)', () => {
       const capability = {
         name: 'test_capability',
         version: '1.0.0',

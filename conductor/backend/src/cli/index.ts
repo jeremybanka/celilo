@@ -54,7 +54,6 @@ import type { CommandResult } from './types';
 function displayHelp(): CommandResult {
   const helpText = `
 Conductor - Home Lab Orchestration System
-Phase 0: CLI Interface
 
 Usage:
   conductor <command> [subcommand] [args...] [options]

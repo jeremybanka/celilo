@@ -1,14 +1,14 @@
 /**
  * CLIContext Interactive Prompts Tests
  *
- * Phase 4: Tests for interactive prompt handling with persistent process
+ * Tests for interactive prompt handling with persistent process
  */
 
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { CLIContext } from './cli-context';
 import { type IntegrationTestContext, setupIntegrationTest } from './integration';
 
-describe('CLIContext - Interactive Prompts (Phase 4)', () => {
+describe('CLIContext - Interactive Prompts', () => {
   let ctx: IntegrationTestContext;
   let cli: CLIContext;
 

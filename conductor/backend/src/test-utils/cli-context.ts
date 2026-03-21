@@ -36,7 +36,7 @@ export class ResponseBuilder {
    * Respond to the prompt with given text
    * Waits for pattern to appear, then sends response
    *
-   * Phase 3: Now enabled with persistent process!
+   * Now enabled with persistent process!
    */
   async respond(text: string, options: { timeout?: number } = {}): Promise<void> {
     await this.cli.expectOutput(this.pattern, options);
@@ -71,7 +71,7 @@ interface CommandResponse {
 /**
  * CLIContext - Persistent CLI process manager
  *
- * Phase 3: Uses true persistent process with CLI server mode
+ * Uses true persistent process with CLI server mode
  *
  * @example
  * ```typescript
@@ -81,7 +81,7 @@ interface CommandResponse {
  * await cli.run('plugin add homebridge').expectSuccess();
  * await cli.run('plugin list');
  *
- * // Interactive prompts (Phase 3 - now enabled!)
+ * // Interactive prompts (now enabled!)
  * await cli.on(/Enter hostname:/).respond('iot\n');
  *
  * // Filesystem helpers (nixt-inspired)
@@ -140,7 +140,7 @@ export class CLIContext {
   /**
    * Start the persistent CLI process
    *
-   * Phase 3: Starts true persistent process with CLI server mode.
+   * Starts true persistent process with CLI server mode.
    * Process stays alive and accepts commands via stdin/stdout protocol.
    */
   private async startProcess(): Promise<void> {
@@ -305,7 +305,7 @@ export class CLIContext {
   }
 
   /**
-   * Run a command (Phase 3: uses persistent process)
+   * Run a command (uses persistent process)
    *
    * @param command - Command to execute
    * @param options - Execution options
@@ -404,7 +404,7 @@ export class CLIContext {
   /**
    * Wait for output pattern to appear
    *
-   * Phase 3: Now enabled with persistent process!
+   * Now enabled with persistent process!
    * Monitors outputBuffer for pattern match.
    *
    * @param pattern - String or regex to match in output
@@ -443,7 +443,7 @@ export class CLIContext {
   /**
    * Send keys to stdin
    *
-   * Phase 3: Now enabled with persistent process!
+   * Now enabled with persistent process!
    * Sends input directly to the CLI process stdin.
    */
   async sendKeys(input: string): Promise<void> {
@@ -552,7 +552,7 @@ export class CLIContext {
    * Clone context with same configuration (nixt-inspired)
    * Creates new context with same env and hooks
    *
-   * Phase 3: Starts a new persistent process for the cloned context
+   * Starts a new persistent process for the cloned context
    */
   async clone(): Promise<CLIContext> {
     const cloned = new CLIContext(this.cliPath, { ...this.env });
@@ -603,7 +603,7 @@ export class CLIContext {
 
   /**
    * Cleanup and terminate process
-   * Phase 3: Sends exit command to server and waits for graceful shutdown
+   * Sends exit command to server and waits for graceful shutdown
    */
   async dispose(): Promise<void> {
     if (this.verbose) {

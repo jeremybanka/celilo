@@ -7,7 +7,6 @@
  * - Resolving variables in parameters
  * - Looking up capability providers
  *
- * Phase 0: Core functionality for storing cross-plugin data
  * Future: Full function call orchestration, lifecycle management
  */
 

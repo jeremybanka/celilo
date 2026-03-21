@@ -1,7 +1,7 @@
 /**
  * Well-Known Capabilities Registry
  * Defines standardized capabilities with predefined hostnames, zones, and schemas
- * Phase 0: Hardcoded registry (extensibility deferred to Phase 1)
+ * Hardcoded registry (extensibility deferred to future)
  */
 
 /**
@@ -20,7 +20,7 @@ export type NetworkZone = 'dmz' | 'app' | 'secure' | 'external';
 export interface WellKnownCapability {
   canonical_hostname: string;
   required_zone: NetworkZone;
-  zone_enforced: boolean; // Always true for Phase 0
+  zone_enforced: boolean; // Always true
   data_schema: Record<string, unknown>;
 }
 

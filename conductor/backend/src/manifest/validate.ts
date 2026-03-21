@@ -174,7 +174,7 @@ export function validateVariableSources(manifest: PluginManifest): ValidationErr
  *
  * Policy function - checks that plugin provides capabilities in correct zones
  *
- * Phase 6: Zone-based policy enforcement
+ * Zone-based policy enforcement
  * - Plugins providing well-known capabilities must be deployed to specific zones
  * - Example: dns_external must be in 'external' zone (internet-facing)
  * - Example: public_web must be in 'dmz' zone (defense perimeter)

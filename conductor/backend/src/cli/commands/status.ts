@@ -26,7 +26,7 @@ async function determinePluginStatus(
 }> {
   // Check if generated directory exists and has recent files
   if (existsSync(generatedPath)) {
-    // TODO: In Phase 1, add DEPLOYED and NEEDS_UPDATE detection
+    // TODO: Add DEPLOYED and NEEDS_UPDATE detection
     // For now, if generated exists, it's GENERATED
     return { status: 'GENERATED' };
   }

@@ -78,7 +78,7 @@ export async function importTestPlugin(
   // TODO: Apply secrets when secret management is implemented
   if (options.secrets) {
     // For now, secrets are not yet implemented
-    // This will be added in Phase 1+
+    // This will be added in the future
   }
 
   return result.pluginId;

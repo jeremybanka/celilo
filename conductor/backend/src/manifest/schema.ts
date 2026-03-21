@@ -34,7 +34,7 @@ export const VariableDeclareSchema = z.object({
   description: z.string().optional(),
   source: VariableSourceSchema,
   default: z.unknown().optional(),
-  // Declarative derivation (Phase 0 Part 4)
+  // Declarative derivation
   // Template string for auto-deriving variable value
   // Supports: $system:key, {variable}, $capability:name.path
   derive_from: z.string().optional(),
@@ -149,7 +149,7 @@ export const AnsibleCollectionSchema = z.object({
 
 /**
  * Plugin manifest schema
- * Phase 0 scope - basic fields needed for plugin import and validation
+ * Basic fields needed for plugin import and validation
  */
 export const PluginManifestSchema = z.object({
   id: z

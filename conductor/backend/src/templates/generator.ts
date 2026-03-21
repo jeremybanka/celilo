@@ -385,7 +385,6 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     }
   }
 
-  // Phase 6: Validate zone requirements before infrastructure selection
   const zoneValidation = validateZoneRequirements(manifest);
   if (zoneValidation) {
     const errorMessages = zoneValidation.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
@@ -395,7 +394,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     };
   }
 
-  // Infrastructure Selection (Phase 5)
+  // Infrastructure Selection
   // Select infrastructure for this plugin and store in database
   // Only required for plugins that specify resources.machine (container-based or machine-poolbased)
   let infrastructureSelection: InfrastructureSelection | undefined;
@@ -449,7 +448,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     infrastructureSelection = undefined;
   }
 
-  // IPAM Auto-Allocation (Phase 0 Part 4)
+  // IPAM Auto-Allocation
   // Only allocate for Proxmox container services (not Digital Ocean or machines)
   // Digital Ocean gets IPs from Terraform outputs; Proxmox needs local IPAM
   const zone = manifest.resources?.machine?.zone;
@@ -566,7 +565,6 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   // Execution: Discover template files
   const allTemplates: string[] = [];
   for (const dir of TEMPLATE_DIRS) {
-    // Phase 5: Skip terraform for machines (infrastructure already exists)
     if (dir === 'terraform' && infrastructureSelection?.type === 'machine') {
       log.success('Terraform skipped (using existing machine)');
       continue;
@@ -663,7 +661,6 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   }
 
   // Execution: Generate Ansible inventory structure
-  // Phase 5: Pass infrastructure selection to inventory generator
   const inventoryResult = await generateInventory(
     pluginId,
     outputPath,

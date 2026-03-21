@@ -104,7 +104,7 @@ export function buildCapabilityData(
     return {};
   }
 
-  // For Phase 0, capability data is static (no $self: variables in well-known capabilities)
+  // Capability data is static (no $self: variables in well-known capabilities)
   // This function is here for future extensibility
   return structuredClone(capability.data);
 }

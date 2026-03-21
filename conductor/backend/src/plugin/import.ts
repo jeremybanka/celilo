@@ -110,7 +110,6 @@ export async function readPluginManifest(
     };
   }
 
-  // Phase 6: Validate zone requirements for capabilities
   const zoneValidation = validateZoneRequirements(validationResult.data);
   if (zoneValidation) {
     const errorMessages = zoneValidation.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
