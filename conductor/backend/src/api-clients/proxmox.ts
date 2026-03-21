@@ -195,10 +195,10 @@ const REQUIRED_PERMISSIONS = [
  */
 async function checkTokenPermissions(
   credentials: ProxmoxCredentials,
-): Promise<ProxmoxResult<{ missing: string[]; granted: string[] }>> {
+): Promise<ProxmoxResult<{ missing: string[]; granted: string[]; privilegeSeparation?: boolean }>> {
   // Get permissions for the token
-  // Proxmox API returns permissions as a nested object structure
-  const result = await makeProxmoxRequest<Record<string, number>>(
+  // Proxmox API returns permissions as nested object: { "/path": { "permission": 1 } }
+  const result = await makeProxmoxRequest<Record<string, Record<string, number>>>(
     credentials,
     '/access/permissions',
   );
@@ -207,25 +207,40 @@ async function checkTokenPermissions(
     return result;
   }
 
-  // Proxmox returns permissions as { "/path": { "permission": 1 } }
-  // We need to flatten this to get all granted permissions
+  if (process.env.DEBUG) {
+    console.log('[Proxmox] Permissions response:', JSON.stringify(result.data, null, 2));
+  }
+
+  // Collect all granted permissions from all paths
   const grantedPermissions = new Set<string>();
 
-  // The token's permissions are typically under "/" (root) path
-  // Permissions are returned as a flat object where keys are permission names
-  for (const permission of Object.keys(result.data)) {
-    grantedPermissions.add(permission);
+  for (const path of Object.keys(result.data)) {
+    const pathPermissions = result.data[path];
+    if (typeof pathPermissions === 'object' && pathPermissions !== null) {
+      for (const permission of Object.keys(pathPermissions)) {
+        grantedPermissions.add(permission);
+      }
+    }
+  }
+
+  if (process.env.DEBUG) {
+    console.log('[Proxmox] Granted permissions:', Array.from(grantedPermissions).sort());
   }
 
   // Check which required permissions are missing
   const missing = REQUIRED_PERMISSIONS.filter((perm) => !grantedPermissions.has(perm));
   const granted = REQUIRED_PERMISSIONS.filter((perm) => grantedPermissions.has(perm));
 
+  // Detect if token likely has privilege separation (if it has very few permissions)
+  // Tokens without privilege separation should have 100+ permissions
+  const privilegeSeparation = grantedPermissions.size < 50;
+
   return {
     success: true,
     data: {
       missing,
       granted,
+      privilegeSeparation,
     },
   };
 }
@@ -269,17 +284,29 @@ export async function testProxmoxConnection(
 
   if (permissionResult.data.missing.length > 0) {
     const missingList = permissionResult.data.missing.join(', ');
+    const hasSeparation = permissionResult.data.privilegeSeparation;
+
+    // Build fix instructions based on whether privilege separation is enabled
+    let fixInstructions: string;
+    if (hasSeparation) {
+      fixInstructions =
+        'To fix:\n  1. In Proxmox UI: Datacenter → Permissions → API Tokens\n  2. Delete the existing token\n  3. Create a new token with "Privilege Separation" UNCHECKED\n  4. Update Conductor with the new token credentials';
+    } else {
+      fixInstructions = `To fix:\n  1. In Proxmox UI: Datacenter → Permissions → Users\n  2. Edit the 'root@pam' user\n  3. Grant the missing permissions to the user\n  4. OR check if the token has explicit permission overrides that need updating`;
+    }
+
     return {
       success: false,
-      message: `API token is missing required permissions: ${missingList}\n\nRequired permissions:\n${REQUIRED_PERMISSIONS.map((p) => `  - ${p}`).join('\n')}\n\nTo fix:\n  1. In Proxmox UI: Datacenter → Permissions → API Tokens\n  2. Find your token and grant missing permissions\n  3. OR create token without "Privilege Separation" for full access`,
+      message: `API token is missing required permissions: ${missingList}\n\nRequired permissions:\n${REQUIRED_PERMISSIONS.map((p) => `  - ${p}`).join('\n')}\n\n${fixInstructions}`,
       details: {
         missing: permissionResult.data.missing,
         granted: permissionResult.data.granted,
+        privilegeSeparation: hasSeparation,
       },
     };
   }
 
-  checks.push(`API token has all required permissions`);
+  checks.push('API token has all required permissions');
 
   // If no providerConfig, return basic connectivity check
   if (!providerConfig) {
@@ -291,6 +318,7 @@ export async function testProxmoxConnection(
         release: versionResult.data.release,
         permissions: {
           granted: permissionResult.data.granted,
+          privilegeSeparation: permissionResult.data.privilegeSeparation,
         },
       },
     };
@@ -377,6 +405,7 @@ export async function testProxmoxConnection(
       template: templateFilename,
       permissions: {
         granted: permissionResult.data.granted,
+        privilegeSeparation: permissionResult.data.privilegeSeparation,
       },
     },
   };

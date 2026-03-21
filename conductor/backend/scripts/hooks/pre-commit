@@ -29,5 +29,26 @@ if ! ./scripts/check-drizzle-queries.sh; then
   exit 1
 fi
 
+# Run Biome linting
+echo "  → Running Biome linting..."
+if ! bunx biome check src/ --error-on-warnings; then
+  echo ""
+  echo "❌ Pre-commit check failed: Biome linting errors found"
+  echo ""
+  echo "Fix the issues above with: bunx biome check src/ --write"
+  echo "Or use 'git commit --no-verify' to bypass (not recommended)"
+  exit 1
+fi
+
+# Run TypeScript type checking
+echo "  → Running TypeScript type checking..."
+if ! bunx tsc --noEmit; then
+  echo ""
+  echo "❌ Pre-commit check failed: TypeScript type errors found"
+  echo ""
+  echo "Fix the type errors above, or use 'git commit --no-verify' to bypass (not recommended)"
+  exit 1
+fi
+
 echo "✅ All pre-commit checks passed"
 exit 0

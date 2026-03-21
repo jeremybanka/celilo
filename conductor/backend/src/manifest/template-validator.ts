@@ -67,11 +67,11 @@ function pathExistsInManifest(manifest: PluginManifest, path: string): boolean {
  * Phase 0 Part 4: IPAM auto-allocation and zone-based derivation
  */
 const AUTO_ALLOCATED_VARIABLES = new Set([
-  'vmid',         // Auto-allocated by IPAM (container-based plugins)
+  'vmid', // Auto-allocated by IPAM (container-based plugins)
   'container_ip', // Auto-allocated by IPAM (container-based plugins)
-  'vlan',         // Auto-derived from zone configuration
-  'gateway',      // Auto-derived from zone configuration
-  'target_node',  // Can be auto-derived from system config
+  'vlan', // Auto-derived from zone configuration
+  'gateway', // Auto-derived from zone configuration
+  'target_node', // Can be auto-derived from system config
 ]);
 
 /**

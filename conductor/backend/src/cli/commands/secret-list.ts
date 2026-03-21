@@ -50,7 +50,9 @@ export async function handleSecretList(args: string[]): Promise<CommandResult> {
   // Get declared secrets from manifest
   const manifest = plugin.manifestData as Record<string, unknown>;
   const secretsSection = manifest.secrets as
-    | { declares?: Array<{ name: string; type?: string; required?: boolean; description?: string }> }
+    | {
+        declares?: Array<{ name: string; type?: string; required?: boolean; description?: string }>;
+      }
     | undefined;
   const declaredSecrets = secretsSection?.declares || [];
 
