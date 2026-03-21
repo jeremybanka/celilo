@@ -156,6 +156,71 @@ ipAddress = await promptText({
 });
 ```
 
+**⚠️ CRITICAL: Long-Running Process UX**
+
+**Any operation that might take more than 3 seconds MUST use the FuelGauge progress indicator.**
+
+**Why:** Users need feedback that something is happening. Silent pauses create anxiety and uncertainty. FuelGauge provides:
+- Real-time progress visibility with Cylon-style animation
+- Clean terminal output with scrolling status updates
+- ESC key to background the task
+- Ctrl+C to cancel cleanly
+- Proper success/error reporting
+
+**When to use FuelGauge:**
+- Network operations (downloads, API calls with retries)
+- Build processes (Terraform, Ansible, Docker)
+- SSH connection attempts with retries
+- File operations on large files
+- Template/package downloads
+- Any polling loop that waits for remote status
+
+**Usage pattern:**
+```typescript
+import { FuelGauge } from '../fuel-gauge';
+
+const gauge = new FuelGauge('Downloading template');
+gauge.start();
+
+try {
+  // Long-running operation
+  while (!complete) {
+    await someAsyncWork();
+    gauge.addOutput('Status update here'); // Shows in scrolling preview
+  }
+  gauge.stop(true); // Success - clean output
+} catch (error) {
+  gauge.stop(false); // Error - shows last lines for debugging
+  throw error;
+}
+```
+
+**Example output:**
+```
+▸ Downloading ubuntu-22.04-standard_22.04-1_amd64.tar.zst
+  Status: running (15s elapsed)
+  Status: running (20s elapsed)
+
+  ░▒▓█··········································  (esc to bg; ^C to cancel)
+```
+
+**On success:**
+```
+✓ Downloading ubuntu-22.04-standard_22.04-1_amd64.tar.zst
+```
+
+**Available in:** `src/cli/fuel-gauge.ts`
+
+**❌ NEVER use:**
+- Silent pauses with no feedback
+- Simple `process.stdout.write('.')` patterns
+- Spinners from `@clack/prompts` for operations >3s (too minimalist)
+
+**✅ ALWAYS use:**
+- `FuelGauge` for any operation that might take >3 seconds
+- Update output periodically so animation moves
+- Call `stop(true)` on success, `stop(false)` on error
+
 **Testing:**
 - Unit tests: `bun test` (from backend directory)
 - Fast integration tests: `bun run test:integration` (from backend directory)
