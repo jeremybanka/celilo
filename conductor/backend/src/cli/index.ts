@@ -31,6 +31,7 @@ import { handlePluginImport } from './commands/plugin-import';
 import { handlePluginList } from './commands/plugin-list';
 import { handlePluginRemove } from './commands/plugin-remove';
 import { handlePluginShowConfig, handlePluginShowZone } from './commands/plugin-show';
+import { handleSecretList } from './commands/secret-list';
 import { handleSecretSet } from './commands/secret-set';
 import { handleServiceAddDigitalOcean } from './commands/service-add-digitalocean';
 import { handleServiceAddProxmox } from './commands/service-add-proxmox';
@@ -207,6 +208,7 @@ Usage:
   conductor secret <subcommand> [args...]
 
 Subcommands:
+  list <plugin-id>                     List all secrets for a plugin (shows which are configured)
   set <plugin-id> <name> <value>       Set an encrypted secret for a plugin
 
 Description:
@@ -217,6 +219,7 @@ Description:
   Secrets are never written as plaintext to generated files.
 
 Examples:
+  conductor secret list homebridge
   conductor secret set homebridge api_key "your_api_key_here"
   conductor secret set homebridge db_password "secure_password"
   conductor secret set dns cloudflare_token "cf_token_12345"
@@ -641,6 +644,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         success: false,
         error: 'Secret subcommand required\n\nRun "conductor secret --help" for usage',
       };
+    }
+
+    if (parsed.subcommand === 'list') {
+      return handleSecretList(parsed.args);
     }
 
     if (parsed.subcommand === 'set') {

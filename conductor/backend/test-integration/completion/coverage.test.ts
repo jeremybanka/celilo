@@ -112,6 +112,19 @@ describe('Command Completion Coverage', () => {
       const missing = expected.filter((cmd) => !completions.includes(cmd));
       expect(missing).toEqual([]);
     });
+
+    test('all secret subcommands have completions', async () => {
+      const tree = await parser.discover();
+      const secret = tree.get('secret');
+      expect(secret).toBeDefined();
+
+      const expected = secret!.subcommands.map((s) => s.name);
+      const completions = await harness.getCompletions(['conductor', 'secret']);
+
+      // Check that every discovered subcommand appears in completions
+      const missing = expected.filter((cmd) => !completions.includes(cmd));
+      expect(missing).toEqual([]);
+    });
   });
 
   describe('Dynamic argument completion', () => {

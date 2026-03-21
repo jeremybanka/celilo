@@ -61,6 +61,28 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(subcommands, args[1] || '');
   }
 
+  // Secret subcommands
+  if (command === 'secret' && currentIndex === 1) {
+    const subcommands = ['list', 'set'];
+    return filterSuggestions(subcommands, args[1] || '');
+  }
+
+  // Secret list - complete with plugin IDs
+  if (command === 'secret' && args[1] === 'list' && currentIndex === 2) {
+    const db = getDb();
+    const pluginsList = db.select({ id: plugins.id }).from(plugins).all();
+    const pluginIds = pluginsList.map((p) => p.id);
+    return filterSuggestions(pluginIds, args[2] || '');
+  }
+
+  // Secret set - complete with plugin IDs
+  if (command === 'secret' && args[1] === 'set' && currentIndex === 2) {
+    const db = getDb();
+    const pluginsList = db.select({ id: plugins.id }).from(plugins).all();
+    const pluginIds = pluginsList.map((p) => p.id);
+    return filterSuggestions(pluginIds, args[2] || '');
+  }
+
   // Service subcommands
   if (command === 'service' && currentIndex === 1) {
     const subcommands = ['add', 'list', 'verify', 'remove'];
