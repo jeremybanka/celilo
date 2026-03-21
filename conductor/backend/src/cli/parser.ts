@@ -44,6 +44,15 @@ export function parseArguments(argv: string[]): ParsedCommand {
     };
   }
 
+  // Handle --get-completions as special flag (for shell completion)
+  if (firstArg === '--get-completions') {
+    return {
+      command: 'completion',
+      args: args.slice(1),
+      flags: { 'get-completions': true },
+    };
+  }
+
   const command = firstArg ?? 'help';
   const remaining = args.slice(1);
 

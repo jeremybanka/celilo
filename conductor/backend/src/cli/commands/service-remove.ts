@@ -8,7 +8,7 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { pluginInfrastructure } from '../../db/schema';
 import {
-  getContainerServiceByName,
+  getContainerServiceByServiceId,
   removeContainerService,
 } from '../../services/container-service';
 import { conductorIntro, conductorOutro } from '../prompts';
@@ -17,7 +17,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle service remove command
  *
- * @param args - Command arguments [service-name]
+ * @param args - Command arguments [service-id]
  * @param flags - Command flags (--force)
  */
 export async function handleServiceRemove(
@@ -27,21 +27,21 @@ export async function handleServiceRemove(
   try {
     conductorIntro('Remove Container Service');
 
-    // Get service name from args
-    const serviceName = args[0];
-    if (!serviceName) {
+    // Get service ID from args
+    const serviceId = args[0];
+    if (!serviceId) {
       return {
         success: false,
-        error: 'Service name is required\n\nUsage: conductor service remove <service-name>',
+        error: 'Service ID is required\n\nUsage: conductor service remove <service-id>',
       };
     }
 
     // Verify service exists
-    const service = await getContainerServiceByName(serviceName);
+    const service = await getContainerServiceByServiceId(serviceId);
     if (!service) {
       return {
         success: false,
-        error: `Service not found: ${serviceName}`,
+        error: `Service not found: ${serviceId}`,
       };
     }
 
@@ -75,7 +75,7 @@ export async function handleServiceRemove(
     // Confirm deletion
     if (!flags.force) {
       const confirmed = await p.confirm({
-        message: `Remove service '${service.name}' (${service.providerName})?`,
+        message: `Remove service '${service.serviceId}' (${service.name})?`,
         initialValue: false,
       });
 
@@ -88,11 +88,11 @@ export async function handleServiceRemove(
     // Remove the service
     await removeContainerService(service.id);
 
-    conductorOutro(`Service '${service.name}' removed successfully!`);
+    conductorOutro(`Service '${service.serviceId}' (${service.name}) removed successfully!`);
 
     return {
       success: true,
-      message: `Removed service: ${service.name}`,
+      message: `Removed service: ${service.serviceId}`,
     };
   } catch (error) {
     return {

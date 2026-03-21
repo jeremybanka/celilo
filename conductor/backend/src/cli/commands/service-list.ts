@@ -42,9 +42,19 @@ export async function handleServiceList(
 
     console.log('');
     for (const service of services) {
-      console.log(`${service.name}`);
+      const statusIcon = service.verified ? '✓' : '✗';
+      const statusText = service.verified ? 'Verified' : 'Not Verified';
+
+      console.log(`${statusIcon} ${service.serviceId} (${service.name})`);
       console.log(`  Provider: ${service.providerName}`);
       console.log(`  Zones:    ${service.zones.join(', ')}`);
+      console.log(`  Status:   ${statusText}`);
+      if (service.verifiedAt) {
+        console.log(`  Verified: ${service.verifiedAt.toISOString()}`);
+      }
+      if (service.verificationError) {
+        console.log(`  Error:    ${service.verificationError}`);
+      }
       console.log(`  Created:  ${service.createdAt.toISOString()}`);
       console.log('');
     }

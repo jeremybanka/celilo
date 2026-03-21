@@ -84,6 +84,13 @@ describe('infrastructure-selector', () => {
         apiCredentials: { api_url: 'https://test' },
       });
 
+      // Mark service as verified (required for it to be used)
+      const { updateVerificationStatus } = await import('./container-service');
+      await updateVerificationStatus(service.id, {
+        success: true,
+        message: 'Test verification',
+      });
+
       await addMachine({
         hostname: 'test-machine',
         zone: 'dmz',
@@ -241,12 +248,19 @@ describe('infrastructure-selector', () => {
       const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
 
       // Add container service
-      await addContainerService({
+      const service = await addContainerService({
         name: 'Test Proxmox',
         providerName: 'proxmox',
         zones: ['dmz'],
         providerConfig: {},
         apiCredentials: { api_url: 'https://test' },
+      });
+
+      // Mark service as verified (required for it to be used)
+      const { updateVerificationStatus } = await import('./container-service');
+      await updateVerificationStatus(service.id, {
+        success: true,
+        message: 'Test verification',
       });
 
       const result = await selectInfrastructure(plugin);

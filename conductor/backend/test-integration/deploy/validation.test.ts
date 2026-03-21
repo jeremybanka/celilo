@@ -27,6 +27,7 @@ describe('Deploy Validation Integration', () => {
 
       await db.insert(containerServices).values({
         id: 'test-proxmox',
+        serviceId: 'test-proxmox',
         name: 'Test Proxmox',
         providerName: 'proxmox',
         zones: ['app'],

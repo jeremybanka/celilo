@@ -32,11 +32,15 @@ export interface DigitalOceanConfig {
  */
 export interface ContainerService {
   id: string;
+  serviceId: string; // User-facing kebab-case identifier
   name: string;
   providerName: ProviderName;
   zones: NetworkZone[];
   apiCredentialsEncrypted: string;
   providerConfig: Record<string, unknown>;
+  verified: boolean;
+  verifiedAt: Date | null;
+  verificationError: string | null;
   createdAt: Date;
   updatedAt: Date;
 }

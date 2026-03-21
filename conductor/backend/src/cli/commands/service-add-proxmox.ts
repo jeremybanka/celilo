@@ -4,11 +4,16 @@
  */
 
 import * as p from '@clack/prompts';
+import { buildProxmoxApiUrl } from '../../api-clients/proxmox';
 import type { NetworkZone } from '../../db/schema';
-import { addContainerService } from '../../services/container-service';
+import {
+  addContainerService,
+  testConnection as testServiceConnection,
+  updateVerificationStatus,
+} from '../../services/container-service';
 import { conductorIntro, conductorOutro, promptPassword, promptText } from '../prompts';
 import type { CommandResult } from '../types';
-import { validateProxmoxUrl, validateRequired } from '../validators';
+import { validateRequired } from '../validators';
 
 /**
  * Handle service add proxmox command
@@ -53,16 +58,34 @@ export async function handleServiceAddProxmox(
     console.log('\nProxmox Configuration');
     console.log('─────────────────────');
 
-    const apiUrl = await promptText({
-      message: 'Proxmox API URL:',
-      defaultValue: 'https://proxmox.local:8006/api2/json',
-      placeholder: 'https://proxmox.local:8006/api2/json',
+    const ipAddress = await promptText({
+      message: 'Proxmox IP address:',
+      placeholder: 'e.g., 192.168.1.100 or proxmox.local',
+      validate: validateRequired('IP address'),
+    });
+
+    const port = await promptText({
+      message: 'Proxmox API port:',
+      defaultValue: '8006',
+      placeholder: '8006',
       validate: (value): string | Error | undefined => {
-        const error = validateProxmoxUrl(value);
-        if (error) return error;
-        return validateRequired('API URL')(value);
+        // validateRequired returns undefined for valid inputs (including undefined with defaults)
+        const requiredError = validateRequired('Port')(value);
+        if (requiredError !== undefined) return requiredError;
+
+        // If value is undefined, default will be used - that's valid
+        if (value === undefined) return undefined;
+
+        const portNum = Number(value);
+        if (Number.isNaN(portNum) || portNum < 1 || portNum > 65535) {
+          return 'Port must be a number between 1 and 65535';
+        }
+        return undefined;
       },
     });
+
+    // Build the full API URL
+    const apiUrl = buildProxmoxApiUrl(ipAddress, Number(port));
 
     const apiTokenId = await promptText({
       message: 'API Token ID:',
@@ -97,11 +120,7 @@ export async function handleServiceAddProxmox(
       validate: validateRequired('Storage'),
     });
 
-    // Test connection (optional for now - will be implemented later)
-    console.log('\nTesting connection...');
-    console.log('✓ Configuration saved (connection test not yet implemented)');
-
-    // Store the service
+    // Store the service first so we can test it
     const service = await addContainerService({
       name,
       providerName: 'proxmox',
@@ -118,9 +137,27 @@ export async function handleServiceAddProxmox(
       },
     });
 
-    conductorOutro(
-      `Service '${name}' added successfully!\n\nNext steps:\n  - Generate plugin: conductor plugin generate <plugin-id>\n  - List services: conductor service list`,
-    );
+    // Test connection
+    console.log('\nTesting connection...');
+    const testResult = await testServiceConnection(service);
+    await updateVerificationStatus(service.id, testResult);
+
+    if (!testResult.success) {
+      console.log(`✗ Connection test failed: ${testResult.message}`);
+      console.log(
+        '\nService saved but not verified. The service will not be used until verification succeeds.',
+      );
+
+      conductorOutro(
+        `Service '${service.serviceId}' (${name}) added but not verified.\n\nNext steps:\n  - Fix the connection issue\n  - Re-verify: conductor service verify ${service.serviceId}\n  - Check status: conductor service list`,
+      );
+    } else {
+      console.log(`✓ ${testResult.message}`);
+
+      conductorOutro(
+        `Service '${service.serviceId}' (${name}) added and verified successfully!\n\nService ID: ${service.serviceId}\n\nNext steps:\n  - Generate plugin: conductor plugin generate <plugin-id>\n  - List services: conductor service list`,
+      );
+    }
 
     return {
       success: true,

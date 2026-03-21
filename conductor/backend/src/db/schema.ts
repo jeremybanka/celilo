@@ -246,6 +246,7 @@ export type NetworkZone = 'internal' | 'dmz' | 'app' | 'secure' | 'external';
  */
 export const containerServices = sqliteTable('container_services', {
   id: text('id').primaryKey(), // UUID
+  serviceId: text('service_id').notNull().unique(), // User-facing kebab-case ID
   name: text('name').notNull(),
   providerName: text('provider_name')
     .$type<'proxmox' | 'digitalocean' | 'aws' | 'gcp' | 'azure'>()
@@ -255,6 +256,9 @@ export const containerServices = sqliteTable('container_services', {
   providerConfig: text('provider_config', { mode: 'json' })
     .$type<Record<string, unknown>>()
     .notNull(),
+  verified: integer('verified', { mode: 'boolean' }).notNull().default(false),
+  verifiedAt: integer('verified_at', { mode: 'timestamp' }),
+  verificationError: text('verification_error'),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 });

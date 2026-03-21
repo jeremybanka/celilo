@@ -40,6 +40,7 @@ describe('Service Commands', () => {
         await db.insert(containerServices).values([
           {
             id: 'test-proxmox-1',
+            serviceId: 'test-proxmox',
             name: 'Test Proxmox',
             providerName: 'proxmox',
             zones: ['internal', 'dmz'],
@@ -58,6 +59,7 @@ describe('Service Commands', () => {
           },
           {
             id: 'test-digitalocean-1',
+            serviceId: 'test-digital-ocean',
             name: 'Test Digital Ocean',
             providerName: 'digitalocean',
             zones: ['external'],
@@ -106,6 +108,7 @@ describe('Service Commands', () => {
         await db.insert(containerServices).values([
           {
             id: 'test-proxmox-dmz',
+            serviceId: 'proxmox-dmz',
             name: 'Proxmox DMZ',
             providerName: 'proxmox',
             zones: ['dmz'],
@@ -120,6 +123,7 @@ describe('Service Commands', () => {
           },
           {
             id: 'test-digitalocean-ext',
+            serviceId: 'do-external',
             name: 'DO External',
             providerName: 'digitalocean',
             zones: ['external'],
@@ -154,7 +158,7 @@ describe('Service Commands', () => {
     test('requires service ID argument', () => {
       expect(() => {
         runCli(ctx.cli, 'service remove');
-      }).toThrow(/Service name is required/);
+      }).toThrow(/Service ID is required/);
     });
 
     test('fails when service does not exist', () => {
@@ -173,6 +177,7 @@ describe('Service Commands', () => {
         const db = getDb();
         await db.insert(containerServices).values({
           id: 'test-remove-service',
+          serviceId: 'test-remove',
           name: 'Test Remove',
           providerName: 'proxmox',
           zones: ['internal'],
@@ -186,7 +191,7 @@ describe('Service Commands', () => {
           updatedAt: new Date(),
         });
 
-        const output = runCli(ctx.cli, 'service remove "Test Remove" --force');
+        const output = runCli(ctx.cli, 'service remove test-remove --force');
 
         expect(output).toContain('removed successfully');
 

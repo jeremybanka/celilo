@@ -210,8 +210,8 @@ export async function deployPlugin(
           terraformEnvVars.TF_VAR_digitalocean_token = credentials.api_token;
         } else if (service.providerName === 'proxmox' && 'api_url' in credentials) {
           terraformEnvVars.TF_VAR_proxmox_api_url = credentials.api_url;
-          terraformEnvVars.TF_VAR_proxmox_token_id = credentials.token_id;
-          terraformEnvVars.TF_VAR_proxmox_token_secret = credentials.token_secret;
+          terraformEnvVars.TF_VAR_proxmox_token_id = credentials.api_token_id;
+          terraformEnvVars.TF_VAR_proxmox_token_secret = credentials.api_token_secret;
         }
       }
 

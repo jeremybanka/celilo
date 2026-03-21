@@ -109,6 +109,7 @@ export async function homebridgePlugin(
       const db = getDb();
       await db.insert(containerServices).values({
         id: 'test-proxmox',
+        serviceId: 'test-proxmox',
         name: 'Test Proxmox',
         providerName: 'proxmox',
         zones: ['internal', 'dmz', 'app', 'secure'],
@@ -122,6 +123,9 @@ export async function homebridgePlugin(
           lxc_template: 'local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst',
           storage: 'local-lvm',
         },
+        verified: true,
+        verifiedAt: new Date(),
+        verificationError: null,
         createdAt: new Date(),
         updatedAt: new Date(),
       });

@@ -6,6 +6,7 @@
 
 import * as p from '@clack/prompts';
 import { CLIServerRequestSchema, parseJsonWithValidation } from '../validation/schemas';
+import { handleCompletion } from './commands/completion';
 import {
   handleIpamIpListReservations,
   handleIpamIpReserve,
@@ -35,12 +36,14 @@ import { handleServiceAddDigitalOcean } from './commands/service-add-digitalocea
 import { handleServiceAddProxmox } from './commands/service-add-proxmox';
 import { handleServiceList } from './commands/service-list';
 import { handleServiceRemove } from './commands/service-remove';
+import { handleServiceVerify } from './commands/service-verify';
 import { handleStatus } from './commands/status';
 import { handleSystemConfigGet, handleSystemConfigSet } from './commands/system-config';
 import { handleSystemInit } from './commands/system-init';
 import { handleSystemSecretGet } from './commands/system-secret-get';
 import { handleSystemSecretSet } from './commands/system-secret-set';
 import { handleSystemVaultPassword } from './commands/system-vault-password';
+import { getCompletions } from './completion';
 import { parseArguments } from './parser';
 import type { CommandResult } from './types';
 
@@ -63,6 +66,7 @@ Commands:
   machine                  Manage machine pool (bring-your-own-hardware)
   system                   Manage system configuration
   ipam                     Manage IP address and VMID allocations and reservations
+  completion               Generate shell completion scripts (bash/zsh)
 
   help, --help, -h         Show this help message
 
@@ -74,6 +78,12 @@ For command-specific help:
   conductor machine --help
   conductor system --help
   conductor ipam --help
+
+Enable tab completion:
+  # Bash
+  conductor completion bash >> ~/.bashrc && source ~/.bashrc
+  # Zsh
+  conductor completion zsh >> ~/.zshrc && source ~/.zshrc
 
 Examples:
   conductor package ./plugins/homebridge
@@ -243,6 +253,7 @@ Subcommands:
   list                  List all configured container services
     Options:
       --zone <zone>     Filter by network zone
+  verify <service-id>   Re-verify a container service connection
   remove <id>           Remove a container service
     Options:
       --force           Skip confirmation prompts
@@ -266,6 +277,9 @@ Examples:
 
   # List services for specific zone
   conductor service list --zone dmz
+
+  # Verify a service connection
+  conductor service verify proxmox-home-lab
 
   # Remove service
   conductor service remove <service-id>
@@ -508,9 +522,41 @@ Using Vault Password:
 export async function runCli(argv: string[]): Promise<CommandResult> {
   const parsed = parseArguments(argv);
 
+  // Handle --get-completions for shell completion (must be before other processing)
+  if (parsed.flags['get-completions']) {
+    try {
+      // Arguments: conductor --get-completions word1 word2 ... currentIndex
+      // The words array and current index are passed as remaining args
+      const words = parsed.args.slice(0, -1); // All args except last
+      const currentStr = parsed.args[parsed.args.length - 1]; // Last arg is the index
+      const current = Number.parseInt(currentStr || '0', 10);
+
+      const suggestions = await getCompletions(words, current);
+
+      // Return suggestions as newline-separated list (for zsh array splitting)
+      return {
+        success: true,
+        message: suggestions.join('\n'),
+      };
+    } catch (_error) {
+      // Silent failure for completion errors
+      return { success: true, message: '' };
+    }
+  }
+
   // Handle general help (only if no specific command, or command is 'help')
   if (parsed.command === 'help') {
     return displayHelp();
+  }
+
+  // Handle completion command
+  if (parsed.command === 'completion') {
+    // Completion is a simple command without subcommands
+    // If parser treated first arg as subcommand, prepend it to args
+    const completionArgs = parsed.subcommand
+      ? [parsed.subcommand, ...parsed.args]
+      : parsed.args;
+    return handleCompletion(completionArgs, parsed.flags);
   }
 
   // Handle status command
@@ -658,6 +704,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     if (parsed.subcommand === 'remove') {
       return handleServiceRemove(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'verify') {
+      return handleServiceVerify(parsed.args, parsed.flags);
     }
 
     return {
@@ -1013,6 +1063,12 @@ export async function main(): Promise<void> {
     const result = await runCli(process.argv);
 
     if (result.success) {
+      // For completion mode, output raw text without formatting
+      if (process.argv.includes('--get-completions') || process.argv.includes('completion')) {
+        console.log(result.message);
+        process.exit(0);
+      }
+
       // Handle multi-line messages: first line with marker, rest without
       const lines = result.message.split('\n');
       p.log.success(lines[0]);

@@ -589,7 +589,7 @@ resource "proxmox_lxc" "container" {
 
       // Insert dummy container service (required for foreign key)
       db.$client.run(
-        `INSERT INTO container_services (id, name, provider_name, zones, api_credentials_encrypted, provider_config) VALUES ('service-1', 'test-service', 'proxmox', '["internal"]', '{}', '{}')`,
+        `INSERT INTO container_services (id, service_id, name, provider_name, zones, api_credentials_encrypted, provider_config) VALUES ('service-1', 'test-service', 'test-service', 'proxmox', '["internal"]', '{}', '{}')`,
       );
 
       // Insert infrastructure selection for container service

@@ -80,12 +80,15 @@ export async function selectInfrastructure(plugin: Plugin): Promise<Infrastructu
   const zone = requirements.zone;
 
   // 1. Check container services first (preferred)
-  const services = await listContainerServices({ zones: [zone] });
+  const allServices = await listContainerServices({ zones: [zone] });
 
-  if (services.length > 0) {
-    // Use first available service
+  // Filter to only verified services
+  const verifiedServices = allServices.filter((service) => service.verified);
+
+  if (verifiedServices.length > 0) {
+    // Use first available verified service
     // TODO: Add load balancing, cost optimization, service preference
-    const service = services[0];
+    const service = verifiedServices[0];
     return {
       type: 'container_service',
       serviceId: service.id,

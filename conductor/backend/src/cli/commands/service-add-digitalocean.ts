@@ -5,7 +5,11 @@
 
 import * as p from '@clack/prompts';
 import type { NetworkZone } from '../../db/schema';
-import { addContainerService } from '../../services/container-service';
+import {
+  addContainerService,
+  testConnection as testServiceConnection,
+  updateVerificationStatus,
+} from '../../services/container-service';
 import { conductorIntro, conductorOutro, promptPassword, promptText } from '../prompts';
 import type { CommandResult } from '../types';
 import { validateRequired } from '../validators';
@@ -79,11 +83,7 @@ export async function handleServiceAddDigitalOcean(
       validate: validateRequired('Image'),
     });
 
-    // Test connection (optional for now - will be implemented later)
-    console.log('\nTesting connection...');
-    console.log('✓ Configuration saved (connection test not yet implemented)');
-
-    // Store the service
+    // Store the service first so we can test it
     const service = await addContainerService({
       name,
       providerName: 'digitalocean',
@@ -98,9 +98,27 @@ export async function handleServiceAddDigitalOcean(
       },
     });
 
-    conductorOutro(
-      `Service '${name}' added successfully!\n\nNext steps:\n  - Generate plugin: conductor plugin generate <plugin-id>\n  - List services: conductor service list`,
-    );
+    // Test connection
+    console.log('\nTesting connection...');
+    const testResult = await testServiceConnection(service);
+    await updateVerificationStatus(service.id, testResult);
+
+    if (!testResult.success) {
+      console.log(`✗ Connection test failed: ${testResult.message}`);
+      console.log(
+        '\nService saved but not verified. The service will not be used until verification succeeds.',
+      );
+
+      conductorOutro(
+        `Service '${service.serviceId}' (${name}) added but not verified.\n\nNext steps:\n  - Fix the connection issue\n  - Re-verify: conductor service verify ${service.serviceId}\n  - Check status: conductor service list`,
+      );
+    } else {
+      console.log(`✓ ${testResult.message}`);
+
+      conductorOutro(
+        `Service '${service.serviceId}' (${name}) added and verified successfully!\n\nService ID: ${service.serviceId}\n\nNext steps:\n  - Generate plugin: conductor plugin generate <plugin-id>\n  - List services: conductor service list`,
+      );
+    }
 
     return {
       success: true,
