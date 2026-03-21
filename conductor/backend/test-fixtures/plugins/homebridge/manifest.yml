@@ -53,38 +53,6 @@ variables:
       description: VLAN tag for network
       source: user
 
-    - name: cores
-      type: integer
-      required: false
-      minimum: 1
-      maximum: 128
-      description: Number of CPU cores
-      source: user
-      default: 1
-
-    - name: memory
-      type: integer
-      required: false
-      minimum: 512
-      maximum: 524288
-      description: Memory in MB
-      source: user
-      default: 1024
-
-    - name: storage
-      type: string
-      required: false
-      description: Proxmox storage backend
-      source: user
-      default: "datacenter"
-
-    - name: rootfs_size
-      type: string
-      required: false
-      description: Root filesystem size
-      source: user
-      default: "20G"
-
     # Homebridge configuration
     - name: bridge_name
       type: string

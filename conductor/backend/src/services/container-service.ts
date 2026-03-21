@@ -75,9 +75,7 @@ export async function addContainerService(
     .limit(1);
 
   if (existing.length > 0) {
-    throw new Error(
-      `Service ID '${serviceId}' already exists. Please choose a different name.`,
-    );
+    throw new Error(`Service ID '${serviceId}' already exists. Please choose a different name.`);
   }
 
   // Encrypt API credentials
@@ -307,11 +305,22 @@ export async function testConnection(service: ContainerService): Promise<TestRes
   if (service.providerName === 'proxmox') {
     const { testProxmoxConnection } = await import('../api-clients/proxmox');
     const proxmoxCreds = credentials as ProxmoxCredentials;
-    return testProxmoxConnection({
-      api_url: proxmoxCreds.api_url,
-      api_token_id: proxmoxCreds.api_token_id,
-      api_token_secret: proxmoxCreds.api_token_secret,
-    });
+
+    // Cast providerConfig to expected shape
+    const providerConfig = service.providerConfig as {
+      default_target_node: string;
+      lxc_template: string;
+      storage: string;
+    };
+
+    return testProxmoxConnection(
+      {
+        api_url: proxmoxCreds.api_url,
+        api_token_id: proxmoxCreds.api_token_id,
+        api_token_secret: proxmoxCreds.api_token_secret,
+      },
+      providerConfig,
+    );
   }
 
   if (service.providerName === 'digitalocean') {

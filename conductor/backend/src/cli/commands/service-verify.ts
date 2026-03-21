@@ -3,12 +3,22 @@
  * Re-verify a container service connection
  */
 
+import * as p from '@clack/prompts';
 import {
+  buildTemplateUrl,
+  checkTaskStatus,
+  downloadTemplate,
+  extractTemplateFilename,
+} from '../../api-clients/proxmox';
+import {
+  type ProxmoxCredentials,
   getContainerServiceByServiceId,
+  getServiceCredentials,
   verifyContainerService,
 } from '../../services/container-service';
+import { FuelGauge } from '../fuel-gauge';
 import { conductorIntro, conductorOutro } from '../prompts';
-import type { CommandResult} from '../types';
+import type { CommandResult } from '../types';
 
 /**
  * Handle service verify command
@@ -60,8 +70,158 @@ export async function handleServiceVerify(
       };
     }
 
-    console.log(`✗ Connection test failed: ${testResult.message}`);
-    console.log(`\nError stored: ${updatedService.verificationError}`);
+    console.log('✗ Connection test failed\n');
+    console.log(testResult.message);
+
+    // Check if error is about missing permissions (Proxmox)
+    if (
+      service.providerName === 'proxmox' &&
+      testResult.message &&
+      testResult.message.includes('missing required permissions')
+    ) {
+      conductorOutro(
+        `Service '${service.serviceId}' verification failed due to insufficient API token permissions.\n\nSee instructions above to fix permissions, then try again:\n  conductor service verify ${service.serviceId}`,
+      );
+
+      return {
+        success: false,
+        error: 'API token has insufficient permissions (see details above)',
+      };
+    }
+
+    // Check if error is about missing template
+    if (
+      service.providerName === 'proxmox' &&
+      testResult.message &&
+      testResult.message.includes('Template') &&
+      testResult.message.includes('not found')
+    ) {
+      const shouldDownload = await p.confirm({
+        message: 'Download missing template now?',
+        initialValue: true,
+      });
+
+      if (p.isCancel(shouldDownload)) {
+        conductorOutro('Verification cancelled');
+        return { success: false, error: 'Cancelled by user' };
+      }
+
+      if (shouldDownload) {
+        try {
+          // Get credentials and config
+          const credentials = (await getServiceCredentials(service.id)) as ProxmoxCredentials;
+          const providerConfig = service.providerConfig as {
+            default_target_node: string;
+            lxc_template: string;
+            storage: string;
+          };
+
+          // Extract template info
+          const templateFilename = extractTemplateFilename(providerConfig.lxc_template);
+          const templateParts = providerConfig.lxc_template.split(':');
+          const templateStorage = templateParts[0] || 'local';
+
+          // Detect Ubuntu version from template filename
+          const versionMatch = templateFilename.match(/ubuntu-(\d+\.\d+)-/);
+          if (!versionMatch) {
+            return {
+              success: false,
+              error: 'Cannot auto-download: unrecognized template format',
+            };
+          }
+          const ubuntuVersion = versionMatch[1];
+
+          const templateUrl = buildTemplateUrl(ubuntuVersion);
+
+          const downloadResult = await downloadTemplate(
+            credentials,
+            providerConfig.default_target_node,
+            templateStorage,
+            templateUrl,
+          );
+
+          if (!downloadResult.success) {
+            return {
+              success: false,
+              error: `Failed to download template: ${downloadResult.message}`,
+            };
+          }
+
+          // Wait for download to complete with fuel-gauge progress
+          const upid = downloadResult.data;
+          const gauge = new FuelGauge(`Downloading ${templateFilename}`);
+          gauge.start();
+
+          let downloadComplete = false;
+          let attempts = 0;
+          const maxAttempts = 60; // 5 minutes
+
+          while (!downloadComplete && attempts < maxAttempts) {
+            await new Promise((resolve) => setTimeout(resolve, 5000));
+
+            const statusResult = await checkTaskStatus(
+              credentials,
+              providerConfig.default_target_node,
+              upid,
+            );
+
+            if (statusResult.success) {
+              if (statusResult.data.status === 'stopped') {
+                if (statusResult.data.exitstatus === 'OK') {
+                  downloadComplete = true;
+                  gauge.stop(true);
+                } else {
+                  gauge.stop(false);
+                  return {
+                    success: false,
+                    error: `Template download failed: ${statusResult.data.exitstatus}`,
+                  };
+                }
+              } else {
+                gauge.addOutput(`Status: ${statusResult.data.status} (${attempts * 5}s elapsed)`);
+              }
+            } else {
+              gauge.addOutput(`Waiting for status... (${attempts * 5}s elapsed)`);
+            }
+
+            attempts++;
+          }
+
+          if (!downloadComplete) {
+            gauge.stop(false);
+            return {
+              success: false,
+              error: 'Template download timed out after 5 minutes',
+            };
+          }
+
+          // Retry verification
+          console.log('\nRetrying verification...');
+          const retryResult = await verifyContainerService(service.id);
+
+          if (retryResult.testResult.success) {
+            console.log(`✓ ${retryResult.testResult.message}`);
+            conductorOutro(
+              `Service '${service.serviceId}' (${service.name}) verified successfully!\n\nThe service is now ready to use.`,
+            );
+            return {
+              success: true,
+              message: `Verified service: ${service.serviceId}`,
+            };
+          }
+
+          return {
+            success: false,
+            error: `Verification still failed: ${retryResult.testResult.message}`,
+          };
+        } catch (error) {
+          return {
+            success: false,
+            error: `Template download failed: ${error instanceof Error ? error.message : String(error)}`,
+          };
+        }
+      }
+    }
 
     conductorOutro(
       `Service '${service.serviceId}' verification failed.\n\nPlease check:\n  - Network connectivity\n  - API credentials\n  - Service configuration\n\nThen try again: conductor service verify ${service.serviceId}`,
@@ -69,7 +229,7 @@ export async function handleServiceVerify(
 
     return {
       success: false,
-      error: `Verification failed: ${testResult.message}`,
+      error: 'Service verification failed (see details above)',
     };
   } catch (error) {
     return {

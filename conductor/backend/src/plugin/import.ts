@@ -343,6 +343,19 @@ export async function importPlugin(options: PluginImportOptions): Promise<Plugin
       };
     }
 
+    // Policy: Validate template variable references (import-time check)
+    const { validatePluginTemplates, formatTemplateValidationErrors } = await import(
+      '../manifest/template-validator'
+    );
+    const templateValidation = await validatePluginTemplates(actualSourcePath, manifest);
+    if (!templateValidation.success) {
+      if (tempDir) await cleanupTempDir(tempDir);
+      return {
+        success: false,
+        error: formatTemplateValidationErrors(templateValidation.errors),
+      };
+    }
+
     // Policy: Check for Ansible dependency conflicts and install collections
     const { installCollectionsForPlugin } = await import('../ansible/dependencies');
     const installResult = await installCollectionsForPlugin(manifest, db);

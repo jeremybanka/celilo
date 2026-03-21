@@ -24,8 +24,8 @@ resource "proxmox_lxc" "homebridge" {
   hostname    = "$self:hostname"
   ostemplate  = var.lxc_template_id
 
-  cores  = $self:cores
-  memory = $self:memory
+  cores  = $self:resources.machine.cpu
+  memory = $self:resources.machine.memory
 
   network {
     name   = "eth0"
@@ -36,8 +36,8 @@ resource "proxmox_lxc" "homebridge" {
   }
 
   rootfs {
-    storage = "$self:storage"
-    size    = "$self:rootfs_size"
+    storage = "$self:resources.machine.storage"
+    size    = "${self:resources.machine.disk}G"
   }
 
   ssh_public_keys = var.ssh_public_key

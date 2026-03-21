@@ -8,26 +8,27 @@ terraform {
 }
 
 provider "proxmox" {
-  pm_api_url      = "$system:proxmox.api_url"
-  pm_tls_insecure = true
+  pm_api_url          = var.proxmox_api_url
+  pm_api_token_id     = var.proxmox_token_id
+  pm_api_token_secret = var.proxmox_token_secret
+  pm_tls_insecure     = true
 }
 
 resource "proxmox_lxc" "caddy" {
   target_node  = "$self:target_node"
   hostname     = "$self:hostname"
   ostemplate   = "$system:proxmox.lxc_template"
-  password     = "$system_secret:proxmox.root_password"
   unprivileged = true
   onboot       = true
   start        = true
 
   vmid   = $self:vmid
-  cores  = $self:resources.vm.cpu
-  memory = $self:resources.vm.memory
+  cores  = $self:resources.machine.cpu
+  memory = $self:resources.machine.memory
 
   rootfs {
-    storage = "$self:resources.vm.storage"
-    size    = "${self:resources.vm.disk}G"
+    storage = "$self:resources.machine.storage"
+    size    = "${self:resources.machine.disk}G"
   }
 
   network {

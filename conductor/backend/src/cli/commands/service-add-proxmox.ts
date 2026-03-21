@@ -4,13 +4,23 @@
  */
 
 import * as p from '@clack/prompts';
-import { buildProxmoxApiUrl } from '../../api-clients/proxmox';
+import {
+  buildProxmoxApiUrl,
+  buildTemplatePath,
+  buildTemplateUrl,
+  checkTaskStatus,
+  downloadTemplate,
+  extractTemplateFilename,
+  listAvailableTemplates,
+  listNodeStorage,
+} from '../../api-clients/proxmox';
 import type { NetworkZone } from '../../db/schema';
 import {
   addContainerService,
   testConnection as testServiceConnection,
   updateVerificationStatus,
 } from '../../services/container-service';
+import { FuelGauge } from '../fuel-gauge';
 import { conductorIntro, conductorOutro, promptPassword, promptText } from '../prompts';
 import type { CommandResult } from '../types';
 import { validateRequired } from '../validators';
@@ -106,19 +116,167 @@ export async function handleServiceAddProxmox(
       validate: validateRequired('Target node'),
     });
 
-    const lxcTemplate = await promptText({
-      message: 'LXC template:',
-      defaultValue: 'local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst',
-      placeholder: 'local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst',
-      validate: validateRequired('LXC template'),
-    });
-
     const storage = await promptText({
       message: 'Default storage:',
       defaultValue: 'local-lvm',
       placeholder: 'local-lvm',
       validate: validateRequired('Storage'),
     });
+
+    const ubuntuVersion = await p.select({
+      message: 'Ubuntu LTS version for default template:',
+      options: [
+        { value: '24.04', label: 'Ubuntu 24.04 LTS (Noble Numbat)' },
+        { value: '22.04', label: 'Ubuntu 22.04 LTS (Jammy Jellyfish)', hint: 'Recommended' },
+        { value: '20.04', label: 'Ubuntu 20.04 LTS (Focal Fossa)' },
+      ],
+      initialValue: '22.04',
+    });
+
+    if (p.isCancel(ubuntuVersion)) {
+      p.cancel('Operation cancelled');
+      return { success: false, error: 'Cancelled by user' };
+    }
+
+    // Find storage that supports vztmpl content
+    console.log('\nFinding storage for templates...');
+    const storageListResult = await listNodeStorage(
+      {
+        api_url: apiUrl,
+        api_token_id: apiTokenId,
+        api_token_secret: apiTokenSecret,
+      },
+      targetNode,
+    );
+
+    let templateStorage = 'local'; // Default fallback
+    if (storageListResult.success) {
+      // Find first active storage that supports 'vztmpl' content
+      const vztmplStorage = storageListResult.data.find(
+        (s) => s.active && s.enabled && s.content.includes('vztmpl'),
+      );
+      if (vztmplStorage) {
+        templateStorage = vztmplStorage.storage;
+        console.log(`✓ Using storage '${templateStorage}' for templates`);
+      } else {
+        console.log(`⚠ No storage found with 'vztmpl' support, using '${templateStorage}'`);
+      }
+    }
+
+    // Build template path
+    const lxcTemplate = buildTemplatePath(templateStorage, ubuntuVersion as string);
+    const templateFilename = extractTemplateFilename(lxcTemplate);
+
+    // Check if template exists
+    console.log(`\nChecking if template '${templateFilename}' exists...`);
+    const templatesResult = await listAvailableTemplates(
+      {
+        api_url: apiUrl,
+        api_token_id: apiTokenId,
+        api_token_secret: apiTokenSecret,
+      },
+      targetNode,
+      templateStorage,
+    );
+
+    let templateExists = false;
+    if (templatesResult.success) {
+      templateExists = templatesResult.data.some((t) => t.volid.includes(templateFilename));
+    }
+
+    if (!templateExists) {
+      console.log(`✗ Template '${templateFilename}' not found in storage 'local'`);
+
+      const shouldDownload = await p.confirm({
+        message: 'Download template now?',
+        initialValue: true,
+      });
+
+      if (p.isCancel(shouldDownload)) {
+        p.cancel('Operation cancelled');
+        return { success: false, error: 'Cancelled by user' };
+      }
+
+      if (shouldDownload) {
+        const templateUrl = buildTemplateUrl(ubuntuVersion as string);
+
+        const downloadResult = await downloadTemplate(
+          {
+            api_url: apiUrl,
+            api_token_id: apiTokenId,
+            api_token_secret: apiTokenSecret,
+          },
+          targetNode,
+          templateStorage,
+          templateUrl,
+        );
+
+        if (!downloadResult.success) {
+          return {
+            success: false,
+            error: `Failed to download template: ${downloadResult.message}`,
+          };
+        }
+
+        // Wait for download to complete with fuel-gauge progress
+        const upid = downloadResult.data;
+        const gauge = new FuelGauge(`Downloading ${templateFilename}`);
+        gauge.start();
+
+        let downloadComplete = false;
+        let attempts = 0;
+        const maxAttempts = 60; // 5 minutes (5 second intervals)
+
+        while (!downloadComplete && attempts < maxAttempts) {
+          await new Promise((resolve) => setTimeout(resolve, 5000)); // Wait 5 seconds
+
+          const statusResult = await checkTaskStatus(
+            {
+              api_url: apiUrl,
+              api_token_id: apiTokenId,
+              api_token_secret: apiTokenSecret,
+            },
+            targetNode,
+            upid,
+          );
+
+          if (statusResult.success) {
+            if (statusResult.data.status === 'stopped') {
+              if (statusResult.data.exitstatus === 'OK') {
+                downloadComplete = true;
+                gauge.stop(true);
+              } else {
+                gauge.stop(false);
+                return {
+                  success: false,
+                  error: `Template download failed: ${statusResult.data.exitstatus}`,
+                };
+              }
+            } else {
+              gauge.addOutput(`Status: ${statusResult.data.status} (${attempts * 5}s elapsed)`);
+            }
+          } else {
+            gauge.addOutput(`Waiting for status... (${attempts * 5}s elapsed)`);
+          }
+
+          attempts++;
+        }
+
+        if (!downloadComplete) {
+          gauge.stop(false);
+          return {
+            success: false,
+            error: 'Template download timed out after 5 minutes',
+          };
+        }
+      } else {
+        console.log(
+          '\nWarning: Service will be created but verification will fail until template is available.',
+        );
+      }
+    } else {
+      console.log(`✓ Template '${templateFilename}' found`);
+    }
 
     // Store the service first so we can test it
     const service = await addContainerService({
