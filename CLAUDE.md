@@ -160,8 +160,41 @@ ipAddress = await promptText({
 - Unit tests: `bun test` (from backend directory)
 - Fast integration tests: `bun run test:integration` (from backend directory)
 - Slow integration tests: `bun run test:integration-slow` (includes Caddy build, 3-5 minutes)
+- Completion tests: `bun run test:completion` (from backend directory) - validates tab completion coverage
 - Before committing: Always run `bun test && bun run test:integration` (see Rule 7.4 and Rule 9.4)
 - Before major releases: Run `bun run test:integration-slow` for full coverage
+
+**⚠️ CRITICAL: Command Completion Testing**
+
+**Every CLI command MUST have working tab completion.** The completion test suite automatically discovers commands and validates completions.
+
+**When adding new commands:**
+1. Add command to `src/cli/completion.ts` in the appropriate section
+2. Run `bun run test:completion` to verify coverage
+3. Tests will fail if any discovered command lacks completion
+
+**Completion infrastructure:**
+- `CommandTreeParser` - Discovers commands from `--help` output
+- `CompletionHarness` - Test utilities for completion validation
+  - Supports **partial word matching** via `getCompletions(words, partial=true)`
+  - Example: `harness.getCompletions(['conductor', 'se'], true)` returns `['service', 'secret']`
+- `test-integration/completion/coverage.test.ts` - Ensures 100% command coverage
+- `test-integration/completion/positions.test.ts` - Validates position-specific completions
+- All completions use **prefix matching** via `filterSuggestions()` function
+
+**Example (adding a new subcommand):**
+```typescript
+// In src/cli/completion.ts
+if (command === 'plugin' && currentIndex === 1) {
+  const subcommands = [
+    'import',
+    'list',
+    'remove',
+    'your-new-command', // Add here
+  ];
+  return filterSuggestions(subcommands, args[1] || '');
+}
+```
 
 **⚠️ CRITICAL: Test Database Isolation**
 

@@ -7,6 +7,7 @@
     "test": "vitest run src/",
     "test:integration": "vitest run test-integration/ --exclude '**/packaging.test.ts'",
     "test:integration-slow": "vitest run test-integration/ --testTimeout=300000",
+    "test:completion": "vitest run test-integration/completion/",
     "test:all": "vitest run",
     "test:integration:watch": "vitest watch test-integration",
     "test:integration:system": "vitest run test-integration/system",

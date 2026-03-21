@@ -25,11 +25,14 @@ export async function getCompletions(words: string[], current: number): Promise<
   if (currentIndex === 0) {
     const commands = [
       'help',
+      'package',
       'plugin',
       'service',
       'machine',
       'secret',
       'system',
+      'ipam',
+      'completion',
       'status',
       'version',
     ];
@@ -43,13 +46,16 @@ export async function getCompletions(words: string[], current: number): Promise<
     const subcommands = [
       'import',
       'list',
+      'remove',
+      'audit',
       'config',
-      'secret',
+      'show-config',
+      'show-zone',
+      'build',
       'generate',
       'deploy',
       'destroy',
-      'remove',
-      'build',
+      'secret',
       'status',
     ];
     return filterSuggestions(subcommands, args[1] || '');
@@ -83,7 +89,7 @@ export async function getCompletions(words: string[], current: number): Promise<
 
   // Machine subcommands
   if (command === 'machine' && currentIndex === 1) {
-    const subcommands = ['add', 'list', 'remove', 'detect'];
+    const subcommands = ['add', 'list', 'status', 'remove', 'detect'];
     return filterSuggestions(subcommands, args[1] || '');
   }
 

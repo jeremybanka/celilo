@@ -109,7 +109,7 @@ describe('Container Services and Machine Pool CLI Integration', () => {
       });
 
       // Remove service with --force flag to skip confirmation
-      const output = runCli(ctx.cli, 'service remove "Service To Remove" --force');
+      const output = runCli(ctx.cli, 'service remove service-to-remove --force');
 
       expect(output).toContain('removed');
 
