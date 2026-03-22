@@ -180,9 +180,7 @@ export async function getCapabilitySecret(
 
     // Get plugin secret
     const secretResult = db
-      .prepare(
-        'SELECT encrypted_value, iv, auth_tag FROM plugin_secrets WHERE plugin_id = ? AND key = ?',
-      )
+      .prepare('SELECT encrypted_value, iv, auth_tag FROM secrets WHERE plugin_id = ? AND name = ?')
       .get(pluginResult.id, pluginSecretName) as
       | { encrypted_value: string; iv: string; auth_tag: string }
       | undefined;
