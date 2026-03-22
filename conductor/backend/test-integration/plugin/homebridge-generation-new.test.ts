@@ -79,7 +79,7 @@ describe('Homebridge Plugin - Full Generation Workflow (Phase 5)', () => {
 
       // host_vars should have actual values (not $self: templates)
       expect(hostVars).toContain('vmid:');
-      expect(hostVars).toContain('2110');
+      expect(hostVars).toMatch(/vmid:\s*\d+/); // Check for any valid VMID (auto-allocated by IPAM)
       expect(hostVars).toContain('bridge_name:');
       expect(hostVars).not.toContain('$self:');
     });
@@ -92,8 +92,8 @@ describe('Homebridge Plugin - Full Generation Workflow (Phase 5)', () => {
 
       expect(groupVars).toContain('dns_primary:');
       expect(groupVars).toContain('192.168.0.1');
-      expect(groupVars).toContain('routing_internal_gateway:');
-      expect(groupVars).toContain('192.168.0.254');
+      expect(groupVars).toContain('network_app_gateway:');
+      expect(groupVars).toContain('10.0.20.1');
       expect(groupVars).not.toContain('$system:');
     });
 

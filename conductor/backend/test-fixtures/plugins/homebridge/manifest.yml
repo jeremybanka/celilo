@@ -11,60 +11,66 @@ provides:
 
 variables:
   declares:
-    # Container infrastructure
+    # Container infrastructure (auto-allocated/derived)
     - name: vmid
       type: integer
       required: true
-      minimum: 100
-      maximum: 999999999
-      description: Proxmox VM ID for the container
-      source: user
+      description: Proxmox VM ID (auto-allocated by IPAM)
+      source: infrastructure
 
     - name: target_node
       type: string
       required: true
-      description: Proxmox node for VM/LXC deployment (defaults to system-wide setting)
-      source: user
+      description: Proxmox node for VM/LXC deployment (auto-derived from selected service)
+      source: infrastructure
 
-    - name: hostname
+    - name: lxc_template
       type: string
       required: true
-      description: Container hostname
-      source: user
-      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      description: LXC template path (auto-derived from selected service)
+      source: infrastructure
 
     - name: container_ip
       type: string
       required: true
-      description: IP address for container (CIDR format, e.g. 192.168.0.50/24)
-      source: user
+      description: IP address for container in CIDR format (auto-allocated by IPAM)
+      source: infrastructure
 
     - name: gateway
       type: string
       required: true
-      description: Gateway IP address
-      source: user
+      description: Gateway IP address (auto-derived from zone configuration)
+      source: infrastructure
 
     - name: vlan
       type: integer
       required: true
-      minimum: 1
-      maximum: 4094
-      description: VLAN tag for network
+      description: VLAN tag for network (auto-derived from zone configuration)
+      source: infrastructure
+
+    # User-configurable variables
+    - name: hostname
+      type: string
+      required: false
+      description: Container hostname (used for DNS and Ansible inventory)
       source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      default: "iot"
 
     # Homebridge configuration
     - name: bridge_name
       type: string
-      required: true
+      required: false
       description: Homebridge bridge name
       source: user
+      default: "Homebridge"
 
     - name: bridge_username
       type: string
-      required: true
+      required: false
       description: Homebridge bridge MAC address (format XX:XX:XX:XX:XX:XX)
       source: user
+      default: "0E:1A:2B:3C:4D:5E"
 
     - name: bridge_port
       type: integer
@@ -77,9 +83,10 @@ variables:
 
     - name: bridge_pin
       type: string
-      required: true
+      required: false
       description: HomeKit PIN code (format XXX-XX-XXX)
       source: user
+      default: "031-45-154"
 
   uses: []  # No capability dependencies
 

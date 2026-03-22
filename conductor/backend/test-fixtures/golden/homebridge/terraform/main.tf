@@ -20,7 +20,7 @@ locals {
 
 resource "proxmox_lxc" "homebridge" {
   target_node = "pve"
-  vmid        = 2110
+  vmid        = 2100
   hostname    = "iot"
   ostemplate  = var.lxc_template_id
 
@@ -30,9 +30,9 @@ resource "proxmox_lxc" "homebridge" {
   network {
     name   = "eth0"
     bridge = "vmbr0"
-    tag    = 192
-    ip     = "192.168.0.110/24"
-    gw     = "192.168.0.254"
+    tag    = 20
+    ip     = "10.0.20.10/24"
+    gw     = "10.0.20.1"
   }
 
   rootfs {

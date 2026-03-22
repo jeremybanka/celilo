@@ -17,15 +17,10 @@ describe('Value Extraction Testing', () => {
 
   const expectedValues: ExtractedValues = {
     terraform: {
-      vmid: 2110,
       hostname: 'iot',
-      ip: '192.168.0.110/24',
-      gateway: '192.168.0.254',
-      vlan: 192,
-      cores: 1,
-      memory: 1024,
-      storage: 'datacenter',
-      rootfs_size: '20G',
+      // vmid, container_ip: auto-allocated by IPAM
+      // gateway, vlan: auto-derived from zone config
+      // cores, memory, storage, disk: from manifest resources section
     },
     ansible: {
       dns_primary: '192.168.0.1',
@@ -60,15 +55,18 @@ describe('Value Extraction Testing', () => {
 
       const extracted = await extractTerraformValues(terraformPath);
 
-      expect(extracted.vmid).toBe(expectedValues.terraform.vmid);
+      // Only check user-configurable value
       expect(extracted.hostname).toBe(expectedValues.terraform.hostname);
-      expect(extracted.ip).toBe(expectedValues.terraform.ip);
-      expect(extracted.gateway).toBe(expectedValues.terraform.gateway);
-      expect(extracted.vlan).toBe(expectedValues.terraform.vlan);
-      expect(extracted.cores).toBe(expectedValues.terraform.cores);
-      expect(extracted.memory).toBe(expectedValues.terraform.memory);
-      expect(extracted.storage).toBe(expectedValues.terraform.storage);
-      expect(extracted.rootfs_size).toBe(expectedValues.terraform.rootfs_size);
+
+      // Verify auto-allocated/derived values exist (but don't check specific values)
+      expect(extracted.vmid).toBeDefined();
+      expect(extracted.ip).toBeDefined();
+      expect(extracted.gateway).toBeDefined();
+      expect(extracted.vlan).toBeDefined();
+      expect(extracted.cores).toBeDefined();
+      expect(extracted.memory).toBeDefined();
+      expect(extracted.storage).toBeDefined();
+      expect(extracted.rootfs_size).toBeDefined();
     });
   });
 

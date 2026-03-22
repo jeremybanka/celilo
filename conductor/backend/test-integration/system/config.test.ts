@@ -58,12 +58,13 @@ describe('System Configuration', () => {
     });
 
     test('sets and retrieves system secrets', () => {
-      runCli(ctx.cli, 'system secret set test.password test-password');
-      runCli(ctx.cli, 'system secret set test.api_key test-api-key');
+      // Use valid system secret keys
+      runCli(ctx.cli, 'system secret set proxmox.root_password test-password');
+      runCli(ctx.cli, 'system secret set proxmox.api_token_secret test-api-secret');
 
       // Secrets should be encrypted - we can't directly verify the value
       // but we can verify the command succeeds
-      const result = runCli(ctx.cli, 'system secret set test.password test-password');
+      const result = runCli(ctx.cli, 'system secret set proxmox.root_password test-password');
       expect(result).toBeDefined();
     });
   });
@@ -111,16 +112,10 @@ describe('System Configuration', () => {
       }).toThrow();
     });
 
-    test('rejects malformed URL', () => {
+    test('rejects invalid config key (proxmox settings moved to services)', () => {
       expect(() => {
-        runCli(ctx.cli, 'system config set proxmox.api_url "not-a-url"');
-      }).toThrow();
-    });
-
-    test('rejects URL without protocol', () => {
-      expect(() => {
-        runCli(ctx.cli, 'system config set proxmox.api_url "proxmox.example.com:8006"');
-      }).toThrow();
+        runCli(ctx.cli, 'system config set proxmox.api_url "https://example.com"');
+      }).toThrow(/Invalid system config key/);
     });
   });
 });

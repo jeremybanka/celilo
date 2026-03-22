@@ -7,4 +7,4 @@
 
 proxmox_api_url  = "https://proxmox.example.com:8006/api2/json"
 lxc_template_id  = "local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst"
-ssh_public_key   = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@conductor"
+ssh_public_key   = "ssh-rsa"

@@ -35,6 +35,8 @@ import { handleSecretList } from './commands/secret-list';
 import { handleSecretSet } from './commands/secret-set';
 import { handleServiceAddDigitalOcean } from './commands/service-add-digitalocean';
 import { handleServiceAddProxmox } from './commands/service-add-proxmox';
+import { handleServiceConfigGet } from './commands/service-config-get';
+import { handleServiceConfigSet } from './commands/service-config-set';
 import { handleServiceList } from './commands/service-list';
 import { handleServiceRemove } from './commands/service-remove';
 import { handleServiceVerify } from './commands/service-verify';
@@ -259,6 +261,8 @@ Subcommands:
   remove <id>           Remove a container service
     Options:
       --force           Skip confirmation prompts
+  config get <service-id> [key]       Get service configuration
+  config set <service-id> <key> <value>  Set service configuration
 
 Description:
   Container services are API-driven infrastructure providers that can automatically
@@ -282,6 +286,16 @@ Examples:
 
   # Verify a service connection
   conductor service verify proxmox-home-lab
+
+  # Get service configuration
+  conductor service config get proxmox-home-lab
+  conductor service config get proxmox-home-lab name
+  conductor service config get proxmox-home-lab zones
+
+  # Set service configuration
+  conductor service config set proxmox-home-lab name "New Service Name"
+  conductor service config set proxmox-home-lab zones '["dmz", "app"]'
+  conductor service config set proxmox-home-lab providerConfig '{"storage": "local-lvm"}'
 
   # Remove service
   conductor service remove <service-id>
@@ -705,6 +719,27 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     if (parsed.subcommand === 'verify') {
       return handleServiceVerify(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'config') {
+      const configSubcommand = parsed.args[0];
+      if (!configSubcommand) {
+        return {
+          success: false,
+          error: 'Config action required (set or get)\n\nRun "conductor help" for usage',
+        };
+      }
+      const configArgs = parsed.args.slice(1);
+      if (configSubcommand === 'set') {
+        return handleServiceConfigSet(configArgs);
+      }
+      if (configSubcommand === 'get') {
+        return handleServiceConfigGet(configArgs);
+      }
+      return {
+        success: false,
+        error: `Unknown config action: ${configSubcommand}`,
+      };
     }
 
     return {

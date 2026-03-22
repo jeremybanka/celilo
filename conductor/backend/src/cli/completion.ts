@@ -85,7 +85,7 @@ export async function getCompletions(words: string[], current: number): Promise<
 
   // Service subcommands
   if (command === 'service' && currentIndex === 1) {
-    const subcommands = ['add', 'list', 'verify', 'remove'];
+    const subcommands = ['add', 'list', 'verify', 'remove', 'config'];
     return filterSuggestions(subcommands, args[1] || '');
   }
 
@@ -107,6 +107,38 @@ export async function getCompletions(words: string[], current: number): Promise<
     const services = await listContainerServices();
     const serviceIds = services.map((s) => s.serviceId);
     return filterSuggestions(serviceIds, args[2] || '');
+  }
+
+  // Service config operations
+  if (command === 'service' && args[1] === 'config' && currentIndex === 2) {
+    const operations = ['get', 'set'];
+    return filterSuggestions(operations, args[2] || '');
+  }
+
+  // Service config get - complete with service IDs
+  if (command === 'service' && args[1] === 'config' && args[2] === 'get' && currentIndex === 3) {
+    const services = await listContainerServices();
+    const serviceIds = services.map((s) => s.serviceId);
+    return filterSuggestions(serviceIds, args[3] || '');
+  }
+
+  // Service config get - complete with config keys
+  if (command === 'service' && args[1] === 'config' && args[2] === 'get' && currentIndex === 4) {
+    const configKeys = ['name', 'zones', 'providerConfig'];
+    return filterSuggestions(configKeys, args[4] || '');
+  }
+
+  // Service config set - complete with service IDs
+  if (command === 'service' && args[1] === 'config' && args[2] === 'set' && currentIndex === 3) {
+    const services = await listContainerServices();
+    const serviceIds = services.map((s) => s.serviceId);
+    return filterSuggestions(serviceIds, args[3] || '');
+  }
+
+  // Service config set - complete with config keys
+  if (command === 'service' && args[1] === 'config' && args[2] === 'set' && currentIndex === 4) {
+    const configKeys = ['name', 'zones', 'providerConfig'];
+    return filterSuggestions(configKeys, args[4] || '');
   }
 
   // Machine subcommands

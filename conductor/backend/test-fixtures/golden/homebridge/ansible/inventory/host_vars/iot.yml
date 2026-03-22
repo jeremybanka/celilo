@@ -1,18 +1,20 @@
 ---
 # Host-specific variables for iot
+__infra_lxc_template: local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst
+__infra_storage: local-lvm
+__infra_target_node: pve
 bridge_name: Home Bridge
 bridge_pin: 031-45-154
 bridge_port: 51826
 bridge_username: 0E:21:4A:BC:DE:F0
-container_ip: 192.168.0.110/24
+container_ip: 10.0.20.10/24
 cores: 1
 disk: 20
-gateway: 192.168.0.254
+gateway: 10.0.20.1
 hostname: iot
 memory: 1024
-rootfs_size: 20G
 storage: datacenter
-target_node: pve
-vlan: 192
-vmid: 2110
+subnet: 10.0.20.0/24
+vlan: 20
+vmid: 2100
 zone: app

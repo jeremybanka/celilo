@@ -564,7 +564,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
           })
           .onConflictDoUpdate({
             target: [pluginConfigs.pluginId, pluginConfigs.key],
-            set: { value: prop.value },
+            set: { value: prop.value, updatedAt: new Date() },
           })
           .run();
       }

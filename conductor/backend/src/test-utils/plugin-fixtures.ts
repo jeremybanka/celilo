@@ -22,38 +22,20 @@ interface BaseFixtureOptions {
  * Homebridge plugin fixture options
  */
 interface HomebridgePluginOptions extends BaseFixtureOptions {
-  /** Hostname (default: 'homebridge-test') */
+  /** Hostname (default: 'iot') */
   hostname?: string;
-  /** Bridge port (default: 51826) */
-  bridgePort?: number;
+  /** Bridge name (default: 'Home Bridge') */
+  bridgeName?: string;
   /** Bridge username MAC address (default: generated) */
   bridgeUsername?: string;
+  /** Bridge port (default: 51826) */
+  bridgePort?: number;
   /** Bridge PIN (default: '031-45-154') */
   bridgePin?: string;
-  /** CPU cores (default: 1) */
-  cores?: number;
-  /** Memory in MB (default: 1024) */
-  memory?: number;
-  /** Storage location (default: 'datacenter') */
-  storage?: string;
-  /** Root filesystem size (default: '20G') */
-  rootfsSize?: string;
   /** Setup full system config for generation (default: false) */
   withSystemConfig?: boolean;
   /** Setup mock infrastructure for generation (default: false) */
   withMockInfrastructure?: boolean;
-  /** VMID for the container (default: 2110) */
-  vmid?: number;
-  /** Target node (default: 'pve') */
-  targetNode?: string;
-  /** Container IP (default: '192.168.0.110/24') */
-  containerIp?: string;
-  /** Gateway (default: '192.168.0.254') */
-  gateway?: string;
-  /** VLAN (default: 192) */
-  vlan?: number;
-  /** Bridge name (default: 'Home Bridge') */
-  bridgeName?: string;
 }
 
 /**
@@ -157,6 +139,9 @@ export async function homebridgePlugin(
     (await cli.run('system config set network.dmz.vlan 10')).expectSuccess();
     (await cli.run('system config set network.dmz.gateway 10.0.10.1')).expectSuccess();
     (await cli.run('system config set network.dmz.subnet 10.0.10.0/24')).expectSuccess();
+    (await cli.run('system config set network.app.vlan 20')).expectSuccess();
+    (await cli.run('system config set network.app.gateway 10.0.20.1')).expectSuccess();
+    (await cli.run('system config set network.app.subnet 10.0.20.0/24')).expectSuccess();
 
     // SSH configuration
     (
@@ -170,21 +155,12 @@ export async function homebridgePlugin(
     (await cli.run('system config set admin.email admin@example.com')).expectSuccess();
   }
 
-  // Default configuration
+  // User-configurable fields only (match manifest.yml)
   const config = {
-    vmid: options.vmid ?? 2110,
-    target_node: options.targetNode ?? 'pve',
     hostname: options.hostname ?? 'iot',
-    container_ip: options.containerIp ?? '192.168.0.110/24',
-    gateway: options.gateway ?? '192.168.0.254',
-    vlan: options.vlan ?? 192,
     bridge_name: options.bridgeName ?? 'Home Bridge',
     bridge_username: options.bridgeUsername ?? '0E:21:4A:BC:DE:F0',
     bridge_pin: options.bridgePin ?? '031-45-154',
-    cores: options.cores ?? 1,
-    memory: options.memory ?? 1024,
-    storage: options.storage ?? 'datacenter',
-    rootfs_size: options.rootfsSize ?? '20G',
     bridge_port: options.bridgePort ?? 51826,
   };
 
@@ -192,7 +168,7 @@ export async function homebridgePlugin(
   const pluginPath = './test-fixtures/plugins/homebridge';
   (await cli.run(`plugin import ${pluginPath}`)).expectSuccess();
 
-  // Configure plugin
+  // Configure plugin (only user-configurable fields)
   for (const [key, value] of Object.entries(config)) {
     // Don't quote numbers, they need to be parsed as integers
     const valueStr = typeof value === 'number' ? String(value) : `"${value}"`;
