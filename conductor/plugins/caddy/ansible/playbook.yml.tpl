@@ -1,6 +1,6 @@
 ---
 - name: Deploy Caddy reverse proxy
-  hosts: $self:inventory.groups
+  hosts: caddy
   become: true
   gather_facts: true
 

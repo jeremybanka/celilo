@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { type DbClient, createDbClient } from '@/db/client';
-import { machines, pluginConfigs, pluginInfrastructure, plugins } from '@/db/schema';
+import {
+  containerServices,
+  machines,
+  pluginConfigs,
+  pluginInfrastructure,
+  plugins,
+} from '@/db/schema';
 import type { PluginManifest } from '@/manifest/schema';
 import { and, eq } from 'drizzle-orm';
 import { resolveInfrastructureVariables } from './infrastructure-variable-resolver';
@@ -217,13 +223,34 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
 
     await createTestPlugin(pluginId, manifest, db);
 
+    // Create a valid container service first
+    const serviceId = 'test-service-123';
+    await db.insert(containerServices).values({
+      id: serviceId,
+      serviceId: 'test-service',
+      name: 'Test Service',
+      providerName: 'proxmox',
+      zones: ['app'],
+      apiCredentialsEncrypted: JSON.stringify({ encryptedValue: '', iv: '', authTag: '' }),
+      providerConfig: {
+        default_target_node: 'pve',
+        lxc_template: 'local:vztmpl/ubuntu-22.04.tar.zst',
+        storage: 'local-lvm',
+      },
+      verified: true,
+      verifiedAt: new Date(),
+      verificationError: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
     // Create plugin infrastructure selection (container service, no Terraform outputs)
     await db.insert(pluginInfrastructure).values({
       id: 'infra-123',
       pluginId,
       infrastructureType: 'container_service',
       machineId: null,
-      serviceId: null,
+      serviceId, // Must have valid serviceId for container_service type
       containerMetadata: null,
     });
 
@@ -284,15 +311,37 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
 
     await createTestPlugin(pluginId, manifest, db);
 
+    // Create a valid container service first
+    const serviceId = 'test-service-123';
+    await db.insert(containerServices).values({
+      id: serviceId,
+      serviceId: 'test-service',
+      name: 'Test Service',
+      providerName: 'proxmox',
+      zones: ['app'],
+      apiCredentialsEncrypted: JSON.stringify({ encryptedValue: '', iv: '', authTag: '' }),
+      providerConfig: {
+        default_target_node: 'pve',
+        lxc_template: 'local:vztmpl/ubuntu-22.04.tar.zst',
+        storage: 'local-lvm',
+      },
+      verified: true,
+      verifiedAt: new Date(),
+      verificationError: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
     await db.insert(pluginInfrastructure).values({
       id: 'infra-123',
       pluginId,
       infrastructureType: 'container_service',
       machineId: null,
-      serviceId: null,
+      serviceId, // Must have valid serviceId for container_service type
       containerMetadata: null,
     });
 
+    // No IPAM allocation created - this should throw
     await expect(resolveInfrastructureVariables(pluginId, manifest, null, db)).rejects.toThrow(
       'IPAM allocation not found',
     );
@@ -330,13 +379,30 @@ describe('resolveInfrastructureVariables - Digital Ocean Container Service', () 
 
     await createTestPlugin(pluginId, manifest, db);
 
+    // Create a valid container service first (Digital Ocean)
+    const serviceId = 'test-do-service-123';
+    await db.insert(containerServices).values({
+      id: serviceId,
+      serviceId: 'test-do-service',
+      name: 'Test Digital Ocean',
+      providerName: 'digitalocean',
+      zones: ['external'],
+      apiCredentialsEncrypted: JSON.stringify({ encryptedValue: '', iv: '', authTag: '' }),
+      providerConfig: {},
+      verified: true,
+      verifiedAt: new Date(),
+      verificationError: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
     // Create plugin infrastructure selection (container service)
     await db.insert(pluginInfrastructure).values({
       id: 'infra-123',
       pluginId,
       infrastructureType: 'container_service',
       machineId: null,
-      serviceId: null,
+      serviceId, // Must have valid serviceId for container_service type
       containerMetadata: null,
     });
 

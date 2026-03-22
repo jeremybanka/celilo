@@ -48,10 +48,15 @@ variables:
   declares:
     - name: target_node
       type: string
-      required: false
-      description: Proxmox node for VM/LXC deployment (defaults to system-wide setting)
-      source: system
-      derive_from: "$system:proxmox.default_target_node"
+      required: true
+      description: Proxmox node for VM/LXC deployment (auto-derived from selected service)
+      source: infrastructure
+
+    - name: lxc_template
+      type: string
+      required: true
+      description: LXC template path (auto-derived from selected service)
+      source: infrastructure
 
     - name: hostname
       type: string

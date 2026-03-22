@@ -1,10 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 import type { Machine } from '@/types/infrastructure';
 import {
+  type ProxmoxProviderConfig,
   extractMachineProperties,
   extractProxmoxProperties,
   extractTerraformProperties,
 } from './property-extractor';
+
+// Test fixture for Proxmox provider config
+const mockProxmoxConfig: ProxmoxProviderConfig = {
+  default_target_node: 'node2',
+  lxc_template: 'local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst',
+  storage: 'local-lvm',
+};
 
 describe('extractMachineProperties', () => {
   test('extracts properties from machine record', () => {
@@ -54,27 +62,40 @@ describe('extractMachineProperties', () => {
 
 describe('extractProxmoxProperties', () => {
   test('extracts properties from IPAM allocation', () => {
-    const properties = extractProxmoxProperties(100, '10.0.10.5', 'homebridge');
+    const properties = extractProxmoxProperties(100, '10.0.10.5', 'homebridge', mockProxmoxConfig);
 
     expect(properties).toEqual({
       'ip.primary': '10.0.10.5',
       hostname: 'homebridge',
       id: '100',
+      target_node: 'node2',
+      lxc_template: 'local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst',
+      storage: 'local-lvm',
     });
   });
 
   test('converts vmid number to string', () => {
-    const properties = extractProxmoxProperties(12345, '10.0.20.15', 'caddy');
+    const properties = extractProxmoxProperties(12345, '10.0.20.15', 'caddy', mockProxmoxConfig);
 
     expect(properties.id).toBe('12345');
     expect(typeof properties.id).toBe('string');
   });
 
   test('uses container IP as primary IP', () => {
-    const properties = extractProxmoxProperties(100, '10.0.10.5', 'test');
+    const properties = extractProxmoxProperties(100, '10.0.10.5', 'test', mockProxmoxConfig);
 
     // Container IP (from IPAM) becomes the primary IP
     expect(properties['ip.primary']).toBe('10.0.10.5');
+  });
+
+  test('includes provider config properties', () => {
+    const properties = extractProxmoxProperties(100, '10.0.10.5', 'test', mockProxmoxConfig);
+
+    expect(properties.target_node).toBe('node2');
+    expect(properties.lxc_template).toBe(
+      'local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst',
+    );
+    expect(properties.storage).toBe('local-lvm');
   });
 });
 

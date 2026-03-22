@@ -136,6 +136,53 @@ async function checkNodeStatus(
 }
 
 /**
+ * List all nodes in the Proxmox cluster/standalone
+ */
+async function listNodes(
+  credentials: ProxmoxCredentials,
+): Promise<ProxmoxResult<Array<{ node: string; status: string; level?: string }>>> {
+  return makeProxmoxRequest(credentials, '/nodes');
+}
+
+/**
+ * Verify node name matches actual Proxmox configuration
+ * Returns actual node name and warns if mismatch
+ */
+async function verifyNodeName(
+  credentials: ProxmoxCredentials,
+  expectedNodeName: string,
+): Promise<ProxmoxResult<{ actual_node: string; matches: boolean }>> {
+  const nodesResult = await listNodes(credentials);
+
+  if (!nodesResult.success) {
+    return nodesResult;
+  }
+
+  const nodes = nodesResult.data;
+  const nodeNames = nodes.map((n) => n.node);
+
+  // Check if expected node exists
+  if (!nodeNames.includes(expectedNodeName)) {
+    return {
+      success: false,
+      message: `Node '${expectedNodeName}' not found in Proxmox. Available nodes: ${nodeNames.join(', ')}.\n\nPossible causes:\n  1. Wrong node name configured in Conductor\n  2. Node hostname doesn't match Proxmox registration\n  3. Node not part of this cluster\n\nTo fix:\n  1. Check actual node name: ssh root@<node-ip> 'hostname'\n  2. Update Conductor service to use correct node name\n  3. Or update Proxmox node hostname:\n     - hostnamectl set-hostname ${expectedNodeName}\n     - Update /etc/hosts: echo '<node-ip> ${expectedNodeName}' >> /etc/hosts\n     - Restart: systemctl restart pvedaemon pveproxy`,
+      details: {
+        expected: expectedNodeName,
+        available: nodeNames,
+      },
+    };
+  }
+
+  return {
+    success: true,
+    data: {
+      actual_node: expectedNodeName,
+      matches: true,
+    },
+  };
+}
+
+/**
  * Check if storage exists on a node
  */
 async function checkStorageStatus(
@@ -173,17 +220,19 @@ async function checkTemplateExists(
 /**
  * Required permissions for Conductor to deploy containers
  * These are the minimum permissions needed for Terraform/Ansible deployment
+ *
+ * Note: VM.Monitor was removed in Proxmox 9.0+
+ * VM.Audit now covers monitoring functionality
  */
 const REQUIRED_PERMISSIONS = [
   'VM.Allocate', // Create VMs/containers
-  'VM.Audit', // View VM status
+  'VM.Audit', // View VM status (includes monitoring in Proxmox 9+)
   'VM.Config.CDROM',
   'VM.Config.CPU',
   'VM.Config.Disk',
   'VM.Config.Memory',
   'VM.Config.Network',
   'VM.Config.Options',
-  'VM.Monitor', // Monitor VMs (required by Terraform provider)
   'VM.PowerMgmt', // Start/stop VMs
   'Datastore.AllocateSpace', // Allocate disk space
   'SDN.Use', // Use software-defined networking
@@ -232,8 +281,9 @@ async function checkTokenPermissions(
   const granted = REQUIRED_PERMISSIONS.filter((perm) => grantedPermissions.has(perm));
 
   // Detect if token likely has privilege separation (if it has very few permissions)
-  // Tokens without privilege separation should have 100+ permissions
-  const privilegeSeparation = grantedPermissions.size < 50;
+  // Tokens without privilege separation typically have 40-50+ permissions
+  // Tokens WITH separation typically have < 20 permissions (only what's explicitly granted)
+  const privilegeSeparation = grantedPermissions.size < 20;
 
   return {
     success: true,
@@ -324,7 +374,20 @@ export async function testProxmoxConnection(
     };
   }
 
-  // Step 3: Check node exists and is online
+  // Step 3: Verify node name matches Proxmox configuration
+  const nodeNameResult = await verifyNodeName(credentials, providerConfig.default_target_node);
+
+  if (!nodeNameResult.success) {
+    return {
+      success: false,
+      message: nodeNameResult.message,
+      details: nodeNameResult.details,
+    };
+  }
+
+  checks.push(`Node '${providerConfig.default_target_node}' found in cluster`);
+
+  // Step 4: Check node is online
   const nodeResult = await checkNodeStatus(credentials, providerConfig.default_target_node);
 
   if (!nodeResult.success) {
@@ -337,7 +400,7 @@ export async function testProxmoxConnection(
 
   checks.push(`Node '${providerConfig.default_target_node}' is online`);
 
-  // Step 4: Check storage is available
+  // Step 5: Check storage is available
   const storageResult = await checkStorageStatus(
     credentials,
     providerConfig.default_target_node,
@@ -362,7 +425,7 @@ export async function testProxmoxConnection(
 
   checks.push(`Storage '${providerConfig.storage}' is available`);
 
-  // Step 5: Check template exists
+  // Step 6: Check template exists
   // Extract storage name and template filename from the full template path
   // Format: "local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst"
   const templateParts = providerConfig.lxc_template.split(':');

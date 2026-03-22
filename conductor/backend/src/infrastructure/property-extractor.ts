@@ -41,23 +41,37 @@ export function extractMachineProperties(machine: Machine): Record<string, strin
 }
 
 /**
+ * Proxmox provider configuration shape
+ */
+export interface ProxmoxProviderConfig {
+  default_target_node: string;
+  lxc_template: string;
+  storage: string;
+}
+
+/**
  * Extract infrastructure properties from IPAM allocation (Proxmox).
  * Used when container service allocates IP via IPAM before Terraform runs.
  *
  * @param vmid - Proxmox VMID allocated by IPAM
  * @param containerIp - Container IP allocated by IPAM
  * @param hostname - Container hostname
+ * @param providerConfig - Proxmox provider configuration from container service
  * @returns Infrastructure properties with dot notation keys
  */
 export function extractProxmoxProperties(
   vmid: number,
   containerIp: string,
   hostname: string,
+  providerConfig: ProxmoxProviderConfig,
 ): Record<string, string> {
   return {
     'ip.primary': containerIp,
     hostname: hostname,
     id: vmid.toString(),
+    target_node: providerConfig.default_target_node,
+    lxc_template: providerConfig.lxc_template,
+    storage: providerConfig.storage,
   };
 }
 

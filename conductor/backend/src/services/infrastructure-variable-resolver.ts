@@ -1,6 +1,7 @@
 import type { DbClient } from '@/db/client';
-import { machines, pluginConfigs, pluginInfrastructure } from '@/db/schema';
+import { containerServices, machines, pluginConfigs, pluginInfrastructure } from '@/db/schema';
 import {
+  type ProxmoxProviderConfig,
   extractMachineProperties,
   extractProxmoxProperties,
   extractTerraformProperties,
@@ -83,13 +84,28 @@ export async function resolveInfrastructureVariables(
 
     properties = extractMachineProperties(machine);
   } else if (infraSelection.infrastructureType === 'container_service') {
+    if (!infraSelection.serviceId) {
+      throw new Error('Container service infrastructure selected but serviceId is null');
+    }
+
+    // Load container service to get provider config
+    const service = await db
+      .select()
+      .from(containerServices)
+      .where(eq(containerServices.id, infraSelection.serviceId))
+      .get();
+
+    if (!service) {
+      throw new Error(`Container service not found: ${infraSelection.serviceId}`);
+    }
+
     // Container service - check if we have Terraform outputs
     if (terraformOutputs) {
       // Digital Ocean - use Terraform outputs
       const hostname = (await getPluginConfig(pluginId, 'hostname', db)) || pluginId;
       properties = extractTerraformProperties(terraformOutputs, hostname);
     } else {
-      // Proxmox - use IPAM allocation
+      // Proxmox - use IPAM allocation + service provider config
       const vmid = await getPluginConfig(pluginId, 'vmid', db);
       const containerIp = await getPluginConfig(pluginId, 'container_ip', db);
       const hostname = (await getPluginConfig(pluginId, 'hostname', db)) || pluginId;
@@ -101,7 +117,15 @@ export async function resolveInfrastructureVariables(
         );
       }
 
-      properties = extractProxmoxProperties(Number.parseInt(vmid, 10), containerIp, hostname);
+      // Extract Proxmox provider config from service
+      const providerConfig = service.providerConfig as unknown as ProxmoxProviderConfig;
+
+      properties = extractProxmoxProperties(
+        Number.parseInt(vmid, 10),
+        containerIp,
+        hostname,
+        providerConfig,
+      );
     }
   } else {
     throw new Error(`Unknown infrastructure type: ${infraSelection.infrastructureType}`);

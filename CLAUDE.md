@@ -19,6 +19,58 @@ pass review without change requests.
 
 > **[Rule N.M]**: [description]. Fix: [concrete suggestion].
 
+## Testing Methodology - Isolated Test Instances
+
+**CRITICAL: Never test on the user's live Conductor instance.**
+
+The user's Conductor CLI (`conductor/conductor`) is configured for their personal use and contains live data. **Always use an isolated test instance** with known state.
+
+### Setting Up Test Environment
+
+**Use test database environment variable:**
+```bash
+# Set test database path BEFORE running any conductor commands
+export CONDUCTOR_DB_PATH="/tmp/test-conductor.db"
+
+# OR wrap in a script:
+CONDUCTOR_DB_PATH="/tmp/test-conductor.db" bun run src/cli/index.ts ...
+```
+
+**Initialize test database with known state:**
+
+Note: Interactive commands (`service add`, `plugin config`) cannot read from stdin/heredoc. For those commands, use integration tests or document the manual steps for the user.
+
+```bash
+# From conductor/backend directory
+export CONDUCTOR_DB_PATH="/tmp/test-conductor-$(date +%s).db"
+
+# Initialize with defaults
+bun run src/cli/index.ts system init --accept-defaults
+
+# Non-interactive commands work fine:
+bun run src/cli/index.ts plugin import conductor/plugins/caddy
+bun run src/cli/index.ts plugin list
+
+# For validation without deployment:
+# - Run unit tests: bun test
+# - Run integration tests: bun run test:integration
+# - Check template syntax: plugin import should succeed
+# - Inspect generated templates (after plugin generate)
+```
+
+**Why this matters:**
+- User's CLI has unknown state (existing plugins, configs, allocations)
+- Tests should be repeatable with predictable outcomes
+- Changes you make during testing shouldn't affect user's data
+- You can't verify success without knowing the starting state
+
+**Integration tests already follow this pattern:**
+- `setupIntegrationTest()` creates isolated database
+- Each test runs in clean environment
+- Tests clean up after themselves
+
+**Apply the same principle to manual testing.**
+
 ## Validation Infrastructure - Zero Tolerance Policy
 
 **CRITICAL: All validation must pass. No exceptions. No "existing errors" excuses.**

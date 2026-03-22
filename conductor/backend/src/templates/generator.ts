@@ -372,7 +372,10 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     const configMap = new Map(configs.map((c) => [c.key, c.value || c.valueJson]));
 
     // Check for missing required variables
-    const missingVars = requiredVars.filter((v) => !configMap.has(v.name));
+    // Skip infrastructure and terraform variables - they're auto-populated during/after generation
+    const missingVars = requiredVars.filter(
+      (v) => v.source !== 'infrastructure' && v.source !== 'terraform' && !configMap.has(v.name),
+    );
 
     if (missingVars.length > 0) {
       const varList = missingVars.map((v) => `  • ${v.name}: ${v.description}`).join('\n');
@@ -527,6 +530,51 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     }
   }
 
+  // Infrastructure Properties Resolution (Proxmox provider config)
+  // For Proxmox services, extract provider config and store as temporary values
+  // This happens during generation so templates can access target_node, lxc_template, etc.
+  if (isContainerService && isProxmoxService && infrastructureSelection?.serviceId) {
+    const service = await db
+      .select()
+      .from(containerServices)
+      .where(eq(containerServices.id, infrastructureSelection.serviceId))
+      .get();
+
+    if (service) {
+      const providerConfig = service.providerConfig as {
+        default_target_node: string;
+        lxc_template: string;
+        storage: string;
+      };
+
+      // Store provider config values as temporary config (similar to IPAM allocation)
+      const infraProperties = [
+        { key: 'target_node', value: providerConfig.default_target_node },
+        { key: 'lxc_template', value: providerConfig.lxc_template },
+        { key: 'storage', value: providerConfig.storage },
+      ];
+
+      for (const prop of infraProperties) {
+        db.insert(pluginConfigs)
+          .values({
+            pluginId,
+            key: `__infra_${prop.key}`,
+            value: prop.value,
+            valueJson: null,
+          })
+          .onConflictDoUpdate({
+            target: [pluginConfigs.pluginId, pluginConfigs.key],
+            set: { value: prop.value },
+          })
+          .run();
+      }
+
+      log.info(
+        `Infrastructure properties resolved from service: target_node=${providerConfig.default_target_node}`,
+      );
+    }
+  }
+
   // Policy: Build resolution context
   let context: Awaited<ReturnType<typeof buildResolutionContext>>;
   try {
@@ -554,10 +602,25 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       // biome-ignore lint/style/noNonNullAssertion: value is NOT NULL in schema, guaranteed to exist
       context.selfConfig.container_ip = ipConfig.value!;
     }
+
+    // Add infrastructure properties to context (target_node, lxc_template, storage)
+    const infraKeys = ['target_node', 'lxc_template', 'storage'];
+    for (const key of infraKeys) {
+      const infraConfig = db
+        .select()
+        .from(pluginConfigs)
+        .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, `__infra_${key}`)))
+        .get();
+
+      if (infraConfig?.value) {
+        context.selfConfig[key] = infraConfig.value;
+      }
+    }
   } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
     return {
       success: false,
-      error: 'Failed to build resolution context',
+      error: `Failed to build resolution context: ${errorMessage}`,
       details: error,
     };
   }

@@ -2,7 +2,7 @@ terraform {
   required_providers {
     proxmox = {
       source  = "telmate/proxmox"
-      version = "~> 2.9"
+      version = "3.0.2-rc07"
     }
   }
 }
@@ -17,7 +17,7 @@ provider "proxmox" {
 resource "proxmox_lxc" "caddy" {
   target_node  = "$self:target_node"
   hostname     = "$self:hostname"
-  ostemplate   = "$system:proxmox.lxc_template"
+  ostemplate   = "$self:lxc_template"
   unprivileged = true
   onboot       = true
   start        = true
