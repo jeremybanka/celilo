@@ -88,6 +88,7 @@ export const CapabilitySecretSchema = z.object({
   type: z.enum(['string', 'number', 'boolean']).default('string'),
   description: z.string().optional(),
   readable_by: z.array(z.string()).optional(), // Array of capability names that can access this secret
+  secret_ref: z.string().optional(), // Reference to provider plugin's own secret (e.g., $secret:tsig_key)
 });
 
 /**

@@ -130,7 +130,82 @@ export async function getCapabilitySecret(
   secretName: string,
   db: Database,
 ): Promise<string> {
-  // Get capability ID
+  // Get provider manifest to check for secret_ref
+  const providerManifest = getProviderManifest(capabilityName, db);
+
+  if (!providerManifest) {
+    throw new Error(`Provider manifest not found for capability '${capabilityName}'`);
+  }
+
+  // Find capability and secret definition
+  const capabilityDef = providerManifest.provides?.capabilities?.find(
+    (cap) => cap.name === capabilityName,
+  );
+
+  if (!capabilityDef?.secrets) {
+    throw new Error(`No secrets defined in capability '${capabilityName}'`);
+  }
+
+  const secretDef = capabilityDef.secrets.find((s) => s.name === secretName);
+
+  if (!secretDef) {
+    throw new Error(`Secret '${secretName}' not defined in capability '${capabilityName}'`);
+  }
+
+  // Check if secret uses secret_ref (reference to provider plugin's own secret)
+  if (secretDef.secret_ref) {
+    // Parse secret_ref (format: $secret:secret_name)
+    const match = secretDef.secret_ref.match(/^\$secret:(.+)$/);
+    if (!match) {
+      throw new Error(
+        `Invalid secret_ref format in capability '${capabilityName}': ${secretDef.secret_ref}`,
+      );
+    }
+
+    const pluginSecretName = match[1];
+
+    // Get provider plugin ID
+    const pluginResult = db
+      .prepare(
+        `SELECT p.id FROM plugins p
+         JOIN capabilities c ON p.id = c.plugin_id
+         WHERE c.capability_name = ?
+         LIMIT 1`,
+      )
+      .get(capabilityName) as { id: string } | undefined;
+
+    if (!pluginResult) {
+      throw new Error(`Provider plugin not found for capability '${capabilityName}'`);
+    }
+
+    // Get plugin secret
+    const secretResult = db
+      .prepare(
+        'SELECT encrypted_value, iv, auth_tag FROM plugin_secrets WHERE plugin_id = ? AND key = ?',
+      )
+      .get(pluginResult.id, pluginSecretName) as
+      | { encrypted_value: string; iv: string; auth_tag: string }
+      | undefined;
+
+    if (!secretResult) {
+      throw new Error(
+        `Plugin secret '${pluginSecretName}' not found for capability '${capabilityName}' (referenced by secret_ref)`,
+      );
+    }
+
+    // Decrypt and return plugin secret
+    const masterKey = await getOrCreateMasterKey();
+    return decryptSecret(
+      {
+        encryptedValue: secretResult.encrypted_value,
+        iv: secretResult.iv,
+        authTag: secretResult.auth_tag,
+      },
+      masterKey,
+    );
+  }
+
+  // No secret_ref - read directly from capability_secrets table
   const capabilityResult = db
     .prepare('SELECT id FROM capabilities WHERE capability_name = ? LIMIT 1')
     .get(capabilityName) as { id: number } | undefined;
@@ -139,7 +214,6 @@ export async function getCapabilitySecret(
     throw new Error(`Capability '${capabilityName}' not found`);
   }
 
-  // Get encrypted secret
   const secretResult = db
     .prepare(
       'SELECT encrypted_value, iv, auth_tag FROM capability_secrets WHERE capability_id = ? AND name = ?',
@@ -150,6 +224,12 @@ export async function getCapabilitySecret(
 
   if (!secretResult) {
     throw new Error(`Secret '${secretName}' not found in capability '${capabilityName}'`);
+  }
+
+  if (!secretResult.encrypted_value || !secretResult.iv || !secretResult.auth_tag) {
+    throw new Error(
+      `Secret '${secretName}' in capability '${capabilityName}' has not been set. Run plugin configuration to set this secret.`,
+    );
   }
 
   // Decrypt secret
