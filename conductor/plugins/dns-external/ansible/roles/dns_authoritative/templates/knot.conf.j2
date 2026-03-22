@@ -16,14 +16,14 @@ template:
     journal-content: changes
 
 key:
-  - id: ddns_{{ primary_domain }}
+  - id: {{ tsig_key_name }}
     algorithm: hmac-sha256
     secret: "{{ knot_ddns_tsig_secret }}"
 
 acl:
   - id: acme_updates
     address: [ "0.0.0.0/0" ]  # Allow ACME challenges from any IP with valid TSIG
-    key: ddns_{{ primary_domain }}
+    key: {{ tsig_key_name }}
     action: update
     update-type: [ TXT ]
     update-owner: name
@@ -32,7 +32,7 @@ acl:
 
   - id: ddns_updates
     address: [ "0.0.0.0/0" ]  # Allow DDNS updates from any IP with valid TSIG
-    key: ddns_{{ primary_domain }}
+    key: {{ tsig_key_name }}
     action: update
     update-type: [ A, AAAA ]
     update-owner: name
