@@ -6,7 +6,7 @@
 	acme_dns rfc2136 {
 		server {{ dns_server_ip }}:53
 		key_name {{ tsig_key_name }}
-		key_algorithm {{ tsig_algorithm }}
+		key_algo {{ tsig_algorithm }}
 		key_secret {{ tsig_secret }}
 	}
 }

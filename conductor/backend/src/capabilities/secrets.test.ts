@@ -668,26 +668,38 @@ describe('Capability Secret Access', () => {
       } as unknown as Database;
 
       await expect(getCapabilitySecret('unknown_capability', 'secret', mockDb)).rejects.toThrow(
-        "Capability 'unknown_capability' not found",
+        "Provider manifest not found for capability 'unknown_capability'",
       );
     });
 
     test('should throw error when secret not found', async () => {
+      // Mock manifest with capability but without the requested secret
+      const manifest = {
+        provides: {
+          capabilities: [
+            {
+              name: 'dns_external',
+              version: '1.0.0',
+              secrets: [{ name: 'tsig_key', description: 'TSIG key' }],
+            },
+          ],
+        },
+      };
+
       const mockDb = {
         prepare: (query: string) => ({
           get: (_param?: unknown) => {
-            // Return capability ID
-            if (query.includes('SELECT id FROM capabilities')) {
-              return { id: 1 };
+            // Return manifest data for getProviderManifest
+            if (query.includes('SELECT p.manifest_data')) {
+              return { manifest_data: JSON.stringify(manifest) };
             }
-            // Secret not found
             return undefined;
           },
         }),
       } as unknown as Database;
 
       await expect(getCapabilitySecret('dns_external', 'unknown_secret', mockDb)).rejects.toThrow(
-        "Secret 'unknown_secret' not found in capability 'dns_external'",
+        "Secret 'unknown_secret' not defined in capability 'dns_external'",
       );
     });
 

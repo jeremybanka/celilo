@@ -170,6 +170,47 @@ export async function resolveVariable(
         };
       }
 
+      // Check if value contains unresolved $self: variable (lazy resolution)
+      if (typeof value === 'string' && value.startsWith('$self:')) {
+        // Get provider plugin's config to resolve the variable
+        const selfVarPath = value.substring(6); // Remove "$self:" prefix
+
+        // Get provider plugin ID
+        const providerQuery = db.$client.prepare(
+          `SELECT p.id FROM plugins p
+           JOIN capabilities c ON p.id = c.plugin_id
+           WHERE c.capability_name = ?
+           LIMIT 1`,
+        );
+        const providerResult = providerQuery.get(capabilityName) as { id: string } | undefined;
+
+        if (!providerResult) {
+          return {
+            success: false,
+            variable: variable.raw,
+            error: `Provider plugin not found for capability '${capabilityName}'`,
+          };
+        }
+
+        // Get provider plugin's config value
+        const configQuery = db.$client.prepare(
+          'SELECT value FROM plugin_configs WHERE plugin_id = ? AND key = ?',
+        );
+        const configResult = configQuery.get(providerResult.id, selfVarPath) as
+          | { value: string }
+          | undefined;
+
+        if (!configResult) {
+          return {
+            success: false,
+            variable: variable.raw,
+            error: `Provider plugin '${providerResult.id}' has not configured '${selfVarPath}' (required by capability '${capabilityName}')`,
+          };
+        }
+
+        return { success: true, value: configResult.value };
+      }
+
       // Convert value to string
       if (typeof value === 'string') {
         return { success: true, value };
