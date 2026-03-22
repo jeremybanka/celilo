@@ -433,7 +433,7 @@ conductor plugin lint conductor/plugins/dns-external
 
 ### Management Server Components
 
-The Conductor management server runs on separate hardware from the Proxmox cluster. It consists of:
+The Conductor management server is infrastructure-agnostic and can orchestrate deployments across multiple container services (Proxmox, Digital Ocean, etc.) and bare-metal machines. It consists of:
 
 ```
 conductor-server/
@@ -451,6 +451,7 @@ conductor-server/
 │   │   │   ├── PluginManager.ts
 │   │   │   ├── VariableResolver.ts
 │   │   │   ├── CrossPluginDataManager.ts
+│   │   │   ├── InfrastructureSelector.ts  # NEW: Selects container service vs machine pool
 │   │   │   ├── TerraformExecutor.ts
 │   │   │   ├── AnsibleExecutor.ts
 │   │   │   └── HealthChecker.ts
@@ -594,6 +595,43 @@ export const variables = sqliteTable('variables', {
   variable_name: text('variable_name').notNull(), // Full var: "$capability:dns_external.server.ip.primary"
   resolved_value: text('resolved_value').notNull(),
   resolution_time: integer('resolution_time', { mode: 'timestamp' }).notNull(),
+});
+
+// Container services - infrastructure providers (Proxmox, Digital Ocean, etc.)
+export const container_services = sqliteTable('container_services', {
+  id: text('id').primaryKey(), // UUID
+  name: text('name').notNull(), // Human-readable name (e.g., "Proxmox Home Lab")
+  provider_name: text('provider_name').notNull(), // 'proxmox', 'digitalocean', 'aws', 'gcp', 'azure'
+  zones: text('zones', { mode: 'json' }).notNull(), // NetworkZone[] - which zones this service can provision to
+  api_credentials_encrypted: text('api_credentials_encrypted').notNull(), // Encrypted JSON blob
+  provider_config: text('provider_config', { mode: 'json' }).notNull(), // Provider-specific settings
+  created_at: integer('created_at', { mode: 'timestamp' }).notNull(),
+  updated_at: integer('updated_at', { mode: 'timestamp' }).notNull(),
+});
+
+// Machines - pre-existing hardware added to the pool
+export const machines = sqliteTable('machines', {
+  id: text('id').primaryKey(), // UUID
+  hostname: text('hostname').notNull(), // Machine hostname
+  zone: text('zone').notNull(), // NetworkZone
+  ip_address: text('ip_address').notNull(), // Static IP
+  ssh_user: text('ssh_user').notNull(), // SSH username (default: 'root')
+  ssh_key_encrypted: text('ssh_key_encrypted').notNull(), // Encrypted SSH private key
+  hardware: text('hardware', { mode: 'json' }).notNull(), // { cpu_cores, memory_mb, disk_gb }
+  assigned_plugin_ids: text('assigned_plugin_ids', { mode: 'json' }).notNull(), // Array of plugin IDs
+  created_at: integer('created_at', { mode: 'timestamp' }).notNull(),
+  updated_at: integer('updated_at', { mode: 'timestamp' }).notNull(),
+});
+
+// Plugin infrastructure - tracks which infrastructure is used for each plugin
+export const plugin_infrastructure = sqliteTable('plugin_infrastructure', {
+  id: text('id').primaryKey(), // UUID
+  plugin_id: text('plugin_id').notNull().references(() => plugins.id),
+  infrastructure_type: text('infrastructure_type').notNull(), // 'machine' | 'container_service'
+  machine_id: text('machine_id').references(() => machines.id), // Foreign key (nullable)
+  service_id: text('service_id').references(() => container_services.id), // Foreign key (nullable)
+  container_metadata: text('container_metadata', { mode: 'json' }), // VMID, droplet ID, etc.
+  created_at: integer('created_at', { mode: 'timestamp' }).notNull(),
 });
 ```
 
@@ -807,6 +845,173 @@ export const pluginIntegrity = sqliteTable('plugin_integrity', {
 - Development workflow: Faster iteration without building packages
 - Testing: Easier to test local changes
 - Trade-off: No integrity tracking for directory-imported plugins
+
+## 2.6. Infrastructure Selection
+
+Conductor is infrastructure-agnostic and supports deploying plugins across multiple types of infrastructure:
+1. **Container services** (Proxmox, Digital Ocean, AWS, GCP, Azure) - provision new containers/VMs on demand
+2. **Machine pool** - pre-existing hardware (Raspberry Pi, VPS, bare metal) added by users
+
+When a plugin is generated, Conductor automatically selects the appropriate infrastructure based on availability and zone requirements.
+
+### 2.6.1. Infrastructure Types
+
+**Container Service**
+- Definition: A system that provisions new containers/VMs on demand via API
+- Examples: Proxmox (LXC), Digital Ocean (Droplets), AWS (EC2)
+- Characteristics:
+  - Requires API credentials
+  - Creates infrastructure via Terraform
+  - Configures via Ansible after provisioning
+  - Multiple plugins can be deployed (no capacity limits)
+
+**Machine Pool**
+- Definition: Pre-existing machines (physical or virtual) added to Conductor
+- Examples: Raspberry Pi, manually-created VPS, bare metal servers
+- Characteristics:
+  - Requires SSH credentials
+  - No Terraform step (machine already exists)
+  - Configures via Ansible only
+  - Capacity-limited (CPU, memory, disk)
+
+### 2.6.2. Selection Algorithm
+
+When `conductor plugin generate <plugin-id>` executes, the **InfrastructureSelector** service chooses infrastructure using this algorithm:
+
+```typescript
+function selectInfrastructure(plugin: Plugin): Infrastructure {
+  const zone = plugin.manifest.resources.machine.zone;
+  const requirements = plugin.manifest.resources.machine;
+
+  // Priority 1: Container services (preferred - easier to provision and maintain)
+  const availableServices = getContainerServices({ zones: [zone] });
+
+  if (availableServices.length > 0) {
+    return {
+      type: 'container_service',
+      service_id: availableServices[0].id,
+    };
+  }
+
+  // Priority 2: Machine pool (fallback)
+  const availableMachines = getMachines({
+    zone,
+    withCapacity: requirements
+  });
+
+  if (availableMachines.length > 0) {
+    return {
+      type: 'machine',
+      machine_id: availableMachines[0].id,
+    };
+  }
+
+  // Priority 3: No infrastructure available
+  throw new InfrastructureError(
+    `No infrastructure available for zone '${zone}'. ` +
+    `Configure a container service with 'conductor service add' or ` +
+    `add a machine with 'conductor machine add'.`
+  );
+}
+```
+
+**Selection priority:**
+1. **Container services** - Always preferred (easier provisioning, no capacity limits, typically more cost-effective)
+2. **Machine pool** - Fallback when no container service available
+3. **Fail explicitly** - Clear error with guidance if no infrastructure exists
+
+**Future enhancements:**
+- Load balancing across multiple services
+- Cost optimization (prefer cheaper infrastructure)
+- User preferences per zone or plugin
+- Advanced network policies
+
+### 2.6.3. Zone-Based Matching
+
+Infrastructure must match the plugin's required zone:
+
+**Zone enforcement:**
+- Plugin manifest declares: `resources.machine.zone: dmz`
+- Infrastructure selector filters: `zones: ['dmz']` for container services
+- Machine pool filters: `zone: 'dmz'` for machines
+
+**Well-known capability enforcement:**
+- Plugins providing `dns_external` capability → MUST use `external` zone
+- Plugins providing `public_web` capability → MUST use `dmz` zone
+- Plugins without capabilities → Can use any zone (no enforcement)
+
+### 2.6.4. Capacity Tracking (Machine Pool Only)
+
+For machine pool, the selector checks available capacity:
+
+```typescript
+function hasCapacity(machine: Machine, requirements: ResourceRequirements): boolean {
+  // Calculate already-allocated resources
+  const allocated = getPluginResourcesOnMachine(machine.id);
+
+  const remaining = {
+    cpu: machine.hardware.cpu_cores - allocated.cpu,
+    memory: machine.hardware.memory_mb - allocated.memory,
+    disk: machine.hardware.disk_gb - allocated.disk,
+  };
+
+  return (
+    remaining.cpu >= requirements.cpu &&
+    remaining.memory >= requirements.memory &&
+    remaining.disk >= requirements.disk
+  );
+}
+```
+
+**Note:** Container services have no capacity limits (they provision new containers on demand).
+
+### 2.6.5. Infrastructure Management Commands
+
+Users manage infrastructure via CLI:
+
+**Container services:**
+```bash
+conductor service add proxmox          # Add Proxmox container service
+conductor service add digital-ocean    # Add Digital Ocean service
+conductor service list                 # List all services
+conductor service remove <service-id>  # Remove service (with safety checks)
+```
+
+**Machine pool:**
+```bash
+conductor machine add                  # Add machine (interactive SSH detection)
+conductor machine list                 # List all machines
+conductor machine status <hostname>    # Check machine health
+conductor machine remove <hostname>    # Remove machine (with safety checks)
+```
+
+### 2.6.6. Infrastructure Assignment Tracking
+
+When a plugin is generated, Conductor records the infrastructure assignment in the `plugin_infrastructure` table:
+
+```typescript
+// For container service
+{
+  plugin_id: 'dns-external',
+  infrastructure_type: 'container_service',
+  service_id: '550e8400-e29b-41d4-a716-446655440000',
+  container_metadata: { vmid: 100, ip: '10.0.10.100' }
+}
+
+// For machine pool
+{
+  plugin_id: 'homebridge',
+  infrastructure_type: 'machine',
+  machine_id: '770e8400-e29b-41d4-a716-446655440002',
+  container_metadata: null
+}
+```
+
+This tracking enables:
+- Preventing deletion of in-use infrastructure
+- Showing which plugins use which infrastructure
+- Supporting multi-plugin per machine scenarios
+- Enabling plugin migration between infrastructure
 
 ## 3. Plugin Installation State Machine
 
@@ -1519,7 +1724,141 @@ Now we have all the information needed. Time to generate the actual infrastructu
 
 **System Actions**:
 
-1. **VariableResolver** first resolves all variables that can be resolved now:
+1. **InfrastructureSelector** (`backend/src/services/InfrastructureSelector.ts`) chooses infrastructure FIRST:
+   ```typescript
+   async selectInfrastructure(pluginId: string): Promise<InfrastructureSelection> {
+     const plugin = await db.query.plugins.findFirst({
+       where: eq(plugins.id, pluginId)
+     });
+
+     const zone = plugin.manifest.resources.machine.zone;
+     const requirements = plugin.manifest.resources.machine;
+
+     console.log(`Selecting infrastructure for ${pluginId} (zone: ${zone})`);
+
+     // Priority 1: Container services
+     const services = await db.query.container_services.findMany({
+       where: sql`json_array_length(zones) > 0 AND zones LIKE '%${zone}%'`
+     });
+
+     if (services.length > 0) {
+       const service = services[0];
+       console.log(`✓ Using container service: ${service.name} (${service.provider_name})`);
+
+       // Record infrastructure assignment
+       await db.insert(plugin_infrastructure).values({
+         id: crypto.randomUUID(),
+         plugin_id: pluginId,
+         infrastructure_type: 'container_service',
+         service_id: service.id,
+         created_at: new Date(),
+       });
+
+       return {
+         type: 'container_service',
+         service_id: service.id,
+         service,
+       };
+     }
+
+     // Priority 2: Machine pool
+     const machines = await db.query.machines.findMany({
+       where: eq(machines.zone, zone)
+     });
+
+     const machinesWithCapacity = machines.filter(m =>
+       this.hasCapacity(m, requirements)
+     );
+
+     if (machinesWithCapacity.length > 0) {
+       const machine = machinesWithCapacity[0];
+       console.log(`✓ Using machine from pool: ${machine.hostname} (${machine.ip_address})`);
+
+       // Record infrastructure assignment
+       await db.insert(plugin_infrastructure).values({
+         id: crypto.randomUUID(),
+         plugin_id: pluginId,
+         infrastructure_type: 'machine',
+         machine_id: machine.id,
+         created_at: new Date(),
+       });
+
+       // Update machine assignment
+       const existingPlugins = machine.assigned_plugin_ids;
+       await db.update(machines)
+         .set({
+           assigned_plugin_ids: [...existingPlugins, pluginId],
+           updated_at: new Date(),
+         })
+         .where(eq(machines.id, machine.id));
+
+       return {
+         type: 'machine',
+         machine_id: machine.id,
+         machine,
+       };
+     }
+
+     // Priority 3: No infrastructure available
+     throw new InfrastructureError(
+       `No infrastructure available for zone '${zone}'.\n\n` +
+       `Required:\n` +
+       `  Zone: ${zone}\n` +
+       `  CPU: ≥${requirements.cpu} cores\n` +
+       `  Memory: ≥${requirements.memory} MB\n` +
+       `  Disk: ≥${requirements.disk} GB\n\n` +
+       `Options:\n` +
+       `  1. Configure a container service: conductor service add ${zone === 'external' ? 'digital-ocean' : 'proxmox'}\n` +
+       `  2. Add a pre-existing machine: conductor machine add\n\n` +
+       `Then retry: conductor plugin generate ${pluginId}`
+     );
+   }
+
+   private hasCapacity(machine: Machine, requirements: ResourceRequirements): boolean {
+     // Calculate already-allocated resources
+     const allocatedPlugins = machine.assigned_plugin_ids;
+     let allocated = { cpu: 0, memory: 0, disk: 0 };
+
+     for (const pluginId of allocatedPlugins) {
+       const plugin = await db.query.plugins.findFirst({
+         where: eq(plugins.id, pluginId)
+       });
+       const res = plugin.manifest.resources.machine;
+       allocated.cpu += res.cpu;
+       allocated.memory += res.memory;
+       allocated.disk += res.disk;
+     }
+
+     const remaining = {
+       cpu: machine.hardware.cpu_cores - allocated.cpu,
+       memory: machine.hardware.memory_mb - allocated.memory,
+       disk: machine.hardware.disk_gb - allocated.disk,
+     };
+
+     return (
+       remaining.cpu >= requirements.cpu &&
+       remaining.memory >= requirements.memory &&
+       remaining.disk >= requirements.disk
+     );
+   }
+   ```
+
+**Infrastructure selection output:**
+```
+Selecting infrastructure for dns-external (zone: external)
+✗ No container services configured for zone 'external'
+✓ Using machine from pool: dns-ext (167.99.123.45)
+Infrastructure: Existing machine dns-ext
+```
+
+OR if container service available:
+```
+Selecting infrastructure for homebridge (zone: internal)
+✓ Using container service: Proxmox Home Lab (proxmox)
+Infrastructure: Proxmox container (new)
+```
+
+2. **VariableResolver** resolves all variables that can be resolved now:
    ```typescript
    async resolveAllVariables(pluginId: string): Promise<ResolvedVariables> {
      const installation = await db.query.plugin_installations.findFirst({
@@ -1550,9 +1889,16 @@ Now we have all the information needed. Time to generate the actual infrastructu
    }
    ```
 
-2. **TerraformGenerator** creates the actual Terraform code with variables:
+3. **TerraformGenerator** creates Terraform code (ONLY for container services):
    ```typescript
-   async generateTerraform(pluginId: string): Promise<string> {
+   async generateTerraform(pluginId: string, infrastructure: InfrastructureSelection): Promise<string | null> {
+     // Check infrastructure type
+     if (infrastructure.type === 'machine') {
+       console.log('✓ Terraform skipped (machine already provisioned)');
+       return null; // No Terraform needed for machine pool
+     }
+
+     // Container service - generate Terraform
      const plugin = await db.query.plugins.findFirst({
        where: eq(plugins.id, pluginId)
      });
@@ -1569,6 +1915,10 @@ Now we have all the information needed. Time to generate the actual infrastructu
      // Generate tfvars file with resolved variables
      const resolved = await this.variableResolver.resolveAllVariables(pluginId);
 
+     // Add infrastructure-specific variables
+     const service = infrastructure.service;
+     const serviceVars = this.getServiceVariables(service);
+
      // Note: We fetch secrets here but don't write them to tfvars file
      // Secrets will be injected as TF_VAR_* environment variables when
      // Terraform is executed (see TerraformExecutor.executeTerraform below)
@@ -1576,6 +1926,7 @@ Now we have all the information needed. Time to generate the actual infrastructu
      const tfvars = {
        plugin_id: pluginId,
        ...resolved,
+       ...serviceVars, // Provider-specific variables (API endpoints, regions, etc.)
        // Secrets are NOT written to tfvars file for security
        // They are passed as environment variables during terraform execution
      };
@@ -1619,9 +1970,9 @@ The generated Terraform directory now looks like:
 - **backend.tf**: Generated by Conductor to configure where Terraform stores its state file (local file in this case).
 - **terraform.tfvars.json**: Generated by Conductor with actual values for all variables (resolved from user config, system vars, etc).
 
-3. **AnsibleGenerator** creates the Ansible inventory and variable files:
+4. **AnsibleGenerator** creates the Ansible inventory and variable files (handles both infrastructure types):
    ```typescript
-   async generateAnsible(pluginId: string): Promise<string> {
+   async generateAnsible(pluginId: string, infrastructure: InfrastructureSelection): Promise<string> {
      const plugin = await db.query.plugins.findFirst({
        where: eq(plugins.id, pluginId)
      });
@@ -1635,22 +1986,43 @@ The generated Terraform directory now looks like:
        outputDir
      );
 
-     // Generate inventory
-     // Note: For dns-external, we don't know the IP yet (Terraform will create it)
-     // So we generate a dynamic inventory that queries Terraform state
+     // Generate inventory based on infrastructure type
+     let inventory;
 
-     const inventory = {
-       all: {
-         hosts: {
-           [pluginId]: {
-             ansible_host: '$self:server.ip.primary', // Will be resolved later
-             ansible_user: 'root',
-             ansible_ssh_private_key_file: '/tmp/conductor_ssh_key',
-           }
-         },
-         vars: await this.variableResolver.resolveAllVariables(pluginId)
-       }
-     };
+     if (infrastructure.type === 'container_service') {
+       // Container service - IP not known yet (will be created by Terraform)
+       inventory = {
+         all: {
+           hosts: {
+             [pluginId]: {
+               ansible_host: '$self:server.ip.primary', // Will be resolved after Terraform
+               ansible_user: 'root',
+               ansible_ssh_private_key_file: '/tmp/conductor_ssh_key',
+             }
+           },
+           vars: await this.variableResolver.resolveAllVariables(pluginId)
+         }
+       };
+     } else {
+       // Machine pool - we know the IP and SSH details now
+       const machine = infrastructure.machine;
+       const sshKeyPath = await this.prepareSSHKey(machine);
+
+       inventory = {
+         all: {
+           hosts: {
+             [machine.hostname]: {
+               ansible_host: machine.ip_address,
+               ansible_user: machine.ssh_user,
+               ansible_ssh_private_key_file: sshKeyPath,
+             }
+           },
+           vars: await this.variableResolver.resolveAllVariables(pluginId)
+         }
+       };
+
+       console.log(`✓ Ansible inventory ready for machine ${machine.hostname} (${machine.ip_address})`);
+     }
 
      await fs.writeJson(
        path.join(outputDir, 'inventory.json'),
@@ -1671,7 +2043,22 @@ The generated Terraform directory now looks like:
 
      return outputDir;
    }
+
+   private async prepareSSHKey(machine: Machine): Promise<string> {
+     // Decrypt SSH key from database and write to temporary file
+     const decrypted = await this.decrypt(machine.ssh_key_encrypted);
+     const keyPath = path.join(DATA_DIR, 'tmp', 'ansible-keys', `machine-${machine.id}.key`);
+
+     await fs.ensureDir(path.dirname(keyPath));
+     await fs.writeFile(keyPath, decrypted, { mode: 0o600 });
+
+     return keyPath;
+   }
    ```
+
+**Branching logic:**
+- **Container service**: Ansible inventory uses placeholder `$self:server.ip.primary` (resolved after Terraform)
+- **Machine pool**: Ansible inventory uses known machine IP and SSH credentials immediately
 
 **State**: Plugin transitions to `GENERATING` state
 
@@ -1764,16 +2151,25 @@ Before we kick off Terraform, let's verify everything is ready.
      checks.push(capabilityCheck);
 
      // Check 3: Generated configs exist
-     const tfDir = path.join(DATA_DIR, 'generated', 'terraform', pluginId);
      const ansibleDir = path.join(DATA_DIR, 'generated', 'ansible', pluginId);
-     checks.push({
-       name: 'Generated configs',
-       passed: fs.existsSync(tfDir) && fs.existsSync(ansibleDir)
-     });
+     const infrastructure = await this.getPluginInfrastructure(pluginId);
 
-     // Check 4: Proxmox reachable
-     const proxmoxCheck = await this.checkProxmoxConnectivity();
-     checks.push(proxmoxCheck);
+     if (infrastructure.type === 'container_service') {
+       const tfDir = path.join(DATA_DIR, 'generated', 'terraform', pluginId);
+       checks.push({
+         name: 'Generated configs',
+         passed: fs.existsSync(tfDir) && fs.existsSync(ansibleDir)
+       });
+     } else {
+       checks.push({
+         name: 'Generated configs',
+         passed: fs.existsSync(ansibleDir) // Machine pool doesn't need Terraform
+       });
+     }
+
+     // Check 4: Infrastructure connectivity
+     const infraCheck = await this.checkInfrastructureConnectivity(pluginId, infrastructure);
+     checks.push(infraCheck);
 
      const allPassed = checks.every(c => c.passed);
 
@@ -1781,6 +2177,67 @@ Before we kick off Terraform, let's verify everything is ready.
        ready: allPassed,
        checks
      };
+   }
+
+   private async checkInfrastructureConnectivity(
+     pluginId: string,
+     infrastructure: InfrastructureSelection
+   ): Promise<Check> {
+     if (infrastructure.type === 'container_service') {
+       const service = infrastructure.service;
+
+       // Check container service API connectivity
+       if (service.provider_name === 'proxmox') {
+         const credentials = await this.decrypt(service.api_credentials_encrypted);
+         const response = await fetch(`${credentials.api_url}/access/ticket`, {
+           method: 'POST',
+           headers: { 'Content-Type': 'application/json' },
+           body: JSON.stringify({
+             username: credentials.username,
+             password: credentials.password,
+           }),
+         });
+
+         return {
+           name: `Container service: ${service.name}`,
+           passed: response.ok,
+           message: response.ok
+             ? `✓ Proxmox API reachable (${credentials.api_url})`
+             : `✗ Proxmox API unreachable (${credentials.api_url})`
+         };
+       } else if (service.provider_name === 'digitalocean') {
+         const credentials = await this.decrypt(service.api_credentials_encrypted);
+         const response = await fetch('https://api.digitalocean.com/v2/account', {
+           headers: { 'Authorization': `Bearer ${credentials.api_token}` },
+         });
+
+         return {
+           name: `Container service: ${service.name}`,
+           passed: response.ok,
+           message: response.ok
+             ? `✓ Digital Ocean API reachable`
+             : `✗ Digital Ocean API unreachable`
+         };
+       }
+
+       return {
+         name: `Container service: ${service.name}`,
+         passed: false,
+         message: `Unknown provider: ${service.provider_name}`
+       };
+     } else {
+       // Machine pool - check SSH connectivity
+       const machine = infrastructure.machine;
+       const sshCheck = await this.checkSSH(machine.ip_address, machine.ssh_user);
+
+       return {
+         name: `Machine: ${machine.hostname}`,
+         passed: sshCheck.success,
+         message: sshCheck.success
+           ? `✓ SSH connection to ${machine.hostname} (${machine.ip_address})`
+           : `✗ SSH connection failed to ${machine.hostname} (${machine.ip_address}): ${sshCheck.error}`
+       };
+     }
    }
    ```
 
@@ -1802,26 +2259,63 @@ Now the exciting part - actually deploying the infrastructure!
        .set({ state: 'deploying', updated_at: new Date() })
        .where(eq(plugin_installations.plugin_id, pluginId));
 
-     // Create deployment record
-     const deployment = await db.insert(deployments).values({
-       installation_id: (await this.getInstallationId(pluginId)),
-       phase: 'terraform',
-       status: 'pending',
-     }).returning();
+     // Get infrastructure type
+     const infrastructure = await this.getPluginInfrastructure(pluginId);
 
-     // Phase 1: Terraform
-     const tfResult = await this.executeTerraform(pluginId, deployment.id);
-     if (!tfResult.success) {
-       return { success: false, phase: 'terraform', error: tfResult.error };
-     }
+     // Branching logic based on infrastructure type
+     if (infrastructure.type === 'container_service') {
+       // CONTAINER SERVICE PATH: Terraform → Resolve Outputs → Ansible
+       console.log('Deploying via container service (Terraform + Ansible)');
 
-     // Phase 2: Resolve terraform outputs
-     await this.resolveTerraformOutputs(pluginId);
+       // Create deployment record
+       const deployment = await db.insert(deployments).values({
+         installation_id: (await this.getInstallationId(pluginId)),
+         phase: 'terraform',
+         status: 'pending',
+       }).returning();
 
-     // Phase 3: Ansible
-     const ansibleResult = await this.executeAnsible(pluginId, deployment.id);
-     if (!ansibleResult.success) {
-       return { success: false, phase: 'ansible', error: ansibleResult.error };
+       // Phase 1: Terraform (provision container)
+       const tfResult = await this.executeTerraform(pluginId, deployment.id);
+       if (!tfResult.success) {
+         return { success: false, phase: 'terraform', error: tfResult.error };
+       }
+
+       // Phase 2: Resolve terraform outputs (get container IP)
+       await this.resolveTerraformOutputs(pluginId);
+
+       // Update container metadata in plugin_infrastructure table
+       const outputs = await this.getTerraformOutputs(pluginId);
+       await db.update(plugin_infrastructure)
+         .set({
+           container_metadata: {
+             vmid: outputs.vmid?.value,
+             ip: outputs.ip_address?.value,
+           }
+         })
+         .where(eq(plugin_infrastructure.plugin_id, pluginId));
+
+       // Phase 3: Ansible (configure container)
+       const ansibleResult = await this.executeAnsible(pluginId, deployment.id);
+       if (!ansibleResult.success) {
+         return { success: false, phase: 'ansible', error: ansibleResult.error };
+       }
+
+     } else {
+       // MACHINE POOL PATH: Ansible only (machine already exists)
+       console.log('Deploying via machine pool (Ansible only)');
+
+       // Create deployment record (no Terraform phase)
+       const deployment = await db.insert(deployments).values({
+         installation_id: (await this.getInstallationId(pluginId)),
+         phase: 'ansible',
+         status: 'pending',
+       }).returning();
+
+       // Phase 1: Ansible (configure existing machine)
+       const ansibleResult = await this.executeAnsible(pluginId, deployment.id);
+       if (!ansibleResult.success) {
+         return { success: false, phase: 'ansible', error: ansibleResult.error };
+       }
      }
 
      // Success!
@@ -1833,7 +2327,11 @@ Now the exciting part - actually deploying the infrastructure!
    }
    ```
 
-2. **TerraformExecutor** runs Terraform:
+**Key difference:**
+- **Container service**: Terraform → Resolve outputs → Ansible (3 phases)
+- **Machine pool**: Ansible only (1 phase, no Terraform needed)
+
+2. **TerraformExecutor** runs Terraform (container service only):
    ```typescript
    async executeTerraform(pluginId: string, deploymentId: number): Promise<ExecResult> {
      const tfDir = path.join(DATA_DIR, 'generated', 'terraform', pluginId);
@@ -1893,10 +2391,12 @@ Now the exciting part - actually deploying the infrastructure!
    }
    ```
 
-Terraform runs and creates:
+**For container service (e.g., Proxmox)**, Terraform runs and creates:
 - LXC container on Proxmox (in DMZ VLAN: 10.0.10.0/24)
 - Assigns IP: `10.0.10.10`
 - Configures networking and storage
+
+**For machine pool**, this step is skipped entirely (machine already exists).
 
 **IP Address Management (IPAM)**:
 The IP address `10.0.10.10` comes from the plugin's Terraform configuration. The plugin's `main.tf` specifies:
@@ -1919,7 +2419,7 @@ For MVP, plugins specify their own IP addresses. This works because:
 
 Future enhancement: Conductor could provide an IPAM service that plugins query for available IPs, but YAGNI for MVP.
 
-3. **Resolve Terraform Outputs** - Now we can resolve variables that depend on Terraform:
+3. **Resolve Terraform Outputs** (container service only) - Now we can resolve variables that depend on Terraform:
    ```typescript
    async resolveTerraformOutputs(pluginId: string): Promise<void> {
      const tfDir = path.join(DATA_DIR, 'generated', 'terraform', pluginId);
@@ -2034,12 +2534,16 @@ Future enhancement: Conductor could provide an IPAM service that plugins query f
    }
    ```
 
-Ansible connects to the new LXC container and:
+Ansible connects to the target (new container or existing machine) and:
 - Installs Knot and Unbound packages
 - Generates config files from templates (using resolved variables)
 - Sets up WireGuard tunnel to VPS
 - Configures systemd services
 - Starts all services
+
+**Note**: The Ansible workflow is identical for both container services and machine pool. The only difference is the target:
+- **Container service**: Ansible connects to newly-created container (IP from Terraform output)
+- **Machine pool**: Ansible connects to pre-existing machine (IP from machine record)
 
 **Frontend**: During deployment, the UI shows real-time logs streaming from Terraform and Ansible using WebSocket/SSE.
 
@@ -4230,19 +4734,23 @@ interface StateTransition {
 
 ## Summary
 
-This document has walked through the complete lifecycle of plugin installation using `knot-external` as a detailed example. We covered:
+This document has walked through the complete lifecycle of plugin installation using `dns-external` as a detailed example. We covered:
 
 1. **File Structure**: Exact layout of a Conductor plugin
-2. **System Architecture**: Management server components and database schema
-3. **State Machine**: Detailed states and transitions during installation
-4. **Installation Lifecycle**: 14 steps from import to post-install hooks
-5. **Variable Resolution**: Complete framework for resolving `$capability:`, `$secret:`, `$self:`, `$system:` variables
-6. **Cross-Plugin Function Calls**: How plugins call functions on other plugins to get configuration data
-7. **Lifecycle Management**: How `on_uninstall` hooks clean up cross-plugin state
-8. **Multi-Plugin Scenarios**: How `grafana` gets OIDC credentials and email accounts from `authentik`
+2. **System Architecture**: Management server components and database schema (including infrastructure tables)
+3. **Infrastructure Selection**: How Conductor chooses between container services and machine pool
+4. **State Machine**: Detailed states and transitions during installation
+5. **Installation Lifecycle**: 14 steps from import to post-install hooks
+6. **Variable Resolution**: Complete framework for resolving `$capability:`, `$secret:`, `$self:`, `$system:` variables
+7. **Cross-Plugin Function Calls**: How plugins call functions on other plugins to get configuration data
+8. **Lifecycle Management**: How `on_uninstall` hooks clean up cross-plugin state
+9. **Multi-Plugin Scenarios**: How `grafana` gets OIDC credentials and email accounts from `authentik`
 
 The key innovations in this design:
 
+- **Infrastructure agnostic**: Supports multiple container services (Proxmox, Digital Ocean, AWS) and machine pool
+- **Automatic infrastructure selection**: Prefers container services, falls back to machine pool, fails explicitly
+- **Branching deployment paths**: Container services use Terraform + Ansible; machine pool uses Ansible only
 - **Framework resolves ALL variables**: Plugins never handle variable resolution themselves
 - **Security-first**: Plugins cannot execute arbitrary code on management server
 - **Transparent configs**: Everything lives in standard filesystem locations

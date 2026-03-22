@@ -46,6 +46,7 @@ export async function executeAnsible(generatedPath: string): Promise<AnsibleResu
     ],
     cwd: ansibleDir,
     stdin: vaultPassword,
+    title: 'Deploying software',
   });
 
   if (!result.success) {
