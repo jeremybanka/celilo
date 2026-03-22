@@ -368,6 +368,76 @@ test('my test', () => {
 - `bun run test` should create/delete temp databases only
 - If production DB contains test data, tests are misconfigured
 
+**⚠️ CRITICAL: Integration Test Process Management**
+
+**ALWAYS use `CLIContext` for integration tests. NEVER use `runCli()`.**
+
+**Why `runCli()` is dangerous:**
+- Spawns a NEW bun process for EACH command
+- Creates orphaned processes that hog CPU and hang tests
+- Much slower (process spawning overhead)
+- No proper cleanup mechanism
+- Causes test timeouts and system resource exhaustion
+
+**Why `CLIContext` is correct:**
+- Creates ONE persistent process reused for all commands in a test
+- Fast (no spawning overhead)
+- Proper cleanup with `dispose()`
+- No orphaned processes
+- Can test interactive prompts and multi-step workflows
+
+**Required pattern:**
+```typescript
+import { CLIContext } from '@/test-utils/cli-context';
+import { setupIntegrationTest, type IntegrationTestContext } from '@/test-utils/integration';
+
+describe('My Feature', () => {
+  let ctx: IntegrationTestContext;
+  let cli: CLIContext;
+
+  beforeEach(async () => {
+    ctx = await setupIntegrationTest();
+
+    // Create persistent CLI process (reused for all commands)
+    cli = await CLIContext.create('src/cli/index.ts', {
+      CONDUCTOR_DB_PATH: ctx.dbPath,
+      CONDUCTOR_DATA_DIR: ctx.dataDir,
+    });
+  });
+
+  afterEach(async () => {
+    await cli.dispose(); // CRITICAL: Clean up process
+    await ctx.cleanup();
+  });
+
+  test('my test', async () => {
+    // ✅ CORRECT - reuses persistent process
+    (await cli.run('plugin import ./path')).expectSuccess();
+    const result = await cli.run('plugin list');
+    expect(result.stdout).toContain('plugin-id');
+  });
+});
+```
+
+**NEVER do this:**
+```typescript
+// ❌ WRONG - spawns 10+ processes, causes hangs
+test('my test', () => {
+  runCli(ctx.cli, 'system config set dns.primary 192.168.0.1');
+  runCli(ctx.cli, 'system config set dns.fallback "8.8.8.8"');
+  runCli(ctx.cli, 'plugin import ./path');
+  // ... 7 more commands = 10 bun processes!
+});
+```
+
+**The ONLY valid use case for `runCli()`:**
+- One-off manual testing/debugging outside the test suite
+- Scripts that need to run a single CLI command
+
+**In automated tests: ALWAYS use `CLIContext`. Zero exceptions.**
+
+**Reference implementation:** `test-integration/interactive-prompts-example.test.ts`
+
 ---
 
 ## Project Phase
