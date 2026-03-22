@@ -6,17 +6,14 @@
 	acme_dns rfc2136 {
 		server {{ dns_server_ip }}:53
 		key_name {{ tsig_key_name }}
-		key_algo {{ tsig_algorithm }}
-		key_secret {{ tsig_secret }}
+		key_alg {{ tsig_algorithm }}
+		key {{ tsig_secret }}
 	}
 }
 
 # Main site
 {{ hostname }}.{{ primary_domain }} {
-	# Automatic HTTPS via Let's Encrypt with DNS-01 challenge
-	tls {
-		dns rfc2136
-	}
+	# Automatic HTTPS via Let's Encrypt with DNS-01 challenge (configured globally)
 
 	# Reverse proxy configuration
 	# Add your backend services here
