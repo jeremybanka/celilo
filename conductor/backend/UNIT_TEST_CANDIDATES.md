@@ -244,6 +244,63 @@ describe('Terraform Recovery Workflow', () => {
 });
 ```
 
+### Proxmox State Recovery After Terraform Apply
+**File:** `src/services/proxmox-state-recovery.ts`
+**Issue:** When container deleted outside Terraform, vmid/container_ip missing from plugin_configs after recreate
+**Root Cause:** Terraform state has container info but plugin_configs table doesn't get repopulated
+**Fix:** Read Terraform state after successful apply and ensure vmid/container_ip exist in plugin_configs
+**Bug Fixed:** 2026-03-21
+**Test Needed:**
+```typescript
+describe('ensureProxmoxConfigFromState', () => {
+  test('should recover vmid and container_ip from Terraform state', async () => {
+    // Setup: Plugin exists, Terraform state has proxmox_lxc with vmid and network IP
+    // Expected: vmid and container_ip written to plugin_configs
+  });
+
+  test('should skip recovery if vmid and container_ip already exist', async () => {
+    // Setup: plugin_configs already has vmid=100, container_ip=10.0.10.5/24
+    // Expected: Doesn't read Terraform state, preserves existing values
+  });
+
+  test('should throw error if Terraform state has no proxmox_lxc resource', async () => {
+    // Setup: Terraform state exists but has no proxmox_lxc resource
+    // Expected: Throws descriptive error
+  });
+});
+```
+
+### Infrastructure Variable Resolver Provider Detection
+**File:** `src/services/infrastructure-variable-resolver.ts`
+**Issue:** Digital Ocean output validation applied to Proxmox deployments
+**Root Cause:** Checked `if (terraformOutputs)` instead of `service.providerName` to distinguish providers
+**Fix:** Explicitly check `service.providerName === 'digitalocean'` vs `'proxmox'`
+**Bug Fixed:** 2026-03-21
+**Test Needed:**
+```typescript
+describe('resolveInfrastructureVariables', () => {
+  test('should use Proxmox path for Proxmox services', async () => {
+    // Setup: Container service with providerName='proxmox', plugin with vmid/container_ip
+    // Expected: Uses extractProxmoxProperties, not extractTerraformProperties
+  });
+
+  test('should use Digital Ocean path for Digital Ocean services', async () => {
+    // Setup: Container service with providerName='digitalocean', Terraform outputs exist
+    // Expected: Uses extractTerraformProperties
+  });
+
+  test('should throw error for unsupported providers', async () => {
+    // Setup: Container service with providerName='aws'
+    // Expected: Throws "Unsupported container service provider: aws"
+  });
+
+  test('should throw error if Digital Ocean missing Terraform outputs', async () => {
+    // Setup: Digital Ocean service but terraformOutputs is null
+    // Expected: Throws "Terraform outputs not found for Digital Ocean service"
+  });
+});
+```
+
 ## General Testing Gaps
 
 ### Schema Migration: vm → machine

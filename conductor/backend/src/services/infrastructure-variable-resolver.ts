@@ -99,12 +99,18 @@ export async function resolveInfrastructureVariables(
       throw new Error(`Container service not found: ${infraSelection.serviceId}`);
     }
 
-    // Container service - check if we have Terraform outputs
-    if (terraformOutputs) {
+    // Container service - check provider type
+    if (service.providerName === 'digitalocean') {
       // Digital Ocean - use Terraform outputs
+      if (!terraformOutputs) {
+        throw new Error(
+          'Terraform outputs not found for Digital Ocean service. ' +
+            'Deploy may have failed or outputs not yet available.',
+        );
+      }
       const hostname = (await getPluginConfig(pluginId, 'hostname', db)) || pluginId;
       properties = extractTerraformProperties(terraformOutputs, hostname);
-    } else {
+    } else if (service.providerName === 'proxmox') {
       // Proxmox - use IPAM allocation + service provider config
       const vmid = await getPluginConfig(pluginId, 'vmid', db);
       const containerIp = await getPluginConfig(pluginId, 'container_ip', db);
@@ -125,6 +131,10 @@ export async function resolveInfrastructureVariables(
         containerIp,
         hostname,
         providerConfig,
+      );
+    } else {
+      throw new Error(
+        `Unsupported container service provider: ${service.providerName}. Supported providers: proxmox, digitalocean`,
       );
     }
   } else {

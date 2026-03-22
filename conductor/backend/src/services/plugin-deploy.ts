@@ -225,6 +225,16 @@ export async function deployPlugin(
       // Parse Terraform outputs for infrastructure variable resolution
       const terraformDir = join(generatedPath, 'terraform');
       terraformOutputs = await parseTerraformOutputs(terraformDir);
+
+      // Recovery: For Proxmox, ensure vmid/container_ip are in plugin_configs
+      // This handles state drift scenarios where container was deleted and recreated
+      if (plan.infrastructure?.type === 'container_service' && plan.infrastructure.serviceId) {
+        const service = await getContainerService(plan.infrastructure.serviceId);
+        if (service && service.providerName === 'proxmox') {
+          const { ensureProxmoxConfigFromState } = await import('./proxmox-state-recovery');
+          await ensureProxmoxConfigFromState(pluginId, terraformDir, db);
+        }
+      }
     } else {
       log.success('Infrastructure up-to-date (skipping Terraform)');
       phases.terraformInit = true;
