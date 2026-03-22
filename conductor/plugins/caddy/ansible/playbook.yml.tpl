@@ -18,7 +18,7 @@
     dns_server_ip: "$capability:dns_external.server.ip.primary"
     tsig_key_name: "$capability:dns_external.tsig.key_name"
     tsig_algorithm: "$capability:dns_external.tsig.algorithm"
-    tsig_secret: "$capability:dns_external.secret.tsig"
+    tsig_secret: "$capability:dns_external.tsig"
 
   roles:
     - role: caddy
