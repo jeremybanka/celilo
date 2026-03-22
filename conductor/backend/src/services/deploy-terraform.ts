@@ -119,7 +119,7 @@ export async function executeTerraform(
       log.warn('Resource already exists - attempting automatic recovery...');
 
       // Try to import existing resource into state
-      const importResult = await attemptAutoImport(terraformDir, applyResult.output);
+      const importResult = await attemptAutoImport(terraformDir, applyResult.output, terraformEnv);
 
       if (importResult.success) {
         log.success('Resource imported into Terraform state');
@@ -166,11 +166,13 @@ export async function executeTerraform(
  *
  * @param terraformDir - Terraform working directory
  * @param errorOutput - Terraform error output containing "already exists"
+ * @param terraformEnv - Environment variables including provider credentials
  * @returns Import result with success status and suggestion
  */
 async function attemptAutoImport(
   terraformDir: string,
   errorOutput: string,
+  terraformEnv: Record<string, string>,
 ): Promise<{ success: boolean; suggestion?: string }> {
   // Parse error message to extract resource info
   // Example: "CT 200 already exists on node 'node2'"
@@ -213,6 +215,7 @@ async function attemptAutoImport(
     cwd: terraformDir,
     title: 'Importing existing resource',
     env: {
+      ...terraformEnv,
       TF_IN_AUTOMATION: '1',
     },
   });
