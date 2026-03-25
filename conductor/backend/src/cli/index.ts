@@ -31,6 +31,7 @@ import { handlePluginImport } from './commands/plugin-import';
 import { handlePluginList } from './commands/plugin-list';
 import { handlePluginRemove } from './commands/plugin-remove';
 import { handlePluginShowConfig, handlePluginShowZone } from './commands/plugin-show';
+import { handlePluginStatus } from './commands/plugin-status';
 import { handleSecretList } from './commands/secret-list';
 import { handleSecretSet } from './commands/secret-set';
 import { handleServiceAddDigitalOcean } from './commands/service-add-digitalocean';
@@ -602,6 +603,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handlePluginImport(parsed.args, parsed.flags);
       case 'list':
         return handlePluginList();
+      case 'status':
+        return handlePluginStatus(parsed.args);
       case 'remove':
         return handlePluginRemove(parsed.args);
       case 'audit':
@@ -1101,11 +1104,14 @@ export async function main(): Promise<void> {
         process.exit(0);
       }
 
-      // Handle multi-line messages: first line with marker, rest without
-      const lines = result.message.split('\n');
-      p.log.success(lines[0]);
-      for (let i = 1; i < lines.length; i++) {
-        p.log.message(lines[i]);
+      // Handle multi-line messages: split on section boundaries (\n\n) so
+      // lines within a section are logged together (avoiding clack's per-call spacing).
+      const sections = result.message.split('\n\n');
+      p.log.success(sections[0]);
+      for (let i = 1; i < sections.length; i++) {
+        if (sections[i].trim()) {
+          p.log.message(sections[i]);
+        }
       }
       process.exit(0);
     }

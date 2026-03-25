@@ -48,6 +48,15 @@ export async function handlePluginRemove(args: string[]): Promise<CommandResult>
     };
   }
 
+  // Check plugin state - prevent removal if plugin has deployed infrastructure
+  const blockedStates = ['DEPLOYING', 'INSTALLED'];
+  if (blockedStates.includes(plugin.state)) {
+    return {
+      success: false,
+      error: `Cannot remove plugin in ${plugin.state} state. The plugin has active infrastructure.\n\nPlease destroy the plugin first with: conductor plugin destroy ${pluginId}`,
+    };
+  }
+
   // Deallocate IPAM resources (if any)
   await deallocateForPlugin(pluginId, db);
 
