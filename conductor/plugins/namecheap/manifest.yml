@@ -13,12 +13,18 @@ provides:
         primary_domain: $self:primary_domain
         additional_domains: $self:additional_domains
         api_endpoint: https://api.namecheap.com/xml.response
+        ansible_tasks: ansible/tasks/set-nameservers.yml
       secrets:
         - name: api_key
           type: string
           description: Namecheap API key (created by lifecycle hook)
           readable_by: ["dns_external"]
           secret_ref: $secret:api_key
+        - name: password
+          type: string
+          description: Account password (needed for API calls from VPS)
+          readable_by: ["dns_external"]
+          secret_ref: $secret:password
 
 requires:
   capabilities: []

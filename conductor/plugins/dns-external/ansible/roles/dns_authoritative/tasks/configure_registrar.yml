@@ -1,61 +1,26 @@
 ---
-# Configure domain registrar nameservers via Namecheap API
-# This task updates NS records at the registrar to point to our Knot DNS server.
-# Runs only when registrar credentials are available (dns_registrar capability).
+# Configure domain registrar nameservers
+#
+# This is a generic wrapper that delegates to registrar-specific tasks
+# provided by the dns_registrar capability plugin. The registrar plugin
+# (e.g., namecheap, cloudflare) provides its own Ansible tasks that know
+# how to talk to its specific API.
+#
+# dns-external only needs to:
+# 1. Compute the nameserver FQDN
+# 2. Include the registrar-specific tasks
+#
+# Required variables from capability (in host_vars):
+#   registrar_username, registrar_api_key, registrar_api_endpoint,
+#   registrar_password, registrar_primary_domain, registrar_additional_domains
 
-- name: Set nameservers for primary domain
-  ansible.builtin.uri:
-    url: "{{ registrar_api_endpoint }}"
-    method: POST
-    body_format: form-urlencoded
-    body:
-      ApiUser: "{{ registrar_username }}"
-      ApiKey: "{{ registrar_api_key }}"
-      UserName: "{{ registrar_username }}"
-      ClientIp: "{{ ansible_default_ipv4.address }}"
-      Command: "namecheap.domains.dns.setCustom"
-      DomainName: "{{ registrar_primary_domain }}"
-      Nameservers: "{{ hostname }}.{{ primary_domain }}"
-    status_code: [200]
-    return_content: true
-  register: registrar_primary_result
-  failed_when: "'<ErrCount>0</ErrCount>' not in registrar_primary_result.content"
+- name: Compute nameserver FQDN
+  ansible.builtin.set_fact:
+    nameserver_fqdn: "{{ hostname }}.{{ primary_domain }}"
 
-- name: Set nameservers for additional domains
-  ansible.builtin.uri:
-    url: "{{ registrar_api_endpoint }}"
-    method: POST
-    body_format: form-urlencoded
-    body:
-      ApiUser: "{{ registrar_username }}"
-      ApiKey: "{{ registrar_api_key }}"
-      UserName: "{{ registrar_username }}"
-      ClientIp: "{{ ansible_default_ipv4.address }}"
-      Command: "namecheap.domains.dns.setCustom"
-      DomainName: "{{ item }}"
-      Nameservers: "{{ hostname }}.{{ primary_domain }}"
-    status_code: [200]
-    return_content: true
-  register: registrar_additional_result
-  loop: "{{ registrar_additional_domains | default([]) }}"
-  failed_when: "'<ErrCount>0</ErrCount>' not in registrar_additional_result.content"
-  when: registrar_additional_domains is defined and registrar_additional_domains | length > 0
-
-- name: Verify nameserver delegation for primary domain
-  ansible.builtin.command: dig {{ registrar_primary_domain }} NS +short @8.8.8.8
-  register: ns_check
-  retries: 5
-  delay: 30
-  until: "hostname + '.' + primary_domain in ns_check.stdout"
-  changed_when: false
-  ignore_errors: true
-
-- name: Display nameserver verification result
+- name: Display registrar configuration
   ansible.builtin.debug:
-    msg: >-
-      {% if ns_check is succeeded %}
-      Domain {{ registrar_primary_domain }} delegated to {{ hostname }}.{{ primary_domain }}
-      {% else %}
-      NS records not yet propagated for {{ registrar_primary_domain }}.
-      This can take up to 48 hours. Caddy will retry ACME challenges automatically.
-      {% endif %}
+    msg: "Configuring nameservers: {{ registrar_primary_domain }} → {{ nameserver_fqdn }}"
+
+- name: Run registrar-specific nameserver configuration
+  ansible.builtin.include_tasks: "{{ registrar_tasks_path }}/set-nameservers.yml"

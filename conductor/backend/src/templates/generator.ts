@@ -8,6 +8,7 @@ import { generateAnsibleSecrets } from '../ansible/secrets';
 import { log } from '../cli/prompts';
 import { type DbClient, getDb } from '../db/client';
 import {
+  capabilities,
   containerServices,
   machines,
   pluginConfigs,
@@ -725,6 +726,58 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       error: 'Failed to write generated files',
       details: error,
     };
+  }
+
+  // Execution: Copy capability-provided Ansible tasks into generated output
+  // When a plugin requires capabilities that provide Ansible tasks (e.g., dns_registrar),
+  // copy those tasks so the consumer's playbook can include them.
+  if (manifest.requires?.capabilities) {
+    for (const req of manifest.requires.capabilities) {
+      const capRecord = db
+        .select()
+        .from(capabilities)
+        .where(eq(capabilities.capabilityName, req.name))
+        .get();
+
+      if (!capRecord) continue;
+
+      const providerPlugin = db
+        .select()
+        .from(plugins)
+        .where(eq(plugins.id, capRecord.pluginId))
+        .get();
+
+      if (!providerPlugin) continue;
+
+      const providerManifest = providerPlugin.manifestData as PluginManifest;
+      const capDef = providerManifest.provides?.capabilities?.find((c) => c.name === req.name);
+      const ansibleTasksPath = capDef?.data?.ansible_tasks as string | undefined;
+
+      if (ansibleTasksPath) {
+        // Copy the task file from the provider plugin to the consumer's generated output
+        const srcFile = join(providerPlugin.sourcePath, ansibleTasksPath);
+        const destDir = join(outputPath, 'ansible', 'registrar');
+        const destFile = join(destDir, 'set-nameservers.yml');
+
+        if (existsSync(srcFile)) {
+          await mkdir(destDir, { recursive: true });
+          const taskContent = await readFile(srcFile, 'utf-8');
+          await writeFile(destFile, taskContent, 'utf-8');
+          log.info(`Copied registrar tasks from ${capRecord.pluginId} plugin`);
+
+          // Also write the registrar_tasks_path as a group_var so Ansible can find it
+          // This will be a relative path from the playbook
+          const groupVarsDir = join(outputPath, 'ansible', 'inventory', 'group_vars');
+          await mkdir(groupVarsDir, { recursive: true });
+          const registrarVarsPath = join(groupVarsDir, 'registrar.yml');
+          await writeFile(
+            registrarVarsPath,
+            `---\n# Auto-generated: path to registrar-specific Ansible tasks\nregistrar_tasks_path: "{{ playbook_dir }}/registrar"\n`,
+            'utf-8',
+          );
+        }
+      }
+    }
   }
 
   // Execution: Generate Ansible inventory structure

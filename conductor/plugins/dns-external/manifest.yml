@@ -143,6 +143,14 @@ variables:
       source: capability
       from: dns_registrar.additional_domains
 
+    - name: registrar_password
+      source: capability
+      from: dns_registrar.password
+
+    - name: registrar_ansible_tasks
+      source: capability
+      from: dns_registrar.ansible_tasks
+
 secrets:
   declares:
     # TSIG secret for dynamic DNS updates (exposed via capability)

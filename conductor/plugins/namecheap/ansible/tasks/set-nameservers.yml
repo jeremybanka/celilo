@@ -1,0 +1,77 @@
+---
+# Namecheap: Set custom nameservers for domains
+#
+# This task file is provided by the namecheap plugin via the dns_registrar capability.
+# It is copied into the consumer plugin's generated Ansible directory during generation.
+#
+# Required variables (provided via host_vars by the consumer plugin):
+#   registrar_username      - Namecheap account username
+#   registrar_api_key       - Namecheap API key
+#   registrar_api_endpoint  - Namecheap API endpoint URL
+#   registrar_password      - Namecheap account password
+#   registrar_primary_domain - Primary domain to configure
+#   registrar_additional_domains - Additional domains (list, may be empty)
+#   nameserver_fqdn         - Fully qualified nameserver hostname (e.g., dns-ext.example.com)
+
+- name: Set custom nameservers for primary domain
+  ansible.builtin.uri:
+    url: "{{ registrar_api_endpoint }}"
+    method: GET
+    body_format: form-urlencoded
+    body:
+      ApiUser: "{{ registrar_username }}"
+      ApiKey: "{{ registrar_api_key }}"
+      UserName: "{{ registrar_username }}"
+      ClientIp: "{{ ansible_default_ipv4.address }}"
+      Command: "namecheap.domains.dns.setCustom"
+      SLD: "{{ registrar_primary_domain.split('.')[0] }}"
+      TLD: "{{ registrar_primary_domain.split('.')[1:] | join('.') }}"
+      Nameservers: "{{ nameserver_fqdn }}"
+    return_content: true
+    status_code: [200]
+  register: ns_primary_result
+  failed_when: "'<ErrCount>0</ErrCount>' not in ns_primary_result.content"
+
+- name: Display primary domain NS result
+  ansible.builtin.debug:
+    msg: "Nameservers for {{ registrar_primary_domain }} set to {{ nameserver_fqdn }}"
+
+- name: Set custom nameservers for additional domains
+  ansible.builtin.uri:
+    url: "{{ registrar_api_endpoint }}"
+    method: GET
+    body_format: form-urlencoded
+    body:
+      ApiUser: "{{ registrar_username }}"
+      ApiKey: "{{ registrar_api_key }}"
+      UserName: "{{ registrar_username }}"
+      ClientIp: "{{ ansible_default_ipv4.address }}"
+      Command: "namecheap.domains.dns.setCustom"
+      SLD: "{{ item.split('.')[0] }}"
+      TLD: "{{ item.split('.')[1:] | join('.') }}"
+      Nameservers: "{{ nameserver_fqdn }}"
+    return_content: true
+    status_code: [200]
+  register: ns_additional_result
+  loop: "{{ registrar_additional_domains | default([]) }}"
+  failed_when: "'<ErrCount>0</ErrCount>' not in ns_additional_result.content"
+  when: registrar_additional_domains is defined and registrar_additional_domains | length > 0
+
+- name: Verify NS delegation (best effort, may take time to propagate)
+  ansible.builtin.command: dig {{ registrar_primary_domain }} NS +short @8.8.8.8
+  register: ns_check
+  retries: 3
+  delay: 10
+  until: "nameserver_fqdn in ns_check.stdout"
+  changed_when: false
+  ignore_errors: true
+
+- name: Display NS verification result
+  ansible.builtin.debug:
+    msg: >-
+      {% if ns_check is succeeded %}
+      NS records verified: {{ registrar_primary_domain }} → {{ nameserver_fqdn }}
+      {% else %}
+      NS records not yet propagated for {{ registrar_primary_domain }}.
+      This can take up to 48 hours. ACME challenges will retry automatically.
+      {% endif %}
