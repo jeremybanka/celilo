@@ -1,0 +1,52 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "GreenWave Router Configuration",
+  "description": "Configuration for GreenWave C4000XG ISP router",
+  "required": [
+    "router_ip"
+  ],
+  "properties": {
+    "router_ip": {
+      "type": "string",
+      "title": "Router IP",
+      "description": "Router management IP address",
+      "default": "192.168.0.1",
+      "pattern": "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$"
+    },
+    "port_forwards": {
+      "type": "array",
+      "title": "Port Forwarding Rules",
+      "description": "User-configured port forwarding rules",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": ["external_port", "internal_port", "internal_ip", "protocol", "description"],
+        "properties": {
+          "external_port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "internal_port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "internal_ip": {
+            "type": "string",
+            "pattern": "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$"
+          },
+          "protocol": {
+            "type": "string",
+            "enum": ["TCP", "UDP", "TCP/UDP"]
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

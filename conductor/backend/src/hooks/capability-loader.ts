@@ -30,6 +30,10 @@ const CAPABILITY_MODULE_MAP: Record<string, { script: string; factory: string }>
     script: 'scripts/email-reader.ts',
     factory: 'createEmailReader',
   },
+  isp_router: {
+    script: 'scripts/isp-router-functions.ts',
+    factory: 'createIspRouter',
+  },
 };
 
 /**
@@ -147,6 +151,18 @@ function buildCapabilityInterface(
     }
 
     return factory({ clientId, clientSecret, refreshToken });
+  }
+
+  if (capabilityName === 'isp_router') {
+    const routerIp = config.router_ip as string;
+    const routerUsername = secrets.router_username;
+    const routerPassword = secrets.router_password;
+
+    if (!routerIp || !routerUsername || !routerPassword) {
+      return null;
+    }
+
+    return factory({ routerIp, routerUsername, routerPassword });
   }
 
   // Generic fallback: pass config and secrets
