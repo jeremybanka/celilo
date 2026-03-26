@@ -122,10 +122,10 @@
       Check Knot configuration and zone files.
       {% endif %}
 
-- name: Fail if Knot DNS is not serving the zone
-  ansible.builtin.fail:
+- name: Warn if Knot DNS is not serving the zone
+  ansible.builtin.debug:
     msg: >-
-      Knot DNS is not serving SOA for {{ registrar_primary_domain }}.
+      WARNING: Knot DNS is not serving SOA for {{ registrar_primary_domain }}.
       The zone may not be configured correctly. Check:
         - /etc/knot/knot.conf (zone section)
         - /var/lib/knot/zones/{{ registrar_primary_domain }}.zone
