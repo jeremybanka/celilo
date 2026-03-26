@@ -316,6 +316,17 @@ export async function deployPlugin(
     const isConfigOnly = !manifest.resources?.machine;
     if (isConfigOnly) {
       log.success('Config-only plugin — no infrastructure deployment needed');
+
+      // Run health checks for config-only plugins too
+      if (manifest.hooks?.health_check) {
+        const { runPluginHealthCheck } = await import('./health-runner');
+        log.info('Running health checks...');
+        const healthResult = await runPluginHealthCheck(pluginId, db, { debug: options.debug });
+        if (healthResult.status === 'healthy' || healthResult.status === 'degraded') {
+          log.success('Health checks passed → VERIFIED');
+        }
+      }
+
       return {
         success: true,
         phases: {
@@ -616,6 +627,29 @@ export async function deployPlugin(
         // TODO: Extract Terraform outputs and update plugin_infrastructure.containerMetadata
         // This will be implemented when we add Terraform output parsing
         log.warn('Container service metadata update not yet implemented');
+      }
+
+      // Run health checks after successful deployment
+      if (manifest.hooks?.health_check) {
+        const { runPluginHealthCheck } = await import('./health-runner');
+        log.info('Running post-deploy health checks...');
+        const healthResult = await runPluginHealthCheck(pluginId, db, { debug: options.debug });
+
+        if (healthResult.status === 'unhealthy') {
+          const failedChecks = healthResult.checks
+            .filter((c) => c.status === 'fail')
+            .map((c) => `  ✗ ${c.name}: ${c.message}`)
+            .join('\n');
+          log.warn(`Health checks failed:\n${failedChecks}`);
+          log.warn(
+            `Plugin is INSTALLED but not VERIFIED. Run: conductor plugin health ${pluginId}`,
+          );
+        } else {
+          const summary = healthResult.checks
+            .map((c) => `  ${c.status === 'pass' ? '✓' : '⚠'} ${c.name}`)
+            .join('\n');
+          log.success(`Health checks passed → VERIFIED\n${summary}`);
+        }
       }
 
       return {

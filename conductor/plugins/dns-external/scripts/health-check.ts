@@ -43,8 +43,11 @@ export default async function healthCheck(
 ): Promise<{ status: string; checks: HealthCheckItem[] }> {
   const config = context.config as Record<string, string>;
   const { logger } = context;
-  const ip = config['ip.primary'] || config.ip_primary;
-  const primaryDomain = config.primary_domain;
+  const ip = config['ip.primary'] || config.ip_primary || '';
+  const primaryDomain =
+    config.primary_domain ||
+    config.registrar_primary_domain ||
+    '';
   const checks: HealthCheckItem[] = [];
 
   if (!ip) {
