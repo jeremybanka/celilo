@@ -667,6 +667,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       // Resolve $self: references against the provider plugin's configs
       if (typeof value === 'string' && value.startsWith('$self:') && capRecord) {
         const selfKey = value.substring(6); // Strip "$self:"
+        // First try plugin_configs (directly configured values)
         const providerConfig = db
           .select()
           .from(pluginConfigs)
@@ -677,6 +678,17 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
         value = providerConfig?.valueJson
           ? JSON.parse(providerConfig.valueJson)
           : providerConfig?.value;
+
+        // If not found in configs, try the provider's resolution context
+        // (handles derive_from like "$system:primary_domain")
+        if (value === undefined || value === null) {
+          try {
+            const providerContext = await buildResolutionContext(capRecord.pluginId, db);
+            value = providerContext.selfConfig[selfKey];
+          } catch {
+            // Resolution context may fail for various reasons — skip
+          }
+        }
       }
 
       // If not found in capability data, check capability secrets
