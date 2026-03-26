@@ -82,7 +82,7 @@ function completionAction(completion: string): string {
  */
 function generatePositionalArgs(args: ArgDef[]): string[] {
   return args.map((arg, i) => {
-    const pos = i + 1;
+    const pos = arg.variadic ? '*' : String(i + 1);
     const desc = escapeZshDescription(arg.description);
     if (arg.completion) {
       const action = completionAction(arg.completion);

@@ -37,7 +37,7 @@ PROCESSED_ARGS=()
 CONVERT_PATHS=false
 
 # Check if this is a plugin import command
-if [[ "$1" == "plugin" && "$2" == "import" ]]; then
+if [[ "$1" == "plugin" && ("$2" == "import" || "$2" == "upgrade") ]]; then
     CONVERT_PATHS=true
 fi
 

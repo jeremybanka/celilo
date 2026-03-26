@@ -123,7 +123,12 @@ _conductor_plugin() {
           # No additional arguments
           ;;
         remove)
-          _arguments '1:Plugin ID:_conductor_plugin_ids'
+          _arguments \
+            '--force[Skip confirmation for infrastructure destruction]' \
+            '1:Plugin ID:_conductor_plugin_ids'
+          ;;
+        upgrade)
+          _arguments '*:Path to updated plugin source:_files -/'
           ;;
         audit)
           _arguments '1:Plugin ID:_conductor_plugin_ids'
@@ -161,6 +166,7 @@ _conductor_plugin_commands() {
     'import:Import plugin from directory or package'
     'list:List all installed plugins'
     'remove:Remove a plugin and its data'
+    'upgrade:Update plugin code while preserving state'
     'audit:Verify plugin integrity'
     'config:Get or set plugin configuration'
     'show-config:Show all configuration including derived values'

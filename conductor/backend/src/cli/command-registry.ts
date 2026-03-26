@@ -29,6 +29,8 @@ export interface FlagDef {
 export interface ArgDef {
   name: string;
   description: string;
+  /** If true, this arg can be repeated (variadic). Uses * in zsh completions. */
+  variadic?: boolean;
   /**
    * Dynamic completion source:
    * - "plugin_ids": query plugins table
@@ -122,6 +124,7 @@ export const COMMANDS: CommandDef[] = [
             name: 'path',
             description: 'Path to updated plugin source',
             completion: 'directories',
+            variadic: true,
           },
         ],
       },
