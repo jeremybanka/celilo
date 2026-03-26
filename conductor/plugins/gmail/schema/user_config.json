@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Gmail Email Reader Configuration",
+  "description": "Configuration for Gmail API integration",
+  "required": [
+    "email_address",
+    "client_id"
+  ],
+  "properties": {
+    "email_address": {
+      "type": "string",
+      "title": "Gmail Address",
+      "description": "Gmail address to read emails from",
+      "pattern": "^[a-zA-Z0-9._%+-]+@gmail\\.com$"
+    },
+    "client_id": {
+      "type": "string",
+      "title": "OAuth2 Client ID",
+      "description": "Google OAuth2 client ID from Google Cloud Console",
+      "minLength": 1
+    }
+  }
+}
