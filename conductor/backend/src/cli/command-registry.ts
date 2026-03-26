@@ -118,9 +118,8 @@ export const COMMANDS: CommandDef[] = [
         name: 'upgrade',
         description: 'Update plugin code while preserving state',
         args: [
-          { name: 'id', description: 'Plugin ID', completion: 'plugin_ids' },
           {
-            name: 'source-path',
+            name: 'path',
             description: 'Path to updated plugin source',
             completion: 'directories',
           },
