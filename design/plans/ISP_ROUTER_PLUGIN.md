@@ -8,27 +8,27 @@ With dns-external serving authoritative DNS and Caddy handling HTTPS with valid 
 - **DHCP** — IP address assignment for the home network
 - **DNS host mappings** — Local DNS overrides
 
-The reference implementation (`reference_implementation/roles/isp_router/`) already automates this via the router's REST API. This design wraps it as a Conductor plugin.
+The reference implementation (`reference_implementation/roles/isp_router/`) already automates this via the router's REST API. This design wraps it as the `greenwave` plugin providing the `isp_router` capability.
 
 **The critical flow this enables:**
 
 1. Caddy plugin needs port 80/443 forwarded from the internet
 2. Caddy asks `isp_router` capability to create port-forward rules
-3. ISP router plugin creates the rules via its API
-4. ISP router plugin reports the public IP address
+3. The greenwave plugin creates the rules via the router's REST API
+4. The greenwave plugin reports the public IP address
 5. Caddy tells dns-external to register `www.iamtheinternet.org → <public-ip>`
 6. Internet traffic reaches Caddy, HTTPS works end-to-end
 
 ## User's Vision
 
 ```bash
-# Deploy ISP router plugin (configures router access)
-conductor plugin import plugins/isp-router
-conductor plugin deploy isp-router
+# Deploy greenwave plugin (configures router access)
+conductor plugin import plugins/greenwave
+conductor plugin deploy greenwave
 
 # Deploy Caddy — automatically:
-#   1. Asks isp-router to forward ports 80/443
-#   2. Gets public IP from isp-router
+#   1. Asks isp_router to forward ports 80/443
+#   2. Gets public IP from isp_router
 #   3. Registers www A record at Knot DNS
 #   4. Obtains Let's Encrypt certificate
 conductor plugin deploy caddy
@@ -46,7 +46,7 @@ The GreenWave C4000XG has a heavily restricted SSH shell (chrooted BusyBox, no c
 - `/cgi/cgi_get` — Read configuration objects
 - `/cgi/cgi_set` — Modify configuration objects
 
-All interaction uses Ansible's `uri` module with session cookies, running locally from the management machine (which has network access to `192.168.0.1`).
+All interaction uses the router's REST API from the management machine.
 
 ### 2. Capability: `isp_router`
 
@@ -57,14 +57,16 @@ provides:
       version: 1.0.0
       data:
         router_ip: $self:router_ip
-        ansible_tasks: ansible/tasks/port-forward.yml
       functions:
         - get_public_ip
+        - add_port_forward
+        - list_port_forwards
 ```
 
 The capability provides:
-- **Ansible tasks** for managing port forwards (same pattern as dns_registrar)
-- **`get_public_ip` function** — callable from other plugins' hooks to discover the WAN IP
+- **`get_public_ip()`** — Query the router's WAN interface for the ISP-assigned public IP
+- **`add_port_forward(opts)`** — Create a port forward rule on the router
+- **`list_port_forwards()`** — List current port forward rules (for conflict detection)
 
 ### 3. Public IP Discovery
 
@@ -74,82 +76,99 @@ The router knows its WAN IP. The plugin queries it via the API:
 GET /cgi/cgi_get?Object=Device.IP.Interface.1.IPv4Address.1.&SessionId=...
 ```
 
-This returns the public IP assigned by the ISP. The `get_public_ip` capability function wraps this so other plugins can call it:
+The `get_public_ip` capability function wraps this so other plugins can call it from hooks:
 
 ```typescript
-// In caddy's post-deploy hook:
+// In caddy's hook:
 const router = context.capabilities.isp_router;
 const publicIp = await router.getPublicIp();
 // → "73.42.xxx.xxx"
 ```
 
-### 4. Port Forwarding via Ansible Tasks
+### 4. Port Forwarding and DNS: TypeScript Hooks, Not Ansible
 
-Like dns_registrar provides Ansible tasks for NS records, isp_router provides Ansible tasks for port forwarding. The consumer plugin (Caddy) passes:
+**Key constraint:** The Caddy LXC container is on the DMZ network (10.0.10.x) and cannot reach the router at 192.168.0.1. Only the management machine (192.168.0.103) has access to the router.
 
-- `port_forwards` — list of `{ external_port, internal_port, internal_ip, protocol, description }`
+Therefore, port forwarding and DNS A record registration must happen as **TypeScript hooks running on the management machine**, not as Ansible tasks running on the Caddy LXC.
 
-The Ansible tasks handle:
-- Reading current port forwards from the router
-- Adding only new rules (idempotent)
-- Tracking rule origin with `X_GWS_Via: "Ansible"` to avoid conflicting with UPnP rules
-- Not removing rules it didn't create
-
-### 5. DNS A Record Registration
-
-After port forwarding is set up, Caddy needs to register `www.iamtheinternet.org` pointing to the public IP. This is a new cross-plugin interaction:
+The flow:
 
 ```
-Caddy → isp_router.getPublicIp() → "73.42.xxx.xxx"
-Caddy → dns_external (Ansible tasks) → register A record at Knot DNS
+1. Caddy deploy: Terraform creates LXC, Ansible configures Caddy
+2. [HOOK] container_created on greenwave plugin:
+   - Login to router API
+   - Create port forward rules (80→Caddy, 443→Caddy)
+   - Query public IP
+   - Return { public_ip, port_forwards }
+3. [HOOK] container_created on Caddy itself (or post-deploy):
+   - Use public IP + dns_external TSIG to register A record via nsupdate
+   - Or: call dns_external capability function to register the record
 ```
 
-The dns-external plugin's Knot DNS server needs to accept dynamic DNS updates for A records (already configured via TSIG ACL). The Caddy Ansible tasks can use `nsupdate` to add the A record:
+This matches the pattern established with namecheap: the management machine runs hooks that interact with external services (router API, DNS API) on behalf of the deployed infrastructure.
+
+### 5. User-Configured Port Forwards
+
+The greenwave plugin should support additional port forwards configured directly by the user, not just those requested by other plugins:
 
 ```yaml
-- name: Register www A record at DNS server
-  ansible.builtin.shell: |
-    nsupdate -y hmac-sha256:{{ tsig_key_name }}:{{ tsig_secret }} <<EOF
-    server {{ dns_server_ip }}
-    zone {{ primary_domain }}.
-    update delete www.{{ primary_domain }}. A
-    update add www.{{ primary_domain }}. 300 A {{ public_ip }}
-    send
-    EOF
+# During plugin config or via conductor plugin config
+port_forwards:
+  - external_port: 25
+    internal_port: 25
+    internal_ip: 192.168.0.252
+    protocol: TCP
+    description: "Mail Server SMTP"
+  - external_port: 51820
+    internal_port: 51820
+    internal_ip: 192.168.0.254
+    protocol: UDP
+    description: "WireGuard VPN"
 ```
 
-### 6. Plugin Structure
+These are stored in `plugin_configs` and applied during deploy alongside capability-requested forwards.
+
+### 6. Conflict Detection
+
+Before applying port forwards, the plugin validates:
+- No two rules use the same external port + protocol
+- No conflicts between user-configured and capability-requested forwards
+- Warns about existing rules on the router that weren't created by Ansible
+
+```typescript
+function validatePortForwards(
+  userForwards: PortForward[],
+  capabilityForwards: PortForward[],
+  routerForwards: PortForward[],
+): ValidationResult {
+  const all = [...userForwards, ...capabilityForwards];
+  // Check for duplicate external_port + protocol
+  // Check for conflicts with existing router rules (non-Ansible)
+}
+```
+
+### 7. Plugin Structure
 
 ```
-conductor/plugins/isp-router/
+conductor/plugins/greenwave/
 ├── manifest.yml
 ├── schema/
 │   ├── user_config.json
 │   └── secrets.json
-├── ansible/
-│   ├── tasks/
-│   │   └── port-forward.yml      # Ansible tasks for port forwarding (capability-provided)
-│   └── roles/
-│       └── isp_router/           # Full role from reference implementation
-│           ├── defaults/main.yml
-│           ├── tasks/
-│           │   ├── main.yml
-│           │   ├── auth.yml
-│           │   ├── dhcp.yml
-│           │   ├── dns.yml
-│           │   └── port_forwarding.yml
-│           └── README.md
-└── scripts/
-    ├── validate-config.ts        # Validates router connectivity + credentials
-    ├── get-public-ip.ts          # Capability function: query WAN IP
-    └── health-check.ts           # Verify router accessible + port forwards active
+├── scripts/
+│   ├── validate-config.ts        # Validates router connectivity + credentials
+│   ├── router-api.ts             # Shared router API client (auth, get, set)
+│   ├── port-forward.ts           # Capability function: add/list port forwards
+│   ├── get-public-ip.ts          # Capability function: query WAN IP
+│   └── health-check.ts           # Verify router accessible + port forwards active
+└── README.md
 ```
 
-### 7. Manifest
+### 8. Manifest
 
 ```yaml
-id: isp-router
-name: ISP Router (GreenWave C4000XG)
+id: greenwave
+name: GreenWave C4000XG ISP Router
 version: 1.0.0
 description: Manages ISP router port forwarding and network configuration via REST API.
 
@@ -159,9 +178,10 @@ provides:
       version: 1.0.0
       data:
         router_ip: $self:router_ip
-        ansible_tasks: ansible/tasks/port-forward.yml
       functions:
         - get_public_ip
+        - add_port_forward
+        - list_port_forwards
 
 requires:
   capabilities: []
@@ -174,6 +194,13 @@ variables:
       description: Router management IP address
       source: user
       default: "192.168.0.1"
+
+    - name: port_forwards
+      type: array
+      required: false
+      description: User-configured port forwarding rules
+      source: user
+      default: []
 
   uses: []
 
@@ -200,96 +227,55 @@ hooks:
     timeout: 15000
 ```
 
-### 8. Config-Only Plugin (No Infrastructure)
+### 9. Config-Only Plugin (No Infrastructure)
 
 The ISP router already exists — we don't create it with Terraform. This plugin only stores credentials and provides capabilities. Like namecheap, it's a config-only plugin with no `resources.machine` section.
 
-### 9. Caddy Integration
+### 10. Caddy Integration
 
-Caddy's manifest adds:
+When Caddy deploys, the deploy flow invokes `container_created` hooks on capability providers. The greenwave plugin's hook:
 
-```yaml
-requires:
-  capabilities:
-    - name: isp_router
-      version: 1.0.0
+1. Logs into the router API
+2. Creates port forward rules for the requesting plugin (Caddy ports 80/443 → Caddy container IP)
+3. Queries the public IP
+4. Returns `{ public_ip }` as hook output
 
-variables:
-  uses:
-    - name: router_ip
-      source: capability
-      from: isp_router.router_ip
-    - name: router_ansible_tasks
-      source: capability
-      from: isp_router.ansible_tasks
-```
+Then Caddy (or a post-deploy hook) uses the public IP to register the DNS A record at Knot DNS via `nsupdate` with TSIG credentials.
 
-Caddy's Ansible tasks include the router's port-forward tasks, then register the DNS A record:
-
-```yaml
-# In caddy's configure_network.yml
-- name: Set up port forwarding
-  ansible.builtin.include_tasks: "{{ router_tasks_path }}/port-forward.yml"
-  vars:
-    port_forwards:
-      - external_port: 80
-        internal_port: 80
-        internal_ip: "{{ container_ip }}"
-        protocol: TCP
-        description: "Caddy HTTP"
-      - external_port: 443
-        internal_port: 443
-        internal_ip: "{{ container_ip }}"
-        protocol: TCP
-        description: "Caddy HTTPS"
-
-- name: Register www A record
-  ansible.builtin.shell: |
-    nsupdate -y hmac-sha256:{{ tsig_key_name }}:{{ tsig_secret }} <<EOF
-    server {{ dns_server_ip }}
-    zone {{ primary_domain }}.
-    update delete www.{{ primary_domain }}. A
-    update add www.{{ primary_domain }}. 300 A {{ public_ip }}
-    send
-    EOF
-```
-
-### 10. Authentication Flow
+### 11. Authentication Flow
 
 Same pattern as the reference implementation:
 
-1. POST to `/cgi/cgi_action` with username/password
-2. Extract `Session-Id` cookie from response
-3. Use cookie for all subsequent API calls
-4. Logout on completion
+1. POST to `/cgi/cgi_action` with username/password → session cookie
+2. Use cookie for all subsequent API calls
+3. Logout on completion (always, even on error)
 
 The `validate_config` hook tests this flow to verify credentials work.
 
 ## Implementation Plan
 
-### Phase 1: ISP Router Plugin
+### Phase 1: Greenwave Plugin
 
 - Create plugin with manifest, schemas, scripts
-- Implement `validate_config` hook (test router connectivity)
+- Implement router API client (auth, get, set, logout)
+- Implement `validate_config` hook (test connectivity)
 - Implement `get_public_ip` capability function
-- Create port-forward Ansible tasks from reference implementation
+- Implement `add_port_forward` / `list_port_forwards` capability functions
 - Implement `health_check` hook
+- Support user-configured port forwards with conflict detection
 
 ### Phase 2: Caddy Integration
 
-- Update Caddy manifest to require `isp_router` capability
-- Add Caddy Ansible tasks for port forwarding and DNS A record registration
+- Add `container_created` hook to greenwave for port forwarding
+- Update Caddy to register DNS A record with public IP (hook or Ansible)
 - Test full flow: deploy Caddy → port forward → DNS → certificate → HTTPS
 
-### Phase 3: Health Check
+### Phase 3: Health Checks
 
-- ISP router: verify router accessible, port forwards active, public IP reachable
-- Caddy: verify HTTPS working, certificate valid, port forwards in place
+- Greenwave: router accessible, port forwards active, public IP reachable
+- Caddy: HTTPS working, certificate valid, DNS resolving correctly
 
 ## Risks and Mitigations
-
-**Risk: Router firmware updates break API**
-- Mitigation: ISP firmware updates are rare. Pin API object paths in Ansible tasks.
 
 **Risk: Single session limit on router**
 - Mitigation: Always logout after operations. Add retry with delay if session conflict.
@@ -302,9 +288,10 @@ The `validate_config` hook tests this flow to verify credentials work.
 
 ## Success Criteria
 
-- [ ] ISP router plugin imports and deploys (validates credentials)
+- [ ] Greenwave plugin imports and deploys (validates credentials)
 - [ ] `get_public_ip` capability function returns WAN IP
-- [ ] Port forward Ansible tasks create rules on router
+- [ ] Port forward capability functions create/list rules on router
+- [ ] User-configured port forwards applied with conflict detection
 - [ ] Caddy deploy creates port forwards + registers DNS A record
 - [ ] `curl https://www.iamtheinternet.org` works from the internet
 - [ ] Health checks verify router access, port forwards, and DNS resolution
