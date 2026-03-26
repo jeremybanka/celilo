@@ -13,7 +13,7 @@ import type { CommandResult } from '../types';
  * Handle plugin deploy command
  *
  * Usage:
- *   conductor plugin deploy <plugin-id> [--no-interactive]
+ *   conductor plugin deploy <plugin-id> [--no-interactive] [--debug]
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -42,8 +42,9 @@ export async function handlePluginDeploy(
 
   const db = getDb();
   const noInteractive = hasFlag(flags, 'no-interactive');
+  const debug = hasFlag(flags, 'debug');
 
-  const result = await deployPlugin(pluginId, db, { noInteractive });
+  const result = await deployPlugin(pluginId, db, { noInteractive, debug });
 
   if (!result.success) {
     return {
