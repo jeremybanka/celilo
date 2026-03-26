@@ -185,6 +185,11 @@ secrets:
       description: WireGuard public key of home gateway peer (derived from home private key)
       sensitive: true
 
+hooks:
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 60000
+
 resources:
   machine:
     cpu: 1
