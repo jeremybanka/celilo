@@ -5,12 +5,12 @@
  */
 
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { generateInventory } from '../ansible/inventory';
 import { FuelGauge } from '../cli/fuel-gauge';
 import { log } from '../cli/prompts';
 import type { DbClient } from '../db/client';
-import { machines, plugins } from '../db/schema';
+import { capabilities, machines, plugins } from '../db/schema';
 import { loadCapabilityFunctions } from '../hooks/capability-loader';
 import { invokeHook } from '../hooks/executor';
 import { createGaugeLogger } from '../hooks/logger';
@@ -427,6 +427,146 @@ export async function deployPlugin(
         };
       }
       log.success('Ansible inventory updated');
+    }
+
+    // Invoke container_created hooks on capability providers
+    // This runs after Terraform (VPS exists) and after infrastructure variable resolution (IP known)
+    // Example: dns-external requires dns_registrar → namecheap's container_created hook
+    //          gets called with the VPS IP to enable API access and whitelist the IP
+    if (manifest.requires?.capabilities && manifest.requires.capabilities.length > 0) {
+      const { pluginConfigs: pcTable } = await import('../db/schema');
+      const ipConfig = db
+        .select()
+        .from(pcTable)
+        .where(and(eq(pcTable.pluginId, pluginId), eq(pcTable.key, 'ip.primary')))
+        .get();
+      const vpsIp = ipConfig?.value || '';
+
+      for (const requiredCap of manifest.requires.capabilities) {
+        // Find the provider plugin
+        const capRecord = db
+          .select()
+          .from(capabilities)
+          .where(eq(capabilities.capabilityName, requiredCap.name))
+          .get();
+
+        if (!capRecord) continue;
+
+        const providerPlugin = db
+          .select()
+          .from(plugins)
+          .where(eq(plugins.id, capRecord.pluginId))
+          .get();
+
+        if (!providerPlugin) continue;
+
+        const providerManifest = providerPlugin.manifestData as PluginManifest;
+        const containerCreatedHook = providerManifest.hooks?.container_created;
+
+        if (!containerCreatedHook) continue;
+
+        log.info(
+          `Running container_created hook on ${capRecord.pluginId} (provides ${requiredCap.name})`,
+        );
+
+        const gauge = new FuelGauge(`${capRecord.pluginId}: container_created`);
+        gauge.start();
+        const hookLogger = createGaugeLogger(gauge, capRecord.pluginId, 'container_created');
+
+        // Build provider's config and secrets
+        const { secrets: secretsTable } = await import('../db/schema');
+        const providerConfigs = db
+          .select()
+          .from(pcTable)
+          .where(eq(pcTable.pluginId, capRecord.pluginId))
+          .all();
+        const providerConfigMap: Record<string, unknown> = {};
+        for (const c of providerConfigs) {
+          providerConfigMap[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
+        }
+
+        const providerSecretRecords = db
+          .select()
+          .from(secretsTable)
+          .where(eq(secretsTable.pluginId, capRecord.pluginId))
+          .all();
+        const providerMasterKey = await getOrCreateMasterKey();
+        const providerSecretMap: Record<string, string> = {};
+        for (const s of providerSecretRecords) {
+          providerSecretMap[s.name] = decryptSecret(
+            {
+              encryptedValue: s.encryptedValue,
+              iv: s.iv,
+              authTag: s.authTag,
+            },
+            providerMasterKey,
+          );
+        }
+
+        const capFunctions = await loadCapabilityFunctions(capRecord.pluginId, db);
+
+        const hookResult = await invokeHook(
+          providerPlugin.sourcePath,
+          'container_created',
+          containerCreatedHook,
+          { vps_ip: vpsIp },
+          providerConfigMap,
+          providerSecretMap,
+          hookLogger,
+          { debug: options.debug, capabilities: capFunctions },
+        );
+
+        if (!hookResult.success) {
+          gauge.stop(false);
+          return {
+            success: false,
+            error: `${capRecord.pluginId} container_created hook failed: ${hookResult.error}`,
+            phases,
+          };
+        }
+
+        // Store hook outputs as secrets on the PROVIDER plugin
+        if (Object.keys(hookResult.outputs).length > 0) {
+          const { secrets: st } = await import('../db/schema');
+          const { encryptSecret } = await import('../secrets/encryption');
+          for (const [key, value] of Object.entries(hookResult.outputs)) {
+            if (typeof value === 'string') {
+              const mk = await getOrCreateMasterKey();
+              const encrypted = encryptSecret(value, mk);
+              const existing = db
+                .select()
+                .from(st)
+                .where(and(eq(st.pluginId, capRecord.pluginId), eq(st.name, key)))
+                .get();
+
+              if (existing) {
+                db.update(st)
+                  .set({
+                    encryptedValue: encrypted.encryptedValue,
+                    iv: encrypted.iv,
+                    authTag: encrypted.authTag,
+                    updatedAt: new Date(),
+                  })
+                  .where(eq(st.id, existing.id))
+                  .run();
+              } else {
+                db.insert(st)
+                  .values({
+                    pluginId: capRecord.pluginId,
+                    name: key,
+                    encryptedValue: encrypted.encryptedValue,
+                    iv: encrypted.iv,
+                    authTag: encrypted.authTag,
+                  })
+                  .run();
+              }
+              log.success(`Stored ${capRecord.pluginId} hook output: ${key}`);
+            }
+          }
+        }
+
+        gauge.stop(true);
+      }
     }
 
     if (plan.needsSSHWait) {

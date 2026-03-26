@@ -145,10 +145,17 @@ export async function resolveInfrastructureVariables(
   const resolved: Record<string, string> = {};
   const skipped: string[] = [];
 
+  // When Terraform just ran, outputs are authoritative — always overwrite stale config.
+  // When using machines (no Terraform), respect user overrides in plugin_configs.
+  const terraformJustRan = terraformOutputs !== null;
+
   for (const variable of infraVars) {
-    // Check if user manually set this variable (user config wins)
+    // Check if user manually set this variable
     const userValue = await getPluginConfig(pluginId, variable.name, db);
-    if (userValue !== null) {
+
+    // For machine-based infrastructure, user overrides win (stable infrastructure)
+    // For Terraform-based infrastructure, fresh outputs win (may have been recreated)
+    if (userValue !== null && !terraformJustRan) {
       resolved[variable.name] = userValue;
       skipped.push(variable.name); // Track as skipped (user override)
       continue;
