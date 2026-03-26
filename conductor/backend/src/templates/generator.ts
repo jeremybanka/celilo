@@ -626,6 +626,106 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     };
   }
 
+  // Execution: Resolve capability 'uses' variables into plugin_configs
+  // This makes capability-derived values available in host_vars for Ansible
+  if (manifest.variables?.uses && manifest.variables.uses.length > 0) {
+    const { getOrCreateMasterKey } = await import('../secrets/master-key');
+    const { decryptSecret } = await import('../secrets/encryption');
+    const { secrets: secretsTable } = await import('../db/schema');
+
+    for (const use of manifest.variables.uses) {
+      if (use.source !== 'capability') continue;
+
+      // Parse "capability_name.path.to.value" from the 'from' field
+      const dotIndex = use.from.indexOf('.');
+      if (dotIndex === -1) continue;
+      const capName = use.from.substring(0, dotIndex);
+      const dataPath = use.from.substring(dotIndex + 1);
+
+      // Look up capability data
+      const capData = context.capabilities[capName] as Record<string, unknown> | undefined;
+      if (!capData) continue;
+
+      // Resolve the value from capability data (supports nested paths)
+      let value: unknown = capData;
+      for (const key of dataPath.split('.')) {
+        if (value && typeof value === 'object' && key in (value as Record<string, unknown>)) {
+          value = (value as Record<string, unknown>)[key];
+        } else {
+          value = undefined;
+          break;
+        }
+      }
+
+      // If not found in capability data, check capability secrets
+      if (value === undefined) {
+        const capRecord = db
+          .select()
+          .from(capabilities)
+          .where(eq(capabilities.capabilityName, capName))
+          .get();
+
+        if (capRecord) {
+          const providerSecrets = db
+            .select()
+            .from(secretsTable)
+            .where(eq(secretsTable.pluginId, capRecord.pluginId))
+            .all();
+
+          const masterKey = await getOrCreateMasterKey();
+          for (const s of providerSecrets) {
+            if (s.name === dataPath) {
+              value = decryptSecret(
+                { encryptedValue: s.encryptedValue, iv: s.iv, authTag: s.authTag },
+                masterKey,
+              );
+              break;
+            }
+          }
+        }
+      }
+
+      if (value !== undefined) {
+        // Store in plugin_configs so it appears in host_vars
+        const stringValue = typeof value === 'string' ? value : JSON.stringify(value);
+        const existing = db
+          .select()
+          .from(pluginConfigs)
+          .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, use.name)))
+          .get();
+
+        const isString = typeof value === 'string';
+        if (existing) {
+          db.update(pluginConfigs)
+            .set({
+              value: isString ? stringValue : '',
+              valueJson: isString ? null : stringValue,
+              updatedAt: new Date(),
+            })
+            .where(eq(pluginConfigs.id, existing.id))
+            .run();
+        } else {
+          db.insert(pluginConfigs)
+            .values({
+              pluginId,
+              key: use.name,
+              value: isString ? stringValue : '',
+              valueJson: isString ? null : stringValue,
+            })
+            .run();
+        }
+
+        const display =
+          typeof value === 'string'
+            ? value.length > 30
+              ? `${value.substring(0, 30)}...`
+              : value
+            : JSON.stringify(value).substring(0, 30);
+        log.info(`Resolved capability variable: ${use.name} = ${display}`);
+      }
+    }
+  }
+
   // Execution: Discover template files
   const allTemplates: string[] = [];
   for (const dir of TEMPLATE_DIRS) {
