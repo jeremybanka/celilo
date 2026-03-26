@@ -699,7 +699,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       case 'status':
         return handlePluginStatus(parsed.args);
       case 'remove':
-        return handlePluginRemove(parsed.args);
+        return handlePluginRemove(parsed.args, parsed.flags);
       case 'audit':
         await pluginAudit(parsed.args);
         return { success: true, message: '' };

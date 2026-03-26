@@ -78,47 +78,37 @@ describe('Plugin Status and Remove Commands', () => {
       expect(removeResult.stdout).toContain(`Successfully removed plugin: ${pluginId}`);
     });
 
-    test('prevents removing plugin in INSTALLED state', async () => {
-      // Import plugin and set to INSTALLED state (simulate deployment)
+    test('removes plugin in INSTALLED state when no infrastructure exists', async () => {
+      // Import plugin and set to INSTALLED state (simulate deployment without infra)
       await cli.run(`plugin import ${pluginPath}`);
 
-      // Set environment variable to use test database before getting DB
       process.env.CONDUCTOR_DB_PATH = ctx.dbPath;
-
-      // Manually set state to INSTALLED using SQL
       const { getDb } = await import('../../src/db/client');
       const { eq } = await import('drizzle-orm');
       const { plugins } = await import('../../src/db/schema');
       const db = getDb();
       db.update(plugins).set({ state: 'INSTALLED' }).where(eq(plugins.id, pluginId)).run();
 
-      // Should fail
+      // Should succeed (no infrastructure to destroy)
       const removeResult = await cli.run(`plugin remove ${pluginId}`);
-      removeResult.expectFailure();
-      expect(removeResult.stderr).toContain('Cannot remove plugin in INSTALLED state');
-      expect(removeResult.stderr).toContain('has active infrastructure');
-      expect(removeResult.stderr).toContain(`conductor plugin destroy ${pluginId}`);
+      removeResult.expectSuccess();
+      expect(removeResult.stdout).toContain(`Successfully removed plugin: ${pluginId}`);
     });
 
-    test('prevents removing plugin in DEPLOYING state', async () => {
-      // Import plugin and set to DEPLOYING state
+    test('removes plugin in DEPLOYING state when no infrastructure exists', async () => {
       await cli.run(`plugin import ${pluginPath}`);
 
-      // Set environment variable to use test database before getting DB
       process.env.CONDUCTOR_DB_PATH = ctx.dbPath;
-
-      // Manually set state to DEPLOYING using SQL
       const { getDb } = await import('../../src/db/client');
       const { eq } = await import('drizzle-orm');
       const { plugins } = await import('../../src/db/schema');
       const db = getDb();
       db.update(plugins).set({ state: 'DEPLOYING' }).where(eq(plugins.id, pluginId)).run();
 
-      // Should fail
+      // Should succeed (no infrastructure to destroy)
       const removeResult = await cli.run(`plugin remove ${pluginId}`);
-      removeResult.expectFailure();
-      expect(removeResult.stderr).toContain('Cannot remove plugin in DEPLOYING state');
-      expect(removeResult.stderr).toContain('has active infrastructure');
+      removeResult.expectSuccess();
+      expect(removeResult.stdout).toContain(`Successfully removed plugin: ${pluginId}`);
     });
 
     test('allows removing plugin in ERROR state', async () => {
