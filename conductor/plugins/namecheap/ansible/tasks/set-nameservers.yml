@@ -33,7 +33,7 @@
   register: ns1_create_result
   # Ignore "already exists" errors
   failed_when: >
-    '<ErrCount>0</ErrCount>' not in ns1_create_result.content
+    'Status="ERROR"' in ns1_create_result.content
     and 'already exists' not in ns1_create_result.content
 
 - name: Register ns2 glue record
@@ -55,7 +55,7 @@
     status_code: [200]
   register: ns2_create_result
   failed_when: >
-    '<ErrCount>0</ErrCount>' not in ns2_create_result.content
+    'Status="ERROR"' in ns2_create_result.content
     and 'already exists' not in ns2_create_result.content
 
 - name: Display glue record registration
@@ -79,7 +79,7 @@
     return_content: true
     status_code: [200]
   register: ns_primary_result
-  failed_when: "'<ErrCount>0</ErrCount>' not in ns_primary_result.content"
+  failed_when: "'Status=\"ERROR\"' in ns_primary_result.content"
 
 - name: Display primary domain NS result
   ansible.builtin.debug:
@@ -103,7 +103,7 @@
     status_code: [200]
   register: ns_additional_result
   loop: "{{ registrar_additional_domains | default([]) }}"
-  failed_when: "'<ErrCount>0</ErrCount>' not in ns_additional_result.content"
+  failed_when: "'Status=\"ERROR\"' in ns_additional_result.content"
   when: registrar_additional_domains is defined and registrar_additional_domains | length > 0
 
 - name: Verify NS delegation (best effort, may take time to propagate)
