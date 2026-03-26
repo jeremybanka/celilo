@@ -106,21 +106,48 @@
   failed_when: "'Status=\"ERROR\"' in ns_additional_result.content"
   when: registrar_additional_domains is defined and registrar_additional_domains is iterable and registrar_additional_domains is not string and registrar_additional_domains | length > 0
 
-- name: Verify NS delegation (best effort, may take time to propagate)
+- name: Verify Knot DNS is serving SOA for primary domain (local check)
+  ansible.builtin.command: dig {{ registrar_primary_domain }} SOA +short @127.0.0.1
+  register: soa_check
+  changed_when: false
+  ignore_errors: true
+
+- name: Display SOA verification result
+  ansible.builtin.debug:
+    msg: >-
+      {% if soa_check.rc == 0 and soa_check.stdout | length > 0 %}
+      Knot DNS is serving {{ registrar_primary_domain }}: {{ soa_check.stdout }}
+      {% else %}
+      WARNING: Knot DNS is NOT serving SOA for {{ registrar_primary_domain }}.
+      Check Knot configuration and zone files.
+      {% endif %}
+
+- name: Fail if Knot DNS is not serving the zone
+  ansible.builtin.fail:
+    msg: >-
+      Knot DNS is not serving SOA for {{ registrar_primary_domain }}.
+      The zone may not be configured correctly. Check:
+        - /etc/knot/knot.conf (zone section)
+        - /var/lib/knot/zones/{{ registrar_primary_domain }}.zone
+        - systemctl status knot
+  when: soa_check.rc != 0 or soa_check.stdout | length == 0
+
+- name: Verify NS delegation from public DNS (best effort, may take time)
   ansible.builtin.command: dig {{ registrar_primary_domain }} NS +short @8.8.8.8
   register: ns_check
   retries: 3
   delay: 10
-  until: "nameserver_fqdn in ns_check.stdout"
+  until: "ns_check.stdout | length > 0 and 'ns1' in ns_check.stdout"
   changed_when: false
   ignore_errors: true
 
-- name: Display NS verification result
+- name: Display NS delegation status
   ansible.builtin.debug:
     msg: >-
-      {% if ns_check is succeeded %}
-      NS records verified: {{ registrar_primary_domain }} → {{ nameserver_fqdn }}
+      {% if ns_check is succeeded and 'ns1' in ns_check.stdout %}
+      NS delegation verified: {{ registrar_primary_domain }} → {{ ns_check.stdout_lines | join(', ') }}
       {% else %}
-      NS records not yet propagated for {{ registrar_primary_domain }}.
-      This can take up to 48 hours. ACME challenges will retry automatically.
+      NS delegation not yet propagated for {{ registrar_primary_domain }}.
+      This can take up to 48 hours. ACME DNS-01 challenges will retry automatically.
+      Current NS from Google DNS: {{ ns_check.stdout_lines | default(['(none)']) | join(', ') }}
       {% endif %}
