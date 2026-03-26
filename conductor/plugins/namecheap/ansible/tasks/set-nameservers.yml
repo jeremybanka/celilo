@@ -13,6 +13,55 @@
 #   registrar_additional_domains - Additional domains (list, may be empty)
 #   nameserver_fqdn         - Fully qualified nameserver hostname (e.g., dns-ext.example.com)
 
+- name: Register ns1 glue record
+  ansible.builtin.uri:
+    url: "{{ registrar_api_endpoint }}"
+    method: GET
+    body_format: form-urlencoded
+    body:
+      ApiUser: "{{ registrar_username }}"
+      ApiKey: "{{ registrar_api_key }}"
+      UserName: "{{ registrar_username }}"
+      ClientIp: "{{ ansible_facts['default_ipv4']['address'] }}"
+      Command: "namecheap.domains.ns.create"
+      SLD: "{{ registrar_primary_domain.split('.')[0] }}"
+      TLD: "{{ registrar_primary_domain.split('.')[1:] | join('.') }}"
+      Nameserver: "ns1.{{ registrar_primary_domain }}"
+      IP: "{{ ansible_facts['default_ipv4']['address'] }}"
+    return_content: true
+    status_code: [200]
+  register: ns1_create_result
+  # Ignore "already exists" errors
+  failed_when: >
+    '<ErrCount>0</ErrCount>' not in ns1_create_result.content
+    and 'already exists' not in ns1_create_result.content
+
+- name: Register ns2 glue record
+  ansible.builtin.uri:
+    url: "{{ registrar_api_endpoint }}"
+    method: GET
+    body_format: form-urlencoded
+    body:
+      ApiUser: "{{ registrar_username }}"
+      ApiKey: "{{ registrar_api_key }}"
+      UserName: "{{ registrar_username }}"
+      ClientIp: "{{ ansible_facts['default_ipv4']['address'] }}"
+      Command: "namecheap.domains.ns.create"
+      SLD: "{{ registrar_primary_domain.split('.')[0] }}"
+      TLD: "{{ registrar_primary_domain.split('.')[1:] | join('.') }}"
+      Nameserver: "ns2.{{ registrar_primary_domain }}"
+      IP: "{{ ansible_facts['default_ipv4']['address'] }}"
+    return_content: true
+    status_code: [200]
+  register: ns2_create_result
+  failed_when: >
+    '<ErrCount>0</ErrCount>' not in ns2_create_result.content
+    and 'already exists' not in ns2_create_result.content
+
+- name: Display glue record registration
+  ansible.builtin.debug:
+    msg: "Registered glue records: ns1.{{ registrar_primary_domain }} → {{ ansible_facts['default_ipv4']['address'] }}, ns2.{{ registrar_primary_domain }} → {{ ansible_facts['default_ipv4']['address'] }}"
+
 - name: Set custom nameservers for primary domain
   ansible.builtin.uri:
     url: "{{ registrar_api_endpoint }}"
