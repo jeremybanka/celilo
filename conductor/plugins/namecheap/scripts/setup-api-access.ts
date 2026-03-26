@@ -2,115 +2,182 @@
  * Namecheap API Access Setup Hook (container_created)
  *
  * Runs after infrastructure (e.g., dns-external VPS) is created.
- * Uses shared authenticated session to:
- * 1. Retrieve the API key from Namecheap's API access page
- * 2. Whitelist the VPS IP address for API access
+ * Uses saved cookies from the validate_config login session to make
+ * direct API calls (no Playwright needed):
+ * 1. Enable API access (returns API key)
+ * 2. Whitelist the VPS IP address
  */
 
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { HookContext } from '../../../backend/src/hooks/types';
-import { createAuthenticatedSession } from './namecheap-browser';
+
+const NC_API_BASE = 'https://ap.www.namecheap.com/api/v1/ncpl/apiaccess/ui';
 
 interface SetupOutputs {
   api_key: string;
+}
+
+interface NcApiResponse {
+  __type: string;
+  ApiKey?: string | null;
+  Warnings: unknown[];
+  Errors: Array<{ Message: string }>;
+  Success: boolean;
+}
+
+/**
+ * Build a cookie header string from saved Playwright cookies
+ */
+function buildCookieHeader(
+  cookies: Array<{ name: string; value: string; domain?: string }>,
+  requestDomain: string,
+): string {
+  return cookies
+    .filter((c) => {
+      // Cookie domain ".www.namecheap.com" matches "ap.www.namecheap.com"
+      const cookieDomain = c.domain?.replace(/^\./, '') || '';
+      return requestDomain === cookieDomain || requestDomain.endsWith(`.${cookieDomain}`);
+    })
+    .map((c) => `${c.name}=${c.value}`)
+    .join('; ');
+}
+
+/**
+ * Extract the CSRF token from saved cookies
+ */
+function extractCsrfToken(
+  cookies: Array<{ name: string; value: string }>,
+): string | undefined {
+  return cookies.find((c) => c.name === 'x-ncpl-csrf')?.value;
+}
+
+/**
+ * Make an authenticated API call to Namecheap's internal API
+ */
+async function ncApiCall(
+  endpoint: string,
+  body: Record<string, unknown>,
+  cookies: Array<{ name: string; value: string; domain?: string }>,
+  logger: HookContext['logger'],
+): Promise<NcApiResponse> {
+  const cookieHeader = buildCookieHeader(cookies, 'ap.www.namecheap.com');
+  const csrfToken = extractCsrfToken(cookies);
+
+  if (!csrfToken) {
+    throw new Error('No CSRF token found in cookies. Re-deploy namecheap to refresh session.');
+  }
+
+  const headers: Record<string, string> = {
+    accept: '*/*',
+    'content-type': 'application/json',
+    origin: 'https://ap.www.namecheap.com',
+    referer: 'https://ap.www.namecheap.com/settings/tools/apiaccess/',
+    cookie: cookieHeader,
+    'x-ncpl-rcsrf': csrfToken,
+  };
+
+  logger.info(`API call: ${endpoint}`);
+  const response = await fetch(`${NC_API_BASE}/${endpoint}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Namecheap API returned HTTP ${response.status}: ${await response.text()}`);
+  }
+
+  const data = (await response.json()) as NcApiResponse;
+
+  if (!data.Success) {
+    const errors = data.Errors.map((e) => e.Message).join('; ');
+    // "API access is already enabled" is not a real error
+    if (errors.includes('already enabled')) {
+      logger.info('API access is already enabled');
+      return data;
+    }
+    throw new Error(`Namecheap API error: ${errors}`);
+  }
+
+  return data;
 }
 
 export default async function setupApiAccess(
   context: HookContext,
 ): Promise<SetupOutputs> {
   const vps_ip = context.vps_ip as string;
+  const secrets = context.secrets as { password: string };
   const { logger } = context;
+  const screenshotDir = context.screenshotDir as string;
+  const cookiePath = join(screenshotDir, '..', 'cookies.json');
 
-  const session = await createAuthenticatedSession(context);
-  const { page } = session;
-
-  try {
-    // Navigate to API access settings
-    logger.info('Navigating to API settings...');
-    await page.goto(
-      'https://ap.www.namecheap.com/settings/tools/apiaccess/',
-      { timeout: 15000, waitUntil: 'domcontentloaded' },
+  // Load saved cookies from the validate_config login session
+  if (!existsSync(cookiePath)) {
+    throw new Error(
+      'No saved session cookies found. Deploy namecheap first to create a login session:\n' +
+        '  conductor plugin deploy namecheap',
     );
+  }
 
-    // Check if API access is enabled
-    const apiEnabled = await page.$('[data-api-enabled="true"]');
-    if (!apiEnabled) {
-      await session.close();
-      throw new Error(
-        'Namecheap API access is not enabled.\n' +
-          'Please enable it at: https://ap.www.namecheap.com/settings/tools/apiaccess/\n' +
-          'Note: API access requires account balance or recent purchases.',
-      );
-    }
+  let cookies: Array<{ name: string; value: string; domain?: string }>;
+  try {
+    cookies = JSON.parse(readFileSync(cookiePath, 'utf-8'));
+    logger.info(`Loaded ${cookies.length} cookies from saved session`);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    throw new Error(`Failed to load cookies: ${msg}`);
+  }
 
-    // Retrieve existing API key
-    logger.info('Retrieving API key...');
-    const apiKeyElement = await page.$('#apikey-value, [data-apikey]');
-    let apiKey: string | undefined;
-    if (apiKeyElement) {
-      const text = await apiKeyElement.textContent();
-      apiKey = text?.trim();
-    }
+  // Step 1: Enable API access (returns API key)
+  logger.info('Enabling API access...');
+  const onResponse = await ncApiCall('On', { password: secrets.password }, cookies, logger);
+
+  let apiKey = onResponse.ApiKey;
+
+  if (!apiKey) {
+    // API was already enabled — we need to get the key another way.
+    // The "On" endpoint returns null ApiKey when already enabled.
+    // Turn it off and back on to get the key.
+    logger.info('API already enabled but key not returned. Toggling to retrieve key...');
+    await ncApiCall('Off', { password: secrets.password }, cookies, logger);
+    const retryResponse = await ncApiCall('On', { password: secrets.password }, cookies, logger);
+    apiKey = retryResponse.ApiKey;
 
     if (!apiKey) {
-      await session.screenshot('no-api-key');
-      await session.close();
       throw new Error(
-        'Could not retrieve API key from Namecheap.\n' +
-          'Please verify API access is enabled and an API key exists at:\n' +
+        'Could not retrieve API key from Namecheap after toggling API access.\n' +
+          'Please check your Namecheap account manually at:\n' +
           'https://ap.www.namecheap.com/settings/tools/apiaccess/',
       );
     }
+  }
 
-    logger.info(`API key retrieved: ${apiKey.substring(0, 8)}...`);
+  logger.success(`API key: ${apiKey.substring(0, 8)}...`);
 
-    // Whitelist the VPS IP address
-    logger.info(`Whitelisting VPS IP: ${vps_ip}...`);
-    await page.goto(
-      'https://ap.www.namecheap.com/settings/tools/apiaccess/whitelisted-ips',
-      { timeout: 15000, waitUntil: 'domcontentloaded' },
+  // Step 2: Whitelist the VPS IP address
+  logger.info(`Whitelisting VPS IP: ${vps_ip}...`);
+  try {
+    await ncApiCall(
+      'AddIpAddress',
+      {
+        accountPassword: secrets.password,
+        name: `conductor-${vps_ip}`,
+        ipAddress: vps_ip,
+      },
+      cookies,
+      logger,
     );
-
-    // Check if IP is already whitelisted
-    const pageContent = await page.content();
-    if (pageContent.includes(vps_ip)) {
+    logger.success(`VPS IP ${vps_ip} whitelisted`);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes('already') || msg.includes('exists')) {
       logger.info(`VPS IP ${vps_ip} already whitelisted`);
     } else {
-      const addButton = await page.$(
-        '[data-action="add-ip"], #add-ip-btn, .add-ip',
-      );
-      if (addButton) {
-        await addButton.click();
-        const ipInput = await page.$(
-          'input[name="ip"], #ip-address, input[placeholder*="IP"]',
-        );
-        if (ipInput) {
-          await ipInput.fill(vps_ip);
-          const saveButton = await page.$(
-            '[data-action="save"], #save-btn, button[type="submit"]',
-          );
-          if (saveButton) {
-            await saveButton.click();
-            await page.waitForLoadState('networkidle');
-            logger.success(`VPS IP ${vps_ip} whitelisted`);
-          }
-        }
-      } else {
-        logger.warn(
-          `Could not find IP whitelist controls. Please manually whitelist ${vps_ip} at:\n` +
-            'https://ap.www.namecheap.com/settings/tools/apiaccess/whitelisted-ips',
-        );
-      }
+      throw new Error(`Failed to whitelist VPS IP: ${msg}`);
     }
-
-    await session.saveCookies();
-    await session.close();
-    logger.success('Namecheap API access configured');
-
-    return { api_key: apiKey };
-  } catch (error) {
-    await session.screenshot('setup-api-access-failure');
-    await session.close();
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Failed to configure Namecheap API access: ${message}`);
   }
+
+  logger.success('Namecheap API access configured');
+  return { api_key: apiKey };
 }
