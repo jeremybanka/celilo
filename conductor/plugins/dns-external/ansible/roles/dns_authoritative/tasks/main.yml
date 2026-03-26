@@ -60,6 +60,11 @@
     mode: "0640"
   notify: Reload dns zone
 
+# Flush handlers to ensure Knot is restarted and zones are reloaded
+# before registrar configuration and verification
+- name: Flush handlers (restart Knot, reload zones)
+  ansible.builtin.meta: flush_handlers
+
 # DOMAIN REGISTRAR CONFIGURATION
 - name: Configure domain registrar nameservers
   ansible.builtin.include_tasks: configure_registrar.yml

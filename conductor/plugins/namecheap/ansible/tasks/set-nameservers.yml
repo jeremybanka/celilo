@@ -106,8 +106,8 @@
   failed_when: "'Status=\"ERROR\"' in ns_additional_result.content"
   when: registrar_additional_domains is defined and registrar_additional_domains is iterable and registrar_additional_domains is not string and registrar_additional_domains | length > 0
 
-- name: Verify Knot DNS is serving SOA for primary domain (local check)
-  ansible.builtin.command: dig {{ registrar_primary_domain }} SOA +short @127.0.0.1
+- name: Verify Knot DNS is serving SOA for primary domain
+  ansible.builtin.command: dig {{ registrar_primary_domain }} SOA +short @{{ ansible_facts['default_ipv4']['address'] }}
   register: soa_check
   changed_when: false
   ignore_errors: true
@@ -122,10 +122,10 @@
       Check Knot configuration and zone files.
       {% endif %}
 
-- name: Warn if Knot DNS is not serving the zone
-  ansible.builtin.debug:
+- name: Fail if Knot DNS is not serving the zone
+  ansible.builtin.fail:
     msg: >-
-      WARNING: Knot DNS is not serving SOA for {{ registrar_primary_domain }}.
+      Knot DNS is not serving SOA for {{ registrar_primary_domain }}.
       The zone may not be configured correctly. Check:
         - /etc/knot/knot.conf (zone section)
         - /var/lib/knot/zones/{{ registrar_primary_domain }}.zone
