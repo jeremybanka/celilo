@@ -2,49 +2,138 @@
 
 ## Context
 
-Deployed plugins need verification that they're working correctly. The plugin lifecycle design (`TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md`, Step 11) defines a declarative health check system with post-deploy verification. This document extends that design with a CLI-accessible health check runner that can be invoked on-demand.
+Deployed plugins need verification that they're working correctly. The plugin lifecycle design (`TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md`, Step 11) defines a health check concept. This document refines that design based on the hook infrastructure now available.
 
-**From the lifecycle design:**
-> Conductor performs health checks ONCE after deployment to verify the plugin is working. Ongoing monitoring is delegated to Prometheus/Grafana.
-> - Conductor's role: Verify successful initial deployment
-> - Prometheus's role: Continuous monitoring, alerting, metrics
+**Key principle:** Health checks do NOT gate deployment. A plugin transitions to `INSTALLED` after successful Ansible execution. If a subsequent health check passes, it transitions to `VERIFIED`. This separation prevents slow-propagating conditions (DNS, certificates) from blocking an otherwise successful deployment.
 
-This design adds: on-demand health checks via CLI, so users can verify status at any time without re-deploying.
+## Design Decisions
 
-## Existing Design (from TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md)
+### 1. Hooks, Not Declarative Checks
 
-The lifecycle doc defines health checks as **declarative manifest entries** with typed checks:
+The lifecycle doc proposed declarative health check definitions (`type: tcp`, `type: command`, `type: log`). Now that we have a full hook execution system, health checks use the same `health_check` hook mechanism:
 
 ```yaml
-health_checks:
-  - name: dns_tcp
-    type: tcp
-    target: $self:server.ip.primary
-    port: 53
-    timeout: 5
-
-  - name: dns_query
-    type: command
-    command: "dig @$self:server.ip.primary example.com +short"
-    expect_output_contains: "."
-
-  - name: knot_service
-    type: log
-    log_file: /var/log/knot/knot.log
-    pattern: "error|failed"
-    expect: absent
+# manifest.yml
+hooks:
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 60000
 ```
 
-Check types:
-- **`tcp`** — Connect to host:port, pass if connection succeeds
-- **`command`** — Run command on target via SSH, check output or exit code
-- **`log`** — Read remote log file, check for pattern presence/absence
+**Why hooks over declarative:**
+- Hook infrastructure already exists and is tested
+- Hooks can do anything: SSH, dig, API calls, capability functions
+- More flexible than a fixed set of check types
+- Security can be addressed uniformly for all hooks
+- Simpler manifest schema (no new `health_checks` section)
 
-This approach runs checks **on the target machine** via SSH, not locally.
+**Future Prometheus integration:** When a monitoring plugin is added, health check hooks can export their check definitions in a standard format that generates Prometheus scrape configs. The hook knows what it checks — it can return metadata alongside results.
 
-## What This Design Adds
+### 2. Plugin State: INSTALLED → VERIFIED
 
-### 1. CLI Command
+```
+IMPORTED → CONFIGURED → GENERATING → DEPLOYING → INSTALLED → VERIFIED
+```
+
+- **INSTALLED**: Terraform + Ansible completed successfully. Infrastructure is deployed.
+- **VERIFIED**: Health checks have passed. Everything is confirmed working.
+
+State transitions:
+- Deploy success → `INSTALLED`
+- `conductor plugin health <id>` passes → `VERIFIED`
+- `conductor plugin health <id>` fails after being VERIFIED → back to `INSTALLED`
+- Re-deploy → back to `INSTALLED` (re-verification needed)
+
+### 3. Health Check Hook Contract
+
+The `health_check` hook returns structured results:
+
+```typescript
+interface HealthCheckResult {
+  status: 'healthy' | 'degraded' | 'unhealthy';
+  checks: HealthCheckItem[];
+}
+
+interface HealthCheckItem {
+  name: string;                        // Machine-readable identifier
+  status: 'pass' | 'warn' | 'fail';   // Individual check result
+  message: string;                     // Human-readable description
+  details?: string;                    // Optional debug info
+}
+```
+
+Mapping:
+- All pass → `healthy` → plugin state becomes `VERIFIED`
+- Any warn, no fail → `degraded` → plugin stays `INSTALLED`
+- Any fail → `unhealthy` → plugin stays `INSTALLED`
+
+### 4. Local Execution with SSH for Remote Checks
+
+Health check hooks run on the management machine (like all hooks). When they need to check something on remote infrastructure, they SSH in:
+
+```typescript
+export default async function healthCheck(context: HookContext): Promise<HealthCheckResult> {
+  const ip = context.config.ip_primary as string;
+  const checks: HealthCheckItem[] = [];
+
+  // Local check: query DNS from management machine
+  const { execSync } = await import('node:child_process');
+  const digResult = execSync(`dig ${context.config.primary_domain} SOA +short @${ip}`, {
+    encoding: 'utf-8',
+    timeout: 10000,
+  }).trim();
+
+  checks.push({
+    name: 'soa_serving',
+    status: digResult.length > 0 ? 'pass' : 'fail',
+    message: digResult.length > 0 ? `SOA: ${digResult}` : 'Knot is not serving SOA',
+  });
+
+  // Remote check: SSH into VPS to check service status
+  const sshResult = execSync(`ssh -o StrictHostKeyChecking=no root@${ip} systemctl is-active knot`, {
+    encoding: 'utf-8',
+    timeout: 10000,
+  }).trim();
+
+  checks.push({
+    name: 'knot_running',
+    status: sshResult === 'active' ? 'pass' : 'fail',
+    message: sshResult === 'active' ? 'Knot DNS is active' : `Knot status: ${sshResult}`,
+  });
+
+  // Local check: NS propagation from public DNS
+  try {
+    const nsResult = execSync(`dig ${context.config.primary_domain} NS +short @8.8.8.8`, {
+      encoding: 'utf-8',
+      timeout: 10000,
+    }).trim();
+
+    const propagated = nsResult.includes('ns1');
+    checks.push({
+      name: 'ns_propagated',
+      status: propagated ? 'pass' : 'warn',
+      message: propagated
+        ? `NS: ${nsResult.split('\n').join(', ')}`
+        : 'NS records not yet propagated (can take up to 48h)',
+    });
+  } catch {
+    checks.push({
+      name: 'ns_propagated',
+      status: 'warn',
+      message: 'Could not query Google DNS for NS records',
+    });
+  }
+
+  return {
+    status: checks.some(c => c.status === 'fail') ? 'unhealthy'
+      : checks.some(c => c.status === 'warn') ? 'degraded'
+      : 'healthy',
+    checks,
+  };
+}
+```
+
+### 5. CLI Command
 
 ```bash
 # Check all deployed plugins
@@ -60,199 +149,106 @@ conductor plugin health --json
 conductor plugin health --watch [--interval 60]
 ```
 
-### 2. On-Demand vs Post-Deploy
-
-The lifecycle design runs health checks once after deploy. This design reuses the same check definitions for on-demand verification:
-
-| Context | When | Blocking? | Retries |
-|---------|------|-----------|---------|
-| Post-deploy | After Ansible completes | Yes — blocks deploy | Yes, with timeout |
-| On-demand CLI | User runs `plugin health` | No | Single attempt |
-| Watch mode | Repeated on interval | No | Each poll is single attempt |
-
-### 3. Health Check Runner
-
-The `HealthChecker` service (from lifecycle design) is extended to support both contexts:
-
-```typescript
-interface HealthCheckOptions {
-  /** Post-deploy mode: retry until all pass or timeout */
-  mode: 'post-deploy' | 'on-demand';
-  /** Timeout for post-deploy retries (default: 300s) */
-  timeout?: number;
-}
-
-interface HealthCheckResult {
-  pluginId: string;
-  status: 'healthy' | 'degraded' | 'unhealthy' | 'no-checks';
-  checks: HealthCheckItem[];
-  timestamp: string;
-}
-
-interface HealthCheckItem {
-  name: string;
-  type: 'tcp' | 'command' | 'log';
-  status: 'pass' | 'warn' | 'fail';
-  message: string;
-  details?: string;
-}
-```
-
-### 4. Remote Execution
-
-Commands run on the deployed infrastructure via SSH, NOT on the management machine. This is critical for security (no arbitrary code execution locally) and accuracy (checks run where the service lives).
-
-```typescript
-// Check runs on the target VPS, not locally
-async function executeRemoteCheck(
-  targetIp: string,
-  sshUser: string,
-  command: string,
-  timeout: number,
-): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  // Uses the same SSH infrastructure as deploy-ssh.ts
-}
-```
-
-### 5. Manifest Schema Extension
-
-Add `health_checks` to the manifest schema alongside existing `hooks`:
-
-```yaml
-# In manifest.yml
-health_checks:
-  - name: knot_running
-    type: command
-    command: "systemctl is-active knot"
-    expect_exit_code: 0
-
-  - name: soa_serving
-    type: command
-    command: "dig {{ primary_domain }} SOA +short @{{ ip_primary }}"
-    expect_output_contains: "."
-
-  - name: ns_propagated
-    type: command
-    command: "dig {{ primary_domain }} NS +short @8.8.8.8"
-    expect_output_contains: "ns1"
-    # This check runs locally (no SSH needed — querying public DNS)
-    local: true
-```
-
-The `local: true` flag runs the command on the management machine instead of via SSH. Useful for checks that query external services.
-
 ### 6. CLI Output
 
 ```
 $ conductor plugin health
 
-  dns-external ● healthy
-    ✓ knot_running     Knot DNS service is active
-    ✓ soa_serving      SOA: dns-ext.iamtheinternet.org. admin.iamtheinternet.org. ...
-    ⚠ ns_propagated    NS records not yet visible from Google DNS (propagation pending)
+  dns-external ● healthy → VERIFIED
+    ✓ knot_running     Knot DNS is active
+    ✓ soa_serving      SOA: dns-ext.iamtheinternet.org. admin.iamtheinternet.org. 2024010101 3600 900 604800 86400
+    ⚠ ns_propagated    NS records not yet propagated (can take up to 48h)
 
-  namecheap ● healthy
+  namecheap ● healthy → VERIFIED
     ✓ session_valid    Namecheap session is valid
-    ✓ api_enabled      API access is enabled
 
-  gmail ● healthy
+  gmail ● healthy → VERIFIED
     ✓ oauth_token      OAuth token is valid
-    ✓ email_access     Can search emails via Gmail API
+    ✓ email_access     Can search emails
 
-  caddy — no health checks defined
+  caddy — no health check defined (INSTALLED)
 ```
 
-### 7. Post-Deploy Integration
+Note: `degraded` (warn but no fail) still results in VERIFIED — warnings are informational (like DNS propagation pending).
 
-After Ansible completes successfully, the deploy flow runs health checks as a verification gate:
+Actually, let me reconsider: should `degraded` still verify? It depends on whether warnings represent "working but not ideal" vs "not yet working." NS propagation is "not yet working" but we know it will resolve. Let's say: `healthy` OR `degraded` → VERIFIED.
 
-```typescript
-// In plugin-deploy.ts, after executeAnsible:
-if (manifest.health_checks && manifest.health_checks.length > 0) {
-  const healthResult = await runHealthChecks(pluginId, manifest, db, {
-    mode: 'post-deploy',
-    timeout: 300000, // 5 minutes
-  });
+### 7. Watch Mode
 
-  if (healthResult.status === 'unhealthy') {
-    return {
-      success: false,
-      error: `Deployment succeeded but health checks failed:\n${formatHealthResults(healthResult)}`,
-      phases: { ...phases, healthCheck: false },
-    };
-  }
-
-  phases.healthCheck = true;
-}
 ```
+$ conductor plugin health --watch --interval 60
 
-### 8. Database Storage
-
-Health check results are stored for history and dashboard display (from lifecycle design):
-
-```sql
-CREATE TABLE health_checks (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  plugin_id TEXT NOT NULL REFERENCES plugins(id) ON DELETE CASCADE,
-  check_name TEXT NOT NULL,
-  check_type TEXT NOT NULL,
-  status TEXT NOT NULL,  -- 'passing', 'failing', 'warning'
-  last_check INTEGER NOT NULL DEFAULT (unixepoch()),
-  last_message TEXT
-);
+  [19:00:00] dns-external ⚠ degraded (2 pass, 1 warn)
+  [19:01:00] dns-external ⚠ degraded (2 pass, 1 warn)
+  [19:05:00] dns-external ✓ healthy (3 pass) → VERIFIED
 ```
 
 ## Implementation Plan
 
-### Phase 1: Manifest Schema + Health Check Runner
+### Phase 1: CLI Command + Hook Invocation
 
-- Add `health_checks` to `PluginManifestSchema`
-- Implement `HealthChecker` service with TCP, command, and log check types
-- SSH-based remote command execution
-- Variable resolution in check definitions (`$self:` references)
-
-### Phase 2: CLI Command
+**Files:**
+```
+conductor/backend/src/cli/commands/plugin-health.ts
+conductor/backend/src/services/health-runner.ts
+```
 
 - `conductor plugin health [plugin-id]` command
+- Invokes `health_check` hook on plugins
+- Parses structured return value
 - Formatted output with status symbols
+- Updates plugin state to VERIFIED on success
 - `--json` flag
-- Tab completion
 
-### Phase 3: Post-Deploy Integration
+### Phase 2: Plugin Health Check Scripts
 
-- Run health checks after Ansible in deploy flow
-- Retry logic with timeout for post-deploy verification
-- Store results in `health_checks` table
+**Files:**
+```
+conductor/plugins/dns-external/scripts/health-check.ts
+conductor/plugins/namecheap/scripts/health-check.ts
+conductor/plugins/gmail/scripts/health-check.ts
+```
 
-### Phase 4: Plugin Health Check Definitions
-
-- dns-external: Knot running, SOA serving, NS propagation
-- namecheap: session validity, API access
-- gmail: OAuth token, email search
-
-### Phase 5: Watch Mode
+### Phase 3: Watch Mode
 
 - `--watch` flag with configurable interval
-- Status change detection and display
+- Clear/refresh terminal output
+- Status change detection
 
-## Risks and Mitigations
+### Phase 4: Post-Deploy Suggestion
 
-**Risk: SSH key management for remote checks**
-- Health checks need SSH access to deployed infrastructure
-- Mitigation: Reuse the same SSH key management as deploy-ssh.ts
+After successful deploy, suggest running health check:
+```
+✓ Plugin 'dns-external' deployed successfully (INSTALLED)
 
-**Risk: Health checks timing out**
-- Remote commands may hang (network issues, DNS timeout)
-- Mitigation: Per-check timeout with sensible defaults (5s for TCP, 30s for commands)
+  Run health checks: conductor plugin health dns-external
+```
 
-**Risk: Security of remote command execution**
-- Commands in manifest run on target machines
-- Mitigation: Commands are defined by plugin authors (trusted), not user input. SSH access is already granted during deployment.
+## Plugin-Specific Health Checks
 
-## Relationship to Prometheus
+**dns-external:**
+- Knot service running (SSH: `systemctl is-active knot`)
+- SOA record served (dig from management machine)
+- NS propagation (dig @8.8.8.8) — warn if pending
 
-Health check definitions serve double duty:
-1. Post-deploy verification (Conductor)
-2. Monitoring configuration source (Prometheus)
+**namecheap:**
+- Session cookies valid (test API call with cookies)
+- API access enabled (test API call)
 
-When a monitoring plugin (future) is deployed, it can read health check definitions from other plugins to auto-generate Prometheus scrape configs and alert rules. This avoids maintaining monitoring configuration separately from deployment verification.
+**gmail:**
+- OAuth token valid (list 1 message)
+- Can search emails (test search)
+
+**caddy (future):**
+- Caddy service running (SSH)
+- HTTPS certificate valid and not expiring soon
+- Upstream services reachable
+
+## Success Criteria
+
+- [ ] `conductor plugin health` shows status for all deployed plugins
+- [ ] `conductor plugin health dns-external` runs health check hook, shows results
+- [ ] Passing health check transitions plugin state to VERIFIED
+- [ ] `--json` produces valid structured output
+- [ ] Plugins without health_check hooks show "no health check defined"
+- [ ] dns-external health check verifies Knot + SOA + NS propagation
