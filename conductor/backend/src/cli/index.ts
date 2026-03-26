@@ -30,6 +30,7 @@ import { handlePluginBuild } from './commands/plugin-build';
 import { handlePluginConfigGet, handlePluginConfigSet } from './commands/plugin-config';
 import { handlePluginDeploy } from './commands/plugin-deploy';
 import { handlePluginGenerate } from './commands/plugin-generate';
+import { handlePluginHealth } from './commands/plugin-health';
 import { handlePluginImport } from './commands/plugin-import';
 import { handlePluginList } from './commands/plugin-list';
 import { handlePluginRemove } from './commands/plugin-remove';
@@ -214,6 +215,11 @@ Subcommands:
     Options:
       --debug                            Run hooks with visible browser (Playwright)
       --no-interactive                   Fail instead of prompting for missing config
+
+  health [plugin-id]                    Run health checks (transitions to VERIFIED on success)
+    Options:
+      --json                             Machine-readable JSON output
+      --debug                            Show detailed check output
 
   upgrade <path> [path...]              Update plugin code while preserving state (configs, secrets, infra)
 
@@ -704,6 +710,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handlePluginList();
       case 'status':
         return handlePluginStatus(parsed.args);
+      case 'health':
+        return handlePluginHealth(parsed.args, parsed.flags);
       case 'remove':
         return handlePluginRemove(parsed.args, parsed.flags);
       case 'upgrade':

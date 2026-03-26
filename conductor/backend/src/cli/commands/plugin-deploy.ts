@@ -56,7 +56,7 @@ export async function handlePluginDeploy(
 
   return {
     success: true,
-    message: `✓ Plugin '${pluginId}' deployed successfully`,
+    message: `✓ Plugin '${pluginId}' deployed successfully (INSTALLED)\n\n  Run health checks: conductor plugin health ${pluginId}`,
     data: result.phases,
   };
 }

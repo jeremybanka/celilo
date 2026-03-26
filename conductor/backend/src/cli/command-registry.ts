@@ -194,6 +194,15 @@ export const COMMANDS: CommandDef[] = [
         description: 'Show detailed plugin status',
         args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
       },
+      {
+        name: 'health',
+        description: 'Run health checks on deployed plugins',
+        args: [{ name: 'id', description: 'Plugin ID (optional)', completion: 'plugin_ids' }],
+        flags: [
+          { name: 'json', description: 'Machine-readable JSON output', takesValue: false },
+          { name: 'debug', description: 'Show detailed check output', takesValue: false },
+        ],
+      },
     ],
   },
   {

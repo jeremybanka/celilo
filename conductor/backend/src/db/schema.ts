@@ -3,7 +3,7 @@ import { integer, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
 
 /**
  * Plugin lifecycle states
- * IMPORTED, VALIDATED, CONFIGURED, GENERATING, ERROR, DEPLOYING, INSTALLED, UNINSTALLING
+ * IMPORTED, VALIDATED, CONFIGURED, GENERATING, ERROR, DEPLOYING, INSTALLED, VERIFIED, UNINSTALLING
  */
 export type PluginState =
   | 'IMPORTED'
@@ -12,6 +12,7 @@ export type PluginState =
   | 'GENERATING'
   | 'DEPLOYING'
   | 'INSTALLED'
+  | 'VERIFIED'
   | 'ERROR'
   | 'UNINSTALLING';
 

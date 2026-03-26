@@ -106,6 +106,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'generate',
       'deploy',
       'destroy',
+      'health',
       'secret',
       'status',
     ];

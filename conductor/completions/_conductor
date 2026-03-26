@@ -156,6 +156,12 @@ _conductor_plugin() {
         status)
           _arguments '1:Plugin ID:_conductor_plugin_ids'
           ;;
+        health)
+          _arguments \
+            '--json[Machine-readable JSON output]' \
+            '--debug[Show detailed check output]' \
+            '1:Plugin ID (optional):_conductor_plugin_ids'
+          ;;
       esac
       ;;
   esac
@@ -175,6 +181,7 @@ _conductor_plugin_commands() {
     'generate:Generate infrastructure code'
     'deploy:Deploy plugin to infrastructure'
     'status:Show detailed plugin status'
+    'health:Run health checks on deployed plugins'
   )
   _describe 'command' commands
 }
