@@ -646,6 +646,13 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       const capData = context.capabilities[capName] as Record<string, unknown> | undefined;
       if (!capData) continue;
 
+      // Find the provider plugin ID for resolving $self: references
+      const capRecord = db
+        .select()
+        .from(capabilities)
+        .where(eq(capabilities.capabilityName, capName))
+        .get();
+
       // Resolve the value from capability data (supports nested paths)
       let value: unknown = capData;
       for (const key of dataPath.split('.')) {
@@ -657,21 +664,30 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
         }
       }
 
-      // If not found in capability data, check capability secrets
-      if (value === undefined) {
-        const capRecord = db
+      // Resolve $self: references against the provider plugin's configs
+      if (typeof value === 'string' && value.startsWith('$self:') && capRecord) {
+        const selfKey = value.substring(6); // Strip "$self:"
+        const providerConfig = db
           .select()
-          .from(capabilities)
-          .where(eq(capabilities.capabilityName, capName))
+          .from(pluginConfigs)
+          .where(
+            and(eq(pluginConfigs.pluginId, capRecord.pluginId), eq(pluginConfigs.key, selfKey)),
+          )
           .get();
+        value = providerConfig?.valueJson
+          ? JSON.parse(providerConfig.valueJson)
+          : providerConfig?.value;
+      }
 
-        if (capRecord) {
-          const providerSecrets = db
-            .select()
-            .from(secretsTable)
-            .where(eq(secretsTable.pluginId, capRecord.pluginId))
-            .all();
+      // If not found in capability data, check capability secrets
+      if (value === undefined && capRecord) {
+        const providerSecrets = db
+          .select()
+          .from(secretsTable)
+          .where(eq(secretsTable.pluginId, capRecord.pluginId))
+          .all();
 
+        if (providerSecrets.length > 0) {
           const masterKey = await getOrCreateMasterKey();
           for (const s of providerSecrets) {
             if (s.name === dataPath) {
@@ -865,16 +881,33 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
           await writeFile(destFile, taskContent, 'utf-8');
           log.info(`Copied registrar tasks from ${capRecord.pluginId} plugin`);
 
-          // Also write the registrar_tasks_path as a group_var so Ansible can find it
-          // This will be a relative path from the playbook
-          const groupVarsDir = join(outputPath, 'ansible', 'inventory', 'group_vars');
-          await mkdir(groupVarsDir, { recursive: true });
-          const registrarVarsPath = join(groupVarsDir, 'registrar.yml');
-          await writeFile(
-            registrarVarsPath,
-            `---\n# Auto-generated: path to registrar-specific Ansible tasks\nregistrar_tasks_path: "{{ playbook_dir }}/registrar"\n`,
-            'utf-8',
-          );
+          // Store registrar_tasks_path in plugin_configs so it appears in host_vars
+          const tasksPathValue = '{{ playbook_dir }}/registrar';
+          const existingTasksPath = db
+            .select()
+            .from(pluginConfigs)
+            .where(
+              and(
+                eq(pluginConfigs.pluginId, pluginId),
+                eq(pluginConfigs.key, 'registrar_tasks_path'),
+              ),
+            )
+            .get();
+          if (existingTasksPath) {
+            db.update(pluginConfigs)
+              .set({ value: tasksPathValue, updatedAt: new Date() })
+              .where(eq(pluginConfigs.id, existingTasksPath.id))
+              .run();
+          } else {
+            db.insert(pluginConfigs)
+              .values({
+                pluginId,
+                key: 'registrar_tasks_path',
+                value: tasksPathValue,
+                valueJson: null,
+              })
+              .run();
+          }
         }
       }
     }
