@@ -97,6 +97,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'import',
       'list',
       'remove',
+      'upgrade',
       'audit',
       'config',
       'show-config',

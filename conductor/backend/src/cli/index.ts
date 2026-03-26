@@ -35,6 +35,7 @@ import { handlePluginList } from './commands/plugin-list';
 import { handlePluginRemove } from './commands/plugin-remove';
 import { handlePluginShowConfig, handlePluginShowZone } from './commands/plugin-show';
 import { handlePluginStatus } from './commands/plugin-status';
+import { handlePluginUpgrade } from './commands/plugin-upgrade';
 import { handleSecretList } from './commands/secret-list';
 import { handleSecretSet } from './commands/secret-set';
 import { handleServiceAddDigitalOcean } from './commands/service-add-digitalocean';
@@ -700,6 +701,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handlePluginStatus(parsed.args);
       case 'remove':
         return handlePluginRemove(parsed.args, parsed.flags);
+      case 'upgrade':
+        return handlePluginUpgrade(parsed.args);
       case 'audit':
         await pluginAudit(parsed.args);
         return { success: true, message: '' };
