@@ -1,0 +1,170 @@
+/**
+ * Hook run command
+ *
+ * Runs a plugin hook in isolation for testing/debugging
+ *
+ * Usage:
+ *   conductor hook run <plugin-id> <hook-name> [--debug] [key=value...]
+ */
+
+import { eq } from 'drizzle-orm';
+import { FuelGauge } from '../../cli/fuel-gauge';
+import { getDb } from '../../db/client';
+import { pluginConfigs, plugins, secrets } from '../../db/schema';
+import { loadCapabilityFunctions } from '../../hooks/capability-loader';
+import { invokeHook } from '../../hooks/executor';
+import { createConsoleLogger } from '../../hooks/logger';
+import { createGaugeLogger } from '../../hooks/logger';
+import type { PluginManifest } from '../../manifest/schema';
+import { decryptSecret } from '../../secrets/encryption';
+import { getOrCreateMasterKey } from '../../secrets/master-key';
+import { getArg, hasFlag, validateRequiredArgs } from '../parser';
+import type { CommandResult } from '../types';
+
+/**
+ * Handle hook run command
+ *
+ * @param args - Command arguments: [plugin-id, hook-name, ...key=value inputs]
+ * @param flags - Command flags
+ * @returns Command result
+ */
+export async function handleHookRun(
+  args: string[],
+  flags: Record<string, string | boolean>,
+): Promise<CommandResult> {
+  const error = validateRequiredArgs(args, 2);
+  if (error) {
+    return {
+      success: false,
+      error: `${error}\n\nUsage:\n  conductor hook run <plugin-id> <hook-name> [--debug] [key=value...]`,
+    };
+  }
+
+  const pluginId = getArg(args, 0);
+  const hookName = getArg(args, 1);
+  if (!pluginId || !hookName) {
+    return {
+      success: false,
+      error: 'Plugin ID and hook name are required',
+    };
+  }
+
+  const debug = hasFlag(flags, 'debug');
+  const db = getDb();
+
+  // Look up plugin
+  const plugin = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
+  if (!plugin) {
+    return {
+      success: false,
+      error: `Plugin not found: ${pluginId}`,
+    };
+  }
+
+  // Find hook definition in manifest
+  const manifest = plugin.manifestData as PluginManifest;
+  const hookDef = manifest.hooks?.[hookName as keyof typeof manifest.hooks];
+  if (!hookDef) {
+    const available = Object.keys(manifest.hooks || {});
+    return {
+      success: false,
+      error: `Hook '${hookName}' not found in plugin '${pluginId}'.\n\nAvailable hooks: ${available.length > 0 ? available.join(', ') : '(none)'}`,
+    };
+  }
+
+  // Parse key=value inputs from remaining args
+  const inputs: Record<string, unknown> = {};
+  for (let i = 2; i < args.length; i++) {
+    const arg = args[i];
+    const eqIndex = arg.indexOf('=');
+    if (eqIndex > 0) {
+      inputs[arg.substring(0, eqIndex)] = arg.substring(eqIndex + 1);
+    }
+  }
+
+  // Build config map from DB
+  const configRecords = db
+    .select()
+    .from(pluginConfigs)
+    .where(eq(pluginConfigs.pluginId, pluginId))
+    .all();
+  const configMap: Record<string, unknown> = {};
+  for (const c of configRecords) {
+    configMap[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
+  }
+
+  // Build secrets map from DB
+  const secretRecords = db.select().from(secrets).where(eq(secrets.pluginId, pluginId)).all();
+  const masterKey = await getOrCreateMasterKey();
+  const secretMap: Record<string, string> = {};
+  for (const s of secretRecords) {
+    secretMap[s.name] = decryptSecret(
+      { encryptedValue: s.encryptedValue, iv: s.iv, authTag: s.authTag },
+      masterKey,
+    );
+  }
+
+  // Load capability functions for this plugin
+  const capabilityFunctions = await loadCapabilityFunctions(pluginId, db);
+
+  // Run the hook — use console logger in debug mode, FuelGauge otherwise
+  if (debug) {
+    const logger = createConsoleLogger(pluginId, hookName);
+    const result = await invokeHook(
+      plugin.sourcePath,
+      hookName,
+      hookDef,
+      inputs,
+      configMap,
+      secretMap,
+      logger,
+      { debug, capabilities: capabilityFunctions },
+    );
+
+    if (!result.success) {
+      let errorMsg = result.error || 'Hook execution failed';
+      if (result.screenshotPath) {
+        errorMsg += `\n\nScreenshot saved: ${result.screenshotPath}`;
+      }
+      return { success: false, error: errorMsg };
+    }
+
+    return {
+      success: true,
+      message: `Hook '${hookName}' completed in ${result.duration}ms`,
+      data: result.outputs,
+    };
+  }
+
+  // Non-debug: use FuelGauge
+  const gauge = new FuelGauge(`Running hook: ${hookName}`);
+  gauge.start();
+  const logger = createGaugeLogger(gauge, pluginId, hookName);
+
+  const result = await invokeHook(
+    plugin.sourcePath,
+    hookName,
+    hookDef,
+    inputs,
+    configMap,
+    secretMap,
+    logger,
+    { debug: false, capabilities: capabilityFunctions },
+  );
+
+  if (!result.success) {
+    gauge.stop(false);
+    let errorMsg = result.error || 'Hook execution failed';
+    if (result.screenshotPath) {
+      errorMsg += `\n\nScreenshot saved: ${result.screenshotPath}`;
+    }
+    return { success: false, error: errorMsg };
+  }
+
+  gauge.stop(true);
+  return {
+    success: true,
+    message: `Hook '${hookName}' completed in ${result.duration}ms`,
+    data: result.outputs,
+  };
+}

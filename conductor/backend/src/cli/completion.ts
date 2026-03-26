@@ -3,8 +3,10 @@
  * Provides tab completion suggestions for bash/zsh
  */
 
+import { eq } from 'drizzle-orm';
 import { getDb } from '../db/client';
-import { plugins } from '../db/schema';
+import { capabilities, plugins } from '../db/schema';
+import type { PluginManifest } from '../manifest/schema';
 import { listContainerServices } from '../services/container-service';
 import { listMachines } from '../services/machine-pool';
 
@@ -24,7 +26,9 @@ export async function getCompletions(words: string[], current: number): Promise<
   // currentIndex === 0 means we're completing the first word (the command)
   if (currentIndex === 0) {
     const commands = [
+      'capability',
       'help',
+      'hook',
       'package',
       'plugin',
       'service',
@@ -40,6 +44,52 @@ export async function getCompletions(words: string[], current: number): Promise<
   }
 
   const command = args[0];
+
+  // Capability subcommands
+  if (command === 'capability' && currentIndex === 1) {
+    const subcommands = ['list', 'info'];
+    return filterSuggestions(subcommands, args[1] || '');
+  }
+
+  // Capability info - complete with capability names
+  if (command === 'capability' && args[1] === 'info' && currentIndex === 2) {
+    const db = getDb();
+    const capabilityRows = db
+      .select({ name: capabilities.capabilityName })
+      .from(capabilities)
+      .all();
+    const capabilityNames = capabilityRows.map((c) => c.name);
+    return filterSuggestions(capabilityNames, args[2] || '');
+  }
+
+  // Hook subcommands
+  if (command === 'hook' && currentIndex === 1) {
+    const subcommands = ['run'];
+    return filterSuggestions(subcommands, args[1] || '');
+  }
+
+  // Hook run - complete with plugin IDs
+  if (command === 'hook' && args[1] === 'run' && currentIndex === 2) {
+    const db = getDb();
+    const pluginRows = db.select({ id: plugins.id }).from(plugins).all();
+    const pluginIds = pluginRows.map((p) => p.id);
+    return filterSuggestions(pluginIds, args[2] || '');
+  }
+
+  // Hook run <plugin-id> - complete with hook names from manifest
+  if (command === 'hook' && args[1] === 'run' && currentIndex === 3) {
+    const db = getDb();
+    const plugin = db
+      .select()
+      .from(plugins)
+      .where(eq(plugins.id, args[2] || ''))
+      .get();
+    if (plugin?.manifestData) {
+      const manifest = plugin.manifestData as PluginManifest;
+      const hookNames = Object.keys(manifest.hooks || {});
+      return filterSuggestions(hookNames, args[3] || '');
+    }
+  }
 
   // Plugin subcommands
   if (command === 'plugin' && currentIndex === 1) {

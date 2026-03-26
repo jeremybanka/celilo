@@ -6,7 +6,10 @@
 
 import * as p from '@clack/prompts';
 import { CLIServerRequestSchema, parseJsonWithValidation } from '../validation/schemas';
+import { handleCapabilityInfo } from './commands/capability-info';
+import { handleCapabilityList } from './commands/capability-list';
 import { handleCompletion } from './commands/completion';
+import { handleHookRun } from './commands/hook-run';
 import {
   handleIpamIpListReservations,
   handleIpamIpReserve,
@@ -62,6 +65,7 @@ Usage:
   conductor <command> [subcommand] [args...] [options]
 
 Commands:
+  capability               View registered plugin capabilities
   package                  Create distributable .netapp packages from plugin source
   plugin                   Manage plugins (import, list, configure, build, generate)
   secret                   Manage encrypted secrets
@@ -129,6 +133,40 @@ Examples:
 Related Commands:
   conductor plugin import <package.netapp>    Import a packaged plugin
   conductor plugin audit <plugin-id>          Verify package integrity
+`;
+
+  return {
+    success: true,
+    message: helpText.trim(),
+  };
+}
+
+/**
+ * Display capability command help
+ */
+function displayCapabilityHelp(): CommandResult {
+  const helpText = `
+Conductor - Capability Management
+
+Usage:
+  conductor capability <subcommand> [args...]
+
+Subcommands:
+  list                    List all registered capabilities
+  info <name>             Show detailed capability information
+
+Description:
+  Capabilities are cross-plugin data contracts. A plugin can "provide" a capability
+  (e.g., dns_registrar) and other plugins can "require" it to access shared data
+  and secrets.
+
+  Capabilities are automatically registered when importing plugins that declare
+  "provides.capabilities" in their manifest.
+
+Examples:
+  conductor capability list
+  conductor capability info dns_registrar
+  conductor capability info dns_external
 `;
 
   return {
@@ -583,6 +621,61 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     // If parser treated first arg as subcommand, prepend it to args
     const packageArgs = parsed.subcommand ? [parsed.subcommand, ...parsed.args] : parsed.args;
     return handlePackage(packageArgs, parsed.flags);
+  }
+
+  if (parsed.command === 'hook') {
+    if (parsed.flags.help || parsed.flags.h) {
+      return {
+        success: true,
+        message: [
+          'Hook commands:',
+          '',
+          '  conductor hook run <plugin-id> <hook-name> [--debug] [key=value...]',
+          '',
+          'Options:',
+          '  --debug    Run with visible browser (Playwright hooks)',
+          '',
+          'Examples:',
+          '  conductor hook run namecheap validate_config --debug',
+          '  conductor hook run namecheap container_created vps_ip=192.0.2.30',
+        ].join('\n'),
+      };
+    }
+
+    if (parsed.subcommand === 'run') {
+      return handleHookRun(parsed.args, parsed.flags);
+    }
+
+    return {
+      success: false,
+      error: 'Hook subcommand required\n\nRun "conductor hook --help" for usage',
+    };
+  }
+
+  if (parsed.command === 'capability') {
+    if (parsed.flags.help || parsed.flags.h) {
+      return displayCapabilityHelp();
+    }
+
+    if (!parsed.subcommand) {
+      return {
+        success: false,
+        error: 'Capability subcommand required\n\nRun "conductor capability --help" for usage',
+      };
+    }
+
+    if (parsed.subcommand === 'list') {
+      return handleCapabilityList();
+    }
+
+    if (parsed.subcommand === 'info') {
+      return handleCapabilityInfo(parsed.args);
+    }
+
+    return {
+      success: false,
+      error: `Unknown capability subcommand: ${parsed.subcommand}\n\nRun "conductor capability --help" for usage`,
+    };
   }
 
   if (parsed.command === 'plugin') {

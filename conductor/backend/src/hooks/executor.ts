@@ -1,0 +1,366 @@
+/**
+ * Hook Executor
+ *
+ * Executes hook scripts in a controlled environment with:
+ * - Timeout management (total + idle)
+ * - Input validation
+ * - Output validation
+ * - Structured logging
+ *
+ * Execution function (Rule 10.1) - performs side effects (script execution)
+ */
+
+import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import type { HookContext, HookDefinition, HookLogger, HookResult } from './types';
+
+/** Default total timeout: 60 seconds */
+const DEFAULT_TIMEOUT_MS = 60_000;
+
+/** Default idle timeout: 30 seconds since last log message */
+const IDLE_TIMEOUT_MS = 30_000;
+
+/**
+ * Validate hook inputs before execution
+ *
+ * Policy function (Rule 10.1) - validates inputs
+ *
+ * @param definition - Hook definition from manifest
+ * @param inputs - Provided input values
+ * @returns Error message if validation fails, null if valid
+ */
+export function validateHookInputs(
+  definition: HookDefinition,
+  inputs: Record<string, unknown>,
+): string | null {
+  if (!definition.inputs || definition.inputs.length === 0) {
+    return null;
+  }
+
+  const missing = definition.inputs.filter((name) => !(name in inputs));
+  if (missing.length > 0) {
+    return `Missing required hook inputs: ${missing.join(', ')}`;
+  }
+
+  return null;
+}
+
+/**
+ * Validate hook outputs after execution
+ *
+ * Policy function (Rule 10.1) - validates outputs
+ *
+ * @param definition - Hook definition from manifest
+ * @param outputs - Returned output values
+ * @returns Error message if validation fails, null if valid
+ */
+export function validateHookOutputs(
+  definition: HookDefinition,
+  outputs: Record<string, unknown>,
+): string | null {
+  if (!definition.outputs || definition.outputs.length === 0) {
+    return null;
+  }
+
+  const missing = definition.outputs.filter((name) => !(name in outputs));
+  if (missing.length > 0) {
+    return `Hook did not return required outputs: ${missing.join(', ')}`;
+  }
+
+  return null;
+}
+
+/**
+ * Resolve the absolute path to a hook script
+ *
+ * Policy function (Rule 10.1) - validates path
+ *
+ * @param pluginPath - Absolute path to plugin directory
+ * @param scriptPath - Relative script path from manifest
+ * @returns Resolved absolute path
+ */
+export function resolveHookScript(pluginPath: string, scriptPath: string): string {
+  const resolved = resolve(pluginPath, scriptPath);
+
+  // Security: ensure resolved path is within plugin directory
+  const normalizedPlugin = resolve(pluginPath);
+  if (!resolved.startsWith(normalizedPlugin)) {
+    throw new Error(`Hook script path escapes plugin directory: ${scriptPath}`);
+  }
+
+  return resolved;
+}
+
+/**
+ * Execute a hook script
+ *
+ * Execution function (Rule 10.1) - performs side effects
+ *
+ * @param scriptPath - Absolute path to the hook script
+ * @param context - Hook context with config, secrets, logger, and inputs
+ * @param timeoutMs - Total timeout in milliseconds
+ * @returns Hook result with outputs
+ */
+export async function executeHookScript(
+  scriptPath: string,
+  context: HookContext,
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+): Promise<Record<string, unknown>> {
+  if (!existsSync(scriptPath)) {
+    throw new Error(`Hook script not found: ${scriptPath}`);
+  }
+
+  // Create an idle timeout tracker
+  let lastActivity = Date.now();
+  const originalLogger = context.logger;
+
+  // Wrap logger to track activity for idle timeout
+  const trackedLogger: HookLogger = {
+    info(message: string) {
+      lastActivity = Date.now();
+      originalLogger.info(message);
+    },
+    warn(message: string) {
+      lastActivity = Date.now();
+      originalLogger.warn(message);
+    },
+    error(message: string) {
+      lastActivity = Date.now();
+      originalLogger.error(message);
+    },
+    success(message: string) {
+      lastActivity = Date.now();
+      originalLogger.success(message);
+    },
+  };
+
+  const trackedContext: HookContext = {
+    ...context,
+    logger: trackedLogger,
+  };
+
+  // Execute with timeout — disable idle timeout in debug mode
+  const promises: Promise<Record<string, unknown>>[] = [
+    runScript(scriptPath, trackedContext),
+    createTimeoutPromise(timeoutMs, 'total'),
+  ];
+  if (!context.debug) {
+    promises.push(createIdleTimeoutPromise(() => Date.now() - lastActivity, IDLE_TIMEOUT_MS));
+  }
+  const result = await Promise.race(promises);
+
+  return result;
+}
+
+/**
+ * Run a hook script by dynamically importing it
+ *
+ * @param scriptPath - Absolute path to script
+ * @param context - Hook context
+ * @returns Script outputs
+ */
+async function runScript(
+  scriptPath: string,
+  context: HookContext,
+): Promise<Record<string, unknown>> {
+  const module = await import(scriptPath);
+
+  if (typeof module.default !== 'function') {
+    throw new Error(`Hook script must export a default function: ${scriptPath}`);
+  }
+
+  const result = await module.default(context);
+
+  if (result === null || result === undefined) {
+    return {};
+  }
+
+  if (typeof result !== 'object' || Array.isArray(result)) {
+    throw new Error('Hook script must return an object (or nothing)');
+  }
+
+  return result as Record<string, unknown>;
+}
+
+/**
+ * Create a promise that rejects after a total timeout
+ */
+function createTimeoutPromise(timeoutMs: number, type: string): Promise<never> {
+  return new Promise((_, reject) => {
+    setTimeout(() => {
+      reject(new Error(`Hook ${type} timeout exceeded (${Math.round(timeoutMs / 1000)}s)`));
+    }, timeoutMs);
+  });
+}
+
+/**
+ * Create a promise that rejects when idle timeout is exceeded
+ * Polls every 5 seconds to check idle duration
+ */
+function createIdleTimeoutPromise(
+  getIdleDuration: () => number,
+  idleTimeoutMs: number,
+): Promise<never> {
+  return new Promise((_, reject) => {
+    const interval = setInterval(() => {
+      if (getIdleDuration() >= idleTimeoutMs) {
+        clearInterval(interval);
+        reject(
+          new Error(
+            `Hook idle timeout exceeded (no log output for ${Math.round(idleTimeoutMs / 1000)}s)`,
+          ),
+        );
+      }
+    }, 5000);
+
+    // Don't block process exit
+    if (interval.unref) {
+      interval.unref();
+    }
+  });
+}
+
+export interface InvokeHookOptions {
+  debug?: boolean;
+  /** Pre-loaded capability function interfaces to inject into context */
+  capabilities?: Record<string, unknown>;
+}
+
+/**
+ * Find the most recently created screenshot in a directory
+ *
+ * @param dir - Directory to scan
+ * @param since - Only consider files created after this timestamp (ms)
+ * @returns Path to screenshot, or undefined
+ */
+function findRecentScreenshot(dir: string, since: number): string | undefined {
+  if (!existsSync(dir)) return undefined;
+
+  try {
+    const files = readdirSync(dir).filter((f) => f.endsWith('.png'));
+    for (const file of files) {
+      const fullPath = join(dir, file);
+      const stat = statSync(fullPath);
+      if (stat.mtimeMs >= since) {
+        return fullPath;
+      }
+    }
+  } catch {
+    // Best effort — don't mask the original error
+  }
+  return undefined;
+}
+
+/**
+ * Execute a named hook for a plugin
+ *
+ * Orchestration function - coordinates validation, resolution, and execution
+ *
+ * @param pluginPath - Absolute path to plugin directory
+ * @param hookName - Name of the hook to execute
+ * @param definition - Hook definition from manifest
+ * @param inputs - Input values for the hook
+ * @param config - Plugin configuration values
+ * @param secrets - Plugin secret values (decrypted)
+ * @param logger - Logger instance
+ * @param options - Debug and other options
+ * @returns Hook result
+ */
+export async function invokeHook(
+  pluginPath: string,
+  hookName: string,
+  definition: HookDefinition,
+  inputs: Record<string, unknown>,
+  config: Record<string, unknown>,
+  secrets: Record<string, string>,
+  logger: HookLogger,
+  options: InvokeHookOptions = {},
+): Promise<HookResult> {
+  const startTime = Date.now();
+  const debug = options.debug ?? false;
+
+  // Validate inputs
+  const inputError = validateHookInputs(definition, inputs);
+  if (inputError) {
+    return {
+      success: false,
+      outputs: {},
+      error: inputError,
+      duration: Date.now() - startTime,
+    };
+  }
+
+  // Resolve script path
+  let scriptPath: string;
+  try {
+    scriptPath = resolveHookScript(pluginPath, definition.script);
+  } catch (error) {
+    return {
+      success: false,
+      outputs: {},
+      error: error instanceof Error ? error.message : String(error),
+      duration: Date.now() - startTime,
+    };
+  }
+
+  // Prepare screenshot directory
+  const screenshotDir = join(pluginPath, 'screenshots');
+  mkdirSync(screenshotDir, { recursive: true });
+
+  // Build context
+  const context: HookContext = {
+    ...inputs,
+    config,
+    secrets,
+    logger,
+    debug,
+    screenshotDir,
+    capabilities: options.capabilities ?? {},
+  };
+
+  // In debug mode, use much longer timeouts for interactive debugging
+  const timeoutMs = debug
+    ? 600_000 // 10 minutes
+    : (definition.timeout ?? DEFAULT_TIMEOUT_MS);
+
+  // Execute
+  try {
+    logger.info(`Executing hook: ${hookName}`);
+    const outputs = await executeHookScript(scriptPath, context, timeoutMs);
+
+    // Validate outputs
+    const outputError = validateHookOutputs(definition, outputs);
+    if (outputError) {
+      return {
+        success: false,
+        outputs,
+        error: outputError,
+        duration: Date.now() - startTime,
+      };
+    }
+
+    logger.success(`Hook ${hookName} completed successfully`);
+    return {
+      success: true,
+      outputs,
+      duration: Date.now() - startTime,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.error(`Hook ${hookName} failed: ${message}`);
+
+    // Check for screenshots captured by the hook
+    const screenshotPath = findRecentScreenshot(screenshotDir, startTime);
+    if (screenshotPath) {
+      logger.info(`Screenshot saved: ${screenshotPath}`);
+    }
+
+    return {
+      success: false,
+      outputs: {},
+      error: message,
+      screenshotPath,
+      duration: Date.now() - startTime,
+    };
+  }
+}

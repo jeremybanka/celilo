@@ -109,6 +109,8 @@ export const CapabilityProviderSchema = z.object({
 export const LifecycleHookSchema = z.object({
   script: z.string().min(1),
   timeout: z.number().positive().optional(),
+  inputs: z.array(z.string()).optional(),
+  outputs: z.array(z.string()).optional(),
 });
 
 /**
@@ -199,9 +201,11 @@ export const PluginManifestSchema = z.object({
 
   hooks: z
     .object({
+      container_created: LifecycleHookSchema.optional(),
       on_install: LifecycleHookSchema.optional(),
       on_uninstall: LifecycleHookSchema.optional(),
       health_check: LifecycleHookSchema.optional(),
+      validate_config: LifecycleHookSchema.optional(),
     })
     .optional(),
 

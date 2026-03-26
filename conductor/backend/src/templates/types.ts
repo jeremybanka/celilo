@@ -57,4 +57,6 @@ export interface GenerateOptions {
   pluginPath: string;
   outputPath: string;
   db?: ReturnType<typeof import('../db/client').getDb>;
+  /** Skip required variable validation (used by deploy flow which handles interview separately) */
+  skipVariableValidation?: boolean;
 }

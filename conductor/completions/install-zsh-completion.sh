@@ -2,7 +2,9 @@
 #
 # Conductor CLI - Zsh Completion Installer
 #
-# This script installs zsh completion for the Conductor CLI
+# Generates and installs zsh completion for the Conductor CLI.
+# The completion script is auto-generated from the command registry
+# to ensure it is always in sync with the CLI.
 
 set -e
 
@@ -28,17 +30,29 @@ fi
 
 echo -e "${GREEN}✓${NC} zsh detected"
 
-# Get script directory (where completion files are)
+# Find conductor CLI
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SOURCE_FILE="$SCRIPT_DIR/$COMPLETION_FILE"
+CONDUCTOR="$SCRIPT_DIR/../conductor"
 
-# Check if source file exists
-if [[ ! -f "$SOURCE_FILE" ]]; then
-    echo -e "${RED}✗ Completion file not found: $SOURCE_FILE${NC}"
+if [[ ! -x "$CONDUCTOR" ]]; then
+    echo -e "${RED}✗ Conductor CLI not found at: $CONDUCTOR${NC}"
+    echo -e "  Make sure you're running this from the conductor/completions/ directory."
     exit 1
 fi
 
-echo -e "${GREEN}✓${NC} Found completion script"
+echo -e "${GREEN}✓${NC} Found conductor CLI"
+
+# Generate completion script
+echo -e "${YELLOW}→${NC} Generating completion script..."
+GENERATED=$("$CONDUCTOR" completion zsh 2>/dev/null)
+
+if [[ -z "$GENERATED" ]]; then
+    echo -e "${RED}✗ Failed to generate completion script${NC}"
+    echo -e "  Try running: conductor completion zsh"
+    exit 1
+fi
+
+echo -e "${GREEN}✓${NC} Completion script generated from command registry"
 
 # Create completions directory
 if [[ ! -d "$COMPLETION_DIR" ]]; then
@@ -46,9 +60,9 @@ if [[ ! -d "$COMPLETION_DIR" ]]; then
     mkdir -p "$COMPLETION_DIR"
 fi
 
-# Copy completion file
+# Write generated completion file
 echo -e "${YELLOW}→${NC} Installing completion script..."
-cp "$SOURCE_FILE" "$COMPLETION_DIR/$COMPLETION_FILE"
+echo "$GENERATED" > "$COMPLETION_DIR/$COMPLETION_FILE"
 chmod 644 "$COMPLETION_DIR/$COMPLETION_FILE"
 
 echo -e "${GREEN}✓${NC} Completion script installed to $COMPLETION_DIR"
@@ -113,6 +127,6 @@ echo -e "  2. Or reload your config: ${BLUE}source ~/.zshrc${NC}"
 echo ""
 echo "Try it out:"
 echo -e "  ${BLUE}conductor plugin <TAB>${NC}"
+echo -e "  ${BLUE}conductor capability <TAB>${NC}"
 echo -e "  ${BLUE}conductor system config set <TAB>${NC}"
 echo ""
-echo "For more information, see: completions/README.md"

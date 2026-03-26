@@ -58,6 +58,7 @@ export async function validateAndPrepareDeployment(
     pluginPath: plugin.sourcePath,
     outputPath: generatedPath,
     db,
+    skipVariableValidation: true, // Deploy flow handles interview for missing variables
   });
 
   if (!generateResult.success) {

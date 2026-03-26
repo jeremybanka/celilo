@@ -361,7 +361,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   const manifest = plugin.manifestData as PluginManifest;
   const requiredVars = manifest.variables?.declares?.filter((v) => v.required) || [];
 
-  if (requiredVars.length > 0) {
+  if (!options.skipVariableValidation && requiredVars.length > 0) {
     // Get current plugin configuration
     const configs = db
       .select()
@@ -642,9 +642,13 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   }
 
   if (allTemplates.length === 0) {
+    // Config-only plugins (e.g., namecheap registrar) have no templates — that's valid.
+    // They provide capabilities and store configuration but don't generate infrastructure files.
+    await mkdir(outputPath, { recursive: true });
     return {
-      success: false,
-      error: 'No processable files found in plugin (templates or Ansible files)',
+      success: true,
+      files: [],
+      outputPath,
     };
   }
 

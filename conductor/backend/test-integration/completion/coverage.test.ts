@@ -55,75 +55,26 @@ describe('Command Completion Coverage', () => {
   });
 
   describe('Subcommand coverage', () => {
-    test('all plugin subcommands have completions', async () => {
+    test('every command with subcommands has 100% completion coverage', async () => {
       const tree = await parser.discover();
-      const plugin = tree.get('plugin');
-      expect(plugin).toBeDefined();
+      const failures: string[] = [];
 
-      const expected = plugin!.subcommands.map((s) => s.name);
-      const completions = await harness.getCompletions(['conductor', 'plugin']);
+      for (const [cmdName, cmdNode] of tree) {
+        // Skip commands that have no subcommands
+        if (cmdNode.subcommands.length === 0) {
+          continue;
+        }
 
-      // Check that every discovered subcommand appears in completions
-      const missing = expected.filter((cmd) => !completions.includes(cmd));
-      expect(missing).toEqual([]);
-    });
+        const expected = cmdNode.subcommands.map((s) => s.name);
+        const completions = await harness.getCompletions(['conductor', cmdName]);
+        const missing = expected.filter((sub) => !completions.includes(sub));
 
-    test('all service subcommands have completions', async () => {
-      const tree = await parser.discover();
-      const service = tree.get('service');
-      expect(service).toBeDefined();
+        if (missing.length > 0) {
+          failures.push(`${cmdName}: missing completions for [${missing.join(', ')}]`);
+        }
+      }
 
-      const expected = service!.subcommands.map((s) => s.name);
-      const completions = await harness.getCompletions([
-        'conductor',
-        'service',
-      ]);
-
-      // Check that every discovered subcommand appears in completions
-      const missing = expected.filter((cmd) => !completions.includes(cmd));
-      expect(missing).toEqual([]);
-    });
-
-    test('all machine subcommands have completions', async () => {
-      const tree = await parser.discover();
-      const machine = tree.get('machine');
-      expect(machine).toBeDefined();
-
-      const expected = machine!.subcommands.map((s) => s.name);
-      const completions = await harness.getCompletions([
-        'conductor',
-        'machine',
-      ]);
-
-      // Check that every discovered subcommand appears in completions
-      const missing = expected.filter((cmd) => !completions.includes(cmd));
-      expect(missing).toEqual([]);
-    });
-
-    test('all system subcommands have completions', async () => {
-      const tree = await parser.discover();
-      const system = tree.get('system');
-      expect(system).toBeDefined();
-
-      const expected = system!.subcommands.map((s) => s.name);
-      const completions = await harness.getCompletions(['conductor', 'system']);
-
-      // Check that every discovered subcommand appears in completions
-      const missing = expected.filter((cmd) => !completions.includes(cmd));
-      expect(missing).toEqual([]);
-    });
-
-    test('all secret subcommands have completions', async () => {
-      const tree = await parser.discover();
-      const secret = tree.get('secret');
-      expect(secret).toBeDefined();
-
-      const expected = secret!.subcommands.map((s) => s.name);
-      const completions = await harness.getCompletions(['conductor', 'secret']);
-
-      // Check that every discovered subcommand appears in completions
-      const missing = expected.filter((cmd) => !completions.includes(cmd));
-      expect(missing).toEqual([]);
+      expect(failures).toEqual([]);
     });
   });
 

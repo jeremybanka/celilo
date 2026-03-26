@@ -7,10 +7,16 @@
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { generateInventory } from '../ansible/inventory';
+import { FuelGauge } from '../cli/fuel-gauge';
 import { log } from '../cli/prompts';
 import type { DbClient } from '../db/client';
 import { machines, plugins } from '../db/schema';
+import { loadCapabilityFunctions } from '../hooks/capability-loader';
+import { invokeHook } from '../hooks/executor';
+import { createGaugeLogger } from '../hooks/logger';
 import type { PluginManifest } from '../manifest/schema';
+import { decryptSecret } from '../secrets/encryption';
+import { getOrCreateMasterKey } from '../secrets/master-key';
 import { interviewForMissingConfig, interviewForMissingSecrets } from './config-interview';
 import { getContainerService, getServiceCredentials } from './container-service';
 import { executeAnsible } from './deploy-ansible';
@@ -72,6 +78,7 @@ async function updateMachineAssignment(
 
 export interface DeployOptions {
   noInteractive?: boolean;
+  debug?: boolean;
 }
 
 /**
@@ -181,6 +188,141 @@ export async function deployPlugin(
     log.message('  Templates generated');
     if (validation.autoBuilt) {
       log.message('  Plugin built');
+    }
+
+    // Run validate_config hook if defined (e.g., credential validation via Playwright)
+    if (manifest.hooks?.validate_config) {
+      const hookDef = manifest.hooks.validate_config;
+      const gauge = new FuelGauge('Validating configuration');
+      gauge.start();
+      const hookLogger = createGaugeLogger(gauge, pluginId, 'validate_config');
+
+      try {
+        // Build config and secrets for hook context
+        const { pluginConfigs: pluginConfigsTable, secrets: secretsTable } = await import(
+          '../db/schema'
+        );
+        const configs = await db
+          .select()
+          .from(pluginConfigsTable)
+          .where(eq(pluginConfigsTable.pluginId, pluginId))
+          .all();
+        const configMap: Record<string, unknown> = {};
+        for (const c of configs) {
+          configMap[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
+        }
+
+        const secretRecords = await db
+          .select()
+          .from(secretsTable)
+          .where(eq(secretsTable.pluginId, pluginId))
+          .all();
+        const masterKey = await getOrCreateMasterKey();
+        const secretMap: Record<string, string> = {};
+        for (const s of secretRecords) {
+          secretMap[s.name] = decryptSecret(
+            { encryptedValue: s.encryptedValue, iv: s.iv, authTag: s.authTag },
+            masterKey,
+          );
+        }
+
+        // Load capability functions for this plugin (e.g., email_reader)
+        hookLogger.info('Loading capability functions...');
+        const capabilityFunctions = await loadCapabilityFunctions(pluginId, db);
+        const capNames = Object.keys(capabilityFunctions);
+        hookLogger.info(
+          `Loaded capabilities: ${capNames.length > 0 ? capNames.join(', ') : '(none)'}`,
+        );
+
+        const hookResult = await invokeHook(
+          plugin.sourcePath,
+          'validate_config',
+          hookDef,
+          {},
+          configMap,
+          secretMap,
+          hookLogger,
+          { debug: options.debug, capabilities: capabilityFunctions },
+        );
+
+        if (!hookResult.success) {
+          gauge.stop(false);
+          let errorMsg = hookResult.error || 'Configuration validation failed';
+          if (hookResult.screenshotPath) {
+            errorMsg += `\n\nScreenshot saved: ${hookResult.screenshotPath}`;
+          }
+          return {
+            success: false,
+            error: errorMsg,
+            phases,
+          };
+        }
+
+        // Store hook outputs as secrets (e.g., refresh_token from OAuth flow)
+        if (Object.keys(hookResult.outputs).length > 0) {
+          const { secrets: secretsTable } = await import('../db/schema');
+          const { encryptSecret } = await import('../secrets/encryption');
+          const { and: andOp, eq: eqOp } = await import('drizzle-orm');
+          for (const [key, value] of Object.entries(hookResult.outputs)) {
+            if (typeof value === 'string') {
+              const masterKeyForOutputs = await getOrCreateMasterKey();
+              const encrypted = encryptSecret(value, masterKeyForOutputs);
+
+              // Check if secret already exists (no unique constraint on plugin_id+name)
+              const existing = db
+                .select()
+                .from(secretsTable)
+                .where(andOp(eqOp(secretsTable.pluginId, pluginId), eqOp(secretsTable.name, key)))
+                .get();
+
+              if (existing) {
+                db.update(secretsTable)
+                  .set({
+                    encryptedValue: encrypted.encryptedValue,
+                    iv: encrypted.iv,
+                    authTag: encrypted.authTag,
+                    updatedAt: new Date(),
+                  })
+                  .where(eqOp(secretsTable.id, existing.id))
+                  .run();
+              } else {
+                db.insert(secretsTable)
+                  .values({
+                    pluginId,
+                    name: key,
+                    encryptedValue: encrypted.encryptedValue,
+                    iv: encrypted.iv,
+                    authTag: encrypted.authTag,
+                  })
+                  .run();
+              }
+              log.success(`Stored hook output: ${key}`);
+            }
+          }
+        }
+
+        gauge.stop(true);
+      } catch (error) {
+        gauge.stop(false);
+        return {
+          success: false,
+          error: `Configuration validation failed: ${error instanceof Error ? error.message : String(error)}`,
+          phases,
+        };
+      }
+    }
+
+    // Config-only plugins (no infrastructure resources) don't need terraform/ansible
+    const isConfigOnly = !manifest.resources?.machine;
+    if (isConfigOnly) {
+      log.success('Config-only plugin — no infrastructure deployment needed');
+      return {
+        success: true,
+        phases: {
+          ...phases,
+          planning: true,
+        },
+      };
     }
 
     const plan = await planDeployment(pluginId, generatedPath, manifest, db);

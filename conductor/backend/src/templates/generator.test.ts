@@ -397,7 +397,7 @@ resource "proxmox_lxc" "container" {
       }
     });
 
-    test('should fail if no template files found', async () => {
+    test('should succeed with empty files for config-only plugins', async () => {
       db.$client.run(
         `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', '{}')`,
       );
@@ -409,9 +409,9 @@ resource "proxmox_lxc" "container" {
         db,
       });
 
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.error).toContain('No processable files found in plugin');
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.files).toEqual([]);
       }
     });
 

@@ -1,0 +1,486 @@
+/**
+ * Command Registry - Single Source of Truth
+ *
+ * Defines the complete CLI command tree with metadata used by:
+ * - Zsh completion generator (descriptions, args, flags)
+ * - Help text generation (future)
+ * - Completion coverage tests
+ *
+ * When adding a new command:
+ * 1. Add it to this registry
+ * 2. Add routing in index.ts
+ * 3. Run `bun run test:completion` to verify coverage
+ */
+
+/**
+ * Flag definition for a command
+ */
+export interface FlagDef {
+  name: string;
+  description: string;
+  takesValue: boolean;
+  /** Zsh completion hint: "_files", "_directories", or literal values like "dmz app secure" */
+  valueHint?: string;
+}
+
+/**
+ * Positional argument definition
+ */
+export interface ArgDef {
+  name: string;
+  description: string;
+  /**
+   * Dynamic completion source:
+   * - "plugin_ids": query plugins table
+   * - "service_ids": query container_services table
+   * - "machine_hostnames": query machines table
+   * - "capability_names": query capabilities table
+   * - "config_keys": query manifest for plugin-specific keys
+   * - "system_config_keys": static list of system config keys
+   * - "system_secret_keys": static list of system secret keys
+   * - "files": zsh _files
+   * - "directories": zsh _directories
+   * - undefined: no completion
+   */
+  completion?: string;
+}
+
+/**
+ * Command node in the tree
+ */
+export interface CommandDef {
+  name: string;
+  description: string;
+  subcommands?: CommandDef[];
+  args?: ArgDef[];
+  flags?: FlagDef[];
+}
+
+/**
+ * Complete CLI command tree
+ */
+export const COMMANDS: CommandDef[] = [
+  {
+    name: 'status',
+    description: 'Show system and plugin status',
+  },
+  {
+    name: 'capability',
+    description: 'View registered plugin capabilities',
+    subcommands: [
+      {
+        name: 'list',
+        description: 'List all registered capabilities',
+      },
+      {
+        name: 'info',
+        description: 'Show detailed capability information',
+        args: [{ name: 'name', description: 'Capability name', completion: 'capability_names' }],
+      },
+    ],
+  },
+  {
+    name: 'plugin',
+    description: 'Manage plugins (import, generate, configure)',
+    subcommands: [
+      {
+        name: 'import',
+        description: 'Import plugin from directory or package',
+        args: [{ name: 'path', description: 'Plugin path', completion: 'directories' }],
+        flags: [
+          {
+            name: 'target',
+            description: 'Target directory',
+            takesValue: true,
+            valueHint: '_directories',
+          },
+          {
+            name: 'auto-generate-secrets',
+            description: 'Auto-generate capability secrets',
+            takesValue: false,
+          },
+        ],
+      },
+      { name: 'list', description: 'List all installed plugins' },
+      {
+        name: 'remove',
+        description: 'Remove a plugin and its data',
+        args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+      },
+      {
+        name: 'audit',
+        description: 'Verify plugin integrity',
+        args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+      },
+      {
+        name: 'config',
+        description: 'Get or set plugin configuration',
+        subcommands: [
+          {
+            name: 'set',
+            description: 'Set configuration value',
+            args: [
+              { name: 'id', description: 'Plugin ID', completion: 'plugin_ids' },
+              { name: 'key', description: 'Config key', completion: 'config_keys' },
+              { name: 'value', description: 'Config value' },
+            ],
+          },
+          {
+            name: 'get',
+            description: 'Get configuration value',
+            args: [
+              { name: 'id', description: 'Plugin ID', completion: 'plugin_ids' },
+              { name: 'key', description: 'Config key', completion: 'config_keys' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'show-config',
+        description: 'Show all configuration including derived values',
+        args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+      },
+      {
+        name: 'show-zone',
+        description: 'Show plugin network zone and config',
+        args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+      },
+      {
+        name: 'build',
+        description: 'Execute plugin build scripts',
+        args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+      },
+      {
+        name: 'generate',
+        description: 'Generate infrastructure code',
+        args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+        flags: [
+          {
+            name: 'output',
+            description: 'Output directory',
+            takesValue: true,
+            valueHint: '_directories',
+          },
+        ],
+      },
+      {
+        name: 'deploy',
+        description: 'Deploy plugin to infrastructure',
+        args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+      },
+      {
+        name: 'status',
+        description: 'Show detailed plugin status',
+        args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+      },
+    ],
+  },
+  {
+    name: 'secret',
+    description: 'Manage plugin secrets',
+    subcommands: [
+      {
+        name: 'list',
+        description: 'List all secrets for a plugin',
+        args: [{ name: 'plugin-id', description: 'Plugin ID', completion: 'plugin_ids' }],
+      },
+      {
+        name: 'set',
+        description: 'Set plugin secret',
+        args: [
+          { name: 'plugin-id', description: 'Plugin ID', completion: 'plugin_ids' },
+          { name: 'name', description: 'Secret name' },
+          { name: 'value', description: 'Secret value' },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'service',
+    description: 'Manage container services (Proxmox, DigitalOcean)',
+    subcommands: [
+      {
+        name: 'add',
+        description: 'Add a new container service',
+        subcommands: [
+          {
+            name: 'proxmox',
+            description: 'Add Proxmox container service',
+            flags: [
+              { name: 'api-url', description: 'Proxmox API URL', takesValue: true },
+              { name: 'token-id', description: 'API token ID', takesValue: true },
+              { name: 'token-secret', description: 'API token secret', takesValue: true },
+              { name: 'node', description: 'Target node', takesValue: true },
+              {
+                name: 'zone',
+                description: 'Network zone',
+                takesValue: true,
+                valueHint: 'dmz app secure internal',
+              },
+              { name: 'name', description: 'Service name', takesValue: true },
+            ],
+          },
+          {
+            name: 'digitalocean',
+            description: 'Add DigitalOcean container service',
+            flags: [
+              { name: 'api-token', description: 'DigitalOcean API token', takesValue: true },
+              { name: 'region', description: 'Region', takesValue: true },
+              {
+                name: 'zone',
+                description: 'Network zone',
+                takesValue: true,
+                valueHint: 'dmz app secure external',
+              },
+              { name: 'name', description: 'Service name', takesValue: true },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'list',
+        description: 'List all container services',
+        flags: [
+          {
+            name: 'zone',
+            description: 'Filter by zone',
+            takesValue: true,
+            valueHint: 'dmz app secure internal external',
+          },
+        ],
+      },
+      {
+        name: 'verify',
+        description: 'Re-verify a container service connection',
+        args: [{ name: 'service-id', description: 'Service ID', completion: 'service_ids' }],
+      },
+      {
+        name: 'remove',
+        description: 'Remove a container service',
+        args: [{ name: 'service-id', description: 'Service ID', completion: 'service_ids' }],
+        flags: [{ name: 'force', description: 'Skip confirmation', takesValue: false }],
+      },
+      {
+        name: 'config',
+        description: 'Get or set service configuration',
+        subcommands: [
+          {
+            name: 'get',
+            description: 'Get service configuration',
+            args: [
+              { name: 'service-id', description: 'Service ID', completion: 'service_ids' },
+              { name: 'key', description: 'Config key' },
+            ],
+          },
+          {
+            name: 'set',
+            description: 'Set service configuration',
+            args: [
+              { name: 'service-id', description: 'Service ID', completion: 'service_ids' },
+              { name: 'key', description: 'Config key' },
+              { name: 'value', description: 'Config value' },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'machine',
+    description: 'Manage existing machines (Raspberry Pi, VPS, bare metal)',
+    subcommands: [
+      {
+        name: 'add',
+        description: 'Add an existing machine to the pool',
+        flags: [
+          { name: 'ip', description: 'Machine IP address', takesValue: true },
+          { name: 'ssh-user', description: 'SSH username', takesValue: true },
+          {
+            name: 'ssh-key-file',
+            description: 'SSH private key file',
+            takesValue: true,
+            valueHint: '_files',
+          },
+          {
+            name: 'zone',
+            description: 'Network zone',
+            takesValue: true,
+            valueHint: 'dmz app secure internal external',
+          },
+          { name: 'name', description: 'Machine name', takesValue: true },
+        ],
+      },
+      {
+        name: 'list',
+        description: 'List all machines',
+        flags: [
+          {
+            name: 'zone',
+            description: 'Filter by zone',
+            takesValue: true,
+            valueHint: 'dmz app secure internal external',
+          },
+        ],
+      },
+      {
+        name: 'status',
+        description: 'Show machine status and assigned plugins',
+        args: [
+          { name: 'hostname', description: 'Machine hostname', completion: 'machine_hostnames' },
+        ],
+      },
+      {
+        name: 'remove',
+        description: 'Remove a machine from the pool',
+        args: [
+          { name: 'hostname', description: 'Machine hostname', completion: 'machine_hostnames' },
+        ],
+        flags: [{ name: 'force', description: 'Skip confirmation', takesValue: false }],
+      },
+    ],
+  },
+  {
+    name: 'system',
+    description: 'System configuration and initialization',
+    subcommands: [
+      {
+        name: 'init',
+        description: 'Initialize system configuration',
+        flags: [
+          {
+            name: 'accept-defaults',
+            description: 'Use default values without prompting',
+            takesValue: false,
+          },
+        ],
+      },
+      {
+        name: 'config',
+        description: 'Get or set system configuration',
+        subcommands: [
+          {
+            name: 'set',
+            description: 'Set configuration value',
+            args: [
+              { name: 'key', description: 'Config key', completion: 'system_config_keys' },
+              { name: 'value', description: 'Config value' },
+            ],
+          },
+          {
+            name: 'get',
+            description: 'Get configuration value',
+            args: [{ name: 'key', description: 'Config key', completion: 'system_config_keys' }],
+          },
+        ],
+      },
+      {
+        name: 'secret',
+        description: 'Get or set system secrets',
+        subcommands: [
+          {
+            name: 'set',
+            description: 'Set secret value',
+            args: [
+              { name: 'key', description: 'Secret key', completion: 'system_secret_keys' },
+              { name: 'value', description: 'Secret value' },
+            ],
+          },
+          {
+            name: 'get',
+            description: 'Get secret value',
+            args: [{ name: 'key', description: 'Secret key', completion: 'system_secret_keys' }],
+          },
+        ],
+      },
+      { name: 'vault-password', description: 'Display Ansible vault password' },
+    ],
+  },
+  {
+    name: 'package',
+    description: 'Create plugin packages (.netapp files)',
+    args: [
+      {
+        name: 'source-directory',
+        description: 'Plugin source directory',
+        completion: 'directories',
+      },
+    ],
+    flags: [
+      { name: 'output', description: 'Output file path', takesValue: true, valueHint: '_files' },
+    ],
+  },
+  {
+    name: 'ipam',
+    description: 'IP address management (allocate, reserve, release)',
+    subcommands: [
+      { name: 'show', description: 'Show comprehensive IPAM summary' },
+      { name: 'list-allocations', description: 'Show all plugin IPAM allocations' },
+      {
+        name: 'vmid',
+        description: 'Manage VMID reservations',
+        subcommands: [
+          {
+            name: 'reserve',
+            description: 'Reserve VMID or range',
+            args: [
+              { name: 'vmid-or-range', description: 'VMID or range (e.g., 2100 or 2100-2110)' },
+            ],
+            flags: [{ name: 'reason', description: 'Reservation reason', takesValue: true }],
+          },
+          {
+            name: 'unreserve',
+            description: 'Unreserve VMID or range',
+            args: [{ name: 'vmid-or-range', description: 'VMID or range' }],
+          },
+          { name: 'list-reservations', description: 'List all VMID reservations' },
+        ],
+      },
+      {
+        name: 'ip',
+        description: 'Manage IP address reservations',
+        subcommands: [
+          {
+            name: 'reserve',
+            description: 'Reserve IP address or range',
+            args: [{ name: 'ip-or-range', description: 'IP or range' }],
+            flags: [
+              {
+                name: 'zone',
+                description: 'Network zone',
+                takesValue: true,
+                valueHint: 'dmz app secure',
+              },
+              { name: 'reason', description: 'Reservation reason', takesValue: true },
+            ],
+          },
+          {
+            name: 'unreserve',
+            description: 'Unreserve IP address or range',
+            args: [{ name: 'ip-or-range', description: 'IP or range' }],
+            flags: [
+              {
+                name: 'zone',
+                description: 'Network zone',
+                takesValue: true,
+                valueHint: 'dmz app secure',
+              },
+            ],
+          },
+          { name: 'list-reservations', description: 'List all IP reservations' },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'completion',
+    description: 'Generate shell completion scripts',
+    subcommands: [
+      { name: 'bash', description: 'Generate bash completion script' },
+      { name: 'zsh', description: 'Generate zsh completion script' },
+    ],
+  },
+  {
+    name: 'help',
+    description: 'Show help information',
+  },
+];
