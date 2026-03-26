@@ -215,7 +215,7 @@ Subcommands:
       --debug                            Run hooks with visible browser (Playwright)
       --no-interactive                   Fail instead of prompting for missing config
 
-  upgrade <path>                       Update plugin code while preserving state (configs, secrets, infra)
+  upgrade <path> [path...]              Update plugin code while preserving state (configs, secrets, infra)
 
 Examples:
   conductor plugin import ./plugins/homebridge
