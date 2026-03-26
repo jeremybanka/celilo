@@ -106,6 +106,25 @@ export const COMMANDS: CommandDef[] = [
         name: 'remove',
         description: 'Remove a plugin and its data',
         args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+        flags: [
+          {
+            name: 'force',
+            description: 'Skip confirmation for infrastructure destruction',
+            takesValue: false,
+          },
+        ],
+      },
+      {
+        name: 'upgrade',
+        description: 'Update plugin code while preserving state',
+        args: [
+          { name: 'id', description: 'Plugin ID', completion: 'plugin_ids' },
+          {
+            name: 'source-path',
+            description: 'Path to updated plugin source',
+            completion: 'directories',
+          },
+        ],
       },
       {
         name: 'audit',

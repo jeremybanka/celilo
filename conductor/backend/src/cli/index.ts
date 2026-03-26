@@ -211,6 +211,11 @@ Subcommands:
       --output <path>                  Output directory (default: <plugin>/generated)
 
   deploy <plugin-id>                   Deploy plugin to infrastructure (auto-generates/builds if needed)
+    Options:
+      --debug                            Run hooks with visible browser (Playwright)
+      --no-interactive                   Fail instead of prompting for missing config
+
+  upgrade <id> [source-path]           Update plugin code while preserving state (configs, secrets, infra)
 
 Examples:
   conductor plugin import ./plugins/homebridge
