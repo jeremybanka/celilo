@@ -8,9 +8,10 @@
  * 2. Whitelist the VPS IP address
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HookContext } from '../../../backend/src/hooks/types';
+import { createAuthenticatedSession } from './namecheap-browser';
 
 const NC_API_BASE = 'https://ap.www.namecheap.com/api/v1/ncpl/apiaccess/ui';
 
@@ -130,8 +131,26 @@ export default async function setupApiAccess(
   }
 
   // Step 1: Enable API access (returns API key)
+  // If cookies are expired (401), refresh via Playwright login and retry
   logger.info('Enabling API access...');
-  const onResponse = await ncApiCall('On', { password: secrets.password }, cookies, logger);
+  let onResponse: NcApiResponse;
+  try {
+    onResponse = await ncApiCall('On', { password: secrets.password }, cookies, logger);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes('401') || msg.includes('Unauthorized')) {
+      logger.warn('Session expired. Logging in to refresh cookies...');
+      const session = await createAuthenticatedSession(context);
+      await session.close();
+
+      // Reload refreshed cookies
+      cookies = JSON.parse(readFileSync(cookiePath, 'utf-8'));
+      logger.info(`Reloaded ${cookies.length} fresh cookies`);
+      onResponse = await ncApiCall('On', { password: secrets.password }, cookies, logger);
+    } else {
+      throw error;
+    }
+  }
 
   let apiKey = onResponse.ApiKey;
 
