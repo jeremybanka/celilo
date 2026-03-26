@@ -743,12 +743,19 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
             .run();
         }
 
-        const display =
-          typeof value === 'string'
-            ? value.length > 30
-              ? `${value.substring(0, 30)}...`
+        // Redact sensitive values in logs
+        const isSensitive =
+          use.name.includes('password') ||
+          use.name.includes('secret') ||
+          use.name.includes('key') ||
+          use.name.includes('token');
+        const display = isSensitive
+          ? '[redacted]'
+          : typeof value === 'string'
+            ? value.length > 40
+              ? `${value.substring(0, 40)}...`
               : value
-            : JSON.stringify(value).substring(0, 30);
+            : JSON.stringify(value).substring(0, 40);
         log.info(`Resolved capability variable: ${use.name} = ${display}`);
       }
     }
