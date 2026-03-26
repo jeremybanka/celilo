@@ -34,7 +34,7 @@
   # Ignore "already exists" errors
   failed_when: >
     'Status="ERROR"' in ns1_create_result.content
-    and 'already exists' not in ns1_create_result.content
+    and 'Object exists' not in ns1_create_result.content
 
 - name: Register ns2 glue record
   ansible.builtin.uri:
@@ -56,7 +56,7 @@
   register: ns2_create_result
   failed_when: >
     'Status="ERROR"' in ns2_create_result.content
-    and 'already exists' not in ns2_create_result.content
+    and 'Object exists' not in ns2_create_result.content
 
 - name: Display glue record registration
   ansible.builtin.debug:
