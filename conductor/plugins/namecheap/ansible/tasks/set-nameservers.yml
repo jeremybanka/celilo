@@ -102,9 +102,9 @@
     return_content: true
     status_code: [200]
   register: ns_additional_result
-  loop: "{{ registrar_additional_domains | default([]) }}"
+  loop: "{{ registrar_additional_domains if registrar_additional_domains is iterable and registrar_additional_domains is not string and registrar_additional_domains | length > 0 else [] }}"
   failed_when: "'Status=\"ERROR\"' in ns_additional_result.content"
-  when: registrar_additional_domains is defined and registrar_additional_domains | length > 0
+  when: registrar_additional_domains is defined and registrar_additional_domains is iterable and registrar_additional_domains is not string and registrar_additional_domains | length > 0
 
 - name: Verify NS delegation (best effort, may take time to propagate)
   ansible.builtin.command: dig {{ registrar_primary_domain }} NS +short @8.8.8.8
