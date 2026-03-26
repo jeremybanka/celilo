@@ -22,11 +22,11 @@
       ApiUser: "{{ registrar_username }}"
       ApiKey: "{{ registrar_api_key }}"
       UserName: "{{ registrar_username }}"
-      ClientIp: "{{ ansible_default_ipv4.address }}"
+      ClientIp: "{{ ansible_facts['default_ipv4']['address'] }}"
       Command: "namecheap.domains.dns.setCustom"
       SLD: "{{ registrar_primary_domain.split('.')[0] }}"
       TLD: "{{ registrar_primary_domain.split('.')[1:] | join('.') }}"
-      Nameservers: "{{ nameserver_fqdn }}"
+      Nameservers: "ns1.{{ registrar_primary_domain }},ns2.{{ registrar_primary_domain }}"
     return_content: true
     status_code: [200]
   register: ns_primary_result
@@ -34,7 +34,7 @@
 
 - name: Display primary domain NS result
   ansible.builtin.debug:
-    msg: "Nameservers for {{ registrar_primary_domain }} set to {{ nameserver_fqdn }}"
+    msg: "Nameservers for {{ registrar_primary_domain }} set to ns1.{{ registrar_primary_domain }}, ns2.{{ registrar_primary_domain }}"
 
 - name: Set custom nameservers for additional domains
   ansible.builtin.uri:
@@ -45,11 +45,11 @@
       ApiUser: "{{ registrar_username }}"
       ApiKey: "{{ registrar_api_key }}"
       UserName: "{{ registrar_username }}"
-      ClientIp: "{{ ansible_default_ipv4.address }}"
+      ClientIp: "{{ ansible_facts['default_ipv4']['address'] }}"
       Command: "namecheap.domains.dns.setCustom"
       SLD: "{{ item.split('.')[0] }}"
       TLD: "{{ item.split('.')[1:] | join('.') }}"
-      Nameservers: "{{ nameserver_fqdn }}"
+      Nameservers: "ns1.{{ registrar_primary_domain }},ns2.{{ registrar_primary_domain }}"
     return_content: true
     status_code: [200]
   register: ns_additional_result
