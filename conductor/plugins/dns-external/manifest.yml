@@ -4,7 +4,9 @@ version: 1.0.0
 description: External authoritative DNS server with dynamic DNS support. Hosted on VPS with static public IP for internet-facing DNS queries. Provides WireGuard tunnel back to home lab.
 
 requires:
-  capabilities: []
+  capabilities:
+    - name: dns_registrar
+      version: 1.0.0
 
 provides:
   capabilities:
@@ -120,7 +122,26 @@ variables:
       default: []
       schema: zone_records
 
-  uses: []
+  uses:
+    - name: registrar_username
+      source: capability
+      from: dns_registrar.username
+
+    - name: registrar_api_key
+      source: capability
+      from: dns_registrar.api_key
+
+    - name: registrar_api_endpoint
+      source: capability
+      from: dns_registrar.api_endpoint
+
+    - name: registrar_primary_domain
+      source: capability
+      from: dns_registrar.primary_domain
+
+    - name: registrar_additional_domains
+      source: capability
+      from: dns_registrar.additional_domains
 
 secrets:
   declares:

@@ -1,0 +1,61 @@
+---
+# Configure domain registrar nameservers via Namecheap API
+# This task updates NS records at the registrar to point to our Knot DNS server.
+# Runs only when registrar credentials are available (dns_registrar capability).
+
+- name: Set nameservers for primary domain
+  ansible.builtin.uri:
+    url: "{{ registrar_api_endpoint }}"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      ApiUser: "{{ registrar_username }}"
+      ApiKey: "{{ registrar_api_key }}"
+      UserName: "{{ registrar_username }}"
+      ClientIp: "{{ ansible_default_ipv4.address }}"
+      Command: "namecheap.domains.dns.setCustom"
+      DomainName: "{{ registrar_primary_domain }}"
+      Nameservers: "{{ hostname }}.{{ primary_domain }}"
+    status_code: [200]
+    return_content: true
+  register: registrar_primary_result
+  failed_when: "'<ErrCount>0</ErrCount>' not in registrar_primary_result.content"
+
+- name: Set nameservers for additional domains
+  ansible.builtin.uri:
+    url: "{{ registrar_api_endpoint }}"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      ApiUser: "{{ registrar_username }}"
+      ApiKey: "{{ registrar_api_key }}"
+      UserName: "{{ registrar_username }}"
+      ClientIp: "{{ ansible_default_ipv4.address }}"
+      Command: "namecheap.domains.dns.setCustom"
+      DomainName: "{{ item }}"
+      Nameservers: "{{ hostname }}.{{ primary_domain }}"
+    status_code: [200]
+    return_content: true
+  register: registrar_additional_result
+  loop: "{{ registrar_additional_domains | default([]) }}"
+  failed_when: "'<ErrCount>0</ErrCount>' not in registrar_additional_result.content"
+  when: registrar_additional_domains is defined and registrar_additional_domains | length > 0
+
+- name: Verify nameserver delegation for primary domain
+  ansible.builtin.command: dig {{ registrar_primary_domain }} NS +short @8.8.8.8
+  register: ns_check
+  retries: 5
+  delay: 30
+  until: "hostname + '.' + primary_domain in ns_check.stdout"
+  changed_when: false
+  ignore_errors: true
+
+- name: Display nameserver verification result
+  ansible.builtin.debug:
+    msg: >-
+      {% if ns_check is succeeded %}
+      Domain {{ registrar_primary_domain }} delegated to {{ hostname }}.{{ primary_domain }}
+      {% else %}
+      NS records not yet propagated for {{ registrar_primary_domain }}.
+      This can take up to 48 hours. Caddy will retry ACME challenges automatically.
+      {% endif %}

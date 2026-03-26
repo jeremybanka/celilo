@@ -60,7 +60,13 @@
     mode: "0640"
   notify: Reload dns zone
 
+# DOMAIN REGISTRAR CONFIGURATION
+- name: Configure domain registrar nameservers
+  ansible.builtin.include_tasks: configure_registrar.yml
+  when: registrar_username is defined and registrar_api_key is defined
+  tags: registrar
+
 # WIREGUARD TUNNEL SETUP
 - name: Configure Wireguard site-to-site tunnel
-  include_tasks: wireguard_tunnel.yml
+  ansible.builtin.include_tasks: wireguard_tunnel.yml
   tags: wireguard

@@ -1,0 +1,33 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Namecheap Registrar Configuration",
+  "description": "Configuration for Namecheap domain registrar integration",
+  "required": [
+    "username"
+  ],
+  "properties": {
+    "username": {
+      "type": "string",
+      "title": "Namecheap Username",
+      "description": "Your Namecheap account username",
+      "minLength": 1
+    },
+    "primary_domain": {
+      "type": "string",
+      "title": "Primary Domain",
+      "description": "Primary domain name (e.g., example.com)",
+      "pattern": "^[a-z0-9]+([-\\.][a-z0-9]+)*\\.[a-z]{2,}$"
+    },
+    "additional_domains": {
+      "type": "array",
+      "title": "Additional Domains",
+      "description": "Additional domains managed by this Namecheap account",
+      "default": [],
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+([-\\.][a-z0-9]+)*\\.[a-z]{2,}$"
+      }
+    }
+  }
+}
