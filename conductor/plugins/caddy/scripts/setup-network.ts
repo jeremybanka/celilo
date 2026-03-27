@@ -67,6 +67,7 @@ export default async function setupNetwork(
     { port: 443, desc: 'Caddy HTTPS' },
   ];
 
+  const forwardErrors: string[] = [];
   for (const { port, desc } of portsToForward) {
     try {
       await router.addPortForward({
@@ -80,7 +81,14 @@ export default async function setupNetwork(
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       logger.error(`Port ${port}/TCP forward failed: ${msg}`);
+      forwardErrors.push(`${port}/TCP: ${msg}`);
     }
+  }
+
+  if (forwardErrors.length > 0) {
+    throw new Error(
+      `Port forwarding failed:\n${forwardErrors.map((e) => `  ${e}`).join('\n')}`,
+    );
   }
 
   // Step 2: Get public IP
