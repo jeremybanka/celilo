@@ -85,7 +85,21 @@ conductor capability list
 # → shows 'firewall' for zone 'internal'
 ```
 
-### Step 5: Deploy iptables (VLAN firewall)
+### Step 5: Add firewall machine to pool (earmarked for iptables)
+
+```bash
+conductor machine add --ip 192.168.0.254 --earmark iptables
+# → Detects hardware, zone, hostname
+# → Machine added with earmark
+```
+
+**Verify:**
+```bash
+conductor machine list
+# → shows briq with "Earmarked: iptables"
+```
+
+### Step 6: Deploy iptables (VLAN firewall)
 
 ```bash
 conductor plugin import plugins/iptables
@@ -97,25 +111,16 @@ conductor plugin deploy iptables
 # → Health check passes
 ```
 
+**Note:** The iptables plugin is currently config-only (manages the firewall
+via SSH from hooks). In the future, when machine-based deployment is
+supported for existing machines, the earmark will cause the infrastructure
+selector to deploy directly to briq instead of creating an LXC.
+
 **Verify:**
 ```bash
 conductor plugin health iptables
 conductor capability list
 # → shows 'firewall' for zone 'dmz'
-```
-
-### Step 6: Add briq to machine pool (earmarked for iptables)
-
-```bash
-conductor machine add --ip 192.168.0.254 --earmark iptables
-# → Detects hardware, zone
-# → Machine added with earmark
-```
-
-**Verify:**
-```bash
-conductor machine list
-# → shows briq with "Earmarked: iptables"
 ```
 
 ### Step 7: Deploy Caddy (reverse proxy with HTTPS)
