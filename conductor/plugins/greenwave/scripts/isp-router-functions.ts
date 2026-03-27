@@ -70,6 +70,23 @@ export function createIspRouter(creds: RouterCredentials) {
         }
 
         await addPortForward(session, forward);
+
+        // Verify the rule was actually created (router silently rejects some adds)
+        const afterAdd = await listPortForwards(session);
+        const created = afterAdd.find(
+          (r) =>
+            r.externalPort === forward.externalPort &&
+            r.protocol === forward.protocol &&
+            r.internalIp === forward.internalIp &&
+            r.enabled,
+        );
+        if (!created) {
+          throw new Error(
+            `Router accepted the request but did not create the rule. ` +
+              `This usually means the router cannot forward to ${forward.internalIp} ` +
+              `(it may be on a different subnet than the router).`,
+          );
+        }
       });
     },
 
