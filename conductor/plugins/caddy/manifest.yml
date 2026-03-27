@@ -94,7 +94,7 @@ variables:
 
     - name: tsig_secret
       source: capability
-      from: dns_external.tsig
+      from: dns_external.knot_ddns_tsig_secret
 
 secrets:
   declares: []
