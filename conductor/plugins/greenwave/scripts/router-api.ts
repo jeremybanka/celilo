@@ -10,6 +10,9 @@
  *   /cgi/cgi_set    - Modify configuration objects
  */
 
+// Router uses self-signed TLS certificate
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+
 export interface RouterSession {
   baseUrl: string;
   sessionId: string;
@@ -44,26 +47,32 @@ export async function routerLogin(
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
-      Action: 'Login',
-      Username: username,
-      Password: password,
+      username,
+      password,
     }),
-    // Router uses self-signed cert
-    // @ts-expect-error - Bun supports rejectUnauthorized
-    tls: { rejectUnauthorized: false },
   });
 
   if (!response.ok) {
+    if (response.status === 444) {
+      throw new Error('Router login failed: invalid credentials (HTTP 444)');
+    }
     throw new Error(`Router login failed: HTTP ${response.status}`);
   }
 
-  const data = (await response.json()) as { SessionId?: string; Result?: string };
+  // Session ID comes from Set-Cookie header
+  const setCookie = response.headers.get('set-cookie') || '';
+  const sessionMatch = setCookie.match(/Session-Id=([^;]+)/);
 
-  if (!data.SessionId) {
-    throw new Error(`Router login failed: ${data.Result || 'No session ID returned'}`);
+  if (!sessionMatch) {
+    // Try response body as fallback
+    const data = (await response.json()) as { SessionId?: string; Result?: string };
+    if (data.SessionId) {
+      return { baseUrl, sessionId: data.SessionId };
+    }
+    throw new Error('Router login failed: no session cookie returned');
   }
 
-  return { baseUrl, sessionId: data.SessionId };
+  return { baseUrl, sessionId: sessionMatch[1] };
 }
 
 /**
@@ -73,13 +82,11 @@ export async function routerLogout(session: RouterSession): Promise<void> {
   try {
     await fetch(`${session.baseUrl}/cgi/cgi_action`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        Action: 'Logout',
-        SessionId: session.sessionId,
-      }),
-      // @ts-expect-error - Bun supports rejectUnauthorized
-      tls: { rejectUnauthorized: false },
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Cookie: `Session-Id=${session.sessionId}`,
+      },
+      body: new URLSearchParams({ logout: 'true' }),
     });
   } catch {
     // Best effort logout
@@ -93,11 +100,10 @@ export async function routerGet(
   session: RouterSession,
   objectPath: string,
 ): Promise<Record<string, unknown>> {
-  const url = `${session.baseUrl}/cgi/cgi_get?Object=${encodeURIComponent(objectPath)}&SessionId=${session.sessionId}`;
+  const url = `${session.baseUrl}/cgi/cgi_get?Object=${encodeURIComponent(objectPath)}`;
 
   const response = await fetch(url, {
-    // @ts-expect-error - Bun supports rejectUnauthorized
-    tls: { rejectUnauthorized: false },
+    headers: { Cookie: `Session-Id=${session.sessionId}` },
   });
 
   if (!response.ok) {
@@ -117,16 +123,16 @@ export async function routerSet(
 ): Promise<Record<string, unknown>> {
   const params = new URLSearchParams({
     Object: objectPath,
-    SessionId: session.sessionId,
     ...values,
   });
 
   const response = await fetch(`${session.baseUrl}/cgi/cgi_set`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Cookie: `Session-Id=${session.sessionId}`,
+    },
     body: params,
-    // @ts-expect-error - Bun supports rejectUnauthorized
-    tls: { rejectUnauthorized: false },
   });
 
   if (!response.ok) {
@@ -146,17 +152,17 @@ export async function routerAdd(
 ): Promise<Record<string, unknown>> {
   const params = new URLSearchParams({
     Object: objectPath,
-    SessionId: session.sessionId,
     Operation: 'Add',
     ...values,
   });
 
   const response = await fetch(`${session.baseUrl}/cgi/cgi_set`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Cookie: `Session-Id=${session.sessionId}`,
+    },
     body: params,
-    // @ts-expect-error - Bun supports rejectUnauthorized
-    tls: { rejectUnauthorized: false },
   });
 
   if (!response.ok) {
@@ -168,28 +174,36 @@ export async function routerAdd(
 
 /**
  * Get the router's WAN public IP address
+ *
+ * The WAN interface is Interface.3 (PPPoE) on the GreenWave C4000XG.
+ * Response format: { Objects: [{ ObjName, Param: [{ ParamName, ParamValue }] }] }
  */
 export async function getPublicIp(session: RouterSession): Promise<string> {
-  const data = await routerGet(session, 'Device.IP.Interface.1.IPv4Address.1.');
-  // Navigate the TR-181 data model response
-  const iface = data?.Device as Record<string, unknown>;
-  const ip = iface?.IP as Record<string, unknown>;
-  const iface1 = ip?.Interface as Record<string, unknown>;
-  const addr = iface1?.['1'] as Record<string, unknown>;
-  const ipv4 = addr?.IPv4Address as Record<string, unknown>;
-  const entry = ipv4?.['1'] as Record<string, unknown>;
-  const address = entry?.IPAddress as string;
+  const data = await routerGet(session, 'Device.IP.Interface.3.IPv4Address.1.');
+  return extractParam(data, 'IPAddress');
+}
 
-  if (!address) {
-    // Try flat response format
-    const flatKey = Object.keys(data).find((k) => k.includes('IPAddress'));
-    if (flatKey) {
-      return data[flatKey] as string;
-    }
-    throw new Error('Could not find public IP in router response');
+/**
+ * Extract a parameter value from a router API response
+ *
+ * Response format: { Objects: [{ Param: [{ ParamName, ParamValue }] }] }
+ */
+export function extractParam(data: Record<string, unknown>, paramName: string): string {
+  const objects = data.Objects as Array<{
+    Param?: Array<{ ParamName: string; ParamValue: string }>;
+  }>;
+
+  if (!objects || objects.length === 0) {
+    throw new Error(`No objects in router response`);
   }
 
-  return address;
+  for (const obj of objects) {
+    if (!obj.Param) continue;
+    const param = obj.Param.find((p) => p.ParamName === paramName);
+    if (param) return param.ParamValue;
+  }
+
+  throw new Error(`Parameter '${paramName}' not found in router response`);
 }
 
 /**
