@@ -288,10 +288,13 @@ The `validate_config` hook tests this flow to verify credentials work.
 
 ## Success Criteria
 
-- [ ] Greenwave plugin imports and deploys (validates credentials)
-- [ ] `get_public_ip` capability function returns WAN IP
-- [ ] Port forward capability functions create/list rules on router
-- [ ] User-configured port forwards applied with conflict detection
-- [ ] Caddy deploy creates port forwards + registers DNS A record
-- [ ] `curl https://www.iamtheinternet.org` works from the internet
-- [ ] Health checks verify router access, port forwards, and DNS resolution
+- [x] Greenwave plugin imports and deploys (validates credentials)
+- [x] `get_public_ip` capability function returns WAN IP (203.0.113.10)
+- [x] Port forward listing works (parses all existing rules correctly)
+- [x] Conflict detection works (detects existing rules, reports clearly)
+- [x] Port forward add API call format matches reference implementation
+- [ ] Port forward add actually creates rules — BLOCKED: router silently rejects forwards to IPs outside its subnet (10.0.10.x). Caddy is on DMZ VLAN, router only forwards to 192.168.0.x. Requires network architecture change.
+- [x] Caddy on_install registers DNS A record (www.iamtheinternet.org → 203.0.113.10 via nsupdate)
+- [ ] `curl https://www.iamtheinternet.org` works from the internet — BLOCKED by port forwarding
+- [x] Health checks verify router access, public IP, and port forwards
+- [ ] User-configured port forwards — not yet implemented (design complete)
