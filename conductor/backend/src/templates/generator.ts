@@ -626,6 +626,36 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     };
   }
 
+  // Execution: Store derived variables in plugin_configs
+  // Variables with derive_from are resolved in the context but not stored in plugin_configs.
+  // Store them so hooks and host_vars can access them.
+  if (manifest.variables?.declares) {
+    for (const variable of manifest.variables.declares) {
+      if (!variable.derive_from) continue;
+      const derivedValue = context.selfConfig[variable.name];
+      if (derivedValue === undefined) continue;
+
+      const stringValue =
+        typeof derivedValue === 'string' ? derivedValue : JSON.stringify(derivedValue);
+      const existing = db
+        .select()
+        .from(pluginConfigs)
+        .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, variable.name)))
+        .get();
+
+      if (!existing) {
+        db.insert(pluginConfigs)
+          .values({
+            pluginId,
+            key: variable.name,
+            value: typeof derivedValue === 'string' ? stringValue : '',
+            valueJson: typeof derivedValue !== 'string' ? stringValue : null,
+          })
+          .run();
+      }
+    }
+  }
+
   // Execution: Resolve capability 'uses' variables into plugin_configs
   // This makes capability-derived values available in host_vars for Ansible
   if (manifest.variables?.uses && manifest.variables.uses.length > 0) {

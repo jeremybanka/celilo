@@ -40,7 +40,9 @@ export default async function setupNetwork(
     return {};
   }
 
-  const primaryDomain = config.primary_domain || config.registrar_primary_domain || '';
+  // primary_domain is derived from $system:primary_domain but may not be in plugin_configs.
+  // The hook executor imports from the backend, so we can import the DB client directly.
+  let primaryDomain = config.primary_domain || config.registrar_primary_domain || '';
   const hostname = config.hostname || 'www';
   const dnsServerIp = config.dns_server_ip || '';
   const tsigKeyName = config.tsig_key_name || '';
