@@ -1,0 +1,78 @@
+id: iptables
+name: iptables Firewall
+version: 1.0.0
+description: Manages iptables firewall rules and NAT. Provides firewall capability for cross-VLAN port exposure with recursive upstream delegation.
+
+provides:
+  capabilities:
+    - name: firewall
+      version: 1.0.0
+      zones: [dmz]
+      data:
+        firewall_ip: $self:firewall_ip
+        nat_ip: $self:nat_ip
+        upstream_zone: internal
+      functions:
+        - expose_service
+        - unexpose_service
+        - list_exposed_services
+
+requires:
+  capabilities: []
+
+variables:
+  declares:
+    - name: firewall_ip
+      type: string
+      required: true
+      description: Firewall SSH management IP
+      source: user
+      default: "192.168.0.254"
+
+    - name: nat_ip
+      type: string
+      required: true
+      description: NAT IP for port-forwarded traffic (on the internal network)
+      source: user
+      default: "192.168.0.253"
+
+    - name: zones
+      type: array
+      required: false
+      description: Zones this firewall manages (configured during deploy)
+      source: user
+      default: ["dmz"]
+
+    - name: upstream_zone
+      type: string
+      required: false
+      description: Zone the firewall connects to upstream
+      source: user
+      default: "internal"
+
+    - name: nat_rules
+      type: array
+      required: false
+      description: Current NAT port mappings (managed by capability functions)
+      source: user
+      default: []
+
+  uses: []
+
+secrets:
+  declares: []
+
+hooks:
+  validate_config:
+    script: ./scripts/validate-config.ts
+    timeout: 15000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 30000
+
+resources:
+  machine:
+    cpu: 2
+    memory: 1024
+    disk: 10
+    zone: internal

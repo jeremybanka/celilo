@@ -65,16 +65,34 @@ export async function loadCapabilityFunctions(
 
   for (const [capName, moduleInfo] of Object.entries(CAPABILITY_MODULE_MAP)) {
     // Check if this capability is registered (a provider plugin is deployed)
-    const capability = db
+    // For zone-scoped capabilities (like firewall), there may be multiple providers
+    const allProviders = db
       .select()
       .from(capabilities)
       .where(eq(capabilities.capabilityName, capName))
-      .get();
+      .all();
 
-    if (!capability) {
+    if (allProviders.length === 0) {
       debugLog(` ${capName}: not registered in DB, skipping`);
       continue;
     }
+
+    // For firewall: build the chain by loading upstream providers first
+    if (capName === 'firewall' && allProviders.length > 1) {
+      const firewallInterface = await buildFirewallChain(
+        allProviders,
+        moduleInfo,
+        masterKey,
+        db,
+        debugLog,
+      );
+      if (firewallInterface) {
+        result[capName] = firewallInterface;
+      }
+      continue;
+    }
+
+    const capability = allProviders[0];
     debugLog(`${capName}: found provider plugin ${capability.pluginId}`);
 
     const providerPlugin = db
@@ -154,15 +172,28 @@ function buildCapabilityInterface(
   }
 
   if (capabilityName === 'firewall') {
-    const routerIp = config.router_ip as string;
-    const routerUsername = secrets.router_username;
-    const routerPassword = secrets.router_password;
+    // Firewall capability can be provided by different plugins.
+    // Detect which one based on available config keys.
 
-    if (!routerIp || !routerUsername || !routerPassword) {
-      return null;
+    // greenwave: uses router REST API credentials
+    if (config.router_ip && secrets.router_username && secrets.router_password) {
+      return factory({
+        routerIp: config.router_ip,
+        routerUsername: secrets.router_username,
+        routerPassword: secrets.router_password,
+      });
     }
 
-    return factory({ routerIp, routerUsername, routerPassword });
+    // iptables: uses SSH access + NAT config + optional upstream firewall
+    if (config.firewall_ip && config.nat_ip) {
+      return factory({
+        firewallIp: config.firewall_ip as string,
+        natIp: config.nat_ip as string,
+        upstreamZone: (config.upstream_zone as string) || 'internal',
+      });
+    }
+
+    return null;
   }
 
   // Generic fallback: pass config and secrets
@@ -200,4 +231,96 @@ async function loadPluginSecrets(
     );
   }
   return result;
+}
+
+/**
+ * Build a firewall capability chain from multiple providers.
+ *
+ * Finds the provider with has_external (leaf), then wires upstream providers
+ * to delegate through it. Returns the firewall interface for the most
+ * downstream provider (the one closest to the requesting plugin).
+ */
+async function buildFirewallChain(
+  allProviders: Array<{
+    id: number;
+    pluginId: string;
+    capabilityName: string;
+    data: Record<string, unknown>;
+    zones: string[] | null;
+  }>,
+  moduleInfo: { script: string; factory: string },
+  masterKey: Buffer,
+  db: DbClient,
+  debugLog: (msg: string) => void,
+): Promise<unknown> {
+  // Find the provider with has_external (the leaf — has direct internet access)
+  const hasExternal = allProviders.find((p) => {
+    const data = (typeof p.data === 'string' ? JSON.parse(p.data) : p.data) as Record<
+      string,
+      unknown
+    >;
+    return data.has_external === true;
+  });
+
+  if (!hasExternal) {
+    debugLog('firewall chain: no provider with external interface found');
+    return null;
+  }
+
+  // Build the leaf (external) firewall first
+  const leafPlugin = db.select().from(plugins).where(eq(plugins.id, hasExternal.pluginId)).get();
+  if (!leafPlugin) return null;
+
+  const leafModulePath = join(leafPlugin.sourcePath, moduleInfo.script);
+  if (!existsSync(leafModulePath)) {
+    debugLog(`firewall chain: leaf module not found at ${leafModulePath}`);
+    return null;
+  }
+
+  const leafConfig = await loadPluginConfig(hasExternal.pluginId, db);
+  const leafSecrets = await loadPluginSecrets(hasExternal.pluginId, masterKey, db);
+  const leafMod = await import(leafModulePath);
+  const leafFactory = leafMod[moduleInfo.factory];
+
+  if (typeof leafFactory !== 'function') return null;
+
+  const leafFirewall = buildCapabilityInterface('firewall', leafFactory, leafConfig, leafSecrets);
+  debugLog(`firewall chain: built leaf (external) from ${hasExternal.pluginId}`);
+
+  // Build downstream providers, wiring each to the upstream
+  const downstream = allProviders.filter((p) => p.pluginId !== hasExternal.pluginId);
+
+  if (downstream.length === 0) {
+    return leafFirewall;
+  }
+
+  let currentUpstream = leafFirewall;
+
+  for (const provider of downstream) {
+    const provPlugin = db.select().from(plugins).where(eq(plugins.id, provider.pluginId)).get();
+    if (!provPlugin) continue;
+
+    const provModulePath = join(provPlugin.sourcePath, moduleInfo.script);
+    if (!existsSync(provModulePath)) continue;
+
+    const provConfig = await loadPluginConfig(provider.pluginId, db);
+    const provMod = await import(provModulePath);
+    const provFactory = provMod[moduleInfo.factory];
+
+    if (typeof provFactory !== 'function') continue;
+
+    // iptables factory takes (config, upstreamFirewall)
+    const firewallIp = provConfig.firewall_ip as string;
+    const natIp = provConfig.nat_ip as string;
+    const upstreamZone = (provConfig.upstream_zone as string) || 'internal';
+
+    if (!firewallIp || !natIp) continue;
+
+    const downstreamFirewall = provFactory({ firewallIp, natIp, upstreamZone }, currentUpstream);
+
+    debugLog(`firewall chain: wired ${provider.pluginId} → ${hasExternal.pluginId}`);
+    currentUpstream = downstreamFirewall;
+  }
+
+  return currentUpstream;
 }
