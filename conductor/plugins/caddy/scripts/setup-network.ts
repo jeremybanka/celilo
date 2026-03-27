@@ -51,32 +51,36 @@ export default async function setupNetwork(
   // Step 1: Port forwarding
   logger.info(`Setting up port forwards: 80,443 → ${containerIp}...`);
 
+  // First, list existing forwards for visibility
   try {
-    await router.addPortForward({
-      externalPort: 80,
-      internalPort: 80,
-      internalIp: containerIp,
-      protocol: 'TCP',
-      description: 'Caddy HTTP',
-    });
-    logger.success('Port 80/TCP forwarded');
+    const existing = await router.listPortForwards();
+    logger.info(`Router has ${existing.length} existing port forward(s):`);
+    for (const fwd of existing) {
+      logger.info(`  ${fwd.externalPort}/${fwd.protocol} → ${fwd.internalIp}:${fwd.internalPort} (${fwd.description}, via: ${fwd.via})`);
+    }
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    logger.warn(`Port 80 forward: ${msg}`);
+    logger.warn(`Could not list existing forwards: ${error instanceof Error ? error.message : String(error)}`);
   }
 
-  try {
-    await router.addPortForward({
-      externalPort: 443,
-      internalPort: 443,
-      internalIp: containerIp,
-      protocol: 'TCP',
-      description: 'Caddy HTTPS',
-    });
-    logger.success('Port 443/TCP forwarded');
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    logger.warn(`Port 443 forward: ${msg}`);
+  const portsToForward = [
+    { port: 80, desc: 'Caddy HTTP' },
+    { port: 443, desc: 'Caddy HTTPS' },
+  ];
+
+  for (const { port, desc } of portsToForward) {
+    try {
+      await router.addPortForward({
+        externalPort: port,
+        internalPort: port,
+        internalIp: containerIp,
+        protocol: 'TCP',
+        description: desc,
+      });
+      logger.success(`Port ${port}/TCP → ${containerIp} forwarded`);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      logger.error(`Port ${port}/TCP forward failed: ${msg}`);
+    }
   }
 
   // Step 2: Get public IP

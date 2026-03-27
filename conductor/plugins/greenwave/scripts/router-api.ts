@@ -208,21 +208,31 @@ export function extractParam(data: Record<string, unknown>, paramName: string): 
 
 /**
  * List current port forwarding rules from the router
+ *
+ * Response format: { Objects: [{ ObjName, Param: [{ ParamName, ParamValue }] }] }
  */
 export async function listPortForwards(session: RouterSession): Promise<RouterPortForward[]> {
   const data = await routerGet(session, 'Device.NAT.PortMapping.');
   const rules: RouterPortForward[] = [];
 
-  // The response contains numbered entries like Device.NAT.PortMapping.1., .2., etc.
-  // Parse them into structured objects
-  const entries = flattenRouterResponse(data);
+  const objects = data.Objects as Array<{
+    ObjName: string;
+    Param?: Array<{ ParamName: string; ParamValue: string }>;
+  }>;
 
-  for (const [objName, values] of Object.entries(entries)) {
-    if (!objName.startsWith('Device.NAT.PortMapping.')) continue;
+  if (!objects) return rules;
 
-    const v = values as Record<string, string>;
+  for (const obj of objects) {
+    if (!obj.Param || !obj.ObjName.startsWith('Device.NAT.PortMapping.')) continue;
+
+    // Convert Param array to a key-value map
+    const v: Record<string, string> = {};
+    for (const p of obj.Param) {
+      v[p.ParamName] = p.ParamValue;
+    }
+
     rules.push({
-      objName,
+      objName: obj.ObjName,
       externalPort: Number.parseInt(v.ExternalPort || '0'),
       externalPortEnd: v.ExternalPortEndRange ? Number.parseInt(v.ExternalPortEndRange) : undefined,
       internalPort: Number.parseInt(v.InternalPort || '0'),
@@ -243,17 +253,40 @@ export async function listPortForwards(session: RouterSession): Promise<RouterPo
 export async function addPortForward(
   session: RouterSession,
   forward: PortForward,
-): Promise<void> {
-  await routerAdd(session, 'Device.NAT.PortMapping.', {
-    Enable: '1',
-    Protocol: forward.protocol,
-    ExternalPort: String(forward.externalPort),
-    ExternalPortEndRange: String(forward.externalPortEnd || forward.externalPort),
-    InternalPort: String(forward.internalPort),
-    InternalClient: forward.internalIp,
-    Description: forward.description,
-    X_GWS_Via: 'Ansible',
+): Promise<Record<string, unknown>> {
+  // The router requires a specific body format with all fields present.
+  // Matches the reference implementation's working Ansible task.
+  const body = [
+    'Object=Device.NAT.PortMapping',
+    'Operation=Add',
+    'AllInterfaces=0',
+    `ExternalPort=${forward.externalPort}`,
+    `ExternalPortEndRange=${forward.externalPortEnd || forward.externalPort}`,
+    `InternalPort=${forward.internalPort}`,
+    `InternalClient=${forward.internalIp}`,
+    `Enable=1`,
+    `Protocol=${forward.protocol}`,
+    `Description=${encodeURIComponent(forward.description)}`,
+    'RemoteHost=',
+    'X_LANTIQ_COM_INTERFACE=wan',
+    'X_GWS_Via=Ansible',
+    '', // trailing &
+  ].join('&');
+
+  const response = await fetch(`${session.baseUrl}/cgi/cgi_set`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Cookie: `Session-Id=${session.sessionId}`,
+    },
+    body,
   });
+
+  if (!response.ok) {
+    throw new Error(`Router ADD port forward failed: HTTP ${response.status}`);
+  }
+
+  return (await response.json()) as Record<string, unknown>;
 }
 
 /**
