@@ -69,15 +69,15 @@ export async function executeTerraform(
   const planExitCode = planResult.exitCode;
 
   if (planExitCode !== 0 && planExitCode !== 2) {
-    // Actual error (exit code 1 or other)
-    console.error('\nTerraform plan failed:\n');
-    console.error(planResult.output);
-
     if (phases) phases.terraformPlan = false;
+
+    // Parse common errors into clear messages
+    const errorMessage = parseTerraformError(planResult.output);
+
     return {
       success: false,
       output: planResult.output,
-      error: `Terraform plan failed (exit code ${planExitCode})`,
+      error: errorMessage,
       exitCode: planExitCode,
     };
   }
@@ -237,6 +237,48 @@ async function attemptAutoImport(
  * @param env - Environment variables
  * @returns Execution result
  */
+/**
+ * Parse Terraform error output into a clear, actionable message
+ */
+function parseTerraformError(output: string): string {
+  // Proxmox unreachable
+  if (output.includes('dial tcp') && output.includes('connect: operation timed out')) {
+    const ipMatch = output.match(/dial tcp ([^:]+:\d+)/);
+    const target = ipMatch ? ipMatch[1] : 'unknown';
+    return `Proxmox server unreachable at ${target}\n\nCheck:\n  - Is the Proxmox server running?\n  - Can this machine reach ${target}?\n  - Is a firewall blocking the connection?`;
+  }
+
+  // Proxmox auth error
+  if (output.includes('401') && output.includes('proxmox')) {
+    return 'Proxmox authentication failed\n\nCheck:\n  - API token ID and secret in service config\n  - Token permissions in Proxmox';
+  }
+
+  // Digital Ocean auth error
+  if (output.includes('401') && output.includes('digitalocean')) {
+    return 'Digital Ocean authentication failed\n\nCheck:\n  - API token in service config\n  - Token has write permissions';
+  }
+
+  // Connection refused
+  if (output.includes('connection refused')) {
+    const ipMatch = output.match(/dial tcp ([^:]+:\d+)/);
+    const target = ipMatch ? ipMatch[1] : 'unknown';
+    return `Connection refused to ${target}\n\nThe server is not accepting connections on that port.`;
+  }
+
+  // DNS resolution failure
+  if (output.includes('no such host') || output.includes('could not resolve')) {
+    return 'DNS resolution failed for the infrastructure provider\n\nCheck your network connection and DNS settings.';
+  }
+
+  // Generic: extract the Error: line
+  const errorLineMatch = output.match(/Error: (.+?)(?:\n|$)/);
+  if (errorLineMatch) {
+    return errorLineMatch[1].trim();
+  }
+
+  return `Terraform failed:\n${output.substring(0, 300)}`;
+}
+
 async function executeTerraformCommand(
   command: string,
   args: string[],
