@@ -14,8 +14,8 @@ The bridge between these networks is `briq` (192.168.0.254) — a dedicated fire
 
 ```
 Internet → ISP Router (192.168.0.1)
-         → Port forward to 192.168.0.254 (briq/firewall)
-         → DNAT: 192.168.0.254 → 10.0.10.10 (Caddy on DMZ VLAN)
+         → Port forward to 192.168.0.253 (firewall NAT IP)
+         → DNAT: 192.168.0.253:80 → 10.0.10.10:80 (Caddy on DMZ VLAN)
 ```
 
 The reference implementation (`reference_implementation/roles/firewall/`) already has this working. This design wraps it as the `iptables` plugin providing the `firewall` capability.
@@ -24,8 +24,13 @@ The reference implementation (`reference_implementation/roles/firewall/`) alread
 
 ### Machine: `briq` (192.168.0.254)
 
-**Network interfaces:**
-- Home network: 192.168.0.254 (same subnet as ISP router)
+The firewall has **two IP addresses** on the internal (home) network:
+- **192.168.0.254** — management IP (for the firewall itself)
+- **192.168.0.253** — NAT IP (for port-forwarded traffic from the internet)
+
+Both are configuration values for the iptables plugin.
+
+**Other interfaces:**
 - VLAN 10 (DMZ): routes to 10.0.10.0/24
 - VLAN 20 (App): routes to 10.0.20.0/24
 - VLAN 30 (Secure): routes to 10.0.30.0/24
@@ -34,30 +39,32 @@ The reference implementation (`reference_implementation/roles/firewall/`) alread
 
 ### NAT Translation Pattern
 
-The ISP router forwards to "virtual" home network IPs. The firewall translates them to VLAN IPs:
+All internet-facing traffic goes through a single NAT IP (192.168.0.253). The firewall uses port numbers to distinguish services:
 
 ```
 ISP Router port forward:  80/443 → 192.168.0.253
-Firewall DNAT:            192.168.0.253 → 10.0.10.10 (web/Caddy)
-Firewall SNAT:            10.0.10.10 outbound → 192.168.0.253
+Firewall DNAT:            192.168.0.253:80  → 10.0.10.10:80  (Caddy)
+Firewall DNAT:            192.168.0.253:443 → 10.0.10.10:443 (Caddy)
 
-ISP Router port forward:  25/465/143/993 → 192.168.0.252
-Firewall DNAT:            192.168.0.252 → 10.0.10.20 (mail)
-Firewall SNAT:            10.0.10.20 outbound → 192.168.0.252
+ISP Router port forward:  25/465/143/993 → 192.168.0.253
+Firewall DNAT:            192.168.0.253:25  → 10.0.10.20:25  (mail)
+Firewall DNAT:            192.168.0.253:993 → 10.0.10.20:993 (mail)
+
+Firewall SNAT:            10.0.10.0/24 outbound → MASQUERADE via 192.168.0.254
 ```
 
-Each service gets a "virtual" IP on 192.168.0.x that the ISP router can forward to. The firewall performs the actual NAT to/from the VLAN IP.
+**Limitation:** Only one internal service per external port. This is the same limitation imposed by the ISP router. If two services need port 443, one needs a different external port.
 
 ### iptables Rule Structure
 
 **NAT table:**
-- PREROUTING chain: DNAT rules (incoming traffic → VLAN IPs)
-- POSTROUTING chain: SNAT/MASQUERADE rules (outgoing traffic → home network IPs)
+- PREROUTING chain: DNAT rules (incoming traffic on NAT IP → VLAN IPs by port)
+- POSTROUTING chain: MASQUERADE for outbound traffic from VLANs
 
 **Filter table (FORWARD chain):**
 - VLAN-to-VLAN filtering (which zones can talk to which)
 - VPN client access rules
-- Specific service-to-service rules (e.g., web ↔ proxy, admin → auth)
+- Specific service-to-service rules
 - Stateful connection tracking (RELATED,ESTABLISHED)
 
 ## Design Decisions
@@ -68,7 +75,7 @@ The `iptables` plugin is specific to this firewall implementation (briq, iptable
 
 Future alternatives could provide the same `firewall` capability with different implementations (e.g., `nftables`, `pfsense`, cloud security groups).
 
-### 2. Capability Functions
+### 2. Capability Interface
 
 ```yaml
 provides:
@@ -77,80 +84,90 @@ provides:
       version: 1.0.0
       data:
         firewall_ip: $self:firewall_ip
-        home_network_ip: $self:home_network_ip
+        nat_ip: $self:nat_ip
       functions:
         - add_nat_rule
         - remove_nat_rule
         - list_nat_rules
-        - get_virtual_ip
 ```
 
-**`add_nat_rule(opts)`** — Create a DNAT+SNAT rule pair:
-- Allocate a "virtual" IP on 192.168.0.x (or use an existing one)
-- Add DNAT: virtual_ip:port → internal_ip:port
-- Add SNAT: internal_ip outbound → virtual_ip
-- Add FORWARD rules to allow the traffic
-- Regenerate and apply iptables rules via Ansible
+The NAT IP (`192.168.0.253`) is available as capability data — consumers look it up with `$capability:firewall.nat_ip` instead of calling a function.
 
-**`remove_nat_rule(opts)`** — Remove a DNAT+SNAT rule pair
+**`add_nat_rule(opts)`** — Create DNAT + FORWARD rules for a port:
 
-**`list_nat_rules()`** — List current NAT rules
-
-**`get_virtual_ip(internal_ip)`** — Get the virtual 192.168.0.x IP mapped to an internal IP
-
-### 3. Virtual IP Allocation
-
-Each service that needs internet-facing NAT gets a "virtual" IP on the 192.168.0.x network. The firewall plugin manages this allocation:
-
-```
-192.168.0.252 → 10.0.10.20 (mail server)
-192.168.0.253 → 10.0.10.10 (Caddy/web)
-192.168.0.254 → briq itself (firewall)
+```typescript
+interface NatRuleOpts {
+  /** Internal IP to forward to (e.g., "10.0.10.10") */
+  internalIp: string;
+  /** Port to forward (e.g., 80) */
+  port: number;
+  /** Protocol (default: TCP) */
+  protocol?: 'TCP' | 'UDP';
+  /** Human-readable description */
+  description: string;
+}
 ```
 
-The plugin tracks these mappings in its config and generates the iptables rules template accordingly.
+The function:
+1. Adds a DNAT entry: `nat_ip:port → internalIp:port`
+2. Adds a FORWARD allow rule for this traffic
+3. Regenerates the full iptables ruleset
+4. Applies via SSH (`iptables-restore`)
+5. Verifies the rule is active
 
-### 4. Two-Step Port Exposure Flow
+**`remove_nat_rule(opts)`** — Remove a DNAT + FORWARD rule
 
-When Caddy (or any service) needs internet access, two things happen:
+**`list_nat_rules()`** — List current DNAT rules with their internal destinations
 
-**Step 1: Firewall (this plugin)**
+### 3. Two-Step Port Exposure Flow
+
+When Caddy (or any service) needs internet access:
+
+**Step 1: Firewall**
 - Caddy's `on_install` hook calls `firewall.add_nat_rule()`:
   - Creates DNAT: `192.168.0.253:80 → 10.0.10.10:80`
-  - Creates SNAT: `10.0.10.10 → 192.168.0.253`
-  - Adds FORWARD rule: allow traffic between home network and DMZ for this service
-  - Returns the virtual IP (`192.168.0.253`)
+  - Creates FORWARD rule allowing the traffic
+  - Regenerates and applies iptables rules
 
-**Step 2: ISP Router (existing greenwave plugin)**
+**Step 2: ISP Router**
 - Caddy's `on_install` hook calls `isp_router.addPortForward()`:
   - Creates port forward: `external:80 → 192.168.0.253:80`
-  - Now uses the *virtual IP* (which the router CAN forward to) instead of the VLAN IP
+  - Uses the NAT IP (which the router CAN forward to)
 
 **Full chain:**
 ```
-Internet:80 → ISP Router → 192.168.0.253:80 (virtual IP)
-  → briq DNAT → 10.0.10.10:80 (Caddy on DMZ)
-  → Caddy responds → briq SNAT → 192.168.0.253 → ISP Router → Internet
+Internet:80 → ISP Router → 192.168.0.253:80 (NAT IP on firewall)
+  → briq DNAT → 10.0.10.10:80 (Caddy on DMZ VLAN)
+  → Caddy responds → briq MASQUERADE → ISP Router → Internet
 ```
 
-### 5. Machine Plugin (Not Config-Only)
+### 4. Machine Earmarking
 
-Unlike greenwave (config-only), the iptables plugin manages actual infrastructure — `briq` is an existing machine in the machine pool. The plugin:
-- Targets briq via SSH (same as dns-external targets its VPS)
-- Generates iptables rules from templates
-- Applies them via Ansible
-- No Terraform needed (machine already exists)
+The iptables plugin needs to deploy to `briq` — a specific existing machine. The system normally prefers container services over machines. To handle this:
 
-### 6. Regenerative Approach
+**Machine earmarking:** When `briq` is added to the machine pool, it can be marked as dedicated for the `iptables` plugin. The infrastructure selector checks for earmarked machines first:
+
+1. Check for machines earmarked for this specific plugin → use if found
+2. Check for container services in the required zone → create LXC
+3. Check for available machines in the zone → use if found
+
+This allows the user to control where specific plugins deploy without changing the general preference for containers.
+
+```bash
+# Add briq to machine pool, earmarked for iptables
+conductor machine add briq --ip 192.168.0.254 --zone internal --earmark iptables
+```
+
+### 5. Regenerative Approach
 
 The iptables rules template is **regenerated from all current NAT mappings** every time a rule is added or removed. This is safer than incrementally modifying rules:
 
 1. Read all NAT mappings from plugin config
 2. Combine with base filtering rules (VPN, VLAN-to-VLAN, etc.)
 3. Generate complete `iptables-rules.v4` from template
-4. Apply via Ansible (`iptables-restore`)
+4. Apply via SSH (`iptables-restore`)
 
-### 7. Zone-Aware Forwarding
+### 6. Zone-Aware Forwarding
 
 The plugin knows which VLANs correspond to which zones (from system config):
 
@@ -185,7 +202,7 @@ conductor/plugins/iptables/
 │   └── secrets.json
 ├── scripts/
 │   ├── firewall-functions.ts     # Capability functions (add/remove/list NAT)
-│   ├── validate-config.ts        # Verify SSH access to briq
+│   ├── validate-config.ts        # Verify SSH access to firewall machine
 │   ├── apply-rules.ts            # Generate and apply iptables via SSH
 │   └── health-check.ts           # Verify iptables loaded, NAT working
 ├── ansible/
@@ -207,7 +224,7 @@ conductor/plugins/iptables/
 id: iptables
 name: iptables Firewall
 version: 1.0.0
-description: Manages iptables firewall rules and NAT on briq. Provides firewall capability for cross-VLAN port exposure.
+description: Manages iptables firewall rules and NAT. Provides firewall capability for cross-VLAN port exposure.
 
 provides:
   capabilities:
@@ -215,12 +232,11 @@ provides:
       version: 1.0.0
       data:
         firewall_ip: $self:firewall_ip
-        home_network_ip: $self:home_network_ip
+        nat_ip: $self:nat_ip
       functions:
         - add_nat_rule
         - remove_nat_rule
         - list_nat_rules
-        - get_virtual_ip
 
 requires:
   capabilities: []
@@ -230,21 +246,21 @@ variables:
     - name: firewall_ip
       type: string
       required: true
-      description: Firewall management IP (briq on home network)
+      description: Firewall management IP
       source: user
       default: "192.168.0.254"
 
-    - name: home_network_ip
+    - name: nat_ip
       type: string
       required: true
-      description: Firewall's home network IP (used for NAT)
+      description: NAT IP for port-forwarded traffic from ISP router
       source: user
-      default: "192.168.0.254"
+      default: "192.168.0.253"
 
-    - name: nat_mappings
+    - name: nat_rules
       type: array
       required: false
-      description: NAT IP mappings (virtual_ip → internal_ip)
+      description: Current NAT port mappings (managed by capability functions)
       source: user
       default: []
 
@@ -271,30 +287,23 @@ resources:
 
 ## Caddy Integration (Updated)
 
-Caddy's `on_install` hook changes from:
+Caddy's `on_install` hook becomes:
 
-```
-1. isp_router.addPortForward(80 → 10.0.10.10)  ← FAILS (wrong subnet)
-```
+```typescript
+// Step 1: Create NAT rule on firewall
+const firewall = context.capabilities.firewall;
+await firewall.add_nat_rule({ internalIp: '10.0.10.10', port: 80, description: 'Caddy HTTP' });
+await firewall.add_nat_rule({ internalIp: '10.0.10.10', port: 443, description: 'Caddy HTTPS' });
+const natIp = config.firewall_nat_ip; // 192.168.0.253 from capability data
 
-To:
+// Step 2: Create port forward on ISP router (to NAT IP, not VLAN IP)
+const router = context.capabilities.isp_router;
+await router.addPortForward({ externalPort: 80, internalPort: 80, internalIp: natIp, protocol: 'TCP', description: 'Caddy HTTP' });
+await router.addPortForward({ externalPort: 443, internalPort: 443, internalIp: natIp, protocol: 'TCP', description: 'Caddy HTTPS' });
 
-```
-1. firewall.add_nat_rule(10.0.10.10, [80, 443])   → returns virtual_ip 192.168.0.253
-2. isp_router.addPortForward(80 → 192.168.0.253)  → succeeds (correct subnet)
-3. isp_router.addPortForward(443 → 192.168.0.253) → succeeds
-```
-
-Updated Caddy requires:
-```yaml
-requires:
-  capabilities:
-    - name: dns_external
-      version: 1.0.0
-    - name: isp_router
-      version: 1.0.0
-    - name: firewall
-      version: 1.0.0
+// Step 3: Get public IP and register DNS
+const publicIp = await router.getPublicIp();
+// nsupdate: www.iamtheinternet.org → publicIp
 ```
 
 ## Implementation Plan
@@ -302,10 +311,11 @@ requires:
 ### Phase 1: iptables Plugin Core
 
 - Create plugin with manifest, schemas
-- Implement `validate_config` (SSH to briq, verify access)
-- Implement NAT mapping storage and virtual IP allocation
-- Implement capability functions (add_nat_rule, list, get_virtual_ip)
+- Implement `validate_config` (SSH to firewall machine)
+- Implement NAT rule storage
+- Implement capability functions (add_nat_rule, list, remove)
 - Register in capability loader
+- Machine earmarking support in infrastructure selector
 
 ### Phase 2: Rule Generation and Application
 
@@ -316,10 +326,10 @@ requires:
 
 ### Phase 3: Caddy Integration
 
-- Update Caddy on_install to call firewall first, then isp_router
+- Update Caddy on_install to call firewall first, then isp_router with NAT IP
 - Test full chain: firewall NAT → ISP router port forward → HTTPS works
 
-### Phase 4: WireGuard (Optional, Later)
+### Phase 4: WireGuard (Later)
 
 - wg0 remote access VPN management
 - wg1 site-to-site tunnel management
@@ -327,10 +337,10 @@ requires:
 
 ## Success Criteria
 
-- [ ] iptables plugin deploys and validates SSH access to briq
-- [ ] `add_nat_rule` creates DNAT+SNAT+FORWARD rules
-- [ ] Virtual IP allocation works (192.168.0.x mapped to VLAN IPs)
-- [ ] iptables rules regenerated and applied via SSH
-- [ ] Caddy on_install: firewall NAT → router port forward → HTTPS works
+- [ ] iptables plugin deploys to earmarked machine (briq)
+- [ ] `add_nat_rule` creates DNAT+FORWARD rules and applies via SSH
+- [ ] NAT IP (192.168.0.253) available as capability data
+- [ ] iptables rules regenerated and applied correctly
+- [ ] Caddy on_install: firewall NAT → router port forward (to NAT IP) → HTTPS works
 - [ ] Health check verifies rules loaded and NAT functional
 - [ ] `curl https://www.iamtheinternet.org` works from the internet
