@@ -288,6 +288,8 @@ export const machines = sqliteTable('machines', {
     .$type<string[]>()
     .notNull()
     .default(sql`'[]'`),
+  /** Plugin ID this machine is earmarked for. If set, only this plugin can use this machine. */
+  earmarkedPlugin: text('earmarked_plugin'),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 });

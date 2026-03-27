@@ -66,6 +66,8 @@ export interface Machine {
   sshKeyEncrypted: string;
   hardware: MachineHardware;
   assignedPluginIds: string[];
+  /** Plugin ID this machine is earmarked for, or null/undefined */
+  earmarkedPlugin?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }

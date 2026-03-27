@@ -182,6 +182,7 @@ export async function handleMachineAdd(
     console.log(`✓ Zone: ${zone}\n`);
 
     // Add machine to pool
+    const earmark = typeof flags.earmark === 'string' ? flags.earmark : undefined;
     const machine = await addMachine({
       hostname: detectedInfo.hostname,
       zone,
@@ -189,11 +190,13 @@ export async function handleMachineAdd(
       sshUser,
       sshKey,
       hardware: detectedInfo.hardware,
-      assignedPluginIds: [], // New machine has no assigned plugins
+      assignedPluginIds: [],
+      earmarkedPlugin: earmark || null,
     });
 
+    const earmarkNote = earmark ? `\n  Earmarked for: ${earmark}` : '';
     conductorOutro(
-      `Machine '${detectedInfo.hostname}' added successfully!\n\nDetails:\n  Zone: ${zone}\n  IP: ${ipAddress}\n  Hardware: ${detectedInfo.hardware.cpu_cores} cores, ${detectedInfo.hardware.memory_mb} MB RAM, ${detectedInfo.hardware.disk_gb} GB disk\n\nNext steps:\n  - List machines: conductor machine list\n  - Check status: conductor machine status ${detectedInfo.hostname}`,
+      `Machine '${detectedInfo.hostname}' added successfully!\n\nDetails:\n  Zone: ${zone}\n  IP: ${ipAddress}\n  Hardware: ${detectedInfo.hardware.cpu_cores} cores, ${detectedInfo.hardware.memory_mb} MB RAM, ${detectedInfo.hardware.disk_gb} GB disk${earmarkNote}\n\nNext steps:\n  - List machines: conductor machine list\n  - Check status: conductor machine status ${detectedInfo.hostname}`,
     );
 
     return {

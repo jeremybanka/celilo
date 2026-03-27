@@ -46,20 +46,30 @@ export function findMigrationsFolder(): string {
  */
 function needsMigration(sqlite: Database): boolean {
   try {
-    // Check if the latest schema feature exists (zones column on capabilities)
-    // This is simpler than tracking individual migrations
-    sqlite.query('SELECT zones FROM capabilities LIMIT 0').get();
-    return false; // Column exists, schema is up to date
-  } catch {
-    // Column doesn't exist — need to run migrations
-    // But we can't re-run all migrations. Apply the new one directly.
-    try {
-      sqlite.exec('ALTER TABLE capabilities ADD zones text');
-      return false; // Applied manually
-    } catch {
-      // Already exists or other issue — try full migration
-      return true;
+    // Check if the plugins table exists at all (new database)
+    const result = sqlite
+      .query("SELECT name FROM sqlite_master WHERE type='table' AND name='plugins'")
+      .get();
+    if (!result) return true; // New database — run full migrations
+
+    // Existing database — apply incremental schema updates
+    // Each ALTER TABLE is wrapped in try/catch (no-op if column already exists)
+    const alterStatements = [
+      'ALTER TABLE capabilities ADD zones text',
+      'ALTER TABLE machines ADD earmarked_plugin text',
+    ];
+
+    for (const stmt of alterStatements) {
+      try {
+        sqlite.exec(stmt);
+      } catch {
+        // Column already exists — fine
+      }
     }
+
+    return false; // Schema is up to date
+  } catch {
+    return true;
   }
 }
 

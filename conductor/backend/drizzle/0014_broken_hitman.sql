@@ -1,0 +1,1 @@
+ALTER TABLE `machines` ADD `earmarked_plugin` text;

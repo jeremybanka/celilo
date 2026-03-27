@@ -49,6 +49,9 @@ export async function handleMachineList(
         `  Hardware: ${machine.hardware.cpu_cores} cores, ${machine.hardware.memory_mb} MB RAM, ${machine.hardware.disk_gb} GB disk`,
       );
       console.log(`  Assigned: ${assignedText}`);
+      if (machine.earmarkedPlugin) {
+        console.log(`  Earmarked: ${machine.earmarkedPlugin}`);
+      }
       console.log('');
     }
 

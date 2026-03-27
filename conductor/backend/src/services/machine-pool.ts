@@ -39,6 +39,7 @@ export async function addMachine(
     sshKeyEncrypted: JSON.stringify(encrypted),
     hardware: machine.hardware, // Drizzle auto-stringifies with mode: 'json'
     assignedPluginIds: machine.assignedPluginIds, // Drizzle auto-stringifies with mode: 'json'
+    earmarkedPlugin: machine.earmarkedPlugin || null,
     createdAt: now,
     updatedAt: now,
   };
@@ -54,6 +55,7 @@ export async function addMachine(
     sshKeyEncrypted: JSON.stringify(encrypted),
     hardware: machine.hardware,
     assignedPluginIds: machine.assignedPluginIds,
+    earmarkedPlugin: machine.earmarkedPlugin || null,
     createdAt: now,
     updatedAt: now,
   };

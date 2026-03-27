@@ -78,8 +78,19 @@ async function machineHasCapacity(
 export async function selectInfrastructure(plugin: Plugin): Promise<InfrastructureSelection> {
   const requirements = getResourceRequirements(plugin);
   const zone = requirements.zone;
+  const pluginId = plugin.id;
 
-  // 1. Check container services first (preferred)
+  // 0. Check for earmarked machines first (highest priority)
+  const earmarkedMachines = await listMachines({ zone });
+  const earmarked = earmarkedMachines.find((m) => m.earmarkedPlugin === pluginId);
+  if (earmarked) {
+    return {
+      type: 'machine',
+      machineId: earmarked.id,
+    };
+  }
+
+  // 1. Check container services (preferred over generic machines)
   const allServices = await listContainerServices({ zones: [zone] });
 
   // Filter to only verified services
@@ -98,9 +109,13 @@ export async function selectInfrastructure(plugin: Plugin): Promise<Infrastructu
   // 2. Fall back to machine pool
   const allMachines = await listMachines({ zone });
 
-  // Filter to machines with sufficient capacity
+  // Filter to machines with sufficient capacity, excluding earmarked machines for other plugins
   const availableMachines: Machine[] = [];
   for (const machine of allMachines) {
+    // Skip machines earmarked for a different plugin
+    if (machine.earmarkedPlugin && machine.earmarkedPlugin !== pluginId) {
+      continue;
+    }
     if (await machineHasCapacity(machine, requirements)) {
       availableMachines.push(machine);
     }
