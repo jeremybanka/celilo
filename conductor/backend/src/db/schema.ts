@@ -74,6 +74,8 @@ export const capabilities = sqliteTable('capabilities', {
   capabilityName: text('capability_name').notNull(),
   version: text('version').notNull(),
   data: text('data', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+  /** JSON array of zone names this capability applies to, or null for zone-agnostic */
+  zones: text('zones', { mode: 'json' }).$type<string[] | null>(),
   registeredAt: integer('registered_at', { mode: 'timestamp' })
     .notNull()
     .default(sql`(unixepoch())`),

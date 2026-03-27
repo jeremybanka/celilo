@@ -101,6 +101,8 @@ export const CapabilityProviderSchema = z.object({
   data: z.record(z.unknown()),
   secrets: z.array(CapabilitySecretSchema).optional(),
   functions: z.array(z.string()).optional(),
+  /** Zones this capability applies to. Null/undefined = zone-agnostic. */
+  zones: z.array(z.string()).optional(),
 });
 
 /**

@@ -7,7 +7,7 @@ requires:
   capabilities:
     - name: dns_external
       version: 1.0.0
-    - name: isp_router
+    - name: firewall
       version: 1.0.0
 
 provides:

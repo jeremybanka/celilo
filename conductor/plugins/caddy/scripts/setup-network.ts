@@ -2,22 +2,29 @@
  * Caddy Network Setup Hook (on_install)
  *
  * Runs after Caddy is deployed. Sets up:
- * 1. Port forwarding on ISP router (80/443 → Caddy container)
+ * 1. Port exposure via firewall capability (handles full chain to internet)
  * 2. DNS A record for www.<domain> pointing to public IP
  */
 
 import { execSync } from 'node:child_process';
 import type { HookContext } from '../../../backend/src/hooks/types';
 
-interface IspRouterCapability {
-  getPublicIp(): Promise<string>;
-  addPortForward(forward: {
-    externalPort: number;
-    internalPort: number;
+interface FirewallCapability {
+  exposeService(opts: {
     internalIp: string;
-    protocol: 'TCP' | 'UDP' | 'TCP/UDP';
+    ports: number[];
+    protocol?: 'TCP' | 'UDP';
     description: string;
-  }): Promise<void>;
+  }): Promise<{ externalIp: string; natIp: string }>;
+  listExposedServices(): Promise<
+    Array<{
+      externalPort: number;
+      internalIp: string;
+      internalPort: number;
+      protocol: string;
+      description: string;
+    }>
+  >;
 }
 
 export default async function setupNetwork(
@@ -26,84 +33,58 @@ export default async function setupNetwork(
   const config = context.config as Record<string, string>;
   const { logger } = context;
 
-  const router = context.capabilities?.isp_router as IspRouterCapability | undefined;
-  if (!router) {
-    logger.warn('isp_router capability not available — skipping port forwarding');
-    logger.warn('Deploy the greenwave plugin first: conductor plugin deploy greenwave');
+  const firewall = context.capabilities?.firewall as FirewallCapability | undefined;
+  if (!firewall) {
+    logger.warn('firewall capability not available — skipping port exposure');
+    logger.warn('Deploy a firewall plugin first (e.g., greenwave or iptables)');
     return {};
   }
 
   // Get Caddy container IP (strip CIDR if present)
   const containerIp = (config.container_ip || config['ip.primary'] || '').split('/')[0];
   if (!containerIp) {
-    logger.warn('No container IP found — cannot set up port forwarding');
+    logger.warn('No container IP found — cannot expose service');
     return {};
   }
 
-  // primary_domain is derived from $system:primary_domain but may not be in plugin_configs.
-  // The hook executor imports from the backend, so we can import the DB client directly.
-  let primaryDomain = config.primary_domain || config.registrar_primary_domain || '';
+  const primaryDomain = config.primary_domain || config.registrar_primary_domain || '';
   const hostname = config.hostname || 'www';
   const dnsServerIp = config.dns_server_ip || '';
   const tsigKeyName = config.tsig_key_name || '';
   const tsigSecret = config.tsig_secret || '';
 
-  // Step 1: Port forwarding
-  logger.info(`Setting up port forwards: 80,443 → ${containerIp}...`);
+  // Step 1: Expose service via firewall (handles full chain to internet)
+  logger.info(`Exposing ${containerIp} ports 80,443 via firewall...`);
 
-  // First, list existing forwards for visibility
+  // List existing exposures for visibility
   try {
-    const existing = await router.listPortForwards();
-    logger.info(`Router has ${existing.length} existing port forward(s):`);
-    for (const fwd of existing) {
-      logger.info(`  ${fwd.externalPort}/${fwd.protocol} → ${fwd.internalIp}:${fwd.internalPort} (${fwd.description}, via: ${fwd.via})`);
+    const existing = await firewall.listExposedServices();
+    if (existing.length > 0) {
+      logger.info(`Firewall has ${existing.length} existing exposure(s):`);
+      for (const svc of existing) {
+        logger.info(`  ${svc.externalPort}/${svc.protocol} → ${svc.internalIp}:${svc.internalPort} (${svc.description})`);
+      }
     }
   } catch (error) {
-    logger.warn(`Could not list existing forwards: ${error instanceof Error ? error.message : String(error)}`);
+    logger.warn(`Could not list existing exposures: ${error instanceof Error ? error.message : String(error)}`);
   }
 
-  const portsToForward = [
-    { port: 80, desc: 'Caddy HTTP' },
-    { port: 443, desc: 'Caddy HTTPS' },
-  ];
-
-  const forwardErrors: string[] = [];
-  for (const { port, desc } of portsToForward) {
-    try {
-      await router.addPortForward({
-        externalPort: port,
-        internalPort: port,
-        internalIp: containerIp,
-        protocol: 'TCP',
-        description: desc,
-      });
-      logger.success(`Port ${port}/TCP → ${containerIp} forwarded`);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      logger.error(`Port ${port}/TCP forward failed: ${msg}`);
-      forwardErrors.push(`${port}/TCP: ${msg}`);
-    }
-  }
-
-  if (forwardErrors.length > 0) {
-    throw new Error(
-      `Port forwarding failed:\n${forwardErrors.map((e) => `  ${e}`).join('\n')}`,
-    );
-  }
-
-  // Step 2: Get public IP
-  logger.info('Querying public IP from router...');
   let publicIp: string;
   try {
-    publicIp = await router.getPublicIp();
-    logger.success(`Public IP: ${publicIp}`);
+    const result = await firewall.exposeService({
+      internalIp: containerIp,
+      ports: [80, 443],
+      protocol: 'TCP',
+      description: 'Caddy HTTPS reverse proxy',
+    });
+    publicIp = result.externalIp;
+    logger.success(`Service exposed: ${containerIp}:80,443 → internet via ${publicIp}`);
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
-    logger.error(`Failed to get public IP: ${msg}`);
-    return {};
+    throw new Error(`Port exposure failed: ${msg}`);
   }
 
-  // Step 3: Register DNS A record
+  // Step 2: Register DNS A record
   if (dnsServerIp && tsigKeyName && tsigSecret && primaryDomain) {
     const fqdn = `${hostname}.${primaryDomain}`;
     logger.info(`Registering DNS: ${fqdn} → ${publicIp}...`);

@@ -30,9 +30,9 @@ const CAPABILITY_MODULE_MAP: Record<string, { script: string; factory: string }>
     script: 'scripts/email-reader.ts',
     factory: 'createEmailReader',
   },
-  isp_router: {
-    script: 'scripts/isp-router-functions.ts',
-    factory: 'createIspRouter',
+  firewall: {
+    script: 'scripts/firewall-functions.ts',
+    factory: 'createFirewall',
   },
 };
 
@@ -153,7 +153,7 @@ function buildCapabilityInterface(
     return factory({ clientId, clientSecret, refreshToken });
   }
 
-  if (capabilityName === 'isp_router') {
+  if (capabilityName === 'firewall') {
     const routerIp = config.router_ip as string;
     const routerUsername = secrets.router_username;
     const routerPassword = secrets.router_password;

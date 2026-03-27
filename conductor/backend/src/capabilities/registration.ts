@@ -51,14 +51,21 @@ export async function registerPluginCapabilities(
       // Build capability data by resolving $self: variables
       const capabilityData = buildCapabilityData(capability, manifest);
 
-      // Insert capability into database
+      // Insert capability into database (with optional zones)
+      const zones = capability.zones ? JSON.stringify(capability.zones) : null;
       const capabilityRecord = db
         .prepare(
-          `INSERT INTO capabilities (plugin_id, capability_name, version, data, registered_at)
-           VALUES (?, ?, ?, ?, unixepoch())
+          `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones, registered_at)
+           VALUES (?, ?, ?, ?, ?, unixepoch())
            RETURNING id`,
         )
-        .get(pluginId, capability.name, capability.version, JSON.stringify(capabilityData)) as {
+        .get(
+          pluginId,
+          capability.name,
+          capability.version,
+          JSON.stringify(capabilityData),
+          zones,
+        ) as {
         id: number;
       };
 
