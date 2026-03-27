@@ -46,14 +46,20 @@ export function findMigrationsFolder(): string {
  */
 function needsMigration(sqlite: Database): boolean {
   try {
-    // Check if plugins table exists
-    const result = sqlite
-      .query("SELECT name FROM sqlite_master WHERE type='table' AND name='plugins'")
-      .get();
-    return !result;
+    // Check if the latest schema feature exists (zones column on capabilities)
+    // This is simpler than tracking individual migrations
+    sqlite.query('SELECT zones FROM capabilities LIMIT 0').get();
+    return false; // Column exists, schema is up to date
   } catch {
-    // If query fails, assume we need migration
-    return true;
+    // Column doesn't exist — need to run migrations
+    // But we can't re-run all migrations. Apply the new one directly.
+    try {
+      sqlite.exec('ALTER TABLE capabilities ADD zones text');
+      return false; // Applied manually
+    } catch {
+      // Already exists or other issue — try full migration
+      return true;
+    }
   }
 }
 
