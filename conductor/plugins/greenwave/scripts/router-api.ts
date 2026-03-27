@@ -254,23 +254,24 @@ export async function addPortForward(
   session: RouterSession,
   forward: PortForward,
 ): Promise<Record<string, unknown>> {
-  // The router requires a specific body format with all fields present.
-  // Matches the reference implementation's working Ansible task.
+  // The router requires exact parameter order and headers matching the web UI.
+  // Key: RemoteHost and X_LANTIQ_COM_INTERFACE before ports, no trailing &,
+  // X-Requested-With header, and X_GWS_Via=UI.
+  const desc = forward.description.replace(/[^a-zA-Z0-9_-]/g, '_');
   const body = [
     'Object=Device.NAT.PortMapping',
     'Operation=Add',
     'AllInterfaces=0',
+    'RemoteHost=',
+    'X_LANTIQ_COM_INTERFACE=wan',
     `ExternalPort=${forward.externalPort}`,
     `ExternalPortEndRange=${forward.externalPortEnd || forward.externalPort}`,
     `InternalPort=${forward.internalPort}`,
     `InternalClient=${forward.internalIp}`,
-    `Enable=1`,
+    'Enable=1',
+    `Description=${desc}`,
+    'X_GWS_Via=UI',
     `Protocol=${forward.protocol}`,
-    `Description=${encodeURIComponent(forward.description)}`,
-    'RemoteHost=',
-    'X_LANTIQ_COM_INTERFACE=wan',
-    'X_GWS_Via=Ansible',
-    '', // trailing &
   ].join('&');
 
   const response = await fetch(`${session.baseUrl}/cgi/cgi_set`, {
@@ -278,6 +279,7 @@ export async function addPortForward(
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
       Cookie: `Session-Id=${session.sessionId}`,
+      'X-Requested-With': 'XMLHttpRequest',
     },
     body,
   });

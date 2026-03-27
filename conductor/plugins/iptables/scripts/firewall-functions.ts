@@ -17,6 +17,7 @@ interface FirewallConfig {
   firewallIp: string;
   natIp: string;
   upstreamZone: string;
+  dryRun?: boolean;
 }
 
 interface ExposeServiceOpts {
@@ -94,22 +95,30 @@ export function createFirewall(config: FirewallConfig, upstreamFirewall?: Upstre
       }
 
       // Step 2: Create local DNAT + FORWARD rules (upstream succeeded)
+      const log = (msg: string) => process.stderr.write(`[iptables] ${msg}\n`);
+
       for (const port of ports) {
-        // Add DNAT rule: nat_ip:port → internal_ip:port
         const dnatRule =
           `-t nat -A PREROUTING -d ${config.natIp} -p ${protocol.toLowerCase()} --dport ${port} -j DNAT --to-destination ${opts.internalIp}:${port}`;
         const forwardRule =
           `-A FORWARD -d ${opts.internalIp} -p ${protocol.toLowerCase()} --dport ${port} -j ACCEPT`;
+
+        if (config.dryRun) {
+          log(`[DRY RUN] Would run on ${config.firewallIp}:`);
+          log(`  iptables ${dnatRule}`);
+          log(`  iptables ${forwardRule}`);
+          continue;
+        }
 
         try {
           // Check if rule already exists before adding
           const checkDnat = dnatRule.replace('-A ', '-C ');
           try {
             ssh(config.firewallIp, `iptables ${checkDnat}`);
-            // Rule already exists — skip
+            log(`Rule already exists: DNAT ${config.natIp}:${port} → ${opts.internalIp}:${port}`);
           } catch {
-            // Rule doesn't exist — add it
             ssh(config.firewallIp, `iptables ${dnatRule}`);
+            log(`Added DNAT: ${config.natIp}:${port} → ${opts.internalIp}:${port}`);
           }
 
           const checkForward = forwardRule.replace('-A ', '-C ');
@@ -117,6 +126,7 @@ export function createFirewall(config: FirewallConfig, upstreamFirewall?: Upstre
             ssh(config.firewallIp, `iptables ${checkForward}`);
           } catch {
             ssh(config.firewallIp, `iptables ${forwardRule}`);
+            log(`Added FORWARD: allow ${opts.internalIp}:${port}/${protocol}`);
           }
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);
@@ -125,10 +135,15 @@ export function createFirewall(config: FirewallConfig, upstreamFirewall?: Upstre
       }
 
       // Step 3: Save rules persistently
-      try {
-        ssh(config.firewallIp, 'iptables-save > /etc/iptables/rules.v4');
-      } catch {
-        // Non-fatal — rules are active but may not survive reboot
+      if (!config.dryRun) {
+        try {
+          ssh(config.firewallIp, 'iptables-save > /etc/iptables/rules.v4');
+          log('Rules saved to /etc/iptables/rules.v4');
+        } catch {
+          log('Warning: could not persist rules (may not survive reboot)');
+        }
+      } else {
+        log('[DRY RUN] Would save rules: iptables-save > /etc/iptables/rules.v4');
       }
 
       return { externalIp, natIp: config.natIp };

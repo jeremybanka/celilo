@@ -69,10 +69,3 @@ hooks:
   health_check:
     script: ./scripts/health-check.ts
     timeout: 30000
-
-resources:
-  machine:
-    cpu: 2
-    memory: 1024
-    disk: 10
-    zone: internal

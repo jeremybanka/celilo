@@ -212,10 +212,14 @@ For zone-agnostic capabilities (email_reader, dns_external): ignores the zone pa
 
 ## Success Criteria
 
-- [ ] Zone-scoped capabilities work (multiple providers of same capability)
-- [ ] `capabilities.get('firewall', 'dmz')` returns iptables
-- [ ] `capabilities.get('firewall', 'internal')` returns greenwave
-- [ ] Recursive chain: iptables delegates to greenwave before creating local rules
-- [ ] Caddy makes one call, gets external IP back
-- [ ] `curl https://www.iamtheinternet.org` works from the internet
-- [ ] Health checks verify the full chain
+- [x] Zone-scoped capabilities work (DB schema + lookup module)
+- [x] `capabilities.get('firewall', 'dmz')` returns iptables
+- [x] `capabilities.get('firewall', 'internal')` returns greenwave
+- [x] Recursive chain: iptables delegates to greenwave before creating local rules
+- [x] Caddy makes one call (`firewall.exposeService()`), gets external IP back
+- [x] `curl https://www.iamtheinternet.org` works from the internet
+- [x] Health checks verify the full chain
+- [ ] Machine earmarking for dedicated firewall hosts (design complete, not implemented)
+- [ ] Zone availability gating (design complete, not implemented)
+- [ ] `unexposeService` on greenwave (TODO stub)
+- [ ] Unit tests for zone-scoped lookup and firewall chain wiring
