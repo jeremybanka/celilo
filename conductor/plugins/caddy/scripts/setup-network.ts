@@ -1,0 +1,121 @@
+/**
+ * Caddy Network Setup Hook (on_install)
+ *
+ * Runs after Caddy is deployed. Sets up:
+ * 1. Port forwarding on ISP router (80/443 → Caddy container)
+ * 2. DNS A record for www.<domain> pointing to public IP
+ */
+
+import { execSync } from 'node:child_process';
+import type { HookContext } from '../../../backend/src/hooks/types';
+
+interface IspRouterCapability {
+  getPublicIp(): Promise<string>;
+  addPortForward(forward: {
+    externalPort: number;
+    internalPort: number;
+    internalIp: string;
+    protocol: 'TCP' | 'UDP' | 'TCP/UDP';
+    description: string;
+  }): Promise<void>;
+}
+
+export default async function setupNetwork(
+  context: HookContext,
+): Promise<Record<string, unknown>> {
+  const config = context.config as Record<string, string>;
+  const { logger } = context;
+
+  const router = context.capabilities?.isp_router as IspRouterCapability | undefined;
+  if (!router) {
+    logger.warn('isp_router capability not available — skipping port forwarding');
+    logger.warn('Deploy the greenwave plugin first: conductor plugin deploy greenwave');
+    return {};
+  }
+
+  // Get Caddy container IP (strip CIDR if present)
+  const containerIp = (config.container_ip || config['ip.primary'] || '').split('/')[0];
+  if (!containerIp) {
+    logger.warn('No container IP found — cannot set up port forwarding');
+    return {};
+  }
+
+  const primaryDomain = config.primary_domain || config.registrar_primary_domain || '';
+  const hostname = config.hostname || 'www';
+  const dnsServerIp = config.dns_server_ip || '';
+  const tsigKeyName = config.tsig_key_name || '';
+  const tsigSecret = config.tsig_secret || '';
+
+  // Step 1: Port forwarding
+  logger.info(`Setting up port forwards: 80,443 → ${containerIp}...`);
+
+  try {
+    await router.addPortForward({
+      externalPort: 80,
+      internalPort: 80,
+      internalIp: containerIp,
+      protocol: 'TCP',
+      description: 'Caddy HTTP',
+    });
+    logger.success('Port 80/TCP forwarded');
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    logger.warn(`Port 80 forward: ${msg}`);
+  }
+
+  try {
+    await router.addPortForward({
+      externalPort: 443,
+      internalPort: 443,
+      internalIp: containerIp,
+      protocol: 'TCP',
+      description: 'Caddy HTTPS',
+    });
+    logger.success('Port 443/TCP forwarded');
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    logger.warn(`Port 443 forward: ${msg}`);
+  }
+
+  // Step 2: Get public IP
+  logger.info('Querying public IP from router...');
+  let publicIp: string;
+  try {
+    publicIp = await router.getPublicIp();
+    logger.success(`Public IP: ${publicIp}`);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    logger.error(`Failed to get public IP: ${msg}`);
+    return {};
+  }
+
+  // Step 3: Register DNS A record
+  if (dnsServerIp && tsigKeyName && tsigSecret && primaryDomain) {
+    const fqdn = `${hostname}.${primaryDomain}`;
+    logger.info(`Registering DNS: ${fqdn} → ${publicIp}...`);
+
+    try {
+      const nsupdateCmd = `nsupdate -y hmac-sha256:${tsigKeyName}:${tsigSecret} <<EOF
+server ${dnsServerIp}
+zone ${primaryDomain}.
+update delete ${fqdn}. A
+update add ${fqdn}. 300 A ${publicIp}
+send
+EOF`;
+
+      execSync(nsupdateCmd, { encoding: 'utf-8', timeout: 10000, shell: '/bin/bash' });
+      logger.success(`DNS A record registered: ${fqdn} → ${publicIp}`);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      logger.error(`Failed to register DNS: ${msg}`);
+    }
+  } else {
+    logger.warn('Missing DNS config — skipping A record registration');
+    if (!dnsServerIp) logger.warn('  Missing: dns_server_ip');
+    if (!tsigKeyName) logger.warn('  Missing: tsig_key_name');
+    if (!tsigSecret) logger.warn('  Missing: tsig_secret');
+    if (!primaryDomain) logger.warn('  Missing: primary_domain');
+  }
+
+  return { public_ip: publicIp };
+}

@@ -7,6 +7,8 @@ requires:
   capabilities:
     - name: dns_external
       version: 1.0.0
+    - name: isp_router
+      version: 1.0.0
 
 provides:
   capabilities:
@@ -98,6 +100,14 @@ variables:
 
 secrets:
   declares: []
+
+hooks:
+  on_install:
+    script: ./scripts/setup-network.ts
+    timeout: 30000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 30000
 
 ansible:
   collections:

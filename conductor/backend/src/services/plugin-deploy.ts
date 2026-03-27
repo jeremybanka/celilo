@@ -629,6 +629,59 @@ export async function deployPlugin(
         log.warn('Container service metadata update not yet implemented');
       }
 
+      // Run on_install hook (post-deploy actions like port forwarding, DNS registration)
+      if (manifest.hooks?.on_install) {
+        const onInstallDef = manifest.hooks.on_install;
+        log.info('Running on_install hook...');
+        const gauge = new FuelGauge(`${pluginId}: on_install`);
+        gauge.start();
+        const hookLogger = createGaugeLogger(gauge, pluginId, 'on_install');
+
+        const { pluginConfigs: pcTable, secrets: secretsTable } = await import('../db/schema');
+        const installConfigs = db
+          .select()
+          .from(pcTable)
+          .where(eq(pcTable.pluginId, pluginId))
+          .all();
+        const installConfigMap: Record<string, unknown> = {};
+        for (const c of installConfigs) {
+          installConfigMap[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
+        }
+
+        const installSecrets = db
+          .select()
+          .from(secretsTable)
+          .where(eq(secretsTable.pluginId, pluginId))
+          .all();
+        const installMasterKey = await getOrCreateMasterKey();
+        const installSecretMap: Record<string, string> = {};
+        for (const s of installSecrets) {
+          installSecretMap[s.name] = decryptSecret(
+            { encryptedValue: s.encryptedValue, iv: s.iv, authTag: s.authTag },
+            installMasterKey,
+          );
+        }
+
+        const installCapFunctions = await loadCapabilityFunctions(pluginId, db);
+        const installResult = await invokeHook(
+          plugin.sourcePath,
+          'on_install',
+          onInstallDef,
+          {},
+          installConfigMap,
+          installSecretMap,
+          hookLogger,
+          { debug: options.debug, capabilities: installCapFunctions },
+        );
+
+        if (!installResult.success) {
+          gauge.stop(false);
+          log.warn(`on_install hook failed: ${installResult.error}`);
+        } else {
+          gauge.stop(true);
+        }
+      }
+
       // Run health checks after successful deployment
       if (manifest.hooks?.health_check) {
         const { runPluginHealthCheck } = await import('./health-runner');
