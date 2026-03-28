@@ -314,8 +314,8 @@ async function buildFirewallChain(
 
     if (!firewallIp || !natIp) continue;
 
-    // Default to dry-run mode for safety. Set CONDUCTOR_FIREWALL_APPLY=1 to actually apply rules.
-    const dryRun = process.env.CONDUCTOR_FIREWALL_APPLY !== '1';
+    // Apply rules by default. Set CONDUCTOR_FIREWALL_DRY_RUN=1 to preview without applying.
+    const dryRun = process.env.CONDUCTOR_FIREWALL_DRY_RUN === '1';
     const downstreamFirewall = provFactory({ firewallIp, natIp, dryRun }, currentUpstream);
 
     debugLog(`firewall chain: wired ${provider.moduleId} → ${hasExternal.moduleId}`);
