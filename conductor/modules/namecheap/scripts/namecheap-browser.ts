@@ -211,8 +211,14 @@ export async function createAuthenticatedSession(
   await passwordInput.fill('');
   await page.keyboard.type(secrets.password, { delay: 20 });
 
-  // Small delay for validation JS to enable the button
-  await page.waitForTimeout(500);
+  // Wait for submit button to become enabled (validation JS runs after typing)
+  logger.info('Waiting for login form validation...');
+  await page.waitForSelector(
+    'input[type="submit"]:not([disabled]), button[type="submit"]:not([disabled]), button.nc_login_btn:not([disabled])',
+    { timeout: 5000 },
+  ).catch(() => {
+    logger.warn('Submit button still disabled after 5s — clicking with force');
+  });
 
   const submitTime = new Date();
   const loginUrl = page.url();
@@ -224,6 +230,7 @@ export async function createAuthenticatedSession(
       .catch(() => null),
     page.click(
       'button.nc_login_btn, input[type="submit"], button[type="submit"]',
+      { force: true }, // Force click even if still disabled (as fallback)
     ),
   ]);
 
