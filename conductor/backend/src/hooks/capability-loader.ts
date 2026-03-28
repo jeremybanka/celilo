@@ -189,7 +189,6 @@ function buildCapabilityInterface(
       return factory({
         firewallIp: config.firewall_ip as string,
         natIp: config.nat_ip as string,
-        upstreamZone: (config.upstream_zone as string) || 'internal',
       });
     }
 
@@ -312,16 +311,12 @@ async function buildFirewallChain(
     // iptables factory takes (config, upstreamFirewall)
     const firewallIp = provConfig.firewall_ip as string;
     const natIp = provConfig.nat_ip as string;
-    const upstreamZone = (provConfig.upstream_zone as string) || 'internal';
 
     if (!firewallIp || !natIp) continue;
 
     // Default to dry-run mode for safety. Set CONDUCTOR_FIREWALL_APPLY=1 to actually apply rules.
     const dryRun = process.env.CONDUCTOR_FIREWALL_APPLY !== '1';
-    const downstreamFirewall = provFactory(
-      { firewallIp, natIp, upstreamZone, dryRun },
-      currentUpstream,
-    );
+    const downstreamFirewall = provFactory({ firewallIp, natIp, dryRun }, currentUpstream);
 
     debugLog(`firewall chain: wired ${provider.pluginId} → ${hasExternal.pluginId}`);
     currentUpstream = downstreamFirewall;
