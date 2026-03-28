@@ -197,8 +197,22 @@ export async function createAuthenticatedSession(
   });
 
   logger.info(`Entering credentials for ${config.username}...`);
-  await page.fill('input.nc_username', config.username);
-  await page.fill('input.nc_password', secrets.password);
+  // Use type() instead of fill() to trigger input/change events
+  // that Namecheap's validateLogin() JS listens for to enable the submit button
+  const usernameInput = await page.$('input.nc_username');
+  const passwordInput = await page.$('input.nc_password');
+  if (!usernameInput || !passwordInput) {
+    throw new Error('Could not find username or password input fields');
+  }
+  await usernameInput.click();
+  await usernameInput.fill('');
+  await page.keyboard.type(config.username, { delay: 20 });
+  await passwordInput.click();
+  await passwordInput.fill('');
+  await page.keyboard.type(secrets.password, { delay: 20 });
+
+  // Small delay for validation JS to enable the button
+  await page.waitForTimeout(500);
 
   const submitTime = new Date();
   const loginUrl = page.url();
