@@ -46,9 +46,9 @@ export function findMigrationsFolder(): string {
  */
 function needsMigration(sqlite: Database): boolean {
   try {
-    // Check if the plugins table exists at all (new database)
+    // Check if the modules table exists at all (new database)
     const result = sqlite
-      .query("SELECT name FROM sqlite_master WHERE type='table' AND name='plugins'")
+      .query("SELECT name FROM sqlite_master WHERE type='table' AND name='modules'")
       .get();
     if (!result) return true; // New database — run full migrations
 
@@ -56,7 +56,7 @@ function needsMigration(sqlite: Database): boolean {
     // Each ALTER TABLE is wrapped in try/catch (no-op if column already exists)
     const alterStatements = [
       'ALTER TABLE capabilities ADD zones text',
-      'ALTER TABLE machines ADD earmarked_plugin text',
+      'ALTER TABLE machines ADD earmarked_module text',
     ];
 
     for (const stmt of alterStatements) {

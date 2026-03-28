@@ -14,7 +14,7 @@ Note: Packet filtering (allowing specific cross-zone traffic) is a near-future c
 
 ### Zone-Scoped Capabilities
 
-Currently, capabilities are singletons. This design introduces **zone-scoped capabilities**: multiple plugins can provide the same capability, each for different zones.
+Currently, capabilities are singletons. This design introduces **zone-scoped capabilities**: multiple modules can provide the same capability, each for different zones.
 
 ```
 # Example configuration (varies per user):
@@ -22,7 +22,7 @@ greenwave provides: firewall for zone internal (has external interface)
 iptables  provides: firewall for zones dmz, app, secure (upstream: internal)
 ```
 
-The zones a firewall provides are **configuration**, not hardcoded in the manifest. The manifest declares what zones the plugin *can* manage; the user configures which are active.
+The zones a firewall provides are **configuration**, not hardcoded in the manifest. The manifest declares what zones the module *can* manage; the user configures which are active.
 
 Capability lookup accepts an optional zone parameter:
 
@@ -42,7 +42,7 @@ The zone parameter is optional. Capabilities that don't care about zones ignore 
 
 Every firewall implements `exposeService()`. The protocol is recursive — each firewall **delegates upstream first, then creates local rules only on success**:
 
-1. **Plugin calls `exposeService()`** on its zone's firewall
+1. **Module calls `exposeService()`** on its zone's firewall
 2. **Firewall checks if it has an `external` interface** → if yes, create rules and return
 3. **If not** → find the `firewall` on the upstream zone, call `exposeService()` on it
 4. **If upstream succeeds** → create local forwarding rules
@@ -105,11 +105,11 @@ No iptables involved — greenwave handles it directly.
 Zones are **infrastructure concepts** that exist when the infrastructure supports them:
 
 - **Proxmox** can deploy to any zone it's configured for (internal, dmz, app, secure, external)
-- **Plugins** can deploy to any zone Proxmox supports
+- **Modules** can deploy to any zone Proxmox supports
 - **Port forwarding/exposure** requires a `firewall` capability on that zone
 - **If no firewall exists** for the zone, `exposeService()` fails at that step — not at deploy
 
-This means you can deploy Caddy to the DMZ zone via Proxmox without a firewall. Caddy will be deployed and running. But when its `on_install` hook tries to expose ports, it will fail if no firewall exists for `dmz`. The plugin will be INSTALLED but not fully functional.
+This means you can deploy Caddy to the DMZ zone via Proxmox without a firewall. Caddy will be deployed and running. But when its `on_install` hook tries to expose ports, it will fail if no firewall exists for `dmz`. The module will be INSTALLED but not fully functional.
 
 **Deployment sequence example:**
 
@@ -129,9 +129,9 @@ When a VPN tunnel connects the iptables machine to a Digital Ocean droplet, a ne
 dmz → iptables → [VPN tunnel] → DO droplet (has external) → internet
 ```
 
-The DO droplet would provide `firewall` for the `vpn` zone with an `external` interface. The iptables plugin would discover this as an alternative upstream path.
+The DO droplet would provide `firewall` for the `vpn` zone with an `external` interface. The iptables module would discover this as an alternative upstream path.
 
-This is a `design/FUTURE_IDEAS.md` topic, along with plugins that span multiple machines.
+This is a `design/FUTURE_IDEAS.md` topic, along with modules that span multiple machines.
 
 ## Capability Interface
 
@@ -166,7 +166,7 @@ interface FirewallCapability {
 
 ```sql
 -- Add zones column to capabilities table
-capabilities (plugin_id, capability_name, version, data, zones)
+capabilities (module_id, capability_name, version, data, zones)
 -- zones: JSON array, e.g., ["dmz", "app", "secure"] or null for zone-agnostic
 ```
 
@@ -195,9 +195,9 @@ For zone-agnostic capabilities (email_reader, dns_external): ignores the zone pa
 - Implement `exposeService` wrapping existing `addPortForward` + `getPublicIp`
 - Register in capability loader with zone awareness
 
-### Phase 3: iptables Plugin
+### Phase 3: iptables Module
 
-- Create plugin with manifest, schemas
+- Create module with manifest, schemas
 - Implement `validate_config` (SSH to firewall)
 - Implement `exposeService` with recursive upstream delegation
 - iptables rule generation and application

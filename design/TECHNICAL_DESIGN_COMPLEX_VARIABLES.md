@@ -6,13 +6,13 @@
 
 ## Executive Summary
 
-Conductor currently only supports primitive variable types (string, number, boolean). This limitation makes plugins like `dns-external` largely worthless, as they cannot express essential configuration like DNS zone records (arrays of objects). This design extends Conductor's variable system to support arrays and objects while maintaining backwards compatibility with existing plugins.
+Conductor currently only supports primitive variable types (string, number, boolean). This limitation makes modules like `dns-external` largely worthless, as they cannot express essential configuration like DNS zone records (arrays of objects). This design extends Conductor's variable system to support arrays and objects while maintaining backwards compatibility with existing modules.
 
 ## Problem Statement
 
 ### Current Limitation
 
-The `dns-external` plugin cannot configure DNS zone records because they require an array of objects:
+The `dns-external` module cannot configure DNS zone records because they require an array of objects:
 
 ```yaml
 zone_records:
@@ -44,18 +44,18 @@ This defeats the entire purpose of infrastructure-as-code orchestration.
 - Network interfaces (arrays of objects)
 - Any configuration requiring structured data
 
-**Plugins affected:**
+**Modules affected:**
 - `dns-external` - Cannot configure zone records
 - `firewall` (future) - Cannot configure rules
 - `users` (future) - Cannot configure user lists
-- Any plugin requiring structured configuration
+- Any module requiring structured configuration
 
 ## Current State
 
 ### Variable System Architecture
 
 **Files:**
-- `src/plugin/config.ts` - Plugin configuration storage (primitives only)
+- `src/module/config.ts` - Module configuration storage (primitives only)
 - `src/variables/resolver.ts` - Variable resolution (`$self:`, `$system:`, etc.)
 - `src/ansible/inventory.ts` - Converts config to Ansible variables
 - `src/manifest/schema.ts` - Manifest variable declarations
@@ -64,9 +64,9 @@ This defeats the entire purpose of infrastructure-as-code orchestration.
 ```
 manifest.yml (declares: name, type, required)
     ↓
-CLI: conductor plugin config set <id> <key> <value>
+CLI: conductor module config set <id> <key> <value>
     ↓
-SQLite: plugin_configs (key: string, value: string)
+SQLite: module_configs (key: string, value: string)
     ↓
 buildHostVars() → Record<string, unknown>
     ↓
@@ -81,9 +81,9 @@ Ansible Jinja2 resolution
 
 ```bash
 # Primitives
-conductor plugin config set dns-external vps_ip "192.0.2.20"
-conductor plugin config set dns-external tunnel_port 51821
-conductor plugin config set dns-external enable_ddns true
+conductor module config set dns-external vps_ip "192.0.2.20"
+conductor module config set dns-external tunnel_port 51821
+conductor module config set dns-external enable_ddns true
 ```
 
 Stored in DB as strings, parsed during inventory generation:
@@ -101,10 +101,10 @@ function parseConfigValue(value: string): unknown {
 
 ```bash
 # Arrays - NO SYNTAX
-conductor plugin config set dns-external zone_records ???
+conductor module config set dns-external zone_records ???
 
 # Objects - NO SYNTAX
-conductor plugin config set dns-external nameservers ???
+conductor module config set dns-external nameservers ???
 ```
 
 No CLI syntax for complex types, no storage mechanism, no validation.
@@ -147,7 +147,7 @@ I don't want to compromise here.
    - Support nested property access: `{{ record.name }}`
 
 6. **Backwards Compatibility**
-   - Existing plugins with primitive types continue working
+   - Existing modules with primitive types continue working
    - No migration required for existing configurations
    - Schema remains optional (primitives work without schema)
 
@@ -172,7 +172,7 @@ Yes
 
 **Options Considered:**
 
-**A. Store as JSON string in existing `plugin_configs.value` column**
+**A. Store as JSON string in existing `module_configs.value` column**
 ```sql
 -- Example
 key: 'zone_records'
@@ -190,13 +190,13 @@ I don't really like the notion of adding arrays as strings to the database.
 
 **B. Create separate table for complex values**
 ```sql
-CREATE TABLE plugin_complex_configs (
+CREATE TABLE module_complex_configs (
   id INTEGER PRIMARY KEY,
-  plugin_id TEXT NOT NULL,
+  module_id TEXT NOT NULL,
   key TEXT NOT NULL,
   value_json TEXT NOT NULL,  -- JSON blob
   value_type TEXT NOT NULL,  -- 'array' or 'object'
-  FOREIGN KEY (plugin_id) REFERENCES plugins(id)
+  FOREIGN KEY (module_id) REFERENCES modules(id)
 )
 ```
 - ✅ Separates concerns
@@ -206,7 +206,7 @@ CREATE TABLE plugin_complex_configs (
 
 **C. Add JSON column to existing table (SQLite JSON1 extension)**
 ```sql
-ALTER TABLE plugin_configs ADD COLUMN value_json TEXT;
+ALTER TABLE module_configs ADD COLUMN value_json TEXT;
 ```
 - ✅ Single table, single query
 - ✅ SQLite JSON functions for querying (json_extract, json_array_length, etc.)
@@ -221,7 +221,7 @@ ALTER TABLE plugin_configs ADD COLUMN value_json TEXT;
 - **Semantic clarity** - The database schema explicitly distinguishes primitives from complex types
 - **SQLite JSON functions** - Can query/analyze complex data efficiently when needed
 - **Future-proof** - Can add constraints, indexes, or additional metadata later
-- **Migration is trivial** - No production data exists yet; migration is `ALTER TABLE plugin_configs ADD COLUMN value_json TEXT;`
+- **Migration is trivial** - No production data exists yet; migration is `ALTER TABLE module_configs ADD COLUMN value_json TEXT;`
 - **Backwards compatible** - Existing rows have `value_json = NULL`, work unchanged
 - **Better than Option A** - Storing JSON as string in `value` column makes the schema ambiguous and loses type information
 
@@ -231,7 +231,7 @@ ALTER TABLE plugin_configs ADD COLUMN value_json TEXT;
 
 **A. JSON input via command line**
 ```bash
-conductor plugin config set dns-external zone_records \
+conductor module config set dns-external zone_records \
   '[{"name":"www","type":"A","value":"1.2.3.4"}]'
 ```
 - ✅ Explicit and unambiguous
@@ -246,7 +246,7 @@ Shell-escaping is not that hard if you use single-quotes.
 **B. File-based input**
 ```bash
 # Create zone_records.json
-conductor plugin config set dns-external zone_records @zone_records.json
+conductor module config set dns-external zone_records @zone_records.json
 ```
 - ✅ Clean CLI syntax
 - ✅ Supports large/complex structures
@@ -256,7 +256,7 @@ conductor plugin config set dns-external zone_records @zone_records.json
 
 **C. Interactive editor (like `kubectl edit`)**
 ```bash
-conductor plugin config edit dns-external zone_records
+conductor module config edit dns-external zone_records
 # Opens $EDITOR with current value
 ```
 - ✅ Best UX for complex editing
@@ -266,8 +266,8 @@ conductor plugin config edit dns-external zone_records
 
 **D. Specialized subcommands**
 ```bash
-conductor plugin config add-array dns-external zone_records '{"name":"www",...}'
-conductor plugin config remove-array dns-external zone_records 0
+conductor module config add-array dns-external zone_records '{"name":"www",...}'
+conductor module config remove-array dns-external zone_records 0
 ```
 - ✅ Array-specific operations
 - ❌ Doesn't scale (too many commands)
@@ -282,10 +282,10 @@ Yes. Agreed.
 **Implementation:**
 ```bash
 # File-based (primary method)
-conductor plugin config set dns-external zone_records @zone_records.json
+conductor module config set dns-external zone_records @zone_records.json
 
 # JSON string (fallback for simple cases)
-conductor plugin config set dns-external zone_records '["item1","item2"]'
+conductor module config set dns-external zone_records '["item1","item2"]'
 
 # Auto-detection: If value starts with '@', read from file; else treat as JSON/string
 ```
@@ -330,14 +330,14 @@ Agreed.
 -->
 
 **Validation flow:**
-1. User runs: `conductor plugin config set dns-external zone_records @records.json`
-2. Read `plugins/dns-external/schema/user_config.json`
+1. User runs: `conductor module config set dns-external zone_records @records.json`
+2. Read `modules/dns-external/schema/user_config.json`
 3. Parse JSON from file/string
 4. Validate against schema using Zod (convert JSON Schema → Zod)
 5. If valid → store; if invalid → reject with clear error message
 
 **Benefits:**
-- Declarative validation in plugin manifest
+- Declarative validation in module manifest
 - Clear error messages at configuration time (not deployment time)
 - Self-documenting (schema describes expected structure)
 
@@ -393,17 +393,17 @@ zone_records:
 import type { Database } from 'bun:sqlite';
 
 export function migrateAddValueJsonColumn(db: Database): void {
-  db.run('ALTER TABLE plugin_configs ADD COLUMN value_json TEXT');
-  console.log('✓ Added value_json column to plugin_configs table');
+  db.run('ALTER TABLE module_configs ADD COLUMN value_json TEXT');
+  console.log('✓ Added value_json column to module_configs table');
 }
 ```
 
 **Update schema file:** `src/db/schema.ts`
 
 ```typescript
-export const pluginConfigs = sqliteTable('plugin_configs', {
+export const moduleConfigs = sqliteTable('module_configs', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  pluginId: text('plugin_id').notNull(),
+  moduleId: text('module_id').notNull(),
   key: text('key').notNull(),
   value: text('value').notNull(),
   valueJson: text('value_json'),  // NEW: for complex types
@@ -414,7 +414,7 @@ export const pluginConfigs = sqliteTable('plugin_configs', {
 
 #### Step 2: Core Value Handling Functions
 
-**File:** `src/plugin/config.ts`
+**File:** `src/module/config.ts`
 
 **Changes:**
 
@@ -427,15 +427,15 @@ export function isComplexValue(value: unknown): boolean {
 }
 ```
 
-2. **Update `getPluginConfig()` to handle both columns:**
+2. **Update `getModuleConfig()` to handle both columns:**
 
 ```typescript
-export function getPluginConfig(pluginId: string, key: string, db = getDb()): unknown | null {
+export function getModuleConfig(moduleId: string, key: string, db = getDb()): unknown | null {
   const config = db
     .select()
-    .from(pluginConfigs)
-    .where(eq(pluginConfigs.pluginId, pluginId))
-    .where(eq(pluginConfigs.key, key))
+    .from(moduleConfigs)
+    .where(eq(moduleConfigs.moduleId, moduleId))
+    .where(eq(moduleConfigs.key, key))
     .get();
 
   if (!config) return null;
@@ -463,11 +463,11 @@ export function parseConfigValue(value: string): unknown {
 }
 ```
 
-3. **Update `setPluginConfig()` to use correct column:**
+3. **Update `setModuleConfig()` to use correct column:**
 
 ```typescript
-export function setPluginConfig(
-  pluginId: string,
+export function setModuleConfig(
+  moduleId: string,
   key: string,
   value: unknown,
   db = getDb()
@@ -475,7 +475,7 @@ export function setPluginConfig(
   const isComplex = isComplexValue(value);
 
   const configData = {
-    pluginId,
+    moduleId,
     key,
     value: isComplex ? '' : String(value),  // Empty string for complex types
     valueJson: isComplex ? JSON.stringify(value) : null,
@@ -484,18 +484,18 @@ export function setPluginConfig(
   // Upsert (insert or update)
   const existing = db
     .select()
-    .from(pluginConfigs)
-    .where(eq(pluginConfigs.pluginId, pluginId))
-    .where(eq(pluginConfigs.key, key))
+    .from(moduleConfigs)
+    .where(eq(moduleConfigs.moduleId, moduleId))
+    .where(eq(moduleConfigs.key, key))
     .get();
 
   if (existing) {
-    db.update(pluginConfigs)
+    db.update(moduleConfigs)
       .set(configData)
-      .where(eq(pluginConfigs.id, existing.id))
+      .where(eq(moduleConfigs.id, existing.id))
       .run();
   } else {
-    db.insert(pluginConfigs).values(configData).run();
+    db.insert(moduleConfigs).values(configData).run();
   }
 }
 ```
@@ -522,7 +522,7 @@ describe('parseConfigValue', () => {
 
 ### Phase 2: CLI Integration
 
-**File:** `src/cli/plugin.ts` (config set command)
+**File:** `src/cli/module.ts` (config set command)
 
 **Changes:**
 
@@ -530,7 +530,7 @@ describe('parseConfigValue', () => {
 
 ```typescript
 async function handleConfigSet(
-  pluginId: string,
+  moduleId: string,
   key: string,
   value: string
 ): Promise<void> {
@@ -558,10 +558,10 @@ async function handleConfigSet(
   }
 
   // Validate against schema if exists
-  await validateConfigValue(pluginId, key, actualValue);
+  await validateConfigValue(moduleId, key, actualValue);
 
   // Store
-  await setPluginConfig(pluginId, key, actualValue);
+  await setModuleConfig(moduleId, key, actualValue);
 }
 ```
 
@@ -569,11 +569,11 @@ async function handleConfigSet(
 
 ```typescript
 async function validateConfigValue(
-  pluginId: string,
+  moduleId: string,
   key: string,
   value: string
 ): Promise<void> {
-  const schemaPath = join(getPluginPath(pluginId), 'schema/user_config.json');
+  const schemaPath = join(getModulePath(moduleId), 'schema/user_config.json');
 
   if (!existsSync(schemaPath)) {
     return; // No schema - skip validation
@@ -608,10 +608,10 @@ async function validateConfigValue(
 
 ```typescript
 async function handleConfigGet(
-  pluginId: string,
+  moduleId: string,
   key?: string
 ): Promise<void> {
-  const configs = await getPluginConfigs(pluginId, key);
+  const configs = await getModuleConfigs(moduleId, key);
 
   for (const config of configs) {
     const value = parseConfigValue(config.value);
@@ -639,15 +639,15 @@ cat > /tmp/zone_records.json <<EOF
 EOF
 
 # Set via file
-conductor plugin config set dns-external zone_records @/tmp/zone_records.json
+conductor module config set dns-external zone_records @/tmp/zone_records.json
 
 # Get (should show pretty-printed JSON)
-conductor plugin config get dns-external zone_records
+conductor module config get dns-external zone_records
 ```
 
 ### Phase 3: Schema Enhancements
 
-**File:** `plugins/dns-external/schema/user_config.json`
+**File:** `modules/dns-external/schema/user_config.json`
 
 **Add schema for zone_records:**
 
@@ -705,7 +705,7 @@ conductor plugin config get dns-external zone_records
 
 ### Phase 4: Template Updates
 
-**File:** `plugins/dns-external/ansible/roles/dns_authoritative/templates/zonefile.j2`
+**File:** `modules/dns-external/ansible/roles/dns_authoritative/templates/zonefile.j2`
 
 **Current (placeholder):**
 ```jinja2
@@ -746,10 +746,10 @@ $TTL 3600
 **Testing:**
 ```bash
 # Configure zone records
-conductor plugin config set dns-external zone_records @zone_records.json
+conductor module config set dns-external zone_records @zone_records.json
 
 # Generate
-conductor plugin generate dns-external
+conductor module generate dns-external
 
 # Verify output
 cat generated/ansible/roles/dns_authoritative/templates/zonefile
@@ -764,7 +764,7 @@ cat generated/ansible/roles/dns_authoritative/templates/zonefile
 
 **Update files:**
 
-1. **`plugins/dns-external/README.md`**
+1. **`modules/dns-external/README.md`**
    - Remove "Phase 0 Limitations" section
    - Add "Zone Records Configuration" section with examples
    - Add JSON file format documentation
@@ -773,11 +773,11 @@ cat generated/ansible/roles/dns_authoritative/templates/zonefile
    - Update "Definition of Done" to include complex type support
    - Add examples of array/object configuration
 
-3. **`design/TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md`**
+3. **`design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md`**
    - Document complex variable support
    - Add schema validation examples
 
-4. **Create `design/PLUGIN_DEVELOPMENT_GUIDE.md`** (if doesn't exist)
+4. **Create `design/MODULE_DEVELOPMENT_GUIDE.md`** (if doesn't exist)
    - How to define complex types in schema
    - How to use complex types in templates
    - Best practices
@@ -789,7 +789,7 @@ cat generated/ansible/roles/dns_authoritative/templates/zonefile
 **Add complex test data:**
 
 ```yaml
-plugins:
+modules:
   dns-external:
     # ... existing primitive config ...
 
@@ -823,8 +823,8 @@ describe('Complex Variables - dns-external zone_records', () => {
       { name: "mail", type: "A", value: "5.6.7.8" }
     ];
 
-    await setPluginConfig('dns-external', 'zone_records', JSON.stringify(records));
-    const retrieved = await getPluginConfig('dns-external', 'zone_records');
+    await setModuleConfig('dns-external', 'zone_records', JSON.stringify(records));
+    const retrieved = await getModuleConfig('dns-external', 'zone_records');
 
     expect(retrieved).toEqual(records);
   });
@@ -835,18 +835,18 @@ describe('Complex Variables - dns-external zone_records', () => {
     ];
 
     await expect(
-      setPluginConfig('dns-external', 'zone_records', JSON.stringify(invalidRecords))
+      setModuleConfig('dns-external', 'zone_records', JSON.stringify(invalidRecords))
     ).rejects.toThrow('type must be one of [A, AAAA, CNAME, ...]');
   });
 
   it('should generate zone file with records', async () => {
     // Set records
-    await setPluginConfig('dns-external', 'zone_records', JSON.stringify(testRecords));
+    await setModuleConfig('dns-external', 'zone_records', JSON.stringify(testRecords));
 
     // Generate
     const result = await generateTemplates({
-      pluginId: 'dns-external',
-      pluginPath: './plugins/dns-external',
+      moduleId: 'dns-external',
+      modulePath: './modules/dns-external',
       outputPath: './test-output'
     });
 
@@ -864,7 +864,7 @@ describe('Complex Variables - dns-external zone_records', () => {
 
 ### Backwards Compatibility
 
-**No migration needed!** Existing plugins and configurations work unchanged.
+**No migration needed!** Existing modules and configurations work unchanged.
 
 **Detection logic:**
 ```typescript
@@ -892,15 +892,15 @@ parseConfigValue('{"key":"val"}')         // → {key: "val"} (object)
 parseConfigValue("not-json")              // → "not-json" (string)
 ```
 
-### Existing Plugins
+### Existing Modules
 
 **No changes required for:**
 - `homebridge` - Uses only primitives
-- Any plugin without complex configuration needs
+- Any module without complex configuration needs
 
 **Enhancement opportunity for:**
 - `dns-external` - Add zone_records support (this design)
-- Future plugins with complex config needs
+- Future modules with complex config needs
 
 ## Edge Cases & Error Handling
 
@@ -908,7 +908,7 @@ parseConfigValue("not-json")              // → "not-json" (string)
 
 **Input:**
 ```bash
-conductor plugin config set dns-external zone_records '[{incomplete'
+conductor module config set dns-external zone_records '[{incomplete'
 ```
 
 **Handling:**
@@ -945,7 +945,7 @@ if (!result.success) {
 
 **Input:**
 ```bash
-conductor plugin config set dns-external zone_records @/nonexistent.json
+conductor module config set dns-external zone_records @/nonexistent.json
 ```
 
 **Handling:**
@@ -984,7 +984,7 @@ if (Array.isArray(parsed) && parsed.length === 0) {
 
 **Input:**
 ```bash
-conductor plugin config set dns-external zone_records @huge-10mb-file.json
+conductor module config set dns-external zone_records @huge-10mb-file.json
 ```
 
 **Handling:**
@@ -1005,8 +1005,8 @@ if (stats.size > MAX_CONFIG_SIZE) {
 ### Unit Tests
 
 **Files to test:**
-- `src/plugin/config.test.ts` - parseConfigValue, serializeConfigValue
-- `src/cli/plugin.test.ts` - @file syntax, validation
+- `src/module/config.test.ts` - parseConfigValue, serializeConfigValue
+- `src/cli/module.test.ts` - @file syntax, validation
 - `src/ansible/inventory.test.ts` - Complex values in host_vars
 
 **Coverage:**
@@ -1041,22 +1041,22 @@ cat > /tmp/zone_records.json <<EOF
 ]
 EOF
 
-# 2. Import plugin
-conductor plugin import plugins/dns-external
+# 2. Import module
+conductor module import modules/dns-external
 
 # 3. Configure primitives (existing flow)
-conductor plugin config set dns-external vps_ip "192.0.2.20"
-conductor plugin config set dns-external primary_domain "example.com"
+conductor module config set dns-external vps_ip "192.0.2.20"
+conductor module config set dns-external primary_domain "example.com"
 
 # 4. Configure complex value via file
-conductor plugin config set dns-external zone_records @/tmp/zone_records.json
+conductor module config set dns-external zone_records @/tmp/zone_records.json
 
 # 5. View configuration
-conductor plugin config get dns-external zone_records
+conductor module config get dns-external zone_records
 # Should show pretty-printed JSON
 
 # 6. Generate templates
-conductor plugin generate dns-external
+conductor module generate dns-external
 
 # 7. Verify zone file
 cat generated/ansible/roles/dns_authoritative/templates/zonefile
@@ -1075,7 +1075,7 @@ cat generated/ansible/inventory/host_vars/dns-ext.yml
 
 # 9. Test schema validation (invalid type)
 echo '[{"name":"test","type":"INVALID","value":"1.2.3.4"}]' | \
-  conductor plugin config set dns-external zone_records -
+  conductor module config set dns-external zone_records -
 # Should fail with clear error message
 
 # 10. Deploy to verify Ansible works
@@ -1158,33 +1158,33 @@ if (!resolvedPath.startsWith(allowedDir)) {
 
 1. **Interactive Edit Mode**
    ```bash
-   conductor plugin config edit dns-external zone_records
+   conductor module config edit dns-external zone_records
    # Opens $EDITOR with current JSON, validates on save
    ```
 
 2. **Array Operations**
    ```bash
-   conductor plugin config array-add dns-external zone_records '{"name":"www",...}'
-   conductor plugin config array-remove dns-external zone_records 2  # index
-   conductor plugin config array-list dns-external zone_records
+   conductor module config array-add dns-external zone_records '{"name":"www",...}'
+   conductor module config array-remove dns-external zone_records 2  # index
+   conductor module config array-list dns-external zone_records
    ```
 
 3. **JSON Path Queries**
    ```bash
-   conductor plugin config get dns-external zone_records[0].name
-   conductor plugin config set dns-external zone_records[0].value "1.2.3.4"
+   conductor module config get dns-external zone_records[0].name
+   conductor module config set dns-external zone_records[0].value "1.2.3.4"
    ```
 
 4. **Import from External Sources**
    ```bash
    # Import from existing zone file
-   conductor plugin config import-zonefile dns-external @/var/lib/knot/zones/example.com.zone
+   conductor module config import-zonefile dns-external @/var/lib/knot/zones/example.com.zone
 
    # Import from DNS query
-   conductor plugin config import-dns dns-external example.com
+   conductor module config import-dns dns-external example.com
    ```
 
-### Future Plugin Use Cases
+### Future Module Use Cases
 
 **Enabled by this design:**
 
@@ -1229,29 +1229,29 @@ if (!resolvedPath.startsWith(allowedDir)) {
 - [ ] CLI accepts `@file` syntax for complex values
 - [ ] CLI validates complex values against JSON schemas
 - [ ] CLI displays complex values in human-readable format
-- [ ] `dns-external` plugin schema includes zone_records definition
+- [ ] `dns-external` module schema includes zone_records definition
 - [ ] `dns-external` template generates zone file from zone_records
 - [ ] Generated zone file is valid Knot DNS format
 - [ ] Documentation updated (README, CLAUDE.md, design docs)
 - [ ] Manual testing checklist passes
 - [ ] No regressions in existing primitive config functionality
-- [ ] Backwards compatibility verified (existing plugins work unchanged)
+- [ ] Backwards compatibility verified (existing modules work unchanged)
 
 ### Acceptance Test
 
-**The plugin is no longer "largely worthless" when:**
+**The module is no longer "largely worthless" when:**
 
 ```bash
 # User workflow (end-to-end)
 cd conductor
 
-# 1. Import plugin
-./conductor plugin import plugins/dns-external
+# 1. Import module
+./conductor module import modules/dns-external
 
 # 2. Configure infrastructure (primitives)
-./conductor plugin config set dns-external vps_ip "192.0.2.20"
-./conductor plugin config set dns-external primary_domain "example.com"
-./conductor plugin config set dns-external home_gateway_ip "203.0.113.10"
+./conductor module config set dns-external vps_ip "192.0.2.20"
+./conductor module config set dns-external primary_domain "example.com"
+./conductor module config set dns-external home_gateway_ip "203.0.113.10"
 
 # 3. Configure zone records (complex - THE NEW CAPABILITY)
 cat > /tmp/zone_records.json <<EOF
@@ -1264,10 +1264,10 @@ cat > /tmp/zone_records.json <<EOF
 ]
 EOF
 
-./conductor plugin config set dns-external zone_records @/tmp/zone_records.json
+./conductor module config set dns-external zone_records @/tmp/zone_records.json
 
 # 4. Generate infrastructure code
-./conductor plugin generate dns-external
+./conductor module generate dns-external
 
 # 5. Deploy (fully automated, no manual zone file editing)
 cd generated/ansible
@@ -1278,14 +1278,14 @@ dig @192.0.2.20 www.example.com
 # ANSWER SECTION:
 # www.example.com.  3600  IN  A  203.0.113.10
 
-# SUCCESS: Plugin is now fully functional without manual intervention
+# SUCCESS: Module is now fully functional without manual intervention
 ```
 
 ## Related Documents
 
-- [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Plugin system architecture
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Module system architecture
 - [TECHNICAL_DESIGN_ANSIBLE_GENERATION.md](./TECHNICAL_DESIGN_ANSIBLE_GENERATION.md) - Ansible generation patterns
-- [PLUGIN_DEVELOPMENT_GUIDE.md](./PLUGIN_DEVELOPMENT_GUIDE.md) - Plugin authoring guide
+- [MODULE_DEVELOPMENT_GUIDE.md](./MODULE_DEVELOPMENT_GUIDE.md) - Module authoring guide
 - [GLOSSARY.md](./GLOSSARY.md) - Terminology definitions
 
 ## Appendix A: JSON Schema → Zod Conversion

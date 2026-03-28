@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { type DbClient, createDbClient } from '../db/client';
 import { runMigrations } from '../db/migrate';
-import { plugins } from '../db/schema';
+import { modules } from '../db/schema';
 import type { VariableDeclare } from '../manifest/schema';
 
 // Mock the prompts module
@@ -42,18 +42,18 @@ describe('promptForMissingConfig', () => {
     // Get database client
     db = createDbClient({ path: testDbPath });
 
-    // Create test plugin
-    db.insert(plugins)
+    // Create test module
+    db.insert(modules)
       .values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
-        sourcePath: '/tmp/test-plugin',
+        sourcePath: '/tmp/test-module',
         importedAt: new Date(),
         manifestData: {
           apiVersion: '1.0.0',
-          kind: 'plugin',
-          metadata: { name: 'test-plugin', version: '1.0.0' },
+          kind: 'module',
+          metadata: { name: 'test-module', version: '1.0.0' },
         },
       })
       .run();
@@ -87,10 +87,10 @@ describe('promptForMissingConfig', () => {
     // biome-ignore lint/suspicious/noExplicitAny: vitest mock requires any for type casting
     (prompts.promptText as any).mockResolvedValue('test-host');
 
-    const result = await promptForMissingConfig('test-plugin', missingVars, db);
+    const result = await promptForMissingConfig('test-module', missingVars, db);
 
     expect(result).toBe(true);
-    expect(prompts.conductorIntro).toHaveBeenCalledWith('🔧 Configuration needed for test-plugin');
+    expect(prompts.conductorIntro).toHaveBeenCalledWith('🔧 Configuration needed for test-module');
     expect(prompts.promptText).toHaveBeenCalledWith({
       message: 'hostname',
       placeholder: 'Container hostname',
@@ -113,7 +113,7 @@ describe('promptForMissingConfig', () => {
     // biome-ignore lint/suspicious/noExplicitAny: vitest mock requires any for type casting
     (prompts.promptText as any).mockResolvedValue('secret-token-123');
 
-    const result = await promptForMissingConfig('test-plugin', missingVars, db);
+    const result = await promptForMissingConfig('test-module', missingVars, db);
 
     expect(result).toBe(true);
     expect(prompts.promptText).toHaveBeenCalledWith({
@@ -144,7 +144,7 @@ describe('promptForMissingConfig', () => {
     // biome-ignore lint/suspicious/noExplicitAny: vitest mock requires any for type casting
     (prompts.promptText as any).mockResolvedValueOnce('test-host').mockResolvedValueOnce('8080');
 
-    const result = await promptForMissingConfig('test-plugin', missingVars, db);
+    const result = await promptForMissingConfig('test-module', missingVars, db);
 
     expect(result).toBe(true);
     expect(prompts.promptText).toHaveBeenCalledTimes(2);
@@ -165,7 +165,7 @@ describe('promptForMissingConfig', () => {
     // biome-ignore lint/suspicious/noExplicitAny: vitest mock requires any for type casting
     (prompts.promptText as any).mockRejectedValue(new Error('User cancelled'));
 
-    const result = await promptForMissingConfig('test-plugin', missingVars, db);
+    const result = await promptForMissingConfig('test-module', missingVars, db);
 
     expect(result).toBe(false);
   });
@@ -185,7 +185,7 @@ describe('promptForMissingConfig', () => {
     // biome-ignore lint/suspicious/noExplicitAny: vitest mock requires any for type casting
     (prompts.promptText as any).mockResolvedValue('9090');
 
-    const result = await promptForMissingConfig('test-plugin', missingVars, db);
+    const result = await promptForMissingConfig('test-module', missingVars, db);
 
     expect(result).toBe(true);
     expect(prompts.promptText).toHaveBeenCalledWith({

@@ -4,7 +4,7 @@
 🚧 **DRAFT** - Requires detailed system config derivation design
 
 ## Related Documents
-- [TEMPLATE_VARIABLE_HOOKS.md](./TEMPLATE_VARIABLE_HOOKS.md) - Declarative derivation for plugin variables
+- [TEMPLATE_VARIABLE_HOOKS.md](./TEMPLATE_VARIABLE_HOOKS.md) - Declarative derivation for module variables
 - `conductor/schemas/system_config.json` - System configuration schema
 
 ## Problem
@@ -22,7 +22,7 @@ Error: Failed to resolve variables in templates:
 
 Add `conductor system init` command with:
 - **Interactive prompts** for base configuration values only
-- **Declarative derivation** for computed values (parallel to plugin system)
+- **Declarative derivation** for computed values (parallel to module system)
 - **Reasonable defaults** for all fields
 - **`--accept-defaults` flag** for testing/automation
 - **Validation** using existing schema
@@ -30,7 +30,7 @@ Add `conductor system init` command with:
 
 ## Key Design Decision: System Config Derivation
 
-**Critical insight:** System configuration has the same derivation needs as plugin variables.
+**Critical insight:** System configuration has the same derivation needs as module variables.
 
 ### Example: Network Zone Derivation
 
@@ -50,12 +50,12 @@ network.dmz.bridge: "vmbr0"             # System-wide default
 
 **User only enters ONE value, gets FIVE configuration keys.**
 
-### Parallel to Plugin Derivation
+### Parallel to Module Derivation
 
-Plugin variables already support declarative derivation (see `TEMPLATE_VARIABLE_HOOKS.md`):
+Module variables already support declarative derivation (see `TEMPLATE_VARIABLE_HOOKS.md`):
 
 ```yaml
-# Plugin manifest
+# Module manifest
 variables:
   declares:
     - name: vps_hostname
@@ -255,9 +255,9 @@ Configuration Summary
 System initialization complete! 🎉
 
 Next steps:
-  1. Import a plugin:  conductor plugin import <path>
-  2. Configure plugin:  conductor plugin config set <plugin-id> <key> <value>
-  3. Generate infra:    conductor plugin generate <plugin-id>
+  1. Import a module:  conductor module import <path>
+  2. Configure module:  conductor module config set <module-id> <key> <value>
+  3. Generate infra:    conductor module generate <module-id>
 ```
 
 ### Accept Defaults Mode (for testing)
@@ -427,7 +427,7 @@ Phase 2 (System Init):
 - ✅ Secrets encrypted in database
 - ✅ Validation prevents invalid values
 - ✅ Clear progress indicators and summary
-- ✅ No errors when running `conductor plugin generate` after init
+- ✅ No errors when running `conductor module generate` after init
 
 Phase 3 (Polish):
 - ✅ Warning shown when reinitializing existing system
@@ -458,7 +458,7 @@ Phase 3 (Polish):
 - Connectivity tests for Proxmox API
 - SSH key generation if none found
 - Export/import configuration
-- Configuration validation against installed plugins
+- Configuration validation against installed modules
 - Interactive editing of existing configuration
 
 ## Related Work
@@ -466,4 +466,4 @@ Phase 3 (Polish):
 - Existing `system config set/get` commands
 - Existing system config schema (`schemas/system_config.json`)
 - Secrets encryption (`src/secrets/`)
-- Plugin variable derivation (`TEMPLATE_VARIABLE_HOOKS.md`)
+- Module variable derivation (`TEMPLATE_VARIABLE_HOOKS.md`)

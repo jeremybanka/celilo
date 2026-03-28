@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeDb, createDbClient } from '../db/client';
 import { runMigrations } from '../db/migrate';
-import { plugins } from '../db/schema';
-import type { Plugin } from '../db/schema';
+import { modules } from '../db/schema';
+import type { Module } from '../db/schema';
 import { addContainerService } from './container-service';
 import { InfrastructureError, selectInfrastructure } from './infrastructure-selector';
 import { addMachine } from './machine-pool';
@@ -54,10 +54,10 @@ describe('infrastructure-selector', () => {
     it('prefers container service over machine pool', async () => {
       const db = createDbClient({ path: testDbPath });
 
-      // Create test plugin
-      await db.insert(plugins).values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      // Create test module
+      await db.insert(modules).values({
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         manifestData: {
           resources: {
@@ -73,7 +73,7 @@ describe('infrastructure-selector', () => {
         state: 'CONFIGURED',
       });
 
-      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+      const module = (await db.select().from(modules).limit(1))[0] as Module;
 
       // Add both container service and machine for same zone
       const service = await addContainerService({
@@ -98,10 +98,10 @@ describe('infrastructure-selector', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
-      const result = await selectInfrastructure(plugin);
+      const result = await selectInfrastructure(module);
 
       expect(result.type).toBe('container_service');
       expect(result.serviceId).toBe(service.id);
@@ -110,10 +110,10 @@ describe('infrastructure-selector', () => {
     it('uses machine pool when no container services available', async () => {
       const db = createDbClient({ path: testDbPath });
 
-      // Create test plugin
-      await db.insert(plugins).values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      // Create test module
+      await db.insert(modules).values({
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         manifestData: {
           resources: {
@@ -129,7 +129,7 @@ describe('infrastructure-selector', () => {
         state: 'CONFIGURED',
       });
 
-      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+      const module = (await db.select().from(modules).limit(1))[0] as Module;
 
       // Add only machine (no container services)
       const machine = await addMachine({
@@ -139,10 +139,10 @@ describe('infrastructure-selector', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
-      const result = await selectInfrastructure(plugin);
+      const result = await selectInfrastructure(module);
 
       expect(result.type).toBe('machine');
       expect(result.machineId).toBe(machine.id);
@@ -151,10 +151,10 @@ describe('infrastructure-selector', () => {
     it('throws error when no infrastructure available', async () => {
       const db = createDbClient({ path: testDbPath });
 
-      // Create test plugin
-      await db.insert(plugins).values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      // Create test module
+      await db.insert(modules).values({
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         manifestData: {
           resources: {
@@ -170,39 +170,39 @@ describe('infrastructure-selector', () => {
         state: 'CONFIGURED',
       });
 
-      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+      const module = (await db.select().from(modules).limit(1))[0] as Module;
 
       // No infrastructure added
-      await expect(selectInfrastructure(plugin)).rejects.toThrow(InfrastructureError);
-      await expect(selectInfrastructure(plugin)).rejects.toThrow(/No infrastructure available/);
+      await expect(selectInfrastructure(module)).rejects.toThrow(InfrastructureError);
+      await expect(selectInfrastructure(module)).rejects.toThrow(/No infrastructure available/);
     });
 
-    it('throws error when plugin manifest missing resources', async () => {
+    it('throws error when module manifest missing resources', async () => {
       const db = createDbClient({ path: testDbPath });
 
-      // Create test plugin without resources
-      await db.insert(plugins).values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      // Create test module without resources
+      await db.insert(modules).values({
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         manifestData: {},
         sourcePath: '/test',
         state: 'CONFIGURED',
       });
 
-      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+      const module = (await db.select().from(modules).limit(1))[0] as Module;
 
-      await expect(selectInfrastructure(plugin)).rejects.toThrow(InfrastructureError);
-      await expect(selectInfrastructure(plugin)).rejects.toThrow(/missing resources.machine/);
+      await expect(selectInfrastructure(module)).rejects.toThrow(InfrastructureError);
+      await expect(selectInfrastructure(module)).rejects.toThrow(/missing resources.machine/);
     });
 
-    it('throws error when plugin manifest missing zone', async () => {
+    it('throws error when module manifest missing zone', async () => {
       const db = createDbClient({ path: testDbPath });
 
-      // Create test plugin without zone
-      await db.insert(plugins).values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      // Create test module without zone
+      await db.insert(modules).values({
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         manifestData: {
           resources: {
@@ -217,19 +217,19 @@ describe('infrastructure-selector', () => {
         state: 'CONFIGURED',
       });
 
-      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+      const module = (await db.select().from(modules).limit(1))[0] as Module;
 
-      await expect(selectInfrastructure(plugin)).rejects.toThrow(InfrastructureError);
-      await expect(selectInfrastructure(plugin)).rejects.toThrow(/missing resources.machine.zone/);
+      await expect(selectInfrastructure(module)).rejects.toThrow(InfrastructureError);
+      await expect(selectInfrastructure(module)).rejects.toThrow(/missing resources.machine.zone/);
     });
 
     it('supports backward compatibility with resources.machine', async () => {
       const db = createDbClient({ path: testDbPath });
 
-      // Create test plugin with resources.machine format
-      await db.insert(plugins).values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      // Create test module with resources.machine format
+      await db.insert(modules).values({
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         manifestData: {
           resources: {
@@ -245,7 +245,7 @@ describe('infrastructure-selector', () => {
         state: 'CONFIGURED',
       });
 
-      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+      const module = (await db.select().from(modules).limit(1))[0] as Module;
 
       // Add container service
       const service = await addContainerService({
@@ -263,7 +263,7 @@ describe('infrastructure-selector', () => {
         message: 'Test verification',
       });
 
-      const result = await selectInfrastructure(plugin);
+      const result = await selectInfrastructure(module);
 
       expect(result.type).toBe('container_service');
     });
@@ -273,10 +273,10 @@ describe('infrastructure-selector', () => {
     it('rejects machine with insufficient CPU', async () => {
       const db = createDbClient({ path: testDbPath });
 
-      // Create test plugin requiring 2 CPU cores
-      await db.insert(plugins).values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      // Create test module requiring 2 CPU cores
+      await db.insert(modules).values({
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         manifestData: {
           resources: {
@@ -292,7 +292,7 @@ describe('infrastructure-selector', () => {
         state: 'CONFIGURED',
       });
 
-      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+      const module = (await db.select().from(modules).limit(1))[0] as Module;
 
       // Add machine with only 1 CPU core
       await addMachine({
@@ -302,21 +302,21 @@ describe('infrastructure-selector', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 1, memory_mb: 4096, disk_gb: 128 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
       // Should throw InfrastructureError
-      await expect(selectInfrastructure(plugin)).rejects.toThrow(InfrastructureError);
-      await expect(selectInfrastructure(plugin)).rejects.toThrow(/No infrastructure available/);
+      await expect(selectInfrastructure(module)).rejects.toThrow(InfrastructureError);
+      await expect(selectInfrastructure(module)).rejects.toThrow(/No infrastructure available/);
     });
 
     it('rejects machine with insufficient memory', async () => {
       const db = createDbClient({ path: testDbPath });
 
-      // Create test plugin requiring 2GB memory
-      await db.insert(plugins).values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      // Create test module requiring 2GB memory
+      await db.insert(modules).values({
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         manifestData: {
           resources: {
@@ -332,7 +332,7 @@ describe('infrastructure-selector', () => {
         state: 'CONFIGURED',
       });
 
-      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+      const module = (await db.select().from(modules).limit(1))[0] as Module;
 
       // Add machine with only 1GB memory
       await addMachine({
@@ -342,19 +342,19 @@ describe('infrastructure-selector', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 1024, disk_gb: 128 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
-      await expect(selectInfrastructure(plugin)).rejects.toThrow(InfrastructureError);
+      await expect(selectInfrastructure(module)).rejects.toThrow(InfrastructureError);
     });
 
     it('rejects machine with insufficient disk', async () => {
       const db = createDbClient({ path: testDbPath });
 
-      // Create test plugin requiring 20GB disk
-      await db.insert(plugins).values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      // Create test module requiring 20GB disk
+      await db.insert(modules).values({
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         manifestData: {
           resources: {
@@ -370,7 +370,7 @@ describe('infrastructure-selector', () => {
         state: 'CONFIGURED',
       });
 
-      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+      const module = (await db.select().from(modules).limit(1))[0] as Module;
 
       // Add machine with only 10GB disk
       await addMachine({
@@ -380,19 +380,19 @@ describe('infrastructure-selector', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 10 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
-      await expect(selectInfrastructure(plugin)).rejects.toThrow(InfrastructureError);
+      await expect(selectInfrastructure(module)).rejects.toThrow(InfrastructureError);
     });
 
     it('accepts machine with sufficient resources', async () => {
       const db = createDbClient({ path: testDbPath });
 
-      // Create test plugin with modest requirements
-      await db.insert(plugins).values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      // Create test module with modest requirements
+      await db.insert(modules).values({
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         manifestData: {
           resources: {
@@ -408,7 +408,7 @@ describe('infrastructure-selector', () => {
         state: 'CONFIGURED',
       });
 
-      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+      const module = (await db.select().from(modules).limit(1))[0] as Module;
 
       // Add machine with more than sufficient resources
       const machine = await addMachine({
@@ -418,10 +418,10 @@ describe('infrastructure-selector', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 8, memory_mb: 16384, disk_gb: 256 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
-      const result = await selectInfrastructure(plugin);
+      const result = await selectInfrastructure(module);
 
       expect(result.type).toBe('machine');
       expect(result.machineId).toBe(machine.id);
@@ -430,10 +430,10 @@ describe('infrastructure-selector', () => {
     it('accepts machine with exact resource match', async () => {
       const db = createDbClient({ path: testDbPath });
 
-      // Create test plugin
-      await db.insert(plugins).values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      // Create test module
+      await db.insert(modules).values({
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         manifestData: {
           resources: {
@@ -449,7 +449,7 @@ describe('infrastructure-selector', () => {
         state: 'CONFIGURED',
       });
 
-      const plugin = (await db.select().from(plugins).limit(1))[0] as Plugin;
+      const module = (await db.select().from(modules).limit(1))[0] as Module;
 
       // Add machine with exact resources
       const machine = await addMachine({
@@ -459,10 +459,10 @@ describe('infrastructure-selector', () => {
         sshUser: 'ubuntu',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
-      const result = await selectInfrastructure(plugin);
+      const result = await selectInfrastructure(module);
 
       expect(result.type).toBe('machine');
       expect(result.machineId).toBe(machine.id);

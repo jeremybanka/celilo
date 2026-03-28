@@ -6,7 +6,7 @@
 import * as p from '@clack/prompts';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
-import { pluginInfrastructure } from '../../db/schema';
+import { moduleInfrastructure } from '../../db/schema';
 import {
   getContainerServiceByServiceId,
   removeContainerService,
@@ -45,23 +45,23 @@ export async function handleServiceRemove(
       };
     }
 
-    // Check for active plugins using this service
+    // Check for active modules using this service
     const db = getDb();
-    const activePlugins = await db
+    const activeModules = await db
       .select()
-      .from(pluginInfrastructure)
-      .where(eq(pluginInfrastructure.serviceId, service.id));
+      .from(moduleInfrastructure)
+      .where(eq(moduleInfrastructure.serviceId, service.id));
 
-    if (activePlugins.length > 0) {
-      console.log(`\nWarning: ${activePlugins.length} plugin(s) currently use this service:`);
-      for (const plugin of activePlugins) {
-        console.log(`  - ${plugin.pluginId}`);
+    if (activeModules.length > 0) {
+      console.log(`\nWarning: ${activeModules.length} module(s) currently use this service:`);
+      for (const module of activeModules) {
+        console.log(`  - ${module.moduleId}`);
       }
       console.log('');
 
       if (!flags.force) {
         const confirmed = await p.confirm({
-          message: 'Remove service and unassign plugins?',
+          message: 'Remove service and unassign modules?',
           initialValue: false,
         });
 

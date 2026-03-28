@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../db/client';
-import { type NetworkZone, machines, pluginInfrastructure } from '../db/schema';
+import { type NetworkZone, machines, moduleInfrastructure } from '../db/schema';
 import { decryptSecret, encryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import type { Machine, ResourceAllocation } from '../types/infrastructure';
@@ -38,8 +38,8 @@ export async function addMachine(
     sshUser: machine.sshUser,
     sshKeyEncrypted: JSON.stringify(encrypted),
     hardware: machine.hardware, // Drizzle auto-stringifies with mode: 'json'
-    assignedPluginIds: machine.assignedPluginIds, // Drizzle auto-stringifies with mode: 'json'
-    earmarkedPlugin: machine.earmarkedPlugin || null,
+    assignedModuleIds: machine.assignedModuleIds, // Drizzle auto-stringifies with mode: 'json'
+    earmarkedModule: machine.earmarkedModule || null,
     createdAt: now,
     updatedAt: now,
   };
@@ -54,8 +54,8 @@ export async function addMachine(
     sshUser: machine.sshUser,
     sshKeyEncrypted: JSON.stringify(encrypted),
     hardware: machine.hardware,
-    assignedPluginIds: machine.assignedPluginIds,
-    earmarkedPlugin: machine.earmarkedPlugin || null,
+    assignedModuleIds: machine.assignedModuleIds,
+    earmarkedModule: machine.earmarkedModule || null,
     createdAt: now,
     updatedAt: now,
   };
@@ -78,7 +78,7 @@ export async function getMachine(id: string): Promise<Machine | null> {
   // Drizzle auto-parses JSON with mode: 'json'
   // Add fallback for corrupted data
   const hardware = row.hardware || { cpu_cores: 0, memory_mb: 0, disk_gb: 0 };
-  const assignedPluginIds = Array.isArray(row.assignedPluginIds) ? row.assignedPluginIds : [];
+  const assignedModuleIds = Array.isArray(row.assignedModuleIds) ? row.assignedModuleIds : [];
 
   return {
     id: row.id,
@@ -88,7 +88,7 @@ export async function getMachine(id: string): Promise<Machine | null> {
     sshUser: row.sshUser,
     sshKeyEncrypted: row.sshKeyEncrypted,
     hardware,
-    assignedPluginIds,
+    assignedModuleIds,
     createdAt: new Date(row.createdAt),
     updatedAt: new Date(row.updatedAt),
   };
@@ -111,7 +111,7 @@ export async function getMachineByHostname(hostname: string): Promise<Machine | 
   // Drizzle auto-parses JSON with mode: 'json'
   // Add fallback for corrupted data
   const hardware = row.hardware || { cpu_cores: 0, memory_mb: 0, disk_gb: 0 };
-  const assignedPluginIds = Array.isArray(row.assignedPluginIds) ? row.assignedPluginIds : [];
+  const assignedModuleIds = Array.isArray(row.assignedModuleIds) ? row.assignedModuleIds : [];
 
   return {
     id: row.id,
@@ -121,7 +121,7 @@ export async function getMachineByHostname(hostname: string): Promise<Machine | 
     sshUser: row.sshUser,
     sshKeyEncrypted: row.sshKeyEncrypted,
     hardware,
-    assignedPluginIds,
+    assignedModuleIds,
     createdAt: new Date(row.createdAt),
     updatedAt: new Date(row.updatedAt),
   };
@@ -160,7 +160,7 @@ export async function listMachines(filters?: MachineFilters): Promise<Machine[]>
     // Drizzle auto-parses JSON with mode: 'json'
     // Add fallback for corrupted data
     const hardware = row.hardware || { cpu_cores: 0, memory_mb: 0, disk_gb: 0 };
-    const assignedPluginIds = Array.isArray(row.assignedPluginIds) ? row.assignedPluginIds : [];
+    const assignedModuleIds = Array.isArray(row.assignedModuleIds) ? row.assignedModuleIds : [];
 
     return {
       id: row.id,
@@ -170,7 +170,7 @@ export async function listMachines(filters?: MachineFilters): Promise<Machine[]>
       sshUser: row.sshUser,
       sshKeyEncrypted: row.sshKeyEncrypted,
       hardware,
-      assignedPluginIds,
+      assignedModuleIds,
       createdAt: new Date(row.createdAt),
       updatedAt: new Date(row.updatedAt),
     };
@@ -187,76 +187,76 @@ export async function removeMachine(id: string): Promise<void> {
 }
 
 /**
- * Assign a plugin to a machine
+ * Assign a module to a machine
  */
-export async function assignPluginToMachine(machineId: string, pluginId: string): Promise<void> {
+export async function assignModuleToMachine(machineId: string, moduleId: string): Promise<void> {
   const machine = await getMachine(machineId);
   if (!machine) {
     throw new Error(`Machine not found: ${machineId}`);
   }
 
-  const updatedPluginIds = [...machine.assignedPluginIds, pluginId];
+  const updatedModuleIds = [...machine.assignedModuleIds, moduleId];
   const db = getDb();
 
   await db
     .update(machines)
     .set({
-      assignedPluginIds: updatedPluginIds, // Drizzle auto-stringifies with mode: 'json'
+      assignedModuleIds: updatedModuleIds, // Drizzle auto-stringifies with mode: 'json'
       updatedAt: new Date(),
     })
     .where(eq(machines.id, machineId));
 }
 
 /**
- * Unassign a plugin from a machine
+ * Unassign a module from a machine
  */
-export async function unassignPluginFromMachine(
+export async function unassignModuleFromMachine(
   machineId: string,
-  pluginId: string,
+  moduleId: string,
 ): Promise<void> {
   const machine = await getMachine(machineId);
   if (!machine) {
     throw new Error(`Machine not found: ${machineId}`);
   }
 
-  const updatedPluginIds = machine.assignedPluginIds.filter((id) => id !== pluginId);
+  const updatedModuleIds = machine.assignedModuleIds.filter((id) => id !== moduleId);
   const db = getDb();
 
   await db
     .update(machines)
     .set({
-      assignedPluginIds: updatedPluginIds, // Drizzle auto-stringifies with mode: 'json'
+      assignedModuleIds: updatedModuleIds, // Drizzle auto-stringifies with mode: 'json'
       updatedAt: new Date(),
     })
     .where(eq(machines.id, machineId));
 }
 
 /**
- * Get resource allocation for all plugins on a machine
- * Calculates total CPU, memory, and disk used by assigned plugins
+ * Get resource allocation for all modules on a machine
+ * Calculates total CPU, memory, and disk used by assigned modules
  */
-export async function getPluginResourcesOnMachine(machineId: string): Promise<ResourceAllocation> {
+export async function getModuleResourcesOnMachine(machineId: string): Promise<ResourceAllocation> {
   const machine = await getMachine(machineId);
   if (!machine) {
     throw new Error(`Machine not found: ${machineId}`);
   }
 
-  // If no plugins assigned, return zero allocation
-  if (machine.assignedPluginIds.length === 0) {
+  // If no modules assigned, return zero allocation
+  if (machine.assignedModuleIds.length === 0) {
     return { cpu: 0, memory: 0, disk: 0 };
   }
 
   const db = getDb();
 
-  // Get all plugin infrastructure records for this machine
+  // Get all module infrastructure records for this machine
   const _infraRecords = await db
     .select()
-    .from(pluginInfrastructure)
-    .where(eq(pluginInfrastructure.machineId, machineId));
+    .from(moduleInfrastructure)
+    .where(eq(moduleInfrastructure.machineId, machineId));
 
-  // TODO: Load plugin manifests to get resource requirements
+  // TODO: Load module manifests to get resource requirements
   // For now, return placeholder allocation
-  // This will be implemented when we integrate with plugin-generator
+  // This will be implemented when we integrate with module-generator
 
   return { cpu: 0, memory: 0, disk: 0 };
 }

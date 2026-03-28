@@ -54,7 +54,7 @@
 
 ### 6. Skipped Test Comments Misleading
 **Status:** ✅ Fixed
-**Description:** Test comment said "CLI is currently non-interactive" but CLI does have interactive commands (`system init`, `plugin generate`).
+**Description:** Test comment said "CLI is currently non-interactive" but CLI does have interactive commands (`system init`, `module generate`).
 **Fix:** Updated comment to clarify test is skipped because examples are illustrative, not because CLI lacks interactivity.
 
 ### 7. Default Values Not Visible to Users
@@ -89,10 +89,10 @@
 
 ### 13. Infrastructure-Derived Variables Not Auto-Injected
 **Status:** 🔴 Critical - Missing Implementation
-**Description:** Plugins with `source: infrastructure` variables (e.g., dns-external's `vps_ip`) don't get values auto-populated from selected infrastructure.
+**Description:** Modules with `source: infrastructure` variables (e.g., dns-external's `vps_ip`) don't get values auto-populated from selected infrastructure.
 **Architectural Principle:**
-- **ALL plugins use universal infrastructure selection:** services first, then machines
-- NO plugin should be hardcoded to one infrastructure type
+- **ALL modules use universal infrastructure selection:** services first, then machines
+- NO module should be hardcoded to one infrastructure type
 - Variables like IP address, hostname should be auto-derived from whatever infrastructure was selected
 **How It Should Work:**
 ```yaml
@@ -105,19 +105,19 @@
 - **Container Service Selected:**
   - Generate Terraform to create container
   - Container gets IP from provider (Proxmox, DigitalOcean)
-  - Inject that IP as `vps_ip` into plugin config
+  - Inject that IP as `vps_ip` into module config
   - Generate Ansible to configure the new container
 - **Machine Selected:**
   - No Terraform (machine already exists)
-  - Inject machine's `ipAddress` as `vps_ip` into plugin config
+  - Inject machine's `ipAddress` as `vps_ip` into module config
   - Generate Ansible to configure the existing machine
 
 **Current Workaround for dns-external:**
 ```bash
 # Manual config until auto-injection implemented
-conductor plugin config set dns-external vps_ip 192.0.2.20
-conductor plugin config set dns-external hostname dns-ext
-conductor plugin deploy dns-external
+conductor module config set dns-external vps_ip 192.0.2.20
+conductor module config set dns-external hostname dns-ext
+conductor module deploy dns-external
 ```
 
 **Implementation Needed:**
@@ -126,9 +126,9 @@ conductor plugin deploy dns-external
   2. For each variable with `source: infrastructure`:
      - If machine: inject from `machine.ipAddress`, `machine.hostname`, etc.
      - If service: inject from Terraform output or provider API
-  3. Write injected values to plugin_configs table
+  3. Write injected values to module_configs table
   4. Then proceed with template generation
-**Priority:** High - blocks proper use of dns-external and any future external-zone plugins
+**Priority:** High - blocks proper use of dns-external and any future external-zone modules
 
 ## Next Steps
 
@@ -137,14 +137,14 @@ conductor plugin deploy dns-external
 3. ~~Nice to Have: SSH username default (Issue #5)~~ → ✅ Already done
 4. **User Action Required:** Reload zsh completion and test
 5. **User Action Required:** Test service add commands work
-6. **Design Decision Needed:** Auto-inject machine IPs into plugin config (Issue #13)
+6. **Design Decision Needed:** Auto-inject machine IPs into module config (Issue #13)
 
-### 8. Missing assignedPluginIds Field in Machine Add
+### 8. Missing assignedModuleIds Field in Machine Add
 **Status:** ✅ Fixed
-**Description:** `conductor machine add` didn't provide `assignedPluginIds`, causing JSON parse error on `machine list`.
-**Root Cause:** Missing required field in addMachine() call - `assignedPluginIds: undefined` → JSON.stringify → `"undefined"` → parse fails.
+**Description:** `conductor machine add` didn't provide `assignedModuleIds`, causing JSON parse error on `machine list`.
+**Root Cause:** Missing required field in addMachine() call - `assignedModuleIds: undefined` → JSON.stringify → `"undefined"` → parse fails.
 **Solution Implemented:**
-- Added `assignedPluginIds: []` to machine add call
+- Added `assignedModuleIds: []` to machine add call
 - Added defensive JSON parsing in listMachines(), getMachine(), getMachineByHostname()
 - Corrupted machine records now handled gracefully with empty array fallback
 **Testing:** User should remove corrupted machine and re-add: `conductor machine remove <id>` then `conductor machine add`
@@ -175,7 +175,7 @@ conductor plugin deploy dns-external
   - Changed `service remove` to use name instead of ID
   - Added `getContainerServiceByName()` function
   - Completion now suggests names, not UUIDs
-- **Plugin commands:** Already use IDs (which are human-readable like "homebridge") ✅
+- **Module commands:** Already use IDs (which are human-readable like "homebridge") ✅
 - **Documentation:** Added CRITICAL section to CLAUDE.md about user-facing identifiers
 **Testing:** User should test completion and commands use hostnames/names
 **Priority:** ~~High~~ → Complete

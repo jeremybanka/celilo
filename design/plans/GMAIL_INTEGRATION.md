@@ -4,16 +4,16 @@
 
 Several third-party services (Namecheap, potentially others) trigger email verification when automated browser logins are detected from untrusted devices. This blocks Conductor's Playwright-based automation hooks from completing authentication flows.
 
-**Specific trigger:** The namecheap plugin's `validate_config` hook successfully logs in via Playwright, but Namecheap sends a verification email and blocks the session until the user clicks a link. Without programmatic email access, the automation is a dead end.
+**Specific trigger:** The namecheap module's `validate_config` hook successfully logs in via Playwright, but Namecheap sends a verification email and blocks the session until the user clicks a link. Without programmatic email access, the automation is a dead end.
 
-**Broader value:** Email verification is an increasingly common pattern. An `email_reader` capability would unblock not just Namecheap but any future plugin that encounters email-based verification, 2FA codes via email, or notification-driven workflows.
+**Broader value:** Email verification is an increasingly common pattern. An `email_reader` capability would unblock not just Namecheap but any future module that encounters email-based verification, 2FA codes via email, or notification-driven workflows.
 
 ## User's Vision
 
-- A `gmail` plugin that provides an `email_reader` capability
-- Other plugins (like `namecheap`) optionally consume it
+- A `gmail` module that provides an `email_reader` capability
+- Other modules (like `namecheap`) optionally consume it
 - If `email_reader` is available, automation flows can read verification emails and extract links/codes
-- If not available, plugins fall back to manual configuration (API keys, etc.)
+- If not available, modules fall back to manual configuration (API keys, etc.)
 - Gmail API (not IMAP) for simpler auth and better API surface
 
 ## Design Decisions
@@ -72,7 +72,7 @@ Read-only access to email. This is the minimum scope needed. We do NOT need:
 ### 4. Capability Interface
 
 ```yaml
-# gmail plugin provides:
+# gmail module provides:
 provides:
   capabilities:
     - name: email_reader
@@ -147,9 +147,9 @@ interface WaitOptions {
 }
 ```
 
-### 5. How Consuming Plugins Use It
+### 5. How Consuming Modules Use It
 
-**Example: namecheap plugin reading a verification email**
+**Example: namecheap module reading a verification email**
 
 ```typescript
 // In namecheap's validate_config hook or container_created hook:
@@ -164,8 +164,8 @@ export default async function validateCredentials(context: HookContext) {
     throw new Error(
       'Namecheap requires email verification for new browser logins.\n' +
       'Either:\n' +
-      '  1. Deploy the gmail plugin for automatic verification\n' +
-      '  2. Provide your API key manually: conductor plugin config set namecheap api_key <key>'
+      '  1. Deploy the gmail module for automatic verification\n' +
+      '  2. Provide your API key manually: conductor module config set namecheap api_key <key>'
     );
   }
 
@@ -189,10 +189,10 @@ export default async function validateCredentials(context: HookContext) {
 }
 ```
 
-### 6. Plugin Structure
+### 6. Module Structure
 
 ```
-conductor/plugins/gmail/
+conductor/modules/gmail/
 ├── manifest.yml              # Capability declaration
 ├── schema/
 │   ├── user_config.json      # email_address validation
@@ -203,13 +203,13 @@ conductor/plugins/gmail/
 └── README.md                 # Setup instructions (GCP project, OAuth credentials)
 ```
 
-### 7. Plugin Manifest
+### 7. Module Manifest
 
 ```yaml
 id: gmail
 name: Gmail Email Reader
 version: 1.0.0
-description: Provides email reading capability via Gmail API. Used by other plugins for email verification flows.
+description: Provides email reading capability via Gmail API. Used by other modules for email verification flows.
 
 provides:
   capabilities:
@@ -274,7 +274,7 @@ hooks:
 The `validate_config` hook handles the OAuth2 flow:
 
 ```
-1. User runs: conductor plugin deploy gmail
+1. User runs: conductor module deploy gmail
 2. Interview collects: email_address, client_id, client_secret
 3. validate_config hook runs:
    a. Starts temporary HTTP server on localhost:PORT
@@ -282,30 +282,30 @@ The `validate_config` hook handles the OAuth2 flow:
    c. User authorizes in browser
    d. Google redirects to localhost:PORT/callback?code=AUTH_CODE
    e. Exchange auth code for access_token + refresh_token
-   f. Store tokens as plugin secrets
+   f. Store tokens as module secrets
    g. Verify token works by calling Gmail API (list 1 message)
-4. Plugin deployed successfully
+4. Module deployed successfully
 ```
 
-### 9. Cross-Plugin Function Call Mechanism
+### 9. Cross-Module Function Call Mechanism
 
 **Open question:** How do capability functions get invoked?
 
-The current capability system passes **data** (variables, secrets) between plugins. Functions are a new concept. Options:
+The current capability system passes **data** (variables, secrets) between modules. Functions are a new concept. Options:
 
 **Option A: In-process function calls**
-- The gmail plugin exports functions from `scripts/email-reader.ts`
+- The gmail module exports functions from `scripts/email-reader.ts`
 - The hook executor dynamically imports and provides them via `context.capabilities.email_reader`
 - Simple, fast, works for CLI-only use case
 - Requires the executor to know how to build capability function interfaces
 
 **Option B: Hook-based RPC**
-- Consumer plugin's hook requests email via a standard mechanism
-- Conductor executor invokes the gmail plugin's functions on behalf of the consumer
+- Consumer module's hook requests email via a standard mechanism
+- Conductor executor invokes the gmail module's functions on behalf of the consumer
 - More decoupled but more complex
 
 **Option C: Shared service process**
-- Gmail plugin runs a background service that other hooks communicate with
+- Gmail module runs a background service that other hooks communicate with
 - Overkill for this use case
 
 **Decision: Option A** — the hook executor loads capability function modules and injects them into the hook context. This is the simplest approach and fits the CLI-only runtime model.
@@ -321,9 +321,9 @@ OAuth2 access tokens expire (typically 1 hour for Gmail). Strategy:
 - If `refresh_token` is revoked, prompt user to re-authorize
 
 ```typescript
-async function getValidAccessToken(pluginId: string, db: DbClient): Promise<string> {
-  const accessToken = await getSecret(pluginId, 'access_token', db);
-  const refreshToken = await getSecret(pluginId, 'refresh_token', db);
+async function getValidAccessToken(moduleId: string, db: DbClient): Promise<string> {
+  const accessToken = await getSecret(moduleId, 'access_token', db);
+  const refreshToken = await getSecret(moduleId, 'refresh_token', db);
 
   // Try existing access token
   if (accessToken) {
@@ -333,22 +333,22 @@ async function getValidAccessToken(pluginId: string, db: DbClient): Promise<stri
 
   // Refresh
   if (!refreshToken) {
-    throw new Error('No refresh token. Re-run: conductor plugin deploy gmail');
+    throw new Error('No refresh token. Re-run: conductor module deploy gmail');
   }
 
   const newTokens = await refreshAccessToken(refreshToken, clientId, clientSecret);
-  await storeSecret(pluginId, 'access_token', newTokens.access_token, db);
+  await storeSecret(moduleId, 'access_token', newTokens.access_token, db);
   return newTokens.access_token;
 }
 ```
 
 ## Implementation Plan
 
-### Phase 1: Gmail Plugin Core
+### Phase 1: Gmail Module Core
 
 **Files to create:**
 ```
-conductor/plugins/gmail/
+conductor/modules/gmail/
 ├── manifest.yml
 ├── schema/user_config.json
 ├── schema/secrets.json
@@ -358,7 +358,7 @@ conductor/plugins/gmail/
 ```
 
 **Deliverables:**
-- Plugin imports and collects credentials (email, client_id, client_secret)
+- Module imports and collects credentials (email, client_id, client_secret)
 - OAuth2 loopback flow works (validate_config hook)
 - Tokens stored encrypted in secrets table
 - `email_reader` capability registered
@@ -373,7 +373,7 @@ conductor/backend/src/hooks/types.ts       # Add capabilities to HookContext
 
 **Deliverables:**
 - Hook executor can inject capability function interfaces into `context.capabilities`
-- Gmail plugin's `email-reader.ts` functions are callable from other plugins' hooks
+- Gmail module's `email-reader.ts` functions are callable from other modules' hooks
 
 ### Phase 3: Gmail API Integration
 
@@ -388,7 +388,7 @@ conductor/backend/src/hooks/types.ts       # Add capabilities to HookContext
 
 ### Phase 4: Namecheap Integration
 
-**Update namecheap plugin to optionally consume `email_reader`:**
+**Update namecheap module to optionally consume `email_reader`:**
 - If capability available: automate verification email flow
 - If not available: fall back to manual API key configuration
 - Update `requires.capabilities` to make `email_reader` optional (soft dependency)
@@ -407,7 +407,7 @@ conductor/backend/src/hooks/types.ts       # Add capabilities to HookContext
 
 **Manual testing checklist:**
 - [ ] Create GCP project and OAuth credentials
-- [ ] Run `conductor plugin deploy gmail`
+- [ ] Run `conductor module deploy gmail`
 - [ ] Browser opens, authorize, tokens stored
 - [ ] `conductor hook run gmail validate_config --debug` succeeds
 - [ ] From namecheap hook: `emailReader.searchEmails('...')` returns results
@@ -428,13 +428,13 @@ conductor/backend/src/hooks/types.ts       # Add capabilities to HookContext
 
 **Risk 4: Email parsing fragility**
 - Verification emails change format over time
-- **Mitigation:** Provide raw HTML/text to consuming plugins — they own the parsing. Gmail plugin just reads emails, doesn't interpret them.
+- **Mitigation:** Provide raw HTML/text to consuming modules — they own the parsing. Gmail module just reads emails, doesn't interpret them.
 
 ## Success Criteria
 
-- [ ] `gmail` plugin imports, configures, and deploys successfully
+- [ ] `gmail` module imports, configures, and deploys successfully
 - [ ] OAuth2 flow works via browser loopback
 - [ ] `searchEmails` and `waitForEmail` return correct results
-- [ ] Another plugin's hook can call email_reader functions via context
-- [ ] Namecheap plugin can read verification emails when email_reader is available
-- [ ] Namecheap plugin falls back gracefully when email_reader is not available
+- [ ] Another module's hook can call email_reader functions via context
+- [ ] Namecheap module can read verification emails when email_reader is available
+- [ ] Namecheap module falls back gracefully when email_reader is not available

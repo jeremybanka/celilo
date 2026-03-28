@@ -1,0 +1,26 @@
+---
+# Configure domain registrar nameservers
+#
+# This is a generic wrapper that delegates to registrar-specific tasks
+# provided by the dns_registrar capability module. The registrar module
+# (e.g., namecheap, cloudflare) provides its own Ansible tasks that know
+# how to talk to its specific API.
+#
+# dns-external only needs to:
+# 1. Compute the nameserver FQDN
+# 2. Include the registrar-specific tasks
+#
+# Required variables from capability (in host_vars):
+#   registrar_username, registrar_api_key, registrar_api_endpoint,
+#   registrar_password, registrar_primary_domain, registrar_additional_domains
+
+- name: Compute nameserver FQDN
+  ansible.builtin.set_fact:
+    nameserver_fqdn: "{{ hostname }}.{{ primary_domain }}"
+
+- name: Display registrar configuration
+  ansible.builtin.debug:
+    msg: "Configuring nameservers: {{ registrar_primary_domain }} → {{ nameserver_fqdn }}"
+
+- name: Run registrar-specific nameserver configuration
+  ansible.builtin.include_tasks: "{{ registrar_tasks_path }}/set-nameservers.yml"

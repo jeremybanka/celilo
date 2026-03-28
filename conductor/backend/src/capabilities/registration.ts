@@ -1,11 +1,11 @@
 /**
  * Capability Registration
- * Handles registration of capabilities during plugin import
+ * Handles registration of capabilities during module import
  */
 
 import type { Database } from 'bun:sqlite';
 import { randomBytes } from 'node:crypto';
-import type { PluginManifest } from '../manifest/schema';
+import type { ModuleManifest } from '../manifest/schema';
 import { encryptSecret } from '../secrets/encryption';
 import type { EncryptedSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
@@ -24,19 +24,19 @@ export interface CapabilitySecretDefinition {
 }
 
 /**
- * Register all capabilities provided by a plugin
+ * Register all capabilities provided by a module
  *
  * Execution function (Rule 10.1) - performs database operations
  *
- * @param pluginId - Plugin identifier
- * @param manifest - Plugin manifest
+ * @param moduleId - Module identifier
+ * @param manifest - Module manifest
  * @param db - Database connection
  * @param flags - CLI flags (e.g., auto-generate-secrets)
  * @returns Registration result
  */
-export async function registerPluginCapabilities(
-  pluginId: string,
-  manifest: PluginManifest,
+export async function registerModuleCapabilities(
+  moduleId: string,
+  manifest: ModuleManifest,
   db: Database,
   _flags: Record<string, unknown> = {},
 ): Promise<RegistrationResult> {
@@ -55,12 +55,12 @@ export async function registerPluginCapabilities(
       const zones = capability.zones ? JSON.stringify(capability.zones) : null;
       const capabilityRecord = db
         .prepare(
-          `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones, registered_at)
+          `INSERT INTO capabilities (module_id, capability_name, version, data, zones, registered_at)
            VALUES (?, ?, ?, ?, ?, unixepoch())
            RETURNING id`,
         )
         .get(
-          pluginId,
+          moduleId,
           capability.name,
           capability.version,
           JSON.stringify(capabilityData),
@@ -100,12 +100,12 @@ export async function registerPluginCapabilities(
  * are resolved during generation, not registration.
  *
  * @param capability - Capability definition from manifest
- * @param manifest - Plugin manifest (for $self: variable resolution)
+ * @param manifest - Module manifest (for $self: variable resolution)
  * @returns Capability data with resolved variables
  */
 export function buildCapabilityData(
   capability: { data?: Record<string, unknown> },
-  _manifest: PluginManifest,
+  _manifest: ModuleManifest,
 ): Record<string, unknown> {
   if (!capability.data) {
     return {};

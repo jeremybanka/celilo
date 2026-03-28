@@ -13,15 +13,15 @@ describe('Zone-Scoped Capability Lookup', () => {
   beforeEach(async () => {
     db = await setupTestDatabase();
 
-    // Insert test plugins
+    // Insert test modules
     db.$client.run(
-      `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('greenwave', 'GreenWave', '1.0.0', '/path', '{}')`,
+      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('greenwave', 'GreenWave', '1.0.0', '/path', '{}')`,
     );
     db.$client.run(
-      `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('iptables', 'iptables', '1.0.0', '/path', '{}')`,
+      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('iptables', 'iptables', '1.0.0', '/path', '{}')`,
     );
     db.$client.run(
-      `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('gmail', 'Gmail', '1.0.0', '/path', '{}')`,
+      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('gmail', 'Gmail', '1.0.0', '/path', '{}')`,
     );
   });
 
@@ -37,37 +37,37 @@ describe('Zone-Scoped Capability Lookup', () => {
 
     test('returns zone-agnostic provider without zone filter', () => {
       db.$client.run(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('gmail', 'email_reader', '1.0.0', '{}', NULL)`,
+        `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('gmail', 'email_reader', '1.0.0', '{}', NULL)`,
       );
 
       const result = findCapabilityProvider('email_reader', db);
       expect(result).not.toBeNull();
-      expect(result?.pluginId).toBe('gmail');
+      expect(result?.moduleId).toBe('gmail');
     });
 
     test('returns zone-agnostic provider when zone is specified but no zone-scoped match', () => {
       db.$client.run(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('gmail', 'email_reader', '1.0.0', '{}', NULL)`,
+        `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('gmail', 'email_reader', '1.0.0', '{}', NULL)`,
       );
 
       const result = findCapabilityProvider('email_reader', db, 'dmz');
       expect(result).not.toBeNull();
-      expect(result?.pluginId).toBe('gmail');
+      expect(result?.moduleId).toBe('gmail');
     });
 
     test('returns zone-scoped provider when zone matches', () => {
       db.$client.run(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{}', '["dmz","app","secure"]')`,
+        `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{}', '["dmz","app","secure"]')`,
       );
 
       const result = findCapabilityProvider('firewall', db, 'dmz');
       expect(result).not.toBeNull();
-      expect(result?.pluginId).toBe('iptables');
+      expect(result?.moduleId).toBe('iptables');
     });
 
     test('returns null when zone does not match any provider', () => {
       db.$client.run(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{}', '["dmz"]')`,
+        `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{}', '["dmz"]')`,
       );
 
       const result = findCapabilityProvider('firewall', db, 'external');
@@ -76,25 +76,25 @@ describe('Zone-Scoped Capability Lookup', () => {
 
     test('selects correct provider from multiple zone-scoped providers', () => {
       db.$client.run(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('greenwave', 'firewall', '1.0.0', '{"has_external":true}', '["internal"]')`,
+        `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('greenwave', 'firewall', '1.0.0', '{"has_external":true}', '["internal"]')`,
       );
       db.$client.run(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{}', '["dmz","app","secure"]')`,
+        `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{}', '["dmz","app","secure"]')`,
       );
 
       const dmzResult = findCapabilityProvider('firewall', db, 'dmz');
-      expect(dmzResult?.pluginId).toBe('iptables');
+      expect(dmzResult?.moduleId).toBe('iptables');
 
       const internalResult = findCapabilityProvider('firewall', db, 'internal');
-      expect(internalResult?.pluginId).toBe('greenwave');
+      expect(internalResult?.moduleId).toBe('greenwave');
     });
 
     test('returns first provider when no zone specified and multiple exist', () => {
       db.$client.run(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('greenwave', 'firewall', '1.0.0', '{}', '["internal"]')`,
+        `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('greenwave', 'firewall', '1.0.0', '{}', '["internal"]')`,
       );
       db.$client.run(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{}', '["dmz"]')`,
+        `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{}', '["dmz"]')`,
       );
 
       const result = findCapabilityProvider('firewall', db);
@@ -104,7 +104,7 @@ describe('Zone-Scoped Capability Lookup', () => {
 
     test('includes zones in returned info', () => {
       db.$client.run(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{"nat_ip":"192.168.0.253"}', '["dmz","app"]')`,
+        `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{"nat_ip":"192.168.0.253"}', '["dmz","app"]')`,
       );
 
       const result = findCapabilityProvider('firewall', db, 'dmz');
@@ -121,29 +121,29 @@ describe('Zone-Scoped Capability Lookup', () => {
 
     test('returns all providers of a capability', () => {
       db.$client.run(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('greenwave', 'firewall', '1.0.0', '{}', '["internal"]')`,
+        `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('greenwave', 'firewall', '1.0.0', '{}', '["internal"]')`,
       );
       db.$client.run(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{}', '["dmz"]')`,
+        `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{}', '["dmz"]')`,
       );
 
       const results = findAllCapabilityProviders('firewall', db);
       expect(results).toHaveLength(2);
-      const pluginIds = results.map((r) => r.pluginId).sort();
-      expect(pluginIds).toEqual(['greenwave', 'iptables']);
+      const moduleIds = results.map((r) => r.moduleId).sort();
+      expect(moduleIds).toEqual(['greenwave', 'iptables']);
     });
 
     test('does not return providers of different capabilities', () => {
       db.$client.run(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('greenwave', 'firewall', '1.0.0', '{}', '["internal"]')`,
+        `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('greenwave', 'firewall', '1.0.0', '{}', '["internal"]')`,
       );
       db.$client.run(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('gmail', 'email_reader', '1.0.0', '{}', NULL)`,
+        `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('gmail', 'email_reader', '1.0.0', '{}', NULL)`,
       );
 
       const firewalls = findAllCapabilityProviders('firewall', db);
       expect(firewalls).toHaveLength(1);
-      expect(firewalls[0].pluginId).toBe('greenwave');
+      expect(firewalls[0].moduleId).toBe('greenwave');
     });
   });
 });

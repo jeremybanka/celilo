@@ -9,7 +9,7 @@
 
 ## Problem Statement
 
-Current plugin configuration requires too much manual input. Example: Caddy plugin requires **15 configuration values**, many of which are:
+Current module configuration requires too much manual input. Example: Caddy module requires **15 configuration values**, many of which are:
 
 1. **Duplicated** - Same value specified multiple places
 2. **Derivable** - Can be computed from other values or system state
@@ -19,27 +19,27 @@ Current plugin configuration requires too much manual input. Example: Caddy plug
 **User experience today:**
 ```bash
 # 15 commands to configure Caddy! 😱
-conductor plugin config set caddy vmid 2120
-conductor plugin config set caddy hostname web
-conductor plugin config set caddy container_ip "10.0.20.10/24"
-conductor plugin config set caddy gateway "10.0.20.254"
-conductor plugin config set caddy vlan 20
-conductor plugin config set caddy cores 2
-conductor plugin config set caddy memory 2048
-conductor plugin config set caddy storage "datacenter"
-conductor plugin config set caddy rootfs_size "20G"
-conductor plugin config set caddy admin_email "admin@example.com"
-conductor plugin config set caddy primary_domain "example.com"
-conductor plugin config set caddy inventory.hostname web
-conductor plugin config set caddy inventory.ansible_host "10.0.20.10"
-conductor plugin config set caddy inventory.ansible_user root
-conductor plugin config set caddy inventory.groups '["caddy"]'
+conductor module config set caddy vmid 2120
+conductor module config set caddy hostname web
+conductor module config set caddy container_ip "10.0.20.10/24"
+conductor module config set caddy gateway "10.0.20.254"
+conductor module config set caddy vlan 20
+conductor module config set caddy cores 2
+conductor module config set caddy memory 2048
+conductor module config set caddy storage "datacenter"
+conductor module config set caddy rootfs_size "20G"
+conductor module config set caddy admin_email "admin@example.com"
+conductor module config set caddy primary_domain "example.com"
+conductor module config set caddy inventory.hostname web
+conductor module config set caddy inventory.ansible_host "10.0.20.10"
+conductor module config set caddy inventory.ansible_user root
+conductor module config set caddy inventory.groups '["caddy"]'
 ```
 
 **Desired user experience:**
 ```bash
 # Zero configuration! 🎉
-conductor plugin install caddy
+conductor module install caddy
 ```
 
 ---
@@ -48,16 +48,16 @@ conductor plugin install caddy
 
 ### 1. Well-Known Capabilities Drive Configuration
 
-When a plugin provides a well-known capability (like `public_web`), Conductor automatically knows:
+When a module provides a well-known capability (like `public_web`), Conductor automatically knows:
 - **Canonical hostname** - `www` for public web server
 - **Required zone** - `dmz` (security requirement for internet-facing services)
-- **Standard interface** - Data structure other plugins can consume
+- **Standard interface** - Data structure other modules can consume
 
-**The plugin doesn't define these - Conductor does.**
+**The module doesn't define these - Conductor does.**
 
 ### 2. Zone-Based Network Configuration
 
-Plugin declares which network zone it belongs to:
+Module declares which network zone it belongs to:
 - **DMZ zone** - Public-facing services (VLAN 10)
 - **App zone** - Internal application tier (VLAN 20)
 - **Secure zone** - Authentication and secrets (VLAN 30)
@@ -67,9 +67,9 @@ System automatically provides:
 - Gateway IP
 - Subnet (for IP allocation)
 
-### 3. Plugin-Specific Defaults
+### 3. Module-Specific Defaults
 
-Each plugin declares its recommended VM resources:
+Each module declares its recommended VM resources:
 - **Cores** - Based on workload (Caddy: 2, Homebridge: 1)
 - **Memory** - Based on requirements (Caddy: 2GB, Homebridge: 1GB)
 - **Rootfs size** - Based on software needs
@@ -81,7 +81,7 @@ User can override any default if needed.
 Derive values from other configuration:
 - `inventory.ansible_host` = `container_ip` (without CIDR)
 - `inventory.ansible_user` = System default (`"root"`)
-- `inventory.groups` = `[plugin_id]`
+- `inventory.groups` = `[module_id]`
 
 Ansible inventory uses `hostname` directly (no separate `inventory.hostname` variable needed).
 
@@ -110,7 +110,7 @@ Certain capabilities have **standardized contracts** that Conductor enforces:
 
 ### How It Works
 
-**Plugin manifest:**
+**Module manifest:**
 ```yaml
 id: caddy
 name: Caddy Web Server
@@ -130,7 +130,7 @@ resources:
 
 **Conductor's well-known registry:**
 
-> **Note:** Conductor maintains standard schemas for all capabilities in `conductor/schemas/capabilities/`. See [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md § Capability Schema Design](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md#capability-schema-design) for the complete validation framework. This section adds **well-known capability metadata** (hostname, zone requirements) that extends the existing schema validation system.
+> **Note:** Conductor maintains standard schemas for all capabilities in `conductor/schemas/capabilities/`. See [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md § Capability Schema Design](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md#capability-schema-design) for the complete validation framework. This section adds **well-known capability metadata** (hostname, zone requirements) that extends the existing schema validation system.
 
 ```typescript
 // src/capabilities/well-known.ts
@@ -193,7 +193,7 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
 
 ### Validation Flow
 
-1. **Plugin declares capability**: `provides: capabilities: - name: public_web`
+1. **Module declares capability**: `provides: capabilities: - name: public_web`
 2. **Conductor checks registry**: Is `public_web` well-known?
 3. **If well-known:**
    - Set `hostname = 'www'`
@@ -294,7 +294,7 @@ export const WELL_KNOWN_CAPABILITIES = {
 **Recommendation for Phase 0:**
 - **Use Option A (hardcoded)** for simplicity
 - Start with 3-5 core capabilities: `public_web`, `dns_external`, `dns_internal`, `auth`, `database`
-- Plugin can provide unknown capabilities (just requires explicit manifest data)
+- Module can provide unknown capabilities (just requires explicit manifest data)
 - Phase 1 can add extensibility if needed
 
 ---
@@ -303,7 +303,7 @@ export const WELL_KNOWN_CAPABILITIES = {
 
 ### Category 1: Well-Known Capability Defaults
 
-**Automatically set by Conductor when plugin provides well-known capability:**
+**Automatically set by Conductor when module provides well-known capability:**
 
 | Variable | Set By | Example |
 |----------|--------|---------|
@@ -346,9 +346,9 @@ conductor system config set network.secure.subnet "10.0.30.0/24"
 
 ---
 
-### Category 3: Plugin-Recommended Defaults
+### Category 3: Module-Recommended Defaults
 
-**Declared in plugin manifest, user can override:**
+**Declared in module manifest, user can override:**
 
 | Variable | Declared In | Example |
 |----------|-------------|---------|
@@ -367,8 +367,8 @@ resources:
 
 **User can override:**
 ```bash
-conductor plugin config set caddy cores 4
-conductor plugin config set caddy memory 4096
+conductor module config set caddy cores 4
+conductor module config set caddy memory 4096
 ```
 
 **Implementation:** Phase 0 (new manifest section)
@@ -381,7 +381,7 @@ yes.
 
 ### Category 4: System-Wide Configuration
 
-**Configured once for all plugins:**
+**Configured once for all modules:**
 
 | Variable | System Config Key | Purpose |
 |----------|-------------------|---------|
@@ -421,7 +421,7 @@ export interface IPAMAllocation {
 }
 
 export async function allocateResources(
-  pluginId: string,
+  moduleId: string,
   zone: 'dmz' | 'app' | 'secure',
   db: Database
 ): Promise<IPAMAllocation> {
@@ -433,7 +433,7 @@ export async function allocateResources(
   const container_ip = await allocateIPFromSubnet(subnet, db);
 
   // Record allocations
-  await recordAllocation(pluginId, vmid, container_ip, db);
+  await recordAllocation(moduleId, vmid, container_ip, db);
 
   return { vmid, container_ip };
 }
@@ -465,12 +465,12 @@ async function allocateIPFromSubnet(
 ```sql
 CREATE TABLE ip_allocations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  plugin_id TEXT NOT NULL,
+  module_id TEXT NOT NULL,
   vmid INTEGER NOT NULL UNIQUE,
   container_ip TEXT NOT NULL UNIQUE,  -- CIDR format
   zone TEXT NOT NULL,  -- dmz, app, secure
   allocated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+  FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
 );
 ```
 
@@ -547,7 +547,7 @@ async function allocateIPFromSubnet(
 |----------|--------------|------|
 | `inventory.ansible_host` | `container_ip` | Strip CIDR (e.g., `10.0.10.10/24` → `10.0.10.10`) |
 | `inventory.ansible_user` | System default | `"root"` |
-| `inventory.groups` | Plugin ID | `[plugin_id]` |
+| `inventory.groups` | Module ID | `[module_id]` |
 
 **Note:** Ansible inventory uses `hostname` directly (no separate `inventory.hostname` variable).
 
@@ -557,7 +557,7 @@ async function allocateIPFromSubnet(
 
 ### Category 7: Capability-Sourced
 
-**Consumed from other plugins:**
+**Consumed from other modules:**
 
 | Variable | Source | How |
 |----------|--------|-----|
@@ -588,7 +588,7 @@ requires:
     - name: dns_external  # For ACME DNS-01 challenges
       version: "^1.0.0"
 
-# Plugin-specific resource recommendations (user can override)
+# Module-specific resource recommendations (user can override)
 resources:
   vm:
     cores: 2
@@ -622,7 +622,7 @@ variables:
       source: system
       from: admin.email
 
-# Cross-plugin function calls (TSIG key from dns-external)
+# Cross-module function calls (TSIG key from dns-external)
 requires_function_calls:
   - capability: dns_external
     function: generate_tsig_key
@@ -653,9 +653,9 @@ resources:
     - playbook.yml.tpl
 ```
 
-### Cross-Plugin Secret Sharing: TSIG Keys
+### Cross-Module Secret Sharing: TSIG Keys
 
-The TSIG key must be shared between dns-external and Caddy. Rather than requiring the user to manually generate and configure it in both places, Conductor uses **cross-plugin function calls** (see [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md § Cross-Plugin Function Calls](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md#6-cross-plugin-function-calls-deep-dive)).
+The TSIG key must be shared between dns-external and Caddy. Rather than requiring the user to manually generate and configure it in both places, Conductor uses **cross-module function calls** (see [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md § Cross-Module Function Calls](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md#6-cross-module-function-calls-deep-dive)).
 
 **How it works:**
 
@@ -675,21 +675,21 @@ The TSIG key must be shared between dns-external and Caddy. Rather than requirin
    ```
 
 2. **During Caddy installation** (configuration phase):
-   - CrossPluginDataManager sees function call request
-   - Looks up which plugin provides `dns_external` capability (finds: dns-external)
-   - Calls `dns-external` plugin's API: `POST /functions/generate_tsig_key`
+   - CrossModuleDataManager sees function call request
+   - Looks up which module provides `dns_external` capability (finds: dns-external)
+   - Calls `dns-external` module's API: `POST /functions/generate_tsig_key`
    - dns-external generates TSIG key (or returns existing if already created)
    - Returns: `{ "tsig_secret": "base64-encoded-key" }`
    - Conductor stores as encrypted secret: `ddns_tsig_key`
 
-3. **Both plugins use same key:**
+3. **Both modules use same key:**
    - **dns-external**: Uses key in Knot DNS configuration for DDNS authentication
    - **caddy**: Uses key in RFC2136 provider configuration for ACME DNS-01 challenges
 
 **Benefits:**
 - ✅ User never sees or manages TSIG key
 - ✅ Single source of truth (dns-external generates and owns it)
-- ✅ No risk of key mismatch between plugins
+- ✅ No risk of key mismatch between modules
 - ✅ Automatic key rotation possible (dns-external can regenerate)
 
 **dns-external manifest must declare function:**
@@ -765,21 +765,21 @@ conductor bootstrap  # Interactive setup
 ### Install Caddy (Zero Configuration!)
 
 ```bash
-# Install plugin
-conductor plugin install caddy
+# Install module
+conductor module install caddy
 
 # Output:
-# ✓ Imported plugin: caddy (public_web capability)
+# ✓ Imported module: caddy (public_web capability)
 # ✓ Assigned hostname: www (from public_web capability)
 # ✓ Assigned zone: dmz (required by public_web capability)
 # ✓ Allocated VMID: 2110
 # ✓ Allocated IP: 10.0.10.10/24 (from network.dmz.subnet)
-# ✓ Generated TSIG key via dns-external plugin (auto-shared)
+# ✓ Generated TSIG key via dns-external module (auto-shared)
 # ✓ Ready to deploy
 
 # Generate and deploy (no manual configuration!)
-conductor plugin generate caddy
-conductor plugin deploy caddy
+conductor module generate caddy
+conductor module deploy caddy
 ```
 
 **That's it! From 15 config values to 0, including automatic secret generation.**
@@ -821,24 +821,24 @@ export function validateZoneRequirement(capability: string, zone: string): Valid
 ```sql
 CREATE TABLE ip_allocations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  plugin_id TEXT NOT NULL,
+  module_id TEXT NOT NULL,
   vmid INTEGER NOT NULL UNIQUE,
   container_ip TEXT NOT NULL UNIQUE,
   zone TEXT NOT NULL,
   allocated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+  FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
 );
 ```
 
 **Functions:**
 ```typescript
 export async function allocateResources(
-  pluginId: string,
+  moduleId: string,
   zone: 'dmz' | 'app' | 'secure',
   db: Database
 ): Promise<{ vmid: number; container_ip: string }>;
 
-export async function deallocateResources(pluginId: string, db: Database): Promise<void>;
+export async function deallocateResources(moduleId: string, db: Database): Promise<void>;
 export async function getAvailableIPs(zone: string, db: Database): Promise<string[]>;
 ```
 
@@ -884,7 +884,7 @@ export const VMResourcesSchema = z.object({
   rootfs_size: z.string().regex(/^\d+[GMK]$/).default('20G')
 });
 
-export const PluginManifestSchema = z.object({
+export const ModuleManifestSchema = z.object({
   // ... existing fields
   resources: z.object({
     vm: VMResourcesSchema.optional()
@@ -905,23 +905,23 @@ export const PluginManifestSchema = z.object({
 **File:** `src/variables/resolver.ts`
 
 **Enhance `buildVariableContext` to:**
-1. Check if plugin provides well-known capability
+1. Check if module provides well-known capability
 2. If yes, set hostname and zone from registry
 3. Look up zone network config (vlan, gateway, subnet)
 4. Auto-derive inventory values
-5. Apply plugin resource defaults (or system defaults)
+5. Apply module resource defaults (or system defaults)
 6. Apply IPAM-allocated values (vmid, container_ip)
 
 **Status:** Major enhancement
 
 ---
 
-#### Task 6: Update Plugin Import
+#### Task 6: Update Module Import
 
-**File:** `src/cli/commands/plugin-import.ts`
+**File:** `src/cli/commands/module-import.ts`
 
 **Add validation:**
-1. If plugin provides well-known capability, validate zone requirement
+1. If module provides well-known capability, validate zone requirement
 2. Allocate VMID and IP via IPAM
 3. Store allocations in database
 4. Generate capability data using well-known schema
@@ -930,11 +930,11 @@ export const PluginManifestSchema = z.object({
 
 ---
 
-#### Task 7: Create Caddy Plugin
+#### Task 7: Create Caddy Module
 
 **Structure:**
 ```
-plugins/caddy/
+modules/caddy/
 ├── manifest.yml (simplified as shown above)
 ├── build.sh (download Go, build Caddy with xcaddy)
 ├── terraform/
@@ -949,7 +949,7 @@ plugins/caddy/
         └── handlers/main.yml.tpl
 ```
 
-**Status:** NEW plugin
+**Status:** NEW module
 
 ---
 
@@ -1001,27 +1001,27 @@ Allow custom well-known capabilities via config file
 ### Before (Current - 15 config values)
 
 ```bash
-conductor plugin config set caddy vmid 2120
-conductor plugin config set caddy hostname web
-conductor plugin config set caddy container_ip "10.0.20.10/24"
-conductor plugin config set caddy gateway "10.0.20.254"
-conductor plugin config set caddy vlan 20
-conductor plugin config set caddy cores 2
-conductor plugin config set caddy memory 2048
-conductor plugin config set caddy storage "datacenter"
-conductor plugin config set caddy rootfs_size "20G"
-conductor plugin config set caddy admin_email "admin@example.com"
-conductor plugin config set caddy primary_domain "example.com"
-conductor plugin config set caddy inventory.hostname web
-conductor plugin config set caddy inventory.ansible_host "10.0.20.10"
-conductor plugin config set caddy inventory.ansible_user root
-conductor plugin config set caddy inventory.groups '["caddy"]'
+conductor module config set caddy vmid 2120
+conductor module config set caddy hostname web
+conductor module config set caddy container_ip "10.0.20.10/24"
+conductor module config set caddy gateway "10.0.20.254"
+conductor module config set caddy vlan 20
+conductor module config set caddy cores 2
+conductor module config set caddy memory 2048
+conductor module config set caddy storage "datacenter"
+conductor module config set caddy rootfs_size "20G"
+conductor module config set caddy admin_email "admin@example.com"
+conductor module config set caddy primary_domain "example.com"
+conductor module config set caddy inventory.hostname web
+conductor module config set caddy inventory.ansible_host "10.0.20.10"
+conductor module config set caddy inventory.ansible_user root
+conductor module config set caddy inventory.groups '["caddy"]'
 ```
 
 ### After Phase 0 (0 config values!)
 
 ```bash
-# One-time system setup (done once for all plugins)
+# One-time system setup (done once for all modules)
 conductor system config set network.dmz.vlan 10
 conductor system config set network.dmz.gateway "10.0.10.254"
 conductor system config set network.dmz.subnet "10.0.10.0/24"
@@ -1029,13 +1029,13 @@ conductor system config set vm.defaults.storage "datacenter"
 conductor system config set admin.email "admin@example.com"
 
 # Install Caddy (fully automatic - even secrets!)
-conductor plugin install caddy
-# ✓ TSIG key auto-generated via dns-external plugin function call
+conductor module install caddy
+# ✓ TSIG key auto-generated via dns-external module function call
 # ✓ VMID and IP auto-allocated via IPAM
 # ✓ Hostname and zone set from well-known capability (www, dmz)
 ```
 
-**Reduction: 15 → 0 config values per plugin (100% reduction!)**
+**Reduction: 15 → 0 config values per module (100% reduction!)**
 
 ---
 
@@ -1048,7 +1048,7 @@ conductor plugin install caddy
 - **Security enforced** - Public services must be in DMZ
 
 ### System Architecture
-- **Centralized network config** - Change VLANs once, affects all plugins
+- **Centralized network config** - Change VLANs once, affects all modules
 - **Capability-driven design** - Well-known capabilities have standard contracts
 - **Resource management** - IPAM tracks all allocations
 - **Better validation** - Catch zone violations at import time
@@ -1056,7 +1056,7 @@ conductor plugin install caddy
 ### Developer Experience
 - **Minimal manifests** - Declare capability, get automatic configuration
 - **Standard interfaces** - Well-known capabilities have predictable data
-- **Less to document** - Plugin just says "I provide public_web"
+- **Less to document** - Module just says "I provide public_web"
 
 ---
 
@@ -1068,8 +1068,8 @@ conductor plugin install caddy
 
 **Mitigation:**
 - Start with simple sequential allocation
-- Extensive testing with multiple plugins
-- Add manual override: `conductor plugin config set caddy container_ip "10.0.10.50/24"`
+- Extensive testing with multiple modules
+- Add manual override: `conductor module config set caddy container_ip "10.0.10.50/24"`
 - IPAM errors are clear: "No available IPs in network.dmz.subnet (10.0.10.0/24)"
 
 ### Risk 2: Well-Known Capability Rigidity
@@ -1096,7 +1096,7 @@ conductor plugin install caddy
 
 Phase 0 Part 4 is successful when:
 
-1. ✅ Caddy plugin installs with ZERO manual configuration
+1. ✅ Caddy module installs with ZERO manual configuration
 2. ✅ IPAM automatically allocates VMID and IP from zone subnet
 3. ✅ Well-known capabilities drive hostname and zone
 4. ✅ Zone requirements are validated and enforced
@@ -1121,11 +1121,11 @@ Phase 0 Part 4 is successful when:
 
 ---
 
-### 2. Should storage be system-level or plugin-level?
+### 2. Should storage be system-level or module-level?
 
 **Current design:** System-level (`vm.defaults.storage`)
 
-**Alternative:** Plugin can override in `resources.vm.storage`
+**Alternative:** Module can override in `resources.vm.storage`
 
 **Recommendation:** System-level only (simplicity)
 
@@ -1135,7 +1135,7 @@ Phase 0 Part 4 is successful when:
 
 - [PHASE0_PART4_IMPLEMENTATION_PLAN.md](./PHASE0_PART4_IMPLEMENTATION_PLAN.md) - Caddy implementation
 - [FUTURE_IDEAS.md](./FUTURE_IDEAS.md) - VMID auto-allocation, bootstrap wizard
-- [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Variable resolution
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Variable resolution
 - [TECHNICAL_DESIGN_SECURITY_MODEL.md](./TECHNICAL_DESIGN_SECURITY_MODEL.md) - Zone security model
 
 ---

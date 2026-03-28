@@ -2,22 +2,22 @@
 
 **Created**: 2026-03-09
 **Status**: 📋 Design Draft
-**Goal**: Reduce plugin configuration from 15+ commands to zero for standard plugins
+**Goal**: Reduce module configuration from 15+ commands to zero for standard modules
 
 ---
 
 ## Context
 
-**Problem**: Plugin installation currently requires 15-17 manual configuration commands per plugin. This creates friction and increases the chance of configuration errors.
+**Problem**: Module installation currently requires 15-17 manual configuration commands per module. This creates friction and increases the chance of configuration errors.
 
 **Current State**:
 - IPAM system implemented but not integrated into user workflow
 - Well-known capabilities registry exists but doesn't auto-assign hostnames/zones
-- Zone-based networking config exists but plugins must manually specify VLAN/gateway
+- Zone-based networking config exists but modules must manually specify VLAN/gateway
 - Users manually set: vmid, hostname, container_ip, gateway, vlan, cores, memory, etc.
 
-**Goal**: Design zero-configuration plugin installation where:
-- `conductor plugin import caddy` → automatically gets hostname, zone, VMID, IP, network config
+**Goal**: Design zero-configuration module installation where:
+- `conductor module import caddy` → automatically gets hostname, zone, VMID, IP, network config
 - System derives values from well-known capability patterns
 - Users only configure app-specific settings (API keys, domain names, etc.)
 - Infrastructure values (vmid, IPs, VLANs) are managed automatically
@@ -31,13 +31,13 @@
 **Location**: `src/ipam/allocator.ts`
 
 **Functions**:
-- `allocateResources(pluginId, zone, db)` → `{ vmid, containerIp }`
+- `allocateResources(moduleId, zone, db)` → `{ vmid, containerIp }`
 - `allocateVMID(db)` - Sequential from 2100
 - `allocateIPFromSubnet(subnet, zone, db)` - Next available from zone subnet (skips .1-.9 reserved)
-- `deallocateResources(pluginId, db)` - Cleanup on plugin removal
+- `deallocateResources(moduleId, db)` - Cleanup on module removal
 
 **Database**:
-- `ipAllocations` table tracks pluginId → vmid + containerIp + zone
+- `ipAllocations` table tracks moduleId → vmid + containerIp + zone
 - `ipReservations` table for infrastructure IPs
 - Unique constraints prevent double-allocation
 
@@ -95,7 +95,7 @@ WELL_KNOWN_CAPABILITIES = {
 - `home` - Transit network between home-lab and external (VLAN 192, 192.168.0.0/24)
   - Default gateway: 192.168.0.1 (ISP firewall)
   - Homelab gateway: 192.168.0.254 (home-lab firewall)
-  - Used for plugins like homebridge that bridge home and lab networks
+  - Used for modules like homebridge that bridge home and lab networks
 - `external` - Cloud/VPS (internet-hosted)
 
 **Example System Config**:
@@ -115,29 +115,29 @@ system:
       subnet: "192.168.0.0/24"
 ```
 
-**Status**: ✅ **Schema exists but plugins must manually copy values**
+**Status**: ✅ **Schema exists but modules must manually copy values**
 
 ---
 
 ### Current Manual Configuration Example
 
-**Caddy Plugin Today** (15+ commands):
+**Caddy Module Today** (15+ commands):
 ```bash
-conductor plugin import caddy
-conductor plugin config set caddy vmid 2120
-conductor plugin config set caddy hostname www
-conductor plugin config set caddy container_ip "10.0.10.10/24"
-conductor plugin config set caddy gateway "10.0.10.254"
-conductor plugin config set caddy vlan 10
-conductor plugin config set caddy cores 2
-conductor plugin config set caddy memory 2048
-conductor plugin config set caddy storage "datacenter"
-conductor plugin config set caddy rootfs_size "8G"
-conductor plugin config set caddy target_node "pve"
-conductor plugin config set caddy bridge "vmbr0"
-conductor plugin config set caddy subnet "10.0.10.0/24"
+conductor module import caddy
+conductor module config set caddy vmid 2120
+conductor module config set caddy hostname www
+conductor module config set caddy container_ip "10.0.10.10/24"
+conductor module config set caddy gateway "10.0.10.254"
+conductor module config set caddy vlan 10
+conductor module config set caddy cores 2
+conductor module config set caddy memory 2048
+conductor module config set caddy storage "datacenter"
+conductor module config set caddy rootfs_size "8G"
+conductor module config set caddy target_node "pve"
+conductor module config set caddy bridge "vmbr0"
+conductor module config set caddy subnet "10.0.10.0/24"
 # ... plus app-specific config
-conductor plugin generate caddy
+conductor module generate caddy
 ```
 
 ---
@@ -147,12 +147,12 @@ conductor plugin generate caddy
 ### Architecture Overview
 
 User Action:
-  conductor plugin import caddy
-  conductor plugin generate caddy
+  conductor module import caddy
+  conductor module generate caddy
 
 Detection Layer:
-  1. Check if plugin provides well-known capability (public_web)
-  2. Determine if plugin needs IPAM allocation (variable has `source: $system.ipam.*`)
+  1. Check if module provides well-known capability (public_web)
+  2. Determine if module needs IPAM allocation (variable has `source: $system.ipam.*`)
   3. Check for VM resource defaults in manifest (resources.vm)
 
 Auto-Assignment (Generate):
@@ -162,7 +162,7 @@ Auto-Assignment (Generate):
   4. Zone Network → gateway="10.0.10.254", vlan=10, subnet="10.0.10.0/24"
 
 Result:
-  Plugin fully configured and templates generated
+  Module fully configured and templates generated
   User only sets app-specific values (if any)
 
 ---
@@ -181,24 +181,24 @@ Result:
 - IP: Next available from zone subnet
   - Respects reserved IPs (.1-.9 infrastructure)
 - Reservation: Reserve infrastructure IPs and VMIDs
-- Deallocation: Cleanup on plugin removal
+- Deallocation: Cleanup on module removal
 
 ### Integration Design
 
 **Option A: Allocate During Import**
-- **Trigger**: When plugin manifest has `source: $system.ipam.*` variables
-- **Timing**: After plugin registered, before config validation
-- **Benefit**: Plugin immediately configured, no separate command needed
+- **Trigger**: When module manifest has `source: $system.ipam.*` variables
+- **Timing**: After module registered, before config validation
+- **Benefit**: Module immediately configured, no separate command needed
 - **Risks**:
-  - Allocations persist even if plugin never generated/deployed
+  - Allocations persist even if module never generated/deployed
   - IPAM table grows with unused entries
-  - Requires manual cleanup if user abandons plugin after import
+  - Requires manual cleanup if user abandons module after import
   - IP/VMID exhaustion from abandoned experiments
 
 **Option B: Allocate During Generation** (✅ Recommended)
-- **Trigger**: When `plugin generate` runs and variables have `source: $system.ipam.*`
+- **Trigger**: When `module generate` runs and variables have `source: $system.ipam.*`
 - **Timing**: During variable resolution, before template generation
-- **Benefit**: Only allocates when plugin actually used
+- **Benefit**: Only allocates when module actually used
 - **Implementation**: Transactional allocation
   1. Scan all variables for IPAM allocation requests
   2. Attempt to allocate all required resources (VMIDs, IPs)
@@ -239,7 +239,7 @@ if (ipamRequests.length > 0) {
     // All allocations succeeded - store them
     for (const [name, value] of allocations) {
       context.self[name] = value;
-      await setPluginConfigValue(pluginId, name, value);
+      await setModuleConfigValue(moduleId, name, value);
     }
   } catch (error) {
     // Any allocation failed - rollback all
@@ -276,14 +276,14 @@ conductor ipam vmid list-reservations
 
 ### Goal
 
-Automatically populate gateway, vlan, subnet from system config based on plugin's zone.
+Automatically populate gateway, vlan, subnet from system config based on module's zone.
 
 ### Auto-Derivation Logic
 
-**Trigger**: When plugin config is built for generation
+**Trigger**: When module config is built for generation
 
 **Process**:
-1. Determine plugin's zone (from well-known capability or allocation)
+1. Determine module's zone (from well-known capability or allocation)
 2. Fetch system config `network.{zone}.*`
 3. Auto-populate if not manually set:
    - `gateway` ← `network.{zone}.gateway`
@@ -297,7 +297,7 @@ Automatically populate gateway, vlan, subnet from system config based on plugin'
 **Location**: `src/variables/context.ts` in `buildResolutionContext()`
 
 ```typescript
-// After loading plugin config
+// After loading module config
 const zone = context.self.zone || deriveZoneFromCapability(manifest);
 
 if (zone && zone !== 'external') {
@@ -322,7 +322,7 @@ if (zone && zone !== 'external') {
 ### User Experience
 
 - User configures system zones once (one-time setup)
-- All plugins in that zone automatically get correct network config
+- All modules in that zone automatically get correct network config
 - Manual override still possible if needed
 
 ---
@@ -331,18 +331,18 @@ if (zone && zone !== 'external') {
 
 ### Goal
 
-Automatically assign hostname and zone when plugin provides well-known capability.
+Automatically assign hostname and zone when module provides well-known capability.
 
 ### Auto-Assignment Logic
 
-**Trigger**: During plugin generate if manifest has `provides.capabilities`
+**Trigger**: During module generate if manifest has `provides.capabilities`
 
 **Process**:
 1. Check if any provided capability is well-known
 2. If yes, auto-assign (if not already set):
    - `hostname` ← canonical_hostname
    - `zone` ← required_zone
-3. Store as plugin config
+3. Store as module config
 4. Validate zone enforcement (fail generation if wrong zone)
 
 ### Implementation
@@ -357,16 +357,16 @@ for (const capability of providedCapabilities) {
     const wellKnown = getWellKnownCapability(capability.name);
 
     // Auto-assign hostname and zone
-    await setPluginConfigValue(pluginId, 'hostname', wellKnown.canonical_hostname);
-    await setPluginConfigValue(pluginId, 'zone', wellKnown.required_zone);
+    await setModuleConfigValue(moduleId, 'hostname', wellKnown.canonical_hostname);
+    await setModuleConfigValue(moduleId, 'zone', wellKnown.required_zone);
 
     // Validate zone enforcement
     if (wellKnown.zone_enforced) {
-      const pluginZone = manifest.zone || wellKnown.required_zone;
-      if (pluginZone !== wellKnown.required_zone) {
+      const moduleZone = manifest.zone || wellKnown.required_zone;
+      if (moduleZone !== wellKnown.required_zone) {
         throw new Error(
           `Capability ${capability.name} requires zone ${wellKnown.required_zone}, ` +
-          `but plugin declares zone ${pluginZone}`
+          `but module declares zone ${moduleZone}`
         );
       }
     }
@@ -376,9 +376,9 @@ for (const capability of providedCapabilities) {
 
 ### Conflict Resolution
 
-- If plugin manifest explicitly sets hostname → use manifest value (override)
+- If module manifest explicitly sets hostname → use manifest value (override)
 - If multiple well-known capabilities → use first one (deterministic order)
-- If hostname conflicts with existing plugin → fail import with helpful error
+- If hostname conflicts with existing module → fail import with helpful error
 
 ---
 
@@ -402,13 +402,13 @@ resources:
 
 ### Auto-Population Logic
 
-**Trigger**: During plugin generate, before IPAM allocation
+**Trigger**: During module generate, before IPAM allocation
 
 **Process**:
 1. Check if manifest has `resources.vm` section
 2. For each resource field, if not explicitly set by user:
-   - Copy default value to plugin config
-3. User can override with `plugin config set` before running generate
+   - Copy default value to module config
+3. User can override with `module config set` before running generate
 
 ### Implementation
 
@@ -419,10 +419,10 @@ const vmDefaults = manifest.resources?.vm;
 
 if (vmDefaults) {
   for (const [key, value] of Object.entries(vmDefaults)) {
-    const currentValue = await getPluginConfigValue(pluginId, key);
+    const currentValue = await getModuleConfigValue(moduleId, key);
 
     if (!currentValue) {
-      await setPluginConfigValue(pluginId, key, value);
+      await setModuleConfigValue(moduleId, key, value);
     }
   }
 }
@@ -432,7 +432,7 @@ if (vmDefaults) {
 
 ## Migration Path
 
-### Existing Plugins
+### Existing Modules
 
 **Homebridge** (Manual → Keep Manual):
 - Status: Already configured manually, working fine
@@ -454,8 +454,8 @@ okay
   3. Remove manual config requirements
 - User experience:
   ```bash
-  conductor plugin import caddy     # Just registers plugin
-  conductor plugin generate caddy   # All zero-config happens here
+  conductor module import caddy     # Just registers module
+  conductor module generate caddy   # All zero-config happens here
   # → Auto-assigns: hostname=www, zone=dmz, cores=2, memory=2048
   # → Auto-allocates: vmid=2120, container_ip=10.0.10.10/24
   # → Auto-derives: gateway, vlan, subnet
@@ -466,7 +466,7 @@ okay
 - Action: No changes needed
 - Reason: Uses `vps_ip` instead of `container_ip`, different model
 
-### New Plugins
+### New Modules
 
 **Standard Pattern**:
 ```yaml
@@ -502,7 +502,7 @@ variables:
 ```
 
 **Key Points**:
-- Plugin names variables as needed (`vmid`, `container_ip`, `address`, etc.)
+- Module names variables as needed (`vmid`, `container_ip`, `address`, etc.)
 - `source: $system.ipam.<zone>.ip` triggers IPAM IP allocation
 - `source: $system.ipam.vmid` triggers IPAM VMID allocation
 - `source: $system.network.<zone>.<field>` auto-derives from system config
@@ -511,13 +511,13 @@ variables:
 
 **Zero-Config Experience**:
 ```bash
-conductor plugin import my-new-app
-# → Plugin registered, no auto-config yet
+conductor module import my-new-app
+# → Module registered, no auto-config yet
 
-conductor plugin config set my-new-app api_key "abc123"
+conductor module config set my-new-app api_key "abc123"
 # → User only configures app-specific values
 
-conductor plugin generate my-new-app
+conductor module generate my-new-app
 # → Auto-assigns (well-known): hostname, zone
 # → Auto-applies (manifest): cores, memory, storage
 # → Auto-allocates (IPAM): vmid, container_ip
@@ -541,11 +541,11 @@ CREATE TABLE vmidReservations (
 ```
 
 **Existing Tables** (no changes):
-- `ipAllocations` - Tracks pluginId → vmid + containerIp + zone
+- `ipAllocations` - Tracks moduleId → vmid + containerIp + zone
 - `ipReservations` - Infrastructure IP reservations
 - `capabilities` - Capability registry
 - `capability_secrets` - Capability secret keys
-- `pluginConfigs` - Plugin configuration values
+- `moduleConfigs` - Module configuration values
 
 ---
 
@@ -555,7 +555,7 @@ CREATE TABLE vmidReservations (
 
 ```bash
 # IPAM IP management
-conductor ipam ip list-allocations              # Show IP allocations by plugin
+conductor ipam ip list-allocations              # Show IP allocations by module
 conductor ipam ip reserve <ip-range> --zone <zone> --reason <reason>
 conductor ipam ip unreserve <ip-or-range> --zone <zone>
 conductor ipam ip list-reservations
@@ -563,18 +563,18 @@ conductor ipam ip list-reservations
 
 
 # IPAM VMID management
-conductor ipam vmid list-allocations            # Show VMID allocations by plugin
+conductor ipam vmid list-allocations            # Show VMID allocations by module
 conductor ipam vmid reserve <vmid-or-range> --reason <reason>
 conductor ipam vmid unreserve <vmid-or-range>
 conductor ipam vmid list-reservations
 
-# Plugin generate with flags
-conductor plugin generate <plugin-id> --no-auto-config  # Skip IPAM auto-allocation
-conductor plugin generate <plugin-id> --zone <zone>     # Override zone detection
+# Module generate with flags
+conductor module generate <module-id> --no-auto-config  # Skip IPAM auto-allocation
+conductor module generate <module-id> --zone <zone>     # Override zone detection
 
 # Debugging
-conductor plugin show-config <plugin-id>  # Show all config including auto-derived
-conductor plugin show-zone <plugin-id>    # Show which zone plugin is in
+conductor module show-config <module-id>  # Show all config including auto-derived
+conductor module show-zone <module-id>    # Show which zone module is in
 ```
 
 
@@ -592,8 +592,8 @@ conductor plugin show-zone <plugin-id>    # Show which zone plugin is in
 - Update `src/variables/context.ts` to detect `source: $system.ipam.*` variables
 - Implement transactional allocation during variable resolution
 - Add error handling and rollback for allocation failures
-- Store allocation results as plugin config
-- Test with Caddy plugin
+- Store allocation results as module config
+- Test with Caddy module
 
 ### Step 3: Well-Known Auto-Assignment (2 hours)
 - Update `src/variables/context.ts` to auto-assign hostname/zone for well-known capabilities
@@ -602,7 +602,7 @@ conductor plugin show-zone <plugin-id>    # Show which zone plugin is in
 - Test with Caddy (public_web → www + dmz)
 
 ### Step 4: VM Resource Defaults (1 hour)
-- Update `src/variables/context.ts` to copy manifest defaults to plugin config
+- Update `src/variables/context.ts` to copy manifest defaults to module config
 - Test with Caddy manifest defaults
 
 ### Step 5: Zone-Based Networking (2-3 hours)
@@ -616,9 +616,9 @@ conductor plugin show-zone <plugin-id>    # Show which zone plugin is in
 - Update help text
 
 ### Step 7: Documentation (2 hours)
-- Update PLUGIN_DEVELOPMENT_GUIDE.md with zero-config patterns
+- Update MODULE_DEVELOPMENT_GUIDE.md with zero-config patterns
 - Update README.md with new workflow
-- Create migration guide for existing plugins
+- Create migration guide for existing modules
 
 ### Step 8: Testing (3-4 hours)
 - Add integration tests for zero-config generate
@@ -635,33 +635,33 @@ conductor plugin show-zone <plugin-id>    # Show which zone plugin is in
 
 ## Success Criteria
 
-### Zero-Config Caddy Plugin
+### Zero-Config Caddy Module
 
 **Before** (15 commands):
 ```bash
-conductor plugin import caddy
-conductor plugin config set caddy vmid 2120
-conductor plugin config set caddy hostname www
-conductor plugin config set caddy container_ip "10.0.10.10/24"
-conductor plugin config set caddy gateway "10.0.10.254"
-conductor plugin config set caddy vlan 10
-conductor plugin config set caddy cores 2
-conductor plugin config set caddy memory 2048
-conductor plugin config set caddy storage "datacenter"
-conductor plugin config set caddy rootfs_size "8G"
-conductor plugin config set caddy target_node "pve"
-conductor plugin config set caddy bridge "vmbr0"
-conductor plugin config set caddy subnet "10.0.10.0/24"
+conductor module import caddy
+conductor module config set caddy vmid 2120
+conductor module config set caddy hostname www
+conductor module config set caddy container_ip "10.0.10.10/24"
+conductor module config set caddy gateway "10.0.10.254"
+conductor module config set caddy vlan 10
+conductor module config set caddy cores 2
+conductor module config set caddy memory 2048
+conductor module config set caddy storage "datacenter"
+conductor module config set caddy rootfs_size "8G"
+conductor module config set caddy target_node "pve"
+conductor module config set caddy bridge "vmbr0"
+conductor module config set caddy subnet "10.0.10.0/24"
 # ... plus app-specific config
-conductor plugin generate caddy
+conductor module generate caddy
 ```
 
 **After** (0 infrastructure commands):
 ```bash
-conductor plugin import caddy
-# → Plugin registered
+conductor module import caddy
+# → Module registered
 
-conductor plugin generate caddy
+conductor module generate caddy
 # → Auto-assigns (well-known): hostname=www, zone=dmz
 # → Auto-applies (manifest): cores=2, memory=2048, storage=datacenter, rootfs_size=8G
 # → Auto-allocates (IPAM): vmid=2120, container_ip=10.0.10.10/24
@@ -678,8 +678,8 @@ conductor plugin generate caddy
 - [ ] Manual override still works (user can set different hostname before generate)
 - [ ] Conflict detection prevents duplicate hostnames
 - [ ] Zone enforcement prevents wrong zone assignment
-- [ ] IPAM deallocation works on plugin removal
-- [ ] Second plugin gets next sequential vmid and IP
+- [ ] IPAM deallocation works on module removal
+- [ ] Second module gets next sequential vmid and IP
 
 ---
 
@@ -697,12 +697,12 @@ conductor plugin generate caddy
 
 ### Documentation
 - `design/P0P4_RETRO_ZERO_CONFIG.md` - This design document
-- `PLUGIN_DEVELOPMENT_GUIDE.md` - Update with zero-config patterns
+- `MODULE_DEVELOPMENT_GUIDE.md` - Update with zero-config patterns
 - `conductor/backend/README.md` - Update CLI examples
 
 ### Testing
-- `test-integration/plugin/zero-config.test.ts` - New integration tests
-- `test-fixtures/plugins/caddy/manifest.yml` - Update with well-known capability
+- `test-integration/module/zero-config.test.ts` - New integration tests
+- `test-fixtures/modules/caddy/manifest.yml` - Update with well-known capability
 
 ---
 
@@ -711,21 +711,21 @@ conductor plugin generate caddy
 ### Phase 1+ Features
 - Dynamic IPAM subnet expansion (allocate from /23 when /24 exhausted)
 - User-defined zones (beyond dmz/app/secure)
-- Cross-plugin function calls (generate TSIG keys, etc.)
+- Cross-module function calls (generate TSIG keys, etc.)
 - Automatic DNS record creation
 - Automatic firewall rule generation
 
 ### Out of Scope
 - Multi-node IPAM (allocating across multiple Proxmox nodes)
 - IPv6 support
-- Dynamic zone reassignment (moving plugins between zones)
+- Dynamic zone reassignment (moving modules between zones)
 - IPAM garbage collection (reclaim unused allocations)
 
 ---
 
 ## Open Questions
 
-1. **Zone Detection Priority**: If plugin manifest specifies zone AND provides well-known capability with different required zone, which wins?
+1. **Zone Detection Priority**: If module manifest specifies zone AND provides well-known capability with different required zone, which wins?
    - **Recommendation**: Well-known capability zone requirement is authoritative (enforced)
 
 2. **Hostname Conflicts**: If "www" already assigned, should we auto-increment (www2, www3) or fail import?
@@ -744,5 +744,5 @@ conductor plugin generate caddy
 **Next Steps**:
 1. Begin implementation (Step 1: VMID Reservation System)
 2. Follow implementation sequence (Steps 1-8)
-3. Test with Caddy plugin as reference
+3. Test with Caddy module as reference
 4. Update documentation and migration guides

@@ -2,35 +2,35 @@ import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
 
 /**
- * Get the plugin storage path based on environment and platform
+ * Get the module storage path based on environment and platform
  *
  * Priority:
  * 1. CONDUCTOR_DATA_DIR environment variable (explicit override)
- * 2. ENVIRONMENT=dev uses ./conductor-data/plugins/ (for testing)
+ * 2. ENVIRONMENT=dev uses ./conductor-data/modules/ (for testing)
  * 3. Platform defaults:
- *    - macOS: ~/Library/Application Support/conductor/plugins/
- *    - Linux: /var/lib/conductor/plugins/
+ *    - macOS: ~/Library/Application Support/conductor/modules/
+ *    - Linux: /var/lib/conductor/modules/
  *
- * @returns Absolute path to plugin storage directory
+ * @returns Absolute path to module storage directory
  */
-export function getPluginStoragePath(): string {
+export function getModuleStoragePath(): string {
   // Explicit override
   if (process.env.CONDUCTOR_DATA_DIR) {
-    return join(process.env.CONDUCTOR_DATA_DIR, 'plugins');
+    return join(process.env.CONDUCTOR_DATA_DIR, 'modules');
   }
 
   // Development mode
   if (process.env.ENVIRONMENT === 'dev') {
-    return join(process.cwd(), 'conductor-data', 'plugins');
+    return join(process.cwd(), 'conductor-data', 'modules');
   }
 
   // Platform defaults
   if (platform() === 'darwin') {
-    return join(homedir(), 'Library', 'Application Support', 'conductor', 'plugins');
+    return join(homedir(), 'Library', 'Application Support', 'conductor', 'modules');
   }
 
   // Linux/other
-  return '/var/lib/conductor/plugins';
+  return '/var/lib/conductor/modules';
 }
 
 /**

@@ -12,13 +12,13 @@ import { runMigrations } from '../db/migrate';
 import { machines } from '../db/schema';
 import {
   addMachine,
-  assignPluginToMachine,
+  assignModuleToMachine,
   getMachine,
   getMachineByHostname,
   getMachineSshKey,
   listMachines,
   removeMachine,
-  unassignPluginFromMachine,
+  unassignModuleFromMachine,
 } from './machine-pool';
 
 describe('machine-pool', () => {
@@ -70,7 +70,7 @@ describe('machine-pool', () => {
           memory_mb: 4096,
           disk_gb: 128,
         },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
       expect(machine.id).toBeDefined();
@@ -78,7 +78,7 @@ describe('machine-pool', () => {
       expect(machine.zone).toBe('internal');
       expect(machine.ipAddress).toBe('192.168.1.100');
       expect(machine.hardware.cpu_cores).toBe(4);
-      expect(machine.assignedPluginIds).toEqual([]);
+      expect(machine.assignedModuleIds).toEqual([]);
       expect(machine.createdAt).toBeInstanceOf(Date);
     });
 
@@ -90,7 +90,7 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'ssh-ed25519 AAAA_SECRET_KEY_12345',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
       // Verify key is encrypted in database
@@ -109,7 +109,7 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
       const externalMachine = await addMachine({
@@ -119,7 +119,7 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 1, memory_mb: 1024, disk_gb: 25 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
       expect(dmzMachine.zone).toBe('dmz');
@@ -136,7 +136,7 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
       const retrieved = await getMachine(created.id);
@@ -161,7 +161,7 @@ describe('machine-pool', () => {
         sshUser: 'ubuntu',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
       const retrieved = await getMachineByHostname('unique-hostname');
@@ -190,7 +190,7 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
       await addMachine({
@@ -200,7 +200,7 @@ describe('machine-pool', () => {
         sshUser: 'ubuntu',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
       const result = await listMachines();
@@ -215,7 +215,7 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
       await addMachine({
@@ -225,7 +225,7 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 1, memory_mb: 1024, disk_gb: 25 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
       const dmzMachines = await listMachines({ zone: 'dmz' });
@@ -247,7 +247,7 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'ssh-ed25519 AAAA_SECRET_KEY_12345',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
       const decryptedKey = await getMachineSshKey(machine.id);
@@ -259,8 +259,8 @@ describe('machine-pool', () => {
     });
   });
 
-  describe('assignPluginToMachine', () => {
-    it('assigns plugin to machine', async () => {
+  describe('assignModuleToMachine', () => {
+    it('assigns module to machine', async () => {
       const machine = await addMachine({
         hostname: 'test-machine',
         zone: 'internal',
@@ -268,43 +268,43 @@ describe('machine-pool', () => {
         sshUser: 'ubuntu',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
-      await assignPluginToMachine(machine.id, 'homebridge');
+      await assignModuleToMachine(machine.id, 'homebridge');
 
       const updated = await getMachine(machine.id);
-      expect(updated?.assignedPluginIds).toEqual(['homebridge']);
+      expect(updated?.assignedModuleIds).toEqual(['homebridge']);
     });
 
-    it('supports multiple plugins on same machine', async () => {
+    it('supports multiple modules on same machine', async () => {
       const machine = await addMachine({
-        hostname: 'multi-plugin-machine',
+        hostname: 'multi-module-machine',
         zone: 'internal',
         ipAddress: '192.168.1.100',
         sshUser: 'ubuntu',
         sshKey: 'test-key',
         hardware: { cpu_cores: 8, memory_mb: 16384, disk_gb: 256 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
-      await assignPluginToMachine(machine.id, 'plugin-1');
-      await assignPluginToMachine(machine.id, 'plugin-2');
-      await assignPluginToMachine(machine.id, 'plugin-3');
+      await assignModuleToMachine(machine.id, 'module-1');
+      await assignModuleToMachine(machine.id, 'module-2');
+      await assignModuleToMachine(machine.id, 'module-3');
 
       const updated = await getMachine(machine.id);
-      expect(updated?.assignedPluginIds).toEqual(['plugin-1', 'plugin-2', 'plugin-3']);
+      expect(updated?.assignedModuleIds).toEqual(['module-1', 'module-2', 'module-3']);
     });
 
     it('throws error for non-existent machine', async () => {
-      await expect(assignPluginToMachine('non-existent-id', 'plugin-id')).rejects.toThrow(
+      await expect(assignModuleToMachine('non-existent-id', 'module-id')).rejects.toThrow(
         /Machine not found/,
       );
     });
   });
 
-  describe('unassignPluginFromMachine', () => {
-    it('removes plugin from machine', async () => {
+  describe('unassignModuleFromMachine', () => {
+    it('removes module from machine', async () => {
       const machine = await addMachine({
         hostname: 'test-machine',
         zone: 'internal',
@@ -312,16 +312,16 @@ describe('machine-pool', () => {
         sshUser: 'ubuntu',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
-        assignedPluginIds: ['homebridge'],
+        assignedModuleIds: ['homebridge'],
       });
 
-      await unassignPluginFromMachine(machine.id, 'homebridge');
+      await unassignModuleFromMachine(machine.id, 'homebridge');
 
       const updated = await getMachine(machine.id);
-      expect(updated?.assignedPluginIds).toEqual([]);
+      expect(updated?.assignedModuleIds).toEqual([]);
     });
 
-    it('removes specific plugin from multiple assignments', async () => {
+    it('removes specific module from multiple assignments', async () => {
       const machine = await addMachine({
         hostname: 'test-machine',
         zone: 'internal',
@@ -329,17 +329,17 @@ describe('machine-pool', () => {
         sshUser: 'ubuntu',
         sshKey: 'test-key',
         hardware: { cpu_cores: 8, memory_mb: 16384, disk_gb: 256 },
-        assignedPluginIds: ['plugin-1', 'plugin-2', 'plugin-3'],
+        assignedModuleIds: ['module-1', 'module-2', 'module-3'],
       });
 
-      await unassignPluginFromMachine(machine.id, 'plugin-2');
+      await unassignModuleFromMachine(machine.id, 'module-2');
 
       const updated = await getMachine(machine.id);
-      expect(updated?.assignedPluginIds).toEqual(['plugin-1', 'plugin-3']);
+      expect(updated?.assignedModuleIds).toEqual(['module-1', 'module-3']);
     });
 
     it('throws error for non-existent machine', async () => {
-      await expect(unassignPluginFromMachine('non-existent-id', 'plugin-id')).rejects.toThrow(
+      await expect(unassignModuleFromMachine('non-existent-id', 'module-id')).rejects.toThrow(
         /Machine not found/,
       );
     });
@@ -354,7 +354,7 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
-        assignedPluginIds: [],
+        assignedModuleIds: [],
       });
 
       await removeMachine(machine.id);

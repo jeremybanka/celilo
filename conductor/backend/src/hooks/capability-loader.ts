@@ -1,11 +1,11 @@
 /**
  * Capability Function Loader
  *
- * Loads capability function modules from provider plugins and builds
+ * Loads capability function modules from provider modules and builds
  * callable interfaces for injection into hook contexts.
  *
- * When a plugin declares `requires.capabilities: [{ name: email_reader }]`,
- * this loader finds the provider plugin (gmail), loads its function module
+ * When a module declares `requires.capabilities: [{ name: email_reader }]`,
+ * this loader finds the provider module (gmail), loads its function module
  * (scripts/email-reader.ts), and builds the interface using the provider's
  * config and secrets.
  */
@@ -14,7 +14,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
-import { capabilities, pluginConfigs, plugins, secrets } from '../db/schema';
+import { capabilities, moduleConfigs, modules, secrets } from '../db/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 
@@ -37,17 +37,17 @@ const CAPABILITY_MODULE_MAP: Record<string, { script: string; factory: string }>
 };
 
 /**
- * Load capability function interfaces for a consuming plugin
+ * Load capability function interfaces for a consuming module
  *
  * Finds all required capabilities, loads their function modules from
- * provider plugins, and returns a map of capability name → callable interface.
+ * provider modules, and returns a map of capability name → callable interface.
  *
- * @param pluginId - The consuming plugin's ID
+ * @param moduleId - The consuming module's ID
  * @param db - Database connection
  * @returns Map of capability name to function interface
  */
 export async function loadCapabilityFunctions(
-  _pluginId: string,
+  _moduleId: string,
   db: DbClient,
 ): Promise<Record<string, unknown>> {
   const result: Record<string, unknown> = {};
@@ -55,7 +55,7 @@ export async function loadCapabilityFunctions(
   const masterKey = await getOrCreateMasterKey();
 
   // Load all available capability functions (not just required ones).
-  // This allows plugins to optionally consume capabilities at runtime
+  // This allows modules to optionally consume capabilities at runtime
   // (e.g., namecheap uses email_reader if available, falls back if not).
   const verbose = process.env.CONDUCTOR_DEBUG === '1';
   const debugLog = verbose
@@ -64,7 +64,7 @@ export async function loadCapabilityFunctions(
   debugLog(`Loading capabilities. Registry has: ${Object.keys(CAPABILITY_MODULE_MAP).join(', ')}`);
 
   for (const [capName, moduleInfo] of Object.entries(CAPABILITY_MODULE_MAP)) {
-    // Check if this capability is registered (a provider plugin is deployed)
+    // Check if this capability is registered (a provider module is deployed)
     // For zone-scoped capabilities (like firewall), there may be multiple providers
     const allProviders = db
       .select()
@@ -93,21 +93,21 @@ export async function loadCapabilityFunctions(
     }
 
     const capability = allProviders[0];
-    debugLog(`${capName}: found provider plugin ${capability.pluginId}`);
+    debugLog(`${capName}: found provider module ${capability.moduleId}`);
 
-    const providerPlugin = db
+    const providerModule = db
       .select()
-      .from(plugins)
-      .where(eq(plugins.id, capability.pluginId))
+      .from(modules)
+      .where(eq(modules.id, capability.moduleId))
       .get();
 
-    if (!providerPlugin) {
-      debugLog(` ${capName}: provider plugin record not found, skipping`);
+    if (!providerModule) {
+      debugLog(` ${capName}: provider module record not found, skipping`);
       continue;
     }
 
     // Check that the function module exists
-    const modulePath = join(providerPlugin.sourcePath, moduleInfo.script);
+    const modulePath = join(providerModule.sourcePath, moduleInfo.script);
     if (!existsSync(modulePath)) {
       debugLog(` ${capName}: module not found at ${modulePath}`);
       continue;
@@ -115,8 +115,8 @@ export async function loadCapabilityFunctions(
     debugLog(`${capName}: module found at ${modulePath}`);
 
     // Load provider's config and secrets to initialize the capability
-    const providerConfig = await loadPluginConfig(capability.pluginId, db);
-    const providerSecrets = await loadPluginSecrets(capability.pluginId, masterKey, db);
+    const providerConfig = await loadModuleConfig(capability.moduleId, db);
+    const providerSecrets = await loadModuleSecrets(capability.moduleId, masterKey, db);
 
     try {
       // Dynamically import the capability module
@@ -172,7 +172,7 @@ function buildCapabilityInterface(
   }
 
   if (capabilityName === 'firewall') {
-    // Firewall capability can be provided by different plugins.
+    // Firewall capability can be provided by different modules.
     // Detect which one based on available config keys.
 
     // greenwave: uses router REST API credentials
@@ -200,10 +200,10 @@ function buildCapabilityInterface(
 }
 
 /**
- * Load all config values for a plugin
+ * Load all config values for a module
  */
-async function loadPluginConfig(pluginId: string, db: DbClient): Promise<Record<string, unknown>> {
-  const configs = db.select().from(pluginConfigs).where(eq(pluginConfigs.pluginId, pluginId)).all();
+async function loadModuleConfig(moduleId: string, db: DbClient): Promise<Record<string, unknown>> {
+  const configs = db.select().from(moduleConfigs).where(eq(moduleConfigs.moduleId, moduleId)).all();
 
   const result: Record<string, unknown> = {};
   for (const c of configs) {
@@ -213,14 +213,14 @@ async function loadPluginConfig(pluginId: string, db: DbClient): Promise<Record<
 }
 
 /**
- * Load and decrypt all secrets for a plugin
+ * Load and decrypt all secrets for a module
  */
-async function loadPluginSecrets(
-  pluginId: string,
+async function loadModuleSecrets(
+  moduleId: string,
   masterKey: Buffer,
   db: DbClient,
 ): Promise<Record<string, string>> {
-  const secretRecords = db.select().from(secrets).where(eq(secrets.pluginId, pluginId)).all();
+  const secretRecords = db.select().from(secrets).where(eq(secrets.moduleId, moduleId)).all();
 
   const result: Record<string, string> = {};
   for (const s of secretRecords) {
@@ -237,12 +237,12 @@ async function loadPluginSecrets(
  *
  * Finds the provider with has_external (leaf), then wires upstream providers
  * to delegate through it. Returns the firewall interface for the most
- * downstream provider (the one closest to the requesting plugin).
+ * downstream provider (the one closest to the requesting module).
  */
 async function buildFirewallChain(
   allProviders: Array<{
     id: number;
-    pluginId: string;
+    moduleId: string;
     capabilityName: string;
     data: Record<string, unknown>;
     zones: string[] | null;
@@ -267,27 +267,27 @@ async function buildFirewallChain(
   }
 
   // Build the leaf (external) firewall first
-  const leafPlugin = db.select().from(plugins).where(eq(plugins.id, hasExternal.pluginId)).get();
-  if (!leafPlugin) return null;
+  const leafModule = db.select().from(modules).where(eq(modules.id, hasExternal.moduleId)).get();
+  if (!leafModule) return null;
 
-  const leafModulePath = join(leafPlugin.sourcePath, moduleInfo.script);
+  const leafModulePath = join(leafModule.sourcePath, moduleInfo.script);
   if (!existsSync(leafModulePath)) {
     debugLog(`firewall chain: leaf module not found at ${leafModulePath}`);
     return null;
   }
 
-  const leafConfig = await loadPluginConfig(hasExternal.pluginId, db);
-  const leafSecrets = await loadPluginSecrets(hasExternal.pluginId, masterKey, db);
+  const leafConfig = await loadModuleConfig(hasExternal.moduleId, db);
+  const leafSecrets = await loadModuleSecrets(hasExternal.moduleId, masterKey, db);
   const leafMod = await import(leafModulePath);
   const leafFactory = leafMod[moduleInfo.factory];
 
   if (typeof leafFactory !== 'function') return null;
 
   const leafFirewall = buildCapabilityInterface('firewall', leafFactory, leafConfig, leafSecrets);
-  debugLog(`firewall chain: built leaf (external) from ${hasExternal.pluginId}`);
+  debugLog(`firewall chain: built leaf (external) from ${hasExternal.moduleId}`);
 
   // Build downstream providers, wiring each to the upstream
-  const downstream = allProviders.filter((p) => p.pluginId !== hasExternal.pluginId);
+  const downstream = allProviders.filter((p) => p.moduleId !== hasExternal.moduleId);
 
   if (downstream.length === 0) {
     return leafFirewall;
@@ -296,13 +296,13 @@ async function buildFirewallChain(
   let currentUpstream = leafFirewall;
 
   for (const provider of downstream) {
-    const provPlugin = db.select().from(plugins).where(eq(plugins.id, provider.pluginId)).get();
-    if (!provPlugin) continue;
+    const provModule = db.select().from(modules).where(eq(modules.id, provider.moduleId)).get();
+    if (!provModule) continue;
 
-    const provModulePath = join(provPlugin.sourcePath, moduleInfo.script);
+    const provModulePath = join(provModule.sourcePath, moduleInfo.script);
     if (!existsSync(provModulePath)) continue;
 
-    const provConfig = await loadPluginConfig(provider.pluginId, db);
+    const provConfig = await loadModuleConfig(provider.moduleId, db);
     const provMod = await import(provModulePath);
     const provFactory = provMod[moduleInfo.factory];
 
@@ -318,7 +318,7 @@ async function buildFirewallChain(
     const dryRun = process.env.CONDUCTOR_FIREWALL_APPLY !== '1';
     const downstreamFirewall = provFactory({ firewallIp, natIp, dryRun }, currentUpstream);
 
-    debugLog(`firewall chain: wired ${provider.pluginId} → ${hasExternal.pluginId}`);
+    debugLog(`firewall chain: wired ${provider.moduleId} → ${hasExternal.moduleId}`);
     currentUpstream = downstreamFirewall;
   }
 

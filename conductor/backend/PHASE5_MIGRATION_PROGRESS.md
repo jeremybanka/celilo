@@ -10,25 +10,25 @@ Migrating failing integration tests from old `runCli()` approach to new persiste
 ## Migration Strategy
 
 1. **Identify setup block** - Find the beforeAll/beforeEach with 30+ runCli() calls
-2. **Use fixture** - Replace with `homebridgePlugin({ withSystemConfig: true, withMockInfrastructure: true })`
+2. **Use fixture** - Replace with `homebridgeModule({ withSystemConfig: true, withMockInfrastructure: true })`
 3. **Update assertions** - Change `runCli()` to `(await cli.run()).expectSuccess()`
 4. **Fix await chains** - Wrap await in parentheses before calling methods
 5. **Remove quotes** - Don't quote numbers or simple values that fail validation
 
 ## Completed Migrations
 
-### ✅ test-integration/plugin/homebridge-generation.test.ts (8 tests)
+### ✅ test-integration/module/homebridge-generation.test.ts (8 tests)
 
 **Before:**
 - 96 lines of setup in beforeAll
 - 35+ sequential `runCli()` calls
 - Manual DB mocking
 - Manual system config setup
-- Manual plugin import and configuration
+- Manual module import and configuration
 
 **After:**
 ```typescript
-fixture = await homebridgePlugin({
+fixture = await homebridgeModule({
   generated: true,
   withSystemConfig: true,
   withMockInfrastructure: true,
@@ -42,7 +42,7 @@ fixture = await homebridgePlugin({
 - 🎯 No SIGTERM timeouts
 
 **Key Fixes Applied:**
-1. Enhanced `homebridgePlugin` fixture with `withSystemConfig` and `withMockInfrastructure` options
+1. Enhanced `homebridgeModule` fixture with `withSystemConfig` and `withMockInfrastructure` options
 2. Fixed await chains: `(await cli.run()).expectSuccess()` not `await cli.run().expectSuccess()`
 3. Removed quotes from numbers: `vmid 2110` not `vmid "2110"`
 4. Removed quotes from simple values: `dns.fallback 8.8.8.8 1.1.1.1` not `dns.fallback "8.8.8.8 1.1.1.1"`
@@ -50,7 +50,7 @@ fixture = await homebridgePlugin({
 
 ## Remaining Migrations
 
-### ⏳ test-integration/plugin/homebridge-generation-new.test.ts (8 tests)
+### ⏳ test-integration/module/homebridge-generation-new.test.ts (8 tests)
 **Estimated effort:** 30 minutes
 **Approach:** Similar to homebridge-generation.test.ts, likely can reuse same fixture
 
@@ -87,16 +87,16 @@ await cli.run('command').expectSuccess();
 ### 2. Number vs String Values
 ```typescript
 // ❌ Wrong - CLI receives "2110" as string
-await cli.run(`plugin config set homebridge vmid "2110"`);
+await cli.run(`module config set homebridge vmid "2110"`);
 
 // ✅ Correct - CLI receives 2110 as integer
-await cli.run(`plugin config set homebridge vmid 2110`);
+await cli.run(`module config set homebridge vmid 2110`);
 ```
 
 ### 3. Fixture Options Pattern
 ```typescript
 // Enhanced fixture with feature flags
-const fixture = await homebridgePlugin({
+const fixture = await homebridgeModule({
   generated: true,              // Run generation
   withSystemConfig: true,        // Set up system config
   withMockInfrastructure: true,  // Mock container services in DB
@@ -148,16 +148,16 @@ First migration successful! The pattern is established and proven. Remaining 4 t
 - ✅ Number/string handling solved
 - ✅ 100% test pass rate on migrated tests
 
-### ✅ test-integration/plugin/homebridge-generation-new.test.ts (8 tests)
+### ✅ test-integration/module/homebridge-generation-new.test.ts (8 tests)
 
 **Before:**
 - 52 lines of setup in beforeAll + 45 lines in beforeEach
 - Manual system config setup
-- Manual plugin configuration
+- Manual module configuration
 
 **After:**
 ```typescript
-fixture = await homebridgePlugin({
+fixture = await homebridgeModule({
   generated: true,
   withSystemConfig: true,
   withMockInfrastructure: true,

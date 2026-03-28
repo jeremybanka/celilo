@@ -191,7 +191,7 @@ describe('CLIResult', () => {
   describe('toJSON', () => {
     test('exports all properties', () => {
       const result = new CLIResultImpl(
-        'plugin list',
+        'module list',
         'stdout output',
         'stderr output',
         1,
@@ -201,7 +201,7 @@ describe('CLIResult', () => {
 
       const json = result.toJSON();
       expect(json).toEqual({
-        command: 'plugin list',
+        command: 'module list',
         exitCode: 1,
         duration: 1234,
         timedOut: false,
@@ -220,8 +220,8 @@ describe('CLIResult', () => {
   describe('fluent chaining', () => {
     test('chains multiple assertions', () => {
       const result = new CLIResultImpl(
-        'plugin add homebridge',
-        'Plugin added: homebridge\nReady to configure',
+        'module add homebridge',
+        'Module added: homebridge\nReady to configure',
         '',
         0,
         500,
@@ -250,12 +250,12 @@ describe('CLIResult', () => {
 
   describe('error context (execa-inspired)', () => {
     test('includes command in error messages', () => {
-      const result = new CLIResultImpl('plugin add homebridge', '', '', 1, 100, false);
+      const result = new CLIResultImpl('module add homebridge', '', '', 1, 100, false);
 
       try {
         result.expectSuccess();
       } catch (error) {
-        expect((error as Error).message).toContain('plugin add homebridge');
+        expect((error as Error).message).toContain('module add homebridge');
       }
     });
 

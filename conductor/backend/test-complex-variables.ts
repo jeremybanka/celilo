@@ -12,13 +12,13 @@
 import { existsSync, rmSync } from 'node:fs';
 import { closeDb, createDbClient } from './src/db/client';
 import { runMigrations } from './src/db/migrate';
-import { plugins } from './src/db/schema';
+import { modules } from './src/db/schema';
 import {
   formatConfigValue,
-  getAllPluginConfigValues,
-  getPluginConfigValue,
-  setPluginConfigValue,
-} from './src/services/plugin-config';
+  getAllModuleConfigValues,
+  getModuleConfigValue,
+  setModuleConfigValue,
+} from './src/services/module-config';
 
 const TEST_DB = './test-complex-vars.db';
 
@@ -44,9 +44,9 @@ async function main() {
     console.log('📊 Initializing database...');
     await runMigrations(TEST_DB);
 
-    // Insert test plugin
+    // Insert test module
     const db = createDbClient({ path: TEST_DB });
-    db.insert(plugins)
+    db.insert(modules)
       .values({
         id: 'dns-external',
         name: 'DNS External',
@@ -69,14 +69,14 @@ async function main() {
 
     // Test 1: Set primitive values
     console.log('Test 1: Setting primitive values');
-    await setPluginConfigValue('dns-external', 'zone', 'example.com');
-    await setPluginConfigValue('dns-external', 'container_ip', '192.168.0.100');
-    await setPluginConfigValue('dns-external', 'ttl_default', '300');
+    await setModuleConfigValue('dns-external', 'zone', 'example.com');
+    await setModuleConfigValue('dns-external', 'container_ip', '192.168.0.100');
+    await setModuleConfigValue('dns-external', 'ttl_default', '300');
     console.log('✅ Primitive values set\n');
 
     // Test 2: Set complex value using @file
     console.log('Test 2: Setting complex value from file');
-    await setPluginConfigValue('dns-external', 'zone_records', '@/tmp/test-zone-records.json');
+    await setModuleConfigValue('dns-external', 'zone_records', '@/tmp/test-zone-records.json');
     console.log('✅ Complex value set from file\n');
 
     // Test 3: Set complex value using JSON string
@@ -85,12 +85,12 @@ async function main() {
       { name: 'api', type: 'A', value: '10.0.0.1' },
       { name: 'cdn', type: 'CNAME', value: 'cloudfront.example.com' },
     ]);
-    await setPluginConfigValue('dns-external', 'zone_records', jsonString);
+    await setModuleConfigValue('dns-external', 'zone_records', jsonString);
     console.log('✅ Complex value set from JSON string\n');
 
     // Test 4: Retrieve and verify all values
     console.log('Test 4: Retrieving all configuration values');
-    const allConfigs = getAllPluginConfigValues('dns-external');
+    const allConfigs = getAllModuleConfigValues('dns-external');
 
     console.log('\nConfiguration for dns-external:');
     console.log('='.repeat(60));
@@ -104,11 +104,11 @@ async function main() {
     // Test 5: Retrieve specific values
     console.log('\n\nTest 5: Retrieving specific values');
 
-    const zoneConfig = getPluginConfigValue('dns-external', 'zone');
+    const zoneConfig = getModuleConfigValue('dns-external', 'zone');
     console.log(`\nzone (primitive): ${zoneConfig?.value}`);
     console.log(`  isPrimitive: ${zoneConfig?.isPrimitive}`);
 
-    const recordsConfig = getPluginConfigValue('dns-external', 'zone_records');
+    const recordsConfig = getModuleConfigValue('dns-external', 'zone_records');
     console.log(`\nzone_records (complex): ${JSON.stringify(recordsConfig?.value, null, 2)}`);
     console.log(`  isPrimitive: ${recordsConfig?.isPrimitive}`);
 

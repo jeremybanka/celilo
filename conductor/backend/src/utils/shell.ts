@@ -37,7 +37,7 @@
  * // Returns: '/Users/user/Bob'\''s Files'
  *
  * // Use in execSync
- * execSync(`cd ${shellEscape(pluginPath)} && npm install`);
+ * execSync(`cd ${shellEscape(modulePath)} && npm install`);
  * ```
  */
 export function shellEscape(path: string): string {
@@ -90,7 +90,7 @@ export function shellEscapeArray(paths: string[]): string[] {
  * @example
  * ```typescript
  * needsEscaping('/tmp/test')              // false
- * needsEscaping('/tmp/test plugin')       // true (space)
+ * needsEscaping('/tmp/test module')       // true (space)
  * needsEscaping('/tmp/Bob\'s Files')      // true (quote)
  * needsEscaping('/tmp/test$var')          // true (special char)
  * ```

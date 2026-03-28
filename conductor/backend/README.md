@@ -5,12 +5,12 @@ Phase 0 implementation of Conductor's backend services.
 ## Phase 0 Scope
 
 CLI-only interface for:
-- Plugin import and validation
+- Module import and validation
 - Manifest validation
 - Variable resolution
 - Template generation
 - Secret management
-- **Zero-configuration plugins** (Phase 0 Part 4):
+- **Zero-configuration modules** (Phase 0 Part 4):
   - Automatic hostname/zone assignment from well-known capabilities
   - Automatic VMID/IP allocation (IPAM)
   - Automatic network config derivation from zones
@@ -30,8 +30,8 @@ conductor/backend/
 │   │   ├── schema.ts          # Zod schemas for manifest validation
 │   │   ├── validate.ts        # Manifest validation logic
 │   │   └── validate.test.ts   # Validation tests
-│   ├── plugin/
-│   │   ├── import.ts          # Plugin import logic
+│   ├── module/
+│   │   ├── import.ts          # Module import logic
 │   │   └── import.test.ts     # Import tests
 │   ├── variables/
 │   │   ├── types.ts           # Variable resolution types
@@ -62,8 +62,8 @@ conductor/backend/
 
 ### Tables
 
-**`plugins`** - Plugin metadata and manifest data
-- `id` (TEXT, PK) - Plugin identifier
+**`modules`** - Module metadata and manifest data
+- `id` (TEXT, PK) - Module identifier
 - `name` (TEXT) - Display name
 - `version` (TEXT) - Semantic version
 - `description` (TEXT) - Optional description
@@ -74,25 +74,25 @@ conductor/backend/
 - `updated_at` (TIMESTAMP) - Last update timestamp
 - `error_message` (TEXT) - Error details if state is ERROR
 
-**`plugin_configs`** - User configuration key-value pairs
+**`module_configs`** - User configuration key-value pairs
 - `id` (INTEGER, PK, AUTO)
-- `plugin_id` (TEXT, FK → plugins.id) - Plugin reference
+- `module_id` (TEXT, FK → modules.id) - Module reference
 - `key` (TEXT) - Configuration key
 - `value` (TEXT) - Configuration value
 - `created_at` (TIMESTAMP)
 - `updated_at` (TIMESTAMP)
 
-**`capabilities`** - Registered capabilities from plugins
+**`capabilities`** - Registered capabilities from modules
 - `id` (INTEGER, PK, AUTO)
-- `plugin_id` (TEXT, FK → plugins.id) - Provider plugin
+- `module_id` (TEXT, FK → modules.id) - Provider module
 - `capability_name` (TEXT) - Capability identifier (e.g., dns_external)
 - `version` (TEXT) - Capability version
 - `data` (JSON) - Capability data (nameserver, zone, etc.)
 - `registered_at` (TIMESTAMP)
 
-**`secrets`** - Encrypted secrets per plugin
+**`secrets`** - Encrypted secrets per module
 - `id` (INTEGER, PK, AUTO)
-- `plugin_id` (TEXT, FK → plugins.id) - Plugin reference
+- `module_id` (TEXT, FK → modules.id) - Module reference
 - `name` (TEXT) - Secret name
 - `encrypted_value` (TEXT) - AES-256-GCM encrypted value
 - `iv` (TEXT) - Initialization vector
@@ -100,7 +100,7 @@ conductor/backend/
 - `created_at` (TIMESTAMP)
 - `updated_at` (TIMESTAMP)
 
-All tables use CASCADE DELETE when plugin is removed.
+All tables use CASCADE DELETE when module is removed.
 
 ## Dependencies
 
@@ -140,10 +140,10 @@ bun run format
 **Full development cycle**:
 ```bash
 # 1. Make code changes
-vim src/plugin/import.ts
+vim src/module/import.ts
 
 # 2. Run unit tests (< 1s)
-bun test src/plugin/import.test.ts
+bun test src/module/import.test.ts
 
 # 3. Run all unit tests (includes zero-config integration tests)
 bun test
@@ -161,45 +161,45 @@ bun run test:integration-slow
 **Working with the CLI**:
 ```bash
 # Use the wrapper script (works from any directory)
-../../conductor plugin list
+../../conductor module list
 
 # Or run directly from backend
-bun run src/cli/index.ts plugin list
+bun run src/cli/index.ts module list
 
 # Or use bun link for system-wide command
 bun link
-conductor plugin list  # From anywhere
+conductor module list  # From anywhere
 ```
 
-**Testing plugin changes**:
+**Testing module changes**:
 ```bash
-# 1. Import test plugin
-bun run src/cli/index.ts plugin import ../../plugins/test-plugin
+# 1. Import test module
+bun run src/cli/index.ts module import ../../modules/test-module
 
 # 2. Configure
-bun run src/cli/index.ts plugin config set test-plugin hostname test-app
-bun run src/cli/index.ts plugin config set test-plugin container_ip 10.0.20.100
+bun run src/cli/index.ts module config set test-module hostname test-app
+bun run src/cli/index.ts module config set test-module container_ip 10.0.20.100
 
 # 3. Generate
-bun run src/cli/index.ts plugin generate test-plugin
+bun run src/cli/index.ts module generate test-module
 
 # 4. Inspect generated files
-ls -la /tmp/conductor/plugins/test-plugin/generated/
+ls -la /tmp/conductor/modules/test-module/generated/
 
 # 5. Clean up
-bun run src/cli/index.ts plugin remove test-plugin
+bun run src/cli/index.ts module remove test-module
 ```
 
 **Working with secrets**:
 ```bash
-# Set plugin secret
+# Set module secret
 bun run src/cli/index.ts secret set homebridge api_key test-key-123
 
 # Get Ansible Vault password (for inspecting secrets.yml)
 bun run src/cli/index.ts system vault-password
 
 # View encrypted Ansible secrets
-ansible-vault view /tmp/conductor/plugins/homebridge/generated/ansible/inventory/secrets.yml \
+ansible-vault view /tmp/conductor/modules/homebridge/generated/ansible/inventory/secrets.yml \
   --vault-password-file=<(bun run src/cli/index.ts system vault-password)
 ```
 
@@ -211,20 +211,20 @@ conductor system config set network.dmz.gateway "10.0.10.1"
 conductor system config set network.dmz.vlan "10"
 conductor system config set network.dmz.bridge "vmbr0"
 
-# Import plugin with well-known capability (e.g., Caddy with public_web)
-conductor plugin import ./plugins/caddy
+# Import module with well-known capability (e.g., Caddy with public_web)
+conductor module import ./modules/caddy
 
 # Configure ONLY app-specific settings (infrastructure auto-configured!)
-conductor plugin config set caddy domain "example.com"
+conductor module config set caddy domain "example.com"
 
 # Generate - everything else is automatic!
-conductor plugin generate caddy
+conductor module generate caddy
 
 # Debug: Show all configuration (user + auto-derived)
-conductor plugin show-config caddy
+conductor module show-config caddy
 
 # Debug: Show zone and network settings
-conductor plugin show-zone caddy
+conductor module show-zone caddy
 
 # IPAM Management: Reserve VMIDs/IPs for existing infrastructure
 conductor ipam vmid reserve 2100 --reason "Existing Proxmox VM"
@@ -247,7 +247,7 @@ conductor ipam ip list-reservations
 - ✅ **Bridge** - From `network.{zone}.bridge` system config
 - ✅ **VM Resources** - cores, memory, disk, storage from manifest defaults
 
-See [../../design/PLUGIN_DEVELOPMENT_GUIDE.md](../../design/PLUGIN_DEVELOPMENT_GUIDE.md) for complete zero-config documentation.
+See [../../design/MODULE_DEVELOPMENT_GUIDE.md](../../design/MODULE_DEVELOPMENT_GUIDE.md) for complete zero-config documentation.
 
 ### Database Location
 
@@ -273,11 +273,11 @@ bun test --watch            # Watch mode for active development
 
 **Tier 2: Fast Integration Tests** (10-20 seconds)
 ```bash
-bun run test:integration    # Tests plugin lifecycle without builds (CLI-based, uses vitest)
+bun run test:integration    # Tests module lifecycle without builds (CLI-based, uses vitest)
 bun test test-integration/  # Zero-config tests (direct imports, uses bun test)
 
 # CLI-based integration tests (vitest):
-# - Plugin import/validation via CLI
+# - Module import/validation via CLI
 # - Configuration management
 # - Template generation
 # - Ansible/Terraform generation
@@ -292,7 +292,7 @@ bun test test-integration/  # Zero-config tests (direct imports, uses bun test)
 # What gets skipped:
 # - Nix builds
 # - Docker builds
-# - Slow plugin builds (Caddy)
+# - Slow module builds (Caddy)
 ```
 
 **Tier 3: Slow Integration Tests** (3-5 minutes)
@@ -302,7 +302,7 @@ bun run test:integration-slow  # Full builds + end-to-end
 # Includes everything from fast tests PLUS:
 # - Full Nix builds (Caddy with modules)
 # - Docker builds
-# - Complete plugin packaging
+# - Complete module packaging
 ```
 
 **Before committing** (MANDATORY per Rule 7.4):
@@ -331,10 +331,10 @@ Opens web interface at http://localhost:4983
 ```bash
 # Set log level
 export CONDUCTOR_LOG_LEVEL=debug
-bun run src/cli/index.ts plugin import ./path
+bun run src/cli/index.ts module import ./path
 
 # Or use Bun's debugger
-bun --inspect run src/cli/index.ts plugin import ./path
+bun --inspect run src/cli/index.ts module import ./path
 ```
 
 **Inspect database**:
@@ -345,23 +345,23 @@ bun run db:studio
 # Or sqlite3 directly
 sqlite3 conductor.db
 sqlite> .tables
-sqlite> SELECT * FROM plugins;
-sqlite> SELECT * FROM plugin_configs WHERE plugin_id = 'homebridge';
+sqlite> SELECT * FROM modules;
+sqlite> SELECT * FROM module_configs WHERE module_id = 'homebridge';
 ```
 
 **Check generated files**:
 ```bash
 # Generated files location
-ls -la /tmp/conductor/plugins/<plugin-id>/generated/
+ls -la /tmp/conductor/modules/<module-id>/generated/
 
 # View Terraform
-cat /tmp/conductor/plugins/<plugin-id>/generated/terraform/main.tf
+cat /tmp/conductor/modules/<module-id>/generated/terraform/main.tf
 
 # View Ansible
-cat /tmp/conductor/plugins/<plugin-id>/generated/ansible/playbook.yml
+cat /tmp/conductor/modules/<module-id>/generated/ansible/playbook.yml
 
 # Check encrypted secrets
-ansible-vault view /tmp/conductor/plugins/<plugin-id>/generated/ansible/inventory/secrets.yml \
+ansible-vault view /tmp/conductor/modules/<module-id>/generated/ansible/inventory/secrets.yml \
   --vault-password-file=<(bun run src/cli/index.ts system vault-password)
 ```
 
@@ -383,7 +383,7 @@ ansible-vault view /tmp/conductor/plugins/<plugin-id>/generated/ansible/inventor
 
 ### Foreign Key Cascades
 
-All child tables (configs, capabilities, secrets) cascade delete when parent plugin is removed. This ensures no orphaned data.
+All child tables (configs, capabilities, secrets) cascade delete when parent module is removed. This ensures no orphaned data.
 
 ### JSON Columns
 
@@ -393,9 +393,9 @@ All child tables (configs, capabilities, secrets) cascade delete when parent plu
 
 ### Schema (`src/manifest/schema.ts`)
 
-Zod schemas for validating plugin manifest structure:
+Zod schemas for validating module manifest structure:
 
-- **PluginManifestSchema** - Complete manifest validation
+- **ModuleManifestSchema** - Complete manifest validation
 - **VariableDeclareSchema** - Variable declarations
 - **VariableUseSchema** - Variable usage from capabilities
 - **CapabilityRequirementSchema** - Required capabilities
@@ -422,7 +422,7 @@ Zod schemas for validating plugin manifest structure:
 ```typescript
 import { validateManifest } from './manifest/validate';
 
-const yamlContent = await readFile('./plugins/homebridge/manifest.yml', 'utf-8');
+const yamlContent = await readFile('./modules/homebridge/manifest.yml', 'utf-8');
 const result = validateManifest(yamlContent);
 
 if (!result.success) {
@@ -431,42 +431,42 @@ if (!result.success) {
 }
 
 const manifest = result.data;
-console.log(`Plugin: ${manifest.name} v${manifest.version}`);
+console.log(`Module: ${manifest.name} v${manifest.version}`);
 ```
 
-## Plugin Import
+## Module Import
 
-### Import Functions (`src/plugin/import.ts`)
+### Import Functions (`src/module/import.ts`)
 
 Following Rule 10.1, functions are separated by responsibility:
 
 **Policy Functions** (validation, no side effects):
-- **`validatePluginDirectory(sourcePath)`** - Checks directory exists and has manifest.yml
-- **`readPluginManifest(sourcePath)`** - Reads and validates manifest from YAML
+- **`validateModuleDirectory(sourcePath)`** - Checks directory exists and has manifest.yml
+- **`readModuleManifest(sourcePath)`** - Reads and validates manifest from YAML
 
 **Execution Functions** (perform I/O):
-- **`copyPluginFiles(sourcePath, targetPath)`** - Recursively copies all plugin files
-- **`insertPluginToDb(manifest, targetPath, db?)`** - Inserts plugin record to database
-- **`pluginExists(pluginId, db?)`** - Checks if plugin already exists
+- **`copyModuleFiles(sourcePath, targetPath)`** - Recursively copies all module files
+- **`insertModuleToDb(manifest, targetPath, db?)`** - Inserts module record to database
+- **`moduleExists(moduleId, db?)`** - Checks if module already exists
 
 **Orchestration Function**:
-- **`importPlugin(options)`** - Main entry point, coordinates all steps
+- **`importModule(options)`** - Main entry point, coordinates all steps
 
 ### Import Process
 
 1. **Validate** directory structure and manifest
-2. **Check** plugin doesn't already exist
-3. **Copy** files to target location (`/tmp/conductor/plugins/{plugin-id}/`)
-4. **Insert** plugin record to database with state `IMPORTED`
+2. **Check** module doesn't already exist
+3. **Copy** files to target location (`/tmp/conductor/modules/{module-id}/`)
+4. **Insert** module record to database with state `IMPORTED`
 
 ### Example Usage
 
 ```typescript
-import { importPlugin } from './plugin/import';
+import { importModule } from './module/import';
 
-const result = await importPlugin({
-  sourcePath: './plugins/homebridge',
-  targetBasePath: '/data/conductor/plugins',
+const result = await importModule({
+  sourcePath: './modules/homebridge',
+  targetBasePath: '/data/conductor/modules',
 });
 
 if (!result.success) {
@@ -474,7 +474,7 @@ if (!result.success) {
   return;
 }
 
-console.log(`Imported plugin: ${result.pluginId}`);
+console.log(`Imported module: ${result.moduleId}`);
 console.log(`Files copied to: ${result.targetPath}`);
 ```
 
@@ -484,11 +484,11 @@ Functions accept optional `db` parameter for testing (Rule 2.3):
 
 ```typescript
 // Production - uses global singleton
-const exists = pluginExists('homebridge');
+const exists = moduleExists('homebridge');
 
 // Testing - inject test database
 const testDb = createDbClient({ path: './test.db' });
-const exists = pluginExists('homebridge', testDb);
+const exists = moduleExists('homebridge', testDb);
 ```
 
 ## Variable Resolution
@@ -512,9 +512,9 @@ The variable resolution system follows Rule 10.1 with clear separation of concer
 
 ### Variable Types
 
-**`$self:path`** - Plugin's own configuration
+**`$self:path`** - Module's own configuration
 - Example: `$self:container_ip` → `192.168.0.50`
-- Source: `plugin_configs` table
+- Source: `module_configs` table
 
 **`$system:path`** - System-wide configuration
 - Example: `$system:management.ip` → `192.168.0.10`
@@ -577,7 +577,7 @@ All functions are testable without database:
 ```typescript
 import { buildContextFromData, resolveTemplate } from './variables';
 
-const context = buildContextFromData('test-plugin', {
+const context = buildContextFromData('test-module', {
   selfConfig: { ip: '192.168.0.50' },
   secrets: { key: 'secret' },
   capabilities: { dns: { server: 'ns1' } },
@@ -592,7 +592,7 @@ const result = resolveTemplate('ip: $self:ip', context);
 
 ### System Overview (`src/secrets/`)
 
-AES-256-GCM encryption for plugin secrets following Rule 10.1 separation:
+AES-256-GCM encryption for module secrets following Rule 10.1 separation:
 
 **Master Key** (`master-key.ts`):
 - `generateMasterKey()` - Policy: Generates 32-byte key
@@ -711,7 +711,7 @@ Conductor uses Ansible Vault to encrypt secrets in generated Ansible configurati
 ### Encryption Flow
 
 1. **Decrypt secrets** from database (using master key)
-2. **Format as YAML** with all plugin secrets
+2. **Format as YAML** with all module secrets
 3. **Derive vault password** from master key (SHA-256)
 4. **Encrypt with ansible-vault** (AES-256)
 5. **Write encrypted file** to `ansible/inventory/secrets.yml`
@@ -742,15 +742,15 @@ const vaultPassword = await getVaultPassword();
 **Playbook** (`playbook.yml`):
 ```yaml
 ---
-- name: Deploy Plugin
-  hosts: plugin-host
+- name: Deploy Module
+  hosts: module-host
   become: true
 
   vars_files:
     - inventory/secrets.yml  # Encrypted with ansible-vault
 
   roles:
-    - plugin-role
+    - module-role
 ```
 
 **Secrets File** (`inventory/secrets.yml`):
@@ -801,7 +801,7 @@ ansible-vault edit inventory/secrets.yml \
 
 **Run Ansible playbook**:
 ```bash
-cd /tmp/conductor/plugins/homebridge/generated/ansible
+cd /tmp/conductor/modules/homebridge/generated/ansible
 
 # Option 1: Process substitution (recommended)
 ansible-playbook playbook.yml \
@@ -841,7 +841,7 @@ echo "$ANSIBLE_VAULT_PASSWORD" | ansible-playbook playbook.yml --vault-password-
 
 **Functions**:
 - `deriveVaultPassword(masterKey)` - Deterministic password derivation
-- `generateAnsibleSecrets(pluginId, outputPath, db)` - Full generation pipeline
+- `generateAnsibleSecrets(moduleId, outputPath, db)` - Full generation pipeline
 - `encryptWithAnsibleVault(yamlContent, password)` - Ansible Vault wrapper
 - `convertSecretsToJinja(content, context)` - Variable conversion for Ansible
 
@@ -865,20 +865,20 @@ bun run test:integration
 
 **Manual Verification**:
 ```bash
-# 1. Generate plugin
-conductor plugin generate homebridge
+# 1. Generate module
+conductor module generate homebridge
 
 # 2. Check secrets file is encrypted
-head /tmp/conductor/plugins/homebridge/generated/ansible/inventory/secrets.yml
+head /tmp/conductor/modules/homebridge/generated/ansible/inventory/secrets.yml
 # Should start with: $ANSIBLE_VAULT;1.1;AES256
 
 # 3. Decrypt and verify
-ansible-vault view /tmp/conductor/plugins/homebridge/generated/ansible/inventory/secrets.yml \
+ansible-vault view /tmp/conductor/modules/homebridge/generated/ansible/inventory/secrets.yml \
   --vault-password-file=<(conductor system vault-password)
 # Should show YAML with secret values
 
 # 4. Check templates use Jinja2
-cat /tmp/conductor/plugins/homebridge/generated/ansible/roles/homebridge/templates/config.json
+cat /tmp/conductor/modules/homebridge/generated/ansible/roles/homebridge/templates/config.json
 # Should contain {{ variable_name }}, not plaintext secrets
 ```
 
@@ -894,7 +894,7 @@ Template generation following Rule 10.1 separation:
 
 **Execution Functions**:
 - `discoverTemplateFiles(baseDir)` - Recursively finds template files
-- `readTemplateFiles(pluginPath, paths)` - Reads template content from disk
+- `readTemplateFiles(modulePath, paths)` - Reads template content from disk
 - `writeGeneratedFiles(outputPath, files)` - Writes generated files to disk
 
 **Orchestration Function**:
@@ -920,7 +920,7 @@ Output files have extension removed:
 ### Generation Process
 
 1. **Discover** - Find all template files in `terraform/` and `ansible/` directories
-2. **Build Context** - Load plugin config, secrets, and capabilities from database
+2. **Build Context** - Load module config, secrets, and capabilities from database
 3. **Read** - Load template content from files
 4. **Resolve** - Replace variables using variable resolution system
 5. **Write** - Save generated files to output directory
@@ -932,9 +932,9 @@ Output files have extension removed:
 import { generateTemplates } from './templates/generator';
 
 const result = await generateTemplates({
-  pluginId: 'homebridge',
-  pluginPath: '/data/plugins/homebridge',
-  outputPath: '/data/plugins/homebridge/generated',
+  moduleId: 'homebridge',
+  modulePath: '/data/modules/homebridge',
+  outputPath: '/data/modules/homebridge/generated',
 });
 
 if (result.success) {
@@ -947,10 +947,10 @@ if (result.success) {
 }
 ```
 
-### Plugin Structure
+### Module Structure
 
 ```
-plugins/homebridge/
+modules/homebridge/
 ├── manifest.yml
 ├── terraform/
 │   ├── main.tf.tpl          # → generated/terraform/main.tf
@@ -1011,18 +1011,18 @@ resource "proxmox_lxc" "container" {
 Clear error messages for common failures:
 
 ```typescript
-// Plugin path doesn't exist
-{ success: false, error: "Plugin path does not exist: /path" }
+// Module path doesn't exist
+{ success: false, error: "Module path does not exist: /path" }
 
 // No templates found
-{ success: false, error: "No template files found in plugin" }
+{ success: false, error: "No template files found in module" }
 
 // Variable resolution failed
 {
   success: false,
   error: "Failed to resolve variables in templates:\n" +
          "terraform/main.tf:\n" +
-         "  $self:missing_var: Self variable 'missing_var' not found in plugin configuration"
+         "  $self:missing_var: Self variable 'missing_var' not found in module configuration"
 }
 
 // File write failed
@@ -1033,7 +1033,7 @@ Clear error messages for common failures:
 
 Template generation integrates with:
 - **Variable Resolution** - Resolves all `$self:`, `$system:`, `$secret:`, `$capability:` variables
-- **Database** - Loads plugin configuration and capability data
+- **Database** - Loads module configuration and capability data
 - **File System** - Reads templates and writes generated code
 
 ## Next Steps
@@ -1041,7 +1041,7 @@ Template generation integrates with:
 Phase 0 Part 1.7:
 1. ✅ Database layer
 2. ✅ Manifest validation
-3. ✅ Plugin import logic
+3. ✅ Module import logic
 4. ✅ Variable resolution system
 5. ✅ Secret encryption (AES-256-GCM)
 6. ✅ Template generation (File I/O + variable resolution)
@@ -1059,10 +1059,10 @@ The CLI interface provides command-line tools for all Phase 0 operations followi
 - `getArg()`, `getFlag()`, `hasFlag()` - Type-safe accessors
 
 **Commands** (`commands/`) - Orchestration functions:
-- `plugin-import.ts` - Import plugins from directory
-- `plugin-list.ts` - List installed plugins
-- `plugin-config.ts` - Get/set plugin configuration
-- `plugin-generate.ts` - Generate templates for plugins
+- `module-import.ts` - Import modules from directory
+- `module-list.ts` - List installed modules
+- `module-config.ts` - Get/set module configuration
+- `module-generate.ts` - Generate templates for modules
 - `secret-set.ts` - Set encrypted secrets
 
 **Entry Point** (`index.ts`) - Main orchestrator:
@@ -1071,21 +1071,21 @@ The CLI interface provides command-line tools for all Phase 0 operations followi
 
 ### Commands
 
-**Plugin Import**
+**Module Import**
 ```bash
-conductor plugin import <path> [--target <path>]
+conductor module import <path> [--target <path>]
 
 # Example
-conductor plugin import ./plugins/homebridge
-conductor plugin import ./plugins/homebridge --target /data/conductor/plugins
+conductor module import ./modules/homebridge
+conductor module import ./modules/homebridge --target /data/conductor/modules
 ```
 
-**Plugin List**
+**Module List**
 ```bash
-conductor plugin list
+conductor module list
 
 # Output
-Installed plugins:
+Installed modules:
 
 homebridge (v1.0.0) - IMPORTED
   Bridge for HomeKit accessories
@@ -1093,33 +1093,33 @@ homebridge (v1.0.0) - IMPORTED
 pihole (v2.1.0) - CONFIGURED
 ```
 
-**Plugin Configuration**
+**Module Configuration**
 ```bash
 # Set configuration value
-conductor plugin config set <plugin-id> <key> <value>
+conductor module config set <module-id> <key> <value>
 
 # Get specific value
-conductor plugin config get <plugin-id> [key]
+conductor module config get <module-id> [key]
 
 # Examples
-conductor plugin config set homebridge hostname mybridge
-conductor plugin config set homebridge container_ip 192.168.0.50
-conductor plugin config get homebridge hostname
-conductor plugin config get homebridge  # Get all config
+conductor module config set homebridge hostname mybridge
+conductor module config set homebridge container_ip 192.168.0.50
+conductor module config get homebridge hostname
+conductor module config get homebridge  # Get all config
 ```
 
-**Plugin Generate**
+**Module Generate**
 ```bash
-conductor plugin generate <plugin-id> [--output <path>]
+conductor module generate <module-id> [--output <path>]
 
 # Examples
-conductor plugin generate homebridge
-conductor plugin generate homebridge --output ./generated
+conductor module generate homebridge
+conductor module generate homebridge --output ./generated
 ```
 
 **Secret Management**
 ```bash
-conductor secret set <plugin-id> <name> <value>
+conductor secret set <module-id> <name> <value>
 
 # Example
 conductor secret set homebridge api_key mykey123
@@ -1145,7 +1145,7 @@ ansible-vault view secrets.yml --vault-password-file=<(conductor system vault-pa
 conductor help
 conductor --help
 conductor -h
-conductor plugin --help  # Command-specific help
+conductor module --help  # Command-specific help
 ```
 
 ### Argument Parsing
@@ -1155,7 +1155,7 @@ The CLI uses a simple argument parser without external dependencies:
 **Format**: `conductor <command> [subcommand] [args...] [--flags]`
 
 **Parsing Rules**:
-- First argument is the command (`plugin`, `secret`, `help`)
+- First argument is the command (`module`, `secret`, `help`)
 - Second argument is the subcommand if it doesn't start with `--`
 - Remaining arguments are positional args or flags
 - Flags start with `--` and can be boolean (`--verbose`) or string (`--target /path`)
@@ -1166,16 +1166,16 @@ The CLI uses a simple argument parser without external dependencies:
 conductor help
 
 # Command + subcommand
-conductor plugin list
+conductor module list
 
 # Command + subcommand + args
-conductor plugin import ./path
+conductor module import ./path
 
 # Command + subcommand + args + flags
-conductor plugin generate homebridge --output ./out
+conductor module generate homebridge --output ./out
 
 # Nested subcommand
-conductor plugin config set homebridge hostname myhost
+conductor module config set homebridge hostname myhost
 ```
 
 ### Error Handling
@@ -1203,7 +1203,7 @@ interface CommandError {
 ```
 Error: Missing required arguments. Expected 1, got 0
 
-Usage: conductor plugin import <path> [--target <path>]
+Usage: conductor module import <path> [--target <path>]
 ```
 
 ### Testing
@@ -1226,20 +1226,20 @@ export async function main(): Promise<void> {
 
 **Recommended:** Use the top-level wrapper script (from anywhere):
 ```bash
-/path/to/conductor/conductor plugin list
+/path/to/conductor/conductor module list
 /path/to/conductor/conductor system config get
 ```
 
 Or run directly from backend directory:
 ```bash
-bun run src/cli/index.ts plugin list
-bun run src/cli/index.ts plugin import ./path
+bun run src/cli/index.ts module list
+bun run src/cli/index.ts module import ./path
 ```
 
 Or build a binary:
 ```bash
 bun build src/cli/index.ts --compile --outfile conductor
-./conductor plugin list
+./conductor module list
 ```
 
 ### Architecture
@@ -1252,9 +1252,9 @@ parseArguments()   [Policy - parse and validate]
    ↓
 runCli()          [Orchestration - route to handler]
    ↓
-handlePluginXxx()  [Orchestration - coordinate operations]
+handleModuleXxx()  [Orchestration - coordinate operations]
    ↓
-importPlugin()     [Execution - database, filesystem]
+importModule()     [Execution - database, filesystem]
 generateTemplates()
 etc.
 ```
@@ -1266,9 +1266,9 @@ etc.
 - **Entry point** - Handle errors and exit codes
 
 All commands integrate with existing modules:
-- **Database** - Plugin metadata, configuration, secrets
+- **Database** - Module metadata, configuration, secrets
 - **Manifest validation** - Parse and validate manifests
-- **Plugin import** - Copy files and insert to database
+- **Module import** - Copy files and insert to database
 - **Variable resolution** - Resolve template variables
 - **Secret encryption** - Encrypt/decrypt with master key
 - **Template generation** - Generate Terraform/Ansible code
@@ -1277,17 +1277,17 @@ All commands integrate with existing modules:
 
 ### Common Errors and Solutions
 
-#### "Plugin ID must use kebab-case"
+#### "Module ID must use kebab-case"
 
 **Error**:
 ```
 Error: Manifest validation failed
-Plugin ID must use kebab-case (lowercase letters, numbers, hyphens between segments)
+Module ID must use kebab-case (lowercase letters, numbers, hyphens between segments)
 ```
 
-**Cause**: Plugin ID uses underscores, uppercase, or invalid characters.
+**Cause**: Module ID uses underscores, uppercase, or invalid characters.
 
-**Solution**: Use kebab-case for all plugin IDs:
+**Solution**: Use kebab-case for all module IDs:
 ```yaml
 # ❌ WRONG
 metadata:
@@ -1308,14 +1308,14 @@ metadata:
 ```
 Failed to resolve variables in templates:
 terraform/main.tf:
-  $self:container_ip: Self variable 'container_ip' not found in plugin configuration
+  $self:container_ip: Self variable 'container_ip' not found in module configuration
 ```
 
 **Cause**: Template references variable that isn't configured.
 
 **Solution**: Set the missing variable:
 ```bash
-conductor plugin config set <plugin-id> container_ip 10.0.20.100
+conductor module config set <module-id> container_ip 10.0.20.100
 ```
 
 Or check for typos in template:
@@ -1338,21 +1338,21 @@ Error: ENOENT: no such file or directory, open '/Users/user/Application Support/
 **Solution**: Always quote paths in shell commands:
 ```typescript
 // ❌ WRONG
-execSync(`cd ${pluginPath} && make build`);
+execSync(`cd ${modulePath} && make build`);
 
 // ✅ CORRECT
-execSync(`cd "${pluginPath}" && make build`);
+execSync(`cd "${modulePath}" && make build`);
 
 // ✅ BEST
 import { shellEscape } from '@/utils/shell';
-execSync(`cd ${shellEscape(pluginPath)} && make build`);
+execSync(`cd ${shellEscape(modulePath)} && make build`);
 ```
 
 ---
 
 #### "Drizzle where clause returns all rows"
 
-**Error**: Query returns all plugins instead of filtering by ID.
+**Error**: Query returns all modules instead of filtering by ID.
 
 **Cause**: Using JavaScript operators instead of Drizzle operators.
 
@@ -1361,10 +1361,10 @@ execSync(`cd ${shellEscape(pluginPath)} && make build`);
 import { eq } from 'drizzle-orm';
 
 // ❌ WRONG - returns ALL rows!
-db.select().from(plugins).where(plugins.id === 'homebridge');
+db.select().from(modules).where(modules.id === 'homebridge');
 
 // ✅ CORRECT - filters correctly
-db.select().from(plugins).where(eq(plugins.id, 'homebridge'));
+db.select().from(modules).where(eq(modules.id, 'homebridge'));
 ```
 
 **Always use**: `eq()`, `ne()`, `gt()`, `lt()`, `and()`, `or()`, etc.
@@ -1431,7 +1431,7 @@ describe('Feature Tests', () => {
 
 **Error**:
 ```
-Error: Cannot find module '@/plugin/import'
+Error: Cannot find module '@/module/import'
 ```
 
 **Cause**: TypeScript path aliases not resolved.
@@ -1523,7 +1523,7 @@ When debugging issues, check:
    - [ ] Not using callback form in `where()`
 
 4. **Identifier naming**:
-   - [ ] Plugin IDs use kebab-case
+   - [ ] Module IDs use kebab-case
    - [ ] No underscores or uppercase
    - [ ] Pattern: `/^[a-z0-9]+(-[a-z0-9]+)*$/`
 
@@ -1559,7 +1559,7 @@ When debugging issues, check:
 Phase 0 Part 1.7:
 1. ✅ Database layer
 2. ✅ Manifest validation
-3. ✅ Plugin import logic
+3. ✅ Module import logic
 4. ✅ Variable resolution system
 5. ✅ Secret encryption (AES-256-GCM)
 6. ✅ Template generation (File I/O + variable resolution)

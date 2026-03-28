@@ -25,10 +25,10 @@ bun run test:integration
 
 **Coverage:**
 - System configuration (13 tests)
-- Plugin lifecycle (8 tests)
-- Plugin packaging and integrity (15 tests)
+- Module lifecycle (8 tests)
+- Module packaging and integrity (15 tests)
 - Path handling with spaces (8 tests)
-- Plugin generation errors (3 tests)
+- Module generation errors (3 tests)
 
 **Use for:**
 - Day-to-day development
@@ -64,7 +64,7 @@ bun run test:integration-slow   # Full tests (include Caddy build)
 
 **Migration status:**
 - New Vitest suite covers ~28% of test cases
-- Remaining tests deferred until plugin fixtures available
+- Remaining tests deferred until module fixtures available
 - Both suites will coexist until full migration complete
 
 ## Automated Integration Tests
@@ -78,8 +78,8 @@ bun run test:integration
 ```
 
 This runs the full automated test suite defined in `test-integration.ts`. The automated tests cover:
-- **Plugin Lifecycle** - Import, configure, generate workflow for homebridge and dns-external
-- **Plugin Packaging** - Build, import, and audit .netapp packages
+- **Module Lifecycle** - Import, configure, generate workflow for homebridge and dns-external
+- **Module Packaging** - Build, import, and audit .netapp packages
 - **Golden File Testing** - Compares generated output against reference files
 - **Value Extraction Testing** - Validates that correct values are substituted
 - **Ansible Validation** - Lint, syntax check, and inventory parsing
@@ -88,7 +88,7 @@ This runs the full automated test suite defined in `test-integration.ts`. The au
 **Tests**: 250 tests
 
 **What gets skipped**:
-- Caddy plugin build (too slow - takes 2-3 minutes)
+- Caddy module build (too slow - takes 2-3 minutes)
 - Tests dependent on Caddy build (IPAM, inventory, capability resolution)
 
 ### Slow Integration Tests (Pre-Release)
@@ -101,7 +101,7 @@ bun run test:integration-slow
 
 This runs the slow test suite defined in `test-integration-slow.ts`, which includes:
 - **All fast integration tests** (250 tests)
-- **Caddy plugin build** - Full build with Nix + Go + xcaddy (2-3 minutes)
+- **Caddy module build** - Full build with Nix + Go + xcaddy (2-3 minutes)
 - **Build artifact verification** - Ensures artifact exists and is valid
 - **Complete test coverage** - Re-runs all tests with build complete (no skips)
   - IPAM allocation verification
@@ -133,7 +133,7 @@ Each test command has a **60-second timeout** to prevent hanging tests from bloc
 
 **Example timeout error:**
 ```
-✗ FAIL (TIMEOUT): bun run src/cli/index.ts plugin generate caddy
+✗ FAIL (TIMEOUT): bun run src/cli/index.ts module generate caddy
   Command exceeded timeout of 60000ms
   This test was killed to prevent hanging the entire suite
 ```
@@ -144,7 +144,7 @@ The automated tests validate three layers:
 
 1. **Functional Testing** (54 tests)
    - CLI commands work correctly
-   - Plugin workflow (import → configure → generate)
+   - Module workflow (import → configure → generate)
    - System config management
    - Terraform/Ansible syntax validation
 
@@ -216,14 +216,14 @@ Verify help system and command-line interface basics.
 ./conductor help
 ./conductor --help
 ./conductor -h
-./conductor plugin --help
+./conductor module --help
 
 # All should display the same help text
 ```
 
 **Success criteria:**
 - All help variants display usage information
-- Help includes all commands: plugin, secret, system
+- Help includes all commands: module, secret, system
 - Examples section is present
 
 ---
@@ -253,66 +253,66 @@ Verify system-wide configuration can be set and retrieved from database.
 
 ---
 
-### Test 2: Homebridge Plugin - Full Workflow
+### Test 2: Homebridge Module - Full Workflow
 
-Verify the complete plugin workflow: remove → import → configure → generate.
+Verify the complete module workflow: remove → import → configure → generate.
 
-#### 2a. Remove Existing Plugin (if present)
+#### 2a. Remove Existing Module (if present)
 
 ```bash
-# Remove any existing homebridge plugin
-./conductor plugin remove homebridge
-# Expected: "Successfully removed plugin: homebridge" (or error if not present)
+# Remove any existing homebridge module
+./conductor module remove homebridge
+# Expected: "Successfully removed module: homebridge" (or error if not present)
 ```
 
 **Success criteria:**
-- Command succeeds or reports plugin not found
-- `./conductor plugin list` no longer shows homebridge
+- Command succeeds or reports module not found
+- `./conductor module list` no longer shows homebridge
 
-#### 2b. Import Plugin
+#### 2b. Import Module
 
 ```bash
 # Using relative path (wrapper handles path resolution)
-./conductor plugin import plugins/homebridge
+./conductor module import modules/homebridge
 ```
 
 **Success criteria:**
 - Exit code 0
-- Output: "Successfully imported plugin: homebridge"
-- Plugin appears in `./conductor plugin list`
+- Output: "Successfully imported module: homebridge"
+- Module appears in `./conductor module list`
 
-#### 2c. Configure Plugin
+#### 2c. Configure Module
 
 ```bash
 # Container infrastructure
-./conductor plugin config set homebridge vmid 2110
-./conductor plugin config set homebridge hostname iot
-./conductor plugin config set homebridge container_ip "192.168.0.110/24"
-./conductor plugin config set homebridge gateway 192.168.0.254
-./conductor plugin config set homebridge vlan 192
+./conductor module config set homebridge vmid 2110
+./conductor module config set homebridge hostname iot
+./conductor module config set homebridge container_ip "192.168.0.110/24"
+./conductor module config set homebridge gateway 192.168.0.254
+./conductor module config set homebridge vlan 192
 
 # Homebridge settings
-./conductor plugin config set homebridge bridge_name "Home Bridge"
-./conductor plugin config set homebridge bridge_username "0E:21:4A:BC:DE:F0"
-./conductor plugin config set homebridge bridge_pin "031-45-154"
+./conductor module config set homebridge bridge_name "Home Bridge"
+./conductor module config set homebridge bridge_username "0E:21:4A:BC:DE:F0"
+./conductor module config set homebridge bridge_pin "031-45-154"
 
 # Optional with defaults
-./conductor plugin config set homebridge cores 1
-./conductor plugin config set homebridge memory 1024
-./conductor plugin config set homebridge storage datacenter
-./conductor plugin config set homebridge rootfs_size 20G
-./conductor plugin config set homebridge bridge_port 51826
+./conductor module config set homebridge cores 1
+./conductor module config set homebridge memory 1024
+./conductor module config set homebridge storage datacenter
+./conductor module config set homebridge rootfs_size 20G
+./conductor module config set homebridge bridge_port 51826
 
 # Ansible inventory configuration
-./conductor plugin config set homebridge inventory.hostname iot
-./conductor plugin config set homebridge inventory.ansible_host 192.168.0.110
-./conductor plugin config set homebridge inventory.ansible_user root
-./conductor plugin config set homebridge inventory.groups '["homebridge"]'
+./conductor module config set homebridge inventory.hostname iot
+./conductor module config set homebridge inventory.ansible_host 192.168.0.110
+./conductor module config set homebridge inventory.ansible_user root
+./conductor module config set homebridge inventory.groups '["homebridge"]'
 ```
 
 **Success criteria:**
 - All config set commands succeed
-- `./conductor plugin config get homebridge` shows all values including inventory settings
+- `./conductor module config get homebridge` shows all values including inventory settings
 
 #### 2d. Set Secrets
 
@@ -341,7 +341,7 @@ Verify the complete plugin workflow: remove → import → configure → generat
 #### 2e. Generate Templates
 
 ```bash
-./conductor plugin generate homebridge
+./conductor module generate homebridge
 ```
 
 **Success criteria:**
@@ -358,7 +358,7 @@ Verify the complete plugin workflow: remove → import → configure → generat
   - `ansible/inventory/host_vars/iot.yml`
   - `ansible/inventory/group_vars/all.yml`
   - `ansible/secrets.yml` (encrypted with ansible-vault)
-- Output directory: `/tmp/conductor/plugins/homebridge/generated`
+- Output directory: `/tmp/conductor/modules/homebridge/generated`
 
 #### 2f. Verify Generated Output
 
@@ -366,30 +366,30 @@ Compare generated files with reference implementation to ensure semantic equival
 
 **Terraform validation:**
 ```bash
-cd /tmp/conductor/plugins/homebridge/generated/terraform
+cd /tmp/conductor/modules/homebridge/generated/terraform
 terraform fmt -check
 # Expected: No output (files are valid HCL)
 ```
 
 **Ansible inventory structure check:**
 ```bash
-ls -la /tmp/conductor/plugins/homebridge/generated/ansible/inventory/
+ls -la /tmp/conductor/modules/homebridge/generated/ansible/inventory/
 # Expected: hosts.ini, host_vars/, group_vars/
 
-cat /tmp/conductor/plugins/homebridge/generated/ansible/inventory/hosts.ini
+cat /tmp/conductor/modules/homebridge/generated/ansible/inventory/hosts.ini
 # Expected: [homebridge] group with iot host
 
-cat /tmp/conductor/plugins/homebridge/generated/ansible/inventory/host_vars/iot.yml
+cat /tmp/conductor/modules/homebridge/generated/ansible/inventory/host_vars/iot.yml
 # Expected: YAML with vmid, container_ip, bridge settings, etc.
 
-cat /tmp/conductor/plugins/homebridge/generated/ansible/inventory/group_vars/all.yml
+cat /tmp/conductor/modules/homebridge/generated/ansible/inventory/group_vars/all.yml
 # Expected: YAML with system-wide variables (dns_primary, dns_fallback, routing_internal_gateway)
 ```
 
 **Ansible variable usage check:**
 ```bash
-grep "DNS={{ dns_primary }}" /tmp/conductor/plugins/homebridge/generated/ansible/roles/homebridge/tasks/main.yml
-grep "Gateway={{ routing_internal_gateway }}" /tmp/conductor/plugins/homebridge/generated/ansible/roles/homebridge/tasks/main.yml
+grep "DNS={{ dns_primary }}" /tmp/conductor/modules/homebridge/generated/ansible/roles/homebridge/tasks/main.yml
+grep "Gateway={{ routing_internal_gateway }}" /tmp/conductor/modules/homebridge/generated/ansible/roles/homebridge/tasks/main.yml
 # Expected: Templates use Ansible Jinja2 syntax for system variables
 ```
 
@@ -399,7 +399,7 @@ grep "Gateway={{ routing_internal_gateway }}" /tmp/conductor/plugins/homebridge/
 - host_vars contains actual values (not templates): `vmid: 2110`
 - Templates use Ansible Jinja2 syntax: `{{ dns_primary }}` not `$system:dns.primary`
 - System config variables resolved correctly in group_vars
-- Plugin config variables resolved correctly in host_vars
+- Module config variables resolved correctly in host_vars
 - Secret variables encrypted in secrets.yml
 - Generated structure matches reference implementation in `reference_implementation/`
 
@@ -442,7 +442,7 @@ rm -rf /tmp/conductor
 # ... (execute all commands from manual tests above)
 
 # 3. Verify output
-ls -la /tmp/conductor/plugins/homebridge/generated
+ls -la /tmp/conductor/modules/homebridge/generated
 ```
 
 ---
@@ -457,14 +457,14 @@ Before committing any changes:
   - [ ] Value extraction testing passes
   - [ ] Ansible validation passes (lint, syntax, inventory)
 - [ ] Help flags work: `--help`, `-h`, `help` command
-- [ ] Plugin remove command works
-- [ ] Relative paths work for plugin import
+- [ ] Module remove command works
+- [ ] Relative paths work for module import
 - [ ] System config can be set and retrieved
-- [ ] Homebridge plugin workflow succeeds (remove → import → configure → generate)
+- [ ] Homebridge module workflow succeeds (remove → import → configure → generate)
   - [ ] Generated Terraform is valid HCL
   - [ ] Generated Ansible contains correct system config values
   - [ ] Inventory files generated (hosts.ini, host_vars, group_vars)
-- [ ] DNS External plugin workflow succeeds (import → configure → generate)
+- [ ] DNS External module workflow succeeds (import → configure → generate)
   - [ ] Generated Ansible uses Jinja2 syntax ({{ var }}, not $self:var)
   - [ ] Inventory files generated correctly
   - [ ] host_vars contains actual values
@@ -473,7 +473,7 @@ Before committing any changes:
 - [ ] Generated Ansible has valid syntax (ansible-playbook --syntax-check)
 - [ ] Generated inventory is parseable (ansible-inventory --list)
 - [ ] No regressions in generated output (caught by golden files)
-- [ ] Multi-plugin configs don't interfere with each other
+- [ ] Multi-module configs don't interfere with each other
 
 ### If Integration Tests Fail
 
@@ -542,9 +542,9 @@ Example: Missing inventory structure would:
 - ✓ Pass value extraction tests (if they don't check inventory)
 - ✗ **Fail Ansible validation tests** (ansible-inventory parsing fails)
 
-Example: Plugin config query bug (fixed 2026-03-07) where chained .where() clauses didn't AND properly:
-- ✓ Pass functional tests for single plugin (works with one plugin)
-- ✗ **Fail functional tests for multiple plugins** (configs get mixed up)
+Example: Module config query bug (fixed 2026-03-07) where chained .where() clauses didn't AND properly:
+- ✓ Pass functional tests for single module (works with one module)
+- ✗ **Fail functional tests for multiple modules** (configs get mixed up)
 - ✗ **Fail inventory validation** (wrong hostname/host in inventory files)
 - ✗ **Fail golden file tests** (if golden files have correct config)
 
@@ -552,16 +552,16 @@ All four layers together provide comprehensive validation.
 
 ### Critical Bug Fixes
 
-#### Plugin Config Query Bug (Fixed 2026-03-07)
+#### Module Config Query Bug (Fixed 2026-03-07)
 
-**Issue:** Plugin configuration queries were not properly filtering by both `pluginId` AND `key`, causing cross-plugin config contamination.
+**Issue:** Module configuration queries were not properly filtering by both `moduleId` AND `key`, causing cross-module config contamination.
 
-**Root cause:** In `src/cli/commands/plugin-config.ts`, chained `.where()` calls don't AND conditions together in Drizzle ORM:
+**Root cause:** In `src/cli/commands/module-config.ts`, chained `.where()` calls don't AND conditions together in Drizzle ORM:
 
 ```typescript
 // BROKEN - only applies the last where() clause
-.where(eq(pluginConfigs.pluginId, pluginId))
-.where(eq(pluginConfigs.key, key))
+.where(eq(moduleConfigs.moduleId, moduleId))
+.where(eq(moduleConfigs.key, key))
 ```
 
 This caused setting `dns-external` inventory configs to update `homebridge` inventory configs instead, because it only matched on key name.
@@ -572,10 +572,10 @@ This caused setting `dns-external` inventory configs to update `homebridge` inve
 // FIXED - properly ANDs both conditions
 import { and, eq } from 'drizzle-orm';
 
-.where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, key)))
+.where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, key)))
 ```
 
-**Impact:** Without this fix, multi-plugin configurations would corrupt each other's settings. Particularly critical for inventory configuration (inventory.hostname, inventory.ansible_host, etc.) where multiple plugins use the same key names.
+**Impact:** Without this fix, multi-module configurations would corrupt each other's settings. Particularly critical for inventory configuration (inventory.hostname, inventory.ansible_host, etc.) where multiple modules use the same key names.
 
 **Verification:** Run `bun run test:integration` - dns-external inventory tests should now pass.
 
@@ -592,7 +592,7 @@ system:
   routing:
     internal_gateway: "192.168.0.254"
 
-plugins:
+modules:
   homebridge:
     vmid: 2110
     hostname: "iot"
@@ -629,7 +629,7 @@ pip install ansible-lint
 
 **Ansible Collections:**
 
-Conductor **automatically installs** required Ansible collections to `~/.ansible/collections` during plugin import. This location is the standard user directory and works with:
+Conductor **automatically installs** required Ansible collections to `~/.ansible/collections` during module import. This location is the standard user directory and works with:
 - ✅ Homebrew ansible
 - ✅ Pipx ansible-lint
 - ✅ System ansible (pip/apt/yum)
@@ -637,7 +637,7 @@ Conductor **automatically installs** required Ansible collections to `~/.ansible
 
 Collections are installed with:
 ```bash
-conductor plugin import plugins/<plugin-id>
+conductor module import modules/<module-id>
 # → Auto-installs collections defined in manifest.yml
 ```
 
@@ -734,7 +734,7 @@ Validates that the inventory structure is parseable and well-formed.
 
 ### Expected Behavior
 
-Both homebridge and dns-external plugins should:
+Both homebridge and dns-external modules should:
 - ✅ PASS all three validation tests
 - Generate complete inventory structure (hosts.ini, host_vars/, group_vars/)
 - Use Ansible Jinja2 syntax in templates ({{ var }})
@@ -754,7 +754,7 @@ cd conductor/backend
 bun run test:integration
 
 # Manually validate test output
-cd data/conductor-test-data/plugins/dns-external/generated/ansible
+cd data/conductor-test-data/modules/dns-external/generated/ansible
 
 # Run ansible-lint (uses ANSIBLE_VAULT_PASSWORD_FILE env var)
 ANSIBLE_VAULT_PASSWORD_FILE=../../../../vault-password.txt ansible-lint playbook.yml
@@ -772,7 +772,7 @@ For validating production-generated files in `~/Library/Application Support/cond
 
 ```bash
 # Navigate to the generated ansible directory
-cd ~/Library/Application\ Support/conductor/plugins/dns-external/generated/ansible
+cd ~/Library/Application\ Support/conductor/modules/dns-external/generated/ansible
 
 # Extract vault password to temp file
 conductor system vault-password > /tmp/vault-password.txt
@@ -823,7 +823,7 @@ ANSIBLE_VAULT_PASSWORD_FILE=<(conductor system vault-password) ansible-lint play
 For quick checks without decrypting secrets.yml:
 
 ```bash
-cd ~/Library/Application\ Support/conductor/plugins/dns-external/generated/ansible
+cd ~/Library/Application\ Support/conductor/modules/dns-external/generated/ansible
 
 # Temporarily rename secrets.yml
 mv secrets.yml secrets.yml.bak
@@ -862,7 +862,7 @@ mv secrets.yml.bak secrets.yml
    - Common with pipx-installed ansible-lint (uses isolated environment)
    - Solution 1: Install to user directory: `ansible-galaxy collection install community.general -p ~/.ansible/collections --force`
    - Solution 2: Skip module checks: `ANSIBLE_LINT_NODEPS=1 ansible-lint playbook.yml`
-   - Solution 3: Reimport plugin to auto-install collections: `conductor plugin remove <id> && conductor plugin import plugins/<id>`
+   - Solution 3: Reimport module to auto-install collections: `conductor module remove <id> && conductor module import modules/<id>`
    - **Note:** Conductor auto-installs collections to `~/.ansible/collections` which works with all Ansible installations. If you manually installed collections elsewhere, ansible-lint may not find them.
 
 **Detailed debugging:**
@@ -882,47 +882,47 @@ ansible-inventory -i inventory --graph
 
 ---
 
-### Test 3: DNS External Plugin - Full Workflow
+### Test 3: DNS External Module - Full Workflow
 
-Verify the dns-external plugin workflow with Ansible inventory generation.
+Verify the dns-external module workflow with Ansible inventory generation.
 
-#### 3a. Import Plugin
+#### 3a. Import Module
 
 ```bash
-./conductor plugin import plugins/dns-external
+./conductor module import modules/dns-external
 ```
 
 **Success criteria:**
 - Exit code 0
-- Output: "Successfully imported plugin: dns-external"
-- Plugin appears in `./conductor plugin list`
+- Output: "Successfully imported module: dns-external"
+- Module appears in `./conductor module list`
 
-#### 3b. Configure Plugin
+#### 3b. Configure Module
 
 ```bash
 # Ansible inventory configuration
-./conductor plugin config set dns-external inventory.hostname dns-ext
-./conductor plugin config set dns-external inventory.ansible_host 192.0.2.20
-./conductor plugin config set dns-external inventory.ansible_user root
-./conductor plugin config set dns-external inventory.groups '["dns_external"]'
+./conductor module config set dns-external inventory.hostname dns-ext
+./conductor module config set dns-external inventory.ansible_host 192.0.2.20
+./conductor module config set dns-external inventory.ansible_user root
+./conductor module config set dns-external inventory.groups '["dns_external"]'
 
 # VPS configuration
-./conductor plugin config set dns-external vps_ip 192.0.2.20
-./conductor plugin config set dns-external vps_hostname dns-ext.example.net
-./conductor plugin config set dns-external primary_domain example.net
+./conductor module config set dns-external vps_ip 192.0.2.20
+./conductor module config set dns-external vps_hostname dns-ext.example.net
+./conductor module config set dns-external primary_domain example.net
 
 # Tunnel configuration
-./conductor plugin config set dns-external tunnel_type wireguard
-./conductor plugin config set dns-external home_gateway_ip 203.0.113.10
-./conductor plugin config set dns-external home_tunnel_ip 10.255.254.1/30
-./conductor plugin config set dns-external vps_tunnel_ip 10.255.254.2/30
-./conductor plugin config set dns-external tunnel_listen_port 51821
-./conductor plugin config set dns-external home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"
+./conductor module config set dns-external tunnel_type wireguard
+./conductor module config set dns-external home_gateway_ip 203.0.113.10
+./conductor module config set dns-external home_tunnel_ip 10.255.254.1/30
+./conductor module config set dns-external vps_tunnel_ip 10.255.254.2/30
+./conductor module config set dns-external tunnel_listen_port 51821
+./conductor module config set dns-external home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"
 ```
 
 **Success criteria:**
 - All config set commands succeed
-- `./conductor plugin config get dns-external` shows all values including inventory settings
+- `./conductor module config get dns-external` shows all values including inventory settings
 
 #### 3c. Set Secrets
 
@@ -939,7 +939,7 @@ Verify the dns-external plugin workflow with Ansible inventory generation.
 #### 3d. Generate Templates
 
 ```bash
-./conductor plugin generate dns-external
+./conductor module generate dns-external
 ```
 
 **Success criteria:**
@@ -961,23 +961,23 @@ Verify the dns-external plugin workflow with Ansible inventory generation.
 
 **Ansible inventory structure check:**
 ```bash
-ls -la /tmp/conductor/plugins/dns-external/generated/ansible/inventory/
+ls -la /tmp/conductor/modules/dns-external/generated/ansible/inventory/
 # Expected: hosts.ini, host_vars/, group_vars/
 
-cat /tmp/conductor/plugins/dns-external/generated/ansible/inventory/hosts.ini
+cat /tmp/conductor/modules/dns-external/generated/ansible/inventory/hosts.ini
 # Expected: [dns_external] group with dns-ext host
 
-cat /tmp/conductor/plugins/dns-external/generated/ansible/inventory/host_vars/dns-ext.yml
+cat /tmp/conductor/modules/dns-external/generated/ansible/inventory/host_vars/dns-ext.yml
 # Expected: YAML with vps_ip, primary_domain, tunnel config, etc.
 
-cat /tmp/conductor/plugins/dns-external/generated/ansible/inventory/group_vars/all.yml
+cat /tmp/conductor/modules/dns-external/generated/ansible/inventory/group_vars/all.yml
 # Expected: YAML with system-wide variables (dns_primary, dns_fallback, routing_internal_gateway)
 ```
 
 **Ansible variable usage check:**
 ```bash
-grep "{{ vps_ip }}" /tmp/conductor/plugins/dns-external/generated/ansible/roles/dns_authoritative/templates/knot.conf
-grep "{{ primary_domain }}" /tmp/conductor/plugins/dns-external/generated/ansible/roles/dns_authoritative/templates/knot.conf
+grep "{{ vps_ip }}" /tmp/conductor/modules/dns-external/generated/ansible/roles/dns_authoritative/templates/knot.conf
+grep "{{ primary_domain }}" /tmp/conductor/modules/dns-external/generated/ansible/roles/dns_authoritative/templates/knot.conf
 # Expected: Templates use Ansible Jinja2 syntax, not Conductor $self: syntax
 ```
 
@@ -992,7 +992,7 @@ grep "{{ primary_domain }}" /tmp/conductor/plugins/dns-external/generated/ansibl
 
 ## Future Integration Tests
 
-As new plugins are added, document their integration test procedures here:
+As new modules are added, document their integration test procedures here:
 
 ### Test 4: Capability Provider/Consumer Pattern
 *To be documented when implemented*

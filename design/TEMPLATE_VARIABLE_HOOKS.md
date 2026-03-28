@@ -3,22 +3,22 @@
 **Status**: Draft
 **Date**: 2026-03-10
 **Author**: Architecture discussion
-**Related**: TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md, P0PART4_RETROSPECTIVE_IMPLEMENTATION_PLAN.md
+**Related**: TECHNICAL_DESIGN_MODULE_LIFECYCLE.md, P0PART4_RETROSPECTIVE_IMPLEMENTATION_PLAN.md
 
 ## Problem Statement
 
-### The Plugin Pollution Problem
+### The Module Pollution Problem
 
-As plugins become more sophisticated, they need to derive configuration variables from system config and other sources. Currently, this logic is being added directly to Conductor's core (`buildResolutionContext()` in `context.ts`), which violates the plugin architecture principle:
+As modules become more sophisticated, they need to derive configuration variables from system config and other sources. Currently, this logic is being added directly to Conductor's core (`buildResolutionContext()` in `context.ts`), which violates the module architecture principle:
 
-**There should NEVER be code in Conductor that is specifically there to support a plugin.**
+**There should NEVER be code in Conductor that is specifically there to support a module.**
 
 Example of the problem:
 ```typescript
 // conductor/backend/src/variables/context.ts
 function autoDeriveVpsVariables(...) {
-  // This function exists ONLY for dns-external plugin
-  // If we add 20 plugins, we'll have 20 plugin-specific functions here
+  // This function exists ONLY for dns-external module
+  // If we add 20 modules, we'll have 20 module-specific functions here
   if (hasVpsIp) {
     derived.primary_domain = systemConfig['primary_domain'];
     derived.vps_hostname = `${hostname}.${primaryDomain}`;
@@ -28,19 +28,19 @@ function autoDeriveVpsVariables(...) {
 ```
 
 **This leads to:**
-- Conductor core polluted with plugin-specific logic
+- Conductor core polluted with module-specific logic
 - No clear separation of concerns
-- Hard to maintain (20 plugins = 20 special cases in core)
-- Plugins are not truly self-contained
-- Can't ship plugins independently of Conductor
+- Hard to maintain (20 modules = 20 special cases in core)
+- Modules are not truly self-contained
+- Can't ship modules independently of Conductor
 
 ### Design Principle
 
-**Bright Line Rule**: Conductor orchestrates plugins but never contains plugin-specific business logic. All plugin behavior must live within the plugin directory.
+**Bright Line Rule**: Conductor orchestrates modules but never contains module-specific business logic. All module behavior must live within the module directory.
 
 ## Solution: Declarative Template-Based Derivation
 
-Allow plugins to declare variable derivation using simple template strings in their manifest. This covers the vast majority of use cases:
+Allow modules to declare variable derivation using simple template strings in their manifest. This covers the vast majority of use cases:
 
 - Copy system config values
 - String interpolation between variables
@@ -68,7 +68,7 @@ variables:
       required: false
       description: "VPS FQDN (e.g., dns-ext.example.net)"
       derive_from: "{hostname}.{primary_domain}"
-      # Can reference other plugin variables
+      # Can reference other module variables
 
     - name: tunnel_endpoint
       type: string
@@ -87,7 +87,7 @@ variables:
 2. **Template syntax**:
    - `$system:key` - System config value
    - `$system_secret:key` - System secret value
-   - `{variable_name}` - Plugin's own variable (selfConfig)
+   - `{variable_name}` - Module's own variable (selfConfig)
    - `$capability:name.path` - Capability data
    - Plain text + template interpolation
 
@@ -196,11 +196,11 @@ function getNestedProperty(obj: Record<string, unknown>, path: string): unknown 
  *
  * Planning function - processes variable declarations in order
  *
- * @param manifest - Plugin manifest
+ * @param manifest - Module manifest
  * @param context - Resolution context (will be mutated with derived values)
  */
 export function applyDeclarativeDerivations(
-  manifest: PluginManifest,
+  manifest: ModuleManifest,
   context: ResolutionContext,
 ): void {
   const variables = manifest.variables?.declares ?? [];
@@ -243,10 +243,10 @@ export function applyDeclarativeDerivations(
 
 ```typescript
 // After fetching all config sources, before persisting to database
-if (plugin?.manifestData) {
-  const manifest = plugin.manifestData as PluginManifest;
+if (module?.manifestData) {
+  const manifest = module.manifestData as ModuleManifest;
   const context: ResolutionContext = {
-    pluginId,
+    moduleId,
     selfConfig,
     systemConfig: systemConfigMap,
     systemSecrets: systemSecretsMap,
@@ -261,10 +261,10 @@ if (plugin?.manifestData) {
   for (const [key, value] of Object.entries(context.selfConfig)) {
     if (selfConfig[key] === undefined) {
       await db
-        .insert(pluginConfigs)
-        .values({ pluginId, key, value })
+        .insert(moduleConfigs)
+        .values({ moduleId, key, value })
         .onConflictDoUpdate({
-          target: [pluginConfigs.pluginId, pluginConfigs.key],
+          target: [moduleConfigs.moduleId, moduleConfigs.key],
           set: { value },
         });
 
@@ -274,9 +274,9 @@ if (plugin?.manifestData) {
 }
 ```
 
-## dns-external Plugin Refactoring
+## dns-external Module Refactoring
 
-## dns-external Plugin Refactoring
+## dns-external Module Refactoring
 
 ### Updated Manifest
 
@@ -372,8 +372,8 @@ variables:
 **User experience**:
 ```bash
 # Only ONE required config!
-conductor plugin config set dns-external vps_ip 192.0.2.20
-conductor plugin generate dns-external
+conductor module config set dns-external vps_ip 192.0.2.20
+conductor module generate dns-external
 
 # All other values auto-derived:
 # - hostname: "dns-ext" (from well-known capability)
@@ -395,7 +395,7 @@ conductor plugin generate dns-external
    - Workaround: Use sensible default value
 
 3. **No conditional logic**: Cannot use if/else or complex expressions
-   - Example: Cannot derive different values based on plugin type (VPS vs container)
+   - Example: Cannot derive different values based on module type (VPS vs container)
    - Workaround: Declare multiple variables with different derivations
 
 4. **Limited operators**: Only template substitution, no arithmetic or string functions
@@ -403,9 +403,9 @@ conductor plugin generate dns-external
 
 **When These Limitations Become a Problem**:
 
-If multiple plugins need complex derivation logic beyond simple templates, consider implementing TypeScript-based derivation hooks. See `plans/future/TYPESCRIPT_DERIVATION_HOOKS.md` for complete design.
+If multiple modules need complex derivation logic beyond simple templates, consider implementing TypeScript-based derivation hooks. See `plans/future/TYPESCRIPT_DERIVATION_HOOKS.md` for complete design.
 
-**For now (Phase 0)**: Declarative templates + sensible defaults are sufficient for `dns-external` and anticipated plugins.
+**For now (Phase 0)**: Declarative templates + sensible defaults are sufficient for `dns-external` and anticipated modules.
 
 ## Testing Strategy
 
@@ -480,12 +480,12 @@ describe('Variable Derivation Integration', () => {
       { key: 'network.secure.subnet', value: '10.0.30.0/24' },
     ]);
 
-    // Import dns-external plugin
-    await importPlugin('dns-external', db);
+    // Import dns-external module
+    await importModule('dns-external', db);
 
     // Set ONLY vps_ip
-    await db.insert(pluginConfigs).values({
-      pluginId: 'dns-external',
+    await db.insert(moduleConfigs).values({
+      moduleId: 'dns-external',
       key: 'vps_ip',
       value: '192.0.2.20',
     });
@@ -510,7 +510,7 @@ describe('Variable Derivation Integration', () => {
 3. Update `buildResolutionContext()` to call `applyDeclarativeDerivations()`
 4. Add unit tests for template resolution
 
-### Phase 2: Refactor dns-external Plugin
+### Phase 2: Refactor dns-external Module
 1. Update `manifest.yml` with `derive_from` declarations
 2. Remove unused variables (`tunnel_type`, `home_gateway_ip`)
 3. Remove `autoDeriveVpsVariables()` from `context.ts`
@@ -522,8 +522,8 @@ describe('Variable Derivation Integration', () => {
 3. Verify all tests pass
 
 ### Phase 4: Documentation
-1. Add derivation guide to `PLUGIN_DEVELOPMENT_GUIDE.md`
-2. Update `TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md` with derivation section
+1. Add derivation guide to `MODULE_DEVELOPMENT_GUIDE.md`
+2. Update `TECHNICAL_DESIGN_MODULE_LIFECYCLE.md` with derivation section
 3. Document limitations and workarounds
 
 ## Open Questions
@@ -536,8 +536,8 @@ describe('Variable Derivation Integration', () => {
    - Example: `var_a` derives from `var_b`, `var_b` derives from `var_a`
    - **Solution**: Process variables in declaration order, fail on undefined references
 
-3. **Debugging**: How do plugin authors debug derivation logic?
-   - **Proposal**: Add `conductor plugin config show-derived <plugin>` command
+3. **Debugging**: How do module authors debug derivation logic?
+   - **Proposal**: Add `conductor module config show-derived <module>` command
    - Shows derivation process step-by-step with sources
 
 4. **Extended syntax**: Should we add helper functions to templates?
@@ -546,13 +546,13 @@ describe('Variable Derivation Integration', () => {
 
 ## Success Criteria
 
-- [ ] No plugin-specific logic in `context.ts` or any Conductor core files
+- [ ] No module-specific logic in `context.ts` or any Conductor core files
 - [ ] `dns-external` generates with only `vps_ip` configuration
 - [ ] Declarative derivations work for simple string templates
 - [ ] All tests pass (unit + integration)
-- [ ] Plugin authors can declare variable derivations in manifest
+- [ ] Module authors can declare variable derivations in manifest
 - [ ] Documentation explains derivation syntax and limitations
-- [ ] `conductor plugin config show-derived` command shows derivation process
+- [ ] `conductor module config show-derived` command shows derivation process
 
 ## Approval
 

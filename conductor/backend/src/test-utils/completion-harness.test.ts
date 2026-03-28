@@ -31,7 +31,7 @@ describe('CompletionHarness', () => {
     test('returns top-level commands', async () => {
       const completions = await harness.getCompletions(['conductor']);
 
-      expect(completions).toContain('plugin');
+      expect(completions).toContain('module');
       expect(completions).toContain('service');
       expect(completions).toContain('machine');
     });
@@ -45,8 +45,8 @@ describe('CompletionHarness', () => {
       expect(completions).toContain('remove');
     });
 
-    test('returns subcommands for plugin', async () => {
-      const completions = await harness.getCompletions(['conductor', 'plugin']);
+    test('returns subcommands for module', async () => {
+      const completions = await harness.getCompletions(['conductor', 'module']);
 
       expect(completions).toContain('import');
       expect(completions).toContain('list');
@@ -76,7 +76,7 @@ describe('CompletionHarness', () => {
       const partialCompletions = await harness.getCompletions(['conductor', 'se'], true);
       expect(partialCompletions).toContain('service');
       expect(partialCompletions).toContain('secret');
-      expect(partialCompletions).not.toContain('plugin');
+      expect(partialCompletions).not.toContain('module');
     });
   });
 

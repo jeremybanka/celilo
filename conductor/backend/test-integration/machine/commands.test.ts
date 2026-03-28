@@ -53,7 +53,7 @@ describe('Machine Commands', () => {
               memory_mb: 8192,
               disk_gb: 128,
             },
-            assignedPluginIds: [],
+            assignedModuleIds: [],
             createdAt: new Date(),
             updatedAt: new Date(),
           },
@@ -73,7 +73,7 @@ describe('Machine Commands', () => {
               memory_mb: 2048,
               disk_gb: 50,
             },
-            assignedPluginIds: ['dns-external'],
+            assignedModuleIds: ['dns-external'],
             createdAt: new Date(),
             updatedAt: new Date(),
           },
@@ -126,7 +126,7 @@ describe('Machine Commands', () => {
               memory_mb: 8192,
               disk_gb: 128,
             },
-            assignedPluginIds: [],
+            assignedModuleIds: [],
             createdAt: new Date(),
             updatedAt: new Date(),
           },
@@ -146,7 +146,7 @@ describe('Machine Commands', () => {
               memory_mb: 2048,
               disk_gb: 50,
             },
-            assignedPluginIds: [],
+            assignedModuleIds: [],
             createdAt: new Date(),
             updatedAt: new Date(),
           },
@@ -181,13 +181,13 @@ describe('Machine Commands', () => {
       }).toThrow(/Machine not found/);
     });
 
-    test('fails when machine has assigned plugins', async () => {
+    test('fails when machine has assigned modules', async () => {
       // Set environment variables to use test database
       const originalDbPath = process.env.CONDUCTOR_DB_PATH;
       process.env.CONDUCTOR_DB_PATH = ctx.dbPath;
 
       try {
-        // Manually insert test machine with assigned plugin
+        // Manually insert test machine with assigned module
         const db = getDb();
         await db.insert(machines).values({
           id: 'test-machine-assigned',
@@ -205,14 +205,14 @@ describe('Machine Commands', () => {
             memory_mb: 8192,
             disk_gb: 128,
           },
-          assignedPluginIds: ['homebridge'],
+          assignedModuleIds: ['homebridge'],
           createdAt: new Date(),
           updatedAt: new Date(),
         });
 
         expect(() => {
           runCli(ctx.cli, 'machine remove test-host --force');
-        }).toThrow(/Cannot remove machine with assigned plugins/);
+        }).toThrow(/Cannot remove machine with assigned modules/);
       } finally {
         // Restore original environment variable
         if (originalDbPath) {
@@ -247,7 +247,7 @@ describe('Machine Commands', () => {
             memory_mb: 8192,
             disk_gb: 128,
           },
-          assignedPluginIds: [],
+          assignedModuleIds: [],
           createdAt: new Date(),
           updatedAt: new Date(),
         });
@@ -307,7 +307,7 @@ describe('Machine Commands', () => {
             memory_mb: 8192,
             disk_gb: 128,
           },
-          assignedPluginIds: [],
+          assignedModuleIds: [],
           createdAt: new Date(),
           updatedAt: new Date(),
         });

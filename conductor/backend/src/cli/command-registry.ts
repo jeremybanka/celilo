@@ -33,11 +33,11 @@ export interface ArgDef {
   variadic?: boolean;
   /**
    * Dynamic completion source:
-   * - "plugin_ids": query plugins table
+   * - "module_ids": query modules table
    * - "service_ids": query container_services table
    * - "machine_hostnames": query machines table
    * - "capability_names": query capabilities table
-   * - "config_keys": query manifest for plugin-specific keys
+   * - "config_keys": query manifest for module-specific keys
    * - "system_config_keys": static list of system config keys
    * - "system_secret_keys": static list of system secret keys
    * - "files": zsh _files
@@ -64,11 +64,11 @@ export interface CommandDef {
 export const COMMANDS: CommandDef[] = [
   {
     name: 'status',
-    description: 'Show system and plugin status',
+    description: 'Show system and module status',
   },
   {
     name: 'capability',
-    description: 'View registered plugin capabilities',
+    description: 'View registered module capabilities',
     subcommands: [
       {
         name: 'list',
@@ -82,13 +82,13 @@ export const COMMANDS: CommandDef[] = [
     ],
   },
   {
-    name: 'plugin',
-    description: 'Manage plugins (import, generate, configure)',
+    name: 'module',
+    description: 'Manage modules (import, generate, configure)',
     subcommands: [
       {
         name: 'import',
-        description: 'Import plugin from directory or package',
-        args: [{ name: 'path', description: 'Plugin path', completion: 'directories' }],
+        description: 'Import module from directory or package',
+        args: [{ name: 'path', description: 'Module path', completion: 'directories' }],
         flags: [
           {
             name: 'target',
@@ -103,11 +103,11 @@ export const COMMANDS: CommandDef[] = [
           },
         ],
       },
-      { name: 'list', description: 'List all installed plugins' },
+      { name: 'list', description: 'List all installed modules' },
       {
         name: 'remove',
-        description: 'Remove a plugin and its data',
-        args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+        description: 'Remove a module and its data',
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
         flags: [
           {
             name: 'force',
@@ -118,11 +118,11 @@ export const COMMANDS: CommandDef[] = [
       },
       {
         name: 'upgrade',
-        description: 'Update plugin code while preserving state',
+        description: 'Update module code while preserving state',
         args: [
           {
             name: 'path',
-            description: 'Path to updated plugin source',
+            description: 'Path to updated module source',
             completion: 'directories',
             variadic: true,
           },
@@ -130,18 +130,18 @@ export const COMMANDS: CommandDef[] = [
       },
       {
         name: 'audit',
-        description: 'Verify plugin integrity',
-        args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+        description: 'Verify module integrity',
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
       },
       {
         name: 'config',
-        description: 'Get or set plugin configuration',
+        description: 'Get or set module configuration',
         subcommands: [
           {
             name: 'set',
             description: 'Set configuration value',
             args: [
-              { name: 'id', description: 'Plugin ID', completion: 'plugin_ids' },
+              { name: 'id', description: 'Module ID', completion: 'module_ids' },
               { name: 'key', description: 'Config key', completion: 'config_keys' },
               { name: 'value', description: 'Config value' },
             ],
@@ -150,7 +150,7 @@ export const COMMANDS: CommandDef[] = [
             name: 'get',
             description: 'Get configuration value',
             args: [
-              { name: 'id', description: 'Plugin ID', completion: 'plugin_ids' },
+              { name: 'id', description: 'Module ID', completion: 'module_ids' },
               { name: 'key', description: 'Config key', completion: 'config_keys' },
             ],
           },
@@ -159,22 +159,22 @@ export const COMMANDS: CommandDef[] = [
       {
         name: 'show-config',
         description: 'Show all configuration including derived values',
-        args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
       },
       {
         name: 'show-zone',
-        description: 'Show plugin network zone and config',
-        args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+        description: 'Show module network zone and config',
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
       },
       {
         name: 'build',
-        description: 'Execute plugin build scripts',
-        args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+        description: 'Execute module build scripts',
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
       },
       {
         name: 'generate',
         description: 'Generate infrastructure code',
-        args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
         flags: [
           {
             name: 'output',
@@ -186,18 +186,18 @@ export const COMMANDS: CommandDef[] = [
       },
       {
         name: 'deploy',
-        description: 'Deploy plugin to infrastructure',
-        args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+        description: 'Deploy module to infrastructure',
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
       },
       {
         name: 'status',
-        description: 'Show detailed plugin status',
-        args: [{ name: 'id', description: 'Plugin ID', completion: 'plugin_ids' }],
+        description: 'Show detailed module status',
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
       },
       {
         name: 'health',
-        description: 'Run health checks on deployed plugins',
-        args: [{ name: 'id', description: 'Plugin ID (optional)', completion: 'plugin_ids' }],
+        description: 'Run health checks on deployed modules',
+        args: [{ name: 'id', description: 'Module ID (optional)', completion: 'module_ids' }],
         flags: [
           { name: 'json', description: 'Machine-readable JSON output', takesValue: false },
           { name: 'debug', description: 'Show detailed check output', takesValue: false },
@@ -207,18 +207,18 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     name: 'secret',
-    description: 'Manage plugin secrets',
+    description: 'Manage module secrets',
     subcommands: [
       {
         name: 'list',
-        description: 'List all secrets for a plugin',
-        args: [{ name: 'plugin-id', description: 'Plugin ID', completion: 'plugin_ids' }],
+        description: 'List all secrets for a module',
+        args: [{ name: 'module-id', description: 'Module ID', completion: 'module_ids' }],
       },
       {
         name: 'set',
-        description: 'Set plugin secret',
+        description: 'Set module secret',
         args: [
-          { name: 'plugin-id', description: 'Plugin ID', completion: 'plugin_ids' },
+          { name: 'module-id', description: 'Module ID', completion: 'module_ids' },
           { name: 'name', description: 'Secret name' },
           { name: 'value', description: 'Secret value' },
         ],
@@ -354,7 +354,7 @@ export const COMMANDS: CommandDef[] = [
       },
       {
         name: 'status',
-        description: 'Show machine status and assigned plugins',
+        description: 'Show machine status and assigned modules',
         args: [
           { name: 'hostname', description: 'Machine hostname', completion: 'machine_hostnames' },
         ],
@@ -427,11 +427,11 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     name: 'package',
-    description: 'Create plugin packages (.netapp files)',
+    description: 'Create module packages (.netapp files)',
     args: [
       {
         name: 'source-directory',
-        description: 'Plugin source directory',
+        description: 'Module source directory',
         completion: 'directories',
       },
     ],
@@ -444,7 +444,7 @@ export const COMMANDS: CommandDef[] = [
     description: 'IP address management (allocate, reserve, release)',
     subcommands: [
       { name: 'show', description: 'Show comprehensive IPAM summary' },
-      { name: 'list-allocations', description: 'Show all plugin IPAM allocations' },
+      { name: 'list-allocations', description: 'Show all module IPAM allocations' },
       {
         name: 'vmid',
         description: 'Manage VMID reservations',

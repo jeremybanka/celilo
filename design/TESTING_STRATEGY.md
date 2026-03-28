@@ -43,7 +43,7 @@ import { describe, test, expect } from 'vitest';
 import { validateManifest } from '@/manifest/schema';
 
 describe('Manifest Validation', () => {
-  test('rejects invalid plugin ID with underscores', () => {
+  test('rejects invalid module ID with underscores', () => {
     const manifest = {
       id: 'dns_external', // Invalid: uses underscores
       version: '1.0.0',
@@ -51,11 +51,11 @@ describe('Manifest Validation', () => {
     };
 
     expect(() => validateManifest(manifest)).toThrow(
-      'Plugin ID must use kebab-case'
+      'Module ID must use kebab-case'
     );
   });
 
-  test('accepts valid kebab-case plugin ID', () => {
+  test('accepts valid kebab-case module ID', () => {
     const manifest = {
       id: 'dns-external', // Valid: kebab-case
       version: '1.0.0',
@@ -93,12 +93,12 @@ conductor/backend/test/
 - Uses real SQLite database (in-memory or temporary file)
 - Uses real filesystem (temporary directories)
 - Skips expensive build operations (Nix, Docker, Caddy builds)
-- Tests plugin import, configuration, generation
+- Tests module import, configuration, generation
 - Tests database schema and migrations
 - Moderate feedback loop (10-20 seconds)
 
 **When to Use**:
-- Testing plugin lifecycle (import, configure, generate, deploy)
+- Testing module lifecycle (import, configure, generate, deploy)
 - Testing database operations (CRUD, migrations)
 - Testing CLI commands
 - Testing variable resolution with real data
@@ -106,12 +106,12 @@ conductor/backend/test/
 
 **Example**:
 ```typescript
-// test-integration/plugin-lifecycle.test.ts
+// test-integration/module-lifecycle.test.ts
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { setupTestDatabase, cleanupTestDatabase } from './helpers/database';
-import { importPlugin } from '@/plugin/import';
+import { importModule } from '@/module/import';
 
-describe('Plugin Lifecycle', () => {
+describe('Module Lifecycle', () => {
   let testDb: Database;
 
   beforeEach(async () => {
@@ -122,19 +122,19 @@ describe('Plugin Lifecycle', () => {
     await cleanupTestDatabase(testDb);
   });
 
-  test('imports plugin with valid manifest', async () => {
-    const result = await importPlugin({
-      pluginPath: './test-fixtures/plugins/homebridge',
+  test('imports module with valid manifest', async () => {
+    const result = await importModule({
+      modulePath: './test-fixtures/modules/homebridge',
       db: testDb,
     });
 
     expect(result.success).toBe(true);
-    expect(result.plugin.id).toBe('homebridge');
+    expect(result.module.id).toBe('homebridge');
   });
 
-  test('rejects plugin with invalid kebab-case ID', async () => {
-    const result = await importPlugin({
-      pluginPath: './test-fixtures/plugins/invalid_snake_case',
+  test('rejects module with invalid kebab-case ID', async () => {
+    const result = await importModule({
+      modulePath: './test-fixtures/modules/invalid_snake_case',
       db: testDb,
     });
 
@@ -154,8 +154,8 @@ describe('Plugin Lifecycle', () => {
 **Organization**:
 ```
 conductor/backend/test-integration/
-├── plugin-lifecycle.test.ts    # Import, configure, generate
-├── plugin-packaging.test.ts    # Package creation/verification
+├── module-lifecycle.test.ts    # Import, configure, generate
+├── module-packaging.test.ts    # Package creation/verification
 ├── variable-resolution.test.ts # Template variable resolution
 ├── database-migrations.test.ts # Schema migrations
 └── helpers/
@@ -176,7 +176,7 @@ conductor/backend/test-integration/
 - All Tier 2 operations PLUS:
 - Real Nix builds (`nix build .#caddy`)
 - Real Docker builds (if applicable)
-- Full plugin builds (Caddy with modules)
+- Full module builds (Caddy with modules)
 - Comprehensive end-to-end testing
 - Slow feedback loop (3-5 minutes)
 
@@ -189,14 +189,14 @@ conductor/backend/test-integration/
 
 **Example**:
 ```typescript
-// test-integration-slow/plugin-build.test.ts
+// test-integration-slow/module-build.test.ts
 import { describe, test, expect } from 'vitest';
-import { buildPlugin } from '@/plugin/build';
+import { buildModule } from '@/module/build';
 
-describe('Plugin Build (Slow)', () => {
+describe('Module Build (Slow)', () => {
   test('builds Caddy with custom modules', async () => {
-    const result = await buildPlugin({
-      pluginId: 'caddy',
+    const result = await buildModule({
+      moduleId: 'caddy',
       skipCache: true, // Force full rebuild
     });
 
@@ -214,7 +214,7 @@ describe('Plugin Build (Slow)', () => {
 **Organization**:
 ```
 conductor/backend/test-integration-slow/
-├── plugin-build.test.ts        # Full Nix/Docker builds
+├── module-build.test.ts        # Full Nix/Docker builds
 ├── end-to-end.test.ts          # Complete deployment workflows
 └── performance.test.ts         # Performance benchmarks
 ```
@@ -230,9 +230,9 @@ test/                           # Unit tests (mirror src/)
 ├── manifest/
 │   └── schema.test.ts
 test-integration/               # Fast integration tests
-├── plugin-lifecycle.test.ts
+├── module-lifecycle.test.ts
 test-integration-slow/          # Slow integration tests
-├── plugin-build.test.ts
+├── module-build.test.ts
 ```
 
 **Convention**:
@@ -243,8 +243,8 @@ test-integration-slow/          # Slow integration tests
 
 ```
 test-fixtures/
-├── plugins/
-│   ├── homebridge/             # Complete valid plugin
+├── modules/
+│   ├── homebridge/             # Complete valid module
 │   ├── invalid_snake_case/     # Invalid naming (for error tests)
 │   └── paths-with-spaces/      # Path handling edge cases
 ├── test-values.yml             # Configuration values
@@ -254,7 +254,7 @@ test-fixtures/
 ```
 
 **Fixture Guidelines**:
-- Use real plugin structures (not minimal mocks)
+- Use real module structures (not minimal mocks)
 - Include edge cases (spaces in paths, special characters)
 - Update golden files when output format changes
 - Document fixture purpose in README
@@ -375,9 +375,9 @@ afterEach(async () => {
   await removeTempDirectory(tempDir);
 });
 
-test('creates plugin files', async () => {
-  const pluginPath = join(tempDir, 'homebridge');
-  await generatePlugin({ pluginPath, ... });
+test('creates module files', async () => {
+  const modulePath = join(tempDir, 'homebridge');
+  await generateModule({ modulePath, ... });
 
   // Assert files created in tempDir
   // Will be cleaned up after test
@@ -421,30 +421,30 @@ test('uses custom config path', () => {
 **Example**:
 ```typescript
 // ❌ BAD: Tests depend on execution order
-test('creates plugin', async () => {
-  await importPlugin({ pluginId: 'homebridge', ... });
+test('creates module', async () => {
+  await importModule({ moduleId: 'homebridge', ... });
 });
 
-test('updates plugin config', async () => {
+test('updates module config', async () => {
   // Assumes 'homebridge' exists from previous test
-  await setPluginConfig('homebridge', { ... });
+  await setModuleConfig('homebridge', { ... });
 });
 ```
 
 **Fix**:
 ```typescript
 // ✅ GOOD: Each test is independent
-test('creates plugin', async () => {
+test('creates module', async () => {
   const db = await setupTestDatabase();
-  await importPlugin({ pluginId: 'homebridge', db });
+  await importModule({ moduleId: 'homebridge', db });
   await cleanupTestDatabase(db);
 });
 
-test('updates plugin config', async () => {
+test('updates module config', async () => {
   const db = await setupTestDatabase();
-  // Create plugin in this test
-  await importPlugin({ pluginId: 'homebridge', db });
-  await setPluginConfig('homebridge', { ... }, db);
+  // Create module in this test
+  await importModule({ moduleId: 'homebridge', db });
+  await setModuleConfig('homebridge', { ... }, db);
   await cleanupTestDatabase(db);
 });
 ```
@@ -456,22 +456,22 @@ test('updates plugin config', async () => {
 **Example**:
 ```typescript
 // ❌ BAD: Breaks with spaces in path
-test('builds plugin', () => {
-  execSync(`cd ${pluginPath} && make build`);
+test('builds module', () => {
+  execSync(`cd ${modulePath} && make build`);
 });
 ```
 
 **Fix**:
 ```typescript
 // ✅ GOOD: Quotes handle spaces
-test('builds plugin', () => {
-  execSync(`cd "${pluginPath}" && make build`);
+test('builds module', () => {
+  execSync(`cd "${modulePath}" && make build`);
 });
 
 // ✅ BETTER: Use shellEscape utility
 import { shellEscape } from '@/utils/shell';
-test('builds plugin', () => {
-  execSync(`cd ${shellEscape(pluginPath)} && make build`);
+test('builds module', () => {
+  execSync(`cd ${shellEscape(modulePath)} && make build`);
 });
 ```
 
@@ -498,9 +498,9 @@ for (const { name, path } of testCases) {
 **Example**:
 ```typescript
 // ❌ BAD: Hardcoded user path
-test('imports plugin', async () => {
-  await importPlugin({
-    pluginPath: '/Users/operator/hobby/infra/plugins/homebridge',
+test('imports module', async () => {
+  await importModule({
+    modulePath: '/Users/operator/hobby/infra/modules/homebridge',
   });
 });
 ```
@@ -508,18 +508,18 @@ test('imports plugin', async () => {
 **Fix**:
 ```typescript
 // ✅ GOOD: Relative paths
-test('imports plugin', async () => {
-  await importPlugin({
-    pluginPath: './test-fixtures/plugins/homebridge',
+test('imports module', async () => {
+  await importModule({
+    modulePath: './test-fixtures/modules/homebridge',
   });
 });
 
 // ✅ GOOD: Dynamic resolution
 import { join } from 'node:path';
-test('imports plugin', async () => {
+test('imports module', async () => {
   const fixturesDir = join(__dirname, '../test-fixtures');
-  await importPlugin({
-    pluginPath: join(fixturesDir, 'plugins/homebridge'),
+  await importModule({
+    modulePath: join(fixturesDir, 'modules/homebridge'),
   });
 });
 ```
@@ -640,20 +640,20 @@ jobs:
 **Examples**:
 ```typescript
 // ✅ GOOD: Descriptive test names
-test('rejects plugin ID with underscores', () => { ... });
-test('accepts valid kebab-case plugin ID', () => { ... });
-test('imports plugin when manifest is valid', () => { ... });
+test('rejects module ID with underscores', () => { ... });
+test('accepts valid kebab-case module ID', () => { ... });
+test('imports module when manifest is valid', () => { ... });
 test('throws error when required field is missing', () => { ... });
 
 // ❌ BAD: Vague test names
-test('plugin validation', () => { ... });
+test('module validation', () => { ... });
 test('works', () => { ... });
 test('error case', () => { ... });
 ```
 
 **Benefits**:
 - Self-documenting (no need to read test body)
-- Clear failure messages ("rejects plugin ID with underscores FAILED")
+- Clear failure messages ("rejects module ID with underscores FAILED")
 - Easy to understand coverage gaps
 
 ---

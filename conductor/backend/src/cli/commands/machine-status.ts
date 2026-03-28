@@ -4,7 +4,7 @@
  */
 
 import { detectMachineInfo, testSshConnection } from '../../services/machine-detector';
-import { getMachineByHostname, getPluginResourcesOnMachine } from '../../services/machine-pool';
+import { getMachineByHostname, getModuleResourcesOnMachine } from '../../services/machine-pool';
 import { ManagedSshKey } from '../../services/ssh-key-manager';
 import { conductorIntro } from '../prompts';
 import type { CommandResult } from '../types';
@@ -55,17 +55,17 @@ export async function handleMachineStatus(
     console.log(`Disk:   ${machine.hardware.disk_gb} GB`);
     console.log('');
 
-    console.log('Assigned Plugins');
+    console.log('Assigned Modules');
     console.log('───────────────');
-    if (machine.assignedPluginIds.length === 0) {
+    if (machine.assignedModuleIds.length === 0) {
       console.log('None (available)');
     } else {
-      for (const pluginId of machine.assignedPluginIds) {
-        console.log(`  - ${pluginId}`);
+      for (const moduleId of machine.assignedModuleIds) {
+        console.log(`  - ${moduleId}`);
       }
 
       // Show resource allocation
-      const allocated = await getPluginResourcesOnMachine(machine.id);
+      const allocated = await getModuleResourcesOnMachine(machine.id);
       console.log('');
       console.log('Resource Allocation');
       console.log('──────────────────');

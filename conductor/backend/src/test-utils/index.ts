@@ -9,11 +9,11 @@ export { CLIContext, ResponseBuilder, type RunOptions } from './cli-context';
 export { type CLIResult, CLIResultImpl } from './cli-result';
 export {
   fixtures,
-  homebridgePlugin,
-  caddyPlugin,
-  dnsExternalPlugin,
-  multiPlugin,
-} from './plugin-fixtures';
+  homebridgeModule,
+  caddyModule,
+  dnsExternalModule,
+  multiModule,
+} from './module-fixtures';
 
 // Legacy CLI testing (deprecated - use CLIContext instead)
 export { runCli, runCliExpectingFailure } from './cli';
@@ -36,22 +36,22 @@ export {
   createTempDirectoryWithCleanup,
 } from './filesystem';
 
-// Plugin utilities
+// Module utilities
 export {
-  importTestPlugin,
-  cleanupTestPlugin,
-  importMultipleTestPlugins,
-  cleanupMultipleTestPlugins,
-  getPluginState,
-  type ImportTestPluginOptions,
-} from './plugins';
+  importTestModule,
+  cleanupTestModule,
+  importMultipleTestModules,
+  cleanupMultipleTestModules,
+  getModuleState,
+  type ImportTestModuleOptions,
+} from './modules';
 
 // Fixture utilities
 export {
   getFixturePath,
   loadTestValues,
-  getPluginTestConfig,
-  getPluginTestSecrets,
+  getModuleTestConfig,
+  getModuleTestSecrets,
   getSystemTestConfig,
   getSystemTestSecrets,
   type TestValues,

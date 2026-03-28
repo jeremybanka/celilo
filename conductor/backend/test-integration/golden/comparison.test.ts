@@ -4,16 +4,16 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { compareDirectories, formatDifferences } from '../../src/test-utils/golden-diff';
 import {
-  type HomebridgePluginFixture,
-  homebridgePlugin,
-} from '../../src/test-utils/plugin-fixtures';
+  type HomebridgeModuleFixture,
+  homebridgeModule,
+} from '../../src/test-utils/module-fixtures';
 
 describe('Golden File Comparison', () => {
-  let fixture: HomebridgePluginFixture;
+  let fixture: HomebridgeModuleFixture;
 
   beforeAll(async () => {
     // Phase 5: 53 lines of setup replaced with 4 lines!
-    fixture = await homebridgePlugin({
+    fixture = await homebridgeModule({
       generated: true,
       withSystemConfig: true,
       withMockInfrastructure: true,
@@ -26,8 +26,8 @@ describe('Golden File Comparison', () => {
 
   describe('homebridge golden files', () => {
     test('generated output matches golden reference', async () => {
-      const generatedDir = join(fixture.context.dataDir, 'plugins', fixture.pluginId, 'generated');
-      const goldenDir = join(process.cwd(), 'test-fixtures', 'golden', fixture.pluginId);
+      const generatedDir = join(fixture.context.dataDir, 'modules', fixture.moduleId, 'generated');
+      const goldenDir = join(process.cwd(), 'test-fixtures', 'golden', fixture.moduleId);
 
       // Check if --update-golden flag is present via env var or argv
       const updateGolden =
@@ -57,11 +57,11 @@ describe('Golden File Comparison', () => {
     });
 
     test('generated Terraform is valid', async () => {
-      const generatedDir = join(fixture.context.dataDir, 'plugins', fixture.pluginId, 'generated');
+      const generatedDir = join(fixture.context.dataDir, 'modules', fixture.moduleId, 'generated');
       const terraformDir = join(generatedDir, 'terraform');
 
       if (!existsSync(terraformDir)) {
-        // Plugin doesn't use Terraform, skip test
+        // Module doesn't use Terraform, skip test
         return;
       }
 

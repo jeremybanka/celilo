@@ -39,19 +39,19 @@ describe('Capability Loader', () => {
   });
 
   test('returns empty object when no capabilities are registered', async () => {
-    const result = await loadCapabilityFunctions('test-plugin', db);
+    const result = await loadCapabilityFunctions('test-module', db);
     expect(result).toEqual({});
   });
 
   test('returns empty object when capability is registered but module does not exist', async () => {
-    const pluginPath = join(tempDir, 'gmail');
-    mkdirSync(pluginPath, { recursive: true });
+    const modulePath = join(tempDir, 'gmail');
+    mkdirSync(modulePath, { recursive: true });
 
     db.$client.run(
-      `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('gmail', 'Gmail', '1.0.0', '${pluginPath}', '{}')`,
+      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('gmail', 'Gmail', '1.0.0', '${modulePath}', '{}')`,
     );
     db.$client.run(
-      `INSERT INTO capabilities (plugin_id, capability_name, version, data, registered_at) VALUES ('gmail', 'email_reader', '1.0.0', '{}', unixepoch())`,
+      `INSERT INTO capabilities (module_id, capability_name, version, data, registered_at) VALUES ('gmail', 'email_reader', '1.0.0', '{}', unixepoch())`,
     );
 
     const result = await loadCapabilityFunctions('namecheap', db);
@@ -59,20 +59,20 @@ describe('Capability Loader', () => {
   });
 
   test('loads email_reader capability when module, config, and secrets exist', async () => {
-    // Create plugin directory with email-reader module
-    const pluginPath = join(tempDir, 'gmail');
-    const scriptsDir = join(pluginPath, 'scripts');
+    // Create module directory with email-reader module
+    const modulePath = join(tempDir, 'gmail');
+    const scriptsDir = join(modulePath, 'scripts');
     mkdirSync(scriptsDir, { recursive: true });
     writeFileSync(join(scriptsDir, 'email-reader.ts'), TEST_EMAIL_READER_MODULE);
 
     db.$client.run(
-      `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('gmail', 'Gmail', '1.0.0', '${pluginPath}', '{}')`,
+      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('gmail', 'Gmail', '1.0.0', '${modulePath}', '{}')`,
     );
     db.$client.run(
-      `INSERT INTO capabilities (plugin_id, capability_name, version, data, registered_at) VALUES ('gmail', 'email_reader', '1.0.0', '{}', unixepoch())`,
+      `INSERT INTO capabilities (module_id, capability_name, version, data, registered_at) VALUES ('gmail', 'email_reader', '1.0.0', '{}', unixepoch())`,
     );
     db.$client.run(
-      `INSERT INTO plugin_configs (plugin_id, key, value) VALUES ('gmail', 'client_id', 'test-client-id')`,
+      `INSERT INTO module_configs (module_id, key, value) VALUES ('gmail', 'client_id', 'test-client-id')`,
     );
 
     // Set encrypted secrets
@@ -82,12 +82,12 @@ describe('Capability Loader', () => {
 
     const clientSecretEnc = encryptSecret('test-client-secret', masterKey);
     db.$client.run(
-      `INSERT INTO secrets (plugin_id, name, encrypted_value, iv, auth_tag) VALUES ('gmail', 'client_secret', '${clientSecretEnc.encryptedValue}', '${clientSecretEnc.iv}', '${clientSecretEnc.authTag}')`,
+      `INSERT INTO secrets (module_id, name, encrypted_value, iv, auth_tag) VALUES ('gmail', 'client_secret', '${clientSecretEnc.encryptedValue}', '${clientSecretEnc.iv}', '${clientSecretEnc.authTag}')`,
     );
 
     const refreshTokenEnc = encryptSecret('test-refresh-token', masterKey);
     db.$client.run(
-      `INSERT INTO secrets (plugin_id, name, encrypted_value, iv, auth_tag) VALUES ('gmail', 'refresh_token', '${refreshTokenEnc.encryptedValue}', '${refreshTokenEnc.iv}', '${refreshTokenEnc.authTag}')`,
+      `INSERT INTO secrets (module_id, name, encrypted_value, iv, auth_tag) VALUES ('gmail', 'refresh_token', '${refreshTokenEnc.encryptedValue}', '${refreshTokenEnc.iv}', '${refreshTokenEnc.authTag}')`,
     );
 
     const result = await loadCapabilityFunctions('namecheap', db);
@@ -105,19 +105,19 @@ describe('Capability Loader', () => {
   });
 
   test('skips email_reader when refresh_token is missing', async () => {
-    const pluginPath = join(tempDir, 'gmail');
-    const scriptsDir = join(pluginPath, 'scripts');
+    const modulePath = join(tempDir, 'gmail');
+    const scriptsDir = join(modulePath, 'scripts');
     mkdirSync(scriptsDir, { recursive: true });
     writeFileSync(join(scriptsDir, 'email-reader.ts'), TEST_EMAIL_READER_MODULE);
 
     db.$client.run(
-      `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('gmail', 'Gmail', '1.0.0', '${pluginPath}', '{}')`,
+      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('gmail', 'Gmail', '1.0.0', '${modulePath}', '{}')`,
     );
     db.$client.run(
-      `INSERT INTO capabilities (plugin_id, capability_name, version, data, registered_at) VALUES ('gmail', 'email_reader', '1.0.0', '{}', unixepoch())`,
+      `INSERT INTO capabilities (module_id, capability_name, version, data, registered_at) VALUES ('gmail', 'email_reader', '1.0.0', '{}', unixepoch())`,
     );
     db.$client.run(
-      `INSERT INTO plugin_configs (plugin_id, key, value) VALUES ('gmail', 'client_id', 'test-client-id')`,
+      `INSERT INTO module_configs (module_id, key, value) VALUES ('gmail', 'client_id', 'test-client-id')`,
     );
 
     // Only client_secret, no refresh_token
@@ -126,7 +126,7 @@ describe('Capability Loader', () => {
     const masterKey = await getOrCreateMasterKey();
     const clientSecretEnc = encryptSecret('test-client-secret', masterKey);
     db.$client.run(
-      `INSERT INTO secrets (plugin_id, name, encrypted_value, iv, auth_tag) VALUES ('gmail', 'client_secret', '${clientSecretEnc.encryptedValue}', '${clientSecretEnc.iv}', '${clientSecretEnc.authTag}')`,
+      `INSERT INTO secrets (module_id, name, encrypted_value, iv, auth_tag) VALUES ('gmail', 'client_secret', '${clientSecretEnc.encryptedValue}', '${clientSecretEnc.iv}', '${clientSecretEnc.authTag}')`,
     );
 
     const result = await loadCapabilityFunctions('namecheap', db);

@@ -5,15 +5,15 @@ This document captures ideas for future development that are out of scope for th
 ## VPS Provisioning with Terraform
 
 **Status:** Future enhancement
-**Current State:** dns-external plugin assumes VPS already exists and is accessible
+**Current State:** dns-external module assumes VPS already exists and is accessible
 **Desired State:** Fully automated VPS provisioning using Terraform
 
 ### Motivation
-Currently, the dns-external plugin configures an existing VPS (e.g., on Digital Ocean). For a complete end-to-end automation story, we should provision the VPS itself.
+Currently, the dns-external module configures an existing VPS (e.g., on Digital Ocean). For a complete end-to-end automation story, we should provision the VPS itself.
 
 ### Implementation Approach
 
-1. **Add Terraform support to dns-external plugin:**
+1. **Add Terraform support to dns-external module:**
    - Use Digital Ocean Terraform provider
    - Provision droplet with public IP
    - Configure firewall rules (allow SSH, DNS ports 53/53)
@@ -34,7 +34,7 @@ Currently, the dns-external plugin configures an existing VPS (e.g., on Digital 
 ### Example Structure
 
 ```
-plugins/dns-external/
+modules/dns-external/
 ├── manifest.yml
 ├── terraform/
 │   ├── main.tf           # Provision DO droplet
@@ -70,8 +70,8 @@ Long-term, support multiple VPS providers:
 User selects provider during configuration interview.
 
 ### Related Documents
-- [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Section 7 (Terraform execution)
-- [PRODUCT_REQUIREMENTS.md](./PRODUCT_REQUIREMENTS.md) - UC-2 (plugin dependencies)
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Section 7 (Terraform execution)
+- [PRODUCT_REQUIREMENTS.md](./PRODUCT_REQUIREMENTS.md) - UC-2 (module dependencies)
 
 ---
 
@@ -84,7 +84,7 @@ User selects provider during configuration interview.
 Editing complex JSON structures via CLI is tedious for large configurations. Users must:
 1. Create a JSON file manually
 2. Validate JSON syntax themselves
-3. Run `conductor plugin config set <id> <key> @file.json`
+3. Run `conductor module config set <id> <key> @file.json`
 4. If there's an error, edit the file and repeat
 
 This workflow is functional but not optimal for iterative editing.
@@ -94,7 +94,7 @@ This workflow is functional but not optimal for iterative editing.
 Add an interactive edit mode similar to `kubectl edit`:
 
 ```bash
-conductor plugin config edit dns-external zone_records
+conductor module config edit dns-external zone_records
 # Opens $EDITOR with current JSON
 # Validates on save
 # Shows diff before applying
@@ -104,7 +104,7 @@ conductor plugin config edit dns-external zone_records
 ### User Experience
 
 ```bash
-$ conductor plugin config edit dns-external zone_records
+$ conductor module config edit dns-external zone_records
 
 # Opens editor (e.g., vim, nano, vscode) with:
 # [
@@ -135,8 +135,8 @@ Apply changes? [y/N]: y
 
 2. **Create temp file with current value:**
    ```typescript
-   const tempFile = `/tmp/conductor-edit-${pluginId}-${key}-${Date.now()}.json`;
-   const currentValue = await getPluginConfig(pluginId, key);
+   const tempFile = `/tmp/conductor-edit-${moduleId}-${key}-${Date.now()}.json`;
+   const currentValue = await getModuleConfig(moduleId, key);
    await writeFile(tempFile, JSON.stringify(currentValue, null, 2));
    ```
 
@@ -150,7 +150,7 @@ Apply changes? [y/N]: y
    ```typescript
    const newContent = await readFile(tempFile, 'utf-8');
    const newValue = JSON.parse(newContent);  // Validate JSON
-   await validateAgainstSchema(pluginId, key, newValue);  // Schema validation
+   await validateAgainstSchema(moduleId, key, newValue);  // Schema validation
 
    const diff = generateDiff(currentValue, newValue);
    console.log(diff);
@@ -160,7 +160,7 @@ Apply changes? [y/N]: y
    ```typescript
    const confirmed = await prompt('Apply changes? [y/N]: ');
    if (confirmed === 'y') {
-     await setPluginConfig(pluginId, key, newValue);
+     await setModuleConfig(moduleId, key, newValue);
    }
    ```
 
@@ -182,7 +182,7 @@ Apply changes? [y/N]: y
 For users without terminal editor preference:
 
 ```bash
-conductor plugin config edit-web dns-external zone_records
+conductor module config edit-web dns-external zone_records
 # Opens http://localhost:8080/edit/dns-external/zone_records in browser
 # Monaco editor (VSCode editor) with JSON syntax highlighting
 # Real-time validation
@@ -208,16 +208,16 @@ This is a **nice-to-have** enhancement, not critical for Phase 0:
 
 **Status:** Future enhancement (Phase 1 or later)
 **Priority:** High (reduces configuration burden)
-**Current State:** Users must manually specify VMID for each plugin
+**Current State:** Users must manually specify VMID for each module
 
 ### Problem
 
-Every plugin that creates a Proxmox container requires the user to specify a unique VMID:
+Every module that creates a Proxmox container requires the user to specify a unique VMID:
 
 ```bash
-conductor plugin config set homebridge vmid 2110
-conductor plugin config set caddy vmid 2120
-conductor plugin config set dns-external vmid 2130
+conductor module config set homebridge vmid 2110
+conductor module config set caddy vmid 2120
+conductor module config set dns-external vmid 2130
 ```
 
 **Issues with current approach:**
@@ -225,17 +225,17 @@ conductor plugin config set dns-external vmid 2130
 - Risk of VMID collisions (user accidentally uses same ID twice)
 - No validation that VMID is available on Proxmox
 - Extra cognitive load (users must remember/document VMID ranges)
-- Makes plugin installation less seamless
+- Makes module installation less seamless
 
 ### Desired State
 
 **Automatic VMID allocation with sensible defaults:**
 
 ```bash
-conductor plugin install homebridge
+conductor module install homebridge
 # Automatically allocates next available VMID (e.g., 2110)
 
-conductor plugin install caddy
+conductor module install caddy
 # Automatically allocates 2111
 
 conductor system config get vmid.next
@@ -244,7 +244,7 @@ conductor system config get vmid.next
 
 **Optional manual override:**
 ```bash
-conductor plugin config set homebridge vmid 3000
+conductor module config set homebridge vmid 3000
 # User can still specify if desired
 ```
 
@@ -256,9 +256,9 @@ conductor plugin config set homebridge vmid 3000
 ```sql
 CREATE TABLE vmid_allocations (
   vmid INTEGER PRIMARY KEY,
-  plugin_id TEXT NOT NULL,
+  module_id TEXT NOT NULL,
   allocated_at INTEGER NOT NULL,
-  FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+  FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
 );
 
 -- System config stores next available VMID
@@ -267,15 +267,15 @@ INSERT INTO system_config (key, value) VALUES ('vmid.next', '2100');
 
 **Allocation logic:**
 ```typescript
-async function allocateVMID(pluginId: string, db: Database): Promise<number> {
+async function allocateVMID(moduleId: string, db: Database): Promise<number> {
   // Get next available VMID from system config
   const next = await getSystemConfig('vmid.next', db);
   const vmid = parseInt(next, 10);
 
-  // Reserve VMID for plugin
+  // Reserve VMID for module
   db.insert(vmid_allocations).values({
     vmid,
-    plugin_id: pluginId,
+    module_id: moduleId,
     allocated_at: Date.now(),
   }).run();
 
@@ -300,7 +300,7 @@ async function allocateVMID(pluginId: string, db: Database): Promise<number> {
 
 **Query Proxmox API for available VMIDs:**
 ```typescript
-async function allocateVMID(pluginId: string, proxmoxClient: ProxmoxClient): Promise<number> {
+async function allocateVMID(moduleId: string, proxmoxClient: ProxmoxClient): Promise<number> {
   // Query all existing VMIDs
   const existingVMIDs = await proxmoxClient.listVMIDs();
 
@@ -313,7 +313,7 @@ async function allocateVMID(pluginId: string, proxmoxClient: ProxmoxClient): Pro
       // Reserve VMID
       db.insert(vmid_allocations).values({
         vmid,
-        plugin_id: pluginId,
+        module_id: moduleId,
         allocated_at: Date.now(),
       }).run();
 
@@ -346,9 +346,9 @@ async function allocateVMID(pluginId: string, proxmoxClient: ProxmoxClient): Pro
 
 ```typescript
 // Fast allocation using counter
-async function allocateVMID(pluginId: string): Promise<number> {
+async function allocateVMID(moduleId: string): Promise<number> {
   const vmid = await getNextVMIDFromCounter();
-  await reserveVMID(vmid, pluginId);
+  await reserveVMID(vmid, moduleId);
   return vmid;
 }
 
@@ -398,14 +398,14 @@ conductor system config set vmid.next "2100"
 conductor system config set vmid.auto_allocate "true"
 ```
 
-**Per-plugin override:**
+**Per-module override:**
 ```bash
 # Use auto-allocation (default)
-conductor plugin install homebridge
+conductor module install homebridge
 # → Gets VMID 2110
 
 # Manual override
-conductor plugin config set homebridge vmid 3000
+conductor module config set homebridge vmid 3000
 # → Uses 3000 instead
 ```
 
@@ -414,21 +414,21 @@ conductor plugin config set homebridge vmid 3000
 **Before (current):**
 ```bash
 # User must track VMIDs manually
-conductor plugin config set homebridge vmid 2110
-conductor plugin config set caddy vmid 2120
-conductor plugin config set dns-external vmid 2130
+conductor module config set homebridge vmid 2110
+conductor module config set caddy vmid 2120
+conductor module config set dns-external vmid 2130
 ```
 
 **After (with auto-allocation):**
 ```bash
 # Conductor manages VMIDs automatically
-conductor plugin install homebridge    # → VMID 2110
-conductor plugin install caddy         # → VMID 2111
-conductor plugin install dns-external  # → VMID 2112
+conductor module install homebridge    # → VMID 2110
+conductor module install caddy         # → VMID 2111
+conductor module install dns-external  # → VMID 2112
 
 # Optional: View allocations
 conductor system vmid list
-# VMID  Plugin         Allocated
+# VMID  Module         Allocated
 # 2110  homebridge     2026-03-07 10:00
 # 2111  caddy          2026-03-07 10:15
 # 2112  dns-external   2026-03-07 10:30
@@ -438,13 +438,13 @@ conductor system vmid list
 
 - **Reduced friction:** One less thing for users to configure
 - **Prevents conflicts:** System ensures VMID uniqueness
-- **Better UX:** Plugin installation becomes simpler
-- **Scalability:** Users can install many plugins without manual tracking
+- **Better UX:** Module installation becomes simpler
+- **Scalability:** Users can install many modules without manual tracking
 - **Validation:** Can check against Proxmox to ensure VMID available
 
 ### Challenges
 
-- **Migration:** Existing plugins with manual VMIDs need handling
+- **Migration:** Existing modules with manual VMIDs need handling
 - **Multi-node:** More complex with multiple Proxmox nodes
 - **Backup/restore:** VMID mapping must be preserved
 - **Documentation:** Need to explain both auto and manual modes
@@ -460,7 +460,7 @@ This progressive enhancement allows us to ship Phase 0 without auto-allocation, 
 ### Related Documents
 
 - [PHASE0_PART4_IMPLEMENTATION_PLAN.md](./PHASE0_PART4_IMPLEMENTATION_PLAN.md) - Current manual VMID configuration
-- [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Plugin installation workflow
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Module installation workflow
 
 ---
 
@@ -472,7 +472,7 @@ This progressive enhancement allows us to ship Phase 0 without auto-allocation, 
 
 ### Problem Statement
 
-Should plugin variables use flat structure (`vmid`, `hostname`, `container_ip`) or grouped structure with naming conventions (`vm_vmid`, `vm_hostname`, `vm_ip`) or true nested structure (`vm.vmid`, `vm.network.ip`)?
+Should module variables use flat structure (`vmid`, `hostname`, `container_ip`) or grouped structure with naming conventions (`vm_vmid`, `vm_hostname`, `vm_ip`) or true nested structure (`vm.vmid`, `vm.network.ip`)?
 
 **Original concern:** VM infrastructure variables (vmid, cores, memory, vlan) mixed with application-specific variables (admin_email, primary_domain) creates flat namespace that could become unwieldy.
 
@@ -483,7 +483,7 @@ Should plugin variables use flat structure (`vmid`, `hostname`, `container_ip`) 
 - Inventory variables → auto-derived
 - Application variables → minimal (most from system config or capabilities)
 
-**Result:** Plugins now have 0-5 manual variables instead of 15+, making grouping less critical.
+**Result:** Modules now have 0-5 manual variables instead of 15+, making grouping less critical.
 
 ### Three Options Analyzed
 
@@ -534,7 +534,7 @@ variables:
 ### When to Revisit
 
 Only revisit if:
-1. Plugins start requiring 10+ manual variables again
+1. Modules start requiring 10+ manual variables again
 2. Variable namespace collisions become frequent
 3. Users request semantic grouping for clarity
 
@@ -575,21 +575,21 @@ This works well when:
 - Users trust capability authors to set correct allowlists
 
 But breaks down when:
-- User wants to grant ad-hoc access to custom plugin
+- User wants to grant ad-hoc access to custom module
 - Debugging requires temporary secret access
 - Security audit requires revoking access without modifying manifests
 
 ### Proposed Solution: Runtime Permission Grants
 
-Allow users to grant/revoke secret access during plugin import or via CLI:
+Allow users to grant/revoke secret access during module import or via CLI:
 
 #### User Experience
 
 **During Import (Interactive Prompt):**
 ```bash
-$ conductor plugin import ../plugins/caddy
+$ conductor module import ../modules/caddy
 
-Importing plugin: caddy
+Importing module: caddy
 
 ┌─────────────────────────────────────────────────────────────┐
 │ Permission Request                                          │
@@ -611,12 +611,12 @@ Importing plugin: caddy
 Grant permission? [y/N]: y
 
 ✓ Permission granted
-✓ Plugin imported successfully
+✓ Module imported successfully
 ```
 
 **With Auto-Grant Flag:**
 ```bash
-conductor plugin import ../plugins/caddy --auto-grant-permissions
+conductor module import ../modules/caddy --auto-grant-permissions
 ```
 
 **Via CLI (Post-Import):**
@@ -639,12 +639,12 @@ conductor capability list-permissions
 ```sql
 CREATE TABLE `capability_permissions` (
   `id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
-  `consumer_plugin_id` text NOT NULL REFERENCES plugins(id) ON DELETE CASCADE,
+  `consumer_module_id` text NOT NULL REFERENCES modules(id) ON DELETE CASCADE,
   `provider_capability_name` text NOT NULL,
   `secret_name` text NOT NULL,
   `granted_at` integer DEFAULT (unixepoch()) NOT NULL,
   `granted_by` text DEFAULT 'user' NOT NULL,
-  UNIQUE(consumer_plugin_id, provider_capability_name, secret_name)
+  UNIQUE(consumer_module_id, provider_capability_name, secret_name)
 );
 ```
 
@@ -679,7 +679,7 @@ CREATE TABLE `capability_permissions` (
 
 Phase 0 manifest-declared allowlists are simpler and sufficient for:
 - Well-known capability relationships (dns_external → public_web)
-- Plugin authors controlling their own ecosystems
+- Module authors controlling their own ecosystems
 - Deterministic, reproducible setups
 
 Runtime permissions add complexity and user decisions that can be deferred until needed.
@@ -689,12 +689,12 @@ Runtime permissions add complexity and user decisions that can be deferred until
 ## Capability Functions API
 
 **Status:** Deferred to Phase 1+
-**Complexity:** High (requires plugin API framework)
+**Complexity:** High (requires module API framework)
 **Related:** [CONFIGURATION_SIMPLIFICATION_DESIGN.md](./CONFIGURATION_SIMPLIFICATION_DESIGN.md)
 
 ### Problem
 
-Currently, plugins share secrets to enable cross-plugin operations. For example, caddy needs the TSIG secret to update DNS records.
+Currently, modules share secrets to enable cross-module operations. For example, caddy needs the TSIG secret to update DNS records.
 
 **Security concern:** Sharing secrets gives broad access. Caddy can perform any DNS operation, not just what's needed for ACME.
 
@@ -735,7 +735,7 @@ variables:
 
 **Problem 1: Caddy doesn't know about Conductor**
 
-Caddy is a standalone binary that expects to make RFC2136 DNS updates directly. It doesn't have a plugin system or API to call Conductor functions.
+Caddy is a standalone binary that expects to make RFC2136 DNS updates directly. It doesn't have a module system or API to call Conductor functions.
 
 **Potential Solution:**
 - Wrap Caddy in a Conductor shim that intercepts DNS update requests
@@ -747,17 +747,17 @@ Caddy is a standalone binary that expects to make RFC2136 DNS updates directly. 
 Conductor generates static configuration files. Function calls would need to happen at runtime (when Caddy requests a certificate), not during generation.
 
 **Potential Solution:**
-- Run Conductor daemon alongside plugins
-- Plugins make API calls to daemon
+- Run Conductor daemon alongside modules
+- Modules make API calls to daemon
 - Daemon routes calls to capability providers
-- Requires complete plugin lifecycle management system
+- Requires complete module lifecycle management system
 
 ### Why Deferred
 
 This is a Phase 1+ feature that requires:
-- Plugin API framework
+- Module API framework
 - Runtime daemon/agent architecture
-- Plugin lifecycle management (start, stop, health checks)
+- Module lifecycle management (start, stop, health checks)
 - API authentication and authorization
 - Error handling and retries
 
@@ -775,7 +775,7 @@ For Phase 0, secret sharing via manifest allowlists is sufficient and much simpl
 Long-lived secrets (like TSIG keys) should be rotated periodically for security. Currently, rotating a capability secret requires:
 1. Generate new secret value
 2. Update capability secret in database
-3. Regenerate all consumer plugins
+3. Regenerate all consumer modules
 4. Deploy updated configurations
 
 No tracking of when secret was last rotated or what the previous value was.
@@ -804,7 +804,7 @@ conductor capability rotate-secret dns_external tsig --value "new-base64-encoded
 1. Store current value in `previous_*` columns
 2. Generate new value and store in primary columns
 3. Record `rotated_at` timestamp
-4. Regenerate all plugins that access this secret
+4. Regenerate all modules that access this secret
 5. Optionally deploy updated configurations
 
 **Grace Period:**
@@ -820,8 +820,8 @@ Keep previous value for configurable time (e.g., 24 hours) to allow gradual roll
 ### Implementation Notes
 
 This requires:
-- Tracking which plugins depend on each capability secret
-- Automatic regeneration of dependent plugins
+- Tracking which modules depend on each capability secret
+- Automatic regeneration of dependent modules
 - Deployment coordination (or at least clear warnings)
 - User notifications about required redeployments
 
@@ -829,9 +829,9 @@ This requires:
 
 ## Other Future Ideas
 
-### Plugin Marketplace
-- Public plugin registry with search/discovery
-- Plugin ratings and reviews
+### Module Marketplace
+- Public module registry with search/discovery
+- Module ratings and reviews
 - Digital signatures from trusted authors
 - Automated security scanning
 
@@ -840,20 +840,20 @@ This requires:
 - Multiple providers for same capability (user selects at runtime)
 - Capability health monitoring and automatic failover
 
-### Plugin Updates & Rollback
-- In-place plugin updates
+### Module Updates & Rollback
+- In-place module updates
 - Automatic rollback on failure
-- Blue/green deployment for plugins
+- Blue/green deployment for modules
 - Canary deployments with gradual rollout
 
 ### Enhanced UI
-- Visual plugin dependency graph
+- Visual module dependency graph
 - Real-time deployment logs with syntax highlighting
 - Interactive troubleshooting wizard
-- Plugin configuration import/export
+- Module configuration import/export
 
 ### Multi-Node Support
-- Distribute plugins across multiple Proxmox nodes
+- Distribute modules across multiple Proxmox nodes
 - Load balancing and high availability
 - Automatic failover for critical services
 - Geographic distribution for low latency

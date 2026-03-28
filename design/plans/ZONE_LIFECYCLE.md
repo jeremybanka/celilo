@@ -11,7 +11,7 @@ Zones are network segments that exist as infrastructure — VLANs, subnets, rout
 ```
 system init → configures zone network details (subnet, gateway, VLAN)
 proxmox service → deploys containers to any configured zone
-firewall plugin → connects zones (enables cross-zone traffic)
+firewall module → connects zones (enables cross-zone traffic)
 ```
 
 A service deployed to the DMZ zone works fine in isolation. It only needs a firewall when it wants to:
@@ -19,7 +19,7 @@ A service deployed to the DMZ zone works fine in isolation. It only needs a fire
 - Send traffic to another zone (cross-zone access)
 - Be exposed to the internet (recursive firewall chain)
 
-## What the Firewall Plugin Needs
+## What the Firewall Module Needs
 
 When the iptables firewall is deployed, it needs to know:
 
@@ -54,17 +54,17 @@ The zone multi-select shows zones from system config with their subnets as hints
 
 ## `exposeService()` Behavior
 
-When a plugin calls `firewall.exposeService()`:
+When a module calls `firewall.exposeService()`:
 
 - **Firewall exists for that zone** → creates NAT rules, delegates upstream if needed
-- **No firewall for that zone** → fails with clear error: "No firewall provides connectivity for the dmz zone. Deploy a firewall plugin with an interface on dmz."
+- **No firewall for that zone** → fails with clear error: "No firewall provides connectivity for the dmz zone. Deploy a firewall module with an interface on dmz."
 - **Firewall exists but no upstream path to external** → fails: "Firewall can route within dmz but has no path to the internet."
 
 The service is still deployed and running — it just can't be exposed externally until firewalls are in place.
 
 ## What Changes
 
-### Firewall Plugin Interview
+### Firewall Module Interview
 - Multi-select from zones in system config (not a freeform list)
 - Per-zone: ask for firewall's IP on that zone
 - Register as `firewall` capability for selected zones
@@ -84,14 +84,14 @@ Update iptables `validate_config`:
 1. Read zones from system config
 2. Show multi-select with zone names + subnets as hints
 3. For each selected zone, prompt for firewall's IP on that zone
-4. Store per-zone firewall IPs in plugin config
+4. Store per-zone firewall IPs in module config
 5. Register `firewall` capability for selected zones
 
 ### Phase 2: Zone-Aware Capability Lookup
 
 The capability loader already supports zone-scoped capabilities. When Caddy (in dmz) calls `firewall.exposeService()`, the loader finds the firewall providing the `dmz` zone.
 
-This is already implemented — just needs the iptables plugin to register with the correct zones from the interview.
+This is already implemented — just needs the iptables module to register with the correct zones from the interview.
 
 ## Success Criteria
 

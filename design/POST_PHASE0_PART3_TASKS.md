@@ -50,12 +50,12 @@ export async function setupTestDatabase(path: string): Promise<Database> {
 
 ---
 
-### 2. Add Integration Test for dns-external Plugin
+### 2. Add Integration Test for dns-external Module
 
 **File:** `src/integration-tests/dns-external.test.ts`
 
 **Problem:**
-- dns-external plugin has no end-to-end integration test
+- dns-external module has no end-to-end integration test
 - Manual verification required after changes
 - Complex variables pathway (config → DB → inventory → template) not validated
 
@@ -64,7 +64,7 @@ Create integration test that validates full pipeline:
 
 ```typescript
 // Test workflow:
-1. Configure plugin with zone_records array
+1. Configure module with zone_records array
 2. Generate Ansible inventory and playbook
 3. Verify:
    - host_vars contains zone_records as YAML array
@@ -87,7 +87,7 @@ Create integration test that validates full pipeline:
 
 ### 3. Make Database Injectable in Service Layer
 
-**File:** `src/services/plugin-config.ts`
+**File:** `src/services/module-config.ts`
 
 **Problem:**
 - Service layer uses `getDb()` singleton
@@ -100,8 +100,8 @@ Make database injectable with default:
 
 ```typescript
 // Before
-export async function setPluginConfigValue(
-  pluginId: string,
+export async function setModuleConfigValue(
+  moduleId: string,
   key: string,
   valueStr: string,
 ): Promise<void> {
@@ -110,8 +110,8 @@ export async function setPluginConfigValue(
 }
 
 // After
-export async function setPluginConfigValue(
-  pluginId: string,
+export async function setModuleConfigValue(
+  moduleId: string,
   key: string,
   valueStr: string,
   db = getDb()  // Injectable with default
@@ -122,9 +122,9 @@ export async function setPluginConfigValue(
 ```
 
 **Files to Update:**
-- `src/services/plugin-config.ts` - Add db parameter to all functions
+- `src/services/module-config.ts` - Add db parameter to all functions
 - `src/services/schema-validation.ts` - Make db injectable
-- Tests can now use: `setPluginConfigValue('plugin', 'key', 'value', testDb)`
+- Tests can now use: `setModuleConfigValue('module', 'key', 'value', testDb)`
 
 **Pattern:** `db: Database = getDb()` as last parameter
 
@@ -134,15 +134,15 @@ export async function setPluginConfigValue(
 
 ### 4. Add Manifest Validation
 
-**Command:** `conductor plugin lint <path>`
+**Command:** `conductor module lint <path>`
 
 **Problem:**
 - No validation that manifest.schema references exist in schema/user_config.json
 - Typos in schema references go undetected
-- Plugin authors get no feedback until runtime
+- Module authors get no feedback until runtime
 
 **Solution:**
-Create plugin linter that validates manifest consistency:
+Create module linter that validates manifest consistency:
 
 ```typescript
 // Validate:
@@ -151,16 +151,16 @@ Create plugin linter that validates manifest consistency:
 3. Warn if complex type (array/object) declared without schema: reference
 
 // Example output:
-$ conductor plugin lint conductor/plugins/dns-external
+$ conductor module lint conductor/modules/dns-external
 ✓ manifest.yml valid
 ✓ All schema references exist
 ⚠ Warning: zone_records has schema reference but no description
 ```
 
 **Implementation:**
-- Create `src/services/plugin-lint.ts`
-- Add `plugin lint` CLI command
-- Validate before plugin package/import
+- Create `src/services/module-lint.ts`
+- Add `module lint` CLI command
+- Validate before module package/import
 
 **Status:** ✅ Completed
 
@@ -174,13 +174,13 @@ $ conductor plugin lint conductor/plugins/dns-external
 
 ```markdown
 ### Complex Variable Types
-Arrays and objects (in addition to primitives) that can be configured for plugins.
-Stored in the `value_json` column of plugin_configs table.
+Arrays and objects (in addition to primitives) that can be configured for modules.
+Stored in the `value_json` column of module_configs table.
 Examples: zone_records (array of objects), ssl_certificates (nested objects)
 
 ### JSON Schema
 Industry-standard format for describing and validating JSON data structures.
-Used in Conductor for plugin configuration schemas (schema/user_config.json).
+Used in Conductor for module configuration schemas (schema/user_config.json).
 Provides validation, documentation, and IDE autocomplete capabilities.
 
 ### Zod
@@ -193,7 +193,7 @@ Provides type-safe validation with automatic TypeScript type inference.
 
 ---
 
-### 6. Update TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md
+### 6. Update TECHNICAL_DESIGN_MODULE_LIFECYCLE.md
 
 **Add sections:**
 
@@ -203,10 +203,10 @@ Provides type-safe validation with automatic TypeScript type inference.
 
 Conductor uses two validation libraries for different purposes:
 
-**Ajv (JSON Schema)** - Plugin Configuration
+**Ajv (JSON Schema)** - Module Configuration
 - Location: `schema/user_config.json` and `schema/secrets.json`
-- Validates user input against plugin schemas
-- Plugin authors write JSON, not TypeScript
+- Validates user input against module schemas
+- Module authors write JSON, not TypeScript
 - Industry standard format, tool-friendly
 
 **Zod (TypeScript)** - Application Code
@@ -252,7 +252,7 @@ Conductor's inventory generation supports complex variable types.
 
 ### Storage
 
-**Database:** `plugin_configs.value_json` column
+**Database:** `module_configs.value_json` column
 ```sql
 -- Array example
 value_json: '[{"name":"www","type":"A","value":"203.0.113.10"}]'
@@ -289,7 +289,7 @@ Config → DB → Inventory → Ansible variables → Templates
 
 ---
 
-### 8. Update dns-external Plugin README.md
+### 8. Update dns-external Module README.md
 
 **Add section:** Zone Records Configuration
 
@@ -318,8 +318,8 @@ cat > zone-records.json <<EOF
 ]
 EOF
 
-# Configure plugin
-conductor plugin config set dns-external zone_records '@zone-records.json'
+# Configure module
+conductor module config set dns-external zone_records '@zone-records.json'
 ```
 
 **JSON Schema validation automatically checks:**
@@ -344,20 +344,20 @@ conductor plugin config set dns-external zone_records '@zone-records.json'
 
 **Examples:**
 ```sql
--- Find all plugins with specific DNS record type
-SELECT plugin_id, json_extract(value_json, '$.type') as record_type
-FROM plugin_configs
+-- Find all modules with specific DNS record type
+SELECT module_id, json_extract(value_json, '$.type') as record_type
+FROM module_configs
 WHERE key = 'zone_records'
   AND json_extract(value_json, '$.type') = 'MX';
 
--- Count records per plugin
-SELECT plugin_id, json_array_length(value_json) as record_count
-FROM plugin_configs
+-- Count records per module
+SELECT module_id, json_array_length(value_json) as record_count
+FROM module_configs
 WHERE key = 'zone_records';
 
--- Find plugins with records pointing to specific IP
-SELECT DISTINCT plugin_id
-FROM plugin_configs, json_each(value_json)
+-- Find modules with records pointing to specific IP
+SELECT DISTINCT module_id
+FROM module_configs, json_each(value_json)
 WHERE key = 'zone_records'
   AND json_extract(json_each.value, '$.value') = '203.0.113.10';
 ```
@@ -397,8 +397,8 @@ WHERE key = 'zone_records'
 
 **Potential actions:**
 - Auto-generate markdown documentation from JSON Schema
-- Create plugin configuration reference from schemas
-- Add schema documentation to plugin init workflow
+- Create module configuration reference from schemas
+- Add schema documentation to module init workflow
 
 **Status:** 🟡 Awaiting Decision
 
@@ -408,10 +408,10 @@ WHERE key = 'zone_records'
 
 **Question:** Can we implement service layer pattern more thoroughly elsewhere?
 
-**Success story:** plugin-config.ts successfully isolated DB schema changes from CLI/templates
+**Success story:** module-config.ts successfully isolated DB schema changes from CLI/templates
 
 **Candidates for service layer:**
-- Plugin management (install, remove, list)
+- Module management (install, remove, list)
 - System configuration
 - Capability management
 - Template generation coordination
@@ -430,7 +430,7 @@ WHERE key = 'zone_records'
 
 **Documentation:**
 - [x] GLOSSARY.md updated
-- [x] TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md updated
+- [x] TECHNICAL_DESIGN_MODULE_LIFECYCLE.md updated
 - [x] TECHNICAL_DESIGN_ANSIBLE_GENERATION.md updated
 - [x] dns-external README.md updated
 

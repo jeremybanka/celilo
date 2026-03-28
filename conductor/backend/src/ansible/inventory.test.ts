@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { type DbClient, createDbClient } from '../db/client';
-import { pluginConfigs, systemConfig } from '../db/schema';
+import { moduleConfigs, systemConfig } from '../db/schema';
 import {
   buildHostVars,
   buildSystemVars,
@@ -220,7 +220,7 @@ describe('Database integration', () => {
 
     // Create tables
     db.$client.run(`
-      CREATE TABLE IF NOT EXISTS plugins (
+      CREATE TABLE IF NOT EXISTS modules (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         version TEXT NOT NULL,
@@ -235,15 +235,15 @@ describe('Database integration', () => {
     `);
 
     db.$client.run(`
-      CREATE TABLE IF NOT EXISTS plugin_configs (
+      CREATE TABLE IF NOT EXISTS module_configs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
+        module_id TEXT NOT NULL,
         key TEXT NOT NULL,
         value TEXT NOT NULL,
         value_json TEXT,
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+        FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
       )
     `);
 
@@ -276,24 +276,24 @@ describe('Database integration', () => {
   });
 
   describe('buildHostVars', () => {
-    test('builds host vars from plugin config', () => {
-      // Insert plugin first (for foreign key)
+    test('builds host vars from module config', () => {
+      // Insert module first (for foreign key)
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
       );
 
-      // Insert plugin config with proper schema
-      db.insert(pluginConfigs)
+      // Insert module config with proper schema
+      db.insert(moduleConfigs)
         .values([
-          { pluginId: 'homebridge', key: 'vmid', value: '2110', valueJson: null },
-          { pluginId: 'homebridge', key: 'hostname', value: 'iot', valueJson: null },
+          { moduleId: 'homebridge', key: 'vmid', value: '2110', valueJson: null },
+          { moduleId: 'homebridge', key: 'hostname', value: 'iot', valueJson: null },
           {
-            pluginId: 'homebridge',
+            moduleId: 'homebridge',
             key: 'container_ip',
             value: '192.168.0.110/24',
             valueJson: null,
           },
-          { pluginId: 'homebridge', key: 'cores', value: '1', valueJson: null },
+          { moduleId: 'homebridge', key: 'cores', value: '1', valueJson: null },
         ])
         .run();
 
@@ -307,13 +307,13 @@ describe('Database integration', () => {
 
     test('converts dot notation to underscores', () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test', 'Test', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test', 'Test', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(pluginConfigs)
+      db.insert(moduleConfigs)
         .values([
-          { pluginId: 'test', key: 'network.interface', value: 'eth0', valueJson: null },
-          { pluginId: 'test', key: 'network.ip', value: '192.168.0.1', valueJson: null },
+          { moduleId: 'test', key: 'network.interface', value: 'eth0', valueJson: null },
+          { moduleId: 'test', key: 'network.ip', value: '192.168.0.1', valueJson: null },
         ])
         .run();
 
@@ -325,15 +325,15 @@ describe('Database integration', () => {
 
     test('skips inventory.* keys', () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test', 'Test', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test', 'Test', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(pluginConfigs)
+      db.insert(moduleConfigs)
         .values([
-          { pluginId: 'test', key: 'hostname', value: 'iot', valueJson: null },
-          { pluginId: 'test', key: 'inventory.hostname', value: 'iot', valueJson: null },
+          { moduleId: 'test', key: 'hostname', value: 'iot', valueJson: null },
+          { moduleId: 'test', key: 'inventory.hostname', value: 'iot', valueJson: null },
           {
-            pluginId: 'test',
+            moduleId: 'test',
             key: 'inventory.ansible_host',
             value: '192.168.0.110',
             valueJson: null,
@@ -350,14 +350,14 @@ describe('Database integration', () => {
 
     test('parses array values', () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('dns', 'DNS', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('dns', 'DNS', '1.0.0', '/path', '{}')`,
       );
 
       // Complex array type - store in valueJson column
-      db.insert(pluginConfigs)
+      db.insert(moduleConfigs)
         .values([
           {
-            pluginId: 'dns',
+            moduleId: 'dns',
             key: 'zone_records',
             value: '', // Empty for complex types
             valueJson: '[{"name":"ns1","type":"A","value":"192.0.2.20"}]',
@@ -398,13 +398,13 @@ describe('Database integration', () => {
   describe('extractInventoryHost', () => {
     test('extracts inventory host from config with auto-derivation', () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(pluginConfigs)
+      db.insert(moduleConfigs)
         .values([
-          { pluginId: 'homebridge', key: 'hostname', value: 'iot' },
-          { pluginId: 'homebridge', key: 'container_ip', value: '192.168.0.110/24' },
+          { moduleId: 'homebridge', key: 'hostname', value: 'iot' },
+          { moduleId: 'homebridge', key: 'container_ip', value: '192.168.0.110/24' },
         ])
         .run();
 
@@ -414,18 +414,18 @@ describe('Database integration', () => {
       expect(host?.hostname).toBe('iot');
       expect(host?.ansibleHost).toBe('192.168.0.110'); // CIDR stripped
       expect(host?.ansibleUser).toBe('root'); // Default
-      expect(host?.groups).toEqual(['homebridge']); // Plugin ID
+      expect(host?.groups).toEqual(['homebridge']); // Module ID
     });
 
-    test('handles VPS-based plugins', () => {
+    test('handles VPS-based modules', () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('dns-external', 'DNS External', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('dns-external', 'DNS External', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(pluginConfigs)
+      db.insert(moduleConfigs)
         .values([
-          { pluginId: 'dns-external', key: 'hostname', value: 'dns-ext' },
-          { pluginId: 'dns-external', key: 'vps_ip', value: '192.0.2.20' },
+          { moduleId: 'dns-external', key: 'hostname', value: 'dns-ext' },
+          { moduleId: 'dns-external', key: 'vps_ip', value: '192.0.2.20' },
         ])
         .run();
 
@@ -440,12 +440,12 @@ describe('Database integration', () => {
 
     test('returns null when required fields missing', () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test', 'Test', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test', 'Test', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(pluginConfigs)
+      db.insert(moduleConfigs)
         .values([
-          { pluginId: 'test', key: 'hostname', value: 'iot' },
+          { moduleId: 'test', key: 'hostname', value: 'iot' },
           // Missing container_ip or vps_ip for ansible_host
         ])
         .run();

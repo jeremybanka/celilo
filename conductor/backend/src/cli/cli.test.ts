@@ -4,13 +4,13 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { closeDb, getDb } from '../db/client';
-import { pluginConfigs, plugins, secrets } from '../db/schema';
+import { moduleConfigs, modules, secrets } from '../db/schema';
 import { encryptSecret } from '../secrets/encryption';
 import { generateMasterKey, writeMasterKey } from '../secrets/master-key';
 import { runCli } from './index';
 
 const TEST_DB_PATH = `./test-cli-${Date.now()}-${Math.random()}.db`;
-const TEST_PLUGIN_DIR = './test-cli-plugin';
+const TEST_MODULE_DIR = './test-cli-module';
 const TEST_MASTER_KEY_PATH = './test-cli-master.key';
 
 describe('CLI Integration', () => {
@@ -24,7 +24,7 @@ describe('CLI Integration', () => {
 
     // Create tables
     db.$client.run(`
-      CREATE TABLE IF NOT EXISTS plugins (
+      CREATE TABLE IF NOT EXISTS modules (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         version TEXT NOT NULL,
@@ -39,41 +39,41 @@ describe('CLI Integration', () => {
     `);
 
     db.$client.run(`
-      CREATE TABLE IF NOT EXISTS plugin_configs (
+      CREATE TABLE IF NOT EXISTS module_configs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
+        module_id TEXT NOT NULL,
         key TEXT NOT NULL,
         value TEXT NOT NULL,
         value_json TEXT,
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+        FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
       )
     `);
 
     db.$client.run(`
       CREATE TABLE IF NOT EXISTS capabilities (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
+        module_id TEXT NOT NULL,
         capability_name TEXT NOT NULL,
         version TEXT NOT NULL,
         data TEXT NOT NULL,
         registered_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+        FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
       )
     `);
 
     db.$client.run(`
       CREATE TABLE IF NOT EXISTS secrets (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
+        module_id TEXT NOT NULL,
         name TEXT NOT NULL,
         encrypted_value TEXT NOT NULL,
         iv TEXT NOT NULL,
         auth_tag TEXT NOT NULL,
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+        FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
       )
     `);
 
@@ -89,19 +89,19 @@ describe('CLI Integration', () => {
     `);
 
     // Clean up test directories
-    if (existsSync(TEST_PLUGIN_DIR)) {
-      await rm(TEST_PLUGIN_DIR, { recursive: true });
+    if (existsSync(TEST_MODULE_DIR)) {
+      await rm(TEST_MODULE_DIR, { recursive: true });
     }
 
-    // Create test plugin directory with manifest
-    await mkdir(TEST_PLUGIN_DIR, { recursive: true });
+    // Create test module directory with manifest
+    await mkdir(TEST_MODULE_DIR, { recursive: true });
     await writeFile(
-      join(TEST_PLUGIN_DIR, 'manifest.yml'),
+      join(TEST_MODULE_DIR, 'manifest.yml'),
       `
-id: test-plugin
-name: Test Plugin
+id: test-module
+name: Test Module
 version: 1.0.0
-description: Test plugin for CLI
+description: Test module for CLI
 
 secrets:
   declares:
@@ -134,8 +134,8 @@ secrets:
       await rm(shmPath);
     }
 
-    if (existsSync(TEST_PLUGIN_DIR)) {
-      await rm(TEST_PLUGIN_DIR, { recursive: true });
+    if (existsSync(TEST_MODULE_DIR)) {
+      await rm(TEST_MODULE_DIR, { recursive: true });
     }
 
     if (existsSync(TEST_MASTER_KEY_PATH)) {
@@ -155,8 +155,8 @@ secrets:
       if (!result.success) return;
       expect(result.message).toContain('Conductor - Home Lab Orchestration System');
       expect(result.message).toContain('Usage:');
-      expect(result.message).toContain('plugin import');
-      expect(result.message).toContain('plugin list');
+      expect(result.message).toContain('module import');
+      expect(result.message).toContain('module list');
     });
 
     test('should display help with help command', async () => {
@@ -177,68 +177,68 @@ secrets:
       expect(result.error).toContain('Unknown command: unknown');
     });
 
-    test('should error on unknown plugin subcommand', async () => {
-      const result = await runCli(['node', 'conductor', 'plugin', 'unknown']);
+    test('should error on unknown module subcommand', async () => {
+      const result = await runCli(['node', 'conductor', 'module', 'unknown']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
-      expect(result.error).toContain('Unknown plugin subcommand: unknown');
+      expect(result.error).toContain('Unknown module subcommand: unknown');
     });
 
-    test('should error on plugin without subcommand', async () => {
-      const result = await runCli(['node', 'conductor', 'plugin']);
+    test('should error on module without subcommand', async () => {
+      const result = await runCli(['node', 'conductor', 'module']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
-      expect(result.error).toContain('Plugin subcommand required');
+      expect(result.error).toContain('Module subcommand required');
     });
   });
 
-  describe('plugin list', () => {
-    test('should list no plugins when empty', async () => {
-      const result = await runCli(['node', 'conductor', 'plugin', 'list']);
+  describe('module list', () => {
+    test('should list no modules when empty', async () => {
+      const result = await runCli(['node', 'conductor', 'module', 'list']);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
-      expect(result.message).toBe('No plugins installed');
+      expect(result.message).toBe('No modules installed');
     });
 
-    test('should list installed plugins', async () => {
+    test('should list installed modules', async () => {
       const db = getDb();
-      // Insert test plugin
+      // Insert test module
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test Plugin', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test Module', '1.0.0', '/path', '{}')`,
       );
 
-      const result = await runCli(['node', 'conductor', 'plugin', 'list']);
+      const result = await runCli(['node', 'conductor', 'module', 'list']);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
-      expect(result.message).toContain('test-plugin');
+      expect(result.message).toContain('test-module');
       expect(result.message).toContain('v1.0.0');
       expect(result.message).toContain('IMPORTED');
     });
 
-    test('should show plugin description', async () => {
+    test('should show module description', async () => {
       const db = getDb();
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, description, source_path, manifest_data) VALUES ('test-plugin', 'Test Plugin', '1.0.0', 'A test plugin', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, description, source_path, manifest_data) VALUES ('test-module', 'Test Module', '1.0.0', 'A test module', '/path', '{}')`,
       );
 
-      const result = await runCli(['node', 'conductor', 'plugin', 'list']);
+      const result = await runCli(['node', 'conductor', 'module', 'list']);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
-      expect(result.message).toContain('A test plugin');
+      expect(result.message).toContain('A test module');
     });
 
-    test('should show plugin error if present', async () => {
+    test('should show module error if present', async () => {
       const db = getDb();
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data, error_message) VALUES ('test-plugin', 'Test Plugin', '1.0.0', '/path', '{}', 'Something went wrong')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data, error_message) VALUES ('test-module', 'Test Module', '1.0.0', '/path', '{}', 'Something went wrong')`,
       );
 
-      const result = await runCli(['node', 'conductor', 'plugin', 'list']);
+      const result = await runCli(['node', 'conductor', 'module', 'list']);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
@@ -246,13 +246,13 @@ secrets:
     });
   });
 
-  describe('plugin config', () => {
+  describe('module config', () => {
     beforeEach(() => {
       const db = getDb();
-      // Insert test plugin with variable declarations
+      // Insert test module with variable declarations
       const manifestData = JSON.stringify({
-        id: 'test-plugin',
-        name: 'Test Plugin',
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         variables: {
           declares: [
@@ -262,7 +262,7 @@ secrets:
         },
       });
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test Plugin', '1.0.0', '/path', '${manifestData}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test Module', '1.0.0', '/path', '${manifestData}')`,
       );
     });
 
@@ -270,24 +270,24 @@ secrets:
       const result = await runCli([
         'node',
         'conductor',
-        'plugin',
+        'module',
         'config',
         'set',
-        'test-plugin',
+        'test-module',
         'hostname',
         'myhost',
       ]);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
-      expect(result.message).toContain('Set config for test-plugin: hostname');
+      expect(result.message).toContain('Set config for test-module: hostname');
 
       // Verify in database
       const db = getDb();
       const config = db
         .select()
-        .from(pluginConfigs)
-        .where(eq(pluginConfigs.pluginId, 'test-plugin'))
+        .from(moduleConfigs)
+        .where(eq(moduleConfigs.moduleId, 'test-module'))
         .get();
       expect(config?.key).toBe('hostname');
       expect(config?.value).toBe('myhost');
@@ -296,30 +296,30 @@ secrets:
     test('should update existing config value', async () => {
       const db = getDb();
       // Set initial value
-      db.insert(pluginConfigs)
-        .values({ pluginId: 'test-plugin', key: 'hostname', value: 'oldhost' })
+      db.insert(moduleConfigs)
+        .values({ moduleId: 'test-module', key: 'hostname', value: 'oldhost' })
         .run();
 
       const result = await runCli([
         'node',
         'conductor',
-        'plugin',
+        'module',
         'config',
         'set',
-        'test-plugin',
+        'test-module',
         'hostname',
         'newhost',
       ]);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
-      expect(result.message).toContain('Set config for test-plugin: hostname');
+      expect(result.message).toContain('Set config for test-module: hostname');
 
       // Verify update
       const config = db
         .select()
-        .from(pluginConfigs)
-        .where(eq(pluginConfigs.pluginId, 'test-plugin'))
+        .from(moduleConfigs)
+        .where(eq(moduleConfigs.moduleId, 'test-module'))
         .get();
       expect(config?.value).toBe('newhost');
     });
@@ -328,10 +328,10 @@ secrets:
       const result = await runCli([
         'node',
         'conductor',
-        'plugin',
+        'module',
         'config',
         'set',
-        'test-plugin',
+        'test-module',
         'invalid_key',
         'value',
       ]);
@@ -342,11 +342,11 @@ secrets:
       expect(result.error).toContain('Valid keys: hostname');
     });
 
-    test('should error on missing plugin for config set', async () => {
+    test('should error on missing module for config set', async () => {
       const result = await runCli([
         'node',
         'conductor',
-        'plugin',
+        'module',
         'config',
         'set',
         'nonexistent',
@@ -356,22 +356,22 @@ secrets:
 
       expect(result.success).toBe(false);
       if (result.success) return;
-      expect(result.error).toContain('Plugin not found: nonexistent');
+      expect(result.error).toContain('Module not found: nonexistent');
     });
 
     test('should get specific config value', async () => {
       const db = getDb();
-      db.insert(pluginConfigs)
-        .values({ pluginId: 'test-plugin', key: 'hostname', value: 'myhost' })
+      db.insert(moduleConfigs)
+        .values({ moduleId: 'test-module', key: 'hostname', value: 'myhost' })
         .run();
 
       const result = await runCli([
         'node',
         'conductor',
-        'plugin',
+        'module',
         'config',
         'get',
-        'test-plugin',
+        'test-module',
         'hostname',
       ]);
 
@@ -382,14 +382,14 @@ secrets:
 
     test('should get all config values', async () => {
       const db = getDb();
-      db.insert(pluginConfigs)
+      db.insert(moduleConfigs)
         .values([
-          { pluginId: 'test-plugin', key: 'hostname', value: 'myhost' },
-          { pluginId: 'test-plugin', key: 'ip', value: '192.168.0.50' },
+          { moduleId: 'test-module', key: 'hostname', value: 'myhost' },
+          { moduleId: 'test-module', key: 'ip', value: '192.168.0.50' },
         ])
         .run();
 
-      const result = await runCli(['node', 'conductor', 'plugin', 'config', 'get', 'test-plugin']);
+      const result = await runCli(['node', 'conductor', 'module', 'config', 'get', 'test-module']);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
@@ -401,10 +401,10 @@ secrets:
       const result = await runCli([
         'node',
         'conductor',
-        'plugin',
+        'module',
         'config',
         'get',
-        'test-plugin',
+        'test-module',
         'missing',
       ]);
 
@@ -414,15 +414,15 @@ secrets:
     });
 
     test('should show message when no config set', async () => {
-      const result = await runCli(['node', 'conductor', 'plugin', 'config', 'get', 'test-plugin']);
+      const result = await runCli(['node', 'conductor', 'module', 'config', 'get', 'test-module']);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
-      expect(result.message).toContain('No configuration set for test-plugin');
+      expect(result.message).toContain('No configuration set for test-module');
     });
 
     test('should error on insufficient args for config set', async () => {
-      const result = await runCli(['node', 'conductor', 'plugin', 'config', 'set', 'test-plugin']);
+      const result = await runCli(['node', 'conductor', 'module', 'config', 'set', 'test-module']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
@@ -430,7 +430,7 @@ secrets:
     });
 
     test('should error on missing config action', async () => {
-      const result = await runCli(['node', 'conductor', 'plugin', 'config']);
+      const result = await runCli(['node', 'conductor', 'module', 'config']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
@@ -441,10 +441,10 @@ secrets:
   describe('secret set', () => {
     beforeEach(() => {
       const db = getDb();
-      // Insert test plugin with secrets manifest
+      // Insert test module with secrets manifest
       const manifestData = JSON.stringify({
-        id: 'test-plugin',
-        name: 'Test Plugin',
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         secrets: {
           declares: [
@@ -458,7 +458,7 @@ secrets:
         },
       });
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test Plugin', '1.0.0', '/path', ?)`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test Module', '1.0.0', '/path', ?)`,
         [manifestData],
       );
     });
@@ -469,18 +469,18 @@ secrets:
         'conductor',
         'secret',
         'set',
-        'test-plugin',
+        'test-module',
         'api_key',
         'secret123',
       ]);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
-      expect(result.message).toContain('Set secret for test-plugin: api_key');
+      expect(result.message).toContain('Set secret for test-module: api_key');
 
       // Verify in database
       const db = getDb();
-      const secret = db.select().from(secrets).where(eq(secrets.pluginId, 'test-plugin')).get();
+      const secret = db.select().from(secrets).where(eq(secrets.moduleId, 'test-module')).get();
       expect(secret?.name).toBe('api_key');
       expect(secret?.encryptedValue).toBeDefined();
       expect(secret?.iv).toBeDefined();
@@ -496,7 +496,7 @@ secrets:
       const encrypted = encryptSecret('oldsecret', masterKey);
       db.insert(secrets)
         .values({
-          pluginId: 'test-plugin',
+          moduleId: 'test-module',
           name: 'api_key',
           encryptedValue: encrypted.encryptedValue,
           iv: encrypted.iv,
@@ -509,22 +509,22 @@ secrets:
         'conductor',
         'secret',
         'set',
-        'test-plugin',
+        'test-module',
         'api_key',
         'newsecret',
       ]);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
-      expect(result.message).toContain('Updated secret for test-plugin');
+      expect(result.message).toContain('Updated secret for test-module');
 
       // Verify update
-      const secret = db.select().from(secrets).where(eq(secrets.pluginId, 'test-plugin')).get();
+      const secret = db.select().from(secrets).where(eq(secrets.moduleId, 'test-module')).get();
       // New encrypted value should be different
       expect(secret?.encryptedValue).not.toBe(encrypted.encryptedValue);
     });
 
-    test('should error on missing plugin for secret set', async () => {
+    test('should error on missing module for secret set', async () => {
       const result = await runCli([
         'node',
         'conductor',
@@ -537,7 +537,7 @@ secrets:
 
       expect(result.success).toBe(false);
       if (result.success) return;
-      expect(result.error).toContain('Plugin not found: nonexistent');
+      expect(result.error).toContain('Module not found: nonexistent');
     });
 
     test('should error on invalid secret name', async () => {
@@ -546,7 +546,7 @@ secrets:
         'conductor',
         'secret',
         'set',
-        'test-plugin',
+        'test-module',
         'invalid_secret_name',
         'value',
       ]);
@@ -558,7 +558,7 @@ secrets:
     });
 
     test('should error on insufficient args', async () => {
-      const result = await runCli(['node', 'conductor', 'secret', 'set', 'test-plugin']);
+      const result = await runCli(['node', 'conductor', 'secret', 'set', 'test-module']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
@@ -566,9 +566,9 @@ secrets:
     });
   });
 
-  describe('plugin import', () => {
+  describe('module import', () => {
     test('should error on missing path', async () => {
-      const result = await runCli(['node', 'conductor', 'plugin', 'import']);
+      const result = await runCli(['node', 'conductor', 'module', 'import']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
@@ -576,51 +576,51 @@ secrets:
     });
 
     test('should error on non-existent path', async () => {
-      const result = await runCli(['node', 'conductor', 'plugin', 'import', './nonexistent']);
+      const result = await runCli(['node', 'conductor', 'module', 'import', './nonexistent']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
       expect(result.error).toContain('does not exist');
     });
 
-    test('should import valid plugin', async () => {
-      const result = await runCli(['node', 'conductor', 'plugin', 'import', TEST_PLUGIN_DIR]);
+    test('should import valid module', async () => {
+      const result = await runCli(['node', 'conductor', 'module', 'import', TEST_MODULE_DIR]);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
-      expect(result.message).toContain('Successfully imported plugin: test-plugin');
+      expect(result.message).toContain('Successfully imported module: test-module');
 
       // Verify in database
       const db = getDb();
-      const plugin = db.select().from(plugins).where(eq(plugins.id, 'test-plugin')).get();
-      expect(plugin?.name).toBe('Test Plugin');
-      expect(plugin?.version).toBe('1.0.0');
+      const module = db.select().from(modules).where(eq(modules.id, 'test-module')).get();
+      expect(module?.name).toBe('Test Module');
+      expect(module?.version).toBe('1.0.0');
     });
   });
 
-  describe('plugin generate', () => {
+  describe('module generate', () => {
     beforeEach(async () => {
       const db = getDb();
-      // Insert test plugin
+      // Insert test module
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test Plugin', '1.0.0', '${TEST_PLUGIN_DIR}', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test Module', '1.0.0', '${TEST_MODULE_DIR}', '{}')`,
       );
 
       // Add config
-      db.insert(pluginConfigs)
-        .values({ pluginId: 'test-plugin', key: 'hostname', value: 'testhost' })
+      db.insert(moduleConfigs)
+        .values({ moduleId: 'test-module', key: 'hostname', value: 'testhost' })
         .run();
 
       // Create template directory
-      await mkdir(join(TEST_PLUGIN_DIR, 'terraform'), { recursive: true });
+      await mkdir(join(TEST_MODULE_DIR, 'terraform'), { recursive: true });
       await writeFile(
-        join(TEST_PLUGIN_DIR, 'terraform', 'main.tf.tpl'),
+        join(TEST_MODULE_DIR, 'terraform', 'main.tf.tpl'),
         'hostname = "$self:hostname"',
       );
     });
 
     test('should generate templates', async () => {
-      const result = await runCli(['node', 'conductor', 'plugin', 'generate', 'test-plugin']);
+      const result = await runCli(['node', 'conductor', 'module', 'generate', 'test-module']);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
@@ -628,16 +628,16 @@ secrets:
       expect(result.message).toContain('terraform/main.tf');
     });
 
-    test('should error on missing plugin', async () => {
-      const result = await runCli(['node', 'conductor', 'plugin', 'generate', 'nonexistent']);
+    test('should error on missing module', async () => {
+      const result = await runCli(['node', 'conductor', 'module', 'generate', 'nonexistent']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
-      expect(result.error).toContain('Plugin not found: nonexistent');
+      expect(result.error).toContain('Module not found: nonexistent');
     });
 
     test('should error on insufficient args', async () => {
-      const result = await runCli(['node', 'conductor', 'plugin', 'generate']);
+      const result = await runCli(['node', 'conductor', 'module', 'generate']);
 
       expect(result.success).toBe(false);
       if (result.success) return;

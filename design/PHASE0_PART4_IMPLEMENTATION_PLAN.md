@@ -1,9 +1,9 @@
-# Phase 0 Part 4: Caddy Web Server Plugin - Implementation Plan
+# Phase 0 Part 4: Caddy Web Server Module - Implementation Plan
 
 **Status:** ⚠️ **DEFERRED TO PHASE 1** (see [Retrospective](POST_PHASE0_P4_RETROSPECTIVE.md))
 **Created:** 2026-03-07
 **Updated:** 2026-03-09
-**Original Goal:** Implement zero-configuration plugin installation with Caddy as first capability consumer
+**Original Goal:** Implement zero-configuration module installation with Caddy as first capability consumer
 **Actual Implementation:** Foundational improvements (template syntax, command clarity, testing strategy, build system)
 
 ---
@@ -12,20 +12,20 @@
 
 **What was actually built in Phase 0 Part 4:**
 - ✅ Template variable concatenation with braced syntax (`${self:disk}G`)
-- ✅ Command semantic clarity (`conductor package` vs `conductor plugin build`)
+- ✅ Command semantic clarity (`conductor package` vs `conductor module build`)
 - ✅ Kebab-case naming standardization across all identifiers
 - ✅ Two-tier testing strategy (fast/slow integration tests)
-- ✅ Working Caddy plugin with Nix + Ansible build system
+- ✅ Working Caddy module with Nix + Ansible build system
 - ✅ Path handling improvements for directories with spaces
 
 **What was deferred to Phase 1:**
 - ⏳ Well-known capabilities registry
 - ⏳ IPAM system (automatic VMID/IP allocation)
 - ⏳ Zone-based networking configuration
-- ⏳ Cross-plugin function calls
-- ⏳ Plugin-recommended defaults
+- ⏳ Cross-module function calls
+- ⏳ Module-recommended defaults
 - ⏳ Auto-derivation of inventory variables
-- ⏳ Zero-configuration plugin installation
+- ⏳ Zero-configuration module installation
 
 **Why the change:**
 During Part 4, we discovered that foundational infrastructure needed significant improvements before tackling zero-configuration features. The templating system had bugs, commands were ambiguous, testing was incomplete, and the build system had path handling issues. Addressing these foundational concerns consumed the sprint and proved to be the right engineering decision.
@@ -42,32 +42,32 @@ During Part 4, we discovered that foundational infrastructure needed significant
 
 ## Overview
 
-Phase 0 Part 4 implements the **Caddy Web Server plugin** as the first plugin to leverage the complete configuration simplification system. This validates:
+Phase 0 Part 4 implements the **Caddy Web Server module** as the first module to leverage the complete configuration simplification system. This validates:
 
 - **Well-known capabilities** - Automatic hostname/zone assignment
 - **Zone-based networking** - Automatic VLAN/gateway/subnet configuration
 - **IPAM system** - Automatic VMID and IP allocation
-- **Cross-plugin function calls** - TSIG key generation from dns-external
-- **Plugin-recommended defaults** - VM resources in manifest
+- **Cross-module function calls** - TSIG key generation from dns-external
+- **Module-recommended defaults** - VM resources in manifest
 - **Capability consumption** - Requires dns_external capability
 - **Build system** - Custom Caddy binary compilation
 
-**Result:** Zero manual configuration values. User runs `conductor plugin install caddy` and it's ready to deploy.
+**Result:** Zero manual configuration values. User runs `conductor module install caddy` and it's ready to deploy.
 
-**Source:** [docs/PHASE0_IMPLEMENTATION_PLAN.md](../docs/PHASE0_IMPLEMENTATION_PLAN.md#part-4-third-plugin---public-web-caddy-weeks-4-5)
+**Source:** [docs/PHASE0_IMPLEMENTATION_PLAN.md](../docs/PHASE0_IMPLEMENTATION_PLAN.md#part-4-third-module---public-web-caddy-weeks-4-5)
 
 ---
 
 ## Prerequisites
 
 **Completed:**
-- ✅ Phase 0 Part 2: Homebridge plugin
-- ✅ Phase 0 Part 2.5: Plugin packaging (`.netapp` format)
-- ✅ Phase 0 Part 3: DNS External plugin (capability provider)
+- ✅ Phase 0 Part 2: Homebridge module
+- ✅ Phase 0 Part 2.5: Module packaging (`.netapp` format)
+- ✅ Phase 0 Part 3: DNS External module (capability provider)
 - ✅ Post-Part 3 validation fixes
 
 **Required for Part 4:**
-- DNS External plugin providing `dns_external` capability
+- DNS External module providing `dns_external` capability
 - System configuration for network zones
 - Database schema for IPAM allocations
 
@@ -78,28 +78,28 @@ Phase 0 Part 4 implements the **Caddy Web Server plugin** as the first plugin to
 ### Before (Manual Configuration - 15 values)
 
 ```bash
-conductor plugin config set caddy vmid 2120
-conductor plugin config set caddy hostname web
-conductor plugin config set caddy container_ip "10.0.20.10/24"
-conductor plugin config set caddy gateway "10.0.20.254"
-conductor plugin config set caddy vlan 20
-conductor plugin config set caddy cores 2
-conductor plugin config set caddy memory 2048
-conductor plugin config set caddy storage "datacenter"
-conductor plugin config set caddy rootfs_size "20G"
-conductor plugin config set caddy admin_email "admin@example.com"
-conductor plugin config set caddy primary_domain "example.com"
-conductor plugin config set caddy inventory.hostname web
-conductor plugin config set caddy inventory.ansible_host "10.0.20.10"
-conductor plugin config set caddy inventory.ansible_user root
-conductor plugin config set caddy inventory.groups '["caddy"]'
+conductor module config set caddy vmid 2120
+conductor module config set caddy hostname web
+conductor module config set caddy container_ip "10.0.20.10/24"
+conductor module config set caddy gateway "10.0.20.254"
+conductor module config set caddy vlan 20
+conductor module config set caddy cores 2
+conductor module config set caddy memory 2048
+conductor module config set caddy storage "datacenter"
+conductor module config set caddy rootfs_size "20G"
+conductor module config set caddy admin_email "admin@example.com"
+conductor module config set caddy primary_domain "example.com"
+conductor module config set caddy inventory.hostname web
+conductor module config set caddy inventory.ansible_host "10.0.20.10"
+conductor module config set caddy inventory.ansible_user root
+conductor module config set caddy inventory.groups '["caddy"]'
 conductor secret set caddy ddns_tsig_key "base64-key"
 ```
 
 ### After (Zero Configuration!)
 
 ```bash
-# One-time system setup (applies to ALL plugins)
+# One-time system setup (applies to ALL modules)
 conductor system config set network.dmz.vlan 10
 conductor system config set network.dmz.gateway "10.0.10.254"
 conductor system config set network.dmz.subnet "10.0.10.0/24"
@@ -107,12 +107,12 @@ conductor system config set vm.defaults.storage "datacenter"
 conductor system config set admin.email "admin@example.com"
 
 # Install Caddy - everything automatic!
-conductor plugin install caddy
+conductor module install caddy
 
 # Build and deploy
-conductor plugin build caddy
-conductor plugin generate caddy
-conductor plugin deploy caddy
+conductor module build caddy
+conductor module generate caddy
+conductor module deploy caddy
 ```
 
 ### Configuration Breakdown
@@ -125,14 +125,14 @@ conductor plugin deploy caddy
 | `container_ip` | User input | **IPAM auto-allocation** from zone subnet |
 | `vlan` | User input | **Zone-based config** (from `network.dmz.vlan`) |
 | `gateway` | User input | **Zone-based config** (from `network.dmz.gateway`) |
-| `cores`, `memory`, `rootfs_size` | User input | **Plugin-recommended defaults** (in manifest) |
+| `cores`, `memory`, `rootfs_size` | User input | **Module-recommended defaults** (in manifest) |
 | `storage` | User input | **System config** (`vm.defaults.storage`) |
 | `admin_email` | User input | **System config** (`admin.email`) |
 | `primary_domain` | User input | **Capability-sourced** (from `dns_external`) |
 | `inventory.ansible_host` | User input | **Auto-derived** (strip CIDR from `container_ip`) |
 | `inventory.ansible_user` | User input | **Auto-derived** (default: `"root"`) |
-| `inventory.groups` | User input | **Auto-derived** (`[plugin_id]`) |
-| `ddns_tsig_key` | User input (secret) | **Cross-plugin function call** (generated by dns-external) |
+| `inventory.groups` | User input | **Auto-derived** (`[module_id]`) |
+| `ddns_tsig_key` | User input (secret) | **Cross-module function call** (generated by dns-external) |
 
 ---
 
@@ -192,7 +192,7 @@ export function validateZoneRequirement(capability: string, zone: string): Valid
 ```
 
 **Validation:**
-- Plugin declares `provides: capabilities: - name: public_web`
+- Module declares `provides: capabilities: - name: public_web`
 - Conductor checks if `public_web` is well-known
 - If yes: auto-set hostname=`www`, zone=`dmz`, enforce zone requirement
 - If no: **ERROR - halt import** (only well-known capabilities permitted in Phase 0)
@@ -211,12 +211,12 @@ export function validateZoneRequirement(capability: string, zone: string): Valid
 ```sql
 CREATE TABLE ip_allocations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  plugin_id TEXT NOT NULL,
+  module_id TEXT NOT NULL,
   vmid INTEGER NOT NULL UNIQUE,
   container_ip TEXT NOT NULL UNIQUE,  -- CIDR format
   zone TEXT NOT NULL,  -- dmz, app, secure
   allocated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+  FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
 );
 
 CREATE TABLE ip_reservations (
@@ -238,7 +238,7 @@ export interface IPAMAllocation {
 }
 
 export async function allocateResources(
-  pluginId: string,
+  moduleId: string,
   zone: 'dmz' | 'app' | 'secure',
   db: Database
 ): Promise<IPAMAllocation> {
@@ -250,7 +250,7 @@ export async function allocateResources(
   const container_ip = await allocateIPFromSubnet(subnet, zone, db);
 
   // Record allocations
-  await recordAllocation(pluginId, vmid, container_ip, zone, db);
+  await recordAllocation(moduleId, vmid, container_ip, zone, db);
 
   return { vmid, container_ip };
 }
@@ -337,20 +337,20 @@ conductor ipam unreserve 10.0.10.5
 ```
 
 **Variable Resolution:**
-When plugin provides `public_web` capability:
+When module provides `public_web` capability:
 1. Conductor sets `zone = 'dmz'` (from well-known registry)
 2. Variable resolver loads `network.dmz.vlan`, `network.dmz.gateway` from system config
 3. IPAM allocates `container_ip` from `network.dmz.subnet`
 
 ---
 
-### 4. Cross-Plugin Function Calls
+### 4. Cross-Module Function Calls
 
-**Feature:** Plugins can call functions on other plugins to get configuration data (e.g., TSIG key generation).
+**Feature:** Modules can call functions on other modules to get configuration data (e.g., TSIG key generation).
 
 **Files:**
-- `src/services/cross-plugin-data-manager.ts` (new)
-- `src/api/plugin-functions.ts` (new tRPC router)
+- `src/services/cross-module-data-manager.ts` (new)
+- `src/api/module-functions.ts` (new tRPC router)
 
 **Manifest Example (Caddy):**
 ```yaml
@@ -392,8 +392,8 @@ provides:
 
 **Workflow:**
 1. During Caddy installation (configuration phase)
-2. CrossPluginDataManager sees `requires_function_calls`
-3. Looks up which plugin provides `dns_external` capability (finds: dns-external)
+2. CrossModuleDataManager sees `requires_function_calls`
+3. Looks up which module provides `dns_external` capability (finds: dns-external)
 4. Extracts function API endpoint from capability data
 5. Calls dns-external's tRPC endpoint: `POST /functions/generate_tsig_key`
 6. dns-external generates TSIG key (or returns existing if already created)
@@ -401,12 +401,12 @@ provides:
 8. Conductor stores as encrypted secret: `ddns_tsig_key`
 9. Both Caddy and dns-external use same key
 
-**dns-external Plugin Updates:**
+**dns-external Module Updates:**
 - Add `capability_functions` capability to manifest
 - Implement `generate_tsig_key` function in tRPC API
 - Function generates base64-encoded TSIG key or retrieves existing from secrets
 
-**CrossPluginDataManager Implementation:**
+**CrossModuleDataManager Implementation:**
 ```typescript
 export interface FunctionCallRequest {
   capability: string;
@@ -422,28 +422,28 @@ export interface FunctionCallReturn {
 }
 
 export async function executeFunctionCalls(
-  pluginId: string,
+  moduleId: string,
   functionCalls: FunctionCallRequest[],
   phase: string,
   db: Database
 ): Promise<void> {
   for (const call of functionCalls.filter(c => c.phase === phase)) {
-    // Find provider plugin
+    // Find provider module
     const provider = await getCapabilityProvider(call.capability, db);
 
     // Resolve parameters
-    const resolvedParams = await resolveVariables(call.parameters, pluginId, db);
+    const resolvedParams = await resolveVariables(call.parameters, moduleId, db);
 
     // Call provider's function via tRPC
-    const result = await callPluginFunction(provider.id, call.function, resolvedParams);
+    const result = await callModuleFunction(provider.id, call.function, resolvedParams);
 
     // Store returned values
     for (const [key, value] of Object.entries(result)) {
       const returnSpec = call.returns[key];
       if (returnSpec.type === 'secret') {
-        await setPluginSecret(pluginId, returnSpec.store_as, value as string, db);
+        await setModuleSecret(moduleId, returnSpec.store_as, value as string, db);
       } else {
-        await setPluginConfig(pluginId, returnSpec.store_as, value, db);
+        await setModuleConfig(moduleId, returnSpec.store_as, value, db);
       }
     }
   }
@@ -452,9 +452,9 @@ export async function executeFunctionCalls(
 
 ---
 
-### 5. Plugin-Recommended Defaults
+### 5. Module-Recommended Defaults
 
-**Feature:** Plugins declare recommended VM resources in manifest, user can override if needed.
+**Feature:** Modules declare recommended VM resources in manifest, user can override if needed.
 
 **File:** `src/manifest/schema.ts`
 
@@ -466,7 +466,7 @@ export const VMResourcesSchema = z.object({
   rootfs_size: z.string().regex(/^\d+[GMK]$/).default('20G')
 });
 
-export const PluginManifestSchema = z.object({
+export const ModuleManifestSchema = z.object({
   // ... existing fields
   resources: z.object({
     vm: VMResourcesSchema.optional()
@@ -489,7 +489,7 @@ When generating templates, if user hasn't set `cores`, use `manifest.resources.v
 context.inventory = {
   ansible_host: stripCIDR(context.self.container_ip),
   ansible_user: 'root',
-  groups: [pluginId]
+  groups: [moduleId]
 };
 
 // hostname used directly in inventory (no separate inventory.hostname)
@@ -499,9 +499,9 @@ context.inventory = {
 
 ### 7. Build System
 
-**Feature:** Plugin can provide `flake.nix` and build playbook for custom software compilation.
+**Feature:** Module can provide `flake.nix` and build playbook for custom software compilation.
 
-**Design Document:** [TECHNICAL_DESIGN_PLUGIN_BUILD_SYSTEM.md](./TECHNICAL_DESIGN_PLUGIN_BUILD_SYSTEM.md)
+**Design Document:** [TECHNICAL_DESIGN_MODULE_BUILD_SYSTEM.md](./TECHNICAL_DESIGN_MODULE_BUILD_SYSTEM.md)
 
 **Manifest:**
 ```yaml
@@ -517,17 +517,17 @@ build:
 
 **CLI:**
 ```bash
-conductor plugin build caddy  # Compiles Caddy with RFC2136 provider
+conductor module build caddy  # Compiles Caddy with RFC2136 provider
 ```
 
-**Implementation:** See TECHNICAL_DESIGN_PLUGIN_BUILD_SYSTEM.md for complete specification.
+**Implementation:** See TECHNICAL_DESIGN_MODULE_BUILD_SYSTEM.md for complete specification.
 
 ---
 
-## Caddy Plugin Structure
+## Caddy Module Structure
 
 ```
-plugins/caddy/
+modules/caddy/
 ├── manifest.yml              # Simplified manifest (0 user config!)
 ├── README.md
 ├── flake.nix                 # Nix environment for build
@@ -569,7 +569,7 @@ requires:
     - name: dns_external  # For ACME DNS-01 challenges
       version: "^1.0.0"
 
-# Plugin-recommended VM resources (user can override)
+# Module-recommended VM resources (user can override)
 resources:
   vm:
     cores: 2
@@ -613,7 +613,7 @@ variables:
       source: system
       from: admin.email
 
-# Cross-plugin function calls (TSIG key from dns-external)
+# Cross-module function calls (TSIG key from dns-external)
 requires_function_calls:
   - capability: dns_external
     function: generate_tsig_key
@@ -685,7 +685,7 @@ hello.{{ primary_domain }} {
 }
 
 # Reverse proxy configuration for other services
-# (Other plugins will add their own proxy rules via Conductor)
+# (Other modules will add their own proxy rules via Conductor)
 ```
 
 **ansible/roles/caddy/templates/hello.html.j2:**
@@ -797,16 +797,16 @@ hello.{{ primary_domain }} {
 
 ---
 
-### Task 4: Cross-Plugin Function Calls
+### Task 4: Cross-Module Function Calls
 
 **Files:**
-- `src/services/cross-plugin-data-manager.ts` (new)
-- `src/api/plugin-functions.ts` (new tRPC router)
+- `src/services/cross-module-data-manager.ts` (new)
+- `src/api/module-functions.ts` (new tRPC router)
 
 **Functions:**
-- `executeFunctionCalls()` - execute function calls during plugin lifecycle
-- `getCapabilityProvider()` - find plugin providing capability
-- `callPluginFunction()` - invoke function via tRPC
+- `executeFunctionCalls()` - execute function calls during module lifecycle
+- `getCapabilityProvider()` - find module providing capability
+- `callModuleFunction()` - invoke function via tRPC
 
 **dns-external Updates:**
 - Add `capability_functions` to manifest
@@ -821,19 +821,19 @@ hello.{{ primary_domain }} {
 
 ---
 
-### Task 5: Plugin-Recommended Defaults
+### Task 5: Module-Recommended Defaults
 
 **File:** `src/manifest/schema.ts`
 
 **Changes:**
 - Add `VMResourcesSchema`
-- Add `resources.vm` to `PluginManifestSchema`
+- Add `resources.vm` to `ModuleManifestSchema`
 
 **Variable Resolution:**
-- Update `buildVariableContext()` to apply plugin defaults
+- Update `buildVariableContext()` to apply module defaults
 
 **Tests:**
-- Plugin defaults applied
+- Module defaults applied
 - User overrides work
 - Fallback to system defaults
 
@@ -846,49 +846,49 @@ hello.{{ primary_domain }} {
 **Changes:**
 - Auto-derive `inventory.ansible_host` from `container_ip`
 - Auto-derive `inventory.ansible_user` (default: "root")
-- Auto-derive `inventory.groups` from plugin ID
+- Auto-derive `inventory.groups` from module ID
 - Use `hostname` directly in inventory (no separate `inventory.hostname`)
 
 **Tests:**
 - CIDR stripping for ansible_host
 - Default ansible_user
-- Groups from plugin ID
+- Groups from module ID
 
 ---
 
 ### Task 7: Build System
 
 **Files:**
-- `src/services/plugin-build.ts` (new)
-- `src/cli/commands/plugin-build.ts` (new)
-- Database migration for `plugin_builds` table
+- `src/services/module-build.ts` (new)
+- `src/cli/commands/module-build.ts` (new)
+- Database migration for `module_builds` table
 
 **Functions:**
-- `buildPlugin()` - execute build with Nix + Ansible
+- `buildModule()` - execute build with Nix + Ansible
 - `verifyBuildArtifacts()` - check artifacts exist
-- `getPluginBuildStatus()` - query build status
+- `getModuleBuildStatus()` - query build status
 
 **Tests:**
 - Build workflow
 - Artifact verification
 - Nix environment detection
 
-**See:** [TECHNICAL_DESIGN_PLUGIN_BUILD_SYSTEM.md](./TECHNICAL_DESIGN_PLUGIN_BUILD_SYSTEM.md)
+**See:** [TECHNICAL_DESIGN_MODULE_BUILD_SYSTEM.md](./TECHNICAL_DESIGN_MODULE_BUILD_SYSTEM.md)
 
 ---
 
-### Task 8: Create Caddy Plugin
+### Task 8: Create Caddy Module
 
 **Files:**
-- `plugins/caddy/manifest.yml` (simplified as shown above)
-- `plugins/caddy/flake.nix` (Nix environment)
-- `plugins/caddy/build/playbook.yml` (Caddy build)
-- `plugins/caddy/terraform/*.tpl`
-- `plugins/caddy/ansible/playbook.yml`
-- `plugins/caddy/ansible/roles/caddy/tasks/main.yml`
-- `plugins/caddy/ansible/roles/caddy/templates/Caddyfile.j2`
-- `plugins/caddy/ansible/roles/caddy/templates/hello.html.j2`
-- `plugins/caddy/README.md`
+- `modules/caddy/manifest.yml` (simplified as shown above)
+- `modules/caddy/flake.nix` (Nix environment)
+- `modules/caddy/build/playbook.yml` (Caddy build)
+- `modules/caddy/terraform/*.tpl`
+- `modules/caddy/ansible/playbook.yml`
+- `modules/caddy/ansible/roles/caddy/tasks/main.yml`
+- `modules/caddy/ansible/roles/caddy/templates/Caddyfile.j2`
+- `modules/caddy/ansible/roles/caddy/templates/hello.html.j2`
+- `modules/caddy/README.md`
 
 **Reference Implementation:**
 - Convert from `reference_implementation/ansible/roles/web_server/`
@@ -902,11 +902,11 @@ hello.{{ primary_domain }} {
 **File:** `test-integration.ts` (extend)
 
 **Test Cases:**
-1. Import Caddy plugin (verify well-known capability validated)
+1. Import Caddy module (verify well-known capability validated)
 2. Verify IPAM allocations (VMID, IP)
 3. Verify zone-based config (VLAN, gateway from system config)
 4. Verify TSIG key generation via function call
-5. Build Caddy plugin
+5. Build Caddy module
 6. Generate Caddy templates
 7. Verify capability variable resolution in host_vars
 8. Verify hello world page template
@@ -922,25 +922,25 @@ runCommand(`${CLI} system config set vm.defaults.storage "datacenter"`);
 runCommand(`${CLI} system config set admin.email "admin@example.com"`);
 
 // Import Caddy (automatic configuration)
-runCommand(`${CLI} plugin import /path/to/plugins/caddy`);
+runCommand(`${CLI} module import /path/to/modules/caddy`);
 
 // Verify allocations
-const plugin = await getPlugin('caddy', db);
-assert(plugin.config.vmid === 2110, 'VMID auto-allocated');
-assert(plugin.config.container_ip === '10.0.10.10/24', 'IP auto-allocated');
-assert(plugin.config.hostname === 'www', 'Hostname from capability');
-assert(plugin.config.zone === 'dmz', 'Zone from capability');
+const module = await getModule('caddy', db);
+assert(module.config.vmid === 2110, 'VMID auto-allocated');
+assert(module.config.container_ip === '10.0.10.10/24', 'IP auto-allocated');
+assert(module.config.hostname === 'www', 'Hostname from capability');
+assert(module.config.zone === 'dmz', 'Zone from capability');
 
 // Verify TSIG key generated
-const tsigKey = await getPluginSecret('caddy', 'ddns_tsig_key', db);
+const tsigKey = await getModuleSecret('caddy', 'ddns_tsig_key', db);
 assert(tsigKey, 'TSIG key generated via function call');
 
 // Build
-runCommand(`${CLI} plugin build caddy`);
+runCommand(`${CLI} module build caddy`);
 assert(fs.existsSync('~/caddy-build/caddy-linux-amd64'), 'Caddy binary built');
 
 // Generate
-runCommand(`${CLI} plugin generate caddy --output ${OUTPUT_PATH}`);
+runCommand(`${CLI} module generate caddy --output ${OUTPUT_PATH}`);
 
 // Verify generated files
 const hostVars = await readFile(`${OUTPUT_PATH}/ansible/inventory/host_vars/www.yml`);
@@ -967,7 +967,7 @@ system_config:
   vm.defaults.storage: "datacenter"
   admin.email: "admin@example.net"
 
-plugins:
+modules:
   caddy:
     # No manual configuration - all automatic!
     # VMID and IP allocated by IPAM
@@ -999,20 +999,20 @@ bun run generate-golden-files.ts
 
 **Files to Update:**
 
-1. **design/TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md**
+1. **design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md**
    - Add section: "Well-Known Capabilities"
    - Add section: "IPAM System"
    - Add section: "Zone-Based Network Configuration"
-   - Add section: "Cross-Plugin Function Calls" (already exists, verify completeness)
+   - Add section: "Cross-Module Function Calls" (already exists, verify completeness)
    - Update variable resolution examples
 
-2. **design/PLUGIN_DEVELOPMENT_GUIDE.md**
+2. **design/MODULE_DEVELOPMENT_GUIDE.md**
    - Add section: "Using Well-Known Capabilities"
-   - Add section: "Requesting Function Calls from Other Plugins"
-   - Add section: "Plugin Build System"
-   - Document zero-config plugin pattern
+   - Add section: "Requesting Function Calls from Other Modules"
+   - Add section: "Module Build System"
+   - Document zero-config module pattern
 
-3. **conductor/plugins/caddy/README.md**
+3. **conductor/modules/caddy/README.md**
    - Document zero-config installation
    - Explain dependency on dns-external
    - Document ACME DNS-01 challenge setup
@@ -1032,16 +1032,16 @@ Before marking Part 4 complete:
 - [ ] Well-known capabilities registry implemented
 - [ ] IPAM system operational (VMID and IP allocation)
 - [ ] Zone-based network configuration works
-- [ ] Cross-plugin function calls work (TSIG key generation)
-- [ ] Plugin-recommended defaults applied
+- [ ] Cross-module function calls work (TSIG key generation)
+- [ ] Module-recommended defaults applied
 - [ ] Auto-derivation works (inventory.*)
 - [ ] Build system operational (Caddy compiles)
 
-**Plugin Implementation:**
-- [ ] Caddy plugin manifest valid (0 user config values)
-- [ ] Caddy plugin imports successfully
-- [ ] Caddy plugin builds successfully (binary created)
-- [ ] Caddy plugin generates successfully
+**Module Implementation:**
+- [ ] Caddy module manifest valid (0 user config values)
+- [ ] Caddy module imports successfully
+- [ ] Caddy module builds successfully (binary created)
+- [ ] Caddy module generates successfully
 - [ ] Generated code matches reference implementation structure
 - [ ] Hello world page template included
 - [ ] Capability variables resolve in generated templates
@@ -1054,17 +1054,17 @@ Before marking Part 4 complete:
 - [ ] Terraform syntax validation passes
 
 **Documentation:**
-- [ ] TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md updated
-- [ ] PLUGIN_DEVELOPMENT_GUIDE.md updated
-- [ ] TECHNICAL_DESIGN_PLUGIN_BUILD_SYSTEM.md complete
-- [ ] Caddy plugin README.md complete
+- [ ] TECHNICAL_DESIGN_MODULE_LIFECYCLE.md updated
+- [ ] MODULE_DEVELOPMENT_GUIDE.md updated
+- [ ] TECHNICAL_DESIGN_MODULE_BUILD_SYSTEM.md complete
+- [ ] Caddy module README.md complete
 - [ ] Integration test workflow documented
 
 **Data Validation:**
 - [ ] DNS External capability data available in DB
 - [ ] Caddy resolves correct DNS server IP from capability
 - [ ] Caddy resolves correct primary domain from capability
-- [ ] TSIG key generated and shared between plugins
+- [ ] TSIG key generated and shared between modules
 - [ ] Generated host_vars contains capability-sourced values
 - [ ] IPAM allocations recorded in database
 
@@ -1074,18 +1074,18 @@ Before marking Part 4 complete:
 
 Phase 0 Part 4 is complete when:
 
-1. ✅ Caddy plugin installs with **ZERO manual configuration**
+1. ✅ Caddy module installs with **ZERO manual configuration**
 2. ✅ IPAM automatically allocates VMID and IP from zone subnet
 3. ✅ Well-known capabilities drive hostname and zone
 4. ✅ Zone requirements validated and enforced
-5. ✅ TSIG key auto-generated via cross-plugin function call
+5. ✅ TSIG key auto-generated via cross-module function call
 6. ✅ Caddy builds successfully with custom DNS provider
 7. ✅ Hello world page accessible at `hello.${primary_domain}`
 8. ✅ All tests pass (unit + integration)
 9. ✅ Generated code matches reference implementation semantically
 10. ✅ Documentation updated and complete
 
-**Goal:** Validate zero-configuration plugin installation pattern and complete configuration simplification system.
+**Goal:** Validate zero-configuration module installation pattern and complete configuration simplification system.
 
 ---
 
@@ -1093,7 +1093,7 @@ Phase 0 Part 4 is complete when:
 
 ### 1. Capability Version Conflicts
 
-**Question:** What if multiple plugins require different versions of the same capability?
+**Question:** What if multiple modules require different versions of the same capability?
 
 **Options:**
 - **Option A:** Fail validation, require user to resolve manually
@@ -1108,7 +1108,7 @@ Phase 0 Part 4 is complete when:
 **Question:** What if capability provider updates its data? Does consumer need to regenerate?
 
 **Options:**
-- **Option A:** Manual regeneration required (`conductor plugin generate caddy`)
+- **Option A:** Manual regeneration required (`conductor module generate caddy`)
 - **Option B:** Track capability dependencies, auto-mark consumers as stale
 
 **Recommendation:** Option A for Phase 0, Option B for Phase 1
@@ -1131,8 +1131,8 @@ Phase 0 Part 4 is complete when:
 
 **Mitigation:**
 - Start with simple sequential allocation
-- Extensive testing with multiple plugins
-- Manual override available: `conductor plugin config set caddy container_ip "10.0.10.50/24"`
+- Extensive testing with multiple modules
+- Manual override available: `conductor module config set caddy container_ip "10.0.10.50/24"`
 - IP reservation system for infrastructure
 
 ### Risk 2: Build System Reliability
@@ -1162,12 +1162,12 @@ Phase 0 Part 4 is complete when:
 
 **Week 1:**
 - Days 1-2: Well-known capabilities registry + IPAM system
-- Days 3-4: Zone-based network config + cross-plugin function calls
-- Day 5: Plugin-recommended defaults + auto-derivation
+- Days 3-4: Zone-based network config + cross-module function calls
+- Day 5: Module-recommended defaults + auto-derivation
 
 **Week 2:**
 - Days 1-2: Build system implementation
-- Days 3-4: Create Caddy plugin (manifest, build, Ansible, Terraform)
+- Days 3-4: Create Caddy module (manifest, build, Ansible, Terraform)
 - Day 5: Integration tests
 
 **Week 3:**
@@ -1182,8 +1182,8 @@ Phase 0 Part 4 is complete when:
 After Part 4 is complete:
 
 **Phase 0 Part 5: Additional Capability Consumers**
-- DNS Internal (Unbound) plugin
-- Demonstrates multiple plugins consuming same capability
+- DNS Internal (Unbound) module
+- Demonstrates multiple modules consuming same capability
 - Validates capability pattern scales beyond one consumer
 
 ---
@@ -1191,8 +1191,8 @@ After Part 4 is complete:
 ## Related Documents
 
 - [CONFIGURATION_SIMPLIFICATION_DESIGN.md](./CONFIGURATION_SIMPLIFICATION_DESIGN.md) - Configuration simplification design
-- [TECHNICAL_DESIGN_PLUGIN_BUILD_SYSTEM.md](./TECHNICAL_DESIGN_PLUGIN_BUILD_SYSTEM.md) - Plugin build system design
-- [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Plugin lifecycle management
+- [TECHNICAL_DESIGN_MODULE_BUILD_SYSTEM.md](./TECHNICAL_DESIGN_MODULE_BUILD_SYSTEM.md) - Module build system design
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Module lifecycle management
 - [FUTURE_IDEAS.md](./FUTURE_IDEAS.md) - Deferred features (variable grouping, etc.)
 
 ---

@@ -57,10 +57,10 @@ afterAll(async () => {
  * ```typescript
  * import { getTestDb } from './setup';
  *
- * test('imports plugin', async () => {
+ * test('imports module', async () => {
  *   const db = getTestDb();
- *   const pluginId = await importTestPlugin('./test-fixtures/plugins/artifact-test', db);
- *   expect(pluginId).toBe('artifact-test');
+ *   const moduleId = await importTestModule('./test-fixtures/modules/artifact-test', db);
+ *   expect(moduleId).toBe('artifact-test');
  * });
  * ```
  */
@@ -76,63 +76,63 @@ export function getTestDb(): BunSQLiteDatabase {
  */
 
 /**
- * Assert plugin exists in database
+ * Assert module exists in database
  *
  * @example
  * ```typescript
  * await expect('artifact-test').toExistInDatabase(db);
  * ```
  */
-export async function expectPluginExists(pluginId: string, db: BunSQLiteDatabase): Promise<void> {
-  const { plugins } = await import('../src/db/schema');
+export async function expectModuleExists(moduleId: string, db: BunSQLiteDatabase): Promise<void> {
+  const { modules } = await import('../src/db/schema');
   const { eq } = await import('drizzle-orm');
 
-  const result = await db.select().from(plugins).where(eq(plugins.id, pluginId));
+  const result = await db.select().from(modules).where(eq(modules.id, moduleId));
 
   expect(result.length).toBeGreaterThan(0);
-  expect(result[0].id).toBe(pluginId);
+  expect(result[0].id).toBe(moduleId);
 }
 
 /**
- * Assert plugin does not exist in database
+ * Assert module does not exist in database
  *
  * @example
  * ```typescript
- * await expectPluginNotExists('deleted-plugin', db);
+ * await expectModuleNotExists('deleted-module', db);
  * ```
  */
-export async function expectPluginNotExists(
-  pluginId: string,
+export async function expectModuleNotExists(
+  moduleId: string,
   db: BunSQLiteDatabase,
 ): Promise<void> {
-  const { plugins } = await import('../src/db/schema');
+  const { modules } = await import('../src/db/schema');
   const { eq } = await import('drizzle-orm');
 
-  const result = await db.select().from(plugins).where(eq(plugins.id, pluginId));
+  const result = await db.select().from(modules).where(eq(modules.id, moduleId));
 
   expect(result).toHaveLength(0);
 }
 
 /**
- * Assert plugin has state
+ * Assert module has state
  *
  * @example
  * ```typescript
- * await expectPluginState('artifact-test', 'IMPORTED', db);
+ * await expectModuleState('artifact-test', 'IMPORTED', db);
  * ```
  */
-export async function expectPluginState(
-  pluginId: string,
+export async function expectModuleState(
+  moduleId: string,
   expectedState: string,
   db: BunSQLiteDatabase,
 ): Promise<void> {
-  const { plugins } = await import('../src/db/schema');
+  const { modules } = await import('../src/db/schema');
   const { eq } = await import('drizzle-orm');
 
   const result = await db
-    .select({ state: plugins.state })
-    .from(plugins)
-    .where(eq(plugins.id, pluginId));
+    .select({ state: modules.state })
+    .from(modules)
+    .where(eq(modules.id, moduleId));
 
   expect(result.length).toBeGreaterThan(0);
   expect(result[0].state).toBe(expectedState);

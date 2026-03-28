@@ -44,7 +44,7 @@ describe('Hook Logger', () => {
 
   describe('createConsoleLogger', () => {
     test('creates a logger with all methods', () => {
-      const logger = createConsoleLogger('test-plugin', 'container_created');
+      const logger = createConsoleLogger('test-module', 'container_created');
       expect(typeof logger.info).toBe('function');
       expect(typeof logger.warn).toBe('function');
       expect(typeof logger.error).toBe('function');

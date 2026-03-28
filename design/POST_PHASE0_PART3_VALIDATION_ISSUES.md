@@ -67,8 +67,8 @@ db.insert(systemConfig)
   }
   ```
 
-**Option B: Dynamic Schema from Plugins**
-- Plugins declare what system config they expect in manifest
+**Option B: Dynamic Schema from Modules**
+- Modules declare what system config they expect in manifest
 - System config validates against aggregated schemas
 - More flexible but more complex
 
@@ -80,18 +80,18 @@ Great. Agreed.
 
 ---
 
-## Issue 2: Plugin Config Value Validation - Incomplete
+## Issue 2: Module Config Value Validation - Incomplete
 
 **Severity:** Medium
-**Component:** `src/services/plugin-config.ts`, `src/cli/commands/plugin-config.ts`
+**Component:** `src/services/module-config.ts`, `src/cli/commands/module-config.ts`
 
 ### Problem
 
-Plugin config validates keys against manifest but NOT values:
+Module config validates keys against manifest but NOT values:
 
 ```bash
 # Invalid value for numeric field - accepted
-$ conductor plugin config set homebridge vmid apple
+$ conductor module config set homebridge vmid apple
 Set config for homebridge: vmid
 
 # Should reject non-numeric value
@@ -109,19 +109,19 @@ if (!declaredVar) {
 
 **Values:** ⚠️ Only validated if `schema/user_config.json` exists AND has property schema
 ```typescript
-// In setPluginConfigValue()
-const validation = await validateConfigValue(pluginId, key, parsedValue);
+// In setModuleConfigValue()
+const validation = await validateConfigValue(moduleId, key, parsedValue);
 // But validateConfigValue returns { valid: true } if no schema found!
 ```
 
 ### Root Cause
 
-Homebridge plugin doesn't have `schema/user_config.json`, so validation is skipped:
+Homebridge module doesn't have `schema/user_config.json`, so validation is skipped:
 
 ```typescript
 // src/services/schema-validation.ts
 export async function validateConfigValue(...) {
-  const propertySchema = await getPropertySchema(pluginId, key);
+  const propertySchema = await getPropertySchema(moduleId, key);
 
   // If no schema exists, validation passes (schema is optional)
   if (!propertySchema) {
@@ -133,13 +133,13 @@ export async function validateConfigValue(...) {
 
 ### Impact
 
-- Plugins without schemas accept invalid values
+- Modules without schemas accept invalid values
 - Runtime errors during template generation or Ansible execution
 - Hard to debug why deployment fails
 
 ### Proposed Solution
 
-**Short-term:** Add `schema/user_config.json` to homebridge plugin with type validation
+**Short-term:** Add `schema/user_config.json` to homebridge module with type validation
 ```json
 {
   "properties": {
@@ -184,18 +184,18 @@ Set secret for homebridge: vesync_poopsie
 
 ### Root Cause
 
-`handleSecretSet()` only checks if plugin exists, not if secret is declared:
+`handleSecretSet()` only checks if module exists, not if secret is declared:
 
 ```typescript
-// Check if plugin exists
-const plugin = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
-if (!plugin) {
-  return { success: false, error: `Plugin not found: ${pluginId}` };
+// Check if module exists
+const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+if (!module) {
+  return { success: false, error: `Module not found: ${moduleId}` };
 }
 
 // Encrypt and store - NO validation against schema/secrets.json
 db.insert(secrets).values({
-  pluginId,
+  moduleId,
   name,     // ANY name accepted
   // ...
 }).run();
@@ -217,7 +217,7 @@ export async function handleSecretSet(args: string[]): Promise<CommandResult> {
   // ... existing validation ...
 
   // Load secrets schema
-  const secretsSchema = await loadSecretsSchema(pluginId);
+  const secretsSchema = await loadSecretsSchema(moduleId);
 
   if (secretsSchema) {
     // Validate secret name exists in schema
@@ -226,7 +226,7 @@ export async function handleSecretSet(args: string[]): Promise<CommandResult> {
       const validSecrets = Object.keys(properties).join(', ');
       return {
         success: false,
-        error: `Invalid secret '${name}' for plugin ${pluginId}.\n\nValid secrets: ${validSecrets}`,
+        error: `Invalid secret '${name}' for module ${moduleId}.\n\nValid secrets: ${validSecrets}`,
       };
     }
   }
@@ -249,8 +249,8 @@ Great solution. Similar question though about `schema/secrets.json`. Should this
 Integration test instructions reference config keys that don't exist in user's system:
 
 ```bash
-$ conductor plugin config set homebridge inventory.hostname iot
-Error: Invalid config key 'inventory.hostname' for plugin homebridge.
+$ conductor module config set homebridge inventory.hostname iot
+Error: Invalid config key 'inventory.hostname' for module homebridge.
 
 Valid keys: vmid, hostname, container_ip, gateway, vlan, cores, memory,
 storage, rootfs_size, bridge_name, bridge_username, bridge_port, bridge_pin
@@ -272,19 +272,19 @@ User likely has homebridge imported from before inventory.* keys were added to m
 Add note to INTEGRATION_TESTS.md:
 ```markdown
 **Note:** If you get "Invalid config key" errors for inventory.* keys,
-re-import the plugin to load the updated manifest:
+re-import the module to load the updated manifest:
 
 ```bash
-conductor plugin remove homebridge
-conductor plugin import plugins/homebridge
+conductor module remove homebridge
+conductor module import modules/homebridge
 ```
 ```
 
 
 **Option B: Remove inventory.* from Manual Tests**
-The homebridge plugin should use Ansible inventory generation (Phase 0 Part 2+) instead of manually configuring inventory.* keys. Manual tests should focus on user config, not inventory config.
+The homebridge module should use Ansible inventory generation (Phase 0 Part 2+) instead of manually configuring inventory.* keys. Manual tests should focus on user config, not inventory config.
 
-**Recommendation:** Option B - remove inventory.* configuration from manual tests. Inventory should be generated automatically from plugin config.
+**Recommendation:** Option B - remove inventory.* configuration from manual tests. Inventory should be generated automatically from module config.
 
 <!-- COMMENT
 Correct!
@@ -319,18 +319,18 @@ Great
 -->
 
 **Rationale:**
-1. **System config reuse:** `dns.primary`, `routing.internal_gateway` are system-wide values used by multiple plugins
+1. **System config reuse:** `dns.primary`, `routing.internal_gateway` are system-wide values used by multiple modules
 2. **Ansible best practices:** group_vars/all.yml is the standard location for shared variables
 3. **DRY principle:** Store system config once, use everywhere
 
 **Why homebridge needs routing_internal_gateway:**
 - Homebridge container needs to configure its default gateway
 - Gateway is a system-wide value (same for all containers)
-- Instead of duplicating in each plugin's host_vars, put in group_vars
+- Instead of duplicating in each module's host_vars, put in group_vars
 
 **Reference implementation difference:**
 - Reference implementation was manual - admin copied values between configs
-- Conductor automates this - stores system config once, generates group_vars for all plugins
+- Conductor automates this - stores system config once, generates group_vars for all modules
 
 **Conclusion:** This is correct behavior. group_vars is intentional and follows Ansible best practices.
 
@@ -347,21 +347,21 @@ Shouldn't `roles/dns_authoritative/templates/knot.conf` have a `.j2` extension?
 
 ### Answer
 
-**Actual file in plugin:** `knot.conf.j2` ✅
+**Actual file in module:** `knot.conf.j2` ✅
 
 <!-- COMMENT
 This does not seem to be true:
 ```
-➜  conductor git:(conductor) ✗ conductor plugin remove dns-external
-Successfully removed plugin: dns-external
-➜  conductor git:(conductor) ✗ conductor plugin import plugins/dns-external
+➜  conductor git:(conductor) ✗ conductor module remove dns-external
+Successfully removed module: dns-external
+➜  conductor git:(conductor) ✗ conductor module import modules/dns-external
 Installing Ansible collections...
   ✓ community.general 12.4.0 already installed
 ✓ 1 collection(s) already installed
-Successfully imported plugin: dns-external
-Files copied to: /Users/operator/Library/Application Support/conductor/plugins/dns-external
+Successfully imported module: dns-external
+Files copied to: /Users/operator/Library/Application Support/conductor/modules/dns-external
 ➜  conductor git:(conductor) ✗ cd -
-~/Library/Application Support/conductor/plugins/dns-external/generated/ansible
+~/Library/Application Support/conductor/modules/dns-external/generated/ansible
 direnv: unloading
 ➜  ansible ls roles/dns_authoritative/templates
 knot.conf wg1.conf  zonefile
@@ -387,7 +387,7 @@ knot.conf wg1.conf  zonefile
 
 ### P0 - Must Fix Before Phase 0 Part 4
 1. **System Config Validation** (Issue 1) - High security/integrity risk
-2. **Plugin Config Value Validation** (Issue 2) - Prevents runtime failures
+2. **Module Config Value Validation** (Issue 2) - Prevents runtime failures
 
 ### P1 - Should Fix Soon
 3. **Secrets Validation** (Issue 3) - Quality of life, prevents user errors
@@ -411,7 +411,7 @@ knot.conf wg1.conf  zonefile
 - Add tests for validation
 
 **2. Add Homebridge User Config Schema**
-- Create `conductor/plugins/homebridge/schema/user_config.json`
+- Create `conductor/modules/homebridge/schema/user_config.json`
 - Define validation rules for all variables
 - Test config set with invalid values
 
@@ -423,13 +423,13 @@ knot.conf wg1.conf  zonefile
 
 **4. Update Integration Tests**
 - Remove inventory.* configuration steps
-- Document plugin re-import process if needed
+- Document module re-import process if needed
 - Fix template extension in file lists
 
 **5. Consider Manifest-Based Type Validation**
 - Use `type: integer` from manifest for basic validation
 - Reduce need for comprehensive schemas
-- Lower barrier for plugin authors
+- Lower barrier for module authors
 
 ---
 
@@ -443,7 +443,7 @@ For each fix, add tests:
    - Unknown key rejected
    - Typo suggestions (dns.primary vs dns.primaryfoo)
 
-2. **Plugin Config Values:**
+2. **Module Config Values:**
    - Integer field rejects string
    - IP field rejects malformed IP
    - Required field validates properly
@@ -457,7 +457,7 @@ For each fix, add tests:
 
 ## Open Questions
 
-1. **System config schema:** Should we allow plugins to extend system config schema, or keep it centralized?
+1. **System config schema:** Should we allow modules to extend system config schema, or keep it centralized?
 2. **Backward compatibility:** What happens to existing invalid data in databases?
 3. **Migration strategy:** Should we validate existing data and warn/error, or grandfather it in?
 4. **Type coercion:** Should `vmid: "2110"` (string) be coerced to integer 2110, or rejected?

@@ -27,7 +27,7 @@ describe.skip('Interactive Prompts Examples (Illustrative)', () => {
     // Imagine a command that asks "Enter hostname: "
 
     // Start the command (it will block waiting for input)
-    const commandPromise = cli.run('plugin configure homebridge');
+    const commandPromise = cli.run('module configure homebridge');
 
     // Wait for the prompt and respond
     await cli.on(/Enter hostname:/).respond('iot.local\n');
@@ -53,7 +53,7 @@ describe.skip('Interactive Prompts Examples (Illustrative)', () => {
 
   test('Example: Conditional responses based on output', async () => {
     // Start command
-    const commandPromise = cli.run('plugin deploy homebridge');
+    const commandPromise = cli.run('module deploy homebridge');
 
     // Wait for output to appear
     await cli.expectOutput(/Ready to deploy/);
@@ -109,7 +109,7 @@ describe.skip('Interactive Prompts Examples (Illustrative)', () => {
   test('Example: Using ResponseBuilder for cleaner syntax', async () => {
     // The ResponseBuilder provides a fluent API
 
-    const commandPromise = cli.run('plugin add homebridge --interactive');
+    const commandPromise = cli.run('module add homebridge --interactive');
 
     // Clean, readable syntax for prompt/response pairs
     await cli.on(/Enter bridge name:/).respond('Home Bridge\n');
@@ -118,7 +118,7 @@ describe.skip('Interactive Prompts Examples (Illustrative)', () => {
 
     const result = await commandPromise;
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('Plugin added successfully');
+    expect(result.stdout).toContain('Module added successfully');
   });
 
   test('Example: Complex interactive wizard', async () => {
@@ -171,6 +171,6 @@ describe.skip('Interactive Prompts Examples (Illustrative)', () => {
  * - ✅ All unit tests passing (133 tests)
  *
  * The API is ready to use for testing interactive commands. The conductor CLI
- * has interactive commands (e.g., `conductor system init`, `conductor plugin generate`
+ * has interactive commands (e.g., `conductor system init`, `conductor module generate`
  * with missing config), but these specific examples are illustrative test scenarios.
  */

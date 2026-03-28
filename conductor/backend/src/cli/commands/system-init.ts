@@ -260,9 +260,9 @@ async function initInteractive(): Promise<CommandResult> {
   console.log('     Existing hardware:');
   console.log('       - conductor machine add');
   console.log('');
-  console.log('  2. Import a plugin:    conductor plugin import <path>');
-  console.log('  3. Configure plugin:   conductor plugin config set <plugin-id> <key> <value>');
-  console.log('  4. Generate infra:     conductor plugin generate <plugin-id>');
+  console.log('  2. Import a module:    conductor module import <path>');
+  console.log('  3. Configure module:   conductor module config set <module-id> <key> <value>');
+  console.log('  4. Generate infra:     conductor module generate <module-id>');
 
   return {
     success: true,

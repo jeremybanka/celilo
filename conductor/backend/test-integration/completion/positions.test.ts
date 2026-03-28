@@ -12,7 +12,7 @@ import { CompletionHarness } from '@/test-utils/completion-harness';
 import { getDb } from '@/db/client';
 import { containerServices } from '@/db/schema';
 import { machines } from '@/db/schema';
-import { plugins } from '@/db/schema';
+import { modules } from '@/db/schema';
 
 describe('Completion Position Correctness', () => {
   let ctx: IntegrationTestContext;
@@ -35,7 +35,7 @@ describe('Completion Position Correctness', () => {
     test('completes top-level commands at position 1', async () => {
       const completions = await harness.getCompletions(['conductor']);
 
-      expect(completions).toContain('plugin');
+      expect(completions).toContain('module');
       expect(completions).toContain('service');
       expect(completions).toContain('machine');
       expect(completions).toContain('system');
@@ -46,14 +46,14 @@ describe('Completion Position Correctness', () => {
       // This matches shell behavior where typing '<TAB>' with no context shows available commands
       const completions = await harness.getCompletions([]);
       expect(completions.length).toBeGreaterThan(0);
-      expect(completions).toContain('plugin');
+      expect(completions).toContain('module');
       expect(completions).toContain('service');
     });
   });
 
   describe('Subcommand position (position 2)', () => {
-    test('plugin subcommands at position 2', async () => {
-      const completions = await harness.getCompletions(['conductor', 'plugin']);
+    test('module subcommands at position 2', async () => {
+      const completions = await harness.getCompletions(['conductor', 'module']);
 
       expect(completions).toContain('import');
       expect(completions).toContain('list');
@@ -139,12 +139,12 @@ describe('Completion Position Correctness', () => {
       expect(completions).toContain('pos-remove-service');
     });
 
-    test('plugin remove completes plugin IDs at position 3', async () => {
+    test('module remove completes module IDs at position 3', async () => {
       const db = getDb();
 
-      await db.insert(plugins).values({
-        id: 'pos-test-plugin',
-        name: 'Position Test Plugin',
+      await db.insert(modules).values({
+        id: 'pos-test-module',
+        name: 'Position Test Module',
         version: '1.0.0',
         sourcePath: '/tmp/pos-test',
         manifestData: {},
@@ -154,11 +154,11 @@ describe('Completion Position Correctness', () => {
 
       const completions = await harness.getCompletions([
         'conductor',
-        'plugin',
+        'module',
         'remove',
       ]);
 
-      expect(completions).toContain('pos-test-plugin');
+      expect(completions).toContain('pos-test-module');
     });
 
     test('machine remove completes hostnames at position 3', async () => {
@@ -258,8 +258,8 @@ describe('Completion Position Correctness', () => {
   });
 
   describe('Multi-word position tests', () => {
-    test('plugin config command at position 2', async () => {
-      const completions = await harness.getCompletions(['conductor', 'plugin']);
+    test('module config command at position 2', async () => {
+      const completions = await harness.getCompletions(['conductor', 'module']);
 
       // 'config' should be a standalone subcommand
       expect(completions).toContain('config');
@@ -290,9 +290,9 @@ describe('Completion Position Correctness', () => {
         updatedAt: new Date(),
       });
 
-      await db.insert(plugins).values({
-        id: 'consistency-plugin',
-        name: 'Consistency Plugin',
+      await db.insert(modules).values({
+        id: 'consistency-module',
+        name: 'Consistency Module',
         version: '1.0.0',
         sourcePath: '/tmp/consistency',
         manifestData: {},
@@ -321,12 +321,12 @@ describe('Completion Position Correctness', () => {
       ]);
       expect(serviceCompletions).toContain('consistency-service-id');
 
-      const pluginCompletions = await harness.getCompletions([
+      const moduleCompletions = await harness.getCompletions([
         'conductor',
-        'plugin',
+        'module',
         'remove',
       ]);
-      expect(pluginCompletions).toContain('consistency-plugin');
+      expect(moduleCompletions).toContain('consistency-module');
 
       const machineCompletions = await harness.getCompletions([
         'conductor',

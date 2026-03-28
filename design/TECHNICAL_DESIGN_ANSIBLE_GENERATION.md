@@ -6,7 +6,7 @@
 
 ## Problem Statement
 
-Conductor needs to generate Ansible configurations that match the reference implementation structure. Currently, the homebridge plugin uses Conductor's variable resolution system (`$system:`, `$self:`, `$secret:`) to inject values directly into templates. This approach has limitations:
+Conductor needs to generate Ansible configurations that match the reference implementation structure. Currently, the homebridge module uses Conductor's variable resolution system (`$system:`, `$self:`, `$secret:`) to inject values directly into templates. This approach has limitations:
 
 1. **Cannot handle arrays/objects** - Conductor's variable resolver only supports primitives
 2. **Doesn't match reference implementation** - Reference uses Ansible's native systems (host_vars, group_vars, vault)
@@ -23,7 +23,7 @@ Conductor needs to generate Ansible configurations that match the reference impl
 ### Generated Ansible Project Structure
 
 ```
-/tmp/conductor/plugins/<plugin-id>/generated/ansible/
+/tmp/conductor/modules/<module-id>/generated/ansible/
 ├── inventory/
 │   ├── hosts.ini               # Ansible inventory with host definitions
 │   ├── group_vars/
@@ -74,7 +74,7 @@ Final deployed configuration
 
 **File: `inventory/hosts.ini`**
 
-Generated from plugin manifest and user configuration:
+Generated from module manifest and user configuration:
 
 ```ini
 [dns_external]
@@ -106,7 +106,7 @@ export function generateInventory(
 
 **File: `inventory/host_vars/<hostname>.yml`**
 
-Generated from plugin user configuration, supporting all YAML data types:
+Generated from module user configuration, supporting all YAML data types:
 
 ```yaml
 ---
@@ -142,7 +142,7 @@ wireguard_config:
 
 ```typescript
 export function generateHostVars(
-  pluginId: string,
+  moduleId: string,
   hostname: string,
   config: Record<string, unknown>  // Supports primitives, arrays, objects
 ): string {
@@ -155,7 +155,7 @@ export function generateHostVars(
 
 **File: `inventory/group_vars/all.yml`**
 
-Generated from system configuration (shared across all plugins):
+Generated from system configuration (shared across all modules):
 
 ```yaml
 ---
@@ -210,7 +210,7 @@ wireguard_home_public_key: "wireguard-public-key"
 
 ```typescript
 export async function generateAnsibleSecrets(
-  pluginId: string,
+  moduleId: string,
   outputPath: string,
   db: Database
 ): Promise<AnsibleSecretsResult>
@@ -222,12 +222,12 @@ Conductor's inventory generation fully supports complex variable types (arrays a
 
 #### Storage in Database
 
-**Schema:** `plugin_configs` table uses dual-column approach
+**Schema:** `module_configs` table uses dual-column approach
 
 ```sql
-CREATE TABLE plugin_configs (
+CREATE TABLE module_configs (
   id INTEGER PRIMARY KEY,
-  plugin_id TEXT NOT NULL,
+  module_id TEXT NOT NULL,
   key TEXT NOT NULL,
   value TEXT NOT NULL,           -- Primitives stored here
   value_json TEXT,                -- Complex types stored here (arrays/objects)
@@ -242,7 +242,7 @@ CREATE TABLE plugin_configs (
 
 **Example Rows:**
 
-| plugin_id | key | value | value_json |
+| module_id | key | value | value_json |
 |-----------|-----|-------|------------|
 | dns-external | primary_domain | example.net | NULL |
 | dns-external | vps_ip | 192.0.2.20 | NULL |
@@ -262,14 +262,14 @@ cat > zone-records.json <<EOF
 ]
 EOF
 
-# Configure plugin (automatically validates against schema)
-conductor plugin config set dns-external zone_records '@zone-records.json'
+# Configure module (automatically validates against schema)
+conductor module config set dns-external zone_records '@zone-records.json'
 ```
 
 **Inline JSON also supported:**
 
 ```bash
-conductor plugin config set dns-external zone_records '[{"name":"api","type":"A","value":"10.0.0.1"}]'
+conductor module config set dns-external zone_records '[{"name":"api","type":"A","value":"10.0.0.1"}]'
 ```
 
 #### Generation in host_vars
@@ -278,14 +278,14 @@ conductor plugin config set dns-external zone_records '[{"name":"api","type":"A"
 
 ```typescript
 export function buildHostVars(
-  pluginId: string,
+  moduleId: string,
   db: Database,
 ): Record<string, unknown> {
   const orm = drizzle(db);
   const configs = orm
     .select()
-    .from(pluginConfigs)
-    .where(eq(pluginConfigs.pluginId, pluginId))
+    .from(moduleConfigs)
+    .where(eq(moduleConfigs.moduleId, moduleId))
     .all();
 
   const vars: Record<string, unknown> = {};
@@ -454,7 +454,7 @@ $TTL 300
 
 ## Migration Strategy
 
-### Phase 0 Part 3: dns-external Plugin
+### Phase 0 Part 3: dns-external Module
 
 1. **Update manifest.yml**
    - Remove `.tpl` extensions from resource declarations
@@ -476,7 +476,7 @@ $TTL 300
    - Test validates Ansible inventory parsing
    - Test validates variable availability
 
-### Backwards Compatibility: homebridge Plugin
+### Backwards Compatibility: homebridge Module
 
 **Option A: Migrate homebridge to new approach**
 - Update homebridge templates to use Ansible variables
@@ -488,7 +488,7 @@ $TTL 300
 - Files without `.tpl` → Pass-through to Ansible
 - Deprecate `.tpl` approach in Phase 1
 
-**Decision:** Choose Option A for consistency. All plugins should work the same way.
+**Decision:** Choose Option A for consistency. All modules should work the same way.
 
 ## Variable Type Support Matrix
 
@@ -523,10 +523,10 @@ $TTL 300
 
 ## Definition of Done
 
-For dns-external plugin to be complete:
+For dns-external module to be complete:
 
 - [ ] Generate `inventory/hosts.ini` with host definitions
-- [ ] Generate `inventory/host_vars/<hostname>.yml` with plugin config (including arrays)
+- [ ] Generate `inventory/host_vars/<hostname>.yml` with module config (including arrays)
 - [ ] Generate `inventory/group_vars/all.yml` with system config
 - [ ] Generate `inventory/secrets.yml` encrypted with Ansible Vault
 - [ ] Templates use Ansible Jinja2 syntax (`{{ var }}`), not Conductor syntax (`$self:var`)
@@ -548,11 +548,11 @@ For dns-external plugin to be complete:
    - For Ansible files: copy as-is, no variable resolution
    - Generate inventory files alongside playbook
 
-3. **Update:** `backend/src/cli/plugin-commands.ts`
+3. **Update:** `backend/src/cli/module-commands.ts`
    - `generate` command outputs inventory structure
    - Display generated inventory files in output summary
 
-4. **Update:** Plugin Templates
+4. **Update:** Module Templates
    - Remove `.tpl` extensions where not needed
    - Change `$self:var` → `{{ var }}`
    - Change `$system:var` → `{{ var }}`
@@ -585,7 +585,7 @@ Export inventory in format compatible with Ansible Tower/AWX.
 - [ANSIBLE_DEPENDENCIES.md](./ANSIBLE_DEPENDENCIES.md) - Ansible collection dependency management and version conflict resolution
 
 - [INTEGRATION_TESTS.md](../conductor/backend/INTEGRATION_TESTS.md)
-- [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md)
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md)
 - [Ansible Inventory Documentation](https://docs.ansible.com/ansible/latest/user_guide/intro_inventory.html)
 - [Ansible Variables Documentation](https://docs.ansible.com/ansible/latest/user_guide/playbooks_variables.html)
 

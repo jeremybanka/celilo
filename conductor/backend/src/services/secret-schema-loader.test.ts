@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { type DbClient, getDb } from '../db/client';
-import { plugins } from '../db/schema';
+import { modules } from '../db/schema';
 import {
   type SecretsSchema,
   getAllSecretMetadata,
@@ -17,19 +17,19 @@ describe('secret-schema-loader', () => {
   let testDb: DbClient;
 
   beforeEach(() => {
-    // Create temporary directory for test plugin
+    // Create temporary directory for test module
     tempDir = mkdtempSync(join(tmpdir(), 'conductor-test-'));
 
     // Set up test database
     process.env.CONDUCTOR_DB_PATH = join(tempDir, 'test.db');
     testDb = getDb();
 
-    // Create test plugin in database
+    // Create test module in database
     testDb
-      .insert(plugins)
+      .insert(modules)
       .values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
+        id: 'test-module',
+        name: 'Test Module',
         sourcePath: tempDir,
         version: '1.0.0',
         manifestData: {},
@@ -67,7 +67,7 @@ describe('secret-schema-loader', () => {
 
       writeFileSync(join(schemaDir, 'secrets.json'), JSON.stringify(schema, null, 2));
 
-      const result = await loadSecretsSchema('test-plugin', testDb);
+      const result = await loadSecretsSchema('test-module', testDb);
 
       expect(result).not.toBeNull();
       expect(result?.properties.api_key).toBeDefined();
@@ -76,7 +76,7 @@ describe('secret-schema-loader', () => {
     });
 
     test('returns null when schema file does not exist', async () => {
-      const result = await loadSecretsSchema('test-plugin', testDb);
+      const result = await loadSecretsSchema('test-module', testDb);
       expect(result).toBeNull();
     });
 
@@ -91,7 +91,7 @@ describe('secret-schema-loader', () => {
 
       writeFileSync(join(schemaDir, 'secrets.json'), JSON.stringify(schema, null, 2));
 
-      const result = await loadSecretsSchema('test-plugin', testDb);
+      const result = await loadSecretsSchema('test-module', testDb);
       expect(result).toBeNull();
     });
 
@@ -101,7 +101,7 @@ describe('secret-schema-loader', () => {
 
       writeFileSync(join(schemaDir, 'secrets.json'), 'not valid json{');
 
-      const result = await loadSecretsSchema('test-plugin', testDb);
+      const result = await loadSecretsSchema('test-module', testDb);
       expect(result).toBeNull();
     });
   });
@@ -127,7 +127,7 @@ describe('secret-schema-loader', () => {
 
       writeFileSync(join(schemaDir, 'secrets.json'), JSON.stringify(schema, null, 2));
 
-      const metadata = await getSecretMetadata('test-plugin', 'wireguard_private_key', testDb);
+      const metadata = await getSecretMetadata('test-module', 'wireguard_private_key', testDb);
 
       expect(metadata).not.toBeNull();
       expect(metadata?.name).toBe('wireguard_private_key');
@@ -153,7 +153,7 @@ describe('secret-schema-loader', () => {
 
       writeFileSync(join(schemaDir, 'secrets.json'), JSON.stringify(schema, null, 2));
 
-      const metadata = await getSecretMetadata('test-plugin', 'non_existent', testDb);
+      const metadata = await getSecretMetadata('test-module', 'non_existent', testDb);
       expect(metadata).toBeNull();
     });
 
@@ -173,7 +173,7 @@ describe('secret-schema-loader', () => {
 
       writeFileSync(join(schemaDir, 'secrets.json'), JSON.stringify(schema, null, 2));
 
-      const metadata = await getSecretMetadata('test-plugin', 'api_key', testDb);
+      const metadata = await getSecretMetadata('test-module', 'api_key', testDb);
 
       expect(metadata?.source).toBe('user_provided');
     });
@@ -206,7 +206,7 @@ describe('secret-schema-loader', () => {
 
       writeFileSync(join(schemaDir, 'secrets.json'), JSON.stringify(schema, null, 2));
 
-      const allMetadata = await getAllSecretMetadata('test-plugin', testDb);
+      const allMetadata = await getAllSecretMetadata('test-module', testDb);
 
       expect(allMetadata).toHaveLength(3);
       expect(allMetadata.map((m) => m.name)).toContain('api_key');
@@ -215,7 +215,7 @@ describe('secret-schema-loader', () => {
     });
 
     test('returns empty array when no schema exists', async () => {
-      const allMetadata = await getAllSecretMetadata('test-plugin', testDb);
+      const allMetadata = await getAllSecretMetadata('test-module', testDb);
       expect(allMetadata).toEqual([]);
     });
   });

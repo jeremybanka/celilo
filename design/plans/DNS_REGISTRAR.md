@@ -1,8 +1,8 @@
- DNS Registrar Plugin Design
+ DNS Registrar Module Design
 
 ## Context
 
-Currently, DNS configuration requires manual intervention at the domain registrar level. When deploying the `dns-external` plugin (Knot DNS server), ACME DNS-01 challenges fail because:
+Currently, DNS configuration requires manual intervention at the domain registrar level. When deploying the `dns-external` module (Knot DNS server), ACME DNS-01 challenges fail because:
 
 1. ✅ Caddy successfully adds TXT records to Knot DNS (via RFC2136 TSIG)
 2. ✅ Knot DNS accepts updates and stores records
@@ -25,19 +25,19 @@ ns1.iamtheinternet.org → 192.0.2.30
 ## User's Vision
 
 Fully automated DNS infrastructure deployment:
-1. Deploy `namecheap` plugin (configures registrar API credentials)
-2. Deploy `dns-external` plugin (Knot DNS server)
+1. Deploy `namecheap` module (configures registrar API credentials)
+2. Deploy `dns-external` module (Knot DNS server)
 3. `dns-external` automatically updates registrar NS records via `dns-registrar` capability
 4. ACME DNS-01 challenges work immediately after DNS propagation
 5. No manual registrar configuration required
 
 ## Design Decisions
 
-### 1. Plugin Lifecycle Hooks
+### 1. Module Lifecycle Hooks
 
 **Problem:** Namecheap API requires API keys that can only be created through web UI, and requires IP whitelisting that we don't know until VPS is created.
 
-**Solution:** Plugin lifecycle hooks allow plugins to execute custom logic at deployment milestones.
+**Solution:** Module lifecycle hooks allow modules to execute custom logic at deployment milestones.
 
 **Hook Definition:**
 ```yaml
@@ -66,8 +66,8 @@ import { chromium } from 'playwright';
 
 export default async function setupApiAccess({
   vps_ip,
-  config,    // Plugin config (username, etc.)
-  secrets,   // Plugin secrets (password)
+  config,    // Module config (username, etc.)
+  secrets,   // Module secrets (password)
   logger     // Log back to Conductor
 }) {
   logger.info('Logging into Namecheap...');
@@ -136,7 +136,7 @@ export default async function setupApiAccess({
 
 **Deployment Stages:**
 ```
-1. import     - Load plugin into Conductor
+1. import     - Load module into Conductor
 2. configure  - Collect user input, validate, store config
 3. build      - Prepare dependencies (optional)
 4. generate-terraform - Create .tf files from templates
@@ -165,7 +165,7 @@ vars:
 
 **Capability Definition:**
 ```yaml
-# namecheap plugin provides:
+# namecheap module provides:
 provides:
   capabilities:
     - name: dns_registrar
@@ -187,7 +187,7 @@ provides:
 **Why capability-based?**
 - Decouples dns-external from specific registrar implementation
 - Future support for other registrars (Cloudflare, Google Domains, Route53) without changing dns-external
-- Clear contract between provider and consumer plugins
+- Clear contract between provider and consumer modules
 - Hooks are part of capability interface
 
 ### 4. Authentication: Username/Password (Not API Key)
@@ -220,7 +220,7 @@ secrets:
 
 **Validation During Deployment:**
 ```typescript
-// src/services/plugin-deploy.ts (namecheap deployment)
+// src/services/module-deploy.ts (namecheap deployment)
 async function validateNamecheapCredentials(username: string, password: string) {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
@@ -247,24 +247,24 @@ async function validateNamecheapCredentials(username: string, password: string) 
 Conductor CLI enforces capability dependencies at deployment time, not via variables:
 
 ```typescript
-// src/services/plugin-deploy.ts
-export async function validateCapabilityDependencies(pluginId: string, db: DbClient): Promise<void> {
-  const manifest = await getPluginManifest(pluginId, db);
+// src/services/module-deploy.ts
+export async function validateCapabilityDependencies(moduleId: string, db: DbClient): Promise<void> {
+  const manifest = await getModuleManifest(moduleId, db);
 
   for (const requiredCapability of manifest.requires?.capabilities || []) {
     const provider = await getCapabilityProvider(requiredCapability, db);
 
     if (!provider) {
       throw new Error(
-        `Plugin '${pluginId}' requires capability '${requiredCapability}' but no provider found.\n` +
-        `Deploy a plugin that provides this capability first.`
+        `Module '${moduleId}' requires capability '${requiredCapability}' but no provider found.\n` +
+        `Deploy a module that provides this capability first.`
       );
     }
 
     if (provider.state !== 'CONFIGURED' && provider.state !== 'INSTALLED') {
       throw new Error(
-        `Plugin '${pluginId}' requires capability '${requiredCapability}' from '${provider.id}'.\n` +
-        `Provider plugin state: ${provider.state}. Run: conductor plugin deploy ${provider.id}`
+        `Module '${moduleId}' requires capability '${requiredCapability}' from '${provider.id}'.\n` +
+        `Provider module state: ${provider.state}. Run: conductor module deploy ${provider.id}`
       );
     }
   }
@@ -291,10 +291,10 @@ variables:
 
 **Domain Name Management:**
 
-**Decision: Domains configured with namecheap plugin**
+**Decision: Domains configured with namecheap module**
 
 - `system init` still collects primary_domain (stored in system_configs)
-- namecheap plugin stores array of domains it manages
+- namecheap module stores array of domains it manages
 - dns-external uses system:primary_domain (which must be in namecheap's domain list)
 - Supports multiple domains from the start:
 
@@ -308,9 +308,9 @@ domains:
 ```
 
 **Deployment Order:**
-1. User deploys `namecheap` plugin first (stores credentials and domain list)
+1. User deploys `namecheap` module first (stores credentials and domain list)
 2. CLI validates namecheap is in CONFIGURED state
-3. User deploys `dns-external` plugin
+3. User deploys `dns-external` module
 4. dns-external Ansible playbook configures registrar NS records:
    ```yaml
    # dns-external/ansible/roles/dns_authoritative/tasks/configure_registrar.yml
@@ -368,16 +368,16 @@ domains:
    - Caddy will retry ACME challenges automatically
    - Initial deployment may require waiting period
 
-### 7. Plugin Design: namecheap
+### 7. Module Design: namecheap
 
-**Configuration + Hook Plugin:**
+**Configuration + Hook Module:**
 - No infrastructure deployment (no VMs/containers)
 - No Terraform resources
 - Hook executes web automation to create API key and whitelist IP
 - Provides capability data that dns-external consumes
 - Stores credentials and domain list securely
 
-**Key Point:** namecheap plugin stores username/password. The `container_created` hook uses these to login via web automation, create API key, and whitelist dns-external VPS IP.
+**Key Point:** namecheap module stores username/password. The `container_created` hook uses these to login via web automation, create API key, and whitelist dns-external VPS IP.
 
 **Manifest Structure:**
 ```yaml
@@ -465,9 +465,9 @@ resources:
 ```
 
 **No Infrastructure:**
-- Plugin only stores configuration and secrets
-- Other plugins reference it via capability system
-- Uses `plugin deploy` to validate configuration and transition to CONFIGURED state
+- Module only stores configuration and secrets
+- Other modules reference it via capability system
+- Uses `module deploy` to validate configuration and transition to CONFIGURED state
 
 ### 8. Hook Infrastructure
 
@@ -477,7 +477,7 @@ Conductor provides a standardized Node.js runtime for hooks with:
 - **Playwright**: Pre-installed for web automation
 - **Timeouts**: Both total time and time-since-last-log
 - **Logging**: Hooks can send progress updates to user
-- **Context**: Access to plugin config and secrets
+- **Context**: Access to module config and secrets
 
 **Hook Script API:**
 ```typescript
@@ -486,7 +486,7 @@ export default async function hookName({
   // Inputs specified in manifest
   vps_ip,
 
-  // Plugin context
+  // Module context
   config,    // { username, primary_domain, domains }
   secrets,   // { password }
 
@@ -515,7 +515,7 @@ interface Logger {
 
 **Hook Invocation:**
 ```typescript
-// src/services/plugin-hooks.ts
+// src/services/module-hooks.ts
 
 export interface HookContext {
   config: Record<string, unknown>;
@@ -525,31 +525,31 @@ export interface HookContext {
 }
 
 export async function invokeHook(
-  pluginId: string,
+  moduleId: string,
   hookName: string,
   inputs: Record<string, unknown>,
   db: DbClient
 ): Promise<Record<string, unknown>> {
-  const manifest = await getPluginManifest(pluginId, db);
+  const manifest = await getModuleManifest(moduleId, db);
   const hookDef = manifest.hooks?.[hookName];
 
   if (!hookDef) {
-    throw new Error(`Hook '${hookName}' not defined in plugin '${pluginId}'`);
+    throw new Error(`Hook '${hookName}' not defined in module '${moduleId}'`);
   }
 
   // Build context
-  const config = await getPluginConfigs(pluginId, db);
-  const secrets = await getPluginSecrets(pluginId, db);
+  const config = await getModuleConfigs(moduleId, db);
+  const secrets = await getModuleSecrets(moduleId, db);
 
   const context: HookContext = {
     ...inputs,
     config,
     secrets,
-    logger: createHookLogger(pluginId, hookName),
+    logger: createHookLogger(moduleId, hookName),
   };
 
   // Execute in sandboxed environment
-  const scriptPath = join(getPluginPath(pluginId), hookDef.script);
+  const scriptPath = join(getModulePath(moduleId), hookDef.script);
   const result = await executeHookInSandbox(
     scriptPath,
     context,
@@ -569,20 +569,20 @@ export async function invokeHook(
 
 **Hook Execution in Deployment:**
 ```typescript
-// src/services/plugin-deploy.ts
+// src/services/module-deploy.ts
 
-export async function deployPlugin(pluginId: string, db: DbClient) {
+export async function deployModule(moduleId: string, db: DbClient) {
   // ... validate, generate terraform ...
 
   // Execute Terraform
   const terraformOutputs = await executeTerraform(terraformDir);
 
   // Invoke hooks (e.g., container_created)
-  if (terraformOutputs && hasRequiredCapability(pluginId, db)) {
+  if (terraformOutputs && hasRequiredCapability(moduleId, db)) {
     const vpsIp = terraformOutputs.droplet_ip || terraformOutputs.container_ip;
 
     const hookResult = await invokeCapabilityHook(
-      pluginId,
+      moduleId,
       'container_created',
       { vps_ip: vpsIp },
       db
@@ -590,12 +590,12 @@ export async function deployPlugin(pluginId: string, db: DbClient) {
 
     // Store hook outputs (e.g., API key) as secrets
     for (const [key, value] of Object.entries(hookResult)) {
-      await storeSecret(pluginId, key, String(value), db);
+      await storeSecret(moduleId, key, String(value), db);
     }
   }
 
   // Regenerate Ansible with hook outputs available
-  await generateAnsibleTemplates(pluginId, db);
+  await generateAnsibleTemplates(moduleId, db);
 
   // Execute Ansible
   await executeAnsible(generatedPath);
@@ -649,11 +649,11 @@ conductor/backend/src/hooks/
 - Real-time logging to user
 - Validate inputs/outputs
 
-### Phase 2: namecheap Plugin
+### Phase 2: namecheap Module
 
 **Files to Create:**
 ```
-conductor/plugins/namecheap/
+conductor/modules/namecheap/
 ├── manifest.yml                    # Capability + hook definition
 ├── README.md                      # Setup instructions
 ├── scripts/
@@ -739,8 +739,8 @@ export default async function setupApiAccess({
 
 **Configuration Flow:**
 ```bash
-conductor plugin import conductor/plugins/namecheap
-conductor plugin deploy namecheap
+conductor module import conductor/modules/namecheap
+conductor module deploy namecheap
 
 # Interactive prompts:
 # - Username: your-namecheap-username
@@ -754,7 +754,7 @@ conductor plugin deploy namecheap
 ```
 
 **State Transition:**
-- After `plugin deploy`: State = CONFIGURED
+- After `module deploy`: State = CONFIGURED
 - Capability `dns_registrar` registered and available
 - dns-external can now be deployed (dependency satisfied)
 
@@ -770,9 +770,9 @@ conductor capability list
 
 **Files to Modify:**
 ```
-conductor/plugins/dns-external/manifest.yml
-conductor/plugins/dns-external/ansible/roles/dns_authoritative/tasks/configure_registrar.yml (NEW)
-conductor/plugins/dns-external/ansible/roles/dns_authoritative/tasks/main.yml
+conductor/modules/dns-external/manifest.yml
+conductor/modules/dns-external/ansible/roles/dns_authoritative/tasks/configure_registrar.yml (NEW)
+conductor/modules/dns-external/ansible/roles/dns_authoritative/tasks/main.yml
 ```
 
 **Manifest Changes:**
@@ -849,19 +849,19 @@ variables:
 **Deployment Flow:**
 ```bash
 # 1. Deploy namecheap first
-conductor plugin import conductor/plugins/namecheap
-conductor plugin deploy namecheap
+conductor module import conductor/modules/namecheap
+conductor module deploy namecheap
 # Stores: username, password, domains
 # Validates: password by testing login
 # State: CONFIGURED
 
 # 2. Deploy dns-external (automatic hook execution)
-conductor plugin deploy dns-external
+conductor module deploy dns-external
 
 # Deployment stages:
 # a. Generate Terraform
 # b. Execute Terraform → VPS created at 192.0.2.30
-# c. [HOOK] container_created → namecheap plugin
+# c. [HOOK] container_created → namecheap module
 #    - Login to Namecheap with username/password
 #    - Create/reuse API key
 #    - Whitelist VPS IP (192.0.2.30)
@@ -879,8 +879,8 @@ conductor plugin deploy dns-external
 **Test Scenarios:**
 
 1. **Happy Path:**
-   - Deploy namecheap plugin (validates password)
-   - Deploy dns-external plugin (hook creates API key, whitelists IP)
+   - Deploy namecheap module (validates password)
+   - Deploy dns-external module (hook creates API key, whitelists IP)
    - Verify NS records updated at registrar
    - Wait for DNS propagation
    - Verify ACME challenges succeed
@@ -947,9 +947,9 @@ dig @8.8.8.8 _acme-challenge.www.iamtheinternet.org TXT +short
 if (!capabilityAvailable('dns_registrar')) {
   throw new Error(
     'dns-external requires dns-registrar capability.\n' +
-    'Deploy namecheap plugin first:\n' +
-    '  conductor plugin import conductor/plugins/namecheap\n' +
-    '  conductor plugin config namecheap'
+    'Deploy namecheap module first:\n' +
+    '  conductor module import conductor/modules/namecheap\n' +
+    '  conductor module config namecheap'
   );
 }
 
@@ -969,7 +969,7 @@ if (terraformError.includes('403')) {
 
 ### New Files:
 ```
-conductor/plugins/namecheap/
+conductor/modules/namecheap/
 ├── manifest.yml
 ├── README.md
 └── schema/
@@ -979,7 +979,7 @@ conductor/plugins/namecheap/
 
 ### Modified Files:
 ```
-conductor/plugins/dns-external/
+conductor/modules/dns-external/
 ├── manifest.yml (add capability requirement)
 └── terraform/
     └── registrar.tf.tpl (NEW - nameserver registration)
@@ -1032,7 +1032,7 @@ conductor/backend/src/capabilities/
 Add capability versioning for multiple registrar providers:
 
 ```yaml
-# cloudflare plugin
+# cloudflare module
 provides:
   capabilities:
     - name: dns_registrar
@@ -1073,29 +1073,29 @@ if (!dnsHealthy) {
 If NS update fails or causes issues:
 
 ```bash
-conductor plugin rollback dns-external
+conductor module rollback dns-external
 # Reverts registrar NS records to previous state
 ```
 
 ## Success Criteria
 
 **Phase 1 Complete When:**
-- [x] namecheap plugin imports successfully
+- [x] namecheap module imports successfully
 - [x] Interactive config collects username and password (API key auto-generated by hook)
 - [x] Capability `dns_registrar` registered in database
 - [x] Secrets stored encrypted
 
 **Phase 2 Complete When:**
 - [x] dns-external imports with updated manifest (requires dns_registrar capability)
-- [x] `plugin deploy dns-external` runs namecheap container_created hook (API access + IP whitelist)
+- [x] `module deploy dns-external` runs namecheap container_created hook (API access + IP whitelist)
 - [x] Nameserver records update at Namecheap (via Ansible tasks from VPS)
 - [x] Glue records created (ns1/ns2.iamtheinternet.org → 192.0.2.31)
 
 **Phase 3 Complete When:**
 - [x] DNS propagation verified: health check confirms NS records visible from Google DNS
-- [ ] ACME DNS-01 challenges succeed automatically (requires Caddy plugin)
-- [ ] Caddy obtains valid Let's Encrypt certificate (requires Caddy plugin)
-- [ ] HTTPS works: `curl https://www.iamtheinternet.org` (requires Caddy plugin)
+- [ ] ACME DNS-01 challenges succeed automatically (requires Caddy module)
+- [ ] Caddy obtains valid Let's Encrypt certificate (requires Caddy module)
+- [ ] HTTPS works: `curl https://www.iamtheinternet.org` (requires Caddy module)
 
 **Documentation Complete When:**
 - [x] namecheap/README.md explains setup process

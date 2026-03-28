@@ -1,22 +1,22 @@
 # Post-Phase 0 Part 3 Design Review
 
-This document captures architectural decisions and lessons learned during Phase 0 Part 3 implementation (Complex Variables + DNS External Plugin). These decisions should be integrated into the main design documents.
+This document captures architectural decisions and lessons learned during Phase 0 Part 3 implementation (Complex Variables + DNS External Module). These decisions should be integrated into the main design documents.
 
 ## Status
 - **Created:** 2026-03-07
-- **Phase:** Phase 0 Part 3 - Complex Variables & DNS External Plugin
+- **Phase:** Phase 0 Part 3 - Complex Variables & DNS External Module
 - **Status:** COMPLETED - Ready for review and documentation updates
 
 ---
 
 ## Executive Summary
 
-Phase 0 Part 3 successfully implemented complex variable support (arrays and objects) for plugin configuration, completed the dns-external plugin with dynamic DNS zone record management, and established robust testing practices. All 307 tests passing (100%).
+Phase 0 Part 3 successfully implemented complex variable support (arrays and objects) for module configuration, completed the dns-external module with dynamic DNS zone record management, and established robust testing practices. All 307 tests passing (100%).
 
 **Key Achievements:**
-- ✅ Complex types (arrays/objects) now supported in plugin configuration
-- ✅ DNS external plugin fully functional with dynamic zone records
-- ✅ Validation strategy clarified (Ajv for plugins, Zod for application)
+- ✅ Complex types (arrays/objects) now supported in module configuration
+- ✅ DNS external module fully functional with dynamic zone records
+- ✅ Validation strategy clarified (Ajv for modules, Zod for application)
 - ✅ Test quality process established (KNOWN_TEST_FAILURES.md)
 - ✅ Ansible inventory generation enhanced to support complex types
 
@@ -33,7 +33,7 @@ Phase 0 Part 3 successfully implemented complex variable support (arrays and obj
 **DECISION: APPROVED - Option C (Dual Column)**
 
 ### The Problem
-Plugin configuration only supported primitives (string, number, boolean). DNS external plugin needs arrays of DNS records. How should we store complex types in SQLite?
+Module configuration only supported primitives (string, number, boolean). DNS external module needs arrays of DNS records. How should we store complex types in SQLite?
 
 ### Options Evaluated
 
@@ -46,7 +46,7 @@ Store everything as JSON strings in the existing `value` column.
 - Can't optimize queries differently for simple vs complex values
 
 #### Option B: New Table ❌
-Create `plugin_configs_complex` table for arrays/objects.
+Create `module_configs_complex` table for arrays/objects.
 
 **Rejected because:**
 - Over-engineering for MVP
@@ -57,7 +57,7 @@ Create `plugin_configs_complex` table for arrays/objects.
 Add `value_json` column alongside existing `value` column.
 
 ```sql
-ALTER TABLE plugin_configs ADD COLUMN value_json TEXT;
+ALTER TABLE module_configs ADD COLUMN value_json TEXT;
 ```
 
 **Storage Rules:**
@@ -75,32 +75,32 @@ ALTER TABLE plugin_configs ADD COLUMN value_json TEXT;
 
 **Migration:** `drizzle/0003_messy_fabian_cortez.sql`
 ```sql
-ALTER TABLE `plugin_configs` ADD `value_json` text;
+ALTER TABLE `module_configs` ADD `value_json` text;
 ```
 
 **Schema:** `src/db/schema.ts`
 ```typescript
-export const pluginConfigs = sqliteTable('plugin_configs', {
+export const moduleConfigs = sqliteTable('module_configs', {
   // ... existing columns
   value: text('value').notNull(),
   valueJson: text('value_json'),  // NULL for primitives, JSON for complex
 });
 ```
 
-**Service Layer:** `src/services/plugin-config.ts`
+**Service Layer:** `src/services/module-config.ts`
 ```typescript
 // Automatic type detection
 const isComplex = isComplexValue(parsedValue);
 
 if (isComplex) {
   // Store in valueJson column
-  db.update(pluginConfigs).set({
+  db.update(moduleConfigs).set({
     value: '',
     valueJson: JSON.stringify(parsedValue),
   });
 } else {
   // Store in value column
-  db.update(pluginConfigs).set({
+  db.update(moduleConfigs).set({
     value: String(parsedValue),
     valueJson: null,
   });
@@ -124,8 +124,8 @@ Both libraries solve **different problems** with different trade-offs:
 
 | Aspect | Ajv (JSON Schema) | Zod (TypeScript) |
 |--------|------------------|------------------|
-| **Use Case** | Plugin configuration | Application code |
-| **Audience** | Plugin authors (may not know TS) | Conductor developers |
+| **Use Case** | Module configuration | Application code |
+| **Audience** | Module authors (may not know TS) | Conductor developers |
 | **Format** | JSON (schema/user_config.json) | TypeScript code |
 | **Portability** | Industry standard, tool support | TypeScript-specific |
 | **Type Safety** | Runtime only | Runtime + compile-time |
@@ -135,9 +135,9 @@ Both libraries solve **different problems** with different trade-offs:
 
 **Use both for their strengths:**
 
-#### Ajv → Plugin Configuration
+#### Ajv → Module Configuration
 ```json
-// conductor/plugins/dns-external/schema/user_config.json
+// conductor/modules/dns-external/schema/user_config.json
 {
   "properties": {
     "zone_records": {
@@ -155,7 +155,7 @@ Both libraries solve **different problems** with different trade-offs:
 }
 ```
 
-**Why:** Plugin authors write JSON, not TypeScript. JSON Schema is portable and tool-friendly.
+**Why:** Module authors write JSON, not TypeScript. JSON Schema is portable and tool-friendly.
 
 #### Zod → Application Code
 ```typescript
@@ -175,12 +175,12 @@ export const env = envSchema.parse(process.env);
 
 **Recommended for:**
 - tRPC endpoint request/response validation
-- Manifest structure validation when loading plugins
+- Manifest structure validation when loading modules
 - Test fixtures (test-values.yml validation)
 - Internal API boundaries
 
 **Not recommended for:**
-- Plugin schemas (use JSON Schema - must be accessible to non-TS users)
+- Module schemas (use JSON Schema - must be accessible to non-TS users)
 
 **Action:**
 1. ✅ Document in `TECHNICAL_DESIGN_COMPLEX_VARIABLES.md`
@@ -253,7 +253,7 @@ types:
 
 ### Implementation
 
-**Updated:** `conductor/plugins/dns-external/manifest.yml`
+**Updated:** `conductor/modules/dns-external/manifest.yml`
 ```yaml
 variables:
   declares:
@@ -269,12 +269,12 @@ variables:
 **Benefits:**
 - Can auto-generate documentation from schema
 - Can validate manifest references against schema
-- Plugin authoring is clearer (one place to look for structure)
+- Module authoring is clearer (one place to look for structure)
 - Future: IDE could show schema hints when editing manifest
 
 **Action:**
 1. ✅ Updated dns-external manifest
-2. 🔲 Update TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md to document schema reference pattern
+2. 🔲 Update TECHNICAL_DESIGN_MODULE_LIFECYCLE.md to document schema reference pattern
 3. 🔲 Consider validation: warn if manifest.schema references non-existent schema property
 
 ---
@@ -287,7 +287,7 @@ variables:
 Support reading complex values from files to avoid shell escaping issues:
 
 ```bash
-conductor plugin config set dns-external zone_records '@/path/to/records.json'
+conductor module config set dns-external zone_records '@/path/to/records.json'
 ```
 
 ### Implementation Success
@@ -306,11 +306,11 @@ $ cat > zone-records.json <<EOF
 EOF
 
 # Set config (validates against schema)
-$ conductor plugin config set dns-external zone_records '@zone-records.json'
+$ conductor module config set dns-external zone_records '@zone-records.json'
 ✓ Set config for dns-external: zone_records
 
 # Retrieve (pretty-printed JSON)
-$ conductor plugin config get dns-external zone_records
+$ conductor module config get dns-external zone_records
 zone_records = [
   {
     "name": "www",
@@ -323,14 +323,14 @@ zone_records = [
 
 **Also supports inline JSON:**
 ```bash
-conductor plugin config set dns-external zone_records '[{"name":"api","type":"A","value":"10.0.0.1"}]'
+conductor module config set dns-external zone_records '[{"name":"api","type":"A","value":"10.0.0.1"}]'
 ```
 
 ### Validation Integration
 
 **JSON Schema validation happens automatically:**
 ```bash
-$ conductor plugin config set dns-external zone_records '@invalid-records.json'
+$ conductor module config set dns-external zone_records '@invalid-records.json'
 Error: Validation error: /0 must have required property 'type'
 ```
 
@@ -359,7 +359,7 @@ Phase 0 Part 2 established that Ansible templates should use Ansible's native Ji
 
 1. **User sets config:**
    ```bash
-   conductor plugin config set dns-external zone_records '@records.json'
+   conductor module config set dns-external zone_records '@records.json'
    ```
 
 2. **Stored in database:**
@@ -402,7 +402,7 @@ The design decision to use Ansible runtime resolution (not Conductor generation-
 
 - ✅ Ansible's Jinja2 can iterate over arrays (`{% for %}`)
 - ✅ Ansible's Jinja2 can access object properties (`{{ record.name }}`)
-- ✅ Plugin authors can use full Ansible features (filters, conditionals, etc.)
+- ✅ Module authors can use full Ansible features (filters, conditionals, etc.)
 - ✅ No special handling needed in Conductor - just pass data through
 
 ### Code Changes
@@ -429,7 +429,7 @@ for (const config of configs) {
 
 ---
 
-## 6. DNS External Plugin Completion
+## 6. DNS External Module Completion
 
 **STATUS: COMPLETE** ✅
 
@@ -543,13 +543,13 @@ for (const config of configs) {
 - Phase 1: Schema migration + service layer (isolated, testable)
 - Phase 2: CLI integration (@file syntax)
 - Phase 3: Schema validation (pluggable, non-breaking)
-- Phase 4: Plugin templates (end-to-end validation)
+- Phase 4: Module templates (end-to-end validation)
 
 **Lesson:** Break features into independently testable phases.
 
 ### 3. Test-First Mentality
 **Created service layer tests before integration:**
-- 19 unit tests for plugin-config service
+- 19 unit tests for module-config service
 - Caught edge cases early (empty objects, primitive ↔ complex transitions)
 - Integration tests validated end-to-end flow
 
@@ -579,8 +579,8 @@ for (const config of configs) {
 **Better Approach:**
 ```typescript
 // Make DB injectable
-export function setPluginConfigValue(
-  pluginId: string,
+export function setModuleConfigValue(
+  moduleId: string,
   key: string,
   valueStr: string,
   db = getDb()  // ← Injectable with default
@@ -599,8 +599,8 @@ export function setPluginConfigValue(
 
 **Better Approach:**
 - Cache loaded schemas in memory
-- Invalidate cache on plugin import/update
-- Or: Load schemas into database during plugin import
+- Invalidate cache on module import/update
+- Or: Load schemas into database during module import
 
 **Lesson:** Profile before optimizing, but consider caching strategies for I/O operations.
 
@@ -637,9 +637,9 @@ async function setupTestDatabase(path: string) {
 
 **Future Opportunity:**
 ```sql
--- Query all plugins with specific DNS record type
-SELECT plugin_id, json_extract(value_json, '$.type') as record_type
-FROM plugin_configs
+-- Query all modules with specific DNS record type
+SELECT module_id, json_extract(value_json, '$.type') as record_type
+FROM module_configs
 WHERE key = 'zone_records'
   AND json_extract(value_json, '$.type') = 'MX';
 ```
@@ -657,7 +657,7 @@ WHERE key = 'zone_records'
 
 ### 3. Service Layer as Abstraction Boundary
 
-**Observation:** Service layer (`plugin-config.ts`) successfully isolates:
+**Observation:** Service layer (`module-config.ts`) successfully isolates:
 - Database schema changes (value_json column)
 - CLI commands (don't know about storage)
 - Template generation (doesn't know about storage)
@@ -672,7 +672,7 @@ WHERE key = 'zone_records'
 
 ### Completed ✅
 1. Complex variables implementation (storage, CLI, validation)
-2. DNS external plugin with dynamic zone records
+2. DNS external module with dynamic zone records
 3. Test failure tracking process (KNOWN_TEST_FAILURES.md)
 4. Validation strategy clarified (Ajv + Zod)
 5. Manifest schema references added
@@ -685,7 +685,7 @@ WHERE key = 'zone_records'
    - ✅ Already exists and approved
    - 🔲 Add section on Ajv vs Zod strategy
 
-2. **TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md**
+2. **TECHNICAL_DESIGN_MODULE_LIFECYCLE.md**
    - 🔲 Add section on manifest schema references
    - 🔲 Document complex type support in configuration
 
@@ -734,12 +734,12 @@ WHERE key = 'zone_records'
 
 4. Add manifest validation
    - Warn if `schema:` references non-existent property
-   - Lint command: `conductor plugin lint <path>`
+   - Lint command: `conductor module lint <path>`
 
 #### Future Enhancements
 5. Schema caching for performance
    - In-memory cache of loaded JSON Schemas
-   - Invalidate on plugin import/update
+   - Invalidate on module import/update
 
 6. Zod validation for tRPC endpoints
    - Type-safe API boundaries
@@ -753,7 +753,7 @@ Phase 0 Part 3 was a **complete success**:
 
 ✅ **All objectives met:**
 - Complex variables fully implemented
-- DNS external plugin completed
+- DNS external module completed
 - Test infrastructure strengthened
 - All tests passing (307/307)
 
@@ -770,7 +770,7 @@ Phase 0 Part 3 was a **complete success**:
 **Ready for Phase 1!** 🚀
 
 The foundation is now solid for:
-- Additional plugins with complex configuration
+- Additional modules with complex configuration
 - Advanced Ansible patterns (nested loops, conditionals)
 - Future enhancements (schema caching, IDE integration)
 

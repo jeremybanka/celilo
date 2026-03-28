@@ -21,7 +21,7 @@ function escapeZshDescription(text: string): string {
 
 /**
  * Convert a command path to a zsh function name.
- * e.g., ["plugin", "config"] → "_conductor_plugin_config"
+ * e.g., ["module", "config"] → "_conductor_module_config"
  */
 function functionName(path: string[]): string {
   return `_conductor${path.length > 0 ? `_${path.join('_')}` : ''}`;
@@ -54,8 +54,8 @@ function generateFlagArgs(flags: FlagDef[]): string[] {
  */
 function completionAction(completion: string): string {
   switch (completion) {
-    case 'plugin_ids':
-      return '_conductor_plugin_ids';
+    case 'module_ids':
+      return '_conductor_module_ids';
     case 'service_ids':
       return '_conductor_service_ids';
     case 'machine_hostnames':
@@ -209,21 +209,21 @@ function collectCompletionSources(commands: CommandDef[]): Set<string> {
 function generateDynamicCompletions(sources: Set<string>): string[] {
   const lines: string[] = [];
 
-  if (sources.has('plugin_ids')) {
-    lines.push(`# Dynamic completions - plugin IDs
-_conductor_plugin_ids() {
-  local -a plugin_ids
+  if (sources.has('module_ids')) {
+    lines.push(`# Dynamic completions - module IDs
+_conductor_module_ids() {
+  local -a module_ids
   local db_path="\${CONDUCTOR_DB_PATH:-$HOME/Library/Application Support/conductor/conductor.db}"
 
   if [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1; then
-    plugin_ids=(\${(f)"$(sqlite3 "$db_path" "SELECT id FROM plugins;" 2>/dev/null)"})
-    if [[ \${#plugin_ids[@]} -gt 0 ]]; then
-      _describe 'plugin id' plugin_ids
+    module_ids=(\${(f)"$(sqlite3 "$db_path" "SELECT id FROM modules;" 2>/dev/null)"})
+    if [[ \${#module_ids[@]} -gt 0 ]]; then
+      _describe 'module id' module_ids
       return
     fi
   fi
 
-  _message 'plugin-id'
+  _message 'module-id'
 }
 `);
   }
@@ -275,9 +275,9 @@ _conductor_capability_names() {
   local db_path="\${CONDUCTOR_DB_PATH:-$HOME/Library/Application Support/conductor/conductor.db}"
 
   if [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1; then
-    while IFS='|' read -r name plugin_id; do
-      capability_names+=("$name:provided by $plugin_id")
-    done < <(sqlite3 "$db_path" "SELECT capability_name, plugin_id FROM capabilities;" 2>/dev/null)
+    while IFS='|' read -r name module_id; do
+      capability_names+=("$name:provided by $module_id")
+    done < <(sqlite3 "$db_path" "SELECT capability_name, module_id FROM capabilities;" 2>/dev/null)
     if [[ \${#capability_names[@]} -gt 0 ]]; then
       _describe 'capability name' capability_names
       return
@@ -290,13 +290,13 @@ _conductor_capability_names() {
   }
 
   if (sources.has('config_keys')) {
-    lines.push(`# Dynamic completions - plugin config keys (from manifest)
+    lines.push(`# Dynamic completions - module config keys (from manifest)
 _conductor_config_keys() {
-  local plugin_id=$line[1]
+  local module_id=$line[1]
   local db_path="\${CONDUCTOR_DB_PATH:-$HOME/Library/Application Support/conductor/conductor.db}"
 
-  if [[ -n "$plugin_id" ]] && [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-    local manifest_json=$(sqlite3 "$db_path" "SELECT manifest_data FROM plugins WHERE id = '$plugin_id';" 2>/dev/null)
+  if [[ -n "$module_id" ]] && [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    local manifest_json=$(sqlite3 "$db_path" "SELECT manifest_data FROM modules WHERE id = '$module_id';" 2>/dev/null)
     if [[ -n "$manifest_json" ]]; then
       local -a config_keys
       while IFS='|' read -r key desc required; do

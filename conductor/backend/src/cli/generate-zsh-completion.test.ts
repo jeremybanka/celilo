@@ -43,7 +43,7 @@ describe('Zsh Completion Generator', () => {
   });
 
   test('generates dynamic completion functions for database-backed args', () => {
-    expect(output).toContain('_conductor_plugin_ids()');
+    expect(output).toContain('_conductor_module_ids()');
     expect(output).toContain('_conductor_service_ids()');
     expect(output).toContain('_conductor_machine_hostnames()');
     expect(output).toContain('_conductor_capability_names()');
@@ -54,14 +54,14 @@ describe('Zsh Completion Generator', () => {
 
   test('dynamic completions query sqlite3', () => {
     expect(output).toContain('sqlite3 "$db_path"');
-    expect(output).toContain('SELECT id FROM plugins');
+    expect(output).toContain('SELECT id FROM modules');
     expect(output).toContain('SELECT service_id, name FROM container_services');
     expect(output).toContain('SELECT hostname FROM machines');
-    expect(output).toContain('SELECT capability_name, plugin_id FROM capabilities');
+    expect(output).toContain('SELECT capability_name, module_id FROM capabilities');
   });
 
   test('includes flag completions for commands with flags', () => {
-    // Plugin import has --target and --auto-generate-secrets
+    // Module import has --target and --auto-generate-secrets
     expect(output).toContain('--target');
     expect(output).toContain('--auto-generate-secrets');
 

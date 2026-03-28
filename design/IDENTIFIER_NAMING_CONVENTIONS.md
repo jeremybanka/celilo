@@ -32,7 +32,7 @@ Conductor uses **kebab-case** for all user-facing identifiers to ensure DNS comp
 
 ## What Uses Kebab-Case
 
-### 1. Plugin IDs
+### 1. Module IDs
 
 ```yaml
 # manifest.yml
@@ -41,12 +41,12 @@ id: dns_external          ❌ Wrong - uses underscores
 id: DNS-External          ❌ Wrong - uses uppercase
 ```
 
-**Why**: Plugin IDs become directory names, package names, and hostnames.
+**Why**: Module IDs become directory names, package names, and hostnames.
 
-### 2. Plugin Directory Names
+### 2. Module Directory Names
 
 ```
-plugins/
+modules/
 ├── dns-external/         ✅ Correct
 ├── homebridge/           ✅ Correct
 ├── caddy/                ✅ Correct
@@ -101,7 +101,7 @@ resource "proxmox_lxc" "dns-external" {  ✅ Correct
 # manifest.yml
 provides:
   capabilities:
-    - name: dns-external   ✅ Correct (matches plugin ID)
+    - name: dns-external   ✅ Correct (matches module ID)
       version: 1.0.0
 ```
 
@@ -114,11 +114,11 @@ provides:
 **Examples**:
 ```typescript
 // Code variables
-const pluginId = 'dns-external';           // Variable: camelCase
-const dnsExternal = loadPlugin(pluginId);  // Variable: camelCase
+const moduleId = 'dns-external';           // Variable: camelCase
+const dnsExternal = loadModule(moduleId);  // Variable: camelCase
 const hostName = 'dns-ext';                // Variable: camelCase
 
-function loadPlugin(id: string) {          // Function: camelCase
+function loadModule(id: string) {          // Function: camelCase
   // ...
 }
 ```
@@ -143,7 +143,7 @@ nslookup dns_external.example.com  ❌ Invalid hostname
 nslookup dns-external.example.com  ✅ Valid hostname
 ```
 
-Since plugin IDs become hostnames, they must be DNS-compliant.
+Since module IDs become hostnames, they must be DNS-compliant.
 
 ### 2. Ecosystem Alignment
 
@@ -178,8 +178,8 @@ github.com/conductor/dns_external    ❌ Uncommon
 ### 3. Single Rule = Less Cognitive Load
 
 One rule for all identifiers is simpler than:
-- Plugin IDs: kebab-case
-- Hostnames: kebab-case but different from plugins
+- Module IDs: kebab-case
+- Hostnames: kebab-case but different from modules
 - Packages: kebab-case but different format
 - Inventory: snake_case (different!)
 
@@ -189,8 +189,8 @@ One rule for all identifiers is simpler than:
 
 Kebab-case works in URLs without escaping:
 ```
-https://conductor.example.com/plugins/dns-external  ✅ Clean
-https://conductor.example.com/plugins/dns_external  ✅ Works but inconsistent
+https://conductor.example.com/modules/dns-external  ✅ Clean
+https://conductor.example.com/modules/dns_external  ✅ Works but inconsistent
 ```
 
 ---
@@ -226,7 +226,7 @@ id: z
   .min(1)
   .regex(
     /^[a-z0-9]+(-[a-z0-9]+)*$/,
-    'Plugin ID must use kebab-case (lowercase letters, numbers, hyphens between segments)'
+    'Module ID must use kebab-case (lowercase letters, numbers, hyphens between segments)'
   ),
 ```
 
@@ -251,17 +251,17 @@ validateId('myApp')           // ❌ Fail - camelCase
 
 ## Migration Guide
 
-### Existing Plugins with Snake_Case
+### Existing Modules with Snake_Case
 
-If you have plugins using snake_case identifiers:
+If you have modules using snake_case identifiers:
 
-**1. Rename Plugin Directory**
+**1. Rename Module Directory**
 ```bash
 # Old
-plugins/dns_external/
+modules/dns_external/
 
 # New
-mv plugins/dns_external plugins/dns-external
+mv modules/dns_external modules/dns-external
 ```
 
 **2. Update manifest.yml**
@@ -273,34 +273,34 @@ id: dns_external
 id: dns-external
 ```
 
-**3. Update Database (if plugin already imported)**
+**3. Update Database (if module already imported)**
 ```bash
-conductor plugin remove dns_external
-conductor plugin import ./plugins/dns-external
+conductor module remove dns_external
+conductor module import ./modules/dns-external
 ```
 
 **4. Update Configuration References**
 ```bash
 # Old commands
-conductor plugin config set dns_external hostname dns
+conductor module config set dns_external hostname dns
 
 # New commands
-conductor plugin config set dns-external hostname dns-ext
+conductor module config set dns-external hostname dns-ext
 ```
 
 **5. Update Code References**
 ```typescript
 // Old
-const plugin = loadPlugin('dns_external');
+const module = loadModule('dns_external');
 
 // New
-const plugin = loadPlugin('dns-external');
+const module = loadModule('dns-external');
 ```
 
 **Note**: Variable names in code can stay the same:
 ```typescript
 // Code variable names don't change (still camelCase)
-const dnsExternal = loadPlugin('dns-external');
+const dnsExternal = loadModule('dns-external');
 ```
 
 ---
@@ -339,10 +339,10 @@ hostname: my-app
 
 ```typescript
 // ❌ Wrong - syntax error
-const dns-external = loadPlugin('dns-external');
+const dns-external = loadModule('dns-external');
 
 // ✅ Correct
-const dnsExternal = loadPlugin('dns-external');
+const dnsExternal = loadModule('dns-external');
 ```
 
 **Why wrong**: Hyphens are operators in JavaScript/TypeScript, not valid in identifiers.
@@ -370,7 +370,7 @@ All test fixtures should use kebab-case:
 
 ```typescript
 // test-fixtures/test-values.yml
-plugins:
+modules:
   dns-external:                  # ✅ Kebab-case
     hostname: dns-ext            # ✅ Kebab-case
 
@@ -384,18 +384,18 @@ Tests should verify validation:
 
 ```typescript
 // Should pass
-test('accepts valid kebab-case plugin ID', () => {
-  expect(validatePluginId('dns-external')).toBe(true);
-  expect(validatePluginId('homebridge')).toBe(true);
-  expect(validatePluginId('my-app-v2')).toBe(true);
+test('accepts valid kebab-case module ID', () => {
+  expect(validateModuleId('dns-external')).toBe(true);
+  expect(validateModuleId('homebridge')).toBe(true);
+  expect(validateModuleId('my-app-v2')).toBe(true);
 });
 
 // Should fail
-test('rejects invalid plugin IDs', () => {
-  expect(() => validatePluginId('dns_external')).toThrow();
-  expect(() => validatePluginId('DNS-External')).toThrow();
-  expect(() => validatePluginId('myApp')).toThrow();
-  expect(() => validatePluginId('-dns')).toThrow();
+test('rejects invalid module IDs', () => {
+  expect(() => validateModuleId('dns_external')).toThrow();
+  expect(() => validateModuleId('DNS-External')).toThrow();
+  expect(() => validateModuleId('myApp')).toThrow();
+  expect(() => validateModuleId('-dns')).toThrow();
 });
 ```
 
@@ -407,15 +407,15 @@ test('rejects invalid plugin IDs', () => {
 
 ```markdown
 # ✅ Correct
-Install the dns-external plugin:
+Install the dns-external module:
 ```bash
-conductor plugin import ./plugins/dns-external
+conductor module import ./modules/dns-external
 ```
 
 # ❌ Wrong
-Install the dns_external plugin:
+Install the dns_external module:
 ```bash
-conductor plugin import ./plugins/dns_external
+conductor module import ./modules/dns_external
 ```
 ```
 
@@ -423,12 +423,12 @@ conductor plugin import ./plugins/dns_external
 
 ```typescript
 // ✅ Correct
-// Load the dns-external plugin configuration
-const dnsExternal = loadPlugin('dns-external');
+// Load the dns-external module configuration
+const dnsExternal = loadModule('dns-external');
 
 // ❌ Wrong
-// Load the dns_external plugin configuration
-const dns_external = loadPlugin('dns_external');
+// Load the dns_external module configuration
+const dns_external = loadModule('dns_external');
 ```
 
 ---
@@ -437,7 +437,7 @@ const dns_external = loadPlugin('dns_external');
 
 ### Q: Why not snake_case like Python?
 
-**A**: DNS RFC compliance. Hostnames cannot contain underscores, and plugin IDs become hostnames.
+**A**: DNS RFC compliance. Hostnames cannot contain underscores, and module IDs become hostnames.
 
 ### Q: Why not camelCase like JavaScript?
 
@@ -451,20 +451,20 @@ const dns_external = loadPlugin('dns_external');
 
 **A**: Yes, but not at the start: `app2` ✅, `2app` ❌, `my-app-v2` ✅.
 
-### Q: What if I already have plugins with underscores?
+### Q: What if I already have modules with underscores?
 
 **A**: See [Migration Guide](#migration-guide) above. Rename and re-import.
 
 ### Q: Does this apply to secrets, configs, everything?
 
-**A**: Only to *identifiers* (plugin IDs, hostnames, package names). Secret *names* and config *keys* can use any format, but we recommend kebab-case for consistency.
+**A**: Only to *identifiers* (module IDs, hostnames, package names). Secret *names* and config *keys* can use any format, but we recommend kebab-case for consistency.
 
 ---
 
 ## Related Documents
 
-- [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Plugin system architecture
-- [PLUGIN_DEVELOPMENT_GUIDE.md](PLUGIN_DEVELOPMENT_GUIDE.md) - Plugin authoring guide
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Module system architecture
+- [MODULE_DEVELOPMENT_GUIDE.md](MODULE_DEVELOPMENT_GUIDE.md) - Module authoring guide
 - [archive/phase0_part4/IDENTIFIER_NAMING_AUDIT.md](archive/phase0_part4/IDENTIFIER_NAMING_AUDIT.md) - Naming audit and implementation
 - [CLAUDE.md](../CLAUDE.md) - Development guidelines
 

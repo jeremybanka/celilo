@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { PluginManifest, VariableDeclare } from '../manifest/schema';
+import type { ModuleManifest, VariableDeclare } from '../manifest/schema';
 import {
   applyDeclarativeDerivations,
   resolveDeclarativeDerivation,
@@ -18,7 +18,7 @@ describe('resolveDeclarativeDerivation', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: {},
         systemConfig: { primary_domain: 'example.com' },
         systemSecrets: {},
@@ -40,7 +40,7 @@ describe('resolveDeclarativeDerivation', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: {},
         systemConfig: { 'network.dmz.subnet': '10.0.10.0/24' },
         systemSecrets: {},
@@ -62,7 +62,7 @@ describe('resolveDeclarativeDerivation', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: {},
         systemConfig: {},
         systemSecrets: {},
@@ -87,7 +87,7 @@ describe('resolveDeclarativeDerivation', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: { hostname: 'dns-ext' },
         systemConfig: {},
         systemSecrets: {},
@@ -109,7 +109,7 @@ describe('resolveDeclarativeDerivation', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: { hostname: 'dns-ext', primary_domain: 'example.com' },
         systemConfig: {},
         systemSecrets: {},
@@ -131,7 +131,7 @@ describe('resolveDeclarativeDerivation', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: { hostname: 'dns-ext' }, // missing primary_domain
         systemConfig: {},
         systemSecrets: {},
@@ -156,7 +156,7 @@ describe('resolveDeclarativeDerivation', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: {},
         systemConfig: {},
         systemSecrets: {},
@@ -184,7 +184,7 @@ describe('resolveDeclarativeDerivation', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: {},
         systemConfig: {},
         systemSecrets: {},
@@ -215,7 +215,7 @@ describe('resolveDeclarativeDerivation', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: {},
         systemConfig: {},
         systemSecrets: {},
@@ -238,7 +238,7 @@ describe('resolveDeclarativeDerivation', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: {},
         systemConfig: {},
         systemSecrets: {},
@@ -267,7 +267,7 @@ describe('resolveDeclarativeDerivation', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: { hostname: 'www' },
         systemConfig: { primary_domain: 'example.com' },
         systemSecrets: {},
@@ -289,7 +289,7 @@ describe('resolveDeclarativeDerivation', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: { hostname: 'caddy' },
         systemConfig: { primary_domain: 'example.com' },
         systemSecrets: {},
@@ -316,7 +316,7 @@ describe('resolveDeclarativeDerivation', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: {},
         systemConfig: {},
         systemSecrets: {},
@@ -333,9 +333,9 @@ describe('resolveDeclarativeDerivation', () => {
 describe('applyDeclarativeDerivations', () => {
   describe('basic derivations', () => {
     test('applies single derivation', () => {
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
@@ -354,7 +354,7 @@ describe('applyDeclarativeDerivations', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: {},
         systemConfig: { primary_domain: 'example.com' },
         systemSecrets: {},
@@ -368,9 +368,9 @@ describe('applyDeclarativeDerivations', () => {
     });
 
     test('applies multiple derivations in order', () => {
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
@@ -396,7 +396,7 @@ describe('applyDeclarativeDerivations', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: { hostname: 'dns-ext' },
         systemConfig: { primary_domain: 'example.com' },
         systemSecrets: {},
@@ -413,9 +413,9 @@ describe('applyDeclarativeDerivations', () => {
 
   describe('user config precedence', () => {
     test('does not overwrite user-provided values', () => {
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
@@ -434,7 +434,7 @@ describe('applyDeclarativeDerivations', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: { primary_domain: 'custom.com' }, // User provided
         systemConfig: { primary_domain: 'example.com' },
         systemSecrets: {},
@@ -451,9 +451,9 @@ describe('applyDeclarativeDerivations', () => {
 
   describe('dependency resolution', () => {
     test('resolves dependencies in declaration order', () => {
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
@@ -489,7 +489,7 @@ describe('applyDeclarativeDerivations', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: { hostname: 'dns-ext' },
         systemConfig: { primary_domain: 'example.com' },
         systemSecrets: {},
@@ -507,9 +507,9 @@ describe('applyDeclarativeDerivations', () => {
 
   describe('error handling', () => {
     test('throws error for required variable with missing dependency', () => {
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
@@ -528,7 +528,7 @@ describe('applyDeclarativeDerivations', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: {},
         systemConfig: {}, // Missing primary_domain
         systemSecrets: {},
@@ -542,9 +542,9 @@ describe('applyDeclarativeDerivations', () => {
     });
 
     test('silently skips optional variable with missing dependency', () => {
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
@@ -563,7 +563,7 @@ describe('applyDeclarativeDerivations', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: {},
         systemConfig: {}, // Missing primary_domain
         systemSecrets: {},
@@ -579,9 +579,9 @@ describe('applyDeclarativeDerivations', () => {
     });
 
     test('throws error for non-string type', () => {
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
@@ -600,7 +600,7 @@ describe('applyDeclarativeDerivations', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: {},
         systemConfig: { port: '8080' },
         systemSecrets: {},
@@ -616,9 +616,9 @@ describe('applyDeclarativeDerivations', () => {
 
   describe('skips', () => {
     test('skips variables without derive_from', () => {
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
@@ -637,7 +637,7 @@ describe('applyDeclarativeDerivations', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: {},
         systemConfig: {},
         systemSecrets: {},
@@ -652,9 +652,9 @@ describe('applyDeclarativeDerivations', () => {
     });
 
     test('handles manifest with no variables', () => {
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
@@ -662,7 +662,7 @@ describe('applyDeclarativeDerivations', () => {
       };
 
       const context: ResolutionContext = {
-        pluginId: 'test-plugin',
+        moduleId: 'test-module',
         selfConfig: {},
         systemConfig: {},
         systemSecrets: {},

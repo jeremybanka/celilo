@@ -14,7 +14,7 @@ export interface BuildStreamOptions {
   env?: Record<string, string>;
   stdin?: string;
   onOutput?: (line: string) => void;
-  title?: string; // Custom title for progress indicator (defaults to "Building plugin")
+  title?: string; // Custom title for progress indicator (defaults to "Building module")
 }
 
 export interface BuildStreamResult {
@@ -40,7 +40,7 @@ export interface BuildStreamResult {
 export async function executeBuildWithProgress(
   options: BuildStreamOptions,
 ): Promise<BuildStreamResult> {
-  const { command, args, cwd, env, stdin, onOutput, title = 'Building plugin' } = options;
+  const { command, args, cwd, env, stdin, onOutput, title = 'Building module' } = options;
 
   return new Promise((resolve) => {
     const outputLines: string[] = [];

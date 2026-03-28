@@ -8,7 +8,7 @@
 
 ## Overview
 
-Conductor uses a template variable syntax that allows plugins to reference configuration, secrets, capabilities, and system settings within Terraform and Ansible templates. This document defines the syntax, provides usage guidelines, and explains how Conductor variables coexist safely with Terraform's native variable syntax.
+Conductor uses a template variable syntax that allows modules to reference configuration, secrets, capabilities, and system settings within Terraform and Ansible templates. This document defines the syntax, provides usage guidelines, and explains how Conductor variables coexist safely with Terraform's native variable syntax.
 
 ---
 
@@ -69,7 +69,7 @@ data_dir: "${system:base_path}/${self:app_name}/data"
 
 ### 1. Self Variables: `$self:path`
 
-Reference the plugin's own configuration or Terraform outputs.
+Reference the module's own configuration or Terraform outputs.
 
 **Examples**:
 ```hcl
@@ -79,11 +79,11 @@ disk_size = "${self:resources.vm.disk}G"
 ```
 
 **Sources**:
-- User configuration (from `conductor plugin config set`)
+- User configuration (from `conductor module config set`)
 - Terraform outputs (after deployment)
 - Computed values (derived from other variables)
 
-**Namespace**: Scoped to the plugin. Each plugin has its own `$self:` namespace.
+**Namespace**: Scoped to the module. Each module has its own `$self:` namespace.
 
 ---
 
@@ -125,7 +125,7 @@ api_key: "$secret:api_key"
 db_password: "$secret:db_password"
 ```
 
-**Namespace**: Scoped to the plugin. Each plugin has its own secrets namespace. `caddy`'s `$secret:api_key` is different from `authentik`'s `$secret:api_key`.
+**Namespace**: Scoped to the module. Each module has its own secrets namespace. `caddy`'s `$secret:api_key` is different from `authentik`'s `$secret:api_key`.
 
 **Security**: Secrets are encrypted at rest with AES-256-GCM. Decrypted only during template generation.
 
@@ -142,13 +142,13 @@ root_password = "$system_secret:proxmox.root_password"
 
 **Namespace**: Global, managed via `conductor system secret set`.
 
-**Use case**: Secrets shared across plugins (Proxmox credentials, etc.).
+**Use case**: Secrets shared across modules (Proxmox credentials, etc.).
 
 ---
 
 ### 5. Capability Variables: `$capability:name.path`
 
-Reference data provided by other plugins through capabilities.
+Reference data provided by other modules through capabilities.
 
 **Examples**:
 ```yaml
@@ -157,11 +157,11 @@ tsig_key_name: "$capability:dns_external.tsig.key_name"
 ```
 
 **How it works**:
-1. Plugin declares it provides a capability (e.g., `dns_external`)
-2. Plugin registers capability data during installation
-3. Other plugins reference that data via `$capability:dns_external.*`
+1. Module declares it provides a capability (e.g., `dns_external`)
+2. Module registers capability data during installation
+3. Other modules reference that data via `$capability:dns_external.*`
 
-**Namespace**: Global. Capability names must be unique across all plugins.
+**Namespace**: Global. Capability names must be unique across all modules.
 
 ---
 
@@ -187,7 +187,7 @@ Conductor variables **require a colon** after the type:
 This allows both syntaxes to coexist in the same `.tf.tpl` file:
 
 ```hcl
-# plugins/caddy/terraform/main.tf.tpl
+# modules/caddy/terraform/main.tf.tpl
 resource "proxmox_lxc" "caddy" {
   # Conductor variables (we process during generation)
   target_node = "$self:target_node"         # Simple syntax
@@ -425,9 +425,9 @@ macOS default directories contain spaces (`Application Support`). Always test te
 system_config:
   base_path: "/Users/test/Library/Application Support/conductor"
 
-plugins:
+modules:
   test:
-    build_dir: "/tmp/test plugin/build"
+    build_dir: "/tmp/test module/build"
 ```
 
 ### Verify Terraform Syntax Ignored
@@ -486,7 +486,7 @@ const VARIABLE_PATTERN = /\$\{(self|system|system_secret|secret|capability):([a-
 2. Typo in type: `$slf:vmid` instead of `$self:vmid`
 3. Variable not defined in configuration
 
-**Fix**: Verify syntax and check configuration with `conductor plugin config get <plugin-id>`
+**Fix**: Verify syntax and check configuration with `conductor module config get <module-id>`
 
 ### Concatenation Not Working
 
@@ -508,9 +508,9 @@ const VARIABLE_PATTERN = /\$\{(self|system|system_secret|secret|capability):([a-
 
 ## Related Documents
 
-- [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Variable resolution framework
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Variable resolution framework
 - [archive/phase0_part4/TEMPLATE_SYNTAX_ENHANCEMENT.md](archive/phase0_part4/TEMPLATE_SYNTAX_ENHANCEMENT.md) - Implementation details
-- [PLUGIN_DEVELOPMENT_GUIDE.md](PLUGIN_DEVELOPMENT_GUIDE.md) - Plugin authoring guide
+- [MODULE_DEVELOPMENT_GUIDE.md](MODULE_DEVELOPMENT_GUIDE.md) - Module authoring guide
 - [CLAUDE.md](../CLAUDE.md) - Development guidelines (Path Conventions section)
 
 ---

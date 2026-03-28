@@ -25,7 +25,7 @@ export const VariableTypeSchema = z.enum([
 
 /**
  * Variable declaration in manifest
- * Declares variables that this plugin needs
+ * Declares variables that this module needs
  */
 export const VariableDeclareSchema = z.object({
   name: z.string().min(1),
@@ -77,7 +77,7 @@ export const VariableUseSchema = z.object({
 
 /**
  * Secret declaration in manifest
- * Declares secrets that this plugin needs
+ * Declares secrets that this module needs
  */
 export const SecretDeclareSchema = z.object({
   name: z.string().min(1),
@@ -93,7 +93,7 @@ export const SecretDeclareSchema = z.object({
 
 /**
  * Capability requirement
- * Plugin requires this capability from another plugin
+ * Module requires this capability from another module
  */
 export const CapabilityRequirementSchema = z.object({
   name: z.string().min(1),
@@ -109,12 +109,12 @@ export const CapabilitySecretSchema = z.object({
   type: z.enum(['string', 'number', 'boolean']).default('string'),
   description: z.string().optional(),
   readable_by: z.array(z.string()).optional(), // Array of capability names that can access this secret
-  secret_ref: z.string().optional(), // Reference to provider plugin's own secret (e.g., $secret:tsig_key)
+  secret_ref: z.string().optional(), // Reference to provider module's own secret (e.g., $secret:tsig_key)
 });
 
 /**
  * Capability provider
- * Plugin provides this capability to other plugins
+ * Module provides this capability to other modules
  */
 export const CapabilityProviderSchema = z.object({
   name: z.string().min(1),
@@ -138,7 +138,7 @@ export const LifecycleHookSchema = z.object({
 
 /**
  * Machine resource recommendations
- * Plugin declares recommended machine resources (CPU, memory, disk, storage)
+ * Module declares recommended machine resources (CPU, memory, disk, storage)
  */
 export const MachineResourceSchema = z.object({
   cpu: z.number().int().positive().optional().describe('Recommended CPU cores'),
@@ -147,12 +147,12 @@ export const MachineResourceSchema = z.object({
   storage: z.string().optional().describe('Proxmox storage backend (defaults to system config)'),
   zone: z
     .enum(['internal', 'dmz', 'app', 'secure', 'external'])
-    .describe('Required security zone for this plugin'),
+    .describe('Required security zone for this module'),
 });
 
 /**
  * Ansible collection requirement
- * Declares Ansible collections this plugin needs
+ * Declares Ansible collections this module needs
  */
 export const AnsibleCollectionSchema = z.object({
   name: z
@@ -174,16 +174,16 @@ export const AnsibleCollectionSchema = z.object({
 });
 
 /**
- * Plugin manifest schema
- * Basic fields needed for plugin import and validation
+ * Module manifest schema
+ * Basic fields needed for module import and validation
  */
-export const PluginManifestSchema = z.object({
+export const ModuleManifestSchema = z.object({
   id: z
     .string()
     .min(1)
     .regex(
       /^[a-z0-9]+(-[a-z0-9]+)*$/,
-      'Plugin ID must use kebab-case (lowercase letters, numbers, hyphens between segments)',
+      'Module ID must use kebab-case (lowercase letters, numbers, hyphens between segments)',
     ),
   name: z.string().min(1),
   version: z.string().regex(/^\d+\.\d+\.\d+$/, 'Version must be semantic version (e.g., 1.0.0)'),
@@ -258,7 +258,7 @@ export const PluginManifestSchema = z.object({
               },
               {
                 message:
-                  'Build artifact paths must be relative to plugin directory. No absolute paths, tilde expansion, path traversal (..), backslashes, or null bytes allowed.',
+                  'Build artifact paths must be relative to module directory. No absolute paths, tilde expansion, path traversal (..), backslashes, or null bytes allowed.',
               },
             ),
         )
@@ -276,7 +276,7 @@ export const PluginManifestSchema = z.object({
 /**
  * Type exports
  */
-export type PluginManifest = z.infer<typeof PluginManifestSchema>;
+export type ModuleManifest = z.infer<typeof ModuleManifestSchema>;
 export type VariableDeclare = z.infer<typeof VariableDeclareSchema>;
 export type VariableUse = z.infer<typeof VariableUseSchema>;
 export type SecretDeclare = z.infer<typeof SecretDeclareSchema>;

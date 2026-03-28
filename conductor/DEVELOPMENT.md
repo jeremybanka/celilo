@@ -98,47 +98,47 @@ bun run test:golden
 ```bash
 # From anywhere (using wrapper script)
 ./conductor help
-./conductor plugin list
-./conductor plugin import plugins/homebridge
-./conductor plugin config set homebridge hostname myhost
+./conductor module list
+./conductor module import modules/homebridge
+./conductor module config set homebridge hostname myhost
 ./conductor secret set homebridge api_key secret123
-./conductor plugin generate homebridge
+./conductor module generate homebridge
 ./conductor system vault-password
 
 # From backend directory
-bun run src/cli/index.ts plugin list
-bun run dev -- plugin list
+bun run src/cli/index.ts module list
+bun run dev -- module list
 ```
 
 ### Common Workflows
 
-**Setting up a plugin**:
+**Setting up a module**:
 ```bash
 # 1. Import
-./conductor plugin import plugins/homebridge
+./conductor module import modules/homebridge
 
 # 2. Configure system-wide settings
 ./conductor system config set dns.primary 192.168.0.1
 ./conductor system config set dns.fallback "8.8.8.8 1.1.1.1"
 ./conductor system config set routing.internal_gateway 192.168.0.254
 
-# 3. Configure plugin
-./conductor plugin config set homebridge vmid 2110
-./conductor plugin config set homebridge hostname iot
-./conductor plugin config set homebridge container_ip "192.168.0.110/24"
+# 3. Configure module
+./conductor module config set homebridge vmid 2110
+./conductor module config set homebridge hostname iot
+./conductor module config set homebridge container_ip "192.168.0.110/24"
 # ... (see CLI_USAGE.md for full example)
 
 # 4. Set secrets
 ./conductor secret set homebridge api_key "your_key"
 
 # 5. Generate
-./conductor plugin generate homebridge
+./conductor module generate homebridge
 ```
 
 **Working with secrets**:
 ```bash
 # View encrypted secrets file
-ansible-vault view /tmp/conductor/plugins/homebridge/generated/ansible/inventory/secrets.yml \
+ansible-vault view /tmp/conductor/modules/homebridge/generated/ansible/inventory/secrets.yml \
   --vault-password-file=<(./conductor system vault-password)
 
 # Secrets are:
@@ -166,15 +166,15 @@ Separate functions by responsibility:
 export function isValidManifest(manifest: unknown): boolean { ... }
 
 // Execution - performs I/O
-export async function readPluginManifest(path: string): Promise<Manifest> { ... }
+export async function readModuleManifest(path: string): Promise<Manifest> { ... }
 
 // Orchestration - coordinates
-export async function importPlugin(options: ImportOptions): Promise<ImportResult> {
+export async function importModule(options: ImportOptions): Promise<ImportResult> {
   // 1. Validate (policy)
   if (!isValidDirectory(options.sourcePath)) { ... }
 
   // 2. Execute
-  const manifest = await readPluginManifest(...);
+  const manifest = await readModuleManifest(...);
   await copyFiles(...);
   await insertToDb(...);
 
@@ -262,7 +262,7 @@ git add src/cli/commands/new-command.ts
 git add src/cli/commands/new-command.test.ts
 
 # Commit with descriptive message
-git commit -m "Add new-command for managing plugins
+git commit -m "Add new-command for managing modules
 
 Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>"
 ```
@@ -312,10 +312,10 @@ bun run lint:fix
 bun run db:studio
 
 # Check generated output
-ls -la /tmp/conductor/plugins/*/generated/
+ls -la /tmp/conductor/modules/*/generated/
 
 # Decrypt secrets
-ansible-vault view /tmp/conductor/plugins/homebridge/generated/ansible/inventory/secrets.yml \
+ansible-vault view /tmp/conductor/modules/homebridge/generated/ansible/inventory/secrets.yml \
   --vault-password-file=<(./conductor system vault-password)
 
 # Clean test artifacts
@@ -328,7 +328,7 @@ rm -rf /tmp/conductor/
 ```bash
 # CLI help
 ./conductor help
-./conductor plugin --help
+./conductor module --help
 
 # View documentation
 open CLI_USAGE.md          # CLI patterns and workflows

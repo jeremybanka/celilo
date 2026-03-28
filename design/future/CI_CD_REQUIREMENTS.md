@@ -27,7 +27,7 @@ This document captures CI/CD requirements as they are discovered during developm
 
 **Main Branch Only**:
 - ✅ Slow integration tests (`bun run test:integration:slow`)
-- ✅ Full plugin builds (Caddy with Nix)
+- ✅ Full module builds (Caddy with Nix)
 - ⏱️ Target: < 10 minutes total
 
 **Test Matrix**:
@@ -122,7 +122,7 @@ describe('Integration Tests with Containers', () => {
     const { exitCode, output } = await container.exec([
       'bun',
       'test',
-      'src/plugin/import.test.ts',
+      'src/module/import.test.ts',
     ]);
     expect(exitCode).toBe(0);
   });
@@ -203,7 +203,7 @@ describe('Integration Tests with Containers', () => {
 ```
 conductor/backend/package.json      # Node.js dependencies
 conductor/frontend/package.json     # Frontend dependencies
-plugins/*/flake.nix                 # Nix dependencies (per plugin)
+modules/*/flake.nix                 # Nix dependencies (per module)
 reference_implementation/requirements.txt  # Python dependencies
 ```
 

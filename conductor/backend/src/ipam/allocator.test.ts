@@ -5,11 +5,11 @@ import { type DbClient, createDbClient } from '../db/client';
 import {
   ipAllocations,
   ipReservations,
-  plugins,
+  modules,
   systemConfig,
   vmidReservations,
 } from '../db/schema';
-import type { NewPlugin } from '../db/schema';
+import type { NewModule } from '../db/schema';
 import {
   allocateIPFromSubnet,
   allocateResources,
@@ -37,15 +37,15 @@ describe('IPAM Allocator', () => {
 
     // Tables are automatically created by auto-migration in createDbClient()
 
-    // Insert test plugin
-    const testPlugin: NewPlugin = {
-      id: 'test-plugin',
-      name: 'Test Plugin',
+    // Insert test module
+    const testModule: NewModule = {
+      id: 'test-module',
+      name: 'Test Module',
       version: '1.0.0',
       sourcePath: '/test',
       manifestData: {},
     };
-    db.insert(plugins).values(testPlugin).run();
+    db.insert(modules).values(testModule).run();
 
     // Insert network config for DMZ zone
     db.insert(systemConfig)
@@ -81,7 +81,7 @@ describe('IPAM Allocator', () => {
       // Manually insert allocation
       db.insert(ipAllocations)
         .values({
-          pluginId: 'test-plugin',
+          moduleId: 'test-module',
           vmid: 2100,
           containerIp: '10.0.10.10/24',
           zone: 'dmz',
@@ -95,9 +95,9 @@ describe('IPAM Allocator', () => {
     test('should find max VMID from multiple allocations', async () => {
       db.insert(ipAllocations)
         .values([
-          { pluginId: 'test-plugin', vmid: 2100, containerIp: '10.0.10.10/24', zone: 'dmz' },
-          { pluginId: 'test-plugin', vmid: 2105, containerIp: '10.0.10.11/24', zone: 'dmz' },
-          { pluginId: 'test-plugin', vmid: 2102, containerIp: '10.0.10.12/24', zone: 'dmz' },
+          { moduleId: 'test-module', vmid: 2100, containerIp: '10.0.10.10/24', zone: 'dmz' },
+          { moduleId: 'test-module', vmid: 2105, containerIp: '10.0.10.11/24', zone: 'dmz' },
+          { moduleId: 'test-module', vmid: 2102, containerIp: '10.0.10.12/24', zone: 'dmz' },
         ])
         .run();
 
@@ -116,7 +116,7 @@ describe('IPAM Allocator', () => {
       // Allocate .10
       db.insert(ipAllocations)
         .values({
-          pluginId: 'test-plugin',
+          moduleId: 'test-module',
           vmid: 2100,
           containerIp: '10.0.10.10/24',
           zone: 'dmz',
@@ -165,7 +165,7 @@ describe('IPAM Allocator', () => {
       const allocations = [];
       for (let i = 10; i <= 254; i++) {
         allocations.push({
-          pluginId: 'test-plugin',
+          moduleId: 'test-module',
           vmid: 2000 + i,
           containerIp: `10.0.10.${i}/24`,
           zone: 'dmz' as const,
@@ -181,7 +181,7 @@ describe('IPAM Allocator', () => {
 
   describe('allocateResources', () => {
     test('should allocate both VMID and IP', async () => {
-      const result = await allocateResources('test-plugin', 'dmz', db);
+      const result = await allocateResources('test-module', 'dmz', db);
 
       expect(result.vmid).toBe(2100);
       expect(result.containerIp).toBe('10.0.10.10/24');
@@ -189,31 +189,31 @@ describe('IPAM Allocator', () => {
       // Verify stored in database
       const allocations = await db.select().from(ipAllocations).all();
       expect(allocations).toHaveLength(1);
-      expect(allocations[0].pluginId).toBe('test-plugin');
+      expect(allocations[0].moduleId).toBe('test-module');
       expect(allocations[0].vmid).toBe(2100);
       expect(allocations[0].containerIp).toBe('10.0.10.10/24');
     });
 
     test('should throw error if zone not configured', async () => {
-      await expect(allocateResources('test-plugin', 'app', db)).rejects.toThrow(
+      await expect(allocateResources('test-module', 'app', db)).rejects.toThrow(
         "Network zone 'app' not configured",
       );
     });
 
-    test('should allocate different resources for multiple plugins', async () => {
-      // Insert additional test plugins
-      db.insert(plugins)
+    test('should allocate different resources for multiple modules', async () => {
+      // Insert additional test modules
+      db.insert(modules)
         .values([
           {
-            id: 'plugin1',
-            name: 'Plugin 1',
+            id: 'module1',
+            name: 'Module 1',
             version: '1.0.0',
             sourcePath: '/test1',
             manifestData: {},
           },
           {
-            id: 'plugin2',
-            name: 'Plugin 2',
+            id: 'module2',
+            name: 'Module 2',
             version: '1.0.0',
             sourcePath: '/test2',
             manifestData: {},
@@ -221,8 +221,8 @@ describe('IPAM Allocator', () => {
         ])
         .run();
 
-      const result1 = await allocateResources('plugin1', 'dmz', db);
-      const result2 = await allocateResources('plugin2', 'dmz', db);
+      const result1 = await allocateResources('module1', 'dmz', db);
+      const result2 = await allocateResources('module2', 'dmz', db);
 
       expect(result1.vmid).toBe(2100);
       expect(result1.containerIp).toBe('10.0.10.10/24');
@@ -234,9 +234,9 @@ describe('IPAM Allocator', () => {
 
   describe('deallocateResources', () => {
     test('should remove allocation', async () => {
-      await allocateResources('test-plugin', 'dmz', db);
+      await allocateResources('test-module', 'dmz', db);
 
-      await deallocateResources('test-plugin', db);
+      await deallocateResources('test-module', db);
 
       const allocations = await db.select().from(ipAllocations).all();
       expect(allocations).toHaveLength(0);
@@ -244,10 +244,10 @@ describe('IPAM Allocator', () => {
   });
 
   describe('getAllocation', () => {
-    test('should return allocation for plugin', async () => {
-      await allocateResources('test-plugin', 'dmz', db);
+    test('should return allocation for module', async () => {
+      await allocateResources('test-module', 'dmz', db);
 
-      const allocation = await getAllocation('test-plugin', db);
+      const allocation = await getAllocation('test-module', db);
 
       expect(allocation).toBeDefined();
       expect(allocation?.vmid).toBe(2100);
@@ -299,19 +299,19 @@ describe('IPAM Allocator', () => {
 
   describe('getAllocatedIPsInSubnet', () => {
     test('should return allocated IPs in subnet', async () => {
-      // Insert additional test plugins
-      db.insert(plugins)
+      // Insert additional test modules
+      db.insert(modules)
         .values([
           {
-            id: 'plugin1',
-            name: 'Plugin 1',
+            id: 'module1',
+            name: 'Module 1',
             version: '1.0.0',
             sourcePath: '/test1',
             manifestData: {},
           },
           {
-            id: 'plugin2',
-            name: 'Plugin 2',
+            id: 'module2',
+            name: 'Module 2',
             version: '1.0.0',
             sourcePath: '/test2',
             manifestData: {},
@@ -319,8 +319,8 @@ describe('IPAM Allocator', () => {
         ])
         .run();
 
-      await allocateResources('plugin1', 'dmz', db);
-      await allocateResources('plugin2', 'dmz', db);
+      await allocateResources('module1', 'dmz', db);
+      await allocateResources('module2', 'dmz', db);
 
       const ips = await getAllocatedIPsInSubnet('10.0.10.0/24', db);
 
@@ -342,7 +342,7 @@ describe('IPAM Allocator', () => {
     });
 
     test('should return false for allocated IP', async () => {
-      await allocateResources('test-plugin', 'dmz', db);
+      await allocateResources('test-module', 'dmz', db);
 
       const available = await isIPAvailable('10.0.10.10/24', 'dmz', db);
       expect(available).toBe(false);
@@ -367,10 +367,10 @@ describe('IPAM Allocator', () => {
     });
 
     test('should throw error if VMID already allocated', async () => {
-      await allocateResources('test-plugin', 'dmz', db);
+      await allocateResources('test-module', 'dmz', db);
 
       await expect(reserveVMID(2100, 'Test', db)).rejects.toThrow(
-        'VMID 2100 is already allocated to plugin test-plugin',
+        'VMID 2100 is already allocated to module test-module',
       );
     });
 
@@ -426,7 +426,7 @@ describe('IPAM Allocator', () => {
     });
 
     test('should return false for allocated VMID', async () => {
-      await allocateResources('test-plugin', 'dmz', db);
+      await allocateResources('test-module', 'dmz', db);
 
       const available = await isVMIDAvailable(2100, db);
       expect(available).toBe(false);

@@ -13,7 +13,7 @@ import { CommandTreeParser } from '@/cli/command-tree-parser';
 import { getDb } from '@/db/client';
 import { containerServices } from '@/db/schema';
 import { machines } from '@/db/schema';
-import { plugins } from '@/db/schema';
+import { modules } from '@/db/schema';
 import { CLIContext } from '@/test-utils/cli-context';
 
 describe('Command Completion Coverage', () => {
@@ -129,15 +129,15 @@ describe('Command Completion Coverage', () => {
       expect(completions).toContain('my-proxmox');
     });
 
-    test('plugin remove completes with plugin IDs', async () => {
+    test('module remove completes with module IDs', async () => {
       const db = getDb();
 
-      // Add test plugin
-      await db.insert(plugins).values({
-        id: 'test-completion-plugin',
-        name: 'Test Plugin',
+      // Add test module
+      await db.insert(modules).values({
+        id: 'test-completion-module',
+        name: 'Test Module',
         version: '1.0.0',
-        sourcePath: '/tmp/test-plugin',
+        sourcePath: '/tmp/test-module',
         manifestData: {},
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -145,11 +145,11 @@ describe('Command Completion Coverage', () => {
 
       const completions = await harness.getCompletions([
         'conductor',
-        'plugin',
+        'module',
         'remove',
       ]);
 
-      expect(completions).toContain('test-completion-plugin');
+      expect(completions).toContain('test-completion-module');
     });
 
     test('machine remove completes with hostnames', async () => {
@@ -202,7 +202,7 @@ describe('Command Completion Coverage', () => {
       expect(completions).toContain('secret');
 
       // Should NOT contain commands that don't start with 'se'
-      expect(completions).not.toContain('plugin');
+      expect(completions).not.toContain('module');
       expect(completions).not.toContain('machine');
     });
 
@@ -218,9 +218,9 @@ describe('Command Completion Coverage', () => {
       expect(completions).not.toContain('list');
     });
 
-    test('partial matching for plugin subcommands', async () => {
+    test('partial matching for module subcommands', async () => {
       const completions = await harness.getCompletions(
-        ['conductor', 'plugin', 'rem'],
+        ['conductor', 'module', 'rem'],
         true,
       );
 

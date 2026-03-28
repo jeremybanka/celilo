@@ -6,8 +6,8 @@ import { type DbClient, createDbClient } from '../db/client';
 import {
   capabilities,
   ipAllocations,
-  pluginConfigs,
-  plugins,
+  moduleConfigs,
+  modules,
   secrets,
   systemConfig,
 } from '../db/schema';
@@ -23,7 +23,7 @@ describe('Variable Context', () => {
 
     // Create tables
     db.$client.run(`
-      CREATE TABLE IF NOT EXISTS plugins (
+      CREATE TABLE IF NOT EXISTS modules (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         version TEXT NOT NULL,
@@ -38,42 +38,42 @@ describe('Variable Context', () => {
     `);
 
     db.$client.run(`
-      CREATE TABLE IF NOT EXISTS plugin_configs (
+      CREATE TABLE IF NOT EXISTS module_configs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
+        module_id TEXT NOT NULL,
         key TEXT NOT NULL,
         value TEXT NOT NULL,
         value_json TEXT,
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        UNIQUE(plugin_id, key),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+        UNIQUE(module_id, key),
+        FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
       )
     `);
 
     db.$client.run(`
       CREATE TABLE IF NOT EXISTS capabilities (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
+        module_id TEXT NOT NULL,
         capability_name TEXT NOT NULL,
         version TEXT NOT NULL,
         data TEXT NOT NULL,
         registered_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+        FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
       )
     `);
 
     db.$client.run(`
       CREATE TABLE IF NOT EXISTS secrets (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
+        module_id TEXT NOT NULL,
         name TEXT NOT NULL,
         encrypted_value TEXT NOT NULL,
         iv TEXT NOT NULL,
         auth_tag TEXT NOT NULL,
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+        FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
       )
     `);
 
@@ -91,12 +91,12 @@ describe('Variable Context', () => {
     db.$client.run(`
       CREATE TABLE IF NOT EXISTS ip_allocations (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
+        module_id TEXT NOT NULL,
         vmid INTEGER NOT NULL UNIQUE,
         container_ip TEXT NOT NULL UNIQUE,
         zone TEXT NOT NULL,
         allocated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+        FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
       )
     `);
 
@@ -158,22 +158,22 @@ describe('Variable Context', () => {
   });
 
   describe('buildResolutionContext', () => {
-    test('should build context with plugin configs', async () => {
-      // Insert plugin first (for foreign key)
+    test('should build context with module configs', async () => {
+      // Insert module first (for foreign key)
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(pluginConfigs)
+      db.insert(moduleConfigs)
         .values([
-          { pluginId: 'homebridge', key: 'container_ip', value: '192.168.0.50' },
-          { pluginId: 'homebridge', key: 'hostname', value: 'homebridge' },
+          { moduleId: 'homebridge', key: 'container_ip', value: '192.168.0.50' },
+          { moduleId: 'homebridge', key: 'hostname', value: 'homebridge' },
         ])
         .run();
 
       const context = await buildResolutionContext('homebridge', db);
 
-      expect(context.pluginId).toBe('homebridge');
+      expect(context.moduleId).toBe('homebridge');
       expect(context.selfConfig.container_ip).toBe('192.168.0.50');
       expect(context.selfConfig.hostname).toBe('homebridge');
       // Auto-derived variables
@@ -184,13 +184,13 @@ describe('Variable Context', () => {
 
     test('should build context with secrets', async () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
       );
 
       db.insert(secrets)
         .values([
           {
-            pluginId: 'homebridge',
+            moduleId: 'homebridge',
             name: 'api_key',
             encryptedValue: 'secret123',
             iv: 'iv',
@@ -208,13 +208,13 @@ describe('Variable Context', () => {
 
     test('should build context with capabilities', async () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('dns-external', 'DNS', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('dns-external', 'DNS', '1.0.0', '/path', '{}')`,
       );
 
       db.insert(capabilities)
         .values([
           {
-            pluginId: 'dns-external',
+            moduleId: 'dns-external',
             capabilityName: 'dns_external',
             version: '1.0.0',
             data: {
@@ -237,7 +237,7 @@ describe('Variable Context', () => {
 
     test('should load system config from database', async () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
       );
 
       db.$client.run(
@@ -255,19 +255,19 @@ describe('Variable Context', () => {
 
     test('should build context with all data sources', async () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('caddy', 'Caddy', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('caddy', 'Caddy', '1.0.0', '/path', '{}')`,
       );
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('dns-external', 'DNS', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('dns-external', 'DNS', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(pluginConfigs)
-        .values({ pluginId: 'caddy', key: 'container_ip', value: '10.0.20.10' })
+      db.insert(moduleConfigs)
+        .values({ moduleId: 'caddy', key: 'container_ip', value: '10.0.20.10' })
         .run();
 
       db.insert(secrets)
         .values({
-          pluginId: 'caddy',
+          moduleId: 'caddy',
           name: 'ssl_cert',
           encryptedValue: 'cert_data',
           iv: 'iv',
@@ -277,7 +277,7 @@ describe('Variable Context', () => {
 
       db.insert(capabilities)
         .values({
-          pluginId: 'dns-external',
+          moduleId: 'dns-external',
           capabilityName: 'dns_external',
           version: '1.0.0',
           data: { nameserver: 'ns1.example.com' },
@@ -296,13 +296,13 @@ describe('Variable Context', () => {
       expect(context.systemConfig['dns.primary']).toBe('192.168.0.1');
     });
 
-    test('should return empty maps for plugin with no data', async () => {
-      const context = await buildResolutionContext('empty-plugin', db);
+    test('should return empty maps for module with no data', async () => {
+      const context = await buildResolutionContext('empty-module', db);
 
-      expect(context.pluginId).toBe('empty-plugin');
+      expect(context.moduleId).toBe('empty-module');
       // Should have auto-derived inventory variables
       expect(context.selfConfig['inventory.ansible_user']).toBe('root');
-      expect(context.selfConfig['inventory.groups']).toBe('empty-plugin');
+      expect(context.selfConfig['inventory.groups']).toBe('empty-module');
       // Should not have ansible_host (no container_ip)
       expect(context.selfConfig['inventory.ansible_host']).toBeUndefined();
       expect(context.secrets).toEqual({});
@@ -311,8 +311,8 @@ describe('Variable Context', () => {
     });
 
     test('should include VM resources from manifest', async () => {
-      // Create plugin with VM resources
-      db.insert(plugins)
+      // Create module with VM resources
+      db.insert(modules)
         .values({
           id: 'grafana',
           name: 'Grafana',
@@ -344,17 +344,17 @@ describe('Variable Context', () => {
       expect(context.selfConfig['resources.machine.zone']).toBe('app');
     });
 
-    test('should handle plugin without VM resources', async () => {
-      // Create plugin without VM resources
-      db.insert(plugins)
+    test('should handle module without VM resources', async () => {
+      // Create module without VM resources
+      db.insert(modules)
         .values({
           id: 'simple',
-          name: 'Simple Plugin',
+          name: 'Simple Module',
           version: '1.0.0',
           sourcePath: '/test/simple',
           manifestData: {
             id: 'simple',
-            name: 'Simple Plugin',
+            name: 'Simple Module',
             version: '1.0.0',
           },
         })
@@ -369,30 +369,30 @@ describe('Variable Context', () => {
 
     test('should auto-derive inventory variables from container_ip', async () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(pluginConfigs)
-        .values({ pluginId: 'test-plugin', key: 'container_ip', value: '10.0.10.10/24' })
+      db.insert(moduleConfigs)
+        .values({ moduleId: 'test-module', key: 'container_ip', value: '10.0.10.10/24' })
         .run();
 
-      const context = await buildResolutionContext('test-plugin', db);
+      const context = await buildResolutionContext('test-module', db);
 
       // Should strip CIDR from container_ip
       expect(context.selfConfig['inventory.ansible_host']).toBe('10.0.10.10');
       expect(context.selfConfig['inventory.ansible_user']).toBe('root');
-      expect(context.selfConfig['inventory.groups']).toBe('test-plugin');
+      expect(context.selfConfig['inventory.groups']).toBe('test-module');
     });
 
     test('should allow overriding ansible_user', async () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('custom', 'Custom', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('custom', 'Custom', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(pluginConfigs)
+      db.insert(moduleConfigs)
         .values([
-          { pluginId: 'custom', key: 'container_ip', value: '10.0.20.10' },
-          { pluginId: 'custom', key: 'inventory.ansible_user', value: 'admin' },
+          { moduleId: 'custom', key: 'container_ip', value: '10.0.20.10' },
+          { moduleId: 'custom', key: 'inventory.ansible_user', value: 'admin' },
         ])
         .run();
 
@@ -405,11 +405,11 @@ describe('Variable Context', () => {
 
     test('should handle container_ip without CIDR', async () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('no-cidr', 'No CIDR', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('no-cidr', 'No CIDR', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(pluginConfigs)
-        .values({ pluginId: 'no-cidr', key: 'container_ip', value: '192.168.1.100' })
+      db.insert(moduleConfigs)
+        .values({ moduleId: 'no-cidr', key: 'container_ip', value: '192.168.1.100' })
         .run();
 
       const context = await buildResolutionContext('no-cidr', db);
@@ -418,17 +418,17 @@ describe('Variable Context', () => {
       expect(context.selfConfig['inventory.ansible_host']).toBe('192.168.1.100');
     });
 
-    test('should auto-allocate IPAM resources when plugin declares vmid and container_ip', async () => {
-      // Create plugin with manifest that declares vmid and container_ip
-      db.insert(plugins)
+    test('should auto-allocate IPAM resources when module declares vmid and container_ip', async () => {
+      // Create module with manifest that declares vmid and container_ip
+      db.insert(modules)
         .values({
-          id: 'auto-plugin',
-          name: 'Auto Plugin',
+          id: 'auto-module',
+          name: 'Auto Module',
           version: '1.0.0',
           sourcePath: '/test/auto',
           manifestData: {
-            id: 'auto-plugin',
-            name: 'Auto Plugin',
+            id: 'auto-module',
+            name: 'Auto Module',
             version: '1.0.0',
             variables: {
               declares: [
@@ -445,7 +445,7 @@ describe('Variable Context', () => {
         })
         .run();
 
-      const context = await buildResolutionContext('auto-plugin', db);
+      const context = await buildResolutionContext('auto-module', db);
 
       // Should have auto-allocated vmid and container_ip
       expect(context.selfConfig.vmid).toBe('2100');
@@ -454,15 +454,15 @@ describe('Variable Context', () => {
       // Verify allocation persisted to database
       const allocations = await db.select().from(ipAllocations).all();
       expect(allocations).toHaveLength(1);
-      expect(allocations[0].pluginId).toBe('auto-plugin');
+      expect(allocations[0].moduleId).toBe('auto-module');
       expect(allocations[0].vmid).toBe(2100);
       expect(allocations[0].containerIp).toBe('10.0.10.10/24');
 
       // Verify config persisted to database
       const configs = await db
         .select()
-        .from(pluginConfigs)
-        .where(eq(pluginConfigs.pluginId, 'auto-plugin'))
+        .from(moduleConfigs)
+        .where(eq(moduleConfigs.moduleId, 'auto-module'))
         .all();
       const vmidConfig = configs.find((c) => c.key === 'vmid');
       const ipConfig = configs.find((c) => c.key === 'container_ip');
@@ -471,8 +471,8 @@ describe('Variable Context', () => {
     });
 
     test('should reuse existing allocation if already allocated', async () => {
-      // Create plugin
-      db.insert(plugins)
+      // Create module
+      db.insert(modules)
         .values({
           id: 'existing-alloc',
           name: 'Existing Allocation',
@@ -495,7 +495,7 @@ describe('Variable Context', () => {
       // Pre-create allocation
       db.insert(ipAllocations)
         .values({
-          pluginId: 'existing-alloc',
+          moduleId: 'existing-alloc',
           vmid: 2150,
           containerIp: '10.0.10.50/24',
           zone: 'dmz',
@@ -514,8 +514,8 @@ describe('Variable Context', () => {
     });
 
     test('should skip IPAM allocation if vmid and container_ip already configured', async () => {
-      // Create plugin with existing config
-      db.insert(plugins)
+      // Create module with existing config
+      db.insert(modules)
         .values({
           id: 'manual-config',
           name: 'Manual Config',
@@ -535,10 +535,10 @@ describe('Variable Context', () => {
         })
         .run();
 
-      db.insert(pluginConfigs)
+      db.insert(moduleConfigs)
         .values([
-          { pluginId: 'manual-config', key: 'vmid', value: '9999' },
-          { pluginId: 'manual-config', key: 'container_ip', value: '192.168.99.99/24' },
+          { moduleId: 'manual-config', key: 'vmid', value: '9999' },
+          { moduleId: 'manual-config', key: 'container_ip', value: '192.168.99.99/24' },
         ])
         .run();
 
@@ -553,17 +553,17 @@ describe('Variable Context', () => {
       expect(allocations).toHaveLength(0);
     });
 
-    test('should skip IPAM allocation for VPS plugins without container_ip', async () => {
-      // Create VPS plugin (no container_ip variable)
-      db.insert(plugins)
+    test('should skip IPAM allocation for VPS modules without container_ip', async () => {
+      // Create VPS module (no container_ip variable)
+      db.insert(modules)
         .values({
-          id: 'vps-plugin',
-          name: 'VPS Plugin',
+          id: 'vps-module',
+          name: 'VPS Module',
           version: '1.0.0',
           sourcePath: '/test/vps',
           manifestData: {
-            id: 'vps-plugin',
-            name: 'VPS Plugin',
+            id: 'vps-module',
+            name: 'VPS Module',
             version: '1.0.0',
             variables: {
               declares: [{ name: 'vps_ip', type: 'string', required: true, source: 'user' }],
@@ -572,7 +572,7 @@ describe('Variable Context', () => {
         })
         .run();
 
-      const context = await buildResolutionContext('vps-plugin', db);
+      const context = await buildResolutionContext('vps-module', db);
 
       // Should not allocate IPAM resources
       expect(context.selfConfig.vmid).toBeUndefined();
@@ -582,17 +582,17 @@ describe('Variable Context', () => {
       expect(allocations).toHaveLength(0);
     });
 
-    test('should allocate sequential VMIDs for multiple plugins', async () => {
-      // Create first plugin
-      db.insert(plugins)
+    test('should allocate sequential VMIDs for multiple modules', async () => {
+      // Create first module
+      db.insert(modules)
         .values({
-          id: 'plugin1',
-          name: 'Plugin 1',
+          id: 'module1',
+          name: 'Module 1',
           version: '1.0.0',
           sourcePath: '/test/p1',
           manifestData: {
-            id: 'plugin1',
-            name: 'Plugin 1',
+            id: 'module1',
+            name: 'Module 1',
             version: '1.0.0',
             variables: {
               declares: [
@@ -604,16 +604,16 @@ describe('Variable Context', () => {
         })
         .run();
 
-      // Create second plugin
-      db.insert(plugins)
+      // Create second module
+      db.insert(modules)
         .values({
-          id: 'plugin2',
-          name: 'Plugin 2',
+          id: 'module2',
+          name: 'Module 2',
           version: '1.0.0',
           sourcePath: '/test/p2',
           manifestData: {
-            id: 'plugin2',
-            name: 'Plugin 2',
+            id: 'module2',
+            name: 'Module 2',
             version: '1.0.0',
             variables: {
               declares: [
@@ -626,8 +626,8 @@ describe('Variable Context', () => {
         .run();
 
       // Allocate for both
-      const context1 = await buildResolutionContext('plugin1', db);
-      const context2 = await buildResolutionContext('plugin2', db);
+      const context1 = await buildResolutionContext('module1', db);
+      const context2 = await buildResolutionContext('module2', db);
 
       // Should have sequential VMIDs
       expect(context1.selfConfig.vmid).toBe('2100');
@@ -642,8 +642,8 @@ describe('Variable Context', () => {
     });
 
     test('should auto-assign hostname from well-known capability', async () => {
-      // Create plugin providing public_web capability
-      db.insert(plugins)
+      // Create module providing public_web capability
+      db.insert(modules)
         .values({
           id: 'caddy',
           name: 'Caddy',
@@ -674,16 +674,16 @@ describe('Variable Context', () => {
       // Verify persisted to database
       const configs = await db
         .select()
-        .from(pluginConfigs)
-        .where(eq(pluginConfigs.pluginId, 'caddy'))
+        .from(moduleConfigs)
+        .where(eq(moduleConfigs.moduleId, 'caddy'))
         .all();
       const hostnameConfig = configs.find((c) => c.key === 'hostname');
       expect(hostnameConfig?.value).toBe('www');
     });
 
     test('should auto-assign zone from well-known capability', async () => {
-      // Create plugin providing auth capability (requires secure zone)
-      db.insert(plugins)
+      // Create module providing auth capability (requires secure zone)
+      db.insert(modules)
         .values({
           id: 'authentik',
           name: 'Authentik',
@@ -715,16 +715,16 @@ describe('Variable Context', () => {
       // Verify persisted to database
       const configs = await db
         .select()
-        .from(pluginConfigs)
-        .where(eq(pluginConfigs.pluginId, 'authentik'))
+        .from(moduleConfigs)
+        .where(eq(moduleConfigs.moduleId, 'authentik'))
         .all();
       const zoneConfig = configs.find((c) => c.key === 'zone');
       expect(zoneConfig?.value).toBe('secure');
     });
 
     test('should respect explicit hostname override', async () => {
-      // Create plugin with manual hostname config
-      db.insert(plugins)
+      // Create module with manual hostname config
+      db.insert(modules)
         .values({
           id: 'custom-web',
           name: 'Custom Web',
@@ -747,8 +747,8 @@ describe('Variable Context', () => {
         })
         .run();
 
-      db.insert(pluginConfigs)
-        .values({ pluginId: 'custom-web', key: 'hostname', value: 'custom' })
+      db.insert(moduleConfigs)
+        .values({ moduleId: 'custom-web', key: 'hostname', value: 'custom' })
         .run();
 
       const context = await buildResolutionContext('custom-web', db);
@@ -758,20 +758,20 @@ describe('Variable Context', () => {
     });
 
     // Note: Hostname conflict and zone enforcement tests moved to import-time validation
-    // See test-integration/plugin/zero-config.test.ts and src/plugin/import.test.ts
-    // These validations now happen during plugin import via validateWellKnownCapabilities()
+    // See test-integration/module/zero-config.test.ts and src/module/import.test.ts
+    // These validations now happen during module import via validateWellKnownCapabilities()
 
     test('should skip well-known assignment for non-well-known capabilities', async () => {
-      // Create plugin with custom capability
-      db.insert(plugins)
+      // Create module with custom capability
+      db.insert(modules)
         .values({
-          id: 'custom-plugin',
-          name: 'Custom Plugin',
+          id: 'custom-module',
+          name: 'Custom Module',
           version: '1.0.0',
           sourcePath: '/test/custom',
           manifestData: {
-            id: 'custom-plugin',
-            name: 'Custom Plugin',
+            id: 'custom-module',
+            name: 'Custom Module',
             version: '1.0.0',
             provides: {
               capabilities: [{ name: 'custom_capability', version: '1.0.0', data: {} }],
@@ -780,7 +780,7 @@ describe('Variable Context', () => {
         })
         .run();
 
-      const context = await buildResolutionContext('custom-plugin', db);
+      const context = await buildResolutionContext('custom-module', db);
 
       // Should not auto-assign anything
       expect(context.selfConfig.hostname).toBeUndefined();
@@ -788,8 +788,8 @@ describe('Variable Context', () => {
     });
 
     test('should prioritize first well-known capability when multiple provided', async () => {
-      // Create plugin providing multiple well-known capabilities
-      db.insert(plugins)
+      // Create module providing multiple well-known capabilities
+      db.insert(modules)
         .values({
           id: 'multi-cap',
           name: 'Multi Cap',
@@ -817,8 +817,8 @@ describe('Variable Context', () => {
     });
 
     test('should auto-apply VM resource defaults from manifest', async () => {
-      // Create plugin with VM resource defaults
-      db.insert(plugins)
+      // Create module with VM resource defaults
+      db.insert(modules)
         .values({
           id: 'app-with-resources',
           name: 'App With Resources',
@@ -851,8 +851,8 @@ describe('Variable Context', () => {
       // Verify persisted to database
       const configs = await db
         .select()
-        .from(pluginConfigs)
-        .where(eq(pluginConfigs.pluginId, 'app-with-resources'))
+        .from(moduleConfigs)
+        .where(eq(moduleConfigs.moduleId, 'app-with-resources'))
         .all();
 
       expect(configs.find((c) => c.key === 'cores')?.value).toBe('2');
@@ -862,8 +862,8 @@ describe('Variable Context', () => {
     });
 
     test('should respect user overrides for VM resources', async () => {
-      // Create plugin with VM resource defaults
-      db.insert(plugins)
+      // Create module with VM resource defaults
+      db.insert(modules)
         .values({
           id: 'custom-resources',
           name: 'Custom Resources',
@@ -884,10 +884,10 @@ describe('Variable Context', () => {
         .run();
 
       // User explicitly sets higher memory
-      db.insert(pluginConfigs)
+      db.insert(moduleConfigs)
         .values([
-          { pluginId: 'custom-resources', key: 'cores', value: '4' },
-          { pluginId: 'custom-resources', key: 'memory', value: '4096' },
+          { moduleId: 'custom-resources', key: 'cores', value: '4' },
+          { moduleId: 'custom-resources', key: 'memory', value: '4096' },
         ])
         .run();
 
@@ -898,9 +898,9 @@ describe('Variable Context', () => {
       expect(context.selfConfig.memory).toBe('4096');
     });
 
-    test('should handle plugins without VM resources', async () => {
-      // Create plugin with no VM resources section
-      db.insert(plugins)
+    test('should handle modules without VM resources', async () => {
+      // Create module with no VM resources section
+      db.insert(modules)
         .values({
           id: 'no-resources',
           name: 'No Resources',
@@ -924,8 +924,8 @@ describe('Variable Context', () => {
     });
 
     test('should only apply defined VM resource fields', async () => {
-      // Create plugin with partial VM resources
-      db.insert(plugins)
+      // Create module with partial VM resources
+      db.insert(modules)
         .values({
           id: 'partial-resources',
           name: 'Partial Resources',
@@ -958,16 +958,16 @@ describe('Variable Context', () => {
     });
 
     test('should auto-derive network config from dmz zone', async () => {
-      // Create plugin in DMZ zone
-      db.insert(plugins)
+      // Create module in DMZ zone
+      db.insert(modules)
         .values({
-          id: 'dmz-plugin',
-          name: 'DMZ Plugin',
+          id: 'dmz-module',
+          name: 'DMZ Module',
           version: '1.0.0',
           sourcePath: '/test/dmz',
           manifestData: {
-            id: 'dmz-plugin',
-            name: 'DMZ Plugin',
+            id: 'dmz-module',
+            name: 'DMZ Module',
             version: '1.0.0',
             resources: {
               machine: {
@@ -978,7 +978,7 @@ describe('Variable Context', () => {
         })
         .run();
 
-      const context = await buildResolutionContext('dmz-plugin', db);
+      const context = await buildResolutionContext('dmz-module', db);
 
       // Should auto-derive all network config from DMZ zone
       expect(context.selfConfig.gateway).toBe('10.0.10.1');
@@ -989,8 +989,8 @@ describe('Variable Context', () => {
       // Verify persisted to database
       const configs = await db
         .select()
-        .from(pluginConfigs)
-        .where(eq(pluginConfigs.pluginId, 'dmz-plugin'))
+        .from(moduleConfigs)
+        .where(eq(moduleConfigs.moduleId, 'dmz-module'))
         .all();
 
       expect(configs.find((c) => c.key === 'gateway')?.value).toBe('10.0.10.1');
@@ -1000,16 +1000,16 @@ describe('Variable Context', () => {
     });
 
     test('should auto-derive network config from app zone', async () => {
-      // Create plugin in app zone
-      db.insert(plugins)
+      // Create module in app zone
+      db.insert(modules)
         .values({
-          id: 'app-plugin',
-          name: 'App Plugin',
+          id: 'app-module',
+          name: 'App Module',
           version: '1.0.0',
           sourcePath: '/test/app',
           manifestData: {
-            id: 'app-plugin',
-            name: 'App Plugin',
+            id: 'app-module',
+            name: 'App Module',
             version: '1.0.0',
             resources: {
               machine: {
@@ -1020,7 +1020,7 @@ describe('Variable Context', () => {
         })
         .run();
 
-      const context = await buildResolutionContext('app-plugin', db);
+      const context = await buildResolutionContext('app-module', db);
 
       // Should auto-derive network config from app zone
       expect(context.selfConfig.gateway).toBe('10.0.20.1');
@@ -1030,16 +1030,16 @@ describe('Variable Context', () => {
     });
 
     test('should auto-derive network config from secure zone', async () => {
-      // Create plugin in secure zone
-      db.insert(plugins)
+      // Create module in secure zone
+      db.insert(modules)
         .values({
-          id: 'secure-plugin',
-          name: 'Secure Plugin',
+          id: 'secure-module',
+          name: 'Secure Module',
           version: '1.0.0',
           sourcePath: '/test/secure',
           manifestData: {
-            id: 'secure-plugin',
-            name: 'Secure Plugin',
+            id: 'secure-module',
+            name: 'Secure Module',
             version: '1.0.0',
             resources: {
               machine: {
@@ -1050,7 +1050,7 @@ describe('Variable Context', () => {
         })
         .run();
 
-      const context = await buildResolutionContext('secure-plugin', db);
+      const context = await buildResolutionContext('secure-module', db);
 
       // Should auto-derive network config from secure zone
       expect(context.selfConfig.gateway).toBe('10.0.30.1');
@@ -1060,8 +1060,8 @@ describe('Variable Context', () => {
     });
 
     test('should use zone from config if specified', async () => {
-      // Create plugin with zone in config (not manifest)
-      db.insert(plugins)
+      // Create module with zone in config (not manifest)
+      db.insert(modules)
         .values({
           id: 'config-zone',
           name: 'Config Zone',
@@ -1075,7 +1075,7 @@ describe('Variable Context', () => {
         })
         .run();
 
-      db.insert(pluginConfigs).values({ pluginId: 'config-zone', key: 'zone', value: 'app' }).run();
+      db.insert(moduleConfigs).values({ moduleId: 'config-zone', key: 'zone', value: 'app' }).run();
 
       const context = await buildResolutionContext('config-zone', db);
 
@@ -1085,8 +1085,8 @@ describe('Variable Context', () => {
     });
 
     test('should respect user overrides for network config', async () => {
-      // Create plugin with zone
-      db.insert(plugins)
+      // Create module with zone
+      db.insert(modules)
         .values({
           id: 'custom-network',
           name: 'Custom Network',
@@ -1106,10 +1106,10 @@ describe('Variable Context', () => {
         .run();
 
       // User explicitly sets different gateway
-      db.insert(pluginConfigs)
+      db.insert(moduleConfigs)
         .values([
-          { pluginId: 'custom-network', key: 'gateway', value: '10.0.10.254' },
-          { pluginId: 'custom-network', key: 'vlan', value: '100' },
+          { moduleId: 'custom-network', key: 'gateway', value: '10.0.10.254' },
+          { moduleId: 'custom-network', key: 'vlan', value: '100' },
         ])
         .run();
 
@@ -1125,8 +1125,8 @@ describe('Variable Context', () => {
     });
 
     test('should skip zone-based networking for external zone', async () => {
-      // Create VPS plugin (external zone)
-      db.insert(plugins)
+      // Create VPS module (external zone)
+      db.insert(modules)
         .values({
           id: 'vps-external',
           name: 'VPS External',
@@ -1155,8 +1155,8 @@ describe('Variable Context', () => {
     });
 
     test('should handle missing system network config gracefully', async () => {
-      // Create plugin in zone without system config
-      db.insert(plugins)
+      // Create module in zone without system config
+      db.insert(modules)
         .values({
           id: 'no-net-config',
           name: 'No Net Config',
@@ -1185,9 +1185,9 @@ describe('Variable Context', () => {
       expect(context.selfConfig.vlan).toBeUndefined();
     });
 
-    test('should handle plugin without zone', async () => {
-      // Create plugin without zone specified
-      db.insert(plugins)
+    test('should handle module without zone', async () => {
+      // Create module without zone specified
+      db.insert(modules)
         .values({
           id: 'no-zone',
           name: 'No Zone',
@@ -1212,23 +1212,23 @@ describe('Variable Context', () => {
 
   describe('buildContextFromData', () => {
     test('should build context from explicit data', () => {
-      const context = buildContextFromData('test-plugin', {
+      const context = buildContextFromData('test-module', {
         selfConfig: { ip: '192.168.0.50' },
         secrets: { key: 'secret' },
         capabilities: { dns: { server: 'ns1' } },
       });
 
-      expect(context.pluginId).toBe('test-plugin');
+      expect(context.moduleId).toBe('test-module');
       expect(context.selfConfig.ip).toBe('192.168.0.50');
       // Auto-derived variables
       expect(context.selfConfig['inventory.ansible_user']).toBe('root');
-      expect(context.selfConfig['inventory.groups']).toBe('test-plugin');
+      expect(context.selfConfig['inventory.groups']).toBe('test-module');
       expect(context.secrets).toEqual({ key: 'secret' });
       expect(context.capabilities).toEqual({ dns: { server: 'ns1' } });
     });
 
     test('should use provided system config', () => {
-      const context = buildContextFromData('test-plugin', {
+      const context = buildContextFromData('test-module', {
         systemConfig: { 'dns.primary': '192.168.0.1', 'network.domain': 'homelab.local' },
       });
 
@@ -1237,29 +1237,29 @@ describe('Variable Context', () => {
     });
 
     test('should have empty system config when none provided', () => {
-      const context = buildContextFromData('test-plugin');
+      const context = buildContextFromData('test-module');
 
       expect(context.systemConfig).toEqual({});
     });
 
     test('should return empty maps when no data provided', () => {
-      const context = buildContextFromData('test-plugin');
+      const context = buildContextFromData('test-module');
 
       // Should still have auto-derived inventory variables
       expect(context.selfConfig['inventory.ansible_user']).toBe('root');
-      expect(context.selfConfig['inventory.groups']).toBe('test-plugin');
+      expect(context.selfConfig['inventory.groups']).toBe('test-module');
       expect(context.secrets).toEqual({});
       expect(context.capabilities).toEqual({});
     });
 
     test('should auto-derive inventory variables in buildContextFromData', () => {
-      const context = buildContextFromData('my-plugin', {
+      const context = buildContextFromData('my-module', {
         selfConfig: { container_ip: '10.0.30.15/24', hostname: 'my-host' },
       });
 
       expect(context.selfConfig['inventory.ansible_host']).toBe('10.0.30.15');
       expect(context.selfConfig['inventory.ansible_user']).toBe('root');
-      expect(context.selfConfig['inventory.groups']).toBe('my-plugin');
+      expect(context.selfConfig['inventory.groups']).toBe('my-module');
     });
   });
 });

@@ -5,34 +5,34 @@ This directory contains all design and specification documents for the Conductor
 ## Product Documentation
 
 ### [PRODUCT_REQUIREMENTS.md](./PRODUCT_REQUIREMENTS.md)
-Original product requirements document (PRD) defining the vision, goals, and requirements for Conductor's plugin system.
+Original product requirements document (PRD) defining the vision, goals, and requirements for Conductor's module system.
 
 ## Technical Design Documents
 
-### [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) ✅ Complete
-**Status**: Reviewed and approved (updated for Bun API proxying and plugin packaging)
+### [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) ✅ Complete
+**Status**: Reviewed and approved (updated for Bun API proxying and module packaging)
 
-Complete technical design for the plugin lifecycle system, covering:
-- Plugin file structure and manifest format
+Complete technical design for the module lifecycle system, covering:
+- Module file structure and manifest format
 - Database schema and system architecture
-- **Plugin packaging and distribution** (`.netapp` format, build/import/audit commands) 🆕
+- **Module packaging and distribution** (`.netapp` format, build/import/audit commands) 🆕
 - State machine (IMPORTED → VALIDATED → CONFIGURED → GENERATING → DEPLOYING → INSTALLED)
 - Variable resolution framework (`$capability:`, `$secret:`, `$self:`, `$system:`)
-- Cross-plugin function calls and capability system (Conductor/Bun proxies plugin APIs)
+- Cross-module function calls and capability system (Conductor/Bun proxies module APIs)
 - Two-stage template processing (Conductor variables → Ansible variables)
 - Lifecycle management and cleanup (`on_uninstall` hooks)
 - Complete walkthrough with Grafana example
 
 **Recent Updates**:
-- Added Section 2.5: Plugin Packaging and Distribution (Phase 0 Part 2.5)
-- Conductor (Bun) handles API proxying for plugin APIs, not Caddy
+- Added Section 2.5: Module Packaging and Distribution (Phase 0 Part 2.5)
+- Conductor (Bun) handles API proxying for module APIs, not Caddy
 
 ### [TECHNICAL_DESIGN_SECURITY_MODEL.md](./TECHNICAL_DESIGN_SECURITY_MODEL.md) ✅ Complete
-**Status**: Reviewed and approved (updated with plugin integrity verification)
+**Status**: Reviewed and approved (updated with module integrity verification)
 
 Security architecture covering:
-- Plugin isolation & sandboxing (systemd services on management server)
-- **Plugin integrity verification** (package signing, runtime auditing) 🆕
+- Module isolation & sandboxing (systemd services on management server)
+- **Module integrity verification** (package signing, runtime auditing) 🆕
 - Authentication & authorization (admin/admin bootstrap → OIDC via Authentik)
 - Secrets management (AES-256-GCM encryption, master key in `/etc/conductor/master.key`)
 - Network security (VLAN architecture, firewall rules)
@@ -40,16 +40,16 @@ Security architecture covering:
 - Security defaults (random secrets, no default passwords)
 
 **Key Decisions**:
-- Plugin API services run as systemd services (containerization deferred)
+- Module API services run as systemd services (containerization deferred)
 - Bootstrap with admin/admin, then switch to OIDC when Authentik is installed
 - Master key stored in `/etc/conductor/master.key` (also used for HMAC signing)
 - Firewall: ACCEPT initially, DENY ALL + explicit rules later
 - Single admin role (complex RBAC deferred)
 
 **Recent Updates**:
-- Added Section 1 (subsection): Plugin Integrity Verification (Phase 0 Part 2.5)
+- Added Section 1 (subsection): Module Integrity Verification (Phase 0 Part 2.5)
 - HMAC-SHA256 package signing with master key
-- Runtime auditing with `conductor plugin audit`
+- Runtime auditing with `conductor module audit`
 
 ### [TECHNICAL_DESIGN_BOOTSTRAP.md](./TECHNICAL_DESIGN_BOOTSTRAP.md) 🚧 Draft
 **Status**: Not yet reviewed
@@ -71,7 +71,7 @@ Error handling and recovery strategies, covering:
 - Terraform failure handling (partial applies, state corruption)
 - Ansible failure handling (task failures, connection issues)
 - Health check failures and retry logic
-- Cross-plugin function call failures
+- Cross-module function call failures
 - Rollback vs cleanup strategies
 - Manual intervention tools (SSH access, log viewing)
 - Error messages and user communication
@@ -94,18 +94,18 @@ Infrastructure abstraction and machine pool management, covering:
 - Machine pool as fallback for when no container services configured
 - Digital Ocean support via Terraform provider exclusively
 - Phase 1 removes Proxmox assumption from `system init`
-- Machines support multiple plugins (resource tracking)
+- Machines support multiple modules (resource tracking)
 
 ### [TECHNICAL_DESIGN_UI_FRONTEND.md](./TECHNICAL_DESIGN_UI_FRONTEND.md) ✅ Complete
 **Status**: Reviewed and approved
 
 Frontend architecture covering:
 - Technology stack (React 18, tRPC, Vite, Tailwind CSS, Shadcn UI, Jotai)
-- Plugin UI integration via Module Federation
+- Module UI integration via Module Federation
 - Real-time updates with WebSocket subscriptions
 - State management (TanStack Query for server state, Jotai for shared UI state, React state for local)
 - Component architecture and design system
-- Build and deployment (Bun serves frontend and proxies plugin APIs)
+- Build and deployment (Bun serves frontend and proxies module APIs)
 
 **Key Decisions**:
 - Bun handles all API proxying (not Caddy) for easier development and testing
@@ -118,8 +118,8 @@ Frontend architecture covering:
 **Status**: Phase 0 implementation approved
 
 Ansible collection dependency management covering:
-- Plugin manifest declaration of Ansible collection requirements
-- Automatic generation of `requirements.yml` during plugin generation
+- Module manifest declaration of Ansible collection requirements
+- Automatic generation of `requirements.yml` during module generation
 - Version constraint resolution and conflict detection
 - Three-phase implementation roadmap (manual → smart resolution → execution environments)
 - Testing strategy and migration path
@@ -128,8 +128,8 @@ Ansible collection dependency management covering:
 - Phase 0: Manual dependency management with generated `requirements.yml`
 - Use permissive version ranges (`>=X.Y.Z`) to avoid conflicts
 - Defer auto-install and smart merging to Phase 2
-- Generate per-plugin requirements and README documentation
-- Collections installed to global Ansible path (no per-plugin isolation)
+- Generate per-module requirements and README documentation
+- Collections installed to global Ansible path (no per-module isolation)
 
 **Recent Additions** (2026-03-07):
 - Phase 0 implementation: manifest schema, generation, documentation
@@ -138,15 +138,15 @@ Ansible collection dependency management covering:
 
 ## Developer Guides
 
-### [PLUGIN_DEVELOPMENT_GUIDE.md](./PLUGIN_DEVELOPMENT_GUIDE.md) 🚧 Draft
+### [MODULE_DEVELOPMENT_GUIDE.md](./MODULE_DEVELOPMENT_GUIDE.md) 🚧 Draft
 **Status**: Not yet reviewed
 
-Comprehensive guide for plugin developers, covering:
-- Quick start with minimal "hello-world" plugin
+Comprehensive guide for module developers, covering:
+- Quick start with minimal "hello-world" module
 - Complete manifest reference
 - Variable system (how to declare and use variables)
 - Capability system (providing and requiring capabilities)
-- Function calls (exposing and calling cross-plugin functions)
+- Function calls (exposing and calling cross-module functions)
 - User configuration and secrets
 - Health checks
 - UI development with Module Federation
@@ -157,22 +157,22 @@ Comprehensive guide for plugin developers, covering:
 ## Phase 0 Implementation Documents
 
 ### [PHASE0_IMPLEMENTATION_PLAN.md](PHASE0_IMPLEMENTATION_PLAN.md) ✅ Complete
-Overall Phase 0 plan with 5-plugin progression:
+Overall Phase 0 plan with 5-module progression:
 - Part 1: Core infrastructure (2 weeks)
-- Part 2: Homebridge plugin (1 week) ✅ Complete
-- Part 3: DNS External plugin (1 week) ✅ Complete
-- Part 4: Caddy plugin (2 weeks) ✅ Complete (with scope changes)
-- Part 5: DNS Internal plugin (planned)
-- Part 6: Firewall plugin (planned)
+- Part 2: Homebridge module (1 week) ✅ Complete
+- Part 3: DNS External module (1 week) ✅ Complete
+- Part 4: Caddy module (2 weeks) ✅ Complete (with scope changes)
+- Part 5: DNS Internal module (planned)
+- Part 6: Firewall module (planned)
 
 ### [PHASE0_PART4_IMPLEMENTATION_PLAN.md](PHASE0_PART4_IMPLEMENTATION_PLAN.md) ⚠️ Deferred
 **Status**: Original plan deferred to Phase 1
 
-Original comprehensive plan for zero-configuration plugin installation with:
+Original comprehensive plan for zero-configuration module installation with:
 - Well-known capabilities registry
 - IPAM system
 - Zone-based networking
-- Cross-plugin function calls
+- Cross-module function calls
 - Auto-derivation
 
 **Actual Part 4 implementation** focused on foundational improvements instead.
@@ -206,11 +206,11 @@ Zero-configuration features deferred from Phase 0 Part 4:
 - Well-known capabilities registry
 - IPAM system (automatic VMID/IP allocation)
 - Zone-based network configuration
-- Cross-plugin function calls
-- Plugin-recommended defaults
+- Cross-module function calls
+- Module-recommended defaults
 - Auto-derivation of inventory variables
 
-**Goal**: Achieve `conductor plugin install caddy` with zero manual configuration.
+**Goal**: Achieve `conductor module install caddy` with zero manual configuration.
 
 ## Archive
 
@@ -230,8 +230,8 @@ These documents capture decisions made during Part 4 and are archived for refere
 
 The [archive/](./archive/) directory contains historical documents that have been superseded:
 
-- **DSL_SPECIFICATION_v1.md** - Early DSL design (superseded by plugin lifecycle doc)
-- **DSL_SPECIFICATION_v2.md** - Refined DSL design (superseded by plugin lifecycle doc)
+- **DSL_SPECIFICATION_v1.md** - Early DSL design (superseded by module lifecycle doc)
+- **DSL_SPECIFICATION_v2.md** - Refined DSL design (superseded by module lifecycle doc)
 - **PRD_COMMENTS_RESPONSE.md** - Response to initial PRD feedback (historical)
 - **PRD_COMMENTS_RESPONSE_2.md** - Response to second round of PRD feedback (historical)
 
@@ -249,7 +249,7 @@ These are kept for reference but are no longer active design documents.
 The following topics were identified but deferred for later:
 
 1. **Networking Architecture** (HIGH) - Detailed VLAN design, traffic flows, firewall rules
-2. **Observability & Monitoring** (MEDIUM) - Will be handled by Prometheus/LGTM and Wazuh plugins
+2. **Observability & Monitoring** (MEDIUM) - Will be handled by Prometheus/LGTM and Wazuh modules
 3. **Backup & Disaster Recovery** (MEDIUM) - Not a priority yet
 4. **Upgrade & Migration** (LOWER) - Important but can be designed later
 

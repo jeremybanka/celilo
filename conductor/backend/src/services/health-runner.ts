@@ -1,19 +1,19 @@
 /**
  * Health Check Runner
  *
- * Invokes health_check hooks on plugins and parses structured results.
- * Updates plugin state to VERIFIED on successful health checks.
+ * Invokes health_check hooks on modules and parses structured results.
+ * Updates module state to VERIFIED on successful health checks.
  */
 
 import { eq } from 'drizzle-orm';
 import { FuelGauge } from '../cli/fuel-gauge';
 import type { DbClient } from '../db/client';
-import { plugins } from '../db/schema';
+import { modules } from '../db/schema';
 import { loadCapabilityFunctions } from '../hooks/capability-loader';
 import { invokeHook } from '../hooks/executor';
 import { createConsoleLogger, createGaugeLogger } from '../hooks/logger';
 import type { HookResult } from '../hooks/types';
-import type { PluginManifest } from '../manifest/schema';
+import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 
@@ -25,41 +25,41 @@ export interface HealthCheckItem {
 }
 
 export interface HealthCheckResult {
-  pluginId: string;
+  moduleId: string;
   status: 'healthy' | 'degraded' | 'unhealthy' | 'no-checks' | 'error';
   checks: HealthCheckItem[];
   error?: string;
 }
 
 /**
- * Run health checks for a single plugin
+ * Run health checks for a single module
  */
-export async function runPluginHealthCheck(
-  pluginId: string,
+export async function runModuleHealthCheck(
+  moduleId: string,
   db: DbClient,
   options: { debug?: boolean } = {},
 ): Promise<HealthCheckResult> {
-  const plugin = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
-  if (!plugin) {
-    return { pluginId, status: 'error', checks: [], error: 'Plugin not found' };
+  const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+  if (!module) {
+    return { moduleId, status: 'error', checks: [], error: 'Module not found' };
   }
 
-  const manifest = plugin.manifestData as PluginManifest;
+  const manifest = module.manifestData as ModuleManifest;
   const hookDef = manifest.hooks?.health_check;
 
   if (!hookDef) {
-    return { pluginId, status: 'no-checks', checks: [] };
+    return { moduleId, status: 'no-checks', checks: [] };
   }
 
   // Build config and secrets for hook context
-  const { pluginConfigs, secrets } = await import('../db/schema');
-  const configs = db.select().from(pluginConfigs).where(eq(pluginConfigs.pluginId, pluginId)).all();
+  const { moduleConfigs, secrets } = await import('../db/schema');
+  const configs = db.select().from(moduleConfigs).where(eq(moduleConfigs.moduleId, moduleId)).all();
   const configMap: Record<string, unknown> = {};
   for (const c of configs) {
     configMap[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
   }
 
-  const secretRecords = db.select().from(secrets).where(eq(secrets.pluginId, pluginId)).all();
+  const secretRecords = db.select().from(secrets).where(eq(secrets.moduleId, moduleId)).all();
   const masterKey = await getOrCreateMasterKey();
   const secretMap: Record<string, string> = {};
   for (const s of secretRecords) {
@@ -69,14 +69,14 @@ export async function runPluginHealthCheck(
     );
   }
 
-  const capabilityFunctions = await loadCapabilityFunctions(pluginId, db);
+  const capabilityFunctions = await loadCapabilityFunctions(moduleId, db);
 
   // Run the hook
   let hookResult: HookResult;
   if (options.debug) {
-    const logger = createConsoleLogger(pluginId, 'health_check');
+    const logger = createConsoleLogger(moduleId, 'health_check');
     hookResult = await invokeHook(
-      plugin.sourcePath,
+      module.sourcePath,
       'health_check',
       hookDef,
       {},
@@ -86,11 +86,11 @@ export async function runPluginHealthCheck(
       { debug: true, capabilities: capabilityFunctions },
     );
   } else {
-    const gauge = new FuelGauge(`Checking ${pluginId}`);
+    const gauge = new FuelGauge(`Checking ${moduleId}`);
     gauge.start();
-    const logger = createGaugeLogger(gauge, pluginId, 'health_check');
+    const logger = createGaugeLogger(gauge, moduleId, 'health_check');
     hookResult = await invokeHook(
-      plugin.sourcePath,
+      module.sourcePath,
       'health_check',
       hookDef,
       {},
@@ -104,7 +104,7 @@ export async function runPluginHealthCheck(
 
   if (!hookResult.success) {
     return {
-      pluginId,
+      moduleId,
       status: 'error',
       checks: [],
       error: hookResult.error,
@@ -127,33 +127,33 @@ export async function runPluginHealthCheck(
       ? 'degraded'
       : 'healthy';
 
-  // Update plugin state to VERIFIED if healthy or degraded
+  // Update module state to VERIFIED if healthy or degraded
   if (status === 'healthy' || status === 'degraded') {
-    db.update(plugins).set({ state: 'VERIFIED' }).where(eq(plugins.id, pluginId)).run();
-  } else if (plugin.state === 'VERIFIED') {
+    db.update(modules).set({ state: 'VERIFIED' }).where(eq(modules.id, moduleId)).run();
+  } else if (module.state === 'VERIFIED') {
     // Revert to INSTALLED if previously verified but now unhealthy
-    db.update(plugins).set({ state: 'INSTALLED' }).where(eq(plugins.id, pluginId)).run();
+    db.update(modules).set({ state: 'INSTALLED' }).where(eq(modules.id, moduleId)).run();
   }
 
-  return { pluginId, status, checks };
+  return { moduleId, status, checks };
 }
 
 /**
- * Run health checks for all deployed plugins
+ * Run health checks for all deployed modules
  */
 export async function runAllHealthChecks(
   db: DbClient,
   options: { debug?: boolean } = {},
 ): Promise<HealthCheckResult[]> {
-  const allPlugins = db.select().from(plugins).all();
+  const allModules = db.select().from(modules).all();
   const results: HealthCheckResult[] = [];
 
-  for (const plugin of allPlugins) {
-    // Only check plugins that have been deployed
-    if (!['INSTALLED', 'VERIFIED'].includes(plugin.state)) {
+  for (const module of allModules) {
+    // Only check modules that have been deployed
+    if (!['INSTALLED', 'VERIFIED'].includes(module.state)) {
       continue;
     }
-    const result = await runPluginHealthCheck(plugin.id, db, options);
+    const result = await runModuleHealthCheck(module.id, db, options);
     results.push(result);
   }
 

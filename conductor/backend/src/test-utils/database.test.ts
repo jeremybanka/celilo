@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { plugins } from '../db/schema';
+import { modules } from '../db/schema';
 import {
   cleanupMultipleTestDatabases,
   cleanupTestDatabase,
@@ -20,8 +20,8 @@ describe('Database Test Utilities', () => {
     test('applies migrations', async () => {
       const db = await setupTestDatabase();
 
-      // Should be able to query plugins table
-      const result = await db.select().from(plugins);
+      // Should be able to query modules table
+      const result = await db.select().from(modules);
       expect(result).toEqual([]);
 
       await cleanupTestDatabase(db);
@@ -32,9 +32,9 @@ describe('Database Test Utilities', () => {
       const db2 = await setupTestDatabase();
 
       // Insert into db1
-      await db1.insert(plugins).values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      await db1.insert(modules).values({
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         state: 'IMPORTED',
         manifestData: {},
@@ -44,8 +44,8 @@ describe('Database Test Utilities', () => {
       });
 
       // db2 should be empty
-      const result1 = await db1.select().from(plugins);
-      const result2 = await db2.select().from(plugins);
+      const result1 = await db1.select().from(modules);
+      const result2 = await db2.select().from(modules);
 
       expect(result1).toHaveLength(1);
       expect(result2).toHaveLength(0);
@@ -69,8 +69,8 @@ describe('Database Test Utilities', () => {
     test('applies migrations', async () => {
       const { db, cleanup } = await setupTestDatabaseFile();
 
-      // Should be able to query plugins table
-      const result = await db.select().from(plugins);
+      // Should be able to query modules table
+      const result = await db.select().from(modules);
       expect(result).toEqual([]);
 
       await cleanup();
@@ -94,7 +94,7 @@ describe('Database Test Utilities', () => {
       expect(dbPath).toMatch(/\/conductor-test-.*\/test\.db$/);
 
       // Insert some data
-      await db.insert(plugins).values({
+      await db.insert(modules).values({
         id: 'cli-test',
         name: 'CLI Test',
         version: '1.0.0',
@@ -106,7 +106,7 @@ describe('Database Test Utilities', () => {
       });
 
       // Data should be persisted (can be accessed by CLI)
-      const result = await db.select().from(plugins);
+      const result = await db.select().from(modules);
       expect(result).toHaveLength(1);
 
       await cleanup();
@@ -129,9 +129,9 @@ describe('Database Test Utilities', () => {
       const [db1, db2, db3] = await setupMultipleTestDatabases(3);
 
       // Insert different data in each
-      await db1.insert(plugins).values({
-        id: 'plugin-1',
-        name: 'Plugin 1',
+      await db1.insert(modules).values({
+        id: 'module-1',
+        name: 'Module 1',
         version: '1.0.0',
         state: 'IMPORTED',
         manifestData: {},
@@ -140,9 +140,9 @@ describe('Database Test Utilities', () => {
         updatedAt: new Date(),
       });
 
-      await db2.insert(plugins).values({
-        id: 'plugin-2',
-        name: 'Plugin 2',
+      await db2.insert(modules).values({
+        id: 'module-2',
+        name: 'Module 2',
         version: '1.0.0',
         state: 'IMPORTED',
         manifestData: {},
@@ -152,15 +152,15 @@ describe('Database Test Utilities', () => {
       });
 
       // Verify isolation
-      const result1 = await db1.select().from(plugins);
-      const result2 = await db2.select().from(plugins);
-      const result3 = await db3.select().from(plugins);
+      const result1 = await db1.select().from(modules);
+      const result2 = await db2.select().from(modules);
+      const result3 = await db3.select().from(modules);
 
       expect(result1).toHaveLength(1);
-      expect(result1[0].id).toBe('plugin-1');
+      expect(result1[0].id).toBe('module-1');
 
       expect(result2).toHaveLength(1);
-      expect(result2[0].id).toBe('plugin-2');
+      expect(result2[0].id).toBe('module-2');
 
       expect(result3).toHaveLength(0);
 

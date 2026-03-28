@@ -27,7 +27,7 @@ This document captures architectural decisions and design clarifications made du
 - File formats and integrity verification
 - Template resolution strategies
 - Error recovery workflows
-- Plugin lifecycle state transitions
+- Module lifecycle state transitions
 
 **Why:** Maintains architectural coherence, enables informed review, ensures project direction aligns with user's vision.
 
@@ -73,7 +73,7 @@ TF_VAR_proxmox_api_token="${SECRET_VALUE}" terraform apply
 - Supports "ejector button" - user can manage secrets externally
 - Clean separation of config vs secrets
 
-**Action:** Add section to `TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md` documenting this pattern.
+**Action:** Add section to `TECHNICAL_DESIGN_MODULE_LIFECYCLE.md` documenting this pattern.
 
 ---
 
@@ -82,7 +82,7 @@ TF_VAR_proxmox_api_token="${SECRET_VALUE}" terraform apply
 **DECISION: Generate Inventory with Variables, Prefer Ansible Runtime Resolution**
 
 ### Current Problem
-Conductor's Jinja2 resolution bakes values into Ansible templates at generation time, preventing plugin authors from leveraging Ansible's powerful variable system and fact-gathering.
+Conductor's Jinja2 resolution bakes values into Ansible templates at generation time, preventing module authors from leveraging Ansible's powerful variable system and fact-gathering.
 
 **Current (problematic):**
 ```yaml
@@ -115,7 +115,7 @@ Conductor should generate an Ansible inventory file with variables defined, allo
 1. Conductor generates `inventory.yml` with host variables
 2. Ansible templates use `{{ variable_name }}` syntax (Ansible's native Jinja2)
 3. Variables resolved by Ansible at runtime, not by Conductor at generation time
-4. Plugin authors can leverage full Ansible capabilities (facts, hostvars, conditionals)
+4. Module authors can leverage full Ansible capabilities (facts, hostvars, conditionals)
 
 **Example Generated Inventory:**
 ```yaml
@@ -132,23 +132,23 @@ all:
 ```
 
 **Benefits:**
-- Plugin authors can use Ansible's full feature set
+- Module authors can use Ansible's full feature set
 - Variables accessible to all tasks/roles in playbook
 - Supports complex Ansible patterns (conditionals, loops, etc.)
 - Easier to debug - standard Ansible variable resolution
 
-**Note:** Bootstrap problems are deferred - this pattern applies to steady-state plugin generation.
+**Note:** Bootstrap problems are deferred - this pattern applies to steady-state module generation.
 
-**Action:** Update `TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md` with inventory generation specification.
+**Action:** Update `TECHNICAL_DESIGN_MODULE_LIFECYCLE.md` with inventory generation specification.
 
 ---
 
-## 4. Plugin Storage Location
+## 4. Module Storage Location
 
 **DECISION: Platform Defaults with Development Override**
 
 ### Current Problem
-Using `/tmp` for plugin storage is ephemeral - files can be lost on reboot/cleanup, breaking the "ejector button" scenario where users want to manage generated configs directly.
+Using `/tmp` for module storage is ephemeral - files can be lost on reboot/cleanup, breaking the "ejector button" scenario where users want to manage generated configs directly.
 
 ### Approved Solution
 Use platform-specific defaults with development mode override.
@@ -157,37 +157,37 @@ Use platform-specific defaults with development mode override.
 
 | Platform | Path | Rationale |
 |----------|------|-----------|
-| Linux | `/var/lib/conductor/plugins/` | Standard FHS location for application state/data. Survives reboots. Requires sudo for initial setup, but app can own after creation. |
-| macOS | `~/Library/Application Support/conductor/plugins/` | Standard macOS location for application data. User-owned (no sudo). Survives reboots. |
+| Linux | `/var/lib/conductor/modules/` | Standard FHS location for application state/data. Survives reboots. Requires sudo for initial setup, but app can own after creation. |
+| macOS | `~/Library/Application Support/conductor/modules/` | Standard macOS location for application data. User-owned (no sudo). Survives reboots. |
 
 **Development Mode:**
 - When `ENVIRONMENT=dev` environment variable is set
-- Use `./conductor-data/plugins/` (relative to current directory)
+- Use `./conductor-data/modules/` (relative to current directory)
 - Perfect for unit testing and development workflows
 - No system permissions needed
 
 **Override Mechanism:**
 - Environment variable: `CONDUCTOR_DATA_DIR` overrides all defaults
-- Example: `CONDUCTOR_DATA_DIR=/custom/path conductor plugin list`
+- Example: `CONDUCTOR_DATA_DIR=/custom/path conductor module list`
 
 **Implementation:**
 ```typescript
-function getPluginStoragePath(): string {
+function getModuleStoragePath(): string {
   // Explicit override
   if (process.env.CONDUCTOR_DATA_DIR) {
-    return path.join(process.env.CONDUCTOR_DATA_DIR, 'plugins');
+    return path.join(process.env.CONDUCTOR_DATA_DIR, 'modules');
   }
 
   // Development mode
   if (process.env.ENVIRONMENT === 'dev') {
-    return path.join(process.cwd(), 'conductor-data', 'plugins');
+    return path.join(process.cwd(), 'conductor-data', 'modules');
   }
 
   // Platform defaults
   if (process.platform === 'darwin') {
-    return path.join(os.homedir(), 'Library/Application Support/conductor/plugins');
+    return path.join(os.homedir(), 'Library/Application Support/conductor/modules');
   } else {
-    return '/var/lib/conductor/plugins';
+    return '/var/lib/conductor/modules';
   }
 }
 ```
@@ -198,20 +198,20 @@ function getPluginStoragePath(): string {
 - Flexible for testing and custom deployments
 - Clear separation from ephemeral /tmp
 
-**Action:** Update `TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md` section 9 (Data Storage Locations).
+**Action:** Update `TECHNICAL_DESIGN_MODULE_LIFECYCLE.md` section 9 (Data Storage Locations).
 
 ---
 
-## 5. Plugin Signing & Integrity (HIGH PRIORITY)
+## 5. Module Signing & Integrity (HIGH PRIORITY)
 
 **DECISION: Implement Before Phase 0 Part 3 (DNS External)**
 
-**Full design moved to:** [`PHASE0_PART_2.5_TECHNICAL_DESIGN_PLUGIN_PLACKAGING.md`](./PHASE0_PART_2.5_TECHNICAL_DESIGN_PLUGIN_PLACKAGING.md)
+**Full design moved to:** [`PHASE0_PART_2.5_TECHNICAL_DESIGN_MODULE_PLACKAGING.md`](./PHASE0_PART_2.5_TECHNICAL_DESIGN_MODULE_PLACKAGING.md)
 
 ### Summary
 - Package format: `.cpl` files (tarball with checksums.json + signature.sig)
-- Build command: `conductor plugin build <source-directory>`
-- Import command: `conductor plugin import <plugin.cpl>`
+- Build command: `conductor module build <source-directory>`
+- Import command: `conductor module import <module.cpl>`
 - Audit on every CLI invocation (warn and allow, not fail hard)
 - Integrity allow-list for user customizations (~/.conductor/integrity_allowlist.json)
 - Simple HMAC signing (not GPG)
@@ -232,7 +232,7 @@ Ansible Vault password is derived deterministically from master key file (SHA-25
 - Simple implementation for Phase 0
 
 ### Future Direction
-After Phase 0 plugin conversion is complete, revisit this design to introduce interactive password prompt for vault operations. This will improve security posture but requires careful consideration of automation workflows.
+After Phase 0 module conversion is complete, revisit this design to introduce interactive password prompt for vault operations. This will improve security posture but requires careful consideration of automation workflows.
 
 **Note:** This design change will significantly affect automation story - defer detailed design until post-Phase 0.
 
@@ -242,28 +242,28 @@ After Phase 0 plugin conversion is complete, revisit this design to introduce in
 
 ### Immediate (Before Phase 0 Part 3):
 1. ✅ **Update CLAUDE.md** - Add Architectural Decision Process section (COMPLETED 2026-03-06)
-2. ✅ **Implement Plugin Packaging** - Build/import/audit commands with checksums and signatures (COMPLETED 2026-03-06)
-   - See: [`PHASE0_PART_2.5_TECHNICAL_DESIGN_PLUGIN_PLACKAGING.md`](./PHASE0_PART_2.5_TECHNICAL_DESIGN_PLUGIN_PLACKAGING.md)
+2. ✅ **Implement Module Packaging** - Build/import/audit commands with checksums and signatures (COMPLETED 2026-03-06)
+   - See: [`PHASE0_PART_2.5_TECHNICAL_DESIGN_MODULE_PLACKAGING.md`](./PHASE0_PART_2.5_TECHNICAL_DESIGN_MODULE_PLACKAGING.md)
    - All 226 unit tests passing
    - 138/139 integration tests passing
-3. ✅ **Create Design Doc** - PHASE0_PART_2.5_TECHNICAL_DESIGN_PLUGIN_PLACKAGING.md (COMPLETED 2026-03-06)
+3. ✅ **Create Design Doc** - PHASE0_PART_2.5_TECHNICAL_DESIGN_MODULE_PLACKAGING.md (COMPLETED 2026-03-06)
 
 ### Near-Term (Phase 0 Part 3 Implementation):
-4. ✅ **Update TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md:** (COMPLETED 2026-03-06)
+4. ✅ **Update TECHNICAL_DESIGN_MODULE_LIFECYCLE.md:** (COMPLETED 2026-03-06)
    - Section on Terraform secrets (TF_VAR_* pattern)
    - Section on Ansible inventory generation
-   - Section 9: Plugin storage locations (platform defaults)
+   - Section 9: Module storage locations (platform defaults)
    - Section on template resolution strategies
-   - **Section 2.5: Plugin Packaging and Distribution** 🆕
+   - **Section 2.5: Module Packaging and Distribution** 🆕
 
 5. ✅ **Update TECHNICAL_DESIGN_SECURITY_MODEL.md:** (COMPLETED 2026-03-06)
    - Section 3.3: Ansible Vault as Layer 2 encryption
    - Section 3.4: Template resolution differences (Ansible variables vs Terraform variables)
-   - **Section 1 (subsection): Plugin Integrity Verification** 🆕
+   - **Section 1 (subsection): Module Integrity Verification** 🆕
 
 ### Post-Phase 0:
-6. 🔲 **Vault Password Prompt Design** - Defer until after plugin conversion
-7. 🔲 **Plugin Registry** - Defer until ecosystem grows
+6. 🔲 **Vault Password Prompt Design** - Defer until after module conversion
+7. 🔲 **Module Registry** - Defer until ecosystem grows
 
 ---
 

@@ -1,7 +1,7 @@
 /**
  * Proxmox State Recovery Service
  *
- * Handles state drift scenarios where Terraform state and plugin_configs are out of sync.
+ * Handles state drift scenarios where Terraform state and module_configs are out of sync.
  * This typically occurs when containers are deleted outside Terraform and then recreated.
  */
 
@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { log } from '../cli/prompts';
 import type { DbClient } from '../db/client';
-import { pluginConfigs } from '../db/schema';
+import { moduleConfigs } from '../db/schema';
 
 /**
  * Terraform state file structure (subset we care about)
@@ -31,29 +31,29 @@ interface TerraformState {
 }
 
 /**
- * Ensure plugin_configs has vmid and container_ip from Terraform state
+ * Ensure module_configs has vmid and container_ip from Terraform state
  * This recovers from state drift scenarios where container was deleted/recreated
  *
- * @param pluginId - Plugin identifier
+ * @param moduleId - Module identifier
  * @param terraformDir - Terraform working directory
  * @param db - Database connection
  */
 export async function ensureProxmoxConfigFromState(
-  pluginId: string,
+  moduleId: string,
   terraformDir: string,
   db: DbClient,
 ): Promise<void> {
   // Check if vmid and container_ip already exist
   const existingVmid = await db
     .select()
-    .from(pluginConfigs)
-    .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, 'vmid')))
+    .from(moduleConfigs)
+    .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, 'vmid')))
     .get();
 
   const existingContainerIp = await db
     .select()
-    .from(pluginConfigs)
-    .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, 'container_ip')))
+    .from(moduleConfigs)
+    .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, 'container_ip')))
     .get();
 
   // If both exist, no recovery needed
@@ -103,19 +103,19 @@ export async function ensureProxmoxConfigFromState(
     throw new Error('container IP not found in Terraform state');
   }
 
-  // Store in plugin_configs (recovery)
+  // Store in module_configs (recovery)
   log.warn('  Recovering vmid and container_ip from Terraform state...');
 
   if (!existingVmid) {
     await db
-      .insert(pluginConfigs)
+      .insert(moduleConfigs)
       .values({
-        pluginId,
+        moduleId,
         key: 'vmid',
         value: vmid.toString(),
       })
       .onConflictDoUpdate({
-        target: [pluginConfigs.pluginId, pluginConfigs.key],
+        target: [moduleConfigs.moduleId, moduleConfigs.key],
         set: { value: vmid.toString() },
       })
       .run();
@@ -123,14 +123,14 @@ export async function ensureProxmoxConfigFromState(
 
   if (!existingContainerIp) {
     await db
-      .insert(pluginConfigs)
+      .insert(moduleConfigs)
       .values({
-        pluginId,
+        moduleId,
         key: 'container_ip',
         value: containerIp,
       })
       .onConflictDoUpdate({
-        target: [pluginConfigs.pluginId, pluginConfigs.key],
+        target: [moduleConfigs.moduleId, moduleConfigs.key],
         set: { value: containerIp },
       })
       .run();

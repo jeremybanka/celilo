@@ -65,9 +65,9 @@ export interface Machine {
   sshUser: string;
   sshKeyEncrypted: string;
   hardware: MachineHardware;
-  assignedPluginIds: string[];
-  /** Plugin ID this machine is earmarked for, or null/undefined */
-  earmarkedPlugin?: string | null;
+  assignedModuleIds: string[];
+  /** Module ID this machine is earmarked for, or null/undefined */
+  earmarkedModule?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -78,11 +78,11 @@ export interface Machine {
 export type InfrastructureType = 'machine' | 'container_service';
 
 /**
- * Plugin infrastructure tracking
+ * Module infrastructure tracking
  */
-export interface PluginInfrastructure {
+export interface ModuleInfrastructure {
   id: string;
-  pluginId: string;
+  moduleId: string;
   infrastructureType: InfrastructureType;
   machineId: string | null;
   serviceId: string | null;
@@ -100,7 +100,7 @@ export interface InfrastructureSelection {
 }
 
 /**
- * Resource requirements (from plugin manifest)
+ * Resource requirements (from module manifest)
  */
 export interface ResourceRequirements {
   cpu: number;

@@ -7,7 +7,7 @@ const mockDb = {
   $client: {
     prepare: (_query: string) => ({
       get: () => {
-        // Return null for capability/plugin lookups (non-secret in unit tests)
+        // Return null for capability/module lookups (non-secret in unit tests)
         // This makes isCapabilityFieldSecret() return false
         return null;
       },
@@ -27,7 +27,7 @@ const mockDb = {
 } as any;
 
 const createContext = (overrides?: Partial<ResolutionContext>): ResolutionContext => ({
-  pluginId: 'test-plugin',
+  moduleId: 'test-module',
   selfConfig: {
     container_ip: '192.168.0.50',
     hostname: 'homebridge',
@@ -158,7 +158,7 @@ describe('resolveVariable', () => {
 
     expect(result.success).toBe(false);
     if (!result.success) {
-      expect(result.error).toContain('not found in plugin configuration');
+      expect(result.error).toContain('not found in module configuration');
     }
   });
 
@@ -436,7 +436,7 @@ $self:hostname
     }
   });
 
-  test('should resolve inventory.groups from plugin ID', async () => {
+  test('should resolve inventory.groups from module ID', async () => {
     const template = `
 ---
 all:

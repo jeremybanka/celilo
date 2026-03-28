@@ -7,8 +7,8 @@
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
-import { pluginConfigs, pluginInfrastructure } from '../db/schema';
-import type { PluginManifest } from '../manifest/schema';
+import { moduleConfigs, moduleInfrastructure } from '../db/schema';
+import type { ModuleManifest } from '../manifest/schema';
 
 export interface DeploymentPlan {
   needsTerraform: boolean;
@@ -33,27 +33,27 @@ export interface DeploymentPlan {
  * - Machine infrastructure: skip Terraform (machine already exists)
  * - Container service: run Terraform (need to provision container)
  *
- * @param pluginId - Plugin identifier
+ * @param moduleId - Module identifier
  * @param generatedPath - Path to generated artifacts
- * @param manifest - Plugin manifest
+ * @param manifest - Module manifest
  * @param db - Database connection
  * @returns Deployment plan
  */
 export async function planDeployment(
-  pluginId: string,
+  moduleId: string,
   generatedPath: string,
-  _manifest: PluginManifest,
+  _manifest: ModuleManifest,
   db: DbClient,
 ): Promise<DeploymentPlan> {
   const infrastructure = await db
     .select()
-    .from(pluginInfrastructure)
-    .where(eq(pluginInfrastructure.pluginId, pluginId))
+    .from(moduleInfrastructure)
+    .where(eq(moduleInfrastructure.moduleId, moduleId))
     .get();
 
   if (!infrastructure) {
     throw new Error(
-      `No infrastructure selected for plugin ${pluginId}. Run 'conductor plugin generate ${pluginId}' first to select infrastructure (container service or machine) and generate templates.`,
+      `No infrastructure selected for module ${moduleId}. Run 'conductor module generate ${moduleId}' first to select infrastructure (container service or machine) and generate templates.`,
     );
   }
 
@@ -73,8 +73,8 @@ export async function planDeployment(
     throw new Error(`Unknown infrastructure type: ${infrastructure.infrastructureType}`);
   }
 
-  // Extract target host information from plugin config
-  const targetHost = await extractTargetHost(pluginId, db);
+  // Extract target host information from module config
+  const targetHost = await extractTargetHost(moduleId, db);
 
   return {
     needsTerraform,
@@ -92,25 +92,25 @@ export async function planDeployment(
 }
 
 /**
- * Extract target host information from plugin configuration
+ * Extract target host information from module configuration
  * Execution function - queries database
  *
  * Must be called AFTER infrastructure variable resolution
  * to pick up infrastructure-derived variables like ip.primary
  *
- * @param pluginId - Plugin identifier
+ * @param moduleId - Module identifier
  * @param db - Database connection
  * @returns Target host information
  */
 export async function extractTargetHost(
-  pluginId: string,
+  moduleId: string,
   db: DbClient,
 ): Promise<{ hostname: string; ip: string; user: string }> {
-  // Get plugin configuration
+  // Get module configuration
   const configs = await db
     .select()
-    .from(pluginConfigs)
-    .where(eq(pluginConfigs.pluginId, pluginId))
+    .from(moduleConfigs)
+    .where(eq(moduleConfigs.moduleId, moduleId))
     .all();
 
   // Build config map
@@ -123,7 +123,7 @@ export async function extractTargetHost(
   }
 
   // Extract hostname
-  const hostname = configMap.get('hostname') || pluginId;
+  const hostname = configMap.get('hostname') || moduleId;
 
   // Extract IP - support infrastructure-derived variables
   // Priority: container_ip > ip.primary > vps_ip (backward compatibility)

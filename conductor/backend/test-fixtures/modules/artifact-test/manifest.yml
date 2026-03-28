@@ -1,0 +1,38 @@
+id: artifact-test
+name: Artifact Test Module
+version: 1.0.0
+description: Test module for verifying build artifact packaging and integrity
+
+resources:
+  machine:
+    cpu: 1
+    memory: 512
+    disk: 10
+    storage: local-lvm
+    zone: app
+
+  terraform:
+    - main.tf
+
+build:
+  script: build/build.sh
+  artifacts:
+    - build/test-binary
+    - build/test-config.json
+
+variables:
+  declares:
+    - name: hostname
+      type: string
+      required: true
+      description: Container hostname
+      source: user
+
+    - name: container_ip
+      type: string
+      required: true
+      description: Container IP address
+      source: user
+
+secrets:
+  declares: []

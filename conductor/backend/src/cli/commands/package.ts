@@ -1,11 +1,11 @@
 /**
  * Package command
  *
- * Creates distributable .netapp packages from plugin source directories
+ * Creates distributable .netapp packages from module source directories
  */
 
 import { resolve } from 'node:path';
-import { buildPlugin } from '../../plugin/packaging/build';
+import { buildModule } from '../../module/packaging/build';
 import { getArg, getFlag, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
 
@@ -44,7 +44,7 @@ export async function handlePackage(
   const outputPath = getFlag(flags, 'output');
   const resolvedOutputPath = outputPath ? resolve(outputPath as string) : undefined;
 
-  const result = await buildPlugin({
+  const result = await buildModule({
     sourceDir: resolvedSourceDir,
     outputPath: resolvedOutputPath,
   });
@@ -58,7 +58,7 @@ export async function handlePackage(
 
   return {
     success: true,
-    message: `Successfully created plugin package: ${result.packagePath}`,
+    message: `Successfully created module package: ${result.packagePath}`,
     data: {
       packagePath: result.packagePath,
     },

@@ -1,6 +1,6 @@
 /**
  * Status Command
- * Show overall system and plugin status
+ * Show overall system and module status
  */
 
 import { existsSync } from 'node:fs';
@@ -8,17 +8,17 @@ import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
-import { capabilities, pluginConfigs, plugins, systemConfig, systemSecrets } from '../../db/schema';
-import type { PluginManifest } from '../../manifest/schema';
+import { capabilities, moduleConfigs, modules, systemConfig, systemSecrets } from '../../db/schema';
+import type { ModuleManifest } from '../../manifest/schema';
 import type { CommandResult } from '../types';
 
 /**
- * Determine plugin status based on configuration and filesystem
+ * Determine module status based on configuration and filesystem
  */
-async function determinePluginStatus(
-  _pluginId: string,
-  manifest: PluginManifest,
-  configs: (typeof pluginConfigs.$inferSelect)[],
+async function determineModuleStatus(
+  _moduleId: string,
+  manifest: ModuleManifest,
+  configs: (typeof moduleConfigs.$inferSelect)[],
   generatedPath: string,
 ): Promise<{
   status: 'IMPORTED' | 'CONFIGURED' | 'GENERATED' | 'DEPLOYED' | 'NEEDS_UPDATE';
@@ -58,7 +58,7 @@ async function determinePluginStatus(
  *
  * Usage: conductor status
  *
- * @returns Command result with system and plugin status
+ * @returns Command result with system and module status
  */
 export async function handleStatus(): Promise<CommandResult> {
   const db = getDb();
@@ -90,38 +90,38 @@ export async function handleStatus(): Promise<CommandResult> {
 
     lines.push('');
 
-    // Plugin Status
-    const allPlugins = await db.select().from(plugins).all();
+    // Module Status
+    const allModules = await db.select().from(modules).all();
 
-    lines.push(`Plugins: ${allPlugins.length} total`);
+    lines.push(`Modules: ${allModules.length} total`);
     lines.push('');
 
-    if (allPlugins.length === 0) {
+    if (allModules.length === 0) {
       lines.push('  (none)');
     } else {
-      for (const plugin of allPlugins) {
-        const manifest = plugin.manifestData as PluginManifest;
+      for (const module of allModules) {
+        const manifest = module.manifestData as ModuleManifest;
 
-        // Get plugin configurations
-        const pluginConfigsList = await db
+        // Get module configurations
+        const moduleConfigsList = await db
           .select()
-          .from(pluginConfigs)
-          .where(eq(pluginConfigs.pluginId, plugin.id))
+          .from(moduleConfigs)
+          .where(eq(moduleConfigs.moduleId, module.id))
           .all();
 
         // Determine status
-        const generatedPath = join(plugin.sourcePath, 'generated');
-        const statusInfo = await determinePluginStatus(
-          plugin.id,
+        const generatedPath = join(module.sourcePath, 'generated');
+        const statusInfo = await determineModuleStatus(
+          module.id,
           manifest,
-          pluginConfigsList,
+          moduleConfigsList,
           generatedPath,
         );
 
         // Status icon
         const icon = statusInfo.status === 'GENERATED' ? '✓' : '⚠';
 
-        lines.push(`  ${icon} ${plugin.id} (v${plugin.version})`);
+        lines.push(`  ${icon} ${module.id} (v${module.version})`);
         lines.push(`    Status: ${statusInfo.status}`);
 
         // Type: VPS or Container
@@ -134,7 +134,7 @@ export async function handleStatus(): Promise<CommandResult> {
           const allocation = await db
             .select()
             .from(ipAllocations)
-            .where(eq(ipAllocations.pluginId, plugin.id))
+            .where(eq(ipAllocations.moduleId, module.id))
             .get();
 
           if (allocation) {
@@ -145,10 +145,10 @@ export async function handleStatus(): Promise<CommandResult> {
         }
 
         // Show capabilities
-        const pluginCapabilities = await db
+        const moduleCapabilities = await db
           .select()
           .from(capabilities)
-          .where(eq(capabilities.pluginId, plugin.id))
+          .where(eq(capabilities.moduleId, module.id))
           .all();
 
         if (manifest.requires?.capabilities && manifest.requires.capabilities.length > 0) {
@@ -156,8 +156,8 @@ export async function handleStatus(): Promise<CommandResult> {
           lines.push(`    Requires: ${requires}`);
         }
 
-        if (pluginCapabilities.length > 0) {
-          const provides = pluginCapabilities.map((c) => c.capabilityName).join(', ');
+        if (moduleCapabilities.length > 0) {
+          const provides = moduleCapabilities.map((c) => c.capabilityName).join(', ');
           lines.push(`    Provides: ${provides}`);
         }
 
@@ -197,7 +197,7 @@ export async function handleStatus(): Promise<CommandResult> {
 
     // Legend
     lines.push('Legend:');
-    lines.push('  IMPORTED      - Plugin imported, not configured');
+    lines.push('  IMPORTED      - Module imported, not configured');
     lines.push('  CONFIGURED    - Configuration complete, not generated');
     lines.push('  GENERATED     - Infrastructure code generated, not deployed');
     lines.push('  DEPLOYED      - Running in production (not yet implemented)');

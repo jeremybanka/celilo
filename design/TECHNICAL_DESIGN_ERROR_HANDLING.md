@@ -16,7 +16,7 @@ Covers:
 6. **Monitoring & Alerts**: How do we detect failures?
 
 ## Related Documents
-- [Plugin Lifecycle](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - State machine definition
+- [Module Lifecycle](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - State machine definition
 
 ## Error Handling Philosophy
 
@@ -56,7 +56,7 @@ IMPORTED → VALIDATED → INSTALL_REQUESTED → CONFIGURED → GENERATING → D
 **PREREQ_FAILED**:
 - Required capabilities not available
 - Dependency cycle detected
-- **Recovery**: Install missing plugins first, or wait for dependencies
+- **Recovery**: Install missing modules first, or wait for dependencies
 
 **GENERATING_FAILED**:
 - Variable resolution failed (missing variables)
@@ -79,22 +79,22 @@ From error states, user can:
 4. **Manual Fix**: User fixes issue manually, marks as resolved
 
 ```typescript
-// PluginManager.ts
-async retryFromError(pluginId: string): Promise<void> {
-  const installation = await this.getInstallation(pluginId);
+// ModuleManager.ts
+async retryFromError(moduleId: string): Promise<void> {
+  const installation = await this.getInstallation(moduleId);
 
   switch (installation.state) {
     case 'VALIDATION_FAILED':
-      // Re-import the plugin
-      return this.validatePlugin(pluginId);
+      // Re-import the module
+      return this.validateModule(moduleId);
 
     case 'GENERATING_FAILED':
       // Re-run generation
-      return this.generateConfigs(pluginId);
+      return this.generateConfigs(moduleId);
 
     case 'DEPLOYMENT_FAILED':
       // This is tricky - need to determine if safe to retry
-      return this.retryDeployment(pluginId);
+      return this.retryDeployment(moduleId);
 
     default:
       throw new Error(`Cannot retry from state: ${installation.state}`);
@@ -137,7 +137,7 @@ async retryFromError(pluginId: string): Promise<void> {
 **Option A: Terraform Taint & Retry**:
 ```bash
 # Mark failed resource as tainted
-terraform taint proxmox_lxc.plugin_container
+terraform taint proxmox_lxc.module_container
 
 # Retry apply - will recreate tainted resource
 terraform apply
@@ -149,7 +149,7 @@ terraform apply
 pct destroy 101
 
 # Remove from Terraform state
-terraform state rm proxmox_lxc.plugin_container
+terraform state rm proxmox_lxc.module_container
 
 # Retry apply - will create from scratch
 terraform apply
@@ -168,25 +168,25 @@ terraform apply
 
 ```typescript
 async handleTerraformFailure(
-  pluginId: string,
+  moduleId: string,
   error: TerraformError
 ): Promise<void> {
   // Log full error
-  await this.logError(pluginId, 'terraform', error);
+  await this.logError(moduleId, 'terraform', error);
 
   // Parse error message to understand what failed
   const analysis = this.analyzeTerraformError(error);
 
   // Update installation state
-  await this.updateInstallationState(pluginId, 'DEPLOYMENT_FAILED', {
+  await this.updateInstallationState(moduleId, 'DEPLOYMENT_FAILED', {
     error_type: 'terraform',
     error_message: error.message,
     error_analysis: analysis,
-    terraform_state: await this.getTerraformState(pluginId),
+    terraform_state: await this.getTerraformState(moduleId),
   });
 
   // Notify user with recovery options
-  await this.notifyUser(pluginId, {
+  await this.notifyUser(moduleId, {
     title: 'Terraform Apply Failed',
     message: error.message,
     analysis: analysis.explanation,
@@ -209,8 +209,8 @@ async handleTerraformFailure(
 - Or: Use Terraform Cloud for remote state (overkill?)
 
 ```typescript
-async acquireTerraformLock(pluginId: string): Promise<void> {
-  const lockFile = `/data/terraform-${pluginId}.lock`;
+async acquireTerraformLock(moduleId: string): Promise<void> {
+  const lockFile = `/data/terraform-${moduleId}.lock`;
   const maxWaitTime = 30000; // 30 seconds
   const startTime = Date.now();
 
@@ -276,17 +276,17 @@ async acquireTerraformLock(pluginId: string): Promise<void> {
 **Conductor's Approach**:
 ```typescript
 async handleAnsibleFailure(
-  pluginId: string,
+  moduleId: string,
   error: AnsibleError
 ): Promise<void> {
   // Log full error
-  await this.logError(pluginId, 'ansible', error);
+  await this.logError(moduleId, 'ansible', error);
 
   // Check if playbook is idempotent (heuristic)
-  const isIdempotent = await this.checkPlaybookIdempotency(pluginId);
+  const isIdempotent = await this.checkPlaybookIdempotency(moduleId);
 
   // Update installation state
-  await this.updateInstallationState(pluginId, 'DEPLOYMENT_FAILED', {
+  await this.updateInstallationState(moduleId, 'DEPLOYMENT_FAILED', {
     error_type: 'ansible',
     error_message: error.message,
     failed_task: error.task,
@@ -305,7 +305,7 @@ async handleAnsibleFailure(
         { label: 'Manual Fix Required', action: 'manual-fix' },
       ];
 
-  await this.notifyUser(pluginId, {
+  await this.notifyUser(moduleId, {
     title: 'Ansible Playbook Failed',
     message: `Task "${error.task}" failed: ${error.message}`,
     actions,
@@ -325,11 +325,11 @@ async handleAnsibleFailure(
 **Strategy**: Retry with timeout
 ```typescript
 async executeHealthChecks(
-  pluginId: string,
+  moduleId: string,
   timeoutMs: number = 300000
 ): Promise<void> {
   const startTime = Date.now();
-  const checks = await this.getHealthChecks(pluginId);
+  const checks = await this.getHealthChecks(moduleId);
   const failingChecks = new Set(checks.map(c => c.name));
 
   while (failingChecks.size > 0) {
@@ -344,7 +344,7 @@ async executeHealthChecks(
     // Try all failing checks
     for (const checkName of Array.from(failingChecks)) {
       const check = checks.find(c => c.name === checkName);
-      const result = await this.executeHealthCheck(pluginId, check);
+      const result = await this.executeHealthCheck(moduleId, check);
 
       if (result.passed) {
         failingChecks.delete(checkName);
@@ -364,20 +364,20 @@ async executeHealthChecks(
 - Show user which health checks failed
 - Provide SSH access to debug
 
-## 5. Cross-Plugin Function Call Failures
+## 5. Cross-Module Function Call Failures
 
 ### When Function Calls Fail
 
 **During Installation**:
-- Grafana plugin calls `capability: idp` → `create_oidc_client`
-- IDP plugin API returns error (e.g., Authentik API is down)
+- Grafana module calls `capability: idp` → `create_oidc_client`
+- IDP module API returns error (e.g., Authentik API is down)
 
 **Recovery Options**:
 
 **Option A: Automatic Retry**:
 ```typescript
 async executeFunctionCall(
-  sourcePluginId: string,
+  sourceModuleId: string,
   call: FunctionCallSpec
 ): Promise<any> {
   const maxRetries = 3;
@@ -385,7 +385,7 @@ async executeFunctionCall(
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
-      return await this.doFunctionCall(sourcePluginId, call);
+      return await this.doFunctionCall(sourceModuleId, call);
     } catch (error) {
       if (attempt === maxRetries) {
         throw error; // Give up after max retries
@@ -419,7 +419,7 @@ async executeFunctionCall(
 
 **Terraform Rollback**: Not really supported
 - Can destroy resources, but can't "undo" an apply
-- Would need to run `terraform destroy` on the plugin
+- Would need to run `terraform destroy` on the module
 
 **Ansible Rollback**: Not supported
 - Would need to write "undo" tasks manually
@@ -430,8 +430,8 @@ async executeFunctionCall(
 ### Cleanup on Failure
 
 ```typescript
-async cleanupFailedInstallation(pluginId: string): Promise<void> {
-  const installation = await this.getInstallation(pluginId);
+async cleanupFailedInstallation(moduleId: string): Promise<void> {
+  const installation = await this.getInstallation(moduleId);
 
   if (installation.state !== 'DEPLOYMENT_FAILED') {
     throw new Error('Can only cleanup failed installations');
@@ -439,22 +439,22 @@ async cleanupFailedInstallation(pluginId: string): Promise<void> {
 
   // 1. Destroy Terraform resources
   try {
-    await this.terraform.destroy(pluginId);
+    await this.terraform.destroy(moduleId);
   } catch (error) {
     console.error('Terraform destroy failed:', error);
     // Continue with other cleanup steps
   }
 
   // 2. Delete generated files
-  await fs.rm(`/data/generated/terraform/${pluginId}`, { recursive: true });
-  await fs.rm(`/data/generated/ansible/${pluginId}`, { recursive: true });
+  await fs.rm(`/data/generated/terraform/${moduleId}`, { recursive: true });
+  await fs.rm(`/data/generated/ansible/${moduleId}`, { recursive: true });
 
   // 3. Delete database records
-  await this.db.delete(plugin_config_data).where(eq(plugin_config_data.plugin_id, pluginId));
-  await this.db.delete(secrets).where(eq(secrets.plugin_id, pluginId));
+  await this.db.delete(module_config_data).where(eq(module_config_data.module_id, moduleId));
+  await this.db.delete(secrets).where(eq(secrets.module_id, moduleId));
 
   // 4. Update installation state
-  await this.updateInstallationState(pluginId, 'IMPORTED', {
+  await this.updateInstallationState(moduleId, 'IMPORTED', {
     cleanup_completed: new Date(),
   });
 
@@ -477,7 +477,7 @@ Some failures require human judgment:
 **SSH Access**:
 ```bash
 # From management UI
-conductor ssh <plugin-id>
+conductor ssh <module-id>
 
 # Directly
 ssh root@<container-ip>
@@ -486,25 +486,25 @@ ssh root@<container-ip>
 **Log Access**:
 ```bash
 # View deployment logs
-conductor logs <plugin-id> --phase deployment
+conductor logs <module-id> --phase deployment
 
 # View service logs
-conductor logs <plugin-id> --service
+conductor logs <module-id> --service
 ```
 
 **State Inspection**:
 ```bash
 # View Terraform state
-conductor terraform state show <plugin-id>
+conductor terraform state show <module-id>
 
 # View Ansible facts
-conductor ansible facts <plugin-id>
+conductor ansible facts <module-id>
 ```
 
 **Mark as Fixed**:
 After manual fix, user can mark installation as resolved:
 ```typescript
-await pluginManager.markAsFixed(pluginId, {
+await moduleManager.markAsFixed(moduleId, {
   resolution: 'Manually restarted service',
   fixed_by: 'admin',
 });
@@ -521,13 +521,13 @@ await pluginManager.markAsFixed(pluginId, {
 - Show error notification immediately
 
 **Error Metrics**:
-- Track failure rates per plugin
+- Track failure rates per module
 - Track failure rates per phase (Terraform, Ansible, Health Checks)
 - Alert if failure rate spikes
 
 **Error Aggregation**:
 - Group similar errors together
-- "5 plugins failed with 'connection timeout'"
+- "5 modules failed with 'connection timeout'"
 - Helps identify systemic issues
 
 ## 9. Error Messages & User Communication
@@ -582,7 +582,7 @@ Actions:
 ## Open Questions
 
 1. **Automatic Rollback**: Should we attempt automatic rollback for certain failures?
-2. **Partial Success**: Should we allow plugins to be partially installed?
+2. **Partial Success**: Should we allow modules to be partially installed?
 3. **Error Reporting**: Should we send error reports to a central service (for debugging)?
 4. **Recovery Workflows**: Should we have guided recovery workflows in the UI?
 5. **Timeout Values**: What are appropriate timeouts for each phase?

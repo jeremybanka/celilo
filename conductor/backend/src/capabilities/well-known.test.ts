@@ -120,7 +120,7 @@ describe('Well-Known Capabilities Registry', () => {
       expect(result.valid).toBe(false);
       expect(result.required_zone).toBe('dmz');
       expect(result.error).toContain("Capability 'public_web' requires zone='dmz'");
-      expect(result.error).toContain("Plugin specifies zone='app'");
+      expect(result.error).toContain("Module specifies zone='app'");
     });
 
     test('should validate correct zone for auth', () => {
@@ -155,7 +155,7 @@ describe('Well-Known Capabilities Registry', () => {
       expect(result.valid).toBe(false);
       expect(result.required_zone).toBe('external');
       expect(result.error).toContain("Capability 'dns_external' requires zone='external'");
-      expect(result.error).toContain("Plugin specifies zone='dmz'");
+      expect(result.error).toContain("Module specifies zone='dmz'");
     });
 
     test('should reject unknown capability', () => {

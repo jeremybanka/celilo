@@ -78,8 +78,8 @@ interface CommandResponse {
  * const cli = await CLIContext.create();
  *
  * // Run commands (reuses same process)
- * await cli.run('plugin add homebridge').expectSuccess();
- * await cli.run('plugin list');
+ * await cli.run('module add homebridge').expectSuccess();
+ * await cli.run('module list');
  *
  * // Interactive prompts (now enabled!)
  * await cli.on(/Enter hostname:/).respond('iot\n');
@@ -645,31 +645,31 @@ export class CLIContext {
   }
 
   /**
-   * Register custom method (nixt-inspired plugin system)
+   * Register custom method (nixt-inspired module system)
    *
    * @example
    * ```typescript
-   * CLIContext.register('expectPluginInstalled', function(id: string) {
-   *   return this.run('plugin list').expectStdout(new RegExp(id));
+   * CLIContext.register('expectModuleInstalled', function(id: string) {
+   *   return this.run('module list').expectStdout(new RegExp(id));
    * });
    *
-   * await cli.expectPluginInstalled('homebridge');
+   * await cli.expectModuleInstalled('homebridge');
    * ```
    */
   static register(name: string, fn: (...args: unknown[]) => unknown): void;
-  static register(plugins: Record<string, (...args: unknown[]) => unknown>): void;
+  static register(modules: Record<string, (...args: unknown[]) => unknown>): void;
   static register(
-    nameOrPlugins: string | Record<string, (...args: unknown[]) => unknown>,
+    nameOrModules: string | Record<string, (...args: unknown[]) => unknown>,
     fn?: (...args: unknown[]) => unknown,
   ): void {
-    if (typeof nameOrPlugins === 'string' && fn) {
-      CLIContext.customMethods[nameOrPlugins] = fn;
+    if (typeof nameOrModules === 'string' && fn) {
+      CLIContext.customMethods[nameOrModules] = fn;
       // Add to prototype
       (CLIContext.prototype as unknown as Record<string, (...args: unknown[]) => unknown>)[
-        nameOrPlugins
+        nameOrModules
       ] = fn;
-    } else if (typeof nameOrPlugins === 'object') {
-      for (const [name, func] of Object.entries(nameOrPlugins)) {
+    } else if (typeof nameOrModules === 'object') {
+      for (const [name, func] of Object.entries(nameOrModules)) {
         CLIContext.register(name, func);
       }
     }

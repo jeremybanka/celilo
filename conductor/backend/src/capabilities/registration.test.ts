@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { PluginManifest } from '../manifest/schema';
+import type { ModuleManifest } from '../manifest/schema';
 import { buildCapabilityData, promptForSecretValue } from './registration';
 
 describe('Capability Registration', () => {
@@ -16,9 +16,9 @@ describe('Capability Registration', () => {
         },
       };
 
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
@@ -48,9 +48,9 @@ describe('Capability Registration', () => {
         },
       };
 
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
@@ -86,7 +86,7 @@ describe('Capability Registration', () => {
         },
       };
 
-      const manifest: PluginManifest = {
+      const manifest: ModuleManifest = {
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -122,9 +122,9 @@ describe('Capability Registration', () => {
         },
       };
 
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
@@ -150,9 +150,9 @@ describe('Capability Registration', () => {
         },
       };
 
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
@@ -179,9 +179,9 @@ describe('Capability Registration', () => {
         },
       };
 
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
@@ -206,9 +206,9 @@ describe('Capability Registration', () => {
         data: {},
       };
 
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
@@ -236,9 +236,9 @@ describe('Capability Registration', () => {
         },
       };
 
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
@@ -271,9 +271,9 @@ describe('Capability Registration', () => {
         },
       };
 
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
@@ -302,9 +302,9 @@ describe('Capability Registration', () => {
         },
       };
 
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
@@ -332,9 +332,9 @@ describe('Capability Registration', () => {
         },
       };
 
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },

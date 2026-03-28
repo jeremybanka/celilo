@@ -1,16 +1,16 @@
 /**
  * Hook type definitions
  *
- * Types for the plugin lifecycle hook system.
- * Hooks allow plugins to execute custom logic at deployment milestones
+ * Types for the module lifecycle hook system.
+ * Hooks allow modules to execute custom logic at deployment milestones
  * (e.g., container_created triggers web automation for API key creation).
  */
 
 /**
- * Hook definition from plugin manifest
+ * Hook definition from module manifest
  */
 export interface HookDefinition {
-  /** Path to hook script relative to plugin directory */
+  /** Path to hook script relative to module directory */
   script: string;
   /** Total timeout in milliseconds (default: 60000) */
   timeout?: number;
@@ -36,9 +36,9 @@ export interface HookLogger {
  * Context passed to hook scripts
  */
 export interface HookContext {
-  /** Plugin configuration values */
+  /** Module configuration values */
   config: Record<string, unknown>;
-  /** Plugin secret values (decrypted) */
+  /** Module secret values (decrypted) */
   secrets: Record<string, string>;
   /** Logger for reporting progress */
   logger: HookLogger;
@@ -46,7 +46,7 @@ export interface HookContext {
   debug: boolean;
   /** Directory for saving screenshots on failure */
   screenshotDir: string;
-  /** Capability function interfaces from provider plugins (e.g., context.capabilities.email_reader) */
+  /** Capability function interfaces from provider modules (e.g., context.capabilities.email_reader) */
   capabilities: Record<string, unknown>;
   /** Dynamic inputs specified in manifest (e.g., vps_ip) */
   [key: string]: unknown;

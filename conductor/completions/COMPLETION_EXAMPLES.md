@@ -20,53 +20,53 @@ exec zsh
 $ conductor <TAB>
 help    -- Show help information
 ipam    -- IP address management (allocate, reserve, release)
-package -- Create plugin packages (.netapp files)
-plugin  -- Manage plugins (import, generate, configure)
-secret  -- Manage plugin secrets
+package -- Create module packages (.netapp files)
+module  -- Manage modules (import, generate, configure)
+secret  -- Manage module secrets
 system  -- System configuration and initialization
 ```
 
-### Plugin Management
+### Module Management
 
-**Plugin subcommands:**
+**Module subcommands:**
 ```bash
-$ conductor plugin <TAB>
-audit       -- Verify plugin integrity
-build       -- Execute plugin build scripts
-config      -- Get or set plugin configuration
+$ conductor module <TAB>
+audit       -- Verify module integrity
+build       -- Execute module build scripts
+config      -- Get or set module configuration
 generate    -- Generate infrastructure code
-import      -- Import plugin from directory or package
-list        -- List all installed plugins
-remove      -- Remove a plugin and its data
+import      -- Import module from directory or package
+list        -- List all installed modules
+remove      -- Remove a module and its data
 show-config -- Show all configuration including derived values
-show-zone   -- Show plugin network zone and config
+show-zone   -- Show module network zone and config
 ```
 
-**Plugin IDs (dynamic from database):**
+**Module IDs (dynamic from database):**
 ```bash
-$ conductor plugin generate <TAB>
-caddy        -- Reverse proxy plugin
-dns-external -- External DNS plugin
-homebridge   -- IoT bridge plugin
+$ conductor module generate <TAB>
+caddy        -- Reverse proxy module
+dns-external -- External DNS module
+homebridge   -- IoT bridge module
 ```
 
 **Import with flags:**
 ```bash
-$ conductor plugin import --<TAB>
+$ conductor module import --<TAB>
 --auto-generate-secrets -- Auto-generate capability secrets
 --target                -- Target directory
 
-$ conductor plugin import ./plugins/<TAB>
+$ conductor module import ./modules/<TAB>
 [Shows directories and .netapp files]
 ```
 
-**Plugin config:**
+**Module config:**
 ```bash
-$ conductor plugin config <TAB>
+$ conductor module config <TAB>
 get -- Get configuration value
 set -- Set configuration value
 
-$ conductor plugin config set homebridge <TAB>
+$ conductor module config set homebridge <TAB>
 bridge_name     -- Bridge name
 bridge_pin      -- Bridge PIN
 bridge_port     -- Bridge port
@@ -128,12 +128,12 @@ $ conductor system init --<TAB>
 
 ### Secrets Management
 
-**Plugin secrets:**
+**Module secrets:**
 ```bash
 $ conductor secret set <TAB>
-caddy        -- Reverse proxy plugin
-dns-external -- External DNS plugin
-homebridge   -- IoT bridge plugin
+caddy        -- Reverse proxy module
+dns-external -- External DNS module
+homebridge   -- IoT bridge module
 
 $ conductor secret set homebridge <TAB>
 [Prompts for secret key name]
@@ -151,7 +151,7 @@ proxmox.root_password -- Proxmox root password
 $ conductor package <TAB>
 [Shows directories]
 
-$ conductor package ./plugins/homebridge --<TAB>
+$ conductor package ./modules/homebridge --<TAB>
 --output -- Output file path
 ```
 
@@ -159,34 +159,34 @@ $ conductor package ./plugins/homebridge --<TAB>
 
 ```bash
 $ conductor ipam <TAB>
-allocate -- Allocate VMID and IP for plugin
+allocate -- Allocate VMID and IP for module
 release  -- Release allocated resources
 reserve  -- Reserve specific VMID and IP
 show     -- Show allocations for subnet
 
 $ conductor ipam allocate <TAB>
-caddy        -- Reverse proxy plugin
-dns-external -- External DNS plugin
-homebridge   -- IoT bridge plugin
+caddy        -- Reverse proxy module
+dns-external -- External DNS module
+homebridge   -- IoT bridge module
 ```
 
 ## Workflow Examples
 
-### Complete Plugin Import Workflow
+### Complete Module Import Workflow
 
 ```bash
-# Import plugin
-$ conductor plugin import ./plugins/homebridge<TAB>
-./plugins/homebridge/ [auto-completed]
+# Import module
+$ conductor module import ./modules/homebridge<TAB>
+./modules/homebridge/ [auto-completed]
 
-# Configure plugin
-$ conductor plugin config set homebridge<TAB> hostname<TAB> iot
+# Configure module
+$ conductor module config set homebridge<TAB> hostname<TAB> iot
 
 # Set secrets
 $ conductor secret set homebridge<TAB> api_key mykey123
 
 # Generate infrastructure
-$ conductor plugin generate homebridge<TAB>
+$ conductor module generate homebridge<TAB>
 ```
 
 ### System Configuration Workflow
@@ -208,8 +208,8 @@ $ conductor system secret set proxmox.root_password<TAB> [prompted securely]
 ## Tips
 
 1. **Tab twice** to see all options if there are many completions
-2. **Type prefix + tab** to filter: `conductor plugin g<TAB>` → `generate`
-3. **Use flags anywhere**: `conductor plugin import <TAB> --target ~/custom`
+2. **Type prefix + tab** to filter: `conductor module g<TAB>` → `generate`
+3. **Use flags anywhere**: `conductor module import <TAB> --target ~/custom`
 4. **Context-aware**: Completions change based on previous arguments
 5. **Descriptions included**: See what each option does inline
 
@@ -217,9 +217,9 @@ $ conductor system secret set proxmox.root_password<TAB> [prompted securely]
 
 Some completions are **dynamic** (fetched from your database):
 
-- **Plugin IDs**: Shows your actually installed plugins
-- **Config keys**: Plugin-specific keys based on manifest
-- **Secret keys**: Available secrets for each plugin
+- **Module IDs**: Shows your actually installed modules
+- **Config keys**: Module-specific keys based on manifest
+- **Secret keys**: Available secrets for each module
 
 These require:
 - SQLite database accessible at `$CONDUCTOR_DB_PATH` or default location
@@ -233,7 +233,7 @@ If database is not accessible, completions fall back to common/example values.
 Completions are **fast** because:
 - Zsh caches completion results
 - Database queries are simple SELECT statements
-- Only queries when actually completing plugin IDs
+- Only queries when actually completing module IDs
 - Fallback to static completions if database is slow/unavailable
 
 Typical completion time: **< 50ms** even with database queries.
@@ -243,7 +243,7 @@ Typical completion time: **< 50ms** even with database queries.
 You can customize completions by editing `~/.zsh/completions/_conductor`:
 
 ```zsh
-# Add your own plugin config keys
+# Add your own module config keys
 _conductor_config_keys() {
   local config_keys=(
     'hostname:Container hostname'
@@ -267,7 +267,7 @@ _conductor_config_keys() {
 
 **Slow completions?**
 1. Check database location: `ls -lh "$CONDUCTOR_DB_PATH"`
-2. Verify sqlite3: `time sqlite3 "$CONDUCTOR_DB_PATH" "SELECT id FROM plugins;"`
+2. Verify sqlite3: `time sqlite3 "$CONDUCTOR_DB_PATH" "SELECT id FROM modules;"`
 3. If slow, disable dynamic completions (see customization)
 
 ## See Also

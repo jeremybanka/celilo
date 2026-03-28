@@ -38,18 +38,18 @@ error: Command failed: CONDUCTOR_DB_PATH="..." bun run src/cli/index.ts ...
 ```
 
 **Affected Test Files (5 failures = 5 errors, same root cause):**
-- `test-integration/plugin/homebridge-generation.test.ts` (2 instances)
-  - Line 60: `plugin generate homebridge` - SIGTERM during generation
-  - Line 230: `plugin config set ...` - SIGTERM during config
+- `test-integration/module/homebridge-generation.test.ts` (2 instances)
+  - Line 60: `module generate homebridge` - SIGTERM during generation
+  - Line 230: `module config set ...` - SIGTERM during config
 
 - `test-integration/values/extraction.test.ts` (1 instance)
-  - Line 91: `plugin config set ... bridge_port` - SIGTERM during config
+  - Line 91: `module config set ... bridge_port` - SIGTERM during config
 
 - `test-integration/golden/comparison.test.ts` (1 instance)
-  - Line 67: `plugin config set ... bridge_port` - SIGTERM during config
+  - Line 67: `module config set ... bridge_port` - SIGTERM during config
 
 - `test-integration/ansible/validation.test.ts` (1 instance)
-  - Line 77: `plugin generate homebridge` - SIGTERM during generation
+  - Line 77: `module generate homebridge` - SIGTERM during generation
 
 **Hypothesis:**
 Our SIGINT handler in `fuel-gauge.ts` may be:
@@ -109,10 +109,10 @@ _(Document resolved failures here for reference, then archive after 30 days)_
 - **Files Fixed:**
   - test-integration/ansible/validation.test.ts
   - test-integration/golden/comparison.test.ts
-  - test-integration/plugin/artifact-test.test.ts
-  - test-integration/plugin/generation.test.ts
-  - test-integration/plugin/homebridge-generation.test.ts
-  - test-integration/plugin/path-handling.test.ts
+  - test-integration/module/artifact-test.test.ts
+  - test-integration/module/generation.test.ts
+  - test-integration/module/homebridge-generation.test.ts
+  - test-integration/module/path-handling.test.ts
   - test-integration/system/config.test.ts
   - test-integration/values/extraction.test.ts
 

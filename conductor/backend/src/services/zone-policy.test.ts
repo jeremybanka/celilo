@@ -8,7 +8,7 @@ import {
   getZoneRequirement,
   getZoneRequirements,
   isZoneRequired,
-  validatePluginZoneRequirements,
+  validateModuleZoneRequirements,
   validateZoneRequirement,
 } from './zone-policy';
 
@@ -42,7 +42,7 @@ describe('zone-policy', () => {
       const result = validateZoneRequirement('dns_external', 'internal');
       expect(result.valid).toBe(false);
       expect(result.error).toContain("Capability 'dns_external' requires zone='external'");
-      expect(result.error).toContain("Plugin specifies zone='internal'");
+      expect(result.error).toContain("Module specifies zone='internal'");
     });
 
     it('passes when public_web is in dmz zone', () => {
@@ -55,7 +55,7 @@ describe('zone-policy', () => {
       const result = validateZoneRequirement('public_web', 'app');
       expect(result.valid).toBe(false);
       expect(result.error).toContain("Capability 'public_web' requires zone='dmz'");
-      expect(result.error).toContain("Plugin specifies zone='app'");
+      expect(result.error).toContain("Module specifies zone='app'");
     });
 
     it('passes for non-restricted capability in any zone', () => {
@@ -68,27 +68,27 @@ describe('zone-policy', () => {
     });
   });
 
-  describe('validatePluginZoneRequirements', () => {
+  describe('validateModuleZoneRequirements', () => {
     it('passes when all capabilities meet zone requirements', () => {
-      const result = validatePluginZoneRequirements(['dns_external'], 'external');
+      const result = validateModuleZoneRequirements(['dns_external'], 'external');
       expect(result.valid).toBe(true);
       expect(result.error).toBeUndefined();
     });
 
     it('fails when any capability violates zone requirement', () => {
-      const result = validatePluginZoneRequirements(['dns_external', 'public_web'], 'external');
+      const result = validateModuleZoneRequirements(['dns_external', 'public_web'], 'external');
       expect(result.valid).toBe(false);
       expect(result.error).toContain("Capability 'public_web' requires zone='dmz'");
     });
 
-    it('passes when plugin provides only non-restricted capabilities', () => {
-      const result = validatePluginZoneRequirements(['my_capability', 'another_capability'], 'app');
+    it('passes when module provides only non-restricted capabilities', () => {
+      const result = validateModuleZoneRequirements(['my_capability', 'another_capability'], 'app');
       expect(result.valid).toBe(true);
       expect(result.error).toBeUndefined();
     });
 
-    it('passes when plugin provides mix of restricted and non-restricted capabilities in correct zone', () => {
-      const result = validatePluginZoneRequirements(
+    it('passes when module provides mix of restricted and non-restricted capabilities in correct zone', () => {
+      const result = validateModuleZoneRequirements(
         ['dns_external', 'my_custom_capability'],
         'external',
       );
@@ -97,8 +97,8 @@ describe('zone-policy', () => {
     });
 
     it('combines multiple error messages', () => {
-      // Plugin trying to provide both dns_external and public_web in wrong zone
-      const result = validatePluginZoneRequirements(['dns_external', 'public_web'], 'internal');
+      // Module trying to provide both dns_external and public_web in wrong zone
+      const result = validateModuleZoneRequirements(['dns_external', 'public_web'], 'internal');
       expect(result.valid).toBe(false);
       expect(result.error).toContain("Capability 'dns_external' requires zone='external'");
       expect(result.error).toContain("Capability 'public_web' requires zone='dmz'");
@@ -106,11 +106,11 @@ describe('zone-policy', () => {
   });
 
   describe('isZoneRequired', () => {
-    it('returns true when plugin has infrastructure spec', () => {
+    it('returns true when module has infrastructure spec', () => {
       expect(isZoneRequired(true)).toBe(true);
     });
 
-    it('returns false when plugin has no infrastructure spec', () => {
+    it('returns false when module has no infrastructure spec', () => {
       expect(isZoneRequired(false)).toBe(false);
     });
   });

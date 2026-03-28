@@ -116,7 +116,7 @@ export async function handleServiceAddDigitalOcean(
       console.log(`✓ ${testResult.message}`);
 
       conductorOutro(
-        `Service '${service.serviceId}' (${name}) added and verified successfully!\n\nService ID: ${service.serviceId}\n\nNext steps:\n  - Generate plugin: conductor plugin generate <plugin-id>\n  - List services: conductor service list`,
+        `Service '${service.serviceId}' (${name}) added and verified successfully!\n\nService ID: ${service.serviceId}\n\nNext steps:\n  - Generate module: conductor module generate <module-id>\n  - List services: conductor service list`,
       );
     }
 

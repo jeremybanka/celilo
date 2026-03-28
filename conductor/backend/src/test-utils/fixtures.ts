@@ -15,13 +15,13 @@ import { parse as parseYaml } from 'yaml';
  * Resolves path to fixture directory or file.
  * All fixtures are in ./test-fixtures/ directory.
  *
- * @param fixtureName - Fixture name (e.g., 'plugins/artifact-test')
+ * @param fixtureName - Fixture name (e.g., 'modules/artifact-test')
  * @returns Absolute path to fixture
  *
  * @example
  * ```typescript
- * const pluginPath = getFixturePath('plugins/artifact-test');
- * // Returns: /absolute/path/to/conductor/backend/test-fixtures/plugins/artifact-test
+ * const modulePath = getFixturePath('modules/artifact-test');
+ * // Returns: /absolute/path/to/conductor/backend/test-fixtures/modules/artifact-test
  * ```
  */
 export function getFixturePath(fixtureName: string): string {
@@ -32,13 +32,13 @@ export function getFixturePath(fixtureName: string): string {
  * Test values structure
  *
  * Mirrors test-values.yml structure.
- * Top-level keys: system, system_secrets, plugins
- * Plugin values can include config and secrets
+ * Top-level keys: system, system_secrets, modules
+ * Module values can include config and secrets
  */
 export interface TestValues {
   system?: Record<string, unknown>;
   system_secrets?: Record<string, unknown>;
-  plugins?: Record<string, Record<string, unknown>>;
+  modules?: Record<string, Record<string, unknown>>;
 }
 
 /**
@@ -52,7 +52,7 @@ export interface TestValues {
  * @example
  * ```typescript
  * const testValues = await loadTestValues();
- * const caddy = testValues.plugins?.caddy;
+ * const caddy = testValues.modules?.caddy;
  * expect(caddy.config?.hostname).toBe('www');
  * ```
  */
@@ -63,58 +63,58 @@ export async function loadTestValues(): Promise<TestValues> {
 }
 
 /**
- * Get plugin test configuration
+ * Get module test configuration
  *
- * Retrieves configuration for specific plugin from test-values.yml.
- * Returns empty object if plugin not found.
+ * Retrieves configuration for specific module from test-values.yml.
+ * Returns empty object if module not found.
  * Excludes 'secrets' key from returned config.
  *
- * @param pluginId - Plugin ID
- * @returns Plugin configuration
+ * @param moduleId - Module ID
+ * @returns Module configuration
  *
  * @example
  * ```typescript
- * const config = await getPluginTestConfig('homebridge');
+ * const config = await getModuleTestConfig('homebridge');
  * expect(config.vmid).toBe(2110);
  * ```
  */
-export async function getPluginTestConfig(pluginId: string): Promise<Record<string, unknown>> {
+export async function getModuleTestConfig(moduleId: string): Promise<Record<string, unknown>> {
   const testValues = await loadTestValues();
-  const pluginData = testValues.plugins?.[pluginId];
-  if (!pluginData) {
+  const moduleData = testValues.modules?.[moduleId];
+  if (!moduleData) {
     return {};
   }
 
   // Return all data except 'secrets'
-  const { secrets, ...config } = pluginData as Record<string, unknown> & {
+  const { secrets, ...config } = moduleData as Record<string, unknown> & {
     secrets?: unknown;
   };
   return config;
 }
 
 /**
- * Get plugin test secrets
+ * Get module test secrets
  *
- * Retrieves secrets for specific plugin from test-values.yml.
- * Returns empty object if plugin not found or has no secrets.
+ * Retrieves secrets for specific module from test-values.yml.
+ * Returns empty object if module not found or has no secrets.
  *
- * @param pluginId - Plugin ID
- * @returns Plugin secrets
+ * @param moduleId - Module ID
+ * @returns Module secrets
  *
  * @example
  * ```typescript
- * const secrets = await getPluginTestSecrets('dns-external');
+ * const secrets = await getModuleTestSecrets('dns-external');
  * expect(secrets.knot_ddns_tsig_secret).toBeTruthy();
  * ```
  */
-export async function getPluginTestSecrets(pluginId: string): Promise<Record<string, unknown>> {
+export async function getModuleTestSecrets(moduleId: string): Promise<Record<string, unknown>> {
   const testValues = await loadTestValues();
-  const pluginData = testValues.plugins?.[pluginId];
-  if (!pluginData) {
+  const moduleData = testValues.modules?.[moduleId];
+  if (!moduleData) {
     return {};
   }
 
-  const secrets = (pluginData as Record<string, unknown>).secrets;
+  const secrets = (moduleData as Record<string, unknown>).secrets;
   if (!secrets || typeof secrets !== 'object') {
     return {};
   }

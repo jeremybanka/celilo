@@ -130,12 +130,12 @@ async function runIntegrationTests(): Promise<void> {
   const CLI = 'bun run src/cli/index.ts';
   const TEST_DB = './data/conductor-test.db';
   const TEST_DATA_DIR = './data/conductor-test-data';
-  const PLUGIN_PATH = '../plugins/homebridge';
+  const MODULE_PATH = '../modules/homebridge';
   let GENERATED_OUTPUT = '';
 
-  // Check if homebridge plugin exists
-  if (!existsSync(PLUGIN_PATH)) {
-    log(`Skipping homebridge tests - plugin not found at: ${PLUGIN_PATH}`, YELLOW);
+  // Check if homebridge module exists
+  if (!existsSync(MODULE_PATH)) {
+    log(`Skipping homebridge tests - module not found at: ${MODULE_PATH}`, YELLOW);
     log('This is expected if you are not running in the full conductor repository', YELLOW);
     return;
   }
@@ -260,263 +260,263 @@ async function runIntegrationTests(): Promise<void> {
     );
     assertContains(noProtocolError, 'must match pattern', 'Rejects URL without protocol');
 
-    // Test 2: Plugin Workflow
-    logSection('Test 2: Homebridge Plugin - Import');
+    // Test 2: Module Workflow
+    logSection('Test 2: Homebridge Module - Import');
 
-    const importOutput = runCommand(`${CLI} plugin import ${PLUGIN_PATH}`);
-    assertContains(importOutput, 'homebridge', 'Import shows plugin name');
+    const importOutput = runCommand(`${CLI} module import ${MODULE_PATH}`);
+    assertContains(importOutput, 'homebridge', 'Import shows module name');
 
-    const listOutput = runCommand(`${CLI} plugin list`);
-    assertContains(listOutput, 'homebridge', 'Plugin list shows homebridge');
+    const listOutput = runCommand(`${CLI} module list`);
+    assertContains(listOutput, 'homebridge', 'Module list shows homebridge');
 
-    // Get actual plugin storage path from database
-    const pluginStoragePath = execSync(
-      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='homebridge';"`,
+    // Get actual module storage path from database
+    const moduleStoragePath = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM modules WHERE id='homebridge';"`,
       { encoding: 'utf-8' },
     ).trim();
-    GENERATED_OUTPUT = `${pluginStoragePath}/generated`;
+    GENERATED_OUTPUT = `${moduleStoragePath}/generated`;
 
-    logSection('Test 2: Homebridge Plugin - Configure');
+    logSection('Test 2: Homebridge Module - Configure');
 
-    // Configure plugin
-    runCommand(`${CLI} plugin config set homebridge vmid 2110`);
-    runCommand(`${CLI} plugin config set homebridge target_node pve`);
-    runCommand(`${CLI} plugin config set homebridge hostname iot`);
-    runCommand(`${CLI} plugin config set homebridge container_ip "192.168.0.110/24"`);
-    runCommand(`${CLI} plugin config set homebridge gateway 192.168.0.254`);
-    runCommand(`${CLI} plugin config set homebridge vlan 192`);
-    runCommand(`${CLI} plugin config set homebridge bridge_name "Home Bridge"`);
-    runCommand(`${CLI} plugin config set homebridge bridge_username "0E:21:4A:BC:DE:F0"`);
-    runCommand(`${CLI} plugin config set homebridge bridge_pin "031-45-154"`);
-    runCommand(`${CLI} plugin config set homebridge cores 1`);
-    runCommand(`${CLI} plugin config set homebridge memory 1024`);
-    runCommand(`${CLI} plugin config set homebridge storage datacenter`);
-    runCommand(`${CLI} plugin config set homebridge rootfs_size 20G`);
-    runCommand(`${CLI} plugin config set homebridge bridge_port 51826`);
+    // Configure module
+    runCommand(`${CLI} module config set homebridge vmid 2110`);
+    runCommand(`${CLI} module config set homebridge target_node pve`);
+    runCommand(`${CLI} module config set homebridge hostname iot`);
+    runCommand(`${CLI} module config set homebridge container_ip "192.168.0.110/24"`);
+    runCommand(`${CLI} module config set homebridge gateway 192.168.0.254`);
+    runCommand(`${CLI} module config set homebridge vlan 192`);
+    runCommand(`${CLI} module config set homebridge bridge_name "Home Bridge"`);
+    runCommand(`${CLI} module config set homebridge bridge_username "0E:21:4A:BC:DE:F0"`);
+    runCommand(`${CLI} module config set homebridge bridge_pin "031-45-154"`);
+    runCommand(`${CLI} module config set homebridge cores 1`);
+    runCommand(`${CLI} module config set homebridge memory 1024`);
+    runCommand(`${CLI} module config set homebridge storage datacenter`);
+    runCommand(`${CLI} module config set homebridge rootfs_size 20G`);
+    runCommand(`${CLI} module config set homebridge bridge_port 51826`);
 
-    const configOutput = runCommand(`${CLI} plugin config get homebridge`);
+    const configOutput = runCommand(`${CLI} module config get homebridge`);
     assertContains(configOutput, 'vmid', 'Config get shows vmid');
     assertContains(configOutput, 'hostname', 'Config get shows hostname');
 
-    // Test 2.5: Plugin Config Validation (Negative Tests)
-    logSection('Test 2.5: Plugin Config Validation (Negative Tests)');
+    // Test 2.5: Module Config Validation (Negative Tests)
+    logSection('Test 2.5: Module Config Validation (Negative Tests)');
 
     // String instead of integer for vmid
     const vmidStringError = runCommand(
-      `${CLI} plugin config set homebridge vmid "not-a-number"`,
+      `${CLI} module config set homebridge vmid "not-a-number"`,
       false,
     );
     assertContains(vmidStringError, 'Validation error', 'Rejects string for integer field (vmid)');
 
     // Out of range VMID (below minimum)
-    const vmidLowError = runCommand(`${CLI} plugin config set homebridge vmid 50`, false);
+    const vmidLowError = runCommand(`${CLI} module config set homebridge vmid 50`, false);
     assertContains(vmidLowError, 'must be >= 100', 'Rejects VMID < 100');
 
     // Out of range port number
     const portHighError = runCommand(
-      `${CLI} plugin config set homebridge bridge_port 70000`,
+      `${CLI} module config set homebridge bridge_port 70000`,
       false,
     );
     assertContains(portHighError, 'must be <= 65535', 'Rejects port > 65535');
 
     // Zero port (minimum is 1)
-    const portZeroError = runCommand(`${CLI} plugin config set homebridge bridge_port 0`, false);
+    const portZeroError = runCommand(`${CLI} module config set homebridge bridge_port 0`, false);
     assertContains(portZeroError, 'must be >= 1', 'Rejects port = 0');
 
     // Out of range VLAN
-    const vlanHighError = runCommand(`${CLI} plugin config set homebridge vlan 5000`, false);
+    const vlanHighError = runCommand(`${CLI} module config set homebridge vlan 5000`, false);
     assertContains(vlanHighError, 'must be <= 4094', 'Rejects VLAN > 4094');
 
     // Zero VLAN (invalid)
-    const vlanZeroError = runCommand(`${CLI} plugin config set homebridge vlan 0`, false);
+    const vlanZeroError = runCommand(`${CLI} module config set homebridge vlan 0`, false);
     assertContains(vlanZeroError, 'must be >= 1', 'Rejects VLAN = 0');
 
-    // Note: JSON validation tests skipped - plugin config doesn't parse/validate JSON yet
+    // Note: JSON validation tests skipped - module config doesn't parse/validate JSON yet
     // TODO: Implement JSON validation for array/object fields
     // - Validate JSON syntax
     // - Validate type matches schema (array vs string vs object)
 
     // Test type coercion - CLI accepts integers for integer fields
-    const coresTypeCoercion = runCommand(`${CLI} plugin config set homebridge cores 2`);
+    const coresTypeCoercion = runCommand(`${CLI} module config set homebridge cores 2`);
     assertContains(
       coresTypeCoercion,
       'Set config for homebridge',
       'Accepts integer for integer field',
     );
 
-    // Test 3: Plugin Packaging and Integrity (before generate to keep plugin clean)
-    logSection('Test 3: Plugin Packaging and Integrity');
+    // Test 3: Module Packaging and Integrity (before generate to keep module clean)
+    logSection('Test 3: Module Packaging and Integrity');
 
     const TEST_PACKAGE = '/tmp/conductor/homebridge-test.netapp';
-    const TEST_PLUGIN_STORAGE = '/tmp/conductor/plugin-storage';
+    const TEST_MODULE_STORAGE = '/tmp/conductor/module-storage';
 
     // Clean up any existing test artifacts
     if (existsSync(TEST_PACKAGE)) {
       rmSync(TEST_PACKAGE);
     }
-    if (existsSync(TEST_PLUGIN_STORAGE)) {
-      rmSync(TEST_PLUGIN_STORAGE, { recursive: true });
+    if (existsSync(TEST_MODULE_STORAGE)) {
+      rmSync(TEST_MODULE_STORAGE, { recursive: true });
     }
 
     logSection('Test 3.1: Build .netapp Package');
 
-    const buildOutput = runCommand(`${CLI} package ${PLUGIN_PATH} --output ${TEST_PACKAGE}`);
+    const buildOutput = runCommand(`${CLI} package ${MODULE_PATH} --output ${TEST_PACKAGE}`);
     assertContains(buildOutput, 'homebridge-test.netapp', 'Build output shows package path');
     assertFileExists(TEST_PACKAGE, 'Built .netapp package exists');
 
     logSection('Test 3.2: Remove and Re-import from .netapp');
 
-    // Remove the plugin first
-    runCommand(`${CLI} plugin remove homebridge`);
+    // Remove the module first
+    runCommand(`${CLI} module remove homebridge`);
 
-    // Verify operations fail on removed plugin
-    const configGetRemoved = runCommand(`${CLI} plugin config get homebridge`, false);
-    assertContains(configGetRemoved, 'Plugin not found', 'Config get fails for removed plugin');
+    // Verify operations fail on removed module
+    const configGetRemoved = runCommand(`${CLI} module config get homebridge`, false);
+    assertContains(configGetRemoved, 'Module not found', 'Config get fails for removed module');
 
-    const configSetRemoved = runCommand(`${CLI} plugin config set homebridge vmid 2120`, false);
-    assertContains(configSetRemoved, 'Plugin not found', 'Config set fails for removed plugin');
+    const configSetRemoved = runCommand(`${CLI} module config set homebridge vmid 2120`, false);
+    assertContains(configSetRemoved, 'Module not found', 'Config set fails for removed module');
 
     const secretSetRemoved = runCommand(`${CLI} secret set homebridge test_secret "value"`, false);
-    assertContains(secretSetRemoved, 'Plugin not found', 'Secret set fails for removed plugin');
+    assertContains(secretSetRemoved, 'Module not found', 'Secret set fails for removed module');
 
-    const generateRemoved = runCommand(`${CLI} plugin generate homebridge`, false);
-    assertContains(generateRemoved, 'Plugin not found', 'Generate fails for removed plugin');
+    const generateRemoved = runCommand(`${CLI} module generate homebridge`, false);
+    assertContains(generateRemoved, 'Module not found', 'Generate fails for removed module');
 
-    // Verify plugin list no longer shows removed plugin
-    const listAfterRemove = runCommand(`${CLI} plugin list`);
+    // Verify module list no longer shows removed module
+    const listAfterRemove = runCommand(`${CLI} module list`);
     if (listAfterRemove.includes('homebridge')) {
-      log('✗ FAIL: Plugin list still shows homebridge after removal', RED);
+      log('✗ FAIL: Module list still shows homebridge after removal', RED);
       testsFailed++;
       testsRun++;
     } else {
-      log('✓ PASS: Plugin list does not show removed plugin', GREEN);
+      log('✓ PASS: Module list does not show removed module', GREEN);
       testsPassed++;
       testsRun++;
     }
 
     // Import from .netapp package
-    const importPackageOutput = runCommand(`${CLI} plugin import ${TEST_PACKAGE}`);
-    assertContains(importPackageOutput, 'homebridge', 'Import from .netapp shows plugin name');
+    const importPackageOutput = runCommand(`${CLI} module import ${TEST_PACKAGE}`);
+    assertContains(importPackageOutput, 'homebridge', 'Import from .netapp shows module name');
 
     // Re-configure and re-set secrets for later tests
-    runCommand(`${CLI} plugin config set homebridge vmid 2110`);
-    runCommand(`${CLI} plugin config set homebridge target_node pve`);
-    runCommand(`${CLI} plugin config set homebridge hostname iot`);
-    runCommand(`${CLI} plugin config set homebridge container_ip "192.168.0.110/24"`);
-    runCommand(`${CLI} plugin config set homebridge gateway 192.168.0.254`);
-    runCommand(`${CLI} plugin config set homebridge vlan 192`);
-    runCommand(`${CLI} plugin config set homebridge bridge_name "Home Bridge"`);
-    runCommand(`${CLI} plugin config set homebridge bridge_username "0E:21:4A:BC:DE:F0"`);
-    runCommand(`${CLI} plugin config set homebridge bridge_pin "031-45-154"`);
-    runCommand(`${CLI} plugin config set homebridge cores 1`);
-    runCommand(`${CLI} plugin config set homebridge memory 1024`);
-    runCommand(`${CLI} plugin config set homebridge storage datacenter`);
-    runCommand(`${CLI} plugin config set homebridge rootfs_size 20G`);
-    runCommand(`${CLI} plugin config set homebridge bridge_port 51826`);
+    runCommand(`${CLI} module config set homebridge vmid 2110`);
+    runCommand(`${CLI} module config set homebridge target_node pve`);
+    runCommand(`${CLI} module config set homebridge hostname iot`);
+    runCommand(`${CLI} module config set homebridge container_ip "192.168.0.110/24"`);
+    runCommand(`${CLI} module config set homebridge gateway 192.168.0.254`);
+    runCommand(`${CLI} module config set homebridge vlan 192`);
+    runCommand(`${CLI} module config set homebridge bridge_name "Home Bridge"`);
+    runCommand(`${CLI} module config set homebridge bridge_username "0E:21:4A:BC:DE:F0"`);
+    runCommand(`${CLI} module config set homebridge bridge_pin "031-45-154"`);
+    runCommand(`${CLI} module config set homebridge cores 1`);
+    runCommand(`${CLI} module config set homebridge memory 1024`);
+    runCommand(`${CLI} module config set homebridge storage datacenter`);
+    runCommand(`${CLI} module config set homebridge rootfs_size 20G`);
+    runCommand(`${CLI} module config set homebridge bridge_port 51826`);
 
     // Update GENERATED_OUTPUT for later tests
-    const pluginStoragePathAfterPackage = execSync(
-      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='homebridge';"`,
+    const moduleStoragePathAfterPackage = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM modules WHERE id='homebridge';"`,
       { encoding: 'utf-8' },
     ).trim();
-    GENERATED_OUTPUT = `${pluginStoragePathAfterPackage}/generated`;
+    GENERATED_OUTPUT = `${moduleStoragePathAfterPackage}/generated`;
 
-    logSection('Test 3.3: Audit Clean Plugin');
+    logSection('Test 3.3: Audit Clean Module');
 
-    const auditClean = runCommand(`${CLI} plugin audit homebridge`);
-    assertContains(auditClean, 'passed integrity check', 'Audit passes on clean plugin');
+    const auditClean = runCommand(`${CLI} module audit homebridge`);
+    assertContains(auditClean, 'passed integrity check', 'Audit passes on clean module');
     assertContains(auditClean, 'No violations found', 'Audit shows no violations');
 
     logSection('Test 3.4: Audit Detects Modified Files');
 
-    // Get plugin storage path from database
-    const pluginDbQuery = execSync(
-      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='homebridge';"`,
+    // Get module storage path from database
+    const moduleDbQuery = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM modules WHERE id='homebridge';"`,
       { encoding: 'utf-8' },
     ).trim();
 
     // Modify a file
-    execSync(`echo "# TAMPERED" >> "${pluginDbQuery}/README.md"`);
+    execSync(`echo "# TAMPERED" >> "${moduleDbQuery}/README.md"`);
 
-    const auditModified = runCommand(`${CLI} plugin audit homebridge`, false);
+    const auditModified = runCommand(`${CLI} module audit homebridge`, false);
     assertContains(auditModified, 'failed integrity check', 'Audit fails on modified file');
     assertContains(auditModified, '[MODIFIED]', 'Audit shows MODIFIED violation');
     assertContains(auditModified, 'README.md', 'Audit identifies modified file');
 
     logSection('Test 3.5: Audit Detects Missing Files');
 
-    // Remove the plugin and re-import
-    runCommand(`${CLI} plugin remove homebridge`);
-    runCommand(`${CLI} plugin import ${TEST_PACKAGE}`);
+    // Remove the module and re-import
+    runCommand(`${CLI} module remove homebridge`);
+    runCommand(`${CLI} module import ${TEST_PACKAGE}`);
 
     // Get updated storage path
-    const pluginDbQuery2 = execSync(
-      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='homebridge';"`,
+    const moduleDbQuery2 = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM modules WHERE id='homebridge';"`,
       { encoding: 'utf-8' },
     ).trim();
 
     // Delete a file
-    execSync(`rm "${pluginDbQuery2}/README.md"`);
+    execSync(`rm "${moduleDbQuery2}/README.md"`);
 
-    const auditMissing = runCommand(`${CLI} plugin audit homebridge`, false);
+    const auditMissing = runCommand(`${CLI} module audit homebridge`, false);
     assertContains(auditMissing, 'failed integrity check', 'Audit fails on missing file');
     assertContains(auditMissing, '[MISSING]', 'Audit shows MISSING violation');
     assertContains(auditMissing, 'README.md', 'Audit identifies missing file');
 
     logSection('Test 3.6: Audit Detects Extra Files');
 
-    // Remove the plugin and re-import
-    runCommand(`${CLI} plugin remove homebridge`);
-    runCommand(`${CLI} plugin import ${TEST_PACKAGE}`);
+    // Remove the module and re-import
+    runCommand(`${CLI} module remove homebridge`);
+    runCommand(`${CLI} module import ${TEST_PACKAGE}`);
 
     // Get updated storage path
-    const pluginDbQuery3 = execSync(
-      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='homebridge';"`,
+    const moduleDbQuery3 = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM modules WHERE id='homebridge';"`,
       { encoding: 'utf-8' },
     ).trim();
 
     // Add an extra file
-    execSync(`echo "malicious code" > "${pluginDbQuery3}/backdoor.sh"`);
+    execSync(`echo "malicious code" > "${moduleDbQuery3}/backdoor.sh"`);
 
-    const auditExtra = runCommand(`${CLI} plugin audit homebridge`, false);
+    const auditExtra = runCommand(`${CLI} module audit homebridge`, false);
     assertContains(auditExtra, 'failed integrity check', 'Audit fails on extra file');
     assertContains(auditExtra, '[EXTRA]', 'Audit shows EXTRA violation');
     assertContains(auditExtra, 'backdoor.sh', 'Audit identifies extra file');
 
-    logSection('Test 3.7: Audit on Directory-Imported Plugin');
+    logSection('Test 3.7: Audit on Directory-Imported Module');
 
-    // Remove the plugin and import from directory (no integrity data)
-    runCommand(`${CLI} plugin remove homebridge`);
-    runCommand(`${CLI} plugin import ${PLUGIN_PATH}`);
+    // Remove the module and import from directory (no integrity data)
+    runCommand(`${CLI} module remove homebridge`);
+    runCommand(`${CLI} module import ${MODULE_PATH}`);
 
     // Re-configure for later tests
-    runCommand(`${CLI} plugin config set homebridge vmid 2110`);
-    runCommand(`${CLI} plugin config set homebridge target_node pve`);
-    runCommand(`${CLI} plugin config set homebridge hostname iot`);
-    runCommand(`${CLI} plugin config set homebridge container_ip "192.168.0.110/24"`);
-    runCommand(`${CLI} plugin config set homebridge gateway 192.168.0.254`);
-    runCommand(`${CLI} plugin config set homebridge vlan 192`);
-    runCommand(`${CLI} plugin config set homebridge bridge_name "Home Bridge"`);
-    runCommand(`${CLI} plugin config set homebridge bridge_username "0E:21:4A:BC:DE:F0"`);
-    runCommand(`${CLI} plugin config set homebridge bridge_pin "031-45-154"`);
-    runCommand(`${CLI} plugin config set homebridge cores 1`);
-    runCommand(`${CLI} plugin config set homebridge memory 1024`);
-    runCommand(`${CLI} plugin config set homebridge storage datacenter`);
-    runCommand(`${CLI} plugin config set homebridge rootfs_size 20G`);
-    runCommand(`${CLI} plugin config set homebridge bridge_port 51826`);
+    runCommand(`${CLI} module config set homebridge vmid 2110`);
+    runCommand(`${CLI} module config set homebridge target_node pve`);
+    runCommand(`${CLI} module config set homebridge hostname iot`);
+    runCommand(`${CLI} module config set homebridge container_ip "192.168.0.110/24"`);
+    runCommand(`${CLI} module config set homebridge gateway 192.168.0.254`);
+    runCommand(`${CLI} module config set homebridge vlan 192`);
+    runCommand(`${CLI} module config set homebridge bridge_name "Home Bridge"`);
+    runCommand(`${CLI} module config set homebridge bridge_username "0E:21:4A:BC:DE:F0"`);
+    runCommand(`${CLI} module config set homebridge bridge_pin "031-45-154"`);
+    runCommand(`${CLI} module config set homebridge cores 1`);
+    runCommand(`${CLI} module config set homebridge memory 1024`);
+    runCommand(`${CLI} module config set homebridge storage datacenter`);
+    runCommand(`${CLI} module config set homebridge rootfs_size 20G`);
+    runCommand(`${CLI} module config set homebridge bridge_port 51826`);
 
     // Update GENERATED_OUTPUT for later tests
-    const pluginStoragePathAfterDir = execSync(
-      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='homebridge';"`,
+    const moduleStoragePathAfterDir = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM modules WHERE id='homebridge';"`,
       { encoding: 'utf-8' },
     ).trim();
-    GENERATED_OUTPUT = `${pluginStoragePathAfterDir}/generated`;
+    GENERATED_OUTPUT = `${moduleStoragePathAfterDir}/generated`;
 
-    const auditNoIntegrity = runCommand(`${CLI} plugin audit homebridge`, false);
+    const auditNoIntegrity = runCommand(`${CLI} module audit homebridge`, false);
     assertContains(
       auditNoIntegrity,
       'No integrity data found',
-      'Audit reports missing integrity data for directory-imported plugin',
+      'Audit reports missing integrity data for directory-imported module',
     );
 
     // Cleanup packaging test artifacts
@@ -527,10 +527,10 @@ async function runIntegrationTests(): Promise<void> {
 
     logSection('Test 3.8: Build Artifacts Packaging and Integrity');
 
-    // Test plugin with build artifacts
-    const ARTIFACT_PLUGIN_PATH = join(__dirname, 'test-fixtures/plugins/artifact-test');
+    // Test module with build artifacts
+    const ARTIFACT_MODULE_PATH = join(__dirname, 'test-fixtures/modules/artifact-test');
     const ARTIFACT_PACKAGE = '/tmp/conductor/artifact-test.netapp';
-    const ARTIFACT_BUILD_DIR = join(ARTIFACT_PLUGIN_PATH, 'build');
+    const ARTIFACT_BUILD_DIR = join(ARTIFACT_MODULE_PATH, 'build');
 
     // Generate test artifacts (simulating build process)
     log('Generating test artifacts...', BLUE);
@@ -549,7 +549,7 @@ async function runIntegrationTests(): Promise<void> {
 
     // Build .netapp package (includes build artifacts)
     const artifactBuildOutput = runCommand(
-      `${CLI} package ${ARTIFACT_PLUGIN_PATH} --output ${ARTIFACT_PACKAGE}`,
+      `${CLI} package ${ARTIFACT_MODULE_PATH} --output ${ARTIFACT_PACKAGE}`,
     );
     assertContains(
       artifactBuildOutput,
@@ -612,42 +612,42 @@ async function runIntegrationTests(): Promise<void> {
     }
 
     // Import package
-    const artifactImportOutput = runCommand(`${CLI} plugin import ${ARTIFACT_PACKAGE}`);
+    const artifactImportOutput = runCommand(`${CLI} module import ${ARTIFACT_PACKAGE}`);
     assertContains(
       artifactImportOutput,
       'artifact-test',
-      'Import from artifact package shows plugin name',
+      'Import from artifact package shows module name',
     );
 
     // Verify artifacts were extracted
-    const artifactPluginPath = execSync(
-      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='artifact-test';"`,
+    const artifactModulePath = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM modules WHERE id='artifact-test';"`,
       { encoding: 'utf-8' },
     ).trim();
     assertFileExists(
-      `${artifactPluginPath}/build/test-binary`,
+      `${artifactModulePath}/build/test-binary`,
       'Artifact build/test-binary extracted',
     );
     assertFileExists(
-      `${artifactPluginPath}/build/test-config.json`,
+      `${artifactModulePath}/build/test-config.json`,
       'Artifact build/test-config.json extracted',
     );
 
-    // Audit should pass on clean plugin with artifacts
-    const artifactAuditClean = runCommand(`${CLI} plugin audit artifact-test`);
+    // Audit should pass on clean module with artifacts
+    const artifactAuditClean = runCommand(`${CLI} module audit artifact-test`);
     assertContains(
       artifactAuditClean,
       'passed integrity check',
-      'Audit passes on clean plugin with artifacts',
+      'Audit passes on clean module with artifacts',
     );
     assertContains(artifactAuditClean, 'No violations found', 'Audit shows no violations');
 
     // Tamper with artifact
     log('Tampering with artifact...', BLUE);
-    execSync(`echo "TAMPERED" >> ${artifactPluginPath}/build/test-binary`);
+    execSync(`echo "TAMPERED" >> ${artifactModulePath}/build/test-binary`);
 
     // Audit should detect tampered artifact
-    const artifactAuditTampered = runCommand(`${CLI} plugin audit artifact-test`, false);
+    const artifactAuditTampered = runCommand(`${CLI} module audit artifact-test`, false);
     assertContains(
       artifactAuditTampered,
       'failed integrity check',
@@ -662,16 +662,16 @@ async function runIntegrationTests(): Promise<void> {
 
     // Delete artifact
     log('Removing artifact...', BLUE);
-    runCommand(`${CLI} plugin remove artifact-test`);
-    runCommand(`${CLI} plugin import ${ARTIFACT_PACKAGE}`);
-    const artifactPluginPath2 = execSync(
-      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='artifact-test';"`,
+    runCommand(`${CLI} module remove artifact-test`);
+    runCommand(`${CLI} module import ${ARTIFACT_PACKAGE}`);
+    const artifactModulePath2 = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM modules WHERE id='artifact-test';"`,
       { encoding: 'utf-8' },
     ).trim();
-    execSync(`rm ${artifactPluginPath2}/build/test-binary`);
+    execSync(`rm ${artifactModulePath2}/build/test-binary`);
 
     // Audit should detect missing artifact
-    const artifactAuditMissing = runCommand(`${CLI} plugin audit artifact-test`, false);
+    const artifactAuditMissing = runCommand(`${CLI} module audit artifact-test`, false);
     assertContains(
       artifactAuditMissing,
       'failed integrity check',
@@ -681,16 +681,16 @@ async function runIntegrationTests(): Promise<void> {
     assertContains(artifactAuditMissing, 'build/test-binary', 'Audit identifies missing artifact');
 
     // Cleanup artifact test
-    runCommand(`${CLI} plugin remove artifact-test`);
+    runCommand(`${CLI} module remove artifact-test`);
     execSync(`rm -f ${ARTIFACT_BUILD_DIR}/test-binary ${ARTIFACT_BUILD_DIR}/test-config.json`);
     if (existsSync(ARTIFACT_PACKAGE)) {
       rmSync(ARTIFACT_PACKAGE);
       log('Removed artifact test package', YELLOW);
     }
 
-    logSection('Test 2: Homebridge Plugin - Generate');
+    logSection('Test 2: Homebridge Module - Generate');
 
-    const generateOutput = runCommand(`${CLI} plugin generate homebridge`);
+    const generateOutput = runCommand(`${CLI} module generate homebridge`);
     assertContains(generateOutput, 'terraform/main.tf', 'Generate output shows terraform/main.tf');
     assertContains(
       generateOutput,
@@ -712,7 +712,7 @@ async function runIntegrationTests(): Promise<void> {
       'Generated ansible/playbook.yml exists',
     );
 
-    logSection('Test 2: Homebridge Plugin - Verify Ansible Variable Usage');
+    logSection('Test 2: Homebridge Module - Verify Ansible Variable Usage');
 
     // Check that templates use Ansible Jinja2 syntax (not hardcoded values)
     const ansibleTasks = execSync(
@@ -753,7 +753,7 @@ async function runIntegrationTests(): Promise<void> {
       'group_vars/all.yml contains routing_internal_gateway value',
     );
 
-    logSection('Test 2: Homebridge Plugin - Terraform Validation');
+    logSection('Test 2: Homebridge Module - Terraform Validation');
 
     // Validate Terraform syntax
     try {
@@ -770,7 +770,7 @@ async function runIntegrationTests(): Promise<void> {
       testsRun++;
     }
 
-    logSection('Test 2: Homebridge Plugin - Golden File Comparison');
+    logSection('Test 2: Homebridge Module - Golden File Comparison');
 
     // Compare generated output against golden reference files
     // Exclude files with encrypted secrets (they change each run due to random salts)
@@ -797,16 +797,16 @@ async function runIntegrationTests(): Promise<void> {
       testsFailed++;
     }
 
-    logSection('Test 2: Homebridge Plugin - Value Extraction Testing');
+    logSection('Test 2: Homebridge Module - Value Extraction Testing');
 
     // Load expected values from test-values.yml
     const testValuesContent = await readFile('./test-fixtures/test-values.yml', 'utf-8');
     const testValues = yaml.parse(testValuesContent) as {
       system: { dns: { primary: string; fallback: string }; routing: { internal_gateway: string } };
-      plugins: { homebridge: Record<string, unknown> };
+      modules: { homebridge: Record<string, unknown> };
     };
 
-    const config = testValues.plugins.homebridge;
+    const config = testValues.modules.homebridge;
     const expectedValues: {
       terraform: ExtractedValues['terraform'];
       ansible: ExtractedValues['ansible'];
@@ -852,50 +852,50 @@ async function runIntegrationTests(): Promise<void> {
     }
 
     // ========================================================================
-    // Test 4: DNS External Plugin Tests
+    // Test 4: DNS External Module Tests
     // ========================================================================
-    const DNS_PLUGIN_PATH = '../plugins/dns-external';
+    const DNS_MODULE_PATH = '../modules/dns-external';
 
-    if (!existsSync(DNS_PLUGIN_PATH)) {
-      log('Skipping dns-external tests - plugin not found', YELLOW);
+    if (!existsSync(DNS_MODULE_PATH)) {
+      log('Skipping dns-external tests - module not found', YELLOW);
     } else {
-      logSection('Test 4: DNS External Plugin - Import');
+      logSection('Test 4: DNS External Module - Import');
 
       const dnsImportOutput = runCommand(
-        `${CLI} plugin import ${DNS_PLUGIN_PATH} --auto-generate-secrets`,
+        `${CLI} module import ${DNS_MODULE_PATH} --auto-generate-secrets`,
       );
-      assertContains(dnsImportOutput, 'dns-external', 'Import shows plugin name');
+      assertContains(dnsImportOutput, 'dns-external', 'Import shows module name');
 
-      const pluginListDns = runCommand(`${CLI} plugin list`);
-      assertContains(pluginListDns, 'dns-external', 'Plugin list shows dns-external');
+      const moduleListDns = runCommand(`${CLI} module list`);
+      assertContains(moduleListDns, 'dns-external', 'Module list shows dns-external');
 
-      logSection('Test 4: DNS External Plugin - Configure');
+      logSection('Test 4: DNS External Module - Configure');
 
       // Set VPS configuration
-      runCommand(`${CLI} plugin config set dns-external hostname dns-ext`);
-      runCommand(`${CLI} plugin config set dns-external vps_ip 192.0.2.20`);
-      runCommand(`${CLI} plugin config set dns-external vps_hostname dns-ext.example.net`);
-      runCommand(`${CLI} plugin config set dns-external primary_domain example.net`);
-      runCommand(`${CLI} plugin config set dns-external tsig_key_name ddns_lunacycle`);
+      runCommand(`${CLI} module config set dns-external hostname dns-ext`);
+      runCommand(`${CLI} module config set dns-external vps_ip 192.0.2.20`);
+      runCommand(`${CLI} module config set dns-external vps_hostname dns-ext.example.net`);
+      runCommand(`${CLI} module config set dns-external primary_domain example.net`);
+      runCommand(`${CLI} module config set dns-external tsig_key_name ddns_lunacycle`);
 
       // Set tunnel configuration
-      runCommand(`${CLI} plugin config set dns-external tunnel_type wireguard`);
-      runCommand(`${CLI} plugin config set dns-external home_gateway_ip 203.0.113.10`);
-      runCommand(`${CLI} plugin config set dns-external home_tunnel_ip 10.255.254.1/30`);
-      runCommand(`${CLI} plugin config set dns-external vps_tunnel_ip 10.255.254.2/30`);
-      runCommand(`${CLI} plugin config set dns-external tunnel_listen_port 51821`);
+      runCommand(`${CLI} module config set dns-external tunnel_type wireguard`);
+      runCommand(`${CLI} module config set dns-external home_gateway_ip 203.0.113.10`);
+      runCommand(`${CLI} module config set dns-external home_tunnel_ip 10.255.254.1/30`);
+      runCommand(`${CLI} module config set dns-external vps_tunnel_ip 10.255.254.2/30`);
+      runCommand(`${CLI} module config set dns-external tunnel_listen_port 51821`);
       runCommand(
-        `${CLI} plugin config set dns-external home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`,
+        `${CLI} module config set dns-external home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`,
       );
 
-      const getDnsConfig = runCommand(`${CLI} plugin config get dns-external`);
+      const getDnsConfig = runCommand(`${CLI} module config get dns-external`);
       assertContains(getDnsConfig, 'vps_ip', 'Config get shows vps_ip');
       assertContains(getDnsConfig, 'primary_domain', 'Config get shows primary_domain');
 
-      logSection('Test 4: DNS External Plugin - Secrets');
+      logSection('Test 4: DNS External Module - Secrets');
 
       // Note: Capability secret 'tsig' was auto-generated during import (--auto-generate-secrets)
-      // Set plugin-specific secrets
+      // Set module-specific secrets
       runCommand(
         `${CLI} secret set dns-external wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="`,
       );
@@ -903,11 +903,11 @@ async function runIntegrationTests(): Promise<void> {
         `${CLI} secret set dns-external wireguard_home_public_key "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="`,
       );
 
-      logSection('Test 4: DNS External Plugin - Generate');
+      logSection('Test 4: DNS External Module - Generate');
 
-      const DNS_GENERATED_OUTPUT = join(TEST_DATA_DIR, 'plugins', 'dns-external', 'generated');
+      const DNS_GENERATED_OUTPUT = join(TEST_DATA_DIR, 'modules', 'dns-external', 'generated');
       const dnsGenerateOutput = runCommand(
-        `${CLI} plugin generate dns-external --output ${DNS_GENERATED_OUTPUT}`,
+        `${CLI} module generate dns-external --output ${DNS_GENERATED_OUTPUT}`,
       );
       assertContains(dnsGenerateOutput, 'ansible/playbook.yml', 'Generate output shows playbook');
 
@@ -929,7 +929,7 @@ async function runIntegrationTests(): Promise<void> {
         'Generated group_vars/all.yml exists',
       );
 
-      logSection('Test 4: DNS External Plugin - Verify Ansible Variable Usage');
+      logSection('Test 4: DNS External Module - Verify Ansible Variable Usage');
 
       // Check that templates use Ansible Jinja2 syntax
       const dnsKnotConf = await readFile(
@@ -962,7 +962,7 @@ async function runIntegrationTests(): Promise<void> {
         'host_vars contains primary_domain value',
       );
 
-      logSection('Test 4: DNS External Plugin - Golden File Comparison');
+      logSection('Test 4: DNS External Module - Golden File Comparison');
 
       const dnsGoldenDir = './test-fixtures/golden/dns-external';
       const dnsComparisonResult = await compareDirectories(dnsGoldenDir, DNS_GENERATED_OUTPUT, {
@@ -1114,34 +1114,34 @@ async function runIntegrationTests(): Promise<void> {
     // ========================================================================
     // Test 5.5: Path Handling with Spaces and Special Characters
     // ========================================================================
-    logSection('Test 5.5: Path Handling - Plugin with Spaces in Path');
+    logSection('Test 5.5: Path Handling - Module with Spaces in Path');
 
-    const PATHS_WITH_SPACES_PLUGIN = 'test-fixtures/paths-with-spaces/test plugin';
+    const PATHS_WITH_SPACES_MODULE = 'test-fixtures/paths-with-spaces/test module';
 
-    // Import plugin from path with spaces
-    const spacePluginImportOutput = runCommand(
-      `${CLI} plugin import "${PATHS_WITH_SPACES_PLUGIN}"`,
+    // Import module from path with spaces
+    const spaceModuleImportOutput = runCommand(
+      `${CLI} module import "${PATHS_WITH_SPACES_MODULE}"`,
     );
-    assertContains(spacePluginImportOutput, 'test-plugin', 'Import shows plugin name');
+    assertContains(spaceModuleImportOutput, 'test-module', 'Import shows module name');
 
-    // Verify plugin appears in list
-    const spacePluginListOutput = runCommand(`${CLI} plugin list`);
-    assertContains(spacePluginListOutput, 'test-plugin', 'Plugin list shows test-plugin');
+    // Verify module appears in list
+    const spaceModuleListOutput = runCommand(`${CLI} module list`);
+    assertContains(spaceModuleListOutput, 'test-module', 'Module list shows test-module');
 
-    // Configure plugin
-    runCommand(`${CLI} plugin config set test-plugin hostname test-app`);
-    runCommand(`${CLI} plugin config set test-plugin container_ip 10.0.20.200/24`);
+    // Configure module
+    runCommand(`${CLI} module config set test-module hostname test-app`);
+    runCommand(`${CLI} module config set test-module container_ip 10.0.20.200/24`);
 
     // Generate templates (tests path handling in generation)
-    const spacePluginGenerateOutput = runCommand(`${CLI} plugin generate test-plugin`);
+    const spaceModuleGenerateOutput = runCommand(`${CLI} module generate test-module`);
     assertContains(
-      spacePluginGenerateOutput,
+      spaceModuleGenerateOutput,
       'Generated',
       'Generation succeeded with spaces in path',
     );
 
     // Verify generated files exist
-    const generatedDir = join(CONDUCTOR_DATA_DIR, 'plugins/test-plugin/generated');
+    const generatedDir = join(CONDUCTOR_DATA_DIR, 'modules/test-module/generated');
     if (existsSync(generatedDir)) {
       log('✓ PASS: Generated directory exists', GREEN);
       testsPassed++;
@@ -1163,10 +1163,10 @@ async function runIntegrationTests(): Promise<void> {
       testsRun++;
     }
 
-    // Package plugin (tests path handling in packaging)
+    // Package module (tests path handling in packaging)
     logSection('Test 5.5: Path Handling - Packaging with Spaces');
-    const packagePath = join(TEST_OUTPUT_DIR, 'test-plugin.netapp');
-    runCommand(`${CLI} package test-plugin --output "${packagePath}"`);
+    const packagePath = join(TEST_OUTPUT_DIR, 'test-module.netapp');
+    runCommand(`${CLI} package test-module --output "${packagePath}"`);
 
     if (existsSync(packagePath)) {
       log('✓ PASS: Package created successfully from path with spaces', GREEN);
@@ -1177,51 +1177,51 @@ async function runIntegrationTests(): Promise<void> {
     }
     testsRun++;
 
-    // Remove plugin
-    runCommand(`${CLI} plugin remove test-plugin`);
+    // Remove module
+    runCommand(`${CLI} module remove test-module`);
 
     // Re-import from package (tests extraction to path with potential spaces)
-    runCommand(`${CLI} plugin import "${packagePath}"`);
-    const reimportListOutput = runCommand(`${CLI} plugin list`);
-    assertContains(reimportListOutput, 'test-plugin', 'Plugin re-imported from package');
+    runCommand(`${CLI} module import "${packagePath}"`);
+    const reimportListOutput = runCommand(`${CLI} module list`);
+    assertContains(reimportListOutput, 'test-module', 'Module re-imported from package');
 
     // Clean up
-    runCommand(`${CLI} plugin remove test-plugin`);
+    runCommand(`${CLI} module remove test-module`);
 
     log('Path handling tests completed', BLUE);
 
     // ========================================================================
-    // Test 6: Caddy Plugin - Phase 0 Part 4 Features
+    // Test 6: Caddy Module - Phase 0 Part 4 Features
     // ========================================================================
-    const CADDY_PLUGIN_PATH = '../plugins/caddy';
+    const CADDY_MODULE_PATH = '../modules/caddy';
 
-    if (!existsSync(CADDY_PLUGIN_PATH)) {
-      log('Skipping Caddy tests - plugin not found', YELLOW);
-    } else if (!existsSync(DNS_PLUGIN_PATH)) {
-      log('Skipping Caddy tests - dns-external plugin required but not found', YELLOW);
+    if (!existsSync(CADDY_MODULE_PATH)) {
+      log('Skipping Caddy tests - module not found', YELLOW);
+    } else if (!existsSync(DNS_MODULE_PATH)) {
+      log('Skipping Caddy tests - dns-external module required but not found', YELLOW);
     } else {
-      logSection('Test 6.1: Caddy Plugin - Import and Build System');
+      logSection('Test 6.1: Caddy Module - Import and Build System');
 
       // Import dns-external first (caddy requires dns_external capability)
       // Check if it's already imported from Test 4
-      const dnsExistsCheck = execSync(`${CLI} plugin list`, { encoding: 'utf-8' });
+      const dnsExistsCheck = execSync(`${CLI} module list`, { encoding: 'utf-8' });
       if (!dnsExistsCheck.includes('dns-external')) {
-        runCommand(`${CLI} plugin import ${DNS_PLUGIN_PATH} --auto-generate-secrets`);
+        runCommand(`${CLI} module import ${DNS_MODULE_PATH} --auto-generate-secrets`);
         // Configure dns-external minimally
-        runCommand(`${CLI} plugin config set dns-external hostname dns-ext`);
-        runCommand(`${CLI} plugin config set dns-external vps_ip 192.0.2.20`);
-        runCommand(`${CLI} plugin config set dns-external vps_hostname dns-ext.example.net`);
-        runCommand(`${CLI} plugin config set dns-external primary_domain example.net`);
-        runCommand(`${CLI} plugin config set dns-external tsig_key_name ddns_lunacycle`);
-        runCommand(`${CLI} plugin config set dns-external tunnel_type wireguard`);
-        runCommand(`${CLI} plugin config set dns-external home_gateway_ip 203.0.113.10`);
-        runCommand(`${CLI} plugin config set dns-external home_tunnel_ip 10.255.254.1/30`);
-        runCommand(`${CLI} plugin config set dns-external vps_tunnel_ip 10.255.254.2/30`);
-        runCommand(`${CLI} plugin config set dns-external tunnel_listen_port 51821`);
+        runCommand(`${CLI} module config set dns-external hostname dns-ext`);
+        runCommand(`${CLI} module config set dns-external vps_ip 192.0.2.20`);
+        runCommand(`${CLI} module config set dns-external vps_hostname dns-ext.example.net`);
+        runCommand(`${CLI} module config set dns-external primary_domain example.net`);
+        runCommand(`${CLI} module config set dns-external tsig_key_name ddns_lunacycle`);
+        runCommand(`${CLI} module config set dns-external tunnel_type wireguard`);
+        runCommand(`${CLI} module config set dns-external home_gateway_ip 203.0.113.10`);
+        runCommand(`${CLI} module config set dns-external home_tunnel_ip 10.255.254.1/30`);
+        runCommand(`${CLI} module config set dns-external vps_tunnel_ip 10.255.254.2/30`);
+        runCommand(`${CLI} module config set dns-external tunnel_listen_port 51821`);
         runCommand(
-          `${CLI} plugin config set dns-external home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`,
+          `${CLI} module config set dns-external home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`,
         );
-        runCommand(`${CLI} plugin config set dns-external zone_records '[]'`);
+        runCommand(`${CLI} module config set dns-external zone_records '[]'`);
         runCommand(
           `${CLI} secret set dns-external wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="`,
         );
@@ -1230,22 +1230,22 @@ async function runIntegrationTests(): Promise<void> {
         );
       }
 
-      // Import Caddy plugin
-      const caddyImportOutput = runCommand(`${CLI} plugin import ${CADDY_PLUGIN_PATH}`);
-      assertContains(caddyImportOutput, 'caddy', 'Import shows plugin name');
+      // Import Caddy module
+      const caddyImportOutput = runCommand(`${CLI} module import ${CADDY_MODULE_PATH}`);
+      assertContains(caddyImportOutput, 'caddy', 'Import shows module name');
 
-      // Verify plugin appears in list
-      const caddyListOutput = runCommand(`${CLI} plugin list`);
-      assertContains(caddyListOutput, 'caddy', 'Plugin list shows caddy');
+      // Verify module appears in list
+      const caddyListOutput = runCommand(`${CLI} module list`);
+      assertContains(caddyListOutput, 'caddy', 'Module list shows caddy');
 
       // Note: Build system test requires pre-built artifact or actual build execution
       // Actual build requires Nix environment + Go toolchain (~2-3 minutes)
       // For now, we verify the build metadata structure exists
-      const caddyPluginPath = execSync(
-        `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='caddy';"`,
+      const caddyModulePath = execSync(
+        `sqlite3 ${TEST_DB} "SELECT source_path FROM modules WHERE id='caddy';"`,
         { encoding: 'utf-8' },
       ).trim();
-      const expectedArtifact = `${caddyPluginPath}/build/caddy-linux-amd64`;
+      const expectedArtifact = `${caddyModulePath}/build/caddy-linux-amd64`;
 
       if (existsSync(expectedArtifact)) {
         log(`✓ INFO: Build artifact found at ${expectedArtifact}`, GREEN);
@@ -1253,21 +1253,21 @@ async function runIntegrationTests(): Promise<void> {
         testsPassed++;
       } else {
         log(
-          '⚠ SKIP: Build artifact test (requires manual build: conductor plugin build caddy)',
+          '⚠ SKIP: Build artifact test (requires manual build: conductor module build caddy)',
           YELLOW,
         );
         log(`  Expected artifact: ${expectedArtifact}`, YELLOW);
       }
 
-      logSection('Test 6.2: Caddy Plugin - IPAM Auto-allocation');
+      logSection('Test 6.2: Caddy Module - IPAM Auto-allocation');
 
       // Configure with target_node and hostname (no manual vmid/container_ip)
       // Note: Caddy gets tsig secret from dns_external capability, no need to set it here
-      runCommand(`${CLI} plugin config set caddy target_node pve`);
-      runCommand(`${CLI} plugin config set caddy hostname www`);
+      runCommand(`${CLI} module config set caddy target_node pve`);
+      runCommand(`${CLI} module config set caddy hostname www`);
 
       // Verify config shows only what we set (no manual allocation)
-      const caddyConfigBefore = runCommand(`${CLI} plugin config get caddy`);
+      const caddyConfigBefore = runCommand(`${CLI} module config get caddy`);
       assertContains(caddyConfigBefore, 'hostname = www', 'Config shows hostname');
 
       // Verify NO manual vmid or container_ip in config
@@ -1284,20 +1284,20 @@ async function runIntegrationTests(): Promise<void> {
         testsRun++;
       }
 
-      logSection('Test 6.3: Caddy Plugin - Capability Consumption');
+      logSection('Test 6.3: Caddy Module - Capability Consumption');
 
       // Test 1: Generation should require dns-external capability
       // First, ensure dns-external is NOT installed
       try {
-        runCommand(`${CLI} plugin remove dns-external`, true);
+        runCommand(`${CLI} module remove dns-external`, true);
       } catch {
-        // Plugin might not be installed, that's fine
+        // Module might not be installed, that's fine
       }
 
       // Try to generate Caddy without dns-external
-      const CADDY_OUTPUT = join(TEST_DATA_DIR, 'plugins', 'caddy', 'generated');
+      const CADDY_OUTPUT = join(TEST_DATA_DIR, 'modules', 'caddy', 'generated');
       const caddyGenerateWithoutCap = runCommand(
-        `${CLI} plugin generate caddy --output ${CADDY_OUTPUT}`,
+        `${CLI} module generate caddy --output ${CADDY_OUTPUT}`,
         false,
       );
       // Note: Generation may fail for build requirement before checking capabilities
@@ -1318,23 +1318,23 @@ async function runIntegrationTests(): Promise<void> {
 
       // Test 2: Install dns-external and verify generation succeeds
       // Note: We just removed it above, so we need to re-import it
-      runCommand(`${CLI} plugin import ${DNS_PLUGIN_PATH} --auto-generate-secrets`);
+      runCommand(`${CLI} module import ${DNS_MODULE_PATH} --auto-generate-secrets`);
 
       // Configure dns-external (minimal for capability test)
-      runCommand(`${CLI} plugin config set dns-external hostname dns-ext`);
-      runCommand(`${CLI} plugin config set dns-external vps_ip 192.0.2.20`);
-      runCommand(`${CLI} plugin config set dns-external vps_hostname dns-ext.example.net`);
-      runCommand(`${CLI} plugin config set dns-external primary_domain example.net`);
-      runCommand(`${CLI} plugin config set dns-external tsig_key_name ddns_lunacycle`);
-      runCommand(`${CLI} plugin config set dns-external tunnel_type wireguard`);
-      runCommand(`${CLI} plugin config set dns-external home_gateway_ip 203.0.113.10`);
-      runCommand(`${CLI} plugin config set dns-external home_tunnel_ip 10.255.254.1/30`);
-      runCommand(`${CLI} plugin config set dns-external vps_tunnel_ip 10.255.254.2/30`);
-      runCommand(`${CLI} plugin config set dns-external tunnel_listen_port 51821`);
+      runCommand(`${CLI} module config set dns-external hostname dns-ext`);
+      runCommand(`${CLI} module config set dns-external vps_ip 192.0.2.20`);
+      runCommand(`${CLI} module config set dns-external vps_hostname dns-ext.example.net`);
+      runCommand(`${CLI} module config set dns-external primary_domain example.net`);
+      runCommand(`${CLI} module config set dns-external tsig_key_name ddns_lunacycle`);
+      runCommand(`${CLI} module config set dns-external tunnel_type wireguard`);
+      runCommand(`${CLI} module config set dns-external home_gateway_ip 203.0.113.10`);
+      runCommand(`${CLI} module config set dns-external home_tunnel_ip 10.255.254.1/30`);
+      runCommand(`${CLI} module config set dns-external vps_tunnel_ip 10.255.254.2/30`);
+      runCommand(`${CLI} module config set dns-external tunnel_listen_port 51821`);
       runCommand(
-        `${CLI} plugin config set dns-external home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`,
+        `${CLI} module config set dns-external home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`,
       );
-      runCommand(`${CLI} plugin config set dns-external zone_records '[]'`); // Empty zone records for test
+      runCommand(`${CLI} module config set dns-external zone_records '[]'`); // Empty zone records for test
 
       // Set required secrets (wireguard keys)
       runCommand(
@@ -1347,11 +1347,11 @@ async function runIntegrationTests(): Promise<void> {
       // Now Caddy generation should succeed (if build has been run)
       // Note: Generation requires BOTH the artifact file AND a database build record
       // The artifact must exist at expectedArtifact path
-      // AND `conductor plugin build caddy` must have been run to create the DB record
+      // AND `conductor module build caddy` must have been run to create the DB record
 
       // Try generation - if it fails due to build requirement, skip remaining tests
       const caddyGenerateAttempt = runCommand(
-        `${CLI} plugin generate caddy --output ${CADDY_OUTPUT}`,
+        `${CLI} module generate caddy --output ${CADDY_OUTPUT}`,
         false, // Allow failure
       );
 
@@ -1359,7 +1359,7 @@ async function runIntegrationTests(): Promise<void> {
 
       if (buildRequired) {
         log('⚠ SKIP: Caddy generation tests (build not completed in test database)', YELLOW);
-        log('  Caddy requires "conductor plugin build caddy" to create build record', YELLOW);
+        log('  Caddy requires "conductor module build caddy" to create build record', YELLOW);
         log('  Artifact exists but no database record in test environment', YELLOW);
         log('  Skipping tests: 6.4, 6.5, 6.6 (IPAM, inventory, capability data)', YELLOW);
         testsRun++; // Count the attempted generation
@@ -1385,7 +1385,7 @@ async function runIntegrationTests(): Promise<void> {
           'Generated Caddy ansible/playbook.yml exists',
         );
 
-        logSection('Test 6.4: Caddy Plugin - IPAM Allocation Verification');
+        logSection('Test 6.4: Caddy Module - IPAM Allocation Verification');
 
         // Read generated Terraform to verify IPAM allocated values
         const caddyTerraformPath = join(CADDY_OUTPUT, 'terraform', 'main.tf');
@@ -1425,10 +1425,10 @@ async function runIntegrationTests(): Promise<void> {
           testsFailed++;
         }
 
-        logSection('Test 6.5: Caddy Plugin - Auto-derived Inventory');
+        logSection('Test 6.5: Caddy Module - Auto-derived Inventory');
 
         // Verify NO manual inventory configuration required
-        const caddyConfigFinal = runCommand(`${CLI} plugin config get caddy`);
+        const caddyConfigFinal = runCommand(`${CLI} module config get caddy`);
         testsRun++;
         if (caddyConfigFinal.includes('inventory.')) {
           log('✗ FAIL: Caddy config contains manual inventory keys', RED);
@@ -1464,7 +1464,7 @@ async function runIntegrationTests(): Promise<void> {
 
         assertContains(caddyHostVars, 'ansible_user: root', 'ansible_user defaults to root');
 
-        logSection('Test 6.6: Caddy Plugin - Capability Data Resolution');
+        logSection('Test 6.6: Caddy Module - Capability Data Resolution');
 
         // Verify Caddyfile contains dns-external IP from capability data
         const caddyCaddyfile = await readFile(
@@ -1486,7 +1486,7 @@ async function runIntegrationTests(): Promise<void> {
           'host_vars contains resolved DNS server IP from capability',
         );
       } // Close buildRequired else
-    } // Close CADDY_PLUGIN_PATH else
+    } // Close CADDY_MODULE_PATH else
 
     // ========================================================================
     // Test 7: Capability System Validation
@@ -1495,18 +1495,18 @@ async function runIntegrationTests(): Promise<void> {
 
     // Verify dns-external is registered as capability provider
     // Note: dns-external should already be installed from Test 4 or Test 6.3
-    const capabilityPluginList = runCommand(`${CLI} plugin list`);
-    assertContains(capabilityPluginList, 'dns-external', 'dns-external plugin is installed');
+    const capabilityModuleList = runCommand(`${CLI} module list`);
+    assertContains(capabilityModuleList, 'dns-external', 'dns-external module is installed');
 
-    // Query capabilities - the system should track which plugins provide which capabilities
+    // Query capabilities - the system should track which modules provide which capabilities
     // For now, we verify this through manifest validation and generation
     // TODO: Add `conductor capability list` command to query registered capabilities
 
     logSection('Test 7.2: Capability Requirements Validation');
 
-    // Verify that plugins declaring capability requirements have them validated
+    // Verify that modules declaring capability requirements have them validated
     // Caddy requires dns_external capability
-    const caddyManifestPath = join(CADDY_PLUGIN_PATH, 'manifest.yml');
+    const caddyManifestPath = join(CADDY_MODULE_PATH, 'manifest.yml');
     if (existsSync(caddyManifestPath)) {
       const caddyManifestContent = await readFile(caddyManifestPath, 'utf-8');
       const caddyManifestParsed = yaml.parse(caddyManifestContent) as {
@@ -1526,7 +1526,7 @@ async function runIntegrationTests(): Promise<void> {
     logSection('Test 7.3: Capability Provider Declaration');
 
     // Verify dns-external declares the capability it provides
-    const dnsManifestPath = join(DNS_PLUGIN_PATH, 'manifest.yml');
+    const dnsManifestPath = join(DNS_MODULE_PATH, 'manifest.yml');
     if (existsSync(dnsManifestPath)) {
       const dnsManifestContent = await readFile(dnsManifestPath, 'utf-8');
       const dnsManifestParsed = yaml.parse(dnsManifestContent) as {
@@ -1575,7 +1575,7 @@ async function runIntegrationTests(): Promise<void> {
     logSection('Test 7.4: Capability Data Resolution in Generated Files');
 
     // If Caddy was successfully generated, verify capability data was resolved
-    const caddyGeneratedPath = join(TEST_DATA_DIR, 'plugins', 'caddy', 'generated');
+    const caddyGeneratedPath = join(TEST_DATA_DIR, 'modules', 'caddy', 'generated');
     const caddyHostVarsPath = join(
       caddyGeneratedPath,
       'ansible',
@@ -1608,11 +1608,11 @@ async function runIntegrationTests(): Promise<void> {
       log('  This test requires Caddy generation to complete successfully', YELLOW);
     }
 
-    logSection('Test 7.5: Cross-Plugin Data Integrity');
+    logSection('Test 7.5: Cross-Module Data Integrity');
 
     // Verify that capability data references resolve correctly
     // Read dns-external generated output to compare with Caddy's resolved values
-    const dnsGeneratedPath = join(TEST_DATA_DIR, 'plugins', 'dns-external', 'generated');
+    const dnsGeneratedPath = join(TEST_DATA_DIR, 'modules', 'dns-external', 'generated');
     const dnsHostVarsPath = join(
       dnsGeneratedPath,
       'ansible',
@@ -1654,7 +1654,7 @@ async function runIntegrationTests(): Promise<void> {
       testsRun++;
       if (caddyHostVarsParsed.tsig_key_name === dnsHostVarsParsed.tsig_key_name) {
         log(
-          `✓ PASS: TSIG key name consistent across plugins (${caddyHostVarsParsed.tsig_key_name})`,
+          `✓ PASS: TSIG key name consistent across modules (${caddyHostVarsParsed.tsig_key_name})`,
           GREEN,
         );
         testsPassed++;
@@ -1666,7 +1666,7 @@ async function runIntegrationTests(): Promise<void> {
         testsFailed++;
       }
     } else {
-      log('⚠ SKIP: Cross-plugin data integrity test (plugins not both generated)', YELLOW);
+      log('⚠ SKIP: Cross-module data integrity test (modules not both generated)', YELLOW);
     }
 
     logSection('Test 7.6: Capability Version Compatibility');

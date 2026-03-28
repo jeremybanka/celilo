@@ -1,7 +1,7 @@
 /**
  * Secret Schema Loader
  *
- * Loads and parses schema/secrets.json files for plugins
+ * Loads and parses schema/secrets.json files for modules
  * Provides metadata about secret generation behavior
  */
 
@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { type DbClient, getDb } from '../db/client';
-import { plugins } from '../db/schema';
+import { modules } from '../db/schema';
 
 /**
  * Secret metadata from schema
@@ -55,32 +55,32 @@ export interface SecretPropertySchema {
 }
 
 /**
- * Get plugin source path from database
+ * Get module source path from database
  */
-function getPluginSourcePath(pluginId: string, db: DbClient = getDb()): string | null {
+function getModuleSourcePath(moduleId: string, db: DbClient = getDb()): string | null {
   try {
-    const plugin = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
-    return plugin?.sourcePath || null;
+    const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+    return module?.sourcePath || null;
   } catch (error) {
-    console.error(`Failed to get plugin source path for ${pluginId}:`, error);
+    console.error(`Failed to get module source path for ${moduleId}:`, error);
     return null;
   }
 }
 
 /**
- * Load secrets schema for a plugin
+ * Load secrets schema for a module
  *
- * Looks for schema/secrets.json in the plugin directory
+ * Looks for schema/secrets.json in the module directory
  *
- * @param pluginId - Plugin identifier
+ * @param moduleId - Module identifier
  * @param db - Database client
  * @returns Secrets schema or null if not found
  */
 export async function loadSecretsSchema(
-  pluginId: string,
+  moduleId: string,
   db: DbClient = getDb(),
 ): Promise<SecretsSchema | null> {
-  const sourcePath = getPluginSourcePath(pluginId, db);
+  const sourcePath = getModuleSourcePath(moduleId, db);
   if (!sourcePath) {
     return null;
   }
@@ -97,7 +97,7 @@ export async function loadSecretsSchema(
       schema = JSON.parse(schemaContent) as SecretsSchema;
     } catch (parseError) {
       console.error(
-        `Failed to parse secrets schema JSON for ${pluginId}:`,
+        `Failed to parse secrets schema JSON for ${moduleId}:`,
         parseError instanceof Error ? parseError.message : parseError,
       );
       return null;
@@ -105,13 +105,13 @@ export async function loadSecretsSchema(
 
     // Validate basic structure
     if (!schema.properties || typeof schema.properties !== 'object') {
-      console.error(`Invalid secrets schema for ${pluginId}: missing properties`);
+      console.error(`Invalid secrets schema for ${moduleId}: missing properties`);
       return null;
     }
 
     return schema;
   } catch (error) {
-    console.error(`Failed to load secrets schema for ${pluginId}:`, error);
+    console.error(`Failed to load secrets schema for ${moduleId}:`, error);
     return null;
   }
 }
@@ -119,17 +119,17 @@ export async function loadSecretsSchema(
 /**
  * Get metadata for a specific secret
  *
- * @param pluginId - Plugin identifier
+ * @param moduleId - Module identifier
  * @param secretName - Secret name
  * @param db - Database client
  * @returns Secret metadata or null if not found
  */
 export async function getSecretMetadata(
-  pluginId: string,
+  moduleId: string,
   secretName: string,
   db: DbClient = getDb(),
 ): Promise<SecretMetadata | null> {
-  const schema = await loadSecretsSchema(pluginId, db);
+  const schema = await loadSecretsSchema(moduleId, db);
   if (!schema) {
     return null;
   }
@@ -152,17 +152,17 @@ export async function getSecretMetadata(
 }
 
 /**
- * Get all secret metadata for a plugin
+ * Get all secret metadata for a module
  *
- * @param pluginId - Plugin identifier
+ * @param moduleId - Module identifier
  * @param db - Database client
  * @returns Array of secret metadata
  */
 export async function getAllSecretMetadata(
-  pluginId: string,
+  moduleId: string,
   db: DbClient = getDb(),
 ): Promise<SecretMetadata[]> {
-  const schema = await loadSecretsSchema(pluginId, db);
+  const schema = await loadSecretsSchema(moduleId, db);
   if (!schema) {
     return [];
   }

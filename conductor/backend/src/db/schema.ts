@@ -2,10 +2,10 @@ import { sql } from 'drizzle-orm';
 import { integer, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
 
 /**
- * Plugin lifecycle states
+ * Module lifecycle states
  * IMPORTED, VALIDATED, CONFIGURED, GENERATING, ERROR, DEPLOYING, INSTALLED, VERIFIED, UNINSTALLING
  */
-export type PluginState =
+export type ModuleState =
   | 'IMPORTED'
   | 'VALIDATED'
   | 'CONFIGURED'
@@ -17,14 +17,14 @@ export type PluginState =
   | 'UNINSTALLING';
 
 /**
- * Plugins table - stores plugin metadata and manifest data
+ * Modules table - stores module metadata and manifest data
  */
-export const plugins = sqliteTable('plugins', {
+export const modules = sqliteTable('modules', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   version: text('version').notNull(),
   description: text('description'),
-  state: text('state').$type<PluginState>().notNull().default('IMPORTED'),
+  state: text('state').$type<ModuleState>().notNull().default('IMPORTED'),
   manifestData: text('manifest_data', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
   sourcePath: text('source_path').notNull(),
   importedAt: integer('imported_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
@@ -33,7 +33,7 @@ export const plugins = sqliteTable('plugins', {
 });
 
 /**
- * Plugin configuration - user-provided key-value pairs
+ * Module configuration - user-provided key-value pairs
  * Stores configuration like container_ip, zone, etc.
  *
  * For primitive types (string, number, boolean):
@@ -44,13 +44,13 @@ export const plugins = sqliteTable('plugins', {
  *   - value: empty string
  *   - valueJson: JSON-stringified complex value
  */
-export const pluginConfigs = sqliteTable(
-  'plugin_configs',
+export const moduleConfigs = sqliteTable(
+  'module_configs',
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
-    pluginId: text('plugin_id')
+    moduleId: text('module_id')
       .notNull()
-      .references(() => plugins.id, { onDelete: 'cascade' }),
+      .references(() => modules.id, { onDelete: 'cascade' }),
     key: text('key').notNull(),
     value: text('value').notNull(),
     valueJson: text('value_json'), // JSON for complex types (arrays, objects)
@@ -58,19 +58,19 @@ export const pluginConfigs = sqliteTable(
     updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   },
   (table) => ({
-    uniquePluginKey: unique().on(table.pluginId, table.key),
+    uniqueModuleKey: unique().on(table.moduleId, table.key),
   }),
 );
 
 /**
- * Capabilities table - stores registered capabilities provided by plugins
- * Example: dns-external plugin provides dns_external capability
+ * Capabilities table - stores registered capabilities provided by modules
+ * Example: dns-external module provides dns_external capability
  */
 export const capabilities = sqliteTable('capabilities', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  pluginId: text('plugin_id')
+  moduleId: text('module_id')
     .notNull()
-    .references(() => plugins.id, { onDelete: 'cascade' }),
+    .references(() => modules.id, { onDelete: 'cascade' }),
   capabilityName: text('capability_name').notNull(),
   version: text('version').notNull(),
   data: text('data', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
@@ -107,14 +107,14 @@ export const capabilitySecrets = sqliteTable(
 );
 
 /**
- * Secrets table - stores encrypted secrets per plugin
+ * Secrets table - stores encrypted secrets per module
  * Values are encrypted with AES-256-GCM using master key
  */
 export const secrets = sqliteTable('secrets', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  pluginId: text('plugin_id')
+  moduleId: text('module_id')
     .notNull()
-    .references(() => plugins.id, { onDelete: 'cascade' }),
+    .references(() => modules.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   encryptedValue: text('encrypted_value').notNull(),
   iv: text('iv').notNull(),
@@ -154,15 +154,15 @@ export const systemSecrets = sqliteTable('system_secrets', {
 });
 
 /**
- * Plugin integrity table - stores checksums and signature for package verification
+ * Module integrity table - stores checksums and signature for package verification
  * Used for runtime auditing to detect tampering, missing files, or extra files
  */
-export const pluginIntegrity = sqliteTable('plugin_integrity', {
+export const moduleIntegrity = sqliteTable('module_integrity', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  pluginId: text('plugin_id')
+  moduleId: text('module_id')
     .notNull()
     .unique()
-    .references(() => plugins.id, { onDelete: 'cascade' }),
+    .references(() => modules.id, { onDelete: 'cascade' }),
   checksums: text('checksums', { mode: 'json' }).$type<Record<string, string>>().notNull(), // { "path/to/file": "xxhash", ... }
   signature: text('signature'), // Nullable - null for directory imports, populated for .netapp packages
   importedAt: integer('imported_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
@@ -171,14 +171,14 @@ export const pluginIntegrity = sqliteTable('plugin_integrity', {
 
 /**
  * IPAM (IP Address Management) allocations table
- * Tracks VMID and IP address assignments per plugin
+ * Tracks VMID and IP address assignments per module
  * Prevents conflicts and enables automatic allocation from zone subnets
  */
 export const ipAllocations = sqliteTable('ip_allocations', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  pluginId: text('plugin_id')
+  moduleId: text('module_id')
     .notNull()
-    .references(() => plugins.id, { onDelete: 'cascade' }),
+    .references(() => modules.id, { onDelete: 'cascade' }),
   vmid: integer('vmid').notNull().unique(),
   containerIp: text('container_ip').notNull().unique(), // CIDR format (e.g., "10.0.10.10/24")
   zone: text('zone').$type<'dmz' | 'app' | 'secure'>().notNull(),
@@ -212,17 +212,17 @@ export const vmidReservations = sqliteTable('vmid_reservations', {
 });
 
 /**
- * Plugin builds table
- * Tracks build metadata for plugins with custom compilation requirements
+ * Module builds table
+ * Tracks build metadata for modules with custom compilation requirements
  * Example: Caddy with RFC2136 DNS provider, custom Go binaries
  */
 export type BuildStatus = 'success' | 'failed' | 'in_progress';
 
-export const pluginBuilds = sqliteTable('plugin_builds', {
+export const moduleBuilds = sqliteTable('module_builds', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  pluginId: text('plugin_id')
+  moduleId: text('module_id')
     .notNull()
-    .references(() => plugins.id, { onDelete: 'cascade' }),
+    .references(() => modules.id, { onDelete: 'cascade' }),
   version: text('version').notNull(),
   builtAt: integer('built_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   artifacts: text('artifacts', { mode: 'json' }).$type<string[]>().notNull(), // Array of artifact paths
@@ -268,7 +268,7 @@ export const containerServices = sqliteTable('container_services', {
 /**
  * Machines table
  * Stores pre-existing machines (Raspberry Pi, VPS, bare metal)
- * that users have added to the pool for hosting plugins
+ * that users have added to the pool for hosting modules
  */
 export const machines = sqliteTable('machines', {
   id: text('id').primaryKey(), // UUID
@@ -284,25 +284,25 @@ export const machines = sqliteTable('machines', {
       disk_gb: number;
     }>()
     .notNull(),
-  assignedPluginIds: text('assigned_plugin_ids', { mode: 'json' })
+  assignedModuleIds: text('assigned_module_ids', { mode: 'json' })
     .$type<string[]>()
     .notNull()
     .default(sql`'[]'`),
-  /** Plugin ID this machine is earmarked for. If set, only this plugin can use this machine. */
-  earmarkedPlugin: text('earmarked_plugin'),
+  /** Module ID this machine is earmarked for. If set, only this module can use this machine. */
+  earmarkedModule: text('earmarked_module'),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 });
 
 /**
- * Plugin infrastructure table
- * Tracks which infrastructure (machine or container service) is used for each plugin
+ * Module infrastructure table
+ * Tracks which infrastructure (machine or container service) is used for each module
  */
-export const pluginInfrastructure = sqliteTable('plugin_infrastructure', {
+export const moduleInfrastructure = sqliteTable('module_infrastructure', {
   id: text('id').primaryKey(), // UUID
-  pluginId: text('plugin_id')
+  moduleId: text('module_id')
     .notNull()
-    .references(() => plugins.id, { onDelete: 'cascade' }),
+    .references(() => modules.id, { onDelete: 'cascade' }),
   infrastructureType: text('infrastructure_type')
     .$type<'machine' | 'container_service'>()
     .notNull(),
@@ -315,10 +315,10 @@ export const pluginInfrastructure = sqliteTable('plugin_infrastructure', {
 /**
  * Type exports for use in application code
  */
-export type Plugin = typeof plugins.$inferSelect;
-export type NewPlugin = typeof plugins.$inferInsert;
-export type PluginConfig = typeof pluginConfigs.$inferSelect;
-export type NewPluginConfig = typeof pluginConfigs.$inferInsert;
+export type Module = typeof modules.$inferSelect;
+export type NewModule = typeof modules.$inferInsert;
+export type ModuleConfig = typeof moduleConfigs.$inferSelect;
+export type NewModuleConfig = typeof moduleConfigs.$inferInsert;
 export type Capability = typeof capabilities.$inferSelect;
 export type NewCapability = typeof capabilities.$inferInsert;
 export type Secret = typeof secrets.$inferSelect;
@@ -327,19 +327,19 @@ export type SystemConfig = typeof systemConfig.$inferSelect;
 export type NewSystemConfig = typeof systemConfig.$inferInsert;
 export type SystemSecret = typeof systemSecrets.$inferSelect;
 export type NewSystemSecret = typeof systemSecrets.$inferInsert;
-export type PluginIntegrity = typeof pluginIntegrity.$inferSelect;
-export type NewPluginIntegrity = typeof pluginIntegrity.$inferInsert;
+export type ModuleIntegrity = typeof moduleIntegrity.$inferSelect;
+export type NewModuleIntegrity = typeof moduleIntegrity.$inferInsert;
 export type IpAllocation = typeof ipAllocations.$inferSelect;
 export type NewIpAllocation = typeof ipAllocations.$inferInsert;
 export type IpReservation = typeof ipReservations.$inferSelect;
 export type NewIpReservation = typeof ipReservations.$inferInsert;
 export type VmidReservation = typeof vmidReservations.$inferSelect;
 export type NewVmidReservation = typeof vmidReservations.$inferInsert;
-export type PluginBuild = typeof pluginBuilds.$inferSelect;
-export type NewPluginBuild = typeof pluginBuilds.$inferInsert;
+export type ModuleBuild = typeof moduleBuilds.$inferSelect;
+export type NewModuleBuild = typeof moduleBuilds.$inferInsert;
 export type ContainerService = typeof containerServices.$inferSelect;
 export type NewContainerService = typeof containerServices.$inferInsert;
 export type Machine = typeof machines.$inferSelect;
 export type NewMachine = typeof machines.$inferInsert;
-export type PluginInfrastructure = typeof pluginInfrastructure.$inferSelect;
-export type NewPluginInfrastructure = typeof pluginInfrastructure.$inferInsert;
+export type ModuleInfrastructure = typeof moduleInfrastructure.$inferSelect;
+export type NewModuleInfrastructure = typeof moduleInfrastructure.$inferInsert;

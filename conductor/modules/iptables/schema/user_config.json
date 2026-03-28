@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "iptables Firewall Configuration",
+  "description": "Configuration for the iptables firewall module",
+  "required": ["firewall_ip", "nat_ip"],
+  "properties": {
+    "firewall_ip": {
+      "type": "string",
+      "title": "Firewall Management IP",
+      "description": "IP address for SSH access to the firewall",
+      "default": "192.168.0.254",
+      "pattern": "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$"
+    },
+    "nat_ip": {
+      "type": "string",
+      "title": "NAT IP",
+      "description": "IP address on the internal network for port-forwarded traffic",
+      "default": "192.168.0.253",
+      "pattern": "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$"
+    },
+    "zones": {
+      "type": "array",
+      "title": "Managed Zones",
+      "description": "Network zones this firewall manages",
+      "default": ["dmz"],
+      "items": {
+        "type": "string",
+        "enum": ["dmz", "app", "secure", "internal"]
+      }
+    },
+    "upstream_zone": {
+      "type": "string",
+      "title": "Upstream Zone",
+      "description": "Zone this firewall connects to upstream",
+      "default": "internal"
+    }
+  }
+}

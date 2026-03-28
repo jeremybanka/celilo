@@ -1,6 +1,6 @@
 /**
  * Zone Policy Enforcement
- * Validates that plugins providing well-known capabilities are deployed to appropriate zones
+ * Validates that modules providing well-known capabilities are deployed to appropriate zones
  */
 
 import type { NetworkZone } from '../db/schema';
@@ -50,7 +50,7 @@ export function getZoneRequirement(capability: string): NetworkZone | null {
  * Policy function (Rule 10.1) - validation only
  *
  * @param capability - Capability name
- * @param zone - Zone where plugin will be deployed
+ * @param zone - Zone where module will be deployed
  * @returns Validation result with error message if invalid
  */
 export function validateZoneRequirement(capability: string, zone: NetworkZone): ValidationResult {
@@ -59,7 +59,7 @@ export function validateZoneRequirement(capability: string, zone: NetworkZone): 
   if (required && zone !== required) {
     return {
       valid: false,
-      error: `Capability '${capability}' requires zone='${required}' (security requirement). Plugin specifies zone='${zone}'.`,
+      error: `Capability '${capability}' requires zone='${required}' (security requirement). Module specifies zone='${zone}'.`,
     };
   }
 
@@ -67,15 +67,15 @@ export function validateZoneRequirement(capability: string, zone: NetworkZone): 
 }
 
 /**
- * Validate zone requirements for all capabilities provided by a plugin
+ * Validate zone requirements for all capabilities provided by a module
  *
  * Policy function - validates multiple capabilities
  *
- * @param capabilities - Array of capability names provided by plugin
- * @param zone - Zone where plugin will be deployed
+ * @param capabilities - Array of capability names provided by module
+ * @param zone - Zone where module will be deployed
  * @returns Validation result with combined error messages
  */
-export function validatePluginZoneRequirements(
+export function validateModuleZoneRequirements(
   capabilities: string[],
   zone: NetworkZone,
 ): ValidationResult {
@@ -99,17 +99,17 @@ export function validatePluginZoneRequirements(
 }
 
 /**
- * Check if a zone field is required for a plugin
+ * Check if a zone field is required for a module
  *
  * Policy function - determines if zone validation applies
  *
  * Zone is required if:
- * - Plugin specifies resources.machine or resources.machine (infrastructure provisioning)
+ * - Module specifies resources.machine or resources.machine (infrastructure provisioning)
  *
  * Zone is optional if:
- * - Plugin has no infrastructure requirements (e.g., VPS-based plugins)
+ * - Module has no infrastructure requirements (e.g., VPS-based modules)
  *
- * @param hasInfrastructureSpec - Whether plugin has resources.machine or resources.machine
+ * @param hasInfrastructureSpec - Whether module has resources.machine or resources.machine
  * @returns True if zone field is required
  */
 export function isZoneRequired(hasInfrastructureSpec: boolean): boolean {

@@ -75,17 +75,17 @@ export function validateHookOutputs(
  *
  * Policy function (Rule 10.1) - validates path
  *
- * @param pluginPath - Absolute path to plugin directory
+ * @param modulePath - Absolute path to module directory
  * @param scriptPath - Relative script path from manifest
  * @returns Resolved absolute path
  */
-export function resolveHookScript(pluginPath: string, scriptPath: string): string {
-  const resolved = resolve(pluginPath, scriptPath);
+export function resolveHookScript(modulePath: string, scriptPath: string): string {
+  const resolved = resolve(modulePath, scriptPath);
 
-  // Security: ensure resolved path is within plugin directory
-  const normalizedPlugin = resolve(pluginPath);
-  if (!resolved.startsWith(normalizedPlugin)) {
-    throw new Error(`Hook script path escapes plugin directory: ${scriptPath}`);
+  // Security: ensure resolved path is within module directory
+  const normalizedModule = resolve(modulePath);
+  if (!resolved.startsWith(normalizedModule)) {
+    throw new Error(`Hook script path escapes module directory: ${scriptPath}`);
   }
 
   return resolved;
@@ -252,22 +252,22 @@ function findRecentScreenshot(dir: string, since: number): string | undefined {
 }
 
 /**
- * Execute a named hook for a plugin
+ * Execute a named hook for a module
  *
  * Orchestration function - coordinates validation, resolution, and execution
  *
- * @param pluginPath - Absolute path to plugin directory
+ * @param modulePath - Absolute path to module directory
  * @param hookName - Name of the hook to execute
  * @param definition - Hook definition from manifest
  * @param inputs - Input values for the hook
- * @param config - Plugin configuration values
- * @param secrets - Plugin secret values (decrypted)
+ * @param config - Module configuration values
+ * @param secrets - Module secret values (decrypted)
  * @param logger - Logger instance
  * @param options - Debug and other options
  * @returns Hook result
  */
 export async function invokeHook(
-  pluginPath: string,
+  modulePath: string,
   hookName: string,
   definition: HookDefinition,
   inputs: Record<string, unknown>,
@@ -293,7 +293,7 @@ export async function invokeHook(
   // Resolve script path
   let scriptPath: string;
   try {
-    scriptPath = resolveHookScript(pluginPath, definition.script);
+    scriptPath = resolveHookScript(modulePath, definition.script);
   } catch (error) {
     return {
       success: false,
@@ -304,7 +304,7 @@ export async function invokeHook(
   }
 
   // Prepare screenshot directory
-  const screenshotDir = join(pluginPath, 'screenshots');
+  const screenshotDir = join(modulePath, 'screenshots');
   mkdirSync(screenshotDir, { recursive: true });
 
   // Build context

@@ -54,22 +54,22 @@ describe('Deploy Validation Integration', () => {
 
   test('should detect missing required variables before deploy', async () => {
     // Import homebridge (has required variables and uses 'app' zone with infrastructure)
-    const importResult = runCli(ctx.cli, 'plugin import ../plugins/homebridge');
-    expect(importResult).toContain('Successfully imported plugin');
+    const importResult = runCli(ctx.cli, 'module import ../modules/homebridge');
+    expect(importResult).toContain('Successfully imported module');
 
     // Try to deploy without configuring required variables
     // Should fail (either validation or generation)
     expect(() => {
-      runCli(ctx.cli, 'plugin deploy homebridge --no-interactive');
+      runCli(ctx.cli, 'module deploy homebridge --no-interactive');
     }).toThrow();
   });
 
   test('should allow deployment after configuring required variables', async () => {
-    // Import plugin (or use existing one from previous test)
+    // Import module (or use existing one from previous test)
     try {
-      runCli(ctx.cli, 'plugin import ../plugins/homebridge');
+      runCli(ctx.cli, 'module import ../modules/homebridge');
     } catch (error) {
-      // Plugin may already exist from previous test, that's OK
+      // Module may already exist from previous test, that's OK
       if (!(error as Error).message.includes('already exists')) {
         throw error;
       }
@@ -77,16 +77,16 @@ describe('Deploy Validation Integration', () => {
 
     // Configure required variables for homebridge
     // Note: vmid, container_ip, gateway, vlan are auto-allocated in Phase 0 Part 4
-    runCli(ctx.cli, 'plugin config set homebridge target_node pve');
-    runCli(ctx.cli, 'plugin config set homebridge hostname homebridge-test');
-    runCli(ctx.cli, 'plugin config set homebridge bridge_name "Test Bridge"');
-    runCli(ctx.cli, 'plugin config set homebridge bridge_username "CC:22:3D:E3:CE:30"');
-    runCli(ctx.cli, 'plugin config set homebridge bridge_pin "031-45-154"');
+    runCli(ctx.cli, 'module config set homebridge target_node pve');
+    runCli(ctx.cli, 'module config set homebridge hostname homebridge-test');
+    runCli(ctx.cli, 'module config set homebridge bridge_name "Test Bridge"');
+    runCli(ctx.cli, 'module config set homebridge bridge_username "CC:22:3D:E3:CE:30"');
+    runCli(ctx.cli, 'module config set homebridge bridge_pin "031-45-154"');
 
     // This should pass validation and attempt generation
     // (Will likely fail at generation due to missing Terraform/Ansible, but validation passes)
     try {
-      runCli(ctx.cli, 'plugin deploy homebridge --no-interactive');
+      runCli(ctx.cli, 'module deploy homebridge --no-interactive');
     } catch (error) {
       const message = (error as Error).message;
       // Should not complain about missing config - may fail at generation but that's OK

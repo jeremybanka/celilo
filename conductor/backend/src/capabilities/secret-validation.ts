@@ -1,6 +1,6 @@
 /**
  * Capability Secret Validation
- * Validates and prompts for missing capability secrets during plugin generation
+ * Validates and prompts for missing capability secrets during module generation
  */
 
 import type { Database } from 'bun:sqlite';
@@ -22,31 +22,31 @@ export interface SecretValidationResult {
 }
 
 /**
- * Check if plugin has any missing capability secrets
+ * Check if module has any missing capability secrets
  *
  * Policy function (Rule 10.1) - reads database, no side effects
  *
- * @param pluginId - Plugin identifier
+ * @param moduleId - Module identifier
  * @param db - Database connection
  * @returns Validation result with list of missing secrets
  */
 export async function validateCapabilitySecrets(
-  pluginId: string,
+  moduleId: string,
   db: Database,
 ): Promise<SecretValidationResult> {
-  // Get all capabilities provided by this plugin
-  const pluginCapabilities = db
-    .prepare('SELECT id, capability_name FROM capabilities WHERE plugin_id = ?')
-    .all(pluginId) as Array<{ id: number; capability_name: string }>;
+  // Get all capabilities provided by this module
+  const moduleCapabilities = db
+    .prepare('SELECT id, capability_name FROM capabilities WHERE module_id = ?')
+    .all(moduleId) as Array<{ id: number; capability_name: string }>;
 
-  if (pluginCapabilities.length === 0) {
+  if (moduleCapabilities.length === 0) {
     return { success: true }; // No capabilities = no secrets needed
   }
 
   // Check for secrets with NULL encrypted_value
   const missingSecrets: MissingCapabilitySecret[] = [];
 
-  for (const capability of pluginCapabilities) {
+  for (const capability of moduleCapabilities) {
     const secrets = db
       .prepare(
         `SELECT name, description
@@ -86,17 +86,17 @@ export async function validateCapabilitySecrets(
  *
  * Execution function (Rule 10.1) - performs I/O (prompts, database writes)
  *
- * @param pluginId - Plugin identifier
+ * @param moduleId - Module identifier
  * @param missingSecrets - List of missing secrets to prompt for
  * @param db - Database connection
  * @returns Success/failure result
  */
 export async function promptForMissingCapabilitySecrets(
-  pluginId: string,
+  moduleId: string,
   missingSecrets: MissingCapabilitySecret[],
   db: Database,
 ): Promise<{ success: boolean; error?: string }> {
-  await conductorIntro(`🔐 Capability secrets needed for ${pluginId}`);
+  await conductorIntro(`🔐 Capability secrets needed for ${moduleId}`);
 
   console.log('\nThe following capability secrets are required:\n');
 

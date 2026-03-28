@@ -77,13 +77,13 @@ describe('Firewall Chain Building', () => {
     writeFileSync(join(gwScripts, 'firewall-functions.ts'), MOCK_GREENWAVE_MODULE);
 
     db.$client.run(
-      `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('greenwave', 'GreenWave', '1.0.0', '${gwPath}', '{}')`,
+      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('greenwave', 'GreenWave', '1.0.0', '${gwPath}', '{}')`,
     );
     db.$client.run(
-      `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('greenwave', 'firewall', '1.0.0', '{"has_external":true}', '["internal"]')`,
+      `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('greenwave', 'firewall', '1.0.0', '{"has_external":true}', '["internal"]')`,
     );
     db.$client.run(
-      `INSERT INTO plugin_configs (plugin_id, key, value) VALUES ('greenwave', 'router_ip', '192.168.0.1')`,
+      `INSERT INTO module_configs (module_id, key, value) VALUES ('greenwave', 'router_ip', '192.168.0.1')`,
     );
 
     // Set up encrypted secrets
@@ -96,7 +96,7 @@ describe('Firewall Chain Building', () => {
     ]) {
       const enc = encryptSecret(value, masterKey);
       db.$client.run(
-        `INSERT INTO secrets (plugin_id, name, encrypted_value, iv, auth_tag) VALUES ('greenwave', '${name}', '${enc.encryptedValue}', '${enc.iv}', '${enc.authTag}')`,
+        `INSERT INTO secrets (module_id, name, encrypted_value, iv, auth_tag) VALUES ('greenwave', '${name}', '${enc.encryptedValue}', '${enc.iv}', '${enc.authTag}')`,
       );
     }
 
@@ -127,13 +127,13 @@ describe('Firewall Chain Building', () => {
     writeFileSync(join(gwScripts, 'firewall-functions.ts'), MOCK_GREENWAVE_MODULE);
 
     db.$client.run(
-      `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('greenwave', 'GreenWave', '1.0.0', '${gwPath}', '{}')`,
+      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('greenwave', 'GreenWave', '1.0.0', '${gwPath}', '{}')`,
     );
     db.$client.run(
-      `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('greenwave', 'firewall', '1.0.0', '{"has_external":true}', '["internal"]')`,
+      `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('greenwave', 'firewall', '1.0.0', '{"has_external":true}', '["internal"]')`,
     );
     db.$client.run(
-      `INSERT INTO plugin_configs (plugin_id, key, value) VALUES ('greenwave', 'router_ip', '192.168.0.1')`,
+      `INSERT INTO module_configs (module_id, key, value) VALUES ('greenwave', 'router_ip', '192.168.0.1')`,
     );
 
     const { encryptSecret } = await import('../secrets/encryption');
@@ -145,7 +145,7 @@ describe('Firewall Chain Building', () => {
     ]) {
       const enc = encryptSecret(value, masterKey);
       db.$client.run(
-        `INSERT INTO secrets (plugin_id, name, encrypted_value, iv, auth_tag) VALUES ('greenwave', '${name}', '${enc.encryptedValue}', '${enc.iv}', '${enc.authTag}')`,
+        `INSERT INTO secrets (module_id, name, encrypted_value, iv, auth_tag) VALUES ('greenwave', '${name}', '${enc.encryptedValue}', '${enc.iv}', '${enc.authTag}')`,
       );
     }
 
@@ -156,19 +156,19 @@ describe('Firewall Chain Building', () => {
     writeFileSync(join(iptScripts, 'firewall-functions.ts'), MOCK_IPTABLES_MODULE);
 
     db.$client.run(
-      `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('iptables', 'iptables', '1.0.0', '${iptPath}', '{}')`,
+      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('iptables', 'iptables', '1.0.0', '${iptPath}', '{}')`,
     );
     db.$client.run(
-      `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{}', '["dmz","app","secure"]')`,
+      `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{}', '["dmz","app","secure"]')`,
     );
     db.$client.run(
-      `INSERT INTO plugin_configs (plugin_id, key, value) VALUES ('iptables', 'firewall_ip', '192.168.0.254')`,
+      `INSERT INTO module_configs (module_id, key, value) VALUES ('iptables', 'firewall_ip', '192.168.0.254')`,
     );
     db.$client.run(
-      `INSERT INTO plugin_configs (plugin_id, key, value) VALUES ('iptables', 'nat_ip', '192.168.0.253')`,
+      `INSERT INTO module_configs (module_id, key, value) VALUES ('iptables', 'nat_ip', '192.168.0.253')`,
     );
     db.$client.run(
-      `INSERT INTO plugin_configs (plugin_id, key, value) VALUES ('iptables', 'upstream_zone', 'internal')`,
+      `INSERT INTO module_configs (module_id, key, value) VALUES ('iptables', 'upstream_zone', 'internal')`,
     );
 
     const result = await loadCapabilityFunctions('test-consumer', db);
@@ -211,11 +211,11 @@ describe('Firewall Chain Building', () => {
     writeFileSync(join(iptScripts, 'firewall-functions.ts'), MOCK_IPTABLES_MODULE);
 
     db.$client.run(
-      `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('iptables', 'iptables', '1.0.0', '${iptPath}', '{}')`,
+      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('iptables', 'iptables', '1.0.0', '${iptPath}', '{}')`,
     );
     // Note: has_external is NOT set
     db.$client.run(
-      `INSERT INTO capabilities (plugin_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{}', '["dmz"]')`,
+      `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{}', '["dmz"]')`,
     );
 
     const _result = await loadCapabilityFunctions('test-consumer', db);

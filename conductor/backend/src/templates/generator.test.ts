@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { type DbClient, createDbClient } from '../db/client';
-import { capabilities, pluginConfigs } from '../db/schema';
+import { capabilities, moduleConfigs } from '../db/schema';
 import {
   discoverTemplateFiles,
   generateTemplates,
@@ -14,7 +14,7 @@ import {
 } from './generator';
 import type { GeneratedFile } from './types';
 
-const TEST_PLUGIN_DIR = './test-plugin-templates';
+const TEST_MODULE_DIR = './test-module-templates';
 const TEST_OUTPUT_DIR = './test-generated';
 const TEST_DB_PATH = './test-templates.db';
 
@@ -26,7 +26,7 @@ describe('Template Generator', () => {
     db = createDbClient({ path: TEST_DB_PATH });
 
     db.$client.run(`
-      CREATE TABLE IF NOT EXISTS plugins (
+      CREATE TABLE IF NOT EXISTS modules (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         version TEXT NOT NULL,
@@ -41,41 +41,41 @@ describe('Template Generator', () => {
     `);
 
     db.$client.run(`
-      CREATE TABLE IF NOT EXISTS plugin_configs (
+      CREATE TABLE IF NOT EXISTS module_configs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
+        module_id TEXT NOT NULL,
         key TEXT NOT NULL,
         value TEXT NOT NULL,
         value_json TEXT,
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+        FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
       )
     `);
 
     db.$client.run(`
       CREATE TABLE IF NOT EXISTS capabilities (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
+        module_id TEXT NOT NULL,
         capability_name TEXT NOT NULL,
         version TEXT NOT NULL,
         data TEXT NOT NULL,
         registered_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+        FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
       )
     `);
 
     db.$client.run(`
       CREATE TABLE IF NOT EXISTS secrets (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
+        module_id TEXT NOT NULL,
         name TEXT NOT NULL,
         encrypted_value TEXT NOT NULL,
         iv TEXT NOT NULL,
         auth_tag TEXT NOT NULL,
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+        FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
       )
     `);
 
@@ -99,7 +99,7 @@ describe('Template Generator', () => {
         ssh_user TEXT NOT NULL,
         ssh_key_encrypted TEXT NOT NULL,
         hardware TEXT NOT NULL,
-        assigned_plugin_ids TEXT DEFAULT '[]' NOT NULL,
+        assigned_module_ids TEXT DEFAULT '[]' NOT NULL,
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch())
       )
@@ -119,29 +119,29 @@ describe('Template Generator', () => {
     `);
 
     db.$client.run(`
-      CREATE TABLE IF NOT EXISTS plugin_infrastructure (
+      CREATE TABLE IF NOT EXISTS module_infrastructure (
         id TEXT PRIMARY KEY,
-        plugin_id TEXT NOT NULL,
+        module_id TEXT NOT NULL,
         infrastructure_type TEXT NOT NULL,
         machine_id TEXT,
         service_id TEXT,
         container_metadata TEXT,
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE,
+        FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE,
         FOREIGN KEY (machine_id) REFERENCES machines(id),
         FOREIGN KEY (service_id) REFERENCES container_services(id)
       )
     `);
 
     // Clean up test directories
-    if (existsSync(TEST_PLUGIN_DIR)) {
-      await rm(TEST_PLUGIN_DIR, { recursive: true });
+    if (existsSync(TEST_MODULE_DIR)) {
+      await rm(TEST_MODULE_DIR, { recursive: true });
     }
     if (existsSync(TEST_OUTPUT_DIR)) {
       await rm(TEST_OUTPUT_DIR, { recursive: true });
     }
 
-    await mkdir(TEST_PLUGIN_DIR, { recursive: true });
+    await mkdir(TEST_MODULE_DIR, { recursive: true });
     await mkdir(TEST_OUTPUT_DIR, { recursive: true });
   });
 
@@ -160,8 +160,8 @@ describe('Template Generator', () => {
       await rm(shmPath);
     }
 
-    if (existsSync(TEST_PLUGIN_DIR)) {
-      await rm(TEST_PLUGIN_DIR, { recursive: true });
+    if (existsSync(TEST_MODULE_DIR)) {
+      await rm(TEST_MODULE_DIR, { recursive: true });
     }
     if (existsSync(TEST_OUTPUT_DIR)) {
       await rm(TEST_OUTPUT_DIR, { recursive: true });
@@ -206,7 +206,7 @@ describe('Template Generator', () => {
 
   describe('discoverTemplateFiles', () => {
     test('should find template files in directory', async () => {
-      const dir = join(TEST_PLUGIN_DIR, 'terraform');
+      const dir = join(TEST_MODULE_DIR, 'terraform');
       await mkdir(dir, { recursive: true });
       await writeFile(join(dir, 'main.tf.tpl'), 'content');
       await writeFile(join(dir, 'variables.tf.tpl'), 'content');
@@ -221,7 +221,7 @@ describe('Template Generator', () => {
     });
 
     test('should find templates recursively', async () => {
-      const dir = join(TEST_PLUGIN_DIR, 'ansible');
+      const dir = join(TEST_MODULE_DIR, 'ansible');
       await mkdir(join(dir, 'roles', 'app', 'tasks'), { recursive: true });
       await writeFile(join(dir, 'playbook.yml.tpl'), 'content');
       await writeFile(join(dir, 'roles', 'app', 'tasks', 'main.yml.tpl'), 'content');
@@ -240,7 +240,7 @@ describe('Template Generator', () => {
     });
 
     test('should handle empty directory', async () => {
-      const dir = join(TEST_PLUGIN_DIR, 'empty');
+      const dir = join(TEST_MODULE_DIR, 'empty');
       await mkdir(dir, { recursive: true });
 
       const templates = await discoverTemplateFiles(dir);
@@ -251,12 +251,12 @@ describe('Template Generator', () => {
 
   describe('readTemplateFiles', () => {
     test('should read template files with content', async () => {
-      const dir = join(TEST_PLUGIN_DIR, 'terraform');
+      const dir = join(TEST_MODULE_DIR, 'terraform');
       await mkdir(dir, { recursive: true });
       await writeFile(join(dir, 'main.tf.tpl'), 'resource "test" {}');
       await writeFile(join(dir, 'variables.tf.tpl'), 'variable "test" {}');
 
-      const templates = await readTemplateFiles(TEST_PLUGIN_DIR, [
+      const templates = await readTemplateFiles(TEST_MODULE_DIR, [
         'terraform/main.tf.tpl',
         'terraform/variables.tf.tpl',
       ]);
@@ -297,15 +297,15 @@ describe('Template Generator', () => {
 
   describe('generateTemplates', () => {
     test('should generate templates with variable resolution', async () => {
-      // Setup plugin
+      // Setup module
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(pluginConfigs)
+      db.insert(moduleConfigs)
         .values([
-          { pluginId: 'test-plugin', key: 'container_ip', value: '192.168.0.50' },
-          { pluginId: 'test-plugin', key: 'hostname', value: 'test' },
+          { moduleId: 'test-module', key: 'container_ip', value: '192.168.0.50' },
+          { moduleId: 'test-module', key: 'hostname', value: 'test' },
         ])
         .run();
 
@@ -315,7 +315,7 @@ describe('Template Generator', () => {
       );
 
       // Create template files
-      const terraformDir = join(TEST_PLUGIN_DIR, 'terraform');
+      const terraformDir = join(TEST_MODULE_DIR, 'terraform');
       await mkdir(terraformDir, { recursive: true });
       await writeFile(
         join(terraformDir, 'main.tf.tpl'),
@@ -332,8 +332,8 @@ resource "proxmox_lxc" "container" {
 
       // Generate
       const result = await generateTemplates({
-        pluginId: 'test-plugin',
-        pluginPath: TEST_PLUGIN_DIR,
+        moduleId: 'test-module',
+        modulePath: TEST_MODULE_DIR,
         outputPath: TEST_OUTPUT_DIR,
         db,
       });
@@ -356,21 +356,21 @@ resource "proxmox_lxc" "container" {
 
     test('should handle both terraform and ansible templates', async () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test', '1.0.0', '/path', '{}')`,
       );
-      db.insert(pluginConfigs)
-        .values({ pluginId: 'test-plugin', key: 'name', value: 'test' })
+      db.insert(moduleConfigs)
+        .values({ moduleId: 'test-module', key: 'name', value: 'test' })
         .run();
 
       // Create templates
-      await mkdir(join(TEST_PLUGIN_DIR, 'terraform'), { recursive: true });
-      await mkdir(join(TEST_PLUGIN_DIR, 'ansible'), { recursive: true });
-      await writeFile(join(TEST_PLUGIN_DIR, 'terraform', 'main.tf.tpl'), 'name = "$self:name"');
-      await writeFile(join(TEST_PLUGIN_DIR, 'ansible', 'playbook.yml.tpl'), 'name: $self:name');
+      await mkdir(join(TEST_MODULE_DIR, 'terraform'), { recursive: true });
+      await mkdir(join(TEST_MODULE_DIR, 'ansible'), { recursive: true });
+      await writeFile(join(TEST_MODULE_DIR, 'terraform', 'main.tf.tpl'), 'name = "$self:name"');
+      await writeFile(join(TEST_MODULE_DIR, 'ansible', 'playbook.yml.tpl'), 'name: $self:name');
 
       const result = await generateTemplates({
-        pluginId: 'test-plugin',
-        pluginPath: TEST_PLUGIN_DIR,
+        moduleId: 'test-module',
+        modulePath: TEST_MODULE_DIR,
         outputPath: TEST_OUTPUT_DIR,
         db,
       });
@@ -383,10 +383,10 @@ resource "proxmox_lxc" "container" {
       }
     });
 
-    test('should fail if plugin path does not exist', async () => {
+    test('should fail if module path does not exist', async () => {
       const result = await generateTemplates({
-        pluginId: 'test-plugin',
-        pluginPath: './nonexistent',
+        moduleId: 'test-module',
+        modulePath: './nonexistent',
         outputPath: TEST_OUTPUT_DIR,
         db,
       });
@@ -397,14 +397,14 @@ resource "proxmox_lxc" "container" {
       }
     });
 
-    test('should succeed with empty files for config-only plugins', async () => {
+    test('should succeed with empty files for config-only modules', async () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test', '1.0.0', '/path', '{}')`,
       );
 
       const result = await generateTemplates({
-        pluginId: 'test-plugin',
-        pluginPath: TEST_PLUGIN_DIR,
+        moduleId: 'test-module',
+        modulePath: TEST_MODULE_DIR,
         outputPath: TEST_OUTPUT_DIR,
         db,
       });
@@ -417,18 +417,18 @@ resource "proxmox_lxc" "container" {
 
     test('should fail if variable resolution fails', async () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test', '1.0.0', '/path', '{}')`,
       );
 
-      await mkdir(join(TEST_PLUGIN_DIR, 'terraform'), { recursive: true });
+      await mkdir(join(TEST_MODULE_DIR, 'terraform'), { recursive: true });
       await writeFile(
-        join(TEST_PLUGIN_DIR, 'terraform', 'main.tf.tpl'),
+        join(TEST_MODULE_DIR, 'terraform', 'main.tf.tpl'),
         'missing = "$self:missing_var"',
       );
 
       const result = await generateTemplates({
-        pluginId: 'test-plugin',
-        pluginPath: TEST_PLUGIN_DIR,
+        moduleId: 'test-module',
+        modulePath: TEST_MODULE_DIR,
         outputPath: TEST_OUTPUT_DIR,
         db,
       });
@@ -442,30 +442,30 @@ resource "proxmox_lxc" "container" {
 
     test('should resolve capability variables', async () => {
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test', '1.0.0', '/path', '{}')`,
       );
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('dns-plugin', 'DNS', '1.0.0', '/path', '{}')`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('dns-module', 'DNS', '1.0.0', '/path', '{}')`,
       );
 
       db.insert(capabilities)
         .values({
-          pluginId: 'dns-plugin',
+          moduleId: 'dns-module',
           capabilityName: 'dns_external',
           version: '1.0.0',
           data: { nameserver: 'ns1.example.com' },
         })
         .run();
 
-      await mkdir(join(TEST_PLUGIN_DIR, 'terraform'), { recursive: true });
+      await mkdir(join(TEST_MODULE_DIR, 'terraform'), { recursive: true });
       await writeFile(
-        join(TEST_PLUGIN_DIR, 'terraform', 'main.tf.tpl'),
+        join(TEST_MODULE_DIR, 'terraform', 'main.tf.tpl'),
         'dns = "$capability:dns_external.nameserver"',
       );
 
       const result = await generateTemplates({
-        pluginId: 'test-plugin',
-        pluginPath: TEST_PLUGIN_DIR,
+        moduleId: 'test-module',
+        modulePath: TEST_MODULE_DIR,
         outputPath: TEST_OUTPUT_DIR,
         db,
       });
@@ -477,7 +477,7 @@ resource "proxmox_lxc" "container" {
     });
 
     test('should skip terraform generation for machine infrastructure', async () => {
-      // Setup plugin with machine infrastructure
+      // Setup module with machine infrastructure
       const manifestWithResources = JSON.stringify({
         provides: { capabilities: [] },
         requires: { capabilities: [] },
@@ -491,11 +491,11 @@ resource "proxmox_lxc" "container" {
         },
       });
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', ?)`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test', '1.0.0', '/path', ?)`,
         [manifestWithResources],
       );
-      db.insert(pluginConfigs)
-        .values({ pluginId: 'test-plugin', key: 'name', value: 'test' })
+      db.insert(moduleConfigs)
+        .values({ moduleId: 'test-module', key: 'name', value: 'test' })
         .run();
 
       // Insert dummy machine (required for foreign key)
@@ -505,18 +505,18 @@ resource "proxmox_lxc" "container" {
 
       // Insert infrastructure selection for machine
       db.$client.run(
-        `INSERT INTO plugin_infrastructure (id, plugin_id, infrastructure_type, machine_id) VALUES ('test-infra-1', 'test-plugin', 'machine', 'machine-1')`,
+        `INSERT INTO module_infrastructure (id, module_id, infrastructure_type, machine_id) VALUES ('test-infra-1', 'test-module', 'machine', 'machine-1')`,
       );
 
       // Create both terraform and ansible templates
-      await mkdir(join(TEST_PLUGIN_DIR, 'terraform'), { recursive: true });
-      await mkdir(join(TEST_PLUGIN_DIR, 'ansible'), { recursive: true });
-      await writeFile(join(TEST_PLUGIN_DIR, 'terraform', 'main.tf.tpl'), 'name = "$self:name"');
-      await writeFile(join(TEST_PLUGIN_DIR, 'ansible', 'playbook.yml.tpl'), 'name: $self:name');
+      await mkdir(join(TEST_MODULE_DIR, 'terraform'), { recursive: true });
+      await mkdir(join(TEST_MODULE_DIR, 'ansible'), { recursive: true });
+      await writeFile(join(TEST_MODULE_DIR, 'terraform', 'main.tf.tpl'), 'name = "$self:name"');
+      await writeFile(join(TEST_MODULE_DIR, 'ansible', 'playbook.yml.tpl'), 'name: $self:name');
 
       const result = await generateTemplates({
-        pluginId: 'test-plugin',
-        pluginPath: TEST_PLUGIN_DIR,
+        moduleId: 'test-module',
+        modulePath: TEST_MODULE_DIR,
         outputPath: TEST_OUTPUT_DIR,
         db,
       });
@@ -565,7 +565,7 @@ resource "proxmox_lxc" "container" {
         `INSERT INTO system_config (key, value) VALUES ('network.internal.vlan', '100')`,
       );
 
-      // Setup plugin with container service infrastructure
+      // Setup module with container service infrastructure
       const manifestWithResources = JSON.stringify({
         provides: { capabilities: [] },
         requires: { capabilities: [] },
@@ -579,11 +579,11 @@ resource "proxmox_lxc" "container" {
         },
       });
       db.$client.run(
-        `INSERT INTO plugins (id, name, version, source_path, manifest_data) VALUES ('test-plugin', 'Test', '1.0.0', '/path', ?)`,
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test', '1.0.0', '/path', ?)`,
         [manifestWithResources],
       );
-      db.insert(pluginConfigs)
-        .values({ pluginId: 'test-plugin', key: 'name', value: 'test' })
+      db.insert(moduleConfigs)
+        .values({ moduleId: 'test-module', key: 'name', value: 'test' })
         .run();
 
       // Insert dummy container service (required for foreign key)
@@ -593,18 +593,18 @@ resource "proxmox_lxc" "container" {
 
       // Insert infrastructure selection for container service
       db.$client.run(
-        `INSERT INTO plugin_infrastructure (id, plugin_id, infrastructure_type, service_id) VALUES ('test-infra-1', 'test-plugin', 'container_service', 'service-1')`,
+        `INSERT INTO module_infrastructure (id, module_id, infrastructure_type, service_id) VALUES ('test-infra-1', 'test-module', 'container_service', 'service-1')`,
       );
 
       // Create both terraform and ansible templates
-      await mkdir(join(TEST_PLUGIN_DIR, 'terraform'), { recursive: true });
-      await mkdir(join(TEST_PLUGIN_DIR, 'ansible'), { recursive: true });
-      await writeFile(join(TEST_PLUGIN_DIR, 'terraform', 'main.tf.tpl'), 'name = "$self:name"');
-      await writeFile(join(TEST_PLUGIN_DIR, 'ansible', 'playbook.yml.tpl'), 'name: $self:name');
+      await mkdir(join(TEST_MODULE_DIR, 'terraform'), { recursive: true });
+      await mkdir(join(TEST_MODULE_DIR, 'ansible'), { recursive: true });
+      await writeFile(join(TEST_MODULE_DIR, 'terraform', 'main.tf.tpl'), 'name = "$self:name"');
+      await writeFile(join(TEST_MODULE_DIR, 'ansible', 'playbook.yml.tpl'), 'name: $self:name');
 
       const result = await generateTemplates({
-        pluginId: 'test-plugin',
-        pluginPath: TEST_PLUGIN_DIR,
+        moduleId: 'test-module',
+        modulePath: TEST_MODULE_DIR,
         outputPath: TEST_OUTPUT_DIR,
         db,
       });

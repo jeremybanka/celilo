@@ -39,19 +39,19 @@ export async function handleMachineRemove(
       };
     }
 
-    // Check for assigned plugins
-    if (machine.assignedPluginIds.length > 0) {
+    // Check for assigned modules
+    if (machine.assignedModuleIds.length > 0) {
       console.log(
-        `\nError: Machine '${hostname}' has ${machine.assignedPluginIds.length} assigned plugin(s):`,
+        `\nError: Machine '${hostname}' has ${machine.assignedModuleIds.length} assigned module(s):`,
       );
-      for (const pluginId of machine.assignedPluginIds) {
-        console.log(`  - ${pluginId}`);
+      for (const moduleId of machine.assignedModuleIds) {
+        console.log(`  - ${moduleId}`);
       }
-      console.log('\nPlugins must be unassigned or shut down before removing the machine.\n');
+      console.log('\nModules must be unassigned or shut down before removing the machine.\n');
 
       return {
         success: false,
-        error: 'Cannot remove machine with assigned plugins',
+        error: 'Cannot remove machine with assigned modules',
       };
     }
 

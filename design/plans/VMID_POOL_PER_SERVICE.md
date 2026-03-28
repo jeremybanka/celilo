@@ -4,7 +4,7 @@
 
 **Problem**: VMID pool is currently global, but VMIDs are actually scoped to individual Proxmox servers/clusters. This causes conflicts when containers already exist on the Proxmox server.
 
-**Discovery**: User deployed a container with VMID 200 on Proxmox before Conductor allocated it, causing a conflict during plugin deployment.
+**Discovery**: User deployed a container with VMID 200 on Proxmox before Conductor allocated it, causing a conflict during module deployment.
 
 ## Current Architecture
 
@@ -62,19 +62,19 @@ When user runs `conductor service add` for a Proxmox service:
 5. **Mark as reserved** (not available for allocation)
 6. **Initialize pool** with remaining VMIDs available
 
-### Pool Allocation During Plugin Generate
+### Pool Allocation During Module Generate
 
-When `plugin generate` needs a VMID:
+When `module generate` needs a VMID:
 
 1. **Find service** for target zone
 2. **Get service's VMID pool**
 3. **Allocate next available VMID** from that service's pool
 4. **Mark as allocated** in service's pool
-5. **Write to plugin_configs** table
+5. **Write to module_configs** table
 
 ### Pool Synchronization (Future Enhancement)
 
-On `plugin deploy` or periodic sync:
+On `module deploy` or periodic sync:
 1. Query Proxmox for current containers
 2. Verify allocated VMIDs match expectations
 3. Update reserved list if new containers appeared
@@ -111,7 +111,7 @@ CREATE TABLE vmid_allocations (
   service_id TEXT NOT NULL REFERENCES container_services(id),
   vmid INTEGER NOT NULL,
   status TEXT NOT NULL, -- 'allocated' | 'reserved'
-  plugin_id TEXT, -- NULL if reserved
+  module_id TEXT, -- NULL if reserved
   allocated_at TEXT NOT NULL,
   UNIQUE(service_id, vmid)
 );
@@ -147,12 +147,12 @@ I don't love this; this actually seems more complex to me than the new vmid_allo
 
 ### Phase 3: Allocation Logic
 - [ ] Update `InfrastructureVariableResolver`:
-  - Find service for plugin's zone
+  - Find service for module's zone
   - Get service's VMID pool from JSON field
   - Allocate next available VMID
   - Update service's pool in database
 - [ ] Add error handling: "No VMIDs available in pool for service X"
-- [ ] Add transaction: allocation + plugin_config insert atomic
+- [ ] Add transaction: allocation + module_config insert atomic
 
 ### Phase 4: Pool Management Commands
 - [ ] `conductor service vmid-pool status <service>` - Show pool state
@@ -296,14 +296,14 @@ export async function updateServiceVmidPool(
 
 ### Handling Existing Deployments
 
-For users with existing plugins that have allocated VMIDs from the global pool:
+For users with existing modules that have allocated VMIDs from the global pool:
 <!-- COMMENT
 I don't care about this. We don't have any users yet.
 -->
 
 
 1. **Migration script** reads global pool state
-2. **Finds all plugins** with allocated VMIDs (from plugin_configs where variable="vmid")
+2. **Finds all modules** with allocated VMIDs (from module_configs where variable="vmid")
 3. **Groups by service** (via machine → service mapping)
 4. **Initializes per-service pools** with those VMIDs in allocated list
 5. **Removes global pool** configuration
@@ -312,19 +312,19 @@ I don't care about this. We don't have any users yet.
 // migration: global-to-per-service-vmid-pool.ts
 
 async function migrateVmidPools(db: Database) {
-  // 1. Get all VMID allocations from plugin_configs
-  const allocations = await db.query.pluginConfigs.findMany({
-    where: eq(pluginConfigs.variable, 'vmid'),
+  // 1. Get all VMID allocations from module_configs
+  const allocations = await db.query.moduleConfigs.findMany({
+    where: eq(moduleConfigs.variable, 'vmid'),
   });
 
-  // 2. Group by service (via plugin → machine → service)
+  // 2. Group by service (via module → machine → service)
   const serviceAllocations = new Map<string, number[]>();
 
   for (const alloc of allocations) {
-    const plugin = await getPlugin(db, alloc.plugin_id);
-    if (!plugin.machine_id) continue;
+    const module = await getModule(db, alloc.module_id);
+    if (!module.machine_id) continue;
 
-    const machine = await getMachine(db, plugin.machine_id);
+    const machine = await getMachine(db, module.machine_id);
     if (!machine.service_id) continue;
 
     const vmid = Number.parseInt(alloc.value);
@@ -438,11 +438,11 @@ describe('Service add with VMID pool', () => {
       },
     });
 
-    // Generate plugin
-    await runCli(ctx.cli, 'plugin generate homebridge');
+    // Generate module
+    await runCli(ctx.cli, 'module generate homebridge');
 
     // Verify VMID 202 allocated (first available)
-    const config = await getPluginConfig(db, 'homebridge', 'vmid');
+    const config = await getModuleConfig(db, 'homebridge', 'vmid');
     expect(config.value).toBe('202');
 
     const updatedService = await getContainerService(db, service.id);
@@ -536,7 +536,7 @@ Updated pool: 97 available, 3 allocated, 3 reserved
 6. **Phase 5: Allocation Integration** (Day 3-4)
    - Update `InfrastructureVariableResolver` to use per-service pools
    - Remove global pool code
-   - Integration tests for plugin generate
+   - Integration tests for module generate
 
 7. **Phase 6: Pool Management Commands** (Day 4-5)
    - Implement `service vmid-pool status`
@@ -544,7 +544,7 @@ Updated pool: 97 available, 3 allocated, 3 reserved
    - CLI tests
 
 8. **Phase 7: Documentation** (Day 5)
-   - Update PLUGIN_DEVELOPMENT_GUIDE.md
+   - Update MODULE_DEVELOPMENT_GUIDE.md
    - Update service add command help
    - Add troubleshooting guide for VMID conflicts
 
@@ -555,11 +555,11 @@ Updated pool: 97 available, 3 allocated, 3 reserved
 2. **Multiple Proxmox Servers**: Can a single Proxmox service represent a cluster (shared VMID space), or is it always one server?
 
 3. **Pool Exhaustion**: What should happen when a service's VMID pool is exhausted?
-   - Error during plugin generate?
+   - Error during module generate?
    - Prompt to expand range?
    - Auto-expand if possible?
 
-4. **Synchronization Frequency**: Should we auto-sync on every `plugin deploy`, or only when user runs `vmid-pool sync`?
+4. **Synchronization Frequency**: Should we auto-sync on every `module deploy`, or only when user runs `vmid-pool sync`?
 
 5. **Non-Proxmox Services**: Should Digital Ocean services also have VMID pools? Or is this Proxmox-specific?
 
@@ -576,14 +576,14 @@ That's fine
 <!-- COMMENT
 "service" represents a cluster with shared VMID namespace.
 -->
-3. Pool Exhaustion: When a pool runs out of VMIDs during plugin generate, should we:
+3. Pool Exhaustion: When a pool runs out of VMIDs during module generate, should we:
   - Error immediately?
   - Prompt user to expand the range?
   - Auto-expand to next hundred (e.g., 200-299 → 200-399)?
 <!-- COMMENT
 Error immediately.
 -->
-4. Auto-sync: Should we query Proxmox and sync reserved VMIDs automatically on every plugin deploy, or only when user explicitly runs service vmid-pool sync?
+4. Auto-sync: Should we query Proxmox and sync reserved VMIDs automatically on every module deploy, or only when user explicitly runs service vmid-pool sync?
 <!-- COMMENT
 I think only during `service vmid-pool sync`. Or perhaps we can just use the existing `service verify` command
 -->

@@ -20,7 +20,7 @@ This directory contains fixtures for integration and regression testing.
 test-fixtures/
 ├── test-values.yml          # Canonical test configuration values
 ├── golden/                  # Reference "golden" output files
-│   └── homebridge/          # Golden files for homebridge plugin
+│   └── homebridge/          # Golden files for homebridge module
 │       ├── terraform/       # Expected Terraform output
 │       └── ansible/         # Expected Ansible output
 ├── .gitignore              # Git exclusion rules
@@ -49,7 +49,7 @@ bun run test:integration
 
 **Golden File Generation (`generate-golden-files.ts`):**
 1. Loads canonical test values from `test-values.yml`
-2. Configures plugin with test data
+2. Configures module with test data
 3. Generates templates
 4. Saves output as "golden" reference files
 
@@ -88,7 +88,7 @@ system:
   routing:
     internal_gateway: "192.168.0.254"
 
-plugins:
+modules:
   homebridge:
     vmid: 2110
     hostname: "iot"
@@ -118,12 +118,12 @@ When golden file tests fail:
 3. **Investigate** - If unintentional, find and fix the root cause
 4. **Update if correct** - Run `bun run test:golden` to update references
 
-## Adding New Plugin Tests
+## Adding New Module Tests
 
-To add golden file testing for a new plugin:
+To add golden file testing for a new module:
 
-1. Add plugin config to `test-values.yml`
-2. Update `generate-golden-files.ts` to configure the new plugin
+1. Add module config to `test-values.yml`
+2. Update `generate-golden-files.ts` to configure the new module
 3. Update `test-integration.ts` to compare golden files
 4. Update value extractors if testing specific values
 5. Generate golden files: `bun run test:golden`

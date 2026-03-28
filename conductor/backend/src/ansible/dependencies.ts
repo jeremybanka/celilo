@@ -215,12 +215,12 @@ export function intersectConstraints(
 }
 
 /**
- * Collection requirement with plugin context
+ * Collection requirement with module context
  */
 export interface CollectionRequirement {
   name: string;
   constraints: VersionConstraint[];
-  pluginId: string;
+  moduleId: string;
   reason?: string;
   modules_used?: string[];
 }
@@ -232,7 +232,7 @@ export interface MergedRequirement {
   name: string;
   constraints: VersionConstraint[];
   satisfiesAll: boolean;
-  conflictingPlugins?: string[];
+  conflictingModules?: string[];
 }
 
 /**
@@ -244,7 +244,7 @@ export interface DependencyMergeResult {
   conflicts?: Array<{
     collection: string;
     requirements: Array<{
-      pluginId: string;
+      moduleId: string;
       version: string;
       reason?: string;
     }>;
@@ -252,9 +252,9 @@ export interface DependencyMergeResult {
 }
 
 /**
- * Merge Ansible collection requirements from multiple plugins
+ * Merge Ansible collection requirements from multiple modules
  *
- * @param requirements - Collection requirements from all plugins
+ * @param requirements - Collection requirements from all modules
  * @returns Merge result with resolved requirements or conflicts
  */
 export function mergeAnsibleRequirements(
@@ -283,7 +283,7 @@ export function mergeAnsibleRequirements(
       conflicts.push({
         collection: collectionName,
         requirements: reqs.map((r) => ({
-          pluginId: r.pluginId,
+          moduleId: r.moduleId,
           version: formatConstraints(r.constraints),
           reason: r.reason,
         })),
@@ -329,12 +329,12 @@ export function formatVersion(version: SemanticVersion): string {
  */
 export function collectionToRequirement(
   collection: AnsibleCollection,
-  pluginId: string,
+  moduleId: string,
 ): CollectionRequirement {
   return {
     name: collection.name,
     constraints: parseVersionConstraint(collection.version),
-    pluginId,
+    moduleId,
     reason: collection.reason,
     modules_used: collection.modules_used,
   };
@@ -344,23 +344,23 @@ export function collectionToRequirement(
  * Get all Ansible collection requirements from database
  *
  * @param db - Database client
- * @returns Array of collection requirements from all imported plugins
+ * @returns Array of collection requirements from all imported modules
  */
 export async function getAllAnsibleRequirements(
   db: ReturnType<typeof import('../db/client').getDb>,
 ): Promise<CollectionRequirement[]> {
-  const { plugins } = await import('../db/schema');
+  const { modules } = await import('../db/schema');
 
-  const allPlugins = db.select().from(plugins).all();
+  const allModules = db.select().from(modules).all();
 
   const requirements: CollectionRequirement[] = [];
 
-  for (const plugin of allPlugins) {
-    const manifest = plugin.manifestData as { ansible?: { collections?: AnsibleCollection[] } };
+  for (const module of allModules) {
+    const manifest = module.manifestData as { ansible?: { collections?: AnsibleCollection[] } };
     const collections = manifest.ansible?.collections || [];
 
     for (const collection of collections) {
-      requirements.push(collectionToRequirement(collection, plugin.id));
+      requirements.push(collectionToRequirement(collection, module.id));
     }
   }
 
@@ -368,23 +368,23 @@ export async function getAllAnsibleRequirements(
 }
 
 /**
- * Check if importing a plugin would cause Ansible dependency conflicts
+ * Check if importing a module would cause Ansible dependency conflicts
  *
- * @param newPluginManifest - Manifest of plugin being imported
+ * @param newModuleManifest - Manifest of module being imported
  * @param db - Database client
  * @returns Merge result (success=false if conflicts exist)
  */
 export async function checkImportConflicts(
-  newPluginManifest: { id: string; ansible?: { collections?: AnsibleCollection[] } },
+  newModuleManifest: { id: string; ansible?: { collections?: AnsibleCollection[] } },
   db: ReturnType<typeof import('../db/client').getDb>,
 ): Promise<DependencyMergeResult> {
   // Get existing requirements
   const existingRequirements = await getAllAnsibleRequirements(db);
 
-  // Get new plugin's requirements
-  const newCollections = newPluginManifest.ansible?.collections || [];
+  // Get new module's requirements
+  const newCollections = newModuleManifest.ansible?.collections || [];
   const newRequirements = newCollections.map((col) =>
-    collectionToRequirement(col, newPluginManifest.id),
+    collectionToRequirement(col, newModuleManifest.id),
   );
 
   // Merge all requirements
@@ -404,14 +404,14 @@ export function formatConflictError(conflicts: DependencyMergeResult['conflicts'
     return 'No conflicts detected';
   }
 
-  const lines: string[] = ['Cannot import plugin: Ansible dependency conflicts detected', ''];
+  const lines: string[] = ['Cannot import module: Ansible dependency conflicts detected', ''];
 
   for (const conflict of conflicts) {
     lines.push(`Conflict: ${conflict.collection}`);
 
     for (const req of conflict.requirements) {
       const reasonText = req.reason ? ` (${req.reason})` : '';
-      lines.push(`  - ${req.pluginId} requires: ${req.version}${reasonText}`);
+      lines.push(`  - ${req.moduleId} requires: ${req.version}${reasonText}`);
     }
 
     lines.push('');
@@ -421,13 +421,13 @@ export function formatConflictError(conflicts: DependencyMergeResult['conflicts'
 
   lines.push('Resolution options:');
   lines.push('');
-  lines.push('1. Update existing plugins to support newer versions:');
-  lines.push('   Check if plugin authors have released compatible updates');
+  lines.push('1. Update existing modules to support newer versions:');
+  lines.push('   Check if module authors have released compatible updates');
   lines.push('');
-  lines.push("2. Use a different version of the plugin you're importing:");
+  lines.push("2. Use a different version of the module you're importing:");
   lines.push('   Some older versions may have more permissive dependencies');
   lines.push('');
-  lines.push('3. Contact plugin authors:');
+  lines.push('3. Contact module authors:');
   lines.push('   Report the compatibility issue so dependencies can be updated');
   lines.push('');
   lines.push('For more information, see:');
@@ -449,8 +449,8 @@ export interface InstalledCollection {
  * Dependency cache entry
  */
 interface DependencyCacheEntry {
-  pluginRequirements: Array<{
-    pluginId: string;
+  moduleRequirements: Array<{
+    moduleId: string;
     collections: Array<{
       name: string;
       version: string;
@@ -496,19 +496,19 @@ export async function updateDependencyCache(
   db: ReturnType<typeof import('../db/client').getDb>,
 ): Promise<void> {
   try {
-    // Get all plugin requirements
+    // Get all module requirements
     const allRequirements = await getAllAnsibleRequirements(db);
-    const pluginMap = new Map<string, CollectionRequirement[]>();
+    const moduleMap = new Map<string, CollectionRequirement[]>();
 
     for (const req of allRequirements) {
-      if (!pluginMap.has(req.pluginId)) {
-        pluginMap.set(req.pluginId, []);
+      if (!moduleMap.has(req.moduleId)) {
+        moduleMap.set(req.moduleId, []);
       }
-      pluginMap.get(req.pluginId)?.push(req);
+      moduleMap.get(req.moduleId)?.push(req);
     }
 
-    const pluginRequirements = Array.from(pluginMap.entries()).map(([pluginId, reqs]) => ({
-      pluginId,
+    const moduleRequirements = Array.from(moduleMap.entries()).map(([moduleId, reqs]) => ({
+      moduleId,
       collections: reqs.map((r) => ({
         name: r.name,
         version: formatConstraints(r.constraints),
@@ -524,7 +524,7 @@ export async function updateDependencyCache(
     }));
 
     const cache: DependencyCacheEntry = {
-      pluginRequirements,
+      moduleRequirements,
       installedCollections,
       lastVerified: Date.now(),
     };
@@ -733,7 +733,7 @@ async function verifyCollectionIntegrity(collectionInfo: InstalledCollection): P
 /**
  * Install Ansible collections to satisfy requirements
  *
- * @param requirements - Merged requirements from all plugins
+ * @param requirements - Merged requirements from all modules
  * @returns Install result
  */
 export async function installAnsibleCollections(
@@ -824,20 +824,20 @@ export async function installAnsibleCollections(
 }
 
 /**
- * Install Ansible collections for a plugin being imported
+ * Install Ansible collections for a module being imported
  *
  * Convenience wrapper that checks for conflicts and installs collections
  *
- * @param newPluginManifest - Manifest of plugin being imported
+ * @param newModuleManifest - Manifest of module being imported
  * @param db - Database client
  * @returns Install result
  */
-export async function installCollectionsForPlugin(
-  newPluginManifest: { id: string; ansible?: { collections?: AnsibleCollection[] } },
+export async function installCollectionsForModule(
+  newModuleManifest: { id: string; ansible?: { collections?: AnsibleCollection[] } },
   db: ReturnType<typeof import('../db/client').getDb>,
 ): Promise<InstallResult> {
   // Check for conflicts first
-  const conflictCheck = await checkImportConflicts(newPluginManifest, db);
+  const conflictCheck = await checkImportConflicts(newModuleManifest, db);
 
   if (!conflictCheck.success) {
     return {

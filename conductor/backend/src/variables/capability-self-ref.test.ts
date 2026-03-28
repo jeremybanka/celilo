@@ -1,7 +1,7 @@
 /**
  * Tests for capability data $self: variable resolution (lazy resolution)
  * Verifies that capability data containing unresolved $self: variables
- * gets resolved from the provider plugin's config when requested
+ * gets resolved from the provider module's config when requested
  */
 
 import { afterEach, describe, expect, test } from 'bun:test';
@@ -32,17 +32,17 @@ describe('Capability data $self: variable resolution', () => {
     const testDbPath = join(testDir, 'test.db');
     const db = createDbClient({ path: testDbPath });
 
-    // Create provider plugin (dns-external)
+    // Create provider module (dns-external)
     db.$client
       .prepare(
-        `INSERT INTO plugins (id, name, version, source_path, state, manifest_data)
+        `INSERT INTO modules (id, name, version, source_path, state, manifest_data)
          VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .run(
         'dns-external',
         'DNS External',
         '1.0.0',
-        '/tmp/plugins/dns-external',
+        '/tmp/modules/dns-external',
         'CONFIGURED',
         JSON.stringify({ id: 'dns-external', name: 'DNS External', version: '1.0.0' }),
       );
@@ -50,7 +50,7 @@ describe('Capability data $self: variable resolution', () => {
     // Register capability with unresolved $self: variables
     db.$client
       .prepare(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data)
+        `INSERT INTO capabilities (module_id, capability_name, version, data)
          VALUES (?, ?, ?, ?)`,
       )
       .run(
@@ -69,10 +69,10 @@ describe('Capability data $self: variable resolution', () => {
         }),
       );
 
-    // Store provider plugin's config
+    // Store provider module's config
     db.$client
       .prepare(
-        `INSERT INTO plugin_configs (plugin_id, key, value)
+        `INSERT INTO module_configs (module_id, key, value)
          VALUES (?, ?, ?), (?, ?, ?)`,
       )
       .run(
@@ -84,24 +84,24 @@ describe('Capability data $self: variable resolution', () => {
         'conductor-ddns',
       );
 
-    // Create consumer plugin (caddy)
+    // Create consumer module (caddy)
     db.$client
       .prepare(
-        `INSERT INTO plugins (id, name, version, source_path, state, manifest_data)
+        `INSERT INTO modules (id, name, version, source_path, state, manifest_data)
          VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .run(
         'caddy',
         'Caddy',
         '1.0.0',
-        '/tmp/plugins/caddy',
+        '/tmp/modules/caddy',
         'CONFIGURED',
         JSON.stringify({ id: 'caddy', name: 'Caddy', version: '1.0.0' }),
       );
 
     // Test: Resolve capability variable with lazy $self: resolution
     const context: ResolutionContext = {
-      pluginId: 'caddy',
+      moduleId: 'caddy',
       selfConfig: {},
       systemConfig: {},
       secrets: {},
@@ -151,23 +151,23 @@ describe('Capability data $self: variable resolution', () => {
     }
   });
 
-  test('should error when provider plugin has not configured the required value', async () => {
+  test('should error when provider module has not configured the required value', async () => {
     const testDir = mkdtempSync(join(tmpdir(), 'test-cap-self-'));
     testDirs.push(testDir);
     const testDbPath = join(testDir, 'test.db');
     const db = createDbClient({ path: testDbPath });
 
-    // Create provider plugin
+    // Create provider module
     db.$client
       .prepare(
-        `INSERT INTO plugins (id, name, version, source_path, state, manifest_data)
+        `INSERT INTO modules (id, name, version, source_path, state, manifest_data)
          VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .run(
         'dns-external',
         'DNS External',
         '1.0.0',
-        '/tmp/plugins/dns-external',
+        '/tmp/modules/dns-external',
         'CONFIGURED',
         JSON.stringify({ id: 'dns-external', name: 'DNS External', version: '1.0.0' }),
       );
@@ -175,7 +175,7 @@ describe('Capability data $self: variable resolution', () => {
     // Register capability with unresolved variable
     db.$client
       .prepare(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data)
+        `INSERT INTO capabilities (module_id, capability_name, version, data)
          VALUES (?, ?, ?, ?)`,
       )
       .run(
@@ -187,10 +187,10 @@ describe('Capability data $self: variable resolution', () => {
         }),
       );
 
-    // Provider plugin config is MISSING the required value
+    // Provider module config is MISSING the required value
 
     const context: ResolutionContext = {
-      pluginId: 'caddy',
+      moduleId: 'caddy',
       selfConfig: {},
       systemConfig: {},
       secrets: {},

@@ -26,7 +26,7 @@ describe('CLIContext - Server Mode', () => {
       expect(cli).toBeDefined();
 
       // Try running a simple command
-      const result = await cli.run('plugin list');
+      const result = await cli.run('module list');
       expect(result.exitCode).toBe(0);
     } finally {
       await cli.dispose();
@@ -47,13 +47,13 @@ describe('CLIContext - Server Mode', () => {
 
     try {
       // Run multiple commands - should reuse same process
-      const result1 = await cli.run('plugin list');
+      const result1 = await cli.run('module list');
       expect(result1.exitCode).toBe(0);
 
-      const result2 = await cli.run('plugin list');
+      const result2 = await cli.run('module list');
       expect(result2.exitCode).toBe(0);
 
-      const result3 = await cli.run('plugin list');
+      const result3 = await cli.run('module list');
       expect(result3.exitCode).toBe(0);
 
       // All commands executed without spawning new processes

@@ -24,7 +24,7 @@ describe('extractMachineProperties', () => {
       sshKeyEncrypted: 'encrypted-key',
       hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
       zone: 'external',
-      assignedPluginIds: [],
+      assignedModuleIds: [],
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -47,7 +47,7 @@ describe('extractMachineProperties', () => {
       sshKeyEncrypted: 'encrypted',
       hardware: { cpu_cores: 1, memory_mb: 1024, disk_gb: 10 },
       zone: 'internal',
-      assignedPluginIds: [],
+      assignedModuleIds: [],
       createdAt: new Date(),
       updatedAt: new Date(),
     };

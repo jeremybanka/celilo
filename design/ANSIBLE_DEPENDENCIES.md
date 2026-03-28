@@ -12,18 +12,18 @@ Ansible playbooks often depend on external collections (e.g., `community.general
 1. **Installed globally** - Per-user at `~/.ansible/collections/` or system-wide
 2. **Not versioned side-by-side** - Only one version of a collection can be installed at a time
 3. **Required for playbook execution** - Missing collections cause runtime failures
-4. **Plugin-specific** - Different plugins may require different collections
+4. **Module-specific** - Different modules may require different collections
 
 ### Example Problem Scenario
 
 ```yaml
-# Plugin A (dns-external)
+# Module A (dns-external)
 ansible:
   collections:
     - name: community.general
       version: ">=8.0.0"
 
-# Plugin B (future-plugin)
+# Module B (future-module)
 ansible:
   collections:
     - name: community.general
@@ -31,16 +31,16 @@ ansible:
 ```
 
 **Without proper dependency management:**
-- Plugin B's requirements might be incompatible with Plugin A
+- Module B's requirements might be incompatible with Module A
 - Users discover conflicts only at playbook runtime
-- Collections must be manually installed for each plugin
+- Collections must be manually installed for each module
 - No visibility into what's already installed
 
 ## Design Goals
 
 1. **Automatic dependency resolution** - Conductor manages collection installation
-2. **Early conflict detection** - Catch conflicts at plugin import time, not runtime
-3. **No version conflicts** - Multiple plugins coexist with compatible versions
+2. **Early conflict detection** - Catch conflicts at module import time, not runtime
+3. **No version conflicts** - Multiple modules coexist with compatible versions
 4. **Standard Ansible practices** - Use `requirements.yml` format and `ansible-galaxy` CLI
 5. **Explicit over implicit** - Clear error messages explain what's needed and why
 6. **Secure by default** - Verify checksums after installation
@@ -51,7 +51,7 @@ ansible:
 
 All dependency management features implemented together:
 
-1. **Plugin manifest** declares Ansible collection dependencies
+1. **Module manifest** declares Ansible collection dependencies
 2. **Import-time validation** merges requirements and detects conflicts
 3. **Automatic installation** via `ansible-galaxy collection install`
 4. **Checksum verification** ensures integrity
@@ -61,50 +61,50 @@ All dependency management features implemented together:
 ### User Workflow
 
 ```bash
-# 1. Import plugin - auto-checks conflicts and installs deps
-conductor plugin import plugins/dns-external
+# 1. Import module - auto-checks conflicts and installs deps
+conductor module import modules/dns-external
 
 # Conductor automatically:
 # → Parses manifest: dns-external needs community.general >=8.0.0
-# → Merges: with existing plugins' requirements
-# → Conflict check: ✓ Compatible with existing plugins
+# → Merges: with existing modules' requirements
+# → Conflict check: ✓ Compatible with existing modules
 # → Installing: ansible-galaxy collection install community.general
 # → Verifying: checksum matches ansible-galaxy manifest
 # → Caching: stores resolved version
-# → Success: Plugin imported, dependencies installed
+# → Success: Module imported, dependencies installed
 
-# 2. Import conflicting plugin - BLOCKED
-conductor plugin import plugins/incompatible-plugin
+# 2. Import conflicting module - BLOCKED
+conductor module import modules/incompatible-module
 
 # → Parses manifest: needs community.general >=10.0.0
 # → Merges: with dns-external (>=8.0.0)
 # → Conflict check: ✗ CONFLICT - dns-external requires <10.0.0
-# ERROR: Cannot import plugin due to Ansible dependency conflict
+# ERROR: Cannot import module due to Ansible dependency conflict
 #
 #   Conflict: community.general
 #     - dns-external requires: >=8.0.0,<10.0.0
-#     - incompatible-plugin requires: >=10.0.0
+#     - incompatible-module requires: >=10.0.0
 #
 #   No version satisfies both constraints.
 #
 #   Resolution:
 #     1. Update dns-external to support newer versions
-#     2. Use a different version of incompatible-plugin
-#     3. Contact plugin authors about compatibility
+#     2. Use a different version of incompatible-module
+#     3. Contact module authors about compatibility
 
 # 3. Generate uses already-installed collections
-conductor plugin generate dns-external
+conductor module generate dns-external
 # → Collections already installed, generates playbook with requirements.yml reference
 ```
 
 ## Implementation Details
 
-### 1. Plugin Manifest Declaration
+### 1. Module Manifest Declaration
 
 Extend `manifest.yml` schema with `ansible.collections`:
 
 ```yaml
-# plugins/dns-external/manifest.yml
+# modules/dns-external/manifest.yml
 name: DNS External
 version: 1.0.0
 description: External DNS server with WireGuard tunnel
@@ -140,7 +140,7 @@ resources:
 
 ### 2. Version Constraint Guidelines
 
-**For plugin authors:**
+**For module authors:**
 
 ✅ **Good - Permissive minimum:**
 ```yaml
@@ -166,11 +166,11 @@ collections:
     reason: "Works with this version"  # Too restrictive!
 ```
 
-**Rationale:** Permissive constraints allow multiple plugins to coexist. Only add upper bounds when there are actual breaking changes.
+**Rationale:** Permissive constraints allow multiple modules to coexist. Only add upper bounds when there are actual breaking changes.
 
 ### 3. Version Constraint Merging
 
-When importing a plugin, Conductor merges all Ansible collection requirements:
+When importing a module, Conductor merges all Ansible collection requirements:
 
 **Example 1: Compatible constraints (✓ Success)**
 ```
@@ -183,8 +183,8 @@ Result:   ✓ Compatible - version 9.0+ satisfies both
 
 **Example 2: Range overlap (✓ Success)**
 ```
-Existing: plugin-a requires community.general >=8.0.0,<10.0.0
-New:      plugin-b requires community.general >=9.0.0,<11.0.0
+Existing: module-a requires community.general >=8.0.0,<10.0.0
+New:      module-b requires community.general >=9.0.0,<11.0.0
 
 Merged:   community.general >=9.0.0,<10.0.0
 Result:   ✓ Compatible - versions 9.0-9.x satisfy both
@@ -192,8 +192,8 @@ Result:   ✓ Compatible - versions 9.0-9.x satisfy both
 
 **Example 3: Conflict (✗ Blocked)**
 ```
-Existing: plugin-a requires community.general >=8.0.0,<9.0.0
-New:      plugin-b requires community.general >=9.0.0
+Existing: module-a requires community.general >=8.0.0,<9.0.0
+New:      module-b requires community.general >=9.0.0
 
 Merged:   CONFLICT - no intersection
 Result:   ✗ Import blocked with clear error message
@@ -201,17 +201,17 @@ Result:   ✗ Import blocked with clear error message
 
 ### 4. Import-Time Dependency Resolution
 
-During `conductor plugin import`:
+During `conductor module import`:
 
 ```typescript
-async function importPlugin(pluginPath: string): Promise<void> {
+async function importModule(modulePath: string): Promise<void> {
   // 1. Parse and validate manifest
-  const manifest = await parseManifest(pluginPath);
+  const manifest = await parseManifest(modulePath);
 
-  // 2. Get all existing plugins' Ansible requirements
+  // 2. Get all existing modules' Ansible requirements
   const existingRequirements = await getAllAnsibleRequirements();
 
-  // 3. Merge new plugin's requirements with existing
+  // 3. Merge new module's requirements with existing
   const mergeResult = mergeAnsibleRequirements(
     [...existingRequirements, ...manifest.ansible?.collections || []]
   );
@@ -233,9 +233,9 @@ async function importPlugin(pluginPath: string): Promise<void> {
   // 7. Update cache
   await updateDependencyCache(manifest.id, mergeResult.resolved);
 
-  // 8. Complete plugin import
-  await copyPluginFiles(pluginPath);
-  await insertPluginToDb(manifest);
+  // 8. Complete module import
+  await copyModuleFiles(modulePath);
+  await insertModuleToDb(manifest);
 }
 ```
 
@@ -320,7 +320,7 @@ Store resolved dependencies to avoid redundant work:
 ```typescript
 interface DependencyCache {
   lastUpdated: string; // ISO timestamp
-  plugins: Record<string, CollectionRequirement[]>; // plugin id → requirements
+  modules: Record<string, CollectionRequirement[]>; // module id → requirements
   installed: Record<string, InstalledCollection>; // collection name → installed info
 }
 
@@ -333,7 +333,7 @@ interface InstalledCollection {
 // Example cache:
 {
   "lastUpdated": "2026-03-07T10:30:00Z",
-  "plugins": {
+  "modules": {
     "dns-external": [
       {
         "name": "community.general",
@@ -356,8 +356,8 @@ interface InstalledCollection {
 **Cache location:** `~/.conductor/ansible-deps-cache.json`
 
 **Cache invalidation:**
-- Plugin imported/removed
-- Plugin manifest changed
+- Module imported/removed
+- Module manifest changed
 - Collection manually removed from disk
 - User runs `conductor ansible install-deps --force` (future enhancement)
 
@@ -365,16 +365,16 @@ interface InstalledCollection {
 
 Even though Conductor auto-installs collections, still generate reference documentation:
 
-#### requirements.yml (per-plugin)
+#### requirements.yml (per-module)
 
 ```yaml
-# generated/<plugin-id>/ansible/requirements.yml
+# generated/<module-id>/ansible/requirements.yml
 ---
 # Ansible collection dependencies for dns-external
 # Generated by Conductor v1.0.0 on 2026-03-07
 #
 # NOTE: These collections are automatically installed by Conductor
-# during plugin import. This file is provided for reference and
+# during module import. This file is provided for reference and
 # for manual installation if needed.
 #
 # Manual install command:
@@ -388,7 +388,7 @@ collections:
     version: ">=1.5.0"
 ```
 
-#### README.md (per-plugin)
+#### README.md (per-module)
 
 ```markdown
 # DNS External - Ansible Configuration
@@ -444,8 +444,8 @@ Collections may be corrupted. Remove and reinstall:
 
 ```bash
 ansible-galaxy collection remove community.general
-conductor plugin remove dns-external
-conductor plugin import plugins/dns-external
+conductor module remove dns-external
+conductor module import modules/dns-external
 ```
 ```
 
@@ -456,34 +456,34 @@ conductor plugin import plugins/dns-external
 When a conflict is detected during import, provide clear actionable error:
 
 ```
-ERROR: Cannot import plugin 'future-plugin'
+ERROR: Cannot import module 'future-module'
 
 Ansible dependency conflict detected:
 
   Collection: community.general
     - dns-external (v1.0.0) requires: >=8.0.0,<10.0.0
-    - future-plugin (v2.0.0) requires: >=10.0.0
+    - future-module (v2.0.0) requires: >=10.0.0
 
   No version of community.general satisfies both constraints.
 
 Resolution options:
 
-  1. Update dns-external plugin:
+  1. Update dns-external module:
      Check if a newer version supports community.general 10.x:
-       conductor plugin search dns-external
-       conductor plugin update dns-external
+       conductor module search dns-external
+       conductor module update dns-external
 
-  2. Use older version of future-plugin:
+  2. Use older version of future-module:
      Check if an older version has compatible dependencies:
-       conductor plugin search future-plugin
-       conductor plugin import future-plugin@1.0.0
+       conductor module search future-module
+       conductor module import future-module@1.0.0
 
-  3. Contact plugin authors:
-     Report compatibility issue so plugin authors can update
+  3. Contact module authors:
+     Report compatibility issue so module authors can update
      dependencies to be more permissive.
 
-  4. Run plugins separately (not recommended):
-     Set up separate Conductor instances for incompatible plugins.
+  4. Run modules separately (not recommended):
+     Set up separate Conductor instances for incompatible modules.
 
 For more information, see:
   https://docs.conductor.example.com/ansible-dependencies
@@ -529,7 +529,7 @@ If checksums don't match:
 ERROR: Collection integrity check failed
 
 Collection 'community.general' version 9.2.0 failed checksum verification:
-  File: plugins/modules/timezone.py
+  File: modules/modules/timezone.py
   Expected: sha256:abc123...
   Actual:   sha256:def456...
 
@@ -541,8 +541,8 @@ This could indicate:
 Recommended action:
   Remove and reinstall the collection:
     ansible-galaxy collection remove community.general
-    conductor plugin remove dns-external
-    conductor plugin import plugins/dns-external
+    conductor module remove dns-external
+    conductor module import modules/dns-external
 
 If problem persists, report a security issue:
   https://github.com/ansible/ansible/security
@@ -564,13 +564,13 @@ If problem persists, report a security issue:
   - [ ] Handle edge cases (empty constraints, wildcards)
 
 - [ ] **Dependency merger**
-  - [ ] Collect requirements from all imported plugins
+  - [ ] Collect requirements from all imported modules
   - [ ] Merge constraints by collection name
   - [ ] Detect conflicts (no valid intersection)
   - [ ] Generate merged requirements list
 
 - [ ] **Import-time validation**
-  - [ ] Integrate dependency check into plugin import flow
+  - [ ] Integrate dependency check into module import flow
   - [ ] Block import on conflicts (hard error, no --force)
   - [ ] Generate clear error messages with resolution steps
   - [ ] Update database only after successful dependency resolution
@@ -589,31 +589,31 @@ If problem persists, report a security issue:
 
 - [ ] **Dependency cache**
   - [ ] Create cache file structure
-  - [ ] Store plugin requirements and installed collections
+  - [ ] Store module requirements and installed collections
   - [ ] Update cache on import/remove
   - [ ] Use cache to skip redundant installs
 
 - [ ] **Documentation generation**
-  - [ ] Generate `requirements.yml` per plugin
-  - [ ] Generate `ansible/README.md` per plugin
+  - [ ] Generate `requirements.yml` per module
+  - [ ] Generate `ansible/README.md` per module
   - [ ] Include installation instructions
   - [ ] Reference auto-installed collections
 
 ### CLI Integration
 
-- [ ] Update `conductor plugin import` output
+- [ ] Update `conductor module import` output
   - [ ] Show "Checking Ansible dependencies..."
   - [ ] Show "Installing collections..." with progress
   - [ ] Show "Verifying checksums..."
   - [ ] Summary: "✓ Installed N collections"
 
-- [ ] Update `conductor plugin remove`
-  - [ ] Check if other plugins still need collections
+- [ ] Update `conductor module remove`
+  - [ ] Check if other modules still need collections
   - [ ] Optionally clean up unused collections
   - [ ] Update dependency cache
 
-- [ ] Update `conductor plugin list`
-  - [ ] Show Ansible collection requirements per plugin
+- [ ] Update `conductor module list`
+  - [ ] Show Ansible collection requirements per module
   - [ ] Indicate if collections are installed
 
 ### Testing
@@ -635,8 +635,8 @@ If problem persists, report a security issue:
 
 - [ ] **Dependency merger**
   - [ ] Group requirements by collection name
-  - [ ] Merge multiple plugins' requirements
-  - [ ] Detect multi-way conflicts (3+ plugins)
+  - [ ] Merge multiple modules' requirements
+  - [ ] Detect multi-way conflicts (3+ modules)
   - [ ] Preserve metadata (reason, modules_used)
 
 - [ ] **Checksum verification**
@@ -655,32 +655,32 @@ If problem persists, report a security issue:
   - [ ] Verify cache updated
 
 - [ ] **Conflict detection**
-  - [ ] Import first plugin successfully
-  - [ ] Import conflicting plugin (should fail)
+  - [ ] Import first module successfully
+  - [ ] Import conflicting module (should fail)
   - [ ] Verify error message clarity
-  - [ ] Verify first plugin unaffected
+  - [ ] Verify first module unaffected
   - [ ] Verify database unchanged
 
-- [ ] **Compatible plugins**
-  - [ ] Import plugin A (>=8.0.0)
-  - [ ] Import plugin B (>=9.0.0)
+- [ ] **Compatible modules**
+  - [ ] Import module A (>=8.0.0)
+  - [ ] Import module B (>=9.0.0)
   - [ ] Verify merged to >=9.0.0
   - [ ] Verify single install (not duplicate)
 
 - [ ] **Checksum verification**
-  - [ ] Import plugin with valid collections
+  - [ ] Import module with valid collections
   - [ ] Verify checksums pass
   - [ ] Simulate corrupted file
   - [ ] Verify import fails with clear error
 
 - [ ] **Cache behavior**
-  - [ ] Import plugin, check cache created
-  - [ ] Import same plugin again, verify no reinstall
-  - [ ] Remove plugin, verify cache updated
+  - [ ] Import module, check cache created
+  - [ ] Import same module again, verify no reinstall
+  - [ ] Remove module, verify cache updated
   - [ ] Manually delete collection, verify reinstalls
 
 - [ ] **Edge cases**
-  - [ ] Import plugin with no Ansible dependencies
+  - [ ] Import module with no Ansible dependencies
   - [ ] Import with missing ansible.collections in manifest
   - [ ] Import when ansible-galaxy not in PATH
   - [ ] Import when offline (no network)
@@ -689,9 +689,9 @@ If problem persists, report a security issue:
 
 - [ ] Import dns-external and verify `ansible-galaxy collection list` shows community.general
 - [ ] Generate dns-external and run `ansible-lint` (should pass with collections installed)
-- [ ] Import second plugin requiring same collection (should skip reinstall)
-- [ ] Import conflicting plugin (should block with clear error)
-- [ ] Remove plugin and verify collections still present (if other plugins need them)
+- [ ] Import second module requiring same collection (should skip reinstall)
+- [ ] Import conflicting module (should block with clear error)
+- [ ] Remove module and verify collections still present (if other modules need them)
 
 ## Security Considerations
 
@@ -715,7 +715,7 @@ If problem persists, report a security issue:
 **Risk:** Collections contain Python code that executes during playbook runs
 
 **Mitigations:**
-- Plugin authors should review collection code
+- Module authors should review collection code
 - Generated playbooks run with minimal privileges
 - Ansible's built-in sandboxing (when enabled)
 
@@ -740,20 +740,20 @@ If problem persists, report a security issue:
 
 ## Migration Path
 
-### For Existing Plugins
+### For Existing Modules
 
-Plugins without `ansible.collections` in manifest:
+Modules without `ansible.collections` in manifest:
 
-1. **No breaking changes** - Existing plugins continue to work
-2. **Add dependencies** - Plugin authors can add `ansible.collections` to manifest.yml
-3. **Regenerate** - Run `conductor plugin generate` to get new requirements.yml/README.md
-4. **Users reinstall** - Users can remove and re-import plugins to trigger dependency installation
+1. **No breaking changes** - Existing modules continue to work
+2. **Add dependencies** - Module authors can add `ansible.collections` to manifest.yml
+3. **Regenerate** - Run `conductor module generate` to get new requirements.yml/README.md
+4. **Users reinstall** - Users can remove and re-import modules to trigger dependency installation
 
 ### For Users
 
 No action required:
-- Existing plugins work as before
-- New plugins auto-install dependencies
+- Existing modules work as before
+- New modules auto-install dependencies
 - Existing manually-installed collections are detected and reused
 
 ## Alternative Designs Considered
@@ -763,9 +763,9 @@ No action required:
 **Rejected because:**
 - User friction - users must remember to run `ansible-galaxy` command
 - Late conflict detection - conflicts discovered at runtime, not import time
-- Inconsistent state - collections out of sync with plugins
+- Inconsistent state - collections out of sync with modules
 
-### 2. Install collections per-plugin in isolated directories
+### 2. Install collections per-module in isolated directories
 
 **Rejected because:**
 - Wastes disk space (duplicate collections)
@@ -776,7 +776,7 @@ No action required:
 ### 3. Support `--force` flag to override conflicts
 
 **Rejected because:**
-- Leads to broken state - plugins won't work correctly
+- Leads to broken state - modules won't work correctly
 - Hides underlying issues
 - Users expect Conductor to "just work"
 
@@ -784,7 +784,7 @@ No action required:
 
 **Rejected because:**
 - Late error - waste user's time
-- Unclear which plugin to blame
+- Unclear which module to blame
 - Can't automatically resolve
 
 ## Future Enhancements
@@ -815,7 +815,7 @@ Support `ANSIBLE_GALAXY_SERVER_LIST` environment variable:
 
 ```bash
 export ANSIBLE_GALAXY_SERVER_LIST="https://my-galaxy.example.com"
-conductor plugin import plugins/internal-plugin
+conductor module import modules/internal-module
 ```
 
 Benefits:
@@ -848,12 +848,12 @@ conductor ansible update community.general
 Interactive resolution of conflicts:
 
 ```bash
-conductor plugin import plugins/future-plugin
+conductor module import modules/future-module
 # CONFLICT detected
 
 ? How would you like to resolve this conflict?
   1. Update dns-external to support newer versions (recommended)
-  2. Use older version of future-plugin
+  2. Use older version of future-module
   3. Cancel import
   > 1
 
@@ -865,7 +865,7 @@ Update dns-external? (y/n) y
 ## Related Design Documents
 
 - [TECHNICAL_DESIGN_ANSIBLE_GENERATION.md](./TECHNICAL_DESIGN_ANSIBLE_GENERATION.md) - Ansible generation architecture and variable resolution strategy
-- [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Plugin manifest format and lifecycle management
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Module manifest format and lifecycle management
 - [INTEGRATION_TESTS.md](../conductor/backend/INTEGRATION_TESTS.md) - Testing strategy including Ansible validation
 
 ## References

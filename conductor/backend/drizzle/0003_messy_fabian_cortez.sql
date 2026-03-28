@@ -1,1 +1,0 @@
-ALTER TABLE `plugin_configs` ADD `value_json` text;

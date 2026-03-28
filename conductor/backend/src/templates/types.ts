@@ -53,8 +53,8 @@ export type GenerateResult = GenerateSuccess | GenerateError;
  * Template generation options
  */
 export interface GenerateOptions {
-  pluginId: string;
-  pluginPath: string;
+  moduleId: string;
+  modulePath: string;
   outputPath: string;
   db?: ReturnType<typeof import('../db/client').getDb>;
   /** Skip required variable validation (used by deploy flow which handles interview separately) */

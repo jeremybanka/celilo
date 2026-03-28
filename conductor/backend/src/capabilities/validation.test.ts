@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { describe, expect, test } from 'vitest';
-import type { PluginManifest } from '../manifest/schema';
+import type { ModuleManifest } from '../manifest/schema';
 import { checkAllowlist, getProviderManifest, validateCapabilityAccess } from './validation';
 
 describe('Capability Access Validation', () => {
@@ -80,7 +80,7 @@ describe('Capability Access Validation', () => {
 
   describe('getProviderManifest', () => {
     test('should return manifest when capability exists', () => {
-      const mockManifest: PluginManifest = {
+      const mockManifest: ModuleManifest = {
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -137,9 +137,9 @@ describe('Capability Access Validation', () => {
     });
 
     test('should parse JSON manifest correctly', () => {
-      const mockManifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+      const mockManifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
@@ -172,10 +172,10 @@ describe('Capability Access Validation', () => {
   });
 
   describe('validateCapabilityAccess', () => {
-    test('should return success when plugin does not require capabilities', async () => {
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+    test('should return success when module does not require capabilities', async () => {
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
@@ -190,10 +190,10 @@ describe('Capability Access Validation', () => {
       expect(result.success).toBe(true);
     });
 
-    test('should return success when plugin requires capabilities array is empty', async () => {
-      const manifest: PluginManifest = {
-        id: 'test-plugin',
-        name: 'Test Plugin',
+    test('should return success when module requires capabilities array is empty', async () => {
+      const manifest: ModuleManifest = {
+        id: 'test-module',
+        name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: {
@@ -211,7 +211,7 @@ describe('Capability Access Validation', () => {
     });
 
     test('should return error when required capability not found', async () => {
-      const manifest: PluginManifest = {
+      const manifest: ModuleManifest = {
         id: 'caddy',
         name: 'Caddy',
         version: '1.0.0',
@@ -233,11 +233,11 @@ describe('Capability Access Validation', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toContain("Required capability 'dns_external' not found");
-      expect(result.error).toContain('No plugin provides this capability');
+      expect(result.error).toContain('No module provides this capability');
     });
 
     test('should return success when capability has no secrets', async () => {
-      const manifest: PluginManifest = {
+      const manifest: ModuleManifest = {
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',
@@ -249,7 +249,7 @@ describe('Capability Access Validation', () => {
         variables: { declares: [], uses: [] },
       };
 
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -281,7 +281,7 @@ describe('Capability Access Validation', () => {
     });
 
     test('should return success when secret has no readable_by restriction', async () => {
-      const manifest: PluginManifest = {
+      const manifest: ModuleManifest = {
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',
@@ -293,7 +293,7 @@ describe('Capability Access Validation', () => {
         variables: { declares: [], uses: [] },
       };
 
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -333,7 +333,7 @@ describe('Capability Access Validation', () => {
     });
 
     test('should return success when consumer matches allowlist', async () => {
-      const manifest: PluginManifest = {
+      const manifest: ModuleManifest = {
         id: 'caddy',
         name: 'Caddy',
         version: '1.0.0',
@@ -353,7 +353,7 @@ describe('Capability Access Validation', () => {
         variables: { declares: [], uses: [] },
       };
 
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -393,7 +393,7 @@ describe('Capability Access Validation', () => {
     });
 
     test('should return error when consumer does not match allowlist', async () => {
-      const manifest: PluginManifest = {
+      const manifest: ModuleManifest = {
         id: 'some-app',
         name: 'Some App',
         version: '1.0.0',
@@ -413,7 +413,7 @@ describe('Capability Access Validation', () => {
         variables: { declares: [], uses: [] },
       };
 
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -450,14 +450,14 @@ describe('Capability Access Validation', () => {
       const result = await validateCapabilityAccess(manifest, mockDb);
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain("Plugin 'some-app' cannot access secret 'tsig'");
+      expect(result.error).toContain("Module 'some-app' cannot access secret 'tsig'");
       expect(result.error).toContain("capability 'dns_external'");
-      expect(result.error).toContain('only allows access to plugins that provide: public_web');
-      expect(result.error).toContain('This plugin provides: monitoring');
+      expect(result.error).toContain('only allows access to modules that provide: public_web');
+      expect(result.error).toContain('This module provides: monitoring');
     });
 
     test('should return error when consumer provides no capabilities', async () => {
-      const manifest: PluginManifest = {
+      const manifest: ModuleManifest = {
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',
@@ -469,7 +469,7 @@ describe('Capability Access Validation', () => {
         variables: { declares: [], uses: [] },
       };
 
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -506,11 +506,11 @@ describe('Capability Access Validation', () => {
       const result = await validateCapabilityAccess(manifest, mockDb);
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain('This plugin provides: (none)');
+      expect(result.error).toContain('This module provides: (none)');
     });
 
     test('should validate all required capabilities', async () => {
-      const manifest: PluginManifest = {
+      const manifest: ModuleManifest = {
         id: 'complex-app',
         name: 'Complex App',
         version: '1.0.0',

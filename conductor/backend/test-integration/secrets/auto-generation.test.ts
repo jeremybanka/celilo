@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { getDb } from '../../src/db/client';
-import { plugins, secrets } from '../../src/db/schema';
+import { modules, secrets } from '../../src/db/schema';
 import { decryptSecret } from '../../src/secrets/encryption';
 import { getOrCreateMasterKey } from '../../src/secrets/master-key';
 import {
   interviewForMissingSecrets,
-  validatePluginSecrets,
+  validateModuleSecrets,
 } from '../../src/services/config-interview';
 
 describe('Secret Auto-Generation Integration', () => {
@@ -28,16 +28,16 @@ describe('Secret Auto-Generation Integration', () => {
   });
 
   test('auto-generates secrets with source=generated', async () => {
-    // Create test plugin
-    const pluginDir = join(tempDir, 'test-plugin');
-    mkdirSync(pluginDir, { recursive: true });
+    // Create test module
+    const moduleDir = join(tempDir, 'test-module');
+    mkdirSync(moduleDir, { recursive: true });
 
     testDb
-      .insert(plugins)
+      .insert(modules)
       .values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
-        sourcePath: pluginDir,
+        id: 'test-module',
+        name: 'Test Module',
+        sourcePath: moduleDir,
         version: '1.0.0',
         manifestData: {},
         createdAt: new Date(),
@@ -46,7 +46,7 @@ describe('Secret Auto-Generation Integration', () => {
       .run();
 
     // Create secrets schema with auto-generated secret
-    const schemaDir = join(pluginDir, 'schema');
+    const schemaDir = join(moduleDir, 'schema');
     mkdirSync(schemaDir, { recursive: true });
 
     const schema = {
@@ -65,14 +65,14 @@ describe('Secret Auto-Generation Integration', () => {
     writeFileSync(join(schemaDir, 'secrets.json'), JSON.stringify(schema, null, 2));
 
     // Validate - should find missing secret
-    const missingSecrets = await validatePluginSecrets('test-plugin', testDb);
+    const missingSecrets = await validateModuleSecrets('test-module', testDb);
     expect(missingSecrets).toHaveLength(1);
     expect(missingSecrets[0].name).toBe('tsig_key');
 
     // Interview (auto-generates, no prompts)
     // Note: This will fail in CI because stdin is not TTY
     // But the function itself works - it just won't prompt
-    const result = await interviewForMissingSecrets('test-plugin', missingSecrets, testDb);
+    const result = await interviewForMissingSecrets('test-module', missingSecrets, testDb);
 
     expect(result.success).toBe(true);
     expect(result.configured).toContain('tsig_key (secret)');
@@ -81,7 +81,7 @@ describe('Secret Auto-Generation Integration', () => {
     const storedSecret = testDb
       .select()
       .from(secrets)
-      .where(and(eq(secrets.pluginId, 'test-plugin'), eq(secrets.name, 'tsig_key')))
+      .where(and(eq(secrets.moduleId, 'test-module'), eq(secrets.name, 'tsig_key')))
       .get();
 
     expect(storedSecret).toBeDefined();
@@ -103,16 +103,16 @@ describe('Secret Auto-Generation Integration', () => {
   });
 
   test('derives secrets from source secrets', async () => {
-    // Create test plugin
-    const pluginDir = join(tempDir, 'test-plugin');
-    mkdirSync(pluginDir, { recursive: true });
+    // Create test module
+    const moduleDir = join(tempDir, 'test-module');
+    mkdirSync(moduleDir, { recursive: true });
 
     testDb
-      .insert(plugins)
+      .insert(modules)
       .values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
-        sourcePath: pluginDir,
+        id: 'test-module',
+        name: 'Test Module',
+        sourcePath: moduleDir,
         version: '1.0.0',
         manifestData: {},
         createdAt: new Date(),
@@ -121,7 +121,7 @@ describe('Secret Auto-Generation Integration', () => {
       .run();
 
     // Create secrets schema with derived secret
-    const schemaDir = join(pluginDir, 'schema');
+    const schemaDir = join(moduleDir, 'schema');
     mkdirSync(schemaDir, { recursive: true });
 
     const schema = {
@@ -145,11 +145,11 @@ describe('Secret Auto-Generation Integration', () => {
     writeFileSync(join(schemaDir, 'secrets.json'), JSON.stringify(schema, null, 2));
 
     // Validate - should find two missing secrets
-    const missingSecrets = await validatePluginSecrets('test-plugin', testDb);
+    const missingSecrets = await validateModuleSecrets('test-module', testDb);
     expect(missingSecrets).toHaveLength(2);
 
     // Interview (auto-generates both)
-    const result = await interviewForMissingSecrets('test-plugin', missingSecrets, testDb);
+    const result = await interviewForMissingSecrets('test-module', missingSecrets, testDb);
 
     expect(result.success).toBe(true);
     expect(result.configured).toContain('private_key (secret)');
@@ -159,13 +159,13 @@ describe('Secret Auto-Generation Integration', () => {
     const privateSecret = testDb
       .select()
       .from(secrets)
-      .where(and(eq(secrets.pluginId, 'test-plugin'), eq(secrets.name, 'private_key')))
+      .where(and(eq(secrets.moduleId, 'test-module'), eq(secrets.name, 'private_key')))
       .get();
 
     const publicSecret = testDb
       .select()
       .from(secrets)
-      .where(and(eq(secrets.pluginId, 'test-plugin'), eq(secrets.name, 'public_key')))
+      .where(and(eq(secrets.moduleId, 'test-module'), eq(secrets.name, 'public_key')))
       .get();
 
     expect(privateSecret).toBeDefined();
@@ -200,16 +200,16 @@ describe('Secret Auto-Generation Integration', () => {
   });
 
   test('validates schema without secrets returns empty array', async () => {
-    // Create test plugin with no secrets schema
-    const pluginDir = join(tempDir, 'test-plugin');
-    mkdirSync(pluginDir, { recursive: true });
+    // Create test module with no secrets schema
+    const moduleDir = join(tempDir, 'test-module');
+    mkdirSync(moduleDir, { recursive: true });
 
     testDb
-      .insert(plugins)
+      .insert(modules)
       .values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
-        sourcePath: pluginDir,
+        id: 'test-module',
+        name: 'Test Module',
+        sourcePath: moduleDir,
         version: '1.0.0',
         manifestData: {},
         createdAt: new Date(),
@@ -220,21 +220,21 @@ describe('Secret Auto-Generation Integration', () => {
     // No schema file created
 
     // Validate - should find no missing secrets
-    const missingSecrets = await validatePluginSecrets('test-plugin', testDb);
+    const missingSecrets = await validateModuleSecrets('test-module', testDb);
     expect(missingSecrets).toHaveLength(0);
   });
 
   test('handles missing source secret for derivation', async () => {
-    // Create test plugin
-    const pluginDir = join(tempDir, 'test-plugin');
-    mkdirSync(pluginDir, { recursive: true });
+    // Create test module
+    const moduleDir = join(tempDir, 'test-module');
+    mkdirSync(moduleDir, { recursive: true });
 
     testDb
-      .insert(plugins)
+      .insert(modules)
       .values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
-        sourcePath: pluginDir,
+        id: 'test-module',
+        name: 'Test Module',
+        sourcePath: moduleDir,
         version: '1.0.0',
         manifestData: {},
         createdAt: new Date(),
@@ -243,7 +243,7 @@ describe('Secret Auto-Generation Integration', () => {
       .run();
 
     // Create secrets schema with derived secret but no source
-    const schemaDir = join(pluginDir, 'schema');
+    const schemaDir = join(moduleDir, 'schema');
     mkdirSync(schemaDir, { recursive: true });
 
     const schema = {
@@ -261,11 +261,11 @@ describe('Secret Auto-Generation Integration', () => {
     writeFileSync(join(schemaDir, 'secrets.json'), JSON.stringify(schema, null, 2));
 
     // Validate - should find one missing secret
-    const missingSecrets = await validatePluginSecrets('test-plugin', testDb);
+    const missingSecrets = await validateModuleSecrets('test-module', testDb);
     expect(missingSecrets).toHaveLength(1);
 
     // Interview should fail with helpful error
-    const result = await interviewForMissingSecrets('test-plugin', missingSecrets, testDb);
+    const result = await interviewForMissingSecrets('test-module', missingSecrets, testDb);
 
     expect(result.success).toBe(false);
     expect(result.error).toContain('Cannot derive public_key');
@@ -273,16 +273,16 @@ describe('Secret Auto-Generation Integration', () => {
   });
 
   test('defaults to user_provided when no source specified in schema', async () => {
-    // Create test plugin
-    const pluginDir = join(tempDir, 'test-plugin');
-    mkdirSync(pluginDir, { recursive: true });
+    // Create test module
+    const moduleDir = join(tempDir, 'test-module');
+    mkdirSync(moduleDir, { recursive: true });
 
     testDb
-      .insert(plugins)
+      .insert(modules)
       .values({
-        id: 'test-plugin',
-        name: 'Test Plugin',
-        sourcePath: pluginDir,
+        id: 'test-module',
+        name: 'Test Module',
+        sourcePath: moduleDir,
         version: '1.0.0',
         manifestData: {},
         createdAt: new Date(),
@@ -291,7 +291,7 @@ describe('Secret Auto-Generation Integration', () => {
       .run();
 
     // Create secrets schema without source field
-    const schemaDir = join(pluginDir, 'schema');
+    const schemaDir = join(moduleDir, 'schema');
     mkdirSync(schemaDir, { recursive: true });
 
     const schema = {
@@ -307,7 +307,7 @@ describe('Secret Auto-Generation Integration', () => {
     writeFileSync(join(schemaDir, 'secrets.json'), JSON.stringify(schema, null, 2));
 
     // Validate - should find missing secret
-    const missingSecrets = await validatePluginSecrets('test-plugin', testDb);
+    const missingSecrets = await validateModuleSecrets('test-module', testDb);
     expect(missingSecrets).toHaveLength(1);
     expect(missingSecrets[0].name).toBe('api_key');
 

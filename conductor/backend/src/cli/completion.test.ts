@@ -7,8 +7,9 @@ import { getCompletions } from './completion';
 
 describe('getCompletions', () => {
   it('completes top-level commands', async () => {
-    const suggestions = await getCompletions(['p'], 0);
-    expect(suggestions).toContain('plugin');
+    const suggestions = await getCompletions(['m'], 0);
+    expect(suggestions).toContain('module');
+    expect(suggestions).toContain('machine');
     expect(suggestions).not.toContain('service');
   });
 
@@ -30,7 +31,7 @@ describe('getCompletions', () => {
   });
 
   it('handles completion at different positions', async () => {
-    const suggestions = await getCompletions(['plugin', 'li'], 1);
+    const suggestions = await getCompletions(['module', 'li'], 1);
     expect(suggestions).toContain('list');
   });
 });

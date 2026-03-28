@@ -46,7 +46,7 @@ export interface CLIResult {
  *
  * @example
  * ```typescript
- * const result = await cli.run('plugin list');
+ * const result = await cli.run('module list');
  *
  * // Fluent assertions
  * result
@@ -55,7 +55,7 @@ export interface CLIResult {
  *   .expectDuration(2000);
  *
  * // Line iteration
- * const plugins = result.lines().filter(l => l.startsWith('- '));
+ * const modules = result.lines().filter(l => l.startsWith('- '));
  *
  * // Error context
  * console.log(result.toJSON()); // Full details for debugging
@@ -138,9 +138,9 @@ export class CLIResultImpl implements CLIResult {
    *
    * @example
    * ```typescript
-   * const schema = z.object({ plugins: z.array(z.string()) });
+   * const schema = z.object({ modules: z.array(z.string()) });
    * const data = result.expectJson(schema);
-   * expect(data.plugins).toContain('homebridge');
+   * expect(data.modules).toContain('homebridge');
    * ```
    */
   expectJson<T>(schema: z.ZodSchema<T>): T {
@@ -187,7 +187,7 @@ export class CLIResultImpl implements CLIResult {
    *
    * @example
    * ```typescript
-   * const plugins = result.lines()
+   * const modules = result.lines()
    *   .filter(line => line.startsWith('- '))
    *   .map(line => line.slice(2));
    * ```

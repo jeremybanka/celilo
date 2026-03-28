@@ -16,7 +16,7 @@ export interface VariableReference {
  * Resolution context - provides data sources for variable resolution
  */
 export interface ResolutionContext {
-  pluginId: string;
+  moduleId: string;
   selfConfig: Record<string, string>;
   systemConfig: Record<string, string>;
   systemSecrets: Record<string, string>;

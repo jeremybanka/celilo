@@ -5,11 +5,11 @@ import { type DbClient, createDbClient } from '@/db/client';
 import {
   containerServices,
   machines,
-  pluginConfigs,
-  pluginInfrastructure,
-  plugins,
+  moduleConfigs,
+  moduleInfrastructure,
+  modules,
 } from '@/db/schema';
-import type { PluginManifest } from '@/manifest/schema';
+import type { ModuleManifest } from '@/manifest/schema';
 import { and, eq } from 'drizzle-orm';
 import { resolveInfrastructureVariables } from './infrastructure-variable-resolver';
 
@@ -17,16 +17,16 @@ const TEST_DB_PATH = './test-infra-resolver.db';
 
 let db: DbClient;
 
-// Helper function to create a plugin record (required for foreign key)
-async function createTestPlugin(pluginId: string, manifest: PluginManifest, database: DbClient) {
-  await database.insert(plugins).values({
-    id: pluginId,
+// Helper function to create a module record (required for foreign key)
+async function createTestModule(moduleId: string, manifest: ModuleManifest, database: DbClient) {
+  await database.insert(modules).values({
+    id: moduleId,
     name: manifest.name,
     version: manifest.version,
     description: manifest.description || null,
     state: 'CONFIGURED',
     manifestData: manifest as Record<string, unknown>,
-    sourcePath: `/tmp/plugins/${pluginId}`,
+    sourcePath: `/tmp/modules/${moduleId}`,
   });
 }
 
@@ -53,11 +53,11 @@ afterEach(async () => {
 
 describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
   test('resolves variables from machine', async () => {
-    const pluginId = 'dns-external';
+    const moduleId = 'dns-external';
 
     // Create manifest with infrastructure variables
-    const manifest: PluginManifest = {
-      id: pluginId,
+    const manifest: ModuleManifest = {
+      id: moduleId,
       name: 'DNS External',
       version: '1.0.0',
       variables: {
@@ -81,8 +81,8 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
       provides: { capabilities: [] },
     };
 
-    // Create plugin record (required for foreign key)
-    await createTestPlugin(pluginId, manifest, db);
+    // Create module record (required for foreign key)
+    await createTestModule(moduleId, manifest, db);
 
     // Create machine
     const machineId = 'machine-123';
@@ -94,13 +94,13 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
       sshKeyEncrypted: 'encrypted-key',
       hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
       zone: 'external',
-      assignedPluginIds: [],
+      assignedModuleIds: [],
     });
 
-    // Create plugin infrastructure selection
-    await db.insert(pluginInfrastructure).values({
+    // Create module infrastructure selection
+    await db.insert(moduleInfrastructure).values({
       id: 'infra-123',
-      pluginId,
+      moduleId,
       infrastructureType: 'machine',
       machineId,
       serviceId: null,
@@ -108,34 +108,34 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
     });
 
     // Resolve variables
-    const result = await resolveInfrastructureVariables(pluginId, manifest, null, db);
+    const result = await resolveInfrastructureVariables(moduleId, manifest, null, db);
 
     // Verify resolved values
     expect(result.resolved['ip.primary']).toBe('203.0.113.42');
     expect(result.resolved.hostname).toBe('dns-ext');
     expect(result.skipped).toEqual([]);
 
-    // Verify values stored in pluginConfigs
+    // Verify values stored in moduleConfigs
     const ipConfig = await db
       .select()
-      .from(pluginConfigs)
-      .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, 'ip.primary')))
+      .from(moduleConfigs)
+      .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, 'ip.primary')))
       .get();
     expect(ipConfig?.value).toBe('203.0.113.42');
 
     const hostnameConfig = await db
       .select()
-      .from(pluginConfigs)
-      .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, 'hostname')))
+      .from(moduleConfigs)
+      .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, 'hostname')))
       .get();
     expect(hostnameConfig?.value).toBe('dns-ext');
   });
 
   test.skip('throws when machine not found', async () => {
-    const pluginId = 'test-plugin';
+    const moduleId = 'test-module';
 
-    const manifest: PluginManifest = {
-      id: pluginId,
+    const manifest: ModuleManifest = {
+      id: moduleId,
       name: 'Test',
       version: '1.0.0',
       variables: {
@@ -153,7 +153,7 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
       provides: { capabilities: [] },
     };
 
-    await createTestPlugin(pluginId, manifest, db);
+    await createTestModule(moduleId, manifest, db);
 
     // Create machine temporarily to satisfy foreign key
     const machineId = 'temp-machine';
@@ -165,12 +165,12 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
       sshKeyEncrypted: 'encrypted',
       hardware: { cpu_cores: 1, memory_mb: 1024, disk_gb: 10 },
       zone: 'internal',
-      assignedPluginIds: [],
+      assignedModuleIds: [],
     });
 
-    await db.insert(pluginInfrastructure).values({
+    await db.insert(moduleInfrastructure).values({
       id: 'infra-123',
-      pluginId,
+      moduleId,
       infrastructureType: 'machine',
       machineId,
       serviceId: null,
@@ -180,7 +180,7 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
     // Delete machine to simulate "machine not found" scenario
     await db.delete(machines).where(eq(machines.id, machineId));
 
-    await expect(resolveInfrastructureVariables(pluginId, manifest, null, db)).rejects.toThrow(
+    await expect(resolveInfrastructureVariables(moduleId, manifest, null, db)).rejects.toThrow(
       'Machine not found',
     );
   });
@@ -188,10 +188,10 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
 
 describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
   test('resolves variables from IPAM allocation', async () => {
-    const pluginId = 'homebridge';
+    const moduleId = 'homebridge';
 
-    const manifest: PluginManifest = {
-      id: pluginId,
+    const manifest: ModuleManifest = {
+      id: moduleId,
       name: 'Homebridge',
       version: '1.0.0',
       variables: {
@@ -221,7 +221,7 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
       provides: { capabilities: [] },
     };
 
-    await createTestPlugin(pluginId, manifest, db);
+    await createTestModule(moduleId, manifest, db);
 
     // Create a valid container service first
     const serviceId = 'test-service-123';
@@ -244,10 +244,10 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
       updatedAt: new Date(),
     });
 
-    // Create plugin infrastructure selection (container service, no Terraform outputs)
-    await db.insert(pluginInfrastructure).values({
+    // Create module infrastructure selection (container service, no Terraform outputs)
+    await db.insert(moduleInfrastructure).values({
       id: 'infra-123',
-      pluginId,
+      moduleId,
       infrastructureType: 'container_service',
       machineId: null,
       serviceId, // Must have valid serviceId for container_service type
@@ -255,21 +255,21 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
     });
 
     // Create IPAM-allocated config (mimics what IPAM does)
-    await db.insert(pluginConfigs).values([
+    await db.insert(moduleConfigs).values([
       {
-        pluginId,
+        moduleId,
         key: 'vmid',
         value: '100',
         valueJson: null,
       },
       {
-        pluginId,
+        moduleId,
         key: 'container_ip',
         value: '10.0.10.5',
         valueJson: null,
       },
       {
-        pluginId,
+        moduleId,
         key: 'hostname',
         value: 'homebridge',
         valueJson: null,
@@ -277,21 +277,21 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
     ]);
 
     // Resolve variables (no Terraform outputs = Proxmox)
-    const result = await resolveInfrastructureVariables(pluginId, manifest, null, db);
+    const result = await resolveInfrastructureVariables(moduleId, manifest, null, db);
 
     // Verify resolved values
     expect(result.resolved['ip.primary']).toBe('10.0.10.5');
     expect(result.resolved.hostname).toBe('homebridge');
     expect(result.resolved.id).toBe('100');
-    // hostname is skipped because it was already in pluginConfigs (user override / previous run)
+    // hostname is skipped because it was already in moduleConfigs (user override / previous run)
     expect(result.skipped).toEqual(['hostname']);
   });
 
   test('throws when IPAM allocation not found', async () => {
-    const pluginId = 'test-plugin';
+    const moduleId = 'test-module';
 
-    const manifest: PluginManifest = {
-      id: pluginId,
+    const manifest: ModuleManifest = {
+      id: moduleId,
       name: 'Test',
       version: '1.0.0',
       variables: {
@@ -309,7 +309,7 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
       provides: { capabilities: [] },
     };
 
-    await createTestPlugin(pluginId, manifest, db);
+    await createTestModule(moduleId, manifest, db);
 
     // Create a valid container service first
     const serviceId = 'test-service-123';
@@ -332,9 +332,9 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
       updatedAt: new Date(),
     });
 
-    await db.insert(pluginInfrastructure).values({
+    await db.insert(moduleInfrastructure).values({
       id: 'infra-123',
-      pluginId,
+      moduleId,
       infrastructureType: 'container_service',
       machineId: null,
       serviceId, // Must have valid serviceId for container_service type
@@ -342,7 +342,7 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
     });
 
     // No IPAM allocation created - this should throw
-    await expect(resolveInfrastructureVariables(pluginId, manifest, null, db)).rejects.toThrow(
+    await expect(resolveInfrastructureVariables(moduleId, manifest, null, db)).rejects.toThrow(
       'IPAM allocation not found',
     );
   });
@@ -350,10 +350,10 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
 
 describe('resolveInfrastructureVariables - Digital Ocean Container Service', () => {
   test('resolves variables from Terraform outputs', async () => {
-    const pluginId = 'dns-external';
+    const moduleId = 'dns-external';
 
-    const manifest: PluginManifest = {
-      id: pluginId,
+    const manifest: ModuleManifest = {
+      id: moduleId,
       name: 'DNS External',
       version: '1.0.0',
       variables: {
@@ -377,7 +377,7 @@ describe('resolveInfrastructureVariables - Digital Ocean Container Service', () 
       provides: { capabilities: [] },
     };
 
-    await createTestPlugin(pluginId, manifest, db);
+    await createTestModule(moduleId, manifest, db);
 
     // Create a valid container service first (Digital Ocean)
     const serviceId = 'test-do-service-123';
@@ -396,10 +396,10 @@ describe('resolveInfrastructureVariables - Digital Ocean Container Service', () 
       updatedAt: new Date(),
     });
 
-    // Create plugin infrastructure selection (container service)
-    await db.insert(pluginInfrastructure).values({
+    // Create module infrastructure selection (container service)
+    await db.insert(moduleInfrastructure).values({
       id: 'infra-123',
-      pluginId,
+      moduleId,
       infrastructureType: 'container_service',
       machineId: null,
       serviceId, // Must have valid serviceId for container_service type
@@ -407,8 +407,8 @@ describe('resolveInfrastructureVariables - Digital Ocean Container Service', () 
     });
 
     // Create hostname config (user-configured)
-    await db.insert(pluginConfigs).values({
-      pluginId,
+    await db.insert(moduleConfigs).values({
+      moduleId,
       key: 'hostname',
       value: 'dns-ext',
       valueJson: null,
@@ -429,7 +429,7 @@ describe('resolveInfrastructureVariables - Digital Ocean Container Service', () 
     };
 
     // Resolve variables
-    const result = await resolveInfrastructureVariables(pluginId, manifest, terraformOutputs, db);
+    const result = await resolveInfrastructureVariables(moduleId, manifest, terraformOutputs, db);
 
     // Verify resolved values
     expect(result.resolved['ip.primary']).toBe('203.0.113.42');
@@ -440,10 +440,10 @@ describe('resolveInfrastructureVariables - Digital Ocean Container Service', () 
 
 describe('resolveInfrastructureVariables - User Override', () => {
   test('user-configured value wins over infrastructure', async () => {
-    const pluginId = 'dns-external';
+    const moduleId = 'dns-external';
 
-    const manifest: PluginManifest = {
-      id: pluginId,
+    const manifest: ModuleManifest = {
+      id: moduleId,
       name: 'DNS External',
       version: '1.0.0',
       variables: {
@@ -461,7 +461,7 @@ describe('resolveInfrastructureVariables - User Override', () => {
       provides: { capabilities: [] },
     };
 
-    await createTestPlugin(pluginId, manifest, db);
+    await createTestModule(moduleId, manifest, db);
 
     // Create machine
     const machineId = 'machine-123';
@@ -473,12 +473,12 @@ describe('resolveInfrastructureVariables - User Override', () => {
       sshKeyEncrypted: 'encrypted',
       hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
       zone: 'external',
-      assignedPluginIds: [],
+      assignedModuleIds: [],
     });
 
-    await db.insert(pluginInfrastructure).values({
+    await db.insert(moduleInfrastructure).values({
       id: 'infra-123',
-      pluginId,
+      moduleId,
       infrastructureType: 'machine',
       machineId,
       serviceId: null,
@@ -486,14 +486,14 @@ describe('resolveInfrastructureVariables - User Override', () => {
     });
 
     // User manually set ip.primary
-    await db.insert(pluginConfigs).values({
-      pluginId,
+    await db.insert(moduleConfigs).values({
+      moduleId,
       key: 'ip.primary',
       value: '198.51.100.50', // User override
       valueJson: null,
     });
 
-    const result = await resolveInfrastructureVariables(pluginId, manifest, null, db);
+    const result = await resolveInfrastructureVariables(moduleId, manifest, null, db);
 
     // User value should win (not machine IP)
     expect(result.resolved['ip.primary']).toBe('198.51.100.50');
@@ -503,10 +503,10 @@ describe('resolveInfrastructureVariables - User Override', () => {
 
 describe('resolveInfrastructureVariables - Required vs Optional', () => {
   test('throws when required variable not available', async () => {
-    const pluginId = 'test-plugin';
+    const moduleId = 'test-module';
 
-    const manifest: PluginManifest = {
-      id: pluginId,
+    const manifest: ModuleManifest = {
+      id: moduleId,
       name: 'Test',
       version: '1.0.0',
       variables: {
@@ -524,7 +524,7 @@ describe('resolveInfrastructureVariables - Required vs Optional', () => {
       provides: { capabilities: [] },
     };
 
-    await createTestPlugin(pluginId, manifest, db);
+    await createTestModule(moduleId, manifest, db);
 
     const machineId = 'machine-123';
     await db.insert(machines).values({
@@ -535,28 +535,28 @@ describe('resolveInfrastructureVariables - Required vs Optional', () => {
       sshKeyEncrypted: 'encrypted',
       hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
       zone: 'internal',
-      assignedPluginIds: [],
+      assignedModuleIds: [],
     });
 
-    await db.insert(pluginInfrastructure).values({
+    await db.insert(moduleInfrastructure).values({
       id: 'infra-123',
-      pluginId,
+      moduleId,
       infrastructureType: 'machine',
       machineId,
       serviceId: null,
       containerMetadata: null,
     });
 
-    await expect(resolveInfrastructureVariables(pluginId, manifest, null, db)).rejects.toThrow(
+    await expect(resolveInfrastructureVariables(moduleId, manifest, null, db)).rejects.toThrow(
       "Required infrastructure property 'nonexistent.property' not available",
     );
   });
 
   test('skips optional variable when not available', async () => {
-    const pluginId = 'test-plugin';
+    const moduleId = 'test-module';
 
-    const manifest: PluginManifest = {
-      id: pluginId,
+    const manifest: ModuleManifest = {
+      id: moduleId,
       name: 'Test',
       version: '1.0.0',
       variables: {
@@ -580,7 +580,7 @@ describe('resolveInfrastructureVariables - Required vs Optional', () => {
       provides: { capabilities: [] },
     };
 
-    await createTestPlugin(pluginId, manifest, db);
+    await createTestModule(moduleId, manifest, db);
 
     const machineId = 'machine-123';
     await db.insert(machines).values({
@@ -591,19 +591,19 @@ describe('resolveInfrastructureVariables - Required vs Optional', () => {
       sshKeyEncrypted: 'encrypted',
       hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
       zone: 'internal',
-      assignedPluginIds: [],
+      assignedModuleIds: [],
     });
 
-    await db.insert(pluginInfrastructure).values({
+    await db.insert(moduleInfrastructure).values({
       id: 'infra-123',
-      pluginId,
+      moduleId,
       infrastructureType: 'machine',
       machineId,
       serviceId: null,
       containerMetadata: null,
     });
 
-    const result = await resolveInfrastructureVariables(pluginId, manifest, null, db);
+    const result = await resolveInfrastructureVariables(moduleId, manifest, null, db);
 
     // ip.primary should be resolved
     expect(result.resolved['ip.primary']).toBe('192.168.1.100');
@@ -616,8 +616,8 @@ describe('resolveInfrastructureVariables - Required vs Optional', () => {
 
 describe('resolveInfrastructureVariables - Edge Cases', () => {
   test('returns empty when no infrastructure variables declared', async () => {
-    const manifest: PluginManifest = {
-      id: 'test-plugin',
+    const manifest: ModuleManifest = {
+      id: 'test-module',
       name: 'Test',
       version: '1.0.0',
       variables: {
@@ -635,15 +635,15 @@ describe('resolveInfrastructureVariables - Edge Cases', () => {
       provides: { capabilities: [] },
     };
 
-    const result = await resolveInfrastructureVariables('test-plugin', manifest, null, db);
+    const result = await resolveInfrastructureVariables('test-module', manifest, null, db);
 
     expect(result.resolved).toEqual({});
     expect(result.skipped).toEqual([]);
   });
 
   test('throws when no infrastructure selected', async () => {
-    const manifest: PluginManifest = {
-      id: 'test-plugin',
+    const manifest: ModuleManifest = {
+      id: 'test-module',
       name: 'Test',
       version: '1.0.0',
       variables: {
@@ -661,16 +661,16 @@ describe('resolveInfrastructureVariables - Edge Cases', () => {
       provides: { capabilities: [] },
     };
 
-    await expect(resolveInfrastructureVariables('test-plugin', manifest, null, db)).rejects.toThrow(
+    await expect(resolveInfrastructureVariables('test-module', manifest, null, db)).rejects.toThrow(
       'No infrastructure selected',
     );
   });
 
   test('idempotency - second resolution reuses existing values', async () => {
-    const pluginId = 'test-plugin';
+    const moduleId = 'test-module';
 
-    const manifest: PluginManifest = {
-      id: pluginId,
+    const manifest: ModuleManifest = {
+      id: moduleId,
       name: 'Test',
       version: '1.0.0',
       variables: {
@@ -688,7 +688,7 @@ describe('resolveInfrastructureVariables - Edge Cases', () => {
       provides: { capabilities: [] },
     };
 
-    await createTestPlugin(pluginId, manifest, db);
+    await createTestModule(moduleId, manifest, db);
 
     const machineId = 'machine-123';
     await db.insert(machines).values({
@@ -699,12 +699,12 @@ describe('resolveInfrastructureVariables - Edge Cases', () => {
       sshKeyEncrypted: 'encrypted',
       hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
       zone: 'internal',
-      assignedPluginIds: [],
+      assignedModuleIds: [],
     });
 
-    await db.insert(pluginInfrastructure).values({
+    await db.insert(moduleInfrastructure).values({
       id: 'infra-123',
-      pluginId,
+      moduleId,
       infrastructureType: 'machine',
       machineId,
       serviceId: null,
@@ -712,18 +712,18 @@ describe('resolveInfrastructureVariables - Edge Cases', () => {
     });
 
     // First resolution
-    const result1 = await resolveInfrastructureVariables(pluginId, manifest, null, db);
+    const result1 = await resolveInfrastructureVariables(moduleId, manifest, null, db);
     expect(result1.resolved['ip.primary']).toBe('192.168.1.100');
 
     // Second resolution - should reuse existing value
-    const result2 = await resolveInfrastructureVariables(pluginId, manifest, null, db);
+    const result2 = await resolveInfrastructureVariables(moduleId, manifest, null, db);
     expect(result2.resolved['ip.primary']).toBe('192.168.1.100');
 
     // Verify only one config entry exists (upsert, not duplicate)
     const configs = await db
       .select()
-      .from(pluginConfigs)
-      .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, 'ip.primary')))
+      .from(moduleConfigs)
+      .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, 'ip.primary')))
       .all();
     expect(configs).toHaveLength(1);
   });

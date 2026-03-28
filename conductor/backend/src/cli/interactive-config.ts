@@ -1,11 +1,11 @@
 /**
  * Interactive Config Collection
- * Prompts for missing plugin configuration during generate
+ * Prompts for missing module configuration during generate
  */
 
 import type { DbClient } from '../db/client';
 import type { VariableDeclare } from '../manifest/schema';
-import { setPluginConfigValue } from '../services/plugin-config';
+import { setModuleConfigValue } from '../services/module-config';
 import { conductorIntro, promptText } from './prompts';
 import { validateRequired } from './validators';
 
@@ -20,17 +20,17 @@ export interface MissingVariable {
 /**
  * Prompt user for missing configuration values
  *
- * @param pluginId - Plugin identifier
+ * @param moduleId - Module identifier
  * @param missingVars - List of missing variables from manifest
  * @param db - Database connection
  * @returns True if all values collected successfully
  */
 export async function promptForMissingConfig(
-  pluginId: string,
+  moduleId: string,
   missingVars: VariableDeclare[],
   db: DbClient,
 ): Promise<boolean> {
-  await conductorIntro(`🔧 Configuration needed for ${pluginId}`);
+  await conductorIntro(`🔧 Configuration needed for ${moduleId}`);
 
   console.log('\nThe following configuration is required:\n');
 
@@ -47,7 +47,7 @@ export async function promptForMissingConfig(
       });
 
       // Store the configuration
-      await setPluginConfigValue(pluginId, variable.name, value, db);
+      await setModuleConfigValue(moduleId, variable.name, value, db);
       console.log(`  ✓ Saved ${variable.name}`);
     } catch (error) {
       console.error(

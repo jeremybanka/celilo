@@ -14,7 +14,7 @@ export interface TerraformResult {
  * Execute Terraform workflow with safety validation and streaming progress
  * Execution function - performs infrastructure provisioning
  *
- * @param generatedPath - Path to generated plugin artifacts
+ * @param generatedPath - Path to generated module artifacts
  * @param phases - Phase tracking object to update during execution
  * @param extraEnvVars - Optional environment variables (e.g., TF_VAR_* for credentials)
  * @returns Terraform execution result

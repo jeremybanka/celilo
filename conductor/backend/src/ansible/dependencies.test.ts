@@ -210,12 +210,12 @@ describe('mergeAnsibleRequirements', () => {
       {
         name: 'community.general',
         constraints: parseVersionConstraint('>=8.0.0'),
-        pluginId: 'plugin-a',
+        moduleId: 'module-a',
       },
       {
         name: 'community.general',
         constraints: parseVersionConstraint('>=9.0.0'),
-        pluginId: 'plugin-b',
+        moduleId: 'module-b',
       },
     ];
 
@@ -233,13 +233,13 @@ describe('mergeAnsibleRequirements', () => {
       {
         name: 'community.general',
         constraints: parseVersionConstraint('>=8.0.0,<9.0.0'),
-        pluginId: 'plugin-a',
+        moduleId: 'module-a',
         reason: 'Uses old API',
       },
       {
         name: 'community.general',
         constraints: parseVersionConstraint('>=9.0.0'),
-        pluginId: 'plugin-b',
+        moduleId: 'module-b',
         reason: 'Requires new features',
       },
     ];
@@ -250,8 +250,8 @@ describe('mergeAnsibleRequirements', () => {
     expect(result.conflicts).toHaveLength(1);
     expect(result.conflicts?.[0].collection).toBe('community.general');
     expect(result.conflicts?.[0].requirements).toHaveLength(2);
-    expect(result.conflicts?.[0].requirements[0].pluginId).toBe('plugin-a');
-    expect(result.conflicts?.[0].requirements[1].pluginId).toBe('plugin-b');
+    expect(result.conflicts?.[0].requirements[0].moduleId).toBe('module-a');
+    expect(result.conflicts?.[0].requirements[1].moduleId).toBe('module-b');
   });
 
   it('handles multiple collections', () => {
@@ -259,17 +259,17 @@ describe('mergeAnsibleRequirements', () => {
       {
         name: 'community.general',
         constraints: parseVersionConstraint('>=8.0.0'),
-        pluginId: 'plugin-a',
+        moduleId: 'module-a',
       },
       {
         name: 'ansible.posix',
         constraints: parseVersionConstraint('>=1.5.0'),
-        pluginId: 'plugin-a',
+        moduleId: 'module-a',
       },
       {
         name: 'community.general',
         constraints: parseVersionConstraint('>=9.0.0'),
-        pluginId: 'plugin-b',
+        moduleId: 'module-b',
       },
     ];
 

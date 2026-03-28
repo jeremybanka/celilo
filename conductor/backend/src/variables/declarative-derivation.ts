@@ -1,4 +1,4 @@
-import type { PluginManifest, VariableDeclare } from '../manifest/schema';
+import type { ModuleManifest, VariableDeclare } from '../manifest/schema';
 import type { ResolutionContext } from './types';
 
 /**
@@ -32,7 +32,7 @@ function getNestedProperty(obj: Record<string, unknown>, path: string): unknown 
  *
  * Supports the following template patterns:
  * - $system:key - System config value (e.g., $system:primary_domain)
- * - {variable} - Plugin's own variable (e.g., {hostname})
+ * - {variable} - Module's own variable (e.g., {hostname})
  * - $capability:name.path - Capability data (e.g., $capability:dns_external.server.ip)
  *
  * @param variable - Variable declaration with derive_from field
@@ -103,11 +103,11 @@ export function resolveDeclarativeDerivation(
  * 4. If derivation fails for optional variable, silently skip
  * 5. If derivation fails for required variable, throw error
  *
- * @param manifest - Plugin manifest with variable declarations
+ * @param manifest - Module manifest with variable declarations
  * @param context - Resolution context (will be mutated with derived values)
  */
 export function applyDeclarativeDerivations(
-  manifest: PluginManifest,
+  manifest: ModuleManifest,
   context: ResolutionContext,
 ): void {
   const variables = manifest.variables?.declares ?? [];

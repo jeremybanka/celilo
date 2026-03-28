@@ -4,16 +4,16 @@
 
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
-import { plugins, secrets } from '../../db/schema';
+import { modules, secrets } from '../../db/schema';
 import { getArg, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
 
 /**
  * Handle secret list command
  *
- * Usage: conductor secret list <plugin-id>
+ * Usage: conductor secret list <module-id>
  *
- * Lists all secrets declared in the plugin manifest and shows which ones are configured.
+ * Lists all secrets declared in the module manifest and shows which ones are configured.
  *
  * @param args - Command arguments
  * @returns Command result
@@ -24,31 +24,31 @@ export async function handleSecretList(args: string[]): Promise<CommandResult> {
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor secret list <plugin-id>`,
+      error: `${error}\n\nUsage: conductor secret list <module-id>`,
     };
   }
 
-  const pluginId = getArg(args, 0);
-  if (!pluginId) {
+  const moduleId = getArg(args, 0);
+  if (!moduleId) {
     return {
       success: false,
-      error: 'Plugin ID is required',
+      error: 'Module ID is required',
     };
   }
 
   const db = getDb();
 
-  // Check if plugin exists
-  const plugin = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
-  if (!plugin) {
+  // Check if module exists
+  const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+  if (!module) {
     return {
       success: false,
-      error: `Plugin not found: ${pluginId}`,
+      error: `Module not found: ${moduleId}`,
     };
   }
 
   // Get declared secrets from manifest
-  const manifest = plugin.manifestData as Record<string, unknown>;
+  const manifest = module.manifestData as Record<string, unknown>;
   const secretsSection = manifest.secrets as
     | {
         declares?: Array<{ name: string; type?: string; required?: boolean; description?: string }>;
@@ -59,7 +59,7 @@ export async function handleSecretList(args: string[]): Promise<CommandResult> {
   if (declaredSecrets.length === 0) {
     return {
       success: true,
-      message: `Plugin '${pluginId}' declares no secrets`,
+      message: `Module '${moduleId}' declares no secrets`,
     };
   }
 
@@ -67,13 +67,13 @@ export async function handleSecretList(args: string[]): Promise<CommandResult> {
   const configuredSecrets = db
     .select({ name: secrets.name })
     .from(secrets)
-    .where(eq(secrets.pluginId, pluginId))
+    .where(eq(secrets.moduleId, moduleId))
     .all();
 
   const configuredNames = new Set(configuredSecrets.map((s) => s.name));
 
   // Build output
-  const lines: string[] = [`\nSecrets for plugin '${pluginId}':\n`];
+  const lines: string[] = [`\nSecrets for module '${moduleId}':\n`];
 
   for (const secret of declaredSecrets) {
     const isConfigured = configuredNames.has(secret.name);

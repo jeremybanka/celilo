@@ -202,14 +202,14 @@ ansible-vault --version
 **Workaround for testing only** (not recommended for production):
 You can skip Ansible Vault encryption during development, but secrets will fail to generate. Install Ansible for full functionality.
 
-### Integration Tests Fail with "Plugin path does not exist"
+### Integration Tests Fail with "Module path does not exist"
 
-**Problem**: Homebridge plugin is not available
+**Problem**: Homebridge module is not available
 
 **Solution**:
 ```bash
 # Ensure you're in the full conductor repository
-ls -la /path/to/conductor/plugins/homebridge
+ls -la /path/to/conductor/modules/homebridge
 
 # If missing, integration tests will skip homebridge tests automatically
 ```
@@ -235,13 +235,13 @@ rm -f conductor.db-wal conductor.db-shm
 
 ```bash
 # From conductor root (recommended)
-./conductor plugin list
+./conductor module list
 
 # From backend directory
-bun run src/cli/index.ts plugin list
+bun run src/cli/index.ts module list
 
 # With npm script
-bun run dev -- plugin list
+bun run dev -- module list
 ```
 
 ### Making Changes
@@ -278,7 +278,7 @@ bunx drizzle-kit generate
 
 # Manual inspection
 sqlite3 conductor.db ".schema"
-sqlite3 conductor.db "SELECT * FROM plugins;"
+sqlite3 conductor.db "SELECT * FROM modules;"
 ```
 
 ## Next Steps
@@ -290,25 +290,25 @@ sqlite3 conductor.db "SELECT * FROM plugins;"
 ## Quick Start
 
 ```bash
-# 1. Import a plugin
-./conductor plugin import plugins/homebridge
+# 1. Import a module
+./conductor module import modules/homebridge
 
 # 2. Configure it
 ./conductor system config set dns.primary 192.168.0.1
-./conductor plugin config set homebridge hostname mybridge
-./conductor plugin config set homebridge container_ip 192.168.0.50/24
+./conductor module config set homebridge hostname mybridge
+./conductor module config set homebridge container_ip 192.168.0.50/24
 
 # 3. Set secrets
 ./conductor secret set homebridge api_key your_key_here
 
 # 4. Generate infrastructure code
-./conductor plugin generate homebridge
+./conductor module generate homebridge
 
 # 5. View generated files
-ls -la /tmp/conductor/plugins/homebridge/generated/
+ls -la /tmp/conductor/modules/homebridge/generated/
 
 # 6. Check encrypted secrets
 ./conductor system vault-password
-ansible-vault view /tmp/conductor/plugins/homebridge/generated/ansible/inventory/secrets.yml \
+ansible-vault view /tmp/conductor/modules/homebridge/generated/ansible/inventory/secrets.yml \
   --vault-password-file=<(./conductor system vault-password)
 ```

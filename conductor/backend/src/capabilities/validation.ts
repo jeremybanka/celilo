@@ -1,10 +1,10 @@
 /**
  * Capability Access Validation
- * Validates that consumer plugins have permission to access capability secrets
+ * Validates that consumer modules have permission to access capability secrets
  */
 
 import type { Database } from 'bun:sqlite';
-import type { PluginManifest } from '../manifest/schema';
+import type { ModuleManifest } from '../manifest/schema';
 
 export interface ValidationResult {
   success: boolean;
@@ -13,35 +13,35 @@ export interface ValidationResult {
 }
 
 /**
- * Validate that consumer plugin can access required capability secrets
+ * Validate that consumer module can access required capability secrets
  *
  * Execution function (Rule 10.1) - performs database queries
  *
- * @param manifest - Consumer plugin manifest
+ * @param manifest - Consumer module manifest
  * @param db - Database connection
  * @returns Validation result
  */
 export async function validateCapabilityAccess(
-  manifest: PluginManifest,
+  manifest: ModuleManifest,
   db: Database,
 ): Promise<ValidationResult> {
-  // If plugin doesn't require capabilities, validation passes
+  // If module doesn't require capabilities, validation passes
   if (!manifest.requires?.capabilities || manifest.requires.capabilities.length === 0) {
     return { success: true };
   }
 
-  // Get list of capabilities this plugin provides
+  // Get list of capabilities this module provides
   const consumerCapabilities = (manifest.provides?.capabilities || []).map((cap) => cap.name);
 
   // Check each required capability
   for (const requiredCapability of manifest.requires.capabilities) {
-    // Get the provider plugin's manifest
+    // Get the provider module's manifest
     const providerManifest = getProviderManifest(requiredCapability.name, db);
 
     if (!providerManifest) {
       return {
         success: false,
-        error: `Required capability '${requiredCapability.name}' not found. No plugin provides this capability.`,
+        error: `Required capability '${requiredCapability.name}' not found. No module provides this capability.`,
       };
     }
 
@@ -86,7 +86,7 @@ export async function validateCapabilityAccess(
  *
  * Policy function (Rule 10.1) - pure logic, no I/O
  *
- * @param consumerCapabilities - Capabilities provided by consumer plugin
+ * @param consumerCapabilities - Capabilities provided by consumer module
  * @param allowlist - Allowlist from provider's secret definition
  * @returns True if any consumer capability is in allowlist
  */
@@ -95,20 +95,20 @@ export function checkAllowlist(consumerCapabilities: string[], allowlist: string
 }
 
 /**
- * Get provider plugin manifest for a capability
+ * Get provider module manifest for a capability
  *
  * Execution function (Rule 10.1) - performs database query
  *
  * @param capabilityName - Name of the capability
  * @param db - Database connection
- * @returns Provider plugin manifest or null if not found
+ * @returns Provider module manifest or null if not found
  */
-export function getProviderManifest(capabilityName: string, db: Database): PluginManifest | null {
+export function getProviderManifest(capabilityName: string, db: Database): ModuleManifest | null {
   const result = db
     .prepare(
       `SELECT p.manifest_data
-       FROM plugins p
-       JOIN capabilities c ON p.id = c.plugin_id
+       FROM modules p
+       JOIN capabilities c ON p.id = c.module_id
        WHERE c.capability_name = ?
        LIMIT 1`,
     )
@@ -119,10 +119,10 @@ export function getProviderManifest(capabilityName: string, db: Database): Plugi
   }
 
   try {
-    return JSON.parse(result.manifest_data) as PluginManifest;
+    return JSON.parse(result.manifest_data) as ModuleManifest;
   } catch (error) {
     throw new Error(
-      `Failed to parse manifest for plugin providing capability ${capabilityName}: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
+      `Failed to parse manifest for module providing capability ${capabilityName}: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
     );
   }
 }
@@ -132,7 +132,7 @@ export function getProviderManifest(capabilityName: string, db: Database): Plugi
  *
  * Presentation function (Rule 10.1) - formats output for user
  *
- * @param consumerPluginId - Consumer plugin ID
+ * @param consumerModuleId - Consumer module ID
  * @param capabilityName - Capability name
  * @param secretName - Secret name
  * @param consumerCapabilities - Capabilities provided by consumer
@@ -140,20 +140,20 @@ export function getProviderManifest(capabilityName: string, db: Database): Plugi
  * @returns Formatted error message
  */
 function formatAccessDeniedError(
-  consumerPluginId: string,
+  consumerModuleId: string,
   capabilityName: string,
   secretName: string,
   consumerCapabilities: string[],
   allowlist: string[],
 ): string {
   const lines = [
-    `Plugin '${consumerPluginId}' cannot access secret '${secretName}' from capability '${capabilityName}'.`,
+    `Module '${consumerModuleId}' cannot access secret '${secretName}' from capability '${capabilityName}'.`,
     '',
-    `The ${capabilityName} capability only allows access to plugins that provide: ${allowlist.join(', ')}`,
+    `The ${capabilityName} capability only allows access to modules that provide: ${allowlist.join(', ')}`,
     '',
-    `This plugin provides: ${consumerCapabilities.length > 0 ? consumerCapabilities.join(', ') : '(none)'}`,
+    `This module provides: ${consumerCapabilities.length > 0 ? consumerCapabilities.join(', ') : '(none)'}`,
     '',
-    `To grant access, update the provider plugin's manifest to add one of the consumer's capabilities to the readable_by list.`,
+    `To grant access, update the provider module's manifest to add one of the consumer's capabilities to the readable_by list.`,
   ];
 
   return lines.join('\n');

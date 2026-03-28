@@ -2,9 +2,9 @@
 
 ## Context
 
-Deployed plugins need verification that they're working correctly. The plugin lifecycle design (`TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md`, Step 11) defines a health check concept. This document refines that design based on the hook infrastructure now available.
+Deployed modules need verification that they're working correctly. The module lifecycle design (`TECHNICAL_DESIGN_MODULE_LIFECYCLE.md`, Step 11) defines a health check concept. This document refines that design based on the hook infrastructure now available.
 
-**Key principle:** Health checks do NOT gate deployment. A plugin transitions to `INSTALLED` after successful Ansible execution. If a subsequent health check passes, it transitions to `VERIFIED`. This separation prevents slow-propagating conditions (DNS, certificates) from blocking an otherwise successful deployment.
+**Key principle:** Health checks do NOT gate deployment. A module transitions to `INSTALLED` after successful Ansible execution. If a subsequent health check passes, it transitions to `VERIFIED`. This separation prevents slow-propagating conditions (DNS, certificates) from blocking an otherwise successful deployment.
 
 ## Design Decisions
 
@@ -27,9 +27,9 @@ hooks:
 - Security can be addressed uniformly for all hooks
 - Simpler manifest schema (no new `health_checks` section)
 
-**Future Prometheus integration:** When a monitoring plugin is added, health check hooks can export their check definitions in a standard format that generates Prometheus scrape configs. The hook knows what it checks — it can return metadata alongside results.
+**Future Prometheus integration:** When a monitoring module is added, health check hooks can export their check definitions in a standard format that generates Prometheus scrape configs. The hook knows what it checks — it can return metadata alongside results.
 
-### 2. Plugin State: INSTALLED → VERIFIED
+### 2. Module State: INSTALLED → VERIFIED
 
 ```
 IMPORTED → CONFIGURED → GENERATING → DEPLOYING → INSTALLED → VERIFIED
@@ -40,8 +40,8 @@ IMPORTED → CONFIGURED → GENERATING → DEPLOYING → INSTALLED → VERIFIED
 
 State transitions:
 - Deploy success → `INSTALLED`
-- `conductor plugin health <id>` passes → `VERIFIED`
-- `conductor plugin health <id>` fails after being VERIFIED → back to `INSTALLED`
+- `conductor module health <id>` passes → `VERIFIED`
+- `conductor module health <id>` fails after being VERIFIED → back to `INSTALLED`
 - Re-deploy → back to `INSTALLED` (re-verification needed)
 
 ### 3. Health Check Hook Contract
@@ -63,9 +63,9 @@ interface HealthCheckItem {
 ```
 
 Mapping:
-- All pass → `healthy` → plugin state becomes `VERIFIED`
-- Any warn, no fail → `degraded` → plugin stays `INSTALLED`
-- Any fail → `unhealthy` → plugin stays `INSTALLED`
+- All pass → `healthy` → module state becomes `VERIFIED`
+- Any warn, no fail → `degraded` → module stays `INSTALLED`
+- Any fail → `unhealthy` → module stays `INSTALLED`
 
 ### 4. Local Execution with SSH for Remote Checks
 
@@ -136,23 +136,23 @@ export default async function healthCheck(context: HookContext): Promise<HealthC
 ### 5. CLI Command
 
 ```bash
-# Check all deployed plugins
-conductor plugin health
+# Check all deployed modules
+conductor module health
 
-# Check one plugin
-conductor plugin health dns-external
+# Check one module
+conductor module health dns-external
 
 # Machine-readable output
-conductor plugin health --json
+conductor module health --json
 
 # Watch mode (poll on interval)
-conductor plugin health --watch [--interval 60]
+conductor module health --watch [--interval 60]
 ```
 
 ### 6. CLI Output
 
 ```
-$ conductor plugin health
+$ conductor module health
 
   dns-external ● healthy → VERIFIED
     ✓ knot_running     Knot DNS is active
@@ -176,7 +176,7 @@ Actually, let me reconsider: should `degraded` still verify? It depends on wheth
 ### 7. Watch Mode
 
 ```
-$ conductor plugin health --watch --interval 60
+$ conductor module health --watch --interval 60
 
   [19:00:00] dns-external ⚠ degraded (2 pass, 1 warn)
   [19:01:00] dns-external ⚠ degraded (2 pass, 1 warn)
@@ -189,24 +189,24 @@ $ conductor plugin health --watch --interval 60
 
 **Files:**
 ```
-conductor/backend/src/cli/commands/plugin-health.ts
+conductor/backend/src/cli/commands/module-health.ts
 conductor/backend/src/services/health-runner.ts
 ```
 
-- `conductor plugin health [plugin-id]` command
-- Invokes `health_check` hook on plugins
+- `conductor module health [module-id]` command
+- Invokes `health_check` hook on modules
 - Parses structured return value
 - Formatted output with status symbols
-- Updates plugin state to VERIFIED on success
+- Updates module state to VERIFIED on success
 - `--json` flag
 
-### Phase 2: Plugin Health Check Scripts
+### Phase 2: Module Health Check Scripts
 
 **Files:**
 ```
-conductor/plugins/dns-external/scripts/health-check.ts
-conductor/plugins/namecheap/scripts/health-check.ts
-conductor/plugins/gmail/scripts/health-check.ts
+conductor/modules/dns-external/scripts/health-check.ts
+conductor/modules/namecheap/scripts/health-check.ts
+conductor/modules/gmail/scripts/health-check.ts
 ```
 
 ### Phase 3: Watch Mode
@@ -219,12 +219,12 @@ conductor/plugins/gmail/scripts/health-check.ts
 
 After successful deploy, suggest running health check:
 ```
-✓ Plugin 'dns-external' deployed successfully (INSTALLED)
+✓ Module 'dns-external' deployed successfully (INSTALLED)
 
-  Run health checks: conductor plugin health dns-external
+  Run health checks: conductor module health dns-external
 ```
 
-## Plugin-Specific Health Checks
+## Module-Specific Health Checks
 
 **dns-external:**
 - Knot service running (SSH: `systemctl is-active knot`)
@@ -246,9 +246,9 @@ After successful deploy, suggest running health check:
 
 ## Success Criteria
 
-- [ ] `conductor plugin health` shows status for all deployed plugins
-- [ ] `conductor plugin health dns-external` runs health check hook, shows results
-- [ ] Passing health check transitions plugin state to VERIFIED
+- [ ] `conductor module health` shows status for all deployed modules
+- [ ] `conductor module health dns-external` runs health check hook, shows results
+- [ ] Passing health check transitions module state to VERIFIED
 - [ ] `--json` produces valid structured output
-- [ ] Plugins without health_check hooks show "no health check defined"
+- [ ] Modules without health_check hooks show "no health check defined"
 - [ ] dns-external health check verifies Knot + SOA + NS propagation

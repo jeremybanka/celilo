@@ -52,7 +52,7 @@ export async function resolveVariable(
         return {
           success: false,
           variable: variable.raw,
-          error: `Self variable '${variable.path}' not found in plugin configuration`,
+          error: `Self variable '${variable.path}' not found in module configuration`,
         };
       }
       return { success: true, value };
@@ -88,7 +88,7 @@ export async function resolveVariable(
         return {
           success: false,
           variable: variable.raw,
-          error: `Secret '${variable.path}' not found for plugin ${context.pluginId}`,
+          error: `Secret '${variable.path}' not found for module ${context.moduleId}`,
         };
       }
       return { success: true, value };
@@ -125,7 +125,7 @@ export async function resolveVariable(
       if (isSecret) {
         // This is a secret - validate access and decrypt
         const canAccess = checkCapabilitySecretAccess(
-          context.pluginId,
+          context.moduleId,
           capabilityName,
           fieldPath,
           db.$client,
@@ -135,7 +135,7 @@ export async function resolveVariable(
           return {
             success: false,
             variable: variable.raw,
-            error: `Plugin '${context.pluginId}' does not have permission to access secret '${fieldPath}' from capability '${capabilityName}'`,
+            error: `Module '${context.moduleId}' does not have permission to access secret '${fieldPath}' from capability '${capabilityName}'`,
           };
         }
 
@@ -172,13 +172,13 @@ export async function resolveVariable(
 
       // Check if value contains unresolved $self: variable (lazy resolution)
       if (typeof value === 'string' && value.startsWith('$self:')) {
-        // Get provider plugin's config to resolve the variable
+        // Get provider module's config to resolve the variable
         const selfVarPath = value.substring(6); // Remove "$self:" prefix
 
-        // Get provider plugin ID
+        // Get provider module ID
         const providerQuery = db.$client.prepare(
-          `SELECT p.id FROM plugins p
-           JOIN capabilities c ON p.id = c.plugin_id
+          `SELECT p.id FROM modules p
+           JOIN capabilities c ON p.id = c.module_id
            WHERE c.capability_name = ?
            LIMIT 1`,
         );
@@ -188,13 +188,13 @@ export async function resolveVariable(
           return {
             success: false,
             variable: variable.raw,
-            error: `Provider plugin not found for capability '${capabilityName}'`,
+            error: `Provider module not found for capability '${capabilityName}'`,
           };
         }
 
-        // Get provider plugin's config value
+        // Get provider module's config value
         const configQuery = db.$client.prepare(
-          'SELECT value FROM plugin_configs WHERE plugin_id = ? AND key = ?',
+          'SELECT value FROM module_configs WHERE module_id = ? AND key = ?',
         );
         const configResult = configQuery.get(providerResult.id, selfVarPath) as
           | { value: string }
@@ -204,7 +204,7 @@ export async function resolveVariable(
           return {
             success: false,
             variable: variable.raw,
-            error: `Provider plugin '${providerResult.id}' has not configured '${selfVarPath}' (required by capability '${capabilityName}')`,
+            error: `Provider module '${providerResult.id}' has not configured '${selfVarPath}' (required by capability '${capabilityName}')`,
           };
         }
 

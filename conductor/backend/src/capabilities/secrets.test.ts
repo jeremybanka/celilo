@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { describe, expect, test } from 'vitest';
-import type { PluginManifest } from '../manifest/schema';
+import type { ModuleManifest } from '../manifest/schema';
 import {
   checkCapabilitySecretAccess,
   getCapabilitySecret,
@@ -10,7 +10,7 @@ import {
 describe('Capability Secret Access', () => {
   describe('isCapabilityFieldSecret', () => {
     test('should return true when field is marked as secret', () => {
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -54,7 +54,7 @@ describe('Capability Secret Access', () => {
     });
 
     test('should return true for any secret in the list', () => {
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -95,7 +95,7 @@ describe('Capability Secret Access', () => {
     });
 
     test('should return false when field is not in secrets list', () => {
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -133,7 +133,7 @@ describe('Capability Secret Access', () => {
     });
 
     test('should return false when capability has no secrets', () => {
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -178,7 +178,7 @@ describe('Capability Secret Access', () => {
     });
 
     test('should match exact secret name', () => {
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -221,7 +221,7 @@ describe('Capability Secret Access', () => {
 
   describe('checkCapabilitySecretAccess', () => {
     test('should return true when consumer matches allowlist', () => {
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -246,7 +246,7 @@ describe('Capability Secret Access', () => {
         variables: { declares: [], uses: [] },
       };
 
-      const consumerManifest: PluginManifest = {
+      const consumerManifest: ModuleManifest = {
         id: 'caddy',
         name: 'Caddy',
         version: '1.0.0',
@@ -290,7 +290,7 @@ describe('Capability Secret Access', () => {
     });
 
     test('should return false when consumer does not match allowlist', () => {
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -315,7 +315,7 @@ describe('Capability Secret Access', () => {
         variables: { declares: [], uses: [] },
       };
 
-      const consumerManifest: PluginManifest = {
+      const consumerManifest: ModuleManifest = {
         id: 'some-app',
         name: 'Some App',
         version: '1.0.0',
@@ -357,7 +357,7 @@ describe('Capability Secret Access', () => {
     });
 
     test('should return true when secret has no readable_by restriction', () => {
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -382,7 +382,7 @@ describe('Capability Secret Access', () => {
         variables: { declares: [], uses: [] },
       };
 
-      const consumerManifest: PluginManifest = {
+      const consumerManifest: ModuleManifest = {
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',
@@ -417,7 +417,7 @@ describe('Capability Secret Access', () => {
     });
 
     test('should return true when readable_by is empty array', () => {
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -442,7 +442,7 @@ describe('Capability Secret Access', () => {
         variables: { declares: [], uses: [] },
       };
 
-      const consumerManifest: PluginManifest = {
+      const consumerManifest: ModuleManifest = {
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',
@@ -493,7 +493,7 @@ describe('Capability Secret Access', () => {
     });
 
     test('should return false when consumer not found', () => {
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -543,7 +543,7 @@ describe('Capability Secret Access', () => {
     });
 
     test('should return false when secret not found in capability', () => {
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -567,7 +567,7 @@ describe('Capability Secret Access', () => {
         variables: { declares: [], uses: [] },
       };
 
-      const consumerManifest: PluginManifest = {
+      const consumerManifest: ModuleManifest = {
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',
@@ -606,7 +606,7 @@ describe('Capability Secret Access', () => {
     });
 
     test('should return false when capability has no secrets', () => {
-      const providerManifest: PluginManifest = {
+      const providerManifest: ModuleManifest = {
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -625,7 +625,7 @@ describe('Capability Secret Access', () => {
         variables: { declares: [], uses: [] },
       };
 
-      const consumerManifest: PluginManifest = {
+      const consumerManifest: ModuleManifest = {
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',

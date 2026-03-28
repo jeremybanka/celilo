@@ -65,8 +65,8 @@ export async function removeTempDirectory(dir: string): Promise<void> {
  * @example
  * ```typescript
  * const tempDir = await createTempDirectory();
- * await copyFixture('./test-fixtures/plugins/artifact-test', tempDir);
- * // tempDir now contains copy of artifact-test plugin
+ * await copyFixture('./test-fixtures/modules/artifact-test', tempDir);
+ * // tempDir now contains copy of artifact-test module
  * await removeTempDirectory(tempDir);
  * ```
  */

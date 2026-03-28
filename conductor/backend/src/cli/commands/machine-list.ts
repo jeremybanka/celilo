@@ -38,9 +38,9 @@ export async function handleMachineList(
 
     console.log('');
     for (const machine of machines) {
-      const assignedCount = machine.assignedPluginIds.length;
+      const assignedCount = machine.assignedModuleIds.length;
       const assignedText =
-        assignedCount === 0 ? 'None (available)' : machine.assignedPluginIds.join(', ');
+        assignedCount === 0 ? 'None (available)' : machine.assignedModuleIds.join(', ');
 
       console.log(`${machine.hostname} (${machine.zone})`);
       console.log(`  IP:       ${machine.ipAddress}`);
@@ -49,8 +49,8 @@ export async function handleMachineList(
         `  Hardware: ${machine.hardware.cpu_cores} cores, ${machine.hardware.memory_mb} MB RAM, ${machine.hardware.disk_gb} GB disk`,
       );
       console.log(`  Assigned: ${assignedText}`);
-      if (machine.earmarkedPlugin) {
-        console.log(`  Earmarked: ${machine.earmarkedPlugin}`);
+      if (machine.earmarkedModule) {
+        console.log(`  Earmarked: ${machine.earmarkedModule}`);
       }
       console.log('');
     }

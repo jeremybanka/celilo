@@ -166,7 +166,7 @@ variables:
 
   test('should reject manifest with missing id', () => {
     const yaml = `
-name: Test Plugin
+name: Test Module
 version: 1.0.0
 `;
 
@@ -181,7 +181,7 @@ version: 1.0.0
   test('should reject manifest with invalid id format', () => {
     const yaml = `
 id: Invalid_ID_With_Caps
-name: Test Plugin
+name: Test Module
 version: 1.0.0
 `;
 
@@ -196,8 +196,8 @@ version: 1.0.0
 
   test('should reject manifest with invalid version format', () => {
     const yaml = `
-id: test-plugin
-name: Test Plugin
+id: test-module
+name: Test Module
 version: 1.0
 `;
 
@@ -230,8 +230,8 @@ bad_yaml: [unclosed array
 
   test('should validate manifest with lifecycle hooks', () => {
     const yaml = `
-id: test-plugin
-name: Test Plugin
+id: test-module
+name: Test Module
 version: 1.0.0
 
 hooks:
@@ -279,7 +279,7 @@ build:
 
   test('should reject build artifacts with absolute paths', () => {
     const yaml = `
-id: test-plugin
+id: test-module
 name: Test
 version: 1.0.0
 
@@ -301,7 +301,7 @@ build:
 
   test('should reject build artifacts with tilde paths', () => {
     const yaml = `
-id: test-plugin
+id: test-module
 name: Test
 version: 1.0.0
 
@@ -323,7 +323,7 @@ build:
 
   test('should reject build artifacts with path traversal (leading ..)', () => {
     const yaml = `
-id: test-plugin
+id: test-module
 name: Test
 version: 1.0.0
 
@@ -343,7 +343,7 @@ build:
 
   test('should reject build artifacts with path traversal (middle ..)', () => {
     const yaml = `
-id: test-plugin
+id: test-module
 name: Test
 version: 1.0.0
 
@@ -363,7 +363,7 @@ build:
 
   test('should reject build artifacts with leading ./', () => {
     const yaml = `
-id: test-plugin
+id: test-module
 name: Test
 version: 1.0.0
 
@@ -385,7 +385,7 @@ build:
 
   test('should reject build artifacts with backslashes', () => {
     const yaml = `
-id: test-plugin
+id: test-module
 name: Test
 version: 1.0.0
 
@@ -405,7 +405,7 @@ build:
 
   test('should accept valid relative build artifact paths', () => {
     const yaml = `
-id: test-plugin
+id: test-module
 name: Test
 version: 1.0.0
 
@@ -483,8 +483,8 @@ resources:
 
   test('should reject negative CPU value', () => {
     const yaml = `
-id: bad-plugin
-name: Bad Plugin
+id: bad-module
+name: Bad Module
 version: 1.0.0
 
 resources:
@@ -503,8 +503,8 @@ resources:
 
   test('should reject negative memory value', () => {
     const yaml = `
-id: bad-plugin
-name: Bad Plugin
+id: bad-module
+name: Bad Module
 version: 1.0.0
 
 resources:
@@ -523,8 +523,8 @@ resources:
 
   test('should reject invalid zone value', () => {
     const yaml = `
-id: bad-plugin
-name: Bad Plugin
+id: bad-module
+name: Bad Module
 version: 1.0.0
 
 resources:
@@ -542,8 +542,8 @@ resources:
 
   test('should reject non-integer CPU value', () => {
     const yaml = `
-id: bad-plugin
-name: Bad Plugin
+id: bad-module
+name: Bad Module
 version: 1.0.0
 
 resources:

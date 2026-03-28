@@ -1,15 +1,15 @@
 import { parse as parseYaml } from 'yaml';
 import type { ZodError } from 'zod';
-import { validatePluginZoneRequirements } from '../services/zone-policy';
-import { PluginManifestSchema } from './schema';
-import type { PluginManifest } from './schema';
+import { validateModuleZoneRequirements } from '../services/zone-policy';
+import { ModuleManifestSchema } from './schema';
+import type { ModuleManifest } from './schema';
 
 /**
  * Validation result types
  */
 export interface ValidationSuccess {
   success: true;
-  data: PluginManifest;
+  data: ModuleManifest;
 }
 
 export interface ValidationError {
@@ -50,7 +50,7 @@ function formatZodErrors(error: ZodError): ValidationError {
 }
 
 /**
- * Validate plugin manifest
+ * Validate module manifest
  *
  * Policy function (Rule 10.1) - validates input only
  * Does NOT perform any side effects or business logic
@@ -81,7 +81,7 @@ export function validateManifest(yamlContent: string): ValidationResult {
     };
   }
 
-  const result = PluginManifestSchema.safeParse(parsed);
+  const result = ModuleManifestSchema.safeParse(parsed);
 
   if (!result.success) {
     return formatZodErrors(result.error);
@@ -104,7 +104,7 @@ export function validateManifest(yamlContent: string): ValidationResult {
  * @returns Validation errors if any required capabilities are missing
  */
 export function validateCapabilityRequirements(
-  manifest: PluginManifest,
+  manifest: ModuleManifest,
   availableCapabilities: string[],
 ): ValidationError | null {
   const errors: Array<{ path: string; message: string }> = [];
@@ -113,7 +113,7 @@ export function validateCapabilityRequirements(
     if (!availableCapabilities.includes(required.name)) {
       errors.push({
         path: `requires.capabilities.${required.name}`,
-        message: `Required capability '${required.name}' is not provided by any installed plugin`,
+        message: `Required capability '${required.name}' is not provided by any installed module`,
       });
     }
   }
@@ -133,7 +133,7 @@ export function validateCapabilityRequirements(
  * @param manifest - Validated manifest
  * @returns Validation errors if any variable sources are invalid
  */
-export function validateVariableSources(manifest: PluginManifest): ValidationError | null {
+export function validateVariableSources(manifest: ModuleManifest): ValidationError | null {
   const errors: Array<{ path: string; message: string }> = [];
 
   // Check that variables using capabilities reference required capabilities
@@ -156,7 +156,7 @@ export function validateVariableSources(manifest: PluginManifest): ValidationErr
       if (!hasRequirement) {
         errors.push({
           path: `variables.uses.${varUse.name}`,
-          message: `Variable '${varUse.name}' references capability '${capabilityName}' but plugin does not require it`,
+          message: `Variable '${varUse.name}' references capability '${capabilityName}' but module does not require it`,
         });
       }
     }
@@ -170,32 +170,32 @@ export function validateVariableSources(manifest: PluginManifest): ValidationErr
 }
 
 /**
- * Validate zone requirements for plugin capabilities
+ * Validate zone requirements for module capabilities
  *
- * Policy function - checks that plugin provides capabilities in correct zones
+ * Policy function - checks that module provides capabilities in correct zones
  *
  * Zone-based policy enforcement
- * - Plugins providing well-known capabilities must be deployed to specific zones
+ * - Modules providing well-known capabilities must be deployed to specific zones
  * - Example: dns_external must be in 'external' zone (internet-facing)
  * - Example: public_web must be in 'dmz' zone (defense perimeter)
  *
  * @param manifest - Validated manifest
  * @returns Validation errors if zone requirements are violated
  */
-export function validateZoneRequirements(manifest: PluginManifest): ValidationError | null {
+export function validateZoneRequirements(manifest: ModuleManifest): ValidationError | null {
   const errors: Array<{ path: string; message: string }> = [];
 
-  // Check if plugin has infrastructure spec (resources.machine)
+  // Check if module has infrastructure spec (resources.machine)
   const hasInfrastructureSpec = manifest.resources?.machine;
 
-  // If plugin requires infrastructure, zone field is mandatory
+  // If module requires infrastructure, zone field is mandatory
   if (hasInfrastructureSpec) {
     const zone = manifest.resources?.machine?.zone;
 
     if (!zone) {
       errors.push({
         path: 'resources.machine.zone',
-        message: 'Zone field is required for plugins with infrastructure requirements',
+        message: 'Zone field is required for modules with infrastructure requirements',
       });
       // Can't validate zone requirements without a zone
       return { success: false, errors };
@@ -204,7 +204,7 @@ export function validateZoneRequirements(manifest: PluginManifest): ValidationEr
     // Validate zone requirements for provided capabilities
     if (manifest.provides.capabilities.length > 0) {
       const capabilityNames = manifest.provides.capabilities.map((cap) => cap.name);
-      const zoneValidation = validatePluginZoneRequirements(capabilityNames, zone);
+      const zoneValidation = validateModuleZoneRequirements(capabilityNames, zone);
 
       if (!zoneValidation.valid && zoneValidation.error) {
         errors.push({

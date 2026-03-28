@@ -2,51 +2,51 @@
 
 ## Overview
 
-Phase 0 builds the minimal viable Conductor core by iteratively implementing plugins that match our existing reference implementation in `reference_implementation/`. This approach gives us:
+Phase 0 builds the minimal viable Conductor core by iteratively implementing modules that match our existing reference implementation in `reference_implementation/`. This approach gives us:
 
 1. **Known-good targets** - Real working Ansible/Terraform code
 2. **Clear validation** - Generated code should match reference implementation
-3. **Incremental progress** - One plugin at a time, simplest first
-4. **Real-world testing** - Each plugin represents actual working infrastructure
+3. **Incremental progress** - One module at a time, simplest first
+4. **Real-world testing** - Each module represents actual working infrastructure
 
 ## Success Criteria
 
 Phase 0 is complete when we can:
-1. Import a plugin from a local directory
+1. Import a module from a local directory
 2. Provide configuration via CLI
 3. Generate Terraform and Ansible files
 4. Deploy the generated code and have it match the behavior of the reference implementation
-5. Have 5 working plugins demonstrating key patterns
+5. Have 5 working modules demonstrating key patterns
 
 ## Timeline
 
-Estimated: 7-8 weeks for foundation + 5 plugins
+Estimated: 7-8 weeks for foundation + 5 modules
 
 - Weeks 1-2: Core Conductor infrastructure
-- Weeks 2-3: Homebridge plugin
-- Weeks 3-4: DNS External plugin
-- Weeks 4-5: Caddy plugin
-- Weeks 5-6: DNS Internal plugin
-- Weeks 6-7: Firewall plugin
+- Weeks 2-3: Homebridge module
+- Weeks 3-4: DNS External module
+- Weeks 4-5: Caddy module
+- Weeks 5-6: DNS Internal module
+- Weeks 6-7: Firewall module
 - Week 8: Integration testing and documentation
 
 ## Part 1: Minimal Viable Conductor Core (Weeks 1-2)
 
 ### Goal
-Build just enough Conductor infrastructure to import, validate, and generate a single plugin's code.
+Build just enough Conductor infrastructure to import, validate, and generate a single module's code.
 
 ### What We Build
 
 **1. Database Layer**
 - SQLite schema with Drizzle ORM
-- Tables: `plugins`, `plugin_configs`, `capabilities`, `secrets`
+- Tables: `modules`, `module_configs`, `capabilities`, `secrets`
 - Schema versioning/migrations
 
-**2. Plugin Import**
-- CLI command: `conductor plugin import ./plugins/homebridge`
+**2. Module Import**
+- CLI command: `conductor module import ./modules/homebridge`
 - Read manifest.yml
 - Validate manifest schema (Zod)
-- Copy plugin files to `/data/plugins/<plugin_id>/`
+- Copy module files to `/data/modules/<module_id>/`
 - Insert into database
 
 **3. Manifest Validation**
@@ -58,40 +58,40 @@ Build just enough Conductor infrastructure to import, validate, and generate a s
 **4. Variable Resolution System**
 - Implement template variable parser
 - Support variable types:
-  - `$self:` - From plugin config or Terraform outputs
+  - `$self:` - From module config or Terraform outputs
   - `$system:` - Hardcoded for now (mgmt server IP, domain)
   - `$secret:` - From secrets table (encrypted with master key)
-  - `$capability:` - From other plugins' registered capabilities
+  - `$capability:` - From other modules' registered capabilities
 - Resolve variables in Terraform and Ansible templates
 
 **5. Template Generation**
-- CLI command: `conductor plugin generate <plugin_id>`
-- Load plugin templates from `/data/plugins/<plugin_id>/terraform/`, `/ansible/`
+- CLI command: `conductor module generate <module_id>`
+- Load module templates from `/data/modules/<module_id>/terraform/`, `/ansible/`
 - Resolve all variables
-- Write rendered output to `/data/plugins/<plugin_id>/generated/`
+- Write rendered output to `/data/modules/<module_id>/generated/`
 
 **6. CLI Interface**
-- `conductor plugin import <path>` - Import plugin
-- `conductor plugin list` - Show imported plugins
-- `conductor plugin config set <plugin_id> <key> <value>` - Set config
-- `conductor plugin generate <plugin_id>` - Generate templates
-- `conductor plugin show <plugin_id>` - Show plugin details
+- `conductor module import <path>` - Import module
+- `conductor module list` - Show imported modules
+- `conductor module config set <module_id> <key> <value>` - Set config
+- `conductor module generate <module_id>` - Generate templates
+- `conductor module show <module_id>` - Show module details
 
 **7. Basic Secret Management**
 - Generate master key on first run (`/etc/conductor/master.key`)
 - Encrypt/decrypt secrets with AES-256-GCM
-- CLI: `conductor secret set <plugin_id> <name> <value>`
+- CLI: `conductor secret set <module_id> <name> <value>`
 
 ### What We DON'T Build Yet
 
 - ❌ Web UI
-- ❌ Plugin API services
+- ❌ Module API services
 - ❌ Capability function calls (POST /api/functions/...)
 - ❌ State machine (manual steps for now)
 - ❌ Authentication
 - ❌ Health checks
 - ❌ Actual deployment automation (manual Terraform/Ansible for now)
-- ❌ Plugin build scripts
+- ❌ Module build scripts
 - ❌ Lifecycle hooks
 
 ### Deliverables
@@ -103,8 +103,8 @@ conductor/
 │   │   ├── db/
 │   │   │   ├── schema.ts          # Drizzle schema
 │   │   │   └── migrate.ts         # Migration runner
-│   │   ├── plugin/
-│   │   │   ├── import.ts          # Plugin import logic
+│   │   ├── module/
+│   │   │   ├── import.ts          # Module import logic
 │   │   │   ├── validate.ts        # Manifest validation
 │   │   │   └── generate.ts        # Template generation
 │   │   ├── variables/
@@ -113,7 +113,7 @@ conductor/
 │   │   │   └── encryption.ts      # Secret encryption
 │   │   └── cli.ts                 # CLI commands
 │   └── package.json
-├── plugins/                        # (empty for now)
+├── modules/                        # (empty for now)
 └── reference_implementation/       # Existing Ansible/Terraform
 ```
 
@@ -121,26 +121,26 @@ conductor/
 
 - Unit tests for variable resolution
 - Unit tests for manifest validation
-- Integration test: Import a minimal test plugin, generate templates
+- Integration test: Import a minimal test module, generate templates
 - Manual testing via CLI
 
-## Part 2: First Plugin - Homebridge (Weeks 2-3)
+## Part 2: First Module - Homebridge (Weeks 2-3)
 
 ### Why Homebridge First?
 
-✅ **Simplest possible plugin:**
+✅ **Simplest possible module:**
 - No capability dependencies
 - No capability provided
 - Self-contained (single LXC container)
 - Minimal secrets (just basic config)
-- No cross-plugin communication
+- No cross-module communication
 - Known working reference implementation
 
 ### Process
 
-**Step 1: Create Plugin Structure**
+**Step 1: Create Module Structure**
 ```
-plugins/homebridge/
+modules/homebridge/
 ├── manifest.yml
 ├── terraform/
 │   ├── main.tf.tpl
@@ -194,7 +194,7 @@ resources:
 Take existing code from `reference_implementation/ansible/homebridge.yml` and convert to templates:
 
 ```yaml
-# plugins/homebridge/ansible/playbook.yml.tpl
+# modules/homebridge/ansible/playbook.yml.tpl
 ---
 - name: Deploy Homebridge
   hosts: proxmox
@@ -212,16 +212,16 @@ Take existing code from `reference_implementation/ansible/homebridge.yml` and co
 
 **Step 4: Import and Generate**
 ```bash
-conductor plugin import ./plugins/homebridge
-conductor plugin config set homebridge container_ip 192.168.0.50
-conductor plugin config set homebridge homebridge_pin 031-45-154
-conductor plugin generate homebridge
+conductor module import ./modules/homebridge
+conductor module config set homebridge container_ip 192.168.0.50
+conductor module config set homebridge homebridge_pin 031-45-154
+conductor module generate homebridge
 ```
 
 **Step 5: Compare Output**
 ```bash
-# Generated files are in /data/plugins/homebridge/generated/
-diff -r /data/plugins/homebridge/generated/ansible/ \
+# Generated files are in /data/modules/homebridge/generated/
+diff -r /data/modules/homebridge/generated/ansible/ \
         reference_implementation/ansible/homebridge/
 ```
 
@@ -236,11 +236,11 @@ Define "match criteria":
 **Step 7: Manual Deployment Test**
 ```bash
 # Deploy using generated code
-cd /data/plugins/homebridge/generated/terraform
+cd /data/modules/homebridge/generated/terraform
 terraform init
 terraform apply
 
-cd /data/plugins/homebridge/generated/ansible
+cd /data/modules/homebridge/generated/ansible
 ansible-playbook playbook.yml
 ```
 
@@ -248,12 +248,12 @@ Verify homebridge works exactly like reference implementation.
 
 ### Deliverables
 
-- ✅ Working `plugins/homebridge/` directory
+- ✅ Working `modules/homebridge/` directory
 - ✅ Generated Terraform/Ansible matches reference implementation
 - ✅ Homebridge deploys and functions correctly
 - ✅ Documentation of any differences and why they're acceptable
 
-## Part 3: Second Plugin - DNS External (Weeks 3-4)
+## Part 3: Second Module - DNS External (Weeks 3-4)
 
 ### Why DNS External Second?
 
@@ -267,16 +267,16 @@ Verify homebridge works exactly like reference implementation.
 ### New Conductor Features Needed
 
 **1. Capability Registration**
-After plugin generates successfully:
+After module generates successfully:
 ```bash
-conductor plugin register-capability dns-external dns_external \
+conductor module register-capability dns-external dns_external \
   --data nameserver=ns1.example.com \
   --data zone=example.com
 ```
 
 Stores in `capabilities` table:
 ```sql
-INSERT INTO capabilities (plugin_id, capability_name, data)
+INSERT INTO capabilities (module_id, capability_name, data)
 VALUES ('dns-external', 'dns_external', '{"nameserver": "ns1.example.com", ...}');
 ```
 
@@ -293,9 +293,9 @@ tsig_key: "$secret:tsig_key"
 
 ### Process
 
-**Step 1: Create Plugin**
+**Step 1: Create Module**
 ```yaml
-# plugins/dns-external/manifest.yml
+# modules/dns-external/manifest.yml
 id: dns-external
 name: DNS External (Knot)
 version: 1.0.0
@@ -330,12 +330,12 @@ Take code from `reference_implementation/ansible/dns.yml` and `reference_impleme
 
 **Step 3: Import, Configure, Generate**
 ```bash
-conductor plugin import ./plugins/dns-external
-conductor plugin config set dns-external zone example.com
-conductor plugin config set dns-external container_ip 10.0.10.10
+conductor module import ./modules/dns-external
+conductor module config set dns-external zone example.com
+conductor module config set dns-external container_ip 10.0.10.10
 conductor secret set dns-external tsig_key "$(cat tsig.key)"
-conductor plugin generate dns-external
-conductor plugin register-capability dns-external dns_external
+conductor module generate dns-external
+conductor module register-capability dns-external dns_external
 ```
 
 **Step 4: Compare and Deploy**
@@ -344,18 +344,18 @@ Same diff/compare/iterate process as homebridge.
 
 ### Deliverables
 
-- ✅ Working `plugins/dns-external/`
+- ✅ Working `modules/dns-external/`
 - ✅ Capability registration system working
 - ✅ Secrets correctly encrypted and substituted
 - ✅ Generated code matches reference implementation
 - ✅ DNS server deploys and functions correctly
 
-## Part 4: Third Plugin - Public Web (Caddy) (Weeks 4-5)
+## Part 4: Third Module - Public Web (Caddy) (Weeks 4-5)
 
 **Status:** ✅ **COMPLETE** (with significant scope changes - see [Retrospective](POST_PHASE0_P4_RETROSPECTIVE.md))
 
 **Original Plan**: Implement zero-configuration with well-known capabilities, IPAM, zone-based networking
-**Actual Implementation**: Foundational improvements and working Caddy plugin with build system
+**Actual Implementation**: Foundational improvements and working Caddy module with build system
 
 ### What Was Actually Built in Part 4
 
@@ -365,11 +365,11 @@ Same diff/compare/iterate process as homebridge.
 - Support for both simple (`$self:var`) and braced (`${self:var}`) forms
 
 ✅ **Command Clarity:**
-- Split `conductor plugin build` into `conductor package` (create .netapp) and `conductor plugin build` (execute build scripts)
+- Split `conductor module build` into `conductor package` (create .netapp) and `conductor module build` (execute build scripts)
 - Clear semantic distinction between packaging and building
 
 ✅ **Naming Standardization:**
-- Kebab-case for all user-facing identifiers (plugins, hostnames, packages)
+- Kebab-case for all user-facing identifiers (modules, hostnames, packages)
 - DNS RFC-compliant validation
 - Ecosystem alignment (npm, Docker, Kubernetes)
 
@@ -378,7 +378,7 @@ Same diff/compare/iterate process as homebridge.
 - Comprehensive test coverage (494 unit tests)
 - Path handling improvements
 
-✅ **Working Caddy Plugin:**
+✅ **Working Caddy Module:**
 - Nix + Ansible build system
 - Custom binary compilation with xcaddy
 - ACME DNS-01 challenge configuration
@@ -389,7 +389,7 @@ Same diff/compare/iterate process as homebridge.
 ✅ **Introduces capability consumption:**
 - Requires `dns_external` capability (implemented)
 - Tests `$capability:` variable resolution (implemented)
-- Tests cross-plugin data flow (implemented)
+- Tests cross-module data flow (implemented)
 - Build system integration (implemented)
 
 ### New Conductor Features Needed
@@ -398,7 +398,7 @@ Same diff/compare/iterate process as homebridge.
 
 When validating manifest:
 ```yaml
-# plugins/caddy/manifest.yml
+# modules/caddy/manifest.yml
 requires:
   capabilities:
     - name: dns_external
@@ -406,11 +406,11 @@ requires:
 ```
 
 Conductor must:
-- Check that a plugin provides `dns_external`
+- Check that a module provides `dns_external`
 - Verify version compatibility
 - Make capability data available for variable resolution
 
-**2. Cross-Plugin Variable Resolution**
+**2. Cross-Module Variable Resolution**
 
 Template uses:
 ```yaml
@@ -420,15 +420,15 @@ dns_zone: "$capability:dns_external.zone"
 ```
 
 Conductor must:
-- Look up which plugin provides `dns_external` (dns-external plugin)
+- Look up which module provides `dns_external` (dns-external module)
 - Fetch capability data from `capabilities` table
 - Substitute values
 
 ### Process
 
-**Step 1: Create Plugin**
+**Step 1: Create Module**
 ```yaml
-# plugins/caddy/manifest.yml
+# modules/caddy/manifest.yml
 id: caddy
 name: Caddy Web Server
 version: 1.0.0
@@ -467,42 +467,42 @@ From `reference_implementation/ansible/web-server.yml`
 
 **Step 3: Import, Configure, Generate**
 ```bash
-conductor plugin import ./plugins/caddy
-conductor plugin config set caddy container_ip 10.0.20.10
-conductor plugin generate caddy  # Auto-resolves dns_external capability
+conductor module import ./modules/caddy
+conductor module config set caddy container_ip 10.0.20.10
+conductor module generate caddy  # Auto-resolves dns_external capability
 ```
 
-**Step 4: Verify Cross-Plugin Resolution**
+**Step 4: Verify Cross-Module Resolution**
 
 Check that generated Ansible includes:
 ```yaml
-dns_server: 10.0.10.10  # From dns-external plugin!
+dns_server: 10.0.10.10  # From dns-external module!
 dns_zone: example.com
 ```
 
 ### Deliverables
 
-- ✅ Working `plugins/caddy/`
+- ✅ Working `modules/caddy/`
 - ✅ Capability dependency checking works
-- ✅ Cross-plugin variable resolution works
+- ✅ Cross-module variable resolution works
 - ✅ Generated code matches reference implementation
 - ✅ Caddy deploys and can update DNS via dns-external
 
-## Part 5: Fourth Plugin - DNS Internal (Weeks 5-6)
+## Part 5: Fourth Module - DNS Internal (Weeks 5-6)
 
 ### Why DNS Internal Fourth?
 
 ✅ **Demonstrates capability flexibility:**
 - Provides similar capability to dns-external (dns resolver)
-- Tests that multiple plugins can provide similar but distinct capabilities
-- Simpler than more complex plugins (Authentik, Firewall)
+- Tests that multiple modules can provide similar but distinct capabilities
+- Simpler than more complex modules (Authentik, Firewall)
 - Builds on proven patterns from dns-external
 
 ### Process
 
-**Step 1: Create Plugin**
+**Step 1: Create Module**
 ```yaml
-# plugins/dns-internal/manifest.yml
+# modules/dns-internal/manifest.yml
 id: dns-internal
 name: DNS Internal (Unbound)
 version: 1.0.0
@@ -544,12 +544,12 @@ variables:
 
 ### Deliverables
 
-- ✅ Working `plugins/dns-internal/`
+- ✅ Working `modules/dns-internal/`
 - ✅ Proves multiple similar capability providers work
 - ✅ Generated code matches reference implementation
 - ✅ Unbound deploys and resolves DNS correctly
 
-## Part 6: Fifth Plugin - Firewall (Weeks 6-7)
+## Part 6: Fifth Module - Firewall (Weeks 6-7)
 
 ### Why Firewall Fifth?
 
@@ -588,9 +588,9 @@ variables:
 
 ### Process
 
-**Step 1: Create Plugin**
+**Step 1: Create Module**
 ```yaml
-# plugins/firewall/manifest.yml
+# modules/firewall/manifest.yml
 id: firewall
 name: Firewall (iptables)
 version: 1.0.0
@@ -631,10 +631,10 @@ Key complexity: `iptables-rules.v4.j2` template with many rules.
 
 **Step 3: Import, Configure, Generate**
 ```bash
-conductor plugin import ./plugins/firewall
-conductor plugin config set firewall wan_interface eno1
-conductor plugin config set firewall lan_interface vmbr0
-conductor plugin generate firewall
+conductor module import ./modules/firewall
+conductor module config set firewall wan_interface eno1
+conductor module config set firewall lan_interface vmbr0
+conductor module generate firewall
 ```
 
 **Step 4: Validate Complex Template**
@@ -655,7 +655,7 @@ Extra testing needed:
 
 ### Deliverables
 
-- ✅ Working `plugins/firewall/`
+- ✅ Working `modules/firewall/`
 - ✅ Complex iptables rules generate correctly
 - ✅ Multi-VLAN configuration handled
 - ✅ Firewall deploys and routes traffic correctly
@@ -665,14 +665,14 @@ Extra testing needed:
 
 ### Automated Comparison Tool
 
-Create `scripts/compare-plugin.sh`:
+Create `scripts/compare-module.sh`:
 ```bash
 #!/bin/bash
-# Compare generated plugin code with reference implementation
+# Compare generated module code with reference implementation
 
-PLUGIN_ID=$1
-GENERATED_DIR="/data/plugins/$PLUGIN_ID/generated"
-REFERENCE_DIR="reference_implementation/$PLUGIN_ID"
+MODULE_ID=$1
+GENERATED_DIR="/data/modules/$MODULE_ID/generated"
+REFERENCE_DIR="reference_implementation/$MODULE_ID"
 
 # Compare Terraform
 echo "Comparing Terraform..."
@@ -692,8 +692,8 @@ cd $GENERATED_DIR/ansible && ansible-playbook --syntax-check playbook.yml
 
 ### Manual Validation Checklist
 
-For each plugin:
-- [ ] Plugin imports without errors
+For each module:
+- [ ] Module imports without errors
 - [ ] All variables resolve correctly
 - [ ] Secrets are encrypted in database
 - [ ] Generated Terraform validates (`terraform validate`)
@@ -721,7 +721,7 @@ For each plugin:
 ### Risk: Variable Resolution Too Complex
 
 **Mitigation:**
-- Start with simple plugins (homebridge) that only use `$self:` variables
+- Start with simple modules (homebridge) that only use `$self:` variables
 - Add complexity incrementally
 - Build comprehensive unit tests for resolver
 
@@ -736,7 +736,7 @@ For each plugin:
 
 Phase 0 is successful when:
 
-1. **✅ 5 plugins working**
+1. **✅ 5 modules working**
    - Homebridge (no dependencies)
    - DNS External (provides capability)
    - Caddy (consumes capability)
@@ -744,41 +744,41 @@ Phase 0 is successful when:
    - Firewall (complex templates, multi-VLAN configuration)
 
 2. **✅ Core workflows functional**
-   - Import plugin
-   - Configure plugin
+   - Import module
+   - Configure module
    - Generate templates
    - Templates match reference implementation
    - Manual deployment succeeds
 
 3. **✅ Key systems proven**
-   - Plugin manifest schema
+   - Module manifest schema
    - Variable resolution
    - Capability registration and resolution
    - Secret encryption
    - Database schema
 
 4. **✅ Documentation complete**
-   - Plugin development guide updated with real examples
+   - Module development guide updated with real examples
    - CLI usage documented
    - Comparison methodology documented
 
-## Plugin Progression Summary
+## Module Progression Summary
 
-| Order | Plugin | Weeks | Why This Order | New Pattern Introduced |
+| Order | Module | Weeks | Why This Order | New Pattern Introduced |
 |-------|--------|-------|---------------|------------------------|
 | 1 | Homebridge | 2-3 | Simplest - no dependencies, no capabilities | Basic import/generate workflow |
 | 2 | DNS External | 3-4 | First capability provider | Capability provider, secret management |
-| 3 | Caddy | 4-5 | First capability consumer | Capability consumer, cross-plugin variables |
+| 3 | Caddy | 4-5 | First capability consumer | Capability consumer, cross-module variables |
 | 4 | DNS Internal | 5-6 | Second provider of similar capability | Multiple capability providers |
 | 5 | Firewall | 6-7 | Complex rules and multi-VLAN config | Complex templates, system-wide config |
 
 ## Next Steps After Phase 0
 
 Phase 1 will add:
-- Web UI (basic plugin list, import, configure)
+- Web UI (basic module list, import, configure)
 - State machine (automated deployment)
-- Plugin API services (first capability function)
+- Module API services (first capability function)
 - Health checks
-- Remaining plugins (authentik, vpn, email, chat)
+- Remaining modules (authentik, vpn, email, chat)
 
-But that's for Phase 1. Phase 0 stays focused on proving the core plugin system works.
+But that's for Phase 1. Phase 0 stays focused on proving the core module system works.

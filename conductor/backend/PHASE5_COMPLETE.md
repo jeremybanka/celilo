@@ -33,17 +33,17 @@ All tests passing! Golden files have been updated to reflect the improved genera
 
 ## Technical Improvements
 
-### 1. Enhanced `homebridgePlugin` Fixture
+### 1. Enhanced `homebridgeModule` Fixture
 
 Added powerful configuration options:
 
 ```typescript
-const fixture = await homebridgePlugin({
+const fixture = await homebridgeModule({
   generated: true,              // Auto-generate terraform/ansible
   withSystemConfig: true,        // Set up all system config
   withMockInfrastructure: true,  // Mock container services in DB
 
-  // Customize plugin config
+  // Customize module config
   hostname: 'iot',
   containerIp: '192.168.0.110/24',
   gateway: '192.168.0.254',
@@ -85,20 +85,20 @@ beforeAll(async () => {
   runCli(ctx.cli, 'system config set dns.fallback "8.8.8.8 1.1.1.1"');
   // ... 18 more ...
 
-  // 15+ plugin config commands
-  runCli(ctx.cli, 'plugin import ./test-fixtures/plugins/homebridge');
-  runCli(ctx.cli, 'plugin config set homebridge vmid 2110');
+  // 15+ module config commands
+  runCli(ctx.cli, 'module import ./test-fixtures/modules/homebridge');
+  runCli(ctx.cli, 'module config set homebridge vmid 2110');
   // ... 13 more ...
 
   // Generate
-  runCli(ctx.cli, 'plugin generate homebridge');
+  runCli(ctx.cli, 'module generate homebridge');
 });
 ```
 
 **After (fixture):**
 ```typescript
 beforeAll(async () => {
-  fixture = await homebridgePlugin({
+  fixture = await homebridgeModule({
     generated: true,
     withSystemConfig: true,
     withMockInfrastructure: true,
@@ -185,14 +185,14 @@ This detected improvements to generation logic and updated reference files accor
 ## Files Modified/Created
 
 ### Enhanced Fixtures
-- ✅ `src/test-utils/plugin-fixtures.ts` - Enhanced with system config and mock infrastructure options
+- ✅ `src/test-utils/module-fixtures.ts` - Enhanced with system config and mock infrastructure options
 
 ### CLI Improvements
 - ✅ `src/cli/index.ts` - Added `parseCommand()` for proper quote handling
 
 ### Migrated Tests
-- ✅ `test-integration/plugin/homebridge-generation.test.ts` (8 tests)
-- ✅ `test-integration/plugin/homebridge-generation-new.test.ts` (8 tests)
+- ✅ `test-integration/module/homebridge-generation.test.ts` (8 tests)
+- ✅ `test-integration/module/homebridge-generation-new.test.ts` (8 tests)
 - ✅ `test-integration/ansible/validation.test.ts` (4 tests)
 - ✅ `test-integration/values/extraction.test.ts` (3 tests)
 - ✅ `test-integration/golden/comparison.test.ts` (2 tests) - Enhanced with `--update-golden` support
@@ -244,7 +244,7 @@ Each phase built on the previous, validating approach before scaling.
 - ⏳ Document fixture patterns for future tests
 
 ### Future Enhancements
-- 📝 Add more plugin fixtures (caddy, dns-external, multi-plugin)
+- 📝 Add more module fixtures (caddy, dns-external, multi-module)
 - 📝 Create fixture for machine pool tests
 - 📝 Create fixture for service tests
 - 📝 Add interactive prompt fixtures (Phase 4 features)

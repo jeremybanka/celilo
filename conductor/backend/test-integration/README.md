@@ -1,6 +1,6 @@
 # Integration Tests
 
-This directory contains integration tests for Conductor, built with Vitest. These tests validate end-to-end functionality including plugin lifecycle, system configuration, packaging, and CLI commands.
+This directory contains integration tests for Conductor, built with Vitest. These tests validate end-to-end functionality including module lifecycle, system configuration, packaging, and CLI commands.
 
 ## Running Tests
 
@@ -27,8 +27,8 @@ Runs tests in watch mode, re-running when files change.
 # Run only system tests
 bun run test:integration:system
 
-# Run only plugin tests
-bun run test:integration:plugin
+# Run only module tests
+bun run test:integration:module
 
 # Run tests matching a pattern
 bun run test:integration:grep "packaging"
@@ -38,7 +38,7 @@ bun run test:integration:grep "packaging"
 
 ```bash
 # Using vitest directly
-bun vitest run test-integration/plugin/packaging.test.ts
+bun vitest run test-integration/module/packaging.test.ts
 
 # Run single test by name
 bun vitest run -t "builds .netapp package"
@@ -52,7 +52,7 @@ test-integration/
 ├── setup.ts              # Global test setup (beforeAll/afterAll)
 ├── system/               # System configuration tests
 │   └── config.test.ts
-└── plugin/               # Plugin lifecycle tests
+└── module/               # Module lifecycle tests
     ├── artifact-test.test.ts
     ├── generation.test.ts
     ├── packaging.test.ts
@@ -64,12 +64,12 @@ test-integration/
 Tests are organized by feature area:
 
 - **system/** - System-wide configuration and secrets
-- **plugin/** - Plugin import, configuration, generation, packaging, removal
+- **module/** - Module import, configuration, generation, packaging, removal
 
 Each test file focuses on a specific aspect:
 
 - `config.test.ts` - System config set/get, validation
-- `artifact-test.test.ts` - Basic plugin workflow (import, configure, remove)
+- `artifact-test.test.ts` - Basic module workflow (import, configure, remove)
 - `generation.test.ts` - Template generation error handling
 - `packaging.test.ts` - .netapp package build, import, integrity auditing
 - `path-handling.test.ts` - Paths with spaces, shell escaping
@@ -82,13 +82,13 @@ Each test file focuses on a specific aspect:
 
 ```typescript
 import { describe, test, expect, beforeAll, afterAll } from 'vitest';
-import { homebridgePlugin, type HomebridgePluginFixture } from '../../src/test-utils/plugin-fixtures';
+import { homebridgeModule, type HomebridgeModuleFixture } from '../../src/test-utils/module-fixtures';
 
 describe('My Feature', () => {
-  let fixture: HomebridgePluginFixture;
+  let fixture: HomebridgeModuleFixture;
 
   beforeAll(async () => {
-    fixture = await homebridgePlugin({
+    fixture = await homebridgeModule({
       generated: true,              // Auto-generate terraform/ansible
       withSystemConfig: true,        // Set up system config
       withMockInfrastructure: true,  // Mock container services
@@ -106,7 +106,7 @@ describe('My Feature', () => {
 
   test('my test', async () => {
     // Use persistent CLI process - NO spawning!
-    const result = await fixture.cli.run('plugin status homebridge');
+    const result = await fixture.cli.run('module status homebridge');
     result.expectSuccess();
     expect(result.stdout).toContain('homebridge');
   });
@@ -115,8 +115,8 @@ describe('My Feature', () => {
 
 **What fixtures provide:**
 - `fixture.cli` - Persistent CLI process (no spawning)
-- `fixture.pluginId` - Plugin ID
-- `fixture.config` - Plugin configuration
+- `fixture.moduleId` - Module ID
+- `fixture.config` - Module configuration
 - `fixture.context.dataDir` - Test data directory
 - `fixture.context.dbPath` - Test database path
 - `fixture.cleanup()` - Cleanup function
@@ -178,27 +178,27 @@ describe('My Feature', () => {
 
 Located in `src/test-utils/`:
 
-**plugin-fixtures.ts** (Phase 5 - Recommended)
-- `homebridgePlugin(options)` - Homebridge plugin with full setup
-- `caddyPlugin(options)` - Caddy plugin with dns-external dependency
-- `dnsExternalPlugin(options)` - DNS external plugin
-- `multiPlugin(options)` - Multiple plugins with dependency resolution
+**module-fixtures.ts** (Phase 5 - Recommended)
+- `homebridgeModule(options)` - Homebridge module with full setup
+- `caddyModule(options)` - Caddy module with dns-external dependency
+- `dnsExternalModule(options)` - DNS external module
+- `multiModule(options)` - Multiple modules with dependency resolution
 
 **Fixture Options:**
 ```typescript
 {
-  generated: true,              // Run plugin generate
+  generated: true,              // Run module generate
   withSystemConfig: true,        // Set up system config (DNS, Proxmox, etc.)
   withMockInfrastructure: true,  // Mock container services in DB
 
-  // Plugin-specific options:
+  // Module-specific options:
   hostname: 'iot',
   containerIp: '192.168.0.110/24',
   gateway: '192.168.0.254',
   vlan: 192,
   cores: 1,
   memory: 1024,
-  // ... see plugin-fixtures.ts for all options
+  // ... see module-fixtures.ts for all options
 }
 ```
 
@@ -222,7 +222,7 @@ Located in `src/test-utils/`:
   - **IMPORTANT**: stdin is disconnected (`stdio: ['ignore', 'pipe', 'pipe']`)
   - Any attempt by CLI to read user input will immediately fail
   - Prevents tests from hanging on interactive prompts
-  - Use `--auto-generate-secrets` flag when importing plugins with capability secrets
+  - Use `--auto-generate-secrets` flag when importing modules with capability secrets
 - `runCliExpectingFailure(cli, command)` - Execute expecting failure, return stderr
 
 **database.ts** (Low-level database utilities)
@@ -235,13 +235,13 @@ Located in `src/test-utils/`:
 - `removeTempDirectory()` - Remove directory with retry logic
 - `copyFixture()` - Copy test fixture to destination
 
-**plugins.ts**
-- `importTestPlugin()` - Import plugin with optional config
-- `removeTestPlugin()` - Remove plugin and verify cleanup
+**modules.ts**
+- `importTestModule()` - Import module with optional config
+- `removeTestModule()` - Remove module and verify cleanup
 
 **fixtures.ts**
 - `loadTestValues()` - Load test-values.yml
-- `getPluginTestValues()` - Get plugin-specific test values
+- `getModuleTestValues()` - Get module-specific test values
 - `getSystemTestValues()` - Get system config test values
 
 ### Testing Patterns
@@ -251,8 +251,8 @@ Located in `src/test-utils/`:
 Use persistent CLI process with fixtures:
 
 ```typescript
-test('configures plugin', async () => {
-  const result = await fixture.cli.run('plugin config set homebridge cores 2');
+test('configures module', async () => {
+  const result = await fixture.cli.run('module config set homebridge cores 2');
   result.expectSuccess();
   expect(result.stdout).toContain('Successfully set');
 });
@@ -267,9 +267,9 @@ test('configures plugin', async () => {
 **Running multiple commands:**
 ```typescript
 test('full workflow', async () => {
-  (await fixture.cli.run('plugin config set homebridge cores 2')).expectSuccess();
-  (await fixture.cli.run('plugin config set homebridge memory 2048')).expectSuccess();
-  (await fixture.cli.run('plugin generate homebridge')).expectSuccess();
+  (await fixture.cli.run('module config set homebridge cores 2')).expectSuccess();
+  (await fixture.cli.run('module config set homebridge memory 2048')).expectSuccess();
+  (await fixture.cli.run('module generate homebridge')).expectSuccess();
 });
 ```
 
@@ -278,8 +278,8 @@ test('full workflow', async () => {
 test('generates terraform', async () => {
   const terraformPath = join(
     fixture.context.dataDir,
-    'plugins',
-    fixture.pluginId,
+    'modules',
+    fixture.moduleId,
     'generated',
     'terraform',
     'main.tf'
@@ -309,7 +309,7 @@ test('sets system config', () => {
 
 ```typescript
 // Will fail if CLI tries to prompt for capability secrets
-runCli(ctx.cli, `plugin import ${pluginPath} --auto-generate-secrets`);
+runCli(ctx.cli, `module import ${modulePath} --auto-generate-secrets`);
 ```
 
 #### Error Testing
@@ -330,8 +330,8 @@ Use `runCliExpectingFailure()` to capture stderr:
 
 ```typescript
 test('shows helpful error', () => {
-  const stderr = runCliExpectingFailure(ctx.cli, 'plugin generate non-existent');
-  expect(stderr).toContain('Plugin not found');
+  const stderr = runCliExpectingFailure(ctx.cli, 'module generate non-existent');
+  expect(stderr).toContain('Module not found');
 });
 ```
 
@@ -343,7 +343,7 @@ Use Node.js filesystem functions:
 import { existsSync } from 'node:fs';
 
 test('creates output file', () => {
-  execSync(`${cli} package ${pluginPath} --output ${outputPath}`, {
+  execSync(`${cli} package ${modulePath} --output ${outputPath}`, {
     stdio: 'pipe',
   });
 
@@ -358,22 +358,22 @@ For tests that need direct database access:
 ```typescript
 import { setupTestDatabaseFile } from '../../src/test-utils/database';
 import { eq } from 'drizzle-orm';
-import { plugins } from '../../src/db/schema';
+import { modules } from '../../src/db/schema';
 
-test('stores plugin correctly', async () => {
+test('stores module correctly', async () => {
   const { db, cleanup } = await setupTestDatabaseFile();
 
   // Perform operations
-  await db.insert(plugins).values({ id: 'test', name: 'Test Plugin' });
+  await db.insert(modules).values({ id: 'test', name: 'Test Module' });
 
   // Query database
   const result = await db
     .select()
-    .from(plugins)
-    .where(eq(plugins.id, 'test'));
+    .from(modules)
+    .where(eq(modules.id, 'test'));
 
   expect(result).toHaveLength(1);
-  expect(result[0].name).toBe('Test Plugin');
+  expect(result[0].name).toBe('Test Module');
 
   await cleanup();
 });
@@ -383,10 +383,10 @@ test('stores plugin correctly', async () => {
 
 ```typescript
 // ❌ WRONG (silently returns all rows)
-.where(plugins.id === 'test')
+.where(modules.id === 'test')
 
 // ✅ CORRECT (properly filters)
-.where(eq(plugins.id, 'test'))
+.where(eq(modules.id, 'test'))
 ```
 
 See CLAUDE.md "Drizzle ORM Query Conventions" for details.
@@ -408,10 +408,10 @@ Test fixtures are in `test-fixtures/`:
 
 ```
 test-fixtures/
-├── plugins/
-│   └── artifact-test/        # Simple plugin for testing
+├── modules/
+│   └── artifact-test/        # Simple module for testing
 ├── paths-with-spaces/
-│   └── test plugin/          # Tests path handling
+│   └── test module/          # Tests path handling
 └── test-values.yml           # Canonical test configuration
 ```
 
@@ -428,7 +428,7 @@ Performance by test type:
 
 - **Fixture-based (Phase 5):** 1-2s setup, instant commands
 - **Legacy spawning:** 5-10s per test (process overhead)
-- **Plugin packaging:** ~10s (build artifacts)
+- **Module packaging:** ~10s (build artifacts)
 - **Integrity auditing:** ~8s (file tampering)
 
 **Phase 5 Performance Improvements:**
@@ -466,10 +466,10 @@ Always quote paths in shell commands:
 
 ```typescript
 // ✅ CORRECT
-execSync(`${cli} plugin import "${pathWithSpaces}"`, { stdio: 'pipe' });
+execSync(`${cli} module import "${pathWithSpaces}"`, { stdio: 'pipe' });
 
 // ❌ WRONG (fails on spaces)
-execSync(`${cli} plugin import ${pathWithSpaces}`, { stdio: 'pipe' });
+execSync(`${cli} module import ${pathWithSpaces}`, { stdio: 'pipe' });
 ```
 
 ### Timestamp Columns
@@ -506,13 +506,13 @@ Current test coverage: **142 tests passing (100%)**
 - ✅ System secrets
 - ✅ Validation errors
 
-### Plugin Lifecycle (8 tests)
+### Module Lifecycle (8 tests)
 - ✅ Import/remove workflow
-- ✅ List plugins
+- ✅ List modules
 - ✅ Configuration set/get
 - ✅ Validation errors
 
-### Plugin Packaging (15 tests)
+### Module Packaging (15 tests)
 - ✅ Build .netapp packages
 - ✅ Import from packages
 - ✅ Build artifacts inclusion
@@ -526,10 +526,10 @@ Current test coverage: **142 tests passing (100%)**
 - ✅ Packaging with spaces
 - ✅ Re-import from package
 
-### Plugin Generation (3 tests)
+### Module Generation (3 tests)
 - ✅ Error handling for missing templates
 - ✅ Error handling for missing config
-- ✅ Error handling for non-existent plugins
+- ✅ Error handling for non-existent modules
 
 ### Homebridge Generation (16 tests) - Phase 5 ✅
 - ✅ Full generation workflow (terraform + ansible)
@@ -658,7 +658,7 @@ beforeAll(async () => {
   ctx = await setupIntegrationTest();
   // 35+ runCli() commands...
   runCli(ctx.cli, 'system config set dns.primary 192.168.0.1');
-  runCli(ctx.cli, 'plugin import ./test-fixtures/plugins/homebridge');
+  runCli(ctx.cli, 'module import ./test-fixtures/modules/homebridge');
   // ...
 });
 ```
@@ -666,7 +666,7 @@ beforeAll(async () => {
 After (fixtures):
 ```typescript
 beforeAll(async () => {
-  fixture = await homebridgePlugin({
+  fixture = await homebridgeModule({
     generated: true,
     withSystemConfig: true,
     withMockInfrastructure: true,

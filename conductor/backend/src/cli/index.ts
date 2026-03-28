@@ -24,19 +24,19 @@ import { handleMachineAdd } from './commands/machine-add';
 import { handleMachineList } from './commands/machine-list';
 import { handleMachineRemove } from './commands/machine-remove';
 import { handleMachineStatus } from './commands/machine-status';
+import { moduleAudit } from './commands/module-audit';
+import { handleModuleBuild } from './commands/module-build';
+import { handleModuleConfigGet, handleModuleConfigSet } from './commands/module-config';
+import { handleModuleDeploy } from './commands/module-deploy';
+import { handleModuleGenerate } from './commands/module-generate';
+import { handleModuleHealth } from './commands/module-health';
+import { handleModuleImport } from './commands/module-import';
+import { handleModuleList } from './commands/module-list';
+import { handleModuleRemove } from './commands/module-remove';
+import { handleModuleShowConfig, handleModuleShowZone } from './commands/module-show';
+import { handleModuleStatus } from './commands/module-status';
+import { handleModuleUpgrade } from './commands/module-upgrade';
 import { handlePackage } from './commands/package';
-import { pluginAudit } from './commands/plugin-audit';
-import { handlePluginBuild } from './commands/plugin-build';
-import { handlePluginConfigGet, handlePluginConfigSet } from './commands/plugin-config';
-import { handlePluginDeploy } from './commands/plugin-deploy';
-import { handlePluginGenerate } from './commands/plugin-generate';
-import { handlePluginHealth } from './commands/plugin-health';
-import { handlePluginImport } from './commands/plugin-import';
-import { handlePluginList } from './commands/plugin-list';
-import { handlePluginRemove } from './commands/plugin-remove';
-import { handlePluginShowConfig, handlePluginShowZone } from './commands/plugin-show';
-import { handlePluginStatus } from './commands/plugin-status';
-import { handlePluginUpgrade } from './commands/plugin-upgrade';
 import { handleSecretList } from './commands/secret-list';
 import { handleSecretSet } from './commands/secret-set';
 import { handleServiceAddDigitalOcean } from './commands/service-add-digitalocean';
@@ -67,9 +67,9 @@ Usage:
   conductor <command> [subcommand] [args...] [options]
 
 Commands:
-  capability               View registered plugin capabilities
-  package                  Create distributable .netapp packages from plugin source
-  plugin                   Manage plugins (import, list, configure, build, generate)
+  capability               View registered module capabilities
+  package                  Create distributable .netapp packages from module source
+  module                   Manage modules (import, list, configure, build, generate)
   secret                   Manage encrypted secrets
   service                  Manage container services (Proxmox, Digital Ocean)
   machine                  Manage machine pool (bring-your-own-hardware)
@@ -81,7 +81,7 @@ Commands:
 
 For command-specific help:
   conductor package --help
-  conductor plugin --help
+  conductor module --help
   conductor secret --help
   conductor service --help
   conductor machine --help
@@ -95,10 +95,10 @@ Enable tab completion:
   conductor completion zsh >> ~/.zshrc && source ~/.zshrc
 
 Examples:
-  conductor package ./plugins/homebridge
-  conductor plugin import ./plugins/homebridge
-  conductor plugin list
-  conductor plugin build caddy
+  conductor package ./modules/homebridge
+  conductor module import ./modules/homebridge
+  conductor module list
+  conductor module build caddy
   conductor secret set homebridge api_key mykey123
   conductor system config set dns.primary 192.168.0.1
   conductor system vault-password
@@ -115,26 +115,26 @@ Examples:
  */
 function displayPackageHelp(): CommandResult {
   const helpText = `
-Conductor - Plugin Packaging
+Conductor - Module Packaging
 
 Usage:
   conductor package <source-directory> [options]
 
 Description:
-  Creates a distributable .netapp package from a plugin source directory.
+  Creates a distributable .netapp package from a module source directory.
   The package includes checksums and a signature for integrity verification.
 
 Options:
-  --output <path>    Output path for the package (default: <source-dir>/<plugin-id>.netapp)
+  --output <path>    Output path for the package (default: <source-dir>/<module-id>.netapp)
 
 Examples:
-  conductor package ./plugins/homebridge
-  conductor package ./my-plugin --output /tmp/test.netapp
-  conductor package ../custom-plugin
+  conductor package ./modules/homebridge
+  conductor package ./my-module --output /tmp/test.netapp
+  conductor package ../custom-module
 
 Related Commands:
-  conductor plugin import <package.netapp>    Import a packaged plugin
-  conductor plugin audit <plugin-id>          Verify package integrity
+  conductor module import <package.netapp>    Import a packaged module
+  conductor module audit <module-id>          Verify package integrity
 `;
 
   return {
@@ -158,11 +158,11 @@ Subcommands:
   info <name>             Show detailed capability information
 
 Description:
-  Capabilities are cross-plugin data contracts. A plugin can "provide" a capability
-  (e.g., dns_registrar) and other plugins can "require" it to access shared data
+  Capabilities are cross-module data contracts. A module can "provide" a capability
+  (e.g., dns_registrar) and other modules can "require" it to access shared data
   and secrets.
 
-  Capabilities are automatically registered when importing plugins that declare
+  Capabilities are automatically registered when importing modules that declare
   "provides.capabilities" in their manifest.
 
 Examples:
@@ -178,69 +178,69 @@ Examples:
 }
 
 /**
- * Display plugin command help
+ * Display module command help
  */
-function displayPluginHelp(): CommandResult {
+function displayModuleHelp(): CommandResult {
   const helpText = `
-Conductor - Plugin Management
+Conductor - Module Management
 
 Usage:
-  conductor plugin <subcommand> [args...] [options]
+  conductor module <subcommand> [args...] [options]
 
 Subcommands:
-  import <path>                        Import a plugin from directory or .netapp file
+  import <path>                        Import a module from directory or .netapp file
     Options:
       --target <path>                  Target base directory (default: platform-specific)
       --auto-generate-secrets          Auto-generate all secrets without prompting
 
-  list                                 List all installed plugins
+  list                                 List all installed modules
 
-  remove <id>                          Remove a plugin and all its data
+  remove <id>                          Remove a module and all its data
 
-  audit <id>                           Verify plugin integrity (checksums)
+  audit <id>                           Verify module integrity (checksums)
 
-  config set <id> <key> <value>        Set plugin configuration value
-  config get <id> [key]                Get plugin configuration value(s)
+  config set <id> <key> <value>        Set module configuration value
+  config get <id> [key]                Get module configuration value(s)
 
   show-config <id>                     Show all config including auto-derived values
-  show-zone <id>                       Show plugin's network zone and config
+  show-zone <id>                       Show module's network zone and config
 
-  build <plugin-id>                    Execute build scripts (Nix + Ansible)
+  build <module-id>                    Execute build scripts (Nix + Ansible)
 
-  generate <id>                        Generate infrastructure code for plugin
+  generate <id>                        Generate infrastructure code for module
     Options:
-      --output <path>                  Output directory (default: <plugin>/generated)
+      --output <path>                  Output directory (default: <module>/generated)
 
-  deploy <plugin-id>                   Deploy plugin to infrastructure (auto-generates/builds if needed)
+  deploy <module-id>                   Deploy module to infrastructure (auto-generates/builds if needed)
     Options:
       --debug                            Run hooks with visible browser (Playwright)
       --no-interactive                   Fail instead of prompting for missing config
 
-  health [plugin-id]                    Run health checks (transitions to VERIFIED on success)
+  health [module-id]                    Run health checks (transitions to VERIFIED on success)
     Options:
       --json                             Machine-readable JSON output
       --debug                            Show detailed check output
 
-  upgrade <path> [path...]              Update plugin code while preserving state (configs, secrets, infra)
+  upgrade <path> [path...]              Update module code while preserving state (configs, secrets, infra)
 
 Examples:
-  conductor plugin import ./plugins/homebridge
-  conductor plugin import homebridge.netapp
-  conductor plugin import /abs/path/to/plugin --target /custom/location
-  conductor plugin list
-  conductor plugin remove homebridge
-  conductor plugin audit homebridge
-  conductor plugin config set homebridge hostname myhost
-  conductor plugin config set homebridge container_ip "192.168.0.110/24"
-  conductor plugin config get homebridge
-  conductor plugin config get homebridge hostname
-  conductor plugin show-config homebridge
-  conductor plugin show-zone homebridge
-  conductor plugin build caddy
-  conductor plugin generate homebridge
-  conductor plugin generate homebridge --output /custom/output
-  conductor plugin deploy homebridge
-  conductor plugin deploy caddy
+  conductor module import ./modules/homebridge
+  conductor module import homebridge.netapp
+  conductor module import /abs/path/to/module --target /custom/location
+  conductor module list
+  conductor module remove homebridge
+  conductor module audit homebridge
+  conductor module config set homebridge hostname myhost
+  conductor module config set homebridge container_ip "192.168.0.110/24"
+  conductor module config get homebridge
+  conductor module config get homebridge hostname
+  conductor module show-config homebridge
+  conductor module show-zone homebridge
+  conductor module build caddy
+  conductor module generate homebridge
+  conductor module generate homebridge --output /custom/output
+  conductor module deploy homebridge
+  conductor module deploy caddy
 `;
 
   return {
@@ -260,8 +260,8 @@ Usage:
   conductor secret <subcommand> [args...]
 
 Subcommands:
-  list <plugin-id>                     List all secrets for a plugin (shows which are configured)
-  set <plugin-id> <name> <value>       Set an encrypted secret for a plugin
+  list <module-id>                     List all secrets for a module (shows which are configured)
+  set <module-id> <name> <value>       Set an encrypted secret for a module
 
 Description:
   Secrets are encrypted with AES-256-GCM and stored securely in the database.
@@ -317,8 +317,8 @@ Subcommands:
 
 Description:
   Container services are API-driven infrastructure providers that can automatically
-  provision containers/VMs for plugins. Conductor prefers container services over
-  manually-added machines when selecting infrastructure during plugin generation.
+  provision containers/VMs for modules. Conductor prefers container services over
+  manually-added machines when selecting infrastructure during module generation.
 
   Supported providers:
     - Proxmox: LXC containers on home lab hardware
@@ -353,8 +353,8 @@ Examples:
   conductor service remove <service-id> --force
 
 Related Commands:
-  conductor plugin generate <plugin-id>    Generate infrastructure code (uses services)
-  conductor plugin deploy <plugin-id>      Deploy plugin to infrastructure
+  conductor module generate <module-id>    Generate infrastructure code (uses services)
+  conductor module deploy <module-id>      Deploy module to infrastructure
 `;
 
   return {
@@ -407,7 +407,7 @@ Description:
     - Encrypts and stores SSH key for Ansible deployments
 
   Conductor prefers container services over machine pool when selecting
-  infrastructure during plugin generation.
+  infrastructure during module generation.
 
 Examples:
   # Add machine interactively
@@ -431,7 +431,7 @@ Examples:
 
 Related Commands:
   conductor service list              List container services
-  conductor plugin generate <id>      Generate infrastructure code (selects infrastructure)
+  conductor module generate <id>      Generate infrastructure code (selects infrastructure)
 `;
 
   return {
@@ -466,7 +466,7 @@ IP Commands:
   conductor ipam ip list-reservations
 
 Description:
-  IPAM automatically allocates VMIDs and IP addresses during plugin generation.
+  IPAM automatically allocates VMIDs and IP addresses during module generation.
   Reservations prevent automatic allocation of specific VMIDs or IPs.
 
   VMIDs start at 2100 and increment sequentially.
@@ -522,9 +522,9 @@ Description:
   System initialization (init) guides you through first-time setup with interactive
   prompts or applies sensible defaults for testing.
 
-  System configuration stores values that are shared across all plugins, such as
+  System configuration stores values that are shared across all modules, such as
   DNS servers, network settings, and domain information. These values can be
-  referenced in plugin templates using $system:key.path syntax.
+  referenced in module templates using $system:key.path syntax.
 
   System secrets store encrypted sensitive values like passwords and tokens.
   Note: Provider-specific credentials (Proxmox, DigitalOcean, etc.) are managed
@@ -642,7 +642,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         message: [
           'Hook commands:',
           '',
-          '  conductor hook run <plugin-id> <hook-name> [--debug] [key=value...]',
+          '  conductor hook run <module-id> <hook-name> [--debug] [key=value...]',
           '',
           'Options:',
           '  --debug    Run with visible browser (Playwright hooks)',
@@ -690,34 +690,34 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     };
   }
 
-  if (parsed.command === 'plugin') {
-    // Handle plugin --help
+  if (parsed.command === 'module') {
+    // Handle module --help
     if (parsed.flags.help || parsed.flags.h) {
-      return displayPluginHelp();
+      return displayModuleHelp();
     }
 
     if (!parsed.subcommand) {
       return {
         success: false,
-        error: 'Plugin subcommand required\n\nRun "conductor plugin --help" for usage',
+        error: 'Module subcommand required\n\nRun "conductor module --help" for usage',
       };
     }
 
     switch (parsed.subcommand) {
       case 'import':
-        return handlePluginImport(parsed.args, parsed.flags);
+        return handleModuleImport(parsed.args, parsed.flags);
       case 'list':
-        return handlePluginList();
+        return handleModuleList();
       case 'status':
-        return handlePluginStatus(parsed.args);
+        return handleModuleStatus(parsed.args);
       case 'health':
-        return handlePluginHealth(parsed.args, parsed.flags);
+        return handleModuleHealth(parsed.args, parsed.flags);
       case 'remove':
-        return handlePluginRemove(parsed.args, parsed.flags);
+        return handleModuleRemove(parsed.args, parsed.flags);
       case 'upgrade':
-        return handlePluginUpgrade(parsed.args);
+        return handleModuleUpgrade(parsed.args);
       case 'audit':
-        await pluginAudit(parsed.args);
+        await moduleAudit(parsed.args);
         return { success: true, message: '' };
       case 'config': {
         // Config requires additional subcommand (set/get)
@@ -730,10 +730,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         }
         const configArgs = parsed.args.slice(1);
         if (configSubcommand === 'set') {
-          return handlePluginConfigSet(configArgs);
+          return handleModuleConfigSet(configArgs);
         }
         if (configSubcommand === 'get') {
-          return handlePluginConfigGet(configArgs);
+          return handleModuleConfigGet(configArgs);
         }
         return {
           success: false,
@@ -741,19 +741,19 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         };
       }
       case 'generate':
-        return handlePluginGenerate(parsed.args, parsed.flags);
+        return handleModuleGenerate(parsed.args, parsed.flags);
       case 'build':
-        return handlePluginBuild(parsed.args, parsed.flags);
+        return handleModuleBuild(parsed.args, parsed.flags);
       case 'deploy':
-        return handlePluginDeploy(parsed.args, parsed.flags);
+        return handleModuleDeploy(parsed.args, parsed.flags);
       case 'show-config':
-        return handlePluginShowConfig(parsed.args);
+        return handleModuleShowConfig(parsed.args);
       case 'show-zone':
-        return handlePluginShowZone(parsed.args);
+        return handleModuleShowZone(parsed.args);
       default:
         return {
           success: false,
-          error: `Unknown plugin subcommand: ${parsed.subcommand}\n\nRun "conductor help" for usage`,
+          error: `Unknown module subcommand: ${parsed.subcommand}\n\nRun "conductor help" for usage`,
         };
     }
   }

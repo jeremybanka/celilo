@@ -12,24 +12,24 @@ This document tracks unit tests that should be added based on bugs found or edge
 ```typescript
 describe('IPAM Auto-Allocation', () => {
   test('should skip IPAM for Digital Ocean container services', async () => {
-    // Setup: Create Digital Ocean service, plugin with zone
+    // Setup: Create Digital Ocean service, module with zone
     // Expected: IPAM allocator NOT called, no vmid/container_ip in config
   });
 
   test('should run IPAM for Proxmox container services', async () => {
-    // Setup: Create Proxmox service, plugin with zone
+    // Setup: Create Proxmox service, module with zone
     // Expected: IPAM allocator called, vmid/container_ip allocated
   });
 
   test('should skip IPAM for machine infrastructure', async () => {
-    // Setup: Plugin with machine infrastructure selected
+    // Setup: Module with machine infrastructure selected
     // Expected: IPAM allocator NOT called
   });
 });
 ```
 
 ### Infrastructure Variable Resolution
-**Files:** `src/services/infrastructure-variable-resolver.ts`, `src/services/plugin-deploy.ts`
+**Files:** `src/services/infrastructure-variable-resolver.ts`, `src/services/module-deploy.ts`
 **Coverage:** Good (22 passing unit tests)
 **Gap:** Integration test needed for full deploy workflow with Terraform output parsing
 
@@ -43,22 +43,22 @@ describe('IPAM Auto-Allocation', () => {
 ```typescript
 describe('extractTargetHost', () => {
   test('should extract IP from ip.primary (Phase 10 standard)', async () => {
-    // Setup: Plugin with ip.primary = "203.0.113.42"
+    // Setup: Module with ip.primary = "203.0.113.42"
     // Expected: targetHost.ip = "203.0.113.42"
   });
 
   test('should fall back to container_ip for backward compatibility', async () => {
-    // Setup: Plugin with container_ip = "10.0.10.5/24", no ip.primary
+    // Setup: Module with container_ip = "10.0.10.5/24", no ip.primary
     // Expected: targetHost.ip = "10.0.10.5" (CIDR stripped)
   });
 
   test('should fall back to vps_ip for backward compatibility', async () => {
-    // Setup: Plugin with vps_ip = "198.51.100.10", no ip.primary or container_ip
+    // Setup: Module with vps_ip = "198.51.100.10", no ip.primary or container_ip
     // Expected: targetHost.ip = "198.51.100.10"
   });
 
   test('should prioritize container_ip over ip.primary', async () => {
-    // Setup: Plugin with both container_ip and ip.primary
+    // Setup: Module with both container_ip and ip.primary
     // Expected: Uses container_ip (maintains existing behavior)
   });
 });
@@ -118,12 +118,12 @@ describe('executeBuildWithProgress', () => {
 ```typescript
 describe('Infrastructure Variable Validation', () => {
   test('should allow generation when infrastructure variables are not yet resolved', async () => {
-    // Setup: Plugin with source: infrastructure, required: false
+    // Setup: Module with source: infrastructure, required: false
     // Expected: Generation succeeds, validation deferred to deploy phase
   });
 
   test('should throw during resolution if required infrastructure property unavailable', async () => {
-    // Setup: Plugin requires nonexistent.property from infrastructure
+    // Setup: Module requires nonexistent.property from infrastructure
     // Expected: resolveInfrastructureVariables throws with clear error
     // (already tested in infrastructure-variable-resolver.test.ts)
   });
@@ -132,35 +132,35 @@ describe('Infrastructure Variable Validation', () => {
 
 ### Inventory Group Naming Convention
 **File:** `src/ansible/inventory.ts`
-**Issue:** Auto-generated inventory used plugin ID as group name (`[dns-external]`) but playbook expected snake_case (`dns_external`)
-**Root Cause:** No convention established for inventory group names vs plugin IDs
-**Fix:** Updated playbook to use plugin ID (kebab-case) to match auto-derived group name
+**Issue:** Auto-generated inventory used module ID as group name (`[dns-external]`) but playbook expected snake_case (`dns_external`)
+**Root Cause:** No convention established for inventory group names vs module IDs
+**Fix:** Updated playbook to use module ID (kebab-case) to match auto-derived group name
 **Note:**
-- Plugin IDs use kebab-case per CLAUDE.md naming conventions
+- Module IDs use kebab-case per CLAUDE.md naming conventions
 - Ansible warns about hyphens in group names but still works
 - Alternative: Could auto-convert kebab-case to snake_case for group names
 **Test Needed:**
 ```typescript
 describe('extractInventoryHost', () => {
-  test('should use plugin ID as default group name', async () => {
-    // Setup: Plugin with ID "dns-external"
-    // Expected: inventory.groups = ["dns-external"] (kebab-case, matches plugin ID)
+  test('should use module ID as default group name', async () => {
+    // Setup: Module with ID "dns-external"
+    // Expected: inventory.groups = ["dns-external"] (kebab-case, matches module ID)
   });
 
   test('should allow user override of group name', async () => {
-    // Setup: Plugin with inventory.groups set to custom value
+    // Setup: Module with inventory.groups set to custom value
     // Expected: Uses user-provided group name
   });
 });
 ```
 
 ### Ansible Meaningless Configuration Variables
-**File:** Plugin Ansible tasks (e.g., `dns-external/ansible/roles/*/tasks/main.yml`)
+**File:** Module Ansible tasks (e.g., `dns-external/ansible/roles/*/tasks/main.yml`)
 **Issue:** Task failed with "'tunnel_type' is undefined" when checking `when: tunnel_type == "wireguard"`
 **Root Cause:** Variable `tunnel_type` was meaningless - only one tunnel type exists (Wireguard)
-**Fix:** Removed conditional entirely - Wireguard is always configured for dns-external plugin
+**Fix:** Removed conditional entirely - Wireguard is always configured for dns-external module
 **Best Practice:** Don't create configuration variables with only one possible value
-**Lesson:** If a feature is always enabled for a plugin, don't make it conditional
+**Lesson:** If a feature is always enabled for a module, don't make it conditional
 
 ### Ansible SSH Host Key Verification
 **File:** `src/ansible/inventory.ts`
@@ -187,12 +187,12 @@ describe('generateHostsIni', () => {
 ```typescript
 describe('executeAnsible', () => {
   test('should handle paths with spaces', async () => {
-    // Setup: Plugin in directory with spaces (e.g., "test plugin")
+    // Setup: Module in directory with spaces (e.g., "test module")
     // Expected: Ansible executes successfully, paths properly escaped
   });
 
   test('should pass vault password via stdin', async () => {
-    // Setup: Plugin with encrypted secrets
+    // Setup: Module with encrypted secrets
     // Expected: Vault password passed correctly, playbook runs
   });
 });
@@ -246,20 +246,20 @@ describe('Terraform Recovery Workflow', () => {
 
 ### Proxmox State Recovery After Terraform Apply
 **File:** `src/services/proxmox-state-recovery.ts`
-**Issue:** When container deleted outside Terraform, vmid/container_ip missing from plugin_configs after recreate
-**Root Cause:** Terraform state has container info but plugin_configs table doesn't get repopulated
-**Fix:** Read Terraform state after successful apply and ensure vmid/container_ip exist in plugin_configs
+**Issue:** When container deleted outside Terraform, vmid/container_ip missing from module_configs after recreate
+**Root Cause:** Terraform state has container info but module_configs table doesn't get repopulated
+**Fix:** Read Terraform state after successful apply and ensure vmid/container_ip exist in module_configs
 **Bug Fixed:** 2026-03-21
 **Test Needed:**
 ```typescript
 describe('ensureProxmoxConfigFromState', () => {
   test('should recover vmid and container_ip from Terraform state', async () => {
-    // Setup: Plugin exists, Terraform state has proxmox_lxc with vmid and network IP
-    // Expected: vmid and container_ip written to plugin_configs
+    // Setup: Module exists, Terraform state has proxmox_lxc with vmid and network IP
+    // Expected: vmid and container_ip written to module_configs
   });
 
   test('should skip recovery if vmid and container_ip already exist', async () => {
-    // Setup: plugin_configs already has vmid=100, container_ip=10.0.10.5/24
+    // Setup: module_configs already has vmid=100, container_ip=10.0.10.5/24
     // Expected: Doesn't read Terraform state, preserves existing values
   });
 
@@ -280,7 +280,7 @@ describe('ensureProxmoxConfigFromState', () => {
 ```typescript
 describe('resolveInfrastructureVariables', () => {
   test('should use Proxmox path for Proxmox services', async () => {
-    // Setup: Container service with providerName='proxmox', plugin with vmid/container_ip
+    // Setup: Container service with providerName='proxmox', module with vmid/container_ip
     // Expected: Uses extractProxmoxProperties, not extractTerraformProperties
   });
 
@@ -329,33 +329,33 @@ _(Tests that have been implemented)_
 **Coverage:** Brief description of what was tested
 -->
 
-### Infrastructure Selection for Ansible-Only Plugins
+### Infrastructure Selection for Ansible-Only Modules
 **File:** `src/services/infrastructure-selector.ts`
-**Issue:** Selector chose container service for plugin without Terraform templates
+**Issue:** Selector chose container service for module without Terraform templates
 **Root Cause:** Didn't check `resources.terraform` array before selecting container services
 **Fix:** Skip container services if `resources.terraform` is empty, only consider machines
 **Test Needed:**
 ```typescript
 describe('selectInfrastructure', () => {
-  test('should prefer machines over container services for Ansible-only plugins', async () => {
-    // Setup: Plugin with resources.terraform: [], container service + machine available
+  test('should prefer machines over container services for Ansible-only modules', async () => {
+    // Setup: Module with resources.terraform: [], container service + machine available
     // Expected: Selects machine (not container service)
   });
 
-  test('should prefer container services for plugins with Terraform', async () => {
-    // Setup: Plugin with resources.terraform: ['main.tf'], both available
+  test('should prefer container services for modules with Terraform', async () => {
+    // Setup: Module with resources.terraform: ['main.tf'], both available
     // Expected: Selects container service
   });
 
-  test('should provide helpful error for Ansible-only plugin with no machines', async () => {
-    // Setup: Plugin without Terraform, only container service available
+  test('should provide helpful error for Ansible-only module with no machines', async () => {
+    // Setup: Module without Terraform, only container service available
     // Expected: Error message suggests adding machine, not container service
   });
 });
 ```
 
 ### Service Credentials for Terraform
-**File:** `src/services/plugin-deploy.ts`, `src/services/deploy-terraform.ts`
+**File:** `src/services/module-deploy.ts`, `src/services/deploy-terraform.ts`
 **Issue:** Terraform templates tried to read service credentials from system_secrets instead of service record
 **Root Cause:** No mechanism to pass service credentials to Terraform as environment variables
 **Fix:** Extract credentials from selected container service and pass as TF_VAR_* environment variables
@@ -363,7 +363,7 @@ describe('selectInfrastructure', () => {
 ```typescript
 describe('Terraform with Service Credentials', () => {
   test('should pass service credentials as TF_VAR_* environment variables', async () => {
-    // Setup: Container service with api_token, plugin requiring Terraform
+    // Setup: Container service with api_token, module requiring Terraform
     // Expected: executeTerraform called with TF_VAR_digitalocean_token set
   });
 
@@ -383,17 +383,17 @@ describe('Terraform with Service Credentials', () => {
 ```typescript
 describe('discoverTemplateFiles', () => {
   test('should discover .tf files for copying', async () => {
-    // Setup: Plugin with terraform/main.tf, terraform/variables.tf
+    // Setup: Module with terraform/main.tf, terraform/variables.tf
     // Expected: Both files discovered and copied to generated/terraform/
   });
 
   test('should process .tpl files with variable resolution', async () => {
-    // Setup: Plugin with terraform/terraform.tfvars.tpl
+    // Setup: Module with terraform/terraform.tfvars.tpl
     // Expected: File processed, variables resolved, saved as terraform.tfvars
   });
 
   test('should copy .yml files as-is without resolution', async () => {
-    // Setup: Plugin with ansible/playbook.yml
+    // Setup: Module with ansible/playbook.yml
     // Expected: File copied without Conductor variable resolution
   });
 });

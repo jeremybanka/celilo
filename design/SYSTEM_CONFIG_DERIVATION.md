@@ -3,7 +3,7 @@
 **Status**: 🚧 Draft - Ready for review
 **Date**: 2026-03-11
 **Related**:
-- [TEMPLATE_VARIABLE_HOOKS.md](./TEMPLATE_VARIABLE_HOOKS.md) - Plugin variable derivation
+- [TEMPLATE_VARIABLE_HOOKS.md](./TEMPLATE_VARIABLE_HOOKS.md) - Module variable derivation
 - [SYSTEM_INIT_COMMAND.md](./SYSTEM_INIT_COMMAND.md) - Depends on this design
 - `conductor/schemas/system_config.yml` - System config schema (YAML format)
 
@@ -46,7 +46,7 @@ network.dmz.bridge: "vmbr0"           # Schema default
 
 ## Design Principle
 
-**Parallel to Plugin Derivation**: System config should use the SAME derivation concepts as plugin variables (see `TEMPLATE_VARIABLE_HOOKS.md`):
+**Parallel to Module Derivation**: System config should use the SAME derivation concepts as module variables (see `TEMPLATE_VARIABLE_HOOKS.md`):
 
 - **Declarative**: Derivation rules in schema, not code
 - **Dependency-aware**: Derived values update when base values change

@@ -7,7 +7,7 @@
 - [MACHINES_AND_HARDWARE.md](./MACHINES_AND_HARDWARE.md) - Original conceptual thinking
 - [NETWORK_ZONES.md](./NETWORK_ZONES.md) - Zone definitions and security boundaries
 - [SYSTEM_INIT_COMMAND.md](./SYSTEM_INIT_COMMAND.md) - System initialization design
-- [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Plugin lifecycle and resource management
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Module lifecycle and resource management
 
 ## Document Purpose
 
@@ -61,7 +61,7 @@ conductor machine add \
   --disk 128
 ```
 
-**Plugin generation** uses available infrastructure:
+**Module generation** uses available infrastructure:
 - Check container services first (preferred - easier to provision and maintain)
 - Fall back to machine pool if no container service available
 - Fail with clear error if no suitable infrastructure exists
@@ -112,7 +112,7 @@ provider_config:
   region: "nyc3"
   default_image: "ubuntu-22-04-x64"
   size_mappings:
-    # Map plugin CPU/memory requirements to DO droplet sizes
+    # Map module CPU/memory requirements to DO droplet sizes
     # Format: "cpu-memory" -> "droplet-size"
     "1-1024": "s-1vcpu-1gb"
     "1-2048": "s-1vcpu-2gb"
@@ -122,7 +122,7 @@ provider_config:
 
 ### Machine Pool
 
-**Definition:** Pre-existing machines (physical or virtual) that users have set up independently and added to Conductor for hosting plugins.
+**Definition:** Pre-existing machines (physical or virtual) that users have set up independently and added to Conductor for hosting modules.
 
 **Properties:**
 - `id` (string) - Primary key (auto-generated UUID)
@@ -135,7 +135,7 @@ provider_config:
   - `cpu_cores` (number) - Number of CPU cores
   - `memory_mb` (number) - Memory in MB
   - `disk_gb` (number) - Disk space in GB
-- `assigned_plugin_ids` (array) - List of plugin IDs using this machine (supports multiple plugins per machine)
+- `assigned_module_ids` (array) - List of module IDs using this machine (supports multiple modules per machine)
 - `created_at` (Date) - Creation timestamp
 - `updated_at` (Date) - Last update timestamp
 
@@ -153,7 +153,7 @@ hardware:
   cpu_cores: 4
   memory_mb: 4096
   disk_gb: 128
-assigned_plugin_ids: []  # Available
+assigned_module_ids: []  # Available
 
 # Manually created Digital Ocean VPS
 id: "880e8400-e29b-41d4-a716-446655440003"
@@ -166,7 +166,7 @@ hardware:
   cpu_cores: 1
   memory_mb: 1024
   disk_gb: 25
-assigned_plugin_ids: ["dns-external"]  # In use
+assigned_module_ids: ["dns-external"]  # In use
 ```
 
 **Note on SSH keys:** SSH private keys are stored encrypted in the database (`ssh_key_encrypted` field). The `ssh_key_path` field is used only for the temporary Ansible inventory generation. When Ansible runs, Conductor:
@@ -177,9 +177,9 @@ assigned_plugin_ids: ["dns-external"]  # In use
 
 This approach keeps keys secure (encrypted at rest) while allowing Ansible to use them (temporary filesystem access).
 
-### Machine (Plugin Resource)
+### Machine (Module Resource)
 
-**Definition:** The infrastructure target where a plugin will be deployed. Can be either a machine from the pool or a container provisioned by a service.
+**Definition:** The infrastructure target where a module will be deployed. Can be either a machine from the pool or a container provisioned by a service.
 
 **Manifest change (Breaking):**
 ```yaml
@@ -202,7 +202,7 @@ resources:
     zone: dmz
 ```
 
-**Breaking change:** All existing plugins must update `vm` → `machine` in manifest.
+**Breaking change:** All existing modules must update `vm` → `machine` in manifest.
 
 
 ## System Architecture
@@ -237,7 +237,7 @@ interface Machine {
     memory_mb: number;
     disk_gb: number;
   };
-  assigned_plugin_ids: string[];       // Array of plugin IDs (supports multiple plugins per machine)
+  assigned_module_ids: string[];       // Array of module IDs (supports multiple modules per machine)
   created_at: Date;
   updated_at: Date;
 }
@@ -246,10 +246,10 @@ interface Machine {
 // Keys are stored encrypted in database, written temporarily to filesystem for Ansible, then deleted
 
 
-// Track which infrastructure is used for each plugin
-interface PluginInfrastructure {
+// Track which infrastructure is used for each module
+interface ModuleInfrastructure {
   id: string;                          // Primary key
-  plugin_id: string;                   // Foreign key to plugins table
+  module_id: string;                   // Foreign key to modules table
   infrastructure_type: 'machine' | 'container_service';
   machine_id: string | null;           // Foreign key to machines table
   service_id: string | null;           // Foreign key to container_services table
@@ -265,12 +265,12 @@ interface PluginInfrastructure {
 
 ### Infrastructure Selection Algorithm
 
-When `conductor plugin generate <plugin-id>` is executed:
+When `conductor module generate <module-id>` is executed:
 
 ```typescript
-function selectInfrastructure(plugin: Plugin): Infrastructure {
-  const zone = plugin.manifest.resources.machine.zone;
-  const requirements = plugin.manifest.resources.machine;
+function selectInfrastructure(module: Module): Infrastructure {
+  const zone = module.manifest.resources.machine.zone;
+  const requirements = module.manifest.resources.machine;
 
   // 1. Check container services first (preferred - easier to provision and maintain)
   const availableServices = getContainerServices({
@@ -292,12 +292,12 @@ function selectInfrastructure(plugin: Plugin): Infrastructure {
   // Filter machines with sufficient capacity
   const machinesWithCapacity = availableMachines.filter(m => {
     // Calculate already-allocated resources
-    const allocatedResources = getPluginResourcesOnMachine(m.id);
+    const allocatedResources = getModuleResourcesOnMachine(m.id);
     const remainingCpu = m.hardware.cpu_cores - allocatedResources.cpu;
     const remainingMemory = m.hardware.memory_mb - allocatedResources.memory;
     const remainingDisk = m.hardware.disk_gb - allocatedResources.disk;
 
-    // Check if machine has enough resources for this plugin
+    // Check if machine has enough resources for this module
     return (
       remainingCpu >= requirements.cpu &&
       remainingMemory >= requirements.memory &&
@@ -331,7 +331,7 @@ function selectInfrastructure(plugin: Plugin): Infrastructure {
 - Network policies to override default behavior (prefer machines, cost optimization, etc.)
 - Load balancing across multiple services
 - Resource tracking to prevent over-allocation
-- User-specified preferences per zone or plugin
+- User-specified preferences per zone or module
 
 ## CLI Commands
 
@@ -377,7 +377,7 @@ Testing connection...
 Service 'Proxmox Home Lab' added successfully!
 
 Next steps:
-  - Generate plugin: conductor plugin generate <plugin-id>
+  - Generate module: conductor module generate <module-id>
   - List services: conductor service list
 ```
 
@@ -427,12 +427,12 @@ Configuring size mappings...
 
 Service 'Digital Ocean NYC3' added successfully!
 
-Digital Ocean will provision droplets for plugins in the 'external' zone.
+Digital Ocean will provision droplets for modules in the 'external' zone.
 Provisioning: Terraform (digitalocean provider)
-Droplet size auto-selected based on plugin requirements.
+Droplet size auto-selected based on module requirements.
 
 Next steps:
-  - Generate plugin: conductor plugin generate dns-external
+  - Generate module: conductor module generate dns-external
   - List services: conductor service list
 ```
 
@@ -478,10 +478,10 @@ conductor service remove proxmox-home
   - caddy (dmz)
   - dns-internal (app)
 
-You must shut down these plugins first:
-  conductor plugin shutdown homebridge
-  conductor plugin shutdown caddy
-  conductor plugin shutdown dns-internal
+You must shut down these modules first:
+  conductor module shutdown homebridge
+  conductor module shutdown caddy
+  conductor module shutdown dns-internal
 
 Then retry: conductor service remove proxmox-home
 ```
@@ -524,7 +524,7 @@ Configuration:
   Disk: 128 GB
 
 Next steps:
-  - Generate plugin: conductor plugin generate <plugin-id>
+  - Generate module: conductor module generate <module-id>
   - List machines: conductor machine list
 ```
 
@@ -568,12 +568,12 @@ Machine Pool
 rpi4-lr (internal)
   IP: 192.168.1.100
   Hardware: 4 cores, 4 GB RAM, 128 GB disk
-  Plugins: None (available)
+  Modules: None (available)
 
 dns-ext (external)
   IP: 167.99.123.45
   Hardware: 1 core, 1 GB RAM, 25 GB disk
-  Plugins: dns-external
+  Modules: dns-external
 
 Total: 2 machines (1 available, 1 in use)
 ```
@@ -585,10 +585,10 @@ Remove a machine from the pool (with safety checks).
 ```bash
 conductor machine remove dns-ext
 
-⚠ Warning: This machine is in use by plugin: dns-external
+⚠ Warning: This machine is in use by module: dns-external
 
-You must shut down the plugin first:
-  conductor plugin shutdown dns-external
+You must shut down the module first:
+  conductor module shutdown dns-external
 
 Then retry: conductor machine remove dns-ext
 ```
@@ -611,7 +611,7 @@ Machine: rpi4-lr
 
 Zone: internal
 IP: 192.168.1.100
-Plugins: None (available for use)
+Modules: None (available for use)
 
 Hardware
 ────────
@@ -629,13 +629,13 @@ Connectivity
 Last checked: 2026-03-18 10:15:43
 ```
 
-## Plugin Generation Changes
+## Module Generation Changes
 
 ### Infrastructure Selection During Generation
 
 **Old flow (Phase 0):**
 ```bash
-conductor plugin generate homebridge
+conductor module generate homebridge
 
 Generating infrastructure for homebridge...
 ✓ Resolved variables
@@ -645,7 +645,7 @@ Generating infrastructure for homebridge...
 
 **New flow (Phase 1+) - Container service available:**
 ```bash
-conductor plugin generate homebridge
+conductor module generate homebridge
 
 Checking infrastructure availability...
 ✓ Found container service: Proxmox Home Lab (internal, dmz, app, secure)
@@ -661,7 +661,7 @@ Infrastructure: Proxmox container (new)
 
 **New flow - No container service, using machine pool:**
 ```bash
-conductor plugin generate homebridge
+conductor module generate homebridge
 
 Checking infrastructure availability...
 ✗ No container services configured for zone 'internal'
@@ -678,7 +678,7 @@ Infrastructure: Existing machine rpi4-lr
 
 **Error case:**
 ```bash
-conductor plugin generate dns-external
+conductor module generate dns-external
 
 Checking infrastructure availability...
 ✗ No infrastructure available for zone 'external'
@@ -696,26 +696,26 @@ Options:
   2. Configure a container service for external zone:
      conductor service add digital-ocean
 
-Then retry: conductor plugin generate dns-external
+Then retry: conductor module generate dns-external
 ```
 
 ### Template Generation Logic
 
 **Container service provisioning:**
 ```typescript
-async function generateInfrastructure(plugin: Plugin, infra: Infrastructure) {
+async function generateInfrastructure(module: Module, infra: Infrastructure) {
   if (infra.type === 'container_service') {
     const service = await getContainerService(infra.service_id);
 
     // Generate Terraform config for service
     if (service.service_type === 'proxmox') {
-      await generateProxmoxTerraform(plugin, service);
+      await generateProxmoxTerraform(module, service);
     } else if (service.service_type === 'digitalocean') {
-      await generateDigitalOceanTerraform(plugin, service);
+      await generateDigitalOceanTerraform(module, service);
     }
 
     // Generate Ansible playbook (container doesn't exist yet)
-    await generateAnsiblePlaybook(plugin, {
+    await generateAnsiblePlaybook(module, {
       target: 'localhost',  // Will be updated after Terraform apply
       gather_facts: false,
     });
@@ -725,7 +725,7 @@ async function generateInfrastructure(plugin: Plugin, infra: Infrastructure) {
 
 **Machine pool provisioning:**
 ```typescript
-async function generateInfrastructure(plugin: Plugin, infra: Infrastructure) {
+async function generateInfrastructure(module: Module, infra: Infrastructure) {
   if (infra.type === 'machine') {
     const machine = await getMachine(infra.machine_id);
 
@@ -733,7 +733,7 @@ async function generateInfrastructure(plugin: Plugin, infra: Infrastructure) {
     console.log('✓ Terraform skipped (machine already provisioned)');
 
     // Generate Ansible playbook directly
-    await generateAnsiblePlaybook(plugin, {
+    await generateAnsiblePlaybook(module, {
       target: machine.ip_address,
       ansible_user: machine.ssh_user,
       ansible_ssh_private_key_file: machine.ssh_key_path,
@@ -743,7 +743,7 @@ async function generateInfrastructure(plugin: Plugin, infra: Infrastructure) {
     // Mark machine as in-use
     await updateMachine(machine.machine_id, {
       status: 'in-use',
-      assigned_plugin_id: plugin.id,
+      assigned_module_id: module.id,
     });
   }
 }
@@ -775,7 +775,7 @@ rpi4-lr ansible_host=192.168.1.100 ansible_user=ubuntu ansible_ssh_private_key_f
 
 ### Zone Requirements
 
-**All plugins MUST specify a zone** in their manifest:
+**All modules MUST specify a zone** in their manifest:
 
 ```yaml
 resources:
@@ -788,16 +788,16 @@ resources:
 
 ### Zone Requirements Enforcement
 
-For plugins that **provide well-known capabilities**, the zone specified in the manifest must match the required zone for that capability.
+For modules that **provide well-known capabilities**, the zone specified in the manifest must match the required zone for that capability.
 
 **Currently enforced capabilities (Phase 0):**
 
-| Capability | Required Zone | Example Plugin | Rationale |
+| Capability | Required Zone | Example Module | Rationale |
 |------------|---------------|----------------|-----------|
 | `dns_external` | `external` | dns-external | Internet-hosted VPS, not in home lab |
 | `public_web` | `dmz` | caddy | Public-facing but within home perimeter |
 
-**Plugins without capabilities** (e.g., homebridge) can specify any zone in their manifest without enforcement - they are free to choose their deployment location.
+**Modules without capabilities** (e.g., homebridge) can specify any zone in their manifest without enforcement - they are free to choose their deployment location.
 
 **Implementation:**
 ```typescript
@@ -808,7 +808,7 @@ function validateZoneRequirement(capability: string, zone: NetworkZone): Validat
     return {
       valid: false,
       error: `Capability '${capability}' requires zone='${requiredZone}' (security requirement). ` +
-             `Plugin specifies zone='${zone}'.`
+             `Module specifies zone='${zone}'.`
     };
   }
 
@@ -817,13 +817,13 @@ function validateZoneRequirement(capability: string, zone: NetworkZone): Validat
 ```
 
 **Validation occurs:**
-- During `plugin import` - Manifest validation
-- During `plugin generate` - Before infrastructure provisioning
+- During `module import` - Manifest validation
+- During `module generate` - Before infrastructure provisioning
 
 **Future capabilities** (not yet implemented):
-- `idp` → `secure` zone (when Authentik plugin is created)
-- `database` → `secure` zone (when database plugins are created)
-- `dns_internal` → `app` zone (when internal DNS plugin is created)
+- `idp` → `secure` zone (when Authentik module is created)
+- `database` → `secure` zone (when database modules are created)
+- `dns_internal` → `app` zone (when internal DNS module is created)
 
 Network policies will become configurable in the future, allowing users to override default behavior (see FUTURE_IDEAS.md).
 
@@ -834,7 +834,7 @@ Network policies will become configurable in the future, allowing users to overr
 **Current state (Phase 0):**
 - Proxmox config in `system_config` table
 - `conductor system init` prompts for Proxmox settings
-- All plugins assume Proxmox exists
+- All modules assume Proxmox exists
 
 **Migration steps:**
 
@@ -842,7 +842,7 @@ Network policies will become configurable in the future, allowing users to overr
    ```sql
    CREATE TABLE container_services (...);
    CREATE TABLE machines (...);
-   CREATE TABLE plugin_infrastructure (...);
+   CREATE TABLE module_infrastructure (...);
    ```
 
 2. **Keep existing Proxmox config** (compatibility):
@@ -855,7 +855,7 @@ Network policies will become configurable in the future, allowing users to overr
    conductor machine add
    ```
 
-4. **Update plugin generation** (backward compatible):
+4. **Update module generation** (backward compatible):
    - Check `container_services` table first
    - Fall back to `system_config.proxmox.*` if no services exist
    - Log deprecation warning
@@ -885,13 +885,13 @@ Network policies will become configurable in the future, allowing users to overr
    - All installations must use `container_services` table
 
 **Backward compatibility guarantee:**
-- Phase 1.0-1.1: Existing plugins work without changes
+- Phase 1.0-1.1: Existing modules work without changes
 - Phase 1.2: Migration tool provided
 - Phase 2: Breaking change (remove `system_config.proxmox.*`)
 
-### Plugin Manifest Migration
+### Module Manifest Migration
 
-**All plugins must update manifest:**
+**All modules must update manifest:**
 
 ```yaml
 # OLD (Phase 0)
@@ -915,12 +915,12 @@ resources:
 
 **Migration strategy:**
 - Phase 1.0: Support both `vm` and `host` (deprecated warning for `vm`)
-- Phase 1.1: Document migration in plugin development guide
+- Phase 1.1: Document migration in module development guide
 - Phase 2.0: Remove `vm` support (breaking change)
 
 **Validation:**
 ```typescript
-function validatePluginManifest(manifest: any) {
+function validateModuleManifest(manifest: any) {
   if (manifest.resources?.vm) {
     console.warn(
       `⚠ Warning: 'resources.vm' is deprecated. Use 'resources.host' instead.\n` +
@@ -964,7 +964,7 @@ function validatePluginManifest(manifest: any) {
 
 **Terraform generation:**
 ```hcl
-# Generated Terraform (plugins/<plugin-id>/terraform/main.tf)
+# Generated Terraform (modules/<module-id>/terraform/main.tf)
 terraform {
   required_providers {
     proxmox = {
@@ -1030,7 +1030,7 @@ output "ip_address" {
 
 **Terraform generation:**
 ```hcl
-# Generated Terraform (plugins/<plugin-id>/terraform/main.tf)
+# Generated Terraform (modules/<module-id>/terraform/main.tf)
 terraform {
   required_providers {
     digitalocean = {
@@ -1052,7 +1052,7 @@ resource "digitalocean_droplet" "server" {
 
   ssh_keys = var.do_ssh_keys
 
-  tags = ["conductor", "zone-external", "plugin-${var.plugin_id}"]
+  tags = ["conductor", "zone-external", "module-${var.module_id}"]
 }
 
 output "ip_address" {
@@ -1081,7 +1081,7 @@ describe('selectInfrastructure', () => {
     const machines = [createMachine({ zone: 'dmz', hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 } })];
     const services = [createService({ zones: ['dmz'] })];
 
-    const result = selectInfrastructure(plugin, machines, services);
+    const result = selectInfrastructure(module, machines, services);
 
     expect(result.type).toBe('container_service');
   });
@@ -1090,7 +1090,7 @@ describe('selectInfrastructure', () => {
     const machines = [createMachine({ zone: 'dmz', hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 } })];
     const services = [];
 
-    const result = selectInfrastructure(plugin, machines, services);
+    const result = selectInfrastructure(module, machines, services);
 
     expect(result.type).toBe('machine');
   });
@@ -1099,7 +1099,7 @@ describe('selectInfrastructure', () => {
     const machines = [];
     const services = [];
 
-    expect(() => selectInfrastructure(plugin, machines, services))
+    expect(() => selectInfrastructure(module, machines, services))
       .toThrow(/No infrastructure available for zone 'dmz'/);
   });
 });
@@ -1155,50 +1155,50 @@ test('machine add creates available machine', async () => {
   const machines = await db.select().from(machinePool);
   expect(machines).toHaveLength(1);
   expect(machines[0].status).toBe('available');
-  expect(machines[0].assigned_plugin_id).toBeNull();
+  expect(machines[0].assigned_module_id).toBeNull();
 });
 ```
 
-**Plugin generation with machine:**
+**Module generation with machine:**
 ```typescript
-test('plugin generate uses machine from pool', async () => {
+test('module generate uses machine from pool', async () => {
   // Setup
   await addMachine({ zone: 'internal', status: 'available' });
-  await importPlugin('homebridge');
-  await configurePlugin('homebridge');
+  await importModule('homebridge');
+  await configureModule('homebridge');
 
   // Generate
-  await runCli(['plugin', 'generate', 'homebridge'], db);
+  await runCli(['module', 'generate', 'homebridge'], db);
 
   // Verify
-  const infra = await getPluginInfrastructure('homebridge');
+  const infra = await getModuleInfrastructure('homebridge');
   expect(infra.infrastructure_type).toBe('machine');
   expect(infra.machine_id).toBeDefined();
 
   const machine = await getMachine(infra.machine_id);
   expect(machine.status).toBe('in-use');
-  expect(machine.assigned_plugin_id).toBe('homebridge');
+  expect(machine.assigned_module_id).toBe('homebridge');
 });
 ```
 
-**Plugin generation with container service:**
+**Module generation with container service:**
 ```typescript
-test('plugin generate uses container service when no machines', async () => {
+test('module generate uses container service when no machines', async () => {
   // Setup
   await addService({ service_type: 'proxmox', zones: ['dmz'] });
-  await importPlugin('caddy');
-  await configurePlugin('caddy');
+  await importModule('caddy');
+  await configureModule('caddy');
 
   // Generate
-  await runCli(['plugin', 'generate', 'caddy'], db);
+  await runCli(['module', 'generate', 'caddy'], db);
 
   // Verify
-  const infra = await getPluginInfrastructure('caddy');
+  const infra = await getModuleInfrastructure('caddy');
   expect(infra.infrastructure_type).toBe('container_service');
   expect(infra.service_id).toBeDefined();
 
   // Check Terraform was generated
-  const terraformPath = getPluginPath('caddy', 'terraform', 'main.tf');
+  const terraformPath = getModulePath('caddy', 'terraform', 'main.tf');
   expect(fs.existsSync(terraformPath)).toBe(true);
 });
 ```
@@ -1214,19 +1214,19 @@ test('plugin generate uses container service when no machines', async () => {
    - Auto-mark as `offline` status
 
 2. **Machine migration:**
-   - Move plugin from one machine to another
-   - `conductor plugin migrate <plugin-id> --to-machine <machine-id>`
+   - Move module from one machine to another
+   - `conductor module migrate <module-id> --to-machine <machine-id>`
    - Backup data, provision new machine, restore data
    - Update DNS, update inventory
 
 3. **Machine resource tracking:**
    - Track actual resource usage (CPU, memory, disk)
-   - Prevent over-provisioning (don't assign plugin if machine is full)
+   - Prevent over-provisioning (don't assign module if machine is full)
    - Dashboard showing machine utilization
 
-4. **Multiple plugins per machine:**
-   - Allow assigning multiple plugins to one machine
-   - Track resource allocation per plugin
+4. **Multiple modules per machine:**
+   - Allow assigning multiple modules to one machine
+   - Track resource allocation per module
    - Warn when machine is near capacity
 
 ### Container Service Enhancements
@@ -1268,19 +1268,19 @@ test('plugin generate uses container service when no machines', async () => {
 
 ## Open Questions
 
-1. **Machine reservation:** Should users be able to "reserve" machines for specific plugins before generation?
+1. **Machine reservation:** Should users be able to "reserve" machines for specific modules before generation?
    - **Proposal:** No, keep automatic selection. Add manual override if needed later.
 
 2. **Cost estimation:** Should we show estimated costs during `service add` for cloud providers?
-   - **Proposal:** Yes, show estimated monthly cost per plugin for Digital Ocean.
+   - **Proposal:** Yes, show estimated monthly cost per module for Digital Ocean.
 
 3. **Terraform state management:** Where should Terraform state be stored?
-   - **Decision:** Local state only (`$CONDUCTOR_DIR/plugins/<plugin-id>/terraform/terraform.tfstate`). No remote state backend required.
+   - **Decision:** Local state only (`$CONDUCTOR_DIR/modules/<module-id>/terraform/terraform.tfstate`). No remote state backend required.
 
 4. **Multiple container services of same type:** Can users add multiple Proxmox servers or multiple DO accounts?
    - **Decision:** Yes, allow multiple services of same type. Distinguished by unique ID.
 
-5. **Zone migration:** Can plugins be moved between zones (e.g., dmz → app)?
+5. **Zone migration:** Can modules be moved between zones (e.g., dmz → app)?
    - **Proposal:** Not in Phase 1. This requires re-provisioning and network reconfiguration.
 
 ## Success Criteria
@@ -1289,32 +1289,32 @@ Phase 1.0 (Container Services):
 - ✅ Users can run `conductor service add proxmox`
 - ✅ Users can run `conductor service add digital-ocean`
 - ✅ Services stored in database with encrypted credentials
-- ✅ Plugin generation checks for available services
+- ✅ Module generation checks for available services
 - ✅ Terraform generation works for both Proxmox and Digital Ocean
 - ✅ Clear error messages when no infrastructure available
 
 Phase 1.1 (Machine Pool):
 - ✅ Users can run `conductor machine add`
 - ✅ Machines stored in database with hardware specs
-- ✅ Plugin generation prefers machines over services
-- ✅ Machines marked as `in-use` when assigned to plugin
+- ✅ Module generation prefers machines over services
+- ✅ Machines marked as `in-use` when assigned to module
 - ✅ Ansible-only workflow (skip Terraform) for machine pool
 - ✅ Clear error messages when hardware requirements not met
 
 Phase 1.2 (Migration):
 - ✅ `conductor system init` no longer prompts for Proxmox
 - ✅ Migration tool moves Proxmox config to `container_services` table
-- ✅ Existing plugins continue working without changes
+- ✅ Existing modules continue working without changes
 - ✅ Deprecation warnings logged for `system_config.proxmox.*`
 
 Phase 2.0 (Breaking Changes):
 - ✅ `resources.vm` removed (only `resources.host` supported)
 - ✅ `system_config.proxmox.*` removed from database schema
-- ✅ All plugins must use `container_services` or `machine_pool`
+- ✅ All modules must use `container_services` or `machine_pool`
 
 ## Related Work
 
 - Existing system init design
-- Existing plugin lifecycle design
+- Existing module lifecycle design
 - Existing zone architecture
 - Existing Terraform generation

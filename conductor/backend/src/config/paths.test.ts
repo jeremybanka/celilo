@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { getDataDir, getDbPath, getMasterKeyPath, getPluginStoragePath } from './paths';
+import { getDataDir, getDbPath, getMasterKeyPath, getModuleStoragePath } from './paths';
 
 describe('paths configuration', () => {
   let originalEnv: NodeJS.ProcessEnv;
@@ -17,33 +17,33 @@ describe('paths configuration', () => {
     // Note: Cannot restore process.platform as it's read-only
   });
 
-  describe('getPluginStoragePath', () => {
+  describe('getModuleStoragePath', () => {
     it('returns custom path when CONDUCTOR_DATA_DIR is set', () => {
       process.env.CONDUCTOR_DATA_DIR = '/custom/data';
       process.env.ENVIRONMENT = undefined;
 
-      const path = getPluginStoragePath();
-      expect(path).toBe('/custom/data/plugins');
+      const path = getModuleStoragePath();
+      expect(path).toBe('/custom/data/modules');
     });
 
     it('returns dev path when ENVIRONMENT=dev', () => {
       process.env.CONDUCTOR_DATA_DIR = undefined;
       process.env.ENVIRONMENT = 'dev';
 
-      const path = getPluginStoragePath();
-      expect(path).toMatch(/conductor-data\/plugins$/);
+      const path = getModuleStoragePath();
+      expect(path).toMatch(/conductor-data\/modules$/);
     });
 
     it('returns platform-specific path by default', () => {
       process.env.CONDUCTOR_DATA_DIR = undefined;
       process.env.ENVIRONMENT = undefined;
 
-      const path = getPluginStoragePath();
+      const path = getModuleStoragePath();
 
       if (process.platform === 'darwin') {
-        expect(path).toMatch(/Library\/Application Support\/conductor\/plugins$/);
+        expect(path).toMatch(/Library\/Application Support\/conductor\/modules$/);
       } else {
-        expect(path).toBe('/var/lib/conductor/plugins');
+        expect(path).toBe('/var/lib/conductor/modules');
       }
     });
 
@@ -51,8 +51,8 @@ describe('paths configuration', () => {
       process.env.CONDUCTOR_DATA_DIR = '/custom/data';
       process.env.ENVIRONMENT = 'dev';
 
-      const path = getPluginStoragePath();
-      expect(path).toBe('/custom/data/plugins');
+      const path = getModuleStoragePath();
+      expect(path).toBe('/custom/data/modules');
     });
   });
 

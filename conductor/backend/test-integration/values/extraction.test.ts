@@ -1,9 +1,9 @@
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import {
-  type HomebridgePluginFixture,
-  homebridgePlugin,
-} from '../../src/test-utils/plugin-fixtures';
+  type HomebridgeModuleFixture,
+  homebridgeModule,
+} from '../../src/test-utils/module-fixtures';
 import {
   type ExtractedValues,
   compareExtractedValues,
@@ -13,7 +13,7 @@ import {
 } from '../../src/test-utils/value-extractor';
 
 describe('Value Extraction Testing', () => {
-  let fixture: HomebridgePluginFixture;
+  let fixture: HomebridgeModuleFixture;
 
   const expectedValues: ExtractedValues = {
     terraform: {
@@ -31,7 +31,7 @@ describe('Value Extraction Testing', () => {
 
   beforeAll(async () => {
     // Phase 5: 53 lines of setup replaced with 4 lines!
-    fixture = await homebridgePlugin({
+    fixture = await homebridgeModule({
       generated: true,
       withSystemConfig: true,
       withMockInfrastructure: true,
@@ -46,8 +46,8 @@ describe('Value Extraction Testing', () => {
     test('extracts correct values from main.tf', async () => {
       const terraformPath = join(
         fixture.context.dataDir,
-        'plugins',
-        fixture.pluginId,
+        'modules',
+        fixture.moduleId,
         'generated',
         'terraform',
         'main.tf',
@@ -74,8 +74,8 @@ describe('Value Extraction Testing', () => {
     test('extracts correct values from group_vars/all.yml', async () => {
       const ansiblePath = join(
         fixture.context.dataDir,
-        'plugins',
-        fixture.pluginId,
+        'modules',
+        fixture.moduleId,
         'generated',
         'ansible',
       );
@@ -90,7 +90,7 @@ describe('Value Extraction Testing', () => {
 
   describe('comprehensive value comparison', () => {
     test('all values match expected configuration', async () => {
-      const generatedDir = join(fixture.context.dataDir, 'plugins', fixture.pluginId, 'generated');
+      const generatedDir = join(fixture.context.dataDir, 'modules', fixture.moduleId, 'generated');
 
       const comparison = await compareExtractedValues(generatedDir, expectedValues);
 

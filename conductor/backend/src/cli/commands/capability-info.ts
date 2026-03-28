@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
-import { capabilities, capabilitySecrets, plugins } from '../../db/schema';
+import { capabilities, capabilitySecrets, modules } from '../../db/schema';
 import { getArg, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
 
@@ -38,12 +38,12 @@ export async function handleCapabilityInfo(args: string[]): Promise<CommandResul
       capabilityName: capabilities.capabilityName,
       version: capabilities.version,
       data: capabilities.data,
-      pluginId: capabilities.pluginId,
-      pluginState: plugins.state,
+      moduleId: capabilities.moduleId,
+      moduleState: modules.state,
       registeredAt: capabilities.registeredAt,
     })
     .from(capabilities)
-    .innerJoin(plugins, eq(capabilities.pluginId, plugins.id))
+    .innerJoin(modules, eq(capabilities.moduleId, modules.id))
     .where(eq(capabilities.capabilityName, capabilityName))
     .get();
 
@@ -71,7 +71,7 @@ export async function handleCapabilityInfo(args: string[]): Promise<CommandResul
   const metaLines = [
     `Capability: ${capability.capabilityName}`,
     `Version: ${capability.version}`,
-    `Provider: ${capability.pluginId} (state: ${capability.pluginState})`,
+    `Provider: ${capability.moduleId} (state: ${capability.moduleState})`,
     `Registered: ${capability.registeredAt.toISOString()}`,
   ];
   sections.push(metaLines.join('\n'));

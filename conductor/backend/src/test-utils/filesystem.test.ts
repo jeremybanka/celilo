@@ -108,7 +108,7 @@ describe('Filesystem Test Utilities', () => {
       createdDirs.push(tempDir);
 
       const destPath = join(tempDir, 'artifact-test');
-      await copyFixture('./test-fixtures/plugins/artifact-test', destPath);
+      await copyFixture('./test-fixtures/modules/artifact-test', destPath);
 
       expect(existsSync(destPath)).toBe(true);
       expect(existsSync(join(destPath, 'manifest.yml'))).toBe(true);
@@ -120,7 +120,7 @@ describe('Filesystem Test Utilities', () => {
       createdDirs.push(tempDir);
 
       const destPath = join(tempDir, 'artifact-test');
-      await copyFixture('./test-fixtures/plugins/artifact-test', destPath);
+      await copyFixture('./test-fixtures/modules/artifact-test', destPath);
 
       expect(existsSync(join(destPath, 'terraform', 'main.tf'))).toBe(true);
       expect(existsSync(join(destPath, 'build', 'build.sh'))).toBe(true);
@@ -131,7 +131,7 @@ describe('Filesystem Test Utilities', () => {
       createdDirs.push(tempDir);
 
       const destPath = join(tempDir, 'artifact-test');
-      await copyFixture('./test-fixtures/plugins/artifact-test', destPath);
+      await copyFixture('./test-fixtures/modules/artifact-test', destPath);
 
       const manifest = await readFile(join(destPath, 'manifest.yml'), 'utf-8');
       expect(manifest).toContain('id: artifact-test');

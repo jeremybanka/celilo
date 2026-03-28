@@ -38,7 +38,7 @@ CONDUCTOR_DB_PATH="/tmp/test-conductor.db" bun run src/cli/index.ts ...
 
 **Initialize test database with known state:**
 
-Note: Interactive commands (`service add`, `plugin config`) cannot read from stdin/heredoc. For those commands, use integration tests or document the manual steps for the user.
+Note: Interactive commands (`service add`, `module config`) cannot read from stdin/heredoc. For those commands, use integration tests or document the manual steps for the user.
 
 ```bash
 # From conductor/backend directory
@@ -48,18 +48,18 @@ export CONDUCTOR_DB_PATH="/tmp/test-conductor-$(date +%s).db"
 bun run src/cli/index.ts system init --accept-defaults
 
 # Non-interactive commands work fine:
-bun run src/cli/index.ts plugin import conductor/plugins/caddy
-bun run src/cli/index.ts plugin list
+bun run src/cli/index.ts module import conductor/modules/caddy
+bun run src/cli/index.ts module list
 
 # For validation without deployment:
 # - Run unit tests: bun test
 # - Run integration tests: bun run test:integration
-# - Check template syntax: plugin import should succeed
-# - Inspect generated templates (after plugin generate)
+# - Check template syntax: module import should succeed
+# - Inspect generated templates (after module generate)
 ```
 
 **Why this matters:**
-- User's CLI has unknown state (existing plugins, configs, allocations)
+- User's CLI has unknown state (existing modules, configs, allocations)
 - Tests should be repeatable with predictable outcomes
 - Changes you make during testing shouldn't affect user's data
 - You can't verify success without knowing the starting state
@@ -112,10 +112,10 @@ The only time to mention error origins is when asking the user "Should I fix the
 **Conductor** is a home lab orchestration system built with TypeScript, tRPC, and Bun.
 
 **Before writing code:**
-- Read [GLOSSARY.md](./GLOSSARY.md) for project terminology (plugin, capability, etc.)
+- Read [GLOSSARY.md](./GLOSSARY.md) for project terminology (module, capability, etc.)
 - Review design docs in [design/](./design/) for architecture decisions:
   - [design/README.md](./design/README.md) - Index of all design documents
-  - [design/TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./design/TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Core plugin system
+  - [design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Core module system
   - [design/TECHNICAL_DESIGN_SECURITY_MODEL.md](./design/TECHNICAL_DESIGN_SECURITY_MODEL.md) - Security architecture
   - [design/TECHNICAL_DESIGN_UI_FRONTEND.md](./design/TECHNICAL_DESIGN_UI_FRONTEND.md) - Frontend architecture
 
@@ -144,9 +144,9 @@ The only time to mention error origins is when asking the user "Should I fix the
 - ❌ NEVER show service UUID in output
 - ✅ Show name, provider, zones
 
-**Plugin commands:**
-- Use `plugin ID` (e.g., "homebridge", "dns-external") - these are already human-readable kebab-case names
-- ✅ Plugin IDs are designed to be user-facing
+**Module commands:**
+- Use `module ID` (e.g., "homebridge", "dns-external") - these are already human-readable kebab-case names
+- ✅ Module IDs are designed to be user-facing
 
 **Examples:**
 ```bash
@@ -154,7 +154,7 @@ The only time to mention error origins is when asking the user "Should I fix the
 conductor machine remove iot
 conductor machine status homebridge
 conductor service remove "Proxmox Home Lab"
-conductor plugin remove dns-external
+conductor module remove dns-external
 
 # ❌ WRONG
 conductor machine remove f473fcaa-2322-4724-b8fd-7f490e6ae5ed
@@ -302,7 +302,7 @@ try {
 **Example (adding a new subcommand):**
 ```typescript
 // In src/cli/completion.ts
-if (command === 'plugin' && currentIndex === 1) {
+if (command === 'module' && currentIndex === 1) {
   const subcommands = [
     'import',
     'list',
@@ -412,9 +412,9 @@ describe('My Feature', () => {
 
   test('my test', async () => {
     // ✅ CORRECT - reuses persistent process
-    (await cli.run('plugin import ./path')).expectSuccess();
-    const result = await cli.run('plugin list');
-    expect(result.stdout).toContain('plugin-id');
+    (await cli.run('module import ./path')).expectSuccess();
+    const result = await cli.run('module list');
+    expect(result.stdout).toContain('module-id');
   });
 });
 ```
@@ -425,7 +425,7 @@ describe('My Feature', () => {
 test('my test', () => {
   runCli(ctx.cli, 'system config set dns.primary 192.168.0.1');
   runCli(ctx.cli, 'system config set dns.fallback "8.8.8.8"');
-  runCli(ctx.cli, 'plugin import ./path');
+  runCli(ctx.cli, 'module import ./path');
   // ... 7 more commands = 10 bun processes!
 });
 ```
@@ -473,15 +473,15 @@ macOS default directories contain spaces (e.g., "Application Support"). **ALWAYS
 
 ```typescript
 // ❌ WRONG - breaks with spaces in path
-execSync(`cd ${pluginPath} && npm install`);
+execSync(`cd ${modulePath} && npm install`);
 execSync(`tar -czf archive.tar.gz ${directory}`);
 
 // ❌ WRONG - manual quoting is error-prone
-execSync(`cd "${pluginPath}" && npm install`);
+execSync(`cd "${modulePath}" && npm install`);
 
 // ✅ CORRECT - use shellEscape utility
 import { shellEscape } from '@/utils/shell';
-execSync(`cd ${shellEscape(pluginPath)} && npm install`);
+execSync(`cd ${shellEscape(modulePath)} && npm install`);
 execSync(`tar -czf archive.tar.gz ${shellEscape(directory)}`);
 ```
 
@@ -498,7 +498,7 @@ execSync(`tar -czf archive.tar.gz ${shellEscape(directory)}`);
 - `needsEscaping(path)` - Checks if path contains special characters (for logging)
 
 **Testing requirement:** All path-handling code MUST be tested with paths containing:
-- Spaces: `/tmp/test plugin`
+- Spaces: `/tmp/test module`
 - Single quotes: `/tmp/Bob's Files`
 - Special characters: `/tmp/$VAR`, `/tmp/test&bg`
 
@@ -506,23 +506,23 @@ Test fixtures available: `test-fixtures/paths-with-spaces/`
 
 **General Path Rules:**
 - NEVER hardcode absolute paths to specific user directories (e.g., `/Users/operator/...`)
-- Use relative paths from working directory (e.g., `../plugins/homebridge`)
+- Use relative paths from working directory (e.g., `../modules/homebridge`)
 - Use `process.cwd()` or `__dirname` for dynamic path resolution when needed
-- In documentation, use relative paths or generic placeholders (e.g., `conductor/plugins/...`)
+- In documentation, use relative paths or generic placeholders (e.g., `conductor/modules/...`)
 - This ensures portability across development environments
 
 **Identifier Naming Conventions:**
 
 Use **kebab-case** for all user-facing identifiers:
-- Plugin IDs: `dns-external`, `homebridge`, `caddy`
-- Plugin directory names: `conductor/plugins/dns-external/`
+- Module IDs: `dns-external`, `homebridge`, `caddy`
+- Module directory names: `conductor/modules/dns-external/`
 - DNS hostnames: `dns-ext`, `iot`, `www`
 - Ansible inventory names: `dns-ext`, `iot`
 - Package files: `dns-external.netapp`
 
 Use **camelCase** only for code variables (TypeScript/JavaScript):
-- Variables: `dnsExternal`, `pluginId`, `hostName`
-- Functions: `loadPlugin()`, `getHostname()`
+- Variables: `dnsExternal`, `moduleId`, `hostName`
+- Functions: `loadModule()`, `getHostname()`
 
 **Rationale:**
 - DNS RFC-compliant (hostnames cannot contain underscores per RFC 952/1123)
@@ -592,7 +592,7 @@ db.select()
 
 **Conductor Variable Templating:**
 
-Conductor uses `.tpl` (template) files that contain Conductor variables which are resolved during plugin generation.
+Conductor uses `.tpl` (template) files that contain Conductor variables which are resolved during module generation.
 
 **Variable Syntax (two forms):**
 ```hcl
@@ -606,11 +606,11 @@ url = "${system:base_url}/api"       # Concatenation with other text
 ```
 
 **Variable Types:**
-- `$self:path` - Plugin's own configuration
+- `$self:path` - Module's own configuration
 - `$system:path` - System-wide configuration
-- `$secret:path` - Plugin secrets (encrypted)
+- `$secret:path` - Module secrets (encrypted)
 - `$system_secret:path` - System secrets (encrypted)
-- `$capability:name.path` - Cross-plugin capability data
+- `$capability:name.path` - Cross-module capability data
 
 **Important: Colon-based syntax avoids conflicts with Terraform**
 - Conductor: `${self:disk}` (has colon) → We process
@@ -656,7 +656,7 @@ resource "proxmox_lxc" "app" {
 - File formats and integrity verification
 - Template resolution strategies
 - Error recovery workflows
-- Plugin lifecycle state transitions
+- Module lifecycle state transitions
 
 **Why:** Maintains architectural coherence, enables informed review, ensures project direction aligns with user's vision.
 
@@ -677,7 +677,7 @@ resource "proxmox_lxc" "app" {
 3. **Document location**:
    - Feature designs: `conductor/backend/designs/FEATURE_NAME.md`
    - High-level architecture: `design/TECHNICAL_DESIGN_*.md` (root-level)
-   - Plugin guides: `design/PLUGIN_DEVELOPMENT_GUIDE.md`
+   - Module guides: `design/MODULE_DEVELOPMENT_GUIDE.md`
 
 **Template structure:**
 ```markdown
@@ -735,7 +735,7 @@ New, modified, and reference files
 **Example:**
 ```
 User: ✅
-Assistant: I've reviewed the inline comments in PHASE0_PART_2.5_TECHNICAL_DESIGN_PLUGIN_PLACKAGING.md. Here are my questions:
+Assistant: I've reviewed the inline comments in PHASE0_PART_2.5_TECHNICAL_DESIGN_MODULE_PLACKAGING.md. Here are my questions:
 
 1. Line 11: You suggest .netapp instead of .cpl - should I update all references?
 2. Line 56: You ask about verifying signature.sig tampering - should we add signature checksum to DB?
@@ -744,15 +744,15 @@ Assistant: I've reviewed the inline comments in PHASE0_PART_2.5_TECHNICAL_DESIGN
 Once you've answered these, I'll finalize the document.
 ```
 
-## Plugin Development - Definition of Done
+## Module Development - Definition of Done
 
-**When creating or modifying Conductor plugins:**
+**When creating or modifying Conductor modules:**
 
 Conductor's role is to **generate** complete Infrastructure-as-Code projects (Terraform, Ansible) that match industry-standard structures. Conductor orchestrates; it does not replace tool-native systems.
 
 ### Universal Infrastructure Abstraction
 
-**CRITICAL:** NO plugin should be hardcoded to use only container services OR only machines. ALL plugins use the same infrastructure selection algorithm:
+**CRITICAL:** NO module should be hardcoded to use only container services OR only machines. ALL modules use the same infrastructure selection algorithm:
 
 1. **First priority:** Container services in the required zone
    - Proxmox, Digital Ocean, etc.
@@ -766,12 +766,12 @@ Conductor's role is to **generate** complete Infrastructure-as-Code projects (Te
 
 3. **No infrastructure:** Clear error with guidance
 
-**Example:** dns-external plugin in `external` zone:
+**Example:** dns-external module in `external` zone:
 - If Digital Ocean service configured → creates new droplet
 - If existing VPS in machine pool → uses that VPS
 - If neither → error: "Add service or machine for external zone"
 
-**Plugin manifest:** Use `source: infrastructure` for derived variables:
+**Module manifest:** Use `source: infrastructure` for derived variables:
 ```yaml
 variables:
   declares:
@@ -784,7 +784,7 @@ variables:
 **Implementation:** Generator must inject infrastructure-derived values:
 - Container service → from Terraform output or provider API
 - Machine → from machine.ipAddress, machine.hostname
-- Before template generation, populate these into plugin_configs
+- Before template generation, populate these into module_configs
 
 ### Core Principles
 
@@ -804,7 +804,7 @@ variables:
    - Objects → host_vars/group_vars (YAML objects)
    - Secrets → Ansible Vault encrypted files
 
-### Ansible Plugin Requirements
+### Ansible Module Requirements
 
 **MUST generate:**
 - `inventory/hosts.ini` - Host definitions with groups
@@ -822,7 +822,7 @@ variables:
 - `.yml`, `.yaml` - Pure Ansible files (no Conductor resolution)
 - `.j2` - Ansible Jinja2 templates (Ansible will resolve these, NOT Conductor)
 
-### Terraform Plugin Requirements
+### Terraform Module Requirements
 
 **MUST generate:**
 - `main.tf` - Resource definitions
@@ -833,25 +833,25 @@ variables:
 
 ### Phase 0 Part 4 Requirements
 
-**Plugins MUST use Phase 0 Part 4 features:**
+**Modules MUST use Phase 0 Part 4 features:**
 
 - [ ] **Auto-derived inventory** - NO manual `inventory.*` variables in manifest
   - `inventory.hostname` → auto-derived from `hostname`
   - `inventory.ansible_host` → auto-derived from `container_ip` or `vps_ip`
   - `inventory.ansible_user` → auto-defaults to "root"
-  - `inventory.groups` → auto-derived from plugin ID
+  - `inventory.groups` → auto-derived from module ID
   - Users only configure: `hostname`, `container_ip`/`vps_ip` (NOT inventory keys)
 
-- [ ] **IPAM auto-allocation** (container-based plugins only)
+- [ ] **IPAM auto-allocation** (container-based modules only)
   - NO manual `vmid` or `container_ip` variables in manifest
   - Use `ipam.subnet` variable for subnet allocation
-  - VMID and container IP auto-allocated during `plugin generate`
-  - VPS-based plugins skip this (use manual `vps_ip`)
+  - VMID and container IP auto-allocated during `module generate`
+  - VPS-based modules skip this (use manual `vps_ip`)
 
 - [ ] **Minimal configuration** - Only app-specific settings required
   - Core infrastructure (vmid, IPs, inventory) auto-managed
   - Users configure: app name, ports, domain, app-specific options
-  - Target: < 5 required user variables for simple plugins
+  - Target: < 5 required user variables for simple modules
 
 ### Idempotency Requirements
 
@@ -876,11 +876,11 @@ variables:
 
 - [ ] **State preservation** - User changes persist across Ansible runs
   - System changes (packages, services) → always managed by Ansible
-  - App configuration (plugins, platforms, users) → initial setup only
+  - App configuration (modules, platforms, users) → initial setup only
 
 ### Capability System Requirements
 
-**For plugins that provide or consume cross-plugin data:**
+**For modules that provide or consume cross-module data:**
 
 - [ ] **Capability declarations** in manifest.yml
   ```yaml
@@ -900,7 +900,7 @@ variables:
       - name: dns_external  # Declares dependency
   ```
 
-- [ ] **Capability data schema** - All cross-plugin data included
+- [ ] **Capability data schema** - All cross-module data included
   - Server endpoints (IPs, ports, hostnames)
   - Authentication (TSIG keys, API tokens - references only)
   - Zone information (domains, nameservers)
@@ -908,7 +908,7 @@ variables:
 
 - [ ] **Capability variable usage** - Templates use `$capability:` syntax
   ```hcl
-  # In Caddy plugin using dns_external capability
+  # In Caddy module using dns_external capability
   acme_dns = "$capability:dns_external.server.ip.primary"
   domain = "$capability:dns_external.zone.primary_domain"
   ```
@@ -919,11 +919,11 @@ variables:
 
 ### Definition of Done Checklist
 
-A plugin is complete when:
+A module is complete when:
 
 **Phase 0 Part 4 Compliance:**
 - [ ] **Auto-derived inventory** - No manual `inventory.*` variables; uses `hostname` + `container_ip`/`vps_ip`
-- [ ] **IPAM auto-allocation** - Container plugins use `ipam.subnet` (no manual vmid/IP)
+- [ ] **IPAM auto-allocation** - Container modules use `ipam.subnet` (no manual vmid/IP)
 - [ ] **Minimal configuration** - < 5 required user variables (app-specific only)
 - [ ] **Idempotency** - User-managed configs use `creates:`, not overwritten
 - [ ] **Capabilities declared** - `provides` and `requires` sections in manifest (if applicable)
@@ -937,7 +937,7 @@ A plugin is complete when:
 
 **Testing:**
 - [ ] **Test values added** - Configuration in `test-fixtures/test-values.yml`
-- [ ] **Golden files created** - Reference output in `test-fixtures/golden/<plugin-id>/`
+- [ ] **Golden files created** - Reference output in `test-fixtures/golden/<module-id>/`
 - [ ] **Integration tests pass** - `bun run test:integration` succeeds
 - [ ] **Unit tests pass** - `bun test` succeeds
 
@@ -946,7 +946,7 @@ A plugin is complete when:
 - [ ] **README documents usage** - Installation, configuration, deployment instructions
 - [ ] **No hardcoded paths** - Uses relative paths and dynamic resolution
 - [ ] **Shell commands quote paths** - All shell commands use `shellEscape()` or array arguments
-- [ ] **Tested with paths containing spaces** - Plugin works with `test plugin` directory names
+- [ ] **Tested with paths containing spaces** - Module works with `test module` directory names
 
 ### Common Mistakes to Avoid
 
@@ -989,9 +989,9 @@ password: {{ db_password }}  # From secrets.yml
 ### Related Documents
 
 - [TECHNICAL_DESIGN_ANSIBLE_GENERATION.md](./design/TECHNICAL_DESIGN_ANSIBLE_GENERATION.md) - Ansible generation architecture
-- [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./design/TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Plugin lifecycle
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Module lifecycle
 - [INTEGRATION_TESTS.md](./conductor/backend/INTEGRATION_TESTS.md) - Testing requirements
-- [PLUGIN_DEVELOPMENT_GUIDE.md](./design/PLUGIN_DEVELOPMENT_GUIDE.md) - Plugin authoring guide
+- [MODULE_DEVELOPMENT_GUIDE.md](./design/MODULE_DEVELOPMENT_GUIDE.md) - Module authoring guide
 
 ---
 

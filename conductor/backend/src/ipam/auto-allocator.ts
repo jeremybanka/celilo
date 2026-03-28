@@ -1,8 +1,8 @@
 /**
  * IPAM Auto-Allocator
- * Automatic VMID and IP allocation for container-based plugins
+ * Automatic VMID and IP allocation for container-based modules
  *
- * - Plugins declare zone, Conductor auto-allocates vmid/IP
+ * - Modules declare zone, Conductor auto-allocates vmid/IP
  * - Sequential allocation with reservation support
  * - Persistent storage in ip_allocations table
  */
@@ -12,24 +12,24 @@ import type { DbClient } from '../db/client';
 import { ipAllocations } from '../db/schema';
 
 export interface IpamAllocation {
-  pluginId: string;
+  moduleId: string;
   vmid: number;
   containerIp: string;
   zone: string;
 }
 
 /**
- * Get existing allocation for plugin
+ * Get existing allocation for module
  *
- * @param pluginId - Plugin identifier
+ * @param moduleId - Module identifier
  * @param db - Drizzle database instance
  * @returns Existing allocation or null
  */
-export function getAllocation(pluginId: string, db: DbClient): IpamAllocation | null {
+export function getAllocation(moduleId: string, db: DbClient): IpamAllocation | null {
   const allocation = db
     .select()
     .from(ipAllocations)
-    .where(eq(ipAllocations.pluginId, pluginId))
+    .where(eq(ipAllocations.moduleId, moduleId))
     .get();
 
   if (!allocation) {
@@ -37,7 +37,7 @@ export function getAllocation(pluginId: string, db: DbClient): IpamAllocation | 
   }
 
   return {
-    pluginId: allocation.pluginId,
+    moduleId: allocation.moduleId,
     vmid: allocation.vmid,
     containerIp: allocation.containerIp,
     zone: allocation.zone,
@@ -202,25 +202,25 @@ function allocateIP(zone: string, db: DbClient['$client']): string {
 }
 
 /**
- * Allocate VMID and IP for plugin
+ * Allocate VMID and IP for module
  *
  * Main allocation function - coordinates VMID and IP allocation
  * and stores result in database.
  *
- * @param pluginId - Plugin identifier
+ * @param moduleId - Module identifier
  * @param zone - Network zone (dmz, app, secure)
  * @param drizzleDb - Drizzle database instance (for inserts)
  * @param sqliteDb - SQLite database instance (for raw queries)
  * @returns Allocated VMID and IP
  */
-export async function allocateForPlugin(
-  pluginId: string,
+export async function allocateForModule(
+  moduleId: string,
   zone: string,
   drizzleDb: DbClient,
   sqliteDb: DbClient['$client'],
 ): Promise<IpamAllocation> {
   // Check if already allocated
-  const existing = getAllocation(pluginId, drizzleDb);
+  const existing = getAllocation(moduleId, drizzleDb);
   if (existing) {
     return existing;
   }
@@ -233,14 +233,14 @@ export async function allocateForPlugin(
 
   // Store allocation
   await drizzleDb.insert(ipAllocations).values({
-    pluginId,
+    moduleId,
     vmid,
     containerIp,
     zone: zone as 'dmz' | 'app' | 'secure',
   });
 
   return {
-    pluginId,
+    moduleId,
     vmid,
     containerIp,
     zone,
@@ -248,23 +248,23 @@ export async function allocateForPlugin(
 }
 
 /**
- * Deallocate VMID and IP for plugin
+ * Deallocate VMID and IP for module
  *
  * Removes allocation from database, making VMID and IP available
  * for future allocations.
  *
- * @param pluginId - Plugin identifier
+ * @param moduleId - Module identifier
  * @param db - Drizzle database instance
  * @returns True if allocation was removed, false if none existed
  */
-export async function deallocateForPlugin(pluginId: string, db: DbClient): Promise<boolean> {
+export async function deallocateForModule(moduleId: string, db: DbClient): Promise<boolean> {
   // Check if allocation exists before deleting
-  const existing = getAllocation(pluginId, db);
+  const existing = getAllocation(moduleId, db);
   if (!existing) {
     return false;
   }
 
-  await db.delete(ipAllocations).where(eq(ipAllocations.pluginId, pluginId));
+  await db.delete(ipAllocations).where(eq(ipAllocations.moduleId, moduleId));
 
   return true;
 }

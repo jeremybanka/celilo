@@ -2,7 +2,7 @@
  * Slow Integration Tests
  *
  * This test suite includes time-consuming operations that are skipped in regular tests:
- * - Caddy plugin build (2-3 minutes with Nix + Go toolchain)
+ * - Caddy module build (2-3 minutes with Nix + Go toolchain)
  * - Full IPAM allocation testing
  * - Complete capability data resolution testing
  *
@@ -32,7 +32,7 @@ const RESET = '\x1b[0m';
 
 const CLI = 'bun run src/cli/index.ts';
 const TEST_DB = 'data/conductor-test.db';
-const CADDY_PLUGIN_PATH = join(process.cwd(), '..', 'plugins', 'caddy');
+const CADDY_MODULE_PATH = join(process.cwd(), '..', 'modules', 'caddy');
 
 function log(message: string, color = RESET): void {
   console.log(`${color}${message}${RESET}`);
@@ -50,7 +50,7 @@ async function main() {
   logSection('Slow Integration Tests - Caddy Build');
 
   log('This test suite includes time-consuming operations:', YELLOW);
-  log('  - Caddy plugin build (~2-3 minutes)', YELLOW);
+  log('  - Caddy module build (~2-3 minutes)', YELLOW);
   log('  - Full capability resolution testing', YELLOW);
   log('  - IPAM allocation verification', YELLOW);
   log('', YELLOW);
@@ -71,12 +71,12 @@ async function main() {
   // Step 2: Check prerequisites
   logSection('Step 2: Checking Prerequisites');
 
-  // Check if Caddy plugin exists
-  if (!existsSync(CADDY_PLUGIN_PATH)) {
-    log(`✗ Caddy plugin not found at ${CADDY_PLUGIN_PATH}`, RED);
+  // Check if Caddy module exists
+  if (!existsSync(CADDY_MODULE_PATH)) {
+    log(`✗ Caddy module not found at ${CADDY_MODULE_PATH}`, RED);
     process.exit(1);
   }
-  log(`✓ Caddy plugin found at ${CADDY_PLUGIN_PATH}`, GREEN);
+  log(`✓ Caddy module found at ${CADDY_MODULE_PATH}`, GREEN);
 
   // Check if Nix is available
   try {
@@ -86,26 +86,26 @@ async function main() {
     log('⚠ Nix not found - build may fail without proper environment', YELLOW);
   }
 
-  // Step 3: Import Caddy plugin (if not already imported)
-  logSection('Step 3: Importing Caddy Plugin');
+  // Step 3: Import Caddy module (if not already imported)
+  logSection('Step 3: Importing Caddy Module');
   try {
-    const pluginList = execSync(`${CLI} plugin list`, {
+    const moduleList = execSync(`${CLI} module list`, {
       encoding: 'utf-8',
       stdio: 'pipe',
     });
 
-    if (pluginList.includes('caddy')) {
-      log('✓ Caddy plugin already imported', GREEN);
+    if (moduleList.includes('caddy')) {
+      log('✓ Caddy module already imported', GREEN);
     } else {
-      log('Importing Caddy plugin...', BLUE);
-      execSync(`${CLI} plugin import ${CADDY_PLUGIN_PATH}`, {
+      log('Importing Caddy module...', BLUE);
+      execSync(`${CLI} module import ${CADDY_MODULE_PATH}`, {
         stdio: 'inherit',
         encoding: 'utf-8',
       });
-      log('✓ Caddy plugin imported', GREEN);
+      log('✓ Caddy module imported', GREEN);
     }
   } catch (_error) {
-    log('✗ Failed to import Caddy plugin', RED);
+    log('✗ Failed to import Caddy module', RED);
     process.exit(1);
   }
 
@@ -117,7 +117,7 @@ async function main() {
 
   const buildStartTime = Date.now();
   try {
-    execSync(`${CLI} plugin build caddy`, {
+    execSync(`${CLI} module build caddy`, {
       stdio: 'inherit',
       encoding: 'utf-8',
       timeout: 300000, // 5 minute timeout
@@ -137,12 +137,12 @@ async function main() {
   // Step 5: Verify build artifact exists
   logSection('Step 5: Verifying Build Artifact');
   try {
-    const caddyPluginPath = execSync(
-      `sqlite3 ${TEST_DB} "SELECT source_path FROM plugins WHERE id='caddy';"`,
+    const caddyModulePath = execSync(
+      `sqlite3 ${TEST_DB} "SELECT source_path FROM modules WHERE id='caddy';"`,
       { encoding: 'utf-8', stdio: 'pipe' },
     ).trim();
 
-    const expectedArtifact = join(caddyPluginPath, 'build', 'caddy-linux-amd64');
+    const expectedArtifact = join(caddyModulePath, 'build', 'caddy-linux-amd64');
 
     if (existsSync(expectedArtifact)) {
       const stats = execSync(`stat -f%z "${expectedArtifact}"`, {

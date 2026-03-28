@@ -12,10 +12,10 @@ We are going to defer this work for now. We have a working management server. Th
 This document defines how Conductor goes from nothing to a working system - the "Phase 0" problem.
 
 Starting state: You have Proxmox installed and want to set up Conductor.
-Ending state: Conductor management server is running and ready to install plugins.
+Ending state: Conductor management server is running and ready to install modules.
 
 ## Related Documents
-- [Plugin Lifecycle](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - What happens after bootstrap
+- [Module Lifecycle](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - What happens after bootstrap
 - [Security Model](./TECHNICAL_DESIGN_SECURITY_MODEL.md) - Security setup during bootstrap
 - Phase 0 docs in `docs/PHASE0_*.md` - Previous work on this problem
 
@@ -111,7 +111,7 @@ Regardless of approach, these steps must happen:
 - Set up routing between VLANs
 
 <!-- COMMENT
-Firewall rules will be handled by a plugin. This is not a setup step.
+Firewall rules will be handled by a module. This is not a setup step.
 -->
 
 ### 3. Management Server LXC Creation
@@ -147,7 +147,7 @@ http and not https for now. probably not even running on port 80, since this is 
 ### 6. Bootstrap Completion
 - Display admin credentials to user (one-time only)
 - Show management UI URL
-- Provide next steps (e.g., "Install the DNS plugin first")
+- Provide next steps (e.g., "Install the DNS module first")
 
 <!-- COMMENT
 Great
@@ -223,7 +223,7 @@ ifreload -a
 **Firewall Rules** (initial restrictive set):
 - Management server can reach all VLANs (SSH only)
 - All other traffic denied by default
-- Firewall rules will be refined when plugins are installed
+- Firewall rules will be refined when modules are installed
 
 ### Phase 0.3: Management Server Creation
 
@@ -364,7 +364,7 @@ systemctl start conductor
 **Generate TLS Certificate**:
 ```bash
 # Self-signed certificate for now
-# Later, users can install ACME plugin for Let's Encrypt
+# Later, users can install ACME module for Let's Encrypt
 openssl req -x509 -newkey rsa:4096 -keyout /etc/conductor/tls.key -out /etc/conductor/tls.crt -days 365 -nodes -subj "/CN=conductor"
 
 chmod 600 /etc/conductor/tls.key
@@ -411,9 +411,9 @@ IMPORTANT: Save this password! It won't be shown again.
 Next Steps:
 1. Access the management UI
 2. Change the admin password
-3. Install the DNS plugin first (required for other plugins)
-4. Install the web plugin (reverse proxy)
-5. Install the IDP plugin (authentication)
+3. Install the DNS module first (required for other modules)
+4. Install the web module (reverse proxy)
+5. Install the IDP module (authentication)
 
 Documentation: https://conductor.dev/docs/getting-started
 ========================================

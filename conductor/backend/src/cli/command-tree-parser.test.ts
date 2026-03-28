@@ -35,21 +35,21 @@ describe('CommandTreeParser', () => {
       console.log('Discovered commands:', Array.from(tree.keys()));
 
       // Should have core commands
-      expect(tree.has('plugin')).toBe(true);
+      expect(tree.has('module')).toBe(true);
       expect(tree.has('service')).toBe(true);
       expect(tree.has('machine')).toBe(true);
       expect(tree.has('system')).toBe(true);
       expect(tree.has('secret')).toBe(true);
     });
 
-    test('discovers plugin subcommands', async () => {
+    test('discovers module subcommands', async () => {
       const tree = await parser.discover();
-      const plugin = tree.get('plugin');
+      const module = tree.get('module');
 
-      expect(plugin).toBeDefined();
-      expect(plugin?.level).toBe(0);
+      expect(module).toBeDefined();
+      expect(module?.level).toBe(0);
 
-      const subcommandNames = plugin?.subcommands.map((s) => s.name);
+      const subcommandNames = module?.subcommands.map((s) => s.name);
       expect(subcommandNames).toContain('import');
       expect(subcommandNames).toContain('list');
       expect(subcommandNames).toContain('config');
@@ -111,7 +111,7 @@ describe('CommandTreeParser', () => {
 Usage: conductor <command> [options]
 
 Commands:
-  plugin                   Manage plugins
+  module                   Manage modules
   service                  Manage container services
   machine                  Manage machine pool
   help, --help, -h         Show help information
@@ -122,7 +122,7 @@ Commands:
       const parseMethod = (parser as any).parseHelpText.bind(parser);
       const commands = parseMethod(helpText);
 
-      expect(commands).toContain('plugin');
+      expect(commands).toContain('module');
       expect(commands).toContain('service');
       expect(commands).toContain('machine');
       expect(commands).toContain('help');
@@ -133,7 +133,7 @@ Commands:
 Usage: conductor <command>
 
 Commands:
-  plugin                   Manage plugins
+  module                   Manage modules
   for                      Not a command
   the                      Not a command
 `;
@@ -142,7 +142,7 @@ Commands:
       const parseMethod = (parser as any).parseHelpText.bind(parser);
       const commands = parseMethod(helpText);
 
-      expect(commands).toContain('plugin');
+      expect(commands).toContain('module');
       expect(commands).not.toContain('for');
       expect(commands).not.toContain('the');
     });
@@ -150,22 +150,22 @@ Commands:
     test('removes duplicate commands', () => {
       const helpText = `
 Commands:
-  plugin                   First mention
+  module                   First mention
   service                  Manage services
-  plugin                   Duplicate mention
+  module                   Duplicate mention
 `;
 
       // biome-ignore lint/suspicious/noExplicitAny: accessing private method for testing
       const parseMethod = (parser as any).parseHelpText.bind(parser);
       const commands = parseMethod(helpText);
 
-      expect(commands.filter((c: string) => c === 'plugin')).toHaveLength(1);
+      expect(commands.filter((c: string) => c === 'module')).toHaveLength(1);
     });
 
     test('handles hyphenated command names', () => {
       const helpText = `
 Commands:
-  plugin-import           Import a plugin
+  module-import           Import a module
   service-add             Add a service
 `;
 
@@ -173,7 +173,7 @@ Commands:
       const parseMethod = (parser as any).parseHelpText.bind(parser);
       const commands = parseMethod(helpText);
 
-      expect(commands).toContain('plugin-import');
+      expect(commands).toContain('module-import');
       expect(commands).toContain('service-add');
     });
   });

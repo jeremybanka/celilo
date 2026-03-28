@@ -177,12 +177,12 @@ export interface ZoneValidationResult {
 }
 
 /**
- * Validate that plugin zone matches capability requirement
+ * Validate that module zone matches capability requirement
  * Returns validation result with error message if mismatch
  */
 export function validateZoneRequirement(
   capabilityName: string,
-  pluginZone: NetworkZone,
+  moduleZone: NetworkZone,
 ): ZoneValidationResult {
   if (!isWellKnown(capabilityName)) {
     return {
@@ -193,11 +193,11 @@ export function validateZoneRequirement(
 
   const capability = WELL_KNOWN_CAPABILITIES[capabilityName];
 
-  if (capability.zone_enforced && pluginZone !== capability.required_zone) {
+  if (capability.zone_enforced && moduleZone !== capability.required_zone) {
     return {
       valid: false,
       required_zone: capability.required_zone,
-      error: `Capability '${capabilityName}' requires zone='${capability.required_zone}' (security requirement). Plugin specifies zone='${pluginZone}'.`,
+      error: `Capability '${capabilityName}' requires zone='${capability.required_zone}' (security requirement). Module specifies zone='${moduleZone}'.`,
     };
   }
 

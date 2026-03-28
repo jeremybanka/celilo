@@ -1,16 +1,16 @@
 import { describe, expect, test } from 'vitest';
-import type { PluginManifest } from './schema';
+import type { ModuleManifest } from './schema';
 import { type TemplateValidationError, formatTemplateValidationErrors } from './template-validator';
 
 /**
  * Create a minimal valid manifest for testing
  */
-function createTestManifest(overrides?: Partial<PluginManifest>): PluginManifest {
+function createTestManifest(overrides?: Partial<ModuleManifest>): ModuleManifest {
   return {
-    id: 'test-plugin',
-    name: 'Test Plugin',
+    id: 'test-module',
+    name: 'Test Module',
     version: '1.0.0',
-    description: 'Test plugin',
+    description: 'Test module',
     requires: {
       capabilities: [],
     },
@@ -52,11 +52,11 @@ function createTestManifest(overrides?: Partial<PluginManifest>): PluginManifest
       ansible: ['playbook.yml.tpl'],
     },
     ...overrides,
-  } as PluginManifest;
+  } as ModuleManifest;
 }
 
 describe('template-validator', () => {
-  describe('validatePluginTemplates - valid references', () => {
+  describe('validateModuleTemplates - valid references', () => {
     test('validates nested manifest paths (resources.machine.*)', async () => {
       const manifest = createTestManifest();
 
@@ -83,24 +83,24 @@ describe('template-validator', () => {
         },
       });
 
-      // Capability variable should be valid if plugin requires it
+      // Capability variable should be valid if module requires it
       expect(manifest.requires.capabilities).toHaveLength(1);
       expect(manifest.requires.capabilities[0]?.name).toBe('dns_external');
     });
   });
 
-  describe('validatePluginTemplates - invalid references', () => {
+  describe('validateModuleTemplates - invalid references', () => {
     test('detects invalid $self: variable paths', () => {
       const errors: TemplateValidationError[] = [
         {
           file: 'terraform/main.tf.tpl',
           variable: '$self:resources.vm.cpu',
-          error: "Self variable 'resources.vm.cpu' not found in plugin configuration",
+          error: "Self variable 'resources.vm.cpu' not found in module configuration",
         },
       ];
 
       expect(errors).toHaveLength(1);
-      expect(errors[0]?.error).toContain('not found in plugin configuration');
+      expect(errors[0]?.error).toContain('not found in module configuration');
     });
 
     test('detects undeclared variables', () => {
@@ -114,7 +114,7 @@ describe('template-validator', () => {
     test('detects missing capability requirements', () => {
       const manifest = createTestManifest();
 
-      // Plugin doesn't require dns_external
+      // Module doesn't require dns_external
       const requiresCapability = manifest.requires?.capabilities?.some(
         (cap) => cap.name === 'dns_external',
       );
@@ -133,12 +133,12 @@ describe('template-validator', () => {
         {
           file: 'terraform/main.tf.tpl',
           variable: '$self:resources.vm.cpu',
-          error: "Self variable 'resources.vm.cpu' not found in plugin configuration",
+          error: "Self variable 'resources.vm.cpu' not found in module configuration",
         },
         {
           file: 'terraform/main.tf.tpl',
           variable: '$self:resources.vm.memory',
-          error: "Self variable 'resources.vm.memory' not found in plugin configuration",
+          error: "Self variable 'resources.vm.memory' not found in module configuration",
         },
       ];
 

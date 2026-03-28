@@ -5,8 +5,8 @@
 
 import { eq } from 'drizzle-orm';
 import { getDb } from '../db/client';
-import { capabilities, plugins } from '../db/schema';
-import type { PluginManifest } from '../manifest/schema';
+import { capabilities, modules } from '../db/schema';
+import type { ModuleManifest } from '../manifest/schema';
 import { listContainerServices } from '../services/container-service';
 import { listMachines } from '../services/machine-pool';
 
@@ -30,7 +30,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'help',
       'hook',
       'package',
-      'plugin',
+      'module',
       'service',
       'machine',
       'secret',
@@ -68,31 +68,31 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(subcommands, args[1] || '');
   }
 
-  // Hook run - complete with plugin IDs
+  // Hook run - complete with module IDs
   if (command === 'hook' && args[1] === 'run' && currentIndex === 2) {
     const db = getDb();
-    const pluginRows = db.select({ id: plugins.id }).from(plugins).all();
-    const pluginIds = pluginRows.map((p) => p.id);
-    return filterSuggestions(pluginIds, args[2] || '');
+    const moduleRows = db.select({ id: modules.id }).from(modules).all();
+    const moduleIds = moduleRows.map((p) => p.id);
+    return filterSuggestions(moduleIds, args[2] || '');
   }
 
-  // Hook run <plugin-id> - complete with hook names from manifest
+  // Hook run <module-id> - complete with hook names from manifest
   if (command === 'hook' && args[1] === 'run' && currentIndex === 3) {
     const db = getDb();
-    const plugin = db
+    const module = db
       .select()
-      .from(plugins)
-      .where(eq(plugins.id, args[2] || ''))
+      .from(modules)
+      .where(eq(modules.id, args[2] || ''))
       .get();
-    if (plugin?.manifestData) {
-      const manifest = plugin.manifestData as PluginManifest;
+    if (module?.manifestData) {
+      const manifest = module.manifestData as ModuleManifest;
       const hookNames = Object.keys(manifest.hooks || {});
       return filterSuggestions(hookNames, args[3] || '');
     }
   }
 
-  // Plugin subcommands
-  if (command === 'plugin' && currentIndex === 1) {
+  // Module subcommands
+  if (command === 'module' && currentIndex === 1) {
     const subcommands = [
       'import',
       'list',
@@ -119,20 +119,20 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(subcommands, args[1] || '');
   }
 
-  // Secret list - complete with plugin IDs
+  // Secret list - complete with module IDs
   if (command === 'secret' && args[1] === 'list' && currentIndex === 2) {
     const db = getDb();
-    const pluginsList = db.select({ id: plugins.id }).from(plugins).all();
-    const pluginIds = pluginsList.map((p) => p.id);
-    return filterSuggestions(pluginIds, args[2] || '');
+    const modulesList = db.select({ id: modules.id }).from(modules).all();
+    const moduleIds = modulesList.map((p) => p.id);
+    return filterSuggestions(moduleIds, args[2] || '');
   }
 
-  // Secret set - complete with plugin IDs
+  // Secret set - complete with module IDs
   if (command === 'secret' && args[1] === 'set' && currentIndex === 2) {
     const db = getDb();
-    const pluginsList = db.select({ id: plugins.id }).from(plugins).all();
-    const pluginIds = pluginsList.map((p) => p.id);
-    return filterSuggestions(pluginIds, args[2] || '');
+    const modulesList = db.select({ id: modules.id }).from(modules).all();
+    const moduleIds = modulesList.map((p) => p.id);
+    return filterSuggestions(moduleIds, args[2] || '');
   }
 
   // Service subcommands
@@ -206,9 +206,9 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(hostnames, args[2] || '');
   }
 
-  // Plugin commands that take plugin ID
-  if (command === 'plugin' && currentIndex === 2) {
-    const pluginCommands = [
+  // Module commands that take module ID
+  if (command === 'module' && currentIndex === 2) {
+    const moduleCommands = [
       'config',
       'secret',
       'generate',
@@ -218,11 +218,11 @@ export async function getCompletions(words: string[], current: number): Promise<
       'build',
       'status',
     ];
-    if (pluginCommands.includes(args[1] || '')) {
+    if (moduleCommands.includes(args[1] || '')) {
       const db = getDb();
-      const pluginRows = db.select().from(plugins).all();
-      const pluginIds = pluginRows.map((p: { id: string }) => p.id);
-      return filterSuggestions(pluginIds, args[2] || '');
+      const moduleRows = db.select().from(modules).all();
+      const moduleIds = moduleRows.map((p: { id: string }) => p.id);
+      return filterSuggestions(moduleIds, args[2] || '');
     }
   }
 

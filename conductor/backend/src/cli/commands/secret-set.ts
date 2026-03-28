@@ -4,7 +4,7 @@
 
 import { and, eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
-import { plugins, secrets } from '../../db/schema';
+import { modules, secrets } from '../../db/schema';
 import { encryptSecret } from '../../secrets/encryption';
 import { getOrCreateMasterKey } from '../../secrets/master-key';
 import { getArg, validateRequiredArgs } from '../parser';
@@ -13,7 +13,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle secret set command
  *
- * Usage: conductor secret set <plugin-id> <name> <value>
+ * Usage: conductor secret set <module-id> <name> <value>
  *
  * @param args - Command arguments
  * @returns Command result
@@ -24,34 +24,34 @@ export async function handleSecretSet(args: string[]): Promise<CommandResult> {
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor secret set <plugin-id> <name> <value>`,
+      error: `${error}\n\nUsage: conductor secret set <module-id> <name> <value>`,
     };
   }
 
-  const pluginId = getArg(args, 0);
+  const moduleId = getArg(args, 0);
   const name = getArg(args, 1);
   const value = getArg(args, 2);
 
-  if (!pluginId || !name || !value) {
+  if (!moduleId || !name || !value) {
     return {
       success: false,
-      error: 'Plugin ID, secret name, and value are required',
+      error: 'Module ID, secret name, and value are required',
     };
   }
 
   const db = getDb();
 
-  // Check if plugin exists
-  const plugin = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
-  if (!plugin) {
+  // Check if module exists
+  const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+  if (!module) {
     return {
       success: false,
-      error: `Plugin not found: ${pluginId}`,
+      error: `Module not found: ${moduleId}`,
     };
   }
 
   // Validate secret name against manifest
-  const manifest = plugin.manifestData as Record<string, unknown>;
+  const manifest = module.manifestData as Record<string, unknown>;
   const secretsSection = manifest.secrets as
     | { declares?: Array<{ name: string; type?: string; required?: boolean }> }
     | undefined;
@@ -63,7 +63,7 @@ export async function handleSecretSet(args: string[]): Promise<CommandResult> {
     const validSecrets = declaredSecrets.map((s) => s.name).join(', ');
     return {
       success: false,
-      error: `Invalid secret '${name}' for plugin ${pluginId}.\n\nValid secrets: ${validSecrets || '(none declared)'}`,
+      error: `Invalid secret '${name}' for module ${moduleId}.\n\nValid secrets: ${validSecrets || '(none declared)'}`,
     };
   }
 
@@ -95,7 +95,7 @@ export async function handleSecretSet(args: string[]): Promise<CommandResult> {
   const existingSecret = db
     .select()
     .from(secrets)
-    .where(and(eq(secrets.pluginId, pluginId), eq(secrets.name, name)))
+    .where(and(eq(secrets.moduleId, moduleId), eq(secrets.name, name)))
     .get();
 
   if (existingSecret) {
@@ -112,14 +112,14 @@ export async function handleSecretSet(args: string[]): Promise<CommandResult> {
 
     return {
       success: true,
-      message: `Updated secret for ${pluginId}: ${name}`,
+      message: `Updated secret for ${moduleId}: ${name}`,
     };
   }
 
   // Insert new secret
   db.insert(secrets)
     .values({
-      pluginId,
+      moduleId,
       name,
       encryptedValue: encrypted.encryptedValue,
       iv: encrypted.iv,
@@ -129,6 +129,6 @@ export async function handleSecretSet(args: string[]): Promise<CommandResult> {
 
   return {
     success: true,
-    message: `Set secret for ${pluginId}: ${name}`,
+    message: `Set secret for ${moduleId}: ${name}`,
   };
 }

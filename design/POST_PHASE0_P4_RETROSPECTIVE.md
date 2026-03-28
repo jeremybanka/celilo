@@ -9,25 +9,25 @@
 
 ## Executive Summary
 
-Phase 0 Part 4 **significantly diverged** from the implementation plan. Instead of implementing zero-configuration plugin installation with well-known capabilities, IPAM, and cross-plugin function calls, we focused on:
+Phase 0 Part 4 **significantly diverged** from the implementation plan. Instead of implementing zero-configuration module installation with well-known capabilities, IPAM, and cross-module function calls, we focused on:
 
 1. **Foundational infrastructure improvements** (templating, command clarity, testing)
-2. **Build system integration** (Caddy plugin with Nix + Ansible compilation)
+2. **Build system integration** (Caddy module with Nix + Ansible compilation)
 3. **Developer experience enhancements** (naming standards, testing strategy)
 
-**Result**: We have a working Caddy plugin that builds and deploys, but the zero-configuration vision from the original plan remains unimplemented. The project is healthy but design documents are out of sync with reality.
+**Result**: We have a working Caddy module that builds and deploys, but the zero-configuration vision from the original plan remains unimplemented. The project is healthy but design documents are out of sync with reality.
 
 ### What Remains Unimplemented: The Zero-Configuration Gap
 
-**Current State**: Caddy plugin requires ~15 manual configuration commands:
+**Current State**: Caddy module requires ~15 manual configuration commands:
 ```bash
-conductor plugin config set caddy vmid 2120
-conductor plugin config set caddy hostname www
-conductor plugin config set caddy container_ip "10.0.10.10/24"
-conductor plugin config set caddy gateway "10.0.10.254"
-conductor plugin config set caddy vlan 10
-conductor plugin config set caddy cores 2
-conductor plugin config set caddy memory 2048
+conductor module config set caddy vmid 2120
+conductor module config set caddy hostname www
+conductor module config set caddy container_ip "10.0.10.10/24"
+conductor module config set caddy gateway "10.0.10.254"
+conductor module config set caddy vlan 10
+conductor module config set caddy cores 2
+conductor module config set caddy memory 2048
 # ... and more
 ```
 
@@ -41,12 +41,12 @@ conductor plugin config set caddy memory 2048
 
 2. **Zone-Based Networking**: Automatic VLAN/gateway/subnet from zone configuration
    - System config: `network.dmz.vlan`, `network.dmz.gateway`, `network.dmz.subnet`
-   - Plugins get zone assignment, system provides network config
-   - One-time system setup applies to all plugins
+   - Modules get zone assignment, system provides network config
+   - One-time system setup applies to all modules
 
 3. **Well-Known Capabilities Registry**: Automatic hostname and zone assignment
    - Registry defines: `public_web` → hostname=`www`, zone=`dmz`
-   - Plugins declaring well-known capabilities get automatic assignments
+   - Modules declaring well-known capabilities get automatic assignments
    - Enforces zone requirements (can't deploy `public_web` to `secure` zone)
 
 **Action Item**: Create `design/TECHNICAL_DESIGN_ZERO_CONFIGURATION.md` to specify these three systems in detail, including database schema, CLI commands, variable resolution integration, and migration path.
@@ -57,16 +57,16 @@ conductor plugin config set caddy memory 2048
 
 ### Implementation Plans Are Aspirational, Not Predictive
 
-**Observation**: The [PHASE0_PART4_IMPLEMENTATION_PLAN.md](PHASE0_PART4_IMPLEMENTATION_PLAN.md) was a comprehensive 1,171-line document detailing well-known capabilities, IPAM, zone-based networking, cross-plugin function calls, and more.
+**Observation**: The [PHASE0_PART4_IMPLEMENTATION_PLAN.md](PHASE0_PART4_IMPLEMENTATION_PLAN.md) was a comprehensive 1,171-line document detailing well-known capabilities, IPAM, zone-based networking, cross-module function calls, and more.
 
 **Reality**: We implemented **none** of the zero-configuration systems (IPAM, zone-based networking, well-known capabilities). Instead, we:
 - Fixed templating bugs (braced variable syntax)
-- Improved command clarity (package vs plugin build)
+- Improved command clarity (package vs module build)
 - Standardized naming conventions (kebab-case)
 - Built a comprehensive testing strategy (fast/slow tiers)
 - Integrated the build system (Nix + Ansible)
 
-**Note**: Cross-plugin function calls were correctly deferred as they weren't needed yet. The confusion arose because the plan was so comprehensive that it was easy to assume features were implemented when they were actually deferred.
+**Note**: Cross-module function calls were correctly deferred as they weren't needed yet. The confusion arose because the plan was so comprehensive that it was easy to assume features were implemented when they were actually deferred.
 
 **Learning**: Rather than labeling plans as "aspirational vs committed," we should:
 - Break large plans into smaller daily/weekly milestones
@@ -161,16 +161,16 @@ TESTING_GAPS.md
 
 ## 2. What Emergent Designs Came Out of Part 4?
 
-### Command Semantic Clarity: `conductor package` vs `conductor plugin build`
+### Command Semantic Clarity: `conductor package` vs `conductor module build`
 
-**Problem**: `conductor plugin build` was ambiguous:
+**Problem**: `conductor module build` was ambiguous:
 - With path argument: create .netapp package
-- With plugin ID: execute build scripts
+- With module ID: execute build scripts
 - Detection via path heuristics (fragile)
 
 **Solution**: Split into two commands:
 - `conductor package <source-directory>` → Create .netapp file
-- `conductor plugin build <plugin-id>` → Execute build scripts
+- `conductor module build <module-id>` → Execute build scripts
 
 **Design Document**: [PACKAGE_COMMAND_REFACTOR.md](../conductor/backend/PACKAGE_COMMAND_REFACTOR.md)
 
@@ -196,14 +196,14 @@ TESTING_GAPS.md
 ### Identifier Naming Convention: Kebab-Case Everywhere
 
 **Problem**: Inconsistent use of kebab-case, snake_case, and camelCase across:
-- Plugin IDs
+- Module IDs
 - Hostnames
 - Directory names
 - Package files
 - Ansible inventory names
 
 **Solution**: Standardize on kebab-case for all user-facing identifiers:
-- Plugin IDs: `dns-external`, `homebridge`, `caddy`
+- Module IDs: `dns-external`, `homebridge`, `caddy`
 - Hostnames: `dns-ext`, `iot`, `www`
 - Package files: `dns-external.netapp`
 - Ansible inventory: `dns-ext`
@@ -250,7 +250,7 @@ TESTING_GAPS.md
 
 ### Major Surprise: Zero-Configuration Vision Was Premature
 
-**Plan**: Implement well-known capabilities, IPAM, zone-based networking, and cross-plugin function calls to achieve zero-configuration plugin installation.
+**Plan**: Implement well-known capabilities, IPAM, zone-based networking, and cross-module function calls to achieve zero-configuration module installation.
 
 **Reality**: These systems require mature foundational infrastructure:
 - Reliable templating (we had bugs)
@@ -309,7 +309,7 @@ xcaddy build --output /Users/operator/Library/Application Support/conductor/...
 **Problem**: Integration tests leave behind state:
 - Database files (`conductor-test.db`)
 - Temp directories (`/tmp/conductor/`)
-- Imported plugins in plugin storage
+- Imported modules in module storage
 
 **Impact**: Failed tests don't clean up, causing cascading failures in subsequent runs.
 
@@ -395,7 +395,7 @@ SQLiteError: table `capability_secrets` already exists
 - Explore Vitest migration (better isolation with `beforeEach`/`afterEach`)
 - Design test utility functions for common patterns
 - Evaluate containerized test environments (Docker/Podman)
-- Plan integration test split strategy (by feature/plugin)
+- Plan integration test split strategy (by feature/module)
 - Document test isolation best practices
 
 **Priority**: High (impacts developer velocity)
@@ -465,7 +465,7 @@ You're right - dependencies in markdown isn't ideal because it's not machine-rea
 
 **1. Core Infrastructure is Solid**
 - Database layer with Drizzle ORM works well
-- Plugin import/generate workflow is stable
+- Module import/generate workflow is stable
 - Variable resolution system is flexible and tested
 - Secret encryption is working
 
@@ -487,8 +487,8 @@ You're right - dependencies in markdown isn't ideal because it's not machine-rea
 - Iterative approach works well
 - Pair programming with AI is productive
 
-**5. Plugin System is Proven**
-- Three working plugins (homebridge, dns-external, caddy)
+**5. Module System is Proven**
+- Three working modules (homebridge, dns-external, caddy)
 - Templates generate correctly
 - Build system works
 - Packaging system works
@@ -497,7 +497,7 @@ You're right - dependencies in markdown isn't ideal because it's not machine-rea
 
 **1. Design Docs Out of Sync with Reality**
 - PHASE0_PART4_IMPLEMENTATION_PLAN.md describes unimplemented features
-- TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md needs updates
+- TECHNICAL_DESIGN_MODULE_LIFECYCLE.md needs updates
 - No single source of truth for current architecture
 
 **Impact**: Medium - causes confusion but not blocking
@@ -539,7 +539,7 @@ You're right - dependencies in markdown isn't ideal because it's not machine-rea
 - Core systems work reliably
 - Test coverage is strong
 - User satisfaction is high (sample size: 1, but 100% satisfied! 🙂)
-- Velocity is excellent (3 working plugins in ~5 days)
+- Velocity is excellent (3 working modules in ~5 days)
 - Technical debt is manageable
 - Documentation exists (even if out of sync)
 
@@ -550,15 +550,15 @@ You're right - dependencies in markdown isn't ideal because it's not machine-rea
 
 ### Ability to Complete Intended Goal: ✅ **Confident**
 
-**Goal**: Build a home lab orchestration system that generates Terraform/Ansible from plugin manifests.
+**Goal**: Build a home lab orchestration system that generates Terraform/Ansible from module manifests.
 
 **Progress**:
-- ✅ Core plugin system works
+- ✅ Core module system works
 - ✅ Variable resolution works
 - ✅ Template generation works
 - ✅ Secret management works
 - ✅ Build system works
-- ✅ Three plugins proven
+- ✅ Three modules proven
 - ⏳ Well-known capabilities (deferred to Phase 1)
 - ⏳ IPAM (deferred to Phase 1)
 - ⏳ Zero-config installation (deferred to Phase 1)
@@ -578,10 +578,10 @@ You're right - dependencies in markdown isn't ideal because it's not machine-rea
 **Recommended Action**:
 - Add "**STATUS: DEFERRED TO PHASE 1**" at top
 - Create new section "What Was Actually Implemented in Part 4"
-- Move well-known capabilities, IPAM, zone-based networking, cross-plugin function calls to a new `PHASE1_FEATURES.md`
+- Move well-known capabilities, IPAM, zone-based networking, cross-module function calls to a new `PHASE1_FEATURES.md`
 - Document actual Part 4 deliverables (template syntax, command refactoring, testing strategy, build system)
 
-**2. TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md**
+**2. TECHNICAL_DESIGN_MODULE_LIFECYCLE.md**
 
 **Issue**: Doesn't reflect current template variable syntax (braced variables, colon differentiation).
 
@@ -602,7 +602,7 @@ You're right - dependencies in markdown isn't ideal because it's not machine-rea
 
 ### Important Updates (Do Soon)
 
-**4. PLUGIN_DEVELOPMENT_GUIDE.md**
+**4. MODULE_DEVELOPMENT_GUIDE.md**
 
 **Issue**: Doesn't include kebab-case naming convention, braced variable syntax, or build system guidance.
 
@@ -610,7 +610,7 @@ You're right - dependencies in markdown isn't ideal because it's not machine-rea
 - Add "Identifier Naming Conventions" section
 - Add "Template Variable Syntax" section (simple vs braced)
 - Add "Build System Integration" section (flake.nix, build playbooks)
-- Add "Testing Your Plugin" section
+- Add "Testing Your Module" section
 
 **5. conductor/backend/README.md**
 
@@ -653,10 +653,10 @@ You're right - dependencies in markdown isn't ideal because it's not machine-rea
 
 **Contents**:
 - Why kebab-case (DNS RFC, ecosystem)
-- What uses kebab-case (plugins, hostnames, packages)
+- What uses kebab-case (modules, hostnames, packages)
 - What uses camelCase (code variables)
 - Validation patterns
-- Migration guide for existing plugins
+- Migration guide for existing modules
 
 ### Documentation Archive
 
@@ -723,9 +723,9 @@ You're right - dependencies in markdown isn't ideal because it's not machine-rea
 ### Architectural Decisions
 
 **1. Defer Zero-Configuration to Phase 1**
-- Current plugin system works well with manual configuration
-- Well-known capabilities, IPAM, and cross-plugin function calls are valuable but not blocking
-- Focus Phase 0 completion on remaining plugins (firewall, authentik)
+- Current module system works well with manual configuration
+- Well-known capabilities, IPAM, and cross-module function calls are valuable but not blocking
+- Focus Phase 0 completion on remaining modules (firewall, authentik)
 
 **2. Embrace Iterative Development**
 - Build minimum viable features
@@ -747,16 +747,16 @@ Phase 0 Part 4 was a **successful sprint** that diverged significantly from the 
 
 ✅ **What We Built**:
 - Template variable concatenation (`${self:disk}G`)
-- Command semantic clarity (`package` vs `plugin build`)
+- Command semantic clarity (`package` vs `module build`)
 - Identifier naming standardization (kebab-case)
 - Two-tier testing strategy (fast/slow)
-- Working Caddy plugin with build system
+- Working Caddy module with build system
 
 ❌ **What We Deferred** (to Phase 1):
 - Well-known capabilities
 - IPAM system
 - Zone-based networking
-- Cross-plugin function calls
+- Cross-module function calls
 - Zero-configuration installation
 
 ✅ **Project Health**: Strong
@@ -774,7 +774,7 @@ Phase 0 Part 4 was a **successful sprint** that diverged significantly from the 
 **Next Steps**:
 1. **Immediate**: Documentation audit (this weekend)
 2. **This week**: Address persistent problems (path handling, test infrastructure)
-3. **Next sprint**: Continue Phase 0 with remaining plugins (firewall, authentik)
+3. **Next sprint**: Continue Phase 0 with remaining modules (firewall, authentik)
 4. **Phase 1**: Zero-configuration features (well-known capabilities, IPAM)
 
 The project is **on track** to achieve its goals. We're building solid foundations, learning from experience, and adapting plans based on reality. The divergence from the original Part 4 plan is not a failure—it's evidence of good engineering judgment.

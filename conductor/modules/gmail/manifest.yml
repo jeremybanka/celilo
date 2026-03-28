@@ -1,0 +1,58 @@
+id: gmail
+name: Gmail Email Reader
+version: 1.0.0
+description: Provides email reading capability via Gmail API. Used by other modules for email verification flows and notification reading.
+
+provides:
+  capabilities:
+    - name: email_reader
+      version: 1.0.0
+      data:
+        provider: gmail
+        email_address: $self:email_address
+      functions:
+        - wait_for_email
+        - search_emails
+        - get_email_body
+
+requires:
+  capabilities: []
+
+variables:
+  declares:
+    - name: email_address
+      type: string
+      required: true
+      description: Gmail address to read emails from
+      source: user
+      pattern: "^[a-zA-Z0-9._%+-]+@gmail\\.com$"
+
+    - name: client_id
+      type: string
+      required: true
+      description: Google OAuth2 client ID (from Google Cloud Console)
+      source: user
+
+  uses: []
+
+secrets:
+  declares:
+    - name: client_secret
+      type: string
+      required: true
+      description: Google OAuth2 client secret
+      sensitive: true
+
+    - name: refresh_token
+      type: string
+      required: false
+      description: OAuth2 refresh token (auto-generated during authorization)
+      sensitive: true
+
+hooks:
+  validate_config:
+    script: ./scripts/oauth-authorize.ts
+    timeout: 120000
+  health_check:
+    script: ./scripts/test-poll.ts
+    timeout: 120000

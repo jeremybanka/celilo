@@ -2,7 +2,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseVariables } from '../variables/parser';
 import type { VariableReference } from '../variables/types';
-import type { PluginManifest } from './schema';
+import type { ModuleManifest } from './schema';
 
 /**
  * Template validation error
@@ -49,11 +49,11 @@ function getNestedValue(obj: Record<string, unknown>, path: string): unknown {
 /**
  * Check if a path exists in the manifest
  *
- * @param manifest - Plugin manifest
+ * @param manifest - Module manifest
  * @param path - Dot-separated path (e.g., 'resources.machine.cpu')
  * @returns True if path exists in manifest
  */
-function pathExistsInManifest(manifest: PluginManifest, path: string): boolean {
+function pathExistsInManifest(manifest: ModuleManifest, path: string): boolean {
   // Convert manifest to a plain object we can traverse
   const manifestObj = manifest as unknown as Record<string, unknown>;
   const value = getNestedValue(manifestObj, path);
@@ -61,14 +61,14 @@ function pathExistsInManifest(manifest: PluginManifest, path: string): boolean {
 }
 
 /**
- * Auto-allocated variables that are injected during plugin generation
+ * Auto-allocated variables that are injected during module generation
  * These don't need to be declared in the manifest
  *
  * IPAM auto-allocation and zone-based derivation
  */
 const AUTO_ALLOCATED_VARIABLES = new Set([
-  'vmid', // Auto-allocated by IPAM (container-based plugins)
-  'container_ip', // Auto-allocated by IPAM (container-based plugins)
+  'vmid', // Auto-allocated by IPAM (container-based modules)
+  'container_ip', // Auto-allocated by IPAM (container-based modules)
   'vlan', // Auto-derived from zone configuration
   'gateway', // Auto-derived from zone configuration
   'target_node', // Can be auto-derived from system config
@@ -77,11 +77,11 @@ const AUTO_ALLOCATED_VARIABLES = new Set([
 /**
  * Check if a variable is declared in the manifest or auto-allocated
  *
- * @param manifest - Plugin manifest
+ * @param manifest - Module manifest
  * @param variableName - Variable name to check
  * @returns True if variable is declared or auto-allocated
  */
-function isVariableDeclared(manifest: PluginManifest, variableName: string): boolean {
+function isVariableDeclared(manifest: ModuleManifest, variableName: string): boolean {
   // Check if it's an auto-allocated variable
   if (AUTO_ALLOCATED_VARIABLES.has(variableName)) {
     return true;
@@ -104,12 +104,12 @@ function isVariableDeclared(manifest: PluginManifest, variableName: string): boo
  * Policy function - validates variable path against manifest structure
  *
  * @param variable - Variable reference to validate
- * @param manifest - Plugin manifest
+ * @param manifest - Module manifest
  * @returns Error message if invalid, null if valid
  */
 function validateSelfVariable(
   variable: VariableReference,
-  manifest: PluginManifest,
+  manifest: ModuleManifest,
 ): string | null {
   const path = variable.path;
 
@@ -122,7 +122,7 @@ function validateSelfVariable(
     if (pathExistsInManifest(manifest, path)) {
       return null; // Valid - exists in manifest
     }
-    return `Self variable '${path}' not found in plugin configuration`;
+    return `Self variable '${path}' not found in module configuration`;
   }
 
   // Check if it's a nested path (e.g., $self:resources.machine.cpu)
@@ -130,7 +130,7 @@ function validateSelfVariable(
     return null; // Valid
   }
 
-  return `Self variable '${path}' not found in plugin configuration`;
+  return `Self variable '${path}' not found in module configuration`;
 }
 
 /**
@@ -139,12 +139,12 @@ function validateSelfVariable(
  * Policy function - validates capability references against manifest requirements
  *
  * @param variable - Variable reference to validate
- * @param manifest - Plugin manifest
+ * @param manifest - Module manifest
  * @returns Error message if invalid, null if valid
  */
 function validateCapabilityVariable(
   variable: VariableReference,
-  manifest: PluginManifest,
+  manifest: ModuleManifest,
 ): string | null {
   const [capabilityName, ...pathParts] = variable.path.split('.');
 
@@ -156,13 +156,13 @@ function validateCapabilityVariable(
     return `Capability variable must specify data path (e.g., ${capabilityName}.nameserver)`;
   }
 
-  // Check if plugin requires this capability
+  // Check if module requires this capability
   const requiresCapability = manifest.requires?.capabilities?.some(
     (cap) => cap.name === capabilityName,
   );
 
   if (!requiresCapability) {
-    return `Plugin references capability '${capabilityName}' but does not require it in manifest`;
+    return `Module references capability '${capabilityName}' but does not require it in manifest`;
   }
 
   return null; // Valid - capability is required
@@ -174,13 +174,13 @@ function validateCapabilityVariable(
  * Policy function - validates template variables against manifest
  *
  * @param content - Template content
- * @param manifest - Plugin manifest
+ * @param manifest - Module manifest
  * @param relativePath - Relative file path (for error reporting)
  * @returns Array of validation errors
  */
 function validateTemplateContent(
   content: string,
-  manifest: PluginManifest,
+  manifest: ModuleManifest,
   relativePath: string,
 ): TemplateValidationError[] {
   const errors: TemplateValidationError[] = [];
@@ -249,27 +249,27 @@ async function findTemplateFiles(dirPath: string, basePath: string): Promise<str
 }
 
 /**
- * Validate all template files in a plugin directory
+ * Validate all template files in a module directory
  *
  * Policy function - validates template variable references against manifest
  *
- * @param pluginPath - Path to plugin directory
- * @param manifest - Validated plugin manifest
+ * @param modulePath - Path to module directory
+ * @param manifest - Validated module manifest
  * @returns Validation result with errors if any
  */
-export async function validatePluginTemplates(
-  pluginPath: string,
-  manifest: PluginManifest,
+export async function validateModuleTemplates(
+  modulePath: string,
+  manifest: ModuleManifest,
 ): Promise<TemplateValidationResult> {
   const allErrors: TemplateValidationError[] = [];
 
   try {
     // Find all .tpl files
-    const templateFiles = await findTemplateFiles(pluginPath, pluginPath);
+    const templateFiles = await findTemplateFiles(modulePath, modulePath);
 
     // Validate each template file
     for (const relativePath of templateFiles) {
-      const fullPath = join(pluginPath, relativePath);
+      const fullPath = join(modulePath, relativePath);
       const content = await readFile(fullPath, 'utf-8');
       const errors = validateTemplateContent(content, manifest, relativePath);
       allErrors.push(...errors);

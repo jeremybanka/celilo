@@ -30,36 +30,36 @@ describe('CLIContext - Persistent Process', () => {
 
   describe('basic command execution', () => {
     test('runs successful command', async () => {
-      const result = await cli.run('plugin list');
+      const result = await cli.run('module list');
       expect(result.exitCode).toBe(0);
     });
 
     test('captures stdout', async () => {
-      const result = await cli.run('plugin list');
+      const result = await cli.run('module list');
 
       expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('No plugins installed');
+      expect(result.stdout).toContain('No modules installed');
     });
 
     test('captures stderr on error', async () => {
       // Use --help with invalid syntax to trigger error
-      const result = await cli.run('plugin');
+      const result = await cli.run('module');
 
       expect(result.exitCode).not.toBe(0);
     });
 
     test('returns CLIResult with fluent API', async () => {
-      const result = await cli.run('plugin list');
+      const result = await cli.run('module list');
 
       expect(() => {
-        result.expectSuccess().expectStdout(/plugins/i);
+        result.expectSuccess().expectStdout(/modules/i);
       }).not.toThrow();
     });
   });
 
   describe('runExpectingFailure', () => {
     test('accepts failing command', async () => {
-      const result = await cli.runExpectingFailure('plugin');
+      const result = await cli.runExpectingFailure('module');
 
       expect(result.exitCode).not.toBe(0);
       expect(() => result.expectFailure()).not.toThrow();
@@ -74,7 +74,7 @@ describe('CLIContext - Persistent Process', () => {
         calls.push('before');
       });
 
-      await cli.run('plugin list');
+      await cli.run('module list');
       calls.push('after');
 
       expect(calls).toEqual(['before', 'after']);
@@ -88,7 +88,7 @@ describe('CLIContext - Persistent Process', () => {
       });
 
       calls.push('before');
-      await cli.run('plugin list');
+      await cli.run('module list');
 
       expect(calls).toEqual(['before', 'after']);
     });
@@ -109,7 +109,7 @@ describe('CLIContext - Persistent Process', () => {
         calls.push('after2');
       });
 
-      await cli.run('plugin list');
+      await cli.run('module list');
 
       expect(calls).toEqual(['before1', 'before2', 'after1', 'after2']);
     });
@@ -174,7 +174,7 @@ describe('CLIContext - Persistent Process', () => {
 
   describe('trace export', () => {
     test('exportTrace returns JSON', async () => {
-      await cli.run('plugin list');
+      await cli.run('module list');
 
       const trace = cli.exportTrace('json');
       expect(() => JSON.parse(trace)).not.toThrow();
@@ -185,7 +185,7 @@ describe('CLIContext - Persistent Process', () => {
     });
 
     test('exportTrace returns markdown', async () => {
-      await cli.run('plugin list');
+      await cli.run('module list');
 
       const trace = cli.exportTrace('markdown');
       expect(trace).toContain('# CLI Execution Trace');
@@ -193,7 +193,7 @@ describe('CLIContext - Persistent Process', () => {
     });
 
     test('exportTrace returns HTML', async () => {
-      await cli.run('plugin list');
+      await cli.run('module list');
 
       const trace = cli.exportTrace('html');
       expect(trace).toContain('<html>');
@@ -214,8 +214,8 @@ describe('CLIContext - Persistent Process', () => {
     test('cloned context runs commands independently', async () => {
       const cloned = await cli.clone();
 
-      await cli.run('plugin list');
-      const result = await cloned.run('plugin list');
+      await cli.run('module list');
+      const result = await cloned.run('module list');
 
       expect(result.exitCode).toBe(0);
 
@@ -230,7 +230,7 @@ describe('CLIContext - Persistent Process', () => {
       });
 
       const cloned = await cli.clone();
-      await cloned.run('plugin list');
+      await cloned.run('module list');
 
       expect(calls).toContain('before');
 
@@ -238,7 +238,7 @@ describe('CLIContext - Persistent Process', () => {
     });
   });
 
-  describe('custom methods (plugin system)', () => {
+  describe('custom methods (module system)', () => {
     test('registers custom method', () => {
       CLIContext.register('testMethod', () => 'test result');
 

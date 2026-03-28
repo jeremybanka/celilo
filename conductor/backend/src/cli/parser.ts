@@ -13,10 +13,10 @@ import type { ParsedCommand } from './types';
  *   conductor <command> [subcommand] [args...] [--flags]
  *
  * Examples:
- *   conductor plugin import ./path/to/plugin
- *   conductor plugin list
- *   conductor plugin config set homebridge hostname myhost
- *   conductor plugin generate homebridge
+ *   conductor module import ./path/to/module
+ *   conductor module list
+ *   conductor module config set homebridge hostname myhost
+ *   conductor module generate homebridge
  *   conductor secret set homebridge api_key mykey123
  *
  * @param argv - Process argv array (usually process.argv)

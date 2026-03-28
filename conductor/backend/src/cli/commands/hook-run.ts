@@ -1,21 +1,21 @@
 /**
  * Hook run command
  *
- * Runs a plugin hook in isolation for testing/debugging
+ * Runs a module hook in isolation for testing/debugging
  *
  * Usage:
- *   conductor hook run <plugin-id> <hook-name> [--debug] [key=value...]
+ *   conductor hook run <module-id> <hook-name> [--debug] [key=value...]
  */
 
 import { eq } from 'drizzle-orm';
 import { FuelGauge } from '../../cli/fuel-gauge';
 import { getDb } from '../../db/client';
-import { pluginConfigs, plugins, secrets } from '../../db/schema';
+import { moduleConfigs, modules, secrets } from '../../db/schema';
 import { loadCapabilityFunctions } from '../../hooks/capability-loader';
 import { invokeHook } from '../../hooks/executor';
 import { createConsoleLogger } from '../../hooks/logger';
 import { createGaugeLogger } from '../../hooks/logger';
-import type { PluginManifest } from '../../manifest/schema';
+import type { ModuleManifest } from '../../manifest/schema';
 import { decryptSecret } from '../../secrets/encryption';
 import { getOrCreateMasterKey } from '../../secrets/master-key';
 import { getArg, hasFlag, validateRequiredArgs } from '../parser';
@@ -24,7 +24,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle hook run command
  *
- * @param args - Command arguments: [plugin-id, hook-name, ...key=value inputs]
+ * @param args - Command arguments: [module-id, hook-name, ...key=value inputs]
  * @param flags - Command flags
  * @returns Command result
  */
@@ -36,39 +36,39 @@ export async function handleHookRun(
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage:\n  conductor hook run <plugin-id> <hook-name> [--debug] [key=value...]`,
+      error: `${error}\n\nUsage:\n  conductor hook run <module-id> <hook-name> [--debug] [key=value...]`,
     };
   }
 
-  const pluginId = getArg(args, 0);
+  const moduleId = getArg(args, 0);
   const hookName = getArg(args, 1);
-  if (!pluginId || !hookName) {
+  if (!moduleId || !hookName) {
     return {
       success: false,
-      error: 'Plugin ID and hook name are required',
+      error: 'Module ID and hook name are required',
     };
   }
 
   const debug = hasFlag(flags, 'debug');
   const db = getDb();
 
-  // Look up plugin
-  const plugin = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
-  if (!plugin) {
+  // Look up module
+  const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+  if (!module) {
     return {
       success: false,
-      error: `Plugin not found: ${pluginId}`,
+      error: `Module not found: ${moduleId}`,
     };
   }
 
   // Find hook definition in manifest
-  const manifest = plugin.manifestData as PluginManifest;
+  const manifest = module.manifestData as ModuleManifest;
   const hookDef = manifest.hooks?.[hookName as keyof typeof manifest.hooks];
   if (!hookDef) {
     const available = Object.keys(manifest.hooks || {});
     return {
       success: false,
-      error: `Hook '${hookName}' not found in plugin '${pluginId}'.\n\nAvailable hooks: ${available.length > 0 ? available.join(', ') : '(none)'}`,
+      error: `Hook '${hookName}' not found in module '${moduleId}'.\n\nAvailable hooks: ${available.length > 0 ? available.join(', ') : '(none)'}`,
     };
   }
 
@@ -85,8 +85,8 @@ export async function handleHookRun(
   // Build config map from DB
   const configRecords = db
     .select()
-    .from(pluginConfigs)
-    .where(eq(pluginConfigs.pluginId, pluginId))
+    .from(moduleConfigs)
+    .where(eq(moduleConfigs.moduleId, moduleId))
     .all();
   const configMap: Record<string, unknown> = {};
   for (const c of configRecords) {
@@ -94,7 +94,7 @@ export async function handleHookRun(
   }
 
   // Build secrets map from DB
-  const secretRecords = db.select().from(secrets).where(eq(secrets.pluginId, pluginId)).all();
+  const secretRecords = db.select().from(secrets).where(eq(secrets.moduleId, moduleId)).all();
   const masterKey = await getOrCreateMasterKey();
   const secretMap: Record<string, string> = {};
   for (const s of secretRecords) {
@@ -104,14 +104,14 @@ export async function handleHookRun(
     );
   }
 
-  // Load capability functions for this plugin
-  const capabilityFunctions = await loadCapabilityFunctions(pluginId, db);
+  // Load capability functions for this module
+  const capabilityFunctions = await loadCapabilityFunctions(moduleId, db);
 
   // Run the hook — use console logger in debug mode, FuelGauge otherwise
   if (debug) {
-    const logger = createConsoleLogger(pluginId, hookName);
+    const logger = createConsoleLogger(moduleId, hookName);
     const result = await invokeHook(
-      plugin.sourcePath,
+      module.sourcePath,
       hookName,
       hookDef,
       inputs,
@@ -139,10 +139,10 @@ export async function handleHookRun(
   // Non-debug: use FuelGauge
   const gauge = new FuelGauge(`Running hook: ${hookName}`);
   gauge.start();
-  const logger = createGaugeLogger(gauge, pluginId, hookName);
+  const logger = createGaugeLogger(gauge, moduleId, hookName);
 
   const result = await invokeHook(
-    plugin.sourcePath,
+    module.sourcePath,
     hookName,
     hookDef,
     inputs,

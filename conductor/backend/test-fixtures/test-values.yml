@@ -18,7 +18,7 @@ system:
   admin:
     email: "admin@example.com"
 
-plugins:
+modules:
   homebridge:
     # Container infrastructure
     vmid: 2110
@@ -61,13 +61,13 @@ plugins:
       wireguard_vps_private_key: "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="
       wireguard_home_public_key: "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="
 
-  # test-plugin: Excluded from golden file generation
-    # Test plugin for path handling with spaces
-    # Located in: test-fixtures/paths-with-spaces/test plugin/
+  # test-module: Excluded from golden file generation
+    # Test module for path handling with spaces
+    # Located in: test-fixtures/paths-with-spaces/test module/
     # Only used for import/config/packaging tests, not generation
     # hostname: "test-app"
     # container_ip: "10.0.20.200/24"
 
-  # caddy: Phase 0 Part 4 plugin with IPAM auto-allocation
+  # caddy: Phase 0 Part 4 module with IPAM auto-allocation
   # Golden files not generated for Caddy since VMID/IP are dynamically allocated
   # See conductor/backend/INTEGRATION_TESTS.md for Caddy test procedure

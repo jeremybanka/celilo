@@ -54,7 +54,7 @@ Split extension handling:
 
 ### Verification
 ```bash
-$ conductor plugin generate dns-external
+$ conductor module generate dns-external
 Successfully generated 9 files:
   - ansible/roles/dns_authoritative/templates/knot.conf.j2 ✅
   - ansible/roles/dns_authoritative/templates/wg1.conf.j2 ✅
@@ -69,11 +69,11 @@ Successfully generated 9 files:
 Three validation gaps identified:
 
 1. **System config** - Accepts ANY key/value (`dns.primaryfoo`, invalid IPs)
-2. **Plugin config values** - Only validates if JSON Schema exists
+2. **Module config values** - Only validates if JSON Schema exists
 3. **Secrets** - Accepts non-existent secret names
 
 ### Solution (Phase 1)
-Implement manifest-based validation for plugin config values:
+Implement manifest-based validation for module config values:
 - Use `type:` field from manifest for basic type checking
 - Add support for constraints: `minimum`, `maximum`, `pattern`
 - JSON Schema still used for complex type structure validation
@@ -97,7 +97,7 @@ variables:
 **Benefits:**
 - Simple cases: Just manifest (no schema file needed)
 - Complex cases: Optional JSON Schema for advanced validation
-- Plugin authors: Lower barrier to entry
+- Module authors: Lower barrier to entry
 
 ### Changes
 
@@ -119,12 +119,12 @@ Supports:
 - ✅ Range validation (`minimum`, `maximum` for numbers)
 - ✅ Pattern matching (`pattern` for strings)
 
-#### 2. Updated Plugin Config Service
-**File:** `src/services/plugin-config.ts`
+#### 2. Updated Module Config Service
+**File:** `src/services/module-config.ts`
 
 Added manifest validation before JSON Schema validation:
 ```typescript
-export async function setPluginConfigValue(...) {
+export async function setModuleConfigValue(...) {
   // 1. Parse value
   const parsedValue = await parseConfigValue(valueStr);
 
@@ -137,7 +137,7 @@ export async function setPluginConfigValue(...) {
   }
 
   // 3. Validate against JSON Schema (existing, for complex types)
-  const validation = await validateConfigValue(pluginId, key, parsedValue, db);
+  const validation = await validateConfigValue(moduleId, key, parsedValue, db);
   // ...
 }
 ```
@@ -163,7 +163,7 @@ export async function setPluginConfigValue(...) {
    ```
 
 #### 4. Updated Homebridge Manifest
-**File:** `conductor/plugins/homebridge/manifest.yml`
+**File:** `conductor/modules/homebridge/manifest.yml`
 
 Changed numeric fields from `string` to `integer` with constraints:
 
@@ -200,21 +200,21 @@ variables:
 ```
 
 #### 5. Updated Tests
-**File:** `src/services/plugin-config.test.ts`
+**File:** `src/services/module-config.test.ts`
 
 Changed transition tests to expect validation failures:
 
 ```typescript
 // Before: Expected type transitions to succeed
 it('should handle primitive to complex transition', async () => {
-  await setPluginConfigValue('test-plugin', 'array_var', 'simple string');
+  await setModuleConfigValue('test-module', 'array_var', 'simple string');
   // ...
 });
 
 // After: Expect type mismatches to be rejected
 it('should reject type mismatch based on manifest', async () => {
   await expect(
-    setPluginConfigValue('test-plugin', 'array_var', 'simple string')
+    setModuleConfigValue('test-module', 'array_var', 'simple string')
   ).rejects.toThrow('Expected array');
 });
 ```
@@ -223,19 +223,19 @@ it('should reject type mismatch based on manifest', async () => {
 
 **Type validation:**
 ```bash
-$ conductor plugin config set homebridge vmid apple
+$ conductor module config set homebridge vmid apple
 Error: Validation error: Expected integer, got string ✅
 
-$ conductor plugin config set homebridge vmid 2110
+$ conductor module config set homebridge vmid 2110
 Set config for homebridge: vmid ✅
 ```
 
 **Range validation:**
 ```bash
-$ conductor plugin config set homebridge vmid 99
+$ conductor module config set homebridge vmid 99
 Error: Validation error: Value must be >= 100 ✅
 
-$ conductor plugin config set homebridge vlan 5000
+$ conductor module config set homebridge vlan 5000
 Error: Validation error: Value must be <= 4094 ✅
 ```
 
@@ -289,10 +289,10 @@ Set secret for homebridge: vesync_poopsie  # ❌ Should reject (typo)
 
 ### Manifest Validation
 1. `src/services/manifest-validation.ts` - NEW: Manifest-based validation service
-2. `src/services/plugin-config.ts` - Added manifest validation before schema validation
+2. `src/services/module-config.ts` - Added manifest validation before schema validation
 3. `src/manifest/schema.ts` - Added `integer` type, added validation constraint fields
-4. `conductor/plugins/homebridge/manifest.yml` - Changed string→integer with constraints
-5. `src/services/plugin-config.test.ts` - Updated transition tests to expect failures
+4. `conductor/modules/homebridge/manifest.yml` - Changed string→integer with constraints
+5. `src/services/module-config.test.ts` - Updated transition tests to expect failures
 
 ### Test Infrastructure (Cleanup Task)
 6. `src/test-utils/setup-test-db.ts` - Fixed migrations path resolution
@@ -309,7 +309,7 @@ Set secret for homebridge: vesync_poopsie  # ❌ Should reject (typo)
 
 **Rationale:**
 - ✅ Single source of truth for simple types
-- ✅ Lower barrier for plugin authors (no schema file needed for simple plugins)
+- ✅ Lower barrier for module authors (no schema file needed for simple modules)
 - ✅ JSON Schema still available for complex validation
 - ✅ Best of both worlds
 
@@ -349,7 +349,7 @@ All criteria met ✅
 - [x] Invalid values rejected with clear errors
 - [x] Valid values accepted
 - [x] All 307 tests passing
-- [x] Backwards compatible (existing plugins still work)
+- [x] Backwards compatible (existing modules still work)
 
 ---
 

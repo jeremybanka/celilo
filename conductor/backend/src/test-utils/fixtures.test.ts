@@ -2,8 +2,8 @@ import { existsSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import {
   getFixturePath,
-  getPluginTestConfig,
-  getPluginTestSecrets,
+  getModuleTestConfig,
+  getModuleTestSecrets,
   getSystemTestConfig,
   getSystemTestSecrets,
   loadTestValues,
@@ -12,18 +12,18 @@ import {
 describe('Fixture Test Utilities', () => {
   describe('getFixturePath', () => {
     test('returns absolute path to fixture', () => {
-      const path = getFixturePath('plugins/artifact-test');
-      expect(path).toContain('test-fixtures/plugins/artifact-test');
+      const path = getFixturePath('modules/artifact-test');
+      expect(path).toContain('test-fixtures/modules/artifact-test');
       expect(path).toMatch(/^[/\\]/); // Starts with / or \ (absolute path)
     });
 
     test('handles nested paths', () => {
-      const path = getFixturePath('plugins/artifact-test/manifest.yml');
-      expect(path).toContain('test-fixtures/plugins/artifact-test/manifest.yml');
+      const path = getFixturePath('modules/artifact-test/manifest.yml');
+      expect(path).toContain('test-fixtures/modules/artifact-test/manifest.yml');
     });
 
     test('returns path that exists', () => {
-      const path = getFixturePath('plugins/artifact-test');
+      const path = getFixturePath('modules/artifact-test');
       expect(existsSync(path)).toBe(true);
     });
   });
@@ -33,7 +33,7 @@ describe('Fixture Test Utilities', () => {
       const testValues = await loadTestValues();
       expect(testValues).toBeDefined();
       expect(testValues).toHaveProperty('system');
-      expect(testValues).toHaveProperty('plugins');
+      expect(testValues).toHaveProperty('modules');
     });
 
     test('contains expected system configuration', async () => {
@@ -42,56 +42,56 @@ describe('Fixture Test Utilities', () => {
       expect(testValues.system?.dns).toBeDefined();
     });
 
-    test('contains expected plugin data', async () => {
+    test('contains expected module data', async () => {
       const testValues = await loadTestValues();
-      expect(testValues.plugins).toBeDefined();
-      expect(testValues.plugins?.homebridge).toBeDefined();
+      expect(testValues.modules).toBeDefined();
+      expect(testValues.modules?.homebridge).toBeDefined();
     });
   });
 
-  describe('getPluginTestConfig', () => {
-    test('returns plugin configuration', async () => {
-      const config = await getPluginTestConfig('homebridge');
+  describe('getModuleTestConfig', () => {
+    test('returns module configuration', async () => {
+      const config = await getModuleTestConfig('homebridge');
       expect(config).toBeDefined();
       expect(config.vmid).toBe(2110);
       expect(config.hostname).toBe('iot');
     });
 
     test('excludes secrets from config', async () => {
-      const config = await getPluginTestConfig('dns-external');
+      const config = await getModuleTestConfig('dns-external');
       expect(config).toBeDefined();
       expect(config.vps_ip).toBe('192.0.2.20');
       expect(config.secrets).toBeUndefined();
     });
 
-    test('returns empty object for non-existent plugin', async () => {
-      const config = await getPluginTestConfig('non-existent-plugin');
+    test('returns empty object for non-existent module', async () => {
+      const config = await getModuleTestConfig('non-existent-module');
       expect(config).toEqual({});
     });
 
-    test('handles plugin with no secrets', async () => {
-      // Homebridge plugin has config but no secrets in test-values.yml
-      const config = await getPluginTestConfig('homebridge');
+    test('handles module with no secrets', async () => {
+      // Homebridge module has config but no secrets in test-values.yml
+      const config = await getModuleTestConfig('homebridge');
       expect(config).toBeDefined();
       expect(config.hostname).toBeDefined();
     });
   });
 
-  describe('getPluginTestSecrets', () => {
-    test('returns plugin secrets', async () => {
-      const secrets = await getPluginTestSecrets('dns-external');
+  describe('getModuleTestSecrets', () => {
+    test('returns module secrets', async () => {
+      const secrets = await getModuleTestSecrets('dns-external');
       expect(secrets).toBeDefined();
       expect(secrets.knot_ddns_tsig_secret).toBeTruthy();
       expect(typeof secrets.knot_ddns_tsig_secret).toBe('string');
     });
 
-    test('returns empty object for plugin with no secrets', async () => {
-      const secrets = await getPluginTestSecrets('test-plugin');
+    test('returns empty object for module with no secrets', async () => {
+      const secrets = await getModuleTestSecrets('test-module');
       expect(secrets).toEqual({});
     });
 
-    test('returns empty object for non-existent plugin', async () => {
-      const secrets = await getPluginTestSecrets('non-existent-plugin');
+    test('returns empty object for non-existent module', async () => {
+      const secrets = await getModuleTestSecrets('non-existent-module');
       expect(secrets).toEqual({});
     });
   });

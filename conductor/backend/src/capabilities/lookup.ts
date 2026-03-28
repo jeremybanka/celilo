@@ -11,7 +11,7 @@ import { capabilities } from '../db/schema';
 
 export interface CapabilityProviderInfo {
   id: number;
-  pluginId: string;
+  moduleId: string;
   capabilityName: string;
   version: string;
   data: Record<string, unknown>;
@@ -72,7 +72,7 @@ export function findAllCapabilityProviders(name: string, db: DbClient): Capabili
 
 function toInfo(row: {
   id: number;
-  pluginId: string;
+  moduleId: string;
   capabilityName: string;
   version: string;
   data: Record<string, unknown>;
@@ -80,7 +80,7 @@ function toInfo(row: {
 }): CapabilityProviderInfo {
   return {
     id: row.id,
-    pluginId: row.pluginId,
+    moduleId: row.moduleId,
     capabilityName: row.capabilityName,
     version: row.version,
     data: row.data as Record<string, unknown>,

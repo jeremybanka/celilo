@@ -13,7 +13,7 @@ import { runCli } from '../test-utils/cli';
 export interface CommandNode {
   name: string;
   subcommands: CommandNode[];
-  dynamicArgs: string[]; // e.g., ['<plugin-id>', '<key>']
+  dynamicArgs: string[]; // e.g., ['<module-id>', '<key>']
   level: number; // depth in tree (0 = top-level)
 }
 
@@ -82,7 +82,7 @@ export class CommandTreeParser {
    * Parse help text to extract command names
    *
    * Matches lines like:
-   *   plugin                   Manage plugins (import, generate, configure)
+   *   module                   Manage modules (import, generate, configure)
    *   service                  Manage container services
    *   help, --help, -h         Show this help message
    *

@@ -1,6 +1,6 @@
 /**
  * Tests for capability secret_ref resolution
- * Verifies that capability secrets can reference provider plugin secrets
+ * Verifies that capability secrets can reference provider module secrets
  */
 
 import { afterEach, describe, expect, test } from 'bun:test';
@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 describe('Capability secret_ref resolution', () => {
-  test('should resolve secret_ref to provider plugin secret', async () => {
+  test('should resolve secret_ref to provider module secret', async () => {
     // Create unique test database
     const testDir = mkdtempSync(join(tmpdir(), 'test-secret-ref-'));
     testDirs.push(testDir);
@@ -35,17 +35,17 @@ describe('Capability secret_ref resolution', () => {
     const db = createDbClient({ path: testDbPath });
     const masterKey = await getOrCreateMasterKey();
 
-    // Create provider plugin (dns-external)
+    // Create provider module (dns-external)
     db.$client
       .prepare(
-        `INSERT INTO plugins (id, name, version, source_path, state, manifest_data)
+        `INSERT INTO modules (id, name, version, source_path, state, manifest_data)
        VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .run(
         'dns-external',
         'DNS External',
         '1.0.0',
-        '/tmp/plugins/dns-external',
+        '/tmp/modules/dns-external',
         'CONFIGURED',
         JSON.stringify({
           id: 'dns-external',
@@ -74,13 +74,13 @@ describe('Capability secret_ref resolution', () => {
         }),
       );
 
-    // Store plugin secret that capability references
+    // Store module secret that capability references
     const secretValue = 'test-tsig-secret-base64==';
     const encrypted = encryptSecret(secretValue, masterKey);
 
     db.$client
       .prepare(
-        `INSERT INTO secrets (plugin_id, name, encrypted_value, iv, auth_tag)
+        `INSERT INTO secrets (module_id, name, encrypted_value, iv, auth_tag)
        VALUES (?, ?, ?, ?, ?)`,
       )
       .run(
@@ -94,7 +94,7 @@ describe('Capability secret_ref resolution', () => {
     // Register capability
     const capabilityId = db.$client
       .prepare(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data)
+        `INSERT INTO capabilities (module_id, capability_name, version, data)
          VALUES (?, ?, ?, ?)
          RETURNING id`,
       )
@@ -114,24 +114,24 @@ describe('Capability secret_ref resolution', () => {
     expect(result).toBe(secretValue);
   });
 
-  test('should throw error if secret_ref references non-existent plugin secret', async () => {
+  test('should throw error if secret_ref references non-existent module secret', async () => {
     // Create unique test database
     const testDir = mkdtempSync(join(tmpdir(), 'test-secret-ref-'));
     testDirs.push(testDir);
     const testDbPath = join(testDir, 'test.db');
     const db = createDbClient({ path: testDbPath });
 
-    // Create provider plugin with secret_ref to non-existent secret
+    // Create provider module with secret_ref to non-existent secret
     db.$client
       .prepare(
-        `INSERT INTO plugins (id, name, version, source_path, state, manifest_data)
+        `INSERT INTO modules (id, name, version, source_path, state, manifest_data)
        VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .run(
         'dns-external',
         'DNS External',
         '1.0.0',
-        '/tmp/plugins/dns-external',
+        '/tmp/modules/dns-external',
         'CONFIGURED',
         JSON.stringify({
           id: 'dns-external',
@@ -158,7 +158,7 @@ describe('Capability secret_ref resolution', () => {
     // Register capability
     const capabilityId = db.$client
       .prepare(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data)
+        `INSERT INTO capabilities (module_id, capability_name, version, data)
          VALUES (?, ?, ?, ?)
          RETURNING id`,
       )
@@ -172,9 +172,9 @@ describe('Capability secret_ref resolution', () => {
       )
       .run(capabilityId.id, 'tsig');
 
-    // Test: Should throw error about missing plugin secret
+    // Test: Should throw error about missing module secret
     await expect(getCapabilitySecret('dns_external', 'tsig', db.$client)).rejects.toThrow(
-      "Plugin secret 'nonexistent_secret' not found",
+      "Module secret 'nonexistent_secret' not found",
     );
   });
 
@@ -186,21 +186,21 @@ describe('Capability secret_ref resolution', () => {
     const db = createDbClient({ path: testDbPath });
     const masterKey = await getOrCreateMasterKey();
 
-    // Create provider plugin WITHOUT secret_ref
+    // Create provider module WITHOUT secret_ref
     db.$client
       .prepare(
-        `INSERT INTO plugins (id, name, version, source_path, state, manifest_data)
+        `INSERT INTO modules (id, name, version, source_path, state, manifest_data)
        VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .run(
-        'test-plugin',
-        'Test Plugin',
+        'test-module',
+        'Test Module',
         '1.0.0',
-        '/tmp/plugins/test',
+        '/tmp/modules/test',
         'CONFIGURED',
         JSON.stringify({
-          id: 'test-plugin',
-          name: 'Test Plugin',
+          id: 'test-module',
+          name: 'Test Module',
           version: '1.0.0',
           provides: {
             capabilities: [
@@ -224,11 +224,11 @@ describe('Capability secret_ref resolution', () => {
     // Register capability
     const capabilityId = db.$client
       .prepare(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data)
+        `INSERT INTO capabilities (module_id, capability_name, version, data)
          VALUES (?, ?, ?, ?)
          RETURNING id`,
       )
-      .get('test-plugin', 'test_capability', '1.0.0', JSON.stringify({})) as { id: number };
+      .get('test-module', 'test_capability', '1.0.0', JSON.stringify({})) as { id: number };
 
     // Store secret directly in capability_secrets table
     const secretValue = 'direct-api-key-value';
@@ -254,21 +254,21 @@ describe('Capability secret_ref resolution', () => {
     const testDbPath = join(testDir, 'test.db');
     const db = createDbClient({ path: testDbPath });
 
-    // Create provider plugin without secret_ref
+    // Create provider module without secret_ref
     db.$client
       .prepare(
-        `INSERT INTO plugins (id, name, version, source_path, state, manifest_data)
+        `INSERT INTO modules (id, name, version, source_path, state, manifest_data)
        VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .run(
-        'test-plugin',
-        'Test Plugin',
+        'test-module',
+        'Test Module',
         '1.0.0',
-        '/tmp/plugins/test',
+        '/tmp/modules/test',
         'CONFIGURED',
         JSON.stringify({
-          id: 'test-plugin',
-          name: 'Test Plugin',
+          id: 'test-module',
+          name: 'Test Module',
           version: '1.0.0',
           provides: {
             capabilities: [
@@ -291,11 +291,11 @@ describe('Capability secret_ref resolution', () => {
     // Register capability
     const capabilityId = db.$client
       .prepare(
-        `INSERT INTO capabilities (plugin_id, capability_name, version, data)
+        `INSERT INTO capabilities (module_id, capability_name, version, data)
          VALUES (?, ?, ?, ?)
          RETURNING id`,
       )
-      .get('test-plugin', 'test_capability', '1.0.0', JSON.stringify({})) as { id: number };
+      .get('test-module', 'test_capability', '1.0.0', JSON.stringify({})) as { id: number };
 
     // Insert capability_secrets metadata only (no encrypted values)
     db.$client

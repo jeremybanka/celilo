@@ -11,7 +11,7 @@ export default defineConfig({
       'dist',
       'build',
       '.cache',
-      'test-integration/plugin/zero-config.test.ts',
+      'test-integration/module/zero-config.test.ts',
     ],
     testTimeout: 60000, // 60 seconds (integration tests can be slow)
     hookTimeout: 60000, // 60 seconds for beforeEach/afterEach

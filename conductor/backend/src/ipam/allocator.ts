@@ -21,11 +21,11 @@ export interface IPAMAllocation {
 }
 
 /**
- * Allocate VMID and container IP for a plugin
+ * Allocate VMID and container IP for a module
  * Automatically selects next available from zone subnet
  */
 export async function allocateResources(
-  pluginId: string,
+  moduleId: string,
   zone: 'dmz' | 'app' | 'secure',
   db: DbOrTransaction,
 ): Promise<IPAMAllocation> {
@@ -53,7 +53,7 @@ export async function allocateResources(
 
   // Record allocation
   const newAllocation: NewIpAllocation = {
-    pluginId,
+    moduleId,
     vmid,
     containerIp,
     zone,
@@ -145,24 +145,24 @@ export async function allocateIPFromSubnet(
 }
 
 /**
- * Deallocate resources for a plugin
+ * Deallocate resources for a module
  * Removes VMID and IP allocation
  */
-export async function deallocateResources(pluginId: string, db: DbOrTransaction): Promise<void> {
-  await db.delete(ipAllocations).where(eq(ipAllocations.pluginId, pluginId)).run();
+export async function deallocateResources(moduleId: string, db: DbOrTransaction): Promise<void> {
+  await db.delete(ipAllocations).where(eq(ipAllocations.moduleId, moduleId)).run();
 }
 
 /**
- * Get allocation for a plugin
+ * Get allocation for a module
  */
 export async function getAllocation(
-  pluginId: string,
+  moduleId: string,
   db: DbOrTransaction,
 ): Promise<IPAMAllocation | null> {
   const allocations = await db
     .select()
     .from(ipAllocations)
-    .where(eq(ipAllocations.pluginId, pluginId))
+    .where(eq(ipAllocations.moduleId, moduleId))
     .all();
 
   if (allocations.length === 0) {
@@ -282,7 +282,7 @@ export async function reserveVMID(
     .all();
 
   if (allocations.length > 0) {
-    throw new Error(`VMID ${vmid} is already allocated to plugin ${allocations[0].pluginId}`);
+    throw new Error(`VMID ${vmid} is already allocated to module ${allocations[0].moduleId}`);
   }
 
   // Check if VMID is already reserved

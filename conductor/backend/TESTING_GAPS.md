@@ -25,8 +25,8 @@ This document tracks known testing gaps, limitations, and strategies for compreh
 **Coverage**: 250 tests
 **Duration**: ~10-15 seconds
 **What it tests**:
-- Plugin lifecycle (import, configure, generate)
-- Plugin packaging (.netapp files)
+- Module lifecycle (import, configure, generate)
+- Module packaging (.netapp files)
 - Golden file comparisons
 - Value extraction validation
 - Ansible validation (if tools installed)
@@ -42,7 +42,7 @@ This document tracks known testing gaps, limitations, and strategies for compreh
 **Coverage**: 250 tests + build verification
 **Duration**: 3-5 minutes
 **What it adds**:
-- Full Caddy plugin build (Nix + Go + xcaddy)
+- Full Caddy module build (Nix + Go + xcaddy)
 - IPAM allocation verification (Test 6.4)
 - Auto-derived inventory (Test 6.5)
 - Capability data resolution (Test 6.6)
@@ -101,8 +101,8 @@ Let's work on this now!
 **Example**:
 ```bash
 # These should be validated but currently aren't:
-conductor plugin config set dns-external zone_records '[invalid json'
-conductor plugin config set homebridge platforms '{"type": 123}' # wrong type
+conductor module config set dns-external zone_records '[invalid json'
+conductor module config set homebridge platforms '{"type": 123}' # wrong type
 ```
 
 **Workaround**: Validation happens at generation time (fails later)
@@ -145,8 +145,8 @@ I disagree. I think tests "passive-aggressively" fail when the test environment 
 **Gap**: Tests skip if required collections missing
 
 **Collections**:
-- `community.general` (used by most plugins)
-- Others as needed by plugins
+- `community.general` (used by most modules)
+- Others as needed by modules
 
 **Impact**: Low - Environmental issue
 
@@ -156,13 +156,13 @@ I disagree. I think tests "passive-aggressively" fail when the test environment 
 this is okay.
 -->
 
-### 5. Cross-Plugin Tests (CONDITIONAL)
+### 5. Cross-Module Tests (CONDITIONAL)
 
 **Gap**: Some tests skip if Caddy generation fails
 
 **Tests**:
 - Test 7.4: Capability data resolution
-- Test 7.5: Cross-plugin data integrity
+- Test 7.5: Cross-module data integrity
 
 **Reason**: These tests require both dns-external AND Caddy to be fully generated
 
@@ -186,7 +186,7 @@ conductor capability list
 # public_web (v1.0.0) - provided by caddy
 ```
 
-**Impact**: Low - Workaround: inspect plugin manifests
+**Impact**: Low - Workaround: inspect module manifests
 
 **Priority**: P3 - Nice to have, not blocking
 
@@ -194,7 +194,7 @@ conductor capability list
 let's build this out then
 -->
 
-### 7. Plugin Audit Tests (INCOMPLETE)
+### 7. Module Audit Tests (INCOMPLETE)
 
 **Gap**: Test 3.4 fails to modify files (read-only file system issue)
 
@@ -205,7 +205,7 @@ wait, what? why is there a read-only filesystem issue?
 **Status**: Test infrastructure issue, not a code gap
 
 **What's tested**:
-- ✅ Audit on clean plugin (passes)
+- ✅ Audit on clean module (passes)
 - ⚠️ Audit detecting tampering (test setup issue)
 
 **Impact**: Low - Core audit functionality works

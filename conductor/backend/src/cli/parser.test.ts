@@ -13,27 +13,27 @@ describe('CLI Parser', () => {
     });
 
     test('should parse command with subcommand', () => {
-      const result = parseArguments(['node', 'conductor', 'plugin', 'list']);
+      const result = parseArguments(['node', 'conductor', 'module', 'list']);
 
-      expect(result.command).toBe('plugin');
+      expect(result.command).toBe('module');
       expect(result.subcommand).toBe('list');
       expect(result.args).toEqual([]);
       expect(result.flags).toEqual({});
     });
 
     test('should parse command with subcommand and args', () => {
-      const result = parseArguments(['node', 'conductor', 'plugin', 'import', '/path/to/plugin']);
+      const result = parseArguments(['node', 'conductor', 'module', 'import', '/path/to/module']);
 
-      expect(result.command).toBe('plugin');
+      expect(result.command).toBe('module');
       expect(result.subcommand).toBe('import');
-      expect(result.args).toEqual(['/path/to/plugin']);
+      expect(result.args).toEqual(['/path/to/module']);
       expect(result.flags).toEqual({});
     });
 
     test('should parse boolean flags', () => {
-      const result = parseArguments(['node', 'conductor', 'plugin', 'list', '--verbose']);
+      const result = parseArguments(['node', 'conductor', 'module', 'list', '--verbose']);
 
-      expect(result.command).toBe('plugin');
+      expect(result.command).toBe('module');
       expect(result.subcommand).toBe('list');
       expect(result.args).toEqual([]);
       expect(result.flags).toEqual({ verbose: true });
@@ -43,14 +43,14 @@ describe('CLI Parser', () => {
       const result = parseArguments([
         'node',
         'conductor',
-        'plugin',
+        'module',
         'import',
         '/path',
         '--target',
         '/target',
       ]);
 
-      expect(result.command).toBe('plugin');
+      expect(result.command).toBe('module');
       expect(result.subcommand).toBe('import');
       expect(result.args).toEqual(['/path']);
       expect(result.flags).toEqual({ target: '/target' });
@@ -60,7 +60,7 @@ describe('CLI Parser', () => {
       const result = parseArguments([
         'node',
         'conductor',
-        'plugin',
+        'module',
         'config',
         'set',
         'homebridge',
@@ -69,7 +69,7 @@ describe('CLI Parser', () => {
         '--dry-run',
       ]);
 
-      expect(result.command).toBe('plugin');
+      expect(result.command).toBe('module');
       expect(result.subcommand).toBe('config');
       expect(result.args).toEqual(['set', 'homebridge', 'hostname', 'myhost']);
       expect(result.flags).toEqual({ 'dry-run': true });
@@ -87,7 +87,7 @@ describe('CLI Parser', () => {
       const result = parseArguments([
         'node',
         'conductor',
-        'plugin',
+        'module',
         'generate',
         'homebridge',
         '--output',
@@ -95,14 +95,14 @@ describe('CLI Parser', () => {
         '--verbose',
       ]);
 
-      expect(result.command).toBe('plugin');
+      expect(result.command).toBe('module');
       expect(result.subcommand).toBe('generate');
       expect(result.args).toEqual(['homebridge']);
       expect(result.flags).toEqual({ output: '/output', verbose: true });
     });
 
     test('should treat flag without value as boolean', () => {
-      const result = parseArguments(['node', 'conductor', 'plugin', 'list', '--json', '--verbose']);
+      const result = parseArguments(['node', 'conductor', 'module', 'list', '--json', '--verbose']);
 
       expect(result.flags).toEqual({ json: true, verbose: true });
     });

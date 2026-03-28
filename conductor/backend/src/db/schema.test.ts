@@ -3,8 +3,8 @@ import { unlink } from 'node:fs/promises';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { type DbClient, createDbClient } from './client';
-import { capabilities, pluginConfigs, plugins, secrets } from './schema';
-import type { NewCapability, NewPlugin, NewPluginConfig, NewSecret } from './schema';
+import { capabilities, moduleConfigs, modules, secrets } from './schema';
+import type { NewCapability, NewModule, NewModuleConfig, NewSecret } from './schema';
 
 describe('Database Schema', () => {
   let db: DbClient;
@@ -19,7 +19,7 @@ describe('Database Schema', () => {
 
     // Create tables manually for testing (no migrations yet)
     db.$client.run(`
-      CREATE TABLE IF NOT EXISTS plugins (
+      CREATE TABLE IF NOT EXISTS modules (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         version TEXT NOT NULL,
@@ -34,41 +34,41 @@ describe('Database Schema', () => {
     `);
 
     db.$client.run(`
-      CREATE TABLE IF NOT EXISTS plugin_configs (
+      CREATE TABLE IF NOT EXISTS module_configs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
+        module_id TEXT NOT NULL,
         key TEXT NOT NULL,
         value TEXT NOT NULL,
         value_json TEXT,
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+        FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
       )
     `);
 
     db.$client.run(`
       CREATE TABLE IF NOT EXISTS capabilities (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
+        module_id TEXT NOT NULL,
         capability_name TEXT NOT NULL,
         version TEXT NOT NULL,
         data TEXT NOT NULL,
         registered_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+        FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
       )
     `);
 
     db.$client.run(`
       CREATE TABLE IF NOT EXISTS secrets (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        plugin_id TEXT NOT NULL,
+        module_id TEXT NOT NULL,
         name TEXT NOT NULL,
         encrypted_value TEXT NOT NULL,
         iv TEXT NOT NULL,
         auth_tag TEXT NOT NULL,
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+        FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
       )
     `);
   });
@@ -89,17 +89,17 @@ describe('Database Schema', () => {
     }
   });
 
-  test('should create a plugin', () => {
-    const newPlugin: NewPlugin = {
+  test('should create a module', () => {
+    const newModule: NewModule = {
       id: 'homebridge',
       name: 'Homebridge',
       version: '1.0.0',
       description: 'HomeKit bridge',
-      sourcePath: '/data/plugins/homebridge',
+      sourcePath: '/data/modules/homebridge',
       manifestData: { id: 'homebridge', requires: {} },
     };
 
-    const result = db.insert(plugins).values(newPlugin).returning().get();
+    const result = db.insert(modules).values(newModule).returning().get();
 
     expect(result).toBeDefined();
     expect(result.id).toBe('homebridge');
@@ -107,46 +107,46 @@ describe('Database Schema', () => {
     expect(result.state).toBe('IMPORTED');
   });
 
-  test('should create plugin config', () => {
-    // Insert plugin first
-    const newPlugin: NewPlugin = {
+  test('should create module config', () => {
+    // Insert module first
+    const newModule: NewModule = {
       id: 'homebridge',
       name: 'Homebridge',
       version: '1.0.0',
-      sourcePath: '/data/plugins/homebridge',
+      sourcePath: '/data/modules/homebridge',
       manifestData: {},
     };
-    db.insert(plugins).values(newPlugin).run();
+    db.insert(modules).values(newModule).run();
 
     // Insert config
-    const newConfig: NewPluginConfig = {
-      pluginId: 'homebridge',
+    const newConfig: NewModuleConfig = {
+      moduleId: 'homebridge',
       key: 'container_ip',
       value: '192.168.0.50',
     };
 
-    const result = db.insert(pluginConfigs).values(newConfig).returning().get();
+    const result = db.insert(moduleConfigs).values(newConfig).returning().get();
 
     expect(result).toBeDefined();
-    expect(result.pluginId).toBe('homebridge');
+    expect(result.moduleId).toBe('homebridge');
     expect(result.key).toBe('container_ip');
     expect(result.value).toBe('192.168.0.50');
   });
 
   test('should create capability', () => {
-    // Insert plugin first
-    const newPlugin: NewPlugin = {
+    // Insert module first
+    const newModule: NewModule = {
       id: 'dns-external',
       name: 'DNS External',
       version: '1.0.0',
-      sourcePath: '/data/plugins/dns-external',
+      sourcePath: '/data/modules/dns-external',
       manifestData: {},
     };
-    db.insert(plugins).values(newPlugin).run();
+    db.insert(modules).values(newModule).run();
 
     // Insert capability
     const newCapability: NewCapability = {
-      pluginId: 'dns-external',
+      moduleId: 'dns-external',
       capabilityName: 'dns_external',
       version: '1.0.0',
       data: {
@@ -166,19 +166,19 @@ describe('Database Schema', () => {
   });
 
   test('should create secret', () => {
-    // Insert plugin first
-    const newPlugin: NewPlugin = {
+    // Insert module first
+    const newModule: NewModule = {
       id: 'dns-external',
       name: 'DNS External',
       version: '1.0.0',
-      sourcePath: '/data/plugins/dns-external',
+      sourcePath: '/data/modules/dns-external',
       manifestData: {},
     };
-    db.insert(plugins).values(newPlugin).run();
+    db.insert(modules).values(newModule).run();
 
     // Insert secret
     const newSecret: NewSecret = {
-      pluginId: 'dns-external',
+      moduleId: 'dns-external',
       name: 'tsig_key',
       encryptedValue: 'encrypted_data_here',
       iv: 'initialization_vector',
@@ -192,30 +192,30 @@ describe('Database Schema', () => {
     expect(result.encryptedValue).toBe('encrypted_data_here');
   });
 
-  test('should cascade delete plugin configs when plugin is deleted', () => {
-    // Insert plugin
-    const newPlugin: NewPlugin = {
+  test('should cascade delete module configs when module is deleted', () => {
+    // Insert module
+    const newModule: NewModule = {
       id: 'homebridge',
       name: 'Homebridge',
       version: '1.0.0',
-      sourcePath: '/data/plugins/homebridge',
+      sourcePath: '/data/modules/homebridge',
       manifestData: {},
     };
-    db.insert(plugins).values(newPlugin).run();
+    db.insert(modules).values(newModule).run();
 
     // Insert config
-    const newConfig: NewPluginConfig = {
-      pluginId: 'homebridge',
+    const newConfig: NewModuleConfig = {
+      moduleId: 'homebridge',
       key: 'container_ip',
       value: '192.168.0.50',
     };
-    db.insert(pluginConfigs).values(newConfig).run();
+    db.insert(moduleConfigs).values(newConfig).run();
 
-    // Delete plugin
-    db.delete(plugins).where(eq(plugins.id, 'homebridge')).run();
+    // Delete module
+    db.delete(modules).where(eq(modules.id, 'homebridge')).run();
 
     // Config should be deleted
-    const configs = db.select().from(pluginConfigs).all();
+    const configs = db.select().from(moduleConfigs).all();
     expect(configs).toHaveLength(0);
   });
 });

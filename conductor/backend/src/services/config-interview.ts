@@ -8,7 +8,7 @@ import * as p from '@clack/prompts';
 import { and, eq } from 'drizzle-orm';
 import { log, promptPassword, promptText } from '../cli/prompts';
 import type { DbClient } from '../db/client';
-import { pluginConfigs, secrets } from '../db/schema';
+import { moduleConfigs, secrets } from '../db/schema';
 import { encryptSecret } from '../secrets/encryption';
 import { deriveSecret, generateSecret } from '../secrets/generators';
 import { getOrCreateMasterKey } from '../secrets/master-key';
@@ -39,19 +39,19 @@ export interface InterviewResult {
 /**
  * Interview user for missing required configuration
  *
- * @param pluginId - Plugin identifier
+ * @param moduleId - Module identifier
  * @param missingVariables - Variables that need to be configured
  * @param db - Database connection
  * @returns Interview result
  */
 export async function interviewForMissingConfig(
-  pluginId: string,
+  moduleId: string,
   missingVariables: MissingVariable[],
   db: DbClient,
 ): Promise<InterviewResult> {
   const configured: string[] = [];
 
-  log.info(`Plugin '${pluginId}' requires configuration. Please provide the following:`);
+  log.info(`Module '${moduleId}' requires configuration. Please provide the following:`);
 
   for (const variable of missingVariables) {
     try {
@@ -78,7 +78,7 @@ export async function interviewForMissingConfig(
         await db
           .insert(secrets)
           .values({
-            pluginId,
+            moduleId,
             name: variable.name,
             encryptedValue: encrypted.encryptedValue,
             iv: encrypted.iv,
@@ -116,9 +116,9 @@ export async function interviewForMissingConfig(
 
         // Store config
         await db
-          .insert(pluginConfigs)
+          .insert(moduleConfigs)
           .values({
-            pluginId,
+            moduleId,
             key: variable.name,
             value,
             valueJson: null,
@@ -126,7 +126,7 @@ export async function interviewForMissingConfig(
             updatedAt: new Date(),
           })
           .onConflictDoUpdate({
-            target: [pluginConfigs.pluginId, pluginConfigs.key],
+            target: [moduleConfigs.moduleId, moduleConfigs.key],
             set: {
               value,
               updatedAt: new Date(),
@@ -148,8 +148,8 @@ export async function interviewForMissingConfig(
             // Check if already configured
             const existingFollowUp = db
               .select()
-              .from(pluginConfigs)
-              .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, followUpKey)))
+              .from(moduleConfigs)
+              .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, followUpKey)))
               .get();
 
             if (!existingFollowUp || !existingFollowUp.value) {
@@ -161,9 +161,9 @@ export async function interviewForMissingConfig(
               });
 
               await db
-                .insert(pluginConfigs)
+                .insert(moduleConfigs)
                 .values({
-                  pluginId,
+                  moduleId,
                   key: followUpKey,
                   value: followUpValue,
                   valueJson: null,
@@ -171,7 +171,7 @@ export async function interviewForMissingConfig(
                   updatedAt: new Date(),
                 })
                 .onConflictDoUpdate({
-                  target: [pluginConfigs.pluginId, pluginConfigs.key],
+                  target: [moduleConfigs.moduleId, moduleConfigs.key],
                   set: { value: followUpValue, updatedAt: new Date() },
                 });
 
@@ -196,9 +196,9 @@ export async function interviewForMissingConfig(
 
         // Store config
         await db
-          .insert(pluginConfigs)
+          .insert(moduleConfigs)
           .values({
-            pluginId,
+            moduleId,
             key: variable.name,
             value,
             valueJson: null,
@@ -206,7 +206,7 @@ export async function interviewForMissingConfig(
             updatedAt: new Date(),
           })
           .onConflictDoUpdate({
-            target: [pluginConfigs.pluginId, pluginConfigs.key],
+            target: [moduleConfigs.moduleId, moduleConfigs.key],
             set: {
               value,
               updatedAt: new Date(),
@@ -231,22 +231,22 @@ export async function interviewForMissingConfig(
 }
 
 /**
- * Validate plugin secrets against manifest declarations
+ * Validate module secrets against manifest declarations
  *
  * Policy function (Rule 10.1) - reads database and manifest, no side effects
  *
- * @param pluginId - Plugin identifier
+ * @param moduleId - Module identifier
  * @param db - Database connection
  * @returns Array of missing secrets with metadata
  */
-export async function validatePluginSecrets(
-  pluginId: string,
+export async function validateModuleSecrets(
+  moduleId: string,
   db: DbClient,
 ): Promise<MissingVariable[]> {
   const missingSecrets: MissingVariable[] = [];
 
   // Load secrets schema
-  const schema = await loadSecretsSchema(pluginId, db);
+  const schema = await loadSecretsSchema(moduleId, db);
   if (!schema) {
     // No schema file = no secrets declared
     return [];
@@ -258,7 +258,7 @@ export async function validatePluginSecrets(
     const existing = db
       .select()
       .from(secrets)
-      .where(and(eq(secrets.pluginId, pluginId), eq(secrets.name, secretName)))
+      .where(and(eq(secrets.moduleId, moduleId), eq(secrets.name, secretName)))
       .get();
 
     if (!existing) {
@@ -274,7 +274,7 @@ export async function validatePluginSecrets(
 }
 
 /**
- * Interview user for missing plugin secrets with schema-aware logic
+ * Interview user for missing module secrets with schema-aware logic
  *
  * Execution function (Rule 10.1) - performs I/O (prompts, database writes)
  *
@@ -285,19 +285,19 @@ export async function validatePluginSecrets(
  *
  * Also handles derived secrets (derive_from field)
  *
- * @param pluginId - Plugin identifier
+ * @param moduleId - Module identifier
  * @param missingSecrets - Secrets that need to be configured
  * @param db - Database connection
  * @returns Interview result
  */
 export async function interviewForMissingSecrets(
-  pluginId: string,
+  moduleId: string,
   missingSecrets: MissingVariable[],
   db: DbClient,
 ): Promise<InterviewResult> {
   const configured: string[] = [];
 
-  log.info(`Plugin '${pluginId}' requires secrets. Configuring:`);
+  log.info(`Module '${moduleId}' requires secrets. Configuring:`);
 
   const masterKey = await getOrCreateMasterKey();
 
@@ -305,7 +305,7 @@ export async function interviewForMissingSecrets(
   // Build dependency map
   const metadataMap = new Map<string, Awaited<ReturnType<typeof getSecretMetadata>>>();
   for (const variable of missingSecrets) {
-    const metadata = await getSecretMetadata(pluginId, variable.name, db);
+    const metadata = await getSecretMetadata(moduleId, variable.name, db);
     metadataMap.set(variable.name, metadata);
   }
 
@@ -359,7 +359,7 @@ export async function interviewForMissingSecrets(
         const sourceSecret = db
           .select()
           .from(secrets)
-          .where(and(eq(secrets.pluginId, pluginId), eq(secrets.name, metadata.deriveFrom)))
+          .where(and(eq(secrets.moduleId, moduleId), eq(secrets.name, metadata.deriveFrom)))
           .get();
 
         if (!sourceSecret) {
@@ -465,7 +465,7 @@ export async function interviewForMissingSecrets(
       await db
         .insert(secrets)
         .values({
-          pluginId,
+          moduleId,
           name: variable.name,
           encryptedValue: encrypted.encryptedValue,
           iv: encrypted.iv,

@@ -16,7 +16,7 @@ import * as yaml from 'yaml';
 const TEST_DB = './test-fixtures/golden-generation.db';
 const GOLDEN_DIR = './test-fixtures/golden';
 const TEST_VALUES_PATH = './test-fixtures/test-values.yml';
-const PLUGINS_BASE_PATH = '../plugins';
+const MODULES_BASE_PATH = '../modules';
 
 interface InventoryConfig {
   hostname: string;
@@ -25,7 +25,7 @@ interface InventoryConfig {
   groups: string[];
 }
 
-interface PluginConfig {
+interface ModuleConfig {
   inventory?: InventoryConfig;
   secrets?: Record<string, string>;
   [key: string]: unknown;
@@ -34,7 +34,7 @@ interface PluginConfig {
 interface TestValues {
   system: Record<string, unknown>;
   system_secrets?: Record<string, unknown>;
-  plugins: Record<string, PluginConfig>;
+  modules: Record<string, ModuleConfig>;
 }
 
 async function loadTestValues(): Promise<TestValues> {
@@ -151,32 +151,32 @@ async function setupSystemSecrets(systemSecrets: TestValues['system_secrets']): 
   setSecretRecursive(systemSecrets);
 }
 
-async function configurePlugin(pluginId: string, config: PluginConfig): Promise<void> {
-  console.log(`⚙️  Configuring ${pluginId}...`);
+async function configureModule(moduleId: string, config: ModuleConfig): Promise<void> {
+  console.log(`⚙️  Configuring ${moduleId}...`);
 
-  // Special case for test-plugin which lives in test-fixtures
-  const pluginPath =
-    pluginId === 'test-plugin'
-      ? './test-fixtures/paths-with-spaces/test plugin'
-      : join(PLUGINS_BASE_PATH, pluginId);
+  // Special case for test-module which lives in test-fixtures
+  const modulePath =
+    moduleId === 'test-module'
+      ? './test-fixtures/paths-with-spaces/test module'
+      : join(MODULES_BASE_PATH, moduleId);
 
-  // Remove plugin if it exists (for idempotent runs)
+  // Remove module if it exists (for idempotent runs)
   try {
-    execSync(`bun run src/cli/index.ts plugin remove ${pluginId}`);
+    execSync(`bun run src/cli/index.ts module remove ${moduleId}`);
   } catch {
-    // Plugin doesn't exist, that's fine
+    // Module doesn't exist, that's fine
   }
 
-  // Import plugin (quote path for spaces)
-  execSync(`bun run src/cli/index.ts plugin import "${pluginPath}"`);
+  // Import module (quote path for spaces)
+  execSync(`bun run src/cli/index.ts module import "${modulePath}"`);
 
-  // Set plugin config
+  // Set module config
   const setConfig = (key: string, value: unknown) => {
     if (value === undefined || value === null) return;
 
     const valueStr =
       typeof value === 'string' && value.includes(' ') ? `"${value}"` : String(value);
-    execSync(`bun run src/cli/index.ts plugin config set ${pluginId} ${key} ${valueStr}`);
+    execSync(`bun run src/cli/index.ts module config set ${moduleId} ${key} ${valueStr}`);
   };
 
   // Set all config values (except inventory and secrets which need special handling)
@@ -186,7 +186,7 @@ async function configurePlugin(pluginId: string, config: PluginConfig): Promise<
     // Handle nested inventory configuration
     if (key.startsWith('inventory.')) {
       if (key === 'inventory.groups' && typeof value === 'string') {
-        execSync(`bun run src/cli/index.ts plugin config set ${pluginId} ${key} '${value}'`);
+        execSync(`bun run src/cli/index.ts module config set ${moduleId} ${key} '${value}'`);
       } else {
         setConfig(key, value);
       }
@@ -201,7 +201,7 @@ async function configurePlugin(pluginId: string, config: PluginConfig): Promise<
     setConfig('inventory.ansible_host', config.inventory.ansible_host);
     setConfig('inventory.ansible_user', config.inventory.ansible_user);
     execSync(
-      `bun run src/cli/index.ts plugin config set ${pluginId} inventory.groups '${JSON.stringify(config.inventory.groups)}'`,
+      `bun run src/cli/index.ts module config set ${moduleId} inventory.groups '${JSON.stringify(config.inventory.groups)}'`,
     );
   }
 
@@ -209,24 +209,24 @@ async function configurePlugin(pluginId: string, config: PluginConfig): Promise<
   if (config.secrets) {
     for (const [key, value] of Object.entries(config.secrets)) {
       const valueStr = value.includes(' ') ? `"${value}"` : value;
-      execSync(`bun run src/cli/index.ts secret set ${pluginId} ${key} ${valueStr}`);
+      execSync(`bun run src/cli/index.ts secret set ${moduleId} ${key} ${valueStr}`);
     }
   }
 }
 
-async function populateCapabilitySecretsFromPluginSecrets(pluginId: string): Promise<void> {
-  // For plugins that PROVIDE capabilities with secrets, copy from plugin secrets to capability secrets
+async function populateCapabilitySecretsFromModuleSecrets(moduleId: string): Promise<void> {
+  // For modules that PROVIDE capabilities with secrets, copy from module secrets to capability secrets
   // This is a workaround for Phase 0 - proper secret_ref mapping will be implemented later
 
   // Only needed for dns-external in Phase 0
-  if (pluginId === 'dns-external') {
+  if (moduleId === 'dns-external') {
     try {
       const db = new Database(TEST_DB);
 
       // Get the capability ID
       const capability = db
-        .prepare('SELECT id FROM capabilities WHERE plugin_id = ? AND capability_name = ?')
-        .get(pluginId, 'dns_external') as { id: number } | undefined;
+        .prepare('SELECT id FROM capabilities WHERE module_id = ? AND capability_name = ?')
+        .get(moduleId, 'dns_external') as { id: number } | undefined;
 
       if (!capability) {
         console.log('  ⚠️  Capability dns_external not found');
@@ -234,17 +234,17 @@ async function populateCapabilitySecretsFromPluginSecrets(pluginId: string): Pro
         return;
       }
 
-      // Get plugin secret value and copy to capability secret
-      const pluginSecret = db
+      // Get module secret value and copy to capability secret
+      const moduleSecret = db
         .prepare(
-          'SELECT encrypted_value, iv, auth_tag FROM secrets WHERE plugin_id = ? AND name = ?',
+          'SELECT encrypted_value, iv, auth_tag FROM secrets WHERE module_id = ? AND name = ?',
         )
-        .get(pluginId, 'knot_ddns_tsig_secret') as
+        .get(moduleId, 'knot_ddns_tsig_secret') as
         | { encrypted_value: Buffer; iv: Buffer; auth_tag: Buffer }
         | undefined;
 
-      if (!pluginSecret) {
-        console.log('  ⚠️  Plugin secret knot_ddns_tsig_secret not found');
+      if (!moduleSecret) {
+        console.log('  ⚠️  Module secret knot_ddns_tsig_secret not found');
         db.close();
         return;
       }
@@ -254,14 +254,14 @@ async function populateCapabilitySecretsFromPluginSecrets(pluginId: string): Pro
          SET encrypted_value = ?, iv = ?, auth_tag = ?, updated_at = unixepoch()
          WHERE capability_id = ? AND name = ?`,
       ).run(
-        pluginSecret.encrypted_value,
-        pluginSecret.iv,
-        pluginSecret.auth_tag,
+        moduleSecret.encrypted_value,
+        moduleSecret.iv,
+        moduleSecret.auth_tag,
         capability.id,
         'tsig',
       );
 
-      console.log('  🔐 Auto-populated capability secret from plugin secret');
+      console.log('  🔐 Auto-populated capability secret from module secret');
       db.close();
     } catch (error) {
       // If this fails, generation will prompt for the secret
@@ -270,14 +270,14 @@ async function populateCapabilitySecretsFromPluginSecrets(pluginId: string): Pro
   }
 }
 
-async function generateTemplates(pluginId: string): Promise<string> {
-  console.log(`🏗️  Generating templates for ${pluginId}...`);
+async function generateTemplates(moduleId: string): Promise<string> {
+  console.log(`🏗️  Generating templates for ${moduleId}...`);
 
-  // Auto-populate capability secrets from plugin secrets if needed
-  await populateCapabilitySecretsFromPluginSecrets(pluginId);
+  // Auto-populate capability secrets from module secrets if needed
+  await populateCapabilitySecretsFromModuleSecrets(moduleId);
 
-  const generatedOutput = `/tmp/conductor-golden/plugins/${pluginId}/generated`;
-  execSync(`bun run src/cli/index.ts plugin generate ${pluginId} --output ${generatedOutput}`);
+  const generatedOutput = `/tmp/conductor-golden/modules/${moduleId}/generated`;
+  execSync(`bun run src/cli/index.ts module generate ${moduleId} --output ${generatedOutput}`);
 
   return generatedOutput;
 }
@@ -306,21 +306,21 @@ async function validateTerraform(generatedOutput: string): Promise<void> {
   }
 }
 
-async function copyToGolden(pluginId: string, generatedOutput: string): Promise<void> {
-  console.log(`📋 Copying ${pluginId} to golden files...`);
+async function copyToGolden(moduleId: string, generatedOutput: string): Promise<void> {
+  console.log(`📋 Copying ${moduleId} to golden files...`);
 
-  const goldenPluginDir = join(GOLDEN_DIR, pluginId);
+  const goldenModuleDir = join(GOLDEN_DIR, moduleId);
 
   // Ensure golden directory exists
-  if (existsSync(goldenPluginDir)) {
-    rmSync(goldenPluginDir, { recursive: true });
+  if (existsSync(goldenModuleDir)) {
+    rmSync(goldenModuleDir, { recursive: true });
   }
-  mkdirSync(goldenPluginDir, { recursive: true });
+  mkdirSync(goldenModuleDir, { recursive: true });
 
   // Copy generated files to golden
-  await copyDirectoryRecursive(generatedOutput, goldenPluginDir);
+  await copyDirectoryRecursive(generatedOutput, goldenModuleDir);
 
-  console.log(`✅ Golden files saved to: ${goldenPluginDir}`);
+  console.log(`✅ Golden files saved to: ${goldenModuleDir}`);
 }
 
 async function copyDirectoryRecursive(src: string, dest: string): Promise<void> {
@@ -365,26 +365,26 @@ async function main(): Promise<void> {
     await setupSystemConfig(testValues.system);
     await setupSystemSecrets(testValues.system_secrets);
 
-    // Process each plugin
-    const pluginIds = Object.keys(testValues.plugins);
-    console.log(`\n📦 Found ${pluginIds.length} plugin(s): ${pluginIds.join(', ')}\n`);
+    // Process each module
+    const moduleIds = Object.keys(testValues.modules);
+    console.log(`\n📦 Found ${moduleIds.length} module(s): ${moduleIds.join(', ')}\n`);
 
-    for (const pluginId of pluginIds) {
+    for (const moduleId of moduleIds) {
       console.log(`\n${'='.repeat(60)}`);
-      console.log(`Processing: ${pluginId}`);
+      console.log(`Processing: ${moduleId}`);
       console.log('='.repeat(60));
 
-      const config = testValues.plugins[pluginId];
-      await configurePlugin(pluginId, config);
-      const generatedOutput = await generateTemplates(pluginId);
+      const config = testValues.modules[moduleId];
+      await configureModule(moduleId, config);
+      const generatedOutput = await generateTemplates(moduleId);
       await validateTerraform(generatedOutput);
-      await copyToGolden(pluginId, generatedOutput);
+      await copyToGolden(moduleId, generatedOutput);
     }
 
-    console.log('\n✨ Golden files generated successfully for all plugins!');
+    console.log('\n✨ Golden files generated successfully for all modules!');
     console.log(`\n📁 Golden files location: ${GOLDEN_DIR}/`);
-    for (const pluginId of pluginIds) {
-      console.log(`   - ${pluginId}/`);
+    for (const moduleId of moduleIds) {
+      console.log(`   - ${moduleId}/`);
     }
   } catch (error) {
     console.error('❌ Error generating golden files:', error);

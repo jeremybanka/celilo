@@ -183,8 +183,8 @@ export async function handleMachineAdd(
       sshUser,
       sshKey,
       hardware: detectedInfo.hardware,
-      assignedPluginIds: [],
-      earmarkedPlugin: earmark || null,
+      assignedModuleIds: [],
+      earmarkedModule: earmark || null,
     });
 
     const earmarkNote = earmark ? `\n  Earmarked for: ${earmark}` : '';

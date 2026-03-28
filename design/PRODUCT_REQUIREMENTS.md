@@ -1,4 +1,4 @@
-# Product Requirements Document: HomeLab Plugin System
+# Product Requirements Document: HomeLab Module System
 
 **Document Version:** 1.0
 **Date:** 2026-03-03
@@ -8,9 +8,9 @@
 
 ## Executive Summary
 
-The HomeLab Plugin System is an open-source platform for managing self-hosted infrastructure through a standardized, extensible plugin architecture. It enables home lab operators to bootstrap a complete infrastructure from a single Proxmox server, then extend functionality by installing curated plugins from a public marketplace.
+The HomeLab Module System is an open-source platform for managing self-hosted infrastructure through a standardized, extensible module architecture. It enables home lab operators to bootstrap a complete infrastructure from a single Proxmox server, then extend functionality by installing curated modules from a public marketplace.
 
-Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting platforms), this system focuses on **infrastructure-first** home labs with proper network segmentation, identity management, and service-to-service configuration capabilities. Plugins can declare dependencies, automatically configure firewall rules, register DNS entries, create IDP accounts, and configure reverse proxies as part of their installation process.
+Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting platforms), this system focuses on **infrastructure-first** home labs with proper network segmentation, identity management, and service-to-service configuration capabilities. Modules can declare dependencies, automatically configure firewall rules, register DNS entries, create IDP accounts, and configure reverse proxies as part of their installation process.
 
 **Key Differentiation:** Treating home lab infrastructure (firewall, networking, auth, web proxy) as first-class configurable resources, not just container orchestration.
 
@@ -50,9 +50,9 @@ Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting pla
 
 <!-- COMMENT: Under the hood, this project could use kubernetes or any of these services, as long as they are able to be fully orchestrated by this system. Therefore, for example, perhaps it would make sense to employ k3s as a core system that this is built upon. We are currently building on top of proxmox/terraform/ansible but I would certainly be willing to pivot to something else. Nix, for example, is attractive -->
 
-<!-- COMMENT: One thing I worry about, if we're going to switch to something other than terraform/ansible is the plugin-configuration work: For example, if a person adds Wazuh to their home-lab and that system wants to install agents on every single LXC (or container) in your home-lab, I'm not sure how that would work with any other system? Curious to get your thoughts on this. -->
+<!-- COMMENT: One thing I worry about, if we're going to switch to something other than terraform/ansible is the module-configuration work: For example, if a person adds Wazuh to their home-lab and that system wants to install agents on every single LXC (or container) in your home-lab, I'm not sure how that would work with any other system? Curious to get your thoughts on this. -->
 
-**Gap:** No solution exists for infrastructure-first home lab management with plugin-based extensibility and automatic cross-service configuration.
+**Gap:** No solution exists for infrastructure-first home lab management with module-based extensibility and automatic cross-service configuration.
 
 ---
 
@@ -64,11 +64,11 @@ Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting pla
 
 2. **Infrastructure as First-Class Resources**: Firewalls, VLANs, DNS, reverse proxies, and IDP are configurable resources, not afterthoughts.
 
-3. **Declarative Plugin System**: Plugins declare dependencies and required configurations; the system handles orchestration.
+3. **Declarative Module System**: Modules declare dependencies and required configurations; the system handles orchestration.
 
-4. **Marketplace with Trust Signals**: Public plugin registry with downloads, ratings, digital signatures, and rich documentation.
+4. **Marketplace with Trust Signals**: Public module registry with downloads, ratings, digital signatures, and rich documentation.
 
-5. **Zero Manual Configuration**: Installing a plugin automatically configures all dependent services (firewall, DNS, proxy, IDP, etc.).
+5. **Zero Manual Configuration**: Installing a module automatically configures all dependent services (firewall, DNS, proxy, IDP, etc.).
 
 6. **Reproducible Infrastructure**: Export/import configuration to recreate entire lab on new hardware.
 
@@ -81,9 +81,9 @@ Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting pla
 
 3. **Not** a container runtime replacement (can use Proxmox LXC, VMs, or delegate to Docker/Podman)
 4. **Not** supporting non-standard network architectures initially (must follow 4-VLAN model)
-5. **Not** providing the services themselves (plugins wrap existing open-source tools)
+5. **Not** providing the services themselves (modules wrap existing open-source tools)
 
-<!-- COMMENT: Actually, users should be able to "provide services themselves". Part of the idea here is that perhaps you want to deploy your own app on this infrastructure which leverages the IDP for authentication and Prometheus LGTM for logging and tracing and the email system for sending alerts to users, etc. Users should be able to build their own plugins so they can easily deploy their own apps to this environment -->
+<!-- COMMENT: Actually, users should be able to "provide services themselves". Part of the idea here is that perhaps you want to deploy your own app on this infrastructure which leverages the IDP for authentication and Prometheus LGTM for logging and tracing and the email system for sending alerts to users, etc. Users should be able to build their own modules so they can easily deploy their own apps to this environment -->
 
 ---
 
@@ -105,11 +105,11 @@ Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting pla
 
 <!-- COMMENT: Great persona. Yes. -->
 
-### 3. **Morgan - The Plugin Developer**
-- **Background**: DevOps engineer, wants to contribute a plugin for a service they use
+### 3. **Morgan - The Module Developer**
+- **Background**: DevOps engineer, wants to contribute a module for a service they use
 - **Goals**: Package their service so others can easily deploy it
 - **Pain Points**: Testing against different configurations is hard, documentation is scattered
-- **Needs**: Clear plugin API, testing framework, good documentation, easy publishing process
+- **Needs**: Clear module API, testing framework, good documentation, easy publishing process
 
 <!-- COMMENT: Great persona. Yes. -->
 
@@ -152,7 +152,7 @@ Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting pla
 **Preconditions**: Core system is running
 **Flow**:
 1. Jordan searches marketplace for "email"
-2. Finds "Postfix/Dovecot Email Stack" plugin (1000+ downloads, 4.5 stars)
+2. Finds "Postfix/Dovecot Email Stack" module (1000+ downloads, 4.5 stars)
 3. Clicks "Install"
 4. System checks dependencies (requires: firewall, IDP, DNS)
 
@@ -167,14 +167,14 @@ Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting pla
 7. System orchestrates Terraform + Ansible to deploy
 8. **Result**: Fully configured email server in ~10 minutes
 
-<!-- COMMENT: Note that this plugin will also then provide a new web administrative interface for administering email accounts, similar to what we are doing in `ansible/scripts/mail-manager.py`. A difficult and interesting piece of this project will be figuring out how we allow plugins to add functionality to "Connector's" (if that's what we call this thing) web UI for these kinds of administrative tasks -->
+<!-- COMMENT: Note that this module will also then provide a new web administrative interface for administering email accounts, similar to what we are doing in `ansible/scripts/mail-manager.py`. A difficult and interesting piece of this project will be figuring out how we allow modules to add functionality to "Connector's" (if that's what we call this thing) web UI for these kinds of administrative tasks -->
 
-### UC-3: Plugin Requests Configuration from Other Service
+### UC-3: Module Requests Configuration from Other Service
 **Actor**: System (automated)
-**Preconditions**: Jordan is installing "Mattermost" chat plugin
+**Preconditions**: Jordan is installing "Mattermost" chat module
 **Flow**:
-1. Mattermost plugin declares dependencies: `requires: [email, idp, web]`
-2. During installation, plugin's config DSL states:
+1. Mattermost module declares dependencies: `requires: [email, idp, web]`
+2. During installation, module's config DSL states:
    ```yaml
    firewall:
      - allow: smtp_outbound to email_service
@@ -193,7 +193,7 @@ Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting pla
 
 3. System translates these to provider-specific configurations
 
-<!-- COMMENT: We're going to need a technical design document for "how does something like a web reverse-proxy plugin accept configuration instructions from another plugin such as mattermost and translate that into Ansible configs?" (assuming we're staying with Ansible) It seems to me that Conductor is going to need to generate ansible configs dynamically based on what plugins are currently installed, what the exact environment is, and what variables are configured in the system. -->
+<!-- COMMENT: We're going to need a technical design document for "how does something like a web reverse-proxy module accept configuration instructions from another module such as mattermost and translate that into Ansible configs?" (assuming we're staying with Ansible) It seems to me that Conductor is going to need to generate ansible configs dynamically based on what modules are currently installed, what the exact environment is, and what variables are configured in the system. -->
 
 
 4. Updates firewall rules (OPNsense API)
@@ -202,15 +202,15 @@ Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting pla
 7. Configures Postfix relay permissions
 8. **Result**: Mattermost is fully integrated with zero manual configuration
 
-### UC-4: Plugin Developer Workflow
+### UC-4: Module Developer Workflow
 **Actor**: Morgan (Developer)
 **Preconditions**: Has local dev environment with test lab
 
 <!-- COMMENT: another precondition is that Morgan has an account on the publishing website in good standing -->
 
 **Flow**:
-1. Morgan clones plugin template repository
-2. Defines plugin manifest (`plugin.yaml`):
+1. Morgan clones module template repository
+2. Defines module manifest (`module.yaml`):
    ```yaml
    name: miniflux
    version: 1.0.0
@@ -225,20 +225,20 @@ Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting pla
    secrets: [db_password, admin_password]
    ```
 
-<!-- COMMENT: Great example. To iterate on this, we need to refine exactly how a plugin is going to take this data and translate it into actionable ansible and terraform configs -->
+<!-- COMMENT: Great example. To iterate on this, we need to refine exactly how a module is going to take this data and translate it into actionable ansible and terraform configs -->
 
 3. Writes Ansible playbook for service deployment
-4. Runs `homelab-cli plugin test --config test-lab.yaml`
-5. System spins up test lab, installs plugin, runs integration tests
-6. Morgan runs `homelab-cli plugin publish --sign`
-7. Plugin is uploaded to registry, digitally signed
-8. **Result**: Plugin is available in marketplace
+4. Runs `homelab-cli module test --config test-lab.yaml`
+5. System spins up test lab, installs module, runs integration tests
+6. Morgan runs `homelab-cli module publish --sign`
+7. Module is uploaded to registry, digitally signed
+8. **Result**: Module is available in marketplace
 
 ### UC-5: Handling Conflicts
 **Actor**: Jordan (Power User)
 **Preconditions**: Has Nginx Proxy Manager installed
 **Flow**:
-1. Jordan tries to install Caddy plugin
+1. Jordan tries to install Caddy module
 2. System detects conflict: Both provide `web` capability
 3. System presents options:
    - Replace Nginx with Caddy (migrate config)
@@ -273,33 +273,33 @@ Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting pla
 - **FR-1.6**: Present main web UI upon completion
 
 
-#### FR-2: Plugin Management
-- **FR-2.1**: Search and browse plugin marketplace with filters (category, ratings, downloads)
-<!-- COMMENT:  I'm not sure this is MVP. As long as we can create a plugin and use it, I think that's sufficient for now. Later we can build the marketplace -->
-- **FR-2.2**: View plugin details (description, screenshots, dependencies, changelog, ratings)
-<!-- COMMENT:  I'm not sure this is MVP. As long as we can create a plugin and use it, I think that's sufficient for now. Later we can build the marketplace -->
-- **FR-2.3**: Install plugin with dependency resolution
+#### FR-2: Module Management
+- **FR-2.1**: Search and browse module marketplace with filters (category, ratings, downloads)
+<!-- COMMENT:  I'm not sure this is MVP. As long as we can create a module and use it, I think that's sufficient for now. Later we can build the marketplace -->
+- **FR-2.2**: View module details (description, screenshots, dependencies, changelog, ratings)
+<!-- COMMENT:  I'm not sure this is MVP. As long as we can create a module and use it, I think that's sufficient for now. Later we can build the marketplace -->
+- **FR-2.3**: Install module with dependency resolution
 - **FR-2.4**: Preview all changes before applying (firewall rules, DNS, VMs, etc.)
 - **FR-2.5**: Rollback failed installations to previous state
-- **FR-2.6**: Update installed plugins with version compatibility checks
-- **FR-2.7**: Uninstall plugins and clean up configurations in dependent services
-- **FR-2.8**: Export/import plugin configurations for backup/migration
+- **FR-2.6**: Update installed modules with version compatibility checks
+- **FR-2.7**: Uninstall modules and clean up configurations in dependent services
+- **FR-2.8**: Export/import module configurations for backup/migration
 
-#### FR-3: Plugin Capabilities System
-- **FR-3.1**: Plugins declare "provides" (e.g., `provides: [email, smtp]`)
-- **FR-3.2**: Plugins declare "requires" (e.g., `requires: [idp, web]`)
+#### FR-3: Module Capabilities System
+- **FR-3.1**: Modules declare "provides" (e.g., `provides: [email, smtp]`)
+- **FR-3.2**: Modules declare "requires" (e.g., `requires: [idp, web]`)
 <!-- COMMENT: let's make sure to add versioning information, similar to a package.json file. We are probably also going to need a lockfile (e.g. package-lock.json) to ensure that builds are reproducible.  -->
-- **FR-3.3**: Dependency resolution engine prevents installing plugins without dependencies
-- **FR-3.4**: Capability conflict detection (e.g., two plugins provide `email`)
+- **FR-3.3**: Dependency resolution engine prevents installing modules without dependencies
+- **FR-3.4**: Capability conflict detection (e.g., two modules provide `email`)
 <!-- COMMENT: interesting to consider the notion of transitive dependencies. e.g. I want to install project X, project X depends on project Y, project Y depends on project Z, but there may be several possible options for project Z. So if, for example, project Z is "web", perhaps there is a caddy web-provider and an nginx web provider. Which one should you choose? Should the system just pick one for you or ask the user? Perhaps there is a setting in the system of whether to ask or not. If the users turns on "do not ask", then the system has to have a way of picking one. This won't be a problem any time soon, but we should be thinking about it -->
-- **FR-3.5**: Plugin compatibility matrix (plugin versions vs. core system versions)
+- **FR-3.5**: Module compatibility matrix (module versions vs. core system versions)
 
 #### FR-4: Cross-Service Configuration
-- **FR-4.1**: Plugins can request firewall rules via declarative config
-- **FR-4.2**: Plugins can register DNS entries (internal and/or public)
-- **FR-4.3**: Plugins can request reverse proxy configuration
-- **FR-4.4**: Plugins can request IDP resources (OAuth clients, LDAP service accounts, user groups)
-- **FR-4.5**: Plugins can request secrets to be generated/stored
+- **FR-4.1**: Modules can request firewall rules via declarative config
+- **FR-4.2**: Modules can register DNS entries (internal and/or public)
+- **FR-4.3**: Modules can request reverse proxy configuration
+- **FR-4.4**: Modules can request IDP resources (OAuth clients, LDAP service accounts, user groups)
+- **FR-4.5**: Modules can request secrets to be generated/stored
 - **FR-4.6**: All configuration requests are logged and reversible
 <!-- COMMENT: This is an interesting requirement, and looking forward to seeing how it plays out. Might not be MVP -->
 - **FR-4.7**: Configuration changes are applied transactionally (all or nothing)
@@ -310,13 +310,13 @@ Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting pla
 #### FR-5: Secret Management
 - **FR-5.1**: Secure secret storage (encrypted at rest, e.g., Ansible Vault or HashiCorp Vault)
 - **FR-5.2**: Web UI for secret creation/editing with proper access controls
-- **FR-5.3**: Plugins declare required secrets in manifest
+- **FR-5.3**: Modules declare required secrets in manifest
 - **FR-5.4**: Automatic secret generation where applicable (passwords, API keys)
 - **FR-5.5**: Secret rotation workflows with notification to affected services
 
 #### FR-6: Web UI
-- **FR-6.1**: Dashboard showing installed plugins, system health, resource usage
-- **FR-6.2**: Plugin marketplace browser
+- **FR-6.1**: Dashboard showing installed modules, system health, resource usage
+- **FR-6.2**: Module marketplace browser
 <!-- COMMENT: not MVP -->
 - **FR-6.3**: Configuration management interface (IP ranges, domain names, core settings)
 - **FR-6.4**: Secret management interface
@@ -328,7 +328,7 @@ Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting pla
 
 #### FR-7: State Management
 - **FR-7.1**: Maintain inventory of all deployed resources (VMs, containers, DNS, firewall rules)
-- **FR-7.2**: Track which plugin owns which resources
+- **FR-7.2**: Track which module owns which resources
 - **FR-7.3**: Detect configuration drift (manual changes outside system)
 <!-- COMMENT: not MVP -->
 - **FR-7.4**: Reconciliation workflows to fix drift
@@ -336,40 +336,40 @@ Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting pla
 - **FR-7.5**: Export entire system state for backup/disaster recovery
 <!-- COMMENT: not MVP -->
 
-### Plugin Marketplace
+### Module Marketplace
 
-#### FR-8: Plugin Registry
+#### FR-8: Module Registry
 <!-- COMMENT: not MVP -->
-- **FR-8.1**: Public web interface for browsing plugins (www.example.net/marketplace)
-- **FR-8.2**: Plugin pages with rich descriptions, images, documentation links
+- **FR-8.1**: Public web interface for browsing modules (www.example.net/marketplace)
+- **FR-8.2**: Module pages with rich descriptions, images, documentation links
 - **FR-8.3**: Version history and changelogs
 - **FR-8.4**: Download statistics, ratings, and reviews
-- **FR-8.5**: Plugin categories and tags
+- **FR-8.5**: Module categories and tags
 - **FR-8.6**: Search with relevance ranking
 
-#### FR-9: Plugin Publishing
+#### FR-9: Module Publishing
 <!-- COMMENT: not MVP -->
-- **FR-9.1**: CLI tool for plugin developers to publish plugins
+- **FR-9.1**: CLI tool for module developers to publish modules
 - **FR-9.2**: Digital signature requirement (GPG or similar)
 - **FR-9.3**: Automated validation (manifest schema, required files)
 - **FR-9.4**: Automated security scanning (vulnerability detection, malware scanning)
-- **FR-9.5**: Plugin review queue (for initial publication)
+- **FR-9.5**: Module review queue (for initial publication)
 - **FR-9.6**: Author profiles and reputation system
 
-#### FR-10: Plugin Security
+#### FR-10: Module Security
 <!-- COMMENT: not MVP -->
-- **FR-10.1**: All plugins must be digitally signed by verified authors
+- **FR-10.1**: All modules must be digitally signed by verified authors
 - **FR-10.2**: Signature verification during installation
-- **FR-10.3**: Sandboxed plugin execution environment (limit API access)
-- **FR-10.4**: Permission model (plugins request capabilities, user approves)
-- **FR-10.5**: Security audit logs for all plugin actions
-- **FR-10.6**: Community reporting mechanism for malicious plugins
-- **FR-10.7**: Automatic revocation of compromised plugin signatures
+- **FR-10.3**: Sandboxed module execution environment (limit API access)
+- **FR-10.4**: Permission model (modules request capabilities, user approves)
+- **FR-10.5**: Security audit logs for all module actions
+- **FR-10.6**: Community reporting mechanism for malicious modules
+- **FR-10.7**: Automatic revocation of compromised module signatures
 
-### Plugin Development
+### Module Development
 
-#### FR-11: Plugin SDK
-- **FR-11.1**: Plugin template repository with examples
+#### FR-11: Module SDK
+- **FR-11.1**: Module template repository with examples
 - **FR-11.2**: Declarative manifest format (YAML/TOML)
 - **FR-11.3**: Ansible playbook integration for deployment
 - **FR-11.4**: Terraform module integration for infrastructure
@@ -377,7 +377,7 @@ Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting pla
 - **FR-11.6**: Comprehensive API documentation
 - **FR-11.7**: Testing framework with mock environment
 
-#### FR-12: Plugin Manifest Schema
+#### FR-12: Module Manifest Schema
 ```yaml
 name: string
 version: semver
@@ -420,7 +420,7 @@ configurations:
   firewall:
     # COMMENT: TCP or UDP?
     # COMMENT: since you're mentioning `email_service`, that sounds like an additional dependency, correct?
-    # COMMENT: perhaps this could be written more from the perspective of other plugins, like `allow: email.client_ports to email.server_ip`
+    # COMMENT: perhaps this could be written more from the perspective of other modules, like `allow: email.client_ports to email.server_ip`
     # COMMENT: what other prior art is there around short, concise DSL for firewall rules like this? Let's not reinvent the wheel.
     - allow: smtp_outbound to email_service port 587
     - allow: http_inbound from web zone port 8080
@@ -464,12 +464,12 @@ health:
 ### System Components
 
 <!-- COMMENT: Cool. We're going to use trpc instead of FastAPI/Go unless there's a particularly good reason to use fastAPI/Go. I could be convinced. -->
-<!-- COMMENT: for MVP, I think instead of a plugin marketplace browser, we could just upload a (signed?) package. What do you think? Would that be faster/easier to get off the ground? -->
+<!-- COMMENT: for MVP, I think instead of a module marketplace browser, we could just upload a (signed?) package. What do you think? Would that be faster/easier to get off the ground? -->
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                        Web UI (React)                        │
-│  - Plugin Marketplace Browser                                │
+│  - Module Marketplace Browser                                │
 │  - Configuration Manager                                     │
 │  - Secret Manager                                            │
 │  - Dashboard & Monitoring                                    │
@@ -478,7 +478,7 @@ health:
 ┌────────────────────────┴────────────────────────────────────┐
 │                    API Server (FastAPI/Go)                   │
 │  - Authentication (via Authentik)                            │
-│  - Plugin Lifecycle Management                               │
+│  - Module Lifecycle Management                               │
 │  - Dependency Resolution Engine                              │
 │  - Configuration Request Handler                             │
 │  - State Management                                          │
@@ -502,20 +502,20 @@ health:
 ### Data Model
 
 **Core Entities:**
-- **Plugin**: Metadata, manifest, current version, installed state
+- **Module**: Metadata, manifest, current version, installed state
 - **Capability**: Abstract service type (e.g., `email`, `web`, `idp`)
 - **Resource**: VMs, containers, DNS records, firewall rules
 - **Configuration**: Key-value pairs, secrets, service-specific config
-- **Dependency**: Plugin A requires Capability B
-- **ConfigurationRequest**: Plugin X requests firewall rule from Plugin Y
+- **Dependency**: Module A requires Capability B
+- **ConfigurationRequest**: Module X requests firewall rule from Module Y
 
 **Relationships:**
-- Plugin `provides` Capability (1:N)
-- Plugin `requires` Capability (M:N)
-- Plugin `owns` Resource (1:N)
+- Module `provides` Capability (1:N)
+- Module `requires` Capability (M:N)
+- Module `owns` Resource (1:N)
 - Resource `configured_by` ConfigurationRequest (M:N)
 
-### Plugin Lifecycle
+### Module Lifecycle
 
 ```
 [Marketplace] → [Downloaded] → [Validated] → [Dependencies Checked]
@@ -529,11 +529,11 @@ health:
 
 ### Configuration Request Flow
 
-1. Plugin installation triggers configuration requests
+1. Module installation triggers configuration requests
 2. API server validates requests against capability providers
 3. Configuration translator converts abstract requests to provider-specific configs
 4. Terraform/Ansible apply changes
-5. Changes are logged and linked to requesting plugin
+5. Changes are logged and linked to requesting module
 6. Health checks verify successful configuration
 
 ### Standard Architecture (Opinionated)
@@ -569,10 +569,10 @@ health:
 
 ## Comparison to Existing Solutions
 
-| Feature | HomeLab Plugin System | Kubernetes | Cloudron | Ansible Galaxy | Docker Compose |
+| Feature | HomeLab Module System | Kubernetes | Cloudron | Ansible Galaxy | Docker Compose |
 |---------|----------------------|------------|----------|----------------|----------------|
 | **Infrastructure Management** | ✅ VLANs, firewall, networking | ❌ Container networking only | ❌ Container only | ⚠️ Manual | ❌ |
-| **Plugin Marketplace** | ✅ With ratings, signatures | ✅ Helm Hub | ✅ Built-in app store | ⚠️ Galaxy (no ratings) | ❌ |
+| **Module Marketplace** | ✅ With ratings, signatures | ✅ Helm Hub | ✅ Built-in app store | ⚠️ Galaxy (no ratings) | ❌ |
 | **Dependency Resolution** | ✅ Declarative | ✅ Via Helm | ⚠️ Limited | ❌ | ⚠️ Via depends_on |
 | **Cross-Service Config** | ✅ Core feature | ⚠️ Via Operators | ❌ | ❌ | ❌ |
 | **User-Friendly UI** | ✅ | ❌ (complex) | ✅ | ❌ | ❌ |
@@ -603,7 +603,7 @@ health:
 
 #### 2. **Transaction Rollback** ⚠️ HIGH
 <!-- COMMENT: Maybe not MVP -->
-- **Challenge**: Plugin install modifies firewall, DNS, IDP, then fails on the service itself
+- **Challenge**: Module install modifies firewall, DNS, IDP, then fails on the service itself
 - **Risk**: Partially applied configuration, inconsistent state
 - **Mitigation**:
   - Two-phase commit pattern
@@ -612,11 +612,11 @@ health:
   - Compensating transactions for rollback
 
 #### 3. **Security Boundaries** ⚠️ HIGH
-- **Challenge**: Plugins can modify critical infrastructure (firewall, auth)
-- **Risk**: Malicious or buggy plugin compromises entire lab
+- **Challenge**: Modules can modify critical infrastructure (firewall, auth)
+- **Risk**: Malicious or buggy module compromises entire lab
 - **Mitigation**:
   - Capability-based security model (explicit permissions)
-  - Sandbox plugin execution
+  - Sandbox module execution
 <!-- COMMENT: Maybe not MVP -->
   - Digital signatures and author verification
   - Security audits before marketplace publication
@@ -624,7 +624,7 @@ health:
 <!-- COMMENT: Maybe not MVP -->
 
 #### 4. **Conflict Resolution** ⚠️ MEDIUM
-- **Challenge**: Two plugins want incompatible configurations
+- **Challenge**: Two modules want incompatible configurations
 - **Risk**: Installation failures, unclear error messages
 - **Mitigation**:
   - Explicit conflict detection in dependency resolver
@@ -647,12 +647,12 @@ health:
 - **Mitigation**:
   - Version 1.0: Opinionated stack (OPNsense, Authentik, Caddy)
 <!-- COMMENT: for MVP we're going with iptables, Authentik, Caddy-->
-  - Provider plugin system for alternative implementations
+  - Provider module system for alternative implementations
   - Capability versioning for advanced features
 
-#### 7. **Plugin Testing Burden** ⚠️ MEDIUM
-- **Challenge**: Plugin authors need to test against many configurations
-- **Risk**: Low-quality plugins, broken installations
+#### 7. **Module Testing Burden** ⚠️ MEDIUM
+- **Challenge**: Module authors need to test against many configurations
+- **Risk**: Low-quality modules, broken installations
 - **Mitigation**:
   - Standard test suite in SDK
   - CI/CD integration for automated testing
@@ -662,29 +662,29 @@ health:
 ### Business/Product Challenges
 
 #### 8. **Chicken-and-Egg Problem** ⚠️ HIGH
-- **Challenge**: Marketplace needs plugins, developers need users
+- **Challenge**: Marketplace needs modules, developers need users
 - **Risk**: Ghost town marketplace, low adoption
 - **Mitigation**:
-  - Launch with 20+ first-party plugins (common services)
+  - Launch with 20+ first-party modules (common services)
   - Partner with popular self-hosted projects
   - Import from existing ecosystems (Ansible Galaxy, Docker Compose)
 <!-- COMMENT: Can we import from cloudron? They at least have a great list to review -->
-  - Incentivize early plugin developers
+  - Incentivize early module developers
 
 #### 9. **Maintenance Burden** ⚠️ MEDIUM
-- **Challenge**: Plugins depend on upstream projects that change/break
-- **Risk**: Abandoned plugins, broken installations
+- **Challenge**: Modules depend on upstream projects that change/break
+- **Risk**: Abandoned modules, broken installations
 - **Mitigation**:
-  - Plugin health monitoring (automated tests)
+  - Module health monitoring (automated tests)
   - Deprecation warnings and automated migrations
-  - Community maintenance model (adopt orphaned plugins)
-  - Sponsored plugins for critical services
+  - Community maintenance model (adopt orphaned modules)
+  - Sponsored modules for critical services
 
 #### 10. **Trust and Security** ⚠️ HIGH
-- **Challenge**: Users need to trust plugins with root access to infrastructure
+- **Challenge**: Users need to trust modules with root access to infrastructure
 - **Risk**: Low adoption due to security concerns
 - **Mitigation**:
-  - Rigorous security review for popular plugins
+  - Rigorous security review for popular modules
   - Bug bounty program
   - Transparent security practices
   - Insurance/liability model (stretch goal)
@@ -699,27 +699,27 @@ health:
 - Retention rate (% still running after 3/6/12 months)
 
 ### Ecosystem Health
-- Total plugins in marketplace
-- Average plugins per installation
-- Plugin download velocity
-- Active plugin developers
+- Total modules in marketplace
+- Average modules per installation
+- Module download velocity
+- Active module developers
 
 ### User Experience
 - Time to first working service (target: < 45 minutes)
-- Plugin installation success rate (target: > 95%)
+- Module installation success rate (target: > 95%)
 - User satisfaction score (NPS)
 - Support ticket volume
 
 ### Technical Health
 - System uptime
-- Plugin installation failure rate
+- Module installation failure rate
 - Configuration drift incidents
 - Security vulnerabilities reported/fixed
 
 ### Community
 - GitHub stars/forks
 - Active Discord/forum members
-- Contribution rate (PRs, plugin submissions)
+- Contribution rate (PRs, module submissions)
 - Documentation page views
 
 ---
@@ -727,27 +727,27 @@ health:
 ## Development Phases
 
 ### Phase 0: Proof of Concept (3 months)
-- Core API server with basic plugin management
-- Single plugin example (Miniflux)
+- Core API server with basic module management
+- Single module example (Miniflux)
 - Manual installation (no marketplace)
 - OPNsense + Authentik + Caddy integration
 - **Goal**: Validate technical feasibility
 
 ### Phase 1: MVP (6 months)
 - Web UI (basic)
-- 10 first-party plugins
+- 10 first-party modules
 <!-- COMMENT: knot, unbound, caddy, iptables, postfix/dovecot/opendkim, stoat, homebridge, authentik -->
-- Plugin manifest v1.0
-- Local plugin installation (no marketplace)
+- Module manifest v1.0
+- Local module installation (no marketplace)
 - Terraform + Ansible automation
 - **Goal**: Alpha users can run the system
 
 ### Phase 2: Marketplace Alpha (6 months)
-- Public plugin registry
-- Plugin publishing workflow
+- Public module registry
+- Module publishing workflow
 - Digital signatures
 - Community testing
-- 30+ plugins
+- 30+ modules
 - **Goal**: Open to early adopters
 
 ### Phase 3: Beta Release (6 months)
@@ -781,16 +781,16 @@ health:
 <!-- COMMENT: I lean towards typescript since we also have a UI to build and it's performant. I could be persuaded to do golang, rust, or python. -->
 
 ### Product
-6. **Freemium Model?**: Should marketplace be 100% free or allow paid plugins? Paid support tier?
+6. **Freemium Model?**: Should marketplace be 100% free or allow paid modules? Paid support tier?
 <!-- COMMENT: Free -->
 
 7. **Governance**: Foundation model (CNCF-style) or corporate-backed (Canonical-style)?
 <!-- COMMENT: no idea. Too soon.-->
 8. **Target Audience**: Focus on beginners (ease) or power users (flexibility) for v1.0?
 <!-- COMMENT: beginners -->
-9. **Plugin Approval**: Require manual review for all plugins or only "verified" tier?
+9. **Module Approval**: Require manual review for all modules or only "verified" tier?
 <!-- COMMENT: Don't know -->
-10. **Naming**: "HomeLab Plugin System" is generic. What's the brand name? (e.g., "LabForge", "HomeLab OS", "Proxmate")
+10. **Naming**: "HomeLab Module System" is generic. What's the brand name? (e.g., "LabForge", "HomeLab OS", "Proxmate")
 <!-- COMMENT: This will need some work. perhaps `iamtheinternet.org` -->
 
 ### Business
@@ -800,7 +800,7 @@ health:
 <!-- COMMENT: What abous CasaOS? Maybe that's what I want. THough it looks like it pivoted to zimaOS with a NAS focus? -->
 <!-- COMMENT: younohost.org looks awesome! why wouldn't I just do this?-->
 
-13. **Legal**: Liability if a plugin causes data loss or security breach?
+13. **Legal**: Liability if a module causes data loss or security breach?
 14. **Hardware Partners**: Partner with mini-PC manufacturers (Minisforum, System76) for pre-configured hardware?
 
 ---
@@ -808,7 +808,7 @@ health:
 ## Next Steps
 
 1. **Validate Assumptions**: Interview 20-30 home lab operators (Reddit r/homelab, Discord) to validate problem statement
-2. **Technical Spike**: Build proof-of-concept for plugin installing service + configuring firewall rule
+2. **Technical Spike**: Build proof-of-concept for module installing service + configuring firewall rule
 3. **Competitive Analysis**: Deep dive into Cloudron, YunoHost, CasaOS, Runtipi architectures
 4. **Community Building**: Create Discord, GitHub org, early landing page
 5. **Name + Brand**: Finalize project name and visual identity
@@ -817,13 +817,13 @@ health:
 
 ---
 
-## Appendix: Example Plugin Scenarios
+## Appendix: Example Module Scenarios
 
-### A1: Email Stack Plugin
+### A1: Email Stack Module
 
 **User Goal**: Install complete email server (SMTP + IMAP)
 
-**Plugin Manifest**:
+**Module Manifest**:
 ```yaml
 name: email-stack
 version: 1.0.0
@@ -885,13 +885,13 @@ install:
 
 **Result**: User can now send/receive email at user@domain.com using IMAP/SMTP, authenticated via Authentik, accessible via webmail at https://domain.com/webmail
 
-### A2: Mattermost Plugin Depending on Email
+### A2: Mattermost Module Depending on Email
 
 **User Goal**: Install Mattermost chat (requires email for notifications)
 
 **Dependencies**: `requires: [email, idp, web]`
 
-**If email not installed**: System shows "Email plugin required. Install Email Stack first? [Yes] [No]"
+**If email not installed**: System shows "Email module required. Install Email Stack first? [Yes] [No]"
 
 **If email installed**: Proceeds with installation, automatically configures Mattermost to use existing email service for SMTP.
 

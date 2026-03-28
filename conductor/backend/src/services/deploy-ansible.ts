@@ -20,7 +20,7 @@ export interface AnsibleResult {
  * Execute Ansible playbook with streaming progress
  * Execution function - performs software deployment
  *
- * @param generatedPath - Path to generated plugin artifacts
+ * @param generatedPath - Path to generated module artifacts
  * @returns Ansible execution result
  */
 export async function executeAnsible(generatedPath: string): Promise<AnsibleResult> {

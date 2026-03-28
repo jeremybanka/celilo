@@ -6,51 +6,51 @@
 ## Document Purpose
 
 This document defines Conductor's security architecture, covering:
-1. **Plugin Isolation**: How plugins are sandboxed and prevented from interfering with each other
+1. **Module Isolation**: How modules are sandboxed and prevented from interfering with each other
 2. **Authentication & Authorization**: How Conductor authenticates requests and authorizes actions
 3. **Secrets Management**: Encryption, key management, and secure secrets storage
 4. **Network Security**: VLAN isolation, firewall rules, and traffic control
-5. **Code Execution Safety**: What code plugins can execute and where
+5. **Code Execution Safety**: What code modules can execute and where
 
 ## Related Documents
-- [Plugin Lifecycle](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - References secrets encryption and X-Conductor-Auth tokens
+- [Module Lifecycle](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - References secrets encryption and X-Conductor-Auth tokens
 - [Bootstrap & Initial Setup](./TECHNICAL_DESIGN_BOOTSTRAP.md) - Initial security setup
 
 ## Security Principles
 
-1. **Least Privilege**: Plugins and services only get the minimum permissions they need
+1. **Least Privilege**: Modules and services only get the minimum permissions they need
 2. **Defense in Depth**: Multiple layers of security (network, process, filesystem)
 3. **Fail Secure**: When in doubt, deny access
 4. **Auditability**: All security-relevant actions are logged
 5. **Transparency**: Security configs are visible and inspectable
 
-## 1. Plugin Isolation & Sandboxing
+## 1. Module Isolation & Sandboxing
 
 ### Container-Level Isolation
 
-Each plugin runs in its own LXC container with:
+Each module runs in its own LXC container with:
 - Separate filesystem namespace
 - Separate network namespace
 - Resource limits (CPU, memory, disk)
 - No direct access to host filesystem
 
-### Plugin API Service Isolation
+### Module API Service Isolation
 
-Plugin API services run on the management server but are isolated via:
-- Separate system users per plugin
+Module API services run on the management server but are isolated via:
+- Separate system users per module
 - Restricted filesystem permissions
 - Database access controls (TODO: define)
 - Process resource limits
 
-**QUESTION**: Should plugin API services run in their own containers on the management server?
+**QUESTION**: Should module API services run in their own containers on the management server?
 
 <!-- COMMENT
-Answer: I don't know. This is extremely heavy. I would like to defer this decision. I think for now we're going to run on the management server and just rely on vetting plugins.
+Answer: I don't know. This is extremely heavy. I would like to defer this decision. I think for now we're going to run on the management server and just rely on vetting modules.
 -->
 
 ### Code Execution Restrictions
 
-**Where can plugins execute code?**
+**Where can modules execute code?**
 - ❌ Management server (except API services)
 - ✅ Target LXC containers (via Ansible)
 - ✅ Build scripts (on management server during "generating" phase)
@@ -69,23 +69,23 @@ Yes, all the above. At least for now.
 Not going to worry about this for now. On Mgmt server
 -->
 
-### Plugin Integrity Verification
+### Module Integrity Verification
 
-Conductor provides cryptographic verification of plugin packages to detect tampering, missing files, and unauthorized modifications.
+Conductor provides cryptographic verification of module packages to detect tampering, missing files, and unauthorized modifications.
 
 #### Package Signing and Verification
 
 **Signing Process:**
-1. Plugin author builds package with `conductor plugin build`
+1. Module author builds package with `conductor module build`
 2. System computes xxHash64 checksums for all files
 3. Checksums JSON is signed with HMAC-SHA256 using master key
-4. Package (.netapp) contains: plugin files + checksums.json + signature.sig
+4. Package (.netapp) contains: module files + checksums.json + signature.sig
 
 **Verification Process:**
 1. On import, signature is verified **before** parsing checksums
 2. Checksums are verified against all files in package
 3. Extra files not in checksums are rejected
-4. Verified checksums + signature stored in `plugin_integrity` table
+4. Verified checksums + signature stored in `module_integrity` table
 
 **Security Properties:**
 - **Authenticity**: Only someone with master key can create valid signatures
@@ -95,7 +95,7 @@ Conductor provides cryptographic verification of plugin packages to detect tampe
 
 #### Runtime Integrity Auditing
 
-**Command:** `conductor plugin audit <plugin-id>`
+**Command:** `conductor module audit <module-id>`
 
 **What it detects:**
 - **Modified files**: Checksums don't match stored values
@@ -103,20 +103,20 @@ Conductor provides cryptographic verification of plugin packages to detect tampe
 - **Extra files**: Files on disk but not in checksums
 
 **When to audit:**
-- Before deploying plugin infrastructure
+- Before deploying module infrastructure
 - After system updates or maintenance
 - As part of security incident response
 - Periodically via cron job
 
 **Limitations:**
-- Only works for package-imported plugins (not directory imports)
+- Only works for package-imported modules (not directory imports)
 - Doesn't prevent time-of-check/time-of-use races
-- Doesn't verify plugin logic correctness
+- Doesn't verify module logic correctness
 
 #### Key Management
 
 **Master Key:**
-- Used for HMAC-SHA256 signing of plugin packages
+- Used for HMAC-SHA256 signing of module packages
 - Also used for encrypting secrets in database (see Section 3)
 - Stored in platform-specific secure location:
   - Linux: `/var/lib/conductor/master.key`
@@ -150,21 +150,21 @@ Conductor provides cryptographic verification of plugin packages to detect tampe
 **Why store checksums in database?**
 - Enables runtime auditing without re-parsing package
 - Database as source of truth for integrity state
-- Cascade deletion when plugin removed
+- Cascade deletion when module removed
 
 ## 2. Authentication & Authorization
 
 <!-- COMMENT
-Okay, so when conductor first starts, it will need username and password. default admin/admin perhaps. Then, when the IDP gets installed, Conductor can begin to use it for auth. It will be able to do OIDC just like any other web app. It will call the IDP functions itself to set up an OIDC app for itself and then create a user on the authentik server with a password the user specifies. It will also create a `conductor` group and add the user to it. Then it will ask the user to log out and log back in as that user. Now it's using OIDC. Then auth is a breeze: whatever auth token the user has for connecting to its own APIs can also be used to validate against plugin APIs. How does that sound?
+Okay, so when conductor first starts, it will need username and password. default admin/admin perhaps. Then, when the IDP gets installed, Conductor can begin to use it for auth. It will be able to do OIDC just like any other web app. It will call the IDP functions itself to set up an OIDC app for itself and then create a user on the authentik server with a password the user specifies. It will also create a `conductor` group and add the user to it. Then it will ask the user to log out and log back in as that user. Now it's using OIDC. Then auth is a breeze: whatever auth token the user has for connecting to its own APIs can also be used to validate against module APIs. How does that sound?
 -->
 
 ### Internal Service Authentication
 
 **X-Conductor-Auth Token**:
-- Used for cross-plugin function calls
+- Used for cross-module function calls
 - Generated by Conductor for each request
-- Contains: source_plugin_id, target_plugin_id, timestamp, signature
-- Verified by plugin API services before executing functions
+- Contains: source_module_id, target_module_id, timestamp, signature
+- Verified by module API services before executing functions
 
 <!-- COMMENT
 Nope. None of this DIY security.
@@ -173,12 +173,12 @@ Nope. None of this DIY security.
 **Token Generation** (TODO: define):
 ```typescript
 function generateInternalAuthToken(
-  sourcePluginId: string,
-  targetPluginId: string
+  sourceModuleId: string,
+  targetModuleId: string
 ): string {
   const payload = {
-    source: sourcePluginId,
-    target: targetPluginId,
+    source: sourceModuleId,
+    target: targetModuleId,
     timestamp: Date.now(),
   };
 
@@ -190,11 +190,11 @@ function generateInternalAuthToken(
 ```
 
 **Token Verification** (TODO: define):
-Plugin API services must verify:
+Module API services must verify:
 1. Token signature is valid
 2. Token hasn't expired (max age: 30 seconds?)
-3. Target plugin matches this service
-4. Source plugin has permission to call this function
+3. Target module matches this service
+4. Source module has permission to call this function
 
 ### User Authentication
 
@@ -210,8 +210,8 @@ Plugin API services must verify:
 ### Authorization Model
 
 **Roles** (TODO: define):
-- Admin: Full access to all plugins and system settings
-- Operator: Can deploy/configure plugins but not change system settings
+- Admin: Full access to all modules and system settings
+- Operator: Can deploy/configure modules but not change system settings
 - Viewer: Read-only access
 
 <!-- COMMENT
@@ -219,10 +219,10 @@ Over-designed for now. One role. Admin.
 -->
 
 **Permissions** (TODO: define):
-- plugin.import
-- plugin.configure
-- plugin.deploy
-- plugin.uninstall
+- module.import
+- module.configure
+- module.deploy
+- module.uninstall
 - system.configure
 - secrets.view (should this even exist?)
 
@@ -238,7 +238,7 @@ Over-designed.
 ```typescript
 export const secrets = sqliteTable('secrets', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  plugin_id: text('plugin_id').notNull(),
+  module_id: text('module_id').notNull(),
   key: text('key').notNull(),
   value: blob('value').notNull(), // Encrypted with AES-256-GCM
   created_at: integer('created_at', { mode: 'timestamp' }).notNull(),
@@ -249,7 +249,7 @@ export const secrets = sqliteTable('secrets', {
 **Encryption Algorithm**: AES-256-GCM
 - Authenticated encryption (prevents tampering)
 - Unique IV per secret
-- Additional authenticated data (AAD): plugin_id + key
+- Additional authenticated data (AAD): module_id + key
 
 **Encryption Implementation** (TODO: refine):
 ```typescript
@@ -257,14 +257,14 @@ import { randomBytes, createCipheriv, createDecipheriv } from 'crypto';
 
 function encryptSecret(
   plaintext: string,
-  pluginId: string,
+  moduleId: string,
   key: string
 ): Buffer {
   const iv = randomBytes(16);
   const cipher = createCipheriv('aes-256-gcm', CONDUCTOR_SECRET_KEY, iv);
 
-  // Use plugin_id + key as additional authenticated data
-  cipher.setAAD(Buffer.from(`${pluginId}:${key}`));
+  // Use module_id + key as additional authenticated data
+  cipher.setAAD(Buffer.from(`${moduleId}:${key}`));
 
   const encrypted = Buffer.concat([
     cipher.update(plaintext, 'utf8'),
@@ -315,7 +315,7 @@ Defer this question.
 
 ### Secrets in Transit
 
-**Between Conductor and Plugin API Services**:
+**Between Conductor and Module API Services**:
 - Local communication (localhost)
 - HTTPS not required (same machine)
 - Protected by X-Conductor-Auth token
@@ -333,9 +333,9 @@ Protected by `Authorization: Bearer` probably?
 Great.
 -->
 
-**Between Plugin API Services and External Services**:
+**Between Module API Services and External Services**:
 - HTTPS required for external APIs (e.g., Authentik API)
-- Plugin API service validates TLS certificates
+- Module API service validates TLS certificates
 
 <!-- COMMENT
 Ok
@@ -501,7 +501,7 @@ resource "lxc_container" "db" {
 **Conductor Execution**:
 ```typescript
 // Inject secrets as environment variables
-const secrets = await getPluginSecrets(pluginId);
+const secrets = await getModuleSecrets(moduleId);
 const env = {
   ...process.env,
   TF_VAR_proxmox_api_token: secrets.proxmox_api_token,
@@ -577,7 +577,7 @@ App → Secure: HTTP/HTTPS (IDP authentication)
 Secure → Internet: SMTP (25, 587) for email
 Secure → DMZ: DNS queries (53)
 
-Management Server → All: SSH (22), HTTP/HTTPS (plugin APIs)
+Management Server → All: SSH (22), HTTP/HTTPS (module APIs)
 All → Management Server: BLOCKED (except response traffic)
 ```
 
@@ -594,8 +594,8 @@ Note: Current firewall rules in `ansible/roles/firewall/templates/iptables-rules
 - VPN clients get access to Home network
 - Can then access management UI and SSH to containers
 
-**VPN Plugin**:
-- Implemented as `wireguard` plugin
+**VPN Module**:
+- Implemented as `wireguard` module
 - Provides `vpn` capability
 - Generates WireGuard configs for users
 - Can integrate with Authentik for user management
@@ -607,10 +607,10 @@ Note: Current firewall rules in `ansible/roles/firewall/templates/iptables-rules
 **Security Events**:
 - User login/logout
 - Failed authentication attempts
-- Plugin installation/uninstallation
+- Module installation/uninstallation
 - Configuration changes
 - Secret access (who accessed which secret when)
-- Cross-plugin function calls
+- Cross-module function calls
 - Privilege escalations
 
 **Log Storage**:
@@ -635,9 +635,9 @@ Note: Current firewall rules in `ansible/roles/firewall/templates/iptables-rules
 - Regular `npm audit` / `bun audit`
 - Future: Automated PRs for security updates (Dependabot)
 
-**Plugin Dependencies**:
-- Plugin authors responsible for their dependencies
-- Conductor can refuse to import plugins with known vulnerabilities (future enhancement)
+**Module Dependencies**:
+- Module authors responsible for their dependencies
+- Conductor can refuse to import modules with known vulnerabilities (future enhancement)
 
 ### Security Updates
 
@@ -646,8 +646,8 @@ Note: Current firewall rules in `ansible/roles/firewall/templates/iptables-rules
 - Users notified of critical updates
 - Future: Auto-update option
 
-**Plugin Updates**:
-- Plugins can be updated independently
+**Module Updates**:
+- Modules can be updated independently
 - Conductor checks if update is safe (schema compatibility)
 
 ## 7. Secure Defaults
@@ -658,7 +658,7 @@ Note: Current firewall rules in `ansible/roles/firewall/templates/iptables-rules
 - Firewall rules locked down
 - No default passwords anywhere
 
-**Plugin Installation**:
+**Module Installation**:
 - Secrets are randomly generated (high entropy)
 - No defaults like "admin/admin"
 - All external access requires explicit configuration
@@ -672,7 +672,7 @@ The following security topics have been deferred for future versions:
 3. **Rate Limiting**: API rate limiting and abuse prevention
 4. **Session Management**: Detailed session duration, refresh token handling (delegated to OIDC provider)
 5. **Multi-tenancy**: Support for multiple users/teams with isolated access (not needed for home lab)
-6. **Build Script Sandboxing**: Chroot jails, resource limits for plugin build scripts
+6. **Build Script Sandboxing**: Chroot jails, resource limits for module build scripts
 7. **Advanced RBAC**: Multiple roles (Operator, Viewer) and granular permissions
 
 ## Next Steps

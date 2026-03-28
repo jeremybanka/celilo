@@ -7,7 +7,7 @@ import { z } from 'zod';
 
 /**
  * Encryption envelope format
- * Used for SSH keys, service credentials, plugin secrets
+ * Used for SSH keys, service credentials, module secrets
  * Matches EncryptedSecret interface from secrets/encryption.ts
  */
 export const EncryptionEnvelopeSchema = z.object({

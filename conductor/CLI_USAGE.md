@@ -6,76 +6,76 @@ Common workflows and command patterns for the Conductor CLI.
 
 ```bash
 # Import and setup
-conductor plugin import <path>
+conductor module import <path>
 conductor system config set <key> <value>
-conductor plugin config set <plugin> <key> <value>
-conductor secret set <plugin> <name> <value>
-conductor plugin generate <plugin>
+conductor module config set <module> <key> <value>
+conductor secret set <module> <name> <value>
+conductor module generate <module>
 
 # Query and inspect
-conductor plugin list
-conductor plugin config get <plugin>
+conductor module list
+conductor module config get <module>
 conductor system config get [key]
 conductor system vault-password
 
 # Manage
-conductor plugin remove <plugin>
+conductor module remove <module>
 conductor help
 ```
 
 ## Common Workflows
 
-### 1. Setting Up a New Plugin
+### 1. Setting Up a New Module
 
 ```bash
-# Step 1: Import the plugin
-./conductor plugin import plugins/homebridge
-# Output: Successfully imported plugin: homebridge
-#         Files copied to: /tmp/conductor/plugins/homebridge
+# Step 1: Import the module
+./conductor module import modules/homebridge
+# Output: Successfully imported module: homebridge
+#         Files copied to: /tmp/conductor/modules/homebridge
 
 # Step 2: Configure system-wide settings (if not already set)
 ./conductor system config set dns.primary 192.168.0.1
 ./conductor system config set dns.fallback "8.8.8.8 1.1.1.1"
 ./conductor system config set routing.internal_gateway 192.168.0.254
 
-# Step 3: Configure plugin-specific settings
-./conductor plugin config set homebridge vmid 2110
-./conductor plugin config set homebridge hostname iot
-./conductor plugin config set homebridge container_ip "192.168.0.110/24"
-./conductor plugin config set homebridge gateway 192.168.0.254
-./conductor plugin config set homebridge vlan 192
-./conductor plugin config set homebridge cores 2
-./conductor plugin config set homebridge memory 2048
-./conductor plugin config set homebridge storage datacenter
-./conductor plugin config set homebridge rootfs_size 20G
+# Step 3: Configure module-specific settings
+./conductor module config set homebridge vmid 2110
+./conductor module config set homebridge hostname iot
+./conductor module config set homebridge container_ip "192.168.0.110/24"
+./conductor module config set homebridge gateway 192.168.0.254
+./conductor module config set homebridge vlan 192
+./conductor module config set homebridge cores 2
+./conductor module config set homebridge memory 2048
+./conductor module config set homebridge storage datacenter
+./conductor module config set homebridge rootfs_size 20G
 
 # Step 4: Set secrets
 ./conductor secret set homebridge api_key "your_api_key_here"
 ./conductor secret set homebridge db_password "your_password_here"
 
 # Step 5: Generate infrastructure code
-./conductor plugin generate homebridge
+./conductor module generate homebridge
 # Output: Successfully generated 8 files:
 #           - terraform/main.tf
 #           - terraform/variables.tf
 #           - ...
 
 # Step 6: Review generated files
-ls -la /tmp/conductor/plugins/homebridge/generated/
-cd /tmp/conductor/plugins/homebridge/generated/
+ls -la /tmp/conductor/modules/homebridge/generated/
+cd /tmp/conductor/modules/homebridge/generated/
 ```
 
 ### 2. Inspecting Configuration
 
 ```bash
-# List all plugins
-./conductor plugin list
+# List all modules
+./conductor module list
 
-# Get all config for a plugin
-./conductor plugin config get homebridge
+# Get all config for a module
+./conductor module config get homebridge
 
 # Get specific config value
-./conductor plugin config get homebridge hostname
+./conductor module config get homebridge hostname
 
 # Get all system config
 ./conductor system config get
@@ -91,8 +91,8 @@ cd /tmp/conductor/plugins/homebridge/generated/
 ./conductor secret set homebridge api_key "secret_value"
 
 # View encrypted secrets file
-PLUGIN=homebridge
-SECRETS_FILE=/tmp/conductor/plugins/$PLUGIN/generated/ansible/inventory/secrets.yml
+MODULE=homebridge
+SECRETS_FILE=/tmp/conductor/modules/$MODULE/generated/ansible/inventory/secrets.yml
 
 # Check it's encrypted
 head -1 $SECRETS_FILE
@@ -111,40 +111,40 @@ ansible-vault edit $SECRETS_FILE \
 
 ```bash
 # Change configuration
-./conductor plugin config set homebridge cores 4
-./conductor plugin config set homebridge memory 4096
+./conductor module config set homebridge cores 4
+./conductor module config set homebridge memory 4096
 
 # Regenerate
-./conductor plugin generate homebridge
+./conductor module generate homebridge
 
 # Generated files will reflect new configuration
 ```
 
-### 5. Removing a Plugin
+### 5. Removing a Module
 
 ```bash
-# Remove plugin (cascade deletes all config and secrets)
-./conductor plugin remove homebridge
+# Remove module (cascade deletes all config and secrets)
+./conductor module remove homebridge
 
 # Verify removal
-./conductor plugin list
+./conductor module list
 # Should no longer show homebridge
 
 # Manually clean up generated files if needed
-rm -rf /tmp/conductor/plugins/homebridge/
+rm -rf /tmp/conductor/modules/homebridge/
 ```
 
 ### 6. Using Generated Infrastructure
 
 ```bash
 # Terraform workflow
-cd /tmp/conductor/plugins/homebridge/generated/terraform
+cd /tmp/conductor/modules/homebridge/generated/terraform
 terraform init
 terraform plan
 terraform apply
 
 # Ansible workflow
-cd /tmp/conductor/plugins/homebridge/generated/ansible
+cd /tmp/conductor/modules/homebridge/generated/ansible
 ansible-playbook playbook.yml \
   -i inventory/ \
   --vault-password-file=<(conductor system vault-password)
@@ -156,15 +156,15 @@ ansible-playbook playbook.yml \
 
 ```bash
 # From anywhere (using wrapper script)
-/path/to/conductor/conductor plugin list
+/path/to/conductor/conductor module list
 
 # From backend directory (using bun)
 cd /path/to/conductor/backend
-bun run src/cli/index.ts plugin list
+bun run src/cli/index.ts module list
 
 # From backend directory (using npm script)
 cd /path/to/conductor/backend
-bun run dev -- plugin list
+bun run dev -- module list
 ```
 
 ### Custom Database Location
@@ -177,14 +177,14 @@ export CONDUCTOR_DB_PATH=/custom/path/conductor.db
 bun run db:migrate
 
 # Use CLI (will use custom database)
-./conductor plugin list
+./conductor module list
 ```
 
 ### Custom Output Directory
 
 ```bash
 # Generate to specific location
-./conductor plugin generate homebridge --output /custom/output/path
+./conductor module generate homebridge --output /custom/output/path
 ```
 
 ### Scripting with Conductor
@@ -195,51 +195,51 @@ bun run db:migrate
 
 set -e  # Exit on error
 
-PLUGIN=homebridge
+MODULE=homebridge
 
-# Import plugin
-./conductor plugin import "plugins/$PLUGIN"
+# Import module
+./conductor module import "modules/$MODULE"
 
 # Configure system
 ./conductor system config set dns.primary 192.168.0.1
 ./conductor system config set routing.internal_gateway 192.168.0.254
 
-# Configure plugin (read from config file or environment)
-./conductor plugin config set $PLUGIN vmid "${VMID}"
-./conductor plugin config set $PLUGIN hostname "${HOSTNAME}"
-./conductor plugin config set $PLUGIN container_ip "${CONTAINER_IP}"
+# Configure module (read from config file or environment)
+./conductor module config set $MODULE vmid "${VMID}"
+./conductor module config set $MODULE hostname "${HOSTNAME}"
+./conductor module config set $MODULE container_ip "${CONTAINER_IP}"
 
 # Set secrets (from secure source)
-./conductor secret set $PLUGIN api_key "${API_KEY}"
+./conductor secret set $MODULE api_key "${API_KEY}"
 
 # Generate
-./conductor plugin generate $PLUGIN
+./conductor module generate $MODULE
 
 echo "Setup complete! Generated files at:"
-echo "  /tmp/conductor/plugins/$PLUGIN/generated/"
+echo "  /tmp/conductor/modules/$MODULE/generated/"
 ```
 
 ### Debugging
 
 ```bash
-# Check if plugin was imported correctly
-./conductor plugin list
+# Check if module was imported correctly
+./conductor module list
 
 # Verify configuration
-./conductor plugin config get homebridge
+./conductor module config get homebridge
 
 # Check database directly
-sqlite3 conductor.db "SELECT * FROM plugins;"
-sqlite3 conductor.db "SELECT * FROM plugin_configs WHERE plugin_id='homebridge';"
+sqlite3 conductor.db "SELECT * FROM modules;"
+sqlite3 conductor.db "SELECT * FROM module_configs WHERE module_id='homebridge';"
 
 # View encrypted secrets (verify they're not plaintext)
-sqlite3 conductor.db "SELECT name, substr(encrypted_value, 1, 20) || '...' AS encrypted FROM secrets WHERE plugin_id='homebridge';"
+sqlite3 conductor.db "SELECT name, substr(encrypted_value, 1, 20) || '...' AS encrypted FROM secrets WHERE module_id='homebridge';"
 
 # Check generated files exist
-ls -la /tmp/conductor/plugins/homebridge/generated/
+ls -la /tmp/conductor/modules/homebridge/generated/
 
 # Validate generated Terraform
-cd /tmp/conductor/plugins/homebridge/generated/terraform
+cd /tmp/conductor/modules/homebridge/generated/terraform
 terraform fmt -check
 terraform validate
 ```
@@ -251,7 +251,7 @@ terraform validate
 ```bash
 # Set multiple values in sequence
 for key in vmid hostname container_ip gateway vlan cores memory storage; do
-  ./conductor plugin config set homebridge $key "${!key}"
+  ./conductor module config set homebridge $key "${!key}"
 done
 ```
 
@@ -267,15 +267,15 @@ done
 
 # Using yq or jq
 while IFS='=' read -r key value; do
-  ./conductor plugin config set homebridge "$key" "$value"
+  ./conductor module config set homebridge "$key" "$value"
 done < <(yq eval '.homebridge | to_entries | .[] | .key + "=" + (.value | tostring)' config.yml)
 ```
 
 ### Export Configuration
 
 ```bash
-# Export all config for a plugin
-./conductor plugin config get homebridge > homebridge-config.txt
+# Export all config for a module
+./conductor module config get homebridge > homebridge-config.txt
 
 # Export system config
 ./conductor system config get > system-config.txt
@@ -288,39 +288,39 @@ done < <(yq eval '.homebridge | to_entries | .[] | .key + "=" + (.value | tostri
 REQUIRED_KEYS="vmid hostname container_ip gateway vlan"
 
 for key in $REQUIRED_KEYS; do
-  if ! ./conductor plugin config get homebridge $key &>/dev/null; then
+  if ! ./conductor module config get homebridge $key &>/dev/null; then
     echo "ERROR: Missing required config: $key"
     exit 1
   fi
 done
 
 # All required config present, generate
-./conductor plugin generate homebridge
+./conductor module generate homebridge
 ```
 
 ## Tips & Tricks
 
-### 1. Use Absolute Paths for Plugin Import
+### 1. Use Absolute Paths for Module Import
 
 ```bash
 # Relative path (preferred - works from conductor root)
-./conductor plugin import ../plugins/homebridge
+./conductor module import ../modules/homebridge
 
 # Absolute path (use your actual path)
-./conductor plugin import /path/to/conductor/plugins/homebridge
+./conductor module import /path/to/conductor/modules/homebridge
 ```
 
-The wrapper script handles relative path conversion automatically for `plugin import`.
+The wrapper script handles relative path conversion automatically for `module import`.
 
 ### 2. Quote Values with Spaces or Special Characters
 
 ```bash
 # Correct
-./conductor plugin config set homebridge bridge_name "Home Bridge"
+./conductor module config set homebridge bridge_name "Home Bridge"
 ./conductor system config set dns.fallback "8.8.8.8 1.1.1.1"
 
 # Wrong (will only set first word)
-./conductor plugin config set homebridge bridge_name Home Bridge
+./conductor module config set homebridge bridge_name Home Bridge
 ```
 
 ### 3. Store Vault Password Securely
@@ -341,43 +341,43 @@ export ANSIBLE_VAULT_PASSWORD=$(./conductor system vault-password)
 
 ```bash
 ./conductor help                    # General help
-./conductor plugin --help           # Plugin command help
-./conductor plugin config --help    # Config subcommand help (shows same general help)
+./conductor module --help           # Module command help
+./conductor module config --help    # Config subcommand help (shows same general help)
 ```
 
 ### 5. Validate Manifests Before Import
 
 ```bash
-# Plugin imports will validate automatically, but you can check manually
+# Module imports will validate automatically, but you can check manually
 cd backend
-bun run src/cli/index.ts plugin import ../plugins/homebridge
+bun run src/cli/index.ts module import ../modules/homebridge
 # Look for validation error messages
 ```
 
 ## Troubleshooting
 
-### "Plugin not found" After Import
+### "Module not found" After Import
 
 **Check import succeeded**:
 ```bash
-./conductor plugin list
+./conductor module list
 ```
 
 **Verify files copied**:
 ```bash
-ls -la /tmp/conductor/plugins/homebridge/
+ls -la /tmp/conductor/modules/homebridge/
 ```
 
 **Check database**:
 ```bash
-sqlite3 conductor.db "SELECT id, name, state FROM plugins;"
+sqlite3 conductor.db "SELECT id, name, state FROM modules;"
 ```
 
 ### "Variable not found" During Generate
 
 **Check configuration is set**:
 ```bash
-./conductor plugin config get homebridge
+./conductor module config get homebridge
 ```
 
 **Check system config**:
@@ -390,7 +390,7 @@ sqlite3 conductor.db "SELECT id, name, state FROM plugins;"
 # Error message will show which variables are missing:
 # Error: Failed to resolve variables in templates:
 # terraform/main.tf:
-#   $self:cores: Self variable 'cores' not found in plugin configuration
+#   $self:cores: Self variable 'cores' not found in module configuration
 ```
 
 Set the missing config and regenerate.
@@ -413,17 +413,17 @@ sudo apt-get install ansible
 
 ### Generated Files Not Where Expected
 
-**Default location**: `/tmp/conductor/plugins/<plugin-id>/generated/`
+**Default location**: `/tmp/conductor/modules/<module-id>/generated/`
 
 **Custom location**:
 ```bash
-./conductor plugin generate homebridge --output /custom/path
+./conductor module generate homebridge --output /custom/path
 ```
 
 **Check generation output**:
 ```bash
-./conductor plugin generate homebridge
-# Output shows: "Output: /tmp/conductor/plugins/homebridge/generated"
+./conductor module generate homebridge
+# Output shows: "Output: /tmp/conductor/modules/homebridge/generated"
 ```
 
 ## Next Steps

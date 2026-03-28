@@ -5,7 +5,7 @@
 
 ## Overview
 
-Network zones define security boundaries and deployment locations for Conductor plugins. Zones enforce security policies through well-known capability requirements.
+Network zones define security boundaries and deployment locations for Conductor modules. Zones enforce security policies through well-known capability requirements.
 
 ## Zone Definitions
 
@@ -59,13 +59,13 @@ export type NetworkZone = 'dmz' | 'app' | 'secure' | 'external';
 
 ## Validation
 
-Conductor enforces zone requirements during plugin import and generation:
+Conductor enforces zone requirements during module import and generation:
 
 ```typescript
 // Example: dns_external capability MUST be in external zone
 const validation = validateZoneRequirement('dns_external', 'dmz');
 // validation.valid = false
-// validation.error = "Capability 'dns_external' requires zone='external' (security requirement). Plugin specifies zone='dmz'."
+// validation.error = "Capability 'dns_external' requires zone='external' (security requirement). Module specifies zone='dmz'."
 ```
 
 ## Implementation Notes
@@ -96,9 +96,9 @@ const validation = validateZoneRequirement('dns_external', 'dmz');
 
 - `src/capabilities/well-known.ts` - Zone definitions and validation
 - `src/capabilities/well-known.test.ts` - Zone requirement tests
-- `plugins/dns-external/manifest.yml` - Uses external zone
+- `modules/dns-external/manifest.yml` - Uses external zone
 
 ## References
 
 - [CONFIGURATION_SIMPLIFICATION_DESIGN.md](./CONFIGURATION_SIMPLIFICATION_DESIGN.md) - Original zone design
-- [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Capability system overview
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Capability system overview

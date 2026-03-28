@@ -51,7 +51,7 @@ Collections may be corrupted. Remove and reinstall:
 # Remove corrupted collections
 ansible-galaxy collection remove community.general
 
-# Reimport plugin (will reinstall collections)
-conductor plugin remove dns-external
-conductor plugin import plugins/dns-external
+# Reimport module (will reinstall collections)
+conductor module remove dns-external
+conductor module import modules/dns-external
 ```

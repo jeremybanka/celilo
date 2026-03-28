@@ -2,25 +2,25 @@
 
 **Created:** 2026-03-08
 **Status:** ✅ Design Approved (Phase 0 Part 5)
-**Related:** [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md), [NETWORK_ZONES.md](./NETWORK_ZONES.md)
+**Related:** [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md), [NETWORK_ZONES.md](./NETWORK_ZONES.md)
 
 ## Problem Statement
 
 ### The TSIG Secret Duplication Issue
 
-The `dns-external` plugin provides authoritative DNS with dynamic update capabilities using TSIG (Transaction Signature) authentication. The `caddy` plugin needs to perform DNS-01 ACME challenges for Let's Encrypt certificates, which requires updating DNS records using the same TSIG secret.
+The `dns-external` module provides authoritative DNS with dynamic update capabilities using TSIG (Transaction Signature) authentication. The `caddy` module needs to perform DNS-01 ACME challenges for Let's Encrypt certificates, which requires updating DNS records using the same TSIG secret.
 
 **Current State (Phase 0 Part 4):**
 - `dns-external` declares secret: `knot_ddns_tsig_secret`
 - `caddy` declares secret: `tsig_secret`
-- These are **semantically the same secret** but duplicated across plugins
+- These are **semantically the same secret** but duplicated across modules
 - User must manually ensure both values are identical
 - Updating the secret requires updating in two places
 
 **Why This Is Wrong:**
 1. **Semantic ownership unclear**: The TSIG secret belongs to the DNS server (dns-external capability), not to caddy
 2. **Single source of truth violated**: Same secret stored twice
-3. **Maintenance burden**: Rotating the secret requires updating multiple plugins
+3. **Maintenance burden**: Rotating the secret requires updating multiple modules
 4. **Error-prone**: Easy to desynchronize the values
 
 ### Real-World Analogy
@@ -39,7 +39,7 @@ Think of this like API tokens:
 ```typescript
 export const capabilities = sqliteTable('capabilities', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  pluginId: text('plugin_id').notNull(),
+  moduleId: text('module_id').notNull(),
   capabilityName: text('capability_name').notNull(),
   version: text('version').notNull(),
   data: text('data', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
@@ -50,13 +50,13 @@ export const capabilities = sqliteTable('capabilities', {
 **Key Observations:**
 - Stores capability data as **plaintext JSON** (non-sensitive data like IPs, ports)
 - No concept of "capability secrets" (sensitive data like TSIG keys)
-- Capabilities are NOT automatically registered during plugin import
+- Capabilities are NOT automatically registered during module import
 
 **Secrets Table** (`src/db/schema.ts` lines 80-91):
 ```typescript
 export const secrets = sqliteTable('secrets', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  pluginId: text('plugin_id').notNull(),
+  moduleId: text('module_id').notNull(),
   name: text('name').notNull(),
   encryptedValue: text('encrypted_value').notNull(),
   iv: text('iv').notNull(),
@@ -67,24 +67,24 @@ export const secrets = sqliteTable('secrets', {
 ```
 
 **Key Observations:**
-- Scoped to `pluginId` (not capabilities)
+- Scoped to `moduleId` (not capabilities)
 - Has encryption infrastructure (AES-256-GCM)
-- Used for plugin-specific secrets (homebridge API keys, etc.)
+- Used for module-specific secrets (homebridge API keys, etc.)
 
 ### Variable Resolution System
 
 **Current Variable Types:**
-- `$self:variable_name` - Plugin's own configuration
+- `$self:variable_name` - Module's own configuration
 - `$system:config.path` - System-wide configuration
 - `$system_secret:proxmox.root_password` - System-level secrets
-- `$secret:api_key` - Plugin-specific secrets
+- `$secret:api_key` - Module-specific secrets
 - `$capability:dns_external.server.ip.primary` - Capability data (non-sensitive)
 
 **Gap:** No syntax for capability secrets (sensitive capability data)
 
 ### Manifest Declarations
 
-**dns-external manifest** (`plugins/dns-external/manifest.yml` lines 112-116):
+**dns-external manifest** (`modules/dns-external/manifest.yml` lines 112-116):
 ```yaml
 secrets:
   declares:
@@ -95,9 +95,9 @@ secrets:
       sensitive: true
 ```
 
-**Note:** Currently a plugin secret. Will become a capability secret in new design.
+**Note:** Currently a module secret. Will become a capability secret in new design.
 
-**caddy manifest** (`plugins/caddy/manifest.yml` lines 80-86):
+**caddy manifest** (`modules/caddy/manifest.yml` lines 80-86):
 ```yaml
 secrets:
   declares:
@@ -109,7 +109,7 @@ secrets:
 
 **Note:** Duplicates dns-external's secret. Will be removed in new design.
 
-**Template Usage in Caddy** (`plugins/caddy/ansible/roles/caddy/templates/Caddyfile.j2` lines 6-11):
+**Template Usage in Caddy** (`modules/caddy/ansible/roles/caddy/templates/Caddyfile.j2` lines 6-11):
 ```jinja2
 acme_dns rfc2136 {
     server {{ dns_server_ip }}:53
@@ -119,7 +119,7 @@ acme_dns rfc2136 {
 }
 ```
 
-**Current Problem:** `tsig_secret` is plugin secret. Should reference dns_external capability secret.
+**Current Problem:** `tsig_secret` is module secret. Should reference dns_external capability secret.
 
 ## Approved Architecture
 
@@ -128,7 +128,7 @@ acme_dns rfc2136 {
 1. **Semantic Ownership**: Secrets belong to the capability that owns them (dns_external capability owns TSIG secret)
 2. **Manifest-Declared Access**: Capabilities declare which other capabilities can access their secrets
 3. **Automatic Permission**: No user prompts - access granted if consumer provides required capability
-4. **Encryption by Default**: Capability secrets encrypted with same infrastructure as plugin secrets
+4. **Encryption by Default**: Capability secrets encrypted with same infrastructure as module secrets
 5. **Secret Marking Preserved**: Data marked as secret in provider manifest remains secret when accessed by consumer
 
 ### Key Architectural Decisions
@@ -147,7 +147,7 @@ provides:
     - name: dns_external
       secrets:
         - name: tsig
-          readable_by: ["public_web"]  # Capability name, not plugin name
+          readable_by: ["public_web"]  # Capability name, not module name
 ```
 
 When caddy (which provides `public_web` capability) is imported:
@@ -159,7 +159,7 @@ When caddy (which provides `public_web` capability) is imported:
 - No user prompts during import (simpler UX)
 - Capability authors declare access control (better intent expression)
 - Automatic and deterministic (no runtime decisions)
-- Provider-agnostic (works regardless of which plugin provides public_web)
+- Provider-agnostic (works regardless of which module provides public_web)
 
 **Trade-offs:**
 - Less flexible than runtime permission grants (deferred to Phase 1+)
@@ -203,7 +203,7 @@ During resolution, Conductor sees `dns_external.tsig` is marked as secret in man
 
 #### Decision 3: Secret Storage Architecture
 
-**Approved:** New `capability_secrets` table (separate from plugin secrets)
+**Approved:** New `capability_secrets` table (separate from module secrets)
 
 Schema:
 ```sql
@@ -221,7 +221,7 @@ CREATE TABLE `capability_secrets` (
 ```
 
 **Rationale:**
-- Clean separation of concerns (plugin secrets vs capability secrets)
+- Clean separation of concerns (module secrets vs capability secrets)
 - Mirrors existing `secrets` and `systemSecrets` table patterns
 - Easy to reason about and audit
 - Supports future extensions (secret rotation, etc.)
@@ -261,31 +261,31 @@ Add TypeScript schema definition for `capabilitySecrets` table.
 **File:** `src/capabilities/registration.ts` (new)
 
 Functions:
-- `registerPluginCapabilities(pluginId, manifest, db)` - Register capabilities and secrets during import
+- `registerModuleCapabilities(moduleId, manifest, db)` - Register capabilities and secrets during import
 - `buildCapabilityData(capability, selfConfig)` - Resolve `$self:` variables in capability data schema
 - `promptForSecretValue(secretName, description)` - Prompt user or auto-generate
 - `storeCapabilitySecret(capabilityId, name, value, masterKey, db)` - Encrypt and store
 
-**File:** `src/plugin/import.ts`
+**File:** `src/module/import.ts`
 
 After manifest validation (around line 280), add:
 ```typescript
-// Register capabilities if plugin provides them
+// Register capabilities if module provides them
 if (manifest.provides?.capabilities && manifest.provides.capabilities.length > 0) {
-  const { registerPluginCapabilities } = await import('../capabilities/registration');
-  const capResult = await registerPluginCapabilities(manifest.id, manifest, db, flags);
+  const { registerModuleCapabilities } = await import('../capabilities/registration');
+  const capResult = await registerModuleCapabilities(manifest.id, manifest, db, flags);
 
   if (!capResult.success) {
     if (tempDir) await cleanupTempDir(tempDir);
     return {
       success: false,
-      error: capResult.error || 'Failed to register plugin capabilities',
+      error: capResult.error || 'Failed to register module capabilities',
       details: capResult.details,
     };
   }
 }
 
-// Validate capability secret access if plugin consumes them
+// Validate capability secret access if module consumes them
 if (manifest.requires?.capabilities) {
   const { validateCapabilityAccess } = await import('../capabilities/validation');
   const accessResult = await validateCapabilityAccess(manifest, db);
@@ -313,7 +313,7 @@ Functions:
 
 Logic:
 1. For each capability secret referenced in manifest
-2. Find which plugin provides that capability
+2. Find which module provides that capability
 3. Get the secret's `readable_by` allowlist from provider manifest
 4. Check if consumer provides any capability in allowlist
 5. If no match → return error (import fails)
@@ -344,7 +344,7 @@ case 'capability': {
   if (isSecret) {
     // Validate access permission via allowlist
     const canAccess = await checkCapabilitySecretAccess(
-      context.pluginId,
+      context.moduleId,
       capabilityName,
       pathParts.join('.'),
       db
@@ -354,7 +354,7 @@ case 'capability': {
       return {
         success: false,
         variable: variable.raw,
-        error: `Plugin does not have access to secret '${pathParts.join('.')}' from capability '${capabilityName}'`,
+        error: `Module does not have access to secret '${pathParts.join('.')}' from capability '${capabilityName}'`,
       };
     }
 
@@ -440,22 +440,22 @@ acme_dns rfc2136 {
 
 ---
 
-### Phase 6: Plugin Migration
+### Phase 6: Module Migration
 
-**File:** `plugins/dns-external/manifest.yml`
+**File:** `modules/dns-external/manifest.yml`
 
 Changes:
 - Move TSIG secret from `secrets.declares` to `provides.capabilities[0].secrets`
 - Keep `tsig.key_name` and `tsig.algorithm` in capability data (non-secret metadata)
 
-**File:** `plugins/caddy/manifest.yml`
+**File:** `modules/caddy/manifest.yml`
 
 Changes:
 - Remove `tsig_secret` from `secrets.declares`
 - Add `requires.capabilities: [dns_external]`
 - Update templates to use `$capability:dns_external.tsig`
 
-**File:** `plugins/caddy/ansible/roles/caddy/templates/Caddyfile.j2`
+**File:** `modules/caddy/ansible/roles/caddy/templates/Caddyfile.j2`
 
 Change:
 ```jinja2
@@ -469,19 +469,19 @@ Change:
 
 **Flag for auto-generating secrets:**
 ```bash
-conductor plugin import ../plugins/dns-external --auto-generate-secrets
+conductor module import ../modules/dns-external --auto-generate-secrets
 ```
 
 Skips prompts and auto-generates all secrets that support generation (TSIG keys, passwords, etc.).
 
 ## User Experience Flows
 
-### Flow 1: Import Provider Plugin (dns-external)
+### Flow 1: Import Provider Module (dns-external)
 
 ```bash
-$ conductor plugin import ../plugins/dns-external
+$ conductor module import ../modules/dns-external
 
-Importing plugin: dns-external
+Importing module: dns-external
 
 Registering capability: dns_external
   ✓ Well-known capability validated
@@ -495,28 +495,28 @@ Enter value for tsig (or press Enter to auto-generate): [Enter]
   ✓ Auto-generated TSIG key (hmac-sha256)
   ✓ Secret encrypted and stored
 
-✓ Plugin imported successfully
+✓ Module imported successfully
 ✓ Capability dns_external registered
 ```
 
 **With auto-generate flag:**
 ```bash
-$ conductor plugin import ../plugins/dns-external --auto-generate-secrets
+$ conductor module import ../modules/dns-external --auto-generate-secrets
 
-Importing plugin: dns-external
+Importing module: dns-external
   ✓ Capability dns_external registered
   ✓ Auto-generated secret: tsig
-✓ Plugin imported successfully
+✓ Module imported successfully
 ```
 
 ---
 
-### Flow 2: Import Consumer Plugin (caddy)
+### Flow 2: Import Consumer Module (caddy)
 
 ```bash
-$ conductor plugin import ../plugins/caddy
+$ conductor module import ../modules/caddy
 
-Importing plugin: caddy
+Importing module: caddy
 
 Dependencies detected:
   • Requires capability: dns_external (provided by: dns-external)
@@ -526,7 +526,7 @@ Validating capability access:
   ✓ dns_external.tsig allows access to 'public_web'
   ✓ Access granted automatically
 
-✓ Plugin imported successfully
+✓ Module imported successfully
 ✓ Capability public_web registered
 ```
 
@@ -537,24 +537,24 @@ Validating capability access:
 ### Flow 3: Import Consumer Without Access
 
 ```bash
-$ conductor plugin import ../plugins/some-other-plugin
+$ conductor module import ../modules/some-other-module
 
-Importing plugin: some-other-plugin
+Importing module: some-other-module
 
 Dependencies detected:
   • Requires capability: dns_external (provided by: dns-external)
 
 Validating capability access:
-  ✗ Plugin requires access to dns_external.tsig
-  ✗ Plugin provides capabilities: ['monitoring']
+  ✗ Module requires access to dns_external.tsig
+  ✗ Module provides capabilities: ['monitoring']
   ✗ dns_external.tsig allows access to: ['public_web']
   ✗ No matching capability found
 
-✗ Error: Plugin 'some-other-plugin' cannot access secret 'tsig' from capability 'dns_external'.
+✗ Error: Module 'some-other-module' cannot access secret 'tsig' from capability 'dns_external'.
 
-The dns_external capability only allows access to plugins that provide: public_web
+The dns_external capability only allows access to modules that provide: public_web
 
-This plugin provides: monitoring
+This module provides: monitoring
 
 To grant access, update dns-external manifest to add 'monitoring' to readable_by list.
 
@@ -567,7 +567,7 @@ Import failed.
 
 ### Encryption at Rest
 
-- Capability secrets encrypted using AES-256-GCM (same as plugin/system secrets)
+- Capability secrets encrypted using AES-256-GCM (same as module/system secrets)
 - Master key stored in platform-specific secure location
 - Each secret has unique IV and authentication tag
 
@@ -576,11 +576,11 @@ Import failed.
 - **Manifest-Declared**: Capability authors declare which capabilities can access secrets
 - **Automatic Validation**: Access granted if consumer provides required capability
 - **Deterministic**: No runtime decisions - access rules defined in manifest
-- **Capability-Scoped**: Permissions based on capabilities provided, not plugin identity
+- **Capability-Scoped**: Permissions based on capabilities provided, not module identity
 
 ### Attack Surface
 
-**Threat:** Malicious plugin declares it provides `public_web` to gain access to TSIG secrets
+**Threat:** Malicious module declares it provides `public_web` to gain access to TSIG secrets
 
 **Mitigation:**
 - Well-known capabilities (like `public_web`) enforced by Conductor
@@ -588,13 +588,13 @@ Import failed.
 - Zone requirements validate capability claims (e.g., `public_web` must be in `dmz` zone)
 - User reviews manifest during import
 
-**Threat:** Plugin abuses granted access to capability secrets
+**Threat:** Module abuses granted access to capability secrets
 
 **Mitigation:**
 - Secrets decrypted only during template generation (not stored in generated files)
-- Templates version-controlled (user can review what plugin does with secrets)
+- Templates version-controlled (user can review what module does with secrets)
 - Ansible Vault encrypts secrets in generated output
-- User can audit which secrets each plugin accesses
+- User can audit which secrets each module accesses
 
 ## Future Enhancements
 
@@ -606,7 +606,7 @@ See [FUTURE_IDEAS.md](./FUTURE_IDEAS.md) for detailed designs of:
 
 ## Related Documents
 
-- [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Plugin lifecycle and capability system
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Module lifecycle and capability system
 - [CONFIGURATION_SIMPLIFICATION_DESIGN.md](./CONFIGURATION_SIMPLIFICATION_DESIGN.md) - Original capability design (Functions API)
 - [NETWORK_ZONES.md](./NETWORK_ZONES.md) - Zone requirements for capabilities
 - [TECHNICAL_DESIGN_SECURITY_MODEL.md](./TECHNICAL_DESIGN_SECURITY_MODEL.md) - Overall security architecture

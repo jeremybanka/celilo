@@ -43,23 +43,23 @@ export function formatSecretsYaml(secrets: Record<string, string>): string {
 }
 
 /**
- * Decrypt all secrets for a plugin
+ * Decrypt all secrets for a module
  *
  * Execution function - performs database queries and decryption
  *
- * @param pluginId - Plugin ID
+ * @param moduleId - Module ID
  * @param db - Database client
  * @returns Map of secret names to decrypted values
  */
-export async function decryptPluginSecrets(
-  pluginId: string,
+export async function decryptModuleSecrets(
+  moduleId: string,
   db: ReturnType<typeof import('../db/client').getDb>,
 ): Promise<Record<string, string>> {
   // Get master key for decryption
   const masterKey = await getOrCreateMasterKey();
 
   // Fetch encrypted secrets from database
-  const secretRows = db.select().from(secrets).where(eq(secrets.pluginId, pluginId)).all();
+  const secretRows = db.select().from(secrets).where(eq(secrets.moduleId, moduleId)).all();
 
   const decryptedSecrets: Record<string, string> = {};
 
@@ -75,7 +75,7 @@ export async function decryptPluginSecrets(
       );
       decryptedSecrets[row.name] = decrypted;
     } catch (error) {
-      throw new Error(`Failed to decrypt secret '${row.name}' for plugin '${pluginId}': ${error}`);
+      throw new Error(`Failed to decrypt secret '${row.name}' for module '${moduleId}': ${error}`);
     }
   }
 
@@ -161,19 +161,19 @@ export async function encryptWithAnsibleVault(
  *
  * Orchestration function - coordinates all steps
  *
- * @param pluginId - Plugin ID
+ * @param moduleId - Module ID
  * @param outputPath - Path to write encrypted secrets.yml
  * @param db - Database client
  * @returns Generation result
  */
 export async function generateAnsibleSecrets(
-  pluginId: string,
+  moduleId: string,
   outputPath: string,
   db: ReturnType<typeof import('../db/client').getDb>,
 ): Promise<AnsibleSecretsResult> {
   try {
     // Step 1: Decrypt secrets from database
-    const decryptedSecrets = await decryptPluginSecrets(pluginId, db);
+    const decryptedSecrets = await decryptModuleSecrets(moduleId, db);
 
     if (Object.keys(decryptedSecrets).length === 0) {
       // No secrets to encrypt - skip file generation

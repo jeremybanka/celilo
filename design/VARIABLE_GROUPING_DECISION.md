@@ -8,7 +8,7 @@
 
 ## Problem Statement
 
-Current plugin manifests use **flat variable structure**:
+Current module manifests use **flat variable structure**:
 
 ```yaml
 variables:
@@ -26,7 +26,7 @@ variables:
     - name: primary_domain
 ```
 
-**Issue:** VM infrastructure variables (vmid, cores, memory, vlan) are mixed with application-specific variables (admin_email, primary_domain). This creates a flat namespace that could become unwieldy as plugins grow more complex.
+**Issue:** VM infrastructure variables (vmid, cores, memory, vlan) are mixed with application-specific variables (admin_email, primary_domain). This creates a flat namespace that could become unwieldy as modules grow more complex.
 
 **Question:** Should we support **nested/grouped** variables?
 
@@ -62,9 +62,9 @@ variables:
 ### CLI Configuration
 
 ```bash
-conductor plugin config set caddy container_ip "10.0.20.10/24"
-conductor plugin config set caddy gateway "10.0.20.254"
-conductor plugin config set caddy vlan 20
+conductor module config set caddy container_ip "10.0.20.10/24"
+conductor module config set caddy gateway "10.0.20.254"
+conductor module config set caddy vlan 20
 ```
 
 ### Template Usage
@@ -89,8 +89,8 @@ resource "proxmox_lxc" "caddy" {
 ### Database Storage
 
 ```sql
--- plugin_configs table
-plugin_id | key          | value
+-- module_configs table
+module_id | key          | value
 ----------|--------------|----------------
 caddy     | container_ip | 10.0.20.10/24
 caddy     | gateway      | 10.0.20.254
@@ -172,14 +172,14 @@ variables:
 
 ```bash
 # Dot notation in CLI
-conductor plugin config set caddy vm.vmid 2120
-conductor plugin config set caddy vm.hostname web
-conductor plugin config set caddy vm.network.ip "10.0.20.10/24"
-conductor plugin config set caddy vm.network.gateway "10.0.20.254"
-conductor plugin config set caddy vm.network.vlan 20
+conductor module config set caddy vm.vmid 2120
+conductor module config set caddy vm.hostname web
+conductor module config set caddy vm.network.ip "10.0.20.10/24"
+conductor module config set caddy vm.network.gateway "10.0.20.254"
+conductor module config set caddy vm.network.vlan 20
 
 # Alternative: Bulk setting via JSON
-conductor plugin config set caddy vm.network '{
+conductor module config set caddy vm.network '{
   "ip": "10.0.20.10/24",
   "gateway": "10.0.20.254",
   "vlan": 20
@@ -221,7 +221,7 @@ resource "proxmox_lxc" "caddy" {
 
 **Option A1: Store as dot notation (flat)**
 ```sql
-plugin_id | key                | value
+module_id | key                | value
 ----------|--------------------|-----------------
 caddy     | vm.vmid            | 2120
 caddy     | vm.hostname        | web
@@ -232,7 +232,7 @@ caddy     | vm.network.vlan    | 20
 
 **Option A2: Store as nested JSON**
 ```sql
-plugin_id | key | value_json
+module_id | key | value_json
 ----------|-----|----------------------------------
 caddy     | vm  | {"vmid": 2120, "hostname": "web", "network": {...}}
 caddy     | app | {"admin_email": "...", "primary_domain": "..."}
@@ -287,14 +287,14 @@ variables:
 
 ```bash
 # Underscore prefix indicates grouping
-conductor plugin config set caddy vm_vmid 2120
-conductor plugin config set caddy vm_hostname web
-conductor plugin config set caddy vm_ip "10.0.20.10/24"
-conductor plugin config set caddy vm_gateway "10.0.20.254"
-conductor plugin config set caddy vm_vlan 20
+conductor module config set caddy vm_vmid 2120
+conductor module config set caddy vm_hostname web
+conductor module config set caddy vm_ip "10.0.20.10/24"
+conductor module config set caddy vm_gateway "10.0.20.254"
+conductor module config set caddy vm_vlan 20
 
 # Dot notation reserved for special namespaces (inventory, system)
-conductor plugin config set caddy inventory.hostname web
+conductor module config set caddy inventory.hostname web
 ```
 
 ### Template Usage
@@ -319,7 +319,7 @@ resource "proxmox_lxc" "caddy" {
 
 ```sql
 -- Flat storage with naming convention
-plugin_id | key                 | value
+module_id | key                 | value
 ----------|---------------------|-----------------
 caddy     | vm_vmid             | 2120
 caddy     | vm_hostname         | web
@@ -388,7 +388,7 @@ caddy     | inventory.hostname  | web
 4. **Reserved namespaces** - Dot notation for special use cases
 5. **Future-proof** - Can add nested support later if needed
 
-### Example: Caddy Plugin with Hybrid Approach
+### Example: Caddy Module with Hybrid Approach
 
 ```yaml
 variables:
@@ -477,25 +477,25 @@ variables:
 
 ```bash
 # VM settings (vm_* prefix)
-conductor plugin config set caddy vm_vmid 2120
-conductor plugin config set caddy vm_hostname web
-conductor plugin config set caddy vm_ip "10.0.20.10/24"
-conductor plugin config set caddy vm_gateway "10.0.20.254"
-conductor plugin config set caddy vm_vlan 20
+conductor module config set caddy vm_vmid 2120
+conductor module config set caddy vm_hostname web
+conductor module config set caddy vm_ip "10.0.20.10/24"
+conductor module config set caddy vm_gateway "10.0.20.254"
+conductor module config set caddy vm_vlan 20
 
 # Application settings (no prefix)
-conductor plugin config set caddy admin_email "admin@example.com"
+conductor module config set caddy admin_email "admin@example.com"
 
 # Inventory settings (dot notation)
-conductor plugin config set caddy inventory.hostname web
-conductor plugin config set caddy inventory.ansible_host "10.0.20.10"
+conductor module config set caddy inventory.hostname web
+conductor module config set caddy inventory.ansible_host "10.0.20.10"
 ```
 
 ---
 
 ## Future Enhancement: True Nested Support
 
-If we later need true nested structures, we can add them **without breaking existing plugins**:
+If we later need true nested structures, we can add them **without breaking existing modules**:
 
 ```yaml
 variables:
@@ -518,7 +518,7 @@ variables:
           type: string
 ```
 
-This allows plugins to evolve to nested structure when complexity warrants it, while keeping simple plugins flat.
+This allows modules to evolve to nested structure when complexity warrants it, while keeping simple modules flat.
 
 ---
 
@@ -527,23 +527,23 @@ This allows plugins to evolve to nested structure when complexity warrants it, w
 ### Phase 0 Part 4 (Immediate)
 
 1. **Update Caddy manifest** - Use `vm_*` prefix for infrastructure variables
-2. **Update documentation** - Document naming conventions in PLUGIN_DEVELOPMENT_GUIDE.md
-3. **Update existing plugins** - Refactor homebridge and dns-external to use `vm_*` prefix
+2. **Update documentation** - Document naming conventions in MODULE_DEVELOPMENT_GUIDE.md
+3. **Update existing modules** - Refactor homebridge and dns-external to use `vm_*` prefix
 4. **Keep inventory.* as-is** - Already using dot notation (special namespace)
 
 ### Phase 1 (Future)
 
 5. **System defaults** - Enable `conductor system config set vm.defaults '{"cores": 2, "memory": 2048}'`
-6. **Bulk operations** - Support `conductor plugin config set caddy vm @defaults.json`
+6. **Bulk operations** - Support `conductor module config set caddy vm @defaults.json`
 7. **True nested support** - Add object type with schema validation (if needed)
 
 ---
 
 ## Related Documents
 
-- [PHASE0_PART4_IMPLEMENTATION_PLAN.md](./PHASE0_PART4_IMPLEMENTATION_PLAN.md) - Caddy plugin manifest
-- [PLUGIN_DEVELOPMENT_GUIDE.md](./PLUGIN_DEVELOPMENT_GUIDE.md) - Plugin authoring guide (needs update)
-- [TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md](./TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md) - Variable resolution system
+- [PHASE0_PART4_IMPLEMENTATION_PLAN.md](./PHASE0_PART4_IMPLEMENTATION_PLAN.md) - Caddy module manifest
+- [MODULE_DEVELOPMENT_GUIDE.md](./MODULE_DEVELOPMENT_GUIDE.md) - Module authoring guide (needs update)
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Variable resolution system
 
 ---
 

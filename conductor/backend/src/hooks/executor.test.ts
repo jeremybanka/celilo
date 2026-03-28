@@ -56,20 +56,20 @@ describe('Hook Executor', () => {
   });
 
   describe('resolveHookScript', () => {
-    test('resolves relative path within plugin directory', () => {
-      const result = resolveHookScript('/plugins/namecheap', './scripts/setup.js');
-      expect(result).toBe('/plugins/namecheap/scripts/setup.js');
+    test('resolves relative path within module directory', () => {
+      const result = resolveHookScript('/modules/namecheap', './scripts/setup.js');
+      expect(result).toBe('/modules/namecheap/scripts/setup.js');
     });
 
-    test('rejects path that escapes plugin directory', () => {
+    test('rejects path that escapes module directory', () => {
       expect(() => {
-        resolveHookScript('/plugins/namecheap', '../../etc/passwd');
-      }).toThrow('Hook script path escapes plugin directory');
+        resolveHookScript('/modules/namecheap', '../../etc/passwd');
+      }).toThrow('Hook script path escapes module directory');
     });
 
     test('resolves nested paths correctly', () => {
-      const result = resolveHookScript('/plugins/namecheap', './scripts/hooks/setup.ts');
-      expect(result).toBe('/plugins/namecheap/scripts/hooks/setup.ts');
+      const result = resolveHookScript('/modules/namecheap', './scripts/hooks/setup.ts');
+      expect(result).toBe('/modules/namecheap/scripts/hooks/setup.ts');
     });
   });
 
@@ -207,7 +207,7 @@ describe('Hook Executor', () => {
       expect(result.error).toContain('Missing required hook inputs: vps_ip');
     });
 
-    test('fails when script path escapes plugin dir', async () => {
+    test('fails when script path escapes module dir', async () => {
       const { logger } = createCapturingLogger();
 
       const definition: HookDefinition = {
@@ -225,7 +225,7 @@ describe('Hook Executor', () => {
       );
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain('escapes plugin directory');
+      expect(result.error).toContain('escapes module directory');
     });
 
     test('fails when required outputs not returned', async () => {

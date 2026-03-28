@@ -4,14 +4,14 @@ import { getDb } from '../db/client';
 import type { DbClient } from '../db/client';
 import {
   capabilities,
-  pluginConfigs,
-  plugins,
+  moduleConfigs,
+  modules,
   secrets,
   systemConfig,
   systemSecrets,
 } from '../db/schema';
 import { allocateResources, getAllocation } from '../ipam/allocator';
-import type { PluginManifest } from '../manifest/schema';
+import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { applyDeclarativeDerivations } from './declarative-derivation';
@@ -37,22 +37,22 @@ function stripCidr(ipWithCidr: string): string {
  * Policy function - derives values from capability registry
  *
  * Zero-config systems
- * If plugin provides a well-known capability, auto-assign:
+ * If module provides a well-known capability, auto-assign:
  * - hostname from canonical_hostname
  * - zone from required_zone
  *
  * Only assigns if not already set (explicit config wins)
  *
- * @param manifest - Plugin manifest
- * @param selfConfig - Current plugin configuration
+ * @param manifest - Module manifest
+ * @param selfConfig - Current module configuration
  * @param db - Database client for hostname conflict detection
  * @returns Object with assigned hostname and zone (if any)
  * @throws Error if hostname conflict or zone enforcement fails
  */
 async function autoAssignFromWellKnown(
-  manifest: PluginManifest,
+  manifest: ModuleManifest,
   selfConfig: Record<string, string>,
-  _pluginId: string,
+  _moduleId: string,
   _db: DbClient,
 ): Promise<{ hostname?: string; zone?: string }> {
   const providedCapabilities = manifest.provides?.capabilities ?? [];
@@ -88,19 +88,19 @@ async function autoAssignFromWellKnown(
 }
 
 /**
- * Determine if plugin needs IPAM auto-allocation
+ * Determine if module needs IPAM auto-allocation
  * Policy function - checks manifest and config
  *
- * A plugin needs IPAM if:
+ * A module needs IPAM if:
  * 1. It declares vmid and container_ip variables (container-based), AND
- * 2. These values are not already set in plugin config
+ * 2. These values are not already set in module config
  *
- * @param manifest - Plugin manifest
- * @param selfConfig - Current plugin configuration
+ * @param manifest - Module manifest
+ * @param selfConfig - Current module configuration
  * @returns true if IPAM allocation needed
  */
 function needsIpamAllocation(
-  manifest: PluginManifest,
+  manifest: ModuleManifest,
   selfConfig: Record<string, string>,
 ): boolean {
   const variables = manifest.variables?.declares ?? [];
@@ -108,7 +108,7 @@ function needsIpamAllocation(
   const hasVmid = variables.some((v) => v.name === 'vmid');
   const hasContainerIp = variables.some((v) => v.name === 'container_ip');
 
-  // Plugin must declare both vmid and container_ip to be container-based
+  // Module must declare both vmid and container_ip to be container-based
   if (!hasVmid || !hasContainerIp) {
     return false;
   }
@@ -122,20 +122,20 @@ function needsIpamAllocation(
 }
 
 /**
- * Determine network zone for plugin
+ * Determine network zone for module
  * Policy function - extracts zone from manifest or config
  *
  * Zone determination priority:
- * 1. Explicit zone in plugin config (user override)
+ * 1. Explicit zone in module config (user override)
  * 2. VM resources zone in manifest
  * 3. Default to 'dmz'
  *
- * @param manifest - Plugin manifest
- * @param selfConfig - Current plugin configuration
+ * @param manifest - Module manifest
+ * @param selfConfig - Current module configuration
  * @returns Network zone ('dmz', 'app', 'secure', or 'internal')
  */
-function determinePluginZone(
-  manifest: PluginManifest,
+function determineModuleZone(
+  manifest: ModuleManifest,
   selfConfig: Record<string, string>,
 ): 'dmz' | 'app' | 'secure' | 'internal' {
   // Priority 1: Explicit zone in config
@@ -157,21 +157,21 @@ function determinePluginZone(
 }
 
 /**
- * Auto-derive inventory variables from plugin configuration
+ * Auto-derive inventory variables from module configuration
  * Policy function - derives values from existing config
  *
  * These variables are automatically available in Ansible templates:
  * - inventory.hostname: Derived from hostname variable
  * - inventory.ansible_host: Derived from container_ip (strips CIDR) or vps_ip
  * - inventory.ansible_user: Defaults to "root"
- * - inventory.groups: Derived from plugin ID
+ * - inventory.groups: Derived from module ID
  *
- * @param pluginId - Plugin ID
- * @param selfConfig - Plugin configuration
+ * @param moduleId - Module ID
+ * @param selfConfig - Module configuration
  * @returns Additional derived variables to merge into selfConfig
  */
 function autoDeriveInventoryVariables(
-  pluginId: string,
+  moduleId: string,
   selfConfig: Record<string, string>,
 ): Record<string, string> {
   const derived: Record<string, string> = {};
@@ -185,44 +185,44 @@ function autoDeriveInventoryVariables(
   if (selfConfig.container_ip) {
     derived['inventory.ansible_host'] = stripCidr(selfConfig.container_ip);
   } else if (selfConfig.vps_ip) {
-    // VPS-based plugins use vps_ip directly (no CIDR to strip)
+    // VPS-based modules use vps_ip directly (no CIDR to strip)
     derived['inventory.ansible_host'] = selfConfig.vps_ip;
   }
 
   // Auto-derive ansible_user (default: root)
-  // Can be overridden by plugin config
+  // Can be overridden by module config
   if (!selfConfig['inventory.ansible_user']) {
     derived['inventory.ansible_user'] = 'root';
   }
 
-  // Auto-derive groups from plugin ID
-  // Format: plugin ID becomes the primary group
-  derived['inventory.groups'] = pluginId;
+  // Auto-derive groups from module ID
+  // Format: module ID becomes the primary group
+  derived['inventory.groups'] = moduleId;
 
   return derived;
 }
 
 /**
- * Build resolution context for a plugin
+ * Build resolution context for a module
  *
  * Execution function (Rule 10.1) - performs database queries
  *
- * @param pluginId - Plugin to build context for
+ * @param moduleId - Module to build context for
  * @param db - Database client (optional, for testing)
  * @returns Resolution context with all data sources
  */
 export async function buildResolutionContext(
-  pluginId: string,
+  moduleId: string,
   db = getDb(),
 ): Promise<ResolutionContext> {
-  // Fetch plugin manifest for VM resources
-  const plugin = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
+  // Fetch module manifest for VM resources
+  const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
 
-  // Fetch plugin configuration (self)
+  // Fetch module configuration (self)
   const configRows = db
     .select()
-    .from(pluginConfigs)
-    .where(eq(pluginConfigs.pluginId, pluginId))
+    .from(moduleConfigs)
+    .where(eq(moduleConfigs.moduleId, moduleId))
     .all();
 
   const selfConfig: Record<string, string> = {};
@@ -236,18 +236,18 @@ export async function buildResolutionContext(
   }
 
   // Well-known capability auto-assignment
-  // Auto-assign hostname and zone if plugin provides well-known capability
-  if (plugin?.manifestData) {
-    const manifest = plugin.manifestData as PluginManifest;
-    const assigned = await autoAssignFromWellKnown(manifest, selfConfig, pluginId, db);
+  // Auto-assign hostname and zone if module provides well-known capability
+  if (module?.manifestData) {
+    const manifest = module.manifestData as ModuleManifest;
+    const assigned = await autoAssignFromWellKnown(manifest, selfConfig, moduleId, db);
 
-    // Store assigned values in plugin config
+    // Store assigned values in module config
     if (assigned.hostname) {
       await db
-        .insert(pluginConfigs)
-        .values({ pluginId, key: 'hostname', value: assigned.hostname })
+        .insert(moduleConfigs)
+        .values({ moduleId, key: 'hostname', value: assigned.hostname })
         .onConflictDoUpdate({
-          target: [pluginConfigs.pluginId, pluginConfigs.key],
+          target: [moduleConfigs.moduleId, moduleConfigs.key],
           set: { value: assigned.hostname },
         });
       selfConfig.hostname = assigned.hostname;
@@ -255,10 +255,10 @@ export async function buildResolutionContext(
 
     if (assigned.zone) {
       await db
-        .insert(pluginConfigs)
-        .values({ pluginId, key: 'zone', value: assigned.zone })
+        .insert(moduleConfigs)
+        .values({ moduleId, key: 'zone', value: assigned.zone })
         .onConflictDoUpdate({
-          target: [pluginConfigs.pluginId, pluginConfigs.key],
+          target: [moduleConfigs.moduleId, moduleConfigs.key],
           set: { value: assigned.zone },
         });
       selfConfig.zone = assigned.zone;
@@ -267,8 +267,8 @@ export async function buildResolutionContext(
 
   // Variable defaults
   // Auto-apply default values from variable declarations if not already configured
-  if (plugin?.manifestData) {
-    const manifest = plugin.manifestData as PluginManifest;
+  if (module?.manifestData) {
+    const manifest = module.manifestData as ModuleManifest;
     const variables = manifest.variables?.declares ?? [];
 
     for (const variable of variables) {
@@ -277,10 +277,10 @@ export async function buildResolutionContext(
         const valueStr = String(variable.default);
 
         await db
-          .insert(pluginConfigs)
-          .values({ pluginId, key: variable.name, value: valueStr })
+          .insert(moduleConfigs)
+          .values({ moduleId, key: variable.name, value: valueStr })
           .onConflictDoUpdate({
-            target: [pluginConfigs.pluginId, pluginConfigs.key],
+            target: [moduleConfigs.moduleId, moduleConfigs.key],
             set: { value: valueStr },
           });
 
@@ -291,12 +291,12 @@ export async function buildResolutionContext(
 
   // VM resource defaults
   // Auto-apply VM resource defaults from manifest if not already configured
-  if (plugin?.manifestData) {
-    const manifest = plugin.manifestData as PluginManifest;
+  if (module?.manifestData) {
+    const manifest = module.manifestData as ModuleManifest;
     const machineResources = manifest.resources?.machine;
 
     if (machineResources) {
-      // Map manifest fields to plugin variable names and apply defaults
+      // Map manifest fields to module variable names and apply defaults
       const resourceMappings: Array<{
         manifestKey: keyof typeof machineResources;
         configKey: string;
@@ -315,10 +315,10 @@ export async function buildResolutionContext(
           const valueStr = String(value);
 
           await db
-            .insert(pluginConfigs)
-            .values({ pluginId, key: configKey, value: valueStr })
+            .insert(moduleConfigs)
+            .values({ moduleId, key: configKey, value: valueStr })
             .onConflictDoUpdate({
-              target: [pluginConfigs.pluginId, pluginConfigs.key],
+              target: [moduleConfigs.moduleId, moduleConfigs.key],
               set: { value: valueStr },
             });
 
@@ -329,17 +329,17 @@ export async function buildResolutionContext(
   }
 
   // IPAM auto-allocation
-  // If plugin declares vmid/container_ip but they're not configured, allocate automatically
-  if (plugin?.manifestData) {
-    const manifest = plugin.manifestData as PluginManifest;
+  // If module declares vmid/container_ip but they're not configured, allocate automatically
+  if (module?.manifestData) {
+    const manifest = module.manifestData as ModuleManifest;
 
     if (needsIpamAllocation(manifest, selfConfig)) {
-      const zone = determinePluginZone(manifest, selfConfig);
+      const zone = determineModuleZone(manifest, selfConfig);
 
       // Use transaction to ensure atomicity
       await db.transaction(async (tx) => {
         // Check if allocation already exists in ipAllocations table
-        const existing = await getAllocation(pluginId, tx);
+        const existing = await getAllocation(moduleId, tx);
 
         let vmid: number;
         let containerIp: string;
@@ -354,25 +354,25 @@ export async function buildResolutionContext(
           if (zone === 'internal') {
             throw new Error('IPAM allocation not yet supported for internal zone');
           }
-          const allocation = await allocateResources(pluginId, zone, tx);
+          const allocation = await allocateResources(moduleId, zone, tx);
           vmid = allocation.vmid;
           containerIp = allocation.containerIp;
         }
 
-        // Ensure values are in plugin config (upsert to handle existing keys)
+        // Ensure values are in module config (upsert to handle existing keys)
         await tx
-          .insert(pluginConfigs)
-          .values({ pluginId, key: 'vmid', value: String(vmid) })
+          .insert(moduleConfigs)
+          .values({ moduleId, key: 'vmid', value: String(vmid) })
           .onConflictDoUpdate({
-            target: [pluginConfigs.pluginId, pluginConfigs.key],
+            target: [moduleConfigs.moduleId, moduleConfigs.key],
             set: { value: String(vmid) },
           });
 
         await tx
-          .insert(pluginConfigs)
-          .values({ pluginId, key: 'container_ip', value: containerIp })
+          .insert(moduleConfigs)
+          .values({ moduleId, key: 'container_ip', value: containerIp })
           .onConflictDoUpdate({
-            target: [pluginConfigs.pluginId, pluginConfigs.key],
+            target: [moduleConfigs.moduleId, moduleConfigs.key],
             set: { value: containerIp },
           });
 
@@ -384,8 +384,8 @@ export async function buildResolutionContext(
   }
 
   // Add VM resources from manifest to selfConfig
-  if (plugin?.manifestData) {
-    const manifest = plugin.manifestData as Record<string, unknown>;
+  if (module?.manifestData) {
+    const manifest = module.manifestData as Record<string, unknown>;
     const resources = manifest.resources as Record<string, unknown> | undefined;
     if (resources?.machine) {
       // Add resources.machine.* to selfConfig
@@ -397,7 +397,7 @@ export async function buildResolutionContext(
   }
 
   // Fetch secrets (encrypted values should be decrypted by caller)
-  const secretRows = db.select().from(secrets).where(eq(secrets.pluginId, pluginId)).all();
+  const secretRows = db.select().from(secrets).where(eq(secrets.moduleId, moduleId)).all();
 
   const secretsMap: Record<string, string> = {};
   for (const row of secretRows) {
@@ -466,17 +466,17 @@ export async function buildResolutionContext(
 
   // Zone-based networking
   // Auto-derive network config from zone (gateway, vlan, subnet, bridge)
-  if (plugin?.manifestData) {
-    const manifest = plugin.manifestData as PluginManifest;
+  if (module?.manifestData) {
+    const manifest = module.manifestData as ModuleManifest;
     const zone = selfConfig.zone || manifest.resources?.machine?.zone;
 
     // If zone from manifest but not in selfConfig, store it as first-class config
     if (zone && !selfConfig.zone) {
       await db
-        .insert(pluginConfigs)
-        .values({ pluginId, key: 'zone', value: zone })
+        .insert(moduleConfigs)
+        .values({ moduleId, key: 'zone', value: zone })
         .onConflictDoUpdate({
-          target: [pluginConfigs.pluginId, pluginConfigs.key],
+          target: [moduleConfigs.moduleId, moduleConfigs.key],
           set: { value: zone },
         });
       selfConfig.zone = zone;
@@ -494,10 +494,10 @@ export async function buildResolutionContext(
 
           if (value) {
             await db
-              .insert(pluginConfigs)
-              .values({ pluginId, key: field, value })
+              .insert(moduleConfigs)
+              .values({ moduleId, key: field, value })
               .onConflictDoUpdate({
-                target: [pluginConfigs.pluginId, pluginConfigs.key],
+                target: [moduleConfigs.moduleId, moduleConfigs.key],
                 set: { value },
               });
 
@@ -510,10 +510,10 @@ export async function buildResolutionContext(
 
   // Declarative variable derivation
   // Apply template-based derivations from manifest
-  if (plugin?.manifestData) {
-    const manifest = plugin.manifestData as PluginManifest;
+  if (module?.manifestData) {
+    const manifest = module.manifestData as ModuleManifest;
     const context: ResolutionContext = {
-      pluginId,
+      moduleId,
       selfConfig,
       systemConfig: systemConfigMap,
       systemSecrets: systemSecretsMap,
@@ -528,10 +528,10 @@ export async function buildResolutionContext(
     for (const [key, value] of Object.entries(context.selfConfig)) {
       if (selfConfig[key] === undefined) {
         await db
-          .insert(pluginConfigs)
-          .values({ pluginId, key, value })
+          .insert(moduleConfigs)
+          .values({ moduleId, key, value })
           .onConflictDoUpdate({
-            target: [pluginConfigs.pluginId, pluginConfigs.key],
+            target: [moduleConfigs.moduleId, moduleConfigs.key],
             set: { value },
           });
 
@@ -541,14 +541,14 @@ export async function buildResolutionContext(
   }
 
   // Auto-derive inventory variables
-  const derivedVars = autoDeriveInventoryVariables(pluginId, selfConfig);
+  const derivedVars = autoDeriveInventoryVariables(moduleId, selfConfig);
 
   // Merge derived variables into selfConfig
   // Explicit config takes precedence over derived values
   const finalSelfConfig = { ...derivedVars, ...selfConfig };
 
   return {
-    pluginId,
+    moduleId,
     selfConfig: finalSelfConfig,
     systemConfig: systemConfigMap,
     systemSecrets: systemSecretsMap,
@@ -562,12 +562,12 @@ export async function buildResolutionContext(
  *
  * Policy function - no database access
  *
- * @param pluginId - Plugin ID
+ * @param moduleId - Module ID
  * @param data - Explicit data sources
  * @returns Resolution context
  */
 export function buildContextFromData(
-  pluginId: string,
+  moduleId: string,
   data: {
     selfConfig?: Record<string, string>;
     systemConfig?: Record<string, string>;
@@ -579,14 +579,14 @@ export function buildContextFromData(
   const selfConfig = data.selfConfig ?? {};
 
   // Auto-derive inventory variables (same as buildResolutionContext)
-  const derivedVars = autoDeriveInventoryVariables(pluginId, selfConfig);
+  const derivedVars = autoDeriveInventoryVariables(moduleId, selfConfig);
 
   // Merge derived variables into selfConfig
   // Explicit config takes precedence over derived values
   const finalSelfConfig = { ...derivedVars, ...selfConfig };
 
   return {
-    pluginId,
+    moduleId,
     selfConfig: finalSelfConfig,
     systemConfig: data.systemConfig ?? {},
     systemSecrets: data.systemSecrets ?? {},

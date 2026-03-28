@@ -60,7 +60,7 @@ Secrets are encrypted **twice**:
 -- secrets table
 CREATE TABLE secrets (
   id INTEGER PRIMARY KEY,
-  plugin_id TEXT NOT NULL,
+  module_id TEXT NOT NULL,
   name TEXT NOT NULL,
   encrypted_value TEXT NOT NULL,  -- AES-256-GCM ciphertext
   iv TEXT NOT NULL,                -- Initialization vector (16 bytes)
@@ -190,7 +190,7 @@ sudo chmod 0600 /etc/conductor/master.key
 **Terraform** (contains plaintext secrets):
 ```bash
 # .gitignore
-/tmp/conductor/plugins/*/generated/terraform/
+/tmp/conductor/modules/*/generated/terraform/
 
 # File permissions
 chmod 0600 generated/terraform/*.tf  # Owner-only read/write
@@ -250,7 +250,7 @@ conductor system rotate-master-key  # (Not yet implemented)
 conductor secret set homebridge api_key "new_key_value"
 
 # Regenerate configurations
-conductor plugin generate homebridge
+conductor module generate homebridge
 ```
 
 ## Using Vault Password Securely

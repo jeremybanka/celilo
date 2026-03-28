@@ -1,12 +1,12 @@
 import type { DbClient } from '@/db/client';
-import { containerServices, machines, pluginConfigs, pluginInfrastructure } from '@/db/schema';
+import { containerServices, machines, moduleConfigs, moduleInfrastructure } from '@/db/schema';
 import {
   type ProxmoxProviderConfig,
   extractMachineProperties,
   extractProxmoxProperties,
   extractTerraformProperties,
 } from '@/infrastructure/property-extractor';
-import type { PluginManifest } from '@/manifest/schema';
+import type { ModuleManifest } from '@/manifest/schema';
 import { and, eq } from 'drizzle-orm';
 
 /**
@@ -20,24 +20,24 @@ export interface InfrastructureVariableResolution {
 }
 
 /**
- * Resolve infrastructure variables for a plugin and store in pluginConfigs.
+ * Resolve infrastructure variables for a module and store in moduleConfigs.
  * Called during deploy, after Terraform runs (if applicable).
  *
  * Resolution priority:
- * 1. User-configured value (pluginConfigs) - ALWAYS wins
+ * 1. User-configured value (moduleConfigs) - ALWAYS wins
  * 2. Infrastructure-derived value (from machine, IPAM, or Terraform output)
  * 3. Required check: throw if required variable has no value
  * 4. Optional: skip if no value available
  *
- * @param pluginId - Plugin identifier
- * @param manifest - Plugin manifest
+ * @param moduleId - Module identifier
+ * @param manifest - Module manifest
  * @param terraformOutputs - Optional Terraform outputs (for Digital Ocean)
  * @param db - Database connection
  * @returns Resolution result with resolved and skipped variables
  */
 export async function resolveInfrastructureVariables(
-  pluginId: string,
-  manifest: PluginManifest,
+  moduleId: string,
+  manifest: ModuleManifest,
   terraformOutputs: Record<string, unknown> | null,
   db: DbClient,
 ): Promise<InfrastructureVariableResolution> {
@@ -52,14 +52,14 @@ export async function resolveInfrastructureVariables(
   // Query infrastructure selection
   const infraSelection = await db
     .select()
-    .from(pluginInfrastructure)
-    .where(eq(pluginInfrastructure.pluginId, pluginId))
+    .from(moduleInfrastructure)
+    .where(eq(moduleInfrastructure.moduleId, moduleId))
     .get();
 
   if (!infraSelection) {
     throw new Error(
-      `No infrastructure selected for plugin ${pluginId}. ` +
-        `Run 'conductor plugin generate ${pluginId}' first.`,
+      `No infrastructure selected for module ${moduleId}. ` +
+        `Run 'conductor module generate ${moduleId}' first.`,
     );
   }
 
@@ -108,18 +108,18 @@ export async function resolveInfrastructureVariables(
             'Deploy may have failed or outputs not yet available.',
         );
       }
-      const hostname = (await getPluginConfig(pluginId, 'hostname', db)) || pluginId;
+      const hostname = (await getModuleConfig(moduleId, 'hostname', db)) || moduleId;
       properties = extractTerraformProperties(terraformOutputs, hostname);
     } else if (service.providerName === 'proxmox') {
       // Proxmox - use IPAM allocation + service provider config
-      const vmid = await getPluginConfig(pluginId, 'vmid', db);
-      const containerIp = await getPluginConfig(pluginId, 'container_ip', db);
-      const hostname = (await getPluginConfig(pluginId, 'hostname', db)) || pluginId;
+      const vmid = await getModuleConfig(moduleId, 'vmid', db);
+      const containerIp = await getModuleConfig(moduleId, 'container_ip', db);
+      const hostname = (await getModuleConfig(moduleId, 'hostname', db)) || moduleId;
 
       if (!vmid || !containerIp) {
         throw new Error(
-          `IPAM allocation not found for plugin ${pluginId}. ` +
-            `Run 'conductor plugin generate ${pluginId}' first.`,
+          `IPAM allocation not found for module ${moduleId}. ` +
+            `Run 'conductor module generate ${moduleId}' first.`,
         );
       }
 
@@ -146,12 +146,12 @@ export async function resolveInfrastructureVariables(
   const skipped: string[] = [];
 
   // When Terraform just ran, outputs are authoritative — always overwrite stale config.
-  // When using machines (no Terraform), respect user overrides in plugin_configs.
+  // When using machines (no Terraform), respect user overrides in module_configs.
   const terraformJustRan = terraformOutputs !== null;
 
   for (const variable of infraVars) {
     // Check if user manually set this variable
-    const userValue = await getPluginConfig(pluginId, variable.name, db);
+    const userValue = await getModuleConfig(moduleId, variable.name, db);
 
     // For machine-based infrastructure, user overrides win (stable infrastructure)
     // For Terraform-based infrastructure, fresh outputs win (may have been recreated)
@@ -168,24 +168,24 @@ export async function resolveInfrastructureVariables(
       if (variable.required) {
         throw new Error(
           `Required infrastructure property '${variable.name}' not available ` +
-            `for plugin '${pluginId}'. Available properties: ${Object.keys(properties).join(', ')}`,
+            `for module '${moduleId}'. Available properties: ${Object.keys(properties).join(', ')}`,
         );
       }
       skipped.push(variable.name); // Track as skipped (optional, no value)
       continue;
     }
 
-    // Store in pluginConfigs
+    // Store in moduleConfigs
     await db
-      .insert(pluginConfigs)
+      .insert(moduleConfigs)
       .values({
-        pluginId,
+        moduleId,
         key: variable.name,
         value,
         valueJson: null,
       })
       .onConflictDoUpdate({
-        target: [pluginConfigs.pluginId, pluginConfigs.key],
+        target: [moduleConfigs.moduleId, moduleConfigs.key],
         set: { value, updatedAt: new Date() },
       });
 
@@ -196,23 +196,23 @@ export async function resolveInfrastructureVariables(
 }
 
 /**
- * Get plugin configuration value from database.
+ * Get module configuration value from database.
  * Returns null if not found.
  *
- * @param pluginId - Plugin identifier
+ * @param moduleId - Module identifier
  * @param key - Configuration key
  * @param db - Database connection
  * @returns Configuration value or null
  */
-async function getPluginConfig(
-  pluginId: string,
+async function getModuleConfig(
+  moduleId: string,
   key: string,
   db: DbClient,
 ): Promise<string | null> {
   const result = await db
     .select()
-    .from(pluginConfigs)
-    .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, key)))
+    .from(moduleConfigs)
+    .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, key)))
     .get();
 
   return result?.value ?? null;

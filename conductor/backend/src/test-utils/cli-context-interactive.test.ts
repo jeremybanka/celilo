@@ -27,18 +27,18 @@ describe('CLIContext - Interactive Prompts', () => {
 
   describe('output capturing', () => {
     test('captures command output in buffer', async () => {
-      await cli.run('plugin list');
+      await cli.run('module list');
 
       // The output should be captured for expectOutput to search
-      await cli.expectOutput(/plugins/i, { timeout: 1000 });
+      await cli.expectOutput(/modules/i, { timeout: 1000 });
     });
 
     test('expectOutput waits for pattern to appear', async () => {
       // Start a command that will produce output
-      const runPromise = cli.run('plugin list');
+      const runPromise = cli.run('module list');
 
       // Wait for output pattern
-      await cli.expectOutput(/No plugins/i, { timeout: 2000 });
+      await cli.expectOutput(/No modules/i, { timeout: 2000 });
 
       // Command should still complete successfully
       const result = await runPromise;
@@ -46,7 +46,7 @@ describe('CLIContext - Interactive Prompts', () => {
     });
 
     test('expectOutput throws on timeout if pattern not found', async () => {
-      await cli.run('plugin list');
+      await cli.run('module list');
 
       // Try to find a pattern that doesn't exist
       await expect(
@@ -55,17 +55,17 @@ describe('CLIContext - Interactive Prompts', () => {
     });
 
     test('expectOutput works with regex patterns', async () => {
-      await cli.run('plugin list');
+      await cli.run('module list');
 
       // Should match case-insensitive
-      await cli.expectOutput(/PLUGINS/i, { timeout: 1000 });
+      await cli.expectOutput(/MODULES/i, { timeout: 1000 });
     });
 
     test('expectOutput works with string patterns', async () => {
-      await cli.run('plugin list');
+      await cli.run('module list');
 
       // Should match exact string
-      await cli.expectOutput('No plugins', { timeout: 1000 });
+      await cli.expectOutput('No modules', { timeout: 1000 });
     });
   });
 
@@ -107,19 +107,19 @@ describe('CLIContext - Interactive Prompts', () => {
 
   describe('output buffer management', () => {
     test('output accumulates across multiple commands', async () => {
-      await cli.run('plugin list');
-      await cli.run('plugin list');
+      await cli.run('module list');
+      await cli.run('module list');
 
       // Buffer should contain output from both commands
-      await cli.expectOutput(/plugins/i);
+      await cli.expectOutput(/modules/i);
     });
 
     test('can search for patterns from earlier commands', async () => {
-      await cli.run('plugin list');
+      await cli.run('module list');
       await cli.run('system config list');
 
       // Should still find pattern from first command
-      await cli.expectOutput(/plugins/i);
+      await cli.expectOutput(/modules/i);
 
       // And pattern from second command
       await cli.expectOutput(/config/i);
@@ -131,22 +131,22 @@ describe('CLIContext - Interactive Prompts', () => {
       // The CLI outputs both JSON responses (for protocol)
       // and regular text (Database initialized, logs, etc.)
 
-      const result = await cli.run('plugin list');
+      const result = await cli.run('module list');
 
       // Should get JSON response
       expect(result.exitCode).toBe(0);
 
       // And should be able to find text output
-      await cli.expectOutput(/plugins/i);
+      await cli.expectOutput(/modules/i);
     });
 
     test('verbose mode shows all I/O', async () => {
       cli.setVerbose(true);
 
-      await cli.run('plugin list');
+      await cli.run('module list');
 
       // Verbose mode should log but not break functionality
-      await cli.expectOutput(/plugins/i);
+      await cli.expectOutput(/modules/i);
     });
   });
 });

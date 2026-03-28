@@ -12,17 +12,17 @@ import {
 } from '../../src/ansible/validation';
 import { getVaultPassword } from '../../src/secrets/vault';
 import {
-  type HomebridgePluginFixture,
-  homebridgePlugin,
-} from '../../src/test-utils/plugin-fixtures';
+  type HomebridgeModuleFixture,
+  homebridgeModule,
+} from '../../src/test-utils/module-fixtures';
 
 describe('Ansible Validation', () => {
-  let fixture: HomebridgePluginFixture;
+  let fixture: HomebridgeModuleFixture;
   let vaultPasswordPath: string;
 
   beforeAll(async () => {
     // Phase 5: 53 lines of setup replaced with 5 lines!
-    fixture = await homebridgePlugin({
+    fixture = await homebridgeModule({
       generated: true,
       withSystemConfig: true,
       withMockInfrastructure: true,
@@ -49,8 +49,8 @@ describe('Ansible Validation', () => {
       async () => {
         const ansiblePath = join(
           fixture.context.dataDir,
-          'plugins',
-          fixture.pluginId,
+          'modules',
+          fixture.moduleId,
           'generated',
           'ansible',
         );
@@ -88,8 +88,8 @@ describe('Ansible Validation', () => {
       async () => {
         const generatedDir = join(
           fixture.context.dataDir,
-          'plugins',
-          fixture.pluginId,
+          'modules',
+          fixture.moduleId,
           'generated',
         );
         const playbookPath = join(generatedDir, 'ansible', 'playbook.yml');
@@ -115,8 +115,8 @@ describe('Ansible Validation', () => {
     test.skipIf(!isAnsibleInventoryAvailable())('inventory is parseable', async () => {
       const inventoryPath = join(
         fixture.context.dataDir,
-        'plugins',
-        fixture.pluginId,
+        'modules',
+        fixture.moduleId,
         'generated',
         'ansible',
         'inventory',
@@ -140,8 +140,8 @@ describe('Ansible Validation', () => {
     test('has required inventory files', () => {
       const inventoryPath = join(
         fixture.context.dataDir,
-        'plugins',
-        fixture.pluginId,
+        'modules',
+        fixture.moduleId,
         'generated',
         'ansible',
         'inventory',

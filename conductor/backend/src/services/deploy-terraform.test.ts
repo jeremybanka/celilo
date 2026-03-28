@@ -50,6 +50,6 @@ describe('parseTerraformOutputs', () => {
 // 3. Dependency injection of the executor (architectural change)
 //
 // We'll rely on:
-// - Manual testing with real plugins
+// - Manual testing with real modules
 // - Integration tests in test-integration/
 // - Unit tests of property-extractor (already passing)

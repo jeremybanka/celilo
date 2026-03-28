@@ -47,19 +47,19 @@ This directory contains shell completion scripts for the Conductor CLI.
 **Command completion:**
 ```bash
 conductor <TAB>
-# Shows: plugin, system, secret, package, ipam, help
+# Shows: module, system, secret, package, ipam, help
 ```
 
 **Subcommand completion:**
 ```bash
-conductor plugin <TAB>
+conductor module <TAB>
 # Shows: import, list, remove, audit, config, show-config, build, generate
 ```
 
-**Plugin ID completion** (dynamic from database):
+**Module ID completion** (dynamic from database):
 ```bash
-conductor plugin generate <TAB>
-# Shows: homebridge, caddy, dns-external, etc. (from installed plugins)
+conductor module generate <TAB>
+# Shows: homebridge, caddy, dns-external, etc. (from installed modules)
 ```
 
 **System config key completion:**
@@ -70,13 +70,13 @@ conductor system config set <TAB>
 
 **File path completion:**
 ```bash
-conductor plugin import <TAB>
+conductor module import <TAB>
 # Shows: directories and files with intelligent path completion
 ```
 
 **Flag completion:**
 ```bash
-conductor plugin import --<TAB>
+conductor module import --<TAB>
 # Shows: --target, --auto-generate-secrets
 ```
 
@@ -84,15 +84,15 @@ conductor plugin import --<TAB>
 
 The completion script:
 1. **Parses command structure** - Understands all Conductor commands and subcommands
-2. **Queries database** - Dynamically fetches installed plugin IDs from SQLite database
+2. **Queries database** - Dynamically fetches installed module IDs from SQLite database
 3. **Provides context-aware suggestions** - Different completions based on command context
 4. **Includes descriptions** - Shows helpful descriptions for each option
 
-### Dynamic Plugin ID Completion
+### Dynamic Module ID Completion
 
-Plugin IDs are fetched dynamically from your Conductor database:
+Module IDs are fetched dynamically from your Conductor database:
 - **Database location**: `$CONDUCTOR_DB_PATH` or `~/Library/Application Support/conductor/conductor.db`
-- **Fallback**: Shows common plugin names if database is not accessible
+- **Fallback**: Shows common module names if database is not accessible
 - **Performance**: Cached by zsh completion system
 
 ### Troubleshooting
@@ -125,7 +125,7 @@ Plugin IDs are fetched dynamically from your Conductor database:
    autoload -Uz compinit && compinit -C
    ```
 
-**Plugin IDs not showing?**
+**Module IDs not showing?**
 
 - Ensure database exists and is readable
 - Check `CONDUCTOR_DB_PATH` environment variable
@@ -135,11 +135,11 @@ Plugin IDs are fetched dynamically from your Conductor database:
 
 You can customize the completion behavior by editing `~/.zsh/completions/_conductor`:
 
-**Add custom plugin-specific config keys:**
+**Add custom module-specific config keys:**
 ```zsh
 _conductor_config_keys() {
   local config_keys=(
-    # Add your plugin's config keys here
+    # Add your module's config keys here
     'custom_key:Custom configuration value'
   )
   _describe 'config key' config_keys
@@ -163,13 +163,13 @@ export CONDUCTOR_DB_PATH="/custom/path/to/conductor.db"
 
 ```bash
 # Test completion for specific command
-_conductor plugin <TAB>
+_conductor module <TAB>
 
 # Debug completion
 zsh -f  # Start clean zsh
 autoload -Uz compinit && compinit
 source completions/_conductor
-conductor plugin <TAB>
+conductor module <TAB>
 ```
 
 ### Adding New Commands

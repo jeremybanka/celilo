@@ -468,7 +468,7 @@ export async function handleIpamShow(
       lines.push('  (none)');
     } else {
       for (const allocation of allocations) {
-        lines.push(`  ${allocation.vmid}: ${allocation.pluginId} (allocated)`);
+        lines.push(`  ${allocation.vmid}: ${allocation.moduleId} (allocated)`);
       }
     }
     lines.push('');
@@ -500,7 +500,7 @@ export async function handleIpamShow(
         lines.push('  (none)');
       } else {
         for (const allocation of zoneAllocations) {
-          lines.push(`  ${allocation.containerIp}: ${allocation.pluginId} (allocated)`);
+          lines.push(`  ${allocation.containerIp}: ${allocation.moduleId} (allocated)`);
         }
       }
       lines.push('');
@@ -580,7 +580,7 @@ export async function handleIpamListAllocations(
 
     const lines = ['IPAM Allocations:', ''];
     for (const allocation of allocations) {
-      lines.push(`Plugin: ${allocation.pluginId}`);
+      lines.push(`Module: ${allocation.moduleId}`);
       lines.push(`  VMID: ${allocation.vmid}`);
       lines.push(`  IP: ${allocation.containerIp}`);
       lines.push(`  Zone: ${allocation.zone}`);

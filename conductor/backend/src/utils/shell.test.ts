@@ -18,7 +18,7 @@ describe('shellEscape', () => {
     });
 
     test('escapes relative path', () => {
-      expect(shellEscape('./plugins/homebridge')).toBe("'./plugins/homebridge'");
+      expect(shellEscape('./modules/homebridge')).toBe("'./modules/homebridge'");
     });
 
     test('escapes path with numbers', () => {
@@ -28,11 +28,11 @@ describe('shellEscape', () => {
 
   describe('paths with spaces', () => {
     test('escapes path with single space', () => {
-      expect(shellEscape('/tmp/test plugin')).toBe("'/tmp/test plugin'");
+      expect(shellEscape('/tmp/test module')).toBe("'/tmp/test module'");
     });
 
     test('escapes path with multiple spaces', () => {
-      expect(shellEscape('/tmp/test  plugin  build')).toBe("'/tmp/test  plugin  build'");
+      expect(shellEscape('/tmp/test  module  build')).toBe("'/tmp/test  module  build'");
     });
 
     test('escapes macOS Application Support path', () => {
@@ -157,16 +157,16 @@ describe('shellEscape', () => {
   });
 
   describe('real-world examples', () => {
-    test('escapes typical plugin path with spaces', () => {
-      const path = '/Users/user/Library/Application Support/conductor/plugins/test plugin';
+    test('escapes typical module path with spaces', () => {
+      const path = '/Users/user/Library/Application Support/conductor/modules/test module';
       expect(shellEscape(path)).toBe(
-        "'/Users/user/Library/Application Support/conductor/plugins/test plugin'",
+        "'/Users/user/Library/Application Support/conductor/modules/test module'",
       );
     });
 
     test('escapes build directory with spaces', () => {
-      const path = '/tmp/conductor plugins/caddy/build';
-      expect(shellEscape(path)).toBe("'/tmp/conductor plugins/caddy/build'");
+      const path = '/tmp/conductor modules/caddy/build';
+      expect(shellEscape(path)).toBe("'/tmp/conductor modules/caddy/build'");
     });
 
     test('escapes Windows-style path (if encountered)', () => {
@@ -212,7 +212,7 @@ describe('needsEscaping', () => {
   });
 
   test('returns false for path with hyphens and underscores', () => {
-    expect(needsEscaping('/tmp/test-plugin_v1')).toBe(false);
+    expect(needsEscaping('/tmp/test-module_v1')).toBe(false);
   });
 
   test('returns false for path with dots', () => {
@@ -220,7 +220,7 @@ describe('needsEscaping', () => {
   });
 
   test('returns true for path with space', () => {
-    expect(needsEscaping('/tmp/test plugin')).toBe(true);
+    expect(needsEscaping('/tmp/test module')).toBe(true);
   });
 
   test('returns true for path with single quote', () => {
@@ -271,7 +271,7 @@ describe('validatePath', () => {
   });
 
   test('accepts path with spaces', () => {
-    expect(() => validatePath('/tmp/test plugin')).not.toThrow();
+    expect(() => validatePath('/tmp/test module')).not.toThrow();
   });
 
   test('accepts path with special characters', () => {
@@ -279,7 +279,7 @@ describe('validatePath', () => {
   });
 
   test('accepts relative path', () => {
-    expect(() => validatePath('./plugins/homebridge')).not.toThrow();
+    expect(() => validatePath('./modules/homebridge')).not.toThrow();
   });
 
   test('accepts path traversal (..)', () => {
@@ -315,7 +315,7 @@ describe('safeShellEscape', () => {
   });
 
   test('validates and escapes path with spaces', () => {
-    expect(safeShellEscape('/tmp/test plugin')).toBe("'/tmp/test plugin'");
+    expect(safeShellEscape('/tmp/test module')).toBe("'/tmp/test module'");
   });
 
   test('throws on empty path', () => {
@@ -334,18 +334,18 @@ describe('safeShellEscape', () => {
 
 describe('usage examples', () => {
   test('example: cd command with spaces', () => {
-    const pluginPath = '/Users/user/Library/Application Support/conductor';
-    const command = `cd ${shellEscape(pluginPath)} && ls`;
+    const modulePath = '/Users/user/Library/Application Support/conductor';
+    const command = `cd ${shellEscape(modulePath)} && ls`;
 
     expect(command).toBe("cd '/Users/user/Library/Application Support/conductor' && ls");
   });
 
   test('example: cp command with multiple paths', () => {
-    const source = '/tmp/test plugin';
+    const source = '/tmp/test module';
     const dest = '/dest/final location';
     const command = `cp ${shellEscape(source)} ${shellEscape(dest)}`;
 
-    expect(command).toBe("cp '/tmp/test plugin' '/dest/final location'");
+    expect(command).toBe("cp '/tmp/test module' '/dest/final location'");
   });
 
   test('example: tar command with quoted filename', () => {

@@ -1,6 +1,6 @@
 /**
  * Schema validation service
- * Validates plugin configuration values against JSON Schema definitions
+ * Validates module configuration values against JSON Schema definitions
  */
 
 import { existsSync } from 'node:fs';
@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import Ajv, { type ValidateFunction } from 'ajv';
 import { eq } from 'drizzle-orm';
 import { type DbClient, getDb } from '../db/client';
-import { plugins } from '../db/schema';
+import { modules } from '../db/schema';
 
 const ajv = new Ajv({ allErrors: true, strict: false });
 
@@ -19,28 +19,28 @@ interface ValidationResult {
 }
 
 /**
- * Get plugin source path from database
+ * Get module source path from database
  */
-function getPluginSourcePath(pluginId: string, db: DbClient = getDb()): string | null {
+function getModuleSourcePath(moduleId: string, db: DbClient = getDb()): string | null {
   try {
-    const plugin = db.select().from(plugins).where(eq(plugins.id, pluginId)).get();
-    return plugin?.sourcePath || null;
+    const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+    return module?.sourcePath || null;
   } catch (error) {
     // If database access fails, validation will be skipped (schema not found)
-    console.error(`Failed to get plugin source path for ${pluginId}:`, error);
+    console.error(`Failed to get module source path for ${moduleId}:`, error);
     return null;
   }
 }
 
 /**
- * Load JSON Schema for a plugin
- * Looks for schema/user_config.json in the plugin directory
+ * Load JSON Schema for a module
+ * Looks for schema/user_config.json in the module directory
  */
-async function loadPluginSchema(
-  pluginId: string,
+async function loadModuleSchema(
+  moduleId: string,
   db: DbClient = getDb(),
 ): Promise<Record<string, unknown> | null> {
-  const sourcePath = getPluginSourcePath(pluginId, db);
+  const sourcePath = getModuleSourcePath(moduleId, db);
   if (!sourcePath) {
     return null;
   }
@@ -56,27 +56,27 @@ async function loadPluginSchema(
       return JSON.parse(schemaContent) as Record<string, unknown>;
     } catch (parseError) {
       console.error(
-        `Failed to parse user_config.json schema for ${pluginId}:`,
+        `Failed to parse user_config.json schema for ${moduleId}:`,
         parseError instanceof Error ? parseError.message : parseError,
       );
       return null;
     }
   } catch (error) {
-    console.error(`Failed to load schema for ${pluginId}:`, error);
+    console.error(`Failed to load schema for ${moduleId}:`, error);
     return null;
   }
 }
 
 /**
  * Get JSON Schema for a specific property
- * Extracts the property schema from the plugin's user_config.json
+ * Extracts the property schema from the module's user_config.json
  */
 async function getPropertySchema(
-  pluginId: string,
+  moduleId: string,
   propertyName: string,
   db: DbClient = getDb(),
 ): Promise<Record<string, unknown> | null> {
-  const schema = await loadPluginSchema(pluginId, db);
+  const schema = await loadModuleSchema(moduleId, db);
   if (!schema) {
     return null;
   }
@@ -92,20 +92,20 @@ async function getPropertySchema(
 /**
  * Validate a configuration value against its schema
  *
- * @param pluginId - Plugin ID
+ * @param moduleId - Module ID
  * @param key - Configuration key
  * @param value - Value to validate (already parsed)
  * @param db - Database client (defaults to singleton)
  * @returns Validation result with errors if invalid
  */
 export async function validateConfigValue(
-  pluginId: string,
+  moduleId: string,
   key: string,
   value: unknown,
   db: DbClient = getDb(),
 ): Promise<ValidationResult> {
   // Load property schema
-  const propertySchema = await getPropertySchema(pluginId, key, db);
+  const propertySchema = await getPropertySchema(moduleId, key, db);
 
   // If no schema exists, validation passes (schema is optional)
   if (!propertySchema) {

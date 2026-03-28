@@ -22,7 +22,7 @@ This timeout applies to all test commands unless explicitly overridden.
 ## Example Output
 
 ```
-✗ FAIL (TIMEOUT): bun run src/cli/index.ts plugin generate caddy
+✗ FAIL (TIMEOUT): bun run src/cli/index.ts module generate caddy
   Command exceeded timeout of 60000ms
   This test was killed to prevent hanging the entire suite
 ```
@@ -33,10 +33,10 @@ For commands that legitimately need more time (e.g., complex builds), you can ov
 
 ```typescript
 // Use default 60s timeout
-runCommand(`${CLI} plugin generate homebridge`);
+runCommand(`${CLI} module generate homebridge`);
 
 // Custom 5-minute timeout for complex build
-runCommand(`${CLI} plugin build complex-plugin`, true, 300000);
+runCommand(`${CLI} module build complex-module`, true, 300000);
 ```
 
 ## Benefits

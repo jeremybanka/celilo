@@ -12,16 +12,16 @@ import type { HookLogger } from './types';
  * Create a hook logger that outputs to a FuelGauge progress indicator
  *
  * @param gauge - FuelGauge instance for visual output
- * @param pluginId - Plugin ID for log prefix
+ * @param moduleId - Module ID for log prefix
  * @param hookName - Hook name for log prefix
  * @returns HookLogger instance
  */
 export function createGaugeLogger(
   gauge: FuelGauge,
-  pluginId: string,
+  moduleId: string,
   hookName: string,
 ): HookLogger {
-  const prefix = `[${pluginId}:${hookName}]`;
+  const prefix = `[${moduleId}:${hookName}]`;
 
   return {
     info(message: string) {
@@ -42,12 +42,12 @@ export function createGaugeLogger(
 /**
  * Create a hook logger that outputs to console (for testing/debugging)
  *
- * @param pluginId - Plugin ID for log prefix
+ * @param moduleId - Module ID for log prefix
  * @param hookName - Hook name for log prefix
  * @returns HookLogger instance
  */
-export function createConsoleLogger(pluginId: string, hookName: string): HookLogger {
-  const prefix = `[${pluginId}:${hookName}]`;
+export function createConsoleLogger(moduleId: string, hookName: string): HookLogger {
+  const prefix = `[${moduleId}:${hookName}]`;
 
   return {
     info(message: string) {
