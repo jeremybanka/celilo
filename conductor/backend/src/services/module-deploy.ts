@@ -317,6 +317,9 @@ export async function deployModule(
     if (isConfigOnly) {
       log.success('Config-only module — no infrastructure deployment needed');
 
+      // Transition to INSTALLED
+      db.update(modules).set({ state: 'INSTALLED' }).where(eq(modules.id, moduleId)).run();
+
       // Run health checks for config-only modules too
       if (manifest.hooks?.health_check) {
         const { runModuleHealthCheck } = await import('./health-runner');
@@ -681,6 +684,9 @@ export async function deployModule(
           gauge.stop(true);
         }
       }
+
+      // Transition to INSTALLED
+      db.update(modules).set({ state: 'INSTALLED' }).where(eq(modules.id, moduleId)).run();
 
       // Run health checks after successful deployment
       if (manifest.hooks?.health_check) {

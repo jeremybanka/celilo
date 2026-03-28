@@ -52,11 +52,13 @@ export default async function healthCheck(
     message: svcResult.stdout === 'active' ? 'Caddy is active' : `Caddy status: ${svcResult.stdout || svcResult.stderr}`,
   });
 
-  // Check 2: HTTPS responding
+  // Check 2: HTTPS responding (via SSH to Caddy container, since management machine may not have route)
   if (fqdn) {
     logger.info(`Checking HTTPS for ${fqdn}...`);
-    const httpsResult = run(`curl -sk --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code}' https://${containerIp} -H 'Host: ${fqdn}'`);
-    const statusCode = httpsResult.stdout;
+    const httpsResult = run(
+      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${containerIp} "curl -sk --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code}' https://localhost -H 'Host: ${fqdn}'"`,
+    );
+    const statusCode = httpsResult.stdout.trim();
     checks.push({
       name: 'https_responding',
       status: statusCode === '200' ? 'pass' : statusCode >= '300' && statusCode < '500' ? 'warn' : 'fail',
