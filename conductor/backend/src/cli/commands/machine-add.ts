@@ -88,27 +88,41 @@ export async function handleMachineAdd(
   try {
     conductorIntro('Add Machine to Pool');
 
-    // Interactive or non-interactive mode
-    const isInteractive = !flags.ip;
-
+    // Hybrid mode: use flags for what's provided, prompt for what's missing
     let ipAddress: string;
     let sshUser: string;
     let sshKeyPath: string;
 
-    if (isInteractive) {
-      // Interactive prompts
+    // IP address: from flag or prompt
+    if (typeof flags.ip === 'string') {
+      ipAddress = flags.ip;
+    } else {
       ipAddress = await promptText({
         message: 'Machine IP address:',
         validate: validateIpAddress,
       });
+    }
 
+    // SSH user: from flag, default to 'root', or prompt
+    if (typeof flags['ssh-user'] === 'string') {
+      sshUser = flags['ssh-user'];
+    } else {
       sshUser = await promptText({
         message: 'SSH username:',
         defaultValue: 'root',
         placeholder: 'root',
         validate: validateRequired('SSH username'),
       });
+    }
 
+    // SSH key: from flag, auto-detect, or error
+    if (typeof flags['ssh-key-file'] === 'string') {
+      sshKeyPath = flags['ssh-key-file'];
+      const expandedPath = sshKeyPath.replace(/^~/, process.env.HOME || '~');
+      if (!existsSync(expandedPath)) {
+        return { success: false, error: `SSH key file not found: ${expandedPath}` };
+      }
+    } else {
       // Auto-detect SSH key from system config
       const detectedKeyPath = findSshPrivateKey();
       if (!detectedKeyPath) {
@@ -117,32 +131,11 @@ export async function handleMachineAdd(
           error:
             'Cannot find SSH private key.\n\n' +
             'The ssh.public_key system config is set, but no matching private key was found in ~/.ssh/\n\n' +
-            'Make sure your SSH key pair exists and matches the configured public key:\n' +
-            '  conductor system config get ssh.public_key',
+            'Specify manually with: --ssh-key-file ~/.ssh/id_ed25519',
         };
       }
-
       sshKeyPath = detectedKeyPath;
-      console.log(`\nUsing SSH key: ${sshKeyPath}`);
-    } else {
-      // Non-interactive mode
-      if (typeof flags.ip !== 'string') {
-        return { success: false, error: '--ip flag is required for non-interactive mode' };
-      }
-      ipAddress = flags.ip;
-
-      sshUser = typeof flags['ssh-user'] === 'string' ? flags['ssh-user'] : 'root';
-
-      if (typeof flags['ssh-key-file'] !== 'string') {
-        return { success: false, error: '--ssh-key-file flag is required' };
-      }
-      sshKeyPath = flags['ssh-key-file'];
-
-      // Validate file exists
-      const expandedPath = sshKeyPath.replace(/^~/, process.env.HOME || '~');
-      if (!existsSync(expandedPath)) {
-        return { success: false, error: `SSH key file not found: ${expandedPath}` };
-      }
+      console.log(`Using SSH key: ${sshKeyPath}`);
     }
 
     // Expand tilde in path
