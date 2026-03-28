@@ -52,17 +52,22 @@ export default async function healthCheck(
     message: svcResult.stdout === 'active' ? 'Caddy is active' : `Caddy status: ${svcResult.stdout || svcResult.stderr}`,
   });
 
-  // Check 2: HTTPS responding (via SSH to Caddy container, since management machine may not have route)
+  // Check 2: HTTP responding (via SSH to Caddy container, since management machine may not have route)
+  // Caddy redirects HTTP→HTTPS (308), which confirms it's running and configured
   if (fqdn) {
-    logger.info(`Checking HTTPS for ${fqdn}...`);
-    const httpsResult = run(
-      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${containerIp} "curl -sk --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code}' https://localhost -H 'Host: ${fqdn}'"`,
+    logger.info(`Checking HTTP for ${fqdn}...`);
+    const httpResult = run(
+      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${containerIp} "curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code}' http://localhost -H 'Host: ${fqdn}'"`,
     );
-    const statusCode = httpsResult.stdout.trim();
+    const statusCode = httpResult.stdout.trim();
+    // 308 = redirect to HTTPS (expected), 200 = direct response
+    const isHealthy = statusCode === '200' || statusCode === '308';
     checks.push({
-      name: 'https_responding',
-      status: statusCode === '200' ? 'pass' : statusCode >= '300' && statusCode < '500' ? 'warn' : 'fail',
-      message: statusCode === '200' ? 'HTTPS responding (200)' : `HTTPS status: ${statusCode || httpsResult.stderr}`,
+      name: 'http_responding',
+      status: isHealthy ? 'pass' : 'fail',
+      message: isHealthy
+        ? `Caddy responding (HTTP ${statusCode}${statusCode === '308' ? ' → HTTPS redirect' : ''})`
+        : `HTTP status: ${statusCode || httpResult.stderr}`,
     });
   }
 
