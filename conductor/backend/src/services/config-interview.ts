@@ -4,6 +4,7 @@
  * Prompts users for missing required configuration during deployment
  */
 
+import * as p from '@clack/prompts';
 import { and, eq } from 'drizzle-orm';
 import { log, promptPassword, promptText } from '../cli/prompts';
 import type { DbClient } from '../db/client';
@@ -17,6 +18,16 @@ export interface MissingVariable {
   name: string;
   source: 'user' | 'secret' | 'capability' | 'system';
   description?: string;
+  /** Variable type from manifest (string, array, etc.) */
+  type?: string;
+  /** For multi-select: available options */
+  options?: Array<{ value: string; label: string; hint?: string }>;
+  /** Follow-up prompt for each selected option */
+  per_selection?: {
+    key_pattern: string;
+    prompt: string;
+    type?: string;
+  };
 }
 
 export interface InterviewResult {
@@ -76,6 +87,98 @@ export async function interviewForMissingConfig(
           .run();
 
         configured.push(`${variable.name} (secret)`);
+      } else if (variable.options && variable.options.length > 0) {
+        // Multi-select prompt for variables with options
+        const message = variable.description
+          ? `${variable.name} - ${variable.description}:`
+          : `${variable.name}:`;
+
+        const selected = await p.multiselect({
+          message,
+          options: variable.options.map((opt) => ({
+            value: opt.value,
+            label: opt.label,
+            hint: opt.hint,
+          })),
+          required: true,
+        });
+
+        if (p.isCancel(selected)) {
+          return {
+            success: false,
+            configured,
+            error: `Configuration cancelled for ${variable.name}`,
+          };
+        }
+
+        const selectedValues = selected as string[];
+        value = selectedValues.join(',');
+
+        // Store config
+        await db
+          .insert(pluginConfigs)
+          .values({
+            pluginId,
+            key: variable.name,
+            value,
+            valueJson: null,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .onConflictDoUpdate({
+            target: [pluginConfigs.pluginId, pluginConfigs.key],
+            set: {
+              value,
+              updatedAt: new Date(),
+            },
+          });
+
+        configured.push(variable.name);
+
+        // Handle per_selection follow-up prompts
+        if (variable.per_selection) {
+          for (const selectedVal of selectedValues) {
+            const option = variable.options?.find((o) => o.value === selectedVal);
+            const followUpKey = variable.per_selection.key_pattern.replace('{value}', selectedVal);
+            const followUpPrompt = variable.per_selection.prompt
+              .replace('{value}', selectedVal)
+              .replace('{label}', option?.label || selectedVal)
+              .replace('{hint}', option?.hint || '');
+
+            // Check if already configured
+            const existingFollowUp = db
+              .select()
+              .from(pluginConfigs)
+              .where(and(eq(pluginConfigs.pluginId, pluginId), eq(pluginConfigs.key, followUpKey)))
+              .get();
+
+            if (!existingFollowUp || !existingFollowUp.value) {
+              const followUpValue = await promptText({
+                message: followUpPrompt,
+                validate: (val) => {
+                  if (!val || val.trim() === '') return 'This field is required';
+                },
+              });
+
+              await db
+                .insert(pluginConfigs)
+                .values({
+                  pluginId,
+                  key: followUpKey,
+                  value: followUpValue,
+                  valueJson: null,
+                  createdAt: new Date(),
+                  updatedAt: new Date(),
+                })
+                .onConflictDoUpdate({
+                  target: [pluginConfigs.pluginId, pluginConfigs.key],
+                  set: { value: followUpValue, updatedAt: new Date() },
+                });
+
+              configured.push(followUpKey);
+            }
+          }
+        }
       } else {
         // Prompt for regular config (visible input)
         const message = variable.description

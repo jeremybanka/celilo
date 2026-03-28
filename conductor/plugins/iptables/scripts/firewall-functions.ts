@@ -16,7 +16,6 @@ import { execSync } from 'node:child_process';
 interface FirewallConfig {
   firewallIp: string;
   natIp: string;
-  upstreamZone: string;
   dryRun?: boolean;
 }
 
@@ -89,8 +88,8 @@ export function createFirewall(config: FirewallConfig, upstreamFirewall?: Upstre
         externalIp = upstreamResult.externalIp;
       } else {
         throw new Error(
-          `Firewall at ${config.firewallIp} has no external interface and no upstream firewall found. ` +
-            `Deploy a firewall plugin that provides the '${config.upstreamZone}' zone.`,
+          `Firewall at ${config.firewallIp} has no external interface and no upstream firewall was found. ` +
+            `Deploy a firewall plugin that covers a connected zone.`,
         );
       }
 

@@ -42,6 +42,27 @@ export const VariableDeclareSchema = z.object({
   minimum: z.number().optional(),
   maximum: z.number().optional(),
   pattern: z.string().optional(),
+  // Multi-select options for the CLI interview
+  options: z
+    .array(
+      z.object({
+        value: z.string(),
+        label: z.string(),
+        hint: z.string().optional(),
+      }),
+    )
+    .optional(),
+  // Follow-up prompt for each selected option (conditional interview)
+  per_selection: z
+    .object({
+      /** Config key pattern. {value} is replaced with each selected value. */
+      key_pattern: z.string(),
+      /** Prompt message pattern. {value}, {label}, {hint} are replaced. */
+      prompt: z.string(),
+      /** Variable type for the follow-up (default: string) */
+      type: z.string().optional(),
+    })
+    .optional(),
 });
 
 /**

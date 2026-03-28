@@ -7,11 +7,10 @@ provides:
   capabilities:
     - name: firewall
       version: 1.0.0
-      zones: [dmz]
       data:
         firewall_ip: $self:firewall_ip
         nat_ip: $self:nat_ip
-        upstream_zone: internal
+        upstream_zone: $self:upstream_zone
       functions:
         - expose_service
         - unexpose_service
@@ -25,30 +24,36 @@ variables:
     - name: firewall_ip
       type: string
       required: true
-      description: Firewall SSH management IP
+      description: "Firewall SSH management IP (e.g., 192.168.0.254)"
       source: user
-      default: "192.168.0.254"
 
     - name: nat_ip
       type: string
       required: true
-      description: NAT IP for port-forwarded traffic (on the internal network)
+      description: "NAT IP for port-forwarded traffic on the internal network (e.g., 192.168.0.253)"
       source: user
-      default: "192.168.0.253"
 
     - name: zones
-      type: array
-      required: false
-      description: Zones this firewall manages (configured during deploy)
-      source: user
-      default: ["dmz"]
-
-    - name: upstream_zone
       type: string
-      required: false
-      description: Zone the firewall connects to upstream
+      required: true
+      description: "Zones this firewall has interfaces on"
       source: user
-      default: "internal"
+      options:
+        - value: dmz
+          label: dmz
+          hint: Public-facing services
+        - value: app
+          label: app
+          hint: Internal applications
+        - value: secure
+          label: secure
+          hint: Sensitive services
+        - value: internal
+          label: internal
+          hint: Home network
+      per_selection:
+        key_pattern: "zone_ip_{value}"
+        prompt: "Firewall IP on {label} ({hint}):"
 
     - name: nat_rules
       type: array

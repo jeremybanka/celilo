@@ -212,12 +212,22 @@ async function findMissingRequiredVariables(
   manifest: PluginManifest,
   db: DbClient,
 ): Promise<
-  Array<{ name: string; source: 'user' | 'secret' | 'capability' | 'system'; description?: string }>
+  Array<{
+    name: string;
+    source: 'user' | 'secret' | 'capability' | 'system';
+    description?: string;
+    type?: string;
+    options?: Array<{ value: string; label: string; hint?: string }>;
+    per_selection?: { key_pattern: string; prompt: string; type?: string };
+  }>
 > {
   const missing: Array<{
     name: string;
     source: 'user' | 'secret' | 'capability' | 'system';
     description?: string;
+    type?: string;
+    options?: Array<{ value: string; label: string; hint?: string }>;
+    per_selection?: { key_pattern: string; prompt: string; type?: string };
   }> = [];
 
   // Check declared variables (user config, capability, system, infrastructure)
@@ -257,6 +267,9 @@ async function findMissingRequiredVariables(
           name: variable.name,
           source: variable.source,
           description: variable.description,
+          type: variable.type,
+          options: variable.options,
+          per_selection: variable.per_selection,
         });
       }
     }

@@ -18,6 +18,8 @@ export interface HookDefinition {
   inputs?: string[];
   /** Output variable names the hook must return */
   outputs?: string[];
+  /** If true, hook needs interactive terminal (no FuelGauge wrapping) */
+  interactive?: boolean;
 }
 
 /**
