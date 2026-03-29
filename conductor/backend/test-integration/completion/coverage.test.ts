@@ -10,6 +10,7 @@ import type { IntegrationTestContext } from '@/test-utils/integration';
 import { setupIntegrationTest } from '@/test-utils/integration';
 import { CompletionHarness } from '@/test-utils/completion-harness';
 import { CommandTreeParser } from '@/cli/command-tree-parser';
+import { COMMANDS } from '@/cli/command-registry';
 import { getDb } from '@/db/client';
 import { containerServices } from '@/db/schema';
 import { machines } from '@/db/schema';
@@ -176,6 +177,68 @@ describe('Command Completion Coverage', () => {
       ]);
 
       expect(completions).toContain('test-completion-host');
+    });
+  });
+
+  describe('Registry cross-reference', () => {
+    test('all commands in registry appear in help output', async () => {
+      // COMMANDS registry is the source of truth.
+      // Every command there must also appear in --help output.
+      // This catches commands added to the router but missing from help text.
+      const tree = await parser.discover();
+      const helpCommands = Array.from(tree.keys());
+      const registryCommands = COMMANDS.map((c) => c.name);
+
+      const missingFromHelp = registryCommands.filter(
+        (cmd) => !helpCommands.includes(cmd),
+      );
+
+      if (missingFromHelp.length > 0) {
+        expect.fail(
+          `Commands in registry but missing from --help output: ${missingFromHelp.join(', ')}\n` +
+            'Add these to the help text in index.ts or remove from command-registry.ts',
+        );
+      }
+    });
+
+    test('all commands in help output appear in registry', async () => {
+      // Reverse check: commands in help but not in registry
+      // means completions may be generated from help but not from registry
+      const tree = await parser.discover();
+      const helpCommands = Array.from(tree.keys());
+      const registryCommands = COMMANDS.map((c) => c.name);
+
+      const missingFromRegistry = helpCommands.filter(
+        (cmd) => !registryCommands.includes(cmd),
+      );
+
+      if (missingFromRegistry.length > 0) {
+        expect.fail(
+          `Commands in --help but missing from command-registry.ts: ${missingFromRegistry.join(', ')}\n` +
+            'Add these to COMMANDS in command-registry.ts',
+        );
+      }
+    });
+
+    test('all registry subcommands have completions', async () => {
+      // For each command with subcommands in the registry, verify completions exist
+      const failures: string[] = [];
+
+      for (const cmd of COMMANDS) {
+        if (!cmd.subcommands || cmd.subcommands.length === 0) continue;
+
+        const registrySubcommands = cmd.subcommands.map((s) => s.name);
+        const completions = await harness.getCompletions(['conductor', cmd.name]);
+        const missing = registrySubcommands.filter((sub) => !completions.includes(sub));
+
+        if (missing.length > 0) {
+          failures.push(
+            `${cmd.name}: registry has subcommands [${missing.join(', ')}] but completions don't include them`,
+          );
+        }
+      }
+
+      expect(failures).toEqual([]);
     });
   });
 

@@ -67,6 +67,7 @@ Usage:
   conductor <command> [subcommand] [args...] [options]
 
 Commands:
+  status                   Show system and module status
   capability               View registered module capabilities
   package                  Create distributable .netapp packages from module source
   module                   Manage modules (import, list, configure, build, generate)

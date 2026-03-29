@@ -226,6 +226,18 @@ export async function getCompletions(words: string[], current: number): Promise<
     }
   }
 
+  // IPAM subcommands
+  if (command === 'ipam' && currentIndex === 1) {
+    const subcommands = ['show', 'list-allocations', 'vmid', 'ip'];
+    return filterSuggestions(subcommands, args[1] || '');
+  }
+
+  // Completion subcommands
+  if (command === 'completion' && currentIndex === 1) {
+    const subcommands = ['bash', 'zsh'];
+    return filterSuggestions(subcommands, args[1] || '');
+  }
+
   // System subcommands
   if (command === 'system' && currentIndex === 1) {
     const subcommands = ['init', 'config', 'secret', 'vault-password'];
