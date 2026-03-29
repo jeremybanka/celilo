@@ -157,6 +157,26 @@ export const COMMANDS: CommandDef[] = [
         ],
       },
       {
+        name: 'secret',
+        description: 'Manage module secrets',
+        subcommands: [
+          {
+            name: 'set',
+            description: 'Set encrypted secret',
+            args: [
+              { name: 'id', description: 'Module ID', completion: 'module_ids' },
+              { name: 'key', description: 'Secret name' },
+              { name: 'value', description: 'Secret value' },
+            ],
+          },
+          {
+            name: 'list',
+            description: 'List module secrets',
+            args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
+          },
+        ],
+      },
+      {
         name: 'show-config',
         description: 'Show all configuration including derived values',
         args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],

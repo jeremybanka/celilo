@@ -113,7 +113,26 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(subcommands, args[1] || '');
   }
 
-  // Secret subcommands
+  // Module secret subcommands (conductor module secret set/list)
+  if (command === 'module' && args[1] === 'secret' && currentIndex === 2) {
+    const subcommands = ['set', 'list'];
+    return filterSuggestions(subcommands, args[2] || '');
+  }
+
+  // Module secret set/list - complete with module IDs
+  if (
+    command === 'module' &&
+    args[1] === 'secret' &&
+    (args[2] === 'set' || args[2] === 'list') &&
+    currentIndex === 3
+  ) {
+    const db = getDb();
+    const modulesList = db.select({ id: modules.id }).from(modules).all();
+    const moduleIds = modulesList.map((p) => p.id);
+    return filterSuggestions(moduleIds, args[3] || '');
+  }
+
+  // Top-level secret subcommands (backward compatibility)
   if (command === 'secret' && currentIndex === 1) {
     const subcommands = ['list', 'set'];
     return filterSuggestions(subcommands, args[1] || '');

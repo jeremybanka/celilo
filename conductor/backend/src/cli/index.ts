@@ -100,7 +100,7 @@ Examples:
   conductor module import ./modules/homebridge
   conductor module list
   conductor module build caddy
-  conductor secret set homebridge api_key mykey123
+  conductor module secret set homebridge api_key mykey123
   conductor system config set dns.primary 192.168.0.1
   conductor system vault-password
 `;
@@ -202,6 +202,9 @@ Subcommands:
 
   config set <id> <key> <value>        Set module configuration value
   config get <id> [key]                Get module configuration value(s)
+
+  secret set <id> <key> <value>        Set encrypted module secret
+  secret list <id>                     List module secrets
 
   show-config <id>                     Show all config including auto-derived values
   show-zone <id>                       Show module's network zone and config
@@ -739,6 +742,28 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return {
           success: false,
           error: `Unknown config action: ${configSubcommand}`,
+        };
+      }
+      case 'secret': {
+        // Module secret requires additional subcommand (set/list)
+        const moduleSecretSubcommand = parsed.args[0];
+        if (!moduleSecretSubcommand) {
+          return {
+            success: false,
+            error:
+              'Secret action required (set or list)\n\nUsage:\n  conductor module secret set <module-id> <key> <value>\n  conductor module secret list <module-id>',
+          };
+        }
+        const moduleSecretArgs = parsed.args.slice(1);
+        if (moduleSecretSubcommand === 'set') {
+          return handleSecretSet(moduleSecretArgs);
+        }
+        if (moduleSecretSubcommand === 'list') {
+          return handleSecretList(moduleSecretArgs);
+        }
+        return {
+          success: false,
+          error: `Unknown secret action: ${moduleSecretSubcommand}`,
         };
       }
       case 'generate':
