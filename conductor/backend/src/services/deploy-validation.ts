@@ -188,7 +188,7 @@ function getSuggestedDeploymentOrder(
 
   for (let i = 0; i < missingCapabilities.length; i++) {
     // Convert capability name to module ID convention
-    // e.g., dns_external -> dns-external
+    // e.g., dns_registrar -> dns-registrar
     const moduleId = missingCapabilities[i].replace(/_/g, '-');
     lines.push(`  ${i + 1}. conductor module deploy ${moduleId}`);
   }

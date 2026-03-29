@@ -168,7 +168,7 @@ Description:
 Examples:
   conductor capability list
   conductor capability info dns_registrar
-  conductor capability info dns_external
+  conductor capability info public_web
 `;
 
   return {

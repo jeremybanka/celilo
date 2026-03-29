@@ -226,7 +226,7 @@ export async function deployModule(
           );
         }
 
-        // Load capability functions for this module (e.g., email_reader)
+        // Load capability functions for this module (e.g., dns_registrar)
         hookLogger.info('Loading capability functions...');
         const capabilityFunctions = await loadCapabilityFunctions(moduleId, db);
         const capNames = Object.keys(capabilityFunctions);

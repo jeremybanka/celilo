@@ -10,7 +10,7 @@ import type {
  * Get nested value from object using dot notation
  *
  * @param obj - Object to search
- * @param path - Dot-separated path (e.g., 'dns_external.nameserver')
+ * @param path - Dot-separated path (e.g., 'dns_registrar.primary_domain')
  * @returns Value if found, undefined otherwise
  */
 function getNestedValue(obj: Record<string, unknown>, path: string): unknown {
@@ -102,7 +102,8 @@ export async function resolveVariable(
         return {
           success: false,
           variable: variable.raw,
-          error: 'Capability variable must specify capability name (e.g., dns_external.nameserver)',
+          error:
+            'Capability variable must specify capability name (e.g., dns_registrar.primary_domain)',
         };
       }
 

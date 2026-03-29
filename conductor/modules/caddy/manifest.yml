@@ -1,29 +1,26 @@
 id: caddy
 name: Caddy Web Server
-version: 1.0.0
-description: Caddy reverse proxy with automatic HTTPS via RFC2136 DNS-01 ACME challenges. Provides public_web capability for HTTPS ingress.
+version: 2.0.0
+description: Caddy reverse proxy with automatic HTTPS via HTTP-01 ACME challenges. Uses dns_registrar to register its hostname. Provides public_web capability for HTTPS ingress.
 
 requires:
   capabilities:
-    - name: dns_external
-      version: 1.0.0
+    - name: dns_registrar
+      version: 2.0.0
     - name: firewall
       version: 1.0.0
 
 provides:
   capabilities:
     - name: public_web
-      version: 1.0.0
+      version: 2.0.0
       data:
         hostname: $self:hostname
         zone: dmz
         https_port: 443
         http_port: 80
         acme:
-          provider: rfc2136
-          dns_server: $capability:dns_external.server.ip.primary
-          tsig_key: $capability:dns_external.tsig.key_name
-          tsig_algorithm: $capability:dns_external.tsig.algorithm
+          provider: http
 
 resources:
   machine:
@@ -40,11 +37,6 @@ resources:
 
   ansible:
     - playbook.yml.tpl
-
-build:
-  script: build/playbook.yml
-  artifacts:
-    - build/caddy-linux-amd64
 
 variables:
   declares:
@@ -81,22 +73,7 @@ variables:
       source: system
       derive_from: "$system:admin.email"
 
-  uses:
-    - name: dns_server_ip
-      source: capability
-      from: dns_external.server.ip.primary
-
-    - name: tsig_key_name
-      source: capability
-      from: dns_external.tsig.key_name
-
-    - name: tsig_algorithm
-      source: capability
-      from: dns_external.tsig.algorithm
-
-    - name: tsig_secret
-      source: capability
-      from: dns_external.knot_ddns_tsig_secret
+  uses: []
 
 secrets:
   declares: []

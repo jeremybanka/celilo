@@ -14,7 +14,7 @@ import { checkAllowlist, getProviderManifest } from './validation';
  *
  * Execution function (Rule 10.1) - performs database query
  *
- * @param capabilityName - Name of the capability (e.g., dns_external)
+ * @param capabilityName - Name of the capability (e.g., dns_registrar)
  * @param fieldPath - Path to the field (e.g., tsig or server.ip.primary)
  * @param db - Database connection
  * @returns True if field is a secret

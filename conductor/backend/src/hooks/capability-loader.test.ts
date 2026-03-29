@@ -10,13 +10,12 @@ import type { DbClient } from '../db/client';
 import { cleanupTestDatabase, setupTestDatabase } from '../test-utils/database';
 import { loadCapabilityFunctions } from './capability-loader';
 
-// Minimal test module that exports a factory
-const TEST_EMAIL_READER_MODULE = `
-export function createEmailReader(creds) {
+// Minimal test module that exports a default factory
+const TEST_REGISTER_HOST_MODULE = `
+export default function registerHost(context) {
   return {
-    searchEmails: async (query) => [{ id: '1', subject: 'test', query, hasCreds: !!creds.refreshToken }],
-    waitForEmail: async (query) => ({ id: '1', subject: 'test' }),
-    getEmailBody: async (id) => ({ text: 'body' }),
+    host: context.config.primary_domain,
+    hasSecrets: !!context.secrets.ddns_password,
   };
 }
 `;
@@ -44,35 +43,35 @@ describe('Capability Loader', () => {
   });
 
   test('returns empty object when capability is registered but module does not exist', async () => {
-    const modulePath = join(tempDir, 'gmail');
+    const modulePath = join(tempDir, 'namecheap');
     mkdirSync(modulePath, { recursive: true });
 
     db.$client.run(
-      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('gmail', 'Gmail', '1.0.0', '${modulePath}', '{}')`,
+      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('namecheap', 'Namecheap', '2.0.0', '${modulePath}', '{}')`,
     );
     db.$client.run(
-      `INSERT INTO capabilities (module_id, capability_name, version, data, registered_at) VALUES ('gmail', 'email_reader', '1.0.0', '{}', unixepoch())`,
+      `INSERT INTO capabilities (module_id, capability_name, version, data, registered_at) VALUES ('namecheap', 'dns_registrar', '2.0.0', '{}', unixepoch())`,
     );
 
-    const result = await loadCapabilityFunctions('namecheap', db);
+    const result = await loadCapabilityFunctions('caddy', db);
     expect(result).toEqual({});
   });
 
-  test('loads email_reader capability when module, config, and secrets exist', async () => {
-    // Create module directory with email-reader module
-    const modulePath = join(tempDir, 'gmail');
+  test('loads dns_registrar capability when module, config, and secrets exist', async () => {
+    // Create module directory with register-host module
+    const modulePath = join(tempDir, 'namecheap');
     const scriptsDir = join(modulePath, 'scripts');
     mkdirSync(scriptsDir, { recursive: true });
-    writeFileSync(join(scriptsDir, 'email-reader.ts'), TEST_EMAIL_READER_MODULE);
+    writeFileSync(join(scriptsDir, 'register-host.ts'), TEST_REGISTER_HOST_MODULE);
 
     db.$client.run(
-      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('gmail', 'Gmail', '1.0.0', '${modulePath}', '{}')`,
+      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('namecheap', 'Namecheap', '2.0.0', '${modulePath}', '{}')`,
     );
     db.$client.run(
-      `INSERT INTO capabilities (module_id, capability_name, version, data, registered_at) VALUES ('gmail', 'email_reader', '1.0.0', '{}', unixepoch())`,
+      `INSERT INTO capabilities (module_id, capability_name, version, data, registered_at) VALUES ('namecheap', 'dns_registrar', '2.0.0', '{}', unixepoch())`,
     );
     db.$client.run(
-      `INSERT INTO module_configs (module_id, key, value) VALUES ('gmail', 'client_id', 'test-client-id')`,
+      `INSERT INTO module_configs (module_id, key, value) VALUES ('namecheap', 'primary_domain', 'example.com')`,
     );
 
     // Set encrypted secrets
@@ -80,56 +79,14 @@ describe('Capability Loader', () => {
     const { getOrCreateMasterKey } = await import('../secrets/master-key');
     const masterKey = await getOrCreateMasterKey();
 
-    const clientSecretEnc = encryptSecret('test-client-secret', masterKey);
+    const ddnsPasswordEnc = encryptSecret('test-ddns-password', masterKey);
     db.$client.run(
-      `INSERT INTO secrets (module_id, name, encrypted_value, iv, auth_tag) VALUES ('gmail', 'client_secret', '${clientSecretEnc.encryptedValue}', '${clientSecretEnc.iv}', '${clientSecretEnc.authTag}')`,
+      `INSERT INTO secrets (module_id, name, encrypted_value, iv, auth_tag) VALUES ('namecheap', 'ddns_password', '${ddnsPasswordEnc.encryptedValue}', '${ddnsPasswordEnc.iv}', '${ddnsPasswordEnc.authTag}')`,
     );
 
-    const refreshTokenEnc = encryptSecret('test-refresh-token', masterKey);
-    db.$client.run(
-      `INSERT INTO secrets (module_id, name, encrypted_value, iv, auth_tag) VALUES ('gmail', 'refresh_token', '${refreshTokenEnc.encryptedValue}', '${refreshTokenEnc.iv}', '${refreshTokenEnc.authTag}')`,
-    );
+    const result = await loadCapabilityFunctions('caddy', db);
 
-    const result = await loadCapabilityFunctions('namecheap', db);
-
-    expect(result).toHaveProperty('email_reader');
-    expect(result.email_reader).toBeTruthy();
-
-    // Verify the interface works
-    const reader = result.email_reader as {
-      searchEmails: (q: string) => Promise<Array<{ hasCreds: boolean }>>;
-    };
-    const emails = await reader.searchEmails('test query');
-    expect(emails).toHaveLength(1);
-    expect(emails[0].hasCreds).toBe(true);
-  });
-
-  test('skips email_reader when refresh_token is missing', async () => {
-    const modulePath = join(tempDir, 'gmail');
-    const scriptsDir = join(modulePath, 'scripts');
-    mkdirSync(scriptsDir, { recursive: true });
-    writeFileSync(join(scriptsDir, 'email-reader.ts'), TEST_EMAIL_READER_MODULE);
-
-    db.$client.run(
-      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('gmail', 'Gmail', '1.0.0', '${modulePath}', '{}')`,
-    );
-    db.$client.run(
-      `INSERT INTO capabilities (module_id, capability_name, version, data, registered_at) VALUES ('gmail', 'email_reader', '1.0.0', '{}', unixepoch())`,
-    );
-    db.$client.run(
-      `INSERT INTO module_configs (module_id, key, value) VALUES ('gmail', 'client_id', 'test-client-id')`,
-    );
-
-    // Only client_secret, no refresh_token
-    const { encryptSecret } = await import('../secrets/encryption');
-    const { getOrCreateMasterKey } = await import('../secrets/master-key');
-    const masterKey = await getOrCreateMasterKey();
-    const clientSecretEnc = encryptSecret('test-client-secret', masterKey);
-    db.$client.run(
-      `INSERT INTO secrets (module_id, name, encrypted_value, iv, auth_tag) VALUES ('gmail', 'client_secret', '${clientSecretEnc.encryptedValue}', '${clientSecretEnc.iv}', '${clientSecretEnc.authTag}')`,
-    );
-
-    const result = await loadCapabilityFunctions('namecheap', db);
-    expect(result.email_reader).toBeUndefined();
+    expect(result).toHaveProperty('dns_registrar');
+    expect(result.dns_registrar).toBeTruthy();
   });
 });

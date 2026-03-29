@@ -1,139 +1,54 @@
-# Namecheap Domain Registrar Module
+# Namecheap Dynamic DNS Module
 
-Manages domain registrar configuration via the Namecheap API. Provides the `dns_registrar` capability for automated nameserver management.
-
-## Prerequisites
-
-- A Namecheap account with at least one domain
-- The Gmail module deployed (for email verification on first login)
+Manages DNS A records via Namecheap's Dynamic DNS API. Updates subdomain records
+with a simple HTTP call — no browser automation, IP whitelisting, or email access required.
 
 ## Setup
 
-### 1. Deploy Gmail (for email verification)
+Before importing this module, you need to enable Dynamic DNS on your Namecheap domain:
 
-Namecheap triggers email verification when logging in from a new browser. The Gmail module reads verification codes automatically.
+1. Log in at [namecheap.com](https://www.namecheap.com/)
+2. Go to **Domain List** > click **Manage** next to your domain
+3. Select the **Advanced DNS** tab
+4. Scroll to **Dynamic DNS** and toggle it **ON**
+5. A **Dynamic DNS Password** will appear — copy it
 
-```bash
-conductor module import modules/gmail
-conductor module deploy gmail
-```
+You'll enter this password when configuring the module with `conductor module config namecheap`.
 
-You'll need a Google Cloud project with Gmail API enabled and OAuth2 credentials. See the [Gmail module README](../gmail/README.md).
+For more details, see [Namecheap's Dynamic DNS guide](https://www.namecheap.com/support/knowledgebase/article.aspx/36/11/how-do-i-start-using-dynamic-dns/).
 
-### 2. Deploy Namecheap
+## Configuration
 
-```bash
-conductor module import modules/namecheap
-conductor module deploy namecheap
-```
+| Setting | Description | Source |
+|---------|-------------|--------|
+| `primary_domain` | Your domain (e.g., `example.com`) | Derived from system config |
+| `ddns_password` | Dynamic DNS password from step 5 above | Secret (user-provided) |
 
-You'll be prompted for:
-- **Password** — Your Namecheap account password
-- **Username** — Your Namecheap account username
+## Capability: dns_registrar
 
-The deploy will:
-1. Open a browser to log into Namecheap
-2. If email verification is triggered, read the code from Gmail and enter it automatically
-3. Save session cookies for future use (subsequent deploys skip login)
+This module provides the `dns_registrar` capability with a `register_host` function.
 
-### 3. Deploy dns-external
+Other modules (e.g., caddy) can request DNS registration:
+- **Input:** `host` (subdomain like `www`), optionally `ip` (target IP address)
+- **Output:** `registered_ip` (the IP that was set)
 
-Once namecheap is deployed, dns-external can use it:
-
-```bash
-conductor module deploy dns-external
-```
-
-This will:
-1. Create/manage VPS infrastructure (Terraform)
-2. Enable Namecheap API access and whitelist the VPS IP
-3. Configure Knot DNS on the VPS (Ansible)
-4. Register glue records (ns1/ns2.yourdomain.org)
-5. Set custom nameservers at Namecheap
-6. Verify SOA and NS propagation
+If `ip` is omitted, Namecheap automatically uses the source IP of the request.
+This means consuming modules don't need to know their own public IP.
 
 ## How It Works
 
-### Cookie Persistence
-
-After the first successful login, browser cookies are saved. Subsequent deploys and hook runs reuse these cookies, skipping the login + email verification flow entirely. Cookies are stored at:
+The module calls Namecheap's Dynamic DNS endpoint:
 
 ```
-~/Library/Application Support/conductor/modules/namecheap/cookies.json  (macOS)
-/var/lib/conductor/modules/namecheap/cookies.json                       (Linux)
+https://dynamicdns.park-your-domain.com/update?host=www&domain=example.com&password=<pw>
 ```
 
-If cookies expire, the module automatically logs in again.
+This updates the A record for `www.example.com` to point to the caller's public IP.
+An explicit `&ip=1.2.3.4` can be appended to override the auto-detected IP.
 
-### API Access Setup
+## Migrating from namecheap-api
 
-The `container_created` hook (triggered when dns-external deploys) uses Namecheap's internal API to:
-1. Enable API access (`/api/v1/ncpl/apiaccess/ui/On`) — returns the API key
-2. Whitelist the VPS IP (`/api/v1/ncpl/apiaccess/ui/AddIpAddress`)
-
-These calls use saved session cookies, not Playwright — fast and reliable.
-
-### Registrar-Agnostic Architecture
-
-dns-external doesn't contain Namecheap-specific code. The namecheap module provides:
-- **Capability data** — username, API endpoint, domain list
-- **Capability secrets** — API key, password
-- **Ansible tasks** — `ansible/tasks/set-nameservers.yml` (copied into dns-external's generated output)
-
-A future Cloudflare or Route53 module would provide the same `dns_registrar` capability with different Ansible tasks.
-
-## Troubleshooting
-
-### "Namecheap requires email verification"
-
-**Cause:** New browser session triggered device verification.
-
-**Fix:** Ensure the Gmail module is deployed:
-```bash
-conductor capability list  # Should show email_reader
-conductor module deploy namecheap
-```
-
-### "API returned HTTP 401"
-
-**Cause:** Session cookies expired.
-
-**Fix:** The module will automatically re-login. If it persists:
-```bash
-# Delete stale cookies
-rm ~/Library/Application\ Support/conductor/modules/namecheap/cookies.json
-conductor module deploy namecheap
-```
-
-### "Object exists" during glue record registration
-
-**Cause:** Glue records (ns1/ns2.domain) were already registered from a previous deploy.
-
-**Fix:** This is handled automatically — the error is ignored. The subsequent `setCustom` call should succeed.
-
-### "Two nameservers are required"
-
-**Cause:** Namecheap requires at least 2 nameservers for custom NS records.
-
-**Fix:** The module registers both ns1 and ns2 pointing to the same VPS IP. This is standard practice for single-server setups.
-
-### "Parameter TLD is Missing"
-
-**Cause:** The domain name wasn't split correctly into SLD/TLD parts.
-
-**Fix:** Ensure `primary_domain` is set in system config:
-```bash
-conductor system config get primary_domain
-```
-
-### Manual API Key Configuration
-
-If automated login doesn't work, you can provide the API key manually:
-
-1. Log into Namecheap at https://ap.www.namecheap.com/settings/tools/apiaccess/
-2. Enable API access and note the API key
-3. Whitelist your VPS IP
-4. Set the key:
-```bash
-conductor secret set namecheap api_key <your-key>
-```
+The previous `namecheap-api` module (archived in `modules/archive/namecheap-api/`) used
+browser automation with Playwright to manage the full Namecheap API. This module replaces
+it with the simpler Dynamic DNS approach. If you need full API access (custom nameservers,
+glue records, etc.), the archived module is still available.

@@ -296,7 +296,7 @@ export class CrossModuleDataManager {
    * Look up which module provides a capability
    * Execution function - performs database query
    *
-   * @param capabilityName - Capability name (e.g., 'dns_external', 'idp')
+   * @param capabilityName - Capability name (e.g., 'dns_registrar', 'idp')
    * @returns Capability info or null if not found
    */
   findCapabilityProvider(capabilityName: string): CapabilityInfo | null {

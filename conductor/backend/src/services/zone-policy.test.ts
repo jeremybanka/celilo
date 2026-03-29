@@ -14,10 +14,6 @@ import {
 
 describe('zone-policy', () => {
   describe('getZoneRequirement', () => {
-    it('returns external for dns_external capability', () => {
-      expect(getZoneRequirement('dns_external')).toBe('external');
-    });
-
     it('returns dmz for public_web capability', () => {
       expect(getZoneRequirement('public_web')).toBe('dmz');
     });
@@ -32,19 +28,6 @@ describe('zone-policy', () => {
   });
 
   describe('validateZoneRequirement', () => {
-    it('passes when dns_external is in external zone', () => {
-      const result = validateZoneRequirement('dns_external', 'external');
-      expect(result.valid).toBe(true);
-      expect(result.error).toBeUndefined();
-    });
-
-    it('fails when dns_external is in wrong zone', () => {
-      const result = validateZoneRequirement('dns_external', 'internal');
-      expect(result.valid).toBe(false);
-      expect(result.error).toContain("Capability 'dns_external' requires zone='external'");
-      expect(result.error).toContain("Module specifies zone='internal'");
-    });
-
     it('passes when public_web is in dmz zone', () => {
       const result = validateZoneRequirement('public_web', 'dmz');
       expect(result.valid).toBe(true);
@@ -70,13 +53,13 @@ describe('zone-policy', () => {
 
   describe('validateModuleZoneRequirements', () => {
     it('passes when all capabilities meet zone requirements', () => {
-      const result = validateModuleZoneRequirements(['dns_external'], 'external');
+      const result = validateModuleZoneRequirements(['public_web'], 'dmz');
       expect(result.valid).toBe(true);
       expect(result.error).toBeUndefined();
     });
 
     it('fails when any capability violates zone requirement', () => {
-      const result = validateModuleZoneRequirements(['dns_external', 'public_web'], 'external');
+      const result = validateModuleZoneRequirements(['public_web'], 'external');
       expect(result.valid).toBe(false);
       expect(result.error).toContain("Capability 'public_web' requires zone='dmz'");
     });
@@ -88,20 +71,9 @@ describe('zone-policy', () => {
     });
 
     it('passes when module provides mix of restricted and non-restricted capabilities in correct zone', () => {
-      const result = validateModuleZoneRequirements(
-        ['dns_external', 'my_custom_capability'],
-        'external',
-      );
+      const result = validateModuleZoneRequirements(['public_web', 'my_custom_capability'], 'dmz');
       expect(result.valid).toBe(true);
       expect(result.error).toBeUndefined();
-    });
-
-    it('combines multiple error messages', () => {
-      // Module trying to provide both dns_external and public_web in wrong zone
-      const result = validateModuleZoneRequirements(['dns_external', 'public_web'], 'internal');
-      expect(result.valid).toBe(false);
-      expect(result.error).toContain("Capability 'dns_external' requires zone='external'");
-      expect(result.error).toContain("Capability 'public_web' requires zone='dmz'");
     });
   });
 
@@ -118,9 +90,8 @@ describe('zone-policy', () => {
   describe('getZoneRequirements', () => {
     it('returns list of all zone requirements', () => {
       const requirements = getZoneRequirements();
-      expect(requirements).toContainEqual({ capability: 'dns_external', zone: 'external' });
       expect(requirements).toContainEqual({ capability: 'public_web', zone: 'dmz' });
-      expect(requirements.length).toBeGreaterThanOrEqual(2);
+      expect(requirements.length).toBeGreaterThanOrEqual(1);
     });
   });
 });

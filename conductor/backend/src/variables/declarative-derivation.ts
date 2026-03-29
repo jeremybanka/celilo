@@ -33,7 +33,7 @@ function getNestedProperty(obj: Record<string, unknown>, path: string): unknown 
  * Supports the following template patterns:
  * - $system:key - System config value (e.g., $system:primary_domain)
  * - {variable} - Module's own variable (e.g., {hostname})
- * - $capability:name.path - Capability data (e.g., $capability:dns_external.server.ip)
+ * - $capability:name.path - Capability data (e.g., $capability:dns_registrar.primary_domain)
  *
  * @param variable - Variable declaration with derive_from field
  * @param context - Resolution context (selfConfig, systemConfig, etc.)

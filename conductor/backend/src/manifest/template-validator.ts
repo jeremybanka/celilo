@@ -149,7 +149,7 @@ function validateCapabilityVariable(
   const [capabilityName, ...pathParts] = variable.path.split('.');
 
   if (!capabilityName) {
-    return 'Capability variable must specify capability name (e.g., dns_external.nameserver)';
+    return 'Capability variable must specify capability name (e.g., dns_registrar.primary_domain)';
   }
 
   if (pathParts.length === 0) {

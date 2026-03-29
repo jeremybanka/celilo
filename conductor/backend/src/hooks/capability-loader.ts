@@ -4,9 +4,9 @@
  * Loads capability function modules from provider modules and builds
  * callable interfaces for injection into hook contexts.
  *
- * When a module declares `requires.capabilities: [{ name: email_reader }]`,
- * this loader finds the provider module (gmail), loads its function module
- * (scripts/email-reader.ts), and builds the interface using the provider's
+ * When a module declares `requires.capabilities: [{ name: dns_registrar }]`,
+ * this loader finds the provider module (namecheap), loads its function module
+ * (scripts/register-host.ts), and builds the interface using the provider's
  * config and secrets.
  */
 
@@ -26,9 +26,9 @@ import { getOrCreateMasterKey } from '../secrets/master-key';
  * and export a `create<CapabilityName>` factory function.
  */
 const CAPABILITY_MODULE_MAP: Record<string, { script: string; factory: string }> = {
-  email_reader: {
-    script: 'scripts/email-reader.ts',
-    factory: 'createEmailReader',
+  dns_registrar: {
+    script: 'scripts/register-host.ts',
+    factory: 'default',
   },
   firewall: {
     script: 'scripts/firewall-functions.ts',
@@ -56,7 +56,7 @@ export async function loadCapabilityFunctions(
 
   // Load all available capability functions (not just required ones).
   // This allows modules to optionally consume capabilities at runtime
-  // (e.g., namecheap uses email_reader if available, falls back if not).
+  // (e.g., caddy uses dns_registrar if available, falls back if not).
   const verbose = process.env.CONDUCTOR_DEBUG === '1';
   const debugLog = verbose
     ? (msg: string) => process.stderr.write(`[capability-loader] ${msg}\n`)
@@ -158,17 +158,10 @@ function buildCapabilityInterface(
   config: Record<string, unknown>,
   secrets: Record<string, string>,
 ): unknown {
-  if (capabilityName === 'email_reader') {
-    // email_reader factory expects: { clientId, clientSecret, refreshToken }
-    const clientId = config.client_id as string;
-    const clientSecret = secrets.client_secret;
-    const refreshToken = secrets.refresh_token;
-
-    if (!clientId || !clientSecret || !refreshToken) {
-      return null;
-    }
-
-    return factory({ clientId, clientSecret, refreshToken });
+  if (capabilityName === 'dns_registrar') {
+    // dns_registrar factory is the register-host hook itself
+    // Pass config and secrets so callers can invoke it
+    return factory({ config, secrets });
   }
 
   if (capabilityName === 'firewall') {

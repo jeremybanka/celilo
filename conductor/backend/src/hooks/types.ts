@@ -46,7 +46,7 @@ export interface HookContext {
   debug: boolean;
   /** Directory for saving screenshots on failure */
   screenshotDir: string;
-  /** Capability function interfaces from provider modules (e.g., context.capabilities.email_reader) */
+  /** Capability function interfaces from provider modules (e.g., context.capabilities.dns_registrar) */
   capabilities: Record<string, unknown>;
   /** Dynamic inputs specified in manifest (e.g., vps_ip) */
   [key: string]: unknown;

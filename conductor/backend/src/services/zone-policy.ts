@@ -20,9 +20,6 @@ export interface ValidationResult {
  * to maintain security boundaries.
  */
 const ZONE_REQUIREMENTS: Record<string, NetworkZone> = {
-  // DNS external nameserver must be in external zone (internet-facing)
-  dns_external: 'external',
-
   // Public web services must be in DMZ (defense perimeter)
   public_web: 'dmz',
 

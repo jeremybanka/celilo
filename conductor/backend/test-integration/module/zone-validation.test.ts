@@ -31,8 +31,8 @@ describe('Zone-Based Policy Enforcement', () => {
     }
   });
 
-  test('accepts dns_external capability in external zone', () => {
-    // Create module with dns_external capability in correct zone
+  test('accepts dns_registrar capability in any zone (not zone-enforced)', () => {
+    // dns_registrar has zone_enforced=false so it can be in any zone
     const moduleDir = join(testModuleDir, 'dns-test-valid');
     mkdirSync(moduleDir);
 
@@ -40,23 +40,22 @@ describe('Zone-Based Policy Enforcement', () => {
 id: dns-test-valid
 name: DNS Test Valid
 version: 1.0.0
-description: Test module with correct zone
+description: Test module with dns_registrar in app zone
 
 provides:
   capabilities:
-    - name: dns_external
-      version: 1.0.0
+    - name: dns_registrar
+      version: 2.0.0
       data:
-        server:
-          ip:
-            primary: "192.168.1.1"
+        provider: namecheap
+        primary_domain: example.com
 
 requires:
   capabilities: []
 
 resources:
   machine:
-    zone: external
+    zone: app
     cpu: 1
     memory: 512
     disk: 10
@@ -73,53 +72,6 @@ resources:
     // Import should succeed
     const output = runCli(ctx.cli, `module import ${moduleDir}`);
     expect(output).toContain('Successfully imported');
-  });
-
-  test('rejects dns_external capability in wrong zone', () => {
-    // Create module with dns_external capability in wrong zone
-    const moduleDir = join(testModuleDir, 'dns-test-invalid');
-    mkdirSync(moduleDir);
-
-    const manifest = `
-id: dns-test-invalid
-name: DNS Test Invalid
-version: 1.0.0
-description: Test module with wrong zone
-
-provides:
-  capabilities:
-    - name: dns_external
-      version: 1.0.0
-      data:
-        server:
-          ip:
-            primary: "192.168.1.1"
-
-requires:
-  capabilities: []
-
-resources:
-  machine:
-    zone: internal
-    cpu: 1
-    memory: 512
-    disk: 10
-
-  ansible:
-    - playbook.yml
-`;
-
-    writeFileSync(join(moduleDir, 'manifest.yml'), manifest);
-    writeFileSync(join(moduleDir, 'playbook.yml'), '---\n- hosts: all\n  tasks: []\n');
-
-    // Import should fail
-    expect(() => {
-      runCli(ctx.cli, `module import ${moduleDir}`);
-    }).toThrow(/Zone validation failed/);
-
-    expect(() => {
-      runCli(ctx.cli, `module import ${moduleDir}`);
-    }).toThrow(/dns_external.*requires zone='external'/);
   });
 
   test('accepts public_web capability in dmz zone', () => {

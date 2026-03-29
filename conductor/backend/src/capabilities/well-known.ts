@@ -49,28 +49,18 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
   },
 
   /**
-   * dns_external - External authoritative DNS server
-   * Example: Knot DNS on VPS with public IP
-   * Security: MUST be in external zone (internet-hosted, not in home lab)
+   * dns_registrar - Domain registrar with Dynamic DNS support
+   * Example: Namecheap Dynamic DNS
+   * Security: Zone-agnostic (no infrastructure, just API calls)
    */
-  dns_external: {
-    canonical_hostname: 'dns-ext',
-    required_zone: 'external',
-    zone_enforced: true,
+  dns_registrar: {
+    canonical_hostname: 'dns-reg',
+    required_zone: 'dmz',
+    zone_enforced: false,
     data_schema: {
-      server: {
-        ip: {
-          primary: '$self:vps_ip',
-        },
-        port: 53,
-      },
-      tsig: {
-        key_name: '$self:tsig_key_name',
-        algorithm: 'hmac-sha256',
-      },
-      zone: {
-        primary_domain: '$self:primary_domain',
-      },
+      provider: 'namecheap',
+      primary_domain: '$self:primary_domain',
+      supports: ['dynamic_dns_a_record'],
     },
   },
 

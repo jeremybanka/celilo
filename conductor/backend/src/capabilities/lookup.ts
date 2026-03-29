@@ -2,7 +2,7 @@
  * Capability Lookup
  *
  * Zone-aware capability provider lookup. Supports both zone-scoped
- * capabilities (like firewall) and zone-agnostic ones (like email_reader).
+ * capabilities (like firewall) and zone-agnostic ones (like dns_registrar).
  */
 
 import { eq } from 'drizzle-orm';
@@ -25,7 +25,7 @@ export interface CapabilityProviderInfo {
  *   Falls back to zone-agnostic providers (zones is null).
  * - If zone is not provided: return the first matching provider.
  *
- * @param name - Capability name (e.g., "firewall", "email_reader")
+ * @param name - Capability name (e.g., "firewall", "dns_registrar")
  * @param zone - Optional zone filter (e.g., "dmz", "internal")
  * @param db - Database client
  */

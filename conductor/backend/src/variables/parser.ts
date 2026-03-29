@@ -9,7 +9,7 @@ import type { VariableReference } from './types';
  * Examples:
  * - $self:container_ip
  * - ${self:disk}G
- * - $capability:dns_external.nameserver
+ * - $capability:dns_registrar.primary_domain
  * - ${system:base_url}/api
  *
  * Path must start with letter or underscore, not digit

@@ -1,11 +1,38 @@
 ---
-- name: Create caddy user
-  ansible.builtin.user:
-    name: "{{ caddy_user }}"
-    system: true
-    create_home: false
-    shell: /usr/sbin/nologin
+- name: Install prerequisites
+  ansible.builtin.apt:
+    name:
+      - debian-keyring
+      - debian-archive-keyring
+      - apt-transport-https
+      - curl
     state: present
+    update_cache: true
+
+- name: Add Caddy GPG key
+  ansible.builtin.shell:
+    cmd: curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+    creates: /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+
+- name: Add Caddy apt repository
+  ansible.builtin.shell:
+    cmd: curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | tee /etc/apt/sources.list.d/caddy-stable.list
+    creates: /etc/apt/sources.list.d/caddy-stable.list
+
+- name: Install Caddy from apt
+  ansible.builtin.apt:
+    name: caddy
+    state: present
+    update_cache: true
+
+- name: Verify Caddy installation
+  ansible.builtin.command: "{{ caddy_install_path }} version"
+  register: caddy_version_output
+  changed_when: false
+
+- name: Display Caddy version
+  ansible.builtin.debug:
+    msg: "{{ caddy_version_output.stdout }}"
 
 - name: Create caddy directories
   ansible.builtin.file:
@@ -17,25 +44,6 @@
   loop:
     - "{{ caddy_config_dir }}"
     - "{{ caddy_data_dir }}"
-    - "{{ caddy_data_dir }}/.local/share/caddy"
-
-- name: Deploy custom Caddy binary with RFC2136 support
-  ansible.builtin.copy:
-    src: "{{ caddy_binary_path }}"
-    dest: "{{ caddy_install_path }}"
-    owner: root
-    group: root
-    mode: "0755"
-  notify: Restart caddy
-
-- name: Verify Caddy binary
-  ansible.builtin.command: "{{ caddy_install_path }} version"
-  register: caddy_version_output
-  changed_when: false
-
-- name: Display Caddy version
-  ansible.builtin.debug:
-    msg: "{{ caddy_version_output.stdout }}"
 
 - name: Create Caddyfile configuration
   ansible.builtin.template:
@@ -45,15 +53,6 @@
     group: "{{ caddy_group }}"
     mode: "0644"
   notify: Reload caddy
-
-- name: Create systemd service
-  ansible.builtin.template:
-    src: caddy.service.j2
-    dest: /etc/systemd/system/caddy.service
-    owner: root
-    group: root
-    mode: "0644"
-  notify: Restart caddy
 
 - name: Enable and start caddy service
   ansible.builtin.systemd:

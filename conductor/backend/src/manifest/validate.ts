@@ -176,7 +176,7 @@ export function validateVariableSources(manifest: ModuleManifest): ValidationErr
  *
  * Zone-based policy enforcement
  * - Modules providing well-known capabilities must be deployed to specific zones
- * - Example: dns_external must be in 'external' zone (internet-facing)
+ * - Example: public_web must be in 'dmz' zone (defense perimeter, internet-facing)
  * - Example: public_web must be in 'dmz' zone (defense perimeter)
  *
  * @param manifest - Validated manifest

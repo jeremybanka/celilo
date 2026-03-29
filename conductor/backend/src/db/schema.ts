@@ -64,7 +64,7 @@ export const moduleConfigs = sqliteTable(
 
 /**
  * Capabilities table - stores registered capabilities provided by modules
- * Example: dns-external module provides dns_external capability
+ * Example: namecheap module provides dns_registrar capability
  */
 export const capabilities = sqliteTable('capabilities', {
   id: integer('id').primaryKey({ autoIncrement: true }),

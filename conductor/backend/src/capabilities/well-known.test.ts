@@ -17,11 +17,11 @@ describe('Well-Known Capabilities Registry', () => {
       expect(WELL_KNOWN_CAPABILITIES.public_web.zone_enforced).toBe(true);
     });
 
-    test('should have dns_external capability', () => {
-      expect(WELL_KNOWN_CAPABILITIES.dns_external).toBeDefined();
-      expect(WELL_KNOWN_CAPABILITIES.dns_external.canonical_hostname).toBe('dns-ext');
-      expect(WELL_KNOWN_CAPABILITIES.dns_external.required_zone).toBe('external');
-      expect(WELL_KNOWN_CAPABILITIES.dns_external.zone_enforced).toBe(true);
+    test('should have dns_registrar capability', () => {
+      expect(WELL_KNOWN_CAPABILITIES.dns_registrar).toBeDefined();
+      expect(WELL_KNOWN_CAPABILITIES.dns_registrar.canonical_hostname).toBe('dns-reg');
+      expect(WELL_KNOWN_CAPABILITIES.dns_registrar.required_zone).toBe('dmz');
+      expect(WELL_KNOWN_CAPABILITIES.dns_registrar.zone_enforced).toBe(false);
     });
 
     test('should have dns_internal capability', () => {
@@ -53,18 +53,12 @@ describe('Well-Known Capabilities Registry', () => {
         expect(capability.data_schema, `${name} missing data_schema`).toBeDefined();
       }
     });
-
-    test('all capabilities should have zone_enforced=true', () => {
-      for (const [name, capability] of Object.entries(WELL_KNOWN_CAPABILITIES)) {
-        expect(capability.zone_enforced, `${name} should have zone_enforced=true`).toBe(true);
-      }
-    });
   });
 
   describe('isWellKnown', () => {
     test('should return true for well-known capabilities', () => {
       expect(isWellKnown('public_web')).toBe(true);
-      expect(isWellKnown('dns_external')).toBe(true);
+      expect(isWellKnown('dns_registrar')).toBe(true);
       expect(isWellKnown('dns_internal')).toBe(true);
       expect(isWellKnown('auth')).toBe(true);
       expect(isWellKnown('database')).toBe(true);
@@ -88,7 +82,7 @@ describe('Well-Known Capabilities Registry', () => {
     test('should throw error for unknown capability', () => {
       expect(() => getWellKnownCapability('unknown')).toThrow('Unknown capability: unknown');
       expect(() => getWellKnownCapability('unknown')).toThrow(
-        'Supported capabilities: public_web, dns_external, dns_internal, auth, database',
+        'Supported capabilities: public_web, dns_registrar, dns_internal, auth, database',
       );
     });
   });
@@ -98,7 +92,7 @@ describe('Well-Known Capabilities Registry', () => {
       const capabilities = getSupportedCapabilities();
 
       expect(capabilities).toContain('public_web');
-      expect(capabilities).toContain('dns_external');
+      expect(capabilities).toContain('dns_registrar');
       expect(capabilities).toContain('dns_internal');
       expect(capabilities).toContain('auth');
       expect(capabilities).toContain('database');
@@ -143,19 +137,12 @@ describe('Well-Known Capabilities Registry', () => {
       expect(result.valid).toBe(true);
     });
 
-    test('should validate correct zone for dns_external (external zone)', () => {
-      const result = validateZoneRequirement('dns_external', 'external');
-
+    test('should allow dns_registrar in any zone (zone_enforced=false)', () => {
+      const result = validateZoneRequirement('dns_registrar', 'dmz');
       expect(result.valid).toBe(true);
-    });
 
-    test('should reject wrong zone for dns_external', () => {
-      const result = validateZoneRequirement('dns_external', 'dmz');
-
-      expect(result.valid).toBe(false);
-      expect(result.required_zone).toBe('external');
-      expect(result.error).toContain("Capability 'dns_external' requires zone='external'");
-      expect(result.error).toContain("Module specifies zone='dmz'");
+      const result2 = validateZoneRequirement('dns_registrar', 'app');
+      expect(result2.valid).toBe(true);
     });
 
     test('should reject unknown capability', () => {
@@ -181,23 +168,13 @@ describe('Well-Known Capabilities Registry', () => {
       });
     });
 
-    test('should return data schema for dns_external', () => {
-      const schema = getCapabilityDataSchema('dns_external');
+    test('should return data schema for dns_registrar', () => {
+      const schema = getCapabilityDataSchema('dns_registrar');
 
       expect(schema).toEqual({
-        server: {
-          ip: {
-            primary: '$self:vps_ip',
-          },
-          port: 53,
-        },
-        tsig: {
-          key_name: '$self:tsig_key_name',
-          algorithm: 'hmac-sha256',
-        },
-        zone: {
-          primary_domain: '$self:primary_domain',
-        },
+        provider: 'namecheap',
+        primary_domain: '$self:primary_domain',
+        supports: ['dynamic_dns_a_record'],
       });
     });
 
@@ -238,10 +215,6 @@ describe('Well-Known Capabilities Registry', () => {
   describe('Security zone requirements', () => {
     test('home lab public-facing services must be in DMZ', () => {
       expect(WELL_KNOWN_CAPABILITIES.public_web.required_zone).toBe('dmz');
-    });
-
-    test('internet-hosted services must be in external zone', () => {
-      expect(WELL_KNOWN_CAPABILITIES.dns_external.required_zone).toBe('external');
     });
 
     test('authentication services must be in secure zone', () => {
