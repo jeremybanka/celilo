@@ -21,6 +21,7 @@ import {
   handleIpamVmidUnreserve,
 } from './commands/ipam';
 import { handleMachineAdd } from './commands/machine-add';
+import { handleMachineEarmark } from './commands/machine-earmark';
 import { handleMachineList } from './commands/machine-list';
 import { handleMachineRemove } from './commands/machine-remove';
 import { handleMachineStatus } from './commands/machine-status';
@@ -385,9 +386,13 @@ Examples:
   # Show machine status
   conductor machine status pi-01
 
-  # Remove machine
+  # Earmark machine for a module
+  conductor machine earmark 10.0.10.10 caddy
+  conductor machine earmark pi-01 --clear
+
+  # Remove machine (by hostname or IP)
   conductor machine remove pi-01
-  conductor machine remove pi-01 --force
+  conductor machine remove 10.0.10.10 --force
 
 Related Commands:
   conductor service list              List container services
@@ -850,6 +855,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     if (parsed.subcommand === 'remove') {
       return handleMachineRemove(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'earmark') {
+      return handleMachineEarmark(parsed.args, parsed.flags);
     }
 
     return {

@@ -169,10 +169,10 @@ describe('Machine Commands', () => {
   });
 
   describe('machine remove', () => {
-    test('requires hostname argument', () => {
+    test('requires hostname or IP argument', () => {
       expect(() => {
         runCli(ctx.cli, 'machine remove');
-      }).toThrow(/Hostname is required/);
+      }).toThrow(/Hostname or IP address is required/);
     });
 
     test('fails when machine does not exist', () => {

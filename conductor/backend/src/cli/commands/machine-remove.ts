@@ -4,7 +4,7 @@
  */
 
 import * as p from '@clack/prompts';
-import { getMachineByHostname, removeMachine } from '../../services/machine-pool';
+import { getMachineByHostname, getMachineByIp, removeMachine } from '../../services/machine-pool';
 import { conductorIntro, conductorOutro } from '../prompts';
 import type { CommandResult } from '../types';
 
@@ -21,23 +21,28 @@ export async function handleMachineRemove(
   try {
     conductorIntro('Remove Machine');
 
-    // Get hostname from args
-    const hostname = args[0];
-    if (!hostname) {
+    // Get identifier from args (hostname or IP)
+    const identifier = args[0];
+    if (!identifier) {
       return {
         success: false,
-        error: 'Hostname is required\n\nUsage: conductor machine remove <hostname>',
+        error:
+          'Hostname or IP address is required\n\nUsage: conductor machine remove <hostname|ip>',
       };
     }
 
-    // Verify machine exists
-    const machine = await getMachineByHostname(hostname);
+    // Look up by IP first, then by hostname
+    const isIp = /^\d+\.\d+\.\d+\.\d+$/.test(identifier);
+    const machine = isIp
+      ? await getMachineByIp(identifier)
+      : await getMachineByHostname(identifier);
     if (!machine) {
       return {
         success: false,
-        error: `Machine not found: ${hostname}`,
+        error: `Machine not found: ${identifier}`,
       };
     }
+    const hostname = machine.hostname;
 
     // Check for assigned modules
     if (machine.assignedModuleIds.length > 0) {

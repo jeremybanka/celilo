@@ -128,6 +128,51 @@ export async function getMachineByHostname(hostname: string): Promise<Machine | 
 }
 
 /**
+ * Get machine by IP address
+ */
+export async function getMachineByIp(ipAddress: string): Promise<Machine | null> {
+  const db = getDb();
+
+  const result = await db.select().from(machines).where(eq(machines.ipAddress, ipAddress)).limit(1);
+
+  if (result.length === 0) {
+    return null;
+  }
+
+  const row = result[0];
+  const hardware = row.hardware || { cpu_cores: 0, memory_mb: 0, disk_gb: 0 };
+  const assignedModuleIds = Array.isArray(row.assignedModuleIds) ? row.assignedModuleIds : [];
+
+  return {
+    id: row.id,
+    hostname: row.hostname,
+    zone: row.zone as NetworkZone,
+    ipAddress: row.ipAddress,
+    sshUser: row.sshUser,
+    sshKeyEncrypted: row.sshKeyEncrypted,
+    hardware,
+    assignedModuleIds,
+    earmarkedModule: row.earmarkedModule ?? undefined,
+    createdAt: new Date(row.createdAt),
+    updatedAt: new Date(row.updatedAt),
+  };
+}
+
+/**
+ * Update the earmarked module for a machine
+ */
+export async function updateMachineEarmark(
+  machineId: string,
+  earmarkedModule: string | null,
+): Promise<void> {
+  const db = getDb();
+  await db
+    .update(machines)
+    .set({ earmarkedModule, updatedAt: new Date() })
+    .where(eq(machines.id, machineId));
+}
+
+/**
  * Get decrypted SSH key for a machine
  */
 export async function getMachineSshKey(machineId: string): Promise<string> {

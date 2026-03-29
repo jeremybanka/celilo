@@ -191,15 +191,19 @@ export async function getCompletions(words: string[], current: number): Promise<
 
   // Machine subcommands
   if (command === 'machine' && currentIndex === 1) {
-    const subcommands = ['add', 'list', 'status', 'remove', 'detect'];
+    const subcommands = ['add', 'list', 'status', 'remove', 'earmark', 'detect'];
     return filterSuggestions(subcommands, args[1] || '');
   }
 
-  // Machine remove - complete with machine hostnames
-  if (command === 'machine' && args[1] === 'remove' && currentIndex === 2) {
+  // Machine remove/earmark - complete with machine hostnames and IPs
+  if (
+    command === 'machine' &&
+    (args[1] === 'remove' || args[1] === 'earmark') &&
+    currentIndex === 2
+  ) {
     const machines = await listMachines();
-    const hostnames = machines.map((m) => m.hostname);
-    return filterSuggestions(hostnames, args[2] || '');
+    const identifiers = [...machines.map((m) => m.hostname), ...machines.map((m) => m.ipAddress)];
+    return filterSuggestions(identifiers, args[2] || '');
   }
 
   // Module commands that take module ID

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getDb } from '../../db/client';
 import { detectMachineInfo, testSshConnection } from '../../services/machine-detector';
-import { addMachine } from '../../services/machine-pool';
+import { addMachine, getMachineByIp } from '../../services/machine-pool';
 import { loadExistingConfiguration } from '../../services/system-init';
 import { detectZoneFromIp } from '../../services/zone-detector';
 import { conductorIntro, conductorOutro, promptText } from '../prompts';
@@ -82,7 +82,7 @@ function findSshPrivateKey(): string | null {
  * @param flags - Command flags (--ip, --ssh-user, --ssh-key-file for non-interactive)
  */
 export async function handleMachineAdd(
-  _args: string[],
+  args: string[],
   flags: Record<string, boolean | string> = {},
 ): Promise<CommandResult> {
   try {
@@ -93,14 +93,25 @@ export async function handleMachineAdd(
     let sshUser: string;
     let sshKeyPath: string;
 
-    // IP address: from flag or prompt
-    if (typeof flags.ip === 'string') {
+    // IP address: from positional arg, --ip flag, or prompt
+    if (args[0] && /^\d+\.\d+\.\d+\.\d+$/.test(args[0])) {
+      ipAddress = args[0];
+    } else if (typeof flags.ip === 'string') {
       ipAddress = flags.ip;
     } else {
       ipAddress = await promptText({
         message: 'Machine IP address:',
         validate: validateIpAddress,
       });
+    }
+
+    // Check for duplicate IP
+    const existing = await getMachineByIp(ipAddress);
+    if (existing) {
+      return {
+        success: false,
+        error: `Machine with IP ${ipAddress} already exists (hostname: ${existing.hostname}, zone: ${existing.zone})`,
+      };
     }
 
     // SSH user: from flag, default to 'root', or prompt
