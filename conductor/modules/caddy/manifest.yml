@@ -42,14 +42,14 @@ variables:
   declares:
     - name: target_node
       type: string
-      required: true
-      description: Proxmox node for VM/LXC deployment (auto-derived from selected service)
+      required: false
+      description: Proxmox node for VM/LXC deployment (auto-derived from container service, not needed for machine deployments)
       source: infrastructure
 
     - name: lxc_template
       type: string
-      required: true
-      description: LXC template path (auto-derived from selected service)
+      required: false
+      description: LXC template path (auto-derived from container service, not needed for machine deployments)
       source: infrastructure
 
     - name: hostname
