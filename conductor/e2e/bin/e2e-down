@@ -1,0 +1,21 @@
+#!/bin/bash
+# Tear down the E2E test network.
+#
+# Usage:
+#   ./bin/e2e-down           # Stop and remove all containers + volumes
+#   ./bin/e2e-down --keep    # Stop containers but keep volumes (faster restart)
+
+set -e
+PROJECT_NAME="conductor-e2e-interactive"
+SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$SCRIPT_DIR"
+
+if [ "$1" = "--keep" ]; then
+  echo "Stopping containers (keeping volumes)..."
+  docker compose -p "$PROJECT_NAME" down --remove-orphans
+else
+  echo "Stopping containers and removing volumes..."
+  docker compose -p "$PROJECT_NAME" down --volumes --remove-orphans
+fi
+
+echo "E2E network stopped."
