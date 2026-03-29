@@ -1,0 +1,52 @@
+import { startNetwork } from './container-manager';
+import type { NetworkConfig, NetworkHandle } from './types';
+
+export class NetworkBuilder {
+  private config: NetworkConfig = {
+    dmzMachines: [],
+    appMachines: [],
+    secureMachines: [],
+    domain: 'iamtheinternet.com',
+    ddnsPassword: 'test123',
+    verifyRouting: process.env.VERIFY_ROUTING === '1',
+  };
+
+  dmz(machines: Record<string, string>): this {
+    for (const [name, ip] of Object.entries(machines)) {
+      this.config.dmzMachines.push({ name, ip, zone: 'dmz' });
+    }
+    return this;
+  }
+
+  app(machines: Record<string, string>): this {
+    for (const [name, ip] of Object.entries(machines)) {
+      this.config.appMachines.push({ name, ip, zone: 'app' });
+    }
+    return this;
+  }
+
+  secure(machines: Record<string, string>): this {
+    for (const [name, ip] of Object.entries(machines)) {
+      this.config.secureMachines.push({ name, ip, zone: 'secure' });
+    }
+    return this;
+  }
+
+  domain(domain: string): this {
+    this.config.domain = domain;
+    return this;
+  }
+
+  withRoutingVerification(): this {
+    this.config.verifyRouting = true;
+    return this;
+  }
+
+  async start(): Promise<NetworkHandle> {
+    return startNetwork(this.config);
+  }
+}
+
+export function network(): NetworkBuilder {
+  return new NetworkBuilder();
+}

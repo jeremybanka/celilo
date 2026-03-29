@@ -1,0 +1,23 @@
+FROM ubuntu:22.04
+
+RUN apt-get update && apt-get install -y \
+    openssh-server \
+    iproute2 \
+    iputils-ping \
+    net-tools \
+    dnsutils \
+    procps \
+    python3 \
+    sudo \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p /run/sshd && \
+    sed -i 's/#PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
+    sed -i 's/#PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config
+
+COPY config/routing/target-routes.sh /target-routes.sh
+RUN chmod +x /target-routes.sh
+
+# Gateway IP is passed as CMD argument
+ENTRYPOINT ["/target-routes.sh"]

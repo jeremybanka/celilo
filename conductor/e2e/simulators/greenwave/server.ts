@@ -1,0 +1,148 @@
+/**
+ * Greenwave C4000XG Router Simulator
+ *
+ * Implements the REST API subset used by conductor's greenwave module:
+ *   POST /cgi/cgi_action  — Login/logout
+ *   GET  /cgi/cgi_get     — Read config objects (public IP, port mappings)
+ *   POST /cgi/cgi_set     — Add/modify port forwarding rules
+ *
+ * Port forwards are actually applied via iptables, making them
+ * functional in the simulated Docker network.
+ */
+
+import {
+  addPortMapping,
+  getPublicIp,
+  isAuthenticated,
+  listPortMappings,
+  login,
+  logout,
+} from './state';
+import type { CgiResponse } from './types';
+
+const PORT = 443;
+
+function getSessionId(req: Request): string | null {
+  const cookie = req.headers.get('cookie') || '';
+  const match = cookie.match(/Session-Id=([^;]+)/);
+  return match ? match[1] : null;
+}
+
+function parseUrlEncoded(body: string): Record<string, string> {
+  const params: Record<string, string> = {};
+  for (const pair of body.split('&')) {
+    const [key, ...rest] = pair.split('=');
+    if (key) params[decodeURIComponent(key)] = decodeURIComponent(rest.join('='));
+  }
+  return params;
+}
+
+function jsonResponse(data: CgiResponse, status = 200): Response {
+  return Response.json(data, { status });
+}
+
+// Generate self-signed TLS cert for HTTPS
+const tlsOptions = (() => {
+  try {
+    const { execSync } = require('node:child_process');
+    const { readFileSync, existsSync } = require('node:fs');
+
+    if (!existsSync('/tmp/router-cert.pem')) {
+      execSync(
+        'openssl req -x509 -newkey rsa:2048 -keyout /tmp/router-key.pem -out /tmp/router-cert.pem -days 365 -nodes -subj "/CN=router.local"',
+        { timeout: 10000 },
+      );
+    }
+
+    return {
+      cert: readFileSync('/tmp/router-cert.pem'),
+      key: readFileSync('/tmp/router-key.pem'),
+    };
+  } catch {
+    console.warn('[greenwave] Failed to generate TLS cert, falling back to HTTP');
+    return undefined;
+  }
+})();
+
+const server = Bun.serve({
+  port: PORT,
+  tls: tlsOptions,
+
+  async fetch(req) {
+    const url = new URL(req.url);
+
+    // --- POST /cgi/cgi_action (login/logout) ---
+    if (url.pathname === '/cgi/cgi_action' && req.method === 'POST') {
+      const body = await req.text();
+      const params = parseUrlEncoded(body);
+
+      // Logout
+      if (params.logout === 'true') {
+        const sessionId = getSessionId(req);
+        if (sessionId) logout(sessionId);
+        return new Response('OK', { status: 200 });
+      }
+
+      // Login
+      const { username, password } = params;
+      if (!username || !password) {
+        return new Response('Missing credentials', { status: 400 });
+      }
+
+      const sessionId = login(username, password);
+      if (!sessionId) {
+        return new Response('Invalid credentials', { status: 444 });
+      }
+
+      return new Response(JSON.stringify({ SessionId: sessionId }), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Set-Cookie': `Session-Id=${sessionId}; Path=/`,
+        },
+      });
+    }
+
+    // --- GET /cgi/cgi_get (read objects) ---
+    if (url.pathname === '/cgi/cgi_get' && req.method === 'GET') {
+      const sessionId = getSessionId(req);
+      if (!isAuthenticated(sessionId)) {
+        return new Response('Unauthorized', { status: 403 });
+      }
+
+      const objectPath = url.searchParams.get('Object') || '';
+
+      if (objectPath.startsWith('Device.IP.Interface.3.IPv4Address')) {
+        return jsonResponse({ Objects: [getPublicIp()] });
+      }
+
+      if (objectPath.startsWith('Device.NAT.PortMapping')) {
+        return jsonResponse({ Objects: listPortMappings() });
+      }
+
+      return jsonResponse({ Objects: [] });
+    }
+
+    // --- POST /cgi/cgi_set (modify objects) ---
+    if (url.pathname === '/cgi/cgi_set' && req.method === 'POST') {
+      const sessionId = getSessionId(req);
+      if (!isAuthenticated(sessionId)) {
+        return new Response('Unauthorized', { status: 403 });
+      }
+
+      const body = await req.text();
+      const params = parseUrlEncoded(body);
+
+      if (params.Operation === 'Add' && params.Object?.startsWith('Device.NAT.PortMapping')) {
+        const result = addPortMapping(params);
+        return jsonResponse({ Objects: result });
+      }
+
+      return jsonResponse({ Objects: [] });
+    }
+
+    return new Response('Not Found', { status: 404 });
+  },
+});
+
+console.log(`[greenwave] C4000XG simulator listening on port ${server.port} (${tlsOptions ? 'HTTPS' : 'HTTP'})`);

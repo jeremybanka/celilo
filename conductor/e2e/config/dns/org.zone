@@ -1,0 +1,14 @@
+$ORIGIN org.
+$TTL 86400
+
+@ IN SOA tld-dns.lab. admin.lab. (
+    2024010101 1800 900 604800 86400
+)
+
+org.                    IN NS   tld-dns.lab.
+
+letsencrypt             IN NS   tld-dns.lab.
+
+; Let's Encrypt ACME endpoint → Pebble
+acme-v02.api.letsencrypt.org.   IN A    2.0.0.100
+acme-staging-v02.api.letsencrypt.org. IN A 2.0.0.100

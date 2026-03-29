@@ -14,7 +14,8 @@
 
 import type { HookContext, HookResult } from '../../../backend/src/hooks/types';
 
-const DDNS_ENDPOINT = 'https://dynamicdns.park-your-domain.com/update';
+const DDNS_ENDPOINT =
+  process.env.DDNS_ENDPOINT || 'https://dynamicdns.park-your-domain.com/update';
 
 interface DdnsXmlResponse {
   errCount: number;

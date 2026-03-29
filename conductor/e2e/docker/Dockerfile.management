@@ -1,0 +1,19 @@
+FROM oven/bun:latest
+
+RUN apt-get update && apt-get install -y \
+    openssh-client \
+    ansible \
+    iproute2 \
+    iputils-ping \
+    net-tools \
+    dnsutils \
+    curl \
+    procps \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY config/ssh/generate-keys.sh /config/ssh/generate-keys.sh
+COPY config/routing/management-routes.sh /startup.sh
+RUN chmod +x /startup.sh /config/ssh/generate-keys.sh
+
+WORKDIR /conductor/backend
+CMD ["/startup.sh"]

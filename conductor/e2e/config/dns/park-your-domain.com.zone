@@ -1,0 +1,10 @@
+$ORIGIN park-your-domain.com.
+$TTL 300
+
+@ IN SOA ns1.park-your-domain.com. admin.park-your-domain.com. (
+    2024010101 300 60 604800 300
+)
+
+@           IN NS   ns1.park-your-domain.com.
+ns1         IN A    2.0.0.55
+dynamicdns  IN A    2.0.0.55

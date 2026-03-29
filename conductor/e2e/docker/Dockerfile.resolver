@@ -1,0 +1,20 @@
+FROM ubuntu:22.04
+
+RUN apt-get update && apt-get install -y \
+    unbound \
+    iproute2 \
+    iputils-ping \
+    net-tools \
+    dnsutils \
+    procps \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN chown -R root:unbound /etc/unbound
+
+COPY config/resolver/unbound.conf /etc/unbound/unbound.conf
+COPY config/resolver/root.hints /etc/unbound/root.hints
+COPY config/routing/resolver-routes.sh /startup.sh
+RUN chmod +x /startup.sh
+
+EXPOSE 53/tcp 53/udp
+CMD ["/startup.sh"]

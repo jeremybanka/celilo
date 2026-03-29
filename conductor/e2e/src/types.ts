@@ -1,0 +1,58 @@
+export type Zone = 'dmz' | 'app' | 'secure';
+
+export interface MachineSpec {
+  name: string;
+  ip: string;
+  zone: Zone;
+}
+
+export interface NetworkConfig {
+  dmzMachines: MachineSpec[];
+  appMachines: MachineSpec[];
+  secureMachines: MachineSpec[];
+  domain: string;
+  ddnsPassword: string;
+  verifyRouting: boolean;
+}
+
+export interface ExecResult {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}
+
+export interface NetworkHandle {
+  /** Run a conductor CLI command on the management machine */
+  conductor(cmd: string): Promise<ExecResult>;
+
+  /** Execute an arbitrary command in any container */
+  exec(container: string, cmd: string): Promise<ExecResult>;
+
+  /** Resolve a DNS name from the management machine */
+  dig(name: string): Promise<string>;
+
+  /** Wait for a condition with timeout */
+  waitFor(
+    check: () => Promise<boolean>,
+    timeoutMs: number,
+    label: string,
+  ): Promise<void>;
+
+  /** Tear down the entire network */
+  stop(): Promise<void>;
+
+  /** The docker-compose project name (for debugging) */
+  projectName: string;
+}
+
+export const ZONE_GATEWAYS: Record<Zone, string> = {
+  dmz: '10.0.10.1',
+  app: '10.0.20.1',
+  secure: '10.0.30.1',
+};
+
+export const ZONE_SUBNETS: Record<Zone, string> = {
+  dmz: '10.0.10.0/24',
+  app: '10.0.20.0/24',
+  secure: '10.0.30.0/24',
+};

@@ -1,0 +1,14 @@
+$ORIGIN com.
+$TTL 86400
+
+@ IN SOA tld-dns.lab. admin.lab. (
+    2024010101 1800 900 604800 86400
+)
+
+com.                    IN NS   tld-dns.lab.
+
+iamtheinternet          IN NS   ns1.iamtheinternet.com.
+ns1.iamtheinternet.com. IN A    2.0.0.55
+
+park-your-domain        IN NS   ns1.park-your-domain.com.
+ns1.park-your-domain.com. IN A  2.0.0.55

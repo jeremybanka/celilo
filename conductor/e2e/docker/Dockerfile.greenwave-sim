@@ -1,0 +1,23 @@
+FROM oven/bun:latest
+
+RUN apt-get update && apt-get install -y \
+    openssh-server \
+    iptables \
+    iproute2 \
+    iputils-ping \
+    net-tools \
+    dnsutils \
+    procps \
+    curl \
+    python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p /run/sshd && \
+    sed -i 's/#PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
+    sed -i 's/#PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config
+
+COPY simulators/greenwave/ /simulator/
+COPY config/routing/fw-isp-routes.sh /startup.sh
+RUN chmod +x /startup.sh
+
+CMD ["/startup.sh"]

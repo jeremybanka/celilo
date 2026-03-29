@@ -71,7 +71,6 @@ Commands:
   capability               View registered module capabilities
   package                  Create distributable .netapp packages from module source
   module                   Manage modules (import, list, configure, build, generate)
-  secret                   Manage encrypted secrets
   service                  Manage container services (Proxmox, Digital Ocean)
   machine                  Manage machine pool (bring-your-own-hardware)
   system                   Manage system configuration
@@ -245,49 +244,6 @@ Examples:
   conductor module generate homebridge --output /custom/output
   conductor module deploy homebridge
   conductor module deploy caddy
-`;
-
-  return {
-    success: true,
-    message: helpText.trim(),
-  };
-}
-
-/**
- * Display secret command help
- */
-function displaySecretHelp(): CommandResult {
-  const helpText = `
-Conductor - Secret Management
-
-Usage:
-  conductor secret <subcommand> [args...]
-
-Subcommands:
-  list <module-id>                     List all secrets for a module (shows which are configured)
-  set <module-id> <name> <value>       Set an encrypted secret for a module
-
-Description:
-  Secrets are encrypted with AES-256-GCM and stored securely in the database.
-  When generating Ansible configurations, secrets are written to an Ansible Vault
-  encrypted file (secrets.yml) and referenced in templates via Jinja2 variables.
-
-  Secrets are never written as plaintext to generated files.
-
-Examples:
-  conductor secret list homebridge
-  conductor secret set homebridge api_key "your_api_key_here"
-  conductor secret set homebridge db_password "secure_password"
-  conductor secret set dns cloudflare_token "cf_token_12345"
-
-Security:
-  - Secrets are encrypted in the database (AES-256-GCM)
-  - Master key stored in platform-specific location (override with $CONDUCTOR_MASTER_KEY_PATH)
-  - Ansible secrets encrypted with ansible-vault
-  - Vault password derived from master key
-
-Related Commands:
-  conductor system vault-password      Get Ansible Vault password
 `;
 
   return {
@@ -785,29 +741,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
   }
 
   if (parsed.command === 'secret') {
-    // Handle secret --help
-    if (parsed.flags.help || parsed.flags.h) {
-      return displaySecretHelp();
-    }
-
-    if (!parsed.subcommand) {
-      return {
-        success: false,
-        error: 'Secret subcommand required\n\nRun "conductor secret --help" for usage',
-      };
-    }
-
-    if (parsed.subcommand === 'list') {
-      return handleSecretList(parsed.args);
-    }
-
-    if (parsed.subcommand === 'set') {
-      return handleSecretSet(parsed.args);
-    }
-
     return {
       success: false,
-      error: `Unknown secret subcommand: ${parsed.subcommand}\n\nRun "conductor secret --help" for usage`,
+      error:
+        'The top-level "secret" command has been moved.\n\nUse:\n  conductor module secret set <module-id> <key> <value>\n  conductor module secret list <module-id>\n  conductor system secret set <key> <value>\n  conductor system secret get <key>',
     };
   }
 

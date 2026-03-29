@@ -1,0 +1,56 @@
+import { afterAll, describe, expect, it } from 'vitest';
+import { INFRASTRUCTURE_ONLY } from '../src/fixtures';
+import type { NetworkHandle } from '../src/types';
+
+describe('namecheap DDNS', () => {
+  let net: NetworkHandle;
+
+  afterAll(async () => {
+    await net?.stop();
+  });
+
+  it('updates DNS via DDNS API and resolves through the full chain', async () => {
+    net = await INFRASTRUCTURE_ONLY().start();
+
+    // Call the DDNS API to register www.iamtheinternet.com -> 10.0.10.10
+    const update = await net.exec(
+      'namecheap-dns',
+      'curl -s "http://localhost:8080/update?host=www&domain=iamtheinternet.com&password=test123&ip=10.0.10.10"',
+    );
+    expect(update.stdout).toContain('<ErrCount>0</ErrCount>');
+    expect(update.stdout).toContain('<IP>10.0.10.10</IP>');
+
+    // Wait briefly for DNS propagation
+    await new Promise((r) => setTimeout(r, 3000));
+
+    // Resolve through the full chain from management machine
+    const resolved = await net.dig('www.iamtheinternet.com');
+    expect(resolved).toBe('10.0.10.10');
+  }, 120_000);
+
+  it('rejects invalid password', async () => {
+    // Reuse network from previous test if still up, or start new
+    if (!net) {
+      net = await INFRASTRUCTURE_ONLY().start();
+    }
+
+    const update = await net.exec(
+      'namecheap-dns',
+      'curl -s "http://localhost:8080/update?host=www&domain=iamtheinternet.com&password=wrong&ip=1.2.3.4"',
+    );
+    expect(update.stdout).toContain('<ErrCount>1</ErrCount>');
+    expect(update.stdout).toContain('Passwords do not match');
+  }, 60_000);
+
+  it('auto-detects source IP when ip param is omitted', async () => {
+    if (!net) {
+      net = await INFRASTRUCTURE_ONLY().start();
+    }
+
+    const update = await net.exec(
+      'namecheap-dns',
+      'curl -s "http://localhost:8080/update?host=test&domain=iamtheinternet.com&password=test123"',
+    );
+    expect(update.stdout).toContain('<ErrCount>0</ErrCount>');
+  }, 60_000);
+});
