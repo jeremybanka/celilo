@@ -11,11 +11,11 @@ const ROUTER_SYSCTLS = {
   'net.ipv4.conf.all.rp_filter': '0',
 };
 
-function networkDef(subnet: string) {
+function networkDef(subnet: string, gateway: string) {
   return {
     driver: 'bridge',
     driver_opts: NETWORK_DRIVER_OPTS,
-    ipam: { config: [{ subnet }] },
+    ipam: { config: [{ subnet, gateway }] },
   };
 }
 
@@ -28,6 +28,7 @@ function baseService(opts: {
   volumes?: string[];
   command?: string;
   depends_on?: string[];
+  environment?: Record<string, string>;
 }) {
   return {
     ...opts,
@@ -37,17 +38,22 @@ function baseService(opts: {
 
 export function generateComposeYaml(config: NetworkConfig): string {
   const networks: Record<string, unknown> = {
-    internal: networkDef('192.168.0.0/24'),
-    dmz: networkDef('10.0.10.0/24'),
-    app: networkDef('10.0.20.0/24'),
-    secure: networkDef('10.0.30.0/24'),
-    'isp-external': networkDef('1.1.1.0/24'),
-    'internet-external': networkDef('2.0.0.0/24'),
+    internal: networkDef('192.168.0.0/24', '192.168.0.250'),
+    dmz: networkDef('10.0.10.0/24', '10.0.10.250'),
+    app: networkDef('10.0.20.0/24', '10.0.20.250'),
+    secure: networkDef('10.0.30.0/24', '10.0.30.250'),
+    'isp-external': networkDef('100.100.0.0/24', '100.100.0.250'),
+    'internet-external': networkDef('100.64.0.0/24', '100.64.0.250'),
+    // real-internet: masquerade ENABLED — gives apt-cache actual internet access
+    'real-internet': {
+      driver: 'bridge',
+      ipam: { config: [{ subnet: '172.30.0.0/24' }] },
+    },
   };
 
   const volumes: Record<string, unknown> = {
     'ssh-keys': { driver: 'local' },
-    'bun-cache': { driver: 'local' },
+    'apt-cache': { driver: 'local' },
   };
 
   const services: Record<string, unknown> = {};
@@ -59,10 +65,12 @@ export function generateComposeYaml(config: NetworkConfig): string {
     networks: { internal: { ipv4_address: '192.168.0.100' } },
     cap_add: ['NET_ADMIN'],
     volumes: [
-      '../..:/conductor:ro',
+      '..:/conductor',
       'ssh-keys:/ssh-keys',
-      'bun-cache:/conductor/backend/node_modules',
     ],
+    environment: {
+      DDNS_ENDPOINT: 'http://100.64.0.55:8080/update',
+    },
   });
 
   services['fw-main'] = baseService({
@@ -82,7 +90,7 @@ export function generateComposeYaml(config: NetworkConfig): string {
     build: { context: '.', dockerfile: 'docker/Dockerfile.greenwave-sim' },
     networks: {
       internal: { ipv4_address: '192.168.0.1' },
-      'isp-external': { ipv4_address: '1.1.1.100' },
+      'isp-external': { ipv4_address: '100.100.0.100' },
     },
     cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
     sysctls: ROUTER_SYSCTLS,
@@ -92,8 +100,8 @@ export function generateComposeYaml(config: NetworkConfig): string {
   services['fw-ext'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.router' },
     networks: {
-      'isp-external': { ipv4_address: '1.1.1.101' },
-      'internet-external': { ipv4_address: '2.0.0.1' },
+      'isp-external': { ipv4_address: '100.100.0.101' },
+      'internet-external': { ipv4_address: '100.64.0.1' },
     },
     cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
     sysctls: ROUTER_SYSCTLS,
@@ -101,13 +109,13 @@ export function generateComposeYaml(config: NetworkConfig): string {
 
   services['comcast-resolver'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.resolver' },
-    networks: { 'isp-external': { ipv4_address: '1.1.1.1' } },
+    networks: { 'isp-external': { ipv4_address: '100.100.0.1' } },
     cap_add: ['NET_ADMIN'],
   });
 
   services['root-dns'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.authoritative-dns' },
-    networks: { 'internet-external': { ipv4_address: '2.0.0.53' } },
+    networks: { 'internet-external': { ipv4_address: '100.64.0.53' } },
     cap_add: ['NET_ADMIN'],
     volumes: [
       './config/dns/knot-root.conf:/config/knot.conf:ro',
@@ -117,7 +125,7 @@ export function generateComposeYaml(config: NetworkConfig): string {
 
   services['tld-dns'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.authoritative-dns' },
-    networks: { 'internet-external': { ipv4_address: '2.0.0.54' } },
+    networks: { 'internet-external': { ipv4_address: '100.64.0.54' } },
     cap_add: ['NET_ADMIN'],
     volumes: [
       './config/dns/knot-tld.conf:/config/knot.conf:ro',
@@ -128,20 +136,30 @@ export function generateComposeYaml(config: NetworkConfig): string {
 
   services['namecheap-dns'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.namecheap-dns' },
-    networks: { 'internet-external': { ipv4_address: '2.0.0.55' } },
+    networks: { 'internet-external': { ipv4_address: '100.64.0.55' } },
     cap_add: ['NET_ADMIN'],
     volumes: [
       './config/dns/knot-namecheap.conf:/config/knot.conf:ro',
-      './config/dns/iamtheinternet.com.zone:/config/iamtheinternet.com.zone',
+      './config/dns/iamtheinternet.org.zone:/config/iamtheinternet.org.zone',
       './config/dns/park-your-domain.com.zone:/config/park-your-domain.com.zone',
     ],
   });
 
-  services.letsencrypt = baseService({
-    image: 'letsencrypt/pebble:latest',
-    networks: { 'internet-external': { ipv4_address: '2.0.0.100' } },
+  services['apt-cache'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.apt-cache' },
+    networks: {
+      'internet-external': { ipv4_address: '100.64.0.2' },
+      'real-internet': { ipv4_address: '172.30.0.2' },
+    },
     cap_add: ['NET_ADMIN'],
-    command: 'pebble -config /config/pebble-config.json -dnsserver 1.1.1.1:53',
+    volumes: ['apt-cache:/var/cache/apt-cacher-ng'],
+  });
+
+  services.letsencrypt = baseService({
+    image: 'ghcr.io/letsencrypt/pebble:latest',
+    networks: { 'internet-external': { ipv4_address: '100.64.0.100' } },
+    cap_add: ['NET_ADMIN'],
+    command: 'pebble -config /config/pebble-config.json -dnsserver 100.100.0.1:53',
     volumes: ['./config/pebble/pebble-config.json:/config/pebble-config.json:ro'],
   });
 

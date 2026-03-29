@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y \
     dnsutils \
     procps \
     curl \
+    unzip \
     && rm -rf /var/lib/apt/lists/*
 
 # Install bun for the DDNS API simulator

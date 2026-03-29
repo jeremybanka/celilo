@@ -12,10 +12,10 @@ describe('namecheap DDNS', () => {
   it('updates DNS via DDNS API and resolves through the full chain', async () => {
     net = await INFRASTRUCTURE_ONLY().start();
 
-    // Call the DDNS API to register www.iamtheinternet.com -> 10.0.10.10
+    // Call the DDNS API to register www.iamtheinternet.org -> 10.0.10.10
     const update = await net.exec(
       'namecheap-dns',
-      'curl -s "http://localhost:8080/update?host=www&domain=iamtheinternet.com&password=test123&ip=10.0.10.10"',
+      'curl -s "http://localhost:8080/update?host=www&domain=iamtheinternet.org&password=test123&ip=10.0.10.10"',
     );
     expect(update.stdout).toContain('<ErrCount>0</ErrCount>');
     expect(update.stdout).toContain('<IP>10.0.10.10</IP>');
@@ -24,7 +24,7 @@ describe('namecheap DDNS', () => {
     await new Promise((r) => setTimeout(r, 3000));
 
     // Resolve through the full chain from management machine
-    const resolved = await net.dig('www.iamtheinternet.com');
+    const resolved = await net.dig('www.iamtheinternet.org');
     expect(resolved).toBe('10.0.10.10');
   }, 120_000);
 
@@ -36,7 +36,7 @@ describe('namecheap DDNS', () => {
 
     const update = await net.exec(
       'namecheap-dns',
-      'curl -s "http://localhost:8080/update?host=www&domain=iamtheinternet.com&password=wrong&ip=1.2.3.4"',
+      'curl -s "http://localhost:8080/update?host=www&domain=iamtheinternet.org&password=wrong&ip=1.2.3.4"',
     );
     expect(update.stdout).toContain('<ErrCount>1</ErrCount>');
     expect(update.stdout).toContain('Passwords do not match');
@@ -49,7 +49,7 @@ describe('namecheap DDNS', () => {
 
     const update = await net.exec(
       'namecheap-dns',
-      'curl -s "http://localhost:8080/update?host=test&domain=iamtheinternet.com&password=test123"',
+      'curl -s "http://localhost:8080/update?host=test&domain=iamtheinternet.org&password=test123"',
     );
     expect(update.stdout).toContain('<ErrCount>0</ErrCount>');
   }, 60_000);

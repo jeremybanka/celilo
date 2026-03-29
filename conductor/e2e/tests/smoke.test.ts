@@ -23,15 +23,15 @@ describe('e2e smoke test', () => {
     expect(pingCaddy.exitCode).toBe(0);
 
     // Management can reach internet DNS
-    const pingRootDns = await net.exec('management', 'ping -c1 -W3 2.0.0.53');
+    const pingRootDns = await net.exec('management', 'ping -c1 -W3 100.64.0.53');
     expect(pingRootDns.exitCode).toBe(0);
 
     // DMZ machine can reach internet (through fw-main → fw-isp → fw-ext)
-    const dmzToInternet = await net.exec('caddy', 'ping -c1 -W5 2.0.0.53');
+    const dmzToInternet = await net.exec('caddy', 'ping -c1 -W5 100.64.0.53');
     expect(dmzToInternet.exitCode).toBe(0);
 
     // DNS resolution works through the full chain
-    const dnsResult = await net.dig('iamtheinternet.com');
+    const dnsResult = await net.dig('iamtheinternet.org');
     // Should get NS record or SOA at minimum
     expect(dnsResult.length).toBeGreaterThan(0);
   }, 180_000);

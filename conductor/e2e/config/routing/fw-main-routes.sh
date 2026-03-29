@@ -12,19 +12,14 @@ chmod 600 /root/.ssh/authorized_keys
 ip route del default 2>/dev/null || true
 ip route add default via 192.168.0.1    # Internet via fw-isp
 
-# Enable forwarding (also set via sysctl in docker-compose)
-echo 1 > /proc/sys/net/ipv4/ip_forward
+# IP forwarding is set via sysctls in docker-compose
 
-# NAT for outbound traffic from dmz/app/secure → internet
-# Find the internal network interface (192.168.0.x)
-INTERNAL_IF=$(ip -o addr show | grep '192\.168\.0\.254' | awk '{print $2}')
-iptables -t nat -A POSTROUTING -o "$INTERNAL_IF" -j MASQUERADE
-
-# Allow forwarding by default (conductor's iptables module will manage real rules)
+# NAT all outbound traffic from dmz/app/secure
+iptables -t nat -A POSTROUTING -j MASQUERADE
 iptables -P FORWARD ACCEPT
 
 # DNS
-echo "nameserver 1.1.1.1" > /etc/resolv.conf
+echo "nameserver 100.100.0.1" > /etc/resolv.conf
 
 echo "fw-main ready"
 sleep infinity

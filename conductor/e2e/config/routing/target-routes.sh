@@ -17,7 +17,7 @@ ip route del default 2>/dev/null || true
 ip route add default via "$GATEWAY"
 
 # DNS
-echo "nameserver 1.1.1.1" > /etc/resolv.conf
+echo "nameserver 100.100.0.1" > /etc/resolv.conf
 
 echo "Target machine ready: $(hostname)"
 sleep infinity

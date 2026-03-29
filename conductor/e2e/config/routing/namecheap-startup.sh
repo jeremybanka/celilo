@@ -3,7 +3,7 @@ set -e
 
 # Routing
 ip route del default 2>/dev/null || true
-ip route add default via 2.0.0.1
+ip route add default via 100.64.0.1
 
 # Start knot DNS
 /usr/sbin/knotd --config /config/knot.conf --daemonize

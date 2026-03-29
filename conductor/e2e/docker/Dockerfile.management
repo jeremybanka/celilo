@@ -9,7 +9,11 @@ RUN apt-get update && apt-get install -y \
     dnsutils \
     curl \
     procps \
+    zsh \
     && rm -rf /var/lib/apt/lists/*
+
+# Set zsh as default shell
+RUN chsh -s /bin/zsh root
 
 COPY config/ssh/generate-keys.sh /config/ssh/generate-keys.sh
 COPY config/routing/management-routes.sh /startup.sh

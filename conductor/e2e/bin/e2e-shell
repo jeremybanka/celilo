@@ -19,4 +19,9 @@ if ! docker compose -p "$PROJECT_NAME" ps --status running 2>/dev/null | grep -q
   exit 1
 fi
 
-docker compose -p "$PROJECT_NAME" exec "$CONTAINER" bash
+# Use zsh for management (has conductor aliases + completion), bash for others
+if [ "$CONTAINER" = "management" ]; then
+  docker compose -p "$PROJECT_NAME" exec "$CONTAINER" zsh -li
+else
+  docker compose -p "$PROJECT_NAME" exec "$CONTAINER" bash
+fi

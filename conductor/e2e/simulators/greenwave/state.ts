@@ -3,7 +3,7 @@ import type { CgiObject, CgiParam, PortMapping, Session } from './types';
 
 const VALID_USERNAME = process.env.ROUTER_USERNAME || 'admin';
 const VALID_PASSWORD = process.env.ROUTER_PASSWORD || 'admin';
-const PUBLIC_IP = process.env.ROUTER_PUBLIC_IP || '1.1.1.100';
+const PUBLIC_IP = process.env.ROUTER_PUBLIC_IP || '100.100.0.100';
 
 // The network interface facing the ISP (isp-external network)
 const EXTERNAL_INTERFACE = process.env.EXTERNAL_INTERFACE || 'eth1';

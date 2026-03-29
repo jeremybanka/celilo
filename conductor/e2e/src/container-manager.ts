@@ -77,7 +77,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   await waitFor(
     async () => {
       const result = dockerExec(projectName, composeDir, 'comcast-resolver',
-        'dig @127.0.0.1 iamtheinternet.com NS +short +timeout=2');
+        'dig @127.0.0.1 iamtheinternet.org NS +short +timeout=2');
       return result.exitCode === 0 && result.stdout.trim().length > 0;
     },
     60_000,
@@ -90,7 +90,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     await waitFor(
       async () => {
         const result = dockerExec(projectName, composeDir, 'management',
-          'ping -c1 -W2 2.0.0.53');
+          'ping -c1 -W2 100.64.0.53');
         return result.exitCode === 0;
       },
       30_000,

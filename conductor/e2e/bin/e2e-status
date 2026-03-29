@@ -8,15 +8,15 @@ docker compose -p "$PROJECT_NAME" ps 2>/dev/null || { echo "No E2E network runni
 
 echo ""
 echo "=== DNS Check ==="
-echo -n "  iamtheinternet.com NS: "
-docker compose -p "$PROJECT_NAME" exec -T comcast-resolver dig @127.0.0.1 iamtheinternet.com NS +short +timeout=2 2>/dev/null || echo "(failed)"
+echo -n "  iamtheinternet.org NS: "
+docker compose -p "$PROJECT_NAME" exec -T comcast-resolver dig @127.0.0.1 iamtheinternet.org NS +short +timeout=2 2>/dev/null || echo "(failed)"
 
-echo -n "  www.iamtheinternet.com A: "
-docker compose -p "$PROJECT_NAME" exec -T comcast-resolver dig @127.0.0.1 www.iamtheinternet.com A +short +timeout=2 2>/dev/null || echo "(not set)"
+echo -n "  www.iamtheinternet.org A: "
+docker compose -p "$PROJECT_NAME" exec -T comcast-resolver dig @127.0.0.1 www.iamtheinternet.org A +short +timeout=2 2>/dev/null || echo "(not set)"
 
 echo ""
 echo "=== Connectivity (from management) ==="
-for target in "fw-main:192.168.0.254" "fw-isp:192.168.0.1" "comcast-resolver:1.1.1.1" "root-dns:2.0.0.53" "namecheap-dns:2.0.0.55"; do
+for target in "fw-main:192.168.0.254" "fw-isp:192.168.0.1" "comcast-resolver:100.100.0.1" "root-dns:100.64.0.53" "namecheap-dns:100.64.0.55"; do
   name="${target%%:*}"
   ip="${target##*:}"
   echo -n "  $name ($ip): "

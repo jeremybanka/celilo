@@ -7,7 +7,8 @@
 
 import type { HookContext, HookResult } from '../../../backend/src/hooks/types';
 
-const DDNS_ENDPOINT = 'https://dynamicdns.park-your-domain.com/update';
+const DDNS_ENDPOINT =
+  process.env.DDNS_ENDPOINT || 'https://dynamicdns.park-your-domain.com/update';
 
 export default async function healthCheck(context: HookContext): Promise<HookResult> {
   const startTime = Date.now();

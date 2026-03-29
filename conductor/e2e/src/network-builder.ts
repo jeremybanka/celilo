@@ -6,7 +6,7 @@ export class NetworkBuilder {
     dmzMachines: [],
     appMachines: [],
     secureMachines: [],
-    domain: 'iamtheinternet.com',
+    domain: 'iamtheinternet.org',
     ddnsPassword: 'test123',
     verifyRouting: process.env.VERIFY_ROUTING === '1',
   };

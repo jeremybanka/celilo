@@ -6,5 +6,5 @@ $TTL 300
 )
 
 @           IN NS   ns1.park-your-domain.com.
-ns1         IN A    2.0.0.55
-dynamicdns  IN A    2.0.0.55
+ns1         IN A    100.64.0.55
+dynamicdns  IN A    100.64.0.55

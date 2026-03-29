@@ -171,6 +171,7 @@ export async function listMachines(filters?: MachineFilters): Promise<Machine[]>
       sshKeyEncrypted: row.sshKeyEncrypted,
       hardware,
       assignedModuleIds,
+      earmarkedModule: row.earmarkedModule ?? undefined,
       createdAt: new Date(row.createdAt),
       updatedAt: new Date(row.updatedAt),
     };

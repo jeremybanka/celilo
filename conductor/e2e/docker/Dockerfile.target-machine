@@ -16,6 +16,9 @@ RUN mkdir -p /run/sshd && \
     sed -i 's/#PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
     sed -i 's/#PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config
 
+# Point apt at the simulated apt cache proxy
+RUN echo 'Acquire::http::Proxy "http://100.64.0.2:3142";' > /etc/apt/apt.conf.d/00proxy
+
 COPY config/routing/target-routes.sh /target-routes.sh
 RUN chmod +x /target-routes.sh
 

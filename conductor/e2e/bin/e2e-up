@@ -42,6 +42,7 @@ for arg in "$@"; do
 done
 
 # Generate docker-compose.yml
+export PRESET CUSTOM_JSON
 echo "Generating docker-compose.yml (preset: $PRESET)..."
 bun -e "
 import { generateComposeYaml } from './src/docker-compose-generator';
@@ -51,7 +52,7 @@ const presets = {
     dmzMachines: [],
     appMachines: [],
     secureMachines: [],
-    domain: 'iamtheinternet.com',
+    domain: 'iamtheinternet.org',
     ddnsPassword: 'test123',
     verifyRouting: false,
   },
@@ -59,7 +60,7 @@ const presets = {
     dmzMachines: [{ name: 'caddy', ip: '10.0.10.10', zone: 'dmz' }],
     appMachines: [],
     secureMachines: [],
-    domain: 'iamtheinternet.com',
+    domain: 'iamtheinternet.org',
     ddnsPassword: 'test123',
     verifyRouting: false,
   },
@@ -67,7 +68,7 @@ const presets = {
     dmzMachines: [{ name: 'caddy', ip: '10.0.10.10', zone: 'dmz' }],
     appMachines: [{ name: 'idp', ip: '10.0.20.100', zone: 'app' }],
     secureMachines: [{ name: 'db', ip: '10.0.30.50', zone: 'secure' }],
-    domain: 'iamtheinternet.com',
+    domain: 'iamtheinternet.org',
     ddnsPassword: 'test123',
     verifyRouting: false,
   },
@@ -91,8 +92,6 @@ if (customJson) {
 console.log(generateComposeYaml(config));
 " > docker-compose.yml
 
-export PRESET CUSTOM_JSON
-
 # Build and start
 echo "Building images (this may take a while on first run)..."
 docker compose -p "$PROJECT_NAME" build
@@ -101,9 +100,17 @@ echo "Starting containers..."
 docker compose -p "$PROJECT_NAME" up -d
 
 echo ""
+echo "Waiting for management machine to initialize..."
+for i in $(seq 1 15); do
+  if docker compose -p "$PROJECT_NAME" exec -T management test -f /root/.zshrc 2>/dev/null; then
+    break
+  fi
+  sleep 1
+done
+
 echo "Waiting for DNS convergence..."
 for i in $(seq 1 30); do
-  if docker compose -p "$PROJECT_NAME" exec -T comcast-resolver dig @127.0.0.1 iamtheinternet.com NS +short +timeout=2 2>/dev/null | grep -q '.'; then
+  if docker compose -p "$PROJECT_NAME" exec -T comcast-resolver dig @127.0.0.1 iamtheinternet.org NS +short +timeout=2 2>/dev/null | grep -q '.'; then
     echo "DNS is ready!"
     break
   fi
@@ -124,16 +131,17 @@ echo "  internal:          192.168.0.0/24"
 echo "  dmz:               10.0.10.0/24"
 echo "  app:               10.0.20.0/24"
 echo "  secure:            10.0.30.0/24"
-echo "  isp-external:      1.1.1.0/24"
-echo "  internet-external: 2.0.0.0/24"
+echo "  isp-external:      100.100.0.0/24"
+echo "  internet-external: 100.64.0.0/24"
 echo ""
 echo "Key machines:"
 echo "  management:        192.168.0.100  (conductor CLI)"
 echo "  fw-main:           192.168.0.254  (iptables firewall)"
 echo "  fw-isp:            192.168.0.1    (greenwave router sim)"
-echo "  comcast-resolver:  1.1.1.1        (DNS resolver)"
-echo "  namecheap-dns:     2.0.0.55       (DDNS simulator)"
-echo "  letsencrypt:       2.0.0.100      (Pebble ACME)"
+echo "  comcast-resolver:  100.100.0.1        (DNS resolver)"
+echo "  namecheap-dns:     100.64.0.55       (DDNS simulator)"
+echo "  letsencrypt:       100.64.0.100      (Pebble ACME)"
+echo "  apt-cache:         100.64.0.2        (apt proxy → real internet)"
 echo ""
 echo "Commands:"
 echo "  ./bin/e2e-shell                   Reconnect to management"
@@ -142,7 +150,7 @@ echo "  ./bin/e2e-down                    Tear everything down"
 echo "  docker compose -p $PROJECT_NAME ps    List containers"
 echo ""
 echo "Dropping you into the management machine..."
-echo "(conductor is at /conductor/backend — run: bun run src/cli/index.ts <cmd>)"
+echo "(use 'conductor <cmd>' or 'c <cmd>' — tab completion works)"
 echo ""
 
-docker compose -p "$PROJECT_NAME" exec management bash
+docker compose -p "$PROJECT_NAME" exec management zsh -li

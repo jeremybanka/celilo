@@ -1,2 +1,2 @@
 .                   3600000  NS  root-dns.lab.
-root-dns.lab.       3600000  A   2.0.0.53
+root-dns.lab.       3600000  A   100.64.0.53

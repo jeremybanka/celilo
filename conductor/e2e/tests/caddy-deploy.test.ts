@@ -32,20 +32,20 @@ describe('caddy full deployment', () => {
     const caddyDeploy = await net.conductor('module deploy caddy');
     expect(caddyDeploy.exitCode).toBe(0);
 
-    // Step 6: Verify DNS resolves www.iamtheinternet.com
+    // Step 6: Verify DNS resolves www.iamtheinternet.org
     await net.waitFor(
       async () => {
-        const ip = await net.dig('www.iamtheinternet.com');
+        const ip = await net.dig('www.iamtheinternet.org');
         return ip.length > 0;
       },
       30_000,
-      'DNS resolution for www.iamtheinternet.com',
+      'DNS resolution for www.iamtheinternet.org',
     );
 
     // Step 7: Verify HTTPS works from outside the network
     const curl = await net.exec(
       'fw-ext',
-      'curl -s https://www.iamtheinternet.com',
+      'curl -s https://www.iamtheinternet.org',
     );
     expect(curl.stdout).toContain('Caddy');
   }, 300_000); // 5 minutes for full deployment

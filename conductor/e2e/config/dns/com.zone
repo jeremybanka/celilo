@@ -7,8 +7,5 @@ $TTL 86400
 
 com.                    IN NS   tld-dns.lab.
 
-iamtheinternet          IN NS   ns1.iamtheinternet.com.
-ns1.iamtheinternet.com. IN A    2.0.0.55
-
 park-your-domain        IN NS   ns1.park-your-domain.com.
-ns1.park-your-domain.com. IN A  2.0.0.55
+ns1.park-your-domain.com. IN A  100.64.0.55

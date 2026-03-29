@@ -1,6 +1,10 @@
 #!/bin/bash
 set -e
 
+# System-wide environment for all processes (hooks, ansible, etc.)
+echo 'DDNS_ENDPOINT=http://100.64.0.55:8080/update' >> /etc/environment
+export DDNS_ENDPOINT="http://100.64.0.55:8080/update"
+
 # Generate SSH keys if needed
 /config/ssh/generate-keys.sh /ssh-keys
 
@@ -23,13 +27,68 @@ ip route add 10.0.20.0/24 via 192.168.0.254    # app via fw-main
 ip route add 10.0.30.0/24 via 192.168.0.254    # secure via fw-main
 
 # DNS — use the simulated resolver
-echo "nameserver 1.1.1.1" > /etc/resolv.conf
+echo "nameserver 100.100.0.1" > /etc/resolv.conf
 
-# Install conductor dependencies (cached in named volume)
+# Create conductor data directory (Linux default: /var/lib/conductor/)
+mkdir -p /var/lib/conductor/modules
+
+# Dependencies come from the host bind mount (node_modules/)
+# If missing, run 'cd conductor/backend && bun install' on the host first.
 cd /conductor/backend
-if [ ! -d node_modules ]; then
-  bun install
+if [ ! -d node_modules/@clack ]; then
+  echo "WARNING: node_modules not found. Run 'cd conductor/backend && bun install' on the host."
 fi
+
+# Generate zsh completion script from conductor
+mkdir -p /root/.zsh/completions
+bun run /conductor/backend/src/cli/index.ts completion zsh > /root/.zsh/completions/_conductor 2>/dev/null || true
+
+# Shell setup: aliases and completion for zsh
+cat > /root/.zshrc << 'ZSHRC'
+export PATH="/root/.bun/bin:$PATH"
+
+# Simulated network overrides
+export DDNS_ENDPOINT="http://100.64.0.55:8080/update"
+
+# History
+HISTFILE=/root/.zsh_history
+HISTSIZE=10000
+SAVEHIST=10000
+setopt SHARE_HISTORY
+setopt HIST_IGNORE_DUPS
+setopt HIST_IGNORE_SPACE
+
+# Key bindings — emacs mode (ctrl-p/n for history, ctrl-a/e, etc.)
+bindkey -e
+bindkey '^P' up-history
+bindkey '^N' down-history
+bindkey '^R' history-incremental-search-backward
+
+# Prompt
+PROMPT='%F{cyan}conductor%f:%F{yellow}%~%f# '
+
+# Commands
+conductor() { bun run /conductor/backend/src/cli/index.ts "$@"; }
+c() { conductor "$@"; }
+alias ll='ls -la'
+
+# Tab completion — use conductor's built-in zsh completion generator
+fpath=(~/.zsh/completions $fpath)
+autoload -Uz compinit && compinit -u
+
+# Also bind `c` to the same completion
+compdef _conductor c
+
+cd /conductor/backend
+ZSHRC
+
+# Also set up bash aliases (for non-zsh shells)
+cat > /root/.bashrc << 'BASHRC'
+export PATH="/root/.bun/bin:$PATH"
+alias conductor='bun run /conductor/backend/src/cli/index.ts'
+alias c='conductor'
+cd /conductor/backend
+BASHRC
 
 echo "Management machine ready"
 sleep infinity

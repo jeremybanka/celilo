@@ -6,9 +6,9 @@ $TTL 86400
 )
 
 .           IN NS   root-dns.lab.
-root-dns.lab.   IN A    2.0.0.53
+root-dns.lab.   IN A    100.64.0.53
 
 com.        IN NS   tld-dns.lab.
-tld-dns.lab.    IN A    2.0.0.54
+tld-dns.lab.    IN A    100.64.0.54
 
 org.        IN NS   tld-dns.lab.
