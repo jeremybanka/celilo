@@ -39,7 +39,7 @@ describe('CommandTreeParser', () => {
       expect(tree.has('service')).toBe(true);
       expect(tree.has('machine')).toBe(true);
       expect(tree.has('system')).toBe(true);
-      expect(tree.has('secret')).toBe(true);
+      expect(tree.has('status')).toBe(true);
     });
 
     test('discovers module subcommands', async () => {

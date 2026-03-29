@@ -33,7 +33,6 @@ export async function getCompletions(words: string[], current: number): Promise<
       'module',
       'service',
       'machine',
-      'secret',
       'system',
       'ipam',
       'completion',
@@ -130,28 +129,6 @@ export async function getCompletions(words: string[], current: number): Promise<
     const modulesList = db.select({ id: modules.id }).from(modules).all();
     const moduleIds = modulesList.map((p) => p.id);
     return filterSuggestions(moduleIds, args[3] || '');
-  }
-
-  // Top-level secret subcommands (backward compatibility)
-  if (command === 'secret' && currentIndex === 1) {
-    const subcommands = ['list', 'set'];
-    return filterSuggestions(subcommands, args[1] || '');
-  }
-
-  // Secret list - complete with module IDs
-  if (command === 'secret' && args[1] === 'list' && currentIndex === 2) {
-    const db = getDb();
-    const modulesList = db.select({ id: modules.id }).from(modules).all();
-    const moduleIds = modulesList.map((p) => p.id);
-    return filterSuggestions(moduleIds, args[2] || '');
-  }
-
-  // Secret set - complete with module IDs
-  if (command === 'secret' && args[1] === 'set' && currentIndex === 2) {
-    const db = getDb();
-    const modulesList = db.select({ id: modules.id }).from(modules).all();
-    const moduleIds = modulesList.map((p) => p.id);
-    return filterSuggestions(moduleIds, args[2] || '');
   }
 
   // Service subcommands

@@ -467,6 +467,7 @@ secrets:
       const result = await runCli([
         'node',
         'conductor',
+        'module',
         'secret',
         'set',
         'test-module',
@@ -507,6 +508,7 @@ secrets:
       const result = await runCli([
         'node',
         'conductor',
+        'module',
         'secret',
         'set',
         'test-module',
@@ -528,6 +530,7 @@ secrets:
       const result = await runCli([
         'node',
         'conductor',
+        'module',
         'secret',
         'set',
         'nonexistent',
@@ -544,6 +547,7 @@ secrets:
       const result = await runCli([
         'node',
         'conductor',
+        'module',
         'secret',
         'set',
         'test-module',
@@ -558,7 +562,7 @@ secrets:
     });
 
     test('should error on insufficient args', async () => {
-      const result = await runCli(['node', 'conductor', 'secret', 'set', 'test-module']);
+      const result = await runCli(['node', 'conductor', 'module', 'secret', 'set', 'test-module']);
 
       expect(result.success).toBe(false);
       if (result.success) return;

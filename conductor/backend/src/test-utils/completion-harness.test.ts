@@ -75,7 +75,6 @@ describe('CompletionHarness', () => {
       // With partial=true: completes 'se' itself (prefix matching commands)
       const partialCompletions = await harness.getCompletions(['conductor', 'se'], true);
       expect(partialCompletions).toContain('service');
-      expect(partialCompletions).toContain('secret');
       expect(partialCompletions).not.toContain('module');
     });
   });

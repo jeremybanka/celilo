@@ -226,26 +226,6 @@ export const COMMANDS: CommandDef[] = [
     ],
   },
   {
-    name: 'secret',
-    description: 'Manage module secrets',
-    subcommands: [
-      {
-        name: 'list',
-        description: 'List all secrets for a module',
-        args: [{ name: 'module-id', description: 'Module ID', completion: 'module_ids' }],
-      },
-      {
-        name: 'set',
-        description: 'Set module secret',
-        args: [
-          { name: 'module-id', description: 'Module ID', completion: 'module_ids' },
-          { name: 'name', description: 'Secret name' },
-          { name: 'value', description: 'Secret value' },
-        ],
-      },
-    ],
-  },
-  {
     name: 'service',
     description: 'Manage container services (Proxmox, DigitalOcean)',
     subcommands: [

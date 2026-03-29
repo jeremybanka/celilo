@@ -94,11 +94,11 @@ describe('DNS External Module - Full Generation Workflow', () => {
       // Set module secrets
       runCli(
         ctx.cli,
-        `secret set ${moduleId} wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="`,
+        `module secret set ${moduleId} wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="`,
       );
       runCli(
         ctx.cli,
-        `secret set ${moduleId} wireguard_home_public_key "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="`,
+        `module secret set ${moduleId} wireguard_home_public_key "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="`,
       );
 
       // Generate ONCE for all tests
@@ -286,11 +286,11 @@ describe('DNS External Module - Full Generation Workflow', () => {
 
       runCli(
         ctx.cli,
-        `secret set ${moduleId} wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="`,
+        `module secret set ${moduleId} wireguard_vps_private_key "YBoqvRF1v8nHKUqg4H5L2BO3WMlE5p7C5L2jYvEOzWE="`,
       );
       runCli(
         ctx.cli,
-        `secret set ${moduleId} wireguard_home_public_key "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="`,
+        `module secret set ${moduleId} wireguard_home_public_key "jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6="`,
       );
     });
 

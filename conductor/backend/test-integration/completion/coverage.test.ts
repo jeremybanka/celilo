@@ -262,7 +262,6 @@ describe('Command Completion Coverage', () => {
 
       // Should suggest commands starting with 'se'
       expect(completions).toContain('service');
-      expect(completions).toContain('secret');
 
       // Should NOT contain commands that don't start with 'se'
       expect(completions).not.toContain('module');
