@@ -73,6 +73,13 @@ variables:
       source: system
       derive_from: "$system:admin.email"
 
+    - name: acme_ca
+      type: string
+      required: false
+      description: "Custom ACME CA directory URL (e.g., for Pebble test server)"
+      source: user
+      default: ""
+
   uses: []
 
 secrets:

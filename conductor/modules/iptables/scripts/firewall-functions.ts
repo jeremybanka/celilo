@@ -93,9 +93,18 @@ export function createFirewall(config: FirewallConfig, upstreamFirewall?: Upstre
         );
       }
 
-      // Step 2: Create local DNAT + FORWARD rules (upstream succeeded)
+      // Step 2: Ensure NAT IP is assigned to an interface on the firewall
+      // The NAT IP must exist as a secondary address so the kernel accepts traffic for it
       const log = (msg: string) => process.stderr.write(`[iptables] ${msg}\n`);
 
+      try {
+        ssh(config.firewallIp, `ip addr show | grep -q "${config.natIp}" || ip addr add ${config.natIp}/32 dev $(ip route | grep default | awk '{print $5}')`);
+        log(`NAT IP ${config.natIp} ensured on firewall`);
+      } catch (err) {
+        log(`Warning: could not ensure NAT IP: ${err instanceof Error ? err.message : String(err)}`);
+      }
+
+      // Step 3: Create local DNAT + FORWARD rules
       for (const port of ports) {
         const dnatRule =
           `-t nat -A PREROUTING -d ${config.natIp} -p ${protocol.toLowerCase()} --dport ${port} -j DNAT --to-destination ${opts.internalIp}:${port}`;

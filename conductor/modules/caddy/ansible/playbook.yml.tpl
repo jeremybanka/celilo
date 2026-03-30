@@ -13,6 +13,7 @@
     hostname: "$self:hostname"
     primary_domain: "$self:primary_domain"
     email: "$self:email"
+    acme_ca: "$self:acme_ca"
 
   roles:
     - role: caddy

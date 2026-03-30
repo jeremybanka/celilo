@@ -19,6 +19,8 @@ RUN apt-get update && apt-get install -y \
 
 # Trust the E2E forward proxy CA (for transparent HTTPS interception)
 COPY config/proxy/squid-ca.crt /usr/local/share/ca-certificates/e2e-proxy-ca.crt
+# Trust Pebble's test CA (so Caddy/ACME clients trust the simulated Let's Encrypt)
+COPY config/pebble/pebble-ca.crt /usr/local/share/ca-certificates/pebble-ca.crt
 RUN update-ca-certificates
 
 RUN mkdir -p /run/sshd && \

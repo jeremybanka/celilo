@@ -166,7 +166,11 @@ export function generateComposeYaml(config: NetworkConfig): string {
     networks: { 'internet-external': { ipv4_address: '100.64.0.100' } },
     cap_add: ['NET_ADMIN'],
     command: '-config /config/pebble-config.json -dnsserver 100.100.0.1:53',
-    volumes: ['./config/pebble/pebble-config.json:/config/pebble-config.json:ro'],
+    volumes: [
+      './config/pebble/pebble-config.json:/config/pebble-config.json:ro',
+      './config/pebble/pebble-tls.crt:/config/pebble-tls.crt:ro',
+      './config/pebble/pebble-tls.key:/config/pebble-tls.key:ro',
+    ],
   });
 
   // --- Dynamic test machines ---
