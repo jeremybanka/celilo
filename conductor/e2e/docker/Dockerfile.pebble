@@ -1,0 +1,18 @@
+FROM ghcr.io/letsencrypt/pebble:latest AS pebble
+
+FROM ubuntu:22.04
+
+RUN apt-get update && apt-get install -y \
+    iproute2 \
+    iputils-ping \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy Pebble binary and test certs from official image
+COPY --from=pebble /app /usr/local/bin/pebble
+COPY --from=pebble /test /test
+
+COPY config/routing/pebble-startup.sh /startup.sh
+RUN chmod +x /startup.sh
+
+ENTRYPOINT ["/startup.sh"]

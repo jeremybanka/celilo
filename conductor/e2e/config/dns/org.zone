@@ -10,8 +10,5 @@ org.                    IN NS   tld-dns.lab.
 iamtheinternet          IN NS   ns1.iamtheinternet.org.
 ns1.iamtheinternet.org. IN A    100.64.0.55
 
-letsencrypt             IN NS   tld-dns.lab.
-
-; Let's Encrypt ACME endpoint → Pebble
-acme-v02.api.letsencrypt.org.   IN A    100.64.0.100
-acme-staging-v02.api.letsencrypt.org. IN A 100.64.0.100
+; Note: Let's Encrypt ACME endpoints are handled by unbound local-data
+; (resolves acme-v02.api.letsencrypt.org → 100.64.0.100 directly)

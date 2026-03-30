@@ -1,6 +1,10 @@
 FROM ubuntu:22.04
 
+ENV DEBIAN_FRONTEND=noninteractive
+
 RUN apt-get update && apt-get install -y \
+    systemd \
+    systemd-sysv \
     openssh-server \
     iproute2 \
     iputils-ping \
@@ -10,17 +14,43 @@ RUN apt-get update && apt-get install -y \
     python3 \
     sudo \
     curl \
+    ca-certificates \
     && rm -rf /var/lib/apt/lists/*
+
+# Trust the E2E forward proxy CA (for transparent HTTPS interception)
+COPY config/proxy/squid-ca.crt /usr/local/share/ca-certificates/e2e-proxy-ca.crt
+RUN update-ca-certificates
 
 RUN mkdir -p /run/sshd && \
     sed -i 's/#PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
     sed -i 's/#PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config
 
+# Enable SSH service
+RUN systemctl enable ssh
+
 # Point apt at the simulated apt cache proxy
 RUN echo 'Acquire::http::Proxy "http://100.64.0.2:3142";' > /etc/apt/apt.conf.d/00proxy
 
-COPY config/routing/target-routes.sh /target-routes.sh
-RUN chmod +x /target-routes.sh
+# E2E network setup service (runs at boot to configure routing, DNS, SSH keys)
+COPY config/routing/target-setup.sh /usr/local/bin/target-setup.sh
+RUN chmod +x /usr/local/bin/target-setup.sh
 
-# Gateway IP is passed as CMD argument
-ENTRYPOINT ["/target-routes.sh"]
+COPY config/routing/target-setup.service /etc/systemd/system/target-setup.service
+RUN systemctl enable target-setup
+
+# Clean up unnecessary systemd services that slow down boot
+RUN (cd /lib/systemd/system/sysinit.target.wants/ && \
+    ls | grep -v systemd-tmpfiles-setup | xargs rm -f 2>/dev/null); \
+    rm -f /lib/systemd/system/multi-user.target.wants/*; \
+    rm -f /etc/systemd/system/*.wants/*; \
+    rm -f /lib/systemd/system/local-fs.target.wants/*; \
+    rm -f /lib/systemd/system/sockets.target.wants/*udev*; \
+    rm -f /lib/systemd/system/sockets.target.wants/*initctl*; \
+    rm -f /lib/systemd/system/basic.target.wants/*; \
+    true
+
+# Re-enable the services we actually need
+RUN systemctl enable ssh target-setup
+
+STOPSIGNAL SIGRTMIN+3
+ENTRYPOINT ["/sbin/init"]

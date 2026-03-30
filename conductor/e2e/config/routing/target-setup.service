@@ -1,0 +1,13 @@
+[Unit]
+Description=E2E target machine network setup
+After=network.target
+Before=ssh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/target-setup.sh
+RemainAfterExit=yes
+PassEnvironment=GATEWAY
+
+[Install]
+WantedBy=multi-user.target

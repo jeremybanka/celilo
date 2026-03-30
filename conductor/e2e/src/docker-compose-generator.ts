@@ -29,6 +29,8 @@ function baseService(opts: {
   command?: string;
   depends_on?: string[];
   environment?: Record<string, string>;
+  tmpfs?: string[];
+  privileged?: boolean;
 }) {
   return {
     ...opts,
@@ -102,6 +104,7 @@ export function generateComposeYaml(config: NetworkConfig): string {
     networks: {
       'isp-external': { ipv4_address: '100.100.0.101' },
       'internet-external': { ipv4_address: '100.64.0.1' },
+      'real-internet': { ipv4_address: '172.30.0.5' },
     },
     cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
     sysctls: ROUTER_SYSCTLS,
@@ -109,7 +112,10 @@ export function generateComposeYaml(config: NetworkConfig): string {
 
   services['comcast-resolver'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.resolver' },
-    networks: { 'isp-external': { ipv4_address: '100.100.0.1' } },
+    networks: {
+      'isp-external': { ipv4_address: '100.100.0.1' },
+      'real-internet': { ipv4_address: '172.30.0.4' },
+    },
     cap_add: ['NET_ADMIN'],
   });
 
@@ -156,10 +162,10 @@ export function generateComposeYaml(config: NetworkConfig): string {
   });
 
   services.letsencrypt = baseService({
-    image: 'ghcr.io/letsencrypt/pebble:latest',
+    build: { context: '.', dockerfile: 'docker/Dockerfile.pebble' },
     networks: { 'internet-external': { ipv4_address: '100.64.0.100' } },
     cap_add: ['NET_ADMIN'],
-    command: 'pebble -config /config/pebble-config.json -dnsserver 100.100.0.1:53',
+    command: '-config /config/pebble-config.json -dnsserver 100.100.0.1:53',
     volumes: ['./config/pebble/pebble-config.json:/config/pebble-config.json:ro'],
   });
 
@@ -183,9 +189,12 @@ export function generateComposeYaml(config: NetworkConfig): string {
     services[machine.name] = baseService({
       build: { context: '.', dockerfile: 'docker/Dockerfile.target-machine' },
       networks: { [zoneNetwork]: { ipv4_address: machine.ip } },
-      cap_add: ['NET_ADMIN'],
-      volumes: ['ssh-keys:/ssh-keys:ro'],
-      command: gateway,
+      privileged: true,
+      volumes: [
+        'ssh-keys:/ssh-keys:ro',
+      ],
+      environment: { GATEWAY: gateway },
+      tmpfs: ['/run', '/run/lock', '/tmp'],
     });
   }
 

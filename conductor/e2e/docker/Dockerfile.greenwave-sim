@@ -16,6 +16,10 @@ RUN mkdir -p /run/sshd && \
     sed -i 's/#PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
     sed -i 's/#PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config
 
+# Trust the E2E forward proxy CA (for transparent HTTPS interception)
+COPY config/proxy/squid-ca.crt /usr/local/share/ca-certificates/e2e-proxy-ca.crt
+RUN update-ca-certificates
+
 COPY simulators/greenwave/ /simulator/
 COPY config/routing/fw-isp-routes.sh /startup.sh
 RUN chmod +x /startup.sh

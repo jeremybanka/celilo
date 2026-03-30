@@ -8,7 +8,19 @@ RUN apt-get update && apt-get install -y \
     dnsutils \
     procps \
     curl \
+    squid-openssl \
+    openssl \
     && rm -rf /var/lib/apt/lists/*
+
+# Squid CA certificate for SSL bumping
+COPY config/proxy/squid-ca.pem /etc/squid/ssl/squid-ca.pem
+RUN chmod 600 /etc/squid/ssl/squid-ca.pem
+
+# Initialize Squid SSL cert db and cache dirs
+RUN /usr/lib/squid/security_file_certgen -c -s /var/spool/squid/ssl_db -M 4MB
+COPY config/proxy/squid.conf /etc/squid/squid.conf
+RUN mkdir -p /var/log/squid && chown proxy:proxy /var/log/squid
+RUN squid -z -f /etc/squid/squid.conf 2>/dev/null; sleep 1; kill "$(cat /run/squid.pid 2>/dev/null)" 2>/dev/null; rm -f /run/squid.pid; true
 
 COPY config/routing/fw-ext-routes.sh /startup.sh
 RUN chmod +x /startup.sh
