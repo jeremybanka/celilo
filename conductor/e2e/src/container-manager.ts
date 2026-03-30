@@ -16,11 +16,13 @@ function run(cmd: string, opts?: ExecSyncOptions): string {
   }).trim();
 }
 
-function dockerExec(projectName: string, composeDir: string, container: string, cmd: string): ExecResult {
+const COMPOSE_FILE = 'docker-compose.test.yml';
+
+function dockerExec(projectName: string, composeDir: string, container: string, cmd: string, timeoutMs = 60_000): ExecResult {
   try {
     const stdout = run(
-      `docker compose -p ${projectName} exec -T ${container} bash -c ${JSON.stringify(cmd)}`,
-      { cwd: composeDir, timeout: 60_000 },
+      `docker compose -f ${COMPOSE_FILE} -p ${projectName} exec -T ${container} bash -c ${JSON.stringify(cmd)}`,
+      { cwd: composeDir, timeout: timeoutMs },
     );
     return { stdout, stderr: '', exitCode: 0 };
   } catch (err: unknown) {
@@ -51,26 +53,38 @@ async function waitFor(
 }
 
 export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle> {
+  // Clean up any leftover networks/containers from previous failed test runs
+  try {
+    const networks = run('docker network ls --format "{{.Name}}" 2>/dev/null')
+      .split('\n')
+      .filter(n => n.startsWith('conductor-e2e-'));
+    if (networks.length > 0) {
+      // Extract unique project names from network names (e.g., conductor-e2e-123_internal → conductor-e2e-123)
+      const projects = [...new Set(networks.map(n => n.replace(/_[^_]+$/, '')))];
+      for (const project of projects) {
+        try { run(`docker compose -p ${project} down --volumes --remove-orphans`, { timeout: 30_000 }); } catch {}
+      }
+      try { run('docker network prune -f', { timeout: 10_000 }); } catch {}
+    }
+  } catch {}
+
   const projectName = `conductor-e2e-${Date.now()}`;
-  const composeDir = join(tmpdir(), projectName);
-  mkdirSync(composeDir, { recursive: true });
 
-  // Copy the e2e directory structure so docker build context works
+  // Use the e2e directory directly as compose context (no temp dir copy)
+  // This ensures Docker can access all files (config, simulators, etc.)
   const e2eDir = join(__dirname, '..');
-  run(`cp -r ${JSON.stringify(e2eDir)}/docker ${JSON.stringify(composeDir)}/docker`);
-  run(`cp -r ${JSON.stringify(e2eDir)}/config ${JSON.stringify(composeDir)}/config`);
-  run(`cp -r ${JSON.stringify(e2eDir)}/simulators ${JSON.stringify(composeDir)}/simulators`);
+  const composeDir = e2eDir;
 
-  // Generate docker-compose.yml
+  // Generate docker-compose.yml in the e2e directory
   const yaml = generateComposeYaml(config);
-  writeFileSync(join(composeDir, 'docker-compose.yml'), yaml);
+  writeFileSync(join(composeDir, 'docker-compose.test.yml'), yaml);
 
   // Build and start
   console.log(`[e2e] Building images...`);
-  run(`docker compose -p ${projectName} build`, { cwd: composeDir, timeout: 300_000 });
+  run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} build`, { cwd: composeDir, timeout: 300_000 });
 
   console.log(`[e2e] Starting containers...`);
-  run(`docker compose -p ${projectName} up -d`, { cwd: composeDir, timeout: 120_000 });
+  run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} up -d`, { cwd: composeDir, timeout: 120_000 });
 
   // Wait for DNS convergence
   console.log(`[e2e] Waiting for DNS convergence...`);
@@ -98,10 +112,46 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     );
   }
 
-  // Initialize conductor
+  // Wait for all target machines to complete setup (systemd boot + routing)
+  console.log(`[e2e] Waiting for target machines...`);
+  const allMachines = [...config.dmzMachines, ...config.appMachines, ...config.secureMachines];
+  for (const machine of allMachines) {
+    await waitFor(
+      async () => {
+        const result = dockerExec(projectName, composeDir, machine.name,
+          'systemctl is-active target-setup 2>/dev/null');
+        return result.stdout.trim() === 'active';
+      },
+      30_000,
+      `${machine.name} target-setup`,
+    );
+  }
+
+  // Wait for routing to be fully operational (caddy can reach Pebble)
+  if (allMachines.length > 0) {
+    await waitFor(
+      async () => {
+        const result = dockerExec(projectName, composeDir, 'management',
+          'ping -c1 -W2 100.64.0.100');
+        return result.exitCode === 0;
+      },
+      30_000,
+      'routing to Pebble',
+    );
+  }
+
+  // Initialize conductor with E2E network configuration
   console.log(`[e2e] Initializing conductor...`);
   const initResult = dockerExec(projectName, composeDir, 'management',
-    'cd /conductor/backend && bun run src/cli/index.ts system init --accept-defaults');
+    `cd /conductor/backend && bun run src/cli/index.ts system init --accept-defaults \
+      network.dmz.subnet=10.0.10.0/24 \
+      network.app.subnet=10.0.20.0/24 \
+      network.secure.subnet=10.0.30.0/24 \
+      network.internal.subnet=192.168.0.0/24 \
+      primary_domain=${config.domain} \
+      admin.email=admin@${config.domain} \
+      dns.primary=100.100.0.1 \
+      dns.fallback=1.0.0.1,8.8.8.8`);
   if (initResult.exitCode !== 0) {
     throw new Error(`Conductor init failed: ${initResult.stderr}`);
   }
@@ -111,15 +161,15 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   const handle: NetworkHandle = {
     projectName,
 
-    conductor(cmd: string): Promise<ExecResult> {
+    conductor(cmd: string, timeoutMs = 120_000): Promise<ExecResult> {
       return Promise.resolve(
         dockerExec(projectName, composeDir, 'management',
-          `cd /conductor/backend && bun run src/cli/index.ts ${cmd}`),
+          `cd /conductor/backend && bun run src/cli/index.ts ${cmd}`, timeoutMs),
       );
     },
 
-    exec(container: string, cmd: string): Promise<ExecResult> {
-      return Promise.resolve(dockerExec(projectName, composeDir, container, cmd));
+    exec(container: string, cmd: string, timeoutMs = 60_000): Promise<ExecResult> {
+      return Promise.resolve(dockerExec(projectName, composeDir, container, cmd, timeoutMs));
     },
 
     async dig(name: string): Promise<string> {
@@ -133,7 +183,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     async stop(): Promise<void> {
       console.log(`[e2e] Stopping network (project: ${projectName})...`);
       try {
-        run(`docker compose -p ${projectName} down --volumes --remove-orphans`,
+        run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} down --volumes --remove-orphans`,
           { cwd: composeDir, timeout: 60_000 });
       } catch {
         // Best effort cleanup

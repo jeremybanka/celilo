@@ -9,30 +9,43 @@ describe('caddy full deployment', () => {
     await net?.stop();
   });
 
-  it('deploys caddy with DNS registration and HTTPS certificate', async () => {
+  it('deploys caddy with HTTPS via simulated internet', async () => {
     net = await CADDY_DEPLOYMENT().start();
 
-    // Step 1: Add the caddy machine
-    await net.conductor(
-      'machine add 10.0.10.10 --ssh-user root --ssh-key /root/.ssh/id_ed25519 --zone dmz',
-    );
+    // Add machines with earmarks
+    await net.conductor('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
+    await net.conductor('machine add 192.168.0.254 --ssh-user root --earmark iptables');
+    await net.conductor('machine add 10.0.10.10 --ssh-user root');
 
-    // Step 2: Import modules
+    // Import all modules
     await net.conductor('module import /conductor/modules/namecheap');
+    await net.conductor('module import /conductor/modules/greenwave');
+    await net.conductor('module import /conductor/modules/iptables');
     await net.conductor('module import /conductor/modules/caddy');
 
-    // Step 3: Configure namecheap with test DDNS password
-    await net.conductor('secret set namecheap ddns_password test123');
+    // Pre-configure secrets and non-derivable config
+    await net.conductor('module secret set namecheap ddns_password test123');
+    await net.conductor('module config set greenwave router_ip 192.168.0.1');
+    await net.conductor('module secret set greenwave router_username admin');
+    await net.conductor('module secret set greenwave router_password admin');
+    await net.conductor('module config set iptables nat_ip 192.168.0.253');
+    await net.conductor('module config set caddy hostname www');
+    await net.conductor('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
 
-    // Step 4: Deploy namecheap (registers DNS)
-    const namecheapDeploy = await net.conductor('module deploy namecheap');
-    expect(namecheapDeploy.exitCode).toBe(0);
+    // Deploy all modules
+    const namecheap = await net.conductor('module deploy namecheap --no-interactive');
+    expect(namecheap.exitCode).toBe(0);
 
-    // Step 5: Deploy caddy (triggers DDNS registration, Ansible installs Caddy, ACME cert)
-    const caddyDeploy = await net.conductor('module deploy caddy');
-    expect(caddyDeploy.exitCode).toBe(0);
+    const greenwave = await net.conductor('module deploy greenwave --no-interactive');
+    expect(greenwave.exitCode).toBe(0);
 
-    // Step 6: Verify DNS resolves www.iamtheinternet.org
+    const iptables = await net.conductor('module deploy iptables');
+    expect(iptables.exitCode).toBe(0);
+
+    const caddy = await net.conductor('module deploy caddy --no-interactive', 180_000);
+    expect(caddy.exitCode).toBe(0);
+
+    // Verify: DNS resolves
     await net.waitFor(
       async () => {
         const ip = await net.dig('www.iamtheinternet.org');
@@ -42,11 +55,21 @@ describe('caddy full deployment', () => {
       'DNS resolution for www.iamtheinternet.org',
     );
 
-    // Step 7: Verify HTTPS works from outside the network
-    const curl = await net.exec(
-      'fw-ext',
-      'curl -s https://www.iamtheinternet.org',
+    // Verify: ACME certificate obtained
+    await net.waitFor(
+      async () => {
+        const result = await net.exec('caddy',
+          'find /var/lib/caddy -name "*.crt" 2>/dev/null');
+        return result.stdout.trim().length > 0;
+      },
+      60_000,
+      'ACME certificate issuance',
     );
-    expect(curl.stdout).toContain('Caddy');
-  }, 300_000); // 5 minutes for full deployment
+
+    // Verify: HTTPS accessible from the internet (fw-ext)
+    // Use Pebble's runtime root CA for verification
+    const curl = await net.exec('fw-ext',
+      'curl -s --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://www.iamtheinternet.org');
+    expect(curl.stdout).toContain('Caddy reverse proxy is running');
+  }, 300_000);
 });

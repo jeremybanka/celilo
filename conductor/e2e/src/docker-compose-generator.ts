@@ -38,7 +38,7 @@ function baseService(opts: {
   };
 }
 
-export function generateComposeYaml(config: NetworkConfig): string {
+export function generateComposeYaml(config: NetworkConfig, conductorRoot = '..'): string {
   const networks: Record<string, unknown> = {
     internal: networkDef('192.168.0.0/24', '192.168.0.250'),
     dmz: networkDef('10.0.10.0/24', '10.0.10.250'),
@@ -67,7 +67,7 @@ export function generateComposeYaml(config: NetworkConfig): string {
     networks: { internal: { ipv4_address: '192.168.0.100' } },
     cap_add: ['NET_ADMIN'],
     volumes: [
-      '..:/conductor',
+      `${conductorRoot}:/conductor`,
       'ssh-keys:/ssh-keys',
     ],
     environment: {
