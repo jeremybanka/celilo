@@ -159,9 +159,28 @@ function buildCapabilityInterface(
   secrets: Record<string, string>,
 ): unknown {
   if (capabilityName === 'dns_registrar') {
-    // dns_registrar factory is the register-host hook itself
-    // Pass config and secrets so callers can invoke it
-    return factory({ config, secrets });
+    // dns_registrar wraps the register-host hook into a callable interface.
+    // Consuming modules call: context.capabilities.dns_registrar.registerHost({ host, ip })
+    return {
+      registerHost: async (opts: { host: string; ip?: string }) => {
+        const context = {
+          host: opts.host,
+          ip: opts.ip,
+          config,
+          secrets,
+          logger: {
+            info: (msg: string) => process.stderr.write(`[dns_registrar] ${msg}\n`),
+            warn: (msg: string) => process.stderr.write(`[dns_registrar] WARN: ${msg}\n`),
+            error: (msg: string) => process.stderr.write(`[dns_registrar] ERROR: ${msg}\n`),
+            success: (msg: string) => process.stderr.write(`[dns_registrar] ${msg}\n`),
+          },
+          debug: false,
+          screenshotDir: '',
+          capabilities: {},
+        };
+        return factory(context);
+      },
+    };
   }
 
   if (capabilityName === 'firewall') {

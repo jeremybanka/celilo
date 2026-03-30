@@ -3,10 +3,9 @@
  *
  * Runs after Caddy is deployed. Sets up:
  * 1. Port exposure via firewall capability (handles full chain to internet)
- * 2. DNS A record for www.<domain> pointing to public IP
+ * 2. DNS A record via dns_registrar capability
  */
 
-import { execSync } from 'node:child_process';
 import type { HookContext } from '../../../backend/src/hooks/types';
 
 interface FirewallCapability {
@@ -25,6 +24,14 @@ interface FirewallCapability {
       description: string;
     }>
   >;
+}
+
+interface DnsRegistrarCapability {
+  registerHost(opts: { host: string; ip?: string }): Promise<{
+    success: boolean;
+    outputs: Record<string, unknown>;
+    error?: string;
+  }>;
 }
 
 export default async function setupNetwork(
@@ -47,27 +54,10 @@ export default async function setupNetwork(
     return {};
   }
 
-  const primaryDomain = config.primary_domain || config.registrar_primary_domain || '';
   const hostname = config.hostname || 'www';
-  const dnsServerIp = config.dns_server_ip || '';
-  const tsigKeyName = config.tsig_key_name || '';
-  const tsigSecret = config.tsig_secret || '';
 
   // Step 1: Expose service via firewall (handles full chain to internet)
   logger.info(`Exposing ${containerIp} ports 80,443 via firewall...`);
-
-  // List existing exposures for visibility
-  try {
-    const existing = await firewall.listExposedServices();
-    if (existing.length > 0) {
-      logger.info(`Firewall has ${existing.length} existing exposure(s):`);
-      for (const svc of existing) {
-        logger.info(`  ${svc.externalPort}/${svc.protocol} → ${svc.internalIp}:${svc.internalPort} (${svc.description})`);
-      }
-    }
-  } catch (error) {
-    logger.warn(`Could not list existing exposures: ${error instanceof Error ? error.message : String(error)}`);
-  }
 
   let publicIp: string;
   try {
@@ -84,32 +74,24 @@ export default async function setupNetwork(
     throw new Error(`Port exposure failed: ${msg}`);
   }
 
-  // Step 2: Register DNS A record
-  if (dnsServerIp && tsigKeyName && tsigSecret && primaryDomain) {
-    const fqdn = `${hostname}.${primaryDomain}`;
-    logger.info(`Registering DNS: ${fqdn} → ${publicIp}...`);
-
+  // Step 2: Register DNS A record via dns_registrar capability
+  const dnsRegistrar = context.capabilities?.dns_registrar as DnsRegistrarCapability | undefined;
+  if (dnsRegistrar) {
+    logger.info(`Registering DNS: ${hostname} → ${publicIp}...`);
     try {
-      const nsupdateCmd = `nsupdate -y hmac-sha256:${tsigKeyName}:${tsigSecret} <<EOF
-server ${dnsServerIp}
-zone ${primaryDomain}.
-update delete ${fqdn}. A
-update add ${fqdn}. 300 A ${publicIp}
-send
-EOF`;
-
-      execSync(nsupdateCmd, { encoding: 'utf-8', timeout: 10000, shell: '/bin/bash' });
-      logger.success(`DNS A record registered: ${fqdn} → ${publicIp}`);
+      const result = await dnsRegistrar.registerHost({ host: hostname, ip: publicIp });
+      if (result.success) {
+        logger.success(`DNS registered: ${hostname} → ${result.outputs.registered_ip || publicIp}`);
+      } else {
+        logger.error(`DNS registration failed: ${result.error}`);
+      }
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      logger.error(`Failed to register DNS: ${msg}`);
+      logger.error(`DNS registration failed: ${msg}`);
     }
   } else {
-    logger.warn('Missing DNS config — skipping A record registration');
-    if (!dnsServerIp) logger.warn('  Missing: dns_server_ip');
-    if (!tsigKeyName) logger.warn('  Missing: tsig_key_name');
-    if (!tsigSecret) logger.warn('  Missing: tsig_secret');
-    if (!primaryDomain) logger.warn('  Missing: primary_domain');
+    logger.warn('dns_registrar capability not available — skipping DNS registration');
+    logger.warn('Deploy a DNS registrar module first (e.g., namecheap)');
   }
 
   return { public_ip: publicIp };
