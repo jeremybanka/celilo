@@ -1,0 +1,59 @@
+id: lunacycle
+name: LunaCycle
+version: 1.0.0
+description: Family task management with lunar rhythm integration. Deploys a Bun API server and serves static assets via the public_web capability.
+
+requires:
+  capabilities:
+    - name: public_web
+      version: 2.0.0
+
+resources:
+  machine:
+    cpu: 1
+    memory: 512
+    disk: 10
+    zone: app
+
+  ansible:
+    - playbook.yml.tpl
+
+variables:
+  declares:
+    - name: app_port
+      type: integer
+      required: false
+      description: Port for the LunaCycle API server
+      source: user
+      default: 3000
+
+    - name: target_node
+      type: string
+      required: false
+      description: Proxmox node (auto-derived from container service)
+      source: infrastructure
+
+    - name: lxc_template
+      type: string
+      required: false
+      description: LXC template path (auto-derived from container service)
+      source: infrastructure
+
+  uses: []
+
+secrets:
+  declares: []
+
+hooks:
+  on_install:
+    script: ./scripts/setup-web.ts
+    timeout: 60000
+  on_uninstall:
+    script: ./scripts/teardown-web.ts
+    timeout: 30000
+
+build:
+  script: ./scripts/build.sh
+  artifacts:
+    - dist/client
+    - dist/server

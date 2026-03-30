@@ -15,6 +15,13 @@
       "when": 1774824063769,
       "tag": "0001_dizzy_wolfpack",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1774881303520,
+      "tag": "0002_web_routes",
+      "breakpoints": true
     }
   ]
 }

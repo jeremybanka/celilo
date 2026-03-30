@@ -320,6 +320,28 @@ export const moduleInfrastructure = sqliteTable('module_infrastructure', {
 });
 
 /**
+ * Web routes table
+ * Tracks routes registered by modules via public_web capability functions.
+ * Routes are registered during on_install hooks and removed during on_uninstall.
+ * The public_web provider (Caddy) uses these to generate its configuration.
+ */
+export const webRoutes = sqliteTable('web_routes', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  slug: text('slug').notNull(),
+  moduleId: text('module_id')
+    .notNull()
+    .references(() => modules.id, { onDelete: 'cascade' }),
+  type: text('type').$type<'static' | 'reverse_proxy'>().notNull(),
+  path: text('path').notNull().unique(),
+  targetHost: text('target_host'),
+  targetPort: integer('target_port'),
+  websocket: integer('websocket', { mode: 'boolean' }).notNull().default(false),
+  contentHash: text('content_hash'),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+});
+
+/**
  * Type exports for use in application code
  */
 export type Module = typeof modules.$inferSelect;
@@ -350,3 +372,5 @@ export type Machine = typeof machines.$inferSelect;
 export type NewMachine = typeof machines.$inferInsert;
 export type ModuleInfrastructure = typeof moduleInfrastructure.$inferSelect;
 export type NewModuleInfrastructure = typeof moduleInfrastructure.$inferInsert;
+export type WebRoute = typeof webRoutes.$inferSelect;
+export type NewWebRoute = typeof webRoutes.$inferInsert;

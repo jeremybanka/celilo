@@ -1,0 +1,19 @@
+[Unit]
+Description=LunaCycle Application Server
+After=network.target
+
+[Service]
+Type=simple
+User={{ lunacycle_user }}
+Group={{ lunacycle_group }}
+WorkingDirectory={{ lunacycle_data_dir }}
+ExecStart={{ lunacycle_install_dir }}/server
+Environment=BACKEND_PORT={{ app_port }}
+Environment=DATABASE_URL=./db.sqlite
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

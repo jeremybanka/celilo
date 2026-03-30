@@ -34,6 +34,10 @@ const CAPABILITY_MODULE_MAP: Record<string, { script: string; factory: string }>
     script: 'scripts/firewall-functions.ts',
     factory: 'createFirewall',
   },
+  public_web: {
+    script: 'scripts/public-web-functions.ts',
+    factory: 'createPublicWeb',
+  },
 };
 
 /**

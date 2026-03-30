@@ -21,6 +21,10 @@ provides:
         http_port: 80
         acme:
           provider: http
+      functions:
+        - register_route
+        - upload_static_assets
+        - unregister_routes
 
 resources:
   machine:
