@@ -98,8 +98,23 @@ export function createFirewall(config: FirewallConfig, upstreamFirewall?: Upstre
       const log = (msg: string) => process.stderr.write(`[iptables] ${msg}\n`);
 
       try {
-        ssh(config.firewallIp, `ip addr show | grep -q "${config.natIp}" || ip addr add ${config.natIp}/32 dev $(ip route | grep default | awk '{print $5}')`);
-        log(`NAT IP ${config.natIp} ensured on firewall`);
+        // Find which interface has the firewall's management IP
+        const ifaceOutput = ssh(config.firewallIp, `ip -o addr show to ${config.firewallIp}/32`);
+        const ifaceMatch = ifaceOutput.match(/^\d+:\s+(\S+)/);
+        const iface = ifaceMatch?.[1];
+
+        if (iface) {
+          // Add NAT IP as secondary address (ignore error if already exists)
+          try {
+            ssh(config.firewallIp, `ip addr add ${config.natIp}/32 dev ${iface}`);
+            log(`NAT IP ${config.natIp} added to ${iface}`);
+          } catch {
+            // Already exists — that's fine
+            log(`NAT IP ${config.natIp} already on ${iface}`);
+          }
+        } else {
+          log(`Warning: could not find interface for ${config.firewallIp}`);
+        }
       } catch (err) {
         log(`Warning: could not ensure NAT IP: ${err instanceof Error ? err.message : String(err)}`);
       }
