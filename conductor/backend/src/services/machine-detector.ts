@@ -4,7 +4,9 @@
  */
 
 import { execSync } from 'node:child_process';
-import type { DetectedMachineInfo } from '../types/infrastructure';
+import type { NetworkZone } from '../db/schema';
+import type { DetectedMachineInfo, MachineRole, NetworkInterface } from '../types/infrastructure';
+import { detectZoneFromIp } from './zone-detector';
 
 /**
  * Detection error
@@ -132,6 +134,104 @@ function detectOsInfo(ip: string, user: string, keyPath: string): string {
     }
   }
   return 'Unknown Linux';
+}
+
+/**
+ * Parse `ip -j addr show` JSON output into NetworkInterface list
+ */
+function parseIpJsonOutput(output: string): Array<{ name: string; ipAddress: string }> {
+  const interfaces: Array<{ name: string; ipAddress: string }> = [];
+  const parsed = JSON.parse(output);
+
+  for (const iface of parsed) {
+    if (iface.ifname === 'lo') continue;
+
+    const addrInfo = iface.addr_info;
+    if (!Array.isArray(addrInfo)) continue;
+
+    for (const addr of addrInfo) {
+      if (addr.family === 'inet' && addr.local) {
+        interfaces.push({ name: iface.ifname, ipAddress: addr.local });
+      }
+    }
+  }
+
+  return interfaces;
+}
+
+/**
+ * Parse text `ip addr show` output as fallback
+ */
+function parseIpTextOutput(output: string): Array<{ name: string; ipAddress: string }> {
+  const interfaces: Array<{ name: string; ipAddress: string }> = [];
+  let currentIface = '';
+
+  for (const line of output.split('\n')) {
+    // Interface line: "2: eth0: <BROADCAST..."
+    const ifaceMatch = line.match(/^\d+:\s+(\S+?):/);
+    if (ifaceMatch) {
+      currentIface = ifaceMatch[1];
+      continue;
+    }
+
+    // IPv4 address line: "    inet 192.168.0.254/24 ..."
+    const inetMatch = line.match(/^\s+inet\s+(\d+\.\d+\.\d+\.\d+)/);
+    if (inetMatch && currentIface && currentIface !== 'lo') {
+      interfaces.push({ name: currentIface, ipAddress: inetMatch[1] });
+    }
+  }
+
+  return interfaces;
+}
+
+/**
+ * Detect all network interfaces on a machine via SSH
+ * Classifies each interface's zone by matching IP against configured subnets
+ */
+export async function detectNetworkInterfaces(
+  ip: string,
+  sshUser: string,
+  sshKeyPath: string,
+): Promise<{ interfaces: NetworkInterface[]; role: MachineRole }> {
+  let rawInterfaces: Array<{ name: string; ipAddress: string }>;
+
+  try {
+    const jsonOutput = sshExec(ip, sshUser, sshKeyPath, 'ip -j addr show');
+    rawInterfaces = parseIpJsonOutput(jsonOutput);
+  } catch {
+    try {
+      const textOutput = sshExec(ip, sshUser, sshKeyPath, 'ip addr show');
+      rawInterfaces = parseIpTextOutput(textOutput);
+    } catch {
+      // Can't detect interfaces - return single interface from known IP
+      const zone = await detectZoneFromIp(ip);
+      return {
+        interfaces: [{ name: 'unknown', ipAddress: ip, zone }],
+        role: 'host',
+      };
+    }
+  }
+
+  if (rawInterfaces.length === 0) {
+    const zone = await detectZoneFromIp(ip);
+    return {
+      interfaces: [{ name: 'unknown', ipAddress: ip, zone }],
+      role: 'host',
+    };
+  }
+
+  // Match each interface IP to a zone
+  const interfaces: NetworkInterface[] = [];
+  for (const iface of rawInterfaces) {
+    const zone: NetworkZone | 'unknown' = await detectZoneFromIp(iface.ipAddress);
+    interfaces.push({ name: iface.name, ipAddress: iface.ipAddress, zone });
+  }
+
+  // Classify: router if interfaces span multiple distinct zones
+  const uniqueZones = new Set(interfaces.map((i) => i.zone).filter((z) => z !== 'unknown'));
+  const role: MachineRole = uniqueZones.size > 1 ? 'router' : 'host';
+
+  return { interfaces, role };
 }
 
 /**

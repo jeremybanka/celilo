@@ -49,6 +49,12 @@ export function resolveDeclarativeDerivation(
   }
 
   const template = variable.derive_from;
+
+  // $machine: derivations are handled by the config interview, not template resolution
+  if (template.startsWith('$machine:')) {
+    return undefined;
+  }
+
   let result = template;
 
   // Replace $system:key patterns

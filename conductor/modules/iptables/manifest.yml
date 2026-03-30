@@ -26,6 +26,7 @@ variables:
       required: true
       description: "Firewall SSH management IP (e.g., 192.168.0.254)"
       source: user
+      derive_from: "$machine:ipAddress"
 
     - name: nat_ip
       type: string
@@ -38,6 +39,7 @@ variables:
       required: true
       description: "Zones this firewall has interfaces on"
       source: user
+      derive_from: "$machine:zones"
       options:
         - value: dmz
           label: dmz
@@ -54,6 +56,7 @@ variables:
       per_selection:
         key_pattern: "zone_ip_{value}"
         prompt: "Firewall IP on {label} ({hint}):"
+        derive_from: "$machine:zone_ip"
 
     - name: nat_rules
       type: array

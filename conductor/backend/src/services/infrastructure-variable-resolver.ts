@@ -7,6 +7,7 @@ import {
   extractTerraformProperties,
 } from '@/infrastructure/property-extractor';
 import type { ModuleManifest } from '@/manifest/schema';
+import type { Machine } from '@/types/infrastructure';
 import { and, eq } from 'drizzle-orm';
 
 /**
@@ -72,15 +73,30 @@ export async function resolveInfrastructureVariables(
     }
 
     // Load machine from database
-    const machine = await db
+    const machineRow = await db
       .select()
       .from(machines)
       .where(eq(machines.id, infraSelection.machineId))
       .get();
 
-    if (!machine) {
+    if (!machineRow) {
       throw new Error(`Machine not found: ${infraSelection.machineId}`);
     }
+
+    // Cast to Machine type (interfaces zone field is stored as string in DB)
+    const machine: Machine = {
+      ...machineRow,
+      zone: machineRow.zone as Machine['zone'],
+      hardware: machineRow.hardware || { cpu_cores: 0, memory_mb: 0, disk_gb: 0 },
+      role: (machineRow.role as Machine['role']) || 'host',
+      interfaces: (machineRow.interfaces || []) as Machine['interfaces'],
+      assignedModuleIds: Array.isArray(machineRow.assignedModuleIds)
+        ? machineRow.assignedModuleIds
+        : [],
+      earmarkedModule: machineRow.earmarkedModule ?? undefined,
+      createdAt: new Date(machineRow.createdAt),
+      updatedAt: new Date(machineRow.updatedAt),
+    };
 
     properties = extractMachineProperties(machine);
   } else if (infraSelection.infrastructureType === 'container_service') {

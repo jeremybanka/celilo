@@ -3,6 +3,7 @@ import type { ModuleManifest } from '../manifest/schema';
 import type {
   InfrastructureSelection,
   Machine,
+  MachineRole,
   ResourceRequirements,
 } from '../types/infrastructure';
 import { listContainerServices } from './container-service';
@@ -71,6 +72,56 @@ async function machineHasCapacity(
   );
 }
 
+interface RejectionReason {
+  hostname: string;
+  ipAddress: string;
+  reason: string;
+}
+
+/**
+ * Build a detailed error message explaining why no infrastructure was selected
+ */
+function buildInfrastructureErrorMessage(zone: string, rejections: RejectionReason[]): string {
+  if (rejections.length === 0) {
+    return `No infrastructure available for zone '${zone}'. Configure a container service with 'conductor service add' or add a machine with 'conductor machine add'.`;
+  }
+
+  const details = rejections
+    .map((r) => `  - ${r.hostname} (${r.ipAddress}): ${r.reason}`)
+    .join('\n');
+
+  return `No suitable infrastructure in zone '${zone}'. Machines found but rejected:\n${details}`;
+}
+
+/**
+ * Check if a module provides the 'firewall' capability
+ */
+function isFirewallModule(module: Module): boolean {
+  const manifest = module.manifestData as ModuleManifest;
+  return manifest.provides?.capabilities?.some((cap) => cap.name === 'firewall') ?? false;
+}
+
+/**
+ * Validate that a machine's role is compatible with a module
+ * Firewall modules require routers; non-firewall modules require hosts.
+ */
+function validateMachineRoleForModule(machine: Machine, module: Module): void {
+  const machineRole: MachineRole = machine.role || 'host';
+  const isFirewall = isFirewallModule(module);
+
+  if (isFirewall && machineRole === 'host') {
+    throw new InfrastructureError(
+      `Machine '${machine.hostname}' is a single-interface host, but firewall modules require a router with multiple interfaces. Re-classify the machine or choose different infrastructure.`,
+    );
+  }
+
+  if (!isFirewall && machineRole === 'router') {
+    throw new InfrastructureError(
+      `Machine '${machine.hostname}' is a multi-interface router. Non-firewall modules cannot be deployed on routers for security reasons.`,
+    );
+  }
+}
+
 /**
  * Select infrastructure for a module
  * Priority: Container services first, then machine pool
@@ -84,6 +135,7 @@ export async function selectInfrastructure(module: Module): Promise<Infrastructu
   const earmarkedMachines = await listMachines({ zone });
   const earmarked = earmarkedMachines.find((m) => m.earmarkedModule === moduleId);
   if (earmarked) {
+    validateMachineRoleForModule(earmarked, module);
     return {
       type: 'machine',
       machineId: earmarked.id,
@@ -111,13 +163,61 @@ export async function selectInfrastructure(module: Module): Promise<Infrastructu
 
   // Filter to machines with sufficient capacity, excluding earmarked machines for other modules
   const availableMachines: Machine[] = [];
+  const rejections: RejectionReason[] = [];
   for (const machine of allMachines) {
     // Skip machines earmarked for a different module
     if (machine.earmarkedModule && machine.earmarkedModule !== moduleId) {
+      rejections.push({
+        hostname: machine.hostname,
+        ipAddress: machine.ipAddress,
+        reason: `earmarked for module '${machine.earmarkedModule}'`,
+      });
+      continue;
+    }
+    // Skip machines with incompatible role
+    const machineRole: MachineRole = machine.role || 'host';
+    const isFirewall = isFirewallModule(module);
+    if (isFirewall && machineRole !== 'router') {
+      rejections.push({
+        hostname: machine.hostname,
+        ipAddress: machine.ipAddress,
+        reason: 'single-interface host, but firewall modules require a router',
+      });
+      continue;
+    }
+    if (!isFirewall && machineRole === 'router') {
+      rejections.push({
+        hostname: machine.hostname,
+        ipAddress: machine.ipAddress,
+        reason: 'multi-interface router, cannot be used for non-firewall modules',
+      });
       continue;
     }
     if (await machineHasCapacity(machine, requirements)) {
       availableMachines.push(machine);
+    } else {
+      const allocated = await getModuleResourcesOnMachine(machine.id);
+      const shortfalls: string[] = [];
+      const remainingCpu = machine.hardware.cpu_cores - allocated.cpu;
+      const remainingMemory = machine.hardware.memory_mb - allocated.memory;
+      const remainingDisk = machine.hardware.disk_gb - allocated.disk;
+
+      if (remainingCpu < requirements.cpu) {
+        shortfalls.push(`CPU: ${remainingCpu} available, ${requirements.cpu} required`);
+      }
+      if (remainingMemory < requirements.memory) {
+        shortfalls.push(
+          `memory: ${remainingMemory} MB available, ${requirements.memory} MB required`,
+        );
+      }
+      if (remainingDisk < requirements.disk) {
+        shortfalls.push(`disk: ${remainingDisk} GB available, ${requirements.disk} GB required`);
+      }
+      rejections.push({
+        hostname: machine.hostname,
+        ipAddress: machine.ipAddress,
+        reason: `insufficient resources (${shortfalls.join(', ')})`,
+      });
     }
   }
 
@@ -132,7 +232,5 @@ export async function selectInfrastructure(module: Module): Promise<Infrastructu
   }
 
   // 3. No infrastructure available
-  throw new InfrastructureError(
-    `No infrastructure available for zone '${zone}'. Configure a container service with 'conductor service add' or add a machine with 'conductor machine add'.`,
-  );
+  throw new InfrastructureError(buildInfrastructureErrorMessage(zone, rejections));
 }

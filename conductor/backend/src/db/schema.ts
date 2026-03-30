@@ -284,6 +284,13 @@ export const machines = sqliteTable('machines', {
       disk_gb: number;
     }>()
     .notNull(),
+  /** Machine classification: 'host' (single interface) or 'router' (multi-interface) */
+  role: text('role').$type<'host' | 'router'>().notNull().default('host'),
+  /** Detected network interfaces with IPs and zones */
+  interfaces: text('interfaces', { mode: 'json' })
+    .$type<Array<{ name: string; ipAddress: string; zone: string }>>()
+    .notNull()
+    .default(sql`'[]'`),
   assignedModuleIds: text('assigned_module_ids', { mode: 'json' })
     .$type<string[]>()
     .notNull()

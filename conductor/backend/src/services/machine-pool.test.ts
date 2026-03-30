@@ -70,6 +70,8 @@ describe('machine-pool', () => {
           memory_mb: 4096,
           disk_gb: 128,
         },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -90,6 +92,8 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'ssh-ed25519 AAAA_SECRET_KEY_12345',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -109,6 +113,8 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -119,6 +125,8 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 1, memory_mb: 1024, disk_gb: 25 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -136,6 +144,8 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -161,6 +171,8 @@ describe('machine-pool', () => {
         sshUser: 'ubuntu',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -190,6 +202,8 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -200,6 +214,8 @@ describe('machine-pool', () => {
         sshUser: 'ubuntu',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -215,6 +231,8 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -225,6 +243,8 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 1, memory_mb: 1024, disk_gb: 25 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -247,6 +267,8 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'ssh-ed25519 AAAA_SECRET_KEY_12345',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -268,6 +290,8 @@ describe('machine-pool', () => {
         sshUser: 'ubuntu',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -285,6 +309,8 @@ describe('machine-pool', () => {
         sshUser: 'ubuntu',
         sshKey: 'test-key',
         hardware: { cpu_cores: 8, memory_mb: 16384, disk_gb: 256 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -312,6 +338,8 @@ describe('machine-pool', () => {
         sshUser: 'ubuntu',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: ['homebridge'],
       });
 
@@ -329,6 +357,8 @@ describe('machine-pool', () => {
         sshUser: 'ubuntu',
         sshKey: 'test-key',
         hardware: { cpu_cores: 8, memory_mb: 16384, disk_gb: 256 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: ['module-1', 'module-2', 'module-3'],
       });
 
@@ -354,6 +384,8 @@ describe('machine-pool', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 

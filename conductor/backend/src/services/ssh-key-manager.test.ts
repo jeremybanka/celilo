@@ -66,6 +66,8 @@ describe('ssh-key-manager', () => {
         sshUser: 'root',
         sshKey: 'test-ssh-key-content',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -92,6 +94,8 @@ describe('ssh-key-manager', () => {
         sshUser: 'root',
         sshKey: 'test-ssh-key-content',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -111,6 +115,8 @@ describe('ssh-key-manager', () => {
         sshUser: 'root',
         sshKey: 'test-ssh-key-content',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -135,6 +141,8 @@ describe('ssh-key-manager', () => {
         sshUser: 'root',
         sshKey: 'key1',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -145,6 +153,8 @@ describe('ssh-key-manager', () => {
         sshUser: 'root',
         sshKey: 'key2',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -174,6 +184,8 @@ describe('ssh-key-manager', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -192,6 +204,8 @@ describe('ssh-key-manager', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -212,6 +226,8 @@ describe('ssh-key-manager', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -237,6 +253,8 @@ describe('ssh-key-manager', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 

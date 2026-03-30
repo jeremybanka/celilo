@@ -1,6 +1,22 @@
 import type { NetworkZone } from '../db/schema';
 
 /**
+ * Machine classification
+ * - host: Single-interface machine, used for normal modules
+ * - router: Multi-interface machine spanning multiple zones, used for firewall modules
+ */
+export type MachineRole = 'host' | 'router';
+
+/**
+ * Detected network interface on a machine
+ */
+export interface NetworkInterface {
+  name: string;
+  ipAddress: string;
+  zone: NetworkZone | 'unknown';
+}
+
+/**
  * Container service provider types
  */
 export type ProviderName = 'proxmox' | 'digitalocean' | 'aws' | 'gcp' | 'azure';
@@ -65,6 +81,8 @@ export interface Machine {
   sshUser: string;
   sshKeyEncrypted: string;
   hardware: MachineHardware;
+  role: MachineRole;
+  interfaces: NetworkInterface[];
   assignedModuleIds: string[];
   /** Module ID this machine is earmarked for, or null/undefined */
   earmarkedModule?: string | null;

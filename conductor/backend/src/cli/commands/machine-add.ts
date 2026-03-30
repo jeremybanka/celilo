@@ -7,7 +7,11 @@ import { existsSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getDb } from '../../db/client';
-import { detectMachineInfo, testSshConnection } from '../../services/machine-detector';
+import {
+  detectMachineInfo,
+  detectNetworkInterfaces,
+  testSshConnection,
+} from '../../services/machine-detector';
 import { addMachine, getMachineByIp } from '../../services/machine-pool';
 import { loadExistingConfiguration } from '../../services/system-init';
 import { detectZoneFromIp } from '../../services/zone-detector';
@@ -185,6 +189,16 @@ export async function handleMachineAdd(
     const zone = await detectZoneFromIp(ipAddress);
     console.log(`✓ Zone: ${zone}\n`);
 
+    // Detect network interfaces and classify machine
+    console.log('Detecting network interfaces...');
+    const { interfaces, role } = await detectNetworkInterfaces(ipAddress, sshUser, expandedKeyPath);
+
+    console.log(`✓ Role: ${role}`);
+    for (const iface of interfaces) {
+      console.log(`  ${iface.name}: ${iface.ipAddress} (${iface.zone})`);
+    }
+    console.log('');
+
     // Add machine to pool
     const earmark = typeof flags.earmark === 'string' ? flags.earmark : undefined;
     const machine = await addMachine({
@@ -194,13 +208,16 @@ export async function handleMachineAdd(
       sshUser,
       sshKey,
       hardware: detectedInfo.hardware,
+      role,
+      interfaces,
       assignedModuleIds: [],
       earmarkedModule: earmark || null,
     });
 
     const earmarkNote = earmark ? `\n  Earmarked for: ${earmark}` : '';
+    const roleNote = role === 'router' ? ` (router - ${interfaces.length} interfaces)` : '';
     conductorOutro(
-      `Machine '${detectedInfo.hostname}' added successfully!\n\nDetails:\n  Zone: ${zone}\n  IP: ${ipAddress}\n  Hardware: ${detectedInfo.hardware.cpu_cores} cores, ${detectedInfo.hardware.memory_mb} MB RAM, ${detectedInfo.hardware.disk_gb} GB disk${earmarkNote}\n\nNext steps:\n  - List machines: conductor machine list\n  - Check status: conductor machine status ${detectedInfo.hostname}`,
+      `Machine '${detectedInfo.hostname}' added successfully!\n\nDetails:\n  Zone: ${zone}${roleNote}\n  IP: ${ipAddress}\n  Hardware: ${detectedInfo.hardware.cpu_cores} cores, ${detectedInfo.hardware.memory_mb} MB RAM, ${detectedInfo.hardware.disk_gb} GB disk${earmarkNote}\n\nNext steps:\n  - List machines: conductor machine list\n  - Check status: conductor machine status ${detectedInfo.hostname}`,
     );
 
     return {

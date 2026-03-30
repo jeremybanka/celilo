@@ -42,9 +42,16 @@ export async function handleMachineList(
       const assignedText =
         assignedCount === 0 ? 'None (available)' : machine.assignedModuleIds.join(', ');
 
-      console.log(`${machine.hostname} (${machine.zone})`);
+      const roleLabel = machine.role === 'router' ? ' [router]' : '';
+      console.log(`${machine.hostname} (${machine.zone})${roleLabel}`);
       console.log(`  IP:       ${machine.ipAddress}`);
       console.log(`  SSH:      ${machine.sshUser}@${machine.ipAddress}`);
+      if (machine.role === 'router' && machine.interfaces.length > 1) {
+        console.log('  Interfaces:');
+        for (const iface of machine.interfaces) {
+          console.log(`    ${iface.name}: ${iface.ipAddress} (${iface.zone})`);
+        }
+      }
       console.log(
         `  Hardware: ${machine.hardware.cpu_cores} cores, ${machine.hardware.memory_mb} MB RAM, ${machine.hardware.disk_gb} GB disk`,
       );

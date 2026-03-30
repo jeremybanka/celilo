@@ -61,6 +61,8 @@ export const VariableDeclareSchema = z.object({
       prompt: z.string(),
       /** Variable type for the follow-up (default: string) */
       type: z.string().optional(),
+      /** Derivation source for follow-up values (e.g., "$machine:zone_ip") */
+      derive_from: z.string().optional(),
     })
     .optional(),
 });

@@ -4,7 +4,12 @@ import { getDb } from '../db/client';
 import { type NetworkZone, machines, moduleInfrastructure } from '../db/schema';
 import { decryptSecret, encryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
-import type { Machine, ResourceAllocation } from '../types/infrastructure';
+import type {
+  Machine,
+  MachineRole,
+  NetworkInterface,
+  ResourceAllocation,
+} from '../types/infrastructure';
 import { EncryptionEnvelopeSchema, parseJsonWithValidation } from '../validation/schemas';
 
 /**
@@ -18,8 +23,13 @@ export interface MachineFilters {
  * Add a new machine to the pool
  */
 export async function addMachine(
-  machine: Omit<Machine, 'id' | 'createdAt' | 'updatedAt' | 'sshKeyEncrypted'> & {
+  machine: Omit<
+    Machine,
+    'id' | 'createdAt' | 'updatedAt' | 'sshKeyEncrypted' | 'role' | 'interfaces'
+  > & {
     sshKey: string;
+    role?: MachineRole;
+    interfaces?: NetworkInterface[];
   },
 ): Promise<Machine> {
   const db = getDb();
@@ -38,6 +48,8 @@ export async function addMachine(
     sshUser: machine.sshUser,
     sshKeyEncrypted: JSON.stringify(encrypted),
     hardware: machine.hardware, // Drizzle auto-stringifies with mode: 'json'
+    role: machine.role ?? 'host',
+    interfaces: machine.interfaces ?? [],
     assignedModuleIds: machine.assignedModuleIds, // Drizzle auto-stringifies with mode: 'json'
     earmarkedModule: machine.earmarkedModule || null,
     createdAt: now,
@@ -54,6 +66,8 @@ export async function addMachine(
     sshUser: machine.sshUser,
     sshKeyEncrypted: JSON.stringify(encrypted),
     hardware: machine.hardware,
+    role: (machine.role ?? 'host') as MachineRole,
+    interfaces: (machine.interfaces ?? []) as NetworkInterface[],
     assignedModuleIds: machine.assignedModuleIds,
     earmarkedModule: machine.earmarkedModule || null,
     createdAt: now,
@@ -62,23 +76,12 @@ export async function addMachine(
 }
 
 /**
- * Get machine by ID
+ * Map a database row to a Machine object
  */
-export async function getMachine(id: string): Promise<Machine | null> {
-  const db = getDb();
-
-  const result = await db.select().from(machines).where(eq(machines.id, id)).limit(1);
-
-  if (result.length === 0) {
-    return null;
-  }
-
-  const row = result[0];
-
-  // Drizzle auto-parses JSON with mode: 'json'
-  // Add fallback for corrupted data
+function rowToMachine(row: typeof machines.$inferSelect): Machine {
   const hardware = row.hardware || { cpu_cores: 0, memory_mb: 0, disk_gb: 0 };
   const assignedModuleIds = Array.isArray(row.assignedModuleIds) ? row.assignedModuleIds : [];
+  const interfaces = Array.isArray(row.interfaces) ? (row.interfaces as NetworkInterface[]) : [];
 
   return {
     id: row.id,
@@ -88,10 +91,23 @@ export async function getMachine(id: string): Promise<Machine | null> {
     sshUser: row.sshUser,
     sshKeyEncrypted: row.sshKeyEncrypted,
     hardware,
+    role: (row.role as MachineRole) || 'host',
+    interfaces,
     assignedModuleIds,
+    earmarkedModule: row.earmarkedModule ?? undefined,
     createdAt: new Date(row.createdAt),
     updatedAt: new Date(row.updatedAt),
   };
+}
+
+/**
+ * Get machine by ID
+ */
+export async function getMachine(id: string): Promise<Machine | null> {
+  const db = getDb();
+  const result = await db.select().from(machines).where(eq(machines.id, id)).limit(1);
+  if (result.length === 0) return null;
+  return rowToMachine(result[0]);
 }
 
 /**
@@ -99,32 +115,9 @@ export async function getMachine(id: string): Promise<Machine | null> {
  */
 export async function getMachineByHostname(hostname: string): Promise<Machine | null> {
   const db = getDb();
-
   const result = await db.select().from(machines).where(eq(machines.hostname, hostname)).limit(1);
-
-  if (result.length === 0) {
-    return null;
-  }
-
-  const row = result[0];
-
-  // Drizzle auto-parses JSON with mode: 'json'
-  // Add fallback for corrupted data
-  const hardware = row.hardware || { cpu_cores: 0, memory_mb: 0, disk_gb: 0 };
-  const assignedModuleIds = Array.isArray(row.assignedModuleIds) ? row.assignedModuleIds : [];
-
-  return {
-    id: row.id,
-    hostname: row.hostname,
-    zone: row.zone as NetworkZone,
-    ipAddress: row.ipAddress,
-    sshUser: row.sshUser,
-    sshKeyEncrypted: row.sshKeyEncrypted,
-    hardware,
-    assignedModuleIds,
-    createdAt: new Date(row.createdAt),
-    updatedAt: new Date(row.updatedAt),
-  };
+  if (result.length === 0) return null;
+  return rowToMachine(result[0]);
 }
 
 /**
@@ -132,30 +125,52 @@ export async function getMachineByHostname(hostname: string): Promise<Machine | 
  */
 export async function getMachineByIp(ipAddress: string): Promise<Machine | null> {
   const db = getDb();
-
   const result = await db.select().from(machines).where(eq(machines.ipAddress, ipAddress)).limit(1);
+  if (result.length === 0) return null;
+  return rowToMachine(result[0]);
+}
 
-  if (result.length === 0) {
-    return null;
+/**
+ * Get the machine earmarked for a specific module, if any
+ */
+export async function getEarmarkedMachineForModule(moduleId: string): Promise<Machine | null> {
+  const db = getDb();
+  const result = await db
+    .select()
+    .from(machines)
+    .where(eq(machines.earmarkedModule, moduleId))
+    .limit(1);
+  if (result.length === 0) return null;
+  return rowToMachine(result[0]);
+}
+
+/**
+ * Find the machine that will be used for a module's $machine: derivation.
+ * Priority: earmarked machine > first available machine matching role in zone.
+ * This is a "preview" of infrastructure selection for config interview purposes.
+ */
+export async function findMachineForModule(
+  moduleId: string,
+  zone?: NetworkZone,
+  requiredRole?: MachineRole,
+): Promise<Machine | null> {
+  // 1. Check for earmarked machine
+  const earmarked = await getEarmarkedMachineForModule(moduleId);
+  if (earmarked) return earmarked;
+
+  // 2. Look for a matching machine in the pool
+  if (!zone) return null;
+  const allMachines = await listMachines({ zone });
+
+  for (const machine of allMachines) {
+    // Skip machines earmarked for other modules
+    if (machine.earmarkedModule && machine.earmarkedModule !== moduleId) continue;
+    // Match role if required
+    if (requiredRole && (machine.role || 'host') !== requiredRole) continue;
+    return machine;
   }
 
-  const row = result[0];
-  const hardware = row.hardware || { cpu_cores: 0, memory_mb: 0, disk_gb: 0 };
-  const assignedModuleIds = Array.isArray(row.assignedModuleIds) ? row.assignedModuleIds : [];
-
-  return {
-    id: row.id,
-    hostname: row.hostname,
-    zone: row.zone as NetworkZone,
-    ipAddress: row.ipAddress,
-    sshUser: row.sshUser,
-    sshKeyEncrypted: row.sshKeyEncrypted,
-    hardware,
-    assignedModuleIds,
-    earmarkedModule: row.earmarkedModule ?? undefined,
-    createdAt: new Date(row.createdAt),
-    updatedAt: new Date(row.updatedAt),
-  };
+  return null;
 }
 
 /**
@@ -201,26 +216,7 @@ export async function listMachines(filters?: MachineFilters): Promise<Machine[]>
     ? await db.select().from(machines).where(eq(machines.zone, filters.zone))
     : await db.select().from(machines);
 
-  return results.map((row) => {
-    // Drizzle auto-parses JSON with mode: 'json'
-    // Add fallback for corrupted data
-    const hardware = row.hardware || { cpu_cores: 0, memory_mb: 0, disk_gb: 0 };
-    const assignedModuleIds = Array.isArray(row.assignedModuleIds) ? row.assignedModuleIds : [];
-
-    return {
-      id: row.id,
-      hostname: row.hostname,
-      zone: row.zone as NetworkZone,
-      ipAddress: row.ipAddress,
-      sshUser: row.sshUser,
-      sshKeyEncrypted: row.sshKeyEncrypted,
-      hardware,
-      assignedModuleIds,
-      earmarkedModule: row.earmarkedModule ?? undefined,
-      createdAt: new Date(row.createdAt),
-      updatedAt: new Date(row.updatedAt),
-    };
-  });
+  return results.map(rowToMachine);
 }
 
 /**

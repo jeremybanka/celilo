@@ -98,6 +98,8 @@ describe('infrastructure-selector', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -139,6 +141,8 @@ describe('infrastructure-selector', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -302,12 +306,14 @@ describe('infrastructure-selector', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 1, memory_mb: 4096, disk_gb: 128 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
-      // Should throw InfrastructureError
+      // Should throw InfrastructureError with resource details
       await expect(selectInfrastructure(module)).rejects.toThrow(InfrastructureError);
-      await expect(selectInfrastructure(module)).rejects.toThrow(/No infrastructure available/);
+      await expect(selectInfrastructure(module)).rejects.toThrow(/insufficient resources/);
     });
 
     it('rejects machine with insufficient memory', async () => {
@@ -342,6 +348,8 @@ describe('infrastructure-selector', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 1024, disk_gb: 128 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -380,6 +388,8 @@ describe('infrastructure-selector', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 10 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -418,6 +428,8 @@ describe('infrastructure-selector', () => {
         sshUser: 'root',
         sshKey: 'test-key',
         hardware: { cpu_cores: 8, memory_mb: 16384, disk_gb: 256 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 
@@ -459,6 +471,8 @@ describe('infrastructure-selector', () => {
         sshUser: 'ubuntu',
         sshKey: 'test-key',
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
+        role: 'host',
+        interfaces: [],
         assignedModuleIds: [],
       });
 

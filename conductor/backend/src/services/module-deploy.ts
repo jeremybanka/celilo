@@ -25,6 +25,7 @@ import { waitForSSH } from './deploy-ssh';
 import { executeTerraform, parseTerraformOutputs } from './deploy-terraform';
 import { validateAndPrepareDeployment } from './deploy-validation';
 import { resolveInfrastructureVariables } from './infrastructure-variable-resolver';
+import { findMachineForModule } from './machine-pool';
 import { deleteTemporarySshKey, writeTemporarySshKey } from './ssh-key-manager';
 
 export interface DeployResult {
@@ -171,7 +172,20 @@ export async function deployModule(
 
       // Handle regular config with standard interview
       if (regularConfig.length > 0) {
-        const configResult = await interviewForMissingConfig(moduleId, regularConfig, db);
+        // Look up machine for $machine: derivation (earmarked or best match from pool)
+        const isFirewall = manifest.provides?.capabilities?.some((cap) => cap.name === 'firewall');
+        const moduleZone = manifest.resources?.machine?.zone;
+        const matchedMachine = await findMachineForModule(
+          moduleId,
+          moduleZone,
+          isFirewall ? 'router' : undefined,
+        );
+        const configResult = await interviewForMissingConfig(
+          moduleId,
+          regularConfig,
+          db,
+          matchedMachine,
+        );
 
         if (!configResult.success) {
           return {
@@ -193,7 +207,9 @@ export async function deployModule(
     // Run validate_config hook if defined (e.g., credential validation via Playwright)
     if (manifest.hooks?.validate_config) {
       const hookDef = manifest.hooks.validate_config;
-      const gauge = new FuelGauge('Validating configuration');
+      const gauge = new FuelGauge('Validating configuration', {
+        skipAnimation: options.noInteractive,
+      });
       gauge.start();
       const hookLogger = createGaugeLogger(gauge, moduleId, 'validate_config');
 
@@ -324,7 +340,10 @@ export async function deployModule(
       if (manifest.hooks?.health_check) {
         const { runModuleHealthCheck } = await import('./health-runner');
         log.info('Running health checks...');
-        const healthResult = await runModuleHealthCheck(moduleId, db, { debug: options.debug });
+        const healthResult = await runModuleHealthCheck(moduleId, db, {
+          debug: options.debug,
+          noInteractive: options.noInteractive,
+        });
         if (healthResult.status === 'healthy' || healthResult.status === 'degraded') {
           log.success('Health checks passed → VERIFIED');
         }
@@ -368,7 +387,9 @@ export async function deployModule(
         }
       }
 
-      const terraformResult = await executeTerraform(generatedPath, phases, terraformEnvVars);
+      const terraformResult = await executeTerraform(generatedPath, phases, terraformEnvVars, {
+        noInteractive: options.noInteractive,
+      });
 
       if (!terraformResult.success) {
         return {
@@ -483,7 +504,9 @@ export async function deployModule(
           `Running container_created hook on ${capRecord.moduleId} (provides ${requiredCap.name})`,
         );
 
-        const gauge = new FuelGauge(`${capRecord.moduleId}: container_created`);
+        const gauge = new FuelGauge(`${capRecord.moduleId}: container_created`, {
+          skipAnimation: options.noInteractive,
+        });
         gauge.start();
         const hookLogger = createGaugeLogger(gauge, capRecord.moduleId, 'container_created');
 
@@ -610,7 +633,9 @@ export async function deployModule(
     }
 
     try {
-      const ansibleResult = await executeAnsible(generatedPath);
+      const ansibleResult = await executeAnsible(generatedPath, {
+        noInteractive: options.noInteractive,
+      });
       phases.ansible = ansibleResult.success;
       if (!ansibleResult.success) {
         return {
@@ -636,7 +661,9 @@ export async function deployModule(
       if (manifest.hooks?.on_install) {
         const onInstallDef = manifest.hooks.on_install;
         log.info('Running on_install hook...');
-        const gauge = new FuelGauge(`${moduleId}: on_install`);
+        const gauge = new FuelGauge(`${moduleId}: on_install`, {
+          skipAnimation: options.noInteractive,
+        });
         gauge.start();
         const hookLogger = createGaugeLogger(gauge, moduleId, 'on_install');
 
@@ -692,7 +719,10 @@ export async function deployModule(
       if (manifest.hooks?.health_check) {
         const { runModuleHealthCheck } = await import('./health-runner');
         log.info('Running post-deploy health checks...');
-        const healthResult = await runModuleHealthCheck(moduleId, db, { debug: options.debug });
+        const healthResult = await runModuleHealthCheck(moduleId, db, {
+          debug: options.debug,
+          noInteractive: options.noInteractive,
+        });
 
         if (healthResult.status === 'unhealthy') {
           const failedChecks = healthResult.checks

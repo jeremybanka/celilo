@@ -21,6 +21,10 @@ export interface ValidationResult {
     name: string;
     source: 'user' | 'secret' | 'capability' | 'system';
     description?: string;
+    derive_from?: string;
+    type?: string;
+    options?: Array<{ value: string; label: string; hint?: string }>;
+    per_selection?: { key_pattern: string; prompt: string; type?: string; derive_from?: string };
   }>;
 }
 
@@ -216,18 +220,20 @@ async function findMissingRequiredVariables(
     name: string;
     source: 'user' | 'secret' | 'capability' | 'system';
     description?: string;
+    derive_from?: string;
     type?: string;
     options?: Array<{ value: string; label: string; hint?: string }>;
-    per_selection?: { key_pattern: string; prompt: string; type?: string };
+    per_selection?: { key_pattern: string; prompt: string; type?: string; derive_from?: string };
   }>
 > {
   const missing: Array<{
     name: string;
     source: 'user' | 'secret' | 'capability' | 'system';
     description?: string;
+    derive_from?: string;
     type?: string;
     options?: Array<{ value: string; label: string; hint?: string }>;
-    per_selection?: { key_pattern: string; prompt: string; type?: string };
+    per_selection?: { key_pattern: string; prompt: string; type?: string; derive_from?: string };
   }> = [];
 
   // Check declared variables (user config, capability, system, infrastructure)
@@ -267,6 +273,7 @@ async function findMissingRequiredVariables(
           name: variable.name,
           source: variable.source,
           description: variable.description,
+          derive_from: variable.derive_from,
           type: variable.type,
           options: variable.options,
           per_selection: variable.per_selection,

@@ -12,6 +12,7 @@ import { moduleConfigs, secrets } from '../db/schema';
 import { encryptSecret } from '../secrets/encryption';
 import { deriveSecret, generateSecret } from '../secrets/generators';
 import { getOrCreateMasterKey } from '../secrets/master-key';
+import type { Machine } from '../types/infrastructure';
 import { getSecretMetadata, loadSecretsSchema } from './secret-schema-loader';
 
 export interface MissingVariable {
@@ -20,6 +21,8 @@ export interface MissingVariable {
   description?: string;
   /** Variable type from manifest (string, array, etc.) */
   type?: string;
+  /** Derivation source (e.g., "$machine:ipAddress") */
+  derive_from?: string;
   /** For multi-select: available options */
   options?: Array<{ value: string; label: string; hint?: string }>;
   /** Follow-up prompt for each selected option */
@@ -27,6 +30,7 @@ export interface MissingVariable {
     key_pattern: string;
     prompt: string;
     type?: string;
+    derive_from?: string;
   };
 }
 
@@ -37,17 +41,54 @@ export interface InterviewResult {
 }
 
 /**
+ * Resolve a $machine: derivation from an earmarked machine
+ *
+ * @returns Resolved value, or null if not resolvable
+ */
+function resolveMachineDerivation(deriveFrom: string, machine: Machine): string | null {
+  const key = deriveFrom.replace('$machine:', '');
+
+  switch (key) {
+    case 'ipAddress':
+      return machine.ipAddress;
+    case 'hostname':
+      return machine.hostname;
+    case 'zone':
+      return machine.zone;
+    case 'zones':
+      // Return comma-separated list of zones from interfaces
+      if (machine.interfaces.length === 0) return null;
+      return [
+        ...new Set(machine.interfaces.map((i) => i.zone).filter((z) => z !== 'unknown')),
+      ].join(',');
+    default:
+      return null;
+  }
+}
+
+/**
+ * Resolve a $machine:zone_ip derivation for a per_selection follow-up
+ * Looks up the interface IP for a given zone
+ */
+function resolveMachineZoneIp(machine: Machine, zone: string): string | null {
+  const iface = machine.interfaces.find((i) => i.zone === zone);
+  return iface?.ipAddress ?? null;
+}
+
+/**
  * Interview user for missing required configuration
  *
  * @param moduleId - Module identifier
  * @param missingVariables - Variables that need to be configured
  * @param db - Database connection
+ * @param earmarkedMachine - Optional earmarked machine for $machine: derivation
  * @returns Interview result
  */
 export async function interviewForMissingConfig(
   moduleId: string,
   missingVariables: MissingVariable[],
   db: DbClient,
+  earmarkedMachine?: Machine | null,
 ): Promise<InterviewResult> {
   const configured: string[] = [];
 
@@ -55,6 +96,121 @@ export async function interviewForMissingConfig(
 
   for (const variable of missingVariables) {
     try {
+      // Try to derive from earmarked machine before prompting
+      if (variable.derive_from?.startsWith('$machine:') && earmarkedMachine) {
+        const derived = resolveMachineDerivation(variable.derive_from, earmarkedMachine);
+        if (derived !== null) {
+          log.info(`✓ ${variable.name} = ${derived} (from machine ${earmarkedMachine.hostname})`);
+
+          // For multi-select variables with options, also handle per_selection follow-ups
+          if (variable.options && variable.per_selection) {
+            const selectedValues = derived.split(',');
+
+            // Store the main variable
+            await db
+              .insert(moduleConfigs)
+              .values({
+                moduleId,
+                key: variable.name,
+                value: derived,
+                valueJson: null,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+              })
+              .onConflictDoUpdate({
+                target: [moduleConfigs.moduleId, moduleConfigs.key],
+                set: { value: derived, updatedAt: new Date() },
+              });
+            configured.push(variable.name);
+
+            // Handle per_selection follow-ups
+            for (const selectedVal of selectedValues) {
+              const followUpKey = variable.per_selection.key_pattern.replace(
+                '{value}',
+                selectedVal,
+              );
+
+              // Try to derive the follow-up value from machine
+              let followUpValue: string | null = null;
+              if (variable.per_selection.derive_from === '$machine:zone_ip' && earmarkedMachine) {
+                followUpValue = resolveMachineZoneIp(earmarkedMachine, selectedVal);
+              }
+
+              if (followUpValue !== null) {
+                log.info(
+                  `✓ ${followUpKey} = ${followUpValue} (from machine ${earmarkedMachine.hostname})`,
+                );
+                await db
+                  .insert(moduleConfigs)
+                  .values({
+                    moduleId,
+                    key: followUpKey,
+                    value: followUpValue,
+                    valueJson: null,
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                  })
+                  .onConflictDoUpdate({
+                    target: [moduleConfigs.moduleId, moduleConfigs.key],
+                    set: { value: followUpValue, updatedAt: new Date() },
+                  });
+                configured.push(followUpKey);
+              } else {
+                // Can't derive - prompt for this follow-up
+                const option = variable.options?.find((o) => o.value === selectedVal);
+                const followUpPrompt = variable.per_selection.prompt
+                  .replace('{value}', selectedVal)
+                  .replace('{label}', option?.label || selectedVal)
+                  .replace('{hint}', option?.hint || '');
+
+                const userValue = await promptText({
+                  message: followUpPrompt,
+                  validate: (val) => {
+                    if (!val || val.trim() === '') return 'This field is required';
+                  },
+                });
+
+                await db
+                  .insert(moduleConfigs)
+                  .values({
+                    moduleId,
+                    key: followUpKey,
+                    value: userValue,
+                    valueJson: null,
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                  })
+                  .onConflictDoUpdate({
+                    target: [moduleConfigs.moduleId, moduleConfigs.key],
+                    set: { value: userValue, updatedAt: new Date() },
+                  });
+                configured.push(followUpKey);
+              }
+            }
+
+            continue; // Already handled this variable fully
+          }
+
+          // Simple (non-multi-select) derived variable
+          await db
+            .insert(moduleConfigs)
+            .values({
+              moduleId,
+              key: variable.name,
+              value: derived,
+              valueJson: null,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            })
+            .onConflictDoUpdate({
+              target: [moduleConfigs.moduleId, moduleConfigs.key],
+              set: { value: derived, updatedAt: new Date() },
+            });
+          configured.push(variable.name);
+          continue;
+        }
+      }
+
       let value: string;
 
       if (variable.source === 'secret') {
