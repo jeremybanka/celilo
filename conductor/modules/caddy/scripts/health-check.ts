@@ -74,12 +74,12 @@ export default async function healthCheck(
   // Check 3: DNS resolution
   if (fqdn) {
     logger.info(`Checking DNS for ${fqdn}...`);
-    const dnsResult = run(`dig ${fqdn} A +short @8.8.8.8`);
+    const dnsResult = run(`dig ${fqdn} A +short`);
     const resolved = dnsResult.ok && dnsResult.stdout.length > 0;
     checks.push({
       name: 'dns_resolution',
       status: resolved ? 'pass' : 'warn',
-      message: resolved ? `${fqdn} → ${dnsResult.stdout}` : `${fqdn} not resolving from Google DNS (propagation pending)`,
+      message: resolved ? `${fqdn} → ${dnsResult.stdout}` : `${fqdn} not resolving (propagation pending)`,
     });
   }
 

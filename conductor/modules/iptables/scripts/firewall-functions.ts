@@ -134,10 +134,10 @@ export function createFirewall(config: FirewallConfig, upstreamFirewall?: Upstre
         }
 
         try {
-          // Check if rule already exists before adding
+          // Check if rule already exists before adding (suppress stderr on check)
           const checkDnat = dnatRule.replace('-A ', '-C ');
           try {
-            ssh(config.firewallIp, `iptables ${checkDnat}`);
+            ssh(config.firewallIp, `iptables ${checkDnat} 2>/dev/null`);
             log(`Rule already exists: DNAT ${config.natIp}:${port} → ${opts.internalIp}:${port}`);
           } catch {
             ssh(config.firewallIp, `iptables ${dnatRule}`);
@@ -146,7 +146,7 @@ export function createFirewall(config: FirewallConfig, upstreamFirewall?: Upstre
 
           const checkForward = forwardRule.replace('-A ', '-C ');
           try {
-            ssh(config.firewallIp, `iptables ${checkForward}`);
+            ssh(config.firewallIp, `iptables ${checkForward} 2>/dev/null`);
           } catch {
             ssh(config.firewallIp, `iptables ${forwardRule}`);
             log(`Added FORWARD: allow ${opts.internalIp}:${port}/${protocol}`);

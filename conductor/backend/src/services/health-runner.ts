@@ -8,7 +8,7 @@
 import { eq } from 'drizzle-orm';
 import { FuelGauge } from '../cli/fuel-gauge';
 import type { DbClient } from '../db/client';
-import { modules } from '../db/schema';
+import { moduleInfrastructure, modules } from '../db/schema';
 import { loadCapabilityFunctions } from '../hooks/capability-loader';
 import { invokeHook } from '../hooks/executor';
 import { createConsoleLogger, createGaugeLogger } from '../hooks/logger';
@@ -16,6 +16,7 @@ import type { HookResult } from '../hooks/types';
 import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
+import { getMachine } from './machine-pool';
 
 export interface HealthCheckItem {
   name: string;
@@ -67,6 +68,20 @@ export async function runModuleHealthCheck(
       { encryptedValue: s.encryptedValue, iv: s.iv, authTag: s.authTag },
       masterKey,
     );
+  }
+
+  // Inject machine IP for machine-based deployments
+  const infraRecord = db
+    .select()
+    .from(moduleInfrastructure)
+    .where(eq(moduleInfrastructure.moduleId, moduleId))
+    .get();
+  if (infraRecord?.machineId) {
+    const machine = await getMachine(infraRecord.machineId);
+    if (machine) {
+      configMap['ip.primary'] = machine.ipAddress;
+      configMap.container_ip = machine.ipAddress;
+    }
   }
 
   const capabilityFunctions = await loadCapabilityFunctions(moduleId, db);
