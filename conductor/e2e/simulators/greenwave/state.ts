@@ -80,9 +80,9 @@ function applyIptablesRule(mapping: PortMapping): void {
   const intPort = mapping.internalPort;
 
   try {
-    // DNAT incoming traffic on external interface
+    // DNAT incoming traffic on external interface destined for our public IP
     execSync(
-      `iptables -t nat -A PREROUTING -i ${EXTERNAL_INTERFACE} -p ${proto} --dport ${extPort} -j DNAT --to-destination ${intIp}:${intPort}`,
+      `iptables -t nat -A PREROUTING -i ${EXTERNAL_INTERFACE} -d ${PUBLIC_IP} -p ${proto} --dport ${extPort} -j DNAT --to-destination ${intIp}:${intPort}`,
       { timeout: 5000 },
     );
     // Allow forwarded traffic
@@ -94,7 +94,7 @@ function applyIptablesRule(mapping: PortMapping): void {
     // If protocol is TCP/UDP, also add UDP rules
     if (mapping.protocol === 'TCP/UDP') {
       execSync(
-        `iptables -t nat -A PREROUTING -i ${EXTERNAL_INTERFACE} -p udp --dport ${extPort} -j DNAT --to-destination ${intIp}:${intPort}`,
+        `iptables -t nat -A PREROUTING -i ${EXTERNAL_INTERFACE} -d ${PUBLIC_IP} -p udp --dport ${extPort} -j DNAT --to-destination ${intIp}:${intPort}`,
         { timeout: 5000 },
       );
       execSync(
