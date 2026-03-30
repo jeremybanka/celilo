@@ -25,7 +25,7 @@ provides:
 resources:
   machine:
     cpu: 2
-    memory: 2048
+    memory: 1024
     disk: 20
     storage: local-lvm
     zone: dmz

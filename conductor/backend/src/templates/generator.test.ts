@@ -547,9 +547,8 @@ resource "proxmox_lxc" "container" {
         );
         expect(hostsIni).toContain('ansible_host=192.168.0.100'); // Machine IP
         expect(hostsIni).toContain('ansible_user=root'); // Machine SSH user
-        expect(hostsIni).toContain(
-          'ansible_ssh_private_key_file=${CONDUCTOR_DIR}/tmp/ansible-keys/machine-1.key',
-        ); // SSH key path
+        expect(hostsIni).toContain('ansible_ssh_private_key_file='); // SSH key path
+        expect(hostsIni).toContain('/tmp/ansible-keys/machine-machine-1.key'); // Key filename
       }
     });
 

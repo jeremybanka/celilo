@@ -81,7 +81,7 @@ describe('generateHostsIni', () => {
         ansibleHost: '192.168.1.100',
         ansibleUser: 'ubuntu',
         groups: ['machines'],
-        ansibleSshPrivateKeyFile: '${CONDUCTOR_DIR}/tmp/ansible-keys/machine-1.key',
+        ansibleSshPrivateKeyFile: '/var/lib/conductor/tmp/ansible-keys/machine-machine-1.key',
       },
     ];
 
@@ -89,7 +89,7 @@ describe('generateHostsIni', () => {
 
     expect(result).toContain('[machines]');
     expect(result).toContain(
-      'machine-host ansible_host=192.168.1.100 ansible_user=ubuntu ansible_ssh_private_key_file=${CONDUCTOR_DIR}/tmp/ansible-keys/machine-1.key',
+      'machine-host ansible_host=192.168.1.100 ansible_user=ubuntu ansible_ssh_private_key_file=/var/lib/conductor/tmp/ansible-keys/machine-machine-1.key',
     );
   });
 });

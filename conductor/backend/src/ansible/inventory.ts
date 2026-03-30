@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { stringify as stringifyYaml } from 'yaml';
 import type { DbClient } from '../db/client';
 import { machines, moduleConfigs, systemConfig } from '../db/schema';
+import { getTempKeyPath } from '../services/ssh-key-manager';
 
 /**
  * Inventory generation result
@@ -376,9 +377,7 @@ export async function generateInventory(
         ansibleHost: machine.ipAddress,
         ansibleUser: machine.sshUser,
         groups: [moduleId], // Use module ID as group
-        // SSH key will be written to temp file during deployment
-        // Path format: $CONDUCTOR_DIR/tmp/ansible-keys/<machine-id>.key
-        ansibleSshPrivateKeyFile: `\$\{CONDUCTOR_DIR\}/tmp/ansible-keys/${machine.id}.key`,
+        ansibleSshPrivateKeyFile: getTempKeyPath(machine.id),
       };
     } else {
       // Container service or no infrastructure: use module config

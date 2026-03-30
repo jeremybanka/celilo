@@ -15,6 +15,7 @@ export interface BuildStreamOptions {
   stdin?: string;
   onOutput?: (line: string) => void;
   title?: string; // Custom title for progress indicator (defaults to "Building module")
+  noInteractive?: boolean; // Skip animation, stream output directly
 }
 
 export interface BuildStreamResult {
@@ -40,20 +41,28 @@ export interface BuildStreamResult {
 export async function executeBuildWithProgress(
   options: BuildStreamOptions,
 ): Promise<BuildStreamResult> {
-  const { command, args, cwd, env, stdin, onOutput, title = 'Building module' } = options;
+  const {
+    command,
+    args,
+    cwd,
+    env,
+    stdin,
+    onOutput,
+    title = 'Building module',
+    noInteractive,
+  } = options;
 
   return new Promise((resolve) => {
     const outputLines: string[] = [];
     const errorLines: string[] = [];
     let backgrounded = false;
 
-    // Detect test environment or non-TTY to skip animation
-    // In tests, process.stdout.isTTY is undefined
-    const isTest = !process.stdout.isTTY;
+    // Skip animation in tests/non-TTY or when --no-interactive
+    const skipAnimation = !process.stdout.isTTY || !!noInteractive;
 
     // Start fuel-gauge progress indicator
     const gauge = new FuelGauge(title, {
-      skipAnimation: isTest, // Skip animation in tests/non-TTY to avoid SIGINT conflicts
+      skipAnimation, // Skip animation in tests/non-TTY/no-interactive
       onBackground: () => {
         // User pressed ESC - return control immediately
         backgrounded = true;

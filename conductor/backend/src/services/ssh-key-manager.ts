@@ -29,7 +29,7 @@ function ensureTempKeysDir(): void {
 /**
  * Get the temporary key file path for a machine
  */
-function getTempKeyPath(machineId: string): string {
+export function getTempKeyPath(machineId: string): string {
   return join(getTempKeysDir(), `machine-${machineId}.key`);
 }
 

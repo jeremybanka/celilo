@@ -27,6 +27,7 @@ export async function executeTerraform(
     terraformApply?: boolean;
   },
   extraEnvVars?: Record<string, string>,
+  options?: { noInteractive?: boolean },
 ): Promise<TerraformResult> {
   const terraformDir = join(generatedPath, 'terraform');
 
@@ -35,6 +36,8 @@ export async function executeTerraform(
     TF_IN_AUTOMATION: '1', // Disable interactive prompts
     ...extraEnvVars, // Merge in any additional env vars (e.g., TF_VAR_* credentials)
   };
+
+  const noInteractive = options?.noInteractive;
 
   // 1. Always run terraform init -upgrade
   // This ensures provider versions are updated when templates change
@@ -45,6 +48,7 @@ export async function executeTerraform(
     terraformDir,
     'Initializing Terraform',
     terraformEnv,
+    noInteractive,
   );
   if (!initResult.success) {
     if (phases) phases.terraformInit = false;
@@ -60,6 +64,7 @@ export async function executeTerraform(
     cwd: terraformDir,
     title: 'Planning infrastructure',
     env: terraformEnv,
+    noInteractive,
   });
 
   // Terraform plan exit codes:
@@ -110,6 +115,7 @@ export async function executeTerraform(
     terraformDir,
     'Applying infrastructure',
     terraformEnv,
+    noInteractive,
   );
 
   if (!applyResult.success) {
@@ -132,6 +138,7 @@ export async function executeTerraform(
           terraformDir,
           'Applying infrastructure',
           terraformEnv,
+          noInteractive,
         );
 
         if (!retryResult.success) {
@@ -285,6 +292,7 @@ async function executeTerraformCommand(
   cwd: string,
   title: string,
   env: Record<string, string>,
+  noInteractive?: boolean,
 ): Promise<TerraformResult> {
   // Execute with streaming progress
   const result = await executeBuildWithProgress({
@@ -293,6 +301,7 @@ async function executeTerraformCommand(
     cwd,
     title,
     env,
+    noInteractive,
   });
 
   return {

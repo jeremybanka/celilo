@@ -37,7 +37,7 @@ export interface HealthCheckResult {
 export async function runModuleHealthCheck(
   moduleId: string,
   db: DbClient,
-  options: { debug?: boolean } = {},
+  options: { debug?: boolean; noInteractive?: boolean } = {},
 ): Promise<HealthCheckResult> {
   const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
   if (!module) {
@@ -86,7 +86,9 @@ export async function runModuleHealthCheck(
       { debug: true, capabilities: capabilityFunctions },
     );
   } else {
-    const gauge = new FuelGauge(`Checking ${moduleId}`);
+    const gauge = new FuelGauge(`Checking ${moduleId}`, {
+      skipAnimation: options.noInteractive,
+    });
     gauge.start();
     const logger = createGaugeLogger(gauge, moduleId, 'health_check');
     hookResult = await invokeHook(
