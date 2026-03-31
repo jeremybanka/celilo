@@ -4,6 +4,7 @@ export interface CaddyfileConfig {
   hostname: string;
   primaryDomain: string;
   email: string;
+  acmeCa?: string;
 }
 
 export function generateCaddyfile(routes: WebRoute[], config: CaddyfileConfig): string {
@@ -11,9 +12,14 @@ export function generateCaddyfile(routes: WebRoute[], config: CaddyfileConfig): 
 
   const routeBlocks = sortedRoutes.map((route) => generateRouteBlock(route));
 
+  const globalLines = [`    email ${config.email}`];
+  if (config.acmeCa) {
+    globalLines.push(`    acme_ca ${config.acmeCa}`);
+  }
+
   const lines = [
     '{',
-    `    email ${config.email}`,
+    ...globalLines,
     '}',
     '',
     `${config.hostname}.${config.primaryDomain} {`,

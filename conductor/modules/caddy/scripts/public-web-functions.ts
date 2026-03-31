@@ -43,6 +43,7 @@ export function createPublicWeb({ config }: PublicWebCredentials) {
   const hostname = String(config.hostname || '');
   const primaryDomain = String(config.primary_domain || '');
   const email = String(config.email || '');
+  const acmeCa = String(config.acme_ca || '') || undefined;
 
   return {
     async register_route(
@@ -79,7 +80,7 @@ export function createPublicWeb({ config }: PublicWebCredentials) {
         .run();
 
       // Regenerate and deploy Caddyfile
-      await regenerateAndDeploy(caddyIp, { hostname, primaryDomain, email });
+      await regenerateAndDeploy(caddyIp, { hostname, primaryDomain, email, acmeCa });
 
       return {
         success: true,
@@ -168,7 +169,7 @@ export function createPublicWeb({ config }: PublicWebCredentials) {
       }
 
       // Regenerate Caddyfile without the removed routes
-      await regenerateAndDeploy(caddyIp, { hostname, primaryDomain, email });
+      await regenerateAndDeploy(caddyIp, { hostname, primaryDomain, email, acmeCa });
     },
   };
 }

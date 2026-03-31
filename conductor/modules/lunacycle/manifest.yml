@@ -53,7 +53,7 @@ hooks:
     timeout: 30000
 
 build:
-  script: ./scripts/build.sh
+  command: pnpm install --frozen-lockfile && pnpm build
   artifacts:
     - dist/client
     - dist/server

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# LUNACYCLE_SOURCE_DIR should be set by conductor to the lunacycle source repo
-if [ -z "${LUNACYCLE_SOURCE_DIR:-}" ]; then
-  echo "Error: LUNACYCLE_SOURCE_DIR not set" >&2
+# Build from the module directory (which contains the app source).
+# Conductor runs this script with cwd set to the module's source path.
+
+if [ ! -f package.json ]; then
+  echo "Error: No package.json found in $(pwd)" >&2
+  echo "The lunacycle module directory must contain the app source." >&2
   exit 1
 fi
-
-cd "${LUNACYCLE_SOURCE_DIR}"
 
 echo "Installing dependencies..."
 pnpm install --frozen-lockfile

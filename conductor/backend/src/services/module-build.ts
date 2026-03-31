@@ -84,46 +84,70 @@ async function isNixAvailable(): Promise<boolean> {
  * @param useNix - Whether to run inside Nix environment
  * @returns Build result with output
  */
-async function executeBuildPlaybook(
+async function executeBuildCommand(
   modulePath: string,
-  playbookPath: string,
+  commandStr: string,
   useNix: boolean,
 ): Promise<{ success: boolean; output: string; error?: string }> {
-  const fullPlaybookPath = `${modulePath}/${playbookPath}`;
-
-  if (!existsSync(fullPlaybookPath)) {
-    throw new Error(`Build playbook not found: ${playbookPath}`);
-  }
-
-  // Import streaming executor
   const { executeBuildWithProgress } = await import('./build-stream');
 
-  // Build command and args
   let command: string;
   let args: string[];
 
   if (useNix) {
-    // Run inside Nix development shell
     command = 'nix';
-    args = ['develop', '--command', 'ansible-playbook', playbookPath];
+    args = ['develop', '--command', 'bash', '-c', commandStr];
   } else {
-    // Run with system Ansible
-    command = 'ansible-playbook';
-    args = [playbookPath];
+    command = 'bash';
+    args = ['-c', commandStr];
   }
 
-  // Execute with streaming progress
   const result = await executeBuildWithProgress({
     command,
     args,
     cwd: modulePath,
   });
 
-  return {
-    success: result.success,
-    output: result.output,
-    error: result.error,
-  };
+  return { success: result.success, output: result.output, error: result.error };
+}
+
+async function executeBuildScript(
+  modulePath: string,
+  scriptPath: string,
+  useNix: boolean,
+): Promise<{ success: boolean; output: string; error?: string }> {
+  const fullScriptPath = `${modulePath}/${scriptPath}`;
+
+  if (!existsSync(fullScriptPath)) {
+    throw new Error(`Build script not found: ${scriptPath}`);
+  }
+
+  const { executeBuildWithProgress } = await import('./build-stream');
+
+  const isShellScript = scriptPath.endsWith('.sh');
+
+  let command: string;
+  let args: string[];
+
+  if (useNix) {
+    const innerCommand = isShellScript ? 'bash' : 'ansible-playbook';
+    command = 'nix';
+    args = ['develop', '--command', innerCommand, scriptPath];
+  } else if (isShellScript) {
+    command = 'bash';
+    args = [scriptPath];
+  } else {
+    command = 'ansible-playbook';
+    args = [scriptPath];
+  }
+
+  const result = await executeBuildWithProgress({
+    command,
+    args,
+    cwd: modulePath,
+  });
+
+  return { success: result.success, output: result.output, error: result.error };
 }
 
 /**
@@ -230,8 +254,15 @@ export async function buildModuleFromSource(moduleId: string, db: DbClient): Pro
     };
   }
 
-  const { script, artifacts } = manifest.build;
+  const { command, script, artifacts } = manifest.build;
   const modulePath = module.sourcePath;
+
+  if (!command && !script) {
+    return {
+      success: false,
+      error: `Module ${moduleId} build section must specify either "command" or "script"`,
+    };
+  }
 
   // Detect Nix environment and verify availability
   const nixDetected = detectNixEnvironment(modulePath);
@@ -247,7 +278,9 @@ export async function buildModuleFromSource(moduleId: string, db: DbClient): Pro
 
   try {
     // Execute build script with streaming progress
-    const buildResult = await executeBuildPlaybook(modulePath, script, useNix);
+    const buildResult = command
+      ? await executeBuildCommand(modulePath, command, useNix)
+      : await executeBuildScript(modulePath, script as string, useNix);
 
     // Check if build command failed
     if (!buildResult.success) {

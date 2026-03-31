@@ -962,6 +962,30 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     }
   }
 
+  // Store build_artifacts_dir in module_configs so it flows into host_vars.
+  // Modules with build artifacts (e.g., compiled binaries, static assets) need
+  // this path so Ansible can copy them to the target machine.
+  if (manifest.build?.artifacts && manifest.build.artifacts.length > 0) {
+    const existing = db
+      .select()
+      .from(moduleConfigs)
+      .where(
+        and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, 'build_artifacts_dir')),
+      )
+      .get();
+
+    if (!existing) {
+      db.insert(moduleConfigs)
+        .values({ moduleId, key: 'build_artifacts_dir', value: modulePath })
+        .run();
+    } else {
+      db.update(moduleConfigs)
+        .set({ value: modulePath, updatedAt: new Date() })
+        .where(eq(moduleConfigs.id, existing.id))
+        .run();
+    }
+  }
+
   // Execution: Generate Ansible inventory structure
   const inventoryResult = await generateInventory(
     moduleId,

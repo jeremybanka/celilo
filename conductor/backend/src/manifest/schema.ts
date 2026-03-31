@@ -247,7 +247,10 @@ export const ModuleManifestSchema = z.object({
 
   build: z
     .object({
-      script: z.string().min(1),
+      /** Inline shell command to build the module (run via bash -c). Mutually exclusive with script. */
+      command: z.string().min(1).optional(),
+      /** Path to a build script (relative to module directory). Mutually exclusive with command. */
+      script: z.string().min(1).optional(),
       artifacts: z
         .array(
           z
@@ -276,6 +279,12 @@ export const ModuleManifestSchema = z.object({
             ),
         )
         .default([]),
+    })
+    .refine((build) => build.command || build.script, {
+      message: 'Build section must specify either "command" or "script"',
+    })
+    .refine((build) => !(build.command && build.script), {
+      message: 'Build section must specify either "command" or "script", not both',
     })
     .optional(),
 

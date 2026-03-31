@@ -145,8 +145,19 @@ export async function copyModuleFiles(sourcePath: string, targetPath: string): P
       const srcPath = join(src, entry.name);
       const destPath = join(dest, entry.name);
 
-      // Skip checksums.json and signature.sig - these are metadata files
+      // Skip metadata files
       if (entry.name === 'checksums.json' || entry.name === 'signature.sig') {
+        continue;
+      }
+
+      // Skip directories that shouldn't be copied into conductor's data store
+      if (
+        entry.isDirectory() &&
+        (entry.name === '.git' ||
+          entry.name === 'node_modules' ||
+          entry.name === '.next' ||
+          entry.name === '.cache')
+      ) {
         continue;
       }
 
