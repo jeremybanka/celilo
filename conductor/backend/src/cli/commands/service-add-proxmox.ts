@@ -184,8 +184,30 @@ export async function handleServiceAddProxmox(
       templateExists = templatesResult.data.some((t) => t.volid.includes(templateFilename));
     }
 
+    // Save the service FIRST so credentials aren't lost if template download fails
+    const service = await addContainerService({
+      name,
+      providerName: 'proxmox',
+      zones: zones as unknown as NetworkZone[],
+      apiCredentials: {
+        api_url: apiUrl,
+        api_token_id: apiTokenId,
+        api_token_secret: apiTokenSecret,
+      },
+      providerConfig: {
+        default_target_node: targetNode,
+        lxc_template: lxcTemplate,
+        storage,
+      },
+    });
+
+    console.log(`✓ Service '${service.serviceId}' saved\n`);
+
+    // Now attempt template download (service is already saved)
+    let templateReady = templateExists;
+
     if (!templateExists) {
-      console.log(`✗ Template '${templateFilename}' not found in storage 'local'`);
+      console.log(`✗ Template '${templateFilename}' not found in storage '${templateStorage}'`);
 
       const shouldDownload = await p.confirm({
         message: 'Download template now?',
@@ -212,88 +234,78 @@ export async function handleServiceAddProxmox(
         );
 
         if (!downloadResult.success) {
-          return {
-            success: false,
-            error: `Failed to download template: ${downloadResult.message}`,
-          };
-        }
+          console.log(`\n✗ Failed to start download: ${downloadResult.message}`);
+        } else {
+          // Wait for download to complete with fuel-gauge progress
+          const upid = downloadResult.data;
+          const gauge = new FuelGauge(`Downloading ${templateFilename}`);
+          gauge.start();
 
-        // Wait for download to complete with fuel-gauge progress
-        const upid = downloadResult.data;
-        const gauge = new FuelGauge(`Downloading ${templateFilename}`);
-        gauge.start();
+          let downloadComplete = false;
+          let attempts = 0;
+          const maxAttempts = 60;
 
-        let downloadComplete = false;
-        let attempts = 0;
-        const maxAttempts = 60; // 5 minutes (5 second intervals)
+          while (!downloadComplete && attempts < maxAttempts) {
+            await new Promise((resolve) => setTimeout(resolve, 5000));
 
-        while (!downloadComplete && attempts < maxAttempts) {
-          await new Promise((resolve) => setTimeout(resolve, 5000)); // Wait 5 seconds
+            const statusResult = await checkTaskStatus(
+              {
+                api_url: apiUrl,
+                api_token_id: apiTokenId,
+                api_token_secret: apiTokenSecret,
+              },
+              targetNode,
+              upid,
+            );
 
-          const statusResult = await checkTaskStatus(
-            {
-              api_url: apiUrl,
-              api_token_id: apiTokenId,
-              api_token_secret: apiTokenSecret,
-            },
-            targetNode,
-            upid,
-          );
-
-          if (statusResult.success) {
-            if (statusResult.data.status === 'stopped') {
-              if (statusResult.data.exitstatus === 'OK') {
-                downloadComplete = true;
-                gauge.stop(true);
+            if (statusResult.success) {
+              if (statusResult.data.status === 'stopped') {
+                if (statusResult.data.exitstatus === 'OK') {
+                  downloadComplete = true;
+                  templateReady = true;
+                  gauge.stop(true);
+                } else {
+                  gauge.stop(false);
+                  console.log(`\n✗ Template download failed: ${statusResult.data.exitstatus}`);
+                  break;
+                }
               } else {
-                gauge.stop(false);
-                return {
-                  success: false,
-                  error: `Template download failed: ${statusResult.data.exitstatus}\n\nThis usually means the Proxmox host cannot reach download.proxmox.com.\n\nTroubleshooting:\n  1. SSH into your Proxmox host and test: curl -I https://download.proxmox.com\n  2. Try downloading manually: pveam download ${templateStorage} ${templateFilename}\n  3. Choose a different Ubuntu version: conductor service reconfigure <service-id>\n  4. Check DNS and firewall settings on the Proxmox host`,
-                };
+                gauge.addOutput(`Status: ${statusResult.data.status} (${attempts * 5}s elapsed)`);
               }
             } else {
-              gauge.addOutput(`Status: ${statusResult.data.status} (${attempts * 5}s elapsed)`);
+              gauge.addOutput(`Waiting for status... (${attempts * 5}s elapsed)`);
             }
-          } else {
-            gauge.addOutput(`Waiting for status... (${attempts * 5}s elapsed)`);
+
+            attempts++;
           }
 
-          attempts++;
+          if (!downloadComplete && !templateReady) {
+            gauge.stop(false);
+            console.log('\n✗ Template download timed out after 5 minutes');
+          }
         }
 
-        if (!downloadComplete) {
-          gauge.stop(false);
-          return {
-            success: false,
-            error: `Template download timed out after 5 minutes.\n\nThe Proxmox host may have slow internet or connectivity issues.\nTry downloading manually: ssh root@<proxmox-host> pveam download ${templateStorage} ${templateFilename}`,
-          };
+        if (!templateReady) {
+          console.log(
+            '\nTemplate is not available. The service has been saved but needs a template.\n',
+          );
+          console.log('Next steps:');
+          console.log(
+            `  1. Try a different version: conductor service reconfigure ${service.serviceId}`,
+          );
+          console.log(
+            `  2. Download manually: ssh root@${ipAddress} pveam download ${templateStorage} ${templateFilename}`,
+          );
+          console.log(`  3. Then verify: conductor service verify ${service.serviceId}`);
         }
       } else {
         console.log(
-          '\nWarning: Service will be created but verification will fail until template is available.',
+          '\nTemplate not downloaded. Service saved but will need a template before deployment.',
         );
       }
     } else {
       console.log(`✓ Template '${templateFilename}' found`);
     }
-
-    // Store the service first so we can test it
-    const service = await addContainerService({
-      name,
-      providerName: 'proxmox',
-      zones: zones as unknown as NetworkZone[],
-      apiCredentials: {
-        api_url: apiUrl,
-        api_token_id: apiTokenId,
-        api_token_secret: apiTokenSecret,
-      },
-      providerConfig: {
-        default_target_node: targetNode,
-        lxc_template: lxcTemplate,
-        storage,
-      },
-    });
 
     // Test connection
     console.log('\nTesting connection...');
