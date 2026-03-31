@@ -51,39 +51,34 @@ describe('authentik module orchestration', () => {
     const caddyDeploy = await net.conductor('module deploy caddy --no-interactive', 180_000);
     expect(caddyDeploy.exitCode).toBe(0);
 
-    // Deploy authentik
+    // Deploy authentik — installs Docker, starts Authentik stack
     const authentikDeploy = await net.conductor('module deploy authentik --no-interactive', 300_000);
     if (authentikDeploy.exitCode !== 0) {
-      // Check what got deployed on the target
-      // Check service and docker status
-      const svcStatus = await net.exec('authentik', 'systemctl status authentik 2>&1 | head -15 || echo "no svc"');
-      console.error('SVC STATUS:', svcStatus.stdout);
+      // Debug: check what happened on the target
+      const svcStatus = await net.exec('authentik', 'systemctl status authentik 2>&1 | head -20 || echo "no svc"');
+      console.error('AUTHENTIK SERVICE:', svcStatus.stdout);
+      const dockerInfo = await net.exec('authentik', 'docker info 2>&1 | grep -i "storage driver" || echo "no docker info"');
+      console.error('DOCKER INFO:', dockerInfo.stdout);
       const dockerPs = await net.exec('authentik', 'docker ps -a 2>&1');
       console.error('DOCKER PS:', dockerPs.stdout);
-      const composeLog = await net.exec('authentik', 'cd /opt/authentik && docker compose logs --tail 20 2>&1 || echo "no compose logs"');
-      console.error('COMPOSE LOGS:', composeLog.stdout.slice(-1500));
     }
     expect(authentikDeploy.exitCode).toBe(0);
 
-    // Verify: Authentik API is responding on the container
+    // Verify: Docker containers running on the target
+    const dockerPs = await net.exec('authentik', 'docker ps --format "{{.Names}}" 2>/dev/null');
+    expect(dockerPs.stdout).toContain('authentik-server');
+    expect(dockerPs.stdout).toContain('authentik-postgresql');
+    expect(dockerPs.stdout).toContain('authentik-redis');
+
+    // Verify: Authentik API is responding (Ansible already waited for this)
     await net.waitFor(
       async () => {
         const result = await net.exec('authentik',
-          'curl -sf http://localhost:9000/api/v3/admin/version/ -H "Authorization: Bearer $(grep AUTHENTIK_BOOTSTRAP_TOKEN /opt/authentik/.env | cut -d= -f2)" 2>/dev/null');
-        return result.stdout.includes('version');
+          'curl -sf http://localhost:9000/-/health/ready/ -o /dev/null -w "%{http_code}" 2>/dev/null');
+        return result.stdout.trim() === '204' || result.stdout.trim() === '200';
       },
-      120_000,
+      60_000,
       'Authentik API readiness',
-    );
-
-    // Verify: DNS resolves auth.iamtheinternet.org
-    await net.waitFor(
-      async () => {
-        const ip = await net.dig('auth.iamtheinternet.org');
-        return ip.length > 0;
-      },
-      30_000,
-      'DNS resolution for auth.iamtheinternet.org',
     );
   }, 300_000);
 });

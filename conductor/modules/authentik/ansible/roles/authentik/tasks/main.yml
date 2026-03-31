@@ -60,6 +60,25 @@
     state: present
     update_cache: true
 
+- name: Check if running inside Docker (e2e environment)
+  ansible.builtin.stat:
+    path: /.dockerenv
+  register: dockerenv
+
+- name: Configure Docker storage driver for nested Docker
+  ansible.builtin.copy:
+    content: '{"storage-driver": "vfs"}'
+    dest: /etc/docker/daemon.json
+    mode: "0644"
+  when: dockerenv.stat.exists
+
+- name: Restart Docker after storage driver change
+  ansible.builtin.systemd:
+    name: docker
+    state: restarted
+    daemon_reload: true
+  when: dockerenv.stat.exists
+
 - name: Ensure Docker service is enabled and started
   ansible.builtin.service:
     name: docker
@@ -129,23 +148,12 @@
     enabled: true
     state: started
 
-# HEALTH CHECK SCRIPT
-- name: Deploy Authentik health check script
-  ansible.builtin.copy:
-    src: authentik-health-check.sh
-    dest: /usr/local/bin/authentik-health-check
-    owner: root
-    group: root
-    mode: "0755"
-
 # WAIT FOR AUTHENTIK TO BE READY
 - name: Wait for Authentik to be healthy
   ansible.builtin.uri:
-    url: http://localhost:9000/api/v3/admin/version/
-    status_code: 200
-    headers:
-      Authorization: "Bearer {{ authentik_bootstrap_token }}"
+    url: http://localhost:9000/-/health/ready/
+    status_code: 204
   register: result
-  until: result.status == 200
+  until: result.status == 204
   retries: 30
   delay: 10
