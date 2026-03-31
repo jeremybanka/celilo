@@ -150,6 +150,12 @@ export async function deployModule(
           };
         }
         log.success(`Auto-generated ${autoGenResult.configured.length} secret(s)`);
+
+        // Regenerate secrets.yml with newly auto-generated secrets
+        const { generateAnsibleSecrets } = await import('../ansible/secrets');
+        const ansiblePath = join(generatedPath, 'ansible');
+        const secretsYamlPath = join(ansiblePath, 'inventory', 'group_vars', 'all', 'secrets.yml');
+        await generateAnsibleSecrets(moduleId, secretsYamlPath, db);
       }
 
       if (remainingMissing.length > 0 && options.noInteractive) {
@@ -180,9 +186,10 @@ export async function deployModule(
         log.success(`Configured ${secretResult.configured.length} secret(s)`);
 
         // Regenerate secrets.yml now that secrets exist
+        // Place in group_vars/all/ so Ansible auto-loads vault-encrypted vars
         const { generateAnsibleSecrets } = await import('../ansible/secrets');
         const ansiblePath = join(generatedPath, 'ansible');
-        const secretsYamlPath = join(ansiblePath, 'secrets.yml');
+        const secretsYamlPath = join(ansiblePath, 'inventory', 'group_vars', 'all', 'secrets.yml');
         const secretsFileResult = await generateAnsibleSecrets(moduleId, secretsYamlPath, db);
         if (!secretsFileResult.success) {
           return {

@@ -51,26 +51,17 @@ describe('authentik module orchestration', () => {
     const caddyDeploy = await net.conductor('module deploy caddy --no-interactive', 180_000);
     expect(caddyDeploy.exitCode).toBe(0);
 
-    // Deploy authentik — installs Docker, starts Docker Compose with Authentik stack
+    // Deploy authentik
     const authentikDeploy = await net.conductor('module deploy authentik --no-interactive', 300_000);
     if (authentikDeploy.exitCode !== 0) {
-      console.error('DEPLOY OUTPUT:', authentikDeploy.stdout.slice(-2000));
-      console.error('DEPLOY STDERR:', authentikDeploy.stderr.slice(-1000));
-      // Check what happened on the target machine
-      // Check target machine state after the failed deploy
-      const dockerSvc = await net.exec('authentik', 'systemctl status docker 2>&1 | head -5 || echo "no docker"');
-      console.error('DOCKER SVC:', dockerSvc.stdout);
-      const authentikSvc = await net.exec('authentik', 'systemctl status authentik 2>&1 | head -5 || echo "no authentik svc"');
-      console.error('AUTHENTIK SVC:', authentikSvc.stdout);
-      const composeFiles = await net.exec('authentik', 'ls -la /opt/authentik/*.yml /opt/authentik/.env 2>/dev/null || echo "no compose files"');
-      console.error('COMPOSE FILES:', composeFiles.stdout);
-      // Check generated playbook to see how secrets are loaded
-      const playbook = await net.exec('management', 'cat /var/lib/conductor/modules/authentik/generated/ansible/playbook.yml 2>/dev/null');
-      console.error('PLAYBOOK:', playbook.stdout);
-      const hostvars = await net.exec('management', 'cat /var/lib/conductor/modules/authentik/generated/ansible/inventory/host_vars/authentik.yml 2>/dev/null');
-      console.error('HOSTVARS:', hostvars.stdout);
-      const groupvars = await net.exec('management', 'cat /var/lib/conductor/modules/authentik/generated/ansible/inventory/group_vars/all.yml 2>/dev/null');
-      console.error('GROUPVARS:', groupvars.stdout);
+      // Check what got deployed on the target
+      // Check service and docker status
+      const svcStatus = await net.exec('authentik', 'systemctl status authentik 2>&1 | head -15 || echo "no svc"');
+      console.error('SVC STATUS:', svcStatus.stdout);
+      const dockerPs = await net.exec('authentik', 'docker ps -a 2>&1');
+      console.error('DOCKER PS:', dockerPs.stdout);
+      const composeLog = await net.exec('authentik', 'cd /opt/authentik && docker compose logs --tail 20 2>&1 || echo "no compose logs"');
+      console.error('COMPOSE LOGS:', composeLog.stdout.slice(-1500));
     }
     expect(authentikDeploy.exitCode).toBe(0);
 

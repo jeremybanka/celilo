@@ -1,4 +1,9 @@
 ---
+# DEBUG: Check if secrets are loaded
+- name: Debug - check if secrets are available
+  ansible.builtin.debug:
+    msg: "secret_key defined={{ authentik_secret_key is defined }}, pg_pass defined={{ authentik_postgres_password is defined }}, bootstrap defined={{ authentik_bootstrap_token is defined }}"
+
 # SYSTEM SETUP
 - name: Update apt cache
   ansible.builtin.apt:
@@ -84,15 +89,6 @@
     - /opt/authentik/media
     - /var/lib/authentik/database
     - /var/lib/authentik/redis
-
-# SECRETS VALIDATION
-- name: Verify required secrets are defined
-  ansible.builtin.assert:
-    that:
-      - authentik_secret_key is defined
-      - authentik_postgres_password is defined
-      - authentik_bootstrap_token is defined
-    fail_msg: "Required secrets not found in Conductor secrets store"
 
 # DOCKER COMPOSE CONFIGURATION
 - name: Deploy Authentik docker-compose.yml

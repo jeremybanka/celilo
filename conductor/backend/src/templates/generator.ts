@@ -1003,8 +1003,9 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   }
 
   // Execution: Generate encrypted Ansible secrets file (after inventory)
+  // Place in group_vars/all/ so Ansible auto-loads vault-encrypted vars
   const ansiblePath = join(outputPath, 'ansible');
-  const secretsYamlPath = join(ansiblePath, 'secrets.yml');
+  const secretsYamlPath = join(ansiblePath, 'inventory', 'group_vars', 'all', 'secrets.yml');
 
   const secretsResult = await generateAnsibleSecrets(moduleId, secretsYamlPath, db);
 
