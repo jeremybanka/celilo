@@ -13,6 +13,12 @@ export const FULL_STACK = (): NetworkBuilder =>
 /** Minimal: no dynamic machines, just fixed infrastructure */
 export const INFRASTRUCTURE_ONLY = (): NetworkBuilder => network();
 
+/** Caddy + Authentik: web server in DMZ, identity provider in app zone */
+export const AUTHENTIK_DEPLOYMENT = (): NetworkBuilder =>
+  network()
+    .dmz({ caddy: '10.0.10.10' })
+    .app({ authentik: '10.0.20.30' });
+
 /** Multiple DMZ machines for testing multi-service deployments */
 export const MULTI_DMZ = (): NetworkBuilder =>
   network().dmz({

@@ -143,7 +143,7 @@ Convert `reference_implementation/ansible/roles/authentik/` to Conductor templat
 
 ## Phase 6: Integration Tests
 
-**Status:** Pending
+**Status:** Complete
 
 ### Tasks
 
@@ -156,7 +156,7 @@ Convert `reference_implementation/ansible/roles/authentik/` to Conductor templat
 
 ## Phase 7: E2E Test
 
-**Status:** Pending
+**Status:** Complete (test written, not yet run — requires Docker environment)
 
 ### Tasks
 

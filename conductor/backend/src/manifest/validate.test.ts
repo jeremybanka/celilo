@@ -721,3 +721,91 @@ describe('validateVariableSources', () => {
     expect(result).toBeNull();
   });
 });
+
+describe('secret generate field', () => {
+  test('should parse secrets with generate config', () => {
+    const yaml = `
+id: test-secrets
+name: Test Secrets
+version: 1.0.0
+
+secrets:
+  declares:
+    - name: auto_secret
+      type: string
+      required: true
+      description: "Auto-generated secret"
+      generate:
+        method: random
+        length: 50
+        encoding: base64
+    - name: user_secret
+      type: string
+      required: true
+      description: "User-provided secret"
+`;
+
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      const secrets = result.data.secrets?.declares;
+      if (!secrets) throw new Error('secrets.declares should exist');
+      expect(secrets).toHaveLength(2);
+
+      const autoSecret = secrets.find((s) => s.name === 'auto_secret');
+      expect(autoSecret?.generate).toBeDefined();
+      expect(autoSecret?.generate?.method).toBe('random');
+      expect(autoSecret?.generate?.length).toBe(50);
+      expect(autoSecret?.generate?.encoding).toBe('base64');
+
+      const userSecret = secrets.find((s) => s.name === 'user_secret');
+      expect(userSecret?.generate).toBeUndefined();
+    }
+  });
+
+  test('should use defaults for generate fields', () => {
+    const yaml = `
+id: test-defaults
+name: Test Defaults
+version: 1.0.0
+
+secrets:
+  declares:
+    - name: minimal_generate
+      type: string
+      required: true
+      generate: {}
+`;
+
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      const declares = result.data.secrets?.declares;
+      if (!declares) throw new Error('secrets.declares should exist');
+      const secret = declares[0];
+      expect(secret.generate).toBeDefined();
+      expect(secret.generate?.method).toBe('random');
+      expect(secret.generate?.length).toBe(32);
+      expect(secret.generate?.encoding).toBe('base64');
+    }
+  });
+
+  test('should reject invalid generate encoding', () => {
+    const yaml = `
+id: test-invalid
+name: Test Invalid
+version: 1.0.0
+
+secrets:
+  declares:
+    - name: bad_secret
+      type: string
+      required: true
+      generate:
+        encoding: sha256
+`;
+
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(false);
+  });
+});
