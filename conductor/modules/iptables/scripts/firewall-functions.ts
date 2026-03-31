@@ -50,6 +50,35 @@ function ssh(ip: string, cmd: string, timeoutMs = 10000): string {
   ).trim();
 }
 
+// Internal zone subnets — anything NOT matching these is considered external
+const INTERNAL_SUBNETS = [
+  '192.168.', // internal
+  '10.0.10.', // dmz
+  '10.0.20.', // app
+  '10.0.30.', // secure
+  '127.',     // loopback
+];
+
+/**
+ * Detect if the firewall machine has an external interface (not on any internal zone).
+ * Returns the interface name and IP, or null if no external interface found.
+ */
+function detectExternalInterface(firewallIp: string): { name: string; ip: string } | null {
+  try {
+    const output = ssh(firewallIp, 'ip -o addr show scope global');
+    for (const line of output.split('\n')) {
+      const match = line.match(/^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)/);
+      if (!match) continue;
+      const [, iface, ip] = match;
+      if (INTERNAL_SUBNETS.some((prefix) => ip.startsWith(prefix))) continue;
+      return { name: iface, ip };
+    }
+  } catch {
+    // SSH failed — no external interface detectable
+  }
+  return null;
+}
+
 function flattenPorts(ports: Array<number | { start: number; end: number }>): number[] {
   const result: number[] = [];
   for (const p of ports) {
@@ -74,7 +103,7 @@ export function createFirewall(config: FirewallConfig, upstreamFirewall?: Upstre
       const ports = flattenPorts(opts.ports);
       const protocol = opts.protocol || 'TCP';
 
-      // Step 1: Delegate upstream FIRST (don't create local rules until confirmed)
+      // Step 1: Delegate upstream OR handle directly if we have external access
       let externalIp: string;
 
       if (upstreamFirewall) {
@@ -87,10 +116,49 @@ export function createFirewall(config: FirewallConfig, upstreamFirewall?: Upstre
         });
         externalIp = upstreamResult.externalIp;
       } else {
-        throw new Error(
-          `Firewall at ${config.firewallIp} has no external interface and no upstream firewall was found. ` +
-            `Deploy a firewall module that covers a connected zone.`,
-        );
+        // No upstream — check if we have direct external access
+        // Detect external interface (any interface NOT on internal/dmz/app/secure subnets)
+        const externalIface = detectExternalInterface(config.firewallIp);
+        if (!externalIface) {
+          throw new Error(
+            `Firewall at ${config.firewallIp} has no external interface and no upstream firewall was found. ` +
+              `Deploy a firewall module that covers a connected zone.`,
+          );
+        }
+
+        externalIp = externalIface.ip;
+        const log = (msg: string) => process.stderr.write(`[iptables] ${msg}\n`);
+        log(`Direct external access on ${externalIface.name} (${externalIp})`);
+
+        // Create DNAT rules on the external interface directly
+        for (const port of ports) {
+          const dnatRule = `-t nat -A PREROUTING -i ${externalIface.name} -d ${externalIp} -p ${protocol.toLowerCase()} --dport ${port} -j DNAT --to-destination ${opts.internalIp}:${port}`;
+          const forwardRule = `-A FORWARD -d ${opts.internalIp} -p ${protocol.toLowerCase()} --dport ${port} -j ACCEPT`;
+
+          try {
+            ssh(config.firewallIp, `iptables ${dnatRule.replace('-A ', '-C ')} 2>/dev/null`);
+            log(`Rule already exists: ext DNAT ${externalIp}:${port} → ${opts.internalIp}:${port}`);
+          } catch {
+            ssh(config.firewallIp, `iptables ${dnatRule}`);
+            log(`Added ext DNAT: ${externalIp}:${port} → ${opts.internalIp}:${port}`);
+          }
+
+          try {
+            ssh(config.firewallIp, `iptables ${forwardRule.replace('-A ', '-C ')} 2>/dev/null`);
+          } catch {
+            ssh(config.firewallIp, `iptables ${forwardRule}`);
+            log(`Added FORWARD: allow ${opts.internalIp}:${port}/${protocol}`);
+          }
+        }
+
+        // Persist rules
+        try {
+          ssh(config.firewallIp, 'iptables-save > /etc/iptables/rules.v4');
+        } catch {
+          log('Warning: could not persist rules (may not survive reboot)');
+        }
+
+        return { externalIp, natIp: config.natIp };
       }
 
       // Step 2: Ensure NAT IP is assigned to an interface on the firewall

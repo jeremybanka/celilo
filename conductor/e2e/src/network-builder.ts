@@ -1,8 +1,9 @@
 import { startNetwork } from './container-manager';
-import type { NetworkConfig, NetworkHandle } from './types';
+import type { NetworkConfig, NetworkHandle, TopologyPreset } from './types';
 
 export class NetworkBuilder {
   private config: NetworkConfig = {
+    topology: 'default',
     dmzMachines: [],
     appMachines: [],
     secureMachines: [],
@@ -10,6 +11,11 @@ export class NetworkBuilder {
     ddnsPassword: 'test123',
     verifyRouting: process.env.VERIFY_ROUTING === '1',
   };
+
+  topology(preset: TopologyPreset): this {
+    this.config.topology = preset;
+    return this;
+  }
 
   dmz(machines: Record<string, string>): this {
     for (const [name, ip] of Object.entries(machines)) {

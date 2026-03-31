@@ -8,9 +8,15 @@ chmod 700 /root/.ssh
 chmod 600 /root/.ssh/authorized_keys
 /usr/sbin/sshd
 
-# Routing
+# Routing — detect if we have an isp-external interface (direct-internet topology)
 ip route del default 2>/dev/null || true
-ip route add default via 192.168.0.1    # Internet via fw-isp
+if ip -o addr show | grep -q '100.100.0'; then
+  # Direct internet: route via fw-ext on isp-external
+  ip route add default via 100.100.0.101
+else
+  # Default: route via fw-isp on internal
+  ip route add default via 192.168.0.1
+fi
 
 # IP forwarding is set via sysctls in docker-compose
 

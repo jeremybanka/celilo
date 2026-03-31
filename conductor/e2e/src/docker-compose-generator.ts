@@ -1,5 +1,5 @@
 import { stringify } from 'yaml';
-import type { MachineSpec, NetworkConfig } from './types';
+import type { MachineSpec, NetworkConfig, TopologyPreset } from './types';
 
 const NETWORK_DRIVER_OPTS = {
   'com.docker.network.bridge.enable_ip_masquerade': 'false',
@@ -38,6 +38,74 @@ function baseService(opts: {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Topology: services south of fw-ext (firewalls, ISP routers)
+// ---------------------------------------------------------------------------
+
+/**
+ * Default topology: fw-isp (greenwave) + fw-main (iptables)
+ * Two-layer NAT: internet → fw-isp → fw-main → target
+ */
+function defaultTopologyServices(): Record<string, unknown> {
+  return {
+    'fw-main': baseService({
+      build: { context: '.', dockerfile: 'docker/Dockerfile.firewall' },
+      networks: {
+        internal: { ipv4_address: '192.168.0.254' },
+        dmz: { ipv4_address: '10.0.10.1' },
+        app: { ipv4_address: '10.0.20.1' },
+        secure: { ipv4_address: '10.0.30.1' },
+      },
+      cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
+      sysctls: ROUTER_SYSCTLS,
+      volumes: ['ssh-keys:/ssh-keys:ro'],
+    }),
+    'fw-isp': baseService({
+      build: { context: '.', dockerfile: 'docker/Dockerfile.greenwave-sim' },
+      networks: {
+        internal: { ipv4_address: '192.168.0.1' },
+        'isp-external': { ipv4_address: '100.100.0.100' },
+      },
+      cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
+      sysctls: ROUTER_SYSCTLS,
+      volumes: ['ssh-keys:/ssh-keys:ro'],
+    }),
+  };
+}
+
+/**
+ * Direct internet topology: fw-main has external interface, no fw-isp
+ * Single-layer NAT: internet → fw-main → target
+ * Management routes default through fw-main instead of fw-isp
+ */
+function directInternetTopologyServices(): Record<string, unknown> {
+  return {
+    'fw-main': baseService({
+      build: { context: '.', dockerfile: 'docker/Dockerfile.firewall' },
+      networks: {
+        internal: { ipv4_address: '192.168.0.254' },
+        dmz: { ipv4_address: '10.0.10.1' },
+        app: { ipv4_address: '10.0.20.1' },
+        secure: { ipv4_address: '10.0.30.1' },
+        'isp-external': { ipv4_address: '100.100.0.100' },
+      },
+      cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
+      sysctls: ROUTER_SYSCTLS,
+      volumes: ['ssh-keys:/ssh-keys:ro'],
+    }),
+    // No fw-isp — fw-main handles external routing directly
+  };
+}
+
+const TOPOLOGY_SERVICES: Record<TopologyPreset, () => Record<string, unknown>> = {
+  default: defaultTopologyServices,
+  'direct-internet': directInternetTopologyServices,
+};
+
+// ---------------------------------------------------------------------------
+// Compose generation
+// ---------------------------------------------------------------------------
+
 export function generateComposeYaml(config: NetworkConfig, conductorRoot = '..'): string {
   const networks: Record<string, unknown> = {
     internal: networkDef('192.168.0.0/24', '192.168.0.250'),
@@ -46,7 +114,6 @@ export function generateComposeYaml(config: NetworkConfig, conductorRoot = '..')
     secure: networkDef('10.0.30.0/24', '10.0.30.250'),
     'isp-external': networkDef('100.100.0.0/24', '100.100.0.250'),
     'internet-external': networkDef('100.64.0.0/24', '100.64.0.250'),
-    // real-internet: masquerade ENABLED — gives apt-cache actual internet access
     'real-internet': {
       driver: 'bridge',
       ipam: { config: [{ subnet: '172.30.0.0/24' }] },
@@ -60,7 +127,11 @@ export function generateComposeYaml(config: NetworkConfig, conductorRoot = '..')
 
   const services: Record<string, unknown> = {};
 
-  // --- Fixed infrastructure ---
+  // --- Management (always present) ---
+
+  // In direct-internet topology, management routes through fw-main (192.168.0.254)
+  // In default topology, management routes through fw-isp (192.168.0.1)
+  const managementDefaultGw = config.topology === 'direct-internet' ? '192.168.0.254' : '192.168.0.1';
 
   services.management = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.management' },
@@ -72,32 +143,16 @@ export function generateComposeYaml(config: NetworkConfig, conductorRoot = '..')
     ],
     environment: {
       DDNS_ENDPOINT: 'http://100.64.0.55:8080/update',
+      DEFAULT_GATEWAY: managementDefaultGw,
     },
   });
 
-  services['fw-main'] = baseService({
-    build: { context: '.', dockerfile: 'docker/Dockerfile.firewall' },
-    networks: {
-      internal: { ipv4_address: '192.168.0.254' },
-      dmz: { ipv4_address: '10.0.10.1' },
-      app: { ipv4_address: '10.0.20.1' },
-      secure: { ipv4_address: '10.0.30.1' },
-    },
-    cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
-    sysctls: ROUTER_SYSCTLS,
-    volumes: ['ssh-keys:/ssh-keys:ro'],
-  });
+  // --- Topology-specific infrastructure (south of fw-ext) ---
 
-  services['fw-isp'] = baseService({
-    build: { context: '.', dockerfile: 'docker/Dockerfile.greenwave-sim' },
-    networks: {
-      internal: { ipv4_address: '192.168.0.1' },
-      'isp-external': { ipv4_address: '100.100.0.100' },
-    },
-    cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
-    sysctls: ROUTER_SYSCTLS,
-    volumes: ['ssh-keys:/ssh-keys:ro'],
-  });
+  const topologyFn = TOPOLOGY_SERVICES[config.topology] || TOPOLOGY_SERVICES.default;
+  Object.assign(services, topologyFn());
+
+  // --- Fixed infrastructure (north of fw-ext, always present) ---
 
   services['fw-ext'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.router' },

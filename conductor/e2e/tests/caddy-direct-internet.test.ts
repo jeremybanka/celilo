@@ -2,21 +2,6 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { network } from '../src/network-builder';
 import type { NetworkHandle } from '../src/types';
 
-/**
- * Test: fw-main with direct internet access
- *
- * When fw-main has an interface on the ISP network (100.100.0.0/24),
- * it can route directly to the internet without going through fw-isp.
- * The iptables module should:
- * - NOT delegate port forwarding to fw-isp/greenwave
- * - Create DNAT rules directly on fw-main's external interface
- * - Register DNS with the public IP from fw-main's external interface
- *
- * This requires:
- * - NetworkBuilder support for adding fw-main to isp-external network
- * - iptables module detecting it has an external interface (has_external capability data)
- * - Modified firewall chain that doesn't delegate upstream when has_external is true
- */
 describe('caddy with direct internet (fw-main on isp-external)', () => {
   let net: NetworkHandle;
 
@@ -24,7 +9,73 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
     await net?.stop();
   });
 
-  it.todo('deploys caddy without greenwave port forwarding when fw-main has external interface');
-  // TODO: Requires NetworkBuilder changes to support custom fw-main network config
-  // and iptables module changes to detect has_external capability
+  it('deploys caddy without greenwave when fw-main has external interface', async () => {
+    net = await network()
+      .topology('direct-internet')
+      .dmz({ caddy: '10.0.10.10' })
+      .start();
+
+    // In direct-internet topology, fw-main is on isp-external (100.100.0.100)
+    // No fw-isp exists — fw-main handles external routing directly
+    await net.conductor('machine add 192.168.0.254 --ssh-user root --earmark iptables');
+    await net.conductor('machine add 10.0.10.10 --ssh-user root');
+
+    // Import modules — no greenwave needed
+    await net.conductor('module import /conductor/modules/namecheap');
+    await net.conductor('module import /conductor/modules/iptables');
+    await net.conductor('module import /conductor/modules/caddy');
+
+    // Configure — no greenwave secrets needed
+    await net.conductor('module secret set namecheap ddns_password test123');
+    await net.conductor('module config set iptables nat_ip 192.168.0.253');
+    await net.conductor('module config set caddy hostname www');
+    await net.conductor('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
+
+    // Deploy namecheap (DNS registrar)
+    const namecheap = await net.conductor('module deploy namecheap --no-interactive');
+    expect(namecheap.exitCode).toBe(0);
+
+    // Deploy iptables — should detect external interface and NOT require upstream
+    const iptables = await net.conductor('module deploy iptables');
+    expect(iptables.exitCode).toBe(0);
+
+    // Deploy caddy
+    const caddy = await net.conductor('module deploy caddy --no-interactive', 180_000);
+    expect(caddy.exitCode).toBe(0);
+
+    // Verify: fw-main has DNAT rules on its external interface
+    const fwMainRules = await net.exec('fw-main', 'iptables -t nat -L PREROUTING -n');
+    expect(fwMainRules.stdout).toContain('DNAT');
+    expect(fwMainRules.stdout).toContain('10.0.10.10');
+
+    // Verify: no fw-isp container exists (topology didn't create it)
+    const fwIspCheck = await net.exec('fw-isp', 'echo alive');
+    expect(fwIspCheck.exitCode).not.toBe(0); // Container doesn't exist
+
+    // Verify: DNS resolves
+    await net.waitFor(
+      async () => {
+        const ip = await net.dig('www.iamtheinternet.org');
+        return ip.length > 0;
+      },
+      30_000,
+      'DNS resolution for www.iamtheinternet.org',
+    );
+
+    // Verify: ACME certificate obtained
+    await net.waitFor(
+      async () => {
+        const result = await net.exec('caddy',
+          'find /var/lib/caddy -name "*.crt" 2>/dev/null');
+        return result.stdout.trim().length > 0;
+      },
+      60_000,
+      'ACME certificate issuance',
+    );
+
+    // Verify: HTTPS accessible from the internet
+    const curl = await net.exec('fw-ext',
+      'curl -s --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://www.iamtheinternet.org');
+    expect(curl.stdout).toContain('Caddy reverse proxy is running');
+  }, 300_000);
 });

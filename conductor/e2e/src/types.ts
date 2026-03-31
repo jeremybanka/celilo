@@ -6,7 +6,10 @@ export interface MachineSpec {
   zone: Zone;
 }
 
+export type TopologyPreset = 'default' | 'direct-internet';
+
 export interface NetworkConfig {
+  topology: TopologyPreset;
   dmzMachines: MachineSpec[];
   appMachines: MachineSpec[];
   secureMachines: MachineSpec[];

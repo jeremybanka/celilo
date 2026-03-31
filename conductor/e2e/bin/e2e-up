@@ -49,6 +49,7 @@ import { generateComposeYaml } from './src/docker-compose-generator';
 
 const presets = {
   'infrastructure': {
+    topology: 'default',
     dmzMachines: [],
     appMachines: [],
     secureMachines: [],
@@ -57,6 +58,7 @@ const presets = {
     verifyRouting: false,
   },
   'caddy': {
+    topology: 'default',
     dmzMachines: [{ name: 'caddy', ip: '10.0.10.10', zone: 'dmz' }],
     appMachines: [],
     secureMachines: [],
@@ -65,6 +67,7 @@ const presets = {
     verifyRouting: false,
   },
   'full-stack': {
+    topology: 'default',
     dmzMachines: [{ name: 'caddy', ip: '10.0.10.10', zone: 'dmz' }],
     appMachines: [{ name: 'idp', ip: '10.0.20.100', zone: 'app' }],
     secureMachines: [{ name: 'db', ip: '10.0.30.50', zone: 'secure' }],
