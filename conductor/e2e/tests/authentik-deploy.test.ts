@@ -9,7 +9,7 @@ describe('authentik module orchestration', () => {
     await net?.stop();
   });
 
-  it('imports and configures authentik with full dependency chain', async () => {
+  it('deploys authentik with Docker via Ansible', async () => {
     net = await AUTHENTIK_DEPLOYMENT().start();
 
     // Add machines with earmarks
@@ -25,10 +25,6 @@ describe('authentik module orchestration', () => {
     await net.conductor('module import /conductor/modules/caddy');
     await net.conductor('module import /conductor/modules/authentik');
 
-    // Verify authentik is listed
-    const list = await net.conductor('module list');
-    expect(list.stdout).toContain('authentik');
-
     // Configure prerequisite modules
     await net.conductor('module secret set namecheap ddns_password test123');
     await net.conductor('module config set greenwave router_ip 192.168.0.1');
@@ -39,7 +35,6 @@ describe('authentik module orchestration', () => {
     await net.conductor('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
 
     // Configure authentik — only admin_password is user-provided
-    // The other 3 secrets (secret_key, postgres_password, bootstrap_token) auto-generate
     await net.conductor('module secret set authentik admin_password TestAdmin123!');
     await net.conductor('module config set authentik hostname authentik');
 
@@ -56,41 +51,48 @@ describe('authentik module orchestration', () => {
     const caddyDeploy = await net.conductor('module deploy caddy --no-interactive', 180_000);
     expect(caddyDeploy.exitCode).toBe(0);
 
-    // Deploy authentik
-    // Note: Ansible will fail at Docker installation because the e2e environment's
-    // apt proxy cannot reach download.docker.com. This is a known limitation —
-    // Docker-in-Docker requires HTTPS access that the simulated network doesn't provide.
-    // We verify the pipeline up to and including Ansible invocation.
+    // Deploy authentik — installs Docker, starts Docker Compose with Authentik stack
     const authentikDeploy = await net.conductor('module deploy authentik --no-interactive', 300_000);
+    if (authentikDeploy.exitCode !== 0) {
+      console.error('DEPLOY OUTPUT:', authentikDeploy.stdout.slice(-2000));
+      console.error('DEPLOY STDERR:', authentikDeploy.stderr.slice(-1000));
+      // Check what happened on the target machine
+      // Check target machine state after the failed deploy
+      const dockerSvc = await net.exec('authentik', 'systemctl status docker 2>&1 | head -5 || echo "no docker"');
+      console.error('DOCKER SVC:', dockerSvc.stdout);
+      const authentikSvc = await net.exec('authentik', 'systemctl status authentik 2>&1 | head -5 || echo "no authentik svc"');
+      console.error('AUTHENTIK SVC:', authentikSvc.stdout);
+      const composeFiles = await net.exec('authentik', 'ls -la /opt/authentik/*.yml /opt/authentik/.env 2>/dev/null || echo "no compose files"');
+      console.error('COMPOSE FILES:', composeFiles.stdout);
+      // Check generated playbook to see how secrets are loaded
+      const playbook = await net.exec('management', 'cat /var/lib/conductor/modules/authentik/generated/ansible/playbook.yml 2>/dev/null');
+      console.error('PLAYBOOK:', playbook.stdout);
+      const hostvars = await net.exec('management', 'cat /var/lib/conductor/modules/authentik/generated/ansible/inventory/host_vars/authentik.yml 2>/dev/null');
+      console.error('HOSTVARS:', hostvars.stdout);
+      const groupvars = await net.exec('management', 'cat /var/lib/conductor/modules/authentik/generated/ansible/inventory/group_vars/all.yml 2>/dev/null');
+      console.error('GROUPVARS:', groupvars.stdout);
+    }
+    expect(authentikDeploy.exitCode).toBe(0);
 
-    // Verify the deployment pipeline ran correctly even if Ansible fails on Docker install
-    const stdout = authentikDeploy.stdout;
-    expect(stdout).toContain('Infrastructure selected: machine');
-    expect(stdout).toContain('Auto-generated');
-    expect(stdout).toContain('Validation passed');
-    expect(stdout).toContain('Deploying software');
+    // Verify: Authentik API is responding on the container
+    await net.waitFor(
+      async () => {
+        const result = await net.exec('authentik',
+          'curl -sf http://localhost:9000/api/v3/admin/version/ -H "Authorization: Bearer $(grep AUTHENTIK_BOOTSTRAP_TOKEN /opt/authentik/.env | cut -d= -f2)" 2>/dev/null');
+        return result.stdout.includes('version');
+      },
+      120_000,
+      'Authentik API readiness',
+    );
 
-    // Verify generated Ansible files are correct
-    const playbook = await net.exec('management',
-      'cat /var/lib/conductor/modules/authentik/generated/ansible/playbook.yml');
-    expect(playbook.stdout).toContain('Deploy Authentik Identity Provider');
-    expect(playbook.stdout).toContain('authentik_version');
-
-    const inventory = await net.exec('management',
-      'cat /var/lib/conductor/modules/authentik/generated/ansible/inventory/hosts.ini');
-    expect(inventory.stdout).toContain('10.0.20.30');
-    expect(inventory.stdout).toContain('authentik');
-
-    // Verify secrets were auto-generated and stored in the Ansible secrets file
-    const secretsExist = await net.exec('management',
-      'test -f /var/lib/conductor/modules/authentik/generated/ansible/secrets.yml && echo "exists" || echo "missing"');
-    expect(secretsExist.stdout.trim()).toBe('exists');
-
-    // Verify the Docker Compose template was rendered correctly
-    const dockerCompose = await net.exec('management',
-      'cat /var/lib/conductor/modules/authentik/generated/ansible/roles/authentik/templates/docker-compose.yml.j2');
-    expect(dockerCompose.stdout).toContain('goauthentik/server');
-    expect(dockerCompose.stdout).toContain('postgresql');
-    expect(dockerCompose.stdout).toContain('redis');
+    // Verify: DNS resolves auth.iamtheinternet.org
+    await net.waitFor(
+      async () => {
+        const ip = await net.dig('auth.iamtheinternet.org');
+        return ip.length > 0;
+      },
+      30_000,
+      'DNS resolution for auth.iamtheinternet.org',
+    );
   }, 300_000);
 });

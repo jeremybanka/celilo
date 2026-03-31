@@ -4,11 +4,11 @@
   become: true
   gather_facts: true
 
+  vars_files:
+    - secrets.yml
+
   vars:
     authentik_version: "$self:authentik_version"
-    authentik_secret_key: "{{ authentik_secret_key }}"
-    authentik_postgres_password: "{{ authentik_postgres_password }}"
-    authentik_bootstrap_token: "{{ authentik_bootstrap_token }}"
 
   roles:
     - role: authentik

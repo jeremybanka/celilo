@@ -146,10 +146,3 @@ hooks:
     inputs:
       - client_id
 
-ansible:
-  collections:
-    - name: community.general
-      version: ">=8.0.0"
-      modules_used:
-        - systemd
-      reason: "Required for systemd service management"
