@@ -51,34 +51,31 @@ describe('authentik module orchestration', () => {
     const caddyDeploy = await net.conductor('module deploy caddy --no-interactive', 180_000);
     expect(caddyDeploy.exitCode).toBe(0);
 
-    // Deploy authentik — installs Docker, starts Authentik stack
+    // Deploy authentik — installs Docker, starts Authentik stack, runs on_install hook
     const authentikDeploy = await net.conductor('module deploy authentik --no-interactive', 300_000);
     if (authentikDeploy.exitCode !== 0) {
-      // Debug: check what happened on the target
       const svcStatus = await net.exec('authentik', 'systemctl status authentik 2>&1 | head -20 || echo "no svc"');
       console.error('AUTHENTIK SERVICE:', svcStatus.stdout);
-      const dockerInfo = await net.exec('authentik', 'docker info 2>&1 | grep -i "storage driver" || echo "no docker info"');
-      console.error('DOCKER INFO:', dockerInfo.stdout);
       const dockerPs = await net.exec('authentik', 'docker ps -a 2>&1');
       console.error('DOCKER PS:', dockerPs.stdout);
     }
     expect(authentikDeploy.exitCode).toBe(0);
 
-    // Verify: Docker containers running on the target
+    // Verify: Docker containers running
     const dockerPs = await net.exec('authentik', 'docker ps --format "{{.Names}}" 2>/dev/null');
     expect(dockerPs.stdout).toContain('authentik-server');
     expect(dockerPs.stdout).toContain('authentik-postgresql');
     expect(dockerPs.stdout).toContain('authentik-redis');
 
-    // Verify: Authentik API is responding (Ansible already waited for this)
-    await net.waitFor(
-      async () => {
-        const result = await net.exec('authentik',
-          'curl -sf http://localhost:9000/-/health/ready/ -o /dev/null -w "%{http_code}" 2>/dev/null');
-        return result.stdout.trim() === '204' || result.stdout.trim() === '200';
-      },
-      60_000,
-      'Authentik API readiness',
-    );
+    // Verify: Authentik API responds with akadmin user via bootstrap token
+    // Use python to read the token (base64 values contain / and + that break shell pipes)
+    const apiProbe = await net.exec('authentik',
+      'python3 -c "' +
+      "import urllib.request; " +
+      "token = open('/opt/authentik/.env').read().split('AUTHENTIK_BOOTSTRAP_TOKEN=')[1].split('\\n')[0]; " +
+      "req = urllib.request.Request('http://localhost:9000/api/v3/core/users/me/', headers={'Authorization': f'Bearer {token}'}); " +
+      "print(urllib.request.urlopen(req).read().decode())" +
+      '" 2>&1');
+    expect(apiProbe.stdout).toContain('akadmin');
   }, 300_000);
 });
