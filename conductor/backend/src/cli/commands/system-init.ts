@@ -229,6 +229,7 @@ async function initInteractive(cliOverrides: Record<string, string> = {}): Promi
   if (!has('ssh.public_key')) {
     const detectedKeys = autoDetectSSHKeys();
     const existingSshKey = defaults['ssh.public_key'];
+    let keySelected = false;
 
     if (detectedKeys.length === 1) {
       // Single key: confirm
@@ -241,6 +242,7 @@ async function initInteractive(cliOverrides: Record<string, string> = {}): Promi
 
       if (useDetected) {
         overrides['ssh.public_key'] = key.content;
+        keySelected = true;
       }
     } else if (detectedKeys.length > 1) {
       // Multiple keys: selection menu
@@ -264,12 +266,12 @@ async function initInteractive(cliOverrides: Record<string, string> = {}): Promi
 
       if (selected !== PASTE_OPTION) {
         overrides['ssh.public_key'] = selected as string;
+        keySelected = true;
       }
-      // If PASTE_OPTION selected, fall through to manual prompt below
     }
 
-    // Manual prompt if no key selected yet
-    if (!overrides['ssh.public_key']) {
+    // Manual prompt if no key selected from detection
+    if (!keySelected) {
       overrides['ssh.public_key'] = await promptText({
         message: existingSshKey
           ? 'SSH public key (press Enter to keep existing)'
