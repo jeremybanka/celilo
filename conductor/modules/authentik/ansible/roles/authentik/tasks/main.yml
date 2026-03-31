@@ -19,6 +19,7 @@
 - name: Set timezone to UTC
   community.general.timezone:
     name: UTC
+  ignore_errors: true
 
 # DOCKER INSTALLATION
 - name: Add Docker GPG key

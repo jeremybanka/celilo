@@ -127,11 +127,34 @@ export async function deployModule(
 
     // Handle missing required variables
     if (validation.missingVariables && validation.missingVariables.length > 0) {
-      if (options.noInteractive) {
-        // Non-interactive mode: fail with error
-        const varList = validation.missingVariables
-          .map((v) => `  - ${v.name} (${v.source})`)
-          .join('\n');
+      // Separate auto-generatable secrets from other missing variables
+      const autoGeneratableSecrets = validation.missingVariables.filter(
+        (v) => v.source === 'secret' && v.generate,
+      );
+      const remainingMissing = validation.missingVariables.filter(
+        (v) => !(v.source === 'secret' && v.generate),
+      );
+
+      // Auto-generate secrets that have a generate field (works in both interactive and non-interactive)
+      if (autoGeneratableSecrets.length > 0) {
+        const autoGenResult = await interviewForMissingSecrets(
+          moduleId,
+          autoGeneratableSecrets,
+          db,
+        );
+        if (!autoGenResult.success) {
+          return {
+            success: false,
+            error: autoGenResult.error || 'Secret auto-generation failed',
+            phases,
+          };
+        }
+        log.success(`Auto-generated ${autoGenResult.configured.length} secret(s)`);
+      }
+
+      if (remainingMissing.length > 0 && options.noInteractive) {
+        // Non-interactive mode: fail with error for remaining missing variables
+        const varList = remainingMissing.map((v) => `  - ${v.name} (${v.source})`).join('\n');
         return {
           success: false,
           error: `Missing required configuration:\n${varList}\n\nConfigure with: conductor module config set ${moduleId} <variable> <value>\nOr run without --no-interactive to be prompted.`,
@@ -139,10 +162,10 @@ export async function deployModule(
         };
       }
 
-      // Interactive mode: prompt for missing config
+      // Interactive mode: prompt for remaining missing config
       // Separate secrets from regular config
-      const secrets = validation.missingVariables.filter((v) => v.source === 'secret');
-      const regularConfig = validation.missingVariables.filter((v) => v.source !== 'secret');
+      const secrets = remainingMissing.filter((v) => v.source === 'secret');
+      const regularConfig = remainingMissing.filter((v) => v.source !== 'secret');
 
       // Handle secrets with schema-aware interview
       if (secrets.length > 0) {
