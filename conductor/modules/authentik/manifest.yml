@@ -1,0 +1,155 @@
+id: authentik
+name: Authentik Identity Provider
+version: 1.0.0
+description: Authentik identity provider with OIDC support. Deploys via Docker Compose (server, worker, PostgreSQL, Redis). Provides idp capability for OIDC client management.
+
+requires:
+  capabilities:
+    - name: public_web
+      version: 2.0.0
+    - name: dns_registrar
+      version: 2.0.0
+    - name: firewall
+      version: 1.0.0
+
+provides:
+  capabilities:
+    - name: idp
+      version: 1.0.0
+      data:
+        auth_url: "https://auth.${system:primary_domain}"
+        api_url: "http://$self:container_ip:9000"
+      functions:
+        - create_oidc_client
+        - revoke_oidc_client
+
+resources:
+  machine:
+    cpu: 2
+    memory: 2048
+    disk: 20
+    storage: datacenter
+    zone: app
+
+  terraform:
+    - main.tf.tpl
+    - variables.tf.tpl
+    - outputs.tf.tpl
+
+  ansible:
+    - playbook.yml.tpl
+
+variables:
+  declares:
+    - name: target_node
+      type: string
+      required: false
+      description: Proxmox node for LXC deployment (auto-derived from container service)
+      source: infrastructure
+
+    - name: lxc_template
+      type: string
+      required: false
+      description: LXC template path (auto-derived from container service)
+      source: infrastructure
+
+    - name: hostname
+      type: string
+      required: false
+      description: Container hostname
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      default: authentik
+
+    - name: primary_domain
+      type: string
+      required: false
+      description: Primary domain for HTTPS access
+      source: system
+      derive_from: "$system:primary_domain"
+
+    - name: email
+      type: string
+      required: false
+      description: Admin email address
+      source: system
+      derive_from: "$system:admin.email"
+
+    - name: authentik_version
+      type: string
+      required: false
+      description: Authentik Docker image version tag
+      source: user
+      default: "2024.2.2"
+
+  uses: []
+
+secrets:
+  declares:
+    - name: authentik_secret_key
+      type: string
+      required: true
+      description: Session and token encryption key
+      generate:
+        method: random
+        length: 50
+        encoding: base64
+
+    - name: authentik_postgres_password
+      type: string
+      required: true
+      description: PostgreSQL database password
+      generate:
+        method: random
+        length: 32
+        encoding: base64
+
+    - name: authentik_bootstrap_token
+      type: string
+      required: true
+      description: Bootstrap API token for initial setup and LDAP outpost
+      generate:
+        method: random
+        length: 32
+        encoding: base64
+
+    - name: admin_password
+      type: string
+      required: true
+      description: Password for the akadmin administrator account
+
+hooks:
+  on_install:
+    script: ./scripts/setup-admin.ts
+    timeout: 120000
+    outputs:
+      - api_url
+      - auth_url
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 60000
+  on_uninstall:
+    script: ./scripts/teardown.ts
+    timeout: 30000
+  create_oidc_client:
+    script: ./scripts/idp-functions.ts
+    timeout: 30000
+    inputs:
+      - client_name
+      - redirect_uris
+    outputs:
+      - client_id
+      - client_secret
+  revoke_oidc_client:
+    script: ./scripts/idp-functions.ts
+    timeout: 30000
+    inputs:
+      - client_id
+
+ansible:
+  collections:
+    - name: community.general
+      version: ">=8.0.0"
+      modules_used:
+        - systemd
+      reason: "Required for systemd service management"

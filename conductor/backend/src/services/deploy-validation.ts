@@ -234,6 +234,7 @@ async function findMissingRequiredVariables(
     type?: string;
     options?: Array<{ value: string; label: string; hint?: string }>;
     per_selection?: { key_pattern: string; prompt: string; type?: string; derive_from?: string };
+    generate?: { method: string; length: number; encoding: string };
   }> = [];
 
   // Check declared variables (user config, capability, system, infrastructure)
@@ -299,6 +300,7 @@ async function findMissingRequiredVariables(
           name: secret.name,
           source: 'secret',
           description: secret.description,
+          generate: secret.generate,
         });
       }
     }

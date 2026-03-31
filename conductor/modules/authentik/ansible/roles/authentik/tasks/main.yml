@@ -1,0 +1,142 @@
+---
+# SYSTEM SETUP
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install required packages
+  ansible.builtin.apt:
+    name:
+      - curl
+      - wget
+      - ca-certificates
+      - gnupg
+      - lsb-release
+      - net-tools
+    state: present
+
+- name: Set timezone to UTC
+  community.general.timezone:
+    name: UTC
+
+# DOCKER INSTALLATION
+- name: Add Docker GPG key
+  ansible.builtin.apt_key:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    state: present
+
+- name: Add Docker repository
+  ansible.builtin.apt_repository:
+    repo: "deb [arch=amd64] https://download.docker.com/linux/ubuntu {{ ansible_distribution_release | default('noble') }} stable"
+    state: present
+
+- name: Install Docker
+  ansible.builtin.apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-buildx-plugin
+      - docker-compose-plugin
+    state: present
+    update_cache: true
+
+- name: Ensure Docker service is enabled and started
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+
+# AUTHENTIK USER AND DIRECTORIES
+- name: Create authentik system user
+  ansible.builtin.user:
+    name: authentik
+    system: true
+    shell: /usr/sbin/nologin
+    home: /opt/authentik
+    create_home: true
+
+- name: Create Authentik directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: authentik
+    group: authentik
+    mode: "0755"
+  loop:
+    - /opt/authentik
+    - /opt/authentik/certs
+    - /opt/authentik/custom-templates
+    - /opt/authentik/media
+    - /var/lib/authentik/database
+    - /var/lib/authentik/redis
+
+# SECRETS VALIDATION
+- name: Verify required secrets are defined
+  ansible.builtin.assert:
+    that:
+      - authentik_secret_key is defined
+      - authentik_postgres_password is defined
+      - authentik_bootstrap_token is defined
+    fail_msg: "Required secrets not found in Conductor secrets store"
+
+# DOCKER COMPOSE CONFIGURATION
+- name: Deploy Authentik docker-compose.yml
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: /opt/authentik/docker-compose.yml
+    owner: authentik
+    group: authentik
+    mode: "0644"
+  notify: Restart authentik
+
+- name: Deploy Authentik .env file
+  ansible.builtin.template:
+    src: env.j2
+    dest: /opt/authentik/.env
+    owner: authentik
+    group: authentik
+    mode: "0600"
+  notify: Restart authentik
+
+# SYSTEMD SERVICE
+- name: Deploy Authentik systemd service
+  ansible.builtin.template:
+    src: authentik.service.j2
+    dest: /etc/systemd/system/authentik.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart authentik
+
+- name: Reload systemd daemon
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Enable and start Authentik service
+  ansible.builtin.service:
+    name: authentik
+    enabled: true
+    state: started
+
+# HEALTH CHECK SCRIPT
+- name: Deploy Authentik health check script
+  ansible.builtin.copy:
+    src: authentik-health-check.sh
+    dest: /usr/local/bin/authentik-health-check
+    owner: root
+    group: root
+    mode: "0755"
+
+# WAIT FOR AUTHENTIK TO BE READY
+- name: Wait for Authentik to be healthy
+  ansible.builtin.uri:
+    url: http://localhost:9000/api/v3/admin/version/
+    status_code: 200
+    headers:
+      Authorization: "Bearer {{ authentik_bootstrap_token }}"
+  register: result
+  until: result.status == 200
+  retries: 30
+  delay: 10

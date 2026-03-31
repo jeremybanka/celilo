@@ -1,0 +1,16 @@
+---
+- name: Restart authentik
+  ansible.builtin.systemd:
+    name: authentik
+    state: restarted
+    daemon_reload: true
+
+- name: Stop authentik
+  ansible.builtin.systemd:
+    name: authentik
+    state: stopped
+
+- name: Start authentik
+  ansible.builtin.systemd:
+    name: authentik
+    state: started

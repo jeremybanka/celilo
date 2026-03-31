@@ -38,6 +38,10 @@ const CAPABILITY_MODULE_MAP: Record<string, { script: string; factory: string }>
     script: 'scripts/public-web-functions.ts',
     factory: 'createPublicWeb',
   },
+  idp: {
+    script: 'scripts/idp-functions.ts',
+    factory: 'createIdp',
+  },
 };
 
 /**

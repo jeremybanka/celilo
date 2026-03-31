@@ -1,0 +1,31 @@
+[Unit]
+Description=Authentik Identity Management
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/authentik
+User=root
+Group=root
+
+# Start all services
+ExecStart=/usr/bin/docker compose up -d
+
+# Stop all services
+ExecStop=/usr/bin/docker compose down
+
+# Restart services
+ExecReload=/usr/bin/docker compose restart
+
+# Security hardening
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/authentik /var/lib/authentik
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -32,6 +32,12 @@ export interface MissingVariable {
     type?: string;
     derive_from?: string;
   };
+  /** Secret auto-generation config from manifest */
+  generate?: {
+    method: string;
+    length: number;
+    encoding: string;
+  };
 }
 
 export interface InterviewResult {
@@ -504,8 +510,10 @@ export async function interviewForMissingSecrets(
       // Get metadata from schema (already loaded during sorting)
       const metadata = metadataMap.get(variable.name);
 
+      // Manifest generate field takes priority over schema metadata
+      const hasManifestGenerate = !!variable.generate;
       // If no metadata, default to user_provided (safe default)
-      const source = metadata?.source || 'user_provided';
+      const source = hasManifestGenerate ? 'generated' : metadata?.source || 'user_provided';
 
       let value: string;
 
@@ -555,8 +563,9 @@ export async function interviewForMissingSecrets(
         log.info(`🔗 Derived ${variable.name} from ${metadata.deriveFrom}`);
       } else if (source === 'generated') {
         // Auto-generate without prompting
-        const format = metadata?.format || 'base64';
-        const length = metadata?.length || 32;
+        // Manifest generate field takes priority over schema metadata
+        const format = variable.generate?.encoding || metadata?.format || 'base64';
+        const length = variable.generate?.length || metadata?.length || 32;
 
         value = generateSecret({ format, length });
 

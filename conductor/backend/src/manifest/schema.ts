@@ -81,12 +81,23 @@ export const VariableUseSchema = z.object({
  * Secret declaration in manifest
  * Declares secrets that this module needs
  */
+/**
+ * Secret auto-generation configuration
+ * When present, the secret is auto-generated during deployment instead of prompting the user
+ */
+export const SecretGenerateSchema = z.object({
+  method: z.enum(['random']).default('random'),
+  length: z.number().int().positive().default(32),
+  encoding: z.enum(['base64', 'hex']).default('base64'),
+});
+
 export const SecretDeclareSchema = z.object({
   name: z.string().min(1),
   type: z.enum(['string', 'integer', 'number']).default('string'),
   required: z.boolean().default(false),
   description: z.string().optional(),
   sensitive: z.boolean().default(true), // Don't log in CLI output
+  generate: SecretGenerateSchema.optional(), // Auto-generate instead of prompting
   // Validation constraints (optional)
   minimum: z.number().optional(),
   maximum: z.number().optional(),
