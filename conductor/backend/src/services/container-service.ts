@@ -289,6 +289,23 @@ export async function listContainerServices(
 /**
  * Remove a container service
  */
+/**
+ * Update provider configuration for a container service
+ */
+export async function updateServiceProviderConfig(
+  id: string,
+  providerConfig: Record<string, unknown>,
+): Promise<void> {
+  const db = getDb();
+  await db
+    .update(containerServices)
+    .set({
+      providerConfig,
+      updatedAt: new Date(),
+    })
+    .where(eq(containerServices.id, id));
+}
+
 export async function removeContainerService(id: string): Promise<void> {
   const db = getDb();
 

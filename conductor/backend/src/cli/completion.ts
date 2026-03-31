@@ -112,6 +112,47 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(subcommands, args[1] || '');
   }
 
+  // Module config subcommands (conductor module config set/get)
+  if (command === 'module' && args[1] === 'config' && currentIndex === 2) {
+    const subcommands = ['set', 'get'];
+    return filterSuggestions(subcommands, args[2] || '');
+  }
+
+  // Module config set/get - complete with module IDs
+  if (
+    command === 'module' &&
+    args[1] === 'config' &&
+    (args[2] === 'set' || args[2] === 'get') &&
+    currentIndex === 3
+  ) {
+    const db = getDb();
+    const modulesList = db.select({ id: modules.id }).from(modules).all();
+    const moduleIds = modulesList.map((p) => p.id);
+    return filterSuggestions(moduleIds, args[3] || '');
+  }
+
+  // Module config set/get <module-id> - complete with config variable names
+  if (
+    command === 'module' &&
+    args[1] === 'config' &&
+    (args[2] === 'set' || args[2] === 'get') &&
+    currentIndex === 4
+  ) {
+    const db = getDb();
+    const module = db
+      .select()
+      .from(modules)
+      .where(eq(modules.id, args[3] || ''))
+      .get();
+    if (module?.manifestData) {
+      const manifest = module.manifestData as ModuleManifest;
+      const varNames = (manifest.variables?.declares || [])
+        .filter((v) => v.source === 'user' || !v.source)
+        .map((v) => v.name);
+      return filterSuggestions(varNames, args[4] || '');
+    }
+  }
+
   // Module secret subcommands (conductor module secret set/list)
   if (command === 'module' && args[1] === 'secret' && currentIndex === 2) {
     const subcommands = ['set', 'list'];
@@ -131,9 +172,24 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(moduleIds, args[3] || '');
   }
 
+  // Module secret set <module-id> - complete with secret names
+  if (command === 'module' && args[1] === 'secret' && args[2] === 'set' && currentIndex === 4) {
+    const db = getDb();
+    const module = db
+      .select()
+      .from(modules)
+      .where(eq(modules.id, args[3] || ''))
+      .get();
+    if (module?.manifestData) {
+      const manifest = module.manifestData as ModuleManifest;
+      const secretNames = (manifest.secrets?.declares || []).map((s) => s.name);
+      return filterSuggestions(secretNames, args[4] || '');
+    }
+  }
+
   // Service subcommands
   if (command === 'service' && currentIndex === 1) {
-    const subcommands = ['add', 'list', 'verify', 'remove', 'config'];
+    const subcommands = ['add', 'list', 'verify', 'reconfigure', 'remove', 'config'];
     return filterSuggestions(subcommands, args[1] || '');
   }
 
@@ -145,6 +201,13 @@ export async function getCompletions(words: string[], current: number): Promise<
 
   // Service verify - complete with service IDs
   if (command === 'service' && args[1] === 'verify' && currentIndex === 2) {
+    const services = await listContainerServices();
+    const serviceIds = services.map((s) => s.serviceId);
+    return filterSuggestions(serviceIds, args[2] || '');
+  }
+
+  // Service reconfigure - complete with service IDs
+  if (command === 'service' && args[1] === 'reconfigure' && currentIndex === 2) {
     const services = await listContainerServices();
     const serviceIds = services.map((s) => s.serviceId);
     return filterSuggestions(serviceIds, args[2] || '');
@@ -206,18 +269,9 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(identifiers, args[2] || '');
   }
 
-  // Module commands that take module ID
+  // Module commands that take module ID directly at position 2
   if (command === 'module' && currentIndex === 2) {
-    const moduleCommands = [
-      'config',
-      'secret',
-      'generate',
-      'deploy',
-      'destroy',
-      'remove',
-      'build',
-      'status',
-    ];
+    const moduleCommands = ['generate', 'deploy', 'destroy', 'remove', 'build', 'status'];
     if (moduleCommands.includes(args[1] || '')) {
       const db = getDb();
       const moduleRows = db.select().from(modules).all();

@@ -45,6 +45,7 @@ import { handleServiceAddProxmox } from './commands/service-add-proxmox';
 import { handleServiceConfigGet } from './commands/service-config-get';
 import { handleServiceConfigSet } from './commands/service-config-set';
 import { handleServiceList } from './commands/service-list';
+import { handleServiceReconfigure } from './commands/service-reconfigure';
 import { handleServiceRemove } from './commands/service-remove';
 import { handleServiceVerify } from './commands/service-verify';
 import { handleStatus } from './commands/status';
@@ -270,6 +271,7 @@ Subcommands:
     Options:
       --zone <zone>     Filter by network zone
   verify <service-id>   Re-verify a container service connection
+  reconfigure <service-id>  Re-run configuration interview (change template, storage, etc.)
   remove <id>           Remove a container service
     Options:
       --force           Skip confirmation prompts
@@ -473,7 +475,7 @@ Usage:
   conductor system <subcommand> [args...]
 
 Subcommands:
-  init [--accept-defaults]             Initialize system with guided setup or defaults
+  init [--accept-defaults] [key=val...] Initialize system with guided setup or defaults
 
   config set <key> <value>             Set system-wide configuration value
   config get [key]                     Get system configuration value(s)
@@ -499,6 +501,7 @@ Examples:
   # Initialize system (first-time setup)
   conductor system init
   conductor system init --accept-defaults
+  conductor system init --accept-defaults primary_domain=example.com dns.primary=1.1.1.1
 
   # Set DNS configuration
   conductor system config set dns.primary 192.168.0.1
@@ -799,6 +802,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     if (parsed.subcommand === 'verify') {
       return handleServiceVerify(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'reconfigure') {
+      return handleServiceReconfigure(parsed.args, parsed.flags);
     }
 
     if (parsed.subcommand === 'config') {

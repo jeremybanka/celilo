@@ -249,7 +249,7 @@ export async function handleServiceAddProxmox(
                 gauge.stop(false);
                 return {
                   success: false,
-                  error: `Template download failed: ${statusResult.data.exitstatus}`,
+                  error: `Template download failed: ${statusResult.data.exitstatus}\n\nThis usually means the Proxmox host cannot reach download.proxmox.com.\n\nTroubleshooting:\n  1. SSH into your Proxmox host and test: curl -I https://download.proxmox.com\n  2. Try downloading manually: pveam download ${templateStorage} ${templateFilename}\n  3. Choose a different Ubuntu version: conductor service reconfigure <service-id>\n  4. Check DNS and firewall settings on the Proxmox host`,
                 };
               }
             } else {
@@ -266,7 +266,7 @@ export async function handleServiceAddProxmox(
           gauge.stop(false);
           return {
             success: false,
-            error: 'Template download timed out after 5 minutes',
+            error: `Template download timed out after 5 minutes.\n\nThe Proxmox host may have slow internet or connectivity issues.\nTry downloading manually: ssh root@<proxmox-host> pveam download ${templateStorage} ${templateFilename}`,
           };
         }
       } else {
