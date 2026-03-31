@@ -7,6 +7,8 @@ State questions:
   - [QUESTIONS FOR REVIEW](#questions-for-review)
   - [Document Purpose](#document-purpose)
   - [1. Module File Structure](#1-module-file-structure)
+    - [Module Categories](#module-categories)
+    - [Representative File Structures](#representative-file-structures)
     - [Key Files Explained](#key-files-explained)
     - [Capability Schema Design](#capability-schema-design)
       - [The Problem](#the-problem)
@@ -32,7 +34,7 @@ State questions:
     - [Step 9: Pre-Deployment Verification](#step-9-pre-deployment-verification)
     - [Step 10: Execute Terraform and Ansible](#step-10-execute-terraform-and-ansible)
     - [Step 11: Health Checks](#step-11-health-checks)
-    - [Step 12: Post-Install Hooks](#step-12-post-install-hooks)
+    - [Step 12: Lifecycle Hooks](#step-12-lifecycle-hooks)
     - [Step 13: Event Subscriptions](#step-13-event-subscriptions)
     - [Step 14: Cascading Module Execution](#step-14-cascading-module-execution)
     - [Summary of dns-external Installation](#summary-of-dns-external-installation)
@@ -64,6 +66,7 @@ State questions:
     - [Module API Service Deployment](#module-api-service-deployment)
   - [9. Data Storage Locations](#9-data-storage-locations)
   - [10. State Machine Details](#10-state-machine-details)
+  - [11. Validating Modules with E2E Tests](#11-validating-modules-with-e2e-tests)
   - [Summary](#summary)
 
 These are open design questions that need clarification before implementation:
@@ -80,43 +83,69 @@ This design addresses two critical technical challenges:
 
 ## 1. Module File Structure
 
-A Conductor module is a directory containing all files needed to deploy and manage a service. Here's the complete structure of the `dns-external` module:
+A Conductor module is a directory containing all files needed to deploy and manage a service. Modules fall into three categories, each with a different file structure:
 
+### Module Categories
+
+| Category | Description | `resources` section | Terraform | Ansible | Examples |
+|---|---|---|---|---|---|
+| **Full Infrastructure** | Deploys a new LXC container via a container service | `machine` + `terraform` + `ansible` | Yes | Yes | caddy, homebridge |
+| **Earmarked Machine** | Configures a pre-existing machine from the machine pool | None; uses `$machine:` derivation | No | No (hooks only) | iptables |
+| **External Service** | Configures external APIs/devices | None | No | No (hooks only) | greenwave, namecheap |
+
+### Representative File Structures
+
+**Full Infrastructure module** (e.g., caddy):
 ```
-dns-external/
-├── manifest.yaml                  # Module manifest
-├── schema/
-│   ├── user_config.json          # JSON Schema for user interview
-│   └── secrets.json              # JSON Schema for secret requirements
+caddy/
+├── manifest.yml                   # Module manifest
 ├── terraform/
-│   ├── main.tf                   # Terraform resources
-│   ├── variables.tf              # Terraform variables
-│   └── outputs.tf                # Terraform outputs
+│   ├── main.tf.tpl               # Terraform templates (.tpl = Conductor resolves variables)
+│   ├── variables.tf.tpl
+│   └── outputs.tf.tpl
 ├── ansible/
-│   ├── playbook.yaml             # Main Ansible playbook
-│   ├── roles/
-│   │   └── dns_server/
-│   │       ├── tasks/
-│   │       │   └── main.yaml
-│   │       ├── templates/
-│   │       │   └── knot.conf.j2
-│   │       ├── files/
-│   │       │   └── dns_zones_init.sh
-│   │       └── handlers/
-│   │           └── main.yaml
-├── ui/                           # Optional: Module-specific UI
-│   ├── package.json              # Micro-frontend dependencies
-│   ├── webpack.config.js         # Module Federation config
-│   └── src/
-│       ├── index.tsx            # Entry point
-│       ├── DnsManagement.tsx    # Main UI component
-│       └── api.ts               # tRPC client hooks
-└── README.md                     # Module documentation
+│   └── roles/
+│       └── caddy/
+│           ├── tasks/
+│           │   └── main.yml
+│           ├── templates/
+│           │   └── Caddyfile.j2
+│           └── handlers/
+│               └── main.yml
+├── scripts/
+│   ├── setup-network.ts          # on_install hook
+│   ├── health-check.ts           # health_check hook
+│   └── public-web-functions.ts   # Capability function implementations
+└── README.md
+```
+
+**Earmarked Machine module** (e.g., iptables):
+```
+iptables/
+├── manifest.yml
+├── schema/
+│   └── user_config.json          # JSON Schema for UI form generation
+└── scripts/
+    ├── validate-config.ts        # validate_config hook
+    ├── health-check.ts           # health_check hook
+    └── firewall-functions.ts     # Capability function implementations
+```
+
+**External Service module** (e.g., namecheap):
+```
+namecheap/
+├── manifest.yml
+├── schema/
+│   ├── user_config.json
+│   └── secrets.json
+└── scripts/
+    ├── health-check.ts           # health_check hook (also used for validate_config)
+    └── register-host.ts          # Capability function hook
 ```
 
 ### Key Files Explained
 
-**manifest.yaml** - The module manifest that declares everything about the module:
+**manifest.yml** - The module manifest that declares everything about the module:
 - Metadata (name, version, description)
 - Capability requirements (what it needs from other modules)
 - Capability provisions (what it provides to other modules)
@@ -2549,276 +2578,139 @@ Ansible connects to the target (new container or existing machine) and:
 
 ### Step 11: Health Checks
 
-After deployment, we need to verify everything is actually working.
+After deployment, we need to verify everything is actually working. Health checks are implemented as hook scripts that have full control over verification logic.
+
+**Manifest declaration** (from caddy module):
+```yaml
+hooks:
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 30000
+```
 
 **System Actions**:
 
-1. **HealthChecker** (`backend/src/services/HealthChecker.ts`) reads health check config from manifest:
+1. **HealthRunner** (`backend/src/services/health-runner.ts`) invokes the `health_check` hook via the hook executor:
 
-From `dns-external` manifest:
-```yaml
-health_checks:
-  - name: dns_tcp
-    type: tcp
-    target: $self:server.ip.primary
-    port: 53
-    interval: 30
-    timeout: 5
-
-  - name: dns_query
-    type: command
-    command: "dig @$self:server.ip.primary example.com +short"
-    expect_output_contains: "."
-    interval: 60
-
-  - name: tunnel_status
-    type: command
-    command: "wg show wg0"
-    expect_exit_code: 0
-    interval: 120
-
-  - name: knot_service
-    type: log
-    log_file: /var/log/knot/knot.log
-    pattern: "error|failed"
-    expect: absent
-    interval: 300
-```
-
-2. **Execute health checks with retry logic**:
    ```typescript
-   async executeHealthChecks(moduleId: string, timeoutMs: number = 300000): Promise<HealthCheckResults> {
-     const module = await db.query.modules.findFirst({
-       where: eq(modules.id, moduleId)
-     });
-
-     const resolved = await this.variableResolver.getResolvedVariables(moduleId);
-     const startTime = Date.now();
-     const checks = module.manifest.health_checks;
-
-     // Track which checks are still failing
-     const failingChecks = new Set(checks.map(c => c.name));
-
-     while (failingChecks.size > 0) {
-       // Check if timeout exceeded
-       if (Date.now() - startTime > timeoutMs) {
-         throw new Error(
-           `Health checks timed out after ${timeoutMs}ms. Still failing: ${Array.from(failingChecks).join(', ')}`
-         );
-       }
-
-       // Try all failing checks
-       for (const checkName of Array.from(failingChecks)) {
-         const check = checks.find(c => c.name === checkName);
-         const result = await this.executeHealthCheck(moduleId, check, resolved);
-
-         // Update database with result
-         await db.upsert(health_checks).set({
-           module_id: moduleId,
-           check_name: check.name,
-           check_type: check.type,
-           status: result.passed ? 'passing' : 'failing',
-           last_check: new Date(),
-           last_message: result.message
-         });
-
-         // Remove from failing set if now passing
-         if (result.passed) {
-           failingChecks.delete(checkName);
-           console.log(`✓ Health check passed: ${checkName}`);
-         } else {
-           console.log(`✗ Health check failing: ${checkName} - ${result.message}`);
-         }
-       }
-
-       // If any checks still failing, wait before retrying
-       if (failingChecks.size > 0) {
-         await new Promise(resolve => setTimeout(resolve, 5000)); // Wait 5s between retries
-       }
-     }
-
-     return { all_passing: true, message: 'All health checks passed' };
-   }
-
-   private async executeHealthCheck(
-     moduleId: string,
-     check: HealthCheck,
-     resolved: Record<string, any>
-   ): Promise<HealthCheckResult> {
-
-     // Resolve variables in check definition
-     check = this.resolveVariablesInCheck(check, resolved);
-
-     switch (check.type) {
-       case 'tcp':
-         return await this.checkTCP(check.target, check.port, check.timeout);
-
-       case 'command':
-         // SECURITY: Commands execute on the TARGET container via SSH, not on management server
-         // This prevents arbitrary code execution on the management server
-         const targetIp = resolved['$self:server.ip.primary'];
-
-         const cmdResult = await this.execRemote(
-           targetIp,
-           check.command,
-           { timeout: check.timeout * 1000 }
-         );
-
-         if (check.expect_output_contains) {
-           return {
-             passed: cmdResult.stdout.includes(check.expect_output_contains),
-             message: cmdResult.stdout
-           };
-         }
-
-         if (check.expect_exit_code !== undefined) {
-           return {
-             passed: cmdResult.exitCode === check.expect_exit_code,
-             message: `Exit code: ${cmdResult.exitCode}`
-           };
-         }
-         break;
-
-       case 'log':
-         // SSH into container and check log
-         const logContent = await this.readRemoteFile(
-           resolved['$self:server.ip.primary'],
-           check.log_file
-         );
-
-         const patternFound = new RegExp(check.pattern).test(logContent);
-
-         return {
-           passed: check.expect === 'absent' ? !patternFound : patternFound,
-           message: patternFound ? `Pattern found in log` : `Pattern not found`
-         };
-     }
-   }
-
-   private async checkTCP(host: string, port: number, timeout: number): Promise<HealthCheckResult> {
-     return new Promise((resolve) => {
-       const socket = new net.Socket();
-
-       const timer = setTimeout(() => {
-         socket.destroy();
-         resolve({ passed: false, message: 'Connection timeout' });
-       }, timeout * 1000);
-
-       socket.connect(port, host, () => {
-         clearTimeout(timer);
-         socket.destroy();
-         resolve({ passed: true, message: 'Connection successful' });
-       });
-
-       socket.on('error', (err) => {
-         clearTimeout(timer);
-         resolve({ passed: false, message: err.message });
-       });
-     });
-   }
+   // The health check hook receives HookContext with config, secrets, logger, capabilities
+   // and returns structured results with pass/warn/fail checks
+   const result = await hookExecutor.execute('health_check', moduleId, {
+     config: moduleConfig,
+     secrets: decryptedSecrets,
+     logger: hookLogger,
+     capabilities: capabilityInterfaces,
+   });
    ```
 
+2. The hook script performs whatever checks are appropriate for the module. For example, caddy's health check verifies:
+   - Caddy service is running (SSH check)
+   - HTTP responds on port 80/443
+   - DNS resolves for the configured hostname
+
+3. Results are structured as an array of checks, each with `name`, `status` (pass/warn/fail), and `message`.
+
+**Active implementations**:
+- **caddy** - Checks service status, HTTP response, DNS resolution
+- **greenwave** - Checks router access, public IP reachability, port forward status
+- **iptables** - Checks SSH access, iptables loaded, NAT rules active
+- **namecheap** - Validates DDNS credentials against Namecheap API
+
 **Health Check Philosophy**:
-Conductor performs health checks ONCE after deployment to verify the module is working. Ongoing monitoring is delegated to Prometheus/Grafana:
+Conductor performs health checks ONCE after deployment to verify the module is working, and on-demand via the CLI (`conductor hook run <module> health_check`). Ongoing monitoring is delegated to Prometheus/Grafana:
 - Conductor's role: Verify successful initial deployment
 - Prometheus's role: Continuous monitoring, alerting, metrics
 - Clear separation of concerns: deployment vs monitoring
 
-**Health Checks as Configuration Source**:
-Module health check definitions serve as the basis for configuring Prometheus monitoring. When a module is deployed, Conductor can:
-- Generate Prometheus scrape configs from HTTP health checks
-- Create alert rules from health check thresholds
-- Configure service discovery targets
-- This ensures monitoring configuration stays in sync with deployment verification, avoiding duplication
+All health checks pass. The module is now fully deployed!
 
-The user can manually trigger health checks from the UI at any time to verify current status.
+### Step 12: Lifecycle Hooks
 
-All health checks pass for `dns-external`. The module is now fully deployed!
+Conductor defines five lifecycle hook types (see `backend/src/hooks/types.ts`). Each hook is a TypeScript script that receives a `HookContext` with access to module config, secrets, a logger, and capability function interfaces from provider modules.
 
-### Step 12: Post-Install Hooks
+#### Hook Types
 
-The `dns-external` manifest can declare post-install hooks:
+| Hook | When it fires | Active implementations |
+|---|---|---|
+| `validate_config` | Before deployment, after user configuration | greenwave, iptables, namecheap |
+| `container_created` | After infrastructure provisioning, before Ansible | (none yet; intended for provider API initialization) |
+| `on_install` | After successful Ansible deployment | caddy, lunacycle |
+| `on_uninstall` | During module removal | lunacycle |
+| `health_check` | Status verification (covered in Step 11) | greenwave, caddy, iptables, namecheap |
+
+#### Manifest declaration
 
 ```yaml
 hooks:
-  post_install:
-    - name: register_dns_zones
-      type: script
-      script: hooks/register_zones.sh
-      description: "Register DNS zones from configuration"
+  validate_config:
+    script: ./scripts/validate-config.ts
+    timeout: 15000
+  on_install:
+    script: ./scripts/setup-network.ts
+    timeout: 30000
+    outputs:
+      - public_ip                 # Hook outputs are stored as module secrets
+  on_uninstall:
+    script: ./scripts/teardown-web.ts
+    timeout: 30000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 30000
 ```
 
-**System Actions**:
+#### Hook Execution Flow During Deployment
 
-1. **HookExecutor** (`backend/src/services/HookExecutor.ts`):
-   ```typescript
-   async executePostInstallHooks(moduleId: string): Promise<HookResults> {
-     const module = await db.query.modules.findFirst({
-       where: eq(modules.id, moduleId)
-     });
+The deployment orchestrator (`backend/src/services/module-deploy.ts`) invokes hooks at specific phases:
 
-     if (!module.manifest.hooks?.post_install) {
-       return { executed: 0, results: [] };
-     }
+1. **`validate_config`** - Runs after user completes configuration interview. Tests external connectivity (e.g., greenwave tests router API login, iptables tests SSH access). Hook outputs can be stored as secrets (e.g., OAuth refresh tokens).
 
-     const results = [];
+2. **`container_created`** - Runs after Terraform creates infrastructure but before Ansible configures it. Intended for provider modules that need to prepare for a new consumer (e.g., whitelisting a new IP).
 
-     for (const hook of module.manifest.hooks.post_install) {
-       const result = await this.executeHook(moduleId, hook);
-       results.push(result);
-     }
+3. *Ansible deployment runs here*
 
-     return { executed: results.length, results };
-   }
+4. **`on_install`** - Runs after Ansible completes successfully. Used for cross-module coordination:
+   - caddy's `on_install` calls the firewall capability to expose ports 80/443, then calls the dns_registrar capability to register a DNS A record
+   - lunacycle's `on_install` registers static asset and API routes with caddy's public_web capability
 
-   private async executeHook(moduleId: string, hook: Hook): Promise<HookResult> {
-     const moduleDir = path.join(DATA_DIR, 'modules', moduleId);
-     const resolved = await this.variableResolver.getResolvedVariables(moduleId);
-     const secrets = await this.secretManager.getSecrets(moduleId);
+5. **`health_check`** - Runs to verify the module is operational (see Step 11).
 
-     const scriptPath = path.join(moduleDir, hook.script);
+6. **`on_uninstall`** - Runs during module removal to clean up cross-module state. lunacycle's `on_uninstall` unregisters routes from caddy.
 
-     // Build environment with all variables and secrets
-     const env = {
-       ...process.env,
-       MODULE_ID: moduleId,
-       ...resolved,
-       ...secrets
-     };
+#### Capability Function Hooks
 
-     try {
-       // SECURITY: Hook scripts are sandboxed and reviewed during module validation
-       // They run in a restricted environment with no network access
-       // Consider: Run hooks in Docker container for additional isolation
-       const output = await this.execInSandbox(scriptPath, {
-         cwd: moduleDir,
-         env,
-         // Sandbox restrictions:
-         noNetwork: true,
-         readOnlyFs: true,
-         allowedPaths: [moduleDir],
-         timeout: 300000 // 5 minute max
-       });
+In addition to lifecycle hooks, modules can expose **capability function hooks** that are invoked by other modules via cross-module function calls. These appear in the `hooks:` section alongside lifecycle hooks but are keyed by function name:
 
-       return {
-         hook_name: hook.name,
-         success: true,
-         output: output.stdout
-       };
-     } catch (error) {
-       return {
-         hook_name: hook.name,
-         success: false,
-         error: error.message
-       };
-     }
-   }
-   ```
+```yaml
+# From namecheap/manifest.yml
+hooks:
+  register_host:                  # Called by caddy's on_install via dns_registrar capability
+    script: ./scripts/register-host.ts
+    timeout: 30000
+    inputs:
+      - host
+      - ip
+    outputs:
+      - registered_ip
+```
 
-For `dns-external`, the `register_zones.sh` hook might:
-- Call the DNS API to register initial zones
-- Update the VPS with tunnel configuration
-- Register with external DNS providers
+These hooks have `inputs` (parameters passed by the calling module) and `outputs` (values returned to the caller).
+
+#### HookContext Interface
+
+All hooks receive:
+- `config` - Module configuration values (`Record<string, unknown>`)
+- `secrets` - Decrypted module secrets (`Record<string, string>`)
+- `logger` - Logger interface (info, warn, error, success)
+- `capabilities` - Capability function interfaces from provider modules
+- `debug` - Debug mode flag (extends timeouts to 10 minutes)
+- `screenshotDir` - Directory for saving failure screenshots (used by Playwright-based validation)
+
+#### Timeout Behavior
+
+- Default total timeout: 60 seconds (configurable per-hook in manifest)
+- Idle timeout: 30 seconds without log output (prevents hung scripts)
+- Debug mode: 10-minute timeout for interactive debugging
+- Hooks can be tested in isolation via `conductor hook run <module> <hook-name>`
 
 ### Step 13: Event Subscriptions
 
@@ -4732,23 +4624,60 @@ interface StateTransition {
 }
 ```
 
+## 11. Validating Modules with E2E Tests
+
+The E2E test environment simulates a complete network topology -- ISP router, DNS hierarchy, ACME certificate authority, firewalls, and internal VLANs -- so modules can be tested through their full deployment lifecycle, not just unit-tested in isolation.
+
+### What E2E Tests Validate
+
+E2E tests exercise the complete module lifecycle in a realistic network:
+
+1. **Import** - Module manifest parsing and validation
+2. **Configure** - Variable resolution, IPAM allocation, infrastructure selection
+3. **Deploy** - Terraform provisioning + Ansible configuration (for infrastructure modules)
+4. **Hooks** - validate_config, on_install, health_check execution
+5. **Cross-module coordination** - Capability function calls between modules (e.g., caddy calling namecheap's register_host)
+
+### Testing by Module Category
+
+| Category | What E2E validates | Example |
+|---|---|---|
+| **Full Infrastructure** | Terraform + Ansible + hooks + health checks | caddy: container created, Caddy running, DNS registered |
+| **Earmarked Machine** | Hook execution against real machine | iptables: SSH access, NAT rules applied |
+| **External Service** | API validation + capability functions | namecheap: DDNS credential validation, host registration |
+
+### E2E Environment Architecture
+
+The test environment runs entirely in Docker, simulating:
+- **ISP router** with NAT and port forwarding
+- **Recursive DNS** hierarchy (root, TLD, authoritative)
+- **ACME server** (Pebble) for certificate issuance
+- **Internal network** with VLAN segmentation
+- **Conductor management server** running the full CLI
+
+Tests use the `NetworkHandle` API to interact with containers and verify network-level behavior (DNS resolution, HTTP connectivity, certificate validity).
+
+**For environment setup, test APIs, and network architecture, see [`conductor/e2e/README.md`](../conductor/e2e/README.md).**
+
 ## Summary
 
 This document has walked through the complete lifecycle of module installation using `dns-external` as a detailed example. We covered:
 
-1. **File Structure**: Exact layout of a Conductor module
+1. **File Structure**: Module layout across three categories (full infrastructure, earmarked machine, external service)
 2. **System Architecture**: Management server components and database schema (including infrastructure tables)
 3. **Infrastructure Selection**: How Conductor chooses between container services and machine pool
 4. **State Machine**: Detailed states and transitions during installation
 5. **Installation Lifecycle**: 14 steps from import to post-install hooks
 6. **Variable Resolution**: Complete framework for resolving `$capability:`, `$secret:`, `$self:`, `$system:` variables
 7. **Cross-Module Function Calls**: How modules call functions on other modules to get configuration data
-8. **Lifecycle Management**: How `on_uninstall` hooks clean up cross-module state
+8. **Lifecycle Hooks**: Five hook types (validate_config, container_created, on_install, on_uninstall, health_check) plus capability function hooks
 9. **Multi-Module Scenarios**: How `grafana` gets OIDC credentials and email accounts from `authentik`
+10. **E2E Validation**: How modules are tested end-to-end in a simulated network environment
 
 The key innovations in this design:
 
 - **Infrastructure agnostic**: Supports multiple container services (Proxmox, Digital Ocean, AWS) and machine pool
+- **Three module categories**: Full infrastructure, earmarked machine, and external service modules
 - **Automatic infrastructure selection**: Prefers container services, falls back to machine pool, fails explicitly
 - **Branching deployment paths**: Container services use Terraform + Ansible; machine pool uses Ansible only
 - **Framework resolves ALL variables**: Modules never handle variable resolution themselves
@@ -4757,7 +4686,8 @@ The key innovations in this design:
 - **Capability-based dependencies**: Modules depend on capabilities, not specific implementations
 - **Cross-module function calls**: Modules can call functions on other modules to request configuration data
 - **Type-based encryption**: Fields marked `type: secret` are automatically encrypted at rest
-- **Lifecycle management**: `on_uninstall` hooks ensure proper cleanup of cross-module state
+- **Complete hook system**: Five lifecycle hooks plus capability function hooks for cross-module coordination
+- **E2E test validation**: Full network simulation for testing complete module deployment lifecycle
 - **Complete audit trail**: Every state transition and deployment logged
 
 Next steps: Apply this same detailed treatment to the other top 5 technical design areas (bootstrap sequencing, security model, health monitoring).

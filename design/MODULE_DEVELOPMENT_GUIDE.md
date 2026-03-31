@@ -20,44 +20,74 @@ Covers:
 ## Related Documents
 - [Module Lifecycle](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - How modules are installed
 - [UI/Frontend Architecture](./TECHNICAL_DESIGN_UI_FRONTEND.md) - UI integration details
+- [E2E Test Environment](../conductor/e2e/README.md) - End-to-end testing setup
+
+## Module Categories
+
+Conductor modules fall into three categories based on how they interact with infrastructure:
+
+| Category | Description | `resources` section | Terraform | Ansible | Examples |
+|---|---|---|---|---|---|
+| **Full Infrastructure** | Deploys a new LXC container via a container service (Proxmox, Digital Ocean, etc.) | `machine` + `terraform` + `ansible` | Yes | Yes | caddy, homebridge |
+| **Earmarked Machine** | Configures a pre-existing machine from the machine pool | No `resources` section; uses `$machine:` variable derivation | No | No (hooks only) | iptables |
+| **External Service** | Configures external APIs or devices without deploying infrastructure | No `resources` section | No | No (hooks only) | greenwave, namecheap |
+
+**Full Infrastructure** modules are the most common. They declare machine resource requirements, Terraform templates for provisioning, and Ansible playbooks for configuration.
+
+**Earmarked Machine** modules operate on machines already in the pool. They derive configuration from the machine record (IP address, zones) via `$machine:` variables and use hooks for validation and health checks.
+
+**External Service** modules talk to APIs or devices outside the Conductor-managed network. They use hooks to validate credentials and check health, and may provide capabilities to other modules (e.g., namecheap provides `dns_registrar`).
 
 ## Quick Start
 
 ### Minimal Module Example
 
-Let's create a "hello-world" module:
+Let's create a "hello-world" module (full infrastructure category):
 
 ```
 hello-world/
-├── manifest.yaml
+├── manifest.yml
 ├── terraform/
-│   └── main.tf
+│   └── main.tf.tpl
 └── ansible/
-    └── deploy.yml
+    └── playbook.yml.tpl
 ```
 
-**manifest.yaml**:
+**manifest.yml**:
 ```yaml
-api_version: "1.0"
+id: hello-world
+name: Hello World
+version: 1.0.0
+description: "A simple hello world module"
 
-metadata:
-  name: hello-world
-  version: 1.0.0
-  description: "A simple hello world module"
-  author: "Your Name"
-  homepage: "https://github.com/yourusername/hello-world-module"
+requires:
+  capabilities: []
 
-capabilities:
-  requires: []
-  provides: []
+provides:
+  capabilities: []
 
 resources:
-  - type: lxc
-    name: hello-container
+  machine:
+    cpu: 1
+    memory: 512
+    disk: 8
+    zone: app
+  terraform:
+    - main.tf.tpl
+  ansible:
+    - playbook.yml.tpl
 
 variables:
   declares: []
-  requires: []
+  uses: []
+
+secrets:
+  declares: []
+
+hooks:
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 15000
 ```
 
 **terraform/main.tf**:
@@ -519,65 +549,89 @@ Conductor validates module IDs at import:
 ### Required Fields
 
 ```yaml
-api_version: "1.0"  # Conductor API version
-
-metadata:
-  name: "module-name"           # Unique identifier (lowercase, hyphens)
-  version: 1.0.0                # Semantic version
-  description: "Short description"
-  author: "Your Name"
-  homepage: "https://..."       # Optional but recommended
-  license: "MIT"                # Optional
+id: module-name                  # Unique identifier (kebab-case)
+name: "Human-Readable Name"     # Display name
+version: 1.0.0                  # Semantic version
+description: "Short description"
 ```
 
 ### Capabilities
 
 ```yaml
-capabilities:
-  # What other modules' capabilities you need
-  requires:
-    - name: dns-external        # Capability name
-      version: 1.0.0            # Required version
+# What other modules' capabilities you need
+requires:
+  capabilities:
+    - name: dns_registrar       # Capability name
+      version: 2.0.0            # Required version
 
-  # What capabilities you provide
-  provides:
-    - name: web                 # Capability name
-      version: 1.0.0
+# What capabilities you provide to other modules
+provides:
+  capabilities:
+    - name: public_web          # Capability name
+      version: 2.0.0
+      data:                     # Data exposed to consumers
+        server:
+          ip:
+            primary: $self:container_ip
+      functions:                # Functions other modules can call
+        - register_route
+        - unregister_route
 ```
 
 ### Resources
 
+Resources are only required for full infrastructure modules. Earmarked machine and external service modules omit this section entirely.
+
 ```yaml
 resources:
-  - type: lxc                   # Resource type
-    name: app-container         # Resource identifier
-    description: "Application container"
+  machine:
+    cpu: 2                      # CPU cores
+    memory: 2048                # Memory in MB
+    disk: 20                    # Disk in GB
+    storage: datacenter         # Storage pool name (optional)
+    zone: dmz                   # Network zone
+  terraform:
+    - main.tf.tpl               # Terraform templates (.tpl extension)
+    - variables.tf.tpl
+    - outputs.tf.tpl
+  ansible:
+    - playbook.yml.tpl          # Ansible playbook templates
 ```
 
 ### Variables
 
 ```yaml
 variables:
-  # Variables your module declares (for internal use and $self: references)
+  # Variables your module declares
   declares:
-    - name: server_ip
-      source: terraform_output  # From Terraform output
-      output_name: ip_address
-      description: "Server IP address"
-
-    - name: domain
-      source: user_config       # From user configuration
-      path: domain
+    - name: primary_domain
+      type: string
+      required: true
       description: "Domain name for the service"
+      source: user              # User provides during interview
 
-  # Variables your module requires from other modules
-  requires:
-    - name: dns_server
-      source: capability
-      capability: dns-external
-      path: server.ip.primary
-      description: "DNS server IP"
+    - name: target_node
+      type: string
+      required: false
+      description: "Proxmox node (auto-derived from container service)"
+      source: infrastructure    # Auto-derived, not user input
+
+    - name: hostname
+      type: string
+      required: true
+      description: "Container hostname"
+      source: system            # Derived from system config
+      derive_from: "$system:primary_domain"
+
+  # Variables consumed from other modules via capabilities
+  uses: []
 ```
+
+**Variable sources:**
+- `user` - User provides value during configuration interview
+- `system` - Derived from system-wide config via `derive_from: "$system:..."`
+- `infrastructure` - Auto-derived from container service (target_node, lxc_template)
+- For earmarked machine modules, use `derive_from: "$machine:ipAddress"` or `"$machine:zones"`
 
 ### Function Calls
 
@@ -608,61 +662,98 @@ lifecycle:
         client_id: "$self:oidc_client_id"
 ```
 
-### User Configuration
-
-```yaml
-user_config:
-  required: true                # Does this module need user input?
-  schema_path: schema/user_config.json
-```
-
 ### Secrets
 
 ```yaml
 secrets:
-  required: true                # Does this module need secrets?
-  schema_path: schema/secrets.json
+  declares:
+    - name: api_key
+      type: secret
+      required: true
+      description: "API key for external service"
+    - name: admin_password
+      type: secret
+      required: true
+      description: "Admin password"
 ```
 
-### Health Checks
-
-```yaml
-health_checks:
-  - name: http_service
-    type: http
-    endpoint: "http://$self:server_ip"
-    expected_status: 200
-    timeout: 5s
-
-  - name: service_running
-    type: command
-    command: "systemctl is-active myservice"
-    expected_exit_code: 0
-```
-
-### Build
-
-```yaml
-build:
-  required: true                # Does this module need to build artifacts?
-  script: build/build.sh
-  outputs:
-    - build/dist/binary
-```
+Some modules also provide JSON Schema files in `schema/user_config.json` and `schema/secrets.json` for UI form generation, but the manifest `variables.declares` and `secrets.declares` sections are the primary source of truth.
 
 ### Hooks
 
+Hooks are TypeScript scripts that run at specific points in the module lifecycle. Each hook specifies a script path and timeout in milliseconds.
+
+**Lifecycle hooks** (5 types defined in `src/hooks/types.ts`):
+
+| Hook | When it fires | Example use |
+|---|---|---|
+| `validate_config` | Before deployment, after user configuration | Test API credentials, verify SSH access |
+| `container_created` | After infrastructure provisioning, before Ansible | Initialize provider APIs for new container IP |
+| `on_install` | After successful Ansible deployment | Register DNS, set up reverse proxy routes |
+| `on_uninstall` | During module removal | Unregister routes, clean up cross-module state |
+| `health_check` | Status verification (post-deploy and on-demand) | Check service running, verify connectivity |
+
 ```yaml
 hooks:
-  post_install:
-    - name: register_dns
-      type: api_call
-      endpoint: "$capability:dns-external.api.endpoint/register"
-      method: POST
-      body:
-        domain: "$self:config.domain"
-        ip: "$self:server_ip"
+  validate_config:
+    script: ./scripts/validate-config.ts
+    timeout: 15000
+  on_install:
+    script: ./scripts/setup-network.ts
+    timeout: 30000
+    outputs:
+      - public_ip               # Stored as module secret after execution
+  on_uninstall:
+    script: ./scripts/teardown-web.ts
+    timeout: 30000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 30000
 ```
+
+**Capability function hooks** can also appear in the `hooks:` section. These are invoked by other modules via cross-module function calls, not by lifecycle events:
+
+```yaml
+hooks:
+  register_host:                # Called by other modules via dns_registrar capability
+    script: ./scripts/register-host.ts
+    timeout: 30000
+    inputs:
+      - host
+      - ip
+    outputs:
+      - registered_ip
+```
+
+**Hook context**: All hooks receive a `HookContext` with access to `config` (module configuration), `secrets` (decrypted), `logger`, `capabilities` (functions from provider modules), and `debug` flag.
+
+### Health Checks
+
+Health checks are implemented as hook scripts (not a separate manifest section). The hook script has full control over what "healthy" means and returns structured pass/warn/fail results.
+
+```yaml
+# Health checks are just the health_check hook:
+hooks:
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 30000
+```
+
+The health check script typically verifies service connectivity, API responsiveness, and configuration validity. See `conductor/modules/caddy/scripts/health-check.ts` for a reference implementation.
+
+### Build
+
+Only needed for modules that compile artifacts before deployment (e.g., frontend apps).
+
+```yaml
+build:
+  script: ./scripts/build.sh
+  artifacts:
+    - dist/client
+    - dist/server
+```
+
+Currently only `lunacycle` uses builds. The Nix-based build system documented elsewhere is planned but not yet implemented by any module.
 
 ### UI
 
@@ -1080,6 +1171,15 @@ Secrets are:
 
 ## Build System Integration
 
+> **Note**: Currently only `lunacycle` uses the build system, with a simple shell script (`build.script` + `build.artifacts` in manifest). The Nix flakes integration described below is planned but not yet used by any module. The current working pattern is:
+> ```yaml
+> build:
+>   script: ./scripts/build.sh
+>   artifacts:
+>     - dist/client
+>     - dist/server
+> ```
+
 Some modules need to build artifacts (binaries, Docker images, etc.) before deployment. Conductor supports automated builds through **Nix flakes** and **Ansible build playbooks**.
 
 ### When to Use Builds
@@ -1416,40 +1516,42 @@ build:
 
 ## Health Checks
 
-### HTTP Health Checks
+Health checks are implemented as `health_check` hook scripts. The script receives the full `HookContext` and returns structured results.
 
-```yaml
-health_checks:
-  - name: web_service
-    type: http
-    endpoint: "http://$self:server_ip:8080/health"
-    expected_status: 200
-    timeout: 5s
-    headers:
-      Authorization: "Bearer $secret:health_check_token"
+### Health Check Script Pattern
+
+```typescript
+// scripts/health-check.ts
+import type { HookContext } from '@/hooks/types';
+
+export default async function healthCheck(context: HookContext) {
+  const checks = [];
+
+  // Check service is reachable
+  try {
+    const response = await fetch(`http://${context.config.container_ip}:8080/health`);
+    checks.push({
+      name: 'http_service',
+      status: response.ok ? 'pass' : 'fail',
+      message: `HTTP ${response.status}`,
+    });
+  } catch (error) {
+    checks.push({
+      name: 'http_service',
+      status: 'fail',
+      message: error.message,
+    });
+  }
+
+  return { checks };
+}
 ```
 
-### Command Health Checks
+### Reference Implementations
 
-```yaml
-health_checks:
-  - name: database
-    type: command
-    command: "pg_isready -h localhost -U postgres"
-    expected_exit_code: 0
-    timeout: 3s
-```
-
-### TCP Health Checks
-
-```yaml
-health_checks:
-  - name: smtp_port
-    type: tcp
-    host: "$self:server_ip"
-    port: 25
-    timeout: 2s
-```
+- **caddy** (`modules/caddy/scripts/health-check.ts`) - Checks Caddy service, HTTP response, DNS resolution
+- **greenwave** (`modules/greenwave/scripts/health-check.ts`) - Checks router access, public IP, port forwards
+- **iptables** (`modules/iptables/scripts/health-check.ts`) - Checks SSH access, iptables loaded, NAT rules
 
 ## Module UI Development
 
@@ -1549,8 +1651,15 @@ Conductor uses a **three-tier testing strategy**: unit tests, fast integration t
 
 **Tier 3: Slow Integration Tests** (3-5 minutes)
 - Test complete workflows including builds
-- Full Nix builds, Docker builds, real deployments
+- Full builds, Docker builds, real deployments
 - Run before releases and major merges
+
+**Tier 4: E2E Tests** (5-15 minutes)
+- Test full module deployment in a simulated network environment
+- Real SSH, DNS, ACME, and iptables interactions via Docker containers
+- Validates the complete lifecycle: import, configure, deploy, health check
+- Run before releases; required when changing modules, deploy flow, or capability system
+- See [E2E Test Environment](../conductor/e2e/README.md) for setup and the `NetworkHandle` API
 
 **For complete testing strategy, see**: [TESTING_STRATEGY.md](./TESTING_STRATEGY.md)
 
@@ -1733,18 +1842,9 @@ for (const { name, modulePath } of testCases) {
 
 ### Testing Build System
 
-**If your module has builds** (`build.required: true`):
+**If your module has builds** (has a `build:` section in manifest):
 
-**Test Nix build locally**:
-```bash
-cd modules/my-module
-nix build .#packages.x86_64-linux.myapp
-
-# Verify artifact
-ls result/bin/myapp
-```
-
-**Test Ansible build locally**:
+**Test build script locally**:
 ```bash
 cd modules/my-module
 CONDUCTOR_BUILD_OUTPUT=$(pwd)/test-output \
@@ -1834,10 +1934,10 @@ metadata:
 
 ✅ **Use health checks**
 ```yaml
-health_checks:
-  - name: api_responding
-    type: http
-    endpoint: "http://$self:server_ip/api/health"
+hooks:
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 30000
 ```
 
 ✅ **Document your capability schema**
