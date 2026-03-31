@@ -106,6 +106,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'deploy',
       'destroy',
       'health',
+      'run-hook',
       'secret',
       'status',
     ];
@@ -283,12 +284,35 @@ export async function getCompletions(words: string[], current: number): Promise<
 
   // Module commands that take module ID directly at position 2
   if (command === 'module' && currentIndex === 2) {
-    const moduleCommands = ['generate', 'deploy', 'destroy', 'remove', 'build', 'status'];
+    const moduleCommands = [
+      'generate',
+      'deploy',
+      'destroy',
+      'remove',
+      'build',
+      'run-hook',
+      'status',
+    ];
     if (moduleCommands.includes(args[1] || '')) {
       const db = getDb();
       const moduleRows = db.select().from(modules).all();
       const moduleIds = moduleRows.map((p: { id: string }) => p.id);
       return filterSuggestions(moduleIds, args[2] || '');
+    }
+  }
+
+  // Module run-hook <module-id> - complete with hook names from manifest
+  if (command === 'module' && args[1] === 'run-hook' && currentIndex === 3) {
+    const db = getDb();
+    const module = db
+      .select()
+      .from(modules)
+      .where(eq(modules.id, args[2] || ''))
+      .get();
+    if (module?.manifestData) {
+      const manifest = module.manifestData as ModuleManifest;
+      const hookNames = Object.keys(manifest.hooks || {});
+      return filterSuggestions(hookNames, args[3] || '');
     }
   }
 

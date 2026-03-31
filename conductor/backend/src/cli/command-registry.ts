@@ -223,6 +223,21 @@ export const COMMANDS: CommandDef[] = [
           { name: 'debug', description: 'Show detailed check output', takesValue: false },
         ],
       },
+      {
+        name: 'run-hook',
+        description: 'Run a module hook (e.g., retry on_install after fixing an issue)',
+        args: [
+          { name: 'id', description: 'Module ID', completion: 'module_ids' },
+          { name: 'hook-name', description: 'Hook name (e.g., on_install, health_check)' },
+        ],
+        flags: [
+          {
+            name: 'debug',
+            description: 'Run with visible browser (Playwright hooks)',
+            takesValue: false,
+          },
+        ],
+      },
     ],
   },
   {

@@ -67,14 +67,28 @@ export default async function registerHost(context: HookContext): Promise<HookRe
   const parsed = parseDdnsResponse(xml);
 
   if (parsed.errCount !== 0) {
-    const errorMsg = parsed.errors.length > 0
+    const rawErrors = parsed.errors.length > 0
       ? parsed.errors.join('; ')
       : `Unknown error (ErrCount=${parsed.errCount})`;
-    context.logger.error(`Dynamic DNS update failed: ${errorMsg}`);
+
+    const isRecordNotFound = parsed.errors.some((e) => /a record not found/i.test(e));
+
+    let errorMsg = `Dynamic DNS update failed: ${rawErrors}`;
+    if (isRecordNotFound) {
+      errorMsg += `\n\n` +
+        `The A record for "${host}.${domain}" does not exist in Namecheap's Dynamic DNS.\n` +
+        `To fix this:\n` +
+        `  1. Log into Namecheap → Domain List → ${domain} → Advanced DNS\n` +
+        `  2. Ensure "Dynamic DNS" is enabled (toggle at bottom of page)\n` +
+        `  3. Add an A record: Host="${host}", Value="127.0.0.1" (any IP — it will be updated)\n` +
+        `  4. Re-run: conductor module run-hook <module> on_install`;
+    }
+
+    context.logger.error(errorMsg);
     return {
       success: false,
       outputs: {},
-      error: `Dynamic DNS update failed: ${errorMsg}`,
+      error: errorMsg,
       duration: Date.now() - startTime,
     };
   }

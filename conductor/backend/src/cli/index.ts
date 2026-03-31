@@ -226,6 +226,10 @@ Subcommands:
       --json                             Machine-readable JSON output
       --debug                            Show detailed check output
 
+  run-hook <id> <hook-name> [k=v...]   Run a module hook (e.g., retry on_install after fixing an issue)
+    Options:
+      --debug                            Run with visible browser (Playwright hooks)
+
   upgrade <path> [path...]              Update module code while preserving state (configs, secrets, infra)
 
 Examples:
@@ -246,6 +250,8 @@ Examples:
   conductor module generate homebridge --output /custom/output
   conductor module deploy homebridge
   conductor module deploy caddy
+  conductor module run-hook caddy on_install
+  conductor module run-hook namecheap validate_config --debug
 `;
 
   return {
@@ -736,6 +742,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleModuleBuild(parsed.args, parsed.flags);
       case 'deploy':
         return handleModuleDeploy(parsed.args, parsed.flags);
+      case 'run-hook':
+        return handleHookRun(parsed.args, parsed.flags);
       case 'show-config':
         return handleModuleShowConfig(parsed.args);
       case 'show-zone':

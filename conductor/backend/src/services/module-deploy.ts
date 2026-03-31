@@ -716,10 +716,17 @@ export async function deployModule(
 
         if (!installResult.success) {
           gauge.stop(false);
-          log.warn(`on_install hook failed: ${installResult.error}`);
-        } else {
-          gauge.stop(true);
+          log.error(`on_install hook failed: ${installResult.error}`);
+          log.error('Module remains in DEPLOYED state. Fix the issue and retry:');
+          log.error(`  conductor module run-hook ${moduleId} on_install`);
+          log.error(`  conductor module deploy ${moduleId}`);
+          return {
+            success: false,
+            phases,
+            error: installResult.error,
+          };
         }
+        gauge.stop(true);
       }
 
       // Transition to INSTALLED

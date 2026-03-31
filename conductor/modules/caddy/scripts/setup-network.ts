@@ -84,10 +84,20 @@ export default async function setupNetwork(
         logger.success(`DNS registered: ${hostname} → ${result.outputs.registered_ip || publicIp}`);
       } else {
         logger.error(`DNS registration failed: ${result.error}`);
+        return {
+          success: false,
+          error: `DNS registration failed: ${result.error}\n\nRecovery: fix the issue above, then run:\n  conductor module run-hook caddy on_install`,
+          public_ip: publicIp,
+        };
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       logger.error(`DNS registration failed: ${msg}`);
+      return {
+        success: false,
+        error: `DNS registration failed: ${msg}\n\nRecovery: fix the issue above, then run:\n  conductor module run-hook caddy on_install`,
+        public_ip: publicIp,
+      };
     }
   } else {
     logger.warn('dns_registrar capability not available — skipping DNS registration');
