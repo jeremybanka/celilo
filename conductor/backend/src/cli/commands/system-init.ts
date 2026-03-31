@@ -5,9 +5,10 @@
  * or applies defaults for non-interactive use.
  */
 
+import * as p from '@clack/prompts';
 import { getDb } from '../../db/client';
 import {
-  autoDetectSSHKey,
+  autoDetectSSHKeys,
   getDefaultConfiguration,
   initializeSystem,
   isSystemInitialized,
@@ -25,21 +26,36 @@ import {
 } from '../validators';
 
 /**
+ * Parse key=value pairs from positional arguments
+ */
+function parseOverrides(args: string[]): Record<string, string> {
+  const overrides: Record<string, string> = {};
+  for (const arg of args) {
+    const eqIndex = arg.indexOf('=');
+    if (eqIndex > 0) {
+      overrides[arg.slice(0, eqIndex)] = arg.slice(eqIndex + 1);
+    }
+  }
+  return overrides;
+}
+
+/**
  * Handle system init command
  *
- * @param args - Command arguments
+ * @param args - Command arguments (key=value overrides)
  * @param flags - Command flags (accept-defaults)
  */
 export async function handleSystemInit(
-  _args: string[],
+  args: string[],
   flags: Record<string, boolean | string> = {},
 ): Promise<CommandResult> {
   const acceptDefaults = flags['accept-defaults'] === true;
+  const cliOverrides = parseOverrides(args);
   const db = getDb();
 
   // Check if already initialized
   const alreadyInitialized = isSystemInitialized(db);
-  if (alreadyInitialized && !acceptDefaults) {
+  if (alreadyInitialized && !acceptDefaults && Object.keys(cliOverrides).length === 0) {
     console.log('✓ System already initialized.');
     console.log('  Existing configuration will be used as defaults.');
     console.log('  Press Enter to keep current values, or type new values to update.\n');
@@ -47,9 +63,9 @@ export async function handleSystemInit(
 
   try {
     if (acceptDefaults) {
-      return await initWithDefaults();
+      return await initWithDefaults(cliOverrides);
     }
-    return await initInteractive();
+    return await initInteractive(cliOverrides);
   } catch (error) {
     return {
       success: false,
@@ -60,14 +76,20 @@ export async function handleSystemInit(
 
 /**
  * Initialize system with default values (non-interactive)
+ * Accepts key=value overrides from command-line arguments.
  */
-function initWithDefaults(): CommandResult {
+function initWithDefaults(overrides: Record<string, string> = {}): CommandResult {
   const db = getDb();
 
-  console.log('Initializing Conductor with default configuration...\n');
+  const hasOverrides = Object.keys(overrides).length > 0;
+  if (hasOverrides) {
+    console.log('Initializing Conductor with custom configuration...\n');
+  } else {
+    console.log('Initializing Conductor with default configuration...\n');
+  }
 
-  // Apply defaults without any prompts
-  const config = initializeSystem(db);
+  // Apply defaults + any command-line overrides
+  const config = initializeSystem(db, overrides);
 
   const sshKeyDetected = config['ssh.public_key'] !== undefined;
 
@@ -103,103 +125,151 @@ function initWithDefaults(): CommandResult {
 }
 
 /**
- * Initialize system with interactive prompts
+ * Initialize system with interactive prompts, skipping any keys already
+ * provided as command-line key=value overrides.
  */
-async function initInteractive(): Promise<CommandResult> {
+async function initInteractive(cliOverrides: Record<string, string> = {}): Promise<CommandResult> {
   const db = getDb();
   const schemaDefaults = getDefaultConfiguration();
   const existing = loadExistingConfiguration(db);
 
   // Use existing config as defaults, fall back to schema defaults
-  // Order matters: schemaDefaults first, then existing overrides them
   const defaults: Record<string, string | number> = {};
-
-  // Start with schema defaults
   for (const [key, value] of Object.entries(schemaDefaults)) {
     defaults[key] = value;
   }
-
-  // Override with existing values (these take precedence)
   for (const [key, value] of Object.entries(existing)) {
     defaults[key] = value;
   }
 
+  // Start with CLI overrides already applied
+  const overrides: Record<string, string | number> = { ...cliOverrides };
+
+  // Helper: skip prompt if value already provided via CLI
+  const has = (key: string) => key in cliOverrides;
+
   await conductorIntro('🎛️  Welcome to Conductor System Setup');
 
-  const overrides: Record<string, string | number> = {};
-
   // Network Configuration
-  overrides['network.dmz.subnet'] = await promptText({
-    message: 'DMZ network (public services)',
-    defaultValue: String(defaults['network.dmz.subnet']),
-    placeholder: String(defaults['network.dmz.subnet']) || '10.0.10.0/24',
-    validate: validateSubnet,
-  });
+  if (!has('network.dmz.subnet')) {
+    overrides['network.dmz.subnet'] = await promptText({
+      message: 'DMZ network (public services)',
+      defaultValue: String(defaults['network.dmz.subnet']),
+      placeholder: String(defaults['network.dmz.subnet']) || '10.0.10.0/24',
+      validate: validateSubnet,
+    });
+  }
 
-  overrides['network.app.subnet'] = await promptText({
-    message: 'App network (internal apps)',
-    defaultValue: String(defaults['network.app.subnet']),
-    placeholder: String(defaults['network.app.subnet']) || '10.0.20.0/24',
-    validate: validateSubnet,
-  });
+  if (!has('network.app.subnet')) {
+    overrides['network.app.subnet'] = await promptText({
+      message: 'App network (internal apps)',
+      defaultValue: String(defaults['network.app.subnet']),
+      placeholder: String(defaults['network.app.subnet']) || '10.0.20.0/24',
+      validate: validateSubnet,
+    });
+  }
 
-  overrides['network.secure.subnet'] = await promptText({
-    message: 'Secure network (databases, auth)',
-    defaultValue: String(defaults['network.secure.subnet']),
-    placeholder: String(defaults['network.secure.subnet']) || '10.0.30.0/24',
-    validate: validateSubnet,
-  });
+  if (!has('network.secure.subnet')) {
+    overrides['network.secure.subnet'] = await promptText({
+      message: 'Secure network (databases, auth)',
+      defaultValue: String(defaults['network.secure.subnet']),
+      placeholder: String(defaults['network.secure.subnet']) || '10.0.30.0/24',
+      validate: validateSubnet,
+    });
+  }
 
-  overrides['network.internal.subnet'] = await promptText({
-    message: 'Internal network (home devices)',
-    defaultValue: String(defaults['network.internal.subnet']),
-    placeholder: String(defaults['network.internal.subnet']) || '192.168.1.0/24',
-    validate: validateSubnet,
-  });
+  if (!has('network.internal.subnet')) {
+    overrides['network.internal.subnet'] = await promptText({
+      message: 'Internal network (home devices)',
+      defaultValue: String(defaults['network.internal.subnet']),
+      placeholder: String(defaults['network.internal.subnet']) || '192.168.1.0/24',
+      validate: validateSubnet,
+    });
+  }
 
   // System Settings
-  overrides.primary_domain = await promptText({
-    message: 'Primary domain',
-    defaultValue: String(defaults.primary_domain),
-    placeholder: String(defaults.primary_domain) || 'homelab.local',
-    validate: validateDomain,
-  });
-
-  overrides['admin.email'] = await promptText({
-    message: 'Admin email',
-    defaultValue: String(defaults['admin.email']),
-    placeholder:
-      String(defaults['admin.email']) || `admin@${overrides.primary_domain || 'example.com'}`,
-    validate: validateEmail,
-  });
-
-  overrides['dns.primary'] = await promptText({
-    message: 'Primary DNS server',
-    defaultValue: String(defaults['dns.primary']),
-    placeholder: String(defaults['dns.primary']) || '1.1.1.1',
-    validate: validateIpAddress,
-  });
-
-  overrides['dns.fallback'] = await promptText({
-    message: 'Fallback DNS servers (space-separated)',
-    defaultValue: String(defaults['dns.fallback']),
-    placeholder: String(defaults['dns.fallback']) || '8.8.8.8 1.1.1.1',
-    validate: validateIpAddressList,
-  });
-
-  // SSH Key
-  const detectedKey = autoDetectSSHKey();
-  const existingSshKey = defaults['ssh.public_key'];
-
-  if (detectedKey) {
-    const useDetected = await promptConfirm({
-      message: '✓ Auto-detected SSH key from ~/.ssh/ - Use it?',
-      initialValue: true,
+  if (!has('primary_domain')) {
+    overrides.primary_domain = await promptText({
+      message: 'Primary domain',
+      defaultValue: String(defaults.primary_domain),
+      placeholder: String(defaults.primary_domain) || 'homelab.local',
+      validate: validateDomain,
     });
+  }
 
-    if (useDetected) {
-      overrides['ssh.public_key'] = detectedKey;
-    } else {
+  if (!has('admin.email')) {
+    overrides['admin.email'] = await promptText({
+      message: 'Admin email',
+      defaultValue: String(defaults['admin.email']),
+      placeholder:
+        String(defaults['admin.email']) || `admin@${overrides.primary_domain || 'example.com'}`,
+      validate: validateEmail,
+    });
+  }
+
+  if (!has('dns.primary')) {
+    overrides['dns.primary'] = await promptText({
+      message: 'Primary DNS server',
+      defaultValue: String(defaults['dns.primary']),
+      placeholder: String(defaults['dns.primary']) || '1.1.1.1',
+      validate: validateIpAddress,
+    });
+  }
+
+  if (!has('dns.fallback')) {
+    overrides['dns.fallback'] = await promptText({
+      message: 'Fallback DNS servers (space-separated)',
+      defaultValue: String(defaults['dns.fallback']),
+      placeholder: String(defaults['dns.fallback']) || '8.8.8.8 1.1.1.1',
+      validate: validateIpAddressList,
+    });
+  }
+
+  // SSH Key — skip if provided via CLI
+  if (!has('ssh.public_key')) {
+    const detectedKeys = autoDetectSSHKeys();
+    const existingSshKey = defaults['ssh.public_key'];
+
+    if (detectedKeys.length === 1) {
+      // Single key: confirm
+      const key = detectedKeys[0];
+      const keyPreview = `${key.keyType} ...${key.content.slice(-20)}`;
+      const useDetected = await promptConfirm({
+        message: `Auto-detected SSH key (${key.filename}: ${keyPreview}) - Use it?`,
+        initialValue: true,
+      });
+
+      if (useDetected) {
+        overrides['ssh.public_key'] = key.content;
+      }
+    } else if (detectedKeys.length > 1) {
+      // Multiple keys: selection menu
+      const PASTE_OPTION = '__paste__';
+      const selected = await p.select({
+        message: `Found ${detectedKeys.length} SSH keys in ~/.ssh/`,
+        options: [
+          ...detectedKeys.map((key) => ({
+            value: key.content,
+            label: key.filename,
+            hint: `${key.keyType} ...${key.content.slice(-20)}`,
+          })),
+          { value: PASTE_OPTION, label: 'Paste a different key' },
+        ],
+      });
+
+      if (p.isCancel(selected)) {
+        p.cancel('Operation cancelled');
+        return { success: false, error: 'Cancelled by user' };
+      }
+
+      if (selected !== PASTE_OPTION) {
+        overrides['ssh.public_key'] = selected as string;
+      }
+      // If PASTE_OPTION selected, fall through to manual prompt below
+    }
+
+    // Manual prompt if no key selected yet
+    if (!overrides['ssh.public_key']) {
       overrides['ssh.public_key'] = await promptText({
         message: existingSshKey
           ? 'SSH public key (press Enter to keep existing)'
@@ -208,7 +278,6 @@ async function initInteractive(): Promise<CommandResult> {
         placeholder: String(existingSshKey) || 'ssh-ed25519 AAAA...',
         validate: (value) => {
           if (existingSshKey && !value) {
-            // Keep existing by using the existing key
             return;
           }
           if (!value) {
@@ -216,40 +285,31 @@ async function initInteractive(): Promise<CommandResult> {
           }
         },
       });
-      // If user pressed Enter with existing key, use the existing one
       if (!overrides['ssh.public_key'] && existingSshKey) {
         overrides['ssh.public_key'] = existingSshKey;
       }
+    } else if (existingSshKey) {
+      overrides['ssh.public_key'] = await promptText({
+        message: 'SSH public key (press Enter to keep existing)',
+        defaultValue: String(existingSshKey),
+        placeholder: String(existingSshKey),
+        validate: () => undefined,
+      });
+      if (!overrides['ssh.public_key']) {
+        overrides['ssh.public_key'] = existingSshKey;
+      }
+    } else {
+      overrides['ssh.public_key'] = await promptText({
+        message: 'SSH public key',
+        placeholder: 'ssh-ed25519 AAAA...',
+        validate: validateRequired('SSH public key'),
+      });
     }
-  } else if (existingSshKey) {
-    overrides['ssh.public_key'] = await promptText({
-      message: 'SSH public key (press Enter to keep existing)',
-      defaultValue: String(existingSshKey),
-      placeholder: String(existingSshKey),
-      validate: (value) => {
-        if (!value) {
-          // Allow empty to keep existing
-          return undefined;
-        }
-        return undefined;
-      },
-    });
-    // If user pressed Enter, use the existing one
-    if (!overrides['ssh.public_key']) {
-      overrides['ssh.public_key'] = existingSshKey;
-    }
-  } else {
-    overrides['ssh.public_key'] = await promptText({
-      message: 'SSH public key',
-      placeholder: 'ssh-ed25519 AAAA...',
-      validate: validateRequired('SSH public key'),
-    });
   }
 
   // Apply configuration
   const _config = initializeSystem(db, overrides);
 
-  // Show completion
   await conductorOutro('✅ System initialization complete!');
 
   console.log('\nNext steps:');

@@ -100,9 +100,16 @@ function computeGateway(subnet: string): string {
  *
  * @returns SSH public key content or null if none found
  */
-export function autoDetectSSHKey(): string | null {
+export interface DetectedSSHKey {
+  filename: string;
+  keyType: string;
+  content: string;
+}
+
+export function autoDetectSSHKeys(): DetectedSSHKey[] {
   const sshDir = join(homedir(), '.ssh');
   const keyFiles = ['id_ed25519.pub', 'id_rsa.pub', 'id_ecdsa.pub'];
+  const keys: DetectedSSHKey[] = [];
 
   for (const keyFile of keyFiles) {
     const keyPath = join(sshDir, keyFile);
@@ -110,13 +117,20 @@ export function autoDetectSSHKey(): string | null {
       try {
         const keyContent = readFileSync(keyPath, 'utf-8').trim();
         if (keyContent) {
-          return keyContent;
+          const keyType = keyContent.split(' ')[0] || keyFile;
+          keys.push({ filename: keyFile, keyType, content: keyContent });
         }
       } catch {}
     }
   }
 
-  return null;
+  return keys;
+}
+
+/** @deprecated Use autoDetectSSHKeys() instead */
+export function autoDetectSSHKey(): string | null {
+  const keys = autoDetectSSHKeys();
+  return keys.length > 0 ? keys[0].content : null;
 }
 
 /**
