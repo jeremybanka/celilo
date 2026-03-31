@@ -280,6 +280,11 @@ try {
 - Completion tests: `bun run test:completion` (from backend directory) - validates tab completion coverage
 - Before committing: Always run `bun test && bun run test:integration` (see Rule 7.4 and Rule 9.4)
 - Before major releases: Run `bun run test:integration-slow` for full coverage
+- E2E tests: `cd conductor/e2e && bun run vitest run` (requires Docker, ~5 min)
+  - Must pass before committing changes to: modules, e2e infrastructure, deploy flow, capability system, or Ansible generation
+  - Do NOT need to run on every commit (slow, requires Docker)
+  - Test timeouts must stay at 5 minutes (300_000ms) or less per test. Do NOT increase global timeouts.
+  - See `conductor/e2e/README.md` for detailed documentation
 
 **⚠️ CRITICAL: Command Completion Testing**
 
