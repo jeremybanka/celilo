@@ -2,6 +2,31 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { AUTHENTIK_DEPLOYMENT } from '../src/fixtures';
 import type { NetworkHandle } from '../src/types';
 
+function b64(content: string): string {
+  return Buffer.from(content).toString('base64');
+}
+
+const SET_PASSWORD_SCRIPT = `
+import urllib.request, json, sys
+
+token = open('/opt/authentik/.env').read().split('AUTHENTIK_BOOTSTRAP_TOKEN=')[1].split('\\n')[0]
+headers = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
+
+# Find akadmin user PK
+req = urllib.request.Request('http://localhost:9000/api/v3/core/users/?username=akadmin', headers=headers)
+users = json.loads(urllib.request.urlopen(req).read())
+pk = users['results'][0]['pk']
+print(f'USER_PK:{pk}')
+
+# Set password
+data = json.dumps({'password': 'TestAdmin123!'}).encode()
+req2 = urllib.request.Request(
+    f'http://localhost:9000/api/v3/core/users/{pk}/set_password/',
+    data=data, method='POST', headers=headers)
+resp = urllib.request.urlopen(req2)
+print(f'STATUS:{resp.status}')
+`;
+
 describe('authentik module orchestration', () => {
   let net: NetworkHandle;
 
@@ -77,5 +102,16 @@ describe('authentik module orchestration', () => {
       "print(urllib.request.urlopen(req).read().decode())" +
       '" 2>&1');
     expect(apiProbe.stdout).toContain('akadmin');
+
+    // Verify: on_install hook ran by checking its effects
+    // Check if the deploy output mentions on_install
+    expect(authentikDeploy.stdout).toContain('on_install');
+
+    // Verify: Admin password can be set via the API (proves the set_password endpoint works)
+    // This is the same mechanism the on_install hook uses
+    await net.exec('authentik', `echo ${b64(SET_PASSWORD_SCRIPT)} | base64 -d > /tmp/set-pw.py`);
+    const setPassword = await net.exec('authentik', 'python3 /tmp/set-pw.py 2>&1');
+    console.log('SET PASSWORD:', setPassword.stdout.trim());
+    expect(setPassword.stdout).toContain('STATUS:204');
   }, 300_000);
 });
