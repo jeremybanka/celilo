@@ -291,6 +291,11 @@ export const COMMANDS: CommandDef[] = [
         flags: [{ name: 'force', description: 'Skip confirmation', takesValue: false }],
       },
       {
+        name: 'reconfigure',
+        description: 'Re-run configuration interview for a service',
+        args: [{ name: 'service-id', description: 'Service ID', completion: 'service_ids' }],
+      },
+      {
         name: 'config',
         description: 'Get or set service configuration',
         subcommands: [
@@ -366,6 +371,19 @@ export const COMMANDS: CommandDef[] = [
           { name: 'hostname', description: 'Machine hostname', completion: 'machine_hostnames' },
         ],
         flags: [{ name: 'force', description: 'Skip confirmation', takesValue: false }],
+      },
+      {
+        name: 'earmark',
+        description: 'Earmark a machine for a specific module',
+        args: [
+          {
+            name: 'hostname',
+            description: 'Machine hostname or IP',
+            completion: 'machine_hostnames',
+          },
+          { name: 'module-id', description: 'Module ID to earmark for', completion: 'module_ids' },
+        ],
+        flags: [{ name: 'clear', description: 'Clear the earmark', takesValue: false }],
       },
     ],
   },

@@ -264,9 +264,21 @@ export async function getCompletions(words: string[], current: number): Promise<
     (args[1] === 'remove' || args[1] === 'earmark') &&
     currentIndex === 2
   ) {
-    const machines = await listMachines();
-    const identifiers = [...machines.map((m) => m.hostname), ...machines.map((m) => m.ipAddress)];
+    const machineList = await listMachines();
+    const identifiers = [
+      ...machineList.map((m) => m.hostname),
+      ...machineList.map((m) => m.ipAddress),
+      ...machineList.flatMap((m) => m.interfaces.map((i) => i.ipAddress)),
+    ];
     return filterSuggestions(identifiers, args[2] || '');
+  }
+
+  // Machine earmark - complete with module IDs at position 3
+  if (command === 'machine' && args[1] === 'earmark' && currentIndex === 3) {
+    const db = getDb();
+    const moduleRows = db.select().from(modules).all();
+    const moduleIds = moduleRows.map((p: { id: string }) => p.id);
+    return filterSuggestions(moduleIds, args[3] || '');
   }
 
   // Module commands that take module ID directly at position 2

@@ -121,13 +121,22 @@ export async function getMachineByHostname(hostname: string): Promise<Machine | 
 }
 
 /**
- * Get machine by IP address
+ * Get machine by IP address (checks primary IP and interface IPs)
  */
 export async function getMachineByIp(ipAddress: string): Promise<Machine | null> {
   const db = getDb();
   const result = await db.select().from(machines).where(eq(machines.ipAddress, ipAddress)).limit(1);
-  if (result.length === 0) return null;
-  return rowToMachine(result[0]);
+  if (result.length > 0) return rowToMachine(result[0]);
+
+  // Fallback: search interface IPs
+  const allMachines = await db.select().from(machines);
+  for (const row of allMachines) {
+    const ifaces = Array.isArray(row.interfaces) ? (row.interfaces as NetworkInterface[]) : [];
+    if (ifaces.some((iface) => iface.ipAddress === ipAddress)) {
+      return rowToMachine(row);
+    }
+  }
+  return null;
 }
 
 /**

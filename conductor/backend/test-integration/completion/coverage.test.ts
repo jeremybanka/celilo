@@ -220,6 +220,39 @@ describe('Command Completion Coverage', () => {
       }
     });
 
+    test('all help-discovered subcommands appear in registry', async () => {
+      // Reverse check at the subcommand level: subcommands in --help but not
+      // in the registry mean the registry is out of sync (e.g. earmark was
+      // routed in index.ts but never added to command-registry.ts).
+      const tree = await parser.discover();
+      const failures: string[] = [];
+
+      for (const [cmdName, cmdNode] of tree) {
+        if (cmdNode.subcommands.length === 0) continue;
+
+        const registryCmd = COMMANDS.find((c) => c.name === cmdName);
+        if (!registryCmd?.subcommands) {
+          failures.push(
+            `${cmdName}: has subcommands in --help [${cmdNode.subcommands.map((s) => s.name).join(', ')}] but no subcommands in registry`,
+          );
+          continue;
+        }
+
+        const registryNames = new Set(registryCmd.subcommands.map((s) => s.name));
+        const missing = cmdNode.subcommands
+          .map((s) => s.name)
+          .filter((name) => !registryNames.has(name));
+
+        if (missing.length > 0) {
+          failures.push(
+            `${cmdName}: subcommands [${missing.join(', ')}] found in --help but missing from command-registry.ts`,
+          );
+        }
+      }
+
+      expect(failures).toEqual([]);
+    });
+
     test('all registry subcommands have completions', async () => {
       // For each command with subcommands in the registry, verify completions exist
       const failures: string[] = [];
