@@ -5,7 +5,7 @@
  * 1. Reverse proxy routes from caddy
  */
 
-import type { HookContext } from '../../../backend/src/hooks/types';
+import type { HookContext } from '@conductor/capabilities';
 
 interface PublicWebCapability {
   unregister_routes(opts: { slug: string }): Promise<void>;

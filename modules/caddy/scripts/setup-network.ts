@@ -6,7 +6,7 @@
  * 2. DNS A record via dns_registrar capability
  */
 
-import type { HookContext } from '../../../backend/src/hooks/types';
+import type { HookContext } from '@conductor/capabilities';
 
 interface FirewallCapability {
   exposeService(opts: {

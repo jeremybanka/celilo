@@ -12,9 +12,11 @@
 
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { createPublicWeb } from '@conductor/capabilities';
+import type { RouteOps } from '@conductor/capabilities';
+import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
-import { capabilities, moduleConfigs, modules, secrets } from '../db/schema';
+import { capabilities, moduleConfigs, modules, secrets, webRoutes } from '../db/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 
@@ -34,10 +36,7 @@ const CAPABILITY_MODULE_MAP: Record<string, { script: string; factory: string }>
     script: 'scripts/firewall-functions.ts',
     factory: 'createFirewall',
   },
-  public_web: {
-    script: 'scripts/public-web-functions.ts',
-    factory: 'createPublicWeb',
-  },
+  // public_web: handled via framework implementation (createPublicWeb from @conductor/capabilities)
   idp: {
     script: 'scripts/idp-functions.ts',
     factory: 'createIdp',
@@ -69,7 +68,39 @@ export async function loadCapabilityFunctions(
   const debugLog = verbose
     ? (msg: string) => process.stderr.write(`[capability-loader] ${msg}\n`)
     : (_msg: string) => {};
-  debugLog(`Loading capabilities. Registry has: ${Object.keys(CAPABILITY_MODULE_MAP).join(', ')}`);
+  debugLog(
+    `Loading capabilities. Registry has: public_web (framework), ${Object.keys(CAPABILITY_MODULE_MAP).join(', ')}`,
+  );
+
+  // Handle public_web via framework implementation (no dynamic import needed)
+  const publicWebProviders = db
+    .select()
+    .from(capabilities)
+    .where(eq(capabilities.capabilityName, 'public_web'))
+    .all();
+
+  if (publicWebProviders.length > 0) {
+    const provider = publicWebProviders[0];
+    debugLog(`public_web: found provider module ${provider.moduleId}`);
+    const providerConfig = await loadModuleConfig(provider.moduleId, db);
+    const providerSecrets = await loadModuleSecrets(provider.moduleId, masterKey, db);
+    const routeOps = buildRouteOps(db);
+
+    try {
+      result.public_web = createPublicWeb({
+        config: providerConfig,
+        secrets: providerSecrets,
+        routeOps,
+      });
+      debugLog('public_web: loaded via framework implementation');
+    } catch (error) {
+      debugLog(
+        `public_web: FAILED to load: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  } else {
+    debugLog('public_web: not registered in DB, skipping');
+  }
 
   for (const [capName, moduleInfo] of Object.entries(CAPABILITY_MODULE_MAP)) {
     // Check if this capability is registered (a provider module is deployed)
@@ -343,4 +374,45 @@ async function buildFirewallChain(
   }
 
   return currentUpstream;
+}
+
+/**
+ * Build RouteOps for the public_web capability implementation.
+ * Wraps database operations so the capability never touches the DB directly.
+ */
+function buildRouteOps(db: DbClient): RouteOps {
+  return {
+    getRoutes(moduleId: string) {
+      return db.select().from(webRoutes).where(eq(webRoutes.moduleId, moduleId)).all();
+    },
+    getAllRoutes() {
+      return db.select().from(webRoutes).all();
+    },
+    upsertRoute(route) {
+      // Delete existing route for this path + module, then insert
+      db.delete(webRoutes)
+        .where(and(eq(webRoutes.path, route.path), eq(webRoutes.moduleId, route.moduleId)))
+        .run();
+      db.insert(webRoutes)
+        .values({
+          slug: route.slug,
+          moduleId: route.moduleId,
+          type: route.type,
+          path: route.path,
+          targetHost: route.targetHost ?? null,
+          targetPort: route.targetPort ?? null,
+          websocket: route.websocket ?? false,
+          contentHash: route.contentHash ?? null,
+        })
+        .run();
+    },
+    deleteRoute(moduleId: string, path: string) {
+      db.delete(webRoutes)
+        .where(and(eq(webRoutes.moduleId, moduleId), eq(webRoutes.path, path)))
+        .run();
+    },
+    deleteRoutesBySlug(slug: string) {
+      db.delete(webRoutes).where(eq(webRoutes.slug, slug)).run();
+    },
+  };
 }

@@ -1,0 +1,106 @@
+/**
+ * @conductor/capabilities - Type definitions
+ *
+ * Shared types used by module hook scripts and capability implementations.
+ * Modules import these instead of reaching into the Conductor backend.
+ */
+
+/**
+ * Logger interface provided to hook scripts
+ */
+export interface HookLogger {
+  info(message: string): void;
+  warn(message: string): void;
+  error(message: string): void;
+  success(message: string): void;
+}
+
+/**
+ * Context passed to hook scripts
+ */
+export interface HookContext {
+  /** Module configuration values */
+  config: Record<string, unknown>;
+  /** Module secret values (decrypted) */
+  secrets: Record<string, string>;
+  /** Logger for reporting progress */
+  logger: HookLogger;
+  /** Run in debug mode (e.g., Playwright headless: false) */
+  debug: boolean;
+  /** Directory for saving screenshots on failure */
+  screenshotDir: string;
+  /** Capability function interfaces from provider modules */
+  capabilities: Record<string, unknown>;
+  /** Dynamic inputs specified in manifest */
+  [key: string]: unknown;
+}
+
+/**
+ * Result returned from hook execution
+ */
+export interface HookResult {
+  success: boolean;
+  outputs: Record<string, unknown>;
+  error?: string;
+  screenshotPath?: string;
+  duration: number;
+}
+
+/**
+ * Hook definition from module manifest
+ */
+export interface HookDefinition {
+  script: string;
+  timeout?: number;
+  inputs?: string[];
+  outputs?: string[];
+  interactive?: boolean;
+}
+
+/**
+ * Supported lifecycle hook names
+ */
+export type HookName =
+  | 'container_created'
+  | 'on_install'
+  | 'on_uninstall'
+  | 'health_check'
+  | 'validate_config';
+
+/**
+ * A registered web route (matches the web_routes DB table shape)
+ */
+export interface WebRoute {
+  id: number;
+  slug: string;
+  moduleId: string;
+  type: 'static' | 'reverse_proxy';
+  path: string;
+  targetHost: string | null;
+  targetPort: number | null;
+  websocket: boolean;
+  contentHash: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/**
+ * Database operations for web route management.
+ * Injected into capability implementations by the framework.
+ */
+export interface RouteOps {
+  getRoutes(moduleId: string): WebRoute[];
+  getAllRoutes(): WebRoute[];
+  upsertRoute(route: {
+    slug: string;
+    moduleId: string;
+    type: 'static' | 'reverse_proxy';
+    path: string;
+    targetHost?: string;
+    targetPort?: number;
+    websocket?: boolean;
+    contentHash?: string;
+  }): void;
+  deleteRoute(moduleId: string, path: string): void;
+  deleteRoutesBySlug(slug: string): void;
+}

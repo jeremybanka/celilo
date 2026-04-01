@@ -5,7 +5,7 @@
  * Uses shared browser session with cookie persistence and email verification.
  */
 
-import type { HookContext } from '../../../backend/src/hooks/types';
+import type { HookContext } from '@conductor/capabilities';
 import { createAuthenticatedSession } from './namecheap-browser';
 
 export default async function validateCredentials(

@@ -8,7 +8,7 @@
  * 4. Port exposure via firewall capability
  */
 
-import type { HookContext } from '../../../backend/src/hooks/types';
+import type { HookContext } from '@conductor/capabilities';
 
 interface FirewallCapability {
   exposeService(opts: {

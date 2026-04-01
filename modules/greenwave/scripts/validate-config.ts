@@ -5,7 +5,7 @@
  * logging in, querying the public IP, and logging out.
  */
 
-import type { HookContext } from '../../../backend/src/hooks/types';
+import type { HookContext } from '@conductor/capabilities';
 import { getPublicIp, routerLogin, routerLogout } from './router-api';
 
 export default async function validateConfig(

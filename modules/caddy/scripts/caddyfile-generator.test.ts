@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { generateCaddyfile, type CaddyfileConfig } from './caddyfile-generator';
-import type { WebRoute } from '../../../backend/src/db/schema';
+import type { WebRoute } from '@conductor/capabilities';
 
 const defaultConfig: CaddyfileConfig = {
   hostname: 'www',

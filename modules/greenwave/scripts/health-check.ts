@@ -8,7 +8,7 @@
  * 4. Public IP is reachable
  */
 
-import type { HookContext } from '../../../backend/src/hooks/types';
+import type { HookContext } from '@conductor/capabilities';
 import { getPublicIp, listPortForwards, routerLogin, routerLogout } from './router-api';
 
 interface HealthCheckItem {

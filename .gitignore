@@ -64,3 +64,5 @@ conductor.db
 !**/*.json
 !**/*.yaml
 !**/*.yml
+node_modules/
+bun.lock

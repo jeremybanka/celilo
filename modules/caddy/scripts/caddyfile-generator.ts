@@ -1,4 +1,4 @@
-import type { WebRoute } from '../../../backend/src/db/schema';
+import type { WebRoute } from '@conductor/capabilities';
 
 export interface CaddyfileConfig {
   hostname: string;

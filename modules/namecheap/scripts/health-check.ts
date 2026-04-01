@@ -5,7 +5,7 @@
  * a no-op query against the Namecheap DDNS endpoint.
  */
 
-import type { HookContext, HookResult } from '../../../backend/src/hooks/types';
+import type { HookContext, HookResult } from '@conductor/capabilities';
 
 const DDNS_ENDPOINT =
   process.env.DDNS_ENDPOINT || 'https://dynamicdns.park-your-domain.com/update';
