@@ -97,12 +97,30 @@ export function isProcessableFile(filename: string): boolean {
  * @returns Output file name with appropriate extension
  */
 export function getOutputFilename(templateFilename: string): string {
+  let result = templateFilename;
+
+  // Strip template extensions (.tpl)
   for (const ext of STRIP_EXTENSIONS) {
-    if (templateFilename.endsWith(ext)) {
-      return templateFilename.slice(0, -ext.length);
+    if (result.endsWith(ext)) {
+      result = result.slice(0, -ext.length);
+      break;
     }
   }
-  return templateFilename;
+
+  // Normalize path: strip any prefix before ansible/ or terraform/
+  // e.g., "conductor/ansible/playbook.yml" → "ansible/playbook.yml"
+  // This allows modules to organize deployment files in subdirectories
+  // (e.g., conductor/) while generating to the standard layout.
+  const ansibleIdx = result.indexOf('ansible/');
+  if (ansibleIdx > 0) {
+    result = result.slice(ansibleIdx);
+  }
+  const terraformIdx = result.indexOf('terraform/');
+  if (terraformIdx > 0) {
+    result = result.slice(terraformIdx);
+  }
+
+  return result;
 }
 
 /**
