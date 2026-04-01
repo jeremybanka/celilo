@@ -17,7 +17,7 @@ import {
 describe('Authentik Module', () => {
   let ctx: IntegrationTestContext;
   let cli: CLIContext;
-  const modulePath = '../modules/authentik';
+  const modulePath = '../../modules/authentik';
   const moduleId = 'authentik';
 
   beforeEach(async () => {
@@ -51,9 +51,9 @@ describe('Authentik Module', () => {
 
     // Import dependency modules that provide required capabilities
     // authentik requires: public_web (caddy), dns_registrar (namecheap), firewall (greenwave)
-    (await cli.run('module import ../modules/namecheap')).expectSuccess();
-    (await cli.run('module import ../modules/greenwave')).expectSuccess();
-    (await cli.run('module import ../modules/caddy')).expectSuccess();
+    (await cli.run('module import ../../modules/namecheap')).expectSuccess();
+    (await cli.run('module import ../../modules/greenwave')).expectSuccess();
+    (await cli.run('module import ../../modules/caddy')).expectSuccess();
   });
 
   afterEach(async () => {

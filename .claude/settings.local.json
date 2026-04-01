@@ -240,8 +240,35 @@
       "Bash(/tmp/test-completion.zsh:*)",
       "Bash(zsh /tmp/test-completion.zsh)",
       "Bash(./conductor/conductor --help)",
-      "Bash(conductor/conductor service:*)"
+      "Bash(conductor/conductor service:*)",
+      "Bash(git worktree:*)",
+      "Bash(conductor/conductor plugin:*)",
+      "Bash(ssh -o StrictHostKeyChecking=no root@10.0.10.10 \"journalctl -u caddy --since ''''1 minute ago'''' --no-pager\")",
+      "Bash(find /Users/operator/hobby/infra/conductor -type f \\\\\\(-name *plugin* -o -path */plugins/* \\\\\\) ! -path */node_modules/* ! -path */.terraform/*)",
+      "Bash(sort echo:*)",
+      "Bash(git mv:*)",
+      "Bash(conductor/conductor --help)",
+      "Bash(docker network:*)",
+      "Bash(docker compose:*)",
+      "Bash(./conductor/e2e/bin/e2e-up --caddy)",
+      "Bash(docker compose -p conductor-e2e-interactive exec -T management bash -c ':*)",
+      "Bash(./conductor/e2e/bin/e2e-down)",
+      "Bash(openssl req:*)",
+      "Bash(openssl x509:*)",
+      "Bash(docker run:*)",
+      "Bash(npx biome:*)",
+      "Bash(./node_modules/.bin/biome check:*)",
+      "Bash(docker ps:*)",
+      "Bash(tail -2 docker ps -a --format \"{{.Names}}\")",
+      "Bash(pnpm build:*)",
+      "Bash(for module:*)",
+      "Bash(tee /tmp/test-output.txt)",
+      "Bash(colima start:*)",
+      "Bash(colima stop:*)",
+      "Bash(CONDUCTOR_DB_PATH=\"$HOME/Library/Application Support/conductor/conductor.db\" sqlite3 \"$HOME/Library/Application Support/conductor/conductor.db\" \"SELECT * FROM capabilities;\" 2>&1)",
+      "Bash(CONDUCTOR_DEBUG=1 CONDUCTOR_DB_PATH=\"$HOME/Library/Application Support/conductor/conductor.db\" bun -e ':*)",
+      "Bash(conductor/conductor module:*)"
     ],
-    "defaultMode": "acceptEdits"
+    "defaultMode": "auto"
   }
 }

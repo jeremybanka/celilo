@@ -16,7 +16,7 @@ import * as yaml from 'yaml';
 const TEST_DB = './test-fixtures/golden-generation.db';
 const GOLDEN_DIR = './test-fixtures/golden';
 const TEST_VALUES_PATH = './test-fixtures/test-values.yml';
-const MODULES_BASE_PATH = '../modules';
+const MODULES_BASE_PATH = '../../modules';
 
 interface InventoryConfig {
   hostname: string;

@@ -130,7 +130,7 @@ async function runIntegrationTests(): Promise<void> {
   const CLI = 'bun run src/cli/index.ts';
   const TEST_DB = './data/conductor-test.db';
   const TEST_DATA_DIR = './data/conductor-test-data';
-  const MODULE_PATH = '../modules/homebridge';
+  const MODULE_PATH = '../../modules/homebridge';
   let GENERATED_OUTPUT = '';
 
   // Check if homebridge module exists
@@ -854,7 +854,7 @@ async function runIntegrationTests(): Promise<void> {
     // ========================================================================
     // Test 4: DNS External Module Tests
     // ========================================================================
-    const DNS_MODULE_PATH = '../modules/dns-external';
+    const DNS_MODULE_PATH = '../../modules/dns-external';
 
     if (!existsSync(DNS_MODULE_PATH)) {
       log('Skipping dns-external tests - module not found', YELLOW);
@@ -1193,7 +1193,7 @@ async function runIntegrationTests(): Promise<void> {
     // ========================================================================
     // Test 6: Caddy Module - Phase 0 Part 4 Features
     // ========================================================================
-    const CADDY_MODULE_PATH = '../modules/caddy';
+    const CADDY_MODULE_PATH = '../../modules/caddy';
 
     if (!existsSync(CADDY_MODULE_PATH)) {
       log('Skipping Caddy tests - module not found', YELLOW);

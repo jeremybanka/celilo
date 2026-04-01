@@ -54,7 +54,7 @@ describe('Deploy Validation Integration', () => {
 
   test('should detect missing required variables before deploy', async () => {
     // Import homebridge (has required variables and uses 'app' zone with infrastructure)
-    const importResult = runCli(ctx.cli, 'module import ../modules/homebridge');
+    const importResult = runCli(ctx.cli, 'module import ../../modules/homebridge');
     expect(importResult).toContain('Successfully imported module');
 
     // Try to deploy without configuring required variables
@@ -67,7 +67,7 @@ describe('Deploy Validation Integration', () => {
   test('should allow deployment after configuring required variables', async () => {
     // Import module (or use existing one from previous test)
     try {
-      runCli(ctx.cli, 'module import ../modules/homebridge');
+      runCli(ctx.cli, 'module import ../../modules/homebridge');
     } catch (error) {
       // Module may already exist from previous test, that's OK
       if (!(error as Error).message.includes('already exists')) {
