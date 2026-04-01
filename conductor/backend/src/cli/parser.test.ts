@@ -106,6 +106,26 @@ describe('CLI Parser', () => {
 
       expect(result.flags).toEqual({ json: true, verbose: true });
     });
+
+    test('should not consume key=value args as flag values', () => {
+      const result = parseArguments([
+        'node',
+        'conductor',
+        'system',
+        'init',
+        '--accept-defaults',
+        'network.dmz.subnet=10.0.10.0/24',
+        'primary_domain=example.com',
+      ]);
+
+      expect(result.command).toBe('system');
+      expect(result.subcommand).toBe('init');
+      expect(result.flags).toEqual({ 'accept-defaults': true });
+      expect(result.args).toEqual([
+        'network.dmz.subnet=10.0.10.0/24',
+        'primary_domain=example.com',
+      ]);
+    });
   });
 
   describe('validateRequiredArgs', () => {

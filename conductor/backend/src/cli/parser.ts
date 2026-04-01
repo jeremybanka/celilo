@@ -74,8 +74,8 @@ export function parseArguments(argv: string[]): ParsedCommand {
       const flagName = arg.slice(2);
       const nextArg = restArgs[i + 1];
 
-      // Check if next arg is a value (not another flag)
-      if (nextArg && !nextArg.startsWith('-')) {
+      // Check if next arg is a value (not another flag, not a key=value pair)
+      if (nextArg && !nextArg.startsWith('-') && !nextArg.includes('=')) {
         flags[flagName] = nextArg;
         i++; // Skip next arg
       } else {

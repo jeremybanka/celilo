@@ -8,9 +8,14 @@ RUN apt-get update && apt-get install -y \
     dnsutils \
     procps \
     curl \
+    ca-certificates \
     squid-openssl \
     openssl \
     && rm -rf /var/lib/apt/lists/*
+
+# Trust Pebble's test CA (so curl from fw-ext trusts Caddy's ACME cert)
+COPY config/pebble/pebble-ca.crt /usr/local/share/ca-certificates/pebble-ca.crt
+RUN update-ca-certificates
 
 # Squid CA certificate for SSL bumping
 COPY config/proxy/squid-ca.pem /etc/squid/ssl/squid-ca.pem
