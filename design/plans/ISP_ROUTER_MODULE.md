@@ -150,7 +150,7 @@ function validatePortForwards(
 ### 7. Module Structure
 
 ```
-conductor/modules/greenwave/
+modules/greenwave/
 ├── manifest.yml
 ├── schema/
 │   ├── user_config.json

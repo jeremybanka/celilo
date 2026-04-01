@@ -157,8 +157,8 @@ Use platform-specific defaults with development mode override.
 
 | Platform | Path | Rationale |
 |----------|------|-----------|
-| Linux | `/var/lib/conductor/modules/` | Standard FHS location for application state/data. Survives reboots. Requires sudo for initial setup, but app can own after creation. |
-| macOS | `~/Library/Application Support/conductor/modules/` | Standard macOS location for application data. User-owned (no sudo). Survives reboots. |
+| Linux | `/var/lib/modules/` | Standard FHS location for application state/data. Survives reboots. Requires sudo for initial setup, but app can own after creation. |
+| macOS | `~/Library/Application Support/modules/` | Standard macOS location for application data. User-owned (no sudo). Survives reboots. |
 
 **Development Mode:**
 - When `ENVIRONMENT=dev` environment variable is set

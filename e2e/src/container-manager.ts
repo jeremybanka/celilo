@@ -143,7 +143,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   // Initialize conductor with E2E network configuration
   console.log(`[e2e] Initializing conductor...`);
   const initResult = dockerExec(projectName, composeDir, 'management',
-    `cd /conductor/backend && bun run src/cli/index.ts system init --accept-defaults \
+    `cd /conductor/apps/conductor && bun run src/cli/index.ts system init --accept-defaults \
       network.dmz.subnet=10.0.10.0/24 \
       network.app.subnet=10.0.20.0/24 \
       network.secure.subnet=10.0.30.0/24 \
@@ -164,7 +164,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     conductor(cmd: string, timeoutMs = 120_000): Promise<ExecResult> {
       return Promise.resolve(
         dockerExec(projectName, composeDir, 'management',
-          `cd /conductor/backend && bun run src/cli/index.ts ${cmd}`, timeoutMs),
+          `cd /conductor/apps/conductor && bun run src/cli/index.ts ${cmd}`, timeoutMs),
       );
     },
 

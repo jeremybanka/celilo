@@ -189,8 +189,8 @@ $ conductor module health --watch --interval 60
 
 **Files:**
 ```
-conductor/backend/src/cli/commands/module-health.ts
-conductor/backend/src/services/health-runner.ts
+apps/conductor/src/cli/commands/module-health.ts
+apps/conductor/src/services/health-runner.ts
 ```
 
 - `conductor module health [module-id]` command
@@ -204,9 +204,9 @@ conductor/backend/src/services/health-runner.ts
 
 **Files:**
 ```
-conductor/modules/dns-external/scripts/health-check.ts
-conductor/modules/namecheap/scripts/health-check.ts
-conductor/modules/gmail/scripts/health-check.ts
+modules/dns-external/scripts/health-check.ts
+modules/namecheap/scripts/health-check.ts
+modules/gmail/scripts/health-check.ts
 ```
 
 ### Phase 3: Watch Mode

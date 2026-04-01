@@ -635,7 +635,7 @@ export async function deployModule(moduleId: string, db: DbClient) {
 
 **Files to Create:**
 ```
-conductor/backend/src/hooks/
+apps/conductor/src/hooks/
 ├── executor.ts           # Hook execution engine
 ├── logger.ts            # Hook logging utilities
 ├── sandbox.ts           # Sandboxed script execution
@@ -653,7 +653,7 @@ conductor/backend/src/hooks/
 
 **Files to Create:**
 ```
-conductor/modules/namecheap/
+modules/namecheap/
 ├── manifest.yml                    # Capability + hook definition
 ├── README.md                      # Setup instructions
 ├── scripts/
@@ -739,7 +739,7 @@ export default async function setupApiAccess({
 
 **Configuration Flow:**
 ```bash
-conductor module import conductor/modules/namecheap
+conductor module import modules/namecheap
 conductor module deploy namecheap
 
 # Interactive prompts:
@@ -770,9 +770,9 @@ conductor capability list
 
 **Files to Modify:**
 ```
-conductor/modules/dns-external/manifest.yml
-conductor/modules/dns-external/ansible/roles/dns_authoritative/tasks/configure_registrar.yml (NEW)
-conductor/modules/dns-external/ansible/roles/dns_authoritative/tasks/main.yml
+modules/dns-external/manifest.yml
+modules/dns-external/ansible/roles/dns_authoritative/tasks/configure_registrar.yml (NEW)
+modules/dns-external/ansible/roles/dns_authoritative/tasks/main.yml
 ```
 
 **Manifest Changes:**
@@ -849,7 +849,7 @@ variables:
 **Deployment Flow:**
 ```bash
 # 1. Deploy namecheap first
-conductor module import conductor/modules/namecheap
+conductor module import modules/namecheap
 conductor module deploy namecheap
 # Stores: username, password, domains
 # Validates: password by testing login
@@ -948,7 +948,7 @@ if (!capabilityAvailable('dns_registrar')) {
   throw new Error(
     'dns-external requires dns-registrar capability.\n' +
     'Deploy namecheap module first:\n' +
-    '  conductor module import conductor/modules/namecheap\n' +
+    '  conductor module import modules/namecheap\n' +
     '  conductor module config namecheap'
   );
 }
@@ -969,7 +969,7 @@ if (terraformError.includes('403')) {
 
 ### New Files:
 ```
-conductor/modules/namecheap/
+modules/namecheap/
 ├── manifest.yml
 ├── README.md
 └── schema/
@@ -979,7 +979,7 @@ conductor/modules/namecheap/
 
 ### Modified Files:
 ```
-conductor/modules/dns-external/
+modules/dns-external/
 ├── manifest.yml (add capability requirement)
 └── terraform/
     └── registrar.tf.tpl (NEW - nameserver registration)
@@ -987,7 +987,7 @@ conductor/modules/dns-external/
 
 ### Reference Files:
 ```
-conductor/backend/src/capabilities/
+apps/conductor/src/capabilities/
 ├── resolver.ts (capability variable resolution)
 ├── secrets.ts (capability secret access)
 └── validation.ts (capability availability checks)

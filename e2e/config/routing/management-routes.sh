@@ -35,15 +35,15 @@ echo "nameserver 100.100.0.1" > /etc/resolv.conf
 mkdir -p /var/lib/conductor/modules
 
 # Dependencies come from the host bind mount (node_modules/)
-# If missing, run 'cd conductor/backend && bun install' on the host first.
-cd /conductor/backend
+# If missing, run 'cd apps/conductor && bun install' on the host first.
+cd /conductor/apps/conductor
 if [ ! -d node_modules/@clack ]; then
-  echo "WARNING: node_modules not found. Run 'cd conductor/backend && bun install' on the host."
+  echo "WARNING: node_modules not found. Run 'cd apps/conductor && bun install' on the host."
 fi
 
 # Generate zsh completion script from conductor
 mkdir -p /root/.zsh/completions
-bun run /conductor/backend/src/cli/index.ts completion zsh > /root/.zsh/completions/_conductor 2>/dev/null || true
+bun run /conductor/apps/conductor/src/cli/index.ts completion zsh > /root/.zsh/completions/_conductor 2>/dev/null || true
 
 # Shell setup: aliases and completion for zsh
 cat > /root/.zshrc << 'ZSHRC'
@@ -70,7 +70,7 @@ bindkey '^R' history-incremental-search-backward
 PROMPT='%F{cyan}conductor%f:%F{yellow}%~%f# '
 
 # Commands
-conductor() { bun run /conductor/backend/src/cli/index.ts "$@"; }
+conductor() { bun run /conductor/apps/conductor/src/cli/index.ts "$@"; }
 c() { conductor "$@"; }
 alias ll='ls -la'
 
@@ -81,15 +81,15 @@ autoload -Uz compinit && compinit -u
 # Also bind `c` to the same completion
 compdef _conductor c
 
-cd /conductor/backend
+cd /conductor/apps/conductor
 ZSHRC
 
 # Also set up bash aliases (for non-zsh shells)
 cat > /root/.bashrc << 'BASHRC'
 export PATH="/root/.bun/bin:$PATH"
-alias conductor='bun run /conductor/backend/src/cli/index.ts'
+alias conductor='bun run /conductor/apps/conductor/src/cli/index.ts'
 alias c='conductor'
-cd /conductor/backend
+cd /conductor/apps/conductor
 BASHRC
 
 echo "Management machine ready"

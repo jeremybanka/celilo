@@ -1012,7 +1012,7 @@ bun run generate-golden-files.ts
    - Add section: "Module Build System"
    - Document zero-config module pattern
 
-3. **conductor/modules/caddy/README.md**
+3. **modules/caddy/README.md**
    - Document zero-config installation
    - Explain dependency on dns-external
    - Document ACME DNS-01 challenge setup

@@ -124,7 +124,7 @@ fw-ext automatically fetches Pebble's runtime ACME root CA from its management A
 ### Starting the Environment
 
 ```bash
-cd conductor/e2e
+cd e2e
 
 # Infrastructure only (no target machines)
 ./bin/e2e-up
@@ -298,7 +298,7 @@ const net = await network()
 ### Running Tests
 
 ```bash
-cd conductor/e2e
+cd e2e
 
 # Run all E2E tests
 bun run vitest run
@@ -327,7 +327,7 @@ Tests run sequentially (fixed CIDRs prevent parallelism). The container manager 
 ## Directory Structure
 
 ```
-conductor/e2e/
+e2e/
   bin/
     e2e-up              # Start interactive network
     e2e-down            # Tear down network

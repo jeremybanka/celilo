@@ -133,7 +133,7 @@ Good point. kind of great to have a system which exposes bugs like this.
 
 ### Documentation Fragments Accumulate Quickly
 
-**Observation**: The `conductor/backend/` directory accumulated 14 implementation notes:
+**Observation**: The `apps/conductor/` directory accumulated 14 implementation notes:
 ```
 BUILD_ARTIFACTS_COMPLETE.md
 BUILD_ARTIFACTS_IMPLEMENTATION.md
@@ -172,7 +172,7 @@ TESTING_GAPS.md
 - `conductor package <source-directory>` → Create .netapp file
 - `conductor module build <module-id>` → Execute build scripts
 
-**Design Document**: [PACKAGE_COMMAND_REFACTOR.md](../conductor/backend/PACKAGE_COMMAND_REFACTOR.md)
+**Design Document**: [PACKAGE_COMMAND_REFACTOR.md](../apps/conductor/PACKAGE_COMMAND_REFACTOR.md)
 
 **Why this emerged**: User questioned the ambiguity, forcing us to think about semantic clarity and user mental models.
 
@@ -187,7 +187,7 @@ TESTING_GAPS.md
 - `${self:var}` → Braced syntax (explicit delimiter for concatenation)
 - Use colon to differentiate from Terraform (`${self:var}` vs `${var.name}`)
 
-**Design Document**: [TEMPLATE_SYNTAX_ENHANCEMENT.md](../conductor/backend/TEMPLATE_SYNTAX_ENHANCEMENT.md)
+**Design Document**: [TEMPLATE_SYNTAX_ENHANCEMENT.md](../apps/conductor/TEMPLATE_SYNTAX_ENHANCEMENT.md)
 
 **Why this emerged**: Real-world templates (Caddy) needed flexibility beyond simple substitution.
 
@@ -225,7 +225,7 @@ TESTING_GAPS.md
 - `test:integration` → Fast tests (15s) without Caddy build
 - `test:integration-slow` → Slow tests (3-5min) with full build
 
-**Design Document**: [TESTING_GAPS.md](../conductor/backend/TESTING_GAPS.md)
+**Design Document**: [TESTING_GAPS.md](../apps/conductor/TESTING_GAPS.md)
 
 **Why this emerged**: Developer velocity suffered waiting for builds during test-driven development.
 
@@ -402,7 +402,7 @@ SQLiteError: table `capability_secrets` already exists
 
 ### Problem 3: Documentation Debt
 
-**Observation**: 14 implementation notes in `conductor/backend/` not integrated into design docs.
+**Observation**: 14 implementation notes in `apps/conductor/` not integrated into design docs.
 
 **Impact**:
 - Design docs are outdated
@@ -612,7 +612,7 @@ You're right - dependencies in markdown isn't ideal because it's not machine-rea
 - Add "Build System Integration" section (flake.nix, build playbooks)
 - Add "Testing Your Module" section
 
-**5. conductor/backend/README.md**
+**5. apps/conductor/README.md**
 
 **Issue**: Likely outdated with current CLI commands and project structure.
 
@@ -665,17 +665,17 @@ You're right - dependencies in markdown isn't ideal because it's not machine-rea
 **Create**: `design/archive/phase0_part4/`
 
 **Move**:
-- `conductor/backend/BUILD_ARTIFACTS_COMPLETE.md`
-- `conductor/backend/BUILD_ARTIFACTS_IMPLEMENTATION.md`
-- `conductor/backend/PACKAGE_COMMAND_REFACTOR.md`
-- `conductor/backend/TEMPLATE_SYNTAX_ENHANCEMENT.md`
-- `conductor/backend/IDENTIFIER_NAMING_AUDIT.md`
-- `conductor/backend/DRIZZLE_WHERE_CLAUSE_FIX.md`
+- `apps/conductor/BUILD_ARTIFACTS_COMPLETE.md`
+- `apps/conductor/BUILD_ARTIFACTS_IMPLEMENTATION.md`
+- `apps/conductor/PACKAGE_COMMAND_REFACTOR.md`
+- `apps/conductor/TEMPLATE_SYNTAX_ENHANCEMENT.md`
+- `apps/conductor/IDENTIFIER_NAMING_AUDIT.md`
+- `apps/conductor/DRIZZLE_WHERE_CLAUSE_FIX.md`
 
 **Keep** (still relevant):
-- `conductor/backend/INTEGRATION_TESTS.md` (ongoing test guide)
-- `conductor/backend/TESTING_GAPS.md` (ongoing tracking)
-- `conductor/backend/KNOWN_TEST_FAILURES.md` (ongoing tracking)
+- `apps/conductor/INTEGRATION_TESTS.md` (ongoing test guide)
+- `apps/conductor/TESTING_GAPS.md` (ongoing tracking)
+- `apps/conductor/KNOWN_TEST_FAILURES.md` (ongoing tracking)
 
 **10. Update design/README.md**
 

@@ -163,7 +163,7 @@ export async function setModuleConfigValue(...) {
    ```
 
 #### 4. Updated Homebridge Manifest
-**File:** `conductor/modules/homebridge/manifest.yml`
+**File:** `modules/homebridge/manifest.yml`
 
 Changed numeric fields from `string` to `integer` with constraints:
 
@@ -291,7 +291,7 @@ Set secret for homebridge: vesync_poopsie  # ❌ Should reject (typo)
 1. `src/services/manifest-validation.ts` - NEW: Manifest-based validation service
 2. `src/services/module-config.ts` - Added manifest validation before schema validation
 3. `src/manifest/schema.ts` - Added `integer` type, added validation constraint fields
-4. `conductor/modules/homebridge/manifest.yml` - Changed string→integer with constraints
+4. `modules/homebridge/manifest.yml` - Changed string→integer with constraints
 5. `src/services/module-config.test.ts` - Updated transition tests to expect failures
 
 ### Test Infrastructure (Cleanup Task)

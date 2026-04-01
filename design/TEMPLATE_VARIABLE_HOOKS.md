@@ -15,7 +15,7 @@ As modules become more sophisticated, they need to derive configuration variable
 
 Example of the problem:
 ```typescript
-// conductor/backend/src/variables/context.ts
+// apps/conductor/src/variables/context.ts
 function autoDeriveVpsVariables(...) {
   // This function exists ONLY for dns-external module
   // If we add 20 modules, we'll have 20 module-specific functions here
@@ -103,7 +103,7 @@ variables:
 
 ### Implementation
 
-**File**: `conductor/backend/src/variables/declarative-derivation.ts`
+**File**: `apps/conductor/src/variables/declarative-derivation.ts`
 
 ```typescript
 import type { VariableDeclare } from '../manifest/schema';
@@ -411,7 +411,7 @@ If multiple modules need complex derivation logic beyond simple templates, consi
 
 ### Unit Tests
 
-**File**: `conductor/backend/src/variables/declarative-derivation.test.ts`
+**File**: `apps/conductor/src/variables/declarative-derivation.test.ts`
 
 ```typescript
 describe('resolveDeclarativeDerivation', () => {
@@ -465,7 +465,7 @@ describe('resolveDeclarativeDerivation', () => {
 
 ### Integration Tests
 
-**File**: `conductor/backend/test-integration/variables/derivation.test.ts`
+**File**: `apps/conductor/test-integration/variables/derivation.test.ts`
 
 ```typescript
 describe('Variable Derivation Integration', () => {

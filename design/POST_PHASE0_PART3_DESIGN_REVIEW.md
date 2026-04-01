@@ -137,7 +137,7 @@ Both libraries solve **different problems** with different trade-offs:
 
 #### Ajv → Module Configuration
 ```json
-// conductor/modules/dns-external/schema/user_config.json
+// modules/dns-external/schema/user_config.json
 {
   "properties": {
     "zone_records": {
@@ -253,7 +253,7 @@ types:
 
 ### Implementation
 
-**Updated:** `conductor/modules/dns-external/manifest.yml`
+**Updated:** `modules/dns-external/manifest.yml`
 ```yaml
 variables:
   declares:

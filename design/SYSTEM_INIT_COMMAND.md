@@ -391,7 +391,7 @@ test('system init with --accept-defaults creates all config', async () => {
 ## File Structure
 
 ```
-conductor/backend/src/
+apps/conductor/src/
 ├── services/
 │   ├── system-config-derivation.ts  # NEW: Derivation functions
 │   └── system-init.ts               # NEW: Init logic and defaults

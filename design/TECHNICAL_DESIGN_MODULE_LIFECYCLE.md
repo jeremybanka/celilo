@@ -334,7 +334,7 @@ Conductor uses two validation libraries for different purposes:
 
 **Example - Ajv for Module Configuration:**
 ```json
-// conductor/modules/dns-external/schema/user_config.json
+// modules/dns-external/schema/user_config.json
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "properties": {
@@ -452,7 +452,7 @@ variables:
 **Validation:**
 Future enhancement - lint command to verify manifest `schema:` references point to existing properties:
 ```bash
-conductor module lint conductor/modules/dns-external
+conductor module lint modules/dns-external
 ✓ manifest.yml valid
 ✓ All schema references exist
 ⚠ Warning: zone_records has schema reference but no description
@@ -4264,8 +4264,8 @@ Conductor uses platform-specific defaults for data storage, supporting the "ejec
 
 | Platform | Module Files | Master Key | Rationale |
 |----------|-------------|------------|-----------|
-| **Linux** | `/var/lib/conductor/modules/<module_id>/` | `/var/lib/conductor/master.key` | Standard FHS location for application state. Survives reboots. |
-| **macOS** | `~/Library/Application Support/conductor/modules/<module_id>/` | `~/Library/Application Support/conductor/master.key` | Standard macOS application data location. User-owned (no sudo). |
+| **Linux** | `/var/lib/modules/<module_id>/` | `/var/lib/conductor/master.key` | Standard FHS location for application state. Survives reboots. |
+| **macOS** | `~/Library/Application Support/modules/<module_id>/` | `~/Library/Application Support/conductor/master.key` | Standard macOS application data location. User-owned (no sudo). |
 | **Development** | `./conductor-data/modules/<module_id>/` | `./conductor-data/master.key` | Relative to current directory when `ENVIRONMENT=dev`. |
 
 **Environment Variable Overrides**:
@@ -4657,7 +4657,7 @@ The test environment runs entirely in Docker, simulating:
 
 Tests use the `NetworkHandle` API to interact with containers and verify network-level behavior (DNS resolution, HTTP connectivity, certificate validity).
 
-**For environment setup, test APIs, and network architecture, see [`conductor/e2e/README.md`](../conductor/e2e/README.md).**
+**For environment setup, test APIs, and network architecture, see [`e2e/README.md`](../e2e/README.md).**
 
 ## Summary
 

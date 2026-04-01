@@ -201,7 +201,7 @@ describe('Integration Tests with Containers', () => {
 
 **Where Dependencies Are**:
 ```
-conductor/backend/package.json      # Node.js dependencies
+apps/conductor/package.json      # Node.js dependencies
 conductor/frontend/package.json     # Frontend dependencies
 modules/*/flake.nix                 # Nix dependencies (per module)
 reference_implementation/requirements.txt  # Python dependencies

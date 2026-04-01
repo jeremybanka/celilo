@@ -156,9 +156,9 @@ describe('caddy full deployment', () => {
     await net.conductor('machine add 10.0.10.10 --ssh-user root --ssh-key /root/.ssh/id_ed25519');
 
     // Import and configure modules
-    await net.conductor('module import /conductor/modules/namecheap');
-    await net.conductor('module import /conductor/modules/iptables');
-    await net.conductor('module import /conductor/modules/caddy');
+    await net.conductor('module import /modules/namecheap');
+    await net.conductor('module import /modules/iptables');
+    await net.conductor('module import /modules/caddy');
 
     // Deploy (triggers full chain: DDNS → firewall → ACME → HTTPS)
     await net.conductor('module deploy namecheap');
@@ -229,7 +229,7 @@ export const FULL_STACK = () => network()
 ## Directory Structure
 
 ```
-conductor/e2e/
+e2e/
   package.json
   tsconfig.json
   docker/

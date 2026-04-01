@@ -69,7 +69,7 @@ describe('Manifest Validation', () => {
 
 **Organization**:
 ```
-conductor/backend/test/
+apps/conductor/test/
 ├── manifest/
 │   ├── schema.test.ts          # Manifest validation
 │   └── parser.test.ts          # Manifest parsing
@@ -153,7 +153,7 @@ describe('Module Lifecycle', () => {
 
 **Organization**:
 ```
-conductor/backend/test-integration/
+apps/conductor/test-integration/
 ├── module-lifecycle.test.ts    # Import, configure, generate
 ├── module-packaging.test.ts    # Package creation/verification
 ├── variable-resolution.test.ts # Template variable resolution
@@ -213,7 +213,7 @@ describe('Module Build (Slow)', () => {
 
 **Organization**:
 ```
-conductor/backend/test-integration-slow/
+apps/conductor/test-integration-slow/
 ├── module-build.test.ts        # Full Nix/Docker builds
 ├── end-to-end.test.ts          # Complete deployment workflows
 └── performance.test.ts         # Performance benchmarks
@@ -678,7 +678,7 @@ test('error case', () => { ... });
 
 ## Related Documents
 
-- [INTEGRATION_TESTS.md](../conductor/backend/INTEGRATION_TESTS.md) - Integration test implementation details
+- [INTEGRATION_TESTS.md](../apps/conductor/INTEGRATION_TESTS.md) - Integration test implementation details
 - [CLAUDE.md](../CLAUDE.md) - Rule 7.4: Run tests before committing
 - [POST_PHASE0_P4_RETROSPECTIVE.md](POST_PHASE0_P4_RETROSPECTIVE.md) - Testing lessons learned
 - [plans/P0PART4_RETROSPECTIVE_IMPLEMENTATION_PLAN.md](../plans/P0PART4_RETROSPECTIVE_IMPLEMENTATION_PLAN.md) - Test stabilization spike

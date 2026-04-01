@@ -23,7 +23,7 @@ Conductor needs to generate Ansible configurations that match the reference impl
 ### Generated Ansible Project Structure
 
 ```
-/tmp/conductor/modules/<module-id>/generated/ansible/
+/tmp/modules/<module-id>/generated/ansible/
 ├── inventory/
 │   ├── hosts.ini               # Ansible inventory with host definitions
 │   ├── group_vars/
@@ -584,7 +584,7 @@ Export inventory in format compatible with Ansible Tower/AWX.
 
 - [ANSIBLE_DEPENDENCIES.md](./ANSIBLE_DEPENDENCIES.md) - Ansible collection dependency management and version conflict resolution
 
-- [INTEGRATION_TESTS.md](../conductor/backend/INTEGRATION_TESTS.md)
+- [INTEGRATION_TESTS.md](../apps/conductor/INTEGRATION_TESTS.md)
 - [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md)
 - [Ansible Inventory Documentation](https://docs.ansible.com/ansible/latest/user_guide/intro_inventory.html)
 - [Ansible Variables Documentation](https://docs.ansible.com/ansible/latest/user_guide/playbooks_variables.html)

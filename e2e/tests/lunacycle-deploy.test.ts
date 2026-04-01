@@ -138,8 +138,8 @@ db.insert(webRoutes).values({ slug: "lunacycle", moduleId: "lunacycle", type: "s
 db.insert(webRoutes).values({ slug: "lunacycle", moduleId: "lunacycle", type: "reverse_proxy", path: "/lunacycle/api", targetHost: "10.0.20.10", targetPort: 3000, websocket: true }).run();
 console.log("Routes registered:", db.select().from(webRoutes).all().length);
 `;
-    await net.exec('management', `echo ${b64(registerScript)} | base64 -d > /conductor/backend/register-routes.ts`);
-    const registerRoutes = await net.exec('management', 'cd /conductor/backend && bun register-routes.ts 2>&1 && rm register-routes.ts');
+    await net.exec('management', `echo ${b64(registerScript)} | base64 -d > /conductor/apps/conductor/register-routes.ts`);
+    const registerRoutes = await net.exec('management', 'cd /conductor/apps/conductor && bun register-routes.ts 2>&1 && rm register-routes.ts');
     expect(registerRoutes.stdout).toContain('Routes registered: 2');
 
     // Upload static assets to caddy machine (use scp since rsync may not be installed)
@@ -162,8 +162,8 @@ execSync("scp -o StrictHostKeyChecking=no /tmp/Caddyfile root@10.0.10.10:/etc/ca
 execSync("ssh -o StrictHostKeyChecking=no root@10.0.10.10 systemctl reload caddy");
 console.log("Caddyfile deployed");
 `;
-    await net.exec('management', `echo ${b64(deployScript)} | base64 -d > /conductor/backend/deploy-caddyfile.ts`);
-    const deployCaddyfile = await net.exec('management', 'cd /conductor/backend && bun deploy-caddyfile.ts 2>&1 && rm deploy-caddyfile.ts');
+    await net.exec('management', `echo ${b64(deployScript)} | base64 -d > /conductor/apps/conductor/deploy-caddyfile.ts`);
+    const deployCaddyfile = await net.exec('management', 'cd /conductor/apps/conductor && bun deploy-caddyfile.ts 2>&1 && rm deploy-caddyfile.ts');
     expect(deployCaddyfile.stdout).toContain('Caddyfile deployed');
 
     // --- Verify static asset serving ---

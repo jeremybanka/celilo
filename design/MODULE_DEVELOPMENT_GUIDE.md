@@ -20,7 +20,7 @@ Covers:
 ## Related Documents
 - [Module Lifecycle](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - How modules are installed
 - [UI/Frontend Architecture](./TECHNICAL_DESIGN_UI_FRONTEND.md) - UI integration details
-- [E2E Test Environment](../conductor/e2e/README.md) - End-to-end testing setup
+- [E2E Test Environment](../e2e/README.md) - End-to-end testing setup
 
 ## Module Categories
 
@@ -739,7 +739,7 @@ hooks:
     timeout: 30000
 ```
 
-The health check script typically verifies service connectivity, API responsiveness, and configuration validity. See `conductor/modules/caddy/scripts/health-check.ts` for a reference implementation.
+The health check script typically verifies service connectivity, API responsiveness, and configuration validity. See `modules/caddy/scripts/health-check.ts` for a reference implementation.
 
 ### Build
 
@@ -1409,7 +1409,7 @@ If your build absolutely requires Nix, add validation to your playbook:
 **After building**, Conductor stores artifacts in the module's build directory:
 
 ```
-~/.conductor/modules/<module-id>/build/
+~/.modules/<module-id>/build/
 ├── caddy                   # Binary artifact
 ├── config.json             # Generated config
 └── assets/                 # Asset directory
@@ -1659,7 +1659,7 @@ Conductor uses a **three-tier testing strategy**: unit tests, fast integration t
 - Real SSH, DNS, ACME, and iptables interactions via Docker containers
 - Validates the complete lifecycle: import, configure, deploy, health check
 - Run before releases; required when changing modules, deploy flow, or capability system
-- See [E2E Test Environment](../conductor/e2e/README.md) for setup and the `NetworkHandle` API
+- See [E2E Test Environment](../e2e/README.md) for setup and the `NetworkHandle` API
 
 **For complete testing strategy, see**: [TESTING_STRATEGY.md](./TESTING_STRATEGY.md)
 
@@ -1686,7 +1686,7 @@ modules:
 
 **2. Generate golden files**:
 ```bash
-cd conductor/backend
+cd apps/conductor
 
 # Generate expected output
 bun run src/cli/index.ts module generate my-module \
@@ -1785,7 +1785,7 @@ ansible-playbook -i test_inventory ansible/deploy.yml
 
 **3. Test manifest validation**:
 ```bash
-cd conductor/backend
+cd apps/conductor
 bun run src/cli/index.ts module validate ../modules/my-module
 ```
 

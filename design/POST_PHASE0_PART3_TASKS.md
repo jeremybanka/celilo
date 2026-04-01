@@ -151,7 +151,7 @@ Create module linter that validates manifest consistency:
 3. Warn if complex type (array/object) declared without schema: reference
 
 // Example output:
-$ conductor module lint conductor/modules/dns-external
+$ conductor module lint modules/dns-external
 ✓ manifest.yml valid
 ✓ All schema references exist
 ⚠ Warning: zone_records has schema reference but no description

@@ -359,9 +359,9 @@ Installing Ansible collections...
   ✓ community.general 12.4.0 already installed
 ✓ 1 collection(s) already installed
 Successfully imported module: dns-external
-Files copied to: /Users/operator/Library/Application Support/conductor/modules/dns-external
+Files copied to: /Users/operator/Library/Application Support/modules/dns-external
 ➜  conductor git:(conductor) ✗ cd -
-~/Library/Application Support/conductor/modules/dns-external/generated/ansible
+~/Library/Application Support/modules/dns-external/generated/ansible
 direnv: unloading
 ➜  ansible ls roles/dns_authoritative/templates
 knot.conf wg1.conf  zonefile
@@ -411,7 +411,7 @@ knot.conf wg1.conf  zonefile
 - Add tests for validation
 
 **2. Add Homebridge User Config Schema**
-- Create `conductor/modules/homebridge/schema/user_config.json`
+- Create `modules/homebridge/schema/user_config.json`
 - Define validation rules for all variables
 - Test config set with invalid values
 

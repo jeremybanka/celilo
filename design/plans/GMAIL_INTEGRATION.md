@@ -192,7 +192,7 @@ export default async function validateCredentials(context: HookContext) {
 ### 6. Module Structure
 
 ```
-conductor/modules/gmail/
+modules/gmail/
 ├── manifest.yml              # Capability declaration
 ├── schema/
 │   ├── user_config.json      # email_address validation
@@ -348,7 +348,7 @@ async function getValidAccessToken(moduleId: string, db: DbClient): Promise<stri
 
 **Files to create:**
 ```
-conductor/modules/gmail/
+modules/gmail/
 ├── manifest.yml
 ├── schema/user_config.json
 ├── schema/secrets.json
@@ -367,8 +367,8 @@ conductor/modules/gmail/
 
 **Files to modify:**
 ```
-conductor/backend/src/hooks/executor.ts    # Load capability functions into context
-conductor/backend/src/hooks/types.ts       # Add capabilities to HookContext
+apps/conductor/src/hooks/executor.ts    # Load capability functions into context
+apps/conductor/src/hooks/types.ts       # Add capabilities to HookContext
 ```
 
 **Deliverables:**
