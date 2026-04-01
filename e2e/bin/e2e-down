@@ -1,21 +1,48 @@
 #!/bin/bash
-# Tear down the E2E test network.
+# Tear down ALL E2E test artifacts — interactive sessions AND orphaned test runs.
 #
 # Usage:
-#   ./bin/e2e-down           # Stop and remove all containers + volumes
+#   ./bin/e2e-down           # Stop and remove everything
 #   ./bin/e2e-down --keep    # Stop containers but keep volumes (faster restart)
 
 set -e
-PROJECT_NAME="conductor-e2e-interactive"
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$SCRIPT_DIR"
 
+KEEP_VOLUMES=false
 if [ "$1" = "--keep" ]; then
-  echo "Stopping containers (keeping volumes)..."
-  docker compose -p "$PROJECT_NAME" down --remove-orphans
-else
-  echo "Stopping containers and removing volumes..."
-  docker compose -p "$PROJECT_NAME" down --volumes --remove-orphans
+  KEEP_VOLUMES=true
 fi
 
-echo "E2E network stopped."
+# 1. Stop the interactive session (if running)
+echo "Stopping interactive session..."
+docker compose -p "conductor-e2e-interactive" down --remove-orphans 2>/dev/null || true
+
+# 2. Kill ALL containers matching conductor-e2e-* (orphaned test runs)
+CONTAINERS=$(docker ps -a --filter "name=conductor-e2e" --format "{{.ID}}" 2>/dev/null)
+if [ -n "$CONTAINERS" ]; then
+  COUNT=$(echo "$CONTAINERS" | wc -l | tr -d ' ')
+  echo "Removing $COUNT orphaned e2e containers..."
+  echo "$CONTAINERS" | xargs docker rm -f 2>/dev/null || true
+fi
+
+# 3. Remove all conductor-e2e networks
+NETWORKS=$(docker network ls --filter "name=conductor-e2e" --format "{{.ID}}" 2>/dev/null)
+if [ -n "$NETWORKS" ]; then
+  echo "Removing e2e networks..."
+  echo "$NETWORKS" | xargs docker network rm 2>/dev/null || true
+fi
+
+# 4. Remove volumes (unless --keep)
+if [ "$KEEP_VOLUMES" = false ]; then
+  VOLUMES=$(docker volume ls --filter "name=conductor-e2e" --format "{{.Name}}" 2>/dev/null)
+  if [ -n "$VOLUMES" ]; then
+    echo "Removing e2e volumes..."
+    echo "$VOLUMES" | xargs docker volume rm 2>/dev/null || true
+  fi
+fi
+
+# 5. Clean up generated compose file
+rm -f docker-compose.test.yml
+
+echo "E2E environment cleaned."
