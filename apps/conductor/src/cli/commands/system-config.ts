@@ -3,7 +3,7 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { systemConfig } from '../../db/schema';
@@ -16,12 +16,12 @@ import type { CommandResult } from '../types';
  * Load system config schema from JSON file
  */
 function loadSchema(): SystemConfigSchema {
-  // Try common locations
+  // Try common locations (relative to this file's directory and cwd)
+  const thisDir = dirname(new URL(import.meta.url).pathname);
   const candidates = [
-    './schemas/system_config.json', // From backend directory
-    '../schemas/system_config.json', // From conductor directory
+    join(thisDir, '..', '..', '..', 'schemas', 'system_config.json'), // Relative to src/cli/commands/ → apps/conductor/schemas/
+    './schemas/system_config.json', // From cwd (apps/conductor)
     join(process.cwd(), 'schemas', 'system_config.json'),
-    join(process.cwd(), '..', 'schemas', 'system_config.json'),
   ];
 
   for (const candidate of candidates) {
