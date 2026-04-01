@@ -23,7 +23,7 @@ pass review without change requests.
 
 **CRITICAL: Never test on the user's live Conductor instance.**
 
-The user's Conductor CLI (`conductor/conductor`) is configured for their personal use and contains live data. **Always use an isolated test instance** with known state.
+The user's Conductor CLI (`./conductor`) is configured for their personal use and contains live data. **Always use an isolated test instance** with known state.
 
 ### Setting Up Test Environment
 
@@ -41,14 +41,14 @@ CONDUCTOR_DB_PATH="/tmp/test-conductor.db" bun run src/cli/index.ts ...
 Note: Interactive commands (`service add`, `module config`) cannot read from stdin/heredoc. For those commands, use integration tests or document the manual steps for the user.
 
 ```bash
-# From conductor/backend directory
+# From apps/conductor directory
 export CONDUCTOR_DB_PATH="/tmp/test-conductor-$(date +%s).db"
 
 # Initialize with defaults
 bun run src/cli/index.ts system init --accept-defaults
 
 # Non-interactive commands work fine:
-bun run src/cli/index.ts module import conductor/modules/caddy
+bun run src/cli/index.ts module import ../../modules/caddy
 bun run src/cli/index.ts module list
 
 # For validation without deployment:
@@ -126,9 +126,26 @@ The only time to mention error origins is when asking the user "Should I fix the
 - Tools: Biome (formatting/linting), Vitest (testing)
 
 **Running the CLI:**
-- Use the wrapper script: `conductor/conductor <command>` (works from any directory)
-- Or from backend: `bun run src/cli/index.ts <command>`
-- Entry point: `conductor/backend/src/cli/index.ts`
+- Use the wrapper script: `./conductor <command>` (works from any directory)
+- Or from `apps/conductor/`: `bun run src/cli/index.ts <command>`
+- Entry point: `apps/conductor/src/cli/index.ts`
+
+**⚠️ CRITICAL: Module Script Imports**
+
+**Modules must NOT import anything from Conductor backend.** Module scripts are copied to a data directory during deployment, breaking all relative path imports. Instead:
+
+- **Types** (`HookContext`, `WebRoute`, etc.): Import from `@conductor/capabilities`
+- **Capability implementations** (`createPublicWeb`): Live in `@conductor/capabilities`, not in module scripts
+- **Backend functionality** (DB access, etc.): Injected by the framework via factory arguments, never imported directly
+- **npm packages** (`node:child_process`, `drizzle-orm`, etc.): Import normally — these resolve from `node_modules`
+
+```typescript
+// ✅ CORRECT
+import type { HookContext } from '@conductor/capabilities';
+
+// ❌ WRONG — breaks when module is deployed
+import type { HookContext } from '../../../backend/src/hooks/types';
+```
 
 **⚠️ CRITICAL: CLI User-Facing Identifiers**
 
@@ -274,17 +291,17 @@ try {
 - Call `stop(true)` on success, `stop(false)` on error
 
 **Testing:**
-- Unit tests: `bun test` (from backend directory)
-- Fast integration tests: `bun run test:integration` (from backend directory)
+- Unit tests: `bun test` (from apps/conductor directory)
+- Fast integration tests: `bun run test:integration` (from apps/conductor directory)
 - Slow integration tests: `bun run test:integration-slow` (includes Caddy build, 3-5 minutes)
-- Completion tests: `bun run test:completion` (from backend directory) - validates tab completion coverage
+- Completion tests: `bun run test:completion` (from apps/conductor directory) - validates tab completion coverage
 - Before committing: Always run `bun test && bun run test:integration` (see Rule 7.4 and Rule 9.4)
 - Before major releases: Run `bun run test:integration-slow` for full coverage
-- E2E tests: `cd conductor/e2e && bun run vitest run` (requires Docker, ~5 min)
+- E2E tests: `cd e2e && bun run vitest run` (requires Docker, ~5 min)
   - Must pass before committing changes to: modules, e2e infrastructure, deploy flow, capability system, or Ansible generation
   - Do NOT need to run on every commit (slow, requires Docker)
   - Test timeouts must stay at 5 minutes (300_000ms) or less per test. Do NOT increase global timeouts.
-  - See `conductor/e2e/README.md` for detailed documentation
+  - See `e2e/README.md` for detailed documentation
 
 **⚠️ CRITICAL: Command Completion Testing**
 
@@ -513,14 +530,14 @@ Test fixtures available: `test-fixtures/paths-with-spaces/`
 - NEVER hardcode absolute paths to specific user directories (e.g., `/Users/operator/...`)
 - Use relative paths from working directory (e.g., `../modules/homebridge`)
 - Use `process.cwd()` or `__dirname` for dynamic path resolution when needed
-- In documentation, use relative paths or generic placeholders (e.g., `conductor/modules/...`)
+- In documentation, use relative paths or generic placeholders (e.g., `modules/...`)
 - This ensures portability across development environments
 
 **Identifier Naming Conventions:**
 
 Use **kebab-case** for all user-facing identifiers:
 - Module IDs: `dns-external`, `homebridge`, `caddy`
-- Module directory names: `conductor/modules/dns-external/`
+- Module directory names: `modules/dns-external/`
 - DNS hostnames: `dns-ext`, `iot`, `www`
 - Ansible inventory names: `dns-ext`, `iot`
 - Package files: `dns-external.netapp`
@@ -669,7 +686,7 @@ resource "proxmox_lxc" "app" {
 
 **When planning features that involve architectural decisions:**
 
-1. **Create design document** - ALWAYS create a design document in `conductor/backend/designs/` directory
+1. **Create design document** - ALWAYS create a design document in `apps/conductor/designs/` directory
    - Name format: `FEATURE_NAME.md` (e.g., `CONFIG_INTERVIEW.md`)
    - Include: Context, user vision, design decisions, implementation plan, verification
    - This is REQUIRED 100% of the time when planning features
@@ -680,7 +697,7 @@ resource "proxmox_lxc" "app" {
    - Design phase is collaborative exploration, not solo decision-making
 
 3. **Document location**:
-   - Feature designs: `conductor/backend/designs/FEATURE_NAME.md`
+   - Feature designs: `apps/conductor/designs/FEATURE_NAME.md`
    - High-level architecture: `design/TECHNICAL_DESIGN_*.md` (root-level)
    - Module guides: `design/MODULE_DEVELOPMENT_GUIDE.md`
 
@@ -995,7 +1012,7 @@ password: {{ db_password }}  # From secrets.yml
 
 - [TECHNICAL_DESIGN_ANSIBLE_GENERATION.md](./design/TECHNICAL_DESIGN_ANSIBLE_GENERATION.md) - Ansible generation architecture
 - [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Module lifecycle
-- [INTEGRATION_TESTS.md](./conductor/backend/INTEGRATION_TESTS.md) - Testing requirements
+- [INTEGRATION_TESTS.md](./apps/conductor/INTEGRATION_TESTS.md) - Testing requirements
 - [MODULE_DEVELOPMENT_GUIDE.md](./design/MODULE_DEVELOPMENT_GUIDE.md) - Module authoring guide
 
 ---
@@ -1387,7 +1404,7 @@ are worse than no tests. Use Vitest as the test framework.
 
 - **Rule 7.4**: Run all tests before committing. ALWAYS run `bun test` and verify
   all tests pass before staging changes. For Conductor specifically, also run the
-  integration test workflow documented in `conductor/backend/INTEGRATION_TESTS.md`.
+  integration test workflow documented in `apps/conductor/INTEGRATION_TESTS.md`.
   Catching regressions before commit is mandatory.
 
 - **Rule 7.5**: Track known test failures explicitly. Before starting new work, check

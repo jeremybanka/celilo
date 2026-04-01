@@ -1,6 +1,6 @@
 #!/bin/bash
 # Pre-commit hook to check code quality
-# This hook is installed by: conductor/backend/scripts/install-hooks.sh
+# This hook is installed by: apps/conductor/scripts/install-hooks.sh
 
 set -e
 
@@ -8,11 +8,11 @@ echo "Running pre-commit checks..."
 
 # Find git root and backend directory
 GIT_ROOT=$(git rev-parse --show-toplevel)
-BACKEND_DIR="$GIT_ROOT/conductor/backend"
+BACKEND_DIR="$GIT_ROOT/apps/conductor"
 
 # Check if backend directory exists
 if [ ! -d "$BACKEND_DIR" ]; then
-  echo "⚠ Warning: conductor/backend directory not found, skipping checks"
+  echo "⚠ Warning: apps/conductor directory not found, skipping checks"
   exit 0
 fi
 
