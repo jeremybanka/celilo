@@ -54,15 +54,6 @@ describe('lunacycle deployment', () => {
     const lunacycleDeploy = await net.conductor('module deploy lunacycle --no-interactive', 180_000);
     if (lunacycleDeploy.exitCode !== 0) {
       console.error('LUNACYCLE DEPLOY:', lunacycleDeploy.stdout.slice(-2000));
-      console.error('STDERR:', lunacycleDeploy.stderr.slice(-500));
-      // Debug: check what exists
-      // Check where the module is stored and if generated files exist
-      const sourcePath = await net.exec('management', 'cd /conductor/apps/conductor && bun -e "import{getDb}from\'./src/db/client\';import{modules}from\'./src/db/schema\';const m=getDb().select().from(modules).all().find(m=>m.id===\'lunacycle\');console.log(m?.sourcePath||\'not found\')"');
-      console.error('SOURCE PATH:', sourcePath.stdout.trim());
-      const genFind = await net.exec('management', `find ${sourcePath.stdout.trim()}/generated -type f 2>/dev/null | head -10 || echo "NO GENERATED FILES"`);
-      console.error('GENERATED:', genFind.stdout);
-      const tplFind = await net.exec('management', `find ${sourcePath.stdout.trim()} -name "*.tpl" 2>/dev/null | head -10 || echo "NO TPL FILES"`);
-      console.error('TPL FILES:', tplFind.stdout);
     }
     expect(lunacycleDeploy.exitCode).toBe(0);
 
