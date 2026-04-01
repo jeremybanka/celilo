@@ -68,6 +68,7 @@ export interface MachineHardware {
   cpu_cores: number;
   memory_mb: number;
   disk_gb: number;
+  arch?: string;
 }
 
 /**

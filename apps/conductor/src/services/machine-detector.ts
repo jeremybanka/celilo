@@ -110,6 +110,22 @@ function detectDisk(ip: string, user: string, keyPath: string): number {
 }
 
 /**
+ * Detect CPU architecture (arm64, x64, etc.)
+ */
+function detectArch(ip: string, user: string, keyPath: string): string {
+  try {
+    const output = sshExec(ip, user, keyPath, 'dpkg --print-architecture 2>/dev/null || uname -m');
+    const raw = output.trim();
+    // Normalize: aarch64 → arm64, x86_64 → amd64
+    if (raw === 'aarch64' || raw === 'arm64') return 'arm64';
+    if (raw === 'x86_64' || raw === 'amd64') return 'amd64';
+    return raw;
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
  * Detect OS information
  */
 function detectOsInfo(ip: string, user: string, keyPath: string): string {
@@ -264,6 +280,7 @@ export async function detectMachineInfo(
   const cpu_cores = detectCpuCores(ip, sshUser, sshKeyPath);
   const memory_mb = detectMemory(ip, sshUser, sshKeyPath);
   const disk_gb = detectDisk(ip, sshUser, sshKeyPath);
+  const arch = detectArch(ip, sshUser, sshKeyPath);
   const osInfo = detectOsInfo(ip, sshUser, sshKeyPath);
 
   return {
@@ -273,6 +290,7 @@ export async function detectMachineInfo(
       cpu_cores,
       memory_mb,
       disk_gb,
+      arch,
     },
   };
 }

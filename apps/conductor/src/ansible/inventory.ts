@@ -398,6 +398,19 @@ export async function generateInventory(
 
     // Generate host_vars/<hostname>.yml
     const hostVars = buildHostVars(moduleId, db);
+
+    // Inject machine architecture if deploying to a machine
+    if (infrastructure?.type === 'machine' && infrastructure.machineId) {
+      const machine = db
+        .select()
+        .from(machines)
+        .where(eq(machines.id, infrastructure.machineId))
+        .get();
+      if (machine?.hardware?.arch) {
+        hostVars.target_arch = machine.hardware.arch;
+      }
+    }
+
     if (Object.keys(hostVars).length > 0) {
       const hostVarsPath = join(inventoryPath, 'host_vars');
       await mkdir(hostVarsPath, { recursive: true });

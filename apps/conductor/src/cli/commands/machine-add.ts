@@ -180,7 +180,9 @@ export async function handleMachineAdd(
     console.log('✓ Machine detected:');
     console.log(`  Hostname: ${detectedInfo.hostname}`);
     console.log(`  OS: ${detectedInfo.osInfo}`);
-    console.log(`  CPU: ${detectedInfo.hardware.cpu_cores} cores`);
+    console.log(
+      `  CPU: ${detectedInfo.hardware.cpu_cores} cores (${detectedInfo.hardware.arch || 'unknown'})`,
+    );
     console.log(`  Memory: ${detectedInfo.hardware.memory_mb} MB`);
     console.log(`  Disk: ${detectedInfo.hardware.disk_gb} GB\n`);
 

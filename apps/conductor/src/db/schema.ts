@@ -282,6 +282,7 @@ export const machines = sqliteTable('machines', {
       cpu_cores: number;
       memory_mb: number;
       disk_gb: number;
+      arch?: string;
     }>()
     .notNull(),
   /** Machine classification: 'host' (single interface) or 'router' (multi-interface) */

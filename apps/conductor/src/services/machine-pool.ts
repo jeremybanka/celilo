@@ -79,7 +79,7 @@ export async function addMachine(
  * Map a database row to a Machine object
  */
 function rowToMachine(row: typeof machines.$inferSelect): Machine {
-  const hardware = row.hardware || { cpu_cores: 0, memory_mb: 0, disk_gb: 0 };
+  const hardware = row.hardware || { cpu_cores: 0, memory_mb: 0, disk_gb: 0, arch: 'unknown' };
   const assignedModuleIds = Array.isArray(row.assignedModuleIds) ? row.assignedModuleIds : [];
   const interfaces = Array.isArray(row.interfaces) ? (row.interfaces as NetworkInterface[]) : [];
 
