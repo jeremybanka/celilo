@@ -16,7 +16,15 @@ import { createPublicWeb } from '@conductor/capabilities';
 import type { RouteOps } from '@conductor/capabilities';
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
-import { capabilities, moduleConfigs, modules, secrets, webRoutes } from '../db/schema';
+import {
+  capabilities,
+  machines,
+  moduleConfigs,
+  moduleInfrastructure,
+  modules,
+  secrets,
+  webRoutes,
+} from '../db/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 
@@ -85,6 +93,22 @@ export async function loadCapabilityFunctions(
     const providerConfig = await loadModuleConfig(provider.moduleId, db);
     const providerSecrets = await loadModuleSecrets(provider.moduleId, masterKey, db);
     const routeOps = buildRouteOps(db);
+
+    // Inject machine IP if module is deployed to a machine (not in moduleConfigs table)
+    if (!providerConfig.container_ip) {
+      const infra = db
+        .select()
+        .from(moduleInfrastructure)
+        .where(eq(moduleInfrastructure.moduleId, provider.moduleId))
+        .get();
+      if (infra?.machineId) {
+        const machine = db.select().from(machines).where(eq(machines.id, infra.machineId)).get();
+        if (machine) {
+          providerConfig.container_ip = machine.ipAddress;
+          debugLog(`public_web: injected container_ip=${machine.ipAddress} from machine`);
+        }
+      }
+    }
 
     try {
       result.public_web = createPublicWeb({
