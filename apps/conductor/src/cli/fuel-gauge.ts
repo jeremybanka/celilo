@@ -10,7 +10,6 @@
  */
 
 import { stdout } from 'node:process';
-import * as readline from 'node:readline';
 import * as p from '@clack/prompts';
 
 /**
@@ -31,6 +30,10 @@ export interface FuelGaugeOptions {
 
 /**
  * Fuel-Gauge progress indicator with Cylon-style animation
+ *
+ * Rendering strategy: builds the entire frame as a single string and
+ * writes it in one output.write() call to prevent flicker. Uses
+ * "move cursor up N lines" + overwrite rather than clear-then-draw.
  */
 export class FuelGauge {
   private title: string;
@@ -49,6 +52,7 @@ export class FuelGauge {
   private keyListener?: (chunk: Buffer) => void;
   private sigintHandler?: () => void;
   private alreadyCleanedUp = false; // Track if we've already cleaned up terminal
+  private linesDrawn = 0; // Track exactly how many lines were drawn last frame
 
   constructor(title: string, options: FuelGaugeOptions = {}) {
     this.title = title;
@@ -73,21 +77,17 @@ export class FuelGauge {
     this.output.write('\x1B[?25l');
 
     // Set up SIGINT handler to restore terminal on Ctrl+C (not in test mode)
-    // This ensures cursor is shown and terminal is clean even if process is interrupted
     if (!this.skipAnimation) {
       this.sigintHandler = () => {
-        // Only restore terminal state once
         if (this.alreadyCleanedUp) {
-          // If already cleaned up, exit immediately (second Ctrl+C)
           process.exit(130);
         }
         this.alreadyCleanedUp = true;
 
-        // Restore terminal: show cursor and clear display
-        this.clearDisplay();
-        this.output.write('\x1B[?25h'); // Show cursor
+        // Restore terminal: clear gauge area and show cursor
+        this.writeClearSequence();
+        this.output.write('\x1B[?25h');
 
-        // Stop animation and remove listeners
         if (this.intervalId) {
           clearInterval(this.intervalId);
           this.intervalId = null;
@@ -98,20 +98,21 @@ export class FuelGauge {
           process.stdin.pause();
         }
 
-        // Exit with standard SIGINT code (128 + 2)
         process.exit(130);
       };
       process.on('SIGINT', this.sigintHandler);
     }
 
-    // Set up keyboard listener for ESC key
+    // Set up keyboard listener for ESC key and Ctrl+C
     if (this.onBackground && process.stdin.isTTY) {
       process.stdin.setRawMode(true);
       process.stdin.resume();
 
       this.keyListener = (chunk: Buffer) => {
-        // ESC key is 0x1b
-        if (chunk[0] === 0x1b && chunk.length === 1) {
+        if (chunk[0] === 0x03) {
+          // Ctrl+C — raw mode swallows SIGINT, handle manually
+          if (this.sigintHandler) this.sigintHandler();
+        } else if (chunk[0] === 0x1b && chunk.length === 1) {
           this.background();
         }
       };
@@ -120,10 +121,9 @@ export class FuelGauge {
     }
 
     // Draw initial frame
-    this.draw();
+    this.writeFrame();
 
-    // Start animation loop (check for new output every 100ms)
-    // Only renders when new output arrives, not continuously
+    // Animate at 100ms intervals
     this.intervalId = setInterval(() => {
       this.render();
     }, 100);
@@ -136,12 +136,10 @@ export class FuelGauge {
     const cleaned = this.stripAnsi(line);
     this.outputLines.push(cleaned);
 
-    // Keep last 100 lines for memory efficiency
     if (this.outputLines.length > 100) {
       this.outputLines.shift();
     }
 
-    // Mark that we have new output to render
     this.hasNewOutput = true;
   }
 
@@ -151,13 +149,9 @@ export class FuelGauge {
   private background(): void {
     if (!this.running) return;
 
-    // Clean up
     this.cleanup();
-
-    // Show message
     p.log.info(`${this.title} (backgrounded)`);
 
-    // Notify caller
     if (this.onBackground) {
       this.onBackground();
     }
@@ -165,8 +159,6 @@ export class FuelGauge {
 
   /**
    * Stop the animation and finalize
-   *
-   * @param success - If true, clear output; if false, show error lines
    */
   stop(success: boolean): void {
     if (!this.running) return;
@@ -174,18 +166,14 @@ export class FuelGauge {
     this.running = false;
 
     if (this.skipAnimation) {
-      // Test mode: no rendering
       return;
     }
 
-    // Clean up resources
     this.cleanup();
 
     if (success) {
-      // Success: clean terminal, just show completion message
       p.log.success(this.title);
     } else {
-      // Error: show last N lines for debugging
       p.log.error(this.title);
       console.log('');
       console.log(colors.dim('Last output:'));
@@ -203,23 +191,19 @@ export class FuelGauge {
    * Clean up resources (keyboard listener, animation, cursor)
    */
   private cleanup(): void {
-    // Prevent double cleanup
     if (this.alreadyCleanedUp) return;
     this.alreadyCleanedUp = true;
 
-    // Stop animation
     if (this.intervalId) {
       clearInterval(this.intervalId);
       this.intervalId = null;
     }
 
-    // Remove SIGINT handler
     if (this.sigintHandler) {
       process.off('SIGINT', this.sigintHandler);
       this.sigintHandler = undefined;
     }
 
-    // Remove keyboard listener
     if (this.keyListener && process.stdin.isTTY) {
       process.stdin.off('data', this.keyListener);
       process.stdin.setRawMode(false);
@@ -227,9 +211,8 @@ export class FuelGauge {
       this.keyListener = undefined;
     }
 
-    // Clear display and show cursor
     if (!this.skipAnimation) {
-      this.clearDisplay();
+      this.writeClearSequence();
       this.output.write('\x1B[?25h');
     }
   }
@@ -243,12 +226,6 @@ export class FuelGauge {
 
   /**
    * Build progress bar string (pure function for testing)
-   *
-   * @param position - Current position of the "eye"
-   * @param width - Total width of the bar
-   * @param direction - Direction of movement (1 = right, -1 = left)
-   * @param pulse - Whether to pulse the front block (when waiting for output)
-   * @returns Progress bar string with ANSI colors
    */
   buildProgressBar(position: number, width: number, direction: number, pulse: boolean): string {
     const gradient = ['█', '▓', '▒', '░'];
@@ -264,21 +241,14 @@ export class FuelGauge {
         let isFrontBlock = false;
 
         if (direction === 1) {
-          // Moving right: gradient reversed so solid block is at the front (right side)
-          // Result: ░▒▓█ (front block is at offset 3)
           charIndex = barLength - 1 - offset;
           isFrontBlock = offset === barLength - 1;
         } else {
-          // Moving left: gradient normal so solid block is at the front (left side)
-          // Result: █▓▒░ (front block is at offset 0)
           charIndex = offset;
           isFrontBlock = offset === 0;
         }
 
-        // Apply pulse effect to front block when waiting
         if (pulse && isFrontBlock) {
-          // Pulse between solid (█) and next level (▓) like a blinking cursor
-          // Slow down the pulse: toggle every 600ms (6 render cycles at 100ms each)
           const pulseToggle = Math.floor(this.pulseState / 6) % 2;
           bar += gradient[pulseToggle];
         } else {
@@ -293,10 +263,6 @@ export class FuelGauge {
 
   /**
    * Format output lines for display (pure function for testing)
-   *
-   * @param lines - All output lines
-   * @param maxLines - Maximum lines to show
-   * @returns Formatted lines (truncated if needed)
    */
   formatOutputLines(lines: string[], maxLines: number): string[] {
     const recentLines = lines.slice(-maxLines);
@@ -310,7 +276,7 @@ export class FuelGauge {
   }
 
   /**
-   * Strip ANSI codes from text (pure function)
+   * Strip ANSI codes from text
    */
   private stripAnsi(text: string): string {
     // biome-ignore lint/suspicious/noControlCharactersInRegex: ESC character needed for ANSI code matching
@@ -318,61 +284,96 @@ export class FuelGauge {
   }
 
   /**
-   * Render the fuel-gauge (called by animation loop)
+   * Render one frame (called by animation loop)
    */
   private render(): void {
-    // Calculate terminal width
     const termWidth = this.output.columns || 80;
-    const barWidth = Math.max(termWidth - 4, 20); // Leave margins
+    const barWidth = Math.max(termWidth - 4, 20);
 
-    // Only move bar position when new output arrives (Cylon effect)
     if (this.hasNewOutput) {
       this.barPosition += this.barDirection;
       if (this.barPosition >= barWidth - 4) {
-        this.barDirection = -1; // Move left
+        this.barDirection = -1;
       } else if (this.barPosition <= 0) {
-        this.barDirection = 1; // Move right
+        this.barDirection = 1;
       }
     }
 
-    // Always increment pulse state to keep timing constant
-    // This prevents jank when bar moves - pulse continues at same rate
     this.pulseState++;
 
-    // Clear previous render and draw new frame
-    this.clearDisplay();
-    this.draw();
+    // Build frame, move cursor up over previous frame, write new frame
+    // All in a single output.write() to prevent flicker
+    const frame = this.buildFrame();
+    const moveUp = this.linesDrawn > 0 ? `\x1b[${this.linesDrawn}A\r` : '';
+    this.output.write(moveUp + frame);
 
-    // Reset flag after rendering
     this.hasNewOutput = false;
   }
 
   /**
-   * Draw the current frame
+   * Write the initial frame (no cursor movement needed)
    */
-  private draw(): void {
-    // Title
-    this.output.write(colors.cyan(`▸ ${this.title}\n`));
+  private writeFrame(): void {
+    const frame = this.buildFrame();
+    this.output.write(frame);
+  }
+
+  /**
+   * Write a sequence to clear the gauge area (for cleanup/stop)
+   */
+  private writeClearSequence(): void {
+    if (this.linesDrawn <= 0) return;
+    const termWidth = this.output.columns || 80;
+    const blankLine = ' '.repeat(termWidth);
+    // Move up, then overwrite each line with blanks
+    let seq = `\x1b[${this.linesDrawn}A\r`;
+    for (let i = 0; i < this.linesDrawn; i++) {
+      seq += `${blankLine}\n`;
+    }
+    // Move back up to where we started
+    seq += `\x1b[${this.linesDrawn}A\r`;
+    this.output.write(seq);
+    this.linesDrawn = 0;
+  }
+
+  /**
+   * Build the entire frame as a single string.
+   * Each line is padded to terminal width to overwrite previous content.
+   */
+  private buildFrame(): string {
+    const termWidth = this.output.columns || 80;
+    let lineCount = 0;
+    let frame = '';
+
+    const pad = (s: string, visibleLen: number) => {
+      // Pad with spaces to fill the terminal width, clearing any leftover chars
+      const remaining = Math.max(0, termWidth - visibleLen);
+      return s + ' '.repeat(remaining);
+    };
+
+    // Title line
+    const titleText = `▸ ${this.title}`;
+    frame += `${pad(colors.cyan(titleText), titleText.length + 2)}\n`;
+    lineCount++;
 
     // Output preview lines
     const displayLines = this.formatOutputLines(this.outputLines, this.maxDisplayLines);
-
     for (const line of displayLines) {
-      this.output.write(colors.dim(line));
-      this.output.write('\n');
+      frame += `${pad(colors.dim(line), line.length)}\n`;
+      lineCount++;
     }
 
-    // Pad with empty lines if we have fewer than maxDisplayLines
+    // Padding lines
     const paddingLines = this.maxDisplayLines - displayLines.length;
     for (let i = 0; i < paddingLines; i++) {
-      this.output.write('\n');
+      frame += `${pad('', 0)}\n`;
+      lineCount++;
     }
 
-    // Fuel-gauge bar with hint text
-    const termWidth = this.output.columns || 80;
+    // Progress bar
     const hintText = '(esc to bg; ^C to cancel)';
-    const barWidth = Math.max(termWidth - 4 - hintText.length - 2, 20); // Leave room for hint
-    const shouldPulse = !this.hasNewOutput; // Pulse when waiting for output
+    const barWidth = Math.max(termWidth - 4 - hintText.length - 2, 20);
+    const shouldPulse = !this.hasNewOutput;
     const plainBar = this.buildProgressBar(
       this.barPosition,
       barWidth,
@@ -380,34 +381,25 @@ export class FuelGauge {
       shouldPulse,
     );
 
-    // Apply colors (cyan for gradient blocks, muted purple for empty dots)
+    // Colorize bar
     let coloredBar = '  ';
+    let visibleBarLen = 2; // leading spaces
     for (let i = 0; i < plainBar.length; i++) {
       const char = plainBar[i];
       if (char === '·') {
         coloredBar += colors.mutedPurple('·');
       } else {
-        // All gradient characters (█▓▒░) get cyan color
         coloredBar += colors.cyan(char);
       }
+      visibleBarLen++;
     }
-
-    // Add hint text in muted purple
     coloredBar += `  ${colors.mutedPurple(hintText)}`;
+    visibleBarLen += 2 + hintText.length;
 
-    this.output.write(coloredBar);
-    this.output.write('\n');
-  }
+    frame += `${pad(coloredBar, visibleBarLen)}\n`;
+    lineCount++;
 
-  /**
-   * Clear the displayed lines (move cursor up and clear)
-   */
-  private clearDisplay(): void {
-    const totalLines = 1 + this.maxDisplayLines + 1; // title + output + bar
-    for (let i = 0; i < totalLines; i++) {
-      readline.moveCursor(this.output, 0, -1); // Move up
-      readline.clearLine(this.output, 0); // Clear line
-    }
-    readline.cursorTo(this.output, 0); // Move to start of line
+    this.linesDrawn = lineCount;
+    return frame;
   }
 }
