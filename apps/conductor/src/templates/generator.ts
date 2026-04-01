@@ -46,7 +46,9 @@ const COPY_AS_IS_EXTENSIONS = ['.yml', '.yaml', '.tf'];
 /**
  * Template directories to process
  */
-const TEMPLATE_DIRS = ['terraform', 'ansible'];
+// Directories to scan for template files. Supports both root-level and
+// conductor/ subdirectory layouts (e.g., ansible/ or conductor/ansible/).
+const TEMPLATE_DIRS = ['terraform', 'ansible', 'conductor/terraform', 'conductor/ansible'];
 
 /**
  * Check if file is a template that needs variable resolution
@@ -812,7 +814,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   // Execution: Discover template files
   const allTemplates: string[] = [];
   for (const dir of TEMPLATE_DIRS) {
-    if (dir === 'terraform' && infrastructureSelection?.type === 'machine') {
+    if (dir.endsWith('terraform') && infrastructureSelection?.type === 'machine') {
       log.success('Terraform skipped (using existing machine)');
       continue;
     }
