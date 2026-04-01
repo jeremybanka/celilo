@@ -140,6 +140,7 @@ export function generateComposeYaml(config: NetworkConfig, conductorRoot = '..')
     volumes: [
       `${conductorRoot}:/conductor`,
       'ssh-keys:/ssh-keys',
+      ...(config.managementVolumes ?? []),
     ],
     environment: {
       DDNS_ENDPOINT: 'http://100.64.0.55:8080/update',

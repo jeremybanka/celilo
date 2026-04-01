@@ -10,6 +10,7 @@ export class NetworkBuilder {
     domain: 'iamtheinternet.org',
     ddnsPassword: 'test123',
     verifyRouting: process.env.VERIFY_ROUTING === '1',
+    managementVolumes: [],
   };
 
   topology(preset: TopologyPreset): this {
@@ -45,6 +46,12 @@ export class NetworkBuilder {
 
   withRoutingVerification(): this {
     this.config.verifyRouting = true;
+    return this;
+  }
+
+  /** Mount a host directory into the management container */
+  mount(hostPath: string, containerPath: string): this {
+    this.config.managementVolumes.push(`${hostPath}:${containerPath}`);
     return this;
   }
 

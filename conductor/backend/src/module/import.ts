@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getWellKnownCapability, isWellKnown } from '../capabilities/well-known';
+import { log } from '../cli/prompts';
 import { getModuleStoragePath } from '../config/paths';
 import { type DbClient, getDb } from '../db/client';
 import { capabilities, moduleIntegrity, modules } from '../db/schema';
@@ -291,14 +292,19 @@ export async function importModule(options: ModuleImportOptions): Promise<Module
 
       tempDir = extractResult.tempDir;
 
-      // Verify package integrity
-      const verifyResult = await verifyPackageIntegrity(tempDir);
-      if (!verifyResult.success) {
-        await cleanupTempDir(tempDir);
-        return {
-          success: false,
-          error: verifyResult.error || 'Package integrity verification failed',
-        };
+      // Verify package integrity (unless --skip-verify)
+      const skipVerify = flags['skip-verify'] === true;
+      if (skipVerify) {
+        log.warn('Skipping package signature verification (--skip-verify)');
+      } else {
+        const verifyResult = await verifyPackageIntegrity(tempDir);
+        if (!verifyResult.success) {
+          await cleanupTempDir(tempDir);
+          return {
+            success: false,
+            error: verifyResult.error || 'Package integrity verification failed',
+          };
+        }
       }
 
       // Read checksums and signature for database storage
@@ -464,6 +470,28 @@ export async function importModule(options: ModuleImportOptions): Promise<Module
     } catch (error) {
       // Non-fatal - module is already imported
       console.warn('Warning: Failed to store module integrity data', error);
+    }
+
+    // For .netapp packages with build artifacts: record a successful build
+    // so that `module generate` doesn't require a rebuild
+    if (sourcePath.endsWith('.netapp') && manifest.build?.artifacts) {
+      const { existsSync: fileExists } = await import('node:fs');
+      const artifactPaths = manifest.build.artifacts
+        .map((a: string) => join(targetPath, a))
+        .filter((p: string) => fileExists(p));
+
+      if (artifactPaths.length > 0) {
+        const { moduleBuilds } = await import('../db/schema');
+        db.insert(moduleBuilds)
+          .values({
+            moduleId: manifest.id,
+            version: manifest.version,
+            artifacts: artifactPaths,
+            status: 'success',
+            buildLog: 'Pre-built artifacts from .netapp package',
+          })
+          .run();
+      }
     }
 
     // Update dependency cache

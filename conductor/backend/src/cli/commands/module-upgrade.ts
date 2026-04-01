@@ -18,6 +18,7 @@ import { getDb } from '../../db/client';
 import { capabilities, modules } from '../../db/schema';
 import { ModuleManifestSchema } from '../../manifest/schema';
 import type { ModuleManifest } from '../../manifest/schema';
+import { cleanupTempDir, extractPackage } from '../../module/packaging/extract';
 import { log } from '../prompts';
 import type { CommandResult } from '../types';
 
@@ -27,18 +28,54 @@ import type { CommandResult } from '../types';
 async function upgradeOne(
   sourcePath: string,
   db: ReturnType<typeof getDb>,
+  flags: Record<string, string | boolean> = {},
 ): Promise<{ moduleId: string; success: boolean; error?: string }> {
-  const importPath = resolve(process.cwd(), sourcePath);
+  const originalCwd = process.env.CONDUCTOR_ORIGINAL_CWD || process.cwd();
+  const importPath = resolve(originalCwd, sourcePath);
   if (!existsSync(importPath)) {
     return { moduleId: sourcePath, success: false, error: `Source path not found: ${importPath}` };
   }
 
-  const manifestPath = join(importPath, 'manifest.yml');
+  // Handle .netapp packages: extract to temp dir
+  let actualPath = importPath;
+  let tempDir: string | null = null;
+
+  if (importPath.endsWith('.netapp')) {
+    const extractResult = await extractPackage(importPath);
+    if (!extractResult.success || !extractResult.tempDir) {
+      return {
+        moduleId: sourcePath,
+        success: false,
+        error: extractResult.error || 'Failed to extract package',
+      };
+    }
+    tempDir = extractResult.tempDir;
+    actualPath = tempDir;
+
+    // Skip signature verification if --skip-verify
+    if (flags['skip-verify'] !== true) {
+      const { verifyPackageIntegrity } = await import('../../module/packaging/extract');
+      const verifyResult = await verifyPackageIntegrity(tempDir);
+      if (!verifyResult.success) {
+        await cleanupTempDir(tempDir);
+        return {
+          moduleId: sourcePath,
+          success: false,
+          error: verifyResult.error || 'Package verification failed',
+        };
+      }
+    } else {
+      log.warn('Skipping package signature verification (--skip-verify)');
+    }
+  }
+
+  const manifestPath = join(actualPath, 'manifest.yml');
   if (!existsSync(manifestPath)) {
+    if (tempDir) await cleanupTempDir(tempDir);
     return {
       moduleId: sourcePath,
       success: false,
-      error: `No manifest.yml found at ${importPath}`,
+      error: `No manifest.yml found at ${actualPath}`,
     };
   }
 
@@ -48,6 +85,7 @@ async function upgradeOne(
     const parsed = parseYaml(raw);
     newManifest = ModuleManifestSchema.parse(parsed);
   } catch (err) {
+    if (tempDir) await cleanupTempDir(tempDir);
     const msg = err instanceof Error ? err.message : String(err);
     return { moduleId: sourcePath, success: false, error: `Invalid manifest: ${msg}` };
   }
@@ -70,13 +108,17 @@ async function upgradeOne(
   const installedPath = module.sourcePath;
   const preserveDirs = new Set(['generated', 'screenshots', 'cookies.json']);
 
-  const entries = readdirSync(importPath);
+  const skipDirs = new Set(['.git', 'node_modules', '.next', '.cache']);
+  const entries = readdirSync(actualPath);
   for (const entry of entries) {
-    if (preserveDirs.has(entry)) continue;
-    const src = join(importPath, entry);
+    if (preserveDirs.has(entry) || skipDirs.has(entry)) continue;
+    const src = join(actualPath, entry);
     const dest = join(installedPath, entry);
     cpSync(src, dest, { recursive: true, force: true });
   }
+
+  // Clean up temp dir if we extracted a .netapp
+  if (tempDir) await cleanupTempDir(tempDir);
 
   // Update manifest in database
   db.update(modules)
@@ -108,7 +150,10 @@ async function upgradeOne(
  * @param args - Command arguments: [path, path, ...]
  * @returns Command result
  */
-export async function handleModuleUpgrade(args: string[]): Promise<CommandResult> {
+export async function handleModuleUpgrade(
+  args: string[],
+  flags: Record<string, string | boolean> = {},
+): Promise<CommandResult> {
   if (args.length === 0) {
     return {
       success: false,
@@ -121,7 +166,7 @@ export async function handleModuleUpgrade(args: string[]): Promise<CommandResult
   const results: Array<{ moduleId: string; success: boolean; error?: string }> = [];
 
   for (const path of args) {
-    const result = await upgradeOne(path, db);
+    const result = await upgradeOne(path, db, flags);
     results.push(result);
   }
 

@@ -44,9 +44,12 @@ describe('lunacycle static asset hosting', () => {
 
   it('deploys lunacycle with static assets served by caddy', async () => {
     // Need caddy in DMZ + lunacycle in app zone
+    // Mount the lunacycle app repo so we can import it as a conductor module
+    const lunacyclePath = process.env.LUNACYCLE_PATH || '/Users/operator/hobby/lunacycle';
     net = await network()
       .dmz({ caddy: '10.0.10.10' })
       .app({ lunacycle: '10.0.20.10' })
+      .mount(lunacyclePath, '/apps/lunacycle')
       .start();
 
     // Add infrastructure machines
@@ -60,7 +63,7 @@ describe('lunacycle static asset hosting', () => {
     await net.conductor('module import /conductor/modules/greenwave');
     await net.conductor('module import /conductor/modules/iptables');
     await net.conductor('module import /conductor/modules/caddy');
-    await net.conductor('module import /conductor/modules/lunacycle');
+    await net.conductor('module import /apps/lunacycle');
 
     // Configure secrets and non-derivable config
     await net.conductor('module secret set namecheap ddns_password test123');

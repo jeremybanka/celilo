@@ -689,7 +689,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       case 'remove':
         return handleModuleRemove(parsed.args, parsed.flags);
       case 'upgrade':
-        return handleModuleUpgrade(parsed.args);
+        return handleModuleUpgrade(parsed.args, parsed.flags);
       case 'audit':
         await moduleAudit(parsed.args);
         return { success: true, message: '' };

@@ -16,6 +16,8 @@ export interface NetworkConfig {
   domain: string;
   ddnsPassword: string;
   verifyRouting: boolean;
+  /** Extra volume mounts for the management container (host:container format) */
+  managementVolumes: string[];
 }
 
 export interface ExecResult {

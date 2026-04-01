@@ -40,9 +40,11 @@ export async function handlePackage(
     };
   }
 
-  const resolvedSourceDir = resolve(sourceDir);
+  // Resolve paths relative to the user's original cwd, not the backend directory
+  const originalCwd = process.env.CONDUCTOR_ORIGINAL_CWD || process.cwd();
+  const resolvedSourceDir = resolve(originalCwd, sourceDir);
   const outputPath = getFlag(flags, 'output');
-  const resolvedOutputPath = outputPath ? resolve(outputPath as string) : undefined;
+  const resolvedOutputPath = outputPath ? resolve(originalCwd, outputPath as string) : undefined;
 
   const result = await buildModule({
     sourceDir: resolvedSourceDir,

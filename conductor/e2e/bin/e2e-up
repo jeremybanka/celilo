@@ -20,11 +20,11 @@ PROJECT_NAME="conductor-e2e-interactive"
 # Parse args
 PRESET="infrastructure"
 CUSTOM_JSON=""
-for arg in "$@"; do
-  case "$arg" in
-    --caddy) PRESET="caddy" ;;
-    --full-stack) PRESET="full-stack" ;;
-    --custom) shift; CUSTOM_JSON="$1" ;;
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --caddy) PRESET="caddy"; shift ;;
+    --full-stack) PRESET="full-stack"; shift ;;
+    --custom) shift; CUSTOM_JSON="$1"; shift ;;
     --help|-h)
       echo "Usage: e2e-up [--caddy|--full-stack|--custom '<json>']"
       echo ""
@@ -38,6 +38,7 @@ for arg in "$@"; do
       echo "Use ./bin/e2e-down to tear down, or ./bin/e2e-shell to reconnect."
       exit 0
       ;;
+    *) shift ;;
   esac
 done
 

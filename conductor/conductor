@@ -57,5 +57,6 @@ for arg in "$@"; do
 done
 
 # Run the CLI, passing processed arguments and preserving exit code
+# CONDUCTOR_ORIGINAL_CWD lets the CLI resolve relative paths from the user's directory
 cd "$BACKEND_DIR"
-exec bun run "$CLI_SCRIPT" "${PROCESSED_ARGS[@]}"
+CONDUCTOR_ORIGINAL_CWD="$ORIGINAL_CWD" exec bun run "$CLI_SCRIPT" "${PROCESSED_ARGS[@]}"

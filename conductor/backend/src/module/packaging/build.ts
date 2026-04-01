@@ -1,6 +1,9 @@
+import { execSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 import { create as tarCreate } from 'tar';
+import { parse as parseYaml } from 'yaml';
 import { validateModuleDirectory } from '../import';
 import { computeFileChecksum } from './checksum';
 import { signChecksums } from './signature';
@@ -134,6 +137,40 @@ export async function buildModule(options: ModuleBuildOptions): Promise<ModuleBu
       return { success: false, error: 'Could not extract module ID from manifest.yml' };
     }
     const moduleId = idMatch[1];
+
+    // Run build if manifest declares one
+    const manifest = parseYaml(manifestContent);
+    if (manifest.build?.command || manifest.build?.script) {
+      const buildCmd = manifest.build.command
+        ? `bash -c ${JSON.stringify(manifest.build.command)}`
+        : manifest.build.script.endsWith('.sh')
+          ? `bash ${manifest.build.script}`
+          : `ansible-playbook ${manifest.build.script}`;
+
+      console.log(`Building module (${manifest.build.command ? 'command' : 'script'})...`);
+      try {
+        execSync(buildCmd, {
+          cwd: sourceDir,
+          stdio: 'inherit',
+          timeout: 300_000,
+        });
+      } catch {
+        return { success: false, error: 'Build failed' };
+      }
+
+      // Verify artifacts exist
+      if (manifest.build.artifacts) {
+        const missing = manifest.build.artifacts.filter(
+          (a: string) => !existsSync(join(sourceDir, a)),
+        );
+        if (missing.length > 0) {
+          return {
+            success: false,
+            error: `Build succeeded but artifacts missing: ${missing.join(', ')}`,
+          };
+        }
+      }
+    }
 
     // Compute checksums
     const checksumsData = await computeChecksums(sourceDir);
