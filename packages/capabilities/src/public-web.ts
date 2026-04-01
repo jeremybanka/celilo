@@ -257,14 +257,16 @@ export function createPublicWeb({ config, routeOps }: PublicWebCredentials) {
         request.sourceDir.endsWith('/') ? request.sourceDir : `${request.sourceDir}/`,
       );
 
+      // Create dest, clear old content, upload new content via tar over SSH
       execSync(
-        `ssh -o StrictHostKeyChecking=no root@${caddyIp} "mkdir -p ${escapedDest} && chown caddy:caddy ${escapedDest}"`,
+        `ssh -o StrictHostKeyChecking=no root@${caddyIp} "rm -rf ${escapedDest} && mkdir -p ${escapedDest}"`,
         { timeout: 30000 },
       );
 
-      execSync(`rsync -az --delete ${escapedSource} root@${caddyIp}:${escapedDest}/`, {
-        timeout: 120000,
-      });
+      execSync(
+        `tar -cf - -C ${escapedSource} . | ssh -o StrictHostKeyChecking=no root@${caddyIp} "tar -xf - -C ${escapedDest}"`,
+        { timeout: 120000 },
+      );
 
       execSync(
         `ssh -o StrictHostKeyChecking=no root@${caddyIp} "chown -R caddy:caddy ${escapedDest}"`,
