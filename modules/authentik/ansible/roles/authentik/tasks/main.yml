@@ -79,6 +79,12 @@
     daemon_reload: true
   when: dockerenv.stat.exists
 
+- name: Wait for SSH to recover after Docker restart
+  ansible.builtin.wait_for_connection:
+    delay: 5
+    timeout: 60
+  when: dockerenv.stat.exists
+
 - name: Ensure Docker service is enabled and started
   ansible.builtin.service:
     name: docker
@@ -150,10 +156,10 @@
 
 # WAIT FOR AUTHENTIK TO BE READY
 - name: Wait for Authentik to be healthy
-  ansible.builtin.uri:
-    url: http://localhost:9000/-/health/ready/
-    status_code: 204
+  ansible.builtin.shell: |
+    curl -sf -o /dev/null -w '%{http_code}' http://localhost:9000/-/health/ready/
   register: result
-  until: result.status == 204
-  retries: 30
-  delay: 10
+  until: result.stdout == '204'
+  retries: 60
+  delay: 5
+  changed_when: false

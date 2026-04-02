@@ -53,6 +53,18 @@ async function waitFor(
 }
 
 export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle> {
+  // Pre-flight: warn if heavyweight containers are running that will starve resources
+  try {
+    const running = run('docker ps --format "{{.Names}}" 2>/dev/null').split('\n').filter(Boolean);
+    const heavyPatterns = ['authentik-', 'caddy-', 'build-your-own-internet-'];
+    const heavy = running.filter(name => heavyPatterns.some(p => name.startsWith(p)));
+    if (heavy.length > 0) {
+      console.warn(`\n⚠️  WARNING: ${heavy.length} non-e2e containers are running and will compete for resources:`);
+      for (const c of heavy) console.warn(`   - ${c}`);
+      console.warn('   Run ./bin/e2e-down --all to stop them before testing.\n');
+    }
+  } catch {}
+
   // Clean up any leftover networks/containers from previous failed test runs
   try {
     const networks = run('docker network ls --format "{{.Name}}" 2>/dev/null')
