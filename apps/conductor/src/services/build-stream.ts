@@ -109,6 +109,11 @@ export async function executeBuildWithProgress(
         const text = data.toString();
         outputLines.push(text);
 
+        // In non-interactive mode, stream directly to stdout
+        if (skipAnimation) {
+          process.stdout.write(text);
+        }
+
         // Feed lines to fuel-gauge for scrolling display
         const lines = text.split('\n').filter((l: string) => l.trim());
         for (const line of lines) {
@@ -128,6 +133,11 @@ export async function executeBuildWithProgress(
 
         const text = data.toString();
         errorLines.push(text);
+
+        // In non-interactive mode, stream directly to stderr
+        if (skipAnimation) {
+          process.stderr.write(text);
+        }
 
         // Show stderr in fuel-gauge too
         const lines = text.split('\n').filter((l: string) => l.trim());

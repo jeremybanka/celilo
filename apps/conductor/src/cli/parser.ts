@@ -4,6 +4,7 @@
  * Policy functions (Rule 10.1) - parsing and validation only
  */
 
+import type { CommandDef } from './command-registry';
 import type { ParsedCommand } from './types';
 
 /**
@@ -153,4 +154,91 @@ export function getFlag(
  */
 export function hasFlag(flags: Record<string, string | boolean>, name: string): boolean {
   return flags[name] === true;
+}
+
+/**
+ * Validate that all flags are recognized for the given command.
+ * Returns an error message if unknown flags are found, or null if valid.
+ *
+ * @param flags - Parsed flags from command line
+ * @param commandDef - Command definition from registry
+ * @returns Error message or null if valid
+ */
+export function validateFlags(
+  flags: Record<string, string | boolean>,
+  commandDef: CommandDef,
+): string | null {
+  // Universal flags accepted by all commands
+  const universalFlags = new Set(['help', 'h']);
+
+  const allowedFlags = new Set([
+    ...universalFlags,
+    ...(commandDef.flags?.map((f) => f.name) ?? []),
+  ]);
+
+  const unknownFlags = Object.keys(flags).filter((f) => !allowedFlags.has(f));
+
+  if (unknownFlags.length === 0) return null;
+
+  const flagList = unknownFlags.map((f) => `--${f}`).join(', ');
+  const lines = [`Unknown flag${unknownFlags.length > 1 ? 's' : ''}: ${flagList}`];
+
+  if (commandDef.flags && commandDef.flags.length > 0) {
+    lines.push('');
+    lines.push('Available flags:');
+    for (const f of commandDef.flags) {
+      lines.push(`  --${f.name}${f.takesValue ? ' <value>' : ''}  ${f.description}`);
+    }
+  } else {
+    lines.push(`Command '${commandDef.name}' does not accept any flags.`);
+  }
+
+  // Suggest close matches
+  for (const unknown of unknownFlags) {
+    const suggestion = findClosestFlag(unknown, allowedFlags);
+    if (suggestion) {
+      lines.push('');
+      lines.push(`Did you mean --${suggestion}?`);
+    }
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Find the closest matching flag name using simple edit distance.
+ */
+function findClosestFlag(input: string, allowed: Set<string>): string | null {
+  let best: string | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+
+  for (const flag of allowed) {
+    const d = levenshtein(input, flag);
+    if (d < bestDistance && d <= 3) {
+      bestDistance = d;
+      best = flag;
+    }
+  }
+
+  return best;
+}
+
+function levenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
+
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      dp[i][j] =
+        a[i - 1] === b[j - 1]
+          ? dp[i - 1][j - 1]
+          : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+    }
+  }
+
+  return dp[m][n];
 }

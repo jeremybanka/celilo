@@ -110,12 +110,12 @@ async function getSigningKey(apiUrl: string, token: string): Promise<string> {
 
 async function ensureGroupsScopeMapping(apiUrl: string, token: string): Promise<string> {
   const data = await authentikApiJson(
-    apiUrl, token, '/api/v3/propertymappings/provider/scope/?scope_name=groups',
+    apiUrl, token, '/api/v3/propertymappings/scope/?scope_name=groups',
   ) as { results: Array<{ pk: string }> };
 
   if (data.results.length > 0) return data.results[0].pk;
 
-  const mapping = await authentikApiJson(apiUrl, token, '/api/v3/propertymappings/provider/scope/', {
+  const mapping = await authentikApiJson(apiUrl, token, '/api/v3/propertymappings/scope/', {
     method: 'POST',
     body: JSON.stringify({
       name: 'OAuth2 Groups Claim',
@@ -130,7 +130,7 @@ async function ensureGroupsScopeMapping(apiUrl: string, token: string): Promise<
 
 async function getBuiltinScopeMappingPks(apiUrl: string, token: string): Promise<Record<string, string>> {
   const data = await authentikApiJson(
-    apiUrl, token, '/api/v3/propertymappings/provider/scope/?ordering=scope_name',
+    apiUrl, token, '/api/v3/propertymappings/scope/?ordering=scope_name',
   ) as { results: Array<{ pk: string; scope_name: string }> };
 
   const mappings: Record<string, string> = {};
@@ -219,7 +219,7 @@ export function createIdp({ config, secrets }: IdpCredentials) {
 
       // Look up flows
       const authFlowPk = await getFlow(apiUrl, token, 'default-provider-authorization-implicit-consent');
-      const invalidationFlowPk = await getFlow(apiUrl, token, 'default-provider-invalidation-flow');
+      const invalidationFlowPk = await getFlow(apiUrl, token, 'default-invalidation-flow');
       const signingKeyPk = await getSigningKey(apiUrl, token);
 
       // Ensure groups scope mapping and collect all scope mapping PKs
@@ -241,7 +241,7 @@ export function createIdp({ config, secrets }: IdpCredentials) {
           access_code_validity: 'minutes=10',
           access_token_validity: 'days=30',
           refresh_token_validity: 'days=30',
-          redirect_uris: redirect_uris.map(url => ({ matching_mode: 'strict', url })),
+          redirect_uris: redirect_uris.join('\n'),
           property_mappings: scopeMappingPks,
           signing_key: signingKeyPk,
           sub_mode: 'hashed_user_id',

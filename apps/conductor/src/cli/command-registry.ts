@@ -215,6 +215,15 @@ export const COMMANDS: CommandDef[] = [
         args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
       },
       {
+        name: 'logs',
+        description: 'Show deploy logs for a module',
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
+        flags: [
+          { name: 'tail', description: 'Show last N lines', takesValue: true },
+          { name: 'last', description: 'Show only the most recent deploy run', takesValue: false },
+        ],
+      },
+      {
         name: 'health',
         description: 'Run health checks on deployed modules',
         args: [{ name: 'id', description: 'Module ID (optional)', completion: 'module_ids' }],

@@ -4,7 +4,7 @@
  * Executes Ansible playbooks with vault password and streaming progress
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { log } from '../cli/prompts';
@@ -43,6 +43,7 @@ export async function executeAnsible(
   const passwordPath = join(tempDir, 'vault-pass');
   await writeFile(passwordPath, vaultPassword, { mode: 0o600 });
 
+  const logPath = join(generatedPath, 'deploy.log');
   log.info('Deploying software...');
 
   try {
@@ -62,7 +63,13 @@ export async function executeAnsible(
       noInteractive: options?.noInteractive,
     });
 
+    // Persist full output to log file for debugging
+    const timestamp = new Date().toISOString();
+    const logHeader = `\n--- Ansible deploy ${timestamp} ---\n`;
+    await appendFile(logPath, logHeader + result.output, 'utf-8');
+
     if (!result.success) {
+      log.warn(`Full deploy log: ${logPath}`);
       return {
         success: false,
         output: result.output,

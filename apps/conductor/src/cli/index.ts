@@ -6,6 +6,7 @@
 
 import * as p from '@clack/prompts';
 import { CLIServerRequestSchema, parseJsonWithValidation } from '../validation/schemas';
+import { COMMANDS } from './command-registry';
 import { handleCapabilityInfo } from './commands/capability-info';
 import { handleCapabilityList } from './commands/capability-list';
 import { handleCompletion } from './commands/completion';
@@ -33,6 +34,7 @@ import { handleModuleGenerate } from './commands/module-generate';
 import { handleModuleHealth } from './commands/module-health';
 import { handleModuleImport } from './commands/module-import';
 import { handleModuleList } from './commands/module-list';
+import { handleModuleLogs } from './commands/module-logs';
 import { handleModuleRemove } from './commands/module-remove';
 import { handleModuleShowConfig, handleModuleShowZone } from './commands/module-show';
 import { handleModuleStatus } from './commands/module-status';
@@ -55,8 +57,34 @@ import { handleSystemSecretGet } from './commands/system-secret-get';
 import { handleSystemSecretSet } from './commands/system-secret-set';
 import { handleSystemVaultPassword } from './commands/system-vault-password';
 import { getCompletions } from './completion';
-import { parseArguments } from './parser';
+import { parseArguments, validateFlags } from './parser';
 import type { CommandResult } from './types';
+
+/**
+ * Look up a command definition from the registry and validate flags.
+ * Returns an error CommandResult if unknown flags are found, or null if valid.
+ */
+function checkFlags(
+  command: string,
+  subcommand: string | undefined,
+  flags: Record<string, string | boolean>,
+): CommandResult | null {
+  // Skip validation for help requests
+  if (flags.help || flags.h) return null;
+
+  const topDef = COMMANDS.find((c) => c.name === command);
+  if (!topDef) return null;
+
+  const commandDef = subcommand ? topDef.subcommands?.find((s) => s.name === subcommand) : topDef;
+
+  if (!commandDef) return null;
+
+  const error = validateFlags(flags, commandDef);
+  if (error) {
+    return { success: false, error };
+  }
+  return null;
+}
 
 /**
  * Display general help message
@@ -650,6 +678,9 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       };
     }
 
+    const capFlagError = checkFlags('capability', parsed.subcommand, parsed.flags);
+    if (capFlagError) return capFlagError;
+
     if (parsed.subcommand === 'list') {
       return handleCapabilityList();
     }
@@ -677,6 +708,9 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       };
     }
 
+    const flagError = checkFlags('module', parsed.subcommand, parsed.flags);
+    if (flagError) return flagError;
+
     switch (parsed.subcommand) {
       case 'import':
         return handleModuleImport(parsed.args, parsed.flags);
@@ -684,6 +718,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleModuleList();
       case 'status':
         return handleModuleStatus(parsed.args);
+      case 'logs':
+        return handleModuleLogs(parsed.args, parsed.flags);
       case 'health':
         return handleModuleHealth(parsed.args, parsed.flags);
       case 'remove':
@@ -777,6 +813,9 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       };
     }
 
+    const svcFlagError = checkFlags('service', parsed.subcommand, parsed.flags);
+    if (svcFlagError) return svcFlagError;
+
     if (parsed.subcommand === 'add') {
       // Add requires provider type
       const provider = parsed.args[0];
@@ -856,6 +895,9 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       };
     }
 
+    const machFlagError = checkFlags('machine', parsed.subcommand, parsed.flags);
+    if (machFlagError) return machFlagError;
+
     if (parsed.subcommand === 'add') {
       return handleMachineAdd(parsed.args, parsed.flags);
     }
@@ -894,6 +936,9 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         error: 'System subcommand required\n\nRun "conductor system --help" for usage',
       };
     }
+
+    const sysFlagError = checkFlags('system', parsed.subcommand, parsed.flags);
+    if (sysFlagError) return sysFlagError;
 
     if (parsed.subcommand === 'init') {
       return handleSystemInit(parsed.args, parsed.flags);
@@ -963,6 +1008,9 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         error: 'IPAM subcommand required\n\nRun "conductor ipam --help" for usage',
       };
     }
+
+    const ipamFlagError = checkFlags('ipam', parsed.subcommand, parsed.flags);
+    if (ipamFlagError) return ipamFlagError;
 
     // Handle show command (comprehensive summary)
     if (parsed.subcommand === 'show') {

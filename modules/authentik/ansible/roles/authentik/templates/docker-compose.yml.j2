@@ -74,18 +74,3 @@ services:
     depends_on:
       - postgresql
       - redis
-
-  ldap:
-    image: ghcr.io/goauthentik/ldap:{{ authentik_version }}
-    restart: unless-stopped
-    ports:
-      - "389:3389"
-      - "636:6636"
-    environment:
-      AUTHENTIK_HOST: http://server:9000
-      AUTHENTIK_INSECURE: "true"
-      AUTHENTIK_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN}
-    env_file:
-      - .env
-    depends_on:
-      - server
