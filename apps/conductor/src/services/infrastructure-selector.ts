@@ -174,6 +174,15 @@ export async function selectInfrastructure(module: Module): Promise<Infrastructu
       });
       continue;
     }
+    // Skip machines already assigned to other modules
+    if (machine.assignedModuleIds.length > 0 && !machine.assignedModuleIds.includes(moduleId)) {
+      rejections.push({
+        hostname: machine.hostname,
+        ipAddress: machine.ipAddress,
+        reason: `already assigned to module(s): ${machine.assignedModuleIds.join(', ')}`,
+      });
+      continue;
+    }
     // Skip machines with incompatible role
     const machineRole: MachineRole = machine.role || 'host';
     const isFirewall = isFirewallModule(module);

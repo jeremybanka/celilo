@@ -1,4 +1,4 @@
-import { execSync, type ExecSyncOptions } from 'node:child_process';
+import { execSync, spawn, type ExecSyncOptions } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,6 +33,47 @@ function dockerExec(projectName: string, composeDir: string, container: string, 
       exitCode: e.status ?? 1,
     };
   }
+}
+
+function dockerExecAsync(
+  projectName: string,
+  composeDir: string,
+  container: string,
+  cmd: string,
+  timeoutMs = 60_000,
+): Promise<ExecResult> {
+  return new Promise((resolve) => {
+    const args = [
+      'compose', '-f', COMPOSE_FILE, '-p', projectName,
+      'exec', '-T', container, 'bash', '-c', cmd,
+    ];
+    const child = spawn('docker', args, { cwd: composeDir });
+
+    let stdout = '';
+    let stderr = '';
+
+    child.stdout.on('data', (data: Buffer) => {
+      const text = data.toString();
+      stdout += text;
+      process.stdout.write(text);
+    });
+
+    child.stderr.on('data', (data: Buffer) => {
+      const text = data.toString();
+      stderr += text;
+      process.stderr.write(text);
+    });
+
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM');
+      resolve({ stdout, stderr: `${stderr}\ntimeout after ${timeoutMs}ms`, exitCode: 124 });
+    }, timeoutMs);
+
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ stdout, stderr, exitCode: code ?? 1 });
+    });
+  });
 }
 
 async function waitFor(
@@ -174,10 +215,8 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     projectName,
 
     conductor(cmd: string, timeoutMs = 120_000): Promise<ExecResult> {
-      return Promise.resolve(
-        dockerExec(projectName, composeDir, 'management',
-          `cd /conductor/apps/conductor && bun run src/cli/index.ts ${cmd}`, timeoutMs),
-      );
+      return dockerExecAsync(projectName, composeDir, 'management',
+        `cd /conductor/apps/conductor && bun run src/cli/index.ts ${cmd}`, timeoutMs);
     },
 
     exec(container: string, cmd: string, timeoutMs = 60_000): Promise<ExecResult> {

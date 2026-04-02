@@ -174,6 +174,9 @@ export async function findMachineForModule(
   for (const machine of allMachines) {
     // Skip machines earmarked for other modules
     if (machine.earmarkedModule && machine.earmarkedModule !== moduleId) continue;
+    // Skip machines already assigned to other modules
+    if (machine.assignedModuleIds.length > 0 && !machine.assignedModuleIds.includes(moduleId))
+      continue;
     // Match role if required
     if (requiredRole && (machine.role || 'host') !== requiredRole) continue;
     return machine;
