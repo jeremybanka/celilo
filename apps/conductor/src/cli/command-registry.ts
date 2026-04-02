@@ -127,6 +127,13 @@ export const COMMANDS: CommandDef[] = [
             variadic: true,
           },
         ],
+        flags: [
+          {
+            name: 'skip-verify',
+            description: 'Skip package signature verification',
+            takesValue: false,
+          },
+        ],
       },
       {
         name: 'audit',
@@ -208,6 +215,14 @@ export const COMMANDS: CommandDef[] = [
         name: 'deploy',
         description: 'Deploy module to infrastructure',
         args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
+        flags: [
+          {
+            name: 'no-interactive',
+            description: 'Disable progress animation and stream output directly',
+            takesValue: false,
+          },
+          { name: 'debug', description: 'Enable debug mode', takesValue: false },
+        ],
       },
       {
         name: 'status',
