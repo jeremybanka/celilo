@@ -521,12 +521,25 @@ export async function buildResolutionContext(
       capabilities: capabilitiesMap,
     };
 
+    // Snapshot values before derivation so we can detect changes
+    const preDeriveValues: Record<string, string> = { ...selfConfig };
+
     // Apply declarative derivations from manifest
     applyDeclarativeDerivations(manifest, context);
 
     // Persist derived values to database
+    // For capability/infrastructure-sourced variables, always update since
+    // the upstream value may have changed.
+    const rederivableSources = new Set(['capability', 'infrastructure']);
+    const declaredVars = manifest.variables?.declares ?? [];
+
     for (const [key, value] of Object.entries(context.selfConfig)) {
-      if (selfConfig[key] === undefined) {
+      const decl = declaredVars.find((v) => v.name === key);
+      const isNew = preDeriveValues[key] === undefined;
+      const isChanged =
+        decl?.source && rederivableSources.has(decl.source) && preDeriveValues[key] !== value;
+
+      if (isNew || isChanged) {
         await db
           .insert(moduleConfigs)
           .values({ moduleId, key, value })

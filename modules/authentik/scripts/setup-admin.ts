@@ -35,6 +35,7 @@ interface PublicWebCapability {
     moduleId: string;
     targetHost: string;
     targetPort: number;
+    subdomain?: string;
     websocket?: boolean;
   }): Promise<{ success: boolean; caddyPath?: string }>;
 }
@@ -186,7 +187,7 @@ export default async function setupAdmin(context: HookContext): Promise<Record<s
         moduleId: 'authentik',
         targetHost: containerIp,
         targetPort: 9000,
-        websocket: true,
+        subdomain: 'auth',
       });
       logger.success('Reverse proxy route registered');
     } catch (error) {

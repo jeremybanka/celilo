@@ -40,6 +40,62 @@ function getNestedProperty(obj: Record<string, unknown>, path: string): unknown 
  * @returns Derived value or undefined if dependencies missing
  * @throws Error if required dependencies are missing
  */
+/**
+ * Pattern that matches any unresolved variable reference.
+ * Used to detect whether another resolution pass is needed.
+ */
+const UNRESOLVED_PATTERN = /\$\{?(?:system|self|capability|secret|system_secret):/;
+
+/**
+ * Run one pass of variable substitution on a string.
+ */
+function substituteVariables(
+  input: string,
+  variableName: string,
+  context: ResolutionContext,
+): string {
+  let result = input;
+
+  // Replace $system:key patterns (both $system:key and ${system:key} forms)
+  result = result.replace(/\$\{?system:([a-zA-Z0-9_.]+)\}?/g, (_match, key) => {
+    const value = context.systemConfig[key];
+    if (value === undefined) {
+      throw new Error(`Missing system config: ${key} (required by variable '${variableName}')`);
+    }
+    return value;
+  });
+
+  // Replace {variable_name} patterns
+  result = result.replace(/\{([a-zA-Z0-9_]+)\}/g, (_match, varName) => {
+    const value = context.selfConfig[varName];
+    if (value === undefined) {
+      throw new Error(`Missing variable: ${varName} (required by variable '${variableName}')`);
+    }
+    return value;
+  });
+
+  // Replace $capability:name.path patterns
+  result = result.replace(
+    /\$capability:([a-zA-Z0-9_]+)\.([a-zA-Z0-9_.]+)/g,
+    (_match, capName, path) => {
+      const capData = context.capabilities[capName];
+      if (!capData) {
+        throw new Error(`Missing capability: ${capName} (required by variable '${variableName}')`);
+      }
+
+      const value = getNestedProperty(capData, path);
+      if (value === undefined) {
+        throw new Error(
+          `Missing capability field: ${capName}.${path} (required by variable '${variableName}')`,
+        );
+      }
+      return String(value);
+    },
+  );
+
+  return result;
+}
+
 export function resolveDeclarativeDerivation(
   variable: VariableDeclare,
   context: ResolutionContext,
@@ -55,44 +111,16 @@ export function resolveDeclarativeDerivation(
     return undefined;
   }
 
+  // Resolve variables iteratively — capability values may contain $system: or
+  // other references that need a second pass to fully resolve.
   let result = template;
-
-  // Replace $system:key patterns
-  result = result.replace(/\$system:([a-zA-Z0-9_.]+)/g, (_match, key) => {
-    const value = context.systemConfig[key];
-    if (value === undefined) {
-      throw new Error(`Missing system config: ${key} (required by variable '${variable.name}')`);
-    }
-    return value;
-  });
-
-  // Replace {variable_name} patterns
-  result = result.replace(/\{([a-zA-Z0-9_]+)\}/g, (_match, varName) => {
-    const value = context.selfConfig[varName];
-    if (value === undefined) {
-      throw new Error(`Missing variable: ${varName} (required by variable '${variable.name}')`);
-    }
-    return value;
-  });
-
-  // Replace $capability:name.path patterns
-  result = result.replace(
-    /\$capability:([a-zA-Z0-9_]+)\.([a-zA-Z0-9_.]+)/g,
-    (_match, capName, path) => {
-      const capData = context.capabilities[capName];
-      if (!capData) {
-        throw new Error(`Missing capability: ${capName} (required by variable '${variable.name}')`);
-      }
-
-      const value = getNestedProperty(capData, path);
-      if (value === undefined) {
-        throw new Error(
-          `Missing capability field: ${capName}.${path} (required by variable '${variable.name}')`,
-        );
-      }
-      return String(value);
-    },
-  );
+  const maxPasses = 5;
+  for (let i = 0; i < maxPasses; i++) {
+    const resolved = substituteVariables(result, variable.name, context);
+    if (resolved === result) break; // Stable — no more substitutions possible
+    result = resolved;
+    if (!UNRESOLVED_PATTERN.test(result)) break; // Fully resolved
+  }
 
   return result;
 }
@@ -119,8 +147,11 @@ export function applyDeclarativeDerivations(
   const variables = manifest.variables?.declares ?? [];
 
   for (const variable of variables) {
-    // Skip if user already provided value
-    if (context.selfConfig[variable.name] !== undefined) {
+    // Re-derive capability-sourced and infrastructure-sourced variables every time,
+    // since the upstream data may have changed. User-provided values take precedence
+    // only for user-sourced variables.
+    const shouldRederive = variable.source === 'capability' || variable.source === 'infrastructure';
+    if (!shouldRederive && context.selfConfig[variable.name] !== undefined) {
       continue;
     }
 

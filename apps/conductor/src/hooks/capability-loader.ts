@@ -425,6 +425,7 @@ function buildRouteOps(db: DbClient): RouteOps {
           path: route.path,
           targetHost: route.targetHost ?? null,
           targetPort: route.targetPort ?? null,
+          subdomain: route.subdomain ?? null,
           websocket: route.websocket ?? false,
           contentHash: route.contentHash ?? null,
         })

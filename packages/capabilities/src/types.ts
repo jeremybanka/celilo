@@ -78,6 +78,7 @@ export interface WebRoute {
   path: string;
   targetHost: string | null;
   targetPort: number | null;
+  subdomain: string | null;
   websocket: boolean;
   contentHash: string | null;
   createdAt: Date;
@@ -98,6 +99,7 @@ export interface RouteOps {
     path: string;
     targetHost?: string;
     targetPort?: number;
+    subdomain?: string;
     websocket?: boolean;
     contentHash?: string;
   }): void;

@@ -256,6 +256,60 @@ describe('resolveDeclarativeDerivation', () => {
     });
   });
 
+  describe('nested variable resolution', () => {
+    test('resolves $system: references within capability values', () => {
+      const variable: VariableDeclare = {
+        name: 'auth_url',
+        type: 'string',
+        required: false,
+        source: 'capability',
+        derive_from: '$capability:idp.auth_url',
+      };
+
+      const context: ResolutionContext = {
+        moduleId: 'test-module',
+        selfConfig: {},
+        systemConfig: { primary_domain: 'example.com' },
+        systemSecrets: {},
+        secrets: {},
+        capabilities: {
+          idp: {
+            auth_url: 'https://auth.${system:primary_domain}',
+          },
+        },
+      };
+
+      const result = resolveDeclarativeDerivation(variable, context);
+      expect(result).toBe('https://auth.example.com');
+    });
+
+    test('resolves $system: references (unbraced) within capability values', () => {
+      const variable: VariableDeclare = {
+        name: 'api_url',
+        type: 'string',
+        required: false,
+        source: 'capability',
+        derive_from: '$capability:idp.api_url',
+      };
+
+      const context: ResolutionContext = {
+        moduleId: 'test-module',
+        selfConfig: {},
+        systemConfig: { primary_domain: 'example.com' },
+        systemSecrets: {},
+        secrets: {},
+        capabilities: {
+          idp: {
+            api_url: 'https://auth.$system:primary_domain/api',
+          },
+        },
+      };
+
+      const result = resolveDeclarativeDerivation(variable, context);
+      expect(result).toBe('https://auth.example.com/api');
+    });
+  });
+
   describe('mixed patterns', () => {
     test('combines system config and variable interpolation', () => {
       const variable: VariableDeclare = {

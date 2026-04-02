@@ -57,6 +57,7 @@ function needsMigration(sqlite: Database): boolean {
     const alterStatements = [
       'ALTER TABLE capabilities ADD zones text',
       'ALTER TABLE machines ADD earmarked_module text',
+      'ALTER TABLE web_routes ADD subdomain text',
     ];
 
     for (const stmt of alterStatements) {

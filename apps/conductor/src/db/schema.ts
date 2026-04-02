@@ -336,6 +336,7 @@ export const webRoutes = sqliteTable('web_routes', {
   path: text('path').notNull().unique(),
   targetHost: text('target_host'),
   targetPort: integer('target_port'),
+  subdomain: text('subdomain'),
   websocket: integer('websocket', { mode: 'boolean' }).notNull().default(false),
   contentHash: text('content_hash'),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),

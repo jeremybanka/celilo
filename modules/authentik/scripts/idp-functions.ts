@@ -186,6 +186,15 @@ export function createIdp({ config, secrets }: IdpCredentials) {
 
       if (existing.results.length > 0) {
         const provider = existing.results[0];
+
+        // Update redirect URIs if they've changed
+        await authentikApiJson(apiUrl, token, `/api/v3/providers/oauth2/${provider.pk}/`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            redirect_uris: redirect_uris.join('\n'),
+          }),
+        });
+
         // Ensure application exists too
         const apps = await authentikApiJson(
           apiUrl, token,

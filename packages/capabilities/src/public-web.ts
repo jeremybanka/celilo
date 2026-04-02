@@ -26,6 +26,7 @@ export interface RegisterRouteRequest {
   moduleId: string;
   targetHost?: string;
   targetPort?: number;
+  subdomain?: string;
   websocket?: boolean;
 }
 
@@ -89,16 +90,22 @@ export interface CaddyfileConfig {
 }
 
 export function generateCaddyfile(routes: WebRoute[], config: CaddyfileConfig): string {
-  const sortedRoutes = [...routes].sort((a, b) => b.path.length - a.path.length);
+  // Separate routes into main domain vs subdomain routes
+  const mainRoutes = routes.filter((r) => !r.subdomain);
+  const subdomainRoutes = routes.filter((r) => r.subdomain);
+  const sortedMainRoutes = [...mainRoutes].sort((a, b) => b.path.length - a.path.length);
 
   const globalLines = [`    email ${config.email}`];
   if (config.acmeCa) {
     globalLines.push(`    acme_ca ${config.acmeCa}`);
   }
 
-  const lines = ['{', ...globalLines, '}', '', `${config.hostname}.${config.primaryDomain} {`];
+  const lines = ['{', ...globalLines, '}', ''];
 
-  for (const route of sortedRoutes) {
+  // Main domain site block
+  lines.push(`${config.hostname}.${config.primaryDomain} {`);
+
+  for (const route of sortedMainRoutes) {
     lines.push('');
     const block = route.type === 'static' ? generateStaticBlock(route) : generateReverseProxyBlock(route);
     lines.push(...block.map((line) => `    ${line}`));
@@ -108,6 +115,16 @@ export function generateCaddyfile(routes: WebRoute[], config: CaddyfileConfig): 
   lines.push('    # Default handler');
   lines.push('    respond "Caddy reverse proxy is running"');
   lines.push('}');
+
+  // Subdomain site blocks (each gets its own TLS certificate)
+  for (const route of subdomainRoutes) {
+    const fqdn = `${route.subdomain}.${config.primaryDomain}`;
+    lines.push('');
+    lines.push(`${fqdn} {`);
+    lines.push(`    reverse_proxy ${route.targetHost}:${route.targetPort}`);
+    lines.push('}');
+  }
+
   lines.push('');
   lines.push('# Admin API (localhost only)');
   lines.push(':2019 {');
@@ -123,25 +140,25 @@ function generateStaticBlock(route: WebRoute): string[] {
     `# ${route.slug} static assets`,
     `handle_path ${route.path}/* {`,
     `    root * /srv/www/${route.slug}`,
+    '    try_files {path} /index.html',
     '    file_server',
     '}',
   ];
 }
 
 function generateReverseProxyBlock(route: WebRoute): string[] {
-  const lines = [`# ${route.slug} reverse proxy`, `handle ${route.path}/* {`];
+  // Find the last path segment to determine the backend prefix.
+  // e.g., path "/lunacycle/api" → strip "/lunacycle/api", rewrite to "/api/{remainder}"
+  const lastSlash = route.path.lastIndexOf('/');
+  const backendPrefix = lastSlash > 0 ? route.path.slice(lastSlash) : route.path;
 
-  if (route.websocket) {
-    lines.push(`    reverse_proxy ${route.targetHost}:${route.targetPort} {`);
-    lines.push('        transport http {');
-    lines.push('            versions h2c 2');
-    lines.push('        }');
-    lines.push('    }');
-  } else {
-    lines.push(`    reverse_proxy ${route.targetHost}:${route.targetPort}`);
-  }
-
-  lines.push('}');
+  const lines = [
+    `# ${route.slug} reverse proxy`,
+    `handle_path ${route.path}/* {`,
+    `    rewrite * ${backendPrefix}{uri}`,
+    `    reverse_proxy ${route.targetHost}:${route.targetPort}`,
+    '}',
+  ];
   return lines;
 }
 
@@ -230,6 +247,7 @@ export function createPublicWeb({ config, routeOps }: PublicWebCredentials) {
         path: request.path,
         targetHost: request.targetHost,
         targetPort: request.targetPort,
+        subdomain: request.subdomain,
         websocket: request.websocket,
       });
 
