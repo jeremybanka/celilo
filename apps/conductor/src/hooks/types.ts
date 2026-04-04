@@ -73,7 +73,9 @@ export type HookName =
   | 'on_install'
   | 'on_uninstall'
   | 'health_check'
-  | 'validate_config';
+  | 'validate_config'
+  | 'on_backup'
+  | 'on_restore';
 
 /**
  * Hook manifest section - maps hook names to definitions

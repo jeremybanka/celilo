@@ -559,6 +559,113 @@ export const COMMANDS: CommandDef[] = [
     ],
   },
   {
+    name: 'storage',
+    description: 'Manage backup storage destinations',
+    subcommands: [
+      {
+        name: 'add',
+        description: 'Add a backup storage destination',
+        subcommands: [
+          {
+            name: 'local',
+            description: 'Add local filesystem storage',
+            flags: [
+              { name: 'path', description: 'Storage directory path', takesValue: true },
+              { name: 'name', description: 'Storage name', takesValue: true },
+            ],
+          },
+          {
+            name: 's3',
+            description: 'Add S3-compatible storage',
+            flags: [
+              { name: 'bucket', description: 'S3 bucket name', takesValue: true },
+              { name: 'region', description: 'AWS region', takesValue: true },
+              {
+                name: 'endpoint',
+                description: 'Custom endpoint URL (MinIO, B2)',
+                takesValue: true,
+              },
+              { name: 'name', description: 'Storage name', takesValue: true },
+            ],
+          },
+        ],
+      },
+      { name: 'list', description: 'List configured storage destinations' },
+      {
+        name: 'remove',
+        description: 'Remove a storage destination',
+        args: [{ name: 'storage-id', description: 'Storage ID', completion: 'storage_ids' }],
+        flags: [{ name: 'force', description: 'Skip confirmation', takesValue: false }],
+      },
+      {
+        name: 'verify',
+        description: 'Verify storage destination connectivity',
+        args: [{ name: 'storage-id', description: 'Storage ID', completion: 'storage_ids' }],
+      },
+      {
+        name: 'set-default',
+        description: 'Set the default storage destination',
+        args: [{ name: 'storage-id', description: 'Storage ID', completion: 'storage_ids' }],
+      },
+    ],
+  },
+  {
+    name: 'backup',
+    description: 'Create and manage backups',
+    subcommands: [
+      {
+        name: 'create',
+        description: 'Create a backup',
+        args: [
+          {
+            name: 'module-id',
+            description: 'Module ID (optional, backs up all if omitted)',
+            completion: 'module_ids',
+          },
+        ],
+        flags: [
+          { name: 'force', description: 'Ignore schedule, back up now', takesValue: false },
+          { name: 'storage', description: 'Storage destination ID', takesValue: true },
+          {
+            name: 'no-interactive',
+            description: 'Non-interactive mode (for cron)',
+            takesValue: false,
+          },
+        ],
+      },
+      {
+        name: 'list',
+        description: 'List available backups',
+        args: [
+          {
+            name: 'module-id',
+            description: 'Filter by module ID',
+            completion: 'module_ids',
+          },
+        ],
+        flags: [{ name: 'limit', description: 'Number of backups to show', takesValue: true }],
+      },
+      {
+        name: 'restore',
+        description: 'Restore from a backup',
+        args: [{ name: 'backup-id', description: 'Backup ID' }],
+        flags: [{ name: 'yes', description: 'Skip confirmation', takesValue: false }],
+      },
+      {
+        name: 'prune',
+        description: 'Remove old backups according to retention policies',
+        args: [
+          {
+            name: 'module-id',
+            description: 'Module ID (optional)',
+            completion: 'module_ids',
+          },
+        ],
+        flags: [{ name: 'dry-run', description: 'Show what would be deleted', takesValue: false }],
+      },
+    ],
+  },
+  {
     name: 'completion',
     description: 'Generate shell completion scripts',
     subcommands: [

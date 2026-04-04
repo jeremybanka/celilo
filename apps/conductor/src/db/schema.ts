@@ -344,6 +344,57 @@ export const webRoutes = sqliteTable('web_routes', {
 });
 
 /**
+ * Backup storage providers - destinations for backup archives
+ * Supports local filesystem and S3-compatible storage (AWS S3, MinIO, Backblaze B2, Wasabi)
+ */
+export type BackupStorageProvider = 'local' | 's3';
+
+export const backupStorages = sqliteTable('backup_storages', {
+  id: text('id').primaryKey(), // UUID
+  storageId: text('storage_id').notNull().unique(), // User-facing kebab-case ID
+  name: text('name').notNull(),
+  providerName: text('provider_name').$type<BackupStorageProvider>().notNull(),
+  credentialsEncrypted: text('credentials_encrypted').notNull(), // Encrypted JSON blob
+  providerConfig: text('provider_config', { mode: 'json' })
+    .$type<Record<string, unknown>>()
+    .notNull(),
+  verified: integer('verified', { mode: 'boolean' }).notNull().default(false),
+  verifiedAt: integer('verified_at', { mode: 'timestamp' }),
+  verificationError: text('verification_error'),
+  isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+});
+
+/**
+ * Backup records - metadata for each backup taken
+ * Tracks both system state backups and module data backups
+ */
+export type BackupType = 'module_data' | 'system_state';
+export type BackupStatus = 'in_progress' | 'completed' | 'failed';
+
+export const backups = sqliteTable('backups', {
+  id: text('id').primaryKey(), // UUID
+  moduleId: text('module_id').references(() => modules.id, { onDelete: 'set null' }), // null = system state backup
+  storageId: text('storage_id')
+    .notNull()
+    .references(() => backupStorages.id),
+  storagePath: text('storage_path').notNull(), // path/key within storage
+  backupType: text('backup_type').$type<BackupType>().notNull(),
+  moduleVersion: text('module_version'), // module version at backup time
+  schemaVersion: text('schema_version'), // optional data schema version from on_backup hook
+  sizeBytes: integer('size_bytes'),
+  metadata: text('metadata', { mode: 'json' })
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default(sql`'{}'`),
+  status: text('status').$type<BackupStatus>().notNull().default('in_progress'),
+  errorMessage: text('error_message'),
+  startedAt: integer('started_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  completedAt: integer('completed_at', { mode: 'timestamp' }),
+});
+
+/**
  * Type exports for use in application code
  */
 export type Module = typeof modules.$inferSelect;
@@ -376,3 +427,7 @@ export type ModuleInfrastructure = typeof moduleInfrastructure.$inferSelect;
 export type NewModuleInfrastructure = typeof moduleInfrastructure.$inferInsert;
 export type WebRoute = typeof webRoutes.$inferSelect;
 export type NewWebRoute = typeof webRoutes.$inferInsert;
+export type BackupStorage = typeof backupStorages.$inferSelect;
+export type NewBackupStorage = typeof backupStorages.$inferInsert;
+export type Backup = typeof backups.$inferSelect;
+export type NewBackup = typeof backups.$inferInsert;

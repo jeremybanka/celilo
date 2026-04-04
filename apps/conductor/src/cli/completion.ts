@@ -7,6 +7,7 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '../db/client';
 import { capabilities, modules } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
+import { listBackupStorages } from '../services/backup-storage';
 import { listContainerServices } from '../services/container-service';
 import { listMachines } from '../services/machine-pool';
 
@@ -26,12 +27,14 @@ export async function getCompletions(words: string[], current: number): Promise<
   // currentIndex === 0 means we're completing the first word (the command)
   if (currentIndex === 0) {
     const commands = [
+      'backup',
       'capability',
       'help',
       'hook',
       'package',
       'module',
       'service',
+      'storage',
       'machine',
       'system',
       'ipam',
@@ -316,6 +319,47 @@ export async function getCompletions(words: string[], current: number): Promise<
       const hookNames = Object.keys(manifest.hooks || {});
       return filterSuggestions(hookNames, args[3] || '');
     }
+  }
+
+  // Storage subcommands
+  if (command === 'storage' && currentIndex === 1) {
+    const subcommands = ['add', 'list', 'remove', 'verify', 'set-default'];
+    return filterSuggestions(subcommands, args[1] || '');
+  }
+
+  // Storage add providers
+  if (command === 'storage' && args[1] === 'add' && currentIndex === 2) {
+    const providers = ['local', 's3'];
+    return filterSuggestions(providers, args[2] || '');
+  }
+
+  // Storage remove/verify/set-default - complete with storage IDs
+  if (
+    command === 'storage' &&
+    (args[1] === 'remove' || args[1] === 'verify' || args[1] === 'set-default') &&
+    currentIndex === 2
+  ) {
+    const storages = listBackupStorages();
+    const storageIds = storages.map((s) => s.storageId);
+    return filterSuggestions(storageIds, args[2] || '');
+  }
+
+  // Backup subcommands
+  if (command === 'backup' && currentIndex === 1) {
+    const subcommands = ['create', 'list', 'restore', 'prune'];
+    return filterSuggestions(subcommands, args[1] || '');
+  }
+
+  // Backup create/list/prune - complete with module IDs
+  if (
+    command === 'backup' &&
+    (args[1] === 'create' || args[1] === 'list' || args[1] === 'prune') &&
+    currentIndex === 2
+  ) {
+    const db = getDb();
+    const moduleRows = db.select({ id: modules.id }).from(modules).all();
+    const moduleIds = moduleRows.map((p: { id: string }) => p.id);
+    return filterSuggestions(moduleIds, args[2] || '');
   }
 
   // IPAM subcommands

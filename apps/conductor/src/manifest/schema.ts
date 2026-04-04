@@ -242,6 +242,8 @@ export const ModuleManifestSchema = z.object({
       on_uninstall: LifecycleHookSchema.optional(),
       health_check: LifecycleHookSchema.optional(),
       validate_config: LifecycleHookSchema.optional(),
+      on_backup: LifecycleHookSchema.optional(),
+      on_restore: LifecycleHookSchema.optional(),
     })
     .optional(),
 
@@ -285,6 +287,19 @@ export const ModuleManifestSchema = z.object({
     })
     .refine((build) => !(build.command && build.script), {
       message: 'Build section must specify either "command" or "script", not both',
+    })
+    .optional(),
+
+  backup: z
+    .object({
+      schedule: z.enum(['hourly', 'daily', 'weekly', 'monthly', 'manual']).default('manual'),
+      retention: z
+        .object({
+          count: z.number().int().positive().default(7),
+          max_age_days: z.number().int().positive().default(30),
+        })
+        .optional(),
+      estimated_size_mb: z.number().positive().optional(),
     })
     .optional(),
 

@@ -102,6 +102,8 @@ Commands:
   package                  Create distributable .netapp packages from module source
   module                   Manage modules (import, list, configure, build, generate)
   service                  Manage container services (Proxmox, Digital Ocean)
+  storage                  Manage backup storage destinations
+  backup                   Create and manage backups
   machine                  Manage machine pool (bring-your-own-hardware)
   system                   Manage system configuration
   ipam                     Manage IP address and VMID allocations and reservations
@@ -352,6 +354,121 @@ Examples:
 Related Commands:
   conductor module generate <module-id>    Generate infrastructure code (uses services)
   conductor module deploy <module-id>      Deploy module to infrastructure
+`;
+
+  return {
+    success: true,
+    message: helpText.trim(),
+  };
+}
+
+/**
+ * Display backup command help
+ */
+function displayBackupHelp(): CommandResult {
+  const helpText = `
+Conductor - Backup Management
+
+Usage:
+  conductor backup <subcommand> [args...] [options]
+
+Subcommands:
+  create [module-id]       Create a backup (system state + modules, or specific module)
+    Options:
+      --force              Ignore schedule, back up now
+      --storage <id>       Use specific storage destination
+      --no-interactive     Non-interactive mode (for cron)
+
+  list [module-id]         List available backups
+    Options:
+      --limit <n>          Number of backups to show (default: 20)
+
+  restore <backup-id>      Restore from a backup
+    Options:
+      --yes                Skip confirmation prompt
+
+  prune [module-id]        Remove old backups per retention policies
+    Options:
+      --dry-run            Show what would be deleted without deleting
+
+Description:
+  Backups are encrypted with the master key and uploaded to a configured
+  storage destination. System state backups capture the Conductor database.
+  Module data backups use on_backup hooks defined in module manifests.
+
+Examples:
+  # Create a full backup (system + all due modules)
+  conductor backup create
+
+  # Back up a specific module
+  conductor backup create authentik --force
+
+  # List recent backups
+  conductor backup list
+  conductor backup list authentik --limit 5
+
+  # Restore from a backup
+  conductor backup restore <backup-id>
+
+  # Prune old backups
+  conductor backup prune --dry-run
+  conductor backup prune
+
+Related Commands:
+  conductor storage add local         Add backup storage destination
+  conductor storage list              List storage destinations
+`;
+
+  return {
+    success: true,
+    message: helpText.trim(),
+  };
+}
+
+/**
+ * Display storage command help
+ */
+function displayStorageHelp(): CommandResult {
+  const helpText = `
+Conductor - Backup Storage Management
+
+Usage:
+  conductor storage <subcommand> [args...] [options]
+
+Subcommands:
+  add local             Add local filesystem storage
+  add s3                Add S3-compatible storage (AWS, MinIO, B2, Wasabi, GCS)
+  list                  List all configured storage destinations
+  verify <storage-id>   Test storage connectivity and permissions
+  set-default <id>      Set the default backup storage destination
+  remove <storage-id>   Remove a storage destination
+    Options:
+      --force           Skip confirmation prompts
+
+Description:
+  Backup storage destinations are where Conductor sends encrypted backup archives.
+  You must configure at least one storage destination before creating backups.
+
+Examples:
+  # Add local storage
+  conductor storage add local
+
+  # List storage destinations
+  conductor storage list
+
+  # Verify storage connectivity
+  conductor storage verify local-backups
+
+  # Set default destination
+  conductor storage set-default local-backups
+
+  # Remove storage
+  conductor storage remove local-backups --force
+
+Related Commands:
+  conductor backup create              Create a backup
+  conductor backup list                List available backups
+  conductor backup restore <id>        Restore from a backup
 `;
 
   return {
@@ -879,6 +996,111 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     return {
       success: false,
       error: `Unknown service subcommand: ${parsed.subcommand}\n\nRun "conductor service --help" for usage`,
+    };
+  }
+
+  if (parsed.command === 'storage') {
+    if (parsed.flags.help || parsed.flags.h) {
+      return displayStorageHelp();
+    }
+
+    if (!parsed.subcommand) {
+      return {
+        success: false,
+        error: 'Storage subcommand required\n\nRun "conductor storage --help" for usage',
+      };
+    }
+
+    const storageFlagError = checkFlags('storage', parsed.subcommand, parsed.flags);
+    if (storageFlagError) return storageFlagError;
+
+    if (parsed.subcommand === 'add') {
+      const provider = parsed.args[0];
+      if (!provider) {
+        return {
+          success: false,
+          error: 'Provider type required (local or s3)\n\nRun "conductor storage --help" for usage',
+        };
+      }
+      const addArgs = parsed.args.slice(1);
+      if (provider === 'local') {
+        const { handleStorageAddLocal } = await import('./commands/storage-add-local');
+        return handleStorageAddLocal(addArgs, parsed.flags);
+      }
+      if (provider === 's3') {
+        const { handleStorageAddS3 } = await import('./commands/storage-add-s3');
+        return handleStorageAddS3(addArgs, parsed.flags);
+      }
+      return {
+        success: false,
+        error: `Unknown storage provider: ${provider}\n\nSupported providers: local, s3`,
+      };
+    }
+
+    if (parsed.subcommand === 'list') {
+      const { handleStorageList } = await import('./commands/storage-list');
+      return handleStorageList(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'remove') {
+      const { handleStorageRemove } = await import('./commands/storage-remove');
+      return handleStorageRemove(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'verify') {
+      const { handleStorageVerify } = await import('./commands/storage-verify');
+      return handleStorageVerify(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'set-default') {
+      const { handleStorageSetDefault } = await import('./commands/storage-set-default');
+      return handleStorageSetDefault(parsed.args, parsed.flags);
+    }
+
+    return {
+      success: false,
+      error: `Unknown storage subcommand: ${parsed.subcommand}\n\nRun "conductor storage --help" for usage`,
+    };
+  }
+
+  if (parsed.command === 'backup') {
+    if (parsed.flags.help || parsed.flags.h) {
+      return displayBackupHelp();
+    }
+
+    if (!parsed.subcommand) {
+      return {
+        success: false,
+        error: 'Backup subcommand required\n\nRun "conductor backup --help" for usage',
+      };
+    }
+
+    const backupFlagError = checkFlags('backup', parsed.subcommand, parsed.flags);
+    if (backupFlagError) return backupFlagError;
+
+    if (parsed.subcommand === 'create') {
+      const { handleBackupCreate } = await import('./commands/backup-create');
+      return handleBackupCreate(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'list') {
+      const { handleBackupList } = await import('./commands/backup-list');
+      return handleBackupList(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'restore') {
+      const { handleBackupRestore } = await import('./commands/backup-restore');
+      return handleBackupRestore(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'prune') {
+      const { handleBackupPrune } = await import('./commands/backup-prune');
+      return handleBackupPrune(parsed.args, parsed.flags);
+    }
+
+    return {
+      success: false,
+      error: `Unknown backup subcommand: ${parsed.subcommand}\n\nRun "conductor backup --help" for usage`,
     };
   }
 
