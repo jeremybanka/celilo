@@ -17,7 +17,7 @@ import { modules } from '../db/schema';
  */
 export interface SecretMetadata {
   name: string;
-  source: 'generated' | 'user_provided' | 'generated_optional';
+  source: 'generated' | 'user_provided' | 'user_password' | 'generated_optional';
   format?: string;
   length?: number;
   deriveFrom?: string;
@@ -45,7 +45,7 @@ export interface SecretPropertySchema {
   type: string;
   title?: string;
   description?: string;
-  source?: 'generated' | 'user_provided' | 'generated_optional';
+  source?: 'generated' | 'user_provided' | 'user_password' | 'generated_optional';
   format?: string;
   length?: number;
   derive_from?: string;

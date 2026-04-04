@@ -73,13 +73,31 @@ function generateStaticBlock(route: WebRoute): string[] {
 function generateReverseProxyBlock(route: WebRoute): string[] {
   const lastSlash = route.path.lastIndexOf('/');
   const backendPrefix = lastSlash > 0 ? route.path.slice(lastSlash) : route.path;
+  const stripPrefix = lastSlash > 0 ? route.path.slice(0, lastSlash) : '';
 
-  const lines = [
-    `# ${route.slug} reverse proxy`,
-    `handle_path ${route.path}/* {`,
-    `    rewrite * ${backendPrefix}{uri}`,
-    `    reverse_proxy ${route.targetHost}:${route.targetPort}`,
-    '}',
-  ];
+  const lines = [`# ${route.slug} reverse proxy`];
+
+  if (stripPrefix) {
+    lines.push(
+      `handle_path ${route.path}/* {`,
+      `    rewrite * ${backendPrefix}{uri}`,
+      `    reverse_proxy ${route.targetHost}:${route.targetPort}`,
+      '}',
+      `handle ${route.path} {`,
+      `    rewrite * ${backendPrefix}`,
+      `    reverse_proxy ${route.targetHost}:${route.targetPort}`,
+      '}',
+    );
+  } else {
+    lines.push(
+      `handle ${route.path}/* {`,
+      `    reverse_proxy ${route.targetHost}:${route.targetPort}`,
+      '}',
+      `handle ${route.path} {`,
+      `    reverse_proxy ${route.targetHost}:${route.targetPort}`,
+      '}',
+    );
+  }
+
   return lines;
 }

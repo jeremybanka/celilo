@@ -52,7 +52,8 @@ export async function executeTerraform(
   );
   if (!initResult.success) {
     if (phases) phases.terraformInit = false;
-    return initResult;
+    const errorMessage = parseTerraformError(initResult.output);
+    return { ...initResult, error: errorMessage };
   }
 
   if (phases) phases.terraformInit = true;
@@ -275,6 +276,23 @@ function parseTerraformError(output: string): string {
   // DNS resolution failure
   if (output.includes('no such host') || output.includes('could not resolve')) {
     return 'DNS resolution failed for the infrastructure provider\n\nCheck your network connection and DNS settings.';
+  }
+
+  // Proxmox permission denied (e.g., API token can't set certain LXC feature flags)
+  if (output.includes('Permission check failed') && output.includes('proxmox')) {
+    const reasonMatch = output.match(/Permission check failed \(([^)]+)\)/);
+    const reason = reasonMatch ? reasonMatch[1] : 'insufficient permissions';
+    return `Proxmox permission denied: ${reason}\n\nYour API token lacks the required privileges.\n\nCheck:\n  - Token permissions in Proxmox (Datacenter → Permissions → API Tokens)\n  - Some operations (e.g., LXC feature flags like keyctl) require root@pam\n  - Consider removing unsupported features from the module's Terraform template`;
+  }
+
+  // Terraform registry unreachable (provider download failure during init)
+  if (
+    output.includes('registry.terraform.io') &&
+    (output.includes('request canceled') ||
+      output.includes('Timeout exceeded') ||
+      output.includes('could not connect'))
+  ) {
+    return 'Cannot reach Terraform registry (registry.terraform.io)\n\nTerraform needs internet access to download provider plugins.\n\nCheck:\n  - Network connectivity from the machine running Conductor\n  - DNS resolution: nslookup registry.terraform.io\n  - Firewall rules allowing outbound HTTPS (port 443)';
   }
 
   // Generic: extract the Error: line

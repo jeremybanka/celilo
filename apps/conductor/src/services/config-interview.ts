@@ -593,6 +593,45 @@ export async function interviewForMissingSecrets(
         });
 
         log.info(`✓ Saved ${variable.name}`);
+      } else if (source === 'user_password') {
+        // Password the user must remember — prompt twice to confirm
+        if (!process.stdin.isTTY) {
+          continue;
+        }
+
+        const message = variable.description
+          ? `${variable.name} - ${variable.description}:`
+          : `${variable.name}:`;
+
+        value = await promptPassword({
+          message,
+          validate: (val) => {
+            if (!val || val.trim() === '') {
+              return 'This field is required';
+            }
+          },
+        });
+
+        const confirmation = await promptPassword({
+          message: `Confirm ${variable.name}:`,
+          validate: (val) => {
+            if (!val || val.trim() === '') {
+              return 'This field is required';
+            }
+          },
+        });
+
+        if (value !== confirmation) {
+          log.error('Passwords do not match. Please try again.');
+          // Re-prompt by decrementing — but we're in a for-of loop, so just return error
+          return {
+            success: false,
+            configured,
+            error: `Passwords do not match for ${variable.name}. Re-run deploy to try again.`,
+          };
+        }
+
+        log.info(`✓ Saved ${variable.name}`);
       } else if (source === 'generated_optional') {
         // Prompt with auto-generate option
         const message = variable.description

@@ -50,7 +50,6 @@ resource "proxmox_lxc" "authentik" {
 
   features {
     nesting = true
-    keyctl  = true
   }
 
   ssh_public_keys = <<-EOT

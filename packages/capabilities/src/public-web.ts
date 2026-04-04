@@ -147,18 +147,38 @@ function generateStaticBlock(route: WebRoute): string[] {
 }
 
 function generateReverseProxyBlock(route: WebRoute): string[] {
-  // Find the last path segment to determine the backend prefix.
-  // e.g., path "/lunacycle/api" → strip "/lunacycle/api", rewrite to "/api/{remainder}"
   const lastSlash = route.path.lastIndexOf('/');
   const backendPrefix = lastSlash > 0 ? route.path.slice(lastSlash) : route.path;
+  const stripPrefix = lastSlash > 0 ? route.path.slice(0, lastSlash) : '';
 
-  const lines = [
-    `# ${route.slug} reverse proxy`,
-    `handle_path ${route.path}/* {`,
-    `    rewrite * ${backendPrefix}{uri}`,
-    `    reverse_proxy ${route.targetHost}:${route.targetPort}`,
-    '}',
-  ];
+  const lines = [`# ${route.slug} reverse proxy`];
+
+  if (stripPrefix) {
+    // For subpath routes (e.g., /lunacycle/api), we need to strip the module prefix
+    // (/lunacycle) so the backend sees /api/...
+    // Use handle_path for requests with trailing path segments, and a rewrite+handle
+    // for exact path matches (needed for WebSocket connections to /lunacycle/api).
+    lines.push(
+      `handle_path ${route.path}/* {`,
+      `    rewrite * ${backendPrefix}{uri}`,
+      `    reverse_proxy ${route.targetHost}:${route.targetPort}`,
+      '}',
+      `handle ${route.path} {`,
+      `    rewrite * ${backendPrefix}`,
+      `    reverse_proxy ${route.targetHost}:${route.targetPort}`,
+      '}',
+    );
+  } else {
+    lines.push(
+      `handle ${route.path}/* {`,
+      `    reverse_proxy ${route.targetHost}:${route.targetPort}`,
+      '}',
+      `handle ${route.path} {`,
+      `    reverse_proxy ${route.targetHost}:${route.targetPort}`,
+      '}',
+    );
+  }
+
   return lines;
 }
 
