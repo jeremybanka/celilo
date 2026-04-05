@@ -27,6 +27,7 @@ export async function handleBackupCreate(
 
     let moduleBackupCount = 0;
     let moduleSkipCount = 0;
+    let moduleFailCount = 0;
 
     if (specificModule) {
       // Back up a specific module
@@ -69,6 +70,7 @@ export async function handleBackupCreate(
           const result = await createModuleBackup(mod.id, { storageId });
           if (!result.success) {
             console.log(`✗ ${mod.id} backup failed: ${result.error}`);
+            moduleFailCount++;
             continue;
           }
           console.log(`✓ ${mod.id} backed up (${formatSize(result.sizeBytes ?? 0)})`);
@@ -115,8 +117,15 @@ export async function handleBackupCreate(
     if (moduleSkipCount > 0) {
       parts.push(`${moduleSkipCount} skipped (not due)`);
     }
+    if (moduleFailCount > 0) {
+      parts.push(`${moduleFailCount} failed`);
+    }
 
     conductorOutro(parts.length > 0 ? `Backup complete: ${parts.join(', ')}.` : 'Backup complete.');
+
+    if (moduleFailCount > 0) {
+      return { success: false, error: `${moduleFailCount} module backup(s) failed` };
+    }
 
     return { success: true, message: 'Backup complete' };
   } catch (error) {

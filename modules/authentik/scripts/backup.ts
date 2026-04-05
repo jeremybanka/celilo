@@ -37,22 +37,20 @@ function run(
   }
 }
 
-export default async function onBackup(context: HookContext): Promise<{
-  success: boolean;
-  outputs: Record<string, string>;
-  error?: string;
-}> {
+export default async function onBackup(
+  context: HookContext,
+): Promise<Record<string, unknown>> {
   const config = context.config as Record<string, string>;
   const { logger } = context;
-  const backupDir = context.inputs?.backup_dir as string;
+  const backupDir = context.backup_dir as string;
 
   const containerIp = (config.container_ip || '').split('/')[0];
   if (!containerIp) {
-    return { success: false, outputs: {}, error: 'No container IP configured' };
+    throw new Error('No container IP configured');
   }
 
   if (!backupDir) {
-    return { success: false, outputs: {}, error: 'No backup_dir provided' };
+    throw new Error('No backup_dir provided');
   }
 
   const sshTarget = `root@${containerIp}`;
@@ -68,11 +66,7 @@ export default async function onBackup(context: HookContext): Promise<{
   );
 
   if (!pgResult.ok) {
-    return {
-      success: false,
-      outputs: {},
-      error: `PostgreSQL dump failed: ${pgResult.stderr}`,
-    };
+    throw new Error(`PostgreSQL dump failed: ${pgResult.stderr}`);
   }
 
   if (existsSync(pgDumpFile) && statSync(pgDumpFile).size > 0) {
@@ -80,11 +74,7 @@ export default async function onBackup(context: HookContext): Promise<{
     artifactCount++;
     logger.info(`PostgreSQL dump: ${(statSync(pgDumpFile).size / 1024).toFixed(0)} KB`);
   } else {
-    return {
-      success: false,
-      outputs: {},
-      error: 'PostgreSQL dump produced empty file',
-    };
+    throw new Error('PostgreSQL dump produced empty file');
   }
 
   // 2. Back up media directory
@@ -150,11 +140,8 @@ export default async function onBackup(context: HookContext): Promise<{
   );
 
   return {
-    success: true,
-    outputs: {
-      artifact_count: String(artifactCount),
-      size_bytes: String(totalSize),
-      schema_version: schemaVersion,
-    },
+    artifact_count: String(artifactCount),
+    size_bytes: String(totalSize),
+    schema_version: schemaVersion,
   };
 }

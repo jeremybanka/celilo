@@ -39,23 +39,21 @@ function run(
   }
 }
 
-export default async function onRestore(context: HookContext): Promise<{
-  success: boolean;
-  outputs: Record<string, string>;
-  error?: string;
-}> {
+export default async function onRestore(
+  context: HookContext,
+): Promise<Record<string, unknown>> {
   const config = context.config as Record<string, string>;
   const { logger } = context;
-  const restoreDir = context.inputs?.restore_dir as string;
-  const schemaVersion = (context.inputs?.schema_version as string) || '';
+  const restoreDir = context.restore_dir as string;
+  const schemaVersion = (context.schema_version as string) || '';
 
   const containerIp = (config.container_ip || '').split('/')[0];
   if (!containerIp) {
-    return { success: false, outputs: {}, error: 'No container IP configured' };
+    throw new Error('No container IP configured');
   }
 
   if (!restoreDir) {
-    return { success: false, outputs: {}, error: 'No restore_dir provided' };
+    throw new Error('No restore_dir provided');
   }
 
   const sshTarget = `root@${containerIp}`;
@@ -87,11 +85,7 @@ export default async function onRestore(context: HookContext): Promise<{
       30000,
     );
     if (!dropResult.ok) {
-      return {
-        success: false,
-        outputs: {},
-        error: `Failed to recreate database: ${dropResult.stderr}`,
-      };
+      throw new Error(`Failed to recreate database: ${dropResult.stderr}`);
     }
 
     // Restore from dump
@@ -100,11 +94,7 @@ export default async function onRestore(context: HookContext): Promise<{
       120000,
     );
     if (!restoreResult.ok) {
-      return {
-        success: false,
-        outputs: {},
-        error: `PostgreSQL restore failed: ${restoreResult.stderr}`,
-      };
+      throw new Error(`PostgreSQL restore failed: ${restoreResult.stderr}`);
     }
     restoredItems.push('PostgreSQL database');
     logger.success('PostgreSQL database restored');
@@ -167,11 +157,7 @@ export default async function onRestore(context: HookContext): Promise<{
     60000,
   );
   if (!startResult.ok) {
-    return {
-      success: false,
-      outputs: { restored_items: restoredItems.join(', ') },
-      error: `Failed to restart services: ${startResult.stderr}`,
-    };
+    throw new Error(`Failed to restart services: ${startResult.stderr}`);
   }
 
   // 7. Wait for API to come back up (Authentik will auto-apply Django migrations)
@@ -201,9 +187,6 @@ export default async function onRestore(context: HookContext): Promise<{
   logger.success(`Restore complete: ${restoredItems.join(', ')}`);
 
   return {
-    success: true,
-    outputs: {
-      restored_items: restoredItems.join(', '),
-    },
+    restored_items: restoredItems.join(', '),
   };
 }
