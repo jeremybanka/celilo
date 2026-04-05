@@ -648,8 +648,14 @@ export const COMMANDS: CommandDef[] = [
       {
         name: 'restore',
         description: 'Restore from a backup',
-        args: [{ name: 'backup-id', description: 'Backup ID' }],
+        args: [{ name: 'backup-id', description: 'Backup ID', completion: 'backup_ids' }],
         flags: [{ name: 'yes', description: 'Skip confirmation', takesValue: false }],
+      },
+      {
+        name: 'delete',
+        description: 'Delete a specific backup',
+        args: [{ name: 'backup-id', description: 'Backup ID', completion: 'backup_ids' }],
+        flags: [{ name: 'force', description: 'Skip confirmation', takesValue: false }],
       },
       {
         name: 'prune',

@@ -7,6 +7,7 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '../db/client';
 import { capabilities, modules } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
+import { listBackups } from '../services/backup-metadata';
 import { listBackupStorages } from '../services/backup-storage';
 import { listContainerServices } from '../services/container-service';
 import { listMachines } from '../services/machine-pool';
@@ -346,7 +347,7 @@ export async function getCompletions(words: string[], current: number): Promise<
 
   // Backup subcommands
   if (command === 'backup' && currentIndex === 1) {
-    const subcommands = ['create', 'list', 'restore', 'prune'];
+    const subcommands = ['create', 'list', 'restore', 'delete', 'prune'];
     return filterSuggestions(subcommands, args[1] || '');
   }
 
@@ -360,6 +361,17 @@ export async function getCompletions(words: string[], current: number): Promise<
     const moduleRows = db.select({ id: modules.id }).from(modules).all();
     const moduleIds = moduleRows.map((p: { id: string }) => p.id);
     return filterSuggestions(moduleIds, args[2] || '');
+  }
+
+  // Backup restore/delete - complete with backup IDs
+  if (
+    command === 'backup' &&
+    (args[1] === 'restore' || args[1] === 'delete') &&
+    currentIndex === 2
+  ) {
+    const backupList = listBackups({ limit: 50 });
+    const backupIds = backupList.map((b) => b.id);
+    return filterSuggestions(backupIds, args[2] || '');
   }
 
   // IPAM subcommands

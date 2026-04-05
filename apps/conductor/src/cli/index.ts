@@ -387,6 +387,10 @@ Subcommands:
     Options:
       --yes                Skip confirmation prompt
 
+  delete <backup-id>       Delete a specific backup
+    Options:
+      --force              Skip confirmation prompt
+
   prune [module-id]        Remove old backups per retention policies
     Options:
       --dry-run            Show what would be deleted without deleting
@@ -1096,6 +1100,11 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     if (parsed.subcommand === 'prune') {
       const { handleBackupPrune } = await import('./commands/backup-prune');
       return handleBackupPrune(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'delete') {
+      const { handleBackupDelete } = await import('./commands/backup-delete');
+      return handleBackupDelete(parsed.args, parsed.flags);
     }
 
     return {
