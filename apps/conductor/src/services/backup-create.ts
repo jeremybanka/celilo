@@ -75,8 +75,10 @@ export async function createSystemStateBackup(
   const storage = resolveStorage(options.storageId);
   const provider = await createStorageProvider(storage.id);
 
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const storagePath = `system/${timestamp}.db.enc`;
+  const now = new Date();
+  const dateDir = now.toISOString().slice(0, 10);
+  const timestamp = now.toISOString().replace(/[:.]/g, '-');
+  const storagePath = `${dateDir}/system-${timestamp}.backup`;
 
   const record = createBackupRecord({
     moduleId: null,
@@ -259,8 +261,10 @@ export async function createModuleBackup(
   const storage = resolveStorage(options.storageId);
   const provider = await createStorageProvider(storage.id);
 
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const storagePath = `modules/${moduleId}/${timestamp}.tar.enc`;
+  const now = new Date();
+  const dateDir = now.toISOString().slice(0, 10);
+  const timestamp = now.toISOString().replace(/[:.]/g, '-');
+  const storagePath = `${dateDir}/${moduleId}-${timestamp}.backup`;
 
   const record = createBackupRecord({
     moduleId,
