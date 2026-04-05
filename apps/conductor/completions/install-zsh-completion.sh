@@ -32,7 +32,8 @@ echo -e "${GREEN}✓${NC} zsh detected"
 
 # Find conductor CLI
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONDUCTOR="$SCRIPT_DIR/../conductor"
+# The conductor wrapper lives at the repo root (two levels up from completions/)
+CONDUCTOR="$SCRIPT_DIR/../../../conductor"
 
 if [[ ! -x "$CONDUCTOR" ]]; then
     echo -e "${RED}✗ Conductor CLI not found at: $CONDUCTOR${NC}"
