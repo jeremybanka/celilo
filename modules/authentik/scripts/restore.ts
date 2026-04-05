@@ -67,7 +67,7 @@ export default async function onRestore(
   // 1. Stop Authentik server and worker (keep PostgreSQL and Redis running for restore)
   logger.info('Stopping Authentik services...');
   const stopResult = run(
-    `ssh -o StrictHostKeyChecking=no ${sshTarget} "${compose} stop server worker"`,
+    `ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "${compose} stop server worker"`,
     30000,
   );
   if (!stopResult.ok) {
@@ -81,7 +81,7 @@ export default async function onRestore(
 
     // Drop and recreate the database
     const dropResult = run(
-      `ssh -o StrictHostKeyChecking=no ${sshTarget} "${compose} exec -T postgresql psql -U authentik -d postgres -c 'DROP DATABASE IF EXISTS authentik;' -c 'CREATE DATABASE authentik OWNER authentik;'"`,
+      `ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "${compose} exec -T postgresql psql -U authentik -d postgres -c 'DROP DATABASE IF EXISTS authentik;' -c 'CREATE DATABASE authentik OWNER authentik;'"`,
       30000,
     );
     if (!dropResult.ok) {
@@ -90,7 +90,7 @@ export default async function onRestore(
 
     // Restore from dump
     const restoreResult = run(
-      `cat "${pgDumpFile}" | ssh -o StrictHostKeyChecking=no ${sshTarget} "${compose} exec -T postgresql psql -U authentik -d authentik"`,
+      `cat "${pgDumpFile}" | ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "${compose} exec -T postgresql psql -U authentik -d authentik"`,
       120000,
     );
     if (!restoreResult.ok) {
@@ -107,7 +107,7 @@ export default async function onRestore(
   if (existsSync(mediaFile)) {
     logger.info('Restoring media files...');
     const result = run(
-      `cat "${mediaFile}" | ssh -o StrictHostKeyChecking=no ${sshTarget} "tar -xf - -C /opt/authentik"`,
+      `cat "${mediaFile}" | ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "tar -xf - -C /opt/authentik"`,
       30000,
     );
     if (result.ok) {
@@ -123,7 +123,7 @@ export default async function onRestore(
   if (existsSync(templatesFile)) {
     logger.info('Restoring custom templates...');
     const result = run(
-      `cat "${templatesFile}" | ssh -o StrictHostKeyChecking=no ${sshTarget} "tar -xf - -C /opt/authentik"`,
+      `cat "${templatesFile}" | ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "tar -xf - -C /opt/authentik"`,
       30000,
     );
     if (result.ok) {
@@ -139,7 +139,7 @@ export default async function onRestore(
   if (existsSync(certsFile)) {
     logger.info('Restoring certificates...');
     const result = run(
-      `cat "${certsFile}" | ssh -o StrictHostKeyChecking=no ${sshTarget} "tar -xf - -C /opt/authentik"`,
+      `cat "${certsFile}" | ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "tar -xf - -C /opt/authentik"`,
       30000,
     );
     if (result.ok) {
@@ -153,7 +153,7 @@ export default async function onRestore(
   // 6. Start all services back up
   logger.info('Starting Authentik services...');
   const startResult = run(
-    `ssh -o StrictHostKeyChecking=no ${sshTarget} "${compose} up -d"`,
+    `ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "${compose} up -d"`,
     60000,
   );
   if (!startResult.ok) {
@@ -166,7 +166,7 @@ export default async function onRestore(
   for (let i = 0; i < 30; i++) {
     await new Promise((resolve) => setTimeout(resolve, 5000));
     const check = run(
-      `ssh -o StrictHostKeyChecking=no ${sshTarget} "curl -sf --connect-timeout 3 --max-time 5 http://localhost:9000/api/v3/admin/version/"`,
+      `ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "curl -sf --connect-timeout 3 --max-time 5 http://localhost:9000/api/v3/admin/version/"`,
       10000,
     );
     if (check.ok) {

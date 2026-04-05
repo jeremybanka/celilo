@@ -61,8 +61,8 @@ export default async function onBackup(
   logger.info('Dumping PostgreSQL database...');
   const pgDumpFile = join(backupDir, 'authentik.sql');
   const pgResult = run(
-    `ssh -o StrictHostKeyChecking=no ${sshTarget} "docker compose -f /opt/authentik/docker-compose.yml exec -T postgresql pg_dump -U authentik -d authentik" > "${pgDumpFile}"`,
-    60000,
+    `ssh -o ConnectTimeout=10 -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "docker compose -f /opt/authentik/docker-compose.yml exec -T postgresql pg_dump -U authentik -d authentik" > "${pgDumpFile}"`,
+    120000,
   );
 
   if (!pgResult.ok) {
@@ -81,7 +81,7 @@ export default async function onBackup(
   logger.info('Backing up media files...');
   const mediaFile = join(backupDir, 'media.tar');
   const mediaResult = run(
-    `ssh -o StrictHostKeyChecking=no ${sshTarget} "tar -cf - -C /opt/authentik media 2>/dev/null" > "${mediaFile}"`,
+    `ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "tar -cf - -C /opt/authentik media 2>/dev/null" > "${mediaFile}"`,
     30000,
   );
 
@@ -97,7 +97,7 @@ export default async function onBackup(
   logger.info('Backing up custom templates...');
   const templatesFile = join(backupDir, 'custom-templates.tar');
   const templatesResult = run(
-    `ssh -o StrictHostKeyChecking=no ${sshTarget} "tar -cf - -C /opt/authentik custom-templates 2>/dev/null" > "${templatesFile}"`,
+    `ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "tar -cf - -C /opt/authentik custom-templates 2>/dev/null" > "${templatesFile}"`,
     30000,
   );
 
@@ -113,7 +113,7 @@ export default async function onBackup(
   logger.info('Backing up certificates...');
   const certsFile = join(backupDir, 'certs.tar');
   const certsResult = run(
-    `ssh -o StrictHostKeyChecking=no ${sshTarget} "tar -cf - -C /opt/authentik certs 2>/dev/null" > "${certsFile}"`,
+    `ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "tar -cf - -C /opt/authentik certs 2>/dev/null" > "${certsFile}"`,
     30000,
   );
 
@@ -128,7 +128,7 @@ export default async function onBackup(
   // Get schema version from PostgreSQL (Authentik stores its own migration state)
   let schemaVersion = '';
   const versionResult = run(
-    `ssh -o StrictHostKeyChecking=no ${sshTarget} "docker compose -f /opt/authentik/docker-compose.yml exec -T postgresql psql -U authentik -d authentik -t -c \\"SELECT MAX(applied) FROM django_migrations;\\"" 2>/dev/null`,
+    `ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "docker compose -f /opt/authentik/docker-compose.yml exec -T postgresql psql -U authentik -d authentik -t -c \\"SELECT MAX(applied) FROM django_migrations;\\"" 2>/dev/null`,
     10000,
   );
   if (versionResult.ok && versionResult.stdout.trim()) {
