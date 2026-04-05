@@ -393,11 +393,12 @@ _conductor_backup_ids() {
 
   if [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1; then
     while IFS='|' read -r id module_id backup_type started_at; do
+      local short_id="\${id:0:8}"
       local label="\${module_id:-system}"
       if [[ "$backup_type" == "system_state" ]]; then label="system"; fi
       local date="\${started_at}"
-      backup_ids+=("$id:$label $date")
-    done < <(sqlite3 "$db_path" "SELECT id, module_id, backup_type, datetime(started_at, 'unixepoch') FROM backups WHERE status = 'completed' ORDER BY started_at DESC LIMIT 50;" 2>/dev/null)
+      backup_ids+=("$short_id:$label $date")
+    done < <(sqlite3 "$db_path" "SELECT id, module_id, backup_type, datetime(started_at, 'unixepoch') FROM backups ORDER BY started_at DESC LIMIT 50;" 2>/dev/null)
     if [[ \${#backup_ids[@]} -gt 0 ]]; then
       _describe 'backup id' backup_ids
       return

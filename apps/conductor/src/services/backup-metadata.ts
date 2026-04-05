@@ -4,9 +4,12 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, like } from 'drizzle-orm';
 import { getDb } from '../db/client';
 import { type Backup, type BackupStatus, type BackupType, backups } from '../db/schema';
+
+/** Short ID length used for display and lookup */
+export const SHORT_ID_LENGTH = 8;
 
 export interface CreateBackupParams {
   moduleId?: string | null;
@@ -89,13 +92,32 @@ export function failBackup(id: string, errorMessage: string): void {
 }
 
 /**
- * Get a backup by ID
+ * Get a backup by ID or short ID prefix.
+ * Supports both full UUIDs and 8-char short IDs.
  */
 export function getBackup(id: string): Backup | null {
   const db = getDb();
-  const result = db.select().from(backups).where(eq(backups.id, id)).limit(1).all();
-  if (result.length === 0) return null;
-  return result[0];
+
+  // Try exact match first
+  const exact = db.select().from(backups).where(eq(backups.id, id)).limit(1).all();
+  if (exact.length > 0) return exact[0];
+
+  // Try prefix match for short IDs
+  if (id.length < 36) {
+    const prefixed = db
+      .select()
+      .from(backups)
+      .where(like(backups.id, `${id}%`))
+      .all();
+    if (prefixed.length === 1) return prefixed[0];
+    if (prefixed.length > 1) {
+      throw new Error(
+        `Ambiguous backup ID '${id}' matches ${prefixed.length} backups. Use a longer prefix.`,
+      );
+    }
+  }
+
+  return null;
 }
 
 /**

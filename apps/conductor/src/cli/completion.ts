@@ -363,14 +363,14 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(moduleIds, args[2] || '');
   }
 
-  // Backup restore/delete - complete with backup IDs
+  // Backup restore/delete - complete with short backup IDs
   if (
     command === 'backup' &&
     (args[1] === 'restore' || args[1] === 'delete') &&
     currentIndex === 2
   ) {
     const backupList = listBackups({ limit: 50 });
-    const backupIds = backupList.map((b) => b.id);
+    const backupIds = backupList.map((b) => b.id.substring(0, 8));
     return filterSuggestions(backupIds, args[2] || '');
   }
 
