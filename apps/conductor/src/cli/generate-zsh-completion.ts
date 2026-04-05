@@ -68,6 +68,10 @@ function completionAction(completion: string): string {
       return '_conductor_system_config_keys';
     case 'system_secret_keys':
       return '_conductor_system_secret_keys';
+    case 'storage_ids':
+      return '_conductor_storage_ids';
+    case 'backup_ids':
+      return '_conductor_backup_ids';
     case 'files':
       return '_files';
     case 'directories':
@@ -356,6 +360,51 @@ _conductor_system_secret_keys() {
     'proxmox.root_password:Proxmox root password'
   )
   _describe 'secret key' secret_keys
+}
+`);
+  }
+
+  if (sources.has('storage_ids')) {
+    lines.push(`# Dynamic completions - backup storage IDs
+_conductor_storage_ids() {
+  local -a storage_ids
+  local db_path="\${CONDUCTOR_DB_PATH:-$HOME/Library/Application Support/conductor/conductor.db}"
+
+  if [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1; then
+    while IFS='|' read -r id name; do
+      storage_ids+=("$id:$name")
+    done < <(sqlite3 "$db_path" "SELECT storage_id, name FROM backup_storages;" 2>/dev/null)
+    if [[ \${#storage_ids[@]} -gt 0 ]]; then
+      _describe 'storage id' storage_ids
+      return
+    fi
+  fi
+
+  _message 'storage-id'
+}
+`);
+  }
+
+  if (sources.has('backup_ids')) {
+    lines.push(`# Dynamic completions - backup IDs
+_conductor_backup_ids() {
+  local -a backup_ids
+  local db_path="\${CONDUCTOR_DB_PATH:-$HOME/Library/Application Support/conductor/conductor.db}"
+
+  if [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1; then
+    while IFS='|' read -r id module_id backup_type started_at; do
+      local label="\${module_id:-system}"
+      if [[ "$backup_type" == "system_state" ]]; then label="system"; fi
+      local date="\${started_at}"
+      backup_ids+=("$id:$label $date")
+    done < <(sqlite3 "$db_path" "SELECT id, module_id, backup_type, datetime(started_at, 'unixepoch') FROM backups WHERE status = 'completed' ORDER BY started_at DESC LIMIT 50;" 2>/dev/null)
+    if [[ \${#backup_ids[@]} -gt 0 ]]; then
+      _describe 'backup id' backup_ids
+      return
+    fi
+  fi
+
+  _message 'backup-id'
 }
 `);
   }
