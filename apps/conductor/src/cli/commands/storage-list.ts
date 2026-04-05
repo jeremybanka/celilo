@@ -3,7 +3,7 @@
  * List all configured backup storage destinations
  */
 
-import { listBackupStorages } from '../../services/backup-storage';
+import { getStorageCredentials, listBackupStorages } from '../../services/backup-storage';
 import { conductorIntro } from '../prompts';
 import type { CommandResult } from '../types';
 
@@ -32,6 +32,21 @@ export async function handleStorageList(
 
       console.log(`${statusIcon} ${storage.storageId}${defaultTag} (${storage.name})`);
       console.log(`  Provider: ${storage.providerName}`);
+
+      // Show provider-specific details
+      try {
+        const creds = await getStorageCredentials(storage.id);
+        if (storage.providerName === 'local' && 'path' in creds) {
+          console.log(`  Path:     ${creds.path}/conductor-backups/`);
+        } else if (storage.providerName === 's3' && 'bucket' in creds) {
+          const s3 = creds as { bucket: string; endpoint: string };
+          console.log(`  Bucket:   ${s3.bucket}`);
+          console.log(`  Endpoint: ${s3.endpoint}`);
+        }
+      } catch {
+        // Credentials may fail to decrypt — skip details
+      }
+
       console.log(`  Status:   ${statusText}`);
       if (storage.verifiedAt) {
         console.log(`  Verified: ${storage.verifiedAt.toISOString()}`);
