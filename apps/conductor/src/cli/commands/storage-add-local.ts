@@ -3,6 +3,8 @@
  * Configure a local filesystem backup storage destination
  */
 
+import { homedir } from 'node:os';
+import { resolve } from 'node:path';
 import {
   addBackupStorage,
   setDefaultBackupStorage,
@@ -11,6 +13,17 @@ import {
 import { conductorIntro, conductorOutro, promptConfirm, promptText } from '../prompts';
 import type { CommandResult } from '../types';
 import { validateRequired } from '../validators';
+
+/**
+ * Expand leading tilde to the user's home directory.
+ * Node.js fs functions don't expand ~ like the shell does.
+ */
+function expandTilde(path: string): string {
+  if (path.startsWith('~/') || path === '~') {
+    return path.replace('~', homedir());
+  }
+  return path;
+}
 
 export async function handleStorageAddLocal(
   _args: string[],
@@ -32,10 +45,12 @@ export async function handleStorageAddLocal(
       validate: validateRequired('Storage path'),
     });
 
+    const resolvedPath = resolve(expandTilde(path));
+
     const storage = await addBackupStorage({
       name,
       providerName: 'local',
-      credentials: { path },
+      credentials: { path: resolvedPath },
     });
 
     console.log(`\nStorage '${storage.storageId}' saved`);
@@ -64,7 +79,7 @@ export async function handleStorageAddLocal(
     }
 
     conductorOutro(
-      `Storage '${storage.storageId}' (${name}) added and verified!\n\nStorage ID: ${storage.storageId}\nPath: ${path}\n\nNext steps:\n  conductor backup create              Create a backup\n  conductor storage list               List storage destinations`,
+      `Storage '${storage.storageId}' (${name}) added and verified!\n\nStorage ID: ${storage.storageId}\nPath: ${resolvedPath}\n\nNext steps:\n  conductor backup create              Create a backup\n  conductor storage list               List storage destinations`,
     );
 
     return { success: true, message: `Added local storage: ${storage.storageId}` };
