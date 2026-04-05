@@ -118,6 +118,13 @@ secrets:
       required: true
       description: Password for the akadmin administrator account
 
+backup:
+  schedule: daily
+  retention:
+    count: 7
+    max_age_days: 30
+  estimated_size_mb: 100
+
 hooks:
   on_install:
     script: ./scripts/setup-admin.ts
@@ -131,6 +138,23 @@ hooks:
   on_uninstall:
     script: ./scripts/teardown.ts
     timeout: 30000
+  on_backup:
+    script: ./scripts/backup.ts
+    timeout: 300000
+    inputs:
+      - backup_dir
+    outputs:
+      - artifact_count
+      - size_bytes
+      - schema_version
+  on_restore:
+    script: ./scripts/restore.ts
+    timeout: 300000
+    inputs:
+      - restore_dir
+      - schema_version
+    outputs:
+      - restored_items
   create_oidc_client:
     script: ./scripts/idp-functions.ts
     timeout: 30000
