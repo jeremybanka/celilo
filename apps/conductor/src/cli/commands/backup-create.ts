@@ -27,7 +27,6 @@ export async function handleBackupCreate(
 
     let moduleBackupCount = 0;
     let moduleSkipCount = 0;
-    let moduleNoHookCount = 0;
 
     if (specificModule) {
       // Back up a specific module
@@ -90,7 +89,7 @@ export async function handleBackupCreate(
         }
       }
 
-      // Count modules without backup hooks for the summary
+      // List modules without backup hooks
       const db = (await import('../../db/client')).getDb();
       const { modules: modulesTable } = await import('../../db/schema');
       const allInstalled = db
@@ -98,19 +97,26 @@ export async function handleBackupCreate(
         .from(modulesTable)
         .all()
         .filter((m) => m.state === 'INSTALLED' || m.state === 'VERIFIED');
-      moduleNoHookCount = allInstalled.length - eligible.length;
+      const noHookModules = allInstalled.filter((m) => !eligible.some((e) => e.module.id === m.id));
+
+      if (noHookModules.length > 0) {
+        console.log('\nModules without backup facilities:');
+        for (const mod of noHookModules) {
+          console.log(`  - ${mod.id}: no on_backup hook defined`);
+        }
+      }
     }
 
     // Summary
     const parts: string[] = [];
-    if (moduleBackupCount > 0)
+    if (moduleBackupCount > 0) {
       parts.push(`${moduleBackupCount} module${moduleBackupCount === 1 ? '' : 's'} backed up`);
-    if (moduleSkipCount > 0) parts.push(`${moduleSkipCount} skipped`);
-    if (moduleNoHookCount > 0) parts.push(`${moduleNoHookCount} no hook`);
+    }
+    if (moduleSkipCount > 0) {
+      parts.push(`${moduleSkipCount} skipped (not due)`);
+    }
 
-    const summary = parts.length > 0 ? `\nBackup complete: ${parts.join(', ')}.` : '';
-
-    conductorOutro(`Backup complete.${summary}`);
+    conductorOutro(parts.length > 0 ? `Backup complete: ${parts.join(', ')}.` : 'Backup complete.');
 
     return { success: true, message: 'Backup complete' };
   } catch (error) {
