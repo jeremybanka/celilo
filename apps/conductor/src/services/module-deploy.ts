@@ -99,6 +99,28 @@ export async function deployModule(
   const phases: DeployResult['phases'] = {};
 
   try {
+    // Check for e2e test containers — live and e2e environments are mutually exclusive
+    try {
+      const { execSync } = await import('node:child_process');
+      const running = execSync('docker ps --format "{{.Names}}" 2>/dev/null', {
+        encoding: 'utf-8',
+        timeout: 5000,
+      });
+      const e2eContainers = running.split('\n').filter((n) => n.startsWith('conductor-e2e-'));
+      if (e2eContainers.length > 0) {
+        return {
+          success: false,
+          error:
+            'Cannot deploy: e2e test containers are running.\n' +
+            'Live and e2e environments are mutually exclusive.\n' +
+            'Stop e2e tests first: cd e2e && ./bin/e2e-down',
+          phases,
+        };
+      }
+    } catch {
+      // docker ps failed — Docker may not be installed or running, that's fine
+    }
+
     log.info(`Deploying module: ${moduleId}`);
     const validation = await validateAndPrepareDeployment(moduleId, db);
     phases.validation = validation.success;

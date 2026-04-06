@@ -94,17 +94,25 @@ async function waitFor(
 }
 
 export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle> {
-  // Pre-flight: warn if heavyweight containers are running that will starve resources
+  // Pre-flight: fail if live containers are running that will compete for resources.
+  // Live and e2e environments are mutually exclusive — they use overlapping networks
+  // and Docker resources, causing timeouts and flaky behavior when run simultaneously.
   try {
     const running = run('docker ps --format "{{.Names}}" 2>/dev/null').split('\n').filter(Boolean);
     const heavyPatterns = ['authentik-', 'caddy-', 'build-your-own-internet-'];
     const heavy = running.filter(name => heavyPatterns.some(p => name.startsWith(p)));
     if (heavy.length > 0) {
-      console.warn(`\n⚠️  WARNING: ${heavy.length} non-e2e containers are running and will compete for resources:`);
-      for (const c of heavy) console.warn(`   - ${c}`);
-      console.warn('   Run ./bin/e2e-down --all to stop them before testing.\n');
+      const names = heavy.map(c => `   - ${c}`).join('\n');
+      throw new Error(
+        `\nCannot start e2e tests: ${heavy.length} live container(s) are running:\n${names}\n\n` +
+        'Live and e2e environments are mutually exclusive.\n' +
+        'Stop live containers first: ./bin/e2e-down --all\n',
+      );
     }
-  } catch {}
+  } catch (e) {
+    if (e instanceof Error && e.message.includes('Cannot start e2e tests')) throw e;
+    // docker ps failed — ignore (Docker may not be running)
+  }
 
   // Clean up any leftover networks/containers from previous failed test runs
   try {
