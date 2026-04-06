@@ -625,6 +625,11 @@ export const COMMANDS: CommandDef[] = [
         ],
         flags: [
           { name: 'force', description: 'Ignore schedule, back up now', takesValue: false },
+          {
+            name: 'now',
+            description: 'Ignore schedule, back up now (alias for --force)',
+            takesValue: false,
+          },
           { name: 'storage', description: 'Storage destination ID', takesValue: true },
           {
             name: 'no-interactive',

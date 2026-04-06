@@ -22,7 +22,7 @@ export async function handleBackupCreate(
     conductorIntro('Create Backup');
 
     const specificModule = args[0];
-    const force = Boolean(flags.force);
+    const force = Boolean(flags.force || flags.now);
     const storageId = typeof flags.storage === 'string' ? flags.storage : undefined;
 
     let moduleBackupCount = 0;
