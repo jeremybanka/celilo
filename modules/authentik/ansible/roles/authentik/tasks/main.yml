@@ -148,6 +148,15 @@
   ansible.builtin.systemd:
     daemon_reload: true
 
+- name: Load pre-cached Docker images (e2e acceleration)
+  ansible.builtin.shell: |
+    for f in /docker-image-cache/*.tar; do
+      [ -f "$f" ] && docker load < "$f"
+    done
+  when: dockerenv.stat.exists
+  ignore_errors: true
+  changed_when: false
+
 - name: Enable and start Authentik service
   ansible.builtin.service:
     name: authentik

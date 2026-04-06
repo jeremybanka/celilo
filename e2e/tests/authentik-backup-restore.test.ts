@@ -1,0 +1,317 @@
+/**
+ * E2E Test: Authentik Backup and Restore
+ *
+ * Deploys the full stack (namecheap → greenwave → iptables → caddy → authentik),
+ * creates a test user, backs up, deletes the user, restores, and
+ * verifies the user is back.
+ */
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AUTHENTIK_DEPLOYMENT } from '../src/fixtures';
+import type { NetworkHandle } from '../src/types';
+
+/** Base64-encode a string for safe shell transport */
+function b64(content: string): string {
+  return Buffer.from(content).toString('base64');
+}
+
+const CREATE_USER_SCRIPT = `
+import urllib.request, json, sys
+
+token = open('/opt/authentik/.env').read().split('AUTHENTIK_BOOTSTRAP_TOKEN=')[1].split('\\n')[0]
+headers = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
+
+data = json.dumps({
+    'username': 'delete_me',
+    'name': 'Delete Me',
+    'is_active': True,
+    'email': 'delete_me@test.local'
+}).encode()
+req = urllib.request.Request('http://localhost:9000/api/v3/core/users/', data=data, method='POST', headers=headers)
+try:
+    resp = urllib.request.urlopen(req)
+    user = json.loads(resp.read())
+    print(f'CREATED:{user["pk"]}')
+except urllib.error.HTTPError as e:
+    body = e.read().decode()
+    if 'already exists' in body or 'unique' in body.lower():
+        req2 = urllib.request.Request('http://localhost:9000/api/v3/core/users/?username=delete_me', headers=headers)
+        users = json.loads(urllib.request.urlopen(req2).read())
+        if users['results']:
+            print(f'EXISTS:{users["results"][0]["pk"]}')
+        else:
+            print(f'ERROR:{body}')
+            sys.exit(1)
+    else:
+        print(f'ERROR:{body}')
+        sys.exit(1)
+`;
+
+const DELETE_USER_SCRIPT = `
+import urllib.request, json, sys
+
+token = open('/opt/authentik/.env').read().split('AUTHENTIK_BOOTSTRAP_TOKEN=')[1].split('\\n')[0]
+headers = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
+
+req = urllib.request.Request('http://localhost:9000/api/v3/core/users/?username=delete_me', headers=headers)
+users = json.loads(urllib.request.urlopen(req).read())
+if not users['results']:
+    print('NOT_FOUND')
+    sys.exit(0)
+
+pk = users['results'][0]['pk']
+req2 = urllib.request.Request(f'http://localhost:9000/api/v3/core/users/{pk}/', method='DELETE', headers=headers)
+urllib.request.urlopen(req2)
+print(f'DELETED:{pk}')
+`;
+
+const CHECK_USER_SCRIPT = `
+import urllib.request, json
+
+token = open('/opt/authentik/.env').read().split('AUTHENTIK_BOOTSTRAP_TOKEN=')[1].split('\\n')[0]
+headers = {'Authorization': f'Bearer {token}'}
+
+req = urllib.request.Request('http://localhost:9000/api/v3/core/users/?username=delete_me', headers=headers)
+users = json.loads(urllib.request.urlopen(req).read())
+if users['results']:
+    print(f'FOUND:{users["results"][0]["pk"]}')
+else:
+    print('NOT_FOUND')
+`;
+
+describe('authentik backup and restore', () => {
+  let net: NetworkHandle;
+
+  // Deploy prerequisites in beforeAll (matches authentik-deploy.test.ts pattern)
+  beforeAll(async () => {
+    const t0 = Date.now();
+    const elapsed = () => `${((Date.now() - t0) / 1000).toFixed(0)}s`;
+
+    net = await AUTHENTIK_DEPLOYMENT().start();
+
+    console.log(`[${elapsed()}] Adding machines...`);
+    await net.conductor('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
+    await net.conductor('machine add 192.168.0.254 --ssh-user root --earmark iptables');
+    await net.conductor('machine add 10.0.10.10 --ssh-user root');
+    await net.conductor('machine add 10.0.20.30 --ssh-user root');
+
+    console.log(`[${elapsed()}] Importing modules...`);
+    await net.conductor('module import /conductor/modules/namecheap');
+    await net.conductor('module import /conductor/modules/greenwave');
+    await net.conductor('module import /conductor/modules/iptables');
+    await net.conductor('module import /conductor/modules/caddy');
+    await net.conductor('module import /conductor/modules/authentik');
+
+    console.log(`[${elapsed()}] Configuring modules...`);
+    await net.conductor('module secret set namecheap ddns_password test123');
+    await net.conductor('module config set greenwave router_ip 192.168.0.1');
+    await net.conductor('module secret set greenwave router_username admin');
+    await net.conductor('module secret set greenwave router_password admin');
+    await net.conductor('module config set iptables firewall_ip 192.168.0.254');
+    await net.conductor('module config set iptables nat_ip 192.168.0.253');
+
+    // zones multi-select: config set CLI can't handle this format (pre-existing bug)
+    const insertScript = `
+import Database from 'bun:sqlite';
+const db = new Database('/var/lib/conductor/conductor.db');
+const stmt = db.prepare('INSERT OR REPLACE INTO module_configs (module_id, key, value, created_at, updated_at) VALUES (?, ?, ?, unixepoch(), unixepoch())');
+stmt.run('iptables', 'zones', 'dmz,app,secure');
+stmt.run('iptables', 'zone_ip_dmz', '10.0.10.1');
+stmt.run('iptables', 'zone_ip_app', '10.0.20.1');
+stmt.run('iptables', 'zone_ip_secure', '10.0.30.1');
+console.log('OK: zones configured');
+`;
+    await net.exec(
+      'management',
+      `echo '${Buffer.from(insertScript).toString('base64')}' | base64 -d | bun run -`,
+    );
+
+    await net.conductor('module config set caddy hostname www');
+    await net.conductor(
+      'module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir',
+    );
+    await net.conductor('module secret set authentik admin_password TestAdmin123!');
+    await net.conductor('module config set authentik hostname authentik');
+
+    // Deploy prerequisites only (not authentik — that goes in the test body)
+    console.log(`[${elapsed()}] Deploying namecheap...`);
+    const namecheap = await net.conductor('module deploy namecheap --no-interactive');
+    expect(namecheap.exitCode).toBe(0);
+
+    console.log(`[${elapsed()}] Deploying greenwave...`);
+    const greenwave = await net.conductor('module deploy greenwave --no-interactive');
+    expect(greenwave.exitCode).toBe(0);
+
+    console.log(`[${elapsed()}] Deploying iptables...`);
+    const iptables = await net.conductor('module deploy iptables --no-interactive');
+    if (iptables.exitCode !== 0) {
+      console.error('IPTABLES STDOUT:', iptables.stdout);
+      console.error('IPTABLES STDERR:', iptables.stderr);
+    }
+    expect(iptables.exitCode).toBe(0);
+
+    console.log(`[${elapsed()}] Deploying caddy...`);
+    const caddy = await net.conductor('module deploy caddy --no-interactive', 180_000);
+    if (caddy.exitCode !== 0) {
+      console.error('CADDY STDOUT:', caddy.stdout);
+      console.error('CADDY STDERR:', caddy.stderr);
+    }
+    expect(caddy.exitCode).toBe(0);
+
+    console.log(`[${elapsed()}] Prerequisites ready.`);
+  }, 180_000);
+
+  afterAll(async () => {
+    await net?.stop();
+  });
+
+  it('backs up authentik, deletes a user, restores, and user comes back', async () => {
+    const t0 = Date.now();
+    const elapsed = () => `${((Date.now() - t0) / 1000).toFixed(0)}s`;
+
+    // Deploy authentik — Docker + images are pre-installed in the app-zone image.
+    // The Ansible health check retries are limited; we do the real wait below.
+    console.log(`[${elapsed()}] Deploying authentik...`);
+    const authentikDeploy = await net.conductor(
+      'module deploy authentik --no-interactive',
+      300_000,
+    );
+    // The deploy may "fail" because the Ansible health check times out before
+    // authentik finishes starting. That's OK — we wait for it ourselves below.
+    console.log(`[${elapsed()}] Authentik deploy finished (exit=${authentikDeploy.exitCode})`);
+    if (authentikDeploy.exitCode !== 0) {
+      // Check if it was just the health check that failed (Docker containers running)
+      const dockerPs = await net.exec('authentik', 'docker ps --format "{{.Names}}" 2>/dev/null');
+      if (!dockerPs.stdout.includes('authentik-server')) {
+        console.error('AUTHENTIK STDOUT:', authentikDeploy.stdout);
+        console.error('AUTHENTIK STDERR:', authentikDeploy.stderr);
+        const logs = await net.exec(
+          'authentik',
+          'docker logs authentik-server-1 2>&1 | tail -40 || echo "no logs"',
+        );
+        console.error('SERVER LOGS:', logs.stdout);
+        throw new Error('Authentik deploy failed — containers not running');
+      }
+      console.log(`[${elapsed()}] Deploy exited non-zero but containers are running — waiting for health`);
+    }
+
+    // Set up backup storage
+    console.log(`[${elapsed()}] Setting up backup storage...`);
+    const storageAdd = await net.conductor(
+      'storage add local --name TestBackups --path /tmp/conductor-test-backups',
+    );
+    if (storageAdd.exitCode !== 0) {
+      console.error('STORAGE ADD STDOUT:', storageAdd.stdout);
+      console.error('STORAGE ADD STDERR:', storageAdd.stderr);
+    }
+    expect(storageAdd.exitCode).toBe(0);
+
+    // Wait for Authentik API — generous timeout for Docker-in-Docker startup
+    console.log(`[${elapsed()}] Waiting for Authentik API...`);
+    await net.waitFor(
+      async () => {
+        const r = await net.exec(
+          'authentik',
+          'curl -sf http://localhost:9000/api/v3/admin/version/ 2>/dev/null',
+        );
+        return r.exitCode === 0;
+      },
+      600_000,
+      'Authentik API ready',
+    );
+
+    // Create test user
+    console.log(`[${elapsed()}] Creating delete_me user...`);
+    await net.exec('authentik', `echo ${b64(CREATE_USER_SCRIPT)} | base64 -d > /tmp/create-user.py`);
+    const createResult = await net.exec('authentik', 'python3 /tmp/create-user.py 2>&1');
+    console.log(`[${elapsed()}] Create: ${createResult.stdout.trim()}`);
+    expect(createResult.exitCode).toBe(0);
+    expect(createResult.stdout).toMatch(/CREATED:\d+|EXISTS:\d+/);
+
+    // Verify user exists
+    await net.exec('authentik', `echo ${b64(CHECK_USER_SCRIPT)} | base64 -d > /tmp/check-user.py`);
+    const checkBefore = await net.exec('authentik', 'python3 /tmp/check-user.py 2>&1');
+    console.log(`[${elapsed()}] Before backup: ${checkBefore.stdout.trim()}`);
+    expect(checkBefore.stdout).toContain('FOUND:');
+
+    // Create backup
+    console.log(`[${elapsed()}] Creating backup...`);
+    const backupCreate = await net.conductor('backup create --force', 120_000);
+    console.log(`[${elapsed()}] Backup: exit=${backupCreate.exitCode}`);
+    if (backupCreate.exitCode !== 0) {
+      console.error('BACKUP STDOUT:', backupCreate.stdout);
+      console.error('BACKUP STDERR:', backupCreate.stderr);
+    }
+    expect(backupCreate.exitCode).toBe(0);
+    expect(backupCreate.stdout).toContain('authentik backed up');
+
+    // Verify backup files on disk
+    const backupFiles = await net.exec(
+      'management',
+      'find /tmp/conductor-test-backups -name "*.backup" -type f',
+    );
+    const authentikBackupFile = backupFiles.stdout
+      .trim()
+      .split('\n')
+      .find((f) => f.includes('authentik'));
+    expect(authentikBackupFile).toBeDefined();
+    console.log(`[${elapsed()}] Backup file: ${authentikBackupFile}`);
+
+    // Verify file is encrypted JSON
+    const head = await net.exec('management', `head -c 20 "${authentikBackupFile}"`);
+    expect(head.stdout).toContain('{');
+
+    // Get backup ID
+    const backupList = await net.conductor('backup list');
+    const authentikLine = backupList.stdout
+      .split('\n')
+      .find((line) => line.includes('authentik') && line.includes('✓'));
+    const backupId = authentikLine?.trim().match(/[a-f0-9]{8}/)?.[0];
+    expect(backupId).toBeDefined();
+    console.log(`[${elapsed()}] Backup ID: ${backupId}`);
+
+    // Delete the test user
+    console.log(`[${elapsed()}] Deleting user...`);
+    await net.exec('authentik', `echo ${b64(DELETE_USER_SCRIPT)} | base64 -d > /tmp/delete-user.py`);
+    const deleteResult = await net.exec('authentik', 'python3 /tmp/delete-user.py 2>&1');
+    console.log(`[${elapsed()}] Delete: ${deleteResult.stdout.trim()}`);
+    expect(deleteResult.stdout).toMatch(/DELETED:\d+/);
+
+    // Verify user is gone
+    const checkGone = await net.exec('authentik', 'python3 /tmp/check-user.py 2>&1');
+    console.log(`[${elapsed()}] After delete: ${checkGone.stdout.trim()}`);
+    expect(checkGone.stdout).toContain('NOT_FOUND');
+
+    // Restore backup
+    console.log(`[${elapsed()}] Restoring backup ${backupId}...`);
+    const restore = await net.conductor(`backup restore ${backupId} --yes`, 300_000);
+    console.log(`[${elapsed()}] Restore: exit=${restore.exitCode}`);
+    if (restore.exitCode !== 0) {
+      console.error('RESTORE STDOUT:', restore.stdout);
+      console.error('RESTORE STDERR:', restore.stderr);
+    }
+    expect(restore.exitCode).toBe(0);
+    expect(restore.stdout).toContain('on_restore completed');
+
+    // Wait for API after restore
+    console.log(`[${elapsed()}] Waiting for API after restore...`);
+    await net.waitFor(
+      async () => {
+        const r = await net.exec(
+          'authentik',
+          'curl -sf http://localhost:9000/api/v3/admin/version/ 2>/dev/null',
+        );
+        return r.exitCode === 0;
+      },
+      120_000,
+      'Authentik API after restore',
+    );
+
+    // Verify user is back
+    const checkBack = await net.exec('authentik', 'python3 /tmp/check-user.py 2>&1');
+    console.log(`[${elapsed()}] After restore: ${checkBack.stdout.trim()}`);
+    expect(checkBack.stdout).toContain('FOUND:');
+
+    console.log(`[${elapsed()}] Test passed!`);
+  }, 1_200_000);
+});

@@ -1,0 +1,105 @@
+# Target machine with Docker pre-installed and authentik images pre-pulled.
+# Used for app-zone machines that will run Docker Compose workloads.
+# This avoids a 10+ minute Docker pull during e2e test deploy time.
+
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y \
+    systemd \
+    systemd-sysv \
+    openssh-server \
+    iproute2 \
+    iputils-ping \
+    net-tools \
+    dnsutils \
+    procps \
+    python3 \
+    sudo \
+    curl \
+    ca-certificates \
+    gnupg \
+    lsb-release \
+    && rm -rf /var/lib/apt/lists/*
+
+# Trust the E2E forward proxy CA (for transparent HTTPS interception)
+COPY config/proxy/squid-ca.crt /usr/local/share/ca-certificates/e2e-proxy-ca.crt
+# Trust Pebble's test CA (so Caddy/ACME clients trust the simulated Let's Encrypt)
+COPY config/pebble/pebble-ca.crt /usr/local/share/ca-certificates/pebble-ca.crt
+RUN update-ca-certificates
+
+RUN mkdir -p /run/sshd && \
+    sed -i 's/#PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
+    sed -i 's/#PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config
+
+# Enable SSH service
+RUN systemctl enable ssh
+
+# Point apt at the simulated apt cache proxy
+RUN echo 'Acquire::http::Proxy "http://100.64.0.2:3142";' > /etc/apt/apt.conf.d/00proxy
+
+# E2E network setup service
+COPY config/routing/target-setup.sh /usr/local/bin/target-setup.sh
+RUN chmod +x /usr/local/bin/target-setup.sh
+
+COPY config/routing/target-setup.service /etc/systemd/system/target-setup.service
+RUN systemctl enable target-setup
+
+# Clean up unnecessary systemd services
+RUN (cd /lib/systemd/system/sysinit.target.wants/ && \
+    ls | grep -v systemd-tmpfiles-setup | xargs rm -f 2>/dev/null); \
+    rm -f /lib/systemd/system/multi-user.target.wants/*; \
+    rm -f /etc/systemd/system/*.wants/*; \
+    rm -f /lib/systemd/system/local-fs.target.wants/*; \
+    rm -f /lib/systemd/system/sockets.target.wants/*udev*; \
+    rm -f /lib/systemd/system/sockets.target.wants/*initctl*; \
+    rm -f /lib/systemd/system/basic.target.wants/*; \
+    true
+
+# Re-enable the services we actually need
+RUN systemctl enable ssh target-setup
+
+# --- Docker pre-installation ---
+# Temporarily disable apt proxy (the e2e proxy isn't available during docker build)
+RUN rm -f /etc/apt/apt.conf.d/00proxy
+
+# Install Docker (same steps as the Ansible role, but at image build time)
+RUN install -m 0755 -d /etc/apt/keyrings && \
+    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc && \
+    chmod a+r /etc/apt/keyrings/docker.asc && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" > /etc/apt/sources.list.d/docker.list && \
+    apt-get update && \
+    apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin && \
+    rm -rf /var/lib/apt/lists/*
+
+# Re-enable apt proxy for runtime
+RUN echo 'Acquire::http::Proxy "http://100.64.0.2:3142";' > /etc/apt/apt.conf.d/00proxy
+
+# Configure Docker for nested operation (vfs storage driver)
+# Must match Ansible's exact content to avoid a Docker restart that wipes cached images
+# Ansible copy module writes: '{"storage-driver": "vfs"}\n'
+RUN mkdir -p /etc/docker && \
+    echo '{"storage-driver": "vfs"}' > /etc/docker/daemon.json
+
+RUN systemctl enable docker
+
+# Pre-cached image loading service:
+# At first boot, if /docker-image-cache/*.tar exists, load them into Docker.
+# This avoids multi-minute pulls during e2e test deploy.
+RUN echo '#!/bin/bash\n\
+set -e\n\
+if ls /docker-image-cache/*.tar 1>/dev/null 2>&1; then\n\
+  for img in /docker-image-cache/*.tar; do\n\
+    echo "Loading cached Docker image: $img"\n\
+    docker load < "$img"\n\
+  done\n\
+fi\n' > /usr/local/bin/load-cached-images.sh && \
+    chmod +x /usr/local/bin/load-cached-images.sh
+
+RUN printf '[Unit]\nDescription=Load pre-cached Docker images\nAfter=docker.service\nRequires=docker.service\n\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/load-cached-images.sh\nRemainAfterExit=yes\n\n[Install]\nWantedBy=multi-user.target\n' \
+    > /etc/systemd/system/load-docker-cache.service && \
+    systemctl enable load-docker-cache
+
+STOPSIGNAL SIGRTMIN+3
+ENTRYPOINT ["/sbin/init"]

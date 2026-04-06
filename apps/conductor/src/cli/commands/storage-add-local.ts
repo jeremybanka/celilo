@@ -27,23 +27,31 @@ function expandTilde(path: string): string {
 
 export async function handleStorageAddLocal(
   _args: string[],
-  _flags: Record<string, boolean | string> = {},
+  flags: Record<string, boolean | string> = {},
 ): Promise<CommandResult> {
   try {
     conductorIntro('Add Local Backup Storage');
 
-    const name = await promptText({
-      message: 'Human-readable name:',
-      defaultValue: 'Local Backups',
-      placeholder: 'Local Backups',
-      validate: validateRequired('Storage name'),
-    });
+    // Support non-interactive mode via flags
+    const flagName = typeof flags.name === 'string' ? flags.name : undefined;
+    const flagPath = typeof flags.path === 'string' ? flags.path : undefined;
 
-    const path = await promptText({
-      message: 'Storage directory path:',
-      placeholder: 'e.g., /mnt/nas/backups or /var/backups/conductor',
-      validate: validateRequired('Storage path'),
-    });
+    const name =
+      flagName ??
+      (await promptText({
+        message: 'Human-readable name:',
+        defaultValue: 'Local Backups',
+        placeholder: 'Local Backups',
+        validate: validateRequired('Storage name'),
+      }));
+
+    const path =
+      flagPath ??
+      (await promptText({
+        message: 'Storage directory path:',
+        placeholder: 'e.g., /mnt/nas/backups or /var/backups/conductor',
+        validate: validateRequired('Storage path'),
+      }));
 
     const resolvedPath = resolve(expandTilde(path));
 
@@ -68,14 +76,20 @@ export async function handleStorageAddLocal(
 
     console.log(`✓ ${result.message}`);
 
-    const makeDefault = await promptConfirm({
-      message: 'Set as default backup destination?',
-      initialValue: true,
-    });
-
-    if (makeDefault) {
+    if (flagName && flagPath) {
+      // Non-interactive: auto-set as default
       setDefaultBackupStorage(storage.id);
       console.log('✓ Set as default');
+    } else {
+      const makeDefault = await promptConfirm({
+        message: 'Set as default backup destination?',
+        initialValue: true,
+      });
+
+      if (makeDefault) {
+        setDefaultBackupStorage(storage.id);
+        console.log('✓ Set as default');
+      }
     }
 
     conductorOutro(

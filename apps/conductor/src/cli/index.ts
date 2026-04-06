@@ -414,6 +414,10 @@ Examples:
   # Restore from a backup
   conductor backup restore <backup-id>
 
+  # Name a backup
+  conductor backup name <backup-id> Data from beso before migration
+  conductor backup name <backup-id> --clear
+
   # Prune old backups
   conductor backup prune --dry-run
   conductor backup prune
@@ -1015,8 +1019,11 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       };
     }
 
-    const storageFlagError = checkFlags('storage', parsed.subcommand, parsed.flags);
-    if (storageFlagError) return storageFlagError;
+    // Skip flag validation for 'add' — flags belong to the sub-subcommand (local/s3)
+    if (parsed.subcommand !== 'add') {
+      const storageFlagError = checkFlags('storage', parsed.subcommand, parsed.flags);
+      if (storageFlagError) return storageFlagError;
+    }
 
     if (parsed.subcommand === 'add') {
       const provider = parsed.args[0];
@@ -1105,6 +1112,11 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     if (parsed.subcommand === 'delete') {
       const { handleBackupDelete } = await import('./commands/backup-delete');
       return handleBackupDelete(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'name') {
+      const { handleBackupName } = await import('./commands/backup-name');
+      return handleBackupName(parsed.args, parsed.flags);
     }
 
     return {

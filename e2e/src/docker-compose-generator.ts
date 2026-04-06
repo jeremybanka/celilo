@@ -246,13 +246,23 @@ export function generateComposeYaml(config: NetworkConfig, conductorRoot = '..')
           ? '10.0.20.1'
           : '10.0.30.1';
 
+    // App-zone machines use a Docker-pre-installed image with cached images
+    // to avoid multi-minute Docker pulls during deploy
+    const isAppZone = machine.zone === 'app';
+    const dockerfile = isAppZone
+      ? 'docker/Dockerfile.target-machine-docker'
+      : 'docker/Dockerfile.target-machine';
+
+    const machineVolumes = ['ssh-keys:/ssh-keys:ro'];
+    if (isAppZone) {
+      machineVolumes.push('./docker-image-cache:/docker-image-cache:ro');
+    }
+
     services[machine.name] = baseService({
-      build: { context: '.', dockerfile: 'docker/Dockerfile.target-machine' },
+      build: { context: '.', dockerfile },
       networks: { [zoneNetwork]: { ipv4_address: machine.ip } },
       privileged: true,
-      volumes: [
-        'ssh-keys:/ssh-keys:ro',
-      ],
+      volumes: machineVolumes,
       environment: { GATEWAY: gateway },
       tmpfs: ['/run', '/run/lock', '/tmp'],
     });
