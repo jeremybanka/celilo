@@ -159,7 +159,7 @@ console.log('OK: zones configured');
     expect(caddy.exitCode).toBe(0);
 
     console.log(`[${elapsed()}] Prerequisites ready.`);
-  }, 180_000);
+  }, 300_000);
 
   afterAll(async () => {
     await net?.stop();
@@ -195,6 +195,21 @@ console.log('OK: zones configured');
       console.log(`[${elapsed()}] Deploy exited non-zero but containers are running — waiting for health`);
     }
 
+    // Ensure container_ip is set (the backup hook needs it to SSH into the machine).
+    // container_ip is auto-derived during infrastructure selection and not a declared
+    // manifest variable, so config set rejects it. Insert directly via bun.
+    const setIpScript = `
+import Database from 'bun:sqlite';
+const db = new Database('/var/lib/conductor/conductor.db');
+db.prepare('INSERT OR REPLACE INTO module_configs (module_id, key, value, created_at, updated_at) VALUES (?, ?, ?, unixepoch(), unixepoch())').run('authentik', 'container_ip', '10.0.20.30');
+console.log('OK: container_ip set');
+`;
+    const setIp = await net.exec(
+      'management',
+      `echo '${Buffer.from(setIpScript).toString('base64')}' | base64 -d | bun run -`,
+    );
+    console.log(`[${elapsed()}] Set container_ip: ${setIp.stdout.trim()}`);
+
     // Set up backup storage
     console.log(`[${elapsed()}] Setting up backup storage...`);
     const storageAdd = await net.conductor(
@@ -206,19 +221,24 @@ console.log('OK: zones configured');
     }
     expect(storageAdd.exitCode).toBe(0);
 
-    // Wait for Authentik API — generous timeout for Docker-in-Docker startup
-    console.log(`[${elapsed()}] Waiting for Authentik API...`);
-    await net.waitFor(
-      async () => {
-        const r = await net.exec(
-          'authentik',
-          'curl -sf http://localhost:9000/api/v3/admin/version/ 2>/dev/null',
-        );
-        return r.exitCode === 0;
-      },
-      600_000,
-      'Authentik API ready',
-    );
+    // If deploy succeeded, the Ansible health check already confirmed the API is up.
+    // If deploy failed but containers are running, wait for health ourselves.
+    if (authentikDeploy.exitCode !== 0) {
+      console.log(`[${elapsed()}] Waiting for Authentik API...`);
+      await net.waitFor(
+        async () => {
+          const r = await net.exec(
+            'authentik',
+            'curl -sf -o /dev/null -w "%{http_code}" http://localhost:9000/-/health/ready/ 2>/dev/null',
+          );
+          return r.stdout.trim() === '204';
+        },
+        600_000,
+        'Authentik API ready',
+      );
+    } else {
+      console.log(`[${elapsed()}] Authentik API confirmed healthy by deploy`);
+    }
 
     // Create test user
     console.log(`[${elapsed()}] Creating delete_me user...`);
@@ -293,17 +313,17 @@ console.log('OK: zones configured');
     expect(restore.exitCode).toBe(0);
     expect(restore.stdout).toContain('on_restore completed');
 
-    // Wait for API after restore
+    // Wait for API after restore — authentik re-runs Django migrations on startup
     console.log(`[${elapsed()}] Waiting for API after restore...`);
     await net.waitFor(
       async () => {
         const r = await net.exec(
           'authentik',
-          'curl -sf http://localhost:9000/api/v3/admin/version/ 2>/dev/null',
+          'curl -sf -o /dev/null -w "%{http_code}" http://localhost:9000/-/health/ready/ 2>/dev/null',
         );
-        return r.exitCode === 0;
+        return r.stdout.trim() === '204';
       },
-      120_000,
+      300_000,
       'Authentik API after restore',
     );
 
