@@ -158,6 +158,14 @@ export function listCompletedBackupsForModule(moduleId: string): Backup[] {
 }
 
 /**
+ * Set or clear a human-readable name on a backup
+ */
+export function updateBackupName(id: string, name: string | null): void {
+  const db = getDb();
+  db.update(backups).set({ name }).where(eq(backups.id, id)).run();
+}
+
+/**
  * Delete a backup record
  */
 export function deleteBackupRecord(id: string): void {

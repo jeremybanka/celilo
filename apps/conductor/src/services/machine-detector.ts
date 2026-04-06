@@ -236,9 +236,20 @@ export async function detectNetworkInterfaces(
     };
   }
 
+  // Filter out virtual/container interfaces — these are not real network
+  // interfaces and should not affect router classification.
+  // docker0, veth*, br-* are Docker artifacts; virbr* is libvirt.
+  const physicalInterfaces = rawInterfaces.filter(
+    (iface) =>
+      !iface.name.startsWith('docker') &&
+      !iface.name.startsWith('veth') &&
+      !iface.name.startsWith('br-') &&
+      !iface.name.startsWith('virbr'),
+  );
+
   // Match each interface IP to a zone
   const interfaces: NetworkInterface[] = [];
-  for (const iface of rawInterfaces) {
+  for (const iface of physicalInterfaces) {
     const zone: NetworkZone | 'unknown' = await detectZoneFromIp(iface.ipAddress);
     interfaces.push({ name: iface.name, ipAddress: iface.ipAddress, zone });
   }

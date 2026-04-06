@@ -45,6 +45,9 @@ function showBackupDetail(backupId: string): CommandResult {
   console.log('');
   console.log(`  ID:             ${backup.id}`);
   console.log(`  Short ID:       ${backup.id.substring(0, 8)}`);
+  if (backup.name) {
+    console.log(`  Name:           ${backup.name}`);
+  }
   console.log(`  Type:           ${isSystem ? 'System State' : 'Module Data'}`);
   if (!isSystem) {
     console.log(`  Module:         ${backup.moduleId ?? 'unknown'}`);
@@ -110,7 +113,10 @@ export async function handleBackupList(
       const statusIcon =
         backup.status === 'completed' ? '✓' : backup.status === 'failed' ? '✗' : '…';
 
-      console.log(`  ${statusIcon} ${id}  ${module.padEnd(12)} ${size.padEnd(10)} ${when}`);
+      const nameTag = backup.name ? `  "${backup.name}"` : '';
+      console.log(
+        `  ${statusIcon} ${id}  ${module.padEnd(12)} ${size.padEnd(10)} ${when}${nameTag}`,
+      );
     }
 
     console.log(`\n${backupList.length} backup${backupList.length === 1 ? '' : 's'} shown.`);

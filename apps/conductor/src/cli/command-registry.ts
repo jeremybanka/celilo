@@ -382,6 +382,11 @@ export const COMMANDS: CommandDef[] = [
             valueHint: 'dmz app secure internal external',
           },
           { name: 'name', description: 'Machine name', takesValue: true },
+          {
+            name: 'earmark',
+            description: 'Earmark machine for a specific module',
+            takesValue: true,
+          },
         ],
       },
       {
@@ -661,6 +666,15 @@ export const COMMANDS: CommandDef[] = [
         description: 'Delete a specific backup',
         args: [{ name: 'backup-id', description: 'Backup ID', completion: 'backup_ids' }],
         flags: [{ name: 'force', description: 'Skip confirmation', takesValue: false }],
+      },
+      {
+        name: 'name',
+        description: 'Get or set a human-readable name on a backup',
+        args: [
+          { name: 'backup-id', description: 'Backup ID', completion: 'backup_ids' },
+          { name: 'name', description: 'Name to assign (all remaining text)' },
+        ],
+        flags: [{ name: 'clear', description: 'Remove the name', takesValue: false }],
       },
       {
         name: 'prune',
