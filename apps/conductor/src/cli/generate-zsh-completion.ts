@@ -92,7 +92,7 @@ function generatePositionalArgs(args: ArgDef[]): string[] {
       const action = completionAction(arg.completion);
       return `'${pos}:${desc}:${action}'`;
     }
-    return `'${pos}:${desc}:'`;
+    return `'${pos}:${desc}:_files'`;
   });
 }
 
