@@ -243,6 +243,7 @@ export const ModuleManifestSchema = z.object({
       health_check: LifecycleHookSchema.optional(),
       validate_config: LifecycleHookSchema.optional(),
       on_backup: LifecycleHookSchema.optional(),
+      on_backup_analyze: LifecycleHookSchema.optional(),
       on_restore: LifecycleHookSchema.optional(),
     })
     .optional(),

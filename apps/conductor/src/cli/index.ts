@@ -395,10 +395,24 @@ Subcommands:
     Options:
       --dry-run            Show what would be deleted without deleting
 
+  name <backup-id> [name]  Get or set a human-readable name on a backup
+    Options:
+      --clear              Remove the name
+
+  import <file> <module>   Import a local file as a module backup
+    Options:
+      --name <name>        Human-readable name for the backup
+      --schema-version <v> Schema version metadata
+      --storage <id>       Use specific storage destination
+      --yes                Skip confirmation prompt
+
 Description:
   Backups are encrypted with the master key and uploaded to a configured
   storage destination. System state backups capture the Conductor database.
   Module data backups use on_backup hooks defined in module manifests.
+
+  Any command that accepts a <backup-id> also accepts a backup name.
+  Use "conductor backup name" to assign human-readable names.
 
 Examples:
   # Create a full backup (system + all due modules)
@@ -421,6 +435,9 @@ Examples:
   # Prune old backups
   conductor backup prune --dry-run
   conductor backup prune
+
+  # Import a local file as a backup
+  conductor backup import ./backups/db.sqlite lunacycle --name "pre-migration"
 
 Related Commands:
   conductor storage add local         Add backup storage destination
@@ -1117,6 +1134,11 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     if (parsed.subcommand === 'name') {
       const { handleBackupName } = await import('./commands/backup-name');
       return handleBackupName(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'import') {
+      const { handleBackupImport } = await import('./commands/backup-import');
+      return handleBackupImport(parsed.args, parsed.flags);
     }
 
     return {

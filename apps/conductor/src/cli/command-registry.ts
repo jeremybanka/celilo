@@ -688,6 +688,28 @@ export const COMMANDS: CommandDef[] = [
         ],
         flags: [{ name: 'dry-run', description: 'Show what would be deleted', takesValue: false }],
       },
+      {
+        name: 'import',
+        description: 'Import a local file as a module backup',
+        args: [
+          { name: 'file-path', description: 'Path to the file to import' },
+          {
+            name: 'module-id',
+            description: 'Module ID to associate the backup with',
+            completion: 'module_ids',
+          },
+        ],
+        flags: [
+          { name: 'name', description: 'Human-readable name for the backup', takesValue: true },
+          {
+            name: 'schema-version',
+            description: 'Schema version metadata',
+            takesValue: true,
+          },
+          { name: 'storage', description: 'Storage destination ID', takesValue: true },
+          { name: 'yes', description: 'Skip confirmation', takesValue: false },
+        ],
+      },
     ],
   },
   {

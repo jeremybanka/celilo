@@ -117,6 +117,15 @@ export function getBackup(id: string): Backup | null {
     }
   }
 
+  // Try name match (case-insensitive)
+  const byName = db.select().from(backups).where(like(backups.name, id)).all();
+  if (byName.length === 1) return byName[0];
+  if (byName.length > 1) {
+    throw new Error(
+      `Ambiguous backup name '${id}' matches ${byName.length} backups. Use a unique name or backup ID.`,
+    );
+  }
+
   return null;
 }
 

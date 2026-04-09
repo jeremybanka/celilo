@@ -3,7 +3,15 @@
  * Orchestrates the backup workflow: create temp files, encrypt, upload to storage.
  */
 
-import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -345,6 +353,160 @@ export async function createModuleBackup(
       storagePath,
       sizeBytes: encryptedSize,
       schemaVersion,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    failBackup(record.id, message);
+    return {
+      success: false,
+      backupId: record.id,
+      error: message,
+    };
+  } finally {
+    try {
+      rmSync(tempDir, { recursive: true, force: true });
+    } catch {
+      // Best effort cleanup
+    }
+  }
+}
+
+export interface ImportBackupOptions {
+  storageId?: string;
+  schemaVersion?: string;
+  name?: string;
+}
+
+/**
+ * Import a local file as a module backup (bypasses on_backup hook).
+ * The file is placed into the backup archive as `db.sqlite`, matching
+ * the artifact name produced by the on_backup hook.
+ */
+export async function importModuleBackup(
+  filePath: string,
+  moduleId: string,
+  options: ImportBackupOptions = {},
+): Promise<BackupCreateResult> {
+  const db = getDb();
+  const mod = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+  if (!mod) {
+    return { success: false, error: `Module not found: ${moduleId}` };
+  }
+
+  if (!existsSync(filePath)) {
+    return { success: false, error: `File not found: ${filePath}` };
+  }
+
+  const manifest = mod.manifestData as unknown as ModuleManifest;
+  const storage = resolveStorage(options.storageId);
+  const provider = await createStorageProvider(storage.id);
+
+  const now = new Date();
+  const dateDir = now.toISOString().slice(0, 10);
+  const timestamp = now.toISOString().replace(/[:.]/g, '-');
+  const storagePath = `${dateDir}/${moduleId}-${timestamp}.backup`;
+
+  const record = createBackupRecord({
+    moduleId,
+    storageId: storage.id,
+    storagePath,
+    backupType: 'module_data',
+    moduleVersion: manifest.version,
+  });
+
+  const tempDir = join(tmpdir(), `conductor-backup-${record.id}`);
+  const artifactDir = join(tempDir, 'artifacts');
+
+  try {
+    mkdirSync(artifactDir, { recursive: true });
+
+    // Copy the file as db.sqlite (matching on_backup hook output)
+    const destPath = join(artifactDir, 'db.sqlite');
+    copyFileSync(filePath, destPath);
+
+    // If the module has an on_backup_analyze hook, invoke it to extract metadata
+    let analyzedSchemaVersion: string | undefined = options.schemaVersion;
+    let analyzedMetadata: Record<string, unknown> = {
+      artifactCount: '1',
+      originalSizeBytes: 0,
+      importedFrom: filePath,
+    };
+
+    const analyzeHook = manifest.hooks?.on_backup_analyze;
+    if (analyzeHook) {
+      const { configMap, secretMap } = await buildModuleContext(moduleId);
+      const logger = createConsoleLogger(moduleId, 'on_backup_analyze');
+
+      const analyzeResult = await invokeHook(
+        mod.sourcePath,
+        'on_backup_analyze',
+        analyzeHook,
+        { artifact_path: destPath },
+        configMap,
+        secretMap,
+        logger,
+        { debug: false },
+      );
+
+      if (analyzeResult.success) {
+        // Extract schema_version from hook outputs if available
+        if (typeof analyzeResult.outputs.schema_version === 'string') {
+          analyzedSchemaVersion = analyzeResult.outputs.schema_version;
+        }
+        // Merge all hook outputs into metadata
+        analyzedMetadata = {
+          ...analyzedMetadata,
+          ...analyzeResult.outputs,
+          importedFrom: filePath,
+        };
+      } else {
+        // Hook failed - log warning but continue with import
+        console.warn(
+          `Warning: on_backup_analyze hook failed: ${analyzeResult.error}. Continuing with manual metadata.`,
+        );
+      }
+    }
+
+    // Tar the artifacts
+    const tarPath = join(tempDir, 'backup.tar');
+    const { execSync } = await import('node:child_process');
+    execSync(`tar -cf ${shellEscape(tarPath)} -C ${shellEscape(artifactDir)} .`);
+
+    // Encrypt the tar
+    const tarData = readFileSync(tarPath);
+    const masterKey = await getOrCreateMasterKey();
+    const encrypted = encryptSecret(tarData.toString('base64'), masterKey);
+
+    const encryptedPath = join(tempDir, 'backup.tar.enc');
+    writeFileSync(encryptedPath, JSON.stringify(encrypted));
+
+    const encryptedSize = statSync(encryptedPath).size;
+
+    // Upload to storage
+    await provider.upload(encryptedPath, storagePath);
+
+    // Mark backup as completed
+    completeBackup(record.id, {
+      sizeBytes: encryptedSize,
+      metadata: {
+        ...analyzedMetadata,
+        originalSizeBytes: tarData.length,
+      },
+      schemaVersion: analyzedSchemaVersion,
+    });
+
+    // Set human-readable name if provided
+    if (options.name) {
+      const { updateBackupName } = await import('./backup-metadata');
+      updateBackupName(record.id, options.name);
+    }
+
+    return {
+      success: true,
+      backupId: record.id,
+      storagePath,
+      sizeBytes: encryptedSize,
+      schemaVersion: analyzedSchemaVersion,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
