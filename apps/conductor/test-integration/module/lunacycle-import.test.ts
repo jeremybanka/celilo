@@ -102,7 +102,9 @@ describe('LunaCycle Module', () => {
     test('sets authentik_application config', async () => {
       (await cli.run(`module import ${modulePath}`)).expectSuccess();
 
-      (await cli.run(`module config set ${moduleId} authentik_application lunacycle`)).expectSuccess();
+      (
+        await cli.run(`module config set ${moduleId} authentik_application lunacycle`)
+      ).expectSuccess();
 
       const result = await cli.run(`module config get ${moduleId} authentik_application`);
       result.expectSuccess();

@@ -8,7 +8,10 @@ import { containerServices } from '../../src/db/schema';
 import { encryptSecret } from '../../src/secrets/encryption';
 import { getOrCreateMasterKey } from '../../src/secrets/master-key';
 import { runCli } from '../../src/test-utils/cli';
-import { type IntegrationTestContext, setupIntegrationTest } from '../../src/test-utils/integration';
+import {
+  type IntegrationTestContext,
+  setupIntegrationTest,
+} from '../../src/test-utils/integration';
 
 describe('Deploy Validation Integration', () => {
   let ctx: IntegrationTestContext;

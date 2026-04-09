@@ -86,7 +86,9 @@ describe('Path Handling with Spaces', () => {
 
     test('configures module imported from path with spaces', async () => {
       (await cli.run(`module config set ${moduleId} hostname test-app`)).expectSuccess();
-      (await cli.run(`module config set ${moduleId} container_ip "10.0.20.200/24"`)).expectSuccess();
+      (
+        await cli.run(`module config set ${moduleId} container_ip "10.0.20.200/24"`)
+      ).expectSuccess();
 
       const result = await cli.run(`module config get ${moduleId}`);
 
@@ -99,7 +101,9 @@ describe('Path Handling with Spaces', () => {
     beforeEach(async () => {
       (await cli.run(`module import "${modulePath}"`)).expectSuccess();
       (await cli.run(`module config set ${moduleId} hostname test-app`)).expectSuccess();
-      (await cli.run(`module config set ${moduleId} container_ip "10.0.20.200/24"`)).expectSuccess();
+      (
+        await cli.run(`module config set ${moduleId} container_ip "10.0.20.200/24"`)
+      ).expectSuccess();
     });
 
     test('generation fails gracefully (no templates)', async () => {

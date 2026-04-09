@@ -390,6 +390,7 @@ export const backups = sqliteTable('backups', {
     .default(sql`'{}'`),
   status: text('status').$type<BackupStatus>().notNull().default('in_progress'),
   errorMessage: text('error_message'),
+  name: text('name'), // optional human-readable name/annotation
   startedAt: integer('started_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   completedAt: integer('completed_at', { mode: 'timestamp' }),
 });

@@ -386,26 +386,29 @@ _conductor_storage_ids() {
   }
 
   if (sources.has('backup_ids')) {
-    lines.push(`# Dynamic completions - backup IDs
+    lines.push(`# Dynamic completions - backup IDs and names
 _conductor_backup_ids() {
   local -a backup_ids
   local db_path="\${CONDUCTOR_DB_PATH:-$HOME/Library/Application Support/conductor/conductor.db}"
 
   if [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1; then
-    while IFS='|' read -r id module_id backup_type started_at; do
+    while IFS='|' read -r id module_id backup_type started_at name; do
       local short_id="\${id:0:8}"
       local label="\${module_id:-system}"
       if [[ "$backup_type" == "system_state" ]]; then label="system"; fi
       local date="\${started_at}"
       backup_ids+=("$short_id:$label $date")
-    done < <(sqlite3 "$db_path" "SELECT id, module_id, backup_type, datetime(started_at, 'unixepoch') FROM backups ORDER BY started_at DESC LIMIT 50;" 2>/dev/null)
+      if [[ -n "$name" ]]; then
+        backup_ids+=("$name:$label $date")
+      fi
+    done < <(sqlite3 "$db_path" "SELECT id, module_id, backup_type, datetime(started_at, 'unixepoch'), name FROM backups ORDER BY started_at DESC LIMIT 50;" 2>/dev/null)
     if [[ \${#backup_ids[@]} -gt 0 ]]; then
       _describe 'backup id' backup_ids
       return
     fi
   fi
 
-  _message 'backup-id'
+  _message 'backup-id or name'
 }
 `);
   }

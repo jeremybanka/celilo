@@ -88,6 +88,8 @@ function needsMigration(sqlite: Database): boolean {
         started_at integer DEFAULT (unixepoch()) NOT NULL,
         completed_at integer
       )`,
+      // Backup naming support
+      'ALTER TABLE backups ADD name text',
     ];
 
     for (const stmt of alterStatements) {

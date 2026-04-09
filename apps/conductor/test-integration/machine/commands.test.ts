@@ -46,7 +46,7 @@ describe('Machine Commands', () => {
             sshKeyEncrypted: JSON.stringify({
               encryptedValue: 'dummy',
               iv: 'dummy',
-              authTag: 'dummy'
+              authTag: 'dummy',
             }),
             hardware: {
               cpu_cores: 4,
@@ -66,7 +66,7 @@ describe('Machine Commands', () => {
             sshKeyEncrypted: JSON.stringify({
               encryptedValue: 'dummy',
               iv: 'dummy',
-              authTag: 'dummy'
+              authTag: 'dummy',
             }),
             hardware: {
               cpu_cores: 2,
@@ -119,7 +119,7 @@ describe('Machine Commands', () => {
             sshKeyEncrypted: JSON.stringify({
               encryptedValue: 'dummy',
               iv: 'dummy',
-              authTag: 'dummy'
+              authTag: 'dummy',
             }),
             hardware: {
               cpu_cores: 4,
@@ -139,7 +139,7 @@ describe('Machine Commands', () => {
             sshKeyEncrypted: JSON.stringify({
               encryptedValue: 'dummy',
               iv: 'dummy',
-              authTag: 'dummy'
+              authTag: 'dummy',
             }),
             hardware: {
               cpu_cores: 2,
@@ -198,7 +198,7 @@ describe('Machine Commands', () => {
           sshKeyEncrypted: JSON.stringify({
             encryptedValue: 'dummy',
             iv: 'dummy',
-            authTag: 'dummy'
+            authTag: 'dummy',
           }),
           hardware: {
             cpu_cores: 4,
@@ -240,7 +240,7 @@ describe('Machine Commands', () => {
           sshKeyEncrypted: JSON.stringify({
             encryptedValue: 'dummy',
             iv: 'dummy',
-            authTag: 'dummy'
+            authTag: 'dummy',
           }),
           hardware: {
             cpu_cores: 4,
@@ -300,7 +300,7 @@ describe('Machine Commands', () => {
           sshKeyEncrypted: JSON.stringify({
             encryptedValue: 'dummy',
             iv: 'dummy',
-            authTag: 'dummy'
+            authTag: 'dummy',
           }),
           hardware: {
             cpu_cores: 4,

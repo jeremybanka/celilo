@@ -5,14 +5,14 @@
  * Tests that completions stop at the right place and handle invalid positions gracefully.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import type { IntegrationTestContext } from '@/test-utils/integration';
-import { setupIntegrationTest } from '@/test-utils/integration';
-import { CompletionHarness } from '@/test-utils/completion-harness';
 import { getDb } from '@/db/client';
 import { containerServices } from '@/db/schema';
 import { machines } from '@/db/schema';
 import { modules } from '@/db/schema';
+import { CompletionHarness } from '@/test-utils/completion-harness';
+import type { IntegrationTestContext } from '@/test-utils/integration';
+import { setupIntegrationTest } from '@/test-utils/integration';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 describe('Completion Position Correctness', () => {
   let ctx: IntegrationTestContext;
@@ -62,10 +62,7 @@ describe('Completion Position Correctness', () => {
     });
 
     test('service subcommands at position 2', async () => {
-      const completions = await harness.getCompletions([
-        'conductor',
-        'service',
-      ]);
+      const completions = await harness.getCompletions(['conductor', 'service']);
 
       expect(completions).toContain('add');
       expect(completions).toContain('list');
@@ -74,10 +71,7 @@ describe('Completion Position Correctness', () => {
     });
 
     test('machine subcommands at position 2', async () => {
-      const completions = await harness.getCompletions([
-        'conductor',
-        'machine',
-      ]);
+      const completions = await harness.getCompletions(['conductor', 'machine']);
 
       expect(completions).toContain('add');
       expect(completions).toContain('list');
@@ -106,11 +100,7 @@ describe('Completion Position Correctness', () => {
         updatedAt: new Date(),
       });
 
-      const completions = await harness.getCompletions([
-        'conductor',
-        'service',
-        'verify',
-      ]);
+      const completions = await harness.getCompletions(['conductor', 'service', 'verify']);
 
       expect(completions).toContain('pos-test-service');
     });
@@ -130,11 +120,7 @@ describe('Completion Position Correctness', () => {
         updatedAt: new Date(),
       });
 
-      const completions = await harness.getCompletions([
-        'conductor',
-        'service',
-        'remove',
-      ]);
+      const completions = await harness.getCompletions(['conductor', 'service', 'remove']);
 
       expect(completions).toContain('pos-remove-service');
     });
@@ -152,11 +138,7 @@ describe('Completion Position Correctness', () => {
         updatedAt: new Date(),
       });
 
-      const completions = await harness.getCompletions([
-        'conductor',
-        'module',
-        'remove',
-      ]);
+      const completions = await harness.getCompletions(['conductor', 'module', 'remove']);
 
       expect(completions).toContain('pos-test-module');
     });
@@ -177,21 +159,13 @@ describe('Completion Position Correctness', () => {
         updatedAt: new Date(),
       });
 
-      const completions = await harness.getCompletions([
-        'conductor',
-        'machine',
-        'remove',
-      ]);
+      const completions = await harness.getCompletions(['conductor', 'machine', 'remove']);
 
       expect(completions).toContain('pos-test-host');
     });
 
     test('service add completes providers at position 3', async () => {
-      const completions = await harness.getCompletions([
-        'conductor',
-        'service',
-        'add',
-      ]);
+      const completions = await harness.getCompletions(['conductor', 'service', 'add']);
 
       expect(completions).toContain('proxmox');
       expect(completions).toContain('digitalocean');
@@ -241,19 +215,11 @@ describe('Completion Position Correctness', () => {
 
   describe('Invalid position handling', () => {
     test('invalid subcommand returns no completions at position 3', async () => {
-      await harness.expectNoCompletions([
-        'conductor',
-        'service',
-        'invalid-subcommand',
-      ]);
+      await harness.expectNoCompletions(['conductor', 'service', 'invalid-subcommand']);
     });
 
     test('invalid command path returns no completions', async () => {
-      await harness.expectNoCompletions([
-        'conductor',
-        'notacommand',
-        'also-invalid',
-      ]);
+      await harness.expectNoCompletions(['conductor', 'notacommand', 'also-invalid']);
     });
   });
 
@@ -314,25 +280,13 @@ describe('Completion Position Correctness', () => {
       });
 
       // All these commands should complete at position 3
-      const serviceCompletions = await harness.getCompletions([
-        'conductor',
-        'service',
-        'verify',
-      ]);
+      const serviceCompletions = await harness.getCompletions(['conductor', 'service', 'verify']);
       expect(serviceCompletions).toContain('consistency-service-id');
 
-      const moduleCompletions = await harness.getCompletions([
-        'conductor',
-        'module',
-        'remove',
-      ]);
+      const moduleCompletions = await harness.getCompletions(['conductor', 'module', 'remove']);
       expect(moduleCompletions).toContain('consistency-module');
 
-      const machineCompletions = await harness.getCompletions([
-        'conductor',
-        'machine',
-        'remove',
-      ]);
+      const machineCompletions = await harness.getCompletions(['conductor', 'machine', 'remove']);
       expect(machineCompletions).toContain('consistency-host');
     });
   });

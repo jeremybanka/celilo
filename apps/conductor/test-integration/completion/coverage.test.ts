@@ -5,17 +5,17 @@
  * Uses CommandTreeParser to discover commands and CompletionHarness to test them.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import type { IntegrationTestContext } from '@/test-utils/integration';
-import { setupIntegrationTest } from '@/test-utils/integration';
-import { CompletionHarness } from '@/test-utils/completion-harness';
-import { CommandTreeParser } from '@/cli/command-tree-parser';
 import { COMMANDS } from '@/cli/command-registry';
+import { CommandTreeParser } from '@/cli/command-tree-parser';
 import { getDb } from '@/db/client';
 import { containerServices } from '@/db/schema';
 import { machines } from '@/db/schema';
 import { modules } from '@/db/schema';
 import { CLIContext } from '@/test-utils/cli-context';
+import { CompletionHarness } from '@/test-utils/completion-harness';
+import type { IntegrationTestContext } from '@/test-utils/integration';
+import { setupIntegrationTest } from '@/test-utils/integration';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 describe('Command Completion Coverage', () => {
   let ctx: IntegrationTestContext;
@@ -96,11 +96,7 @@ describe('Command Completion Coverage', () => {
         updatedAt: new Date(),
       });
 
-      const completions = await harness.getCompletions([
-        'conductor',
-        'service',
-        'verify',
-      ]);
+      const completions = await harness.getCompletions(['conductor', 'service', 'verify']);
 
       expect(completions).toContain('test-service');
     });
@@ -121,11 +117,7 @@ describe('Command Completion Coverage', () => {
         updatedAt: new Date(),
       });
 
-      const completions = await harness.getCompletions([
-        'conductor',
-        'service',
-        'remove',
-      ]);
+      const completions = await harness.getCompletions(['conductor', 'service', 'remove']);
 
       expect(completions).toContain('my-proxmox');
     });
@@ -144,11 +136,7 @@ describe('Command Completion Coverage', () => {
         updatedAt: new Date(),
       });
 
-      const completions = await harness.getCompletions([
-        'conductor',
-        'module',
-        'remove',
-      ]);
+      const completions = await harness.getCompletions(['conductor', 'module', 'remove']);
 
       expect(completions).toContain('test-completion-module');
     });
@@ -170,11 +158,7 @@ describe('Command Completion Coverage', () => {
         updatedAt: new Date(),
       });
 
-      const completions = await harness.getCompletions([
-        'conductor',
-        'machine',
-        'remove',
-      ]);
+      const completions = await harness.getCompletions(['conductor', 'machine', 'remove']);
 
       expect(completions).toContain('test-completion-host');
     });
@@ -189,14 +173,11 @@ describe('Command Completion Coverage', () => {
       const helpCommands = Array.from(tree.keys());
       const registryCommands = COMMANDS.map((c) => c.name);
 
-      const missingFromHelp = registryCommands.filter(
-        (cmd) => !helpCommands.includes(cmd),
-      );
+      const missingFromHelp = registryCommands.filter((cmd) => !helpCommands.includes(cmd));
 
       if (missingFromHelp.length > 0) {
         expect.fail(
-          `Commands in registry but missing from --help output: ${missingFromHelp.join(', ')}\n` +
-            'Add these to the help text in index.ts or remove from command-registry.ts',
+          `Commands in registry but missing from --help output: ${missingFromHelp.join(', ')}\nAdd these to the help text in index.ts or remove from command-registry.ts`,
         );
       }
     });
@@ -208,14 +189,11 @@ describe('Command Completion Coverage', () => {
       const helpCommands = Array.from(tree.keys());
       const registryCommands = COMMANDS.map((c) => c.name);
 
-      const missingFromRegistry = helpCommands.filter(
-        (cmd) => !registryCommands.includes(cmd),
-      );
+      const missingFromRegistry = helpCommands.filter((cmd) => !registryCommands.includes(cmd));
 
       if (missingFromRegistry.length > 0) {
         expect.fail(
-          `Commands in --help but missing from command-registry.ts: ${missingFromRegistry.join(', ')}\n` +
-            'Add these to COMMANDS in command-registry.ts',
+          `Commands in --help but missing from command-registry.ts: ${missingFromRegistry.join(', ')}\nAdd these to COMMANDS in command-registry.ts`,
         );
       }
     });
@@ -281,12 +259,7 @@ describe('Command Completion Coverage', () => {
     });
 
     test('too many arguments returns empty completions', async () => {
-      await harness.expectNoCompletions([
-        'conductor',
-        'service',
-        'list',
-        'extra',
-      ]);
+      await harness.expectNoCompletions(['conductor', 'service', 'list', 'extra']);
     });
 
     test('partial word matching works', async () => {
@@ -303,10 +276,7 @@ describe('Command Completion Coverage', () => {
 
     test('partial matching for subcommands', async () => {
       // Test completing partial subcommand
-      const completions = await harness.getCompletions(
-        ['conductor', 'service', 'ver'],
-        true,
-      );
+      const completions = await harness.getCompletions(['conductor', 'service', 'ver'], true);
 
       expect(completions).toContain('verify');
       expect(completions).not.toContain('add');
@@ -314,10 +284,7 @@ describe('Command Completion Coverage', () => {
     });
 
     test('partial matching for module subcommands', async () => {
-      const completions = await harness.getCompletions(
-        ['conductor', 'module', 'rem'],
-        true,
-      );
+      const completions = await harness.getCompletions(['conductor', 'module', 'rem'], true);
 
       expect(completions).toContain('remove');
       expect(completions).not.toContain('import');
