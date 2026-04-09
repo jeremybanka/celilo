@@ -40,6 +40,9 @@ CONVERT_PATHS=false
 if [[ ("$1" == "module" || "$1" == "plugin") && ("$2" == "import" || "$2" == "upgrade") ]]; then
     CONVERT_PATHS=true
 fi
+if [[ "$1" == "backup" && "$2" == "import" ]]; then
+    CONVERT_PATHS=true
+fi
 
 for arg in "$@"; do
     # Only convert paths for plugin import, and only if it looks like a real path
