@@ -2,7 +2,7 @@
 
 ## Goal
 
-Set up `www.iamtheinternet.org` from scratch with full end-to-end HTTPS, verifying the complete Conductor plugin chain:
+Set up `www.iamtheinternet.org` from scratch with full end-to-end HTTPS, verifying the complete Conductor module chain:
 
 ```
 Internet → ISP Router (greenwave) → Firewall (iptables/briq) → Caddy (LXC) → "Hello World"
@@ -24,8 +24,8 @@ Internet → ISP Router (greenwave) → Firewall (iptables/briq) → Caddy (LXC)
 ### Step 1: Deploy Gmail (email verification for Namecheap)
 
 ```bash
-conductor plugin import plugins/gmail
-conductor plugin deploy gmail
+conductor module import modules/gmail
+conductor module deploy gmail
 # → OAuth flow opens browser
 # → Authorize Gmail access
 # → Email search smoke test passes
@@ -36,8 +36,8 @@ conductor plugin deploy gmail
 ### Step 2: Deploy Namecheap (domain registrar)
 
 ```bash
-conductor plugin import plugins/namecheap
-conductor plugin deploy namecheap
+conductor module import modules/namecheap
+conductor module deploy namecheap
 # → Playwright logs into Namecheap
 # → Email verification handled automatically (or cookies skip it)
 # → API key created, session cookies saved
@@ -48,8 +48,8 @@ conductor plugin deploy namecheap
 ### Step 3: Deploy dns-external (authoritative DNS)
 
 ```bash
-conductor plugin import plugins/dns-external
-conductor plugin deploy dns-external
+conductor module import modules/dns-external
+conductor module deploy dns-external
 # → Terraform creates DO droplet (or reuses existing)
 # → Namecheap container_created hook: enables API, whitelists VPS IP
 # → Ansible installs Knot DNS, registers glue records, sets NS records
@@ -58,7 +58,7 @@ conductor plugin deploy dns-external
 
 **Verify:**
 ```bash
-conductor plugin health dns-external
+conductor module health dns-external
 dig iamtheinternet.org NS +short @8.8.8.8
 # → ns1.iamtheinternet.org. ns2.iamtheinternet.org.
 dig iamtheinternet.org SOA +short @<vps-ip>
@@ -68,11 +68,11 @@ dig iamtheinternet.org SOA +short @<vps-ip>
 ### Step 4: Deploy Greenwave (ISP router / internal firewall)
 
 ```bash
-conductor plugin import plugins/greenwave
+conductor module import modules/greenwave
 conductor secret set greenwave router_username 'admin'
 conductor secret set greenwave router_password '<router-password>'
-conductor plugin config set greenwave router_ip '192.168.0.1'
-conductor plugin deploy greenwave
+conductor module config set greenwave router_ip '192.168.0.1'
+conductor module deploy greenwave
 # → Validates router connectivity
 # → Queries public IP
 # → Health check passes
@@ -80,7 +80,7 @@ conductor plugin deploy greenwave
 
 **Verify:**
 ```bash
-conductor plugin health greenwave
+conductor module health greenwave
 conductor capability list
 # → shows 'firewall' for zone 'internal'
 ```
@@ -102,23 +102,23 @@ conductor machine list
 ### Step 6: Deploy iptables (VLAN firewall)
 
 ```bash
-conductor plugin import plugins/iptables
-conductor plugin config set iptables firewall_ip '192.168.0.254'
-conductor plugin config set iptables nat_ip '192.168.0.253'
-conductor plugin deploy iptables
+conductor module import modules/iptables
+conductor module config set iptables firewall_ip '192.168.0.254'
+conductor module config set iptables nat_ip '192.168.0.253'
+conductor module deploy iptables
 # → Validates SSH to briq
 # → iptables available
 # → Health check passes
 ```
 
-**Note:** The iptables plugin is currently config-only (manages the firewall
+**Note:** The iptables module is currently config-only (manages the firewall
 via SSH from hooks). In the future, when machine-based deployment is
 supported for existing machines, the earmark will cause the infrastructure
 selector to deploy directly to briq instead of creating an LXC.
 
 **Verify:**
 ```bash
-conductor plugin health iptables
+conductor module health iptables
 conductor capability list
 # → shows 'firewall' for zone 'dmz'
 ```
@@ -126,8 +126,8 @@ conductor capability list
 ### Step 7: Deploy Caddy (reverse proxy with HTTPS)
 
 ```bash
-conductor plugin import plugins/caddy
-conductor plugin deploy caddy
+conductor module import modules/caddy
+conductor module deploy caddy
 # → Terraform creates LXC on Proxmox (or reuses existing)
 # → Ansible installs Caddy with RFC2136 DNS support
 # → on_install hook:
@@ -139,7 +139,7 @@ conductor plugin deploy caddy
 
 **Verify:**
 ```bash
-conductor plugin health caddy
+conductor module health caddy
 ```
 
 ### Step 8: End-to-End Verification
@@ -175,11 +175,11 @@ ssh root@192.168.0.254 "iptables -t nat -L PREROUTING -n | grep 10.0.10.10"
 # → DNAT 192.168.0.253 → 10.0.10.10
 ```
 
-### Step 9: Health Check All Plugins
+### Step 9: Health Check All module
 
 ```bash
-conductor plugin health
-# → All plugins should be VERIFIED:
+conductor module health
+# → All modules should be VERIFIED:
 #   gmail        ● healthy
 #   namecheap    ● healthy
 #   dns-external ● healthy
@@ -192,12 +192,12 @@ conductor plugin health
 
 ```bash
 # Remove in reverse order
-conductor plugin remove caddy        # destroys LXC
-conductor plugin remove iptables
-conductor plugin remove greenwave
-conductor plugin remove dns-external  # destroys DO droplet
-conductor plugin remove namecheap
-conductor plugin remove gmail
+conductor module remove caddy        # destroys LXC
+conductor module remove iptables
+conductor module remove greenwave
+conductor module remove dns-external  # destroys DO droplet
+conductor module remove namecheap
+conductor module remove gmail
 ```
 
 ## Known Issues / Workarounds

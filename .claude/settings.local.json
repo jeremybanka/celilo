@@ -267,7 +267,17 @@
       "Bash(colima stop:*)",
       "Bash(CONDUCTOR_DB_PATH=\"$HOME/Library/Application Support/conductor/conductor.db\" sqlite3 \"$HOME/Library/Application Support/conductor/conductor.db\" \"SELECT * FROM capabilities;\" 2>&1)",
       "Bash(CONDUCTOR_DEBUG=1 CONDUCTOR_DB_PATH=\"$HOME/Library/Application Support/conductor/conductor.db\" bun -e ':*)",
-      "Bash(conductor/conductor module:*)"
+      "Bash(conductor/conductor module:*)",
+      "Bash(./bin/e2e-down)",
+      "Bash(docker info:*)",
+      "Bash(docker context:*)",
+      "Bash(DOCKER_HOST=unix:///Users/operator/.colima/default/docker.sock bun run vitest run tests/authentik-deploy.test.ts)",
+      "Read(//Users/operator/hobby/lunacycle/**)",
+      "Bash(./bin/e2e-down:*)",
+      "Bash(python3 -c \"import sys,json; data=json.load\\(sys.stdin\\); [print\\(p['name'], p.get\\('redirect_uris',''\\)\\) for p in data.get\\('results',[]\\)]\")",
+      "Bash(./apps/conductor/completions/install-zsh-completion.sh)",
+      "Bash(docker build:*)",
+      "Bash(./bin/cache-docker-images:*)"
     ],
     "defaultMode": "auto"
   }
