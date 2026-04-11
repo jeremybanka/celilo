@@ -8,18 +8,21 @@
 import type { HookContext } from '@conductor/capabilities';
 
 interface PublicWebCapability {
-  unregister_routes(opts: { slug: string }): Promise<void>;
+  unregister_routes(): Promise<void>;
 }
 
 export default async function teardown(context: HookContext): Promise<Record<string, unknown>> {
   const { logger } = context;
 
-  // Unregister routes from caddy
+  // Unregister routes from caddy. After HOOK_API_V2 Phase 5 (D5),
+  // unregister_routes() takes no arguments and removes every route
+  // owned by THIS module — moduleId is captured by the framework
+  // when it constructs the public_web capability.
   const publicWeb = context.capabilities?.public_web as PublicWebCapability | undefined;
   if (publicWeb) {
     logger.info('Unregistering reverse proxy routes...');
     try {
-      await publicWeb.unregister_routes({ slug: 'authentik' });
+      await publicWeb.unregister_routes();
       logger.success('Routes unregistered');
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);

@@ -29,10 +29,8 @@ interface DnsRegistrarCapability {
 
 interface PublicWebCapability {
   register_route(opts: {
-    slug: string;
     type: 'reverse_proxy';
     path: string;
-    moduleId: string;
     targetHost: string;
     targetPort: number;
     subdomain?: string;
@@ -181,10 +179,8 @@ export default async function setupAdmin(context: HookContext): Promise<Record<s
     logger.info(`Registering reverse proxy: auth.${primaryDomain} → ${containerIp}:9000...`);
     try {
       await publicWeb.register_route({
-        slug: 'authentik',
         type: 'reverse_proxy',
         path: '/',
-        moduleId: 'authentik',
         targetHost: containerIp,
         targetPort: 9000,
         subdomain: 'auth',

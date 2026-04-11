@@ -1661,8 +1661,6 @@ export default defineHook<LunacycleConfig, ['public_web', 'idp'], [], void>({
   optional: [],
   run: async (ctx) => {
     await ctx.capabilities.public_web.publishStaticSite({
-      moduleId: 'lunacycle',
-      slug: 'lunacycle',
       path: '/lunacycle',
       sourceDir: `${ctx.config.build_artifacts_dir}/dist/apps/lunacycle-web`,
       clientConfig: {
@@ -1674,8 +1672,6 @@ export default defineHook<LunacycleConfig, ['public_web', 'idp'], [], void>({
     });
 
     await ctx.capabilities.public_web.registerReverseProxy({
-      moduleId: 'lunacycle',
-      slug: 'lunacycle',
       path: '/lunacycle/api',
       targetHost: ctx.config.container_ip,
       targetPort: ctx.config.app_port,
@@ -1685,9 +1681,16 @@ export default defineHook<LunacycleConfig, ['public_web', 'idp'], [], void>({
 });
 ```
 
-(`moduleId` and `slug` are still on the request types in this phase;
-HOOK_API_V2 Phase 5 will remove them by capturing `moduleId` in a
-closure at factory time.)
+**Where did `moduleId` and `slug` go?** As of HOOK_API_V2 Phase 5 (D5),
+the framework captures the consuming module's ID inside `createPublicWeb`
+when it builds the capability for your hook. Hook authors never see it
+or pass it. The slug column on `web_routes` is still populated — the
+framework derives it from the path (`/lunacycle` → `lunacycle`,
+`/lunacycle/admin` → `lunacycle-admin`) so multiple static sites from
+one module each get a distinct `/srv/www/<slug>` directory.
+
+`unregister_routes()` likewise takes no arguments. It removes every
+route owned by the calling module.
 
 **The `clientConfig` convention** — when `clientConfig` is provided,
 the framework writes a small `config.js` file into `sourceDir` *before*

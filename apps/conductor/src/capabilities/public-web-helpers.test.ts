@@ -90,8 +90,6 @@ function basePublishRequest(
   return {
     path: '/lunacycle',
     sourceDir: '/tmp/build/dist',
-    moduleId: 'lunacycle',
-    slug: 'lunacycle',
     ...overrides,
   };
 }
@@ -142,27 +140,13 @@ describe('validatePublishStaticSiteRequest', () => {
     expect(result.errors).toContain('sourceDir is required');
   });
 
-  test('rejects empty moduleId', () => {
-    const result = validatePublishStaticSiteRequest(basePublishRequest({ moduleId: '' }));
-    expect(result.valid).toBe(false);
-    expect(result.errors).toContain('moduleId is required');
-  });
-
-  test('rejects non-kebab-case slug', () => {
-    const result = validatePublishStaticSiteRequest(basePublishRequest({ slug: 'LunaCycle' }));
-    expect(result.valid).toBe(false);
-    expect(result.errors.some((e) => e.includes('must be kebab-case'))).toBe(true);
-  });
-
   test('reports multiple errors at once', () => {
     const result = validatePublishStaticSiteRequest({
       path: '',
       sourceDir: '',
-      moduleId: '',
-      slug: '',
     });
     expect(result.valid).toBe(false);
-    expect(result.errors.length).toBeGreaterThanOrEqual(3);
+    expect(result.errors.length).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -173,8 +157,6 @@ function baseProxyRequest(
     path: '/lunacycle/api',
     targetHost: '10.0.20.42',
     targetPort: 8080,
-    moduleId: 'lunacycle',
-    slug: 'lunacycle',
     ...overrides,
   };
 }
@@ -212,17 +194,5 @@ describe('validateRegisterReverseProxyRequest', () => {
     const result = validateRegisterReverseProxyRequest(baseProxyRequest({ path: '' }));
     expect(result.valid).toBe(false);
     expect(result.errors).toContain('Path is required');
-  });
-
-  test('rejects bad slug', () => {
-    const result = validateRegisterReverseProxyRequest(baseProxyRequest({ slug: 'Bad_Slug' }));
-    expect(result.valid).toBe(false);
-    expect(result.errors.some((e) => e.includes('must be kebab-case'))).toBe(true);
-  });
-
-  test('rejects empty moduleId', () => {
-    const result = validateRegisterReverseProxyRequest(baseProxyRequest({ moduleId: '' }));
-    expect(result.valid).toBe(false);
-    expect(result.errors).toContain('moduleId is required');
   });
 });

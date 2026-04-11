@@ -68,6 +68,11 @@ function makeRouteOps(): { ops: RouteOps; routes: WebRoute[] } {
         if (routes[i].slug === slug) routes.splice(i, 1);
       }
     },
+    deleteRoutesByModule(moduleId) {
+      for (let i = routes.length - 1; i >= 0; i--) {
+        if (routes[i].moduleId === moduleId) routes.splice(i, 1);
+      }
+    },
   };
   return { ops, routes };
 }
@@ -93,6 +98,7 @@ describe('publishStaticSite — clientConfig injection', () => {
   test('writes config.js into sourceDir before upload when clientConfig is provided', async () => {
     const { ops } = makeRouteOps();
     const cap = createPublicWeb({
+      moduleId: 'lunacycle',
       config: {
         container_ip: '10.0.10.20/24',
         hostname: 'www',
@@ -104,8 +110,6 @@ describe('publishStaticSite — clientConfig injection', () => {
     });
 
     const result = await cap.publishStaticSite({
-      moduleId: 'lunacycle',
-      slug: 'lunacycle',
       path: '/lunacycle',
       sourceDir,
       clientConfig: {
@@ -134,6 +138,7 @@ describe('publishStaticSite — clientConfig injection', () => {
   test('does not write config.js when clientConfig is omitted', async () => {
     const { ops } = makeRouteOps();
     const cap = createPublicWeb({
+      moduleId: 'lunacycle',
       config: {
         container_ip: '10.0.10.20/24',
         hostname: 'www',
@@ -145,8 +150,6 @@ describe('publishStaticSite — clientConfig injection', () => {
     });
 
     await cap.publishStaticSite({
-      moduleId: 'lunacycle',
-      slug: 'lunacycle',
       path: '/lunacycle',
       sourceDir,
       // no clientConfig
@@ -158,6 +161,7 @@ describe('publishStaticSite — clientConfig injection', () => {
   test('registers the route as static and records moduleId/path', async () => {
     const { ops, routes } = makeRouteOps();
     const cap = createPublicWeb({
+      moduleId: 'lunacycle',
       config: {
         container_ip: '10.0.10.20/24',
         hostname: 'www',
@@ -169,8 +173,6 @@ describe('publishStaticSite — clientConfig injection', () => {
     });
 
     await cap.publishStaticSite({
-      moduleId: 'lunacycle',
-      slug: 'lunacycle',
       path: '/lunacycle',
       sourceDir,
     });
@@ -185,6 +187,7 @@ describe('publishStaticSite — clientConfig injection', () => {
   test('fails fast when sourceDir does not exist', async () => {
     const { ops } = makeRouteOps();
     const cap = createPublicWeb({
+      moduleId: 'lunacycle',
       config: {
         container_ip: '10.0.10.20/24',
         hostname: 'www',
@@ -197,8 +200,6 @@ describe('publishStaticSite — clientConfig injection', () => {
 
     await expect(
       cap.publishStaticSite({
-        moduleId: 'lunacycle',
-        slug: 'lunacycle',
         path: '/lunacycle',
         sourceDir: '/nonexistent/path/that/should/not/exist',
         clientConfig: { FOO: 'bar' },
@@ -209,6 +210,7 @@ describe('publishStaticSite — clientConfig injection', () => {
   test('fails validation before touching the filesystem', async () => {
     const { ops } = makeRouteOps();
     const cap = createPublicWeb({
+      moduleId: 'lunacycle',
       config: {
         container_ip: '10.0.10.20/24',
         hostname: 'www',
@@ -221,9 +223,7 @@ describe('publishStaticSite — clientConfig injection', () => {
 
     await expect(
       cap.publishStaticSite({
-        moduleId: '',
-        slug: 'lunacycle',
-        path: '/lunacycle',
+        path: '', // bad — caught by validator before any side effects
         sourceDir,
       }),
     ).rejects.toThrow('Invalid publishStaticSite request');
@@ -245,6 +245,7 @@ describe('registerReverseProxy', () => {
   test('registers a reverse_proxy route and returns the path', async () => {
     const { ops, routes } = makeRouteOps();
     const cap = createPublicWeb({
+      moduleId: 'lunacycle',
       config: {
         container_ip: '10.0.10.20/24',
         hostname: 'www',
@@ -256,8 +257,6 @@ describe('registerReverseProxy', () => {
     });
 
     const result = await cap.registerReverseProxy({
-      moduleId: 'lunacycle',
-      slug: 'lunacycle',
       path: '/lunacycle/api',
       targetHost: '10.0.20.42',
       targetPort: 8080,
@@ -278,6 +277,7 @@ describe('registerReverseProxy', () => {
   test('rejects invalid request before touching routeOps', async () => {
     const { ops, routes } = makeRouteOps();
     const cap = createPublicWeb({
+      moduleId: 'lunacycle',
       config: {
         container_ip: '10.0.10.20/24',
         hostname: 'www',
@@ -290,8 +290,6 @@ describe('registerReverseProxy', () => {
 
     await expect(
       cap.registerReverseProxy({
-        moduleId: 'lunacycle',
-        slug: 'lunacycle',
         path: '/lunacycle/api',
         targetHost: '',
         targetPort: 8080,

@@ -17,13 +17,25 @@ import { shellEscape } from './utils';
 
 // --- Route validation ---
 
-const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+/**
+ * Derive a deterministic slug from the (moduleId, path) pair.
+ *
+ * Why this exists (HOOK_API_V2 Phase 5 / D5): the `slug` column on
+ * `web_routes` is what the Caddyfile generator uses for `/srv/www/<slug>`,
+ * but we no longer want it in the public API. We pick a slug per route by
+ * deriving it from the path: `/lunacycle` → `lunacycle`,
+ * `/lunacycle/admin` → `lunacycle-admin`. The root path falls back to the
+ * module ID. Cross-module path conflicts are caught by path-uniqueness
+ * checks before this function ever produces a duplicate slug.
+ */
+export function deriveSlugFromPath(moduleId: string, path: string): string {
+  if (!path || path === '/') return moduleId;
+  return path.replace(/^\//, '').replace(/\//g, '-');
+}
 
 export interface RegisterRouteRequest {
-  slug: string;
   type: 'static' | 'reverse_proxy';
   path: string;
-  moduleId: string;
   targetHost?: string;
   targetPort?: number;
   subdomain?: string;
@@ -31,7 +43,8 @@ export interface RegisterRouteRequest {
 }
 
 export interface UploadStaticAssetsRequest {
-  slug: string;
+  /** Path that was registered via register_route — used to find the route. */
+  path: string;
   sourceDir: string;
 }
 
@@ -80,10 +93,6 @@ export interface PublishStaticSiteRequest {
   path: string;
   /** Absolute path on the Conductor host to the directory to upload */
   sourceDir: string;
-  /** Module identifier (Phase 5 removes this — captured in closure) */
-  moduleId: string;
-  /** Slug identifier (Phase 5 removes this — derived from moduleId) */
-  slug: string;
   /**
    * Build-time config to inject into the site as `window.__MODULE_CONFIG__`.
    * If provided, the framework writes a `config.js` file into `sourceDir`
@@ -109,10 +118,6 @@ export interface RegisterReverseProxyRequest {
   targetHost: string;
   /** Backend port */
   targetPort: number;
-  /** Module identifier (Phase 5 removes this — captured in closure) */
-  moduleId: string;
-  /** Slug identifier (Phase 5 removes this — derived from moduleId) */
-  slug: string;
   /** Pass true if the backend speaks WebSockets on this path */
   websocket?: boolean;
   /** Optional subdomain for the proxy (uses primary domain if omitted) */
@@ -149,8 +154,8 @@ export interface PublicWebCapability {
   register_route(request: RegisterRouteRequest): Promise<RegisterRouteResult>;
   /** Primitive: upload static assets for an already-registered route. */
   upload_static_assets(request: UploadStaticAssetsRequest): Promise<UploadStaticAssetsResult>;
-  /** Unregister every route owned by a given slug. */
-  unregister_routes(request: { slug: string }): Promise<void>;
+  /** Unregister every route owned by THIS module (the one captured at factory time). */
+  unregister_routes(): Promise<void>;
 }
 
 interface ValidationResult {
@@ -170,12 +175,6 @@ function validatePathString(path: string): string[] {
   return errors;
 }
 
-function validateSlugString(slug: string): string[] {
-  if (!slug) return ['Slug is required'];
-  if (!SLUG_PATTERN.test(slug)) return [`Slug "${slug}" must be kebab-case`];
-  return [];
-}
-
 function validatePortNumber(port: number | undefined | null): string[] {
   if (port === undefined || port === null) {
     return ['targetPort is required'];
@@ -189,7 +188,6 @@ function validatePortNumber(port: number | undefined | null): string[] {
 function validateRouteRequest(request: RegisterRouteRequest): ValidationResult {
   const errors: string[] = [];
 
-  errors.push(...validateSlugString(request.slug));
   errors.push(...validatePathString(request.path));
 
   if (request.type === 'reverse_proxy') {
@@ -214,9 +212,6 @@ export function validatePublishStaticSiteRequest(
   const errors: string[] = [];
 
   errors.push(...validatePathString(request.path));
-  errors.push(...validateSlugString(request.slug));
-
-  if (!request.moduleId) errors.push('moduleId is required');
   if (!request.sourceDir) errors.push('sourceDir is required');
 
   return { valid: errors.length === 0, errors };
@@ -232,9 +227,7 @@ export function validateRegisterReverseProxyRequest(
   const errors: string[] = [];
 
   errors.push(...validatePathString(request.path));
-  errors.push(...validateSlugString(request.slug));
 
-  if (!request.moduleId) errors.push('moduleId is required');
   if (!request.targetHost) errors.push('targetHost is required');
   errors.push(...validatePortNumber(request.targetPort));
 
@@ -415,12 +408,22 @@ async function regenerateAndDeploy(
 // --- Main factory ---
 
 interface PublicWebCredentials {
+  /**
+   * The consuming module's ID. HOOK_API_V2 Phase 5 captures this in
+   * the closure so request types no longer carry it as a parameter.
+   * The capability-loader passes the module that's calling the hook.
+   */
+  moduleId: string;
   config: Record<string, unknown>;
   secrets: Record<string, string>;
   routeOps: RouteOps;
 }
 
-export function createPublicWeb({ config, routeOps }: PublicWebCredentials): PublicWebCapability {
+export function createPublicWeb({
+  moduleId,
+  config,
+  routeOps,
+}: PublicWebCredentials): PublicWebCapability {
   const caddyIp = String(config.container_ip || '').split('/')[0];
   const hostname = String(config.hostname || '');
   const primaryDomain = String(config.primary_domain || '');
@@ -434,10 +437,12 @@ export function createPublicWeb({ config, routeOps }: PublicWebCredentials): Pub
         throw new Error(`Invalid route: ${validation.errors.join(', ')}`);
       }
 
-      // Check path uniqueness
+      // Path uniqueness — only catches conflicts with OTHER modules.
+      // Same-module re-registration of the same path is treated as an
+      // upsert (we just update the existing row).
       const existingRoutes = routeOps.getAllRoutes();
       const conflict = existingRoutes.find(
-        (r) => r.path === request.path && r.moduleId !== request.moduleId,
+        (r) => r.path === request.path && r.moduleId !== moduleId,
       );
       if (conflict) {
         throw new Error(
@@ -445,9 +450,11 @@ export function createPublicWeb({ config, routeOps }: PublicWebCredentials): Pub
         );
       }
 
+      const slug = deriveSlugFromPath(moduleId, request.path);
+
       routeOps.upsertRoute({
-        slug: request.slug,
-        moduleId: request.moduleId,
+        slug,
+        moduleId,
         type: request.type,
         path: request.path,
         targetHost: request.targetHost,
@@ -460,21 +467,28 @@ export function createPublicWeb({ config, routeOps }: PublicWebCredentials): Pub
 
       return {
         success: true,
-        caddyPath: request.type === 'static' ? `/srv/www/${request.slug}` : undefined,
+        caddyPath: request.type === 'static' ? `/srv/www/${slug}` : undefined,
       };
     },
 
-    async upload_static_assets(request: UploadStaticAssetsRequest): Promise<UploadStaticAssetsResult> {
+    async upload_static_assets(
+      request: UploadStaticAssetsRequest,
+    ): Promise<UploadStaticAssetsResult> {
+      // Look up the route by (moduleId, path) — Phase 5 made path the
+      // public identifier. The DB still stores `slug`, but we derive
+      // it the same way every time for /srv/www/<slug>.
       const routes = routeOps.getAllRoutes();
-      const route = routes.find((r) => r.slug === request.slug && r.type === 'static');
+      const route = routes.find(
+        (r) => r.moduleId === moduleId && r.path === request.path && r.type === 'static',
+      );
 
       if (!route) {
         throw new Error(
-          `No static route registered for slug "${request.slug}". Call register_route first.`,
+          `No static route registered for path "${request.path}" in module "${moduleId}". Call register_route first.`,
         );
       }
 
-      const destDir = `/srv/www/${request.slug}`;
+      const destDir = `/srv/www/${route.slug}`;
       const escapedDest = shellEscape(destDir);
       const escapedSource = shellEscape(
         request.sourceDir.endsWith('/') ? request.sourceDir : `${request.sourceDir}/`,
@@ -513,21 +527,29 @@ export function createPublicWeb({ config, routeOps }: PublicWebCredentials): Pub
       return { success: true, filesUploaded: filesCount, contentHash: hash };
     },
 
-    async unregister_routes(request: { slug: string }): Promise<void> {
-      const routes = routeOps.getAllRoutes();
-      const hasStatic = routes.some((r) => r.slug === request.slug && r.type === 'static');
+    async unregister_routes(): Promise<void> {
+      // Delete every route owned by THIS module. The captured moduleId
+      // makes this safe — no caller can accidentally unregister another
+      // module's routes.
+      const ownedRoutes = routeOps.getAllRoutes().filter((r) => r.moduleId === moduleId);
+      const staticSlugs = ownedRoutes
+        .filter((r) => r.type === 'static')
+        .map((r) => r.slug);
 
-      routeOps.deleteRoutesBySlug(request.slug);
+      routeOps.deleteRoutesByModule(moduleId);
 
-      if (hasStatic && caddyIp) {
-        const escapedDir = shellEscape(`/srv/www/${request.slug}`);
-        try {
-          execSync(
-            `ssh -o StrictHostKeyChecking=no root@${caddyIp} "rm -rf ${escapedDir}"`,
-            { timeout: 30000 },
-          );
-        } catch {
-          // Best-effort cleanup
+      // Best-effort cleanup of static asset directories on the caddy host.
+      if (caddyIp && staticSlugs.length > 0) {
+        for (const slug of staticSlugs) {
+          const escapedDir = shellEscape(`/srv/www/${slug}`);
+          try {
+            execSync(
+              `ssh -o StrictHostKeyChecking=no root@${caddyIp} "rm -rf ${escapedDir}"`,
+              { timeout: 30000 },
+            );
+          } catch {
+            // Best-effort cleanup — keep going
+          }
         }
       }
 
@@ -564,15 +586,13 @@ export function createPublicWeb({ config, routeOps }: PublicWebCredentials): Pub
       }
 
       await capability.register_route({
-        slug: request.slug,
-        moduleId: request.moduleId,
         type: 'static',
         path: request.path,
         subdomain: request.subdomain,
       });
 
       const uploadResult = await capability.upload_static_assets({
-        slug: request.slug,
+        path: request.path,
         sourceDir: request.sourceDir,
       });
 
@@ -595,8 +615,6 @@ export function createPublicWeb({ config, routeOps }: PublicWebCredentials): Pub
       }
 
       await capability.register_route({
-        slug: request.slug,
-        moduleId: request.moduleId,
         type: 'reverse_proxy',
         path: request.path,
         targetHost: request.targetHost,

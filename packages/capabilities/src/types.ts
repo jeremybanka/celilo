@@ -111,4 +111,11 @@ export interface RouteOps {
   }): void;
   deleteRoute(moduleId: string, path: string): void;
   deleteRoutesBySlug(slug: string): void;
+  /**
+   * Delete every route owned by a given module. Used by
+   * `unregister_routes()` after HOOK_API_V2 Phase 5 made it
+   * argument-less. Equivalent to deleting each `(moduleId, path)`
+   * pair owned by `moduleId`.
+   */
+  deleteRoutesByModule(moduleId: string): void;
 }

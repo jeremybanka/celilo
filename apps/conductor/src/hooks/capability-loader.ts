@@ -57,12 +57,16 @@ const CAPABILITY_MODULE_MAP: Record<string, { script: string; factory: string }>
  * Finds all required capabilities, loads their function modules from
  * provider modules, and returns a map of capability name → callable interface.
  *
- * @param moduleId - The consuming module's ID
+ * The consuming module's ID is captured into the public_web factory so the
+ * Phase 5 API surface (no per-call moduleId) knows whose routes to
+ * register/unregister.
+ *
+ * @param consumingModuleId - The consuming module's ID
  * @param db - Database connection
  * @returns Map of capability name to function interface
  */
 export async function loadCapabilityFunctions(
-  _moduleId: string,
+  consumingModuleId: string,
   db: DbClient,
 ): Promise<Record<string, unknown>> {
   const result: Record<string, unknown> = {};
@@ -112,11 +116,12 @@ export async function loadCapabilityFunctions(
 
     try {
       result.public_web = createPublicWeb({
+        moduleId: consumingModuleId,
         config: providerConfig,
         secrets: providerSecrets,
         routeOps,
       });
-      debugLog('public_web: loaded via framework implementation');
+      debugLog(`public_web: loaded via framework implementation for ${consumingModuleId}`);
     } catch (error) {
       debugLog(
         `public_web: FAILED to load: ${error instanceof Error ? error.message : String(error)}`,
@@ -438,6 +443,9 @@ function buildRouteOps(db: DbClient): RouteOps {
     },
     deleteRoutesBySlug(slug: string) {
       db.delete(webRoutes).where(eq(webRoutes.slug, slug)).run();
+    },
+    deleteRoutesByModule(moduleId: string) {
+      db.delete(webRoutes).where(eq(webRoutes.moduleId, moduleId)).run();
     },
   };
 }

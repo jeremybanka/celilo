@@ -157,10 +157,8 @@ describe('defineHook', () => {
         // Both should be non-null at the type level because they're in
         // `requires`. The cast-free access below is the test.
         captured = await capabilities.public_web.register_route({
-          slug: 'test',
           type: 'static',
           path: '/test',
-          moduleId: 'test',
         });
         await capabilities.idp.create_oidc_client({
           client_name: 'test',
@@ -347,10 +345,8 @@ void defineHook({
   handler: async ({ capabilities }) => {
     // No null-check needed; if this compiles, the type is non-null.
     await capabilities.public_web.register_route({
-      slug: 'x',
       type: 'static',
       path: '/x',
-      moduleId: 'x',
     });
   },
 });
