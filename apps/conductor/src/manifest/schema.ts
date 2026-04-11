@@ -230,6 +230,26 @@ export const ModuleManifestSchema = z
       })
       .default({ capabilities: [] }),
 
+    /**
+     * Optional capabilities the module *can* use if a provider is installed.
+     * Parallel to `requires.capabilities`. Distinguishes "this hook will not
+     * run without idp" from "this hook will use monitoring if it's there".
+     *
+     * Hook scripts using `defineHook({ optional: ['monitoring'] })` get
+     * `capabilities.monitoring?: MonitoringCapability` typed as possibly
+     * undefined; required capabilities are typed as guaranteed non-null.
+     *
+     * Added in HOOK_API_V2 Phase 3 (D3). v1.0 contract field — additive,
+     * no contract version bump needed. Truly optional at the schema level
+     * so existing manifests and test fixtures need no churn; readers should
+     * use `manifest.optional?.capabilities ?? []`.
+     */
+    optional: z
+      .object({
+        capabilities: z.array(CapabilityRequirementSchema).default([]),
+      })
+      .optional(),
+
     provides: z
       .object({
         capabilities: z.array(CapabilityProviderSchema).default([]),

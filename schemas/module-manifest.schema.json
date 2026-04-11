@@ -94,6 +94,18 @@
         "capabilities": []
       }
     },
+    "optional": {
+      "type": "object",
+      "properties": {
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/properties/requires/properties/capabilities/items"
+          },
+          "default": []
+        }
+      }
+    },
     "provides": {
       "type": "object",
       "properties": {

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import type { ContractHookSignature } from '../manifest/contracts';
 import {
+  checkRequiredCapabilities,
   executeHookScript,
   invokeHook,
   resolveHookScript,
@@ -330,6 +331,112 @@ describe('Hook Executor', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toContain("Hook 'on_poop' is not part of conductor_contract 1.0");
+    });
+
+    test('pre-flight: fails when a required capability is missing', async () => {
+      const { logger } = createCapturingLogger();
+
+      const definition: HookDefinition = {
+        script: './test-fixtures/success-hook.ts',
+      };
+
+      const result = await invokeHook(
+        __dirname,
+        'container_created',
+        '1.0',
+        definition,
+        { vps_ip: '10.0.0.5' },
+        {},
+        {},
+        logger,
+        {
+          capabilities: { public_web: {} },
+          requiredCapabilities: ['public_web', 'idp'],
+        },
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("requires capability 'idp'");
+      expect(result.error).toContain('Install a module that provides idp');
+    });
+
+    test('pre-flight: passes when all required capabilities are present', async () => {
+      const { logger } = createCapturingLogger();
+
+      const definition: HookDefinition = {
+        script: './test-fixtures/success-hook.ts',
+      };
+
+      const result = await invokeHook(
+        __dirname,
+        'container_created',
+        '1.0',
+        definition,
+        { vps_ip: '10.0.0.5' },
+        {},
+        {},
+        logger,
+        {
+          capabilities: { public_web: {}, idp: {} },
+          requiredCapabilities: ['public_web', 'idp'],
+        },
+      );
+
+      expect(result.success).toBe(true);
+    });
+
+    test('pre-flight: skipped when caller does not pass requiredCapabilities', async () => {
+      // Backwards compatibility: pre-Phase-3 callers don't pass the field,
+      // and the executor must not enforce anything in that case.
+      const { logger } = createCapturingLogger();
+
+      const definition: HookDefinition = {
+        script: './test-fixtures/success-hook.ts',
+      };
+
+      const result = await invokeHook(
+        __dirname,
+        'container_created',
+        '1.0',
+        definition,
+        { vps_ip: '10.0.0.5' },
+        {},
+        {},
+        logger,
+        { capabilities: {} }, // no requiredCapabilities → no check
+      );
+
+      expect(result.success).toBe(true);
+    });
+  });
+
+  describe('checkRequiredCapabilities', () => {
+    test('returns null when nothing is required', () => {
+      expect(checkRequiredCapabilities('on_install', [], {})).toBeNull();
+    });
+
+    test('returns null when all required are present', () => {
+      expect(
+        checkRequiredCapabilities('on_install', ['public_web', 'idp'], {
+          public_web: {},
+          idp: {},
+        }),
+      ).toBeNull();
+    });
+
+    test('returns error message listing the single missing name', () => {
+      const result = checkRequiredCapabilities('on_install', ['idp'], {});
+      expect(result).not.toBeNull();
+      expect(result).toContain("Hook 'on_install' requires capability 'idp'");
+      expect(result).toContain('Install a module that provides idp');
+    });
+
+    test('returns error message listing multiple missing names', () => {
+      const result = checkRequiredCapabilities('on_install', ['public_web', 'idp'], {});
+      expect(result).not.toBeNull();
+      expect(result).toContain("'public_web'");
+      expect(result).toContain("'idp'");
+      expect(result).toContain('each missing capability');
     });
   });
 });

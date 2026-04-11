@@ -106,6 +106,7 @@ export async function handleHookRun(
 
   // Load capability functions for this module
   const capabilityFunctions = await loadCapabilityFunctions(moduleId, db);
+  const requiredCapabilities = manifest.requires.capabilities.map((c) => c.name);
 
   // Run the hook — use console logger in debug mode, FuelGauge otherwise
   if (debug) {
@@ -119,7 +120,7 @@ export async function handleHookRun(
       configMap,
       secretMap,
       logger,
-      { debug, capabilities: capabilityFunctions },
+      { debug, capabilities: capabilityFunctions, requiredCapabilities },
     );
 
     if (!result.success) {
@@ -151,7 +152,7 @@ export async function handleHookRun(
     configMap,
     secretMap,
     logger,
-    { debug: false, capabilities: capabilityFunctions },
+    { debug: false, capabilities: capabilityFunctions, requiredCapabilities },
   );
 
   if (!result.success) {

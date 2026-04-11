@@ -1,3 +1,4 @@
+import { KNOWN_CAPABILITY_NAMES } from '@conductor/capabilities';
 import { parse as parseYaml } from 'yaml';
 import type { ZodError } from 'zod';
 import { validateModuleZoneRequirements } from '../services/zone-policy';
@@ -127,6 +128,52 @@ export function validateCapabilityRequirements(
 }
 
 /**
+ * Validate that every capability name listed in `requires.capabilities` and
+ * `optional.capabilities` is a known capability in the framework registry.
+ *
+ * Policy function (Rule 10.1) — pure validation, no side effects.
+ *
+ * Why (HOOK_API_V2 Phase 3 / D3): catches typos and stale references in the
+ * manifest before they become silent runtime no-ops. Without this check, a
+ * misspelled capability name (`requires: [{ name: dns_register }]`) would
+ * pass schema validation, fail to load any provider, and give the user a
+ * confusing "capability not provided" error far downstream. The known
+ * registry lives in `@conductor/capabilities` so the TS interface and the
+ * runtime list stay in sync.
+ *
+ * @param manifest - Validated manifest
+ * @returns Validation error if any name is unknown, null otherwise
+ */
+export function validateCapabilityNames(manifest: ModuleManifest): ValidationError | null {
+  const errors: Array<{ path: string; message: string }> = [];
+  const knownNames: readonly string[] = KNOWN_CAPABILITY_NAMES;
+
+  for (const required of manifest.requires.capabilities) {
+    if (!knownNames.includes(required.name)) {
+      errors.push({
+        path: `requires.capabilities.${required.name}`,
+        message: `Unknown capability '${required.name}'. Known capabilities: ${knownNames.join(', ')}.`,
+      });
+    }
+  }
+
+  for (const opt of manifest.optional?.capabilities ?? []) {
+    if (!knownNames.includes(opt.name)) {
+      errors.push({
+        path: `optional.capabilities.${opt.name}`,
+        message: `Unknown capability '${opt.name}'. Known capabilities: ${knownNames.join(', ')}.`,
+      });
+    }
+  }
+
+  if (errors.length > 0) {
+    return { success: false, errors };
+  }
+
+  return null;
+}
+
+/**
  * Validate that variable sources are valid
  *
  * Policy function - checks that capability references in variables exist
@@ -137,7 +184,13 @@ export function validateCapabilityRequirements(
 export function validateVariableSources(manifest: ModuleManifest): ValidationError | null {
   const errors: Array<{ path: string; message: string }> = [];
 
-  // Check that variables imported from capabilities reference required capabilities
+  // Variables can import from capabilities listed in requires OR optional —
+  // both are declared dependencies of this module.
+  const declaredCapabilityNames = new Set([
+    ...manifest.requires.capabilities.map((c) => c.name),
+    ...(manifest.optional?.capabilities ?? []).map((c) => c.name),
+  ]);
+
   for (const varImport of manifest.variables.imports) {
     if (varImport.source === 'capability') {
       const capabilityName = varImport.from.split('.')[0];
@@ -150,14 +203,10 @@ export function validateVariableSources(manifest: ModuleManifest): ValidationErr
         continue;
       }
 
-      const hasRequirement = manifest.requires.capabilities.some(
-        (req) => req.name === capabilityName,
-      );
-
-      if (!hasRequirement) {
+      if (!declaredCapabilityNames.has(capabilityName)) {
         errors.push({
           path: `variables.imports.${varImport.name}`,
-          message: `Variable '${varImport.name}' imports capability '${capabilityName}' but module does not require it`,
+          message: `Variable '${varImport.name}' imports capability '${capabilityName}' but module does not declare it in requires or optional`,
         });
       }
     }

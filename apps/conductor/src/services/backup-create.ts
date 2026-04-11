@@ -302,7 +302,10 @@ export async function createModuleBackup(
       configMap,
       secretMap,
       logger,
-      { debug: false },
+      {
+        debug: false,
+        requiredCapabilities: manifest.requires.capabilities.map((c) => c.name),
+      },
     );
 
     if (!hookResult.success) {
@@ -447,7 +450,10 @@ export async function importModuleBackup(
         configMap,
         secretMap,
         logger,
-        { debug: false },
+        {
+          debug: false,
+          requiredCapabilities: manifest.requires.capabilities.map((c) => c.name),
+        },
       );
 
       if (analyzeResult.success) {

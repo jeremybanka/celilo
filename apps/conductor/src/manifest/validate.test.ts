@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  validateCapabilityNames,
   validateCapabilityRequirements,
   validateDeriveFromSources,
   validateHookContract,
@@ -547,6 +548,172 @@ requires:
   });
 });
 
+describe('optional.capabilities (HOOK_API_V2 D3)', () => {
+  test('parses through validateManifest as a top-level field', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: caddy
+name: Caddy
+version: 1.0.0
+
+requires:
+  capabilities:
+    - name: public_web
+      version: 1.0.0
+
+optional:
+  capabilities:
+    - name: dns_registrar
+      version: 2.0.0
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.optional?.capabilities).toHaveLength(1);
+      expect(result.data.optional?.capabilities[0]?.name).toBe('dns_registrar');
+      expect(result.data.optional?.capabilities[0]?.version).toBe('2.0.0');
+    }
+  });
+
+  test('is undefined when not declared (truly optional at schema level)', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: standalone
+name: Standalone
+version: 1.0.0
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.optional).toBeUndefined();
+    }
+  });
+});
+
+describe('validateCapabilityNames', () => {
+  test('accepts known capability names in requires', () => {
+    const manifest = {
+      conductor_contract: '1.0' as const,
+      id: 'lunacycle',
+      name: 'LunaCycle',
+      version: '1.0.0',
+      requires: {
+        capabilities: [
+          { name: 'public_web', version: '^1.0.0' },
+          { name: 'idp', version: '^1.0.0' },
+        ],
+      },
+      provides: { capabilities: [] },
+      variables: { owns: [], imports: [] },
+    };
+
+    expect(validateCapabilityNames(manifest)).toBeNull();
+  });
+
+  test('accepts known capability names in optional', () => {
+    const manifest = {
+      conductor_contract: '1.0' as const,
+      id: 'caddy',
+      name: 'Caddy',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      optional: {
+        capabilities: [{ name: 'dns_registrar', version: '^2.0.0' }],
+      },
+      provides: { capabilities: [] },
+      variables: { owns: [], imports: [] },
+    };
+
+    expect(validateCapabilityNames(manifest)).toBeNull();
+  });
+
+  test('rejects unknown capability name in requires', () => {
+    const manifest = {
+      conductor_contract: '1.0' as const,
+      id: 'broken',
+      name: 'Broken',
+      version: '1.0.0',
+      requires: {
+        capabilities: [{ name: 'dns_register', version: '^1.0.0' }], // typo
+      },
+      provides: { capabilities: [] },
+      variables: { owns: [], imports: [] },
+    };
+
+    const result = validateCapabilityNames(manifest);
+    expect(result).not.toBeNull();
+    if (result) {
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors[0]?.path).toBe('requires.capabilities.dns_register');
+      expect(result.errors[0]?.message).toContain("Unknown capability 'dns_register'");
+      expect(result.errors[0]?.message).toContain('dns_registrar');
+    }
+  });
+
+  test('rejects unknown capability name in optional', () => {
+    const manifest = {
+      conductor_contract: '1.0' as const,
+      id: 'broken',
+      name: 'Broken',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      optional: {
+        capabilities: [{ name: 'monitoring', version: '^1.0.0' }],
+      },
+      provides: { capabilities: [] },
+      variables: { owns: [], imports: [] },
+    };
+
+    const result = validateCapabilityNames(manifest);
+    expect(result).not.toBeNull();
+    if (result) {
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors[0]?.path).toBe('optional.capabilities.monitoring');
+    }
+  });
+
+  test('reports both required and optional unknowns in one pass', () => {
+    const manifest = {
+      conductor_contract: '1.0' as const,
+      id: 'broken',
+      name: 'Broken',
+      version: '1.0.0',
+      requires: {
+        capabilities: [{ name: 'bad_required', version: '^1.0.0' }],
+      },
+      optional: {
+        capabilities: [{ name: 'bad_optional', version: '^1.0.0' }],
+      },
+      provides: { capabilities: [] },
+      variables: { owns: [], imports: [] },
+    };
+
+    const result = validateCapabilityNames(manifest);
+    expect(result).not.toBeNull();
+    if (result) {
+      expect(result.errors).toHaveLength(2);
+    }
+  });
+
+  test('passes when no capabilities declared', () => {
+    const manifest = {
+      conductor_contract: '1.0' as const,
+      id: 'standalone',
+      name: 'Standalone',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      provides: { capabilities: [] },
+      variables: { owns: [], imports: [] },
+    };
+
+    expect(validateCapabilityNames(manifest)).toBeNull();
+  });
+});
+
 describe('validateCapabilityRequirements', () => {
   test('should pass when all required capabilities are available', () => {
     const manifest = {
@@ -662,8 +829,36 @@ describe('validateVariableSources', () => {
     expect(result).not.toBeNull();
     if (result) {
       expect(result.errors).toHaveLength(1);
-      expect(result.errors[0]?.message).toContain('does not require it');
+      expect(result.errors[0]?.message).toContain('does not declare it');
     }
+  });
+
+  test('should pass when imported capability variable references an optional capability', () => {
+    const manifest = {
+      conductor_contract: '1.0' as const,
+      id: 'caddy',
+      name: 'Caddy',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      optional: {
+        capabilities: [{ name: 'dns_registrar', version: '^2.0.0' }],
+      },
+      provides: { capabilities: [] },
+      variables: {
+        owns: [],
+        imports: [
+          {
+            name: 'dns_nameserver',
+            source: 'capability' as const,
+            from: 'dns_registrar.nameserver',
+          },
+        ],
+      },
+    };
+
+    const result = validateVariableSources(manifest);
+
+    expect(result).toBeNull();
   });
 
   test('should fail when imported capability variable has invalid reference format', () => {

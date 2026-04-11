@@ -1397,16 +1397,89 @@ Your registration data must match `schemas/capabilities/web-v1.0.0.json`
 ### Requiring a Capability
 
 ```yaml
-capabilities:
-  requires:
-    - name: dns-external
-      version: 1.0.0
+requires:
+  capabilities:
+    - name: dns_registrar
+      version: 2.0.0
 ```
 
 Conductor will:
-1. Check if any module provides `dns-external`
+1. Check if any module provides `dns_registrar`
 2. Block installation until dependency is met
-3. Make capability data available via `$capability:dns-external.*`
+3. Make capability data available via `$capability:dns_registrar.*`
+4. **At hook invocation time:** verify the capability is loaded into
+   `context.capabilities` and refuse to run the hook if it's missing.
+   The error message names the missing capability and tells the user to
+   install a provider.
+
+### Required vs. Optional Capabilities (HOOK_API_V2 D3)
+
+A module can declare two kinds of capability dependencies:
+
+| Block | When to use | Runtime guarantee | TypeScript shape |
+|---|---|---|---|
+| `requires.capabilities` | The hook cannot run without this capability. | Conductor refuses to invoke the hook unless a provider is loaded. Hook code can assume non-null. | `capabilities.idp: IdpCapability` |
+| `optional.capabilities` | The hook *uses* this capability if available, falls back if not. | Loaded into context if a provider is installed; otherwise `undefined`. Hook code must null-check. | `capabilities.monitoring?: MonitoringCapability` |
+
+**Manifest example** — Caddy requires `public_web` (it *is* the web server)
+and optionally uses `dns_registrar` for ACME DNS-01 challenges:
+
+```yaml
+conductor_contract: "1.0"
+id: caddy
+name: Caddy
+
+requires:
+  capabilities:
+    - name: public_web
+      version: 1.0.0
+
+optional:
+  capabilities:
+    - name: dns_registrar
+      version: 2.0.0
+```
+
+**Hook script** — `defineHook` mirrors the manifest split:
+
+```typescript
+import { defineHook } from '@conductor/capabilities';
+import type { CaddyConfig } from '../types';
+
+export default defineHook<CaddyConfig, ['public_web'], ['dns_registrar'], void>({
+  required: ['public_web'],
+  optional: ['dns_registrar'],
+  run: async (ctx) => {
+    // ctx.capabilities.public_web is PublicWebCapability — guaranteed
+    ctx.capabilities.public_web.register_route({ path: '/', ... });
+
+    // ctx.capabilities.dns_registrar is DnsRegistrarCapability | undefined
+    if (ctx.capabilities.dns_registrar) {
+      await ctx.capabilities.dns_registrar.registerHost({ host: 'www', ip });
+    }
+  },
+});
+```
+
+**Why two blocks instead of a per-entry `optional: true` flag?** The
+parallel `requires` / `optional` structure is more discoverable when
+reading a manifest, matches the `requires` keyword users already learn,
+and lets the schema validator and the codegen treat the two
+fundamentally different categories of dependency separately.
+
+**Runtime enforcement details:**
+- The pre-flight check runs in the hook executor (`invokeHook`),
+  immediately before the hook handler is called. It iterates the
+  declared `requires.capabilities` list and verifies each name is
+  present in `context.capabilities`. If any are missing, the hook fails
+  with a clear error and the handler is never invoked.
+- A capability is "missing" if no provider module is installed, OR if
+  the provider's factory threw at load time. Either way, the hook fails
+  fast with the same error.
+- The validator (`validateCapabilityNames`) rejects unknown capability
+  names in both `requires.capabilities` and `optional.capabilities` at
+  module import time, so typos like `dns_register` get caught before
+  the module is ever deployed.
 
 ### Designing a New Capability
 

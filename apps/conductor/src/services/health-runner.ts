@@ -85,6 +85,7 @@ export async function runModuleHealthCheck(
   }
 
   const capabilityFunctions = await loadCapabilityFunctions(moduleId, db);
+  const requiredCapabilities = manifest.requires.capabilities.map((c) => c.name);
 
   // Run the hook
   let hookResult: HookResult;
@@ -99,7 +100,7 @@ export async function runModuleHealthCheck(
       configMap,
       secretMap,
       logger,
-      { debug: true, capabilities: capabilityFunctions },
+      { debug: true, capabilities: capabilityFunctions, requiredCapabilities },
     );
   } else {
     const gauge = new FuelGauge(`Checking ${moduleId}`, {
@@ -116,7 +117,7 @@ export async function runModuleHealthCheck(
       configMap,
       secretMap,
       logger,
-      { debug: false, capabilities: capabilityFunctions },
+      { debug: false, capabilities: capabilityFunctions, requiredCapabilities },
     );
     gauge.stop(hookResult.success);
   }

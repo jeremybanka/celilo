@@ -55,3 +55,36 @@ export type ResolveCapabilities<T extends readonly (keyof CapabilityRegistry)[]>
 export type ResolvePartialCapabilities<T extends readonly (keyof CapabilityRegistry)[]> = {
   [K in T[number]]?: CapabilityRegistry[K];
 };
+
+/**
+ * Runtime list of valid capability names — must stay in sync with the
+ * `CapabilityRegistry` interface keys above. The compiler can't iterate
+ * an interface at runtime, so the validator (HOOK_API_V2 Phase 3) needs
+ * an explicit value to check `requires.capabilities[].name` and
+ * `optional.capabilities[].name` against.
+ *
+ * The `satisfies` clause + the `KnownCapabilityName` derivation below
+ * ensure that adding a key to `CapabilityRegistry` without updating this
+ * array (or vice versa) is a type error.
+ */
+export const KNOWN_CAPABILITY_NAMES = [
+  'public_web',
+  'idp',
+  'dns_registrar',
+  'firewall',
+] as const satisfies readonly (keyof CapabilityRegistry)[];
+
+/** Union of valid capability names, derived from the runtime list. */
+export type KnownCapabilityName = (typeof KNOWN_CAPABILITY_NAMES)[number];
+
+/**
+ * Type-level guarantee that `KNOWN_CAPABILITY_NAMES` covers every key
+ * in `CapabilityRegistry`. If a new capability is added to the registry
+ * without updating the array, this assignment fails to compile.
+ */
+type _CompleteCoverage = Exclude<keyof CapabilityRegistry, KnownCapabilityName> extends never
+  ? true
+  : false;
+const _CAPABILITY_REGISTRY_IS_COMPLETE: _CompleteCoverage = true;
+// biome-ignore lint/correctness/noUnusedVariables: compile-time coverage check
+void _CAPABILITY_REGISTRY_IS_COMPLETE;

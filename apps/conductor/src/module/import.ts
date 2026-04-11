@@ -11,10 +11,12 @@ import { capabilities, moduleIntegrity, modules } from '../db/schema';
 import type { NewModule, NewModuleIntegrity } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
 import {
+  validateCapabilityNames,
   validateDeriveFromSources,
   validateHookContract,
   validateManifest,
   validateProvidesNoCrossCapabilityRefs,
+  validateVariableSources,
   validateZoneRequirements,
 } from '../manifest/validate';
 import { parseJsonWithValidation } from '../validation/schemas';
@@ -150,6 +152,26 @@ export async function readModuleManifest(
     return {
       success: false,
       error: `Capability data validation failed:\n${errorMessages}`,
+    };
+  }
+
+  const capNameCheck = validateCapabilityNames(validationResult.data);
+  if (capNameCheck) {
+    const errorMessages = capNameCheck.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+    return {
+      success: false,
+      error: `Capability name validation failed:\n${errorMessages}`,
+    };
+  }
+
+  const variableSourceCheck = validateVariableSources(validationResult.data);
+  if (variableSourceCheck) {
+    const errorMessages = variableSourceCheck.errors
+      .map((e) => `${e.path}: ${e.message}`)
+      .join('\n');
+    return {
+      success: false,
+      error: `Variable source validation failed:\n${errorMessages}`,
     };
   }
 

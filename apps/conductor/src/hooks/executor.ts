@@ -233,6 +233,38 @@ export interface InvokeHookOptions {
   debug?: boolean;
   /** Pre-loaded capability function interfaces to inject into context */
   capabilities?: Record<string, unknown>;
+  /**
+   * Names of capabilities the hook's module declares in
+   * `requires.capabilities`. The executor checks each one is present in
+   * `capabilities` before invoking the hook handler and fails fast with a
+   * clear error if any are missing. Added in HOOK_API_V2 Phase 3 (D3).
+   *
+   * Optional for backwards compatibility — callers that don't pass this
+   * skip the pre-flight check, matching the pre-Phase-3 behavior.
+   */
+  requiredCapabilities?: string[];
+}
+
+/**
+ * Verify every required capability is present in the loaded capability map.
+ *
+ * Policy function (Rule 10.1) — pure check, no side effects.
+ *
+ * @returns Error message listing missing capabilities, or null if all present
+ */
+export function checkRequiredCapabilities(
+  hookName: string,
+  requiredCapabilities: string[],
+  loadedCapabilities: Record<string, unknown>,
+): string | null {
+  const missing = requiredCapabilities.filter((name) => !(name in loadedCapabilities));
+  if (missing.length === 0) return null;
+
+  const lines = [
+    `Hook '${hookName}' requires capability ${missing.length === 1 ? '' : 'capabilities '}${missing.map((n) => `'${n}'`).join(', ')} but no provider${missing.length === 1 ? ' is' : 's are'} loaded.`,
+    `Install a module that provides ${missing.length === 1 ? missing[0] : 'each missing capability'} and retry.`,
+  ];
+  return lines.join(' ');
 }
 
 /**
@@ -344,6 +376,7 @@ export async function invokeHook(
   mkdirSync(screenshotDir, { recursive: true });
 
   // Build context
+  const loadedCapabilities = options.capabilities ?? {};
   const context: HookContext = {
     ...inputs,
     config,
@@ -351,8 +384,28 @@ export async function invokeHook(
     logger,
     debug,
     screenshotDir,
-    capabilities: options.capabilities ?? {},
+    capabilities: loadedCapabilities,
   };
+
+  // Pre-flight: every required capability must be loaded (HOOK_API_V2 D3).
+  // Fail before invoking the handler so the script never sees a missing
+  // capability. Skipped if the caller didn't pass requiredCapabilities,
+  // for backwards compatibility with pre-Phase-3 invocation sites.
+  if (options.requiredCapabilities && options.requiredCapabilities.length > 0) {
+    const capError = checkRequiredCapabilities(
+      hookName,
+      options.requiredCapabilities,
+      loadedCapabilities,
+    );
+    if (capError) {
+      return {
+        success: false,
+        outputs: {},
+        error: capError,
+        duration: Date.now() - startTime,
+      };
+    }
+  }
 
   // In debug mode, use much longer timeouts for interactive debugging
   const timeoutMs = debug

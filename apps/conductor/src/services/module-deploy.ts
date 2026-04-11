@@ -311,7 +311,11 @@ export async function deployModule(
           configMap,
           secretMap,
           hookLogger,
-          { debug: options.debug, capabilities: capabilityFunctions },
+          {
+            debug: options.debug,
+            capabilities: capabilityFunctions,
+            requiredCapabilities: manifest.requires.capabilities.map((c) => c.name),
+          },
         );
 
         if (!hookResult.success) {
@@ -604,7 +608,11 @@ export async function deployModule(
           providerConfigMap,
           providerSecretMap,
           hookLogger,
-          { debug: options.debug, capabilities: capFunctions },
+          {
+            debug: options.debug,
+            capabilities: capFunctions,
+            requiredCapabilities: providerManifest.requires.capabilities.map((c) => c.name),
+          },
         );
 
         if (!hookResult.success) {
@@ -766,7 +774,11 @@ export async function deployModule(
           installConfigMap,
           installSecretMap,
           hookLogger,
-          { debug: options.debug, capabilities: installCapFunctions },
+          {
+            debug: options.debug,
+            capabilities: installCapFunctions,
+            requiredCapabilities: manifest.requires.capabilities.map((c) => c.name),
+          },
         );
 
         if (!installResult.success) {

@@ -25,7 +25,9 @@ export type {
   CapabilityRegistry,
   ResolveCapabilities,
   ResolvePartialCapabilities,
+  KnownCapabilityName,
 } from './capability-registry';
+export { KNOWN_CAPABILITY_NAMES } from './capability-registry';
 
 // Capability interfaces — the shapes that consuming modules see via
 // `context.capabilities.<name>`, and the shapes that provider modules

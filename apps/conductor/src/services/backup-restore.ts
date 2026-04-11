@@ -184,7 +184,10 @@ export async function restoreModuleBackup(
       configMap,
       secretMap,
       logger,
-      { debug: false },
+      {
+        debug: false,
+        requiredCapabilities: manifest.requires.capabilities.map((c) => c.name),
+      },
     );
 
     if (!hookResult.success) {
