@@ -226,7 +226,7 @@ export async function deployModule(
       if (regularConfig.length > 0) {
         // Look up machine for $machine: derivation (earmarked or best match from pool)
         const isFirewall = manifest.provides?.capabilities?.some((cap) => cap.name === 'firewall');
-        const moduleZone = manifest.resources?.machine?.zone;
+        const moduleZone = manifest.requires?.machine?.zone;
         const matchedMachine = await findMachineForModule(
           moduleId,
           moduleZone,
@@ -305,6 +305,7 @@ export async function deployModule(
         const hookResult = await invokeHook(
           module.sourcePath,
           'validate_config',
+          manifest.conductor_contract,
           hookDef,
           {},
           configMap,
@@ -380,8 +381,8 @@ export async function deployModule(
       }
     }
 
-    // Config-only modules (no infrastructure resources) don't need terraform/ansible
-    const isConfigOnly = !manifest.resources?.machine;
+    // Config-only modules (no infrastructure requirements) don't need terraform/ansible
+    const isConfigOnly = !manifest.requires?.machine;
     if (isConfigOnly) {
       log.success('Config-only module — no infrastructure deployment needed');
 
@@ -597,6 +598,7 @@ export async function deployModule(
         const hookResult = await invokeHook(
           providerModule.sourcePath,
           'container_created',
+          providerManifest.conductor_contract,
           containerCreatedHook,
           { vps_ip: vpsIp },
           providerConfigMap,
@@ -758,6 +760,7 @@ export async function deployModule(
         const installResult = await invokeHook(
           module.sourcePath,
           'on_install',
+          manifest.conductor_contract,
           onInstallDef,
           {},
           installConfigMap,

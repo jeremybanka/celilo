@@ -1,7 +1,7 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { type DbClient, createDbClient } from '../db/client';
 import {
   capabilities,
@@ -322,7 +322,7 @@ describe('Variable Context', () => {
             id: 'grafana',
             name: 'Grafana',
             version: '1.0.0',
-            resources: {
+            requires: {
               machine: {
                 cpu: 2,
                 memory: 2048,
@@ -337,11 +337,11 @@ describe('Variable Context', () => {
 
       const context = await buildResolutionContext('grafana', db);
 
-      expect(context.selfConfig['resources.machine.cpu']).toBe('2');
-      expect(context.selfConfig['resources.machine.memory']).toBe('2048');
-      expect(context.selfConfig['resources.machine.disk']).toBe('20');
-      expect(context.selfConfig['resources.machine.storage']).toBe('local-lvm');
-      expect(context.selfConfig['resources.machine.zone']).toBe('app');
+      expect(context.selfConfig['requires.machine.cpu']).toBe('2');
+      expect(context.selfConfig['requires.machine.memory']).toBe('2048');
+      expect(context.selfConfig['requires.machine.disk']).toBe('20');
+      expect(context.selfConfig['requires.machine.storage']).toBe('local-lvm');
+      expect(context.selfConfig['requires.machine.zone']).toBe('app');
     });
 
     test('should handle module without VM resources', async () => {
@@ -362,9 +362,9 @@ describe('Variable Context', () => {
 
       const context = await buildResolutionContext('simple', db);
 
-      // Should not have resources.machine keys
-      expect(context.selfConfig['resources.machine.cpu']).toBeUndefined();
-      expect(context.selfConfig['resources.machine.memory']).toBeUndefined();
+      // Should not have requires.machine keys
+      expect(context.selfConfig['requires.machine.cpu']).toBeUndefined();
+      expect(context.selfConfig['requires.machine.memory']).toBeUndefined();
     });
 
     test('should auto-derive inventory variables from container_ip', async () => {
@@ -431,12 +431,12 @@ describe('Variable Context', () => {
             name: 'Auto Module',
             version: '1.0.0',
             variables: {
-              declares: [
+              owns: [
                 { name: 'vmid', type: 'integer', required: true, source: 'user' },
                 { name: 'container_ip', type: 'string', required: true, source: 'user' },
               ],
             },
-            resources: {
+            requires: {
               machine: {
                 zone: 'dmz',
               },
@@ -483,7 +483,7 @@ describe('Variable Context', () => {
             name: 'Existing Allocation',
             version: '1.0.0',
             variables: {
-              declares: [
+              owns: [
                 { name: 'vmid', type: 'integer', required: true, source: 'user' },
                 { name: 'container_ip', type: 'string', required: true, source: 'user' },
               ],
@@ -526,7 +526,7 @@ describe('Variable Context', () => {
             name: 'Manual Config',
             version: '1.0.0',
             variables: {
-              declares: [
+              owns: [
                 { name: 'vmid', type: 'integer', required: true, source: 'user' },
                 { name: 'container_ip', type: 'string', required: true, source: 'user' },
               ],
@@ -566,7 +566,7 @@ describe('Variable Context', () => {
             name: 'VPS Module',
             version: '1.0.0',
             variables: {
-              declares: [{ name: 'vps_ip', type: 'string', required: true, source: 'user' }],
+              owns: [{ name: 'vps_ip', type: 'string', required: true, source: 'user' }],
             },
           },
         })
@@ -595,7 +595,7 @@ describe('Variable Context', () => {
             name: 'Module 1',
             version: '1.0.0',
             variables: {
-              declares: [
+              owns: [
                 { name: 'vmid', type: 'integer', required: true, source: 'user' },
                 { name: 'container_ip', type: 'string', required: true, source: 'user' },
               ],
@@ -616,7 +616,7 @@ describe('Variable Context', () => {
             name: 'Module 2',
             version: '1.0.0',
             variables: {
-              declares: [
+              owns: [
                 { name: 'vmid', type: 'integer', required: true, source: 'user' },
                 { name: 'container_ip', type: 'string', required: true, source: 'user' },
               ],
@@ -828,7 +828,7 @@ describe('Variable Context', () => {
             id: 'app-with-resources',
             name: 'App With Resources',
             version: '1.0.0',
-            resources: {
+            requires: {
               machine: {
                 cpu: 2,
                 memory: 2048,
@@ -873,7 +873,7 @@ describe('Variable Context', () => {
             id: 'custom-resources',
             name: 'Custom Resources',
             version: '1.0.0',
-            resources: {
+            requires: {
               machine: {
                 cpu: 2,
                 memory: 2048,
@@ -935,7 +935,7 @@ describe('Variable Context', () => {
             id: 'partial-resources',
             name: 'Partial Resources',
             version: '1.0.0',
-            resources: {
+            requires: {
               machine: {
                 cpu: 1,
                 memory: 512,
@@ -969,7 +969,7 @@ describe('Variable Context', () => {
             id: 'dmz-module',
             name: 'DMZ Module',
             version: '1.0.0',
-            resources: {
+            requires: {
               machine: {
                 zone: 'dmz',
               },
@@ -1011,7 +1011,7 @@ describe('Variable Context', () => {
             id: 'app-module',
             name: 'App Module',
             version: '1.0.0',
-            resources: {
+            requires: {
               machine: {
                 zone: 'app',
               },
@@ -1041,7 +1041,7 @@ describe('Variable Context', () => {
             id: 'secure-module',
             name: 'Secure Module',
             version: '1.0.0',
-            resources: {
+            requires: {
               machine: {
                 zone: 'secure',
               },
@@ -1096,7 +1096,7 @@ describe('Variable Context', () => {
             id: 'custom-network',
             name: 'Custom Network',
             version: '1.0.0',
-            resources: {
+            requires: {
               machine: {
                 zone: 'dmz',
               },
@@ -1136,7 +1136,7 @@ describe('Variable Context', () => {
             id: 'vps-external',
             name: 'VPS External',
             version: '1.0.0',
-            resources: {
+            requires: {
               machine: {
                 zone: 'external',
               },
@@ -1166,7 +1166,7 @@ describe('Variable Context', () => {
             id: 'no-net-config',
             name: 'No Net Config',
             version: '1.0.0',
-            resources: {
+            requires: {
               machine: {
                 zone: 'dmz',
               },

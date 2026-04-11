@@ -12,9 +12,9 @@
  * See package.json "test:integration:module:zero-config" script.
  */
 
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import {
   capabilities,
   ipAllocations,
@@ -80,12 +80,13 @@ describe('Zero-Configuration Modules', () => {
           ],
         },
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'dmz',
           },
@@ -144,12 +145,13 @@ describe('Zero-Configuration Modules', () => {
           ],
         },
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'secure',
           },
@@ -188,12 +190,13 @@ describe('Zero-Configuration Modules', () => {
           ],
         },
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'dmz',
           },
@@ -253,12 +256,13 @@ describe('Zero-Configuration Modules', () => {
           ],
         },
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'dmz',
           },
@@ -289,12 +293,13 @@ describe('Zero-Configuration Modules', () => {
           ],
         },
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'dmz', // Wrong zone! auth requires secure
           },
@@ -323,12 +328,13 @@ describe('Zero-Configuration Modules', () => {
           ],
         },
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'app',
           },
@@ -362,12 +368,13 @@ describe('Zero-Configuration Modules', () => {
         version: '1.0.0',
         description: 'Test module',
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'dmz',
           },
@@ -409,12 +416,13 @@ describe('Zero-Configuration Modules', () => {
         version: '1.0.0',
         description: 'Test module',
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'dmz',
           },
@@ -427,12 +435,13 @@ describe('Zero-Configuration Modules', () => {
         version: '1.0.0',
         description: 'Test module',
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'dmz',
           },
@@ -481,12 +490,13 @@ describe('Zero-Configuration Modules', () => {
         version: '1.0.0',
         description: 'Test module',
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'dmz',
           },
@@ -532,12 +542,13 @@ describe('Zero-Configuration Modules', () => {
         version: '1.0.0',
         description: 'Test module',
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'dmz',
           },
@@ -592,9 +603,10 @@ describe('Zero-Configuration Modules', () => {
         version: '1.0.0',
         description: 'Test module',
         variables: {
-          declares: [{ name: 'vps_ip', type: 'string', required: true, source: 'user' }],
+          owns: [{ name: 'vps_ip', type: 'string', required: true, source: 'user' }],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'external',
           },
@@ -645,12 +657,13 @@ describe('Zero-Configuration Modules', () => {
         version: '1.0.0',
         description: 'Test module',
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             cpu: 2,
             memory: 2048,
@@ -687,12 +700,13 @@ describe('Zero-Configuration Modules', () => {
         version: '1.0.0',
         description: 'Test module',
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             cpu: 2,
             memory: 2048,
@@ -738,7 +752,7 @@ describe('Zero-Configuration Modules', () => {
         version: '1.0.0',
         description: 'Test module',
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
@@ -773,12 +787,13 @@ describe('Zero-Configuration Modules', () => {
         version: '1.0.0',
         description: 'Test module',
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'dmz',
           },
@@ -811,12 +826,13 @@ describe('Zero-Configuration Modules', () => {
         version: '1.0.0',
         description: 'Test module',
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'app',
           },
@@ -847,12 +863,13 @@ describe('Zero-Configuration Modules', () => {
         version: '1.0.0',
         description: 'Test module',
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'secure',
           },
@@ -883,12 +900,13 @@ describe('Zero-Configuration Modules', () => {
         version: '1.0.0',
         description: 'Test module',
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'dmz',
           },
@@ -929,9 +947,10 @@ describe('Zero-Configuration Modules', () => {
         version: '1.0.0',
         description: 'Test module',
         variables: {
-          declares: [{ name: 'vps_ip', type: 'string', required: true, source: 'user' }],
+          owns: [{ name: 'vps_ip', type: 'string', required: true, source: 'user' }],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             zone: 'external',
           },
@@ -982,13 +1001,14 @@ describe('Zero-Configuration Modules', () => {
           ],
         },
         variables: {
-          declares: [
+          owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'container_ip', type: 'string', required: true, source: 'user' },
             { name: 'domain', type: 'string', required: true, source: 'user' },
           ],
         },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             cpu: 2,
             memory: 2048,

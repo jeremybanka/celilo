@@ -6,7 +6,7 @@
  * reaching into the Conductor backend.
  */
 
-// Types
+// Core types
 export type {
   HookContext,
   HookLogger,
@@ -20,7 +20,62 @@ export type {
 // Utilities
 export { shellEscape, shellEscapeArray } from './utils';
 
-// Capability implementations
+// Capability registry
+export type {
+  CapabilityRegistry,
+  ResolveCapabilities,
+  ResolvePartialCapabilities,
+} from './capability-registry';
+
+// Capability interfaces — the shapes that consuming modules see via
+// `context.capabilities.<name>`, and the shapes that provider modules
+// must implement via their factory function.
+export type { PublicWebCapability } from './public-web';
+export type {
+  IdpCapability,
+  CreateOidcClientRequest,
+  CreateOidcClientResult,
+  RevokeOidcClientRequest,
+  CreateUserRequest,
+  CreateUserResult,
+} from './idp';
+export type { DnsRegistrarCapability, RegisterHostRequest } from './dns-registrar';
+export type {
+  FirewallCapability,
+  ExposeServiceRequest,
+  ExposeServiceResult,
+  UnexposeServiceRequest,
+  ExposedService,
+  Protocol,
+  PortOrRange,
+} from './firewall';
+
+// Authoring helpers — `defineHook` for consumers, `defineCapabilityFunction`
+// for providers. Both brand their output so the runtime can distinguish
+// new-style from legacy implementations.
+export {
+  defineHook,
+  isCompiledHook,
+  CONDUCTOR_HOOK_BRAND,
+} from './define-hook';
+export type {
+  HookDefinition as DefineHookDefinition,
+  TypedHookContext,
+  CompiledHook,
+} from './define-hook';
+export {
+  defineCapabilityFunction,
+  isCompiledCapabilityFactory,
+  CONDUCTOR_CAPABILITY_FACTORY_BRAND,
+} from './define-capability-function';
+export type {
+  CapabilityFactoryContext,
+  CapabilityFunctionDefinition,
+  CompiledCapabilityFactory,
+} from './define-capability-function';
+
+// Framework-owned capability implementations (kept as named exports so
+// the capability-loader can construct them during hook invocation).
 export {
   createPublicWeb,
   generateCaddyfile,

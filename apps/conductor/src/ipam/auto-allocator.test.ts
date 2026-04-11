@@ -3,8 +3,8 @@
  */
 
 import { Database } from 'bun:sqlite';
+import { beforeEach, describe, expect, test } from 'bun:test';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
-import { beforeEach, describe, expect, test } from 'vitest';
 import type { DbClient } from '../db/client';
 import * as schema from '../db/schema';
 import { allocateForModule, deallocateForModule, getAllocation } from './auto-allocator';

@@ -113,6 +113,7 @@ export async function handleHookRun(
     const result = await invokeHook(
       module.sourcePath,
       hookName,
+      manifest.conductor_contract,
       hookDef,
       inputs,
       configMap,
@@ -144,6 +145,7 @@ export async function handleHookRun(
   const result = await invokeHook(
     module.sourcePath,
     hookName,
+    manifest.conductor_contract,
     hookDef,
     inputs,
     configMap,

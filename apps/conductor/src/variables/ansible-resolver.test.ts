@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'bun:test';
 import { convertSecretsToJinja, isAnsibleTemplate } from './ansible-resolver';
 import { buildContextFromData } from './context';
 

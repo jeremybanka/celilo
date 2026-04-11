@@ -1,9 +1,11 @@
+conductor_contract: "1.0"
 id: test-module
 name: Test Module with Spaces
 version: 1.0.0
 description: Test module for verifying path handling with spaces and special characters
 
-resources:
+requires:
+  capabilities: []
   machine:
     cpu: 1
     memory: 512
@@ -11,11 +13,8 @@ resources:
     storage: local-lvm
     zone: app
 
-  terraform:
-    - main.tf
-
 variables:
-  declares:
+  owns:
     - name: hostname
       type: string
       required: true

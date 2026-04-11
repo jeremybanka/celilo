@@ -1,7 +1,7 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { type DbClient, createDbClient } from '../db/client';
 import { capabilities, moduleConfigs } from '../db/schema';
 import {
@@ -499,8 +499,8 @@ resource "proxmox_lxc" "container" {
       // Setup module with machine infrastructure
       const manifestWithResources = JSON.stringify({
         provides: { capabilities: [] },
-        requires: { capabilities: [] },
-        resources: {
+        requires: {
+          capabilities: [],
           machine: {
             cpu: 1,
             memory: 1024,

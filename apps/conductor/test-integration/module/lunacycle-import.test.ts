@@ -7,7 +7,7 @@
  * - Generated templates contain Authentik environment variables
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { CLIContext } from '../../src/test-utils/cli-context';
 import {
   type IntegrationTestContext,
@@ -43,8 +43,8 @@ describe('LunaCycle Module', () => {
         'system config set ssh.public_key "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@conductor"',
       )
     ).expectSuccess();
-    (await cli.run('system config set primary_domain iamtheinternet.org')).expectSuccess();
-    (await cli.run('system config set admin.email admin@iamtheinternet.org')).expectSuccess();
+    // primary_domain and admin.email were removed from system config in
+    // MANIFEST_V2 Phase 2 D9 — they live in dns_registrar/authentik now.
     (await cli.run('system secret set proxmox.root_password test-password')).expectSuccess();
     (await cli.run('system secret set proxmox.api_token_id root@pam!terraform')).expectSuccess();
     (await cli.run('system secret set proxmox.api_token_secret test-token-secret')).expectSuccess();
@@ -99,14 +99,14 @@ describe('LunaCycle Module', () => {
       expect(result.stdout).toContain('lunacycle');
     });
 
-    test('sets authentik_application config', async () => {
+    test('sets idp_application config', async () => {
       (await cli.run(`module import ${modulePath}`)).expectSuccess();
 
       (
-        await cli.run(`module config set ${moduleId} authentik_application lunacycle`)
+        await cli.run(`module config set ${moduleId} idp_application lunacycle`)
       ).expectSuccess();
 
-      const result = await cli.run(`module config get ${moduleId} authentik_application`);
+      const result = await cli.run(`module config get ${moduleId} idp_application`);
       result.expectSuccess();
       expect(result.stdout).toContain('lunacycle');
     });

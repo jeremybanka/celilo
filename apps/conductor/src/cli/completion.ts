@@ -114,6 +114,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'run-hook',
       'secret',
       'status',
+      'types',
     ];
     return filterSuggestions(subcommands, args[1] || '');
   }
@@ -121,6 +122,12 @@ export async function getCompletions(words: string[], current: number): Promise<
   // Module config subcommands (conductor module config set/get)
   if (command === 'module' && args[1] === 'config' && currentIndex === 2) {
     const subcommands = ['set', 'get'];
+    return filterSuggestions(subcommands, args[2] || '');
+  }
+
+  // Module types subcommands (conductor module types generate/check)
+  if (command === 'module' && args[1] === 'types' && currentIndex === 2) {
+    const subcommands = ['generate', 'check'];
     return filterSuggestions(subcommands, args[2] || '');
   }
 
@@ -152,7 +159,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       .get();
     if (module?.manifestData) {
       const manifest = module.manifestData as ModuleManifest;
-      const varNames = (manifest.variables?.declares || [])
+      const varNames = (manifest.variables?.owns || [])
         .filter((v) => v.source === 'user' || !v.source)
         .map((v) => v.name);
       return filterSuggestions(varNames, args[4] || '');
@@ -347,7 +354,7 @@ export async function getCompletions(words: string[], current: number): Promise<
 
   // Backup subcommands
   if (command === 'backup' && currentIndex === 1) {
-    const subcommands = ['create', 'list', 'restore', 'delete', 'prune', 'name'];
+    const subcommands = ['create', 'list', 'restore', 'delete', 'prune', 'name', 'import'];
     return filterSuggestions(subcommands, args[1] || '');
   }
 

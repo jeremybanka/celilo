@@ -2,7 +2,7 @@
  * Module status and remove command tests
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { CLIContext } from '../../src/test-utils/cli-context';
 import {
   type IntegrationTestContext,

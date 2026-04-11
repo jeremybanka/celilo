@@ -3,7 +3,7 @@
  * Tests pure rendering functions without terminal interaction
  */
 
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'bun:test';
 import { FuelGauge } from './fuel-gauge';
 
 describe('FuelGauge', () => {

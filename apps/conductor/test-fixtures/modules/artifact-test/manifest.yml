@@ -1,18 +1,17 @@
+conductor_contract: "1.0"
 id: artifact-test
 name: Artifact Test Module
 version: 1.0.0
 description: Test module for verifying build artifact packaging and integrity
 
-resources:
+requires:
+  capabilities: []
   machine:
     cpu: 1
     memory: 512
     disk: 10
     storage: local-lvm
     zone: app
-
-  terraform:
-    - main.tf
 
 build:
   script: build/build.sh
@@ -21,7 +20,7 @@ build:
     - build/test-config.json
 
 variables:
-  declares:
+  owns:
     - name: hostname
       type: string
       required: true

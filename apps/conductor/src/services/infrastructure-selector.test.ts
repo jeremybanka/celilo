@@ -2,10 +2,10 @@
  * Tests for infrastructure selector service
  */
 
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeDb, createDbClient } from '../db/client';
 import { runMigrations } from '../db/migrate';
 import { modules } from '../db/schema';
@@ -60,7 +60,7 @@ describe('infrastructure-selector', () => {
         name: 'Test Module',
         version: '1.0.0',
         manifestData: {
-          resources: {
+          requires: {
             machine: {
               cpu: 2,
               memory: 2048,
@@ -118,7 +118,7 @@ describe('infrastructure-selector', () => {
         name: 'Test Module',
         version: '1.0.0',
         manifestData: {
-          resources: {
+          requires: {
             machine: {
               cpu: 2,
               memory: 2048,
@@ -161,7 +161,7 @@ describe('infrastructure-selector', () => {
         name: 'Test Module',
         version: '1.0.0',
         manifestData: {
-          resources: {
+          requires: {
             machine: {
               cpu: 2,
               memory: 2048,
@@ -197,7 +197,7 @@ describe('infrastructure-selector', () => {
       const module = (await db.select().from(modules).limit(1))[0] as Module;
 
       await expect(selectInfrastructure(module)).rejects.toThrow(InfrastructureError);
-      await expect(selectInfrastructure(module)).rejects.toThrow(/missing resources.machine/);
+      await expect(selectInfrastructure(module)).rejects.toThrow(/missing requires.machine/);
     });
 
     it('throws error when module manifest missing zone', async () => {
@@ -209,7 +209,7 @@ describe('infrastructure-selector', () => {
         name: 'Test Module',
         version: '1.0.0',
         manifestData: {
-          resources: {
+          requires: {
             machine: {
               cpu: 2,
               memory: 2048,
@@ -224,19 +224,19 @@ describe('infrastructure-selector', () => {
       const module = (await db.select().from(modules).limit(1))[0] as Module;
 
       await expect(selectInfrastructure(module)).rejects.toThrow(InfrastructureError);
-      await expect(selectInfrastructure(module)).rejects.toThrow(/missing resources.machine.zone/);
+      await expect(selectInfrastructure(module)).rejects.toThrow(/missing requires.machine.zone/);
     });
 
-    it('supports backward compatibility with resources.machine', async () => {
+    it('supports requires.machine format', async () => {
       const db = createDbClient({ path: testDbPath });
 
-      // Create test module with resources.machine format
+      // Create test module with requires.machine format
       await db.insert(modules).values({
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         manifestData: {
-          resources: {
+          requires: {
             machine: {
               cpu: 2,
               memory: 2048,
@@ -283,7 +283,7 @@ describe('infrastructure-selector', () => {
         name: 'Test Module',
         version: '1.0.0',
         manifestData: {
-          resources: {
+          requires: {
             machine: {
               cpu: 2,
               memory: 2048,
@@ -325,7 +325,7 @@ describe('infrastructure-selector', () => {
         name: 'Test Module',
         version: '1.0.0',
         manifestData: {
-          resources: {
+          requires: {
             machine: {
               cpu: 2,
               memory: 2048,
@@ -365,7 +365,7 @@ describe('infrastructure-selector', () => {
         name: 'Test Module',
         version: '1.0.0',
         manifestData: {
-          resources: {
+          requires: {
             machine: {
               cpu: 2,
               memory: 2048,
@@ -405,7 +405,7 @@ describe('infrastructure-selector', () => {
         name: 'Test Module',
         version: '1.0.0',
         manifestData: {
-          resources: {
+          requires: {
             machine: {
               cpu: 2,
               memory: 2048,
@@ -448,7 +448,7 @@ describe('infrastructure-selector', () => {
         name: 'Test Module',
         version: '1.0.0',
         manifestData: {
-          resources: {
+          requires: {
             machine: {
               cpu: 4,
               memory: 4096,

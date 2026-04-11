@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { modules } from '../db/schema';
 import { cleanupTestDatabase, setupTestDatabase } from './database';
 import {

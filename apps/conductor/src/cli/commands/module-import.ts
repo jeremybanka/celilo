@@ -8,6 +8,7 @@ import { getDb } from '../../db/client';
 import { importModule } from '../../module/import';
 import { getArg, getFlag, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
+import { generateTypesForImportedModule } from './module-types';
 
 /**
  * Handle module import command
@@ -61,12 +62,19 @@ export async function handleModuleImport(
     };
   }
 
+  // Belt-and-suspenders: regenerate the module's conductor/types.d.ts so
+  // the imported module can never have stale types. Non-fatal on error —
+  // a codegen failure should not abort a successful import.
+  const typesPath = await generateTypesForImportedModule(result.targetPath);
+  const typesMessage = typesPath ? `\nGenerated types: ${shortenPath(typesPath)}` : '';
+
   return {
     success: true,
-    message: `Successfully imported module: ${result.moduleId}\nFiles copied to: ${shortenPath(result.targetPath)}`,
+    message: `Successfully imported module: ${result.moduleId}\nFiles copied to: ${shortenPath(result.targetPath)}${typesMessage}`,
     data: {
       moduleId: result.moduleId,
       targetPath: result.targetPath,
+      typesPath: typesPath ?? undefined,
     },
   };
 }

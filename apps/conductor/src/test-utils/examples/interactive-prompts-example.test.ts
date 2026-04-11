@@ -9,7 +9,7 @@
  * scenarios don't match actual CLI commands yet.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { CLIContext } from '../cli-context';
 
 describe.skip('Interactive Prompts Examples (Illustrative)', () => {

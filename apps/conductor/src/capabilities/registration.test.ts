@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'bun:test';
 import type { ModuleManifest } from '../manifest/schema';
 import { buildCapabilityData, promptForSecretValue } from './registration';
 
@@ -17,13 +17,14 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -49,13 +50,14 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -87,13 +89,14 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -123,13 +126,14 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -151,13 +155,14 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -180,13 +185,14 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -207,13 +213,14 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -237,13 +244,14 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -272,13 +280,14 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -303,13 +312,14 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);
@@ -333,13 +343,14 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const result = buildCapabilityData(capability, manifest);

@@ -183,10 +183,9 @@ export function initializeSystem(
     }
   }
 
-  // Derive admin email from primary domain (if domain provided but not email)
-  if (config.primary_domain && !overrides['admin.email']) {
-    config['admin.email'] = `admin@${config.primary_domain}`;
-  }
+  // primary_domain and admin.email are no longer system config — they live
+  // in the dns_registrar capability and in the authentik/caddy modules
+  // respectively as of MANIFEST_V2 Phase 2 (D9).
 
   // Store all configuration in database
   for (const [key, value] of Object.entries(config)) {
@@ -232,13 +231,12 @@ export function loadExistingConfiguration(db: DbClient): Record<string, string> 
  * System is considered initialized if critical configuration exists:
  * - At least one network zone subnet
  * - ssh.public_key
- * - primary_domain
  *
  * @param db - Database instance
  * @returns true if system appears to be initialized
  */
 export function isSystemInitialized(db: DbClient): boolean {
-  const criticalKeys = ['network.dmz.subnet', 'ssh.public_key', 'primary_domain'];
+  const criticalKeys = ['network.dmz.subnet', 'ssh.public_key'];
 
   let foundKeys = 0;
 

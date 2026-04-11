@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'bun:test';
 import { createCapturingLogger, createConsoleLogger } from './logger';
 
 describe('Hook Logger', () => {

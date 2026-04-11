@@ -1,7 +1,7 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { type DbClient, createDbClient } from './client';
 import { capabilities, moduleConfigs, modules, secrets } from './schema';
 import type { NewCapability, NewModule, NewModuleConfig, NewSecret } from './schema';

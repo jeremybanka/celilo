@@ -309,7 +309,7 @@ _conductor_config_keys() {
           desc_text="$desc (required)"
         fi
         config_keys+=("$key:$desc_text")
-      done < <(echo "$manifest_json" | jq -r '.variables.declares[]? | "\\(.name)|\\(.description // "No description")|\\(.required // false)"' 2>/dev/null)
+      done < <(echo "$manifest_json" | jq -r '.variables.owns[]? | "\\(.name)|\\(.description // "No description")|\\(.required // false)"' 2>/dev/null)
       if [[ \${#config_keys[@]} -gt 0 ]]; then
         _describe 'config key' config_keys
         return 0
@@ -345,8 +345,6 @@ _conductor_system_config_keys() {
     'dns.fallback:Fallback DNS servers'
     'routing.internal_gateway:Internal gateway IP'
     'ssh.public_key:SSH public key'
-    'primary_domain:Primary domain name'
-    'admin.email:Administrator email'
   )
   _describe 'config key' config_keys
 }

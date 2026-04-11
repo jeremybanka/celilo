@@ -1,0 +1,529 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/psbanka/infra/schemas/module-manifest.schema.json",
+  "title": "Conductor Module Manifest",
+  "description": "Schema for modules/<id>/manifest.yml. See design/MODULE_DEVELOPMENT_GUIDE.md for the full module authoring guide and field-by-field reference. Generated from apps/conductor/src/manifest/schema.ts via `bun run export:schema` — do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "conductor_contract": {
+      "type": "string",
+      "enum": [
+        "1.0"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "description": {
+      "type": "string"
+    },
+    "requires": {
+      "type": "object",
+      "properties": {
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "name",
+              "version"
+            ]
+          },
+          "default": []
+        },
+        "machine": {
+          "type": "object",
+          "properties": {
+            "cpu": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "description": "Recommended CPU cores"
+            },
+            "memory": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "description": "Recommended memory in MB"
+            },
+            "disk": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "description": "Recommended disk size in GB"
+            },
+            "storage": {
+              "type": "string",
+              "description": "Proxmox storage backend (defaults to system config)"
+            },
+            "zone": {
+              "type": "string",
+              "enum": [
+                "internal",
+                "dmz",
+                "app",
+                "secure",
+                "external"
+              ],
+              "description": "Required security zone for this module"
+            }
+          },
+          "required": [
+            "zone"
+          ]
+        }
+      },
+      "default": {
+        "capabilities": []
+      }
+    },
+    "provides": {
+      "type": "object",
+      "properties": {
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "data": {
+                "type": "object",
+                "additionalProperties": {}
+              },
+              "secrets": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ],
+                      "default": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "readable_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "secret_ref": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              },
+              "functions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "zones": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "name",
+              "version",
+              "data"
+            ]
+          },
+          "default": []
+        }
+      },
+      "default": {
+        "capabilities": []
+      }
+    },
+    "variables": {
+      "type": "object",
+      "properties": {
+        "owns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "string",
+                  "integer",
+                  "number",
+                  "boolean",
+                  "array",
+                  "object"
+                ]
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "description": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "capability",
+                  "system",
+                  "terraform",
+                  "infrastructure"
+                ]
+              },
+              "default": {},
+              "derive_from": {
+                "type": "string"
+              },
+              "minimum": {
+                "type": "number"
+              },
+              "maximum": {
+                "type": "number"
+              },
+              "pattern": {
+                "type": "string"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "hint": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "label"
+                  ]
+                }
+              },
+              "per_selection": {
+                "type": "object",
+                "properties": {
+                  "key_pattern": {
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "derive_from": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key_pattern",
+                  "prompt"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "type",
+              "required",
+              "source"
+            ]
+          },
+          "default": []
+        },
+        "imports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "source": {
+                "$ref": "#/properties/variables/properties/owns/items/properties/source"
+              },
+              "from": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "name",
+              "source",
+              "from"
+            ]
+          },
+          "default": []
+        }
+      },
+      "default": {
+        "owns": [],
+        "imports": []
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "properties": {
+        "declares": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "string",
+                  "integer",
+                  "number"
+                ],
+                "default": "string"
+              },
+              "required": {
+                "type": "boolean",
+                "default": false
+              },
+              "description": {
+                "type": "string"
+              },
+              "sensitive": {
+                "type": "boolean",
+                "default": true
+              },
+              "generate": {
+                "type": "object",
+                "properties": {
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "random"
+                    ],
+                    "default": "random"
+                  },
+                  "length": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "default": 32
+                  },
+                  "encoding": {
+                    "type": "string",
+                    "enum": [
+                      "base64",
+                      "hex"
+                    ],
+                    "default": "base64"
+                  }
+                }
+              },
+              "minimum": {
+                "type": "number"
+              },
+              "maximum": {
+                "type": "number"
+              },
+              "pattern": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "default": []
+        }
+      }
+    },
+    "hooks": {
+      "type": "object",
+      "properties": {
+        "container_created": {
+          "type": "object",
+          "properties": {
+            "script": {
+              "type": "string",
+              "minLength": 1
+            },
+            "timeout": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "script"
+          ]
+        },
+        "on_install": {
+          "$ref": "#/properties/hooks/properties/container_created"
+        },
+        "on_uninstall": {
+          "$ref": "#/properties/hooks/properties/container_created"
+        },
+        "health_check": {
+          "$ref": "#/properties/hooks/properties/container_created"
+        },
+        "validate_config": {
+          "$ref": "#/properties/hooks/properties/container_created"
+        },
+        "on_backup": {
+          "$ref": "#/properties/hooks/properties/container_created"
+        },
+        "on_backup_analyze": {
+          "$ref": "#/properties/hooks/properties/container_created"
+        },
+        "on_restore": {
+          "$ref": "#/properties/hooks/properties/container_created"
+        }
+      },
+      "additionalProperties": false
+    },
+    "build": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 1
+        },
+        "script": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": []
+        }
+      }
+    },
+    "backup": {
+      "type": "object",
+      "properties": {
+        "schedule": {
+          "type": "string",
+          "enum": [
+            "hourly",
+            "daily",
+            "weekly",
+            "monthly",
+            "manual"
+          ],
+          "default": "manual"
+        },
+        "retention": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "default": 7
+            },
+            "max_age_days": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "default": 30
+            }
+          }
+        }
+      }
+    },
+    "ansible": {
+      "type": "object",
+      "properties": {
+        "collections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$"
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^(>=|==|<=|>|<)\\d+\\.\\d+\\.\\d+(,(<|>|<=|>=|==)\\d+\\.\\d+\\.\\d+)?$"
+              },
+              "modules_used": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "version"
+            ]
+          },
+          "default": []
+        }
+      }
+    }
+  },
+  "required": [
+    "conductor_contract",
+    "id",
+    "name",
+    "version"
+  ],
+  "additionalProperties": false
+}

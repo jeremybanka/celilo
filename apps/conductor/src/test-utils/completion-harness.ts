@@ -5,7 +5,7 @@
  * This bypasses shell complexity and tests the completion function itself.
  */
 
-import { expect } from 'vitest';
+import { expect } from 'bun:test';
 import { runCli } from './cli';
 
 /**

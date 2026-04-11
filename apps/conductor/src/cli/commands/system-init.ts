@@ -17,8 +17,6 @@ import {
 import { conductorIntro, conductorOutro, promptConfirm, promptText } from '../prompts';
 import type { CommandResult } from '../types';
 import {
-  validateDomain,
-  validateEmail,
   validateIpAddress,
   validateIpAddressList,
   validateRequired,
@@ -95,8 +93,6 @@ function initWithDefaults(overrides: Record<string, string> = {}): CommandResult
 
   console.log('✓ Network zones (dmz, app, secure, internal)');
   console.log('  - Gateway IPs auto-computed from subnets');
-  console.log('✓ System settings');
-  console.log(`  - Admin email: ${config['admin.email']}`);
 
   if (sshKeyDetected) {
     console.log('✓ SSH key (auto-detected)');
@@ -188,24 +184,9 @@ async function initInteractive(cliOverrides: Record<string, string> = {}): Promi
   }
 
   // System Settings
-  if (!has('primary_domain')) {
-    overrides.primary_domain = await promptText({
-      message: 'Primary domain',
-      defaultValue: String(defaults.primary_domain),
-      placeholder: String(defaults.primary_domain) || 'homelab.local',
-      validate: validateDomain,
-    });
-  }
-
-  if (!has('admin.email')) {
-    overrides['admin.email'] = await promptText({
-      message: 'Admin email',
-      defaultValue: String(defaults['admin.email']),
-      placeholder:
-        String(defaults['admin.email']) || `admin@${overrides.primary_domain || 'example.com'}`,
-      validate: validateEmail,
-    });
-  }
+  // primary_domain and admin.email are no longer system config — modules
+  // (dns_registrar, authentik, caddy) own those values directly. See
+  // design/TECHNICAL_DESIGN_MANIFEST_V2.md D9.
 
   if (!has('dns.primary')) {
     overrides['dns.primary'] = await promptText({

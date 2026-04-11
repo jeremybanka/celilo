@@ -1,0 +1,189 @@
+/**
+ * @conductor/capabilities - defineHook helper
+ *
+ * Ergonomic entry point for module hook scripts. Wraps a raw
+ * `async function(context: HookContext)` with typed config, typed
+ * capabilities (non-null for required, optional for optional), and a
+ * brand symbol that Phase 8 of HOOK_API_V2 uses to distinguish new-style
+ * hooks from the legacy raw-function pattern.
+ *
+ * Usage:
+ *
+ * ```typescript
+ * import { defineHook } from '@conductor/capabilities';
+ * import type { LunacycleConfig } from './conductor/types'; // generated
+ *
+ * export default defineHook<LunacycleConfig, ['public_web', 'idp']>({
+ *   requires: ['public_web', 'idp'] as const,
+ *   handler: async ({ config, capabilities, logger }) => {
+ *     // config: LunacycleConfig
+ *     // capabilities.public_web: PublicWebCapability  (guaranteed)
+ *     // capabilities.idp: IdpCapability                (guaranteed)
+ *     await capabilities.public_web.register_route({ ... });
+ *   },
+ * });
+ * ```
+ */
+
+import type {
+  CapabilityRegistry,
+  ResolveCapabilities,
+  ResolvePartialCapabilities,
+} from './capability-registry';
+import type { HookContext, HookLogger } from './types';
+
+/**
+ * Brand symbol attached to every `defineHook` output so the executor
+ * (Phase 8) can distinguish new-style hooks from legacy raw functions.
+ * The symbol is exported under a well-known name so the executor can
+ * detect it via `Reflect.get(fn, CONDUCTOR_HOOK_BRAND)` without importing
+ * this package directly.
+ */
+export const CONDUCTOR_HOOK_BRAND = Symbol.for('conductor.hook');
+
+/**
+ * A capability name that is known to the registry. Used as the constraint
+ * for `requires` and `optional` arrays.
+ */
+type CapName = keyof CapabilityRegistry;
+
+/**
+ * The strongly-typed context a `defineHook` handler receives.
+ *
+ * `Config` is the generated per-module config shape (see HOOK_API_V2 D2).
+ * `Required` is the tuple of required capability names (non-null at runtime).
+ * `Optional` is the tuple of optional capability names (may be undefined).
+ *
+ * The `capabilities` object is the intersection of required (total) and
+ * optional (partial) capability maps, matching the runtime guarantee the
+ * executor provides (D3).
+ */
+export interface TypedHookContext<
+  Config extends Record<string, unknown>,
+  Required extends readonly CapName[],
+  Optional extends readonly CapName[] = [],
+> {
+  /** Module config, typed from the generated per-module Config interface. */
+  config: Config;
+  /** Module secrets (decrypted). Still `Record<string, string>` for now. */
+  secrets: Record<string, string>;
+  /** Required + optional capabilities, non-null required, partial optional. */
+  capabilities: ResolveCapabilities<Required> & ResolvePartialCapabilities<Optional>;
+  /** Logger for reporting progress. */
+  logger: HookLogger;
+  /** Debug mode flag (e.g. Playwright headless: false). */
+  debug: boolean;
+  /** Directory for saving screenshots on failure. */
+  screenshotDir: string;
+  /**
+   * Dynamic inputs passed via `HookContext[key]` — e.g. `backup_dir`,
+   * `artifact_path`, `restore_dir` for backup/restore hooks. These are
+   * typed per-hook by the contract version (see HOOK_API_V2 D7, Phase 7).
+   * Until Phase 7 lands, they're untyped.
+   */
+  [key: string]: unknown;
+}
+
+/**
+ * The definition passed to `defineHook`. Authors provide:
+ * - `requires`: capability names their hook depends on (runtime-guaranteed)
+ * - `optional` (optional): capability names that may or may not be present
+ * - `handler`: the actual async function that runs
+ *
+ * The generic parameters let TypeScript infer the types of `config` and
+ * `capabilities` inside the handler.
+ */
+export interface HookDefinition<
+  Config extends Record<string, unknown>,
+  Required extends readonly CapName[],
+  Optional extends readonly CapName[] = [],
+  Output = void,
+> {
+  requires: Required;
+  optional?: Optional;
+  handler: (ctx: TypedHookContext<Config, Required, Optional>) => Promise<Output>;
+}
+
+/**
+ * The function shape the executor invokes: takes a raw `HookContext`,
+ * returns the handler's output.
+ */
+export type CompiledHook<Output = void> = ((rawCtx: HookContext) => Promise<Output>) & {
+  readonly [CONDUCTOR_HOOK_BRAND]: true;
+  /**
+   * Required capability names, preserved at runtime so the executor's
+   * pre-flight check (HOOK_API_V2 D3, Phase 3) can assert presence before
+   * invoking the handler.
+   */
+  readonly requires: readonly CapName[];
+  /**
+   * Optional capability names, preserved at runtime so the
+   * capability-loader knows which partial interfaces to populate.
+   */
+  readonly optional: readonly CapName[];
+};
+
+/**
+ * Wrap a handler with typed config, required capability assertion, and the
+ * Conductor hook brand.
+ *
+ * Runtime behavior in Phase 1 is minimal: the returned function just casts
+ * `rawCtx` to `TypedHookContext` and invokes the handler. The TYPE-level
+ * guarantees come from the generic parameters.
+ *
+ * Phase 3 (HOOK_API_V2 D3) will add a runtime pre-flight that throws if
+ * any required capability is missing from `rawCtx.capabilities`. That
+ * change is additive — no API break for existing `defineHook` callers.
+ */
+export function defineHook<
+  Config extends Record<string, unknown> = Record<string, unknown>,
+  Required extends readonly CapName[] = readonly CapName[],
+  Optional extends readonly CapName[] = [],
+  Output = void,
+>(def: HookDefinition<Config, Required, Optional, Output>): CompiledHook<Output> {
+  const requires = def.requires;
+  const optional = def.optional ?? ([] as readonly CapName[] as Optional);
+
+  const compiled = (async (rawCtx: HookContext) => {
+    // Phase 3 will insert a pre-flight check here. For now, the cast is
+    // the only runtime action — the type guarantees come from the
+    // generic parameters at compile time.
+    return def.handler(rawCtx as unknown as TypedHookContext<Config, Required, Optional>);
+  }) as CompiledHook<Output>;
+
+  // Attach metadata visible at runtime. Cast via `Object.defineProperty`
+  // so the readonly fields on CompiledHook are honored.
+  Object.defineProperty(compiled, CONDUCTOR_HOOK_BRAND, {
+    value: true,
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  });
+  Object.defineProperty(compiled, 'requires', {
+    value: requires,
+    enumerable: true,
+    writable: false,
+    configurable: false,
+  });
+  Object.defineProperty(compiled, 'optional', {
+    value: optional,
+    enumerable: true,
+    writable: false,
+    configurable: false,
+  });
+
+  return compiled;
+}
+
+/**
+ * Runtime helper: is the given function a Conductor hook produced by
+ * `defineHook`? Used by the executor (Phase 8) to decide whether to apply
+ * pre-flight checks and invoke via the compiled wrapper, or to fall back
+ * to the legacy raw-function path (Phases 1–7) / reject (Phase 8+).
+ */
+export function isCompiledHook(fn: unknown): fn is CompiledHook<unknown> {
+  return (
+    typeof fn === 'function' &&
+    Reflect.get(fn, CONDUCTOR_HOOK_BRAND) === true
+  );
+}

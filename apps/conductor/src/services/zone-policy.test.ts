@@ -2,7 +2,7 @@
  * Tests for zone policy enforcement
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import type { NetworkZone } from '../db/schema';
 import {
   getZoneRequirement,

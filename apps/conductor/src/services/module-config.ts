@@ -194,7 +194,7 @@ export async function setModuleConfigValue(
   const manifest = module.manifestData as Record<string, unknown>;
   const variables = manifest.variables as
     | {
-        declares?: Array<{
+        owns?: Array<{
           name: string;
           type?: string;
           minimum?: number;
@@ -203,7 +203,7 @@ export async function setModuleConfigValue(
         }>;
       }
     | undefined;
-  const declaredVars = variables?.declares || [];
+  const declaredVars = variables?.owns || [];
   const variable = declaredVars.find((v) => v.name === key);
 
   // Validate against manifest type (if type is declared)

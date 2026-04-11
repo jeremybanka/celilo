@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'bun:test';
 import { validatePath, validateRouteRequest, validateSlug } from './route-validation';
 
 describe('validateSlug', () => {

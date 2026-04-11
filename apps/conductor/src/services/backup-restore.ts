@@ -175,6 +175,7 @@ export async function restoreModuleBackup(
     const hookResult = await invokeHook(
       mod.sourcePath,
       'on_restore',
+      manifest.conductor_contract,
       hookDef,
       {
         restore_dir: restoreDir,

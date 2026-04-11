@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'bun:test';
 import type { ModuleManifest } from '../manifest/schema';
 import { checkAllowlist, getProviderManifest, validateCapabilityAccess } from './validation';
 
@@ -81,6 +81,7 @@ describe('Capability Access Validation', () => {
   describe('getProviderManifest', () => {
     test('should return manifest when capability exists', () => {
       const mockManifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -103,7 +104,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const mockDb = {
@@ -138,6 +139,7 @@ describe('Capability Access Validation', () => {
 
     test('should parse JSON manifest correctly', () => {
       const mockManifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -152,7 +154,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const mockDb = {
@@ -174,13 +176,14 @@ describe('Capability Access Validation', () => {
   describe('validateCapabilityAccess', () => {
     test('should return success when module does not require capabilities', async () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         description: 'Test',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const mockDb = {} as Database;
@@ -192,6 +195,7 @@ describe('Capability Access Validation', () => {
 
     test('should return success when module requires capabilities array is empty', async () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -200,7 +204,7 @@ describe('Capability Access Validation', () => {
           capabilities: [],
         },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const mockDb = {} as Database;
@@ -212,6 +216,7 @@ describe('Capability Access Validation', () => {
 
     test('should return error when required capability not found', async () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'caddy',
         name: 'Caddy',
         version: '1.0.0',
@@ -220,7 +225,7 @@ describe('Capability Access Validation', () => {
           capabilities: [{ name: 'dns_external', version: '1.0.0' }],
         },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const mockDb = {
@@ -238,6 +243,7 @@ describe('Capability Access Validation', () => {
 
     test('should return success when capability has no secrets', async () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',
@@ -246,10 +252,11 @@ describe('Capability Access Validation', () => {
           capabilities: [{ name: 'monitoring', version: '1.0.0' }],
         },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const providerManifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -264,7 +271,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const mockDb = {
@@ -282,6 +289,7 @@ describe('Capability Access Validation', () => {
 
     test('should return success when secret has no readable_by restriction', async () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',
@@ -290,10 +298,11 @@ describe('Capability Access Validation', () => {
           capabilities: [{ name: 'dns_external', version: '1.0.0' }],
         },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const providerManifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -316,7 +325,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const mockDb = {
@@ -334,6 +343,7 @@ describe('Capability Access Validation', () => {
 
     test('should return success when consumer matches allowlist', async () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'caddy',
         name: 'Caddy',
         version: '1.0.0',
@@ -350,10 +360,11 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const providerManifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -376,7 +387,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const mockDb = {
@@ -394,6 +405,7 @@ describe('Capability Access Validation', () => {
 
     test('should return error when consumer does not match allowlist', async () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'some-app',
         name: 'Some App',
         version: '1.0.0',
@@ -410,10 +422,11 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const providerManifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -436,7 +449,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const mockDb = {
@@ -458,6 +471,7 @@ describe('Capability Access Validation', () => {
 
     test('should return error when consumer provides no capabilities', async () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',
@@ -466,10 +480,11 @@ describe('Capability Access Validation', () => {
           capabilities: [{ name: 'dns_external', version: '1.0.0' }],
         },
         provides: { capabilities: [] }, // No provides section - empty
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const providerManifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -492,7 +507,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const mockDb = {
@@ -511,6 +526,7 @@ describe('Capability Access Validation', () => {
 
     test('should validate all required capabilities', async () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'complex-app',
         name: 'Complex App',
         version: '1.0.0',
@@ -530,7 +546,7 @@ describe('Capability Access Validation', () => {
             },
           ],
         },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       let callCount = 0;

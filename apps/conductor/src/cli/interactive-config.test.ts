@@ -3,25 +3,35 @@
  * Tests for interactive configuration collection
  */
 
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { type DbClient, createDbClient } from '../db/client';
 import { runMigrations } from '../db/migrate';
 import { modules } from '../db/schema';
 import type { VariableDeclare } from '../manifest/schema';
 
-// Mock the prompts module
-vi.mock('./prompts', () => ({
-  conductorIntro: vi.fn(),
-  promptText: vi.fn(),
-  promptPassword: vi.fn(),
-  promptConfirm: vi.fn(),
+// Stable mock references — referenced by name in tests so we can call
+// .mockResolvedValue() etc. on them. Created BEFORE mock.module so the
+// factory closure captures the same instances we use in tests.
+const promptTextMock = mock(() => Promise.resolve('default'));
+const promptPasswordMock = mock(() => Promise.resolve('default'));
+const promptConfirmMock = mock(() => Promise.resolve(true));
+const conductorIntroMock = mock(() => undefined);
+
+// Install module mock BEFORE dynamically importing the SUT.
+// bun:test's mock.module is a runtime call (no hoisting), so the order
+// matters: anything that imports './prompts' AFTER this call gets the mock.
+mock.module('./prompts', () => ({
+  conductorIntro: conductorIntroMock,
+  promptText: promptTextMock,
+  promptPassword: promptPasswordMock,
+  promptConfirm: promptConfirmMock,
 }));
 
-import { promptForMissingConfig } from './interactive-config';
-import * as prompts from './prompts';
+// Dynamic import after the mock is installed.
+const { promptForMissingConfig } = await import('./interactive-config');
 
 describe('promptForMissingConfig', () => {
   let db: DbClient;
@@ -29,6 +39,12 @@ describe('promptForMissingConfig', () => {
   let testDir: string;
 
   beforeEach(async () => {
+    // Reset all mocks
+    promptTextMock.mockClear();
+    promptPasswordMock.mockClear();
+    promptConfirmMock.mockClear();
+    conductorIntroMock.mockClear();
+
     // Create temp directory for test database
     testDir = mkdtempSync(join(tmpdir(), 'conductor-test-'));
     testDbPath = join(testDir, 'test.db');
@@ -57,9 +73,6 @@ describe('promptForMissingConfig', () => {
         },
       })
       .run();
-
-    // Reset all mocks
-    vi.clearAllMocks();
   });
 
   afterEach(() => {
@@ -69,7 +82,6 @@ describe('promptForMissingConfig', () => {
     } catch {
       // Ignore cleanup errors
     }
-    vi.clearAllMocks();
   });
 
   test('prompts for text variables', async () => {
@@ -83,15 +95,13 @@ describe('promptForMissingConfig', () => {
       },
     ];
 
-    // Mock promptText to return a value
-    // biome-ignore lint/suspicious/noExplicitAny: vitest mock requires any for type casting
-    (prompts.promptText as any).mockResolvedValue('test-host');
+    promptTextMock.mockResolvedValue('test-host');
 
     const result = await promptForMissingConfig('test-module', missingVars, db);
 
     expect(result).toBe(true);
-    expect(prompts.conductorIntro).toHaveBeenCalledWith('🔧 Configuration needed for test-module');
-    expect(prompts.promptText).toHaveBeenCalledWith({
+    expect(conductorIntroMock).toHaveBeenCalledWith('🔧 Configuration needed for test-module');
+    expect(promptTextMock).toHaveBeenCalledWith({
       message: 'hostname',
       placeholder: 'Container hostname',
       validate: expect.any(Function),
@@ -109,14 +119,12 @@ describe('promptForMissingConfig', () => {
       },
     ];
 
-    // Mock promptText to return a value (secrets use regular text prompts)
-    // biome-ignore lint/suspicious/noExplicitAny: vitest mock requires any for type casting
-    (prompts.promptText as any).mockResolvedValue('secret-token-123');
+    promptTextMock.mockResolvedValue('secret-token-123');
 
     const result = await promptForMissingConfig('test-module', missingVars, db);
 
     expect(result).toBe(true);
-    expect(prompts.promptText).toHaveBeenCalledWith({
+    expect(promptTextMock).toHaveBeenCalledWith({
       message: 'api_token',
       placeholder: 'API access token',
       validate: expect.any(Function),
@@ -141,13 +149,12 @@ describe('promptForMissingConfig', () => {
       },
     ];
 
-    // biome-ignore lint/suspicious/noExplicitAny: vitest mock requires any for type casting
-    (prompts.promptText as any).mockResolvedValueOnce('test-host').mockResolvedValueOnce('8080');
+    promptTextMock.mockResolvedValueOnce('test-host').mockResolvedValueOnce('8080');
 
     const result = await promptForMissingConfig('test-module', missingVars, db);
 
     expect(result).toBe(true);
-    expect(prompts.promptText).toHaveBeenCalledTimes(2);
+    expect(promptTextMock).toHaveBeenCalledTimes(2);
   });
 
   test('returns false if prompt fails', async () => {
@@ -161,9 +168,7 @@ describe('promptForMissingConfig', () => {
       },
     ];
 
-    // Mock promptText to throw an error
-    // biome-ignore lint/suspicious/noExplicitAny: vitest mock requires any for type casting
-    (prompts.promptText as any).mockRejectedValue(new Error('User cancelled'));
+    promptTextMock.mockRejectedValue(new Error('User cancelled'));
 
     const result = await promptForMissingConfig('test-module', missingVars, db);
 
@@ -182,13 +187,12 @@ describe('promptForMissingConfig', () => {
       },
     ];
 
-    // biome-ignore lint/suspicious/noExplicitAny: vitest mock requires any for type casting
-    (prompts.promptText as any).mockResolvedValue('9090');
+    promptTextMock.mockResolvedValue('9090');
 
     const result = await promptForMissingConfig('test-module', missingVars, db);
 
     expect(result).toBe(true);
-    expect(prompts.promptText).toHaveBeenCalledWith({
+    expect(promptTextMock).toHaveBeenCalledWith({
       message: 'port',
       placeholder: '8080',
       validate: undefined, // Not required

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'bun:test';
 import { COMMANDS } from './command-registry';
 import type { CommandDef } from './command-registry';
 import { generateRichZshCompletion } from './generate-zsh-completion';

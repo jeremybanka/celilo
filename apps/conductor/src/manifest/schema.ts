@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SUPPORTED_CONTRACT_VERSIONS } from './contracts';
 
 /**
  * Variable declaration sources
@@ -68,10 +69,11 @@ export const VariableDeclareSchema = z.object({
 });
 
 /**
- * Variable usage in manifest
- * References variables from other sources (capabilities)
+ * Variable import in manifest
+ * References variables from other modules' capabilities, making them
+ * available in this module's templates. Was called `variables.uses` in v1.
  */
-export const VariableUseSchema = z.object({
+export const VariableImportSchema = z.object({
   name: z.string().min(1),
   source: VariableSourceSchema,
   from: z.string().min(1),
@@ -140,13 +142,15 @@ export const CapabilityProviderSchema = z.object({
 });
 
 /**
- * Lifecycle hook definition
+ * Lifecycle hook definition.
+ *
+ * The expected `inputs` and `outputs` for a hook are defined by the contract
+ * version the manifest declares (see `./contracts/v1.ts`), not by the
+ * manifest itself. The hook block here only carries the script and timeout.
  */
 export const LifecycleHookSchema = z.object({
   script: z.string().min(1),
   timeout: z.number().positive().optional(),
-  inputs: z.array(z.string()).optional(),
-  outputs: z.array(z.string()).optional(),
 });
 
 /**
@@ -187,136 +191,152 @@ export const AnsibleCollectionSchema = z.object({
 });
 
 /**
- * Module manifest schema
- * Basic fields needed for module import and validation
+ * Module manifest schema (v2 shape).
+ *
+ * Every module must declare which Conductor contract version it complies
+ * with via `conductor_contract`. The contract version determines the
+ * canonical inputs/outputs of every lifecycle hook (see `./contracts/v1.ts`).
  */
-export const ModuleManifestSchema = z.object({
-  id: z
-    .string()
-    .min(1)
-    .regex(
-      /^[a-z0-9]+(-[a-z0-9]+)*$/,
-      'Module ID must use kebab-case (lowercase letters, numbers, hyphens between segments)',
-    ),
-  name: z.string().min(1),
-  version: z.string().regex(/^\d+\.\d+\.\d+$/, 'Version must be semantic version (e.g., 1.0.0)'),
-  description: z.string().optional(),
+export const ModuleManifestSchema = z
+  .object({
+    /**
+     * Conductor contract version this manifest targets. Determines hook
+     * signatures, validation rules, and the overall manifest shape. Pinned
+     * here so a future v2 contract can change requirements without breaking
+     * v1 modules.
+     */
+    conductor_contract: z.enum(SUPPORTED_CONTRACT_VERSIONS),
 
-  requires: z
-    .object({
-      capabilities: z.array(CapabilityRequirementSchema).default([]),
-    })
-    .default({ capabilities: [] }),
+    id: z
+      .string()
+      .min(1)
+      .regex(
+        /^[a-z0-9]+(-[a-z0-9]+)*$/,
+        'Module ID must use kebab-case (lowercase letters, numbers, hyphens between segments)',
+      ),
+    name: z.string().min(1),
+    version: z.string().regex(/^\d+\.\d+\.\d+$/, 'Version must be semantic version (e.g., 1.0.0)'),
+    description: z.string().optional(),
 
-  provides: z
-    .object({
-      capabilities: z.array(CapabilityProviderSchema).default([]),
-    })
-    .default({ capabilities: [] }),
+    requires: z
+      .object({
+        capabilities: z.array(CapabilityRequirementSchema).default([]),
+        /**
+         * Infrastructure this module needs. Was `resources.machine` in v1.
+         * Optional because some modules (e.g. config-only providers like
+         * namecheap) don't deploy infrastructure.
+         */
+        machine: MachineResourceSchema.optional(),
+      })
+      .default({ capabilities: [] }),
 
-  variables: z
-    .object({
-      declares: z.array(VariableDeclareSchema).default([]),
-      uses: z.array(VariableUseSchema).default([]),
-    })
-    .default({ declares: [], uses: [] }),
+    provides: z
+      .object({
+        capabilities: z.array(CapabilityProviderSchema).default([]),
+      })
+      .default({ capabilities: [] }),
 
-  secrets: z
-    .object({
-      declares: z.array(SecretDeclareSchema).default([]),
-    })
-    .optional(),
+    variables: z
+      .object({
+        /** Variables this module owns. Was `variables.declares` in v1. */
+        owns: z.array(VariableDeclareSchema).default([]),
+        /**
+         * Variables imported from other modules' capabilities, made
+         * available in this module's templates. Was `variables.uses` in v1.
+         */
+        imports: z.array(VariableImportSchema).default([]),
+      })
+      .default({ owns: [], imports: [] }),
 
-  resources: z
-    .object({
-      machine: MachineResourceSchema.optional(),
-      terraform: z.array(z.string()).default([]),
-      ansible: z.array(z.string()).default([]),
-    })
-    .optional(),
+    secrets: z
+      .object({
+        declares: z.array(SecretDeclareSchema).default([]),
+      })
+      .optional(),
 
-  hooks: z
-    .object({
-      container_created: LifecycleHookSchema.optional(),
-      on_install: LifecycleHookSchema.optional(),
-      on_uninstall: LifecycleHookSchema.optional(),
-      health_check: LifecycleHookSchema.optional(),
-      validate_config: LifecycleHookSchema.optional(),
-      on_backup: LifecycleHookSchema.optional(),
-      on_backup_analyze: LifecycleHookSchema.optional(),
-      on_restore: LifecycleHookSchema.optional(),
-    })
-    .optional(),
+    hooks: z
+      .object({
+        container_created: LifecycleHookSchema.optional(),
+        on_install: LifecycleHookSchema.optional(),
+        on_uninstall: LifecycleHookSchema.optional(),
+        health_check: LifecycleHookSchema.optional(),
+        validate_config: LifecycleHookSchema.optional(),
+        on_backup: LifecycleHookSchema.optional(),
+        on_backup_analyze: LifecycleHookSchema.optional(),
+        on_restore: LifecycleHookSchema.optional(),
+      })
+      .strict()
+      .optional(),
 
-  build: z
-    .object({
-      /** Inline shell command to build the module (run via bash -c). Mutually exclusive with script. */
-      command: z.string().min(1).optional(),
-      /** Path to a build script (relative to module directory). Mutually exclusive with command. */
-      script: z.string().min(1).optional(),
-      artifacts: z
-        .array(
-          z
-            .string()
-            .min(1)
-            .refine(
-              (path) => {
-                // Reject absolute paths
-                if (path.startsWith('/')) return false;
-                // Reject tilde expansion
-                if (path.startsWith('~')) return false;
-                // Reject path traversal attempts
-                if (path.includes('..')) return false;
-                // Reject leading ./
-                if (path.startsWith('./')) return false;
-                // Reject backslashes (Windows-style paths)
-                if (path.includes('\\')) return false;
-                // Reject null bytes
-                if (path.includes('\0')) return false;
-                return true;
-              },
-              {
-                message:
-                  'Build artifact paths must be relative to module directory. No absolute paths, tilde expansion, path traversal (..), backslashes, or null bytes allowed.',
-              },
-            ),
-        )
-        .default([]),
-    })
-    .refine((build) => build.command || build.script, {
-      message: 'Build section must specify either "command" or "script"',
-    })
-    .refine((build) => !(build.command && build.script), {
-      message: 'Build section must specify either "command" or "script", not both',
-    })
-    .optional(),
+    build: z
+      .object({
+        /** Inline shell command to build the module (run via bash -c). Mutually exclusive with script. */
+        command: z.string().min(1).optional(),
+        /** Path to a build script (relative to module directory). Mutually exclusive with command. */
+        script: z.string().min(1).optional(),
+        artifacts: z
+          .array(
+            z
+              .string()
+              .min(1)
+              .refine(
+                (path) => {
+                  // Reject absolute paths
+                  if (path.startsWith('/')) return false;
+                  // Reject tilde expansion
+                  if (path.startsWith('~')) return false;
+                  // Reject path traversal attempts
+                  if (path.includes('..')) return false;
+                  // Reject leading ./
+                  if (path.startsWith('./')) return false;
+                  // Reject backslashes (Windows-style paths)
+                  if (path.includes('\\')) return false;
+                  // Reject null bytes
+                  if (path.includes('\0')) return false;
+                  return true;
+                },
+                {
+                  message:
+                    'Build artifact paths must be relative to module directory. No absolute paths, tilde expansion, path traversal (..), backslashes, or null bytes allowed.',
+                },
+              ),
+          )
+          .default([]),
+      })
+      .refine((build) => build.command || build.script, {
+        message: 'Build section must specify either "command" or "script"',
+      })
+      .refine((build) => !(build.command && build.script), {
+        message: 'Build section must specify either "command" or "script", not both',
+      })
+      .optional(),
 
-  backup: z
-    .object({
-      schedule: z.enum(['hourly', 'daily', 'weekly', 'monthly', 'manual']).default('manual'),
-      retention: z
-        .object({
-          count: z.number().int().positive().default(7),
-          max_age_days: z.number().int().positive().default(30),
-        })
-        .optional(),
-      estimated_size_mb: z.number().positive().optional(),
-    })
-    .optional(),
+    backup: z
+      .object({
+        schedule: z.enum(['hourly', 'daily', 'weekly', 'monthly', 'manual']).default('manual'),
+        retention: z
+          .object({
+            count: z.number().int().positive().default(7),
+            max_age_days: z.number().int().positive().default(30),
+          })
+          .optional(),
+      })
+      .optional(),
 
-  ansible: z
-    .object({
-      collections: z.array(AnsibleCollectionSchema).default([]),
-    })
-    .optional(),
-});
+    ansible: z
+      .object({
+        collections: z.array(AnsibleCollectionSchema).default([]),
+      })
+      .optional(),
+  })
+  .strict();
 
 /**
  * Type exports
  */
 export type ModuleManifest = z.infer<typeof ModuleManifestSchema>;
 export type VariableDeclare = z.infer<typeof VariableDeclareSchema>;
-export type VariableUse = z.infer<typeof VariableUseSchema>;
+export type VariableImport = z.infer<typeof VariableImportSchema>;
 export type SecretDeclare = z.infer<typeof SecretDeclareSchema>;
 export type CapabilityRequirement = z.infer<typeof CapabilityRequirementSchema>;
 export type CapabilityProvider = z.infer<typeof CapabilityProviderSchema>;

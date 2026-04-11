@@ -57,11 +57,12 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
 
     // Create manifest with infrastructure variables
     const manifest: ModuleManifest = {
+      conductor_contract: '1.0',
       id: moduleId,
       name: 'DNS External',
       version: '1.0.0',
       variables: {
-        declares: [
+        owns: [
           {
             name: 'ip.primary',
             source: 'infrastructure',
@@ -75,7 +76,7 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
             required: true,
           },
         ],
-        uses: [],
+        imports: [],
       },
       requires: { capabilities: [] },
       provides: { capabilities: [] },
@@ -135,11 +136,12 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
     const moduleId = 'test-module';
 
     const manifest: ModuleManifest = {
+      conductor_contract: '1.0',
       id: moduleId,
       name: 'Test',
       version: '1.0.0',
       variables: {
-        declares: [
+        owns: [
           {
             name: 'ip.primary',
             source: 'infrastructure',
@@ -147,7 +149,7 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
             required: true,
           },
         ],
-        uses: [],
+        imports: [],
       },
       requires: { capabilities: [] },
       provides: { capabilities: [] },
@@ -191,11 +193,12 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
     const moduleId = 'homebridge';
 
     const manifest: ModuleManifest = {
+      conductor_contract: '1.0',
       id: moduleId,
       name: 'Homebridge',
       version: '1.0.0',
       variables: {
-        declares: [
+        owns: [
           {
             name: 'ip.primary',
             source: 'infrastructure',
@@ -215,7 +218,7 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
             required: true,
           },
         ],
-        uses: [],
+        imports: [],
       },
       requires: { capabilities: [] },
       provides: { capabilities: [] },
@@ -291,11 +294,12 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
     const moduleId = 'test-module';
 
     const manifest: ModuleManifest = {
+      conductor_contract: '1.0',
       id: moduleId,
       name: 'Test',
       version: '1.0.0',
       variables: {
-        declares: [
+        owns: [
           {
             name: 'ip.primary',
             source: 'infrastructure',
@@ -303,7 +307,7 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
             required: true,
           },
         ],
-        uses: [],
+        imports: [],
       },
       requires: { capabilities: [] },
       provides: { capabilities: [] },
@@ -353,11 +357,12 @@ describe('resolveInfrastructureVariables - Digital Ocean Container Service', () 
     const moduleId = 'dns-external';
 
     const manifest: ModuleManifest = {
+      conductor_contract: '1.0',
       id: moduleId,
       name: 'DNS External',
       version: '1.0.0',
       variables: {
-        declares: [
+        owns: [
           {
             name: 'ip.primary',
             source: 'infrastructure',
@@ -371,7 +376,7 @@ describe('resolveInfrastructureVariables - Digital Ocean Container Service', () 
             required: true,
           },
         ],
-        uses: [],
+        imports: [],
       },
       requires: { capabilities: [] },
       provides: { capabilities: [] },
@@ -443,11 +448,12 @@ describe('resolveInfrastructureVariables - User Override', () => {
     const moduleId = 'dns-external';
 
     const manifest: ModuleManifest = {
+      conductor_contract: '1.0',
       id: moduleId,
       name: 'DNS External',
       version: '1.0.0',
       variables: {
-        declares: [
+        owns: [
           {
             name: 'ip.primary',
             source: 'infrastructure',
@@ -455,7 +461,7 @@ describe('resolveInfrastructureVariables - User Override', () => {
             required: true,
           },
         ],
-        uses: [],
+        imports: [],
       },
       requires: { capabilities: [] },
       provides: { capabilities: [] },
@@ -506,11 +512,12 @@ describe('resolveInfrastructureVariables - Required vs Optional', () => {
     const moduleId = 'test-module';
 
     const manifest: ModuleManifest = {
+      conductor_contract: '1.0',
       id: moduleId,
       name: 'Test',
       version: '1.0.0',
       variables: {
-        declares: [
+        owns: [
           {
             name: 'nonexistent.property', // Property doesn't exist
             source: 'infrastructure',
@@ -518,7 +525,7 @@ describe('resolveInfrastructureVariables - Required vs Optional', () => {
             required: true, // Required!
           },
         ],
-        uses: [],
+        imports: [],
       },
       requires: { capabilities: [] },
       provides: { capabilities: [] },
@@ -556,11 +563,12 @@ describe('resolveInfrastructureVariables - Required vs Optional', () => {
     const moduleId = 'test-module';
 
     const manifest: ModuleManifest = {
+      conductor_contract: '1.0',
       id: moduleId,
       name: 'Test',
       version: '1.0.0',
       variables: {
-        declares: [
+        owns: [
           {
             name: 'ip.primary',
             source: 'infrastructure',
@@ -574,7 +582,7 @@ describe('resolveInfrastructureVariables - Required vs Optional', () => {
             required: false, // Optional
           },
         ],
-        uses: [],
+        imports: [],
       },
       requires: { capabilities: [] },
       provides: { capabilities: [] },
@@ -617,11 +625,12 @@ describe('resolveInfrastructureVariables - Required vs Optional', () => {
 describe('resolveInfrastructureVariables - Edge Cases', () => {
   test('returns empty when no infrastructure variables declared', async () => {
     const manifest: ModuleManifest = {
+      conductor_contract: '1.0',
       id: 'test-module',
       name: 'Test',
       version: '1.0.0',
       variables: {
-        declares: [
+        owns: [
           {
             name: 'user_var',
             source: 'user', // Not infrastructure
@@ -629,7 +638,7 @@ describe('resolveInfrastructureVariables - Edge Cases', () => {
             required: true,
           },
         ],
-        uses: [],
+        imports: [],
       },
       requires: { capabilities: [] },
       provides: { capabilities: [] },
@@ -643,11 +652,12 @@ describe('resolveInfrastructureVariables - Edge Cases', () => {
 
   test('throws when no infrastructure selected', async () => {
     const manifest: ModuleManifest = {
+      conductor_contract: '1.0',
       id: 'test-module',
       name: 'Test',
       version: '1.0.0',
       variables: {
-        declares: [
+        owns: [
           {
             name: 'ip.primary',
             source: 'infrastructure',
@@ -655,7 +665,7 @@ describe('resolveInfrastructureVariables - Edge Cases', () => {
             required: true,
           },
         ],
-        uses: [],
+        imports: [],
       },
       requires: { capabilities: [] },
       provides: { capabilities: [] },
@@ -670,11 +680,12 @@ describe('resolveInfrastructureVariables - Edge Cases', () => {
     const moduleId = 'test-module';
 
     const manifest: ModuleManifest = {
+      conductor_contract: '1.0',
       id: moduleId,
       name: 'Test',
       version: '1.0.0',
       variables: {
-        declares: [
+        owns: [
           {
             name: 'ip.primary',
             source: 'infrastructure',
@@ -682,7 +693,7 @@ describe('resolveInfrastructureVariables - Edge Cases', () => {
             required: true,
           },
         ],
-        uses: [],
+        imports: [],
       },
       requires: { capabilities: [] },
       provides: { capabilities: [] },

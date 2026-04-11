@@ -1,3 +1,5 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+conductor_contract: "1.0"
 id: namecheap
 name: Namecheap Dynamic DNS
 version: 2.0.0
@@ -19,15 +21,14 @@ requires:
   capabilities: []
 
 variables:
-  declares:
+  owns:
     - name: primary_domain
       type: string
-      required: false
+      required: true
       description: Primary domain name (e.g., example.com)
       source: user
-      derive_from: "$system:primary_domain"
 
-  uses: []
+  imports: []
 
 secrets:
   declares:
@@ -41,11 +42,3 @@ hooks:
   validate_config:
     script: ./scripts/health-check.ts
     timeout: 30000
-  register_host:
-    script: ./scripts/register-host.ts
-    timeout: 30000
-    inputs:
-      - host
-      - ip
-    outputs:
-      - registered_ip

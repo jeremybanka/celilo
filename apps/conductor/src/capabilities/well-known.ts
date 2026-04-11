@@ -87,6 +87,13 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
    * auth - Authentication/Identity Provider
    * Example: Authentik, Keycloak
    * Security: MUST be in secure zone (handles authentication)
+   *
+   * Note: `oidc.issuer_url` is no longer derived here. Per the firm rule in
+   * design/TECHNICAL_DESIGN_MANIFEST_V2.md D9, well-known capability data
+   * templates must not cross-reference other capabilities. The IDP-providing
+   * module derives `auth_url` (or whatever it calls the issuer URL) in its
+   * own manifest from `$capability:dns_registrar.primary_domain` and exposes
+   * it through `provides.capabilities[].data`.
    */
   auth: {
     canonical_hostname: 'auth',
@@ -98,9 +105,6 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
           primary: '$self:container_ip',
         },
         port: 9000,
-      },
-      oidc: {
-        issuer_url: 'https://auth.$system:primary_domain',
       },
     },
   },

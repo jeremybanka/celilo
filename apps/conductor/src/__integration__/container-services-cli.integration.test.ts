@@ -4,7 +4,7 @@
  * These tests verify end-to-end functionality of service and machine management
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { createDbClient } from '../db/client';
 import { containerServices, machines } from '../db/schema';
 import { runCli } from '../test-utils/cli';

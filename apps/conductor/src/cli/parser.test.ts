@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'bun:test';
 import { getArg, getFlag, hasFlag, parseArguments, validateRequiredArgs } from './parser';
 
 describe('CLI Parser', () => {

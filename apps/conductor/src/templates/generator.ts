@@ -380,7 +380,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
 
   // Validate required configuration fields
   const manifest = module.manifestData as ModuleManifest;
-  const requiredVars = manifest.variables?.declares?.filter((v) => v.required) || [];
+  const requiredVars = manifest.variables?.owns?.filter((v) => v.required) || [];
 
   if (!options.skipVariableValidation && requiredVars.length > 0) {
     // Get current module configuration
@@ -420,9 +420,9 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
 
   // Infrastructure Selection
   // Select infrastructure for this module and store in database
-  // Only required for modules that specify resources.machine (container-based or machine-poolbased)
+  // Only required for modules that specify requires.machine (container-based or machine-poolbased)
   let infrastructureSelection: InfrastructureSelection | undefined;
-  const hasResourcesSpec = manifest.resources?.machine;
+  const hasResourcesSpec = manifest.requires?.machine;
 
   if (hasResourcesSpec) {
     // Check if infrastructure already selected (from previous generation)
@@ -468,15 +468,15 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   } else {
     // Module doesn't require infrastructure provisioning (e.g., VPS-based modules)
     // Skip infrastructure selection
-    log.info('Skipping infrastructure selection (no resources.machine specified)');
+    log.info('Skipping infrastructure selection (no requires.machine specified)');
     infrastructureSelection = undefined;
   }
 
   // IPAM Auto-Allocation
   // Only allocate for Proxmox container services (not Digital Ocean or machines)
   // Digital Ocean gets IPs from Terraform outputs; Proxmox needs local IPAM
-  const zone = manifest.resources?.machine?.zone;
-  const hasManualVmid = manifest.variables?.declares?.some((v) => v.name === 'vmid');
+  const zone = manifest.requires?.machine?.zone;
+  const hasManualVmid = manifest.variables?.owns?.some((v) => v.name === 'vmid');
   const isContainerService = infrastructureSelection?.type === 'container_service';
 
   // Check if this is a Proxmox service (only Proxmox needs IPAM)
@@ -649,8 +649,8 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   // Execution: Store derived variables in module_configs
   // Variables with derive_from are resolved in the context but not stored in module_configs.
   // Store them so hooks and host_vars can access them.
-  if (manifest.variables?.declares) {
-    for (const variable of manifest.variables.declares) {
+  if (manifest.variables?.owns) {
+    for (const variable of manifest.variables.owns) {
       if (!variable.derive_from) continue;
       const derivedValue = context.selfConfig[variable.name];
       if (derivedValue === undefined) continue;
@@ -676,21 +676,21 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     }
   }
 
-  // Execution: Resolve capability 'uses' variables into module_configs
+  // Execution: Resolve capability 'imports' variables into module_configs
   // This makes capability-derived values available in host_vars for Ansible
-  if (manifest.variables?.uses && manifest.variables.uses.length > 0) {
+  if (manifest.variables?.imports && manifest.variables.imports.length > 0) {
     const { getOrCreateMasterKey } = await import('../secrets/master-key');
     const { decryptSecret } = await import('../secrets/encryption');
     const { secrets: secretsTable } = await import('../db/schema');
 
-    for (const use of manifest.variables.uses) {
-      if (use.source !== 'capability') continue;
+    for (const imp of manifest.variables.imports) {
+      if (imp.source !== 'capability') continue;
 
       // Parse "capability_name.path.to.value" from the 'from' field
-      const dotIndex = use.from.indexOf('.');
+      const dotIndex = imp.from.indexOf('.');
       if (dotIndex === -1) continue;
-      const capName = use.from.substring(0, dotIndex);
-      const dataPath = use.from.substring(dotIndex + 1);
+      const capName = imp.from.substring(0, dotIndex);
+      const dataPath = imp.from.substring(dotIndex + 1);
 
       // Look up capability data
       const capData = context.capabilities[capName] as Record<string, unknown> | undefined;
@@ -769,7 +769,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
         const existing = db
           .select()
           .from(moduleConfigs)
-          .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, use.name)))
+          .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, imp.name)))
           .get();
 
         const isString = typeof value === 'string';
@@ -786,7 +786,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
           db.insert(moduleConfigs)
             .values({
               moduleId,
-              key: use.name,
+              key: imp.name,
               value: isString ? stringValue : '',
               valueJson: isString ? null : stringValue,
             })
@@ -795,10 +795,10 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
 
         // Redact sensitive values in logs
         const isSensitive =
-          use.name.includes('password') ||
-          use.name.includes('secret') ||
-          use.name.includes('key') ||
-          use.name.includes('token');
+          imp.name.includes('password') ||
+          imp.name.includes('secret') ||
+          imp.name.includes('key') ||
+          imp.name.includes('token');
         const display = isSensitive
           ? '[redacted]'
           : typeof value === 'string'
@@ -806,7 +806,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
               ? `${value.substring(0, 40)}...`
               : value
             : JSON.stringify(value).substring(0, 40);
-        log.info(`Resolved capability variable: ${use.name} = ${display}`);
+        log.info(`Resolved capability variable: ${imp.name} = ${display}`);
       }
     }
   }
@@ -1076,7 +1076,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   // Build infrastructure info for CLI output
   let infrastructureInfo: import('./types').InfrastructureInfo | undefined;
   if (infrastructureSelection) {
-    const zone = manifest.resources?.machine?.zone || 'unknown';
+    const zone = manifest.requires?.machine?.zone || 'unknown';
 
     if (infrastructureSelection.type === 'machine' && infrastructureSelection.machineId) {
       const machine = await db

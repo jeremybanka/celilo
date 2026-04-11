@@ -1,3 +1,5 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+conductor_contract: "1.0"
 id: caddy
 name: Caddy Web Server
 version: 2.0.0
@@ -9,6 +11,12 @@ requires:
       version: 2.0.0
     - name: firewall
       version: 1.0.0
+  machine:
+    cpu: 2
+    memory: 1024
+    disk: 20
+    storage: local-lvm
+    zone: dmz
 
 provides:
   capabilities:
@@ -26,24 +34,8 @@ provides:
         - upload_static_assets
         - unregister_routes
 
-resources:
-  machine:
-    cpu: 2
-    memory: 1024
-    disk: 20
-    storage: local-lvm
-    zone: dmz
-
-  terraform:
-    - main.tf.tpl
-    - variables.tf.tpl
-    - outputs.tf.tpl
-
-  ansible:
-    - playbook.yml.tpl
-
 variables:
-  declares:
+  owns:
     - name: target_node
       type: string
       required: false
@@ -67,15 +59,14 @@ variables:
       type: string
       required: false
       description: Primary domain for HTTPS certificates
-      source: system
-      derive_from: "$system:primary_domain"
+      source: capability
+      derive_from: "$capability:dns_registrar.primary_domain"
 
-    - name: email
+    - name: acme_email
       type: string
-      required: false
-      description: Email for Let's Encrypt notifications
-      source: system
-      derive_from: "$system:admin.email"
+      required: true
+      description: Email address for Let's Encrypt notifications and ACME contact
+      source: user
 
     - name: acme_ca
       type: string
@@ -84,7 +75,7 @@ variables:
       source: user
       default: ""
 
-  uses: []
+  imports: []
 
 secrets:
   declares: []

@@ -26,7 +26,7 @@ export interface TemplateValidationResult {
  * Returns undefined if path doesn't exist
  *
  * @param obj - Object to traverse
- * @param path - Dot-separated path (e.g., 'resources.machine.cpu')
+ * @param path - Dot-separated path (e.g., 'requires.machine.cpu')
  * @returns Value if found, undefined otherwise
  */
 function getNestedValue(obj: Record<string, unknown>, path: string): unknown {
@@ -50,7 +50,7 @@ function getNestedValue(obj: Record<string, unknown>, path: string): unknown {
  * Check if a path exists in the manifest
  *
  * @param manifest - Module manifest
- * @param path - Dot-separated path (e.g., 'resources.machine.cpu')
+ * @param path - Dot-separated path (e.g., 'requires.machine.cpu')
  * @returns True if path exists in manifest
  */
 function pathExistsInManifest(manifest: ModuleManifest, path: string): boolean {
@@ -87,13 +87,13 @@ function isVariableDeclared(manifest: ModuleManifest, variableName: string): boo
     return true;
   }
 
-  // Check in variables.declares
-  const declared = manifest.variables?.declares?.some((v) => v.name === variableName);
+  // Check in variables.owns
+  const declared = manifest.variables?.owns?.some((v) => v.name === variableName);
   if (declared) return true;
 
-  // Check in variables.uses
-  const used = manifest.variables?.uses?.some((v) => v.name === variableName);
-  if (used) return true;
+  // Check in variables.imports
+  const imported = manifest.variables?.imports?.some((v) => v.name === variableName);
+  if (imported) return true;
 
   return false;
 }
@@ -125,7 +125,7 @@ function validateSelfVariable(
     return `Self variable '${path}' not found in module configuration`;
   }
 
-  // Check if it's a nested path (e.g., $self:resources.machine.cpu)
+  // Check if it's a nested path (e.g., $self:requires.machine.cpu)
   if (pathExistsInManifest(manifest, path)) {
     return null; // Valid
   }

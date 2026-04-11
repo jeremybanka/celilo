@@ -3,13 +3,13 @@
  */
 
 import Database from 'bun:sqlite';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import type { DbClient } from '../db/client';
 import * as schema from '../db/schema';
 import { systemSecrets } from '../db/schema';

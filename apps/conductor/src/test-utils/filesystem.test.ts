@@ -1,7 +1,7 @@
+import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
 import {
   copyFixture,
   createMultipleTempDirectories,

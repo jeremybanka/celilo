@@ -57,9 +57,9 @@ export async function handleModuleConfigSet(args: string[]): Promise<CommandResu
   // Validate key against manifest
   const manifest = module.manifestData as Record<string, unknown>;
   const variables = manifest.variables as
-    | { declares?: Array<{ name: string; required?: boolean; default?: string }> }
+    | { owns?: Array<{ name: string; required?: boolean; default?: string }> }
     | undefined;
-  const declaredVars = variables?.declares || [];
+  const declaredVars = variables?.owns || [];
 
   // Check if key is declared in manifest
   const declaredVar = declaredVars.find((v) => v.name === key);

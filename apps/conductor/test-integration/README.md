@@ -1,6 +1,6 @@
 # Integration Tests
 
-This directory contains integration tests for Conductor, built with Vitest. These tests validate end-to-end functionality including module lifecycle, system configuration, packaging, and CLI commands.
+This directory contains integration tests for Conductor, run via `bun test` (Bun's built-in test runner). These tests validate end-to-end functionality including module lifecycle, system configuration, packaging, and CLI commands.
 
 ## Running Tests
 
@@ -37,11 +37,10 @@ bun run test:integration:grep "packaging"
 ### Run Specific Test File
 
 ```bash
-# Using vitest directly
-bun vitest run test-integration/module/packaging.test.ts
+bun test test-integration/module/packaging.test.ts
 
 # Run single test by name
-bun vitest run -t "builds .netapp package"
+bun test test-integration -t "builds .netapp package"
 ```
 
 ## Test Structure
@@ -81,7 +80,7 @@ Each test file focuses on a specific aspect:
 **Use fixtures with persistent CLI process** for the best test experience:
 
 ```typescript
-import { describe, test, expect, beforeAll, afterAll } from 'vitest';
+import { describe, test, expect, beforeAll, afterAll } from 'bun:test';
 import { homebridgeModule, type HomebridgeModuleFixture } from '../../src/test-utils/module-fixtures';
 
 describe('My Feature', () => {
@@ -142,7 +141,7 @@ result.expectSuccess();
 For tests that don't fit fixtures, use direct setup:
 
 ```typescript
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import {
   setupIntegrationTest,
   type IntegrationTestContext,
@@ -393,14 +392,21 @@ See CLAUDE.md "Drizzle ORM Query Conventions" for details.
 
 ## Test Configuration
 
-### Vitest Config
+### bun:test Config
 
-Configuration in `vitest.config.ts`:
+Tests run via `bun test` (Bun's built-in test runner). Vitest was removed
+in favor of bun:test in 2026-04 (see KNOWN_TEST_FAILURES.md "Recently
+Resolved" for the migration history). No separate config file is needed —
+bun reads `tsconfig.json` paths natively.
 
-- **Parallel execution:** 4 concurrent tests (pool: 'forks')
-- **Timeout:** 60 seconds per test
-- **Isolation:** Each test file runs in isolated process
-- **Environment:** Node.js
+- **Timeout:** 60 seconds per test, set via `--timeout 60000` in
+  `package.json` scripts. Use `bun test --timeout <ms>` to override locally.
+- **Isolation:** bun:test runs all tests in a single process. No worker
+  pool, no fork recycling. Tests must clean up their own state in
+  `afterEach`/`afterAll`. The `setupIntegrationTest()` helper handles
+  database isolation correctly; for any other module-level state your test
+  touches (env vars, module singletons, file system), reset it explicitly.
+- **Runtime:** Bun (native TypeScript, no transformer step).
 
 ### Test Fixtures
 
@@ -584,8 +590,8 @@ See `PHASE5_COMPLETE.md` for full details.
 ### Run with Verbose Output
 
 ```bash
-# Show test output
-bun vitest run test-integration --reporter=verbose
+# Show test output (bun:test prints test names by default)
+bun test test-integration
 
 # Show CLI command output (remove stdio: 'pipe')
 # In test file, temporarily change:
@@ -596,10 +602,10 @@ execSync(`${cli} ...`, { stdio: 'inherit' });
 
 ```bash
 # Run one test file
-bun vitest run test-integration/system/config.test.ts
+bun test test-integration/system/config.test.ts
 
 # Run one test by name
-bun vitest run -t "sets system config"
+bun test test-integration -t "sets system config"
 ```
 
 ### Inspect Test Database

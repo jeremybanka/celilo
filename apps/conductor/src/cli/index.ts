@@ -38,6 +38,7 @@ import { handleModuleLogs } from './commands/module-logs';
 import { handleModuleRemove } from './commands/module-remove';
 import { handleModuleShowConfig, handleModuleShowZone } from './commands/module-show';
 import { handleModuleStatus } from './commands/module-status';
+import { handleModuleTypesCheck, handleModuleTypesGenerate } from './commands/module-types';
 import { handleModuleUpgrade } from './commands/module-upgrade';
 import { handlePackage } from './commands/package';
 import { handleSecretList } from './commands/secret-list';
@@ -912,6 +913,28 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return {
           success: false,
           error: `Unknown secret action: ${moduleSecretSubcommand}`,
+        };
+      }
+      case 'types': {
+        // Types requires additional subcommand (generate/check)
+        const typesSubcommand = parsed.args[0];
+        if (!typesSubcommand) {
+          return {
+            success: false,
+            error:
+              'Types action required (generate or check)\n\nUsage:\n  conductor module types generate <module-dir>\n  conductor module types check <module-dir>',
+          };
+        }
+        const typesArgs = parsed.args.slice(1);
+        if (typesSubcommand === 'generate') {
+          return handleModuleTypesGenerate(typesArgs);
+        }
+        if (typesSubcommand === 'check') {
+          return handleModuleTypesCheck(typesArgs);
+        }
+        return {
+          success: false,
+          error: `Unknown types action: ${typesSubcommand}\n\nAvailable: generate, check`,
         };
       }
       case 'generate':

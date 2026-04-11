@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'bun:test';
 import type { ModuleManifest, VariableDeclare } from '../manifest/schema';
 import {
   applyDeclarativeDerivations,
@@ -388,13 +388,14 @@ describe('applyDeclarativeDerivations', () => {
   describe('basic derivations', () => {
     test('applies single derivation', () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
         variables: {
-          declares: [
+          owns: [
             {
               name: 'primary_domain',
               type: 'string',
@@ -403,7 +404,7 @@ describe('applyDeclarativeDerivations', () => {
               derive_from: '$system:primary_domain',
             },
           ],
-          uses: [],
+          imports: [],
         },
       };
 
@@ -423,13 +424,14 @@ describe('applyDeclarativeDerivations', () => {
 
     test('applies multiple derivations in order', () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
         variables: {
-          declares: [
+          owns: [
             {
               name: 'primary_domain',
               type: 'string',
@@ -445,7 +447,7 @@ describe('applyDeclarativeDerivations', () => {
               derive_from: '{hostname}.{primary_domain}',
             },
           ],
-          uses: [],
+          imports: [],
         },
       };
 
@@ -468,13 +470,14 @@ describe('applyDeclarativeDerivations', () => {
   describe('user config precedence', () => {
     test('does not overwrite user-provided values', () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
         variables: {
-          declares: [
+          owns: [
             {
               name: 'primary_domain',
               type: 'string',
@@ -483,7 +486,7 @@ describe('applyDeclarativeDerivations', () => {
               derive_from: '$system:primary_domain',
             },
           ],
-          uses: [],
+          imports: [],
         },
       };
 
@@ -506,13 +509,14 @@ describe('applyDeclarativeDerivations', () => {
   describe('dependency resolution', () => {
     test('resolves dependencies in declaration order', () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
         variables: {
-          declares: [
+          owns: [
             // First: derive primary_domain from system
             {
               name: 'primary_domain',
@@ -538,7 +542,7 @@ describe('applyDeclarativeDerivations', () => {
               derive_from: 'https://{vps_hostname}',
             },
           ],
-          uses: [],
+          imports: [],
         },
       };
 
@@ -562,13 +566,14 @@ describe('applyDeclarativeDerivations', () => {
   describe('error handling', () => {
     test('throws error for required variable with missing dependency', () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
         variables: {
-          declares: [
+          owns: [
             {
               name: 'primary_domain',
               type: 'string',
@@ -577,7 +582,7 @@ describe('applyDeclarativeDerivations', () => {
               derive_from: '$system:primary_domain',
             },
           ],
-          uses: [],
+          imports: [],
         },
       };
 
@@ -597,13 +602,14 @@ describe('applyDeclarativeDerivations', () => {
 
     test('silently skips optional variable with missing dependency', () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
         variables: {
-          declares: [
+          owns: [
             {
               name: 'primary_domain',
               type: 'string',
@@ -612,7 +618,7 @@ describe('applyDeclarativeDerivations', () => {
               derive_from: '$system:primary_domain',
             },
           ],
-          uses: [],
+          imports: [],
         },
       };
 
@@ -634,13 +640,14 @@ describe('applyDeclarativeDerivations', () => {
 
     test('throws error for non-string type', () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
         variables: {
-          declares: [
+          owns: [
             {
               name: 'port',
               type: 'number',
@@ -649,7 +656,7 @@ describe('applyDeclarativeDerivations', () => {
               derive_from: '$system:port', // Invalid: number type
             },
           ],
-          uses: [],
+          imports: [],
         },
       };
 
@@ -671,13 +678,14 @@ describe('applyDeclarativeDerivations', () => {
   describe('skips', () => {
     test('skips variables without derive_from', () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
         variables: {
-          declares: [
+          owns: [
             {
               name: 'hostname',
               type: 'string',
@@ -686,7 +694,7 @@ describe('applyDeclarativeDerivations', () => {
               // No derive_from
             },
           ],
-          uses: [],
+          imports: [],
         },
       };
 
@@ -707,12 +715,13 @@ describe('applyDeclarativeDerivations', () => {
 
     test('handles manifest with no variables', () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       const context: ResolutionContext = {

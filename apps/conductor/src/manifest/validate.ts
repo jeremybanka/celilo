@@ -1,6 +1,7 @@
 import { parse as parseYaml } from 'yaml';
 import type { ZodError } from 'zod';
 import { validateModuleZoneRequirements } from '../services/zone-policy';
+import { resolveContract, supportedContractVersions } from './contracts';
 import { ModuleManifestSchema } from './schema';
 import type { ModuleManifest } from './schema';
 
@@ -136,15 +137,15 @@ export function validateCapabilityRequirements(
 export function validateVariableSources(manifest: ModuleManifest): ValidationError | null {
   const errors: Array<{ path: string; message: string }> = [];
 
-  // Check that variables using capabilities reference required capabilities
-  for (const varUse of manifest.variables.uses) {
-    if (varUse.source === 'capability') {
-      const capabilityName = varUse.from.split('.')[0];
+  // Check that variables imported from capabilities reference required capabilities
+  for (const varImport of manifest.variables.imports) {
+    if (varImport.source === 'capability') {
+      const capabilityName = varImport.from.split('.')[0];
 
       if (!capabilityName) {
         errors.push({
-          path: `variables.uses.${varUse.name}`,
-          message: `Variable '${varUse.name}' has invalid capability reference: '${varUse.from}'`,
+          path: `variables.imports.${varImport.name}`,
+          message: `Variable '${varImport.name}' has invalid capability reference: '${varImport.from}'`,
         });
         continue;
       }
@@ -155,8 +156,8 @@ export function validateVariableSources(manifest: ModuleManifest): ValidationErr
 
       if (!hasRequirement) {
         errors.push({
-          path: `variables.uses.${varUse.name}`,
-          message: `Variable '${varUse.name}' references capability '${capabilityName}' but module does not require it`,
+          path: `variables.imports.${varImport.name}`,
+          message: `Variable '${varImport.name}' imports capability '${capabilityName}' but module does not require it`,
         });
       }
     }
@@ -185,16 +186,16 @@ export function validateVariableSources(manifest: ModuleManifest): ValidationErr
 export function validateZoneRequirements(manifest: ModuleManifest): ValidationError | null {
   const errors: Array<{ path: string; message: string }> = [];
 
-  // Check if module has infrastructure spec (resources.machine)
-  const hasInfrastructureSpec = manifest.resources?.machine;
+  // Check if module has infrastructure spec (requires.machine)
+  const hasInfrastructureSpec = manifest.requires?.machine;
 
   // If module requires infrastructure, zone field is mandatory
   if (hasInfrastructureSpec) {
-    const zone = manifest.resources?.machine?.zone;
+    const zone = manifest.requires?.machine?.zone;
 
     if (!zone) {
       errors.push({
-        path: 'resources.machine.zone',
+        path: 'requires.machine.zone',
         message: 'Zone field is required for modules with infrastructure requirements',
       });
       // Can't validate zone requirements without a zone
@@ -208,11 +209,153 @@ export function validateZoneRequirements(manifest: ModuleManifest): ValidationEr
 
       if (!zoneValidation.valid && zoneValidation.error) {
         errors.push({
-          path: 'resources.machine.zone',
+          path: 'requires.machine.zone',
           message: zoneValidation.error,
         });
       }
     }
+  }
+
+  if (errors.length > 0) {
+    return { success: false, errors };
+  }
+
+  return null;
+}
+
+/**
+ * Validate that the prefix of every variable's `derive_from` template
+ * matches its declared `source`.
+ *
+ * Why: a manifest like
+ *   `source: capability, derive_from: "$system:primary_domain"`
+ * is incoherent — the source says the value comes from a capability but the
+ * derivation reads from system config. Zod can't catch this because both
+ * fields are individually valid; this validator enforces the coherence rule
+ * at runtime so the bug fails import instead of confusing a future reader.
+ *
+ * Rules:
+ * - `source: capability` → `derive_from` must only reference `$capability:`
+ *   tokens (and may also include `{var}` placeholders).
+ * - `source: system` → `derive_from` must only reference `$system:` tokens
+ *   (and `{var}` placeholders).
+ * - Other sources (`user`, `infrastructure`, `terraform`) — `derive_from` is
+ *   optional and unconstrained; we don't check the prefix.
+ */
+export function validateDeriveFromSources(manifest: ModuleManifest): ValidationError | null {
+  const errors: Array<{ path: string; message: string }> = [];
+
+  // Match $foo:bar tokens (foo is the prefix, bar is the path)
+  const tokenPattern = /\$([a-z_]+):/g;
+
+  for (const variable of manifest.variables.owns) {
+    if (!variable.derive_from) continue;
+
+    let expected: string | null = null;
+    if (variable.source === 'capability') expected = 'capability';
+    else if (variable.source === 'system') expected = 'system';
+    if (!expected) continue;
+
+    const tokens = [...variable.derive_from.matchAll(tokenPattern)].map((m) => m[1]);
+    const offending = tokens.filter((t) => t !== expected);
+    if (offending.length > 0) {
+      const unique = Array.from(new Set(offending)).join(', ');
+      errors.push({
+        path: `variables.owns.${variable.name}.derive_from`,
+        message: `Variable '${variable.name}' has source: ${variable.source} but derive_from references $${unique}: tokens. Either change source to match or rewrite the derivation.`,
+      });
+    }
+  }
+
+  if (errors.length > 0) {
+    return { success: false, errors };
+  }
+
+  return null;
+}
+
+/**
+ * Validate that every declared hook is part of the contract version the
+ * manifest targets.
+ *
+ * Why: the Zod schema's `.strict()` on the hooks block already prevents
+ * unknown hook names structurally, but the contract registry is the
+ * authoritative list of which hooks Conductor will actually invoke. This
+ * validator surfaces a clear error if someone declares a hook that the
+ * declared contract version doesn't promise to call.
+ */
+export function validateHookContract(manifest: ModuleManifest): ValidationError | null {
+  const errors: Array<{ path: string; message: string }> = [];
+
+  const contract = resolveContract(manifest.conductor_contract);
+  if (!contract) {
+    errors.push({
+      path: 'conductor_contract',
+      message: `Unsupported conductor_contract version '${manifest.conductor_contract}'. Supported: ${supportedContractVersions().join(', ')}`,
+    });
+    return { success: false, errors };
+  }
+
+  if (!manifest.hooks) {
+    return null;
+  }
+
+  for (const hookName of Object.keys(manifest.hooks)) {
+    if (!(hookName in contract.hooks)) {
+      errors.push({
+        path: `hooks.${hookName}`,
+        message: `Hook '${hookName}' is not part of conductor_contract ${manifest.conductor_contract}. Known hooks: ${Object.keys(contract.hooks).join(', ')}`,
+      });
+    }
+  }
+
+  if (errors.length > 0) {
+    return { success: false, errors };
+  }
+
+  return null;
+}
+
+/**
+ * Validate that capability data templates in `provides.capabilities[].data`
+ * do not contain cross-capability references.
+ *
+ * Why (D9 firm rule): well-known and module-provided capability data
+ * templates must not embed `$capability:other_capability.x` references. If a
+ * capability value depends on another capability, the providing module
+ * derives it in its own variables and exposes the resolved value through
+ * `provides.capabilities[].data`. Cross-capability references in data
+ * templates create implicit ordering dependencies between capability
+ * providers, which the variable resolver isn't designed to handle and which
+ * make the dependency graph hard to reason about.
+ */
+export function validateProvidesNoCrossCapabilityRefs(
+  manifest: ModuleManifest,
+): ValidationError | null {
+  const errors: Array<{ path: string; message: string }> = [];
+
+  function walk(node: unknown, path: string): void {
+    if (typeof node === 'string') {
+      if (node.includes('$capability:')) {
+        errors.push({
+          path,
+          message: `Capability data template at ${path} contains a $capability: reference. Per D9, capability data must not cross-reference other capabilities — derive the value in this module's variables instead and expose the resolved value here.`,
+        });
+      }
+      return;
+    }
+    if (node === null || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach((item, idx) => walk(item, `${path}[${idx}]`));
+      return;
+    }
+    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+      walk(value, `${path}.${key}`);
+    }
+  }
+
+  for (const cap of manifest.provides.capabilities) {
+    walk(cap.data, `provides.capabilities.${cap.name}.data`);
   }
 
   if (errors.length > 0) {

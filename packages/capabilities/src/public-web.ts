@@ -46,6 +46,25 @@ export interface UploadStaticAssetsResult {
   contentHash: string;
 }
 
+/**
+ * Public interface exposed by the `public_web` capability to consuming modules.
+ *
+ * This is the shape that `context.capabilities.public_web` has in a hook
+ * script. Consumers import this type via `@conductor/capabilities` rather
+ * than redeclaring it locally.
+ *
+ * Future phases (see `design/TECHNICAL_DESIGN_HOOK_API_V2.md`) add
+ * higher-level operations like `publishStaticSite` and
+ * `registerReverseProxy`, and remove the `moduleId`/`slug` parameters from
+ * the primitive methods. For now this interface reflects the current
+ * runtime shape so Phase 1 is non-breaking.
+ */
+export interface PublicWebCapability {
+  register_route(request: RegisterRouteRequest): Promise<RegisterRouteResult>;
+  upload_static_assets(request: UploadStaticAssetsRequest): Promise<UploadStaticAssetsResult>;
+  unregister_routes(request: { slug: string }): Promise<void>;
+}
+
 interface ValidationResult {
   valid: boolean;
   errors: string[];

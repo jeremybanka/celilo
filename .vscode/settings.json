@@ -5,5 +5,8 @@
     "greenwave",
     "Mailjet",
     "Namecheap"
-  ]
+  ],
+  "yaml.schemas": {
+    "./schemas/module-manifest.schema.json": "modules/*/manifest.yml"
+  }
 }

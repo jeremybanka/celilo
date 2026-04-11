@@ -68,7 +68,7 @@ async function autoAssignFromWellKnown(
     const wellKnown = getWellKnownCapability(capability.name);
 
     // Determine current zone (from config or manifest)
-    const currentZone = selfConfig.zone || manifest.resources?.machine?.zone;
+    const currentZone = selfConfig.zone || manifest.requires?.machine?.zone;
 
     // Auto-assign hostname if not already set
     if (!selfConfig.hostname) {
@@ -103,7 +103,7 @@ function needsIpamAllocation(
   manifest: ModuleManifest,
   selfConfig: Record<string, string>,
 ): boolean {
-  const variables = manifest.variables?.declares ?? [];
+  const variables = manifest.variables?.owns ?? [];
 
   const hasVmid = variables.some((v) => v.name === 'vmid');
   const hasContainerIp = variables.some((v) => v.name === 'container_ip');
@@ -147,7 +147,7 @@ function determineModuleZone(
   }
 
   // Priority 2: VM resources zone in manifest
-  const vmZone = manifest.resources?.machine?.zone;
+  const vmZone = manifest.requires?.machine?.zone;
   if (vmZone === 'dmz' || vmZone === 'app' || vmZone === 'secure' || vmZone === 'internal') {
     return vmZone;
   }
@@ -269,7 +269,7 @@ export async function buildResolutionContext(
   // Auto-apply default values from variable declarations if not already configured
   if (module?.manifestData) {
     const manifest = module.manifestData as ModuleManifest;
-    const variables = manifest.variables?.declares ?? [];
+    const variables = manifest.variables?.owns ?? [];
 
     for (const variable of variables) {
       // Only apply if variable has a default and config doesn't already have it
@@ -293,7 +293,7 @@ export async function buildResolutionContext(
   // Auto-apply VM resource defaults from manifest if not already configured
   if (module?.manifestData) {
     const manifest = module.manifestData as ModuleManifest;
-    const machineResources = manifest.resources?.machine;
+    const machineResources = manifest.requires?.machine;
 
     if (machineResources) {
       // Map manifest fields to module variable names and apply defaults
@@ -301,7 +301,7 @@ export async function buildResolutionContext(
         manifestKey: keyof typeof machineResources;
         configKey: string;
       }> = [
-        { manifestKey: 'cpu', configKey: 'cores' }, // manifest.resources.machine.cpu → cores variable
+        { manifestKey: 'cpu', configKey: 'cores' }, // manifest.requires.machine.cpu → cores variable
         { manifestKey: 'memory', configKey: 'memory' },
         { manifestKey: 'disk', configKey: 'disk' },
         { manifestKey: 'storage', configKey: 'storage' },
@@ -383,15 +383,15 @@ export async function buildResolutionContext(
     }
   }
 
-  // Add VM resources from manifest to selfConfig
+  // Add machine requirements from manifest to selfConfig so templates can
+  // reference them via $self:requires.machine.<field>
   if (module?.manifestData) {
     const manifest = module.manifestData as Record<string, unknown>;
-    const resources = manifest.resources as Record<string, unknown> | undefined;
-    if (resources?.machine) {
-      // Add resources.machine.* to selfConfig
-      const machineResources = resources.machine as Record<string, unknown>;
-      for (const [key, value] of Object.entries(machineResources)) {
-        selfConfig[`resources.machine.${key}`] = String(value);
+    const requires = manifest.requires as Record<string, unknown> | undefined;
+    if (requires?.machine) {
+      const machineRequires = requires.machine as Record<string, unknown>;
+      for (const [key, value] of Object.entries(machineRequires)) {
+        selfConfig[`requires.machine.${key}`] = String(value);
       }
     }
   }
@@ -468,7 +468,7 @@ export async function buildResolutionContext(
   // Auto-derive network config from zone (gateway, vlan, subnet, bridge)
   if (module?.manifestData) {
     const manifest = module.manifestData as ModuleManifest;
-    const zone = selfConfig.zone || manifest.resources?.machine?.zone;
+    const zone = selfConfig.zone || manifest.requires?.machine?.zone;
 
     // If zone from manifest but not in selfConfig, store it as first-class config
     if (zone && !selfConfig.zone) {
@@ -531,7 +531,7 @@ export async function buildResolutionContext(
     // For capability/infrastructure-sourced variables, always update since
     // the upstream value may have changed.
     const rederivableSources = new Set(['capability', 'infrastructure']);
-    const declaredVars = manifest.variables?.declares ?? [];
+    const declaredVars = manifest.variables?.owns ?? [];
 
     for (const [key, value] of Object.entries(context.selfConfig)) {
       const decl = declaredVars.find((v) => v.name === key);

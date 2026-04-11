@@ -1,8 +1,8 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { getDb } from '../../src/db/client';
 import { modules, secrets } from '../../src/db/schema';
 import { decryptSecret } from '../../src/secrets/encryption';

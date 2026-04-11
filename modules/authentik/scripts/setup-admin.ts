@@ -127,7 +127,7 @@ export default async function setupAdmin(context: HookContext): Promise<Record<s
   const apiUrl = `http://${containerIp}:9000`;
   const bootstrapToken = secrets.authentik_bootstrap_token;
   const adminPassword = secrets.admin_password;
-  const adminEmail = config.email || '';
+  const adminEmail = config.admin_email || '';
   const hostname = 'auth';
   const primaryDomain = config.primary_domain || '';
 

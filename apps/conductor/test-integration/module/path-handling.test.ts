@@ -1,6 +1,6 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { CLIContext } from '../../src/test-utils/cli-context';
 import {
   type IntegrationTestContext,
@@ -41,8 +41,8 @@ describe('Path Handling with Spaces', () => {
         'system config set ssh.public_key "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@conductor"',
       )
     ).expectSuccess();
-    (await cli.run('system config set primary_domain example.com')).expectSuccess();
-    (await cli.run('system config set admin.email admin@example.com')).expectSuccess();
+    // primary_domain and admin.email were removed from system config in
+    // MANIFEST_V2 Phase 2 D9 — they live in dns_registrar/authentik now.
     (await cli.run('system secret set proxmox.root_password test-password')).expectSuccess();
     (await cli.run('system secret set proxmox.api_token_id root@pam!terraform')).expectSuccess();
     (await cli.run('system secret set proxmox.api_token_secret test-token-secret')).expectSuccess();

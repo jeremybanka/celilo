@@ -150,9 +150,9 @@ export async function homebridgeModule(
       )
     ).expectSuccess();
 
-    // Domain and admin
-    (await cli.run('system config set primary_domain example.com')).expectSuccess();
-    (await cli.run('system config set admin.email admin@example.com')).expectSuccess();
+    // Note: primary_domain and admin.email are no longer system config —
+    // they live in the dns_registrar capability and the authentik/caddy
+    // module variables respectively (see MANIFEST_V2 D9).
   }
 
   // User-configurable fields only (match manifest.yml)

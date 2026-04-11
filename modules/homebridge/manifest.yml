@@ -1,3 +1,5 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+conductor_contract: "1.0"
 id: homebridge
 name: Homebridge
 version: 1.0.0
@@ -5,12 +7,18 @@ description: HomeKit bridge for smart home devices (VeSync, Leviton, Lutron, TP-
 
 requires:
   capabilities: []  # No dependencies - simplest module!
+  machine:
+    cpu: 1
+    memory: 1024
+    disk: 20
+    storage: datacenter
+    zone: app
 
 provides:
   capabilities: []  # Doesn't provide capabilities
 
 variables:
-  declares:
+  owns:
     # Container infrastructure (auto-allocated/derived)
     - name: vmid
       type: integer
@@ -88,23 +96,7 @@ variables:
       source: user
       default: "031-45-154"
 
-  uses: []  # No capability dependencies
+  imports: []  # No capability imports
 
 secrets:
   declares: []  # All platform credentials configured via Homebridge UI
-
-resources:
-  machine:
-    cpu: 1
-    memory: 1024
-    disk: 20
-    storage: datacenter
-    zone: app
-
-  terraform:
-    - main.tf.tpl
-    - variables.tf.tpl
-    - outputs.tf.tpl
-    - terraform.tfvars.tpl
-  ansible:
-    - playbook.yml.tpl

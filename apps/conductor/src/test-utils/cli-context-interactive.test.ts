@@ -4,7 +4,7 @@
  * Tests for interactive prompt handling with persistent process
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { CLIContext } from './cli-context';
 import { type IntegrationTestContext, setupIntegrationTest } from './integration';
 

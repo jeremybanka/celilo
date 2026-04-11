@@ -1,3 +1,5 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+conductor_contract: "1.0"
 id: greenwave
 name: GreenWave C4000XG ISP Router
 version: 1.0.0
@@ -20,7 +22,7 @@ requires:
   capabilities: []
 
 variables:
-  declares:
+  owns:
     - name: router_ip
       type: string
       required: true
@@ -35,7 +37,7 @@ variables:
       source: user
       default: []
 
-  uses: []
+  imports: []
 
 secrets:
   declares:

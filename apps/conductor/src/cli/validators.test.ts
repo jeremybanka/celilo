@@ -2,7 +2,7 @@
  * Validator Tests
  */
 
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'bun:test';
 import {
   validateDomain,
   validateEmail,

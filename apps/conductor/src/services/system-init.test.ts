@@ -2,8 +2,8 @@
  * Tests for System Initialization Service
  */
 
+import { beforeEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, test } from 'vitest';
 import type { DbClient } from '../db/client';
 import { systemConfig } from '../db/schema';
 import { setupTestDatabase } from '../test-utils/database';
@@ -28,7 +28,8 @@ describe('System Init Service', () => {
       expect(defaults['network.bridge']).toBe('vmbr0');
       expect(defaults['network.dmz.subnet']).toBe('10.0.10.0/24');
       expect(defaults['network.dmz.vlan']).toBe(10);
-      expect(defaults.primary_domain).toBe('homelab.local');
+      // primary_domain was removed from system config in MANIFEST_V2 D9.
+      expect(defaults.primary_domain).toBeUndefined();
     });
   });
 
@@ -140,10 +141,10 @@ describe('System Init Service', () => {
     });
 
     test('returns true with partial configuration', async () => {
-      // Insert 2 of 3 critical keys (network.dmz.subnet, ssh.public_key, primary_domain)
+      // Critical keys are network.dmz.subnet and ssh.public_key (2 of 2 after
+      // primary_domain was removed in D9).
       db.insert(systemConfig).values({ key: 'network.dmz.subnet', value: '10.0.0.0/24' }).run();
-
-      db.insert(systemConfig).values({ key: 'primary_domain', value: 'homelab.local' }).run();
+      db.insert(systemConfig).values({ key: 'ssh.public_key', value: 'ssh-rsa AAAA...' }).run();
 
       const initialized = isSystemInitialized(db);
       expect(initialized).toBe(true);

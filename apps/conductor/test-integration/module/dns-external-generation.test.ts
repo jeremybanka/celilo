@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { encryptSecret } from '../../src/secrets/encryption';
 import { getOrCreateMasterKey } from '../../src/secrets/master-key';
 import { runCli } from '../../src/test-utils/cli';

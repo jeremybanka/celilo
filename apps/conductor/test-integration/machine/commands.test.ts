@@ -2,7 +2,7 @@
  * Integration tests for machine commands
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { getDb } from '../../src/db/client';
 import { machines } from '../../src/db/schema';
 import { runCli } from '../../src/test-utils/cli';

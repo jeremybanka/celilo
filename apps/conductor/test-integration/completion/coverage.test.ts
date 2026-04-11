@@ -5,6 +5,7 @@
  * Uses CommandTreeParser to discover commands and CompletionHarness to test them.
  */
 
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { COMMANDS } from '@/cli/command-registry';
 import { CommandTreeParser } from '@/cli/command-tree-parser';
 import { getDb } from '@/db/client';
@@ -15,7 +16,6 @@ import { CLIContext } from '@/test-utils/cli-context';
 import { CompletionHarness } from '@/test-utils/completion-harness';
 import type { IntegrationTestContext } from '@/test-utils/integration';
 import { setupIntegrationTest } from '@/test-utils/integration';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 describe('Command Completion Coverage', () => {
   let ctx: IntegrationTestContext;

@@ -7,17 +7,18 @@
  */
 
 /**
- * Hook definition from module manifest
+ * Hook definition from module manifest.
+ *
+ * Inputs and outputs are no longer carried by the manifest — they live in the
+ * contract registry (see `apps/conductor/src/manifest/contracts/v1.ts`),
+ * keyed by the manifest's `conductor_contract` version. The executor resolves
+ * the signature at runtime.
  */
 export interface HookDefinition {
   /** Path to hook script relative to module directory */
   script: string;
   /** Total timeout in milliseconds (default: 60000) */
   timeout?: number;
-  /** Input variable names the hook expects */
-  inputs?: string[];
-  /** Output variable names the hook must return */
-  outputs?: string[];
   /** If true, hook needs interactive terminal (no FuelGauge wrapping) */
   interactive?: boolean;
 }
@@ -66,7 +67,11 @@ export interface HookResult {
 }
 
 /**
- * Supported lifecycle hook names
+ * Supported lifecycle hook names.
+ *
+ * Must stay in sync with the canonical hook list in
+ * `apps/conductor/src/manifest/contracts/v1.ts` and with the schema's
+ * `hooks` block in `apps/conductor/src/manifest/schema.ts`.
  */
 export type HookName =
   | 'container_created'
@@ -75,6 +80,7 @@ export type HookName =
   | 'health_check'
   | 'validate_config'
   | 'on_backup'
+  | 'on_backup_analyze'
   | 'on_restore';
 
 /**

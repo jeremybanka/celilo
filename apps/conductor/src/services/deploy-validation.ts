@@ -239,8 +239,8 @@ async function findMissingRequiredVariables(
   }> = [];
 
   // Check declared variables (user config, capability, system, infrastructure)
-  if (manifest.variables?.declares) {
-    for (const variable of manifest.variables.declares) {
+  if (manifest.variables?.owns) {
+    for (const variable of manifest.variables.owns) {
       if (!variable.required) continue; // Skip optional variables
 
       // Infrastructure-derived variables will be resolved during deploy

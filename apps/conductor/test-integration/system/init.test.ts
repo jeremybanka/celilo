@@ -2,7 +2,7 @@
  * Integration tests for system init command
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { runCli } from '../../src/test-utils/cli';
 import {
   type IntegrationTestContext,
@@ -42,9 +42,11 @@ describe('System Init Command', () => {
     const dmzGateway = runCli(ctx.cli, 'system config get network.dmz.gateway');
     expect(dmzGateway).toContain('10.0.10.1');
 
-    // Verify system config
-    const primaryDomain = runCli(ctx.cli, 'system config get primary_domain');
-    expect(primaryDomain).toContain('homelab.local');
+    // Verify DNS (primary_domain and admin.email are no longer system config
+    // as of MANIFEST_V2 Phase 2 D9 — they moved into the dns_registrar
+    // capability and the authentik/caddy modules respectively).
+    const dnsPrimary = runCli(ctx.cli, 'system config get dns.primary');
+    expect(dnsPrimary).toContain('1.1.1.1');
   });
 
   test('auto-derives gateway IPs from subnets', () => {
@@ -86,8 +88,8 @@ describe('System Init Command', () => {
   test('sets system-wide configuration', () => {
     runCli(ctx.cli, 'system init --accept-defaults');
 
-    expect(runCli(ctx.cli, 'system config get primary_domain')).toContain('homelab.local');
-    expect(runCli(ctx.cli, 'system config get admin.email')).toContain('admin@homelab.local');
+    // primary_domain and admin.email were removed from system config in
+    // MANIFEST_V2 Phase 2 D9.
     expect(runCli(ctx.cli, 'system config get dns.primary')).toContain('1.1.1.1');
     expect(runCli(ctx.cli, 'system config get dns.fallback')).toContain('8.8.8.8');
   });

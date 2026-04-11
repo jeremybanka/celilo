@@ -4,16 +4,16 @@
   "type": "module",
   "scripts": {
     "dev": "bun run src/cli/index.ts",
-    "test": "vitest run src/",
-    "test:integration": "vitest run test-integration/ --exclude '**/packaging.test.ts'",
-    "test:integration-slow": "vitest run test-integration/ --testTimeout=300000",
-    "test:completion": "vitest run test-integration/completion/",
-    "test:all": "vitest run",
-    "test:integration:watch": "vitest watch test-integration",
-    "test:integration:system": "vitest run test-integration/system",
-    "test:integration:module": "vitest run test-integration/module",
-    "test:integration:module:zero-config": "bun test test-integration/module/zero-config.test.ts",
-    "test:integration:grep": "vitest run test-integration -t",
+    "test": "bun test --timeout 60000 src/",
+    "test:integration": "bun test --timeout 60000 test-integration/",
+    "test:integration-slow": "bun test --timeout 300000 test-integration/",
+    "test:completion": "bun test --timeout 60000 test-integration/completion/",
+    "test:all": "bun test --timeout 60000 src/ test-integration/",
+    "test:integration:watch": "bun test --timeout 60000 test-integration/ --watch",
+    "test:integration:system": "bun test --timeout 60000 test-integration/system",
+    "test:integration:module": "bun test --timeout 60000 test-integration/module",
+    "test:integration:module:zero-config": "bun test --timeout 60000 test-integration/module/zero-config.test.ts",
+    "test:integration:grep": "bun test --timeout 60000 test-integration -t",
     "test:golden": "bun run generate-golden-files.ts",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
@@ -22,7 +22,9 @@
     "check": "bun run typecheck && bun run lint",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun run src/db/migrate.ts",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "export:schema": "bun run scripts/export-manifest-schema.ts",
+    "check:schema": "bun run scripts/export-manifest-schema.ts --check"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1024.0",
@@ -40,6 +42,6 @@
     "@types/bun": "^1.1.14",
     "drizzle-kit": "^0.30.0",
     "typescript": "^5.9.3",
-    "vitest": "^2.1.8"
+    "zod-to-json-schema": "^3.25.2"
   }
 }

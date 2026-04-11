@@ -58,14 +58,20 @@ export interface HookDefinition {
 }
 
 /**
- * Supported lifecycle hook names
+ * Supported lifecycle hook names.
+ *
+ * Must stay in sync with `apps/conductor/src/hooks/types.ts` and with the
+ * hook signatures in `apps/conductor/src/manifest/contracts/v1.ts`.
  */
 export type HookName =
   | 'container_created'
   | 'on_install'
   | 'on_uninstall'
   | 'health_check'
-  | 'validate_config';
+  | 'validate_config'
+  | 'on_backup'
+  | 'on_backup_analyze'
+  | 'on_restore';
 
 /**
  * A registered web route (matches the web_routes DB table shape)

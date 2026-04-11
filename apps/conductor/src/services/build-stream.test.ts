@@ -3,7 +3,7 @@
  * Tests build execution without actual long-running builds
  */
 
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'bun:test';
 import { executeBuildWithProgress } from './build-stream';
 
 describe('executeBuildWithProgress', () => {

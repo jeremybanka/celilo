@@ -1,0 +1,383 @@
+/**
+ * Tests for the `defineHook` and `defineCapabilityFunction` helpers
+ * exported from `@conductor/capabilities`. These exercise both the
+ * runtime wiring (brand symbols, metadata, handler invocation) and the
+ * TypeScript inference (via `expectTypeOf`-style patterns that are
+ * compile-time checks the test file performs on the types).
+ *
+ * The type-level checks are load-bearing: if `defineHook` stops inferring
+ * `capabilities.public_web` as `PublicWebCapability`, this file fails to
+ * compile. That's the regression signal we care about.
+ */
+
+import { describe, expect, test } from 'bun:test';
+import {
+  CONDUCTOR_CAPABILITY_FACTORY_BRAND,
+  CONDUCTOR_HOOK_BRAND,
+  type CreateOidcClientRequest,
+  type CreateOidcClientResult,
+  type CreateUserRequest,
+  type CreateUserResult,
+  type HookContext,
+  type HookLogger,
+  type HookResult,
+  type IdpCapability,
+  type PublicWebCapability,
+  type RegisterHostRequest,
+  type RevokeOidcClientRequest,
+  defineCapabilityFunction,
+  defineHook,
+  isCompiledCapabilityFactory,
+  isCompiledHook,
+} from '@conductor/capabilities';
+
+function makeLogger(): HookLogger {
+  return {
+    info: () => undefined,
+    warn: () => undefined,
+    error: () => undefined,
+    success: () => undefined,
+  };
+}
+
+function makeContext(overrides: Partial<HookContext> = {}): HookContext {
+  return {
+    config: {},
+    secrets: {},
+    logger: makeLogger(),
+    debug: false,
+    screenshotDir: '',
+    capabilities: {},
+    ...overrides,
+  };
+}
+
+// Minimal fakes for the capability interfaces — used in both consumer and
+// provider tests below.
+const fakePublicWeb: PublicWebCapability = {
+  async register_route() {
+    return { success: true, caddyPath: '/srv/www/test' };
+  },
+  async upload_static_assets() {
+    return { success: true, filesUploaded: 0, contentHash: 'fake' };
+  },
+  async unregister_routes() {
+    return undefined;
+  },
+};
+
+const fakeIdp: IdpCapability = {
+  async create_oidc_client() {
+    return {
+      client_id: 'fake-id',
+      client_secret: 'fake-secret',
+      provider_id: 1,
+      application_slug: 'fake',
+    };
+  },
+  async revoke_oidc_client() {
+    return undefined;
+  },
+  async create_user() {
+    return { user_id: 1, created: true };
+  },
+};
+
+describe('defineHook', () => {
+  test('attaches the hook brand symbol so the executor can detect it', () => {
+    const hook = defineHook({
+      requires: [] as const,
+      handler: async () => undefined,
+    });
+
+    expect(Reflect.get(hook, CONDUCTOR_HOOK_BRAND)).toBe(true);
+    expect(isCompiledHook(hook)).toBe(true);
+    expect(isCompiledHook(() => undefined)).toBe(false);
+  });
+
+  test('preserves the requires array at runtime for pre-flight checks', () => {
+    const hook = defineHook({
+      requires: ['public_web', 'idp'] as const,
+      handler: async () => undefined,
+    });
+
+    expect(hook.requires).toEqual(['public_web', 'idp']);
+  });
+
+  test('preserves optional capabilities at runtime as a separate array', () => {
+    const hook = defineHook({
+      requires: ['public_web'] as const,
+      optional: ['idp'] as const,
+      handler: async () => undefined,
+    });
+
+    expect(hook.requires).toEqual(['public_web']);
+    expect(hook.optional).toEqual(['idp']);
+  });
+
+  test('defaults optional to [] when omitted', () => {
+    const hook = defineHook({
+      requires: ['public_web'] as const,
+      handler: async () => undefined,
+    });
+
+    expect(hook.optional).toEqual([]);
+  });
+
+  test('invokes the handler with the raw hook context', async () => {
+    let seenConfig: Record<string, unknown> | undefined;
+    const hook = defineHook({
+      requires: [] as const,
+      handler: async ({ config }) => {
+        seenConfig = config;
+      },
+    });
+
+    await hook(makeContext({ config: { foo: 'bar' } }));
+
+    expect(seenConfig).toEqual({ foo: 'bar' });
+  });
+
+  test('passes typed capabilities through to the handler', async () => {
+    const ctx = makeContext({
+      capabilities: { public_web: fakePublicWeb, idp: fakeIdp },
+    });
+
+    let captured: Awaited<ReturnType<PublicWebCapability['register_route']>> | undefined;
+
+    const hook = defineHook({
+      requires: ['public_web', 'idp'] as const,
+      handler: async ({ capabilities }) => {
+        // Both should be non-null at the type level because they're in
+        // `requires`. The cast-free access below is the test.
+        captured = await capabilities.public_web.register_route({
+          slug: 'test',
+          type: 'static',
+          path: '/test',
+          moduleId: 'test',
+        });
+        await capabilities.idp.create_oidc_client({
+          client_name: 'test',
+          redirect_uris: ['http://localhost/cb'],
+        });
+      },
+    });
+
+    await hook(ctx);
+    expect(captured).toEqual({ success: true, caddyPath: '/srv/www/test' });
+  });
+
+  test('returns the handler output', async () => {
+    const hook = defineHook({
+      requires: [] as const,
+      handler: async () => ({ hello: 'world' }),
+    });
+
+    const result = await hook(makeContext());
+    expect(result).toEqual({ hello: 'world' });
+  });
+});
+
+describe('defineCapabilityFunction', () => {
+  test('attaches the capability factory brand symbol', () => {
+    const factory = defineCapabilityFunction({
+      capability: 'idp',
+      handler: () => ({
+        async create_oidc_client() {
+          return {
+            client_id: 'x',
+            client_secret: 'y',
+            provider_id: 1,
+            application_slug: 'x',
+          };
+        },
+        async revoke_oidc_client() {
+          return undefined;
+        },
+        async create_user() {
+          return { user_id: 1, created: true };
+        },
+      }),
+    });
+
+    expect(Reflect.get(factory, CONDUCTOR_CAPABILITY_FACTORY_BRAND)).toBe(true);
+    expect(isCompiledCapabilityFactory(factory)).toBe(true);
+    expect(isCompiledCapabilityFactory(() => undefined)).toBe(false);
+  });
+
+  test('preserves the capability name at runtime', () => {
+    const factory = defineCapabilityFunction({
+      capability: 'public_web',
+      handler: () => ({
+        async register_route() {
+          return { success: true };
+        },
+        async upload_static_assets() {
+          return { success: true, filesUploaded: 0, contentHash: 'x' };
+        },
+        async unregister_routes() {
+          return undefined;
+        },
+      }),
+    });
+
+    expect(factory.capability).toBe('public_web');
+  });
+
+  test('invokes the handler with the factory context and returns the method table', () => {
+    const factory = defineCapabilityFunction({
+      capability: 'idp',
+      handler: ({ config, secrets }) => {
+        expect(config).toEqual({ container_ip: '10.0.0.5' });
+        expect(secrets.token).toBe('abc');
+        return {
+          async create_oidc_client(
+            request: CreateOidcClientRequest,
+          ): Promise<CreateOidcClientResult> {
+            return {
+              client_id: `id-${request.client_name}`,
+              client_secret: 'secret',
+              provider_id: 1,
+              application_slug: request.client_name,
+            };
+          },
+          async revoke_oidc_client(_request: RevokeOidcClientRequest): Promise<void> {
+            return undefined;
+          },
+          async create_user(_request: CreateUserRequest): Promise<CreateUserResult> {
+            return { user_id: 1, created: true };
+          },
+        };
+      },
+    });
+
+    const methods = factory({
+      config: { container_ip: '10.0.0.5' },
+      secrets: { token: 'abc' },
+      logger: makeLogger(),
+    });
+
+    expect(typeof methods.create_oidc_client).toBe('function');
+    expect(typeof methods.revoke_oidc_client).toBe('function');
+    expect(typeof methods.create_user).toBe('function');
+  });
+
+  test('the returned method table implements the declared capability', async () => {
+    const factory = defineCapabilityFunction({
+      capability: 'dns_registrar',
+      handler: () => ({
+        async registerHost(request: RegisterHostRequest): Promise<HookResult> {
+          return {
+            success: true,
+            outputs: { registered_ip: request.ip ?? 'auto' },
+            duration: 1,
+          };
+        },
+      }),
+    });
+
+    const methods = factory({
+      config: {},
+      secrets: {},
+      logger: makeLogger(),
+    });
+
+    const result = await methods.registerHost({ host: 'www', ip: '1.2.3.4' });
+    expect(result.success).toBe(true);
+    expect(result.outputs.registered_ip).toBe('1.2.3.4');
+  });
+
+  test('works for the firewall capability', async () => {
+    const factory = defineCapabilityFunction({
+      capability: 'firewall',
+      handler: () => ({
+        async exposeService(request) {
+          return { externalIp: '203.0.113.1', natIp: request.internalIp };
+        },
+        async unexposeService() {
+          return undefined;
+        },
+        async listExposedServices() {
+          return [];
+        },
+      }),
+    });
+
+    const methods = factory({
+      config: {},
+      secrets: {},
+      logger: makeLogger(),
+    });
+
+    const result = await methods.exposeService({
+      internalIp: '10.0.0.10',
+      ports: [80, 443],
+      description: 'test',
+    });
+    expect(result.externalIp).toBe('203.0.113.1');
+    expect(result.natIp).toBe('10.0.0.10');
+  });
+});
+
+// --------------------------------------------------------------------
+// Compile-time type checks.
+//
+// These aren't runtime assertions — they're TypeScript inference tests
+// that fail at build time if the helper's generics stop doing their job.
+// The `_` names and `void` usage ensure the compiler checks the types
+// without keeping dead runtime code.
+// --------------------------------------------------------------------
+
+// Check 1: `defineHook` with `requires: ['public_web']` exposes
+// `capabilities.public_web` as PublicWebCapability (non-null).
+void defineHook({
+  requires: ['public_web'] as const,
+  handler: async ({ capabilities }) => {
+    // No null-check needed; if this compiles, the type is non-null.
+    await capabilities.public_web.register_route({
+      slug: 'x',
+      type: 'static',
+      path: '/x',
+      moduleId: 'x',
+    });
+  },
+});
+
+// Check 2: `optional` capabilities are typed as possibly undefined.
+void defineHook({
+  requires: [] as const,
+  optional: ['idp'] as const,
+  handler: async ({ capabilities }) => {
+    // Must null-check because `idp` is optional.
+    if (capabilities.idp) {
+      await capabilities.idp.create_oidc_client({
+        client_name: 'x',
+        redirect_uris: [],
+      });
+    }
+  },
+});
+
+// Check 3: `defineCapabilityFunction` return type must match
+// `CapabilityRegistry['idp']`. Omitting a method should be a TS error.
+// (We don't write the "should fail" test here — it can't compile. Instead
+// this is the positive case showing the inference works.)
+void defineCapabilityFunction({
+  capability: 'idp',
+  handler: () => ({
+    async create_oidc_client() {
+      return {
+        client_id: 'x',
+        client_secret: 'x',
+        provider_id: 1,
+        application_slug: 'x',
+      };
+    },
+    async revoke_oidc_client() {
+      return undefined;
+    },
+    async create_user() {
+      return { user_id: 1, created: true };
+    },
+  }),
+});

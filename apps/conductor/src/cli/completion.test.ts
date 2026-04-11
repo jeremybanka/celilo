@@ -2,7 +2,7 @@
  * Tests for shell completion
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { getCompletions } from './completion';
 
 describe('getCompletions', () => {

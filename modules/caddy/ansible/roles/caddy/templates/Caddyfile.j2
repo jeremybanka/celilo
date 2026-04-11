@@ -1,6 +1,6 @@
 {
 	# Global options
-	email {{ email }}
+	email {{ acme_email }}
 {% if acme_ca is defined and acme_ca %}
 	acme_ca {{ acme_ca }}
 {% endif %}

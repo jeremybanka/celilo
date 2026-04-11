@@ -32,7 +32,7 @@ async function determineModuleStatus(
   }
 
   // Check if all required variables are set
-  const requiredVars = manifest.variables?.declares?.filter((v) => v.required) || [];
+  const requiredVars = manifest.variables?.owns?.filter((v) => v.required) || [];
   const configMap = new Map(configs.map((c) => [c.key, true]));
 
   const missingVars = requiredVars.filter((v) => !configMap.has(v.name));
@@ -125,7 +125,7 @@ export async function handleStatus(): Promise<CommandResult> {
         lines.push(`    Status: ${statusInfo.status}`);
 
         // Type: VPS or Container
-        const zone = manifest.resources?.machine?.zone;
+        const zone = manifest.requires?.machine?.zone;
         if (zone) {
           lines.push(`    Type: Container (${zone.toUpperCase()})`);
 
@@ -140,7 +140,7 @@ export async function handleStatus(): Promise<CommandResult> {
           if (allocation) {
             lines.push(`    VMID: ${allocation.vmid}, IP: ${allocation.containerIp}`);
           }
-        } else if (manifest.variables?.declares?.some((v) => v.name === 'vps_ip')) {
+        } else if (manifest.variables?.owns?.some((v) => v.name === 'vps_ip')) {
           lines.push('    Type: VPS-based');
         }
 

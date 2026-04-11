@@ -155,7 +155,7 @@ export async function handleModuleGenerate(
   // If missing config, prompt for it and retry
   if (!result.success && result.error?.includes('Missing required configuration')) {
     // Get missing required variables
-    const requiredVars = manifest.variables?.declares?.filter((v) => v.required) || [];
+    const requiredVars = manifest.variables?.owns?.filter((v) => v.required) || [];
 
     if (requiredVars.length > 0) {
       // Get current module configuration

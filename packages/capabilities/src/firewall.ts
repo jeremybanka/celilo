@@ -1,0 +1,78 @@
+/**
+ * @conductor/capabilities - firewall capability interface
+ *
+ * Shape of the firewall capability. Multiple modules can provide it
+ * depending on the zone: `iptables` for Linux-based firewalls with
+ * recursive upstream delegation, `greenwave` for the C4000XG ISP router.
+ * The capability-loader picks the right factory based on the provider
+ * module's config shape.
+ *
+ * Consumers import this interface via `@conductor/capabilities` rather
+ * than redeclaring it locally.
+ */
+
+export type Protocol = 'TCP' | 'UDP';
+
+/**
+ * A port or port range. Rarely used as a range today but the type stays
+ * flexible so modules can expose (say) 51820/UDP for WireGuard alongside
+ * a range of RTP ports.
+ */
+export type PortOrRange = number | { start: number; end: number };
+
+export interface ExposeServiceRequest {
+  /** IP address of the internal service to expose */
+  internalIp: string;
+  /** Ports or port ranges to forward from the external interface */
+  ports: PortOrRange[];
+  /** Protocol (default: TCP) */
+  protocol?: Protocol;
+  /** Human-readable description, shown in firewall rule comments/names */
+  description: string;
+}
+
+export interface ExposeServiceResult {
+  /** External IP that requests to these ports will arrive on */
+  externalIp: string;
+  /**
+   * NAT IP used in the chain between the internal service and the
+   * external interface. For multi-hop firewall topologies this is the
+   * intermediate address.
+   */
+  natIp: string;
+}
+
+export interface UnexposeServiceRequest {
+  internalIp: string;
+  ports: number[];
+}
+
+export interface ExposedService {
+  externalPort: number;
+  internalIp: string;
+  internalPort: number;
+  protocol: string;
+  description: string;
+}
+
+/**
+ * Public interface exposed by the `firewall` capability to consuming
+ * modules.
+ */
+export interface FirewallCapability {
+  /**
+   * Open an external-to-internal port forward for a service. Handles
+   * DNAT, FORWARD, and upstream delegation transparently. Idempotent.
+   */
+  exposeService(request: ExposeServiceRequest): Promise<ExposeServiceResult>;
+
+  /**
+   * Remove a port forward previously created by `exposeService`. May be a
+   * no-op on providers that don't support programmatic removal yet (e.g.
+   * greenwave currently leaves rules in place; see its TODO).
+   */
+  unexposeService(request: UnexposeServiceRequest): Promise<void>;
+
+  /** List currently active port forwards, across all modules. */
+  listExposedServices(): Promise<ExposedService[]>;
+}

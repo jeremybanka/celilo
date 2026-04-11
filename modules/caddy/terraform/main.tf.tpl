@@ -23,12 +23,12 @@ resource "proxmox_lxc" "caddy" {
   start        = true
 
   vmid   = $self:vmid
-  cores  = $self:resources.machine.cpu
-  memory = $self:resources.machine.memory
+  cores  = $self:requires.machine.cpu
+  memory = $self:requires.machine.memory
 
   rootfs {
-    storage = "$self:resources.machine.storage"
-    size    = "${self:resources.machine.disk}G"
+    storage = "$self:requires.machine.storage"
+    size    = "${self:requires.machine.disk}G"
   }
 
   network {

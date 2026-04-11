@@ -1,8 +1,8 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { closeDb, getDb } from '../db/client';
 import { moduleConfigs, modules, secrets } from '../db/schema';
 import { encryptSecret } from '../secrets/encryption';
@@ -98,6 +98,7 @@ describe('CLI Integration', () => {
     await writeFile(
       join(TEST_MODULE_DIR, 'manifest.yml'),
       `
+conductor_contract: "1.0"
 id: test-module
 name: Test Module
 version: 1.0.0
@@ -251,11 +252,12 @@ secrets:
       const db = getDb();
       // Insert test module with variable declarations
       const manifestData = JSON.stringify({
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         variables: {
-          declares: [
+          owns: [
             { name: 'hostname', type: 'string', required: true },
             { name: 'ip', type: 'string', required: false },
           ],
@@ -443,6 +445,7 @@ secrets:
       const db = getDb();
       // Insert test module with secrets manifest
       const manifestData = JSON.stringify({
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',

@@ -273,21 +273,17 @@ bun test --watch            # Watch mode for active development
 
 **Tier 2: Fast Integration Tests** (10-20 seconds)
 ```bash
-bun run test:integration    # Tests module lifecycle without builds (CLI-based, uses vitest)
-bun test test-integration/  # Zero-config tests (direct imports, uses bun test)
+bun run test:integration    # All integration tests (run via bun test)
 
-# CLI-based integration tests (vitest):
+# Coverage:
 # - Module import/validation via CLI
 # - Configuration management
 # - Template generation
 # - Ansible/Terraform generation
-#
-# Zero-config integration tests (bun test only):
 # - Well-known capability auto-assignment
 # - IPAM auto-allocation
 # - Zone-based networking
 # - VM resource defaults
-# Note: These use direct imports and require bun test (vitest incompatible)
 
 # What gets skipped:
 # - Nix builds
@@ -1403,7 +1399,7 @@ ansible-vault --version
 
 **Solution**: Add proper setup/teardown:
 ```typescript
-import { describe, test, beforeEach, afterEach } from 'vitest';
+import { describe, test, beforeEach, afterEach } from 'bun:test';
 
 describe('Feature Tests', () => {
   let testDb: Database;

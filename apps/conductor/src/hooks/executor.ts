@@ -12,6 +12,11 @@
 
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import {
+  type ContractHookSignature,
+  resolveContract,
+  supportedContractVersions,
+} from '../manifest/contracts';
 import type { HookContext, HookDefinition, HookLogger, HookResult } from './types';
 
 /** Default total timeout: 60 seconds */
@@ -21,23 +26,27 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 const IDLE_TIMEOUT_MS = 30_000;
 
 /**
- * Validate hook inputs before execution
+ * Validate hook inputs against a contract signature.
  *
- * Policy function (Rule 10.1) - validates inputs
+ * Policy function (Rule 10.1) - validates inputs.
  *
- * @param definition - Hook definition from manifest
+ * The set of required inputs comes from the contract version registered for
+ * the manifest's `conductor_contract`, NOT from the manifest itself. See
+ * `apps/conductor/src/manifest/contracts/v1.ts`.
+ *
+ * @param signature - Contract hook signature for this hook name
  * @param inputs - Provided input values
  * @returns Error message if validation fails, null if valid
  */
 export function validateHookInputs(
-  definition: HookDefinition,
+  signature: ContractHookSignature,
   inputs: Record<string, unknown>,
 ): string | null {
-  if (!definition.inputs || definition.inputs.length === 0) {
-    return null;
-  }
+  const required = Object.entries(signature.inputs)
+    .filter(([, def]) => def.required)
+    .map(([name]) => name);
 
-  const missing = definition.inputs.filter((name) => !(name in inputs));
+  const missing = required.filter((name) => !(name in inputs));
   if (missing.length > 0) {
     return `Missing required hook inputs: ${missing.join(', ')}`;
   }
@@ -46,23 +55,23 @@ export function validateHookInputs(
 }
 
 /**
- * Validate hook outputs after execution
+ * Validate hook outputs against a contract signature.
  *
- * Policy function (Rule 10.1) - validates outputs
+ * Policy function (Rule 10.1) - validates outputs.
  *
- * @param definition - Hook definition from manifest
+ * @param signature - Contract hook signature for this hook name
  * @param outputs - Returned output values
  * @returns Error message if validation fails, null if valid
  */
 export function validateHookOutputs(
-  definition: HookDefinition,
+  signature: ContractHookSignature,
   outputs: Record<string, unknown>,
 ): string | null {
-  if (!definition.outputs || definition.outputs.length === 0) {
-    return null;
-  }
+  const required = Object.entries(signature.outputs)
+    .filter(([, def]) => def.required)
+    .map(([name]) => name);
 
-  const missing = definition.outputs.filter((name) => !(name in outputs));
+  const missing = required.filter((name) => !(name in outputs));
   if (missing.length > 0) {
     return `Hook did not return required outputs: ${missing.join(', ')}`;
   }
@@ -254,11 +263,16 @@ function findRecentScreenshot(dir: string, since: number): string | undefined {
 /**
  * Execute a named hook for a module
  *
- * Orchestration function - coordinates validation, resolution, and execution
+ * Orchestration function - coordinates validation, resolution, and execution.
+ *
+ * Resolves the hook's inputs/outputs signature from the contract registry
+ * keyed by `contractVersion`, validates the provided inputs against it,
+ * runs the script, and validates the returned outputs.
  *
  * @param modulePath - Absolute path to module directory
  * @param hookName - Name of the hook to execute
- * @param definition - Hook definition from manifest
+ * @param contractVersion - Conductor contract version from `manifest.conductor_contract`
+ * @param definition - Hook definition from manifest (script + timeout only)
  * @param inputs - Input values for the hook
  * @param config - Module configuration values
  * @param secrets - Module secret values (decrypted)
@@ -269,6 +283,7 @@ function findRecentScreenshot(dir: string, since: number): string | undefined {
 export async function invokeHook(
   modulePath: string,
   hookName: string,
+  contractVersion: string,
   definition: HookDefinition,
   inputs: Record<string, unknown>,
   config: Record<string, unknown>,
@@ -279,8 +294,29 @@ export async function invokeHook(
   const startTime = Date.now();
   const debug = options.debug ?? false;
 
-  // Validate inputs
-  const inputError = validateHookInputs(definition, inputs);
+  // Resolve the hook's contract signature
+  const contract = resolveContract(contractVersion);
+  if (!contract) {
+    return {
+      success: false,
+      outputs: {},
+      error: `Unsupported conductor_contract version '${contractVersion}'. Supported: ${supportedContractVersions().join(', ')}`,
+      duration: Date.now() - startTime,
+    };
+  }
+
+  const signature = contract.hooks[hookName];
+  if (!signature) {
+    return {
+      success: false,
+      outputs: {},
+      error: `Hook '${hookName}' is not part of conductor_contract ${contractVersion}`,
+      duration: Date.now() - startTime,
+    };
+  }
+
+  // Validate inputs against the contract signature
+  const inputError = validateHookInputs(signature, inputs);
   if (inputError) {
     return {
       success: false,
@@ -328,8 +364,8 @@ export async function invokeHook(
     logger.info(`Executing hook: ${hookName}`);
     const outputs = await executeHookScript(scriptPath, context, timeoutMs);
 
-    // Validate outputs
-    const outputError = validateHookOutputs(definition, outputs);
+    // Validate outputs against the contract signature
+    const outputError = validateHookOutputs(signature, outputs);
     if (outputError) {
       return {
         success: false,

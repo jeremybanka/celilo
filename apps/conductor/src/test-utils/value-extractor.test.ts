@@ -2,9 +2,9 @@
  * Value Extractor Tests
  */
 
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import {
   compareExtractedValues,
   extractAnsibleValues,

@@ -1,5 +1,6 @@
+import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { describe, expect, test } from 'vitest';
+import type { ContractHookSignature } from '../manifest/contracts';
 import {
   executeHookScript,
   invokeHook,
@@ -12,46 +13,75 @@ import type { HookDefinition } from './types';
 
 const FIXTURES_DIR = join(__dirname, 'test-fixtures');
 
+const EMPTY_SIG: ContractHookSignature = { inputs: {}, outputs: {} };
+const VPS_IP_INPUT_SIG: ContractHookSignature = {
+  inputs: { vps_ip: { required: true }, hostname: { required: true } },
+  outputs: {},
+};
+const API_KEY_OUTPUT_SIG: ContractHookSignature = {
+  inputs: {},
+  outputs: { api_key: { required: true } },
+};
+
 describe('Hook Executor', () => {
   describe('validateHookInputs', () => {
     test('passes when no inputs required', () => {
-      const def: HookDefinition = { script: './test.ts' };
-      expect(validateHookInputs(def, {})).toBeNull();
+      expect(validateHookInputs(EMPTY_SIG, {})).toBeNull();
     });
 
     test('passes when all inputs provided', () => {
-      const def: HookDefinition = { script: './test.ts', inputs: ['vps_ip', 'hostname'] };
-      expect(validateHookInputs(def, { vps_ip: '1.2.3.4', hostname: 'test' })).toBeNull();
+      expect(
+        validateHookInputs(VPS_IP_INPUT_SIG, { vps_ip: '1.2.3.4', hostname: 'test' }),
+      ).toBeNull();
     });
 
     test('fails when inputs are missing', () => {
-      const def: HookDefinition = { script: './test.ts', inputs: ['vps_ip', 'hostname'] };
-      const result = validateHookInputs(def, { vps_ip: '1.2.3.4' });
+      const result = validateHookInputs(VPS_IP_INPUT_SIG, { vps_ip: '1.2.3.4' });
       expect(result).toBe('Missing required hook inputs: hostname');
     });
 
     test('fails when multiple inputs are missing', () => {
-      const def: HookDefinition = { script: './test.ts', inputs: ['a', 'b', 'c'] };
-      const result = validateHookInputs(def, {});
+      const sig: ContractHookSignature = {
+        inputs: { a: { required: true }, b: { required: true }, c: { required: true } },
+        outputs: {},
+      };
+      const result = validateHookInputs(sig, {});
       expect(result).toBe('Missing required hook inputs: a, b, c');
+    });
+
+    test('ignores optional inputs', () => {
+      const sig: ContractHookSignature = {
+        inputs: { a: { required: true }, b: { required: false } },
+        outputs: {},
+      };
+      expect(validateHookInputs(sig, { a: '1' })).toBeNull();
     });
   });
 
   describe('validateHookOutputs', () => {
     test('passes when no outputs required', () => {
-      const def: HookDefinition = { script: './test.ts' };
-      expect(validateHookOutputs(def, {})).toBeNull();
+      expect(validateHookOutputs(EMPTY_SIG, {})).toBeNull();
     });
 
     test('passes when all outputs present', () => {
-      const def: HookDefinition = { script: './test.ts', outputs: ['api_key'] };
-      expect(validateHookOutputs(def, { api_key: 'abc123' })).toBeNull();
+      expect(validateHookOutputs(API_KEY_OUTPUT_SIG, { api_key: 'abc123' })).toBeNull();
     });
 
     test('fails when outputs are missing', () => {
-      const def: HookDefinition = { script: './test.ts', outputs: ['api_key', 'token'] };
-      const result = validateHookOutputs(def, { api_key: 'abc123' });
+      const sig: ContractHookSignature = {
+        inputs: {},
+        outputs: { api_key: { required: true }, token: { required: true } },
+      };
+      const result = validateHookOutputs(sig, { api_key: 'abc123' });
       expect(result).toBe('Hook did not return required outputs: token');
+    });
+
+    test('ignores optional outputs', () => {
+      const sig: ContractHookSignature = {
+        inputs: {},
+        outputs: { api_key: { required: true }, optional: { required: false } },
+      };
+      expect(validateHookOutputs(sig, { api_key: 'abc123' })).toBeNull();
     });
   });
 
@@ -163,14 +193,13 @@ describe('Hook Executor', () => {
 
       const definition: HookDefinition = {
         script: './test-fixtures/success-hook.ts',
-        inputs: ['vps_ip'],
-        outputs: ['api_key'],
         timeout: 10000,
       };
 
       const result = await invokeHook(
         __dirname,
         'container_created',
+        '1.0',
         definition,
         { vps_ip: '10.0.0.5' },
         { username: 'test' },
@@ -189,13 +218,13 @@ describe('Hook Executor', () => {
 
       const definition: HookDefinition = {
         script: './test-fixtures/success-hook.ts',
-        inputs: ['vps_ip'],
-        outputs: ['api_key'],
       };
 
+      // on_backup requires backup_dir per V1 contract
       const result = await invokeHook(
         __dirname,
-        'container_created',
+        'on_backup',
+        '1.0',
         definition,
         {},
         {},
@@ -204,7 +233,7 @@ describe('Hook Executor', () => {
       );
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Missing required hook inputs: vps_ip');
+      expect(result.error).toContain('Missing required hook inputs: backup_dir');
     });
 
     test('fails when script path escapes module dir', async () => {
@@ -217,6 +246,7 @@ describe('Hook Executor', () => {
       const result = await invokeHook(
         __dirname,
         'container_created',
+        '1.0',
         definition,
         {},
         {},
@@ -233,21 +263,22 @@ describe('Hook Executor', () => {
 
       const definition: HookDefinition = {
         script: './test-fixtures/void-hook.ts',
-        outputs: ['api_key'],
       };
 
+      // on_backup requires artifact_count, size_bytes, schema_version per V1 contract
       const result = await invokeHook(
         __dirname,
-        'container_created',
+        'on_backup',
+        '1.0',
         definition,
-        {},
+        { backup_dir: '/tmp/backup' },
         {},
         {},
         logger,
       );
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Hook did not return required outputs: api_key');
+      expect(result.error).toContain('Hook did not return required outputs');
     });
 
     test('captures error from failing hook', async () => {
@@ -260,6 +291,7 @@ describe('Hook Executor', () => {
       const result = await invokeHook(
         __dirname,
         'container_created',
+        '1.0',
         definition,
         {},
         {},
@@ -269,6 +301,35 @@ describe('Hook Executor', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toContain('simulated error');
+    });
+
+    test('rejects unknown contract version', async () => {
+      const { logger } = createCapturingLogger();
+      const definition: HookDefinition = { script: './test-fixtures/success-hook.ts' };
+
+      const result = await invokeHook(
+        __dirname,
+        'container_created',
+        '99.99',
+        definition,
+        {},
+        {},
+        {},
+        logger,
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("Unsupported conductor_contract version '99.99'");
+    });
+
+    test('rejects unknown hook name within a known contract', async () => {
+      const { logger } = createCapturingLogger();
+      const definition: HookDefinition = { script: './test-fixtures/success-hook.ts' };
+
+      const result = await invokeHook(__dirname, 'on_poop', '1.0', definition, {}, {}, {}, logger);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("Hook 'on_poop' is not part of conductor_contract 1.0");
     });
   });
 });

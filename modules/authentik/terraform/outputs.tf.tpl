@@ -15,5 +15,5 @@ output "hostname" {
 
 output "zone" {
   description = "Network zone"
-  value       = "$self:resources.machine.zone"
+  value       = "$self:requires.machine.zone"
 }

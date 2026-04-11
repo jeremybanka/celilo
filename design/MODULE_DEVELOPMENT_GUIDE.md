@@ -55,6 +55,8 @@ hello-world/
 
 **manifest.yml**:
 ```yaml
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+conductor_contract: "1.0"
 id: hello-world
 name: Hello World
 version: 1.0.0
@@ -62,24 +64,18 @@ description: "A simple hello world module"
 
 requires:
   capabilities: []
-
-provides:
-  capabilities: []
-
-resources:
   machine:
     cpu: 1
     memory: 512
     disk: 8
     zone: app
-  terraform:
-    - main.tf.tpl
-  ansible:
-    - playbook.yml.tpl
+
+provides:
+  capabilities: []
 
 variables:
-  declares: []
-  uses: []
+  owns: []
+  imports: []
 
 secrets:
   declares: []
@@ -89,6 +85,11 @@ hooks:
     script: ./scripts/health-check.ts
     timeout: 15000
 ```
+
+Three things to notice:
+- `# yaml-language-server: $schema=...` at the top — enables real-time validation in any editor with YAML language server support (see [IDE Validation Setup](#ide-validation-setup) below).
+- `conductor_contract: "1.0"` — every manifest declares which Conductor contract version it complies with. Determines hook signatures and validation rules.
+- `requires.machine` — infrastructure goes inside `requires`, alongside capability dependencies. There's no separate `resources:` top-level key. There's also no `resources.terraform`/`resources.ansible` file list — the generator auto-discovers templates in `terraform/`, `ansible/`, `conductor/terraform/`, and `conductor/ansible/`.
 
 **terraform/main.tf**:
 ```hcl
@@ -172,6 +173,175 @@ tar -czf hello-world.tar.gz hello-world/
 # (Use the web UI or API)
 ```
 
+## Conductor Contract Version
+
+Every manifest must declare which version of the Conductor module contract
+it complies with via the `conductor_contract` field at the top:
+
+```yaml
+conductor_contract: "1.0"
+id: my-module
+# ...
+```
+
+The contract version is **separate from your module's `version`**.
+- `version` is your module's own semver — it changes when you ship a new
+  release.
+- `conductor_contract` is the version of Conductor's manifest format and
+  hook signatures your manifest targets — it changes only when Conductor
+  introduces a new (potentially breaking) contract.
+
+Currently there's one supported value: `"1.0"`. The validator rejects any
+other value with a clear error listing the supported versions.
+
+### What contract v1.0 promises
+
+When you declare `conductor_contract: "1.0"`, you're committing to Conductor
+that your manifest:
+
+- Has the v1.0 manifest shape (the schema documented in this guide).
+- Implements lifecycle hooks with the v1.0 canonical signatures (defined in
+  `apps/conductor/src/manifest/contracts/v1.ts` and listed in the [Hooks
+  table above](#hooks)). This means:
+  - `on_backup` takes `backup_dir` as input and returns `artifact_count`,
+    `size_bytes`, `schema_version`.
+  - `on_restore` takes `restore_dir` and `schema_version`, returns
+    `restored_items`.
+  - The other canonical hooks have no required inputs or outputs.
+- Does not declare hook names outside the canonical set.
+
+In return, Conductor promises:
+
+- The v1.0 contract is stable. The canonical hook signatures will not
+  change without a new contract version.
+- Manifests declaring `conductor_contract: "1.0"` will continue to validate
+  even after future contract versions are added to the registry.
+
+### Why contract versioning?
+
+Before contract versioning, every module redeclared `inputs:` and
+`outputs:` arrays for every hook in its manifest. That meant if Conductor
+ever needed to change a hook's canonical signature (say, adding a required
+input to `on_backup`), every module had to be hand-edited. Worse, modules
+could declare any input/output they wanted, including ones that didn't
+match what the executor actually expected — leading to silent contract
+drift between modules.
+
+The contract registry centralizes the canonical signatures so:
+1. Modules don't repeat boilerplate.
+2. The executor enforces the same signature for all modules implementing a
+   given hook.
+3. New contract versions can change the rules without breaking existing
+   modules — old modules stay pinned to their declared version.
+
+### Targeting multiple contract versions during a transition
+
+Right now there's only one version, so this section is forward-looking.
+When v2.0 lands, the registry will hold both `"1.0"` and `"2.0"`. You'll
+have three options:
+
+1. **Stay on v1.0** — keep your manifest as-is. Conductor continues to
+   validate it against the v1.0 schema and run hooks with v1.0 signatures.
+   Useful for stable modules you don't want to touch.
+2. **Migrate to v2.0** — update your manifest to declare
+   `conductor_contract: "2.0"`, adjust any fields the new version requires,
+   and update your hook scripts to match the new signatures. The validator
+   tells you what's missing or wrong.
+3. **Ship two manifests** — keep `manifest.yml` on v1.0 and add a
+   `manifest-v2.yml` for the new version (though this isn't currently
+   wired into the import flow). Realistically you'll just pick one.
+
+The contract version is **declared per-manifest**, so you can migrate
+modules independently. There's no flag day.
+
+## IDE Validation Setup
+
+Conductor exports its Zod manifest schema as a JSON Schema file at
+`schemas/module-manifest.schema.json` (committed at the repo root). Any
+editor with a YAML language server can use this file to give you
+**real-time validation, autocomplete, and hover docs** while editing
+`manifest.yml` — red underlines for typos, missing fields, wrong types,
+unknown hook names, etc.
+
+### VSCode
+
+1. Install the **YAML extension** by Red Hat (extension ID: `redhat.vscode-yaml`).
+2. The repo's `.vscode/settings.json` already maps the schema to manifest
+   files via:
+   ```json
+   {
+     "yaml.schemas": {
+       "./schemas/module-manifest.schema.json": "modules/*/manifest.yml"
+     }
+   }
+   ```
+3. Open any `modules/*/manifest.yml` file. You should see:
+   - Hover docs on every field (from the Zod `.describe()` annotations).
+   - Autocomplete for known field names.
+   - Red underlines for invalid values, unknown keys, missing required fields.
+
+### Per-file directive (works in any YAML LS-aware editor)
+
+Every active manifest in the repo also has this comment at the very top:
+
+```yaml
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+```
+
+The `$schema` path is relative to the manifest file. For modules under
+`modules/<id>/manifest.yml`, that's `../../schemas/module-manifest.schema.json`.
+For external modules outside this repo (e.g.
+`~/hobby/lunacycle/manifest.yml`), the path is
+`../infra/schemas/module-manifest.schema.json`.
+
+The directive works in:
+- Neovim with `yamlls` from `nvim-lspconfig`
+- JetBrains IDEs (IntelliJ, WebStorm, PyCharm) with the built-in YAML
+  language server
+- Vim with `vim-yaml-lsp`
+- Any other editor that consumes the YAML language server protocol
+
+### What the IDE catches vs what it doesn't
+
+**Caught structurally** (the editor flags these in real time):
+- Unknown top-level keys (e.g. `poop: 12`)
+- Unknown hook names (e.g. `on_poop`)
+- Wrong types (e.g. `version: 12345` instead of `"1.0.0"`)
+- Missing required fields
+- Invalid `id` format (must be kebab-case)
+- Invalid enum values (e.g. `zone: invalid`)
+
+**Caught only at `module import` time** (the editor doesn't see these):
+- `derive_from` prefix mismatch (e.g. `source: capability` with
+  `derive_from: "$system:..."`) — runs in `validateDeriveFromSources`.
+- Capability data templates with cross-capability references — runs in
+  `validateProvidesNoCrossCapabilityRefs`.
+- Reference to a capability not in the system registry — runs in
+  `validateCapabilityRequirements`.
+- Hook name not in the manifest's contract version — runs in
+  `validateHookContract`.
+- Zone enforcement for well-known capabilities — runs in
+  `validateZoneRequirements`.
+
+The reason: Zod's `.refine()` callbacks and runtime registry lookups
+can't be expressed as JSON Schema. The IDE catches structural problems;
+the runtime validator catches semantic ones. Both are enforced.
+
+### Regenerating the schema
+
+If you change the Zod schema in `apps/conductor/src/manifest/schema.ts`, you
+must regenerate the exported JSON Schema:
+
+```bash
+cd apps/conductor
+bun run export:schema
+```
+
+The script writes `schemas/module-manifest.schema.json`. CI should run
+`bun run check:schema` to verify the committed file is in sync with the
+source — if it's stale, the check fails with "Schema is out of sync; run
+`bun run export:schema`".
+
 ## Zero-Configuration Modules (Phase 0 Part 4)
 
 **NEW**: Conductor now supports zero-configuration modules that automatically derive infrastructure settings during generation. This reduces configuration from 15+ manual commands to zero for standard modules.
@@ -239,22 +409,22 @@ provides:
 
 #### 2. Declare Container Variables (for IPAM)
 
-Declare `vmid` and `container_ip` variables to enable automatic IPAM allocation:
+Declare `vmid` and `container_ip` variables (with `source: infrastructure`) to enable automatic IPAM allocation:
 
 ```yaml
 # manifest.yml
 variables:
-  declares:
+  owns:
     - name: vmid
       type: integer
       required: true
-      source: user
+      source: infrastructure
       description: "Proxmox VM ID (auto-allocated from 2100+)"
 
     - name: container_ip
       type: string
       required: true
-      source: user
+      source: infrastructure
       description: "Container IP address with CIDR (auto-allocated from zone subnet)"
 ```
 
@@ -266,12 +436,13 @@ Conductor will automatically:
 
 #### 3. Specify VM Resource Defaults
 
-Add recommended VM resources in your manifest:
+Add recommended VM resources via `requires.machine` in your manifest:
 
 ```yaml
 # manifest.yml
-resources:
-  vm:
+requires:
+  capabilities: []
+  machine:
     cpu: 2          # Recommended CPU cores
     memory: 2048    # Recommended memory in MB
     disk: 20        # Recommended disk size in GB
@@ -309,34 +480,45 @@ Modules automatically get gateway, VLAN, subnet, and bridge based on their zone.
 
 **manifest.yml**:
 ```yaml
+conductor_contract: "1.0"
 id: caddy
 name: Caddy Reverse Proxy
 version: 1.0.0
 description: Automatic HTTPS reverse proxy with Caddy
 
-# Well-known capability → auto-assigns hostname=www, zone=dmz
+requires:
+  capabilities: []
+  # VM resource defaults → auto-applied; zone drives network config
+  machine:
+    cpu: 2
+    memory: 2048
+    disk: 20
+    storage: "datacenter"
+    zone: dmz
+
+# Well-known capability → auto-assigns hostname=www
 provides:
   capabilities:
     - name: public_web
-      version: 1.0.0
+      version: 2.0.0
       data:
         server:
           ip:
             primary: $self:container_ip
           port: 443
 
-# Declare container variables → enables IPAM auto-allocation
 variables:
-  declares:
+  owns:
+    # Declare container variables → enables IPAM auto-allocation
     - name: vmid
       type: integer
       required: true
-      source: user
+      source: infrastructure
 
     - name: container_ip
       type: string
       required: true
-      source: user
+      source: infrastructure
 
     # App-specific variables (user still configures these)
     - name: domain
@@ -344,14 +526,7 @@ variables:
       required: true
       source: user
       description: "Primary domain name"
-
-# VM resource defaults → auto-applied if not configured
-resources:
-  vm:
-    cpu: 2
-    memory: 2048
-    disk: 20
-    storage: "datacenter"
+  imports: []
 ```
 
 **Usage**:
@@ -435,16 +610,18 @@ conductor ipam ip list-reservations
 Modules in the `external` zone (VPS/cloud) skip network auto-derivation:
 
 ```yaml
-resources:
-  vm:
-    zone: external  # VPS module - no VLAN/bridge needed
+requires:
+  capabilities: []
+  machine:
+    zone: external  # VPS module — no VLAN/bridge needed
 
 variables:
-  declares:
+  owns:
     - name: vps_ip     # Manual IP instead of container_ip
       type: string
       required: true
       source: user
+  imports: []
 ```
 
 ### Migration from Manual Config
@@ -549,11 +726,16 @@ Conductor validates module IDs at import:
 ### Required Fields
 
 ```yaml
+conductor_contract: "1.0"        # Contract version (see "Conductor Contract Version" below)
 id: module-name                  # Unique identifier (kebab-case)
-name: "Human-Readable Name"     # Display name
-version: 1.0.0                  # Semantic version
-description: "Short description"
+name: "Human-Readable Name"      # Display name
+version: 1.0.0                   # Semantic version (your module's version)
+description: "Short description" # Optional but recommended
 ```
+
+`conductor_contract` and `version` are different things:
+- `conductor_contract` says which version of Conductor's manifest format and hook signatures the manifest targets. There's currently one supported value: `"1.0"`.
+- `version` is your module's own semantic version, independent of Conductor.
 
 ### Capabilities
 
@@ -578,36 +760,52 @@ provides:
         - unregister_route
 ```
 
-### Resources
+> **Firm rule:** capability `data:` templates may only reference your own
+> module's values (`$self:`, `$secret:`) or system config (`$system:`). They
+> may **not** contain `$capability:` references to other capabilities. If
+> your capability data depends on another capability, derive the value in
+> your `variables.owns` first (using `source: capability`, `derive_from:
+> "$capability:..."`) and then expose the resolved variable here. The
+> validator enforces this — see `validateProvidesNoCrossCapabilityRefs`.
 
-Resources are only required for full infrastructure modules. Earmarked machine and external service modules omit this section entirely.
+### Machine requirements
+
+`requires.machine` is for full infrastructure modules — modules that deploy onto a container, VM, or machine. Config-only modules (e.g., `namecheap`, which just talks to an HTTP API) omit it entirely.
 
 ```yaml
-resources:
+requires:
+  capabilities: [...]
   machine:
     cpu: 2                      # CPU cores
     memory: 2048                # Memory in MB
     disk: 20                    # Disk in GB
-    storage: datacenter         # Storage pool name (optional)
-    zone: dmz                   # Network zone
-  terraform:
-    - main.tf.tpl               # Terraform templates (.tpl extension)
-    - variables.tf.tpl
-    - outputs.tf.tpl
-  ansible:
-    - playbook.yml.tpl          # Ansible playbook templates
+    storage: datacenter         # Proxmox storage pool name (optional)
+    zone: dmz                   # Network zone — required when machine is present
 ```
+
+The generator auto-discovers Terraform and Ansible templates by globbing
+`terraform/`, `ansible/`, `conductor/terraform/`, and `conductor/ansible/`
+under the module directory. There's no manifest field listing template files.
+
+Available zones: `internal`, `dmz`, `app`, `secure`, `external`. See the
+"Zero-Configuration Modules" section below for what gets auto-derived from
+the zone.
 
 ### Variables
 
+The `variables` section has two arrays: **`owns`** and **`imports`**. They
+mean different things — see [What does it mean to declare a variable?](#what-does-it-mean-to-declare-a-variable) for the mental model.
+
 ```yaml
 variables:
-  # Variables your module declares
-  declares:
-    - name: primary_domain
+  # Variables your module owns — these become part of the module's config
+  # surface. Each entry says what type the value is, where it comes from,
+  # and optionally how to derive it.
+  owns:
+    - name: hostname
       type: string
       required: true
-      description: "Domain name for the service"
+      description: "Container hostname"
       source: user              # User provides during interview
 
     - name: target_node
@@ -616,51 +814,167 @@ variables:
       description: "Proxmox node (auto-derived from container service)"
       source: infrastructure    # Auto-derived, not user input
 
-    - name: hostname
+    - name: primary_domain
       type: string
-      required: true
-      description: "Container hostname"
-      source: system            # Derived from system config
-      derive_from: "$system:primary_domain"
+      required: false
+      description: "Primary domain for HTTPS"
+      source: capability        # Comes from another module's capability
+      derive_from: "$capability:dns_registrar.primary_domain"
 
-  # Variables consumed from other modules via capabilities
-  uses: []
+  # Variables imported from other modules' capability data, made available
+  # in this module's templates as if they were $self: variables. Was called
+  # `variables.uses` before MANIFEST_V2.
+  imports:
+    - name: dns_nameserver
+      source: capability
+      from: dns_external.nameserver
 ```
 
-**Variable sources:**
-- `user` - User provides value during configuration interview
-- `system` - Derived from system-wide config via `derive_from: "$system:..."`
-- `infrastructure` - Auto-derived from container service (target_node, lxc_template)
-- For earmarked machine modules, use `derive_from: "$machine:ipAddress"` or `"$machine:zones"`
+**Variable sources** (what `source:` accepts):
+- `user` — User provides value during configuration interview. May still have a `derive_from` for an initial default; the user's value wins.
+- `system` — Derived from system-wide config via `derive_from: "$system:..."`. The validator requires the prefix to match.
+- `capability` — Derived from another module's capability data via `derive_from: "$capability:cap_name.path"`. The validator requires the prefix to match AND requires you to declare the capability in `requires.capabilities`.
+- `infrastructure` — Auto-derived from the selected infrastructure (container service or machine pool). Used for `target_node`, `lxc_template`, `container_ip`, etc. — no `derive_from` needed.
+- `terraform` — Reserved for future use; reads from a Terraform output. Not currently used by any active module.
 
-### Function Calls
+For earmarked machine modules (firewall and similar), `derive_from` can use machine references like `"$machine:ipAddress"` or `"$machine:zones"`.
+
+See [How `source` and `derive_from` interact](#how-source-and-derive_from-interact) below for the full template-string semantics.
+
+### What does it mean to declare a variable?
+
+The `variables` section has two arrays — `owns` and `imports` — and the
+distinction confuses people the first time they see it. Here's the mental
+model:
+
+- **`owns`** is your module's *configuration surface*. Values listed here
+  are what Conductor stores in the module's config table. They're the
+  "knobs" your module exposes. Each entry says how the value is sourced
+  (user input, capability derivation, infrastructure, etc.) and shows up in
+  templates as `$self:<name>`. Think of `owns` as "values I own — I decide
+  what they are, where they come from, and what they look like."
+
+- **`imports`** is for *making other modules' capability data available in
+  your Ansible host_vars*. Each entry pulls a value out of a capability
+  your module declares in `requires.capabilities` and exposes it under a
+  name of your choosing in your generated `host_vars/<host>.yml` file.
+  Think of `imports` as "values from other modules I want piped into my
+  templates."
+
+Why is the distinction necessary? Because they're different operations
+internally:
+- `owns` entries get stored in `module_configs` and resolved by the
+  variable resolver every time templates are rendered.
+- `imports` entries get resolved once at generation time, written into
+  host_vars as plain YAML values, and then consumed by Ansible at deploy
+  time without any further Conductor involvement.
+
+You can almost always express the same thing both ways. Use `imports` when:
+1. The value is needed inside an Ansible Jinja2 template (`{{ var }}`),
+   not a Conductor template (`$self:var`).
+2. You want the value frozen at generation time, not re-resolved.
+
+Use `owns` when:
+1. You need the value via `$self:` in templates AND in Ansible host_vars.
+2. The value depends on user input or has a `derive_from` template.
+3. The value participates in CLI commands (`module config set`, etc.).
+
+In practice, most modules use `owns` heavily and rarely need `imports`. The
+authentik and lunacycle modules are good examples to study.
+
+> **Naming history**: this section used to be called `variables.declares`
+> and `variables.uses`. The names were renamed in MANIFEST_V2 because
+> "declares" and "uses" were ambiguous — every module "declares" things and
+> "uses" things. `owns` and `imports` are clearer about ownership.
+
+### How `source` and `derive_from` interact
+
+`source` and `derive_from` look redundant at first. Why does
+`source: capability, derive_from: "$capability:dns_registrar.primary_domain"`
+say "capability" twice?
+
+The answer is that `derive_from` is a **template string**. It can interpolate
+multiple references:
 
 ```yaml
-requires_function_calls:
-  # Functions to call during installation
-  - capability: idp
-    function: create_oidc_client
-    phase: configuration        # When to call: configuration, pre_deploy, post_deploy
-    parameters:
-      client_name: "$self:module_id"
-      redirect_uris:
-        - "https://$self:config.domain/callback"
-    returns:
-      oidc_client_id:
-        store_as: oidc_client_id
-        type: string
-      oidc_client_secret:
-        store_as: oidc_client_secret
-        type: secret
-
-lifecycle:
-  # Cleanup functions when module is uninstalled
-  on_uninstall:
-    - capability: idp
-      function: revoke_oidc_client
-      parameters:
-        client_id: "$self:oidc_client_id"
+- name: issuer_url
+  type: string
+  required: false
+  source: capability
+  derive_from: "https://auth.$capability:dns_registrar.primary_domain"
 ```
+
+The `$capability:` token is one of several patterns the resolver
+understands inside a derive_from template:
+
+- `$system:<key>` — read a system config value
+- `$capability:<cap_name>.<path>` — read a value from another module's capability
+- `$self:<key>` — read another variable from this module (resolved iteratively)
+- `{<other_var>}` — substitute another variable from this module by name
+
+`source:` separately tells the validator and interview engine **what
+category** the value belongs to. It's used for:
+
+- Routing the variable in the configuration interview (e.g. `source: user`
+  → prompt the user; `source: infrastructure` → skip the prompt)
+- Determining whether the value should be re-derived on every generation
+  pass (capability and infrastructure sources re-derive; user sources
+  don't, so the user's value wins)
+- Validating that the `derive_from` template matches the declared source
+
+That last point is the **derive_from prefix rule**: if `source: capability`,
+then `derive_from` may only contain `$capability:` references and `{var}`
+substitutions — no `$system:` references. The validator
+(`validateDeriveFromSources` in `apps/conductor/src/manifest/validate.ts`)
+catches mismatches at import time. The original lunacycle bug that
+motivated this rule was a manifest with
+`source: capability, derive_from: "$system:primary_domain"` — the source
+said "capability" but the derive_from read from system. That's caught now.
+
+So when you write a variable, ask yourself two questions:
+1. **What category does this value belong to?** → that's `source:`.
+2. **How is the value computed?** → that's `derive_from:`.
+
+The two are usually consistent (and the validator enforces it for the
+restricted cases), but they're distinct concepts.
+
+### Calling capability functions
+
+There is no manifest field for declaring cross-module function calls.
+Calling functions on another module's capability is done from within your
+**hook script code**, not from the manifest.
+
+For example, to register an OIDC client during installation:
+
+```typescript
+// scripts/setup-web.ts
+export default async function (context: HookContext) {
+  const idp = context.capabilities.idp as IdpCapability | undefined;
+  if (!idp) {
+    context.logger.warn('idp capability not available, skipping OIDC setup');
+    return;
+  }
+
+  const result = await idp.create_oidc_client({
+    client_name: 'my-module',
+    redirect_uris: [`https://${context.config.hostname}/auth/callback`],
+  });
+
+  // Store the result wherever you need it (config, secrets, output)
+  context.logger.success(`OIDC client registered: ${result.client_id}`);
+}
+```
+
+The `context.capabilities` map is populated by Conductor's
+`loadCapabilityFunctions` (`apps/conductor/src/hooks/capability-loader.ts`)
+based on which capabilities your module declares in `requires.capabilities`
+AND which provider modules are installed. If the capability isn't required
+by your manifest, it won't appear in `context.capabilities`. If the
+capability is required but no provider is installed, you need to handle the
+absence in your hook code (the example above does so by checking for
+`undefined`).
+
+For uninstall cleanup, do the same thing in your `on_uninstall` hook script.
 
 ### Secrets
 
@@ -677,21 +991,29 @@ secrets:
       description: "Admin password"
 ```
 
-Some modules also provide JSON Schema files in `schema/user_config.json` and `schema/secrets.json` for UI form generation, but the manifest `variables.declares` and `secrets.declares` sections are the primary source of truth.
+Some modules also provide JSON Schema files in `schema/user_config.json` and `schema/secrets.json` for UI form generation, but the manifest `variables.owns` and `secrets.declares` sections are the primary source of truth.
 
 ### Hooks
 
-Hooks are TypeScript scripts that run at specific points in the module lifecycle. Each hook specifies a script path and timeout in milliseconds.
+Hooks are TypeScript scripts that run at specific points in the module
+lifecycle. Each hook specifies a script path and timeout in milliseconds.
+**Hooks no longer carry `inputs:` or `outputs:` arrays** — those are defined
+once in the [Conductor contract version](#conductor-contract-version) the
+manifest declares (e.g. `conductor_contract: "1.0"`), so all modules
+implementing a given hook share the same canonical signature.
 
-**Lifecycle hooks** (5 types defined in `src/hooks/types.ts`):
+**Canonical hooks in contract v1.0** (defined in `apps/conductor/src/manifest/contracts/v1.ts`):
 
-| Hook | When it fires | Example use |
-|---|---|---|
-| `validate_config` | Before deployment, after user configuration | Test API credentials, verify SSH access |
-| `container_created` | After infrastructure provisioning, before Ansible | Initialize provider APIs for new container IP |
-| `on_install` | After successful Ansible deployment | Register DNS, set up reverse proxy routes |
-| `on_uninstall` | During module removal | Unregister routes, clean up cross-module state |
-| `health_check` | Status verification (post-deploy and on-demand) | Check service running, verify connectivity |
+| Hook | When it fires | Required inputs | Required outputs | Example use |
+|---|---|---|---|---|
+| `container_created` | After infrastructure provisioning, before Ansible | (none) | (none) | Initialize provider APIs for new container IP |
+| `on_install` | After successful Ansible deployment | (none) | (none) | Register DNS, set up reverse proxy routes |
+| `on_uninstall` | During module removal | (none) | (none) | Unregister routes, clean up cross-module state |
+| `validate_config` | Before deployment, after user configuration | (none) | (none) | Test API credentials, verify SSH access |
+| `health_check` | Status verification (post-deploy and on-demand) | (none) | (none) | Check service running, verify connectivity |
+| `on_backup` | Backup creation | `backup_dir` | `artifact_count`, `size_bytes`, `schema_version` | Dump app state to `backup_dir` |
+| `on_backup_analyze` | Backup metadata extraction | `artifact_path` | `artifact_count`, `size_bytes`, `schema_version` | Inspect an existing backup |
+| `on_restore` | Backup restoration | `restore_dir`, `schema_version` | `restored_items` | Replay backup data into app state |
 
 ```yaml
 hooks:
@@ -701,8 +1023,6 @@ hooks:
   on_install:
     script: ./scripts/setup-network.ts
     timeout: 30000
-    outputs:
-      - public_ip               # Stored as module secret after execution
   on_uninstall:
     script: ./scripts/teardown-web.ts
     timeout: 30000
@@ -711,21 +1031,26 @@ hooks:
     timeout: 30000
 ```
 
-**Capability function hooks** can also appear in the `hooks:` section. These are invoked by other modules via cross-module function calls, not by lifecycle events:
+The schema's `hooks:` block is `.strict()` — declaring a hook name that
+isn't in the canonical list (e.g. `on_poop`, or a typo like `on_isntall`) is
+a validation error at `module import` time. The validator also rejects
+declared hooks that aren't part of the manifest's `conductor_contract`
+version.
 
-```yaml
-hooks:
-  register_host:                # Called by other modules via dns_registrar capability
-    script: ./scripts/register-host.ts
-    timeout: 30000
-    inputs:
-      - host
-      - ip
-    outputs:
-      - registered_ip
-```
+**Capability functions are not hooks.** If your module provides functions
+to other modules via `provides.capabilities[].functions`, those are
+implemented as factory exports in
+`scripts/<capability-name>-functions.ts` and registered in
+`apps/conductor/src/hooks/capability-loader.ts`. They are loaded and
+invoked via the capability function loading mechanism, not the hook
+executor. See `modules/authentik/scripts/idp-functions.ts` for a reference
+implementation. Do **not** add capability function names to the `hooks:`
+block — strict validation will reject them.
 
-**Hook context**: All hooks receive a `HookContext` with access to `config` (module configuration), `secrets` (decrypted), `logger`, `capabilities` (functions from provider modules), and `debug` flag.
+**Hook context**: All hooks receive a `HookContext` with access to `config`
+(module configuration), `secrets` (decrypted), `logger`, `capabilities`
+(functions from provider modules), and `debug` flag. Inputs declared by the
+contract version are passed in via the same context object.
 
 ### Health Checks
 
@@ -776,7 +1101,7 @@ Used for standalone variables that don't need concatenation.
 # Terraform examples
 vmid = $self:vmid                    # Simple: standalone value
 hostname = "$self:hostname"          # Simple: in quotes
-cores = $self:resources.vm.cpu       # Simple: nested path
+cores = $self:requires.machine.cpu       # Simple: nested path
 ```
 
 ```yaml
@@ -794,7 +1119,7 @@ Used for concatenation, URL/path construction, and explicit delimiting.
 
 ```hcl
 # Terraform examples
-size = "${self:resources.vm.disk}G"                     # Disk size with unit
+size = "${self:requires.machine.disk}G"                     # Disk size with unit
 url = "${system:protocol}://${system:host}:${system:port}/api"
 image = "${system:registry}/${self:app_name}:${self:version}"
 ```
@@ -814,7 +1139,7 @@ data_dir: "${system:base_path}/${self:app_name}/data"
 ```hcl
 # Conductor variables (processed during generation)
 vmid = $self:vmid                         # Conductor (colon after type)
-size = "${self:resources.vm.disk}G"       # Conductor (colon after type)
+size = "${self:requires.machine.disk}G"       # Conductor (colon after type)
 
 # Terraform variables (Terraform processes during apply)
 password = "${var.root_password}"         # Terraform (uses dot)
@@ -870,10 +1195,10 @@ resource "proxmox_lxc" "app" {
   # Conductor processes these
   vmid = $self:vmid
   hostname = "$self:hostname"
-  cores = $self:resources.vm.cpu
+  cores = $self:requires.machine.cpu
 
   rootfs {
-    size = "${self:resources.vm.disk}G"
+    size = "${self:requires.machine.disk}G"
   }
 
   # Terraform processes these (Conductor ignores them)
@@ -894,23 +1219,29 @@ resource "proxmox_lxc" "app" {
 
 ### Variable Declaration Best Practices
 
-**DO**: Declare what you export
+**DO**: Declare derived values you want exposed in templates and host_vars
 ```yaml
 variables:
-  declares:
+  owns:
     - name: api_endpoint
-      source: computed
-      value: "https://$self:config.domain/api"
+      type: string
+      required: false
+      source: user
+      derive_from: "https://$self:hostname.$capability:dns_registrar.primary_domain/api"
 ```
 
-**DO**: Declare what you need from others
+**DO**: Import capability data you want available in your Ansible host_vars
 ```yaml
+requires:
+  capabilities:
+    - name: dns_registrar
+      version: 2.0.0
+
 variables:
-  requires:
-    - name: dns_server
+  imports:
+    - name: dns_nameserver
       source: capability
-      capability: dns-external
-      path: server.ip.primary
+      from: dns_registrar.nameserver
 ```
 
 **DON'T**: Hardcode values that might change
@@ -918,9 +1249,120 @@ variables:
 # Bad
 proxy_pass http://10.0.20.10:8080;
 
-# Good
-proxy_pass http://{{{ $capability:backend.server.ip.primary }}}:8080;
+# Good — pull from the capability your module already requires
+proxy_pass http://{{ backend_ip }}:8080;
 ```
+
+…where `backend_ip` is brought into host_vars via:
+```yaml
+variables:
+  imports:
+    - name: backend_ip
+      source: capability
+      from: backend.server.ip.primary
+```
+
+### Generated Config Types (`conductor/types.d.ts`)
+
+Every module ships a generated TypeScript interface for its config at
+`<module>/conductor/types.d.ts`. Hook scripts import it via `defineHook`
+so that `ctx.config` is fully typed — no more `as` casts, no drift between
+the manifest and the hook contract.
+
+**What's generated:**
+
+- File path: `<module>/conductor/types.d.ts`
+- Interface name: PascalCase of the module id + `Config`
+  (e.g. `caddy` → `CaddyConfig`, `dns-external` → `DnsExternalConfig`)
+- Fields: one per entry in `variables.owns` and `variables.imports`
+- Optionality: a field is **required** (no `?`) if the manifest entry has
+  `required: true` **or** a `default:` value. Otherwise it is optional.
+- JSDoc: generated from each variable's `description`.
+- Primitive types map as follows:
+  - `string` → `string`
+  - `number` → `number`
+  - `boolean` → `boolean`
+  - `array` → `unknown[]`
+  - `object` → `Record<string, unknown>`
+
+**Example** — for `modules/caddy/manifest.yml`:
+
+```yaml
+variables:
+  owns:
+    - name: acme_email
+      type: string
+      required: true
+      description: Email address for Let's Encrypt notifications and ACME contact
+    - name: hostname
+      type: string
+      required: false
+      description: Container hostname (canonical hostname for public_web capability)
+```
+
+…Conductor generates `modules/caddy/conductor/types.d.ts`:
+
+```typescript
+// Generated from manifest.yml by `conductor module types generate`.
+// Do not edit by hand. Run the command again after changing `variables.owns`.
+// CI enforces this file stays in sync via `conductor module types check`.
+
+export interface CaddyConfig {
+  // Module-owned variables (from variables.owns)
+  /** Email address for Let's Encrypt notifications and ACME contact */
+  acme_email: string;
+  /** Container hostname (canonical hostname for public_web capability) */
+  hostname?: string;
+}
+```
+
+Hook scripts consume it via `defineHook`:
+
+```typescript
+import type { CaddyConfig } from '../types';
+import { defineHook } from '@conductor/capabilities';
+
+export default defineHook<CaddyConfig, ['public_web'], [], void>({
+  required: ['public_web'],
+  optional: [],
+  run: async (ctx) => {
+    // ctx.config.acme_email is string
+    // ctx.config.hostname is string | undefined
+  },
+});
+```
+
+**CLI commands:**
+
+| Command | Purpose |
+|---|---|
+| `conductor module types generate <module-dir>` | Regenerate the types file after editing `variables.owns` / `variables.imports`. |
+| `conductor module types check <module-dir>` | CI drift check — fails if the committed file is missing or does not match what would be generated now. |
+
+**When types are regenerated automatically:**
+
+- `conductor module import <path>` regenerates types for the imported
+  module as a belt-and-suspenders step. If the import itself succeeds
+  but codegen fails, the import is still considered successful (codegen
+  errors are logged but non-fatal).
+
+**CI enforcement:**
+
+The drift check runs as part of `bun test` — see
+`apps/conductor/src/services/module-types-drift.test.ts`. It iterates
+every active `modules/*/manifest.yml`, regenerates the expected types
+in-memory, and asserts byte-equality with the committed file. A stale
+types file will fail this test with a message telling you which
+`conductor module types generate` command to run.
+
+**Workflow when you edit a manifest:**
+
+1. Edit `variables.owns` / `variables.imports` in `manifest.yml`.
+2. Run `conductor module types generate modules/<id>` — writes
+   `modules/<id>/conductor/types.d.ts`.
+3. Commit **both** files together.
+4. Hook scripts that import the interface get an immediate type error
+   on any field you renamed or removed.
 
 ## Capability System
 
@@ -1003,77 +1445,129 @@ Conductor will:
 
 **4. Implement a module that requires it** (to validate design)
 
-## Function Calls
+## Capability Functions
 
-### Providing Functions
+Capability functions let one module call typed methods on another. They're
+how, for example, lunacycle's `on_install` hook registers itself as an OIDC
+client with authentik. Functions live in plain TypeScript files, get loaded
+by Conductor's capability loader, and arrive at consumer hooks via
+`HookContext.capabilities`.
 
-**Step 1**: Declare in manifest
+### Providing functions
+
+**Step 1**: Declare in your manifest
+
+List the function names under `provides.capabilities[].functions`. This is
+metadata — the actual implementation lives in code (next step).
+
 ```yaml
-capabilities:
-  provides:
+provides:
+  capabilities:
     - name: idp
       version: 1.0.0
+      data:
+        auth_url: $self:auth_url
+        api_url: "http://$self:container_ip:9000"
+      functions:
+        - create_oidc_client
+        - revoke_oidc_client
 ```
 
-**Step 2**: Create API service with functions
+**Step 2**: Implement a factory in `scripts/<capability>-functions.ts`
+
+Convention: the file is named after the capability and exports a factory
+function (`create<CapabilityName>`) that returns an object containing the
+function implementations.
+
 ```typescript
-// modules/mymodule/api/functions.ts
+// modules/authentik/scripts/idp-functions.ts
+interface IdpCredentials {
+  config: { container_ip: string };
+  secrets: { authentik_bootstrap_token: string };
+}
 
-import { router, publicProcedure } from './trpc';
-import { z } from 'zod';
+export function createIdp({ config, secrets }: IdpCredentials) {
+  const apiUrl = `http://${config.container_ip}:9000`;
+  const token = secrets.authentik_bootstrap_token;
 
-export const functionsRouter = router({
-  my_function: publicProcedure
-    .input(z.object({
-      param1: z.string(),
-      param2: z.number(),
-    }))
-    .mutation(async ({ input }) => {
-      // Do something
-      const result = await doSomething(input.param1, input.param2);
+  return {
+    async create_oidc_client(request: { client_name: string; redirect_uris: string[] }) {
+      const resp = await fetch(`${apiUrl}/api/v3/...`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify(request),
+      });
+      const data = await resp.json();
+      return { client_id: data.client_id, client_secret: data.client_secret };
+    },
 
-      return {
-        output1: result.value,
-        output2: result.secret, // Will be encrypted if marked type: secret
-      };
-    }),
-});
+    async revoke_oidc_client(request: { client_id: string }) {
+      // ...
+    },
+  };
+}
 ```
 
-**Step 3**: Register capability with functions
+**Step 3**: Register the factory in Conductor's capability loader
+
+`apps/conductor/src/hooks/capability-loader.ts` has a `CAPABILITY_MODULE_MAP`
+that maps capability names to their script + factory:
+
 ```typescript
-await conductorAPI.registerCapability('idp', {
-  name: 'idp',
-  version: '1.0.0',
-  functions: {
-    api_endpoint: 'http://localhost:8080',
-    available_functions: ['my_function', 'another_function'],
-  },
-});
+const CAPABILITY_MODULE_MAP = {
+  dns_registrar: { script: 'scripts/register-host.ts', factory: 'default' },
+  firewall: { script: 'scripts/firewall-functions.ts', factory: 'createFirewall' },
+  idp: { script: 'scripts/idp-functions.ts', factory: 'createIdp' },
+};
 ```
 
-### Calling Functions
+Add an entry for your capability. (This is currently a Conductor-side
+registry, not something modules can extend dynamically — adding a new
+capability function means a small Conductor PR.)
 
-```yaml
-requires_function_calls:
-  - capability: idp
-    function: my_function
-    phase: configuration
-    parameters:
-      param1: "$self:config.some_value"
-      param2: 42
-    returns:
-      output1:
-        store_as: my_output
-        type: string
-      output2:
-        store_as: my_secret
-        type: secret  # Will be encrypted
+### Calling functions from a hook script
+
+In any hook of a consuming module, the `context.capabilities` map contains
+the loaded function interfaces, keyed by capability name:
+
+```typescript
+// modules/lunacycle/conductor/scripts/setup-web.ts
+interface IdpCapability {
+  create_oidc_client(request: {
+    client_name: string;
+    redirect_uris: string[];
+  }): Promise<{ client_id: string; client_secret: string }>;
+}
+
+export default async function (context: HookContext) {
+  const idp = context.capabilities.idp as IdpCapability | undefined;
+
+  if (!idp) {
+    context.logger.warn('idp capability not available, skipping OIDC setup');
+    return;
+  }
+
+  const result = await idp.create_oidc_client({
+    client_name: 'lunacycle',
+    redirect_uris: [`https://${context.config.hostname}/auth/callback`],
+  });
+
+  context.logger.success(`OIDC client registered: ${result.client_id}`);
+  // Store result.client_id / client_secret wherever the app needs it.
+}
 ```
 
-Access returned data:
-- `$self:my_output` - Plaintext
-- `$secret:my_secret` - Encrypted
+A few things to note:
+
+- `context.capabilities` only contains capabilities your manifest declares
+  in `requires.capabilities`. Other capabilities are not loaded.
+- If the required capability has no installed provider, the entry is
+  `undefined` — handle that case explicitly (the example above warns and
+  returns).
+- Function calls happen at hook execution time, not during template
+  generation. They're not available in `.tpl` files; only the **data** from
+  `provides.capabilities[].data` is available there via `$capability:` (and
+  via `variables.imports` for piping into Ansible host_vars).
 
 ## User Configuration
 
@@ -2002,66 +2496,144 @@ password: {{{ $secret:db_password }}}
 
 ## Common Patterns
 
+> **Note:** The patterns below are illustrative sketches showing how the
+> pieces compose. They reference real V2 fields but may omit boilerplate
+> (e.g. `conductor_contract`, `secrets`, `hooks`) for brevity. For complete
+> working manifests, look at the active modules in `modules/` —
+> `caddy`, `authentik`, `homebridge`, `namecheap`, `iptables`, and `greenwave`
+> all have full V2-shape manifests you can read.
+
 ### Pattern: Web Application + OIDC
 
-```yaml
-capabilities:
-  requires:
-    - name: dns-external
-    - name: web
-    - name: idp
+A web app that needs DNS, public HTTPS ingress, and OIDC. The app's
+`on_install` hook calls into the IDP capability to register itself as an
+OIDC client.
 
-requires_function_calls:
-  - capability: idp
-    function: create_oidc_client
-    phase: configuration
-    parameters:
-      client_name: "$self:module_id"
-      redirect_uris: ["https://$self:config.domain/callback"]
-    returns:
-      oidc_client_id: { store_as: oidc_client_id, type: string }
-      oidc_client_secret: { store_as: oidc_client_secret, type: secret }
+```yaml
+conductor_contract: "1.0"
+id: my-web-app
+name: My Web App
+version: 1.0.0
+
+requires:
+  capabilities:
+    - name: dns_registrar
+      version: 2.0.0
+    - name: public_web
+      version: 2.0.0
+    - name: idp
+      version: 1.0.0
+  machine:
+    cpu: 1
+    memory: 512
+    disk: 10
+    zone: app
+
+variables:
+  owns:
+    - name: hostname
+      type: string
+      required: true
+      source: user
+    - name: primary_domain
+      type: string
+      required: false
+      source: capability
+      derive_from: "$capability:dns_registrar.primary_domain"
+  imports: []
+
+hooks:
+  on_install:
+    script: ./scripts/setup-web.ts
+    timeout: 60000
 ```
+
+The OIDC client registration happens inside `setup-web.ts` (a hook script),
+not in the manifest. See [Calling functions from a hook script](#calling-functions-from-a-hook-script).
 
 ### Pattern: Database Module
 
+A module that provisions a database container and exposes a `database`
+capability so other modules can connect to it.
+
 ```yaml
-resources:
-  - type: lxc
-    name: db-container
+conductor_contract: "1.0"
+id: postgres
+name: PostgreSQL
+version: 1.0.0
+
+requires:
+  capabilities: []
+  machine:
+    cpu: 2
+    memory: 2048
+    disk: 50
+    zone: secure
+
+provides:
+  capabilities:
+    - name: database
+      version: 1.0.0
+      data:
+        host: "$self:container_ip"
+        port: 5432
+        engine: postgres
+
+variables:
+  owns:
+    - name: container_ip
+      type: string
+      required: true
+      source: infrastructure
+  imports: []
 
 secrets:
-  postgres_password:
-    source: generated
-    strength: high
-
-variables:
   declares:
-    - name: db_host
-      source: terraform_output
-      output_name: ip_address
-    - name: db_port
-      source: config
-      value: "5432"
+    - name: postgres_password
+      type: string
+      required: true
+      generate:
+        method: random
+        length: 32
+        encoding: base64
 ```
 
-### Pattern: Background Worker
+### Pattern: Config-only module (no infrastructure)
+
+A module that only talks to an external HTTP API and exposes a capability,
+without deploying any container or VM. Omits `requires.machine` entirely.
 
 ```yaml
-resources:
-  - type: lxc
-    name: worker-container
+conductor_contract: "1.0"
+id: namecheap
+name: Namecheap Dynamic DNS
+version: 2.0.0
 
-capabilities:
-  requires:
-    - name: message-queue  # Requires a queue service
+requires:
+  capabilities: []
+
+provides:
+  capabilities:
+    - name: dns_registrar
+      version: 2.0.0
+      data:
+        provider: namecheap
+        primary_domain: $self:primary_domain
 
 variables:
-  requires:
-    - name: queue_url
-      source: capability
-      capability: message-queue
-      path: connection.url
+  owns:
+    - name: primary_domain
+      type: string
+      required: true
+      source: user
+  imports: []
+
+secrets:
+  declares:
+    - name: ddns_password
+      type: string
+      required: true
+      sensitive: true
 ```
 
 ## Troubleshooting

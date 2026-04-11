@@ -312,6 +312,11 @@ try {
 1. Add command to `src/cli/completion.ts` in the appropriate section
 2. Run `bun run test:completion` to verify coverage
 3. Tests will fail if any discovered command lacks completion
+4. Regenerate and install the live completion script:
+   ```bash
+   ~/hobby/infra/apps/conductor/completions/install-zsh-completion.sh
+   ```
+   This regenerates from the command registry, installs to `~/.zsh/completions/_conductor`, and clears the zcompdump cache. The user must then run `exec zsh` to reload. **Never write the completion file manually** — always use this script.
 
 **Completion infrastructure:**
 - `CommandTreeParser` - Discovers commands from `--help` output

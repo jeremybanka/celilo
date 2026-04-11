@@ -1,8 +1,8 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { type DbClient, createDbClient } from '../db/client';
 import { modules } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
@@ -120,6 +120,7 @@ describe('Module Import', () => {
       await writeFile(
         join(moduleDir, 'manifest.yml'),
         `
+conductor_contract: "1.0"
 id: homebridge
 name: Homebridge
 version: 1.0.0
@@ -205,12 +206,13 @@ version: 1.0.0
   describe('insertModuleToDb', () => {
     test('should insert module record into database', async () => {
       const manifest: ModuleManifest = {
+        conductor_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         requires: { capabilities: [] },
         provides: { capabilities: [] },
-        variables: { declares: [], uses: [] },
+        variables: { owns: [], imports: [] },
       };
 
       await insertModuleToDb(manifest, '/target/path', db);
@@ -257,6 +259,7 @@ version: 1.0.0
       await writeFile(
         join(moduleDir, 'manifest.yml'),
         `
+conductor_contract: "1.0"
 id: homebridge
 name: Homebridge
 version: 1.0.0
@@ -334,7 +337,7 @@ version: 1.0.0
       await mkdir(moduleDir, { recursive: true });
       await writeFile(
         join(moduleDir, 'manifest.yml'),
-        'id: existing\nname: Existing\nversion: 2.0.0',
+        'conductor_contract: "1.0"\nid: existing\nname: Existing\nversion: 2.0.0',
       );
 
       const result = await importModule({

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'bun:test';
 import {
   WELL_KNOWN_CAPABILITIES,
   getCapabilityDataSchema,
@@ -181,15 +181,15 @@ describe('Well-Known Capabilities Registry', () => {
     test('should return data schema for auth', () => {
       const schema = getCapabilityDataSchema('auth');
 
+      // Note: oidc.issuer_url was removed in MANIFEST_V2 D9 — auth providers
+      // (e.g. authentik) now derive their issuer URL in their own manifest
+      // and expose it through provides.capabilities[].data.
       expect(schema).toEqual({
         server: {
           ip: {
             primary: '$self:container_ip',
           },
           port: 9000,
-        },
-        oidc: {
-          issuer_url: 'https://auth.$system:primary_domain',
         },
       });
     });

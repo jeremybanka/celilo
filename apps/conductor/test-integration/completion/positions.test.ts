@@ -5,6 +5,7 @@
  * Tests that completions stop at the right place and handle invalid positions gracefully.
  */
 
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { getDb } from '@/db/client';
 import { containerServices } from '@/db/schema';
 import { machines } from '@/db/schema';
@@ -12,7 +13,6 @@ import { modules } from '@/db/schema';
 import { CompletionHarness } from '@/test-utils/completion-harness';
 import type { IntegrationTestContext } from '@/test-utils/integration';
 import { setupIntegrationTest } from '@/test-utils/integration';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 describe('Completion Position Correctness', () => {
   let ctx: IntegrationTestContext;

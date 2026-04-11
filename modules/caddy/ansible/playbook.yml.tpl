@@ -12,7 +12,7 @@
     caddy_group: caddy
     hostname: "$self:hostname"
     primary_domain: "$self:primary_domain"
-    email: "$self:email"
+    acme_email: "$self:acme_email"
     acme_ca: "$self:acme_ca"
 
   roles:

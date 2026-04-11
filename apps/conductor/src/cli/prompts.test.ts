@@ -3,7 +3,7 @@
  * Tests for prompt wrapper functions
  */
 
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'bun:test';
 import { validateRequired } from './validators';
 
 describe('validateRequired for passwords', () => {

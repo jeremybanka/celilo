@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'bun:test';
 import type { ModuleManifest } from './schema';
 import { type TemplateValidationError, formatTemplateValidationErrors } from './template-validator';
 
@@ -7,18 +7,26 @@ import { type TemplateValidationError, formatTemplateValidationErrors } from './
  */
 function createTestManifest(overrides?: Partial<ModuleManifest>): ModuleManifest {
   return {
+    conductor_contract: '1.0',
     id: 'test-module',
     name: 'Test Module',
     version: '1.0.0',
     description: 'Test module',
     requires: {
       capabilities: [],
+      machine: {
+        cpu: 2,
+        memory: 2048,
+        disk: 20,
+        storage: 'local-lvm',
+        zone: 'dmz',
+      },
     },
     provides: {
       capabilities: [],
     },
     variables: {
-      declares: [
+      owns: [
         {
           name: 'hostname',
           type: 'string',
@@ -38,18 +46,7 @@ function createTestManifest(overrides?: Partial<ModuleManifest>): ModuleManifest
           source: 'user',
         },
       ],
-      uses: [],
-    },
-    resources: {
-      machine: {
-        cpu: 2,
-        memory: 2048,
-        disk: 20,
-        storage: 'local-lvm',
-        zone: 'dmz',
-      },
-      terraform: ['main.tf.tpl'],
-      ansible: ['playbook.yml.tpl'],
+      imports: [],
     },
     ...overrides,
   } as ModuleManifest;
@@ -57,13 +54,11 @@ function createTestManifest(overrides?: Partial<ModuleManifest>): ModuleManifest
 
 describe('template-validator', () => {
   describe('validateModuleTemplates - valid references', () => {
-    test('validates nested manifest paths (resources.machine.*)', async () => {
+    test('validates nested manifest paths (requires.machine.*)', async () => {
       const manifest = createTestManifest();
 
-      // Test that resources.machine.cpu is valid
-      const manifestObj = manifest as unknown as Record<string, unknown>;
-      const resources = manifestObj.resources as Record<string, unknown>;
-      const machine = resources?.machine as Record<string, unknown>;
+      // Test that requires.machine.cpu is valid
+      const machine = manifest.requires.machine;
 
       expect(machine?.cpu).toBe(2);
       expect(machine?.memory).toBe(2048);
@@ -107,7 +102,7 @@ describe('template-validator', () => {
       const manifest = createTestManifest();
 
       // Variable 'unknown_var' is not declared
-      const declaredVars = manifest.variables?.declares?.map((v) => v.name) || [];
+      const declaredVars = manifest.variables?.owns?.map((v) => v.name) || [];
       expect(declaredVars).not.toContain('unknown_var');
     });
 

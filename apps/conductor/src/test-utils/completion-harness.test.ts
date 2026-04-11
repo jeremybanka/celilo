@@ -2,7 +2,7 @@
  * Tests for Completion Harness
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { CLIContext } from './cli-context';
 import { CompletionHarness } from './completion-harness';
 import type { IntegrationTestContext } from './integration';

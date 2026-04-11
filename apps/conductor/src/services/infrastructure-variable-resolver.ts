@@ -43,8 +43,7 @@ export async function resolveInfrastructureVariables(
   db: DbClient,
 ): Promise<InfrastructureVariableResolution> {
   // Find infrastructure variables in manifest
-  const infraVars =
-    manifest.variables?.declares?.filter((v) => v.source === 'infrastructure') ?? [];
+  const infraVars = manifest.variables?.owns?.filter((v) => v.source === 'infrastructure') ?? [];
 
   if (infraVars.length === 0) {
     return { resolved: {}, skipped: [] }; // No infrastructure variables to resolve

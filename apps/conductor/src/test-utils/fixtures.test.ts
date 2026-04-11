@@ -1,5 +1,5 @@
+import { describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { describe, expect, test } from 'vitest';
 import {
   getFixturePath,
   getModuleTestConfig,

@@ -10,7 +10,13 @@ import { type DbClient, getDb } from '../db/client';
 import { capabilities, moduleIntegrity, modules } from '../db/schema';
 import type { NewModule, NewModuleIntegrity } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
-import { validateManifest, validateZoneRequirements } from '../manifest/validate';
+import {
+  validateDeriveFromSources,
+  validateHookContract,
+  validateManifest,
+  validateProvidesNoCrossCapabilityRefs,
+  validateZoneRequirements,
+} from '../manifest/validate';
 import { parseJsonWithValidation } from '../validation/schemas';
 import { cleanupTempDir, extractPackage, verifyPackageIntegrity } from './packaging/extract';
 
@@ -117,6 +123,33 @@ export async function readModuleManifest(
     return {
       success: false,
       error: `Zone validation failed:\n${errorMessages}`,
+    };
+  }
+
+  const deriveCheck = validateDeriveFromSources(validationResult.data);
+  if (deriveCheck) {
+    const errorMessages = deriveCheck.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+    return {
+      success: false,
+      error: `Variable derive_from validation failed:\n${errorMessages}`,
+    };
+  }
+
+  const hookCheck = validateHookContract(validationResult.data);
+  if (hookCheck) {
+    const errorMessages = hookCheck.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+    return {
+      success: false,
+      error: `Hook contract validation failed:\n${errorMessages}`,
+    };
+  }
+
+  const crossCapCheck = validateProvidesNoCrossCapabilityRefs(validationResult.data);
+  if (crossCapCheck) {
+    const errorMessages = crossCapCheck.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+    return {
+      success: false,
+      error: `Capability data validation failed:\n${errorMessages}`,
     };
   }
 
@@ -252,7 +285,7 @@ export async function validateWellKnownCapabilities(
     }
 
     // Check 2: Zone enforcement - module must be in the correct zone
-    const moduleZone = manifest.resources?.machine?.zone;
+    const moduleZone = manifest.requires?.machine?.zone;
 
     if (wellKnown.zone_enforced && moduleZone) {
       if (moduleZone !== wellKnown.required_zone) {

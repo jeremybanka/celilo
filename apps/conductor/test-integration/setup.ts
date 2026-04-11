@@ -5,8 +5,8 @@
  * Provides common test database, fixtures, and assertions.
  */
 
+import { afterAll, beforeAll, expect } from 'bun:test';
 import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
-import { afterAll, beforeAll, expect } from 'vitest';
 import { cleanupTestDatabase, setupTestDatabase } from '../src/test-utils/database';
 import { loadTestValues } from '../src/test-utils/fixtures';
 

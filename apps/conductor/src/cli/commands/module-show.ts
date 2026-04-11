@@ -60,7 +60,7 @@ export async function handleModuleShowConfig(args: string[]): Promise<CommandRes
 
     for (const [key, value] of Object.entries(context.selfConfig)) {
       // Skip internal/derived keys that aren't useful for display
-      if (key.startsWith('resources.machine.')) continue;
+      if (key.startsWith('requires.machine.')) continue;
 
       const line = `  ${key} = ${value}`;
 
@@ -152,7 +152,7 @@ export async function handleModuleShowZone(args: string[]): Promise<CommandResul
     const context = await buildResolutionContext(moduleId, db);
     const manifest = module.manifestData as ModuleManifest;
 
-    const zone = context.selfConfig.zone || manifest.resources?.machine?.zone;
+    const zone = context.selfConfig.zone || manifest.requires?.machine?.zone;
 
     if (!zone) {
       return {

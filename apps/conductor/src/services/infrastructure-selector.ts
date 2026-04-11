@@ -25,27 +25,27 @@ export class InfrastructureError extends Error {
 function getResourceRequirements(module: Module): ResourceRequirements {
   const manifest = module.manifestData as ModuleManifest;
 
-  // Check for resources.machine
-  const resources = manifest.resources?.machine;
+  // Check for requires.machine
+  const machine = manifest.requires?.machine;
 
-  if (!resources) {
+  if (!machine) {
     throw new InfrastructureError(
-      `Module ${module.id} manifest missing resources.machine configuration`,
+      `Module ${module.id} manifest missing requires.machine configuration`,
     );
   }
 
-  if (!resources.zone) {
+  if (!machine.zone) {
     throw new InfrastructureError(
-      `Module ${module.id} manifest missing resources.machine.zone field`,
+      `Module ${module.id} manifest missing requires.machine.zone field`,
     );
   }
 
   return {
-    cpu: resources.cpu ?? 1,
-    memory: resources.memory ?? 1024,
-    disk: resources.disk ?? 10,
-    storage: resources.storage,
-    zone: resources.zone,
+    cpu: machine.cpu ?? 1,
+    memory: machine.memory ?? 1024,
+    disk: machine.disk ?? 10,
+    storage: machine.storage,
+    zone: machine.zone,
   };
 }
 

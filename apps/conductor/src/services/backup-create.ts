@@ -296,6 +296,7 @@ export async function createModuleBackup(
     const hookResult = await invokeHook(
       mod.sourcePath,
       'on_backup',
+      manifest.conductor_contract,
       hookDef,
       { backup_dir: backupDir },
       configMap,
@@ -440,6 +441,7 @@ export async function importModuleBackup(
       const analyzeResult = await invokeHook(
         mod.sourcePath,
         'on_backup_analyze',
+        manifest.conductor_contract,
         analyzeHook,
         { artifact_path: destPath },
         configMap,

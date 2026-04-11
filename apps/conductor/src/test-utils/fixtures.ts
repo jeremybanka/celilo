@@ -132,7 +132,7 @@ export async function getModuleTestSecrets(moduleId: string): Promise<Record<str
  * @example
  * ```typescript
  * const config = await getSystemTestConfig();
- * expect(config.primary_domain).toBe('example.com');
+ * expect(config.dns).toBeDefined();
  * ```
  */
 export async function getSystemTestConfig(): Promise<Record<string, unknown>> {

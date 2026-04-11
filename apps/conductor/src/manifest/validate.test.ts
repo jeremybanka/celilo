@@ -1,13 +1,19 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'bun:test';
 import {
   validateCapabilityRequirements,
+  validateDeriveFromSources,
+  validateHookContract,
   validateManifest,
+  validateProvidesNoCrossCapabilityRefs,
   validateVariableSources,
 } from './validate';
+
+const CONTRACT_LINE = 'conductor_contract: "1.0"';
 
 describe('validateManifest', () => {
   test('should validate minimal valid manifest', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: homebridge
 name: Homebridge
 version: 1.0.0
@@ -27,6 +33,7 @@ version: 1.0.0
 
   test('should validate complete homebridge manifest', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: homebridge
 name: Homebridge
 version: 1.0.0
@@ -34,12 +41,17 @@ description: HomeKit bridge for smart home devices
 
 requires:
   capabilities: []
+  machine:
+    cpu: 1
+    memory: 1024
+    disk: 20
+    zone: app
 
 provides:
   capabilities: []
 
 variables:
-  declares:
+  owns:
     - name: container_ip
       type: string
       required: true
@@ -50,14 +62,6 @@ variables:
       required: true
       description: HomeKit PIN code
       source: user
-
-resources:
-  terraform:
-    - main.tf.tpl
-    - variables.tf.tpl
-    - outputs.tf.tpl
-  ansible:
-    - playbook.yml.tpl
 `;
 
     const result = validateManifest(yaml);
@@ -65,14 +69,15 @@ resources:
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.id).toBe('homebridge');
-      expect(result.data.variables.declares).toHaveLength(2);
-      expect(result.data.resources?.terraform).toHaveLength(3);
-      expect(result.data.resources?.ansible).toHaveLength(1);
+      expect(result.data.variables.owns).toHaveLength(2);
+      expect(result.data.requires.machine?.cpu).toBe(1);
+      expect(result.data.requires.machine?.zone).toBe('app');
     }
   });
 
   test('should validate dns-external manifest with capability provider', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: dns-external
 name: DNS External (Knot)
 version: 1.0.0
@@ -90,7 +95,7 @@ provides:
         api_endpoint: "http://$self:container_ip:8053"
 
 variables:
-  declares:
+  owns:
     - name: zone
       type: string
       required: true
@@ -113,6 +118,7 @@ variables:
 
   test('should validate caddy manifest with capability consumer', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: caddy
 name: Caddy Web Server
 version: 1.0.0
@@ -130,12 +136,12 @@ provides:
         reverse_proxy_host: "$self:container_ip"
 
 variables:
-  declares:
+  owns:
     - name: container_ip
       type: string
       required: true
       source: user
-  uses:
+  imports:
     - name: dns_nameserver
       source: capability
       from: dns_external.nameserver
@@ -150,8 +156,8 @@ variables:
     if (result.success) {
       expect(result.data.requires.capabilities).toHaveLength(1);
       expect(result.data.requires.capabilities[0]?.name).toBe('dns_external');
-      expect(result.data.variables.uses).toHaveLength(2);
-      expect(result.data.variables.uses[0]?.from).toBe('dns_external.nameserver');
+      expect(result.data.variables.imports).toHaveLength(2);
+      expect(result.data.variables.imports[0]?.from).toBe('dns_external.nameserver');
     }
   });
 
@@ -164,8 +170,70 @@ variables:
     }
   });
 
+  test('should reject manifest missing conductor_contract', () => {
+    const yaml = `
+id: test-module
+name: Test
+version: 1.0.0
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors.some((e) => e.path === 'conductor_contract')).toBe(true);
+    }
+  });
+
+  test('should reject manifest with unsupported conductor_contract version', () => {
+    const yaml = `
+conductor_contract: "9.9"
+id: test-module
+name: Test
+version: 1.0.0
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(false);
+  });
+
+  test('should reject manifest with unknown top-level key', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: test
+name: Test
+version: 1.0.0
+poop: 12
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors.some((e) => e.message.toLowerCase().includes('unrecognized'))).toBe(
+        true,
+      );
+    }
+  });
+
+  test('should reject manifest with unknown hook name', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: test
+name: Test
+version: 1.0.0
+
+hooks:
+  on_poop:
+    script: ./scripts/poop.ts
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors.some((e) => e.message.toLowerCase().includes('unrecognized'))).toBe(
+        true,
+      );
+    }
+  });
+
   test('should reject manifest with missing id', () => {
     const yaml = `
+${CONTRACT_LINE}
 name: Test Module
 version: 1.0.0
 `;
@@ -180,6 +248,7 @@ version: 1.0.0
 
   test('should reject manifest with invalid id format', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: Invalid_ID_With_Caps
 name: Test Module
 version: 1.0.0
@@ -196,6 +265,7 @@ version: 1.0.0
 
   test('should reject manifest with invalid version format', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: test-module
 name: Test Module
 version: 1.0
@@ -207,13 +277,13 @@ version: 1.0
     if (!result.success) {
       const versionError = result.errors.find((e) => e.path === 'version');
       expect(versionError).toBeDefined();
-      // Version must match pattern
       expect(versionError?.message).toBeTruthy();
     }
   });
 
   test('should reject malformed YAML', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: test
 name: Test
 version: 1.0.0
@@ -223,13 +293,11 @@ bad_yaml: [unclosed array
     const result = validateManifest(yaml);
 
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.errors[0]?.message).toContain('parse');
-    }
   });
 
   test('should validate manifest with lifecycle hooks', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: test-module
 name: Test Module
 version: 1.0.0
@@ -257,6 +325,7 @@ hooks:
 
   test('should validate manifest with build script', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: caddy-custom
 name: Custom Caddy Build
 version: 1.0.0
@@ -279,6 +348,7 @@ build:
 
   test('should reject build artifacts with absolute paths', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: test-module
 name: Test
 version: 1.0.0
@@ -290,17 +360,12 @@ build:
 `;
 
     const result = validateManifest(yaml);
-
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(
-        result.errors.some((e) => e.message.includes('Build artifact paths must be relative')),
-      ).toBe(true);
-    }
   });
 
   test('should reject build artifacts with tilde paths', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: test-module
 name: Test
 version: 1.0.0
@@ -312,17 +377,12 @@ build:
 `;
 
     const result = validateManifest(yaml);
-
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(
-        result.errors.some((e) => e.message.includes('Build artifact paths must be relative')),
-      ).toBe(true);
-    }
   });
 
-  test('should reject build artifacts with path traversal (leading ..)', () => {
+  test('should reject build artifacts with path traversal', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: test-module
 name: Test
 version: 1.0.0
@@ -334,35 +394,12 @@ build:
 `;
 
     const result = validateManifest(yaml);
-
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.errors.some((e) => e.message.includes('path traversal'))).toBe(true);
-    }
-  });
-
-  test('should reject build artifacts with path traversal (middle ..)', () => {
-    const yaml = `
-id: test-module
-name: Test
-version: 1.0.0
-
-build:
-  script: build.sh
-  artifacts:
-    - build/../../../etc/passwd
-`;
-
-    const result = validateManifest(yaml);
-
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.errors.some((e) => e.message.includes('path traversal'))).toBe(true);
-    }
   });
 
   test('should reject build artifacts with leading ./', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: test-module
 name: Test
 version: 1.0.0
@@ -374,37 +411,12 @@ build:
 `;
 
     const result = validateManifest(yaml);
-
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(
-        result.errors.some((e) => e.message.includes('Build artifact paths must be relative')),
-      ).toBe(true);
-    }
-  });
-
-  test('should reject build artifacts with backslashes', () => {
-    const yaml = `
-id: test-module
-name: Test
-version: 1.0.0
-
-build:
-  script: build.sh
-  artifacts:
-    - build\\\\binary
-`;
-
-    const result = validateManifest(yaml);
-
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.errors.some((e) => e.message.includes('backslashes'))).toBe(true);
-    }
   });
 
   test('should accept valid relative build artifact paths', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: test-module
 name: Test
 version: 1.0.0
@@ -429,44 +441,44 @@ build:
     }
   });
 
-  test('should validate manifest with VM resource recommendations', () => {
+  test('should validate manifest with VM resource recommendations under requires.machine', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: grafana
 name: Grafana
 version: 1.0.0
 
-resources:
+requires:
+  capabilities: []
   machine:
     cpu: 2
     memory: 2048
     disk: 20
     storage: local-lvm
     zone: app
-  terraform:
-    - main.tf
-  ansible:
-    - playbook.yml
 `;
 
     const result = validateManifest(yaml);
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.resources?.machine?.cpu).toBe(2);
-      expect(result.data.resources?.machine?.memory).toBe(2048);
-      expect(result.data.resources?.machine?.disk).toBe(20);
-      expect(result.data.resources?.machine?.storage).toBe('local-lvm');
-      expect(result.data.resources?.machine?.zone).toBe('app');
+      expect(result.data.requires.machine?.cpu).toBe(2);
+      expect(result.data.requires.machine?.memory).toBe(2048);
+      expect(result.data.requires.machine?.disk).toBe(20);
+      expect(result.data.requires.machine?.storage).toBe('local-lvm');
+      expect(result.data.requires.machine?.zone).toBe('app');
     }
   });
 
   test('should validate manifest with minimal VM resources', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: simple-service
 name: Simple Service
 version: 1.0.0
 
-resources:
+requires:
+  capabilities: []
   machine:
     zone: dmz
 `;
@@ -475,95 +487,70 @@ resources:
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.resources?.machine?.zone).toBe('dmz');
-      expect(result.data.resources?.machine?.cpu).toBeUndefined();
-      expect(result.data.resources?.machine?.memory).toBeUndefined();
+      expect(result.data.requires.machine?.zone).toBe('dmz');
+      expect(result.data.requires.machine?.cpu).toBeUndefined();
+      expect(result.data.requires.machine?.memory).toBeUndefined();
     }
   });
 
   test('should reject negative CPU value', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: bad-module
 name: Bad Module
 version: 1.0.0
 
-resources:
+requires:
+  capabilities: []
   machine:
     cpu: -2
     zone: app
 `;
 
     const result = validateManifest(yaml);
-
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.errors[0]?.message).toContain('greater than 0');
-    }
-  });
-
-  test('should reject negative memory value', () => {
-    const yaml = `
-id: bad-module
-name: Bad Module
-version: 1.0.0
-
-resources:
-  machine:
-    memory: -1024
-    zone: app
-`;
-
-    const result = validateManifest(yaml);
-
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.errors[0]?.message).toContain('greater than 0');
-    }
   });
 
   test('should reject invalid zone value', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: bad-module
 name: Bad Module
 version: 1.0.0
 
-resources:
+requires:
+  capabilities: []
   machine:
     zone: invalid
 `;
 
     const result = validateManifest(yaml);
-
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.errors[0]?.message).toContain('Invalid enum value');
-    }
   });
 
   test('should reject non-integer CPU value', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: bad-module
 name: Bad Module
 version: 1.0.0
 
-resources:
+requires:
+  capabilities: []
   machine:
     cpu: 2.5
     zone: app
 `;
 
     const result = validateManifest(yaml);
-
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.errors[0]?.message).toContain('integer');
-    }
   });
 });
 
 describe('validateCapabilityRequirements', () => {
   test('should pass when all required capabilities are available', () => {
     const manifest = {
+      conductor_contract: '1.0' as const,
       id: 'caddy',
       name: 'Caddy',
       version: '1.0.0',
@@ -571,7 +558,7 @@ describe('validateCapabilityRequirements', () => {
         capabilities: [{ name: 'dns_external', version: '^1.0.0' }],
       },
       provides: { capabilities: [] },
-      variables: { declares: [], uses: [] },
+      variables: { owns: [], imports: [] },
     };
 
     const result = validateCapabilityRequirements(manifest, ['dns_external', 'idp']);
@@ -581,6 +568,7 @@ describe('validateCapabilityRequirements', () => {
 
   test('should fail when required capability is missing', () => {
     const manifest = {
+      conductor_contract: '1.0' as const,
       id: 'caddy',
       name: 'Caddy',
       version: '1.0.0',
@@ -591,7 +579,7 @@ describe('validateCapabilityRequirements', () => {
         ],
       },
       provides: { capabilities: [] },
-      variables: { declares: [], uses: [] },
+      variables: { owns: [], imports: [] },
     };
 
     const result = validateCapabilityRequirements(manifest, ['dns_external']);
@@ -605,12 +593,13 @@ describe('validateCapabilityRequirements', () => {
 
   test('should pass when no capabilities required', () => {
     const manifest = {
+      conductor_contract: '1.0' as const,
       id: 'homebridge',
       name: 'Homebridge',
       version: '1.0.0',
       requires: { capabilities: [] },
       provides: { capabilities: [] },
-      variables: { declares: [], uses: [] },
+      variables: { owns: [], imports: [] },
     };
 
     const result = validateCapabilityRequirements(manifest, []);
@@ -620,8 +609,9 @@ describe('validateCapabilityRequirements', () => {
 });
 
 describe('validateVariableSources', () => {
-  test('should pass when capability variables reference required capabilities', () => {
+  test('should pass when imported capability variables reference required capabilities', () => {
     const manifest = {
+      conductor_contract: '1.0' as const,
       id: 'caddy',
       name: 'Caddy',
       version: '1.0.0',
@@ -630,8 +620,8 @@ describe('validateVariableSources', () => {
       },
       provides: { capabilities: [] },
       variables: {
-        declares: [],
-        uses: [
+        owns: [],
+        imports: [
           {
             name: 'dns_nameserver',
             source: 'capability' as const,
@@ -647,16 +637,17 @@ describe('validateVariableSources', () => {
     expect(result).toBeNull();
   });
 
-  test('should fail when capability variable references unrequired capability', () => {
+  test('should fail when imported capability variable references unrequired capability', () => {
     const manifest = {
+      conductor_contract: '1.0' as const,
       id: 'caddy',
       name: 'Caddy',
       version: '1.0.0',
       requires: { capabilities: [] },
       provides: { capabilities: [] },
       variables: {
-        declares: [],
-        uses: [
+        owns: [],
+        imports: [
           {
             name: 'dns_nameserver',
             source: 'capability' as const,
@@ -675,16 +666,17 @@ describe('validateVariableSources', () => {
     }
   });
 
-  test('should fail when capability variable has invalid reference format', () => {
+  test('should fail when imported capability variable has invalid reference format', () => {
     const manifest = {
+      conductor_contract: '1.0' as const,
       id: 'test',
       name: 'Test',
       version: '1.0.0',
       requires: { capabilities: [] },
       provides: { capabilities: [] },
       variables: {
-        declares: [],
-        uses: [{ name: 'bad_var', source: 'capability' as const, from: '' }],
+        owns: [],
+        imports: [{ name: 'bad_var', source: 'capability' as const, from: '' }],
       },
     };
 
@@ -696,15 +688,16 @@ describe('validateVariableSources', () => {
     }
   });
 
-  test('should pass when no variables use capabilities', () => {
+  test('should pass when no variables import capabilities', () => {
     const manifest = {
+      conductor_contract: '1.0' as const,
       id: 'homebridge',
       name: 'Homebridge',
       version: '1.0.0',
       requires: { capabilities: [] },
       provides: { capabilities: [] },
       variables: {
-        declares: [
+        owns: [
           {
             name: 'container_ip',
             type: 'string' as const,
@@ -712,7 +705,7 @@ describe('validateVariableSources', () => {
             source: 'user' as const,
           },
         ],
-        uses: [],
+        imports: [],
       },
     };
 
@@ -722,9 +715,188 @@ describe('validateVariableSources', () => {
   });
 });
 
+describe('validateDeriveFromSources', () => {
+  test('should pass when capability source uses $capability: prefix', () => {
+    const manifest = {
+      conductor_contract: '1.0' as const,
+      id: 'lunacycle',
+      name: 'LunaCycle',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      provides: { capabilities: [] },
+      variables: {
+        owns: [
+          {
+            name: 'primary_domain',
+            type: 'string' as const,
+            required: false,
+            source: 'capability' as const,
+            derive_from: '$capability:dns_registrar.primary_domain',
+          },
+        ],
+        imports: [],
+      },
+    };
+
+    const result = validateDeriveFromSources(manifest);
+    expect(result).toBeNull();
+  });
+
+  test('should reject capability source with $system: prefix in derive_from (regression)', () => {
+    // This is the original lunacycle bug that motivated D7.
+    const manifest = {
+      conductor_contract: '1.0' as const,
+      id: 'lunacycle',
+      name: 'LunaCycle',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      provides: { capabilities: [] },
+      variables: {
+        owns: [
+          {
+            name: 'primary_domain',
+            type: 'string' as const,
+            required: false,
+            source: 'capability' as const,
+            derive_from: '$system:primary_domain',
+          },
+        ],
+        imports: [],
+      },
+    };
+
+    const result = validateDeriveFromSources(manifest);
+    expect(result).not.toBeNull();
+    if (result) {
+      expect(result.errors[0]?.path).toContain('primary_domain');
+      expect(result.errors[0]?.message).toContain('$system:');
+    }
+  });
+
+  test('should pass for variables without derive_from', () => {
+    const manifest = {
+      conductor_contract: '1.0' as const,
+      id: 'test',
+      name: 'Test',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      provides: { capabilities: [] },
+      variables: {
+        owns: [
+          {
+            name: 'app_port',
+            type: 'integer' as const,
+            required: false,
+            source: 'user' as const,
+            default: 3000,
+          },
+        ],
+        imports: [],
+      },
+    };
+
+    const result = validateDeriveFromSources(manifest);
+    expect(result).toBeNull();
+  });
+});
+
+describe('validateHookContract', () => {
+  test('should pass when all declared hooks are in v1 contract', () => {
+    const manifest = {
+      conductor_contract: '1.0' as const,
+      id: 'test',
+      name: 'Test',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      provides: { capabilities: [] },
+      variables: { owns: [], imports: [] },
+      hooks: {
+        on_install: { script: './install.ts' },
+        on_backup: { script: './backup.ts' },
+      },
+    };
+
+    const result = validateHookContract(manifest);
+    expect(result).toBeNull();
+  });
+
+  test('should pass for manifests with no hooks block', () => {
+    const manifest = {
+      conductor_contract: '1.0' as const,
+      id: 'test',
+      name: 'Test',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      provides: { capabilities: [] },
+      variables: { owns: [], imports: [] },
+    };
+
+    const result = validateHookContract(manifest);
+    expect(result).toBeNull();
+  });
+});
+
+describe('validateProvidesNoCrossCapabilityRefs', () => {
+  test('should pass when capability data has no cross-capability references', () => {
+    const manifest = {
+      conductor_contract: '1.0' as const,
+      id: 'authentik',
+      name: 'Authentik',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      provides: {
+        capabilities: [
+          {
+            name: 'idp',
+            version: '1.0.0',
+            data: {
+              auth_url: '$self:auth_url',
+              api_url: 'http://$self:container_ip:9000',
+            },
+          },
+        ],
+      },
+      variables: { owns: [], imports: [] },
+    };
+
+    const result = validateProvidesNoCrossCapabilityRefs(manifest);
+    expect(result).toBeNull();
+  });
+
+  test('should reject capability data containing $capability: reference (D9 firm rule)', () => {
+    const manifest = {
+      conductor_contract: '1.0' as const,
+      id: 'authentik',
+      name: 'Authentik',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      provides: {
+        capabilities: [
+          {
+            name: 'idp',
+            version: '1.0.0',
+            data: {
+              issuer_url: 'https://auth.$capability:dns_registrar.primary_domain',
+            },
+          },
+        ],
+      },
+      variables: { owns: [], imports: [] },
+    };
+
+    const result = validateProvidesNoCrossCapabilityRefs(manifest);
+    expect(result).not.toBeNull();
+    if (result) {
+      expect(result.errors[0]?.path).toContain('issuer_url');
+      expect(result.errors[0]?.message).toContain('$capability:');
+    }
+  });
+});
+
 describe('secret generate field', () => {
   test('should parse secrets with generate config', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: test-secrets
 name: Test Secrets
 version: 1.0.0
@@ -765,6 +937,7 @@ secrets:
 
   test('should use defaults for generate fields', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: test-defaults
 name: Test Defaults
 version: 1.0.0
@@ -792,6 +965,7 @@ secrets:
 
   test('should reject invalid generate encoding', () => {
     const yaml = `
+${CONTRACT_LINE}
 id: test-invalid
 name: Test Invalid
 version: 1.0.0

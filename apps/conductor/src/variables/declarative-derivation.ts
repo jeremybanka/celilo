@@ -144,7 +144,7 @@ export function applyDeclarativeDerivations(
   manifest: ModuleManifest,
   context: ResolutionContext,
 ): void {
-  const variables = manifest.variables?.declares ?? [];
+  const variables = manifest.variables?.owns ?? [];
 
   for (const variable of variables) {
     // Re-derive capability-sourced and infrastructure-sourced variables every time,

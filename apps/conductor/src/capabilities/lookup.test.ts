@@ -2,7 +2,7 @@
  * Tests for zone-scoped capability lookup
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { DbClient } from '../db/client';
 import { cleanupTestDatabase, setupTestDatabase } from '../test-utils/database';
 import { findAllCapabilityProviders, findCapabilityProvider } from './lookup';

@@ -2,10 +2,10 @@
  * Tests for SSH key manager
  */
 
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeDb } from '../db/client';
 import { runMigrations } from '../db/migrate';
 import { addMachine } from './machine-pool';

@@ -2,7 +2,7 @@
  * Tests for Command Tree Parser
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { CLIContext } from '../test-utils/cli-context';
 import type { IntegrationTestContext } from '../test-utils/integration';
 import { setupIntegrationTest } from '../test-utils/integration';
