@@ -48,9 +48,20 @@ const EXCLUDE_PATTERNS = [
 ];
 
 /**
+ * Path-relative files the framework manages and that should never be
+ * bundled into a `.netapp` package. `conductor/types.d.ts` is generated
+ * post-import by `module import` (HOOK_API_V2 Phase 2 belt-and-suspenders),
+ * so shipping the local copy would just stamp the package with whatever
+ * was on the author's disk at build time — including potentially stale
+ * versions if the manifest changed since.
+ */
+const FRAMEWORK_OWNED_PATHS = new Set(['conductor/types.d.ts']);
+
+/**
  * Check if file should be excluded
  */
 function shouldExclude(filePath: string): boolean {
+  if (FRAMEWORK_OWNED_PATHS.has(filePath)) return true;
   const name = basename(filePath);
   return EXCLUDE_PATTERNS.some((pattern) => {
     if (pattern.startsWith('*')) {

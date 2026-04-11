@@ -870,8 +870,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       case 'upgrade':
         return handleModuleUpgrade(parsed.args, parsed.flags);
       case 'audit':
-        await moduleAudit(parsed.args);
-        return { success: true, message: '' };
+        return moduleAudit(parsed.args);
       case 'config': {
         // Config requires additional subcommand (set/get)
         const configSubcommand = parsed.args[0];

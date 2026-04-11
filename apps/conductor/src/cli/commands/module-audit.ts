@@ -1,40 +1,51 @@
 import { auditModule } from '../../module/packaging/audit';
+import type { CommandResult } from '../types';
 
 /**
  * Audit module integrity
  *
  * Usage: conductor module audit <module-id>
+ *
+ * Returns a CommandResult so the dispatcher controls process exit
+ * behavior. An earlier implementation called `process.exit()` directly,
+ * which killed the persistent CLI process used by `CLIContext` in
+ * integration tests.
  */
-export async function moduleAudit(args: string[]): Promise<void> {
+export async function moduleAudit(args: string[]): Promise<CommandResult> {
   if (args.length === 0) {
-    console.error('Error: Module ID is required');
-    console.error('Usage: conductor module audit <module-id>');
-    process.exit(1);
+    return {
+      success: false,
+      error: 'Module ID is required\n\nUsage: conductor module audit <module-id>',
+    };
   }
 
   const moduleId = args[0];
 
-  console.log(`Auditing module: ${moduleId}...`);
-
   const result = await auditModule(moduleId);
 
   if (result.error) {
-    console.error(`Error: ${result.error}`);
-    process.exit(1);
+    return { success: false, error: result.error };
   }
 
   if (result.success) {
-    console.log(`✓ Module '${moduleId}' passed integrity check`);
-    console.log('  No violations found.');
-  } else {
-    console.error(`✗ Module '${moduleId}' failed integrity check`);
-    console.error(`  Found ${result.violations.length} violation(s):\n`);
-
-    for (const violation of result.violations) {
-      const icon = violation.type === 'missing' ? '⚠' : violation.type === 'modified' ? '✗' : '!';
-      console.error(`  ${icon} [${violation.type.toUpperCase()}] ${violation.message}`);
-    }
-
-    process.exit(1);
+    return {
+      success: true,
+      message: `Module '${moduleId}' passed integrity check\n  No violations found.`,
+    };
   }
+
+  // Build a multi-line failure message that includes every violation.
+  const violationLines = result.violations.map((v) => {
+    const icon = v.type === 'missing' ? '⚠' : v.type === 'modified' ? '✗' : '!';
+    return `  ${icon} [${v.type.toUpperCase()}] ${v.message}`;
+  });
+
+  return {
+    success: false,
+    error: [
+      `Module '${moduleId}' failed integrity check`,
+      `  Found ${result.violations.length} violation(s):`,
+      ...violationLines,
+    ].join('\n'),
+  };
 }

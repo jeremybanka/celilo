@@ -132,7 +132,7 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
     expect(hostnameConfig?.value).toBe('dns-ext');
   });
 
-  test.skip('throws when machine not found', async () => {
+  test('throws when machine not found', async () => {
     const moduleId = 'test-module';
 
     const manifest: ModuleManifest = {
@@ -157,7 +157,8 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
 
     await createTestModule(moduleId, manifest, db);
 
-    // Create machine temporarily to satisfy foreign key
+    // Create machine temporarily to satisfy the foreign key when we
+    // insert moduleInfrastructure pointing at it.
     const machineId = 'temp-machine';
     await db.insert(machines).values({
       id: machineId,
@@ -179,8 +180,17 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
       containerMetadata: null,
     });
 
-    // Delete machine to simulate "machine not found" scenario
-    await db.delete(machines).where(eq(machines.id, machineId));
+    // Disable FK constraints just long enough to orphan the
+    // moduleInfrastructure row by deleting its referenced machine. The
+    // resolver's "Machine not found" branch is a defensive check for
+    // this exact corrupted-DB scenario; we test it by manufacturing
+    // the corruption FK constraints normally prevent.
+    db.$client.run('PRAGMA foreign_keys = OFF');
+    try {
+      await db.delete(machines).where(eq(machines.id, machineId));
+    } finally {
+      db.$client.run('PRAGMA foreign_keys = ON');
+    }
 
     await expect(resolveInfrastructureVariables(moduleId, manifest, null, db)).rejects.toThrow(
       'Machine not found',

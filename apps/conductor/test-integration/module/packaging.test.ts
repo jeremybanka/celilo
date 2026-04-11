@@ -1,26 +1,37 @@
+/**
+ * Module packaging and integrity tests.
+ *
+ * Originally written against `runCli()` (the legacy per-command spawn
+ * pattern), which hung the test runner due to orphaned bun processes
+ * — see CLAUDE.md "Integration Test Process Management". Ported to
+ * `CLIContext` per the project's documented integration test pattern,
+ * which spawns one persistent CLI process per test and reuses it.
+ */
+
 import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { runCli } from '../../src/test-utils/cli';
+import { CLIContext } from '../../src/test-utils/cli-context';
 import {
   type IntegrationTestContext,
   setupIntegrationTest,
 } from '../../src/test-utils/integration';
 
-// SKIPPED: this test uses runCli() (the legacy per-command spawn pattern that
-// the project has migrated away from — see CLAUDE.md "Integration Test Process
-// Management"). It hangs the test runner due to orphaned bun processes.
-// Tracked separately; to re-enable, port the assertions onto CLIContext.
-describe.skip('Module Packaging and Integrity', () => {
+describe('Module Packaging and Integrity', () => {
   let ctx: IntegrationTestContext;
+  let cli: CLIContext;
   const modulePath = './test-fixtures/modules/artifact-test';
   const moduleId = 'artifact-test';
   const packagePath = '/tmp/conductor/artifact-test-packaging.netapp';
 
   beforeEach(async () => {
     ctx = await setupIntegrationTest();
+    cli = await CLIContext.create('src/cli/index.ts', {
+      CONDUCTOR_DB_PATH: ctx.dbPath,
+      CONDUCTOR_DATA_DIR: ctx.dataDir,
+    });
 
     // Create /tmp/conductor directory for package output
     const tmpConductor = '/tmp/conductor';
@@ -35,7 +46,8 @@ describe.skip('Module Packaging and Integrity', () => {
   });
 
   afterEach(async () => {
-    // Cleanup test package
+    await cli.dispose();
+
     if (existsSync(packagePath)) {
       rmSync(packagePath);
     }
@@ -44,227 +56,187 @@ describe.skip('Module Packaging and Integrity', () => {
   });
 
   describe('package building', () => {
-    test('builds .netapp package', () => {
-      const output = runCli(ctx.cli, `package ${modulePath} --output ${packagePath}`);
+    test('builds .netapp package', async () => {
+      const result = await cli.run(`package ${modulePath} --output ${packagePath}`);
+      result.expectSuccess();
 
-      expect(output).toContain('artifact-test-packaging.netapp');
+      expect(result.stdout).toContain('artifact-test-packaging.netapp');
       expect(existsSync(packagePath)).toBe(true);
     });
 
-    test('imports from .netapp package', () => {
-      // Build package
-      runCli(ctx.cli, `package ${modulePath} --output ${packagePath}`);
+    test('imports from .netapp package', async () => {
+      (await cli.run(`package ${modulePath} --output ${packagePath}`)).expectSuccess();
 
-      // Import from package
-      const output = runCli(ctx.cli, `module import ${packagePath}`);
+      const importResult = await cli.run(`module import ${packagePath}`);
+      importResult.expectSuccess();
+      expect(importResult.stdout).toContain(moduleId);
 
-      expect(output).toContain(moduleId);
-
-      // Verify module is listed
-      const listOutput = runCli(ctx.cli, 'module list');
-      expect(listOutput).toContain(moduleId);
+      const listResult = await cli.run('module list');
+      listResult.expectSuccess();
+      expect(listResult.stdout).toContain(moduleId);
     });
 
-    test('package includes build artifacts', () => {
+    test('package includes build artifacts', async () => {
       // Create build artifacts
       const buildDir = join(modulePath, 'build');
       if (!existsSync(buildDir)) {
         mkdirSync(buildDir, { recursive: true });
       }
-      execSync(`echo "test binary content" > ${buildDir}/test-binary`, {
-        stdio: 'pipe',
-      });
+      execSync(`echo "test binary content" > ${buildDir}/test-binary`, { stdio: 'pipe' });
       execSync(`echo '{"version": "1.0.0"}' > ${buildDir}/test-config.json`, { stdio: 'pipe' });
 
-      // Build package
-      runCli(ctx.cli, `package ${modulePath} --output ${packagePath}`);
+      try {
+        (await cli.run(`package ${modulePath} --output ${packagePath}`)).expectSuccess();
 
-      // Verify artifacts in tarball
-      const tarContents = execSync(`tar -tzf ${packagePath}`, {
-        encoding: 'utf-8',
-        stdio: 'pipe',
-      });
+        const tarContents = execSync(`tar -tzf ${packagePath}`, {
+          encoding: 'utf-8',
+          stdio: 'pipe',
+        });
 
-      expect(tarContents).toContain('build/test-binary');
-      expect(tarContents).toContain('build/test-config.json');
-
-      // Cleanup artifacts
-      execSync(`rm -f ${buildDir}/test-binary ${buildDir}/test-config.json`, {
-        stdio: 'pipe',
-      });
+        expect(tarContents).toContain('build/test-binary');
+        expect(tarContents).toContain('build/test-config.json');
+      } finally {
+        execSync(`rm -f ${buildDir}/test-binary ${buildDir}/test-config.json`, { stdio: 'pipe' });
+      }
     });
 
-    test('package includes checksums for artifacts', () => {
-      // Create build artifacts
+    test('package includes checksums for artifacts', async () => {
       const buildDir = join(modulePath, 'build');
       if (!existsSync(buildDir)) {
         mkdirSync(buildDir, { recursive: true });
       }
-      execSync(`echo "test binary" > ${buildDir}/test-binary`, {
-        stdio: 'pipe',
-      });
+      execSync(`echo "test binary" > ${buildDir}/test-binary`, { stdio: 'pipe' });
 
-      // Build package
-      runCli(ctx.cli, `package ${modulePath} --output ${packagePath}`);
+      try {
+        (await cli.run(`package ${modulePath} --output ${packagePath}`)).expectSuccess();
 
-      // Extract and verify checksums
-      const checksumsJson = execSync(`tar -xzOf ${packagePath} checksums.json`, {
-        encoding: 'utf-8',
-        stdio: 'pipe',
-      });
-      const checksums = JSON.parse(checksumsJson);
+        const checksumsJson = execSync(`tar -xzOf ${packagePath} checksums.json`, {
+          encoding: 'utf-8',
+          stdio: 'pipe',
+        });
+        const checksums = JSON.parse(checksumsJson);
 
-      expect(checksums.files).toHaveProperty('build/test-binary');
-      expect(typeof checksums.files['build/test-binary']).toBe('string');
-
-      // Cleanup
-      execSync(`rm -f ${buildDir}/test-binary`, { stdio: 'pipe' });
+        expect(checksums.files).toHaveProperty('build/test-binary');
+        expect(typeof checksums.files['build/test-binary']).toBe('string');
+      } finally {
+        execSync(`rm -f ${buildDir}/test-binary`, { stdio: 'pipe' });
+      }
     });
   });
 
   describe('module removal', () => {
-    beforeEach(() => {
-      // Import module
-      runCli(ctx.cli, `module import ${modulePath}`);
-      // Configure module
-      runCli(ctx.cli, `module config set ${moduleId} hostname test-host`);
+    beforeEach(async () => {
+      (await cli.run(`module import ${modulePath}`)).expectSuccess();
+      (await cli.run(`module config set ${moduleId} hostname test-host`)).expectSuccess();
     });
 
-    test('removes module successfully', () => {
-      runCli(ctx.cli, `module remove ${moduleId}`);
+    test('removes module successfully', async () => {
+      (await cli.run(`module remove ${moduleId}`)).expectSuccess();
 
-      const listOutput = runCli(ctx.cli, 'module list');
-
-      expect(listOutput).not.toContain(moduleId);
+      const listResult = await cli.run('module list');
+      listResult.expectSuccess();
+      expect(listResult.stdout).not.toContain(moduleId);
     });
 
-    test('operations fail after removal', () => {
-      runCli(ctx.cli, `module remove ${moduleId}`);
+    test('operations fail after removal', async () => {
+      (await cli.run(`module remove ${moduleId}`)).expectSuccess();
 
       // Config get should fail
-      expect(() => {
-        runCli(ctx.cli, `module config get ${moduleId}`);
-      }).toThrow();
+      const getResult = await cli.run(`module config get ${moduleId}`);
+      expect(getResult.exitCode).not.toBe(0);
 
       // Config set should fail
-      expect(() => {
-        runCli(ctx.cli, `module config set ${moduleId} hostname test`);
-      }).toThrow();
+      const setResult = await cli.run(`module config set ${moduleId} hostname test`);
+      expect(setResult.exitCode).not.toBe(0);
 
       // Generate should fail
-      expect(() => {
-        runCli(ctx.cli, `module generate ${moduleId}`);
-      }).toThrow();
+      const genResult = await cli.run(`module generate ${moduleId}`);
+      expect(genResult.exitCode).not.toBe(0);
     });
   });
 
   describe('integrity auditing', () => {
-    beforeEach(() => {
-      // Build and import from package (has integrity data)
-      runCli(ctx.cli, `package ${modulePath} --output ${packagePath}`);
-      runCli(ctx.cli, `module import ${packagePath}`);
+    beforeEach(async () => {
+      // Build and import from package (so integrity data is recorded)
+      (await cli.run(`package ${modulePath} --output ${packagePath}`)).expectSuccess();
+      (await cli.run(`module import ${packagePath}`)).expectSuccess();
     });
 
-    test('audit passes on clean module', () => {
-      const output = runCli(ctx.cli, `module audit ${moduleId}`);
+    test('audit passes on clean module', async () => {
+      const result = await cli.run(`module audit ${moduleId}`);
+      result.expectSuccess();
 
-      expect(output).toContain('passed integrity check');
-      expect(output).toContain('No violations found');
+      // clack/prompts writes log.success to stderr by default; combine
+      // both streams so the assertion is robust to formatter changes.
+      const combined = `${result.stdout}\n${result.stderr}`;
+      expect(combined).toContain('passed integrity check');
+      expect(combined).toContain('No violations found');
     });
 
-    test('audit detects modified files', () => {
-      // Get module path
-      const modulePathQuery = execSync(
+    test('audit detects modified files', async () => {
+      const sourcePath = execSync(
         `sqlite3 ${ctx.dbPath} "SELECT source_path FROM modules WHERE id='${moduleId}';"`,
         { encoding: 'utf-8', stdio: 'pipe' },
       ).trim();
 
-      // Modify a file
-      execSync(`echo "# TAMPERED" >> "${modulePathQuery}/manifest.yml"`, {
-        stdio: 'pipe',
-      });
+      execSync(`echo "# TAMPERED" >> "${sourcePath}/manifest.yml"`, { stdio: 'pipe' });
 
-      // Audit should fail
-      expect(() => {
-        runCli(ctx.cli, `module audit ${moduleId}`);
-      }).toThrow();
+      const result = await cli.run(`module audit ${moduleId}`);
+      expect(result.exitCode).not.toBe(0);
 
-      // Check error message
-      try {
-        runCli(ctx.cli, `module audit ${moduleId}`);
-      } catch (error: unknown) {
-        const message = (error as Error).message;
-        expect(message).toContain('failed integrity check');
-        expect(message).toContain('[MODIFIED]');
-        expect(message).toContain('manifest.yml');
-      }
+      const combined = `${result.stdout}\n${result.stderr}`;
+      expect(combined).toContain('failed integrity check');
+      expect(combined).toContain('[MODIFIED]');
+      expect(combined).toContain('manifest.yml');
     });
 
-    test('audit detects missing files', () => {
-      // Get module path
-      const modulePathQuery = execSync(
+    test('audit detects missing files', async () => {
+      const sourcePath = execSync(
         `sqlite3 ${ctx.dbPath} "SELECT source_path FROM modules WHERE id='${moduleId}';"`,
         { encoding: 'utf-8', stdio: 'pipe' },
       ).trim();
 
-      // Delete a file
-      execSync(`rm "${modulePathQuery}/manifest.yml"`, { stdio: 'pipe' });
+      execSync(`rm "${sourcePath}/manifest.yml"`, { stdio: 'pipe' });
 
-      // Audit should fail
-      expect(() => {
-        runCli(ctx.cli, `module audit ${moduleId}`);
-      }).toThrow();
+      const result = await cli.run(`module audit ${moduleId}`);
+      expect(result.exitCode).not.toBe(0);
 
-      // Check error message
-      try {
-        runCli(ctx.cli, `module audit ${moduleId}`);
-      } catch (error: unknown) {
-        const message = (error as Error).message;
-        expect(message).toContain('failed integrity check');
-        expect(message).toContain('[MISSING]');
-        expect(message).toContain('manifest.yml');
-      }
+      const combined = `${result.stdout}\n${result.stderr}`;
+      expect(combined).toContain('failed integrity check');
+      expect(combined).toContain('[MISSING]');
+      expect(combined).toContain('manifest.yml');
     });
 
-    test('audit detects extra files', () => {
-      // Get module path
-      const modulePathQuery = execSync(
+    test('audit detects extra files', async () => {
+      const sourcePath = execSync(
         `sqlite3 ${ctx.dbPath} "SELECT source_path FROM modules WHERE id='${moduleId}';"`,
         { encoding: 'utf-8', stdio: 'pipe' },
       ).trim();
 
-      // Add an extra file
-      execSync(`echo "malicious" > "${modulePathQuery}/backdoor.sh"`, {
-        stdio: 'pipe',
-      });
+      execSync(`echo "malicious" > "${sourcePath}/backdoor.sh"`, { stdio: 'pipe' });
 
-      // Audit should fail
-      expect(() => {
-        runCli(ctx.cli, `module audit ${moduleId}`);
-      }).toThrow();
+      const result = await cli.run(`module audit ${moduleId}`);
+      expect(result.exitCode).not.toBe(0);
 
-      // Check error message
-      try {
-        runCli(ctx.cli, `module audit ${moduleId}`);
-      } catch (error: unknown) {
-        const message = (error as Error).message;
-        expect(message).toContain('failed integrity check');
-        expect(message).toContain('[EXTRA]');
-        expect(message).toContain('backdoor.sh');
-      }
+      const combined = `${result.stdout}\n${result.stderr}`;
+      expect(combined).toContain('failed integrity check');
+      expect(combined).toContain('[EXTRA]');
+      expect(combined).toContain('backdoor.sh');
     });
 
-    test('audit passes for directory import with checksums', () => {
-      // Remove and import from directory
-      runCli(ctx.cli, `module remove ${moduleId}`);
-      runCli(ctx.cli, `module import ${modulePath}`);
+    test('audit passes for directory import with checksums', async () => {
+      // Remove and re-import from directory
+      (await cli.run(`module remove ${moduleId}`)).expectSuccess();
+      (await cli.run(`module import ${modulePath}`)).expectSuccess();
 
-      // Audit should succeed - directory imports now have checksums calculated during import
-      const output = runCli(ctx.cli, `module audit ${moduleId}`);
-      expect(output).toContain('passed integrity check');
-      expect(output).toContain('No violations found');
+      const auditResult = await cli.run(`module audit ${moduleId}`);
+      auditResult.expectSuccess();
+      const auditCombined = `${auditResult.stdout}\n${auditResult.stderr}`;
+      expect(auditCombined).toContain('passed integrity check');
+      expect(auditCombined).toContain('No violations found');
 
-      // Verify integrity data was stored (checksums but no signature)
+      // Verify integrity data was stored (checksums but no signature for
+      // directory imports, which don't carry a signed checksums.json).
       const db = new Database(ctx.dbPath);
       try {
         const integrity = db
@@ -275,7 +247,6 @@ describe.skip('Module Packaging and Integrity', () => {
         if (integrity) {
           const checksums = JSON.parse(integrity.checksums);
           expect(Object.keys(checksums).length).toBeGreaterThan(0);
-          // Directory imports have no signature
           expect(integrity.signature).toBeNull();
         }
       } finally {
@@ -287,25 +258,20 @@ describe.skip('Module Packaging and Integrity', () => {
   describe('build artifacts integrity', () => {
     const buildDir = join(modulePath, 'build');
 
-    beforeEach(() => {
+    beforeEach(async () => {
       // Create build artifacts
       if (!existsSync(buildDir)) {
         mkdirSync(buildDir, { recursive: true });
       }
-      execSync(`echo "binary content" > ${buildDir}/test-binary`, {
-        stdio: 'pipe',
-      });
-      execSync(`echo '{"config": "test"}' > ${buildDir}/test-config.json`, {
-        stdio: 'pipe',
-      });
+      execSync(`echo "binary content" > ${buildDir}/test-binary`, { stdio: 'pipe' });
+      execSync(`echo '{"config": "test"}' > ${buildDir}/test-config.json`, { stdio: 'pipe' });
 
       // Build and import package
-      runCli(ctx.cli, `package ${modulePath} --output ${packagePath}`);
-      runCli(ctx.cli, `module import ${packagePath}`);
+      (await cli.run(`package ${modulePath} --output ${packagePath}`)).expectSuccess();
+      (await cli.run(`module import ${packagePath}`)).expectSuccess();
     });
 
     afterEach(() => {
-      // Cleanup build artifacts
       if (existsSync(`${buildDir}/test-binary`)) {
         execSync(`rm ${buildDir}/test-binary`, { stdio: 'pipe' });
       }
@@ -315,75 +281,56 @@ describe.skip('Module Packaging and Integrity', () => {
     });
 
     test('artifacts are extracted on import', () => {
-      // Get module path
-      const modulePathQuery = execSync(
+      const sourcePath = execSync(
         `sqlite3 ${ctx.dbPath} "SELECT source_path FROM modules WHERE id='${moduleId}';"`,
         { encoding: 'utf-8', stdio: 'pipe' },
       ).trim();
 
-      expect(existsSync(`${modulePathQuery}/build/test-binary`)).toBe(true);
-      expect(existsSync(`${modulePathQuery}/build/test-config.json`)).toBe(true);
+      expect(existsSync(`${sourcePath}/build/test-binary`)).toBe(true);
+      expect(existsSync(`${sourcePath}/build/test-config.json`)).toBe(true);
     });
 
-    test('audit passes on clean artifacts', () => {
-      const output = runCli(ctx.cli, `module audit ${moduleId}`);
+    test('audit passes on clean artifacts', async () => {
+      const result = await cli.run(`module audit ${moduleId}`);
+      result.expectSuccess();
 
-      expect(output).toContain('passed integrity check');
-      expect(output).toContain('No violations found');
+      const combined = `${result.stdout}\n${result.stderr}`;
+      expect(combined).toContain('passed integrity check');
+      expect(combined).toContain('No violations found');
     });
 
-    test('audit detects tampered artifacts', () => {
-      // Get module path
-      const modulePathQuery = execSync(
+    test('audit detects tampered artifacts', async () => {
+      const sourcePath = execSync(
         `sqlite3 ${ctx.dbPath} "SELECT source_path FROM modules WHERE id='${moduleId}';"`,
         { encoding: 'utf-8', stdio: 'pipe' },
       ).trim();
 
-      // Tamper with artifact
-      execSync(`echo "TAMPERED" >> ${modulePathQuery}/build/test-binary`, {
-        stdio: 'pipe',
-      });
+      execSync(`echo "TAMPERED" >> ${sourcePath}/build/test-binary`, { stdio: 'pipe' });
 
-      // Audit should fail
-      expect(() => {
-        runCli(ctx.cli, `module audit ${moduleId}`);
-      }).toThrow();
+      const result = await cli.run(`module audit ${moduleId}`);
+      expect(result.exitCode).not.toBe(0);
 
-      // Check error message
-      try {
-        runCli(ctx.cli, `module audit ${moduleId}`);
-      } catch (error: unknown) {
-        const message = (error as Error).message;
-        expect(message).toContain('failed integrity check');
-        expect(message).toContain('[MODIFIED]');
-        expect(message).toContain('build/test-binary');
-      }
+      const combined = `${result.stdout}\n${result.stderr}`;
+      expect(combined).toContain('failed integrity check');
+      expect(combined).toContain('[MODIFIED]');
+      expect(combined).toContain('build/test-binary');
     });
 
-    test('audit detects missing artifacts', () => {
-      // Get module path
-      const modulePathQuery = execSync(
+    test('audit detects missing artifacts', async () => {
+      const sourcePath = execSync(
         `sqlite3 ${ctx.dbPath} "SELECT source_path FROM modules WHERE id='${moduleId}';"`,
         { encoding: 'utf-8', stdio: 'pipe' },
       ).trim();
 
-      // Remove artifact
-      execSync(`rm ${modulePathQuery}/build/test-binary`, { stdio: 'pipe' });
+      execSync(`rm ${sourcePath}/build/test-binary`, { stdio: 'pipe' });
 
-      // Audit should fail
-      expect(() => {
-        runCli(ctx.cli, `module audit ${moduleId}`);
-      }).toThrow();
+      const result = await cli.run(`module audit ${moduleId}`);
+      expect(result.exitCode).not.toBe(0);
 
-      // Check error message
-      try {
-        runCli(ctx.cli, `module audit ${moduleId}`);
-      } catch (error: unknown) {
-        const message = (error as Error).message;
-        expect(message).toContain('failed integrity check');
-        expect(message).toContain('[MISSING]');
-        expect(message).toContain('build/test-binary');
-      }
+      const combined = `${result.stdout}\n${result.stderr}`;
+      expect(combined).toContain('failed integrity check');
+      expect(combined).toContain('[MISSING]');
+      expect(combined).toContain('build/test-binary');
     });
   });
 });
