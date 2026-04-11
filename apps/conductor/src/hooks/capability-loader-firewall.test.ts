@@ -20,21 +20,36 @@ const noopLogger: HookLogger = {
   success() {},
 };
 
-// Mock greenwave firewall factory
+// Mock greenwave firewall factory using defineCapabilityFunction (the
+// post-Phase-8 pattern). The compiled factory takes a single
+// `{ config, secrets, logger }` context and the framework wraps the
+// returned method table with auto-logging.
+//
+// We use an absolute import path to the workspace package because the
+// temp dir where the mock is dropped has no node_modules link to
+// resolve the bare `@conductor/capabilities` specifier.
+const CAPABILITIES_PKG_PATH = join(__dirname, '../../../..', 'packages/capabilities/src/index.ts');
 const MOCK_GREENWAVE_MODULE = `
-export function createFirewall(creds) {
-  return {
+import { defineCapabilityFunction } from '${CAPABILITIES_PKG_PATH}';
+
+export default defineCapabilityFunction({
+  capability: 'firewall',
+  handler: ({ config, secrets }) => ({
     exposeService: async (opts) => ({
       externalIp: '203.0.113.10',
       natIp: opts.internalIp,
     }),
     unexposeService: async () => {},
     listExposedServices: async () => [],
-  };
-}
+  }),
+});
 `;
 
-// Mock iptables firewall factory
+// Mock iptables firewall factory — kept on the legacy
+// `createFirewall(config, upstreamFirewall)` shape because its
+// upstream-injection signature doesn't fit the
+// defineCapabilityFunction `{ config, secrets, logger }` context.
+// buildFirewallChain detects this and wires the upstream manually.
 const MOCK_IPTABLES_MODULE = `
 export function createFirewall(config, upstreamFirewall) {
   return {

@@ -6,39 +6,21 @@
  * 2. Reverse proxy route via public_web capability
  * 3. DNS A record via dns_registrar capability
  * 4. Port exposure via firewall capability
+ *
+ * Migrated to HOOK_API_V2 Phase 8: defineHook with hook: 'on_install'
+ * for typed config + framework-managed capability logging.
  */
 
-import type { HookContext } from '@conductor/capabilities';
+import { defineHook } from '@conductor/capabilities';
+import type { HookLogger } from '@conductor/capabilities';
+import type { AuthentikConfig } from '../conductor/types';
 
-interface FirewallCapability {
-  exposeService(opts: {
-    internalIp: string;
-    ports: number[];
-    protocol?: 'TCP' | 'UDP';
-    description: string;
-  }): Promise<{ externalIp: string; natIp: string }>;
-}
-
-interface DnsRegistrarCapability {
-  registerHost(opts: { host: string; ip?: string }): Promise<{
-    success: boolean;
-    outputs: Record<string, unknown>;
-    error?: string;
-  }>;
-}
-
-interface PublicWebCapability {
-  register_route(opts: {
-    type: 'reverse_proxy';
-    path: string;
-    targetHost: string;
-    targetPort: number;
-    subdomain?: string;
-    websocket?: boolean;
-  }): Promise<{ success: boolean; caddyPath?: string }>;
-}
-
-async function waitForApi(apiUrl: string, token: string, logger: HookContext['logger'], maxRetries = 30): Promise<void> {
+async function waitForApi(
+  apiUrl: string,
+  token: string,
+  logger: HookLogger,
+  maxRetries = 30,
+): Promise<void> {
   for (let i = 0; i < maxRetries; i++) {
     try {
       const resp = await fetch(`${apiUrl}/api/v3/admin/version/`, {
@@ -62,7 +44,7 @@ async function setupAdminViaApi(
   token: string,
   adminPassword: string,
   adminEmail: string,
-  logger: HookContext['logger'],
+  logger: HookLogger,
 ): Promise<void> {
   // Find the akadmin user
   logger.info('Looking up akadmin user...');
@@ -112,112 +94,112 @@ async function setupAdminViaApi(
   }
 }
 
-export default async function setupAdmin(context: HookContext): Promise<Record<string, unknown>> {
-  const config = context.config as Record<string, string>;
-  const secrets = context.secrets as Record<string, string>;
-  const { logger } = context;
+export default defineHook<
+  AuthentikConfig,
+  [],
+  ['firewall', 'public_web', 'dns_registrar'],
+  'on_install'
+>({
+  hook: 'on_install',
+  requires: [],
+  optional: ['firewall', 'public_web', 'dns_registrar'],
+  handler: async ({ config, secrets, logger, capabilities }) => {
+    const containerIp = String(
+      (config as unknown as Record<string, unknown>).container_ip || '',
+    ).split('/')[0];
+    if (!containerIp) {
+      throw new Error('No container IP found');
+    }
 
-  const containerIp = (config.container_ip || '').split('/')[0];
-  if (!containerIp) {
-    throw new Error('No container IP found');
-  }
+    const apiUrl = `http://${containerIp}:9000`;
+    const bootstrapToken = secrets.authentik_bootstrap_token;
+    const adminPassword = secrets.admin_password;
+    const adminEmail = config.admin_email || '';
+    const hostname = 'auth';
+    const primaryDomain = config.primary_domain || '';
 
-  const apiUrl = `http://${containerIp}:9000`;
-  const bootstrapToken = secrets.authentik_bootstrap_token;
-  const adminPassword = secrets.admin_password;
-  const adminEmail = config.admin_email || '';
-  const hostname = 'auth';
-  const primaryDomain = config.primary_domain || '';
+    if (!bootstrapToken) {
+      throw new Error('authentik_bootstrap_token secret not found');
+    }
+    if (!adminPassword) {
+      throw new Error('admin_password secret not found');
+    }
 
-  if (!bootstrapToken) {
-    throw new Error('authentik_bootstrap_token secret not found');
-  }
-  if (!adminPassword) {
-    throw new Error('admin_password secret not found');
-  }
+    // Step 1: Wait for Authentik API
+    await waitForApi(apiUrl, bootstrapToken, logger);
 
-  // Step 1: Wait for Authentik API
-  await waitForApi(apiUrl, bootstrapToken, logger);
-
-  // Step 2: Set up admin user via API
-  try {
-    await setupAdminViaApi(apiUrl, bootstrapToken, adminPassword, adminEmail, logger);
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    logger.error(`API-based admin setup failed: ${msg}`);
-    logger.info('Falling back to Playwright-based setup...');
-    // TODO: Implement Playwright fallback using archive/namecheap-api/scripts/namecheap-browser.ts as reference
-    throw new Error(`Admin setup failed: ${msg}. Playwright fallback not yet implemented.`);
-  }
-
-  // Step 3: Expose port via firewall
-  const firewall = context.capabilities?.firewall as FirewallCapability | undefined;
-  let publicIp = '';
-
-  if (firewall) {
-    logger.info(`Exposing ${containerIp} port 9000 via firewall...`);
+    // Step 2: Set up admin user via API
     try {
-      const result = await firewall.exposeService({
-        internalIp: containerIp,
-        ports: [9000],
-        protocol: 'TCP',
-        description: 'Authentik identity provider',
-      });
-      publicIp = result.externalIp;
-      logger.success(`Service exposed via ${publicIp}`);
+      await setupAdminViaApi(apiUrl, bootstrapToken, adminPassword, adminEmail, logger);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      throw new Error(`Port exposure failed: ${msg}`);
+      logger.error(`API-based admin setup failed: ${msg}`);
+      throw new Error(`Admin setup failed: ${msg}.`);
     }
-  } else {
-    logger.warn('firewall capability not available — skipping port exposure');
-  }
 
-  // Step 4: Register reverse proxy route via public_web capability
-  const publicWeb = context.capabilities?.public_web as PublicWebCapability | undefined;
-  if (publicWeb) {
-    logger.info(`Registering reverse proxy: auth.${primaryDomain} → ${containerIp}:9000...`);
-    try {
-      await publicWeb.register_route({
-        type: 'reverse_proxy',
-        path: '/',
-        targetHost: containerIp,
-        targetPort: 9000,
-        subdomain: 'auth',
-      });
-      logger.success('Reverse proxy route registered');
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      logger.error(`Route registration failed: ${msg}`);
-    }
-  } else {
-    logger.warn('public_web capability not available — skipping reverse proxy setup');
-  }
-
-  // Step 5: Register DNS A record
-  const dnsRegistrar = context.capabilities?.dns_registrar as DnsRegistrarCapability | undefined;
-  if (dnsRegistrar && publicIp) {
-    logger.info(`Registering DNS: ${hostname} → ${publicIp}...`);
-    try {
-      const result = await dnsRegistrar.registerHost({ host: hostname, ip: publicIp });
-      if (result.success) {
-        logger.success(`DNS registered: ${hostname} → ${result.outputs.registered_ip || publicIp}`);
-      } else {
-        logger.error(`DNS registration failed: ${result.error}`);
+    // Step 3: Expose port via firewall
+    let publicIp = '';
+    if (capabilities.firewall) {
+      try {
+        const result = await capabilities.firewall.exposeService({
+          internalIp: containerIp,
+          ports: [9000],
+          protocol: 'TCP',
+          description: 'Authentik identity provider',
+        });
+        publicIp = result.externalIp;
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        throw new Error(`Port exposure failed: ${msg}`);
       }
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      logger.error(`DNS registration failed: ${msg}`);
+    } else {
+      logger.warn('firewall capability not available — skipping port exposure');
     }
-  } else if (!dnsRegistrar) {
-    logger.warn('dns_registrar capability not available — skipping DNS registration');
-  }
 
-  const authUrl = primaryDomain ? `https://auth.${primaryDomain}` : `http://${containerIp}:9000`;
+    // Step 4: Register reverse proxy route via public_web capability
+    if (capabilities.public_web) {
+      try {
+        await capabilities.public_web.register_route({
+          type: 'reverse_proxy',
+          path: '/',
+          targetHost: containerIp,
+          targetPort: 9000,
+          subdomain: 'auth',
+        });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        logger.error(`Route registration failed: ${msg}`);
+      }
+    } else {
+      logger.warn('public_web capability not available — skipping reverse proxy setup');
+    }
 
-  return {
-    api_url: apiUrl,
-    auth_url: authUrl,
-    public_ip: publicIp,
-  };
-}
+    // Step 5: Register DNS A record
+    if (capabilities.dns_registrar && publicIp) {
+      try {
+        const result = await capabilities.dns_registrar.registerHost({ host: hostname, ip: publicIp });
+        if (result.success) {
+          logger.success(`DNS registered: ${hostname} → ${result.outputs.registered_ip || publicIp}`);
+        } else {
+          logger.error(`DNS registration failed: ${result.error}`);
+        }
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        logger.error(`DNS registration failed: ${msg}`);
+      }
+    } else if (!capabilities.dns_registrar) {
+      logger.warn('dns_registrar capability not available — skipping DNS registration');
+    }
+
+    const authUrl = primaryDomain ? `https://auth.${primaryDomain}` : `http://${containerIp}:9000`;
+
+    // on_install can return a Record<string, string> that the framework
+    // stores as the module's secrets. We capture api_url, auth_url, and
+    // public_ip so other tooling can find the deployed instance.
+    return {
+      api_url: apiUrl,
+      auth_url: authUrl,
+      public_ip: publicIp,
+    };
+  },
+});

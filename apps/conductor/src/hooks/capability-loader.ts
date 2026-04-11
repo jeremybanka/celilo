@@ -12,7 +12,11 @@
 
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { createPublicWeb, wrapWithLogging } from '@conductor/capabilities';
+import {
+  createPublicWeb,
+  isCompiledCapabilityFactory,
+  wrapWithLogging,
+} from '@conductor/capabilities';
 import type { HookLogger, RouteOps } from '@conductor/capabilities';
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
@@ -30,24 +34,31 @@ import { getOrCreateMasterKey } from '../secrets/master-key';
 
 /**
  * Mapping of capability names to their function module entry points.
- * The module must export a factory function that creates the capability interface.
  *
- * Convention: capability function modules live at scripts/<capability-name>.ts
- * and export a `create<CapabilityName>` factory function.
+ * After HOOK_API_V2 Phase 8 (D8), the canonical pattern is to default-export
+ * a `defineCapabilityFunction(...)` from the script. The loader detects the
+ * brand via `isCompiledCapabilityFactory` and invokes the factory with a
+ * `{ config, secrets, logger }` context.
+ *
+ * `legacyFactoryName` is the named export checked when the default export is
+ * missing OR when it isn't a branded compiled factory. iptables's
+ * `createFirewall` is intentionally on the legacy path because its
+ * upstream-chain wiring takes a second factory argument (`upstreamFirewall`)
+ * that doesn't fit the `defineCapabilityFunction` shape.
  */
-const CAPABILITY_MODULE_MAP: Record<string, { script: string; factory: string }> = {
+const CAPABILITY_MODULE_MAP: Record<string, { script: string; legacyFactoryName: string }> = {
   dns_registrar: {
     script: 'scripts/register-host.ts',
-    factory: 'default',
+    legacyFactoryName: 'default',
   },
   firewall: {
     script: 'scripts/firewall-functions.ts',
-    factory: 'createFirewall',
+    legacyFactoryName: 'createFirewall',
   },
   // public_web: handled via framework implementation (createPublicWeb from @conductor/capabilities)
   idp: {
     script: 'scripts/idp-functions.ts',
-    factory: 'createIdp',
+    legacyFactoryName: 'createIdp',
   },
 };
 
@@ -156,21 +167,20 @@ export async function loadCapabilityFunctions(
       continue;
     }
 
-    // For firewall: build the chain by loading upstream providers first
+    // For firewall: build the chain by loading upstream providers first.
+    // buildFirewallChain handles the per-layer wrap with auto-logging
+    // internally, so we don't need to wrap the result here.
     if (capName === 'firewall' && allProviders.length > 1) {
       const firewallInterface = await buildFirewallChain(
         allProviders,
         moduleInfo,
         masterKey,
         db,
+        logger,
         debugLog,
       );
       if (firewallInterface) {
-        // Wrap with auto-logging at the loader site (HOOK_API_V2 D6).
-        // Once these factories migrate to defineCapabilityFunction in
-        // Phase 8, the wrap-on-load step becomes redundant — that
-        // helper does its own wrapping internally.
-        result[capName] = wrapWithLogging(firewallInterface as object, logger, capName);
+        result[capName] = firewallInterface;
       }
       continue;
     }
@@ -202,29 +212,45 @@ export async function loadCapabilityFunctions(
     const providerSecrets = await loadModuleSecrets(capability.moduleId, masterKey, db);
 
     try {
-      // Dynamically import the capability module
+      // Dynamically import the capability module. Try the default export
+      // first (the HOOK_API_V2 Phase 8 pattern), fall back to the legacy
+      // named export (for factories not yet migrated).
       const mod = await import(modulePath);
-      const factory = mod[moduleInfo.factory];
+      const exported =
+        typeof mod.default === 'function' ? mod.default : mod[moduleInfo.legacyFactoryName];
 
-      if (typeof factory !== 'function') {
-        debugLog(`${capName}: module does not export ${moduleInfo.factory}`);
+      if (typeof exported !== 'function') {
+        debugLog(`${capName}: module does not export default or ${moduleInfo.legacyFactoryName}`);
         continue;
       }
 
-      // Build credentials object based on capability type
+      // Phase 8 path: branded defineCapabilityFunction factory. Call with
+      // the canonical { config, secrets, logger } context. The factory
+      // applies wrapWithLogging internally so we don't double-wrap.
+      if (isCompiledCapabilityFactory(exported)) {
+        const capabilityInterface = exported({
+          config: providerConfig,
+          secrets: providerSecrets,
+          logger,
+        });
+        result[capName] = capabilityInterface;
+        debugLog(`${capName}: loaded via defineCapabilityFunction`);
+        continue;
+      }
+
+      // Legacy path: factory is a plain function. Build the interface
+      // via the per-capability adapter and apply wrapWithLogging at the
+      // loader site so the consumer still gets auto-logging.
       const capabilityInterface = buildCapabilityInterface(
         capName,
-        factory,
+        exported,
         providerConfig,
         providerSecrets,
       );
 
       if (capabilityInterface) {
-        // Wrap with auto-logging at the loader site (HOOK_API_V2 D6).
-        // Module-side factories don't yet take a logger parameter; once
-        // they migrate to defineCapabilityFunction in Phase 8 the
-        // wrap-on-load becomes redundant (that helper wraps internally).
         result[capName] = wrapWithLogging(capabilityInterface as object, logger, capName);
+        debugLog(`${capName}: loaded via legacy factory`);
       }
     } catch (error) {
       debugLog(
@@ -237,65 +263,40 @@ export async function loadCapabilityFunctions(
 }
 
 /**
- * Build a capability interface by calling the factory with appropriate credentials
+ * Build a capability interface from a *legacy* (un-branded) factory.
+ *
+ * After HOOK_API_V2 Phase 8 (D8) the only legacy factory left is
+ * iptables's `createFirewall(config, upstream)` — its second argument
+ * (upstream firewall) doesn't fit the `defineCapabilityFunction`
+ * `{ config, secrets, logger }` shape, so it stays on the legacy path.
+ *
+ * The dns_registrar / idp / greenwave-firewall paths are gone — those
+ * factories are now branded `defineCapabilityFunction` outputs that the
+ * caller invokes directly with the new context.
  */
 function buildCapabilityInterface(
   capabilityName: string,
   factory: (...args: unknown[]) => unknown,
   config: Record<string, unknown>,
-  secrets: Record<string, string>,
+  _secrets: Record<string, string>,
 ): unknown {
-  if (capabilityName === 'dns_registrar') {
-    // dns_registrar wraps the register-host hook into a callable interface.
-    // Consuming modules call: context.capabilities.dns_registrar.registerHost({ host, ip })
-    return {
-      registerHost: async (opts: { host: string; ip?: string }) => {
-        const context = {
-          host: opts.host,
-          ip: opts.ip,
-          config,
-          secrets,
-          logger: {
-            info: (msg: string) => process.stderr.write(`[dns_registrar] ${msg}\n`),
-            warn: (msg: string) => process.stderr.write(`[dns_registrar] WARN: ${msg}\n`),
-            error: (msg: string) => process.stderr.write(`[dns_registrar] ERROR: ${msg}\n`),
-            success: (msg: string) => process.stderr.write(`[dns_registrar] ${msg}\n`),
-          },
-          debug: false,
-          screenshotDir: '',
-          capabilities: {},
-        };
-        return factory(context);
-      },
-    };
-  }
-
   if (capabilityName === 'firewall') {
-    // Firewall capability can be provided by different modules.
-    // Detect which one based on available config keys.
-
-    // greenwave: uses router REST API credentials
-    if (config.router_ip && secrets.router_username && secrets.router_password) {
-      return factory({
-        routerIp: config.router_ip,
-        routerUsername: secrets.router_username,
-        routerPassword: secrets.router_password,
-      });
-    }
-
-    // iptables: uses SSH access + NAT config + optional upstream firewall
+    // iptables firewall factory: SSH access + NAT config (upstream is
+    // injected by buildFirewallChain when this module is downstream of
+    // another firewall provider).
     if (config.firewall_ip && config.nat_ip) {
       return factory({
         firewallIp: config.firewall_ip as string,
         natIp: config.nat_ip as string,
       });
     }
-
     return null;
   }
 
-  // Generic fallback: pass config and secrets
-  return factory({ config, secrets });
+  // No other capabilities should hit this path after Phase 8. The
+  // generic fallback exists only as a defensive landing for anything
+  // unexpected the loader passes through.
+  return factory({ config, secrets: _secrets });
 }
 
 /**
@@ -337,6 +338,12 @@ async function loadModuleSecrets(
  * Finds the provider with has_external (leaf), then wires upstream providers
  * to delegate through it. Returns the firewall interface for the most
  * downstream provider (the one closest to the requesting module).
+ *
+ * After HOOK_API_V2 Phase 8 the leaf is typically a branded
+ * defineCapabilityFunction (greenwave) that we invoke with the new
+ * `{ config, secrets, logger }` context. The downstream (iptables) stays
+ * on the legacy `createFirewall(config, upstream)` path because its
+ * upstream-injection signature doesn't fit the new shape.
  */
 async function buildFirewallChain(
   allProviders: Array<{
@@ -346,9 +353,10 @@ async function buildFirewallChain(
     data: Record<string, unknown>;
     zones: string[] | null;
   }>,
-  moduleInfo: { script: string; factory: string },
+  moduleInfo: { script: string; legacyFactoryName: string },
   masterKey: Buffer,
   db: DbClient,
+  logger: HookLogger,
   debugLog: (msg: string) => void,
 ): Promise<unknown> {
   // Find the provider with has_external (the leaf — has direct internet access)
@@ -378,14 +386,36 @@ async function buildFirewallChain(
   const leafConfig = await loadModuleConfig(hasExternal.moduleId, db);
   const leafSecrets = await loadModuleSecrets(hasExternal.moduleId, masterKey, db);
   const leafMod = await import(leafModulePath);
-  const leafFactory = leafMod[moduleInfo.factory];
+  const leafExported =
+    typeof leafMod.default === 'function' ? leafMod.default : leafMod[moduleInfo.legacyFactoryName];
 
-  if (typeof leafFactory !== 'function') return null;
+  if (typeof leafExported !== 'function') return null;
 
-  const leafFirewall = buildCapabilityInterface('firewall', leafFactory, leafConfig, leafSecrets);
-  debugLog(`firewall chain: built leaf (external) from ${hasExternal.moduleId}`);
+  // Branded compiled factory (Phase 8 path): call with the canonical
+  // context. wrapWithLogging is applied internally so the leaf interface
+  // already auto-logs.
+  let leafFirewall: unknown;
+  if (isCompiledCapabilityFactory(leafExported)) {
+    leafFirewall = leafExported({
+      config: leafConfig,
+      secrets: leafSecrets,
+      logger,
+    });
+    debugLog(
+      `firewall chain: built leaf via defineCapabilityFunction from ${hasExternal.moduleId}`,
+    );
+  } else {
+    // Legacy factory path
+    leafFirewall = buildCapabilityInterface('firewall', leafExported, leafConfig, leafSecrets);
+    if (leafFirewall) {
+      leafFirewall = wrapWithLogging(leafFirewall as object, logger, 'firewall');
+    }
+    debugLog(`firewall chain: built leaf via legacy factory from ${hasExternal.moduleId}`);
+  }
 
-  // Build downstream providers, wiring each to the upstream
+  // Build downstream providers, wiring each to the upstream. iptables
+  // remains a legacy factory because its second arg (upstreamFirewall)
+  // doesn't fit defineCapabilityFunction's single-context shape.
   const downstream = allProviders.filter((p) => p.moduleId !== hasExternal.moduleId);
 
   if (downstream.length === 0) {
@@ -403,9 +433,20 @@ async function buildFirewallChain(
 
     const provConfig = await loadModuleConfig(provider.moduleId, db);
     const provMod = await import(provModulePath);
-    const provFactory = provMod[moduleInfo.factory];
+    const provFactory =
+      typeof provMod.default === 'function'
+        ? provMod.default
+        : provMod[moduleInfo.legacyFactoryName];
 
     if (typeof provFactory !== 'function') continue;
+    if (isCompiledCapabilityFactory(provFactory)) {
+      // Defensive: a downstream firewall can't be a compiled factory
+      // because it needs the upstream argument. Skip with a warning.
+      debugLog(
+        `firewall chain: downstream ${provider.moduleId} is a compiled factory — cannot wire upstream, skipping`,
+      );
+      continue;
+    }
 
     // iptables factory takes (config, upstreamFirewall)
     const firewallIp = provConfig.firewall_ip as string;
@@ -418,7 +459,8 @@ async function buildFirewallChain(
     const downstreamFirewall = provFactory({ firewallIp, natIp, dryRun }, currentUpstream);
 
     debugLog(`firewall chain: wired ${provider.moduleId} → ${hasExternal.moduleId}`);
-    currentUpstream = downstreamFirewall;
+    // Wrap each downstream layer with auto-logging.
+    currentUpstream = wrapWithLogging(downstreamFirewall as object, logger, 'firewall');
   }
 
   return currentUpstream;

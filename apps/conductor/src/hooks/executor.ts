@@ -12,6 +12,7 @@
 
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { isCompiledHook } from '@conductor/capabilities';
 import {
   type ContractHookSignature,
   resolveContract,
@@ -162,7 +163,14 @@ export async function executeHookScript(
 }
 
 /**
- * Run a hook script by dynamically importing it
+ * Run a hook script by dynamically importing it.
+ *
+ * HOOK_API_V2 Phase 8 (D8): the executor only accepts hook scripts that
+ * use `defineHook` from `@conductor/capabilities`. The compiled output
+ * carries a brand symbol (`CONDUCTOR_HOOK_BRAND`) that this function
+ * checks via `isCompiledHook`. Raw `async function(context)` exports are
+ * rejected with a clear error pointing at the migration guide — no more
+ * silent failures from forgotten brand registration.
  *
  * @param scriptPath - Absolute path to script
  * @param context - Hook context
@@ -176,6 +184,12 @@ async function runScript(
 
   if (typeof module.default !== 'function') {
     throw new Error(`Hook script must export a default function: ${scriptPath}`);
+  }
+
+  if (!isCompiledHook(module.default)) {
+    throw new Error(
+      `Hook script ${scriptPath} does not use defineHook(). As of HOOK_API_V2 Phase 8, all hook scripts must wrap their handler with defineHook from @conductor/capabilities so the executor can verify the brand and apply pre-flight checks. See design/MODULE_DEVELOPMENT_GUIDE.md "Hooks" section for the migration pattern.`,
+    );
   }
 
   const result = await module.default(context);

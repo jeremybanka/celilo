@@ -1,6 +1,13 @@
 /**
- * Test fixture: hook script that throws an error
+ * Test fixture: hook script that throws an error. Migrated to
+ * defineHook in HOOK_API_V2 Phase 8.
  */
-export default async function failingHook() {
-  throw new Error('Hook execution failed: simulated error');
-}
+
+import { defineHook } from '@conductor/capabilities';
+
+export default defineHook({
+  requires: [],
+  handler: async () => {
+    throw new Error('Hook execution failed: simulated error');
+  },
+});

@@ -47,19 +47,66 @@ export interface RestoreHookOutput {
 }
 
 /**
+ * A single check inside a `health_check` result.
+ */
+export interface HealthCheckItem {
+  name: string;
+  status: 'pass' | 'warn' | 'fail';
+  message: string;
+  details?: string;
+}
+
+/**
+ * Output shape for `health_check`. The framework reads `status` and
+ * `checks` from the returned object to populate
+ * `conductor module health` output. Both fields are optional — a
+ * health-check script can return `void` if it has no structured data
+ * to share, but most return the full shape.
+ *
+ * Status values:
+ * - `healthy` — every check passed
+ * - `degraded` — at least one warning, no failures
+ * - `unhealthy` — at least one failure
+ */
+export interface HealthCheckOutput {
+  status: 'healthy' | 'degraded' | 'unhealthy';
+  checks: HealthCheckItem[];
+}
+
+/**
+ * Output shape for hooks that may return arbitrary string fields the
+ * framework will store as the module's secrets. `validate_config`,
+ * `on_install`, and `container_created` all use this pattern: a script
+ * can return `{ api_token: '...', refresh_token: '...' }` and the
+ * framework will encrypt and persist each field as a named secret.
+ *
+ * Returning `void` (or `undefined`) is also valid for hooks that
+ * don't need to capture anything.
+ */
+export type SecretCapturingHookOutput = Record<string, unknown> | void;
+
+/**
  * Map of hook name → required output type, mirroring `V1_HOOKS` outputs in
- * `apps/conductor/src/manifest/contracts/v1.ts`. Hooks with no required
- * outputs return `void`.
+ * `apps/conductor/src/manifest/contracts/v1.ts`.
  *
  * `defineHook` looks up the handler's expected return type via this map
- * when the author provides a `hook` field in the definition.
+ * when the author provides a `hook` field in the definition. The shapes
+ * here express the *useful* return contract — not just what the runtime
+ * registry's `outputs` field strictly requires.
+ *
+ * - `on_uninstall` is the only truly void hook
+ * - `health_check` returns the structured `HealthCheckOutput | void`
+ * - `validate_config`, `on_install`, `container_created` may return a
+ *   record of fields that the framework stores as secrets, or void
+ * - `on_backup`, `on_backup_analyze`, `on_restore` have strict typed
+ *   return shapes that the framework actually consumes
  */
 export interface ContractV1HookOutputs {
-  container_created: void;
-  on_install: void;
+  container_created: SecretCapturingHookOutput;
+  on_install: SecretCapturingHookOutput;
   on_uninstall: void;
-  health_check: void;
-  validate_config: void;
+  health_check: HealthCheckOutput | void;
+  validate_config: SecretCapturingHookOutput;
   on_backup: BackupHookOutput;
   on_backup_analyze: BackupHookOutput;
   on_restore: RestoreHookOutput;

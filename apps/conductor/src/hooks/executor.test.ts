@@ -155,6 +155,26 @@ describe('Hook Executor', () => {
       ).rejects.toThrow('must export a default function');
     });
 
+    test('throws when default export is not branded by defineHook', async () => {
+      // HOOK_API_V2 Phase 8 / D8: the executor only accepts hook scripts
+      // wrapped with defineHook, so they carry the CONDUCTOR_HOOK_BRAND
+      // symbol the executor checks via isCompiledHook. A raw async
+      // function default export is rejected with a clear migration hint.
+      const { logger } = createCapturingLogger();
+      const scriptPath = join(FIXTURES_DIR, 'unbranded-hook.ts');
+
+      await expect(
+        executeHookScript(scriptPath, {
+          config: {},
+          secrets: {},
+          logger,
+          debug: false,
+          screenshotDir: '/tmp',
+          capabilities: {},
+        }),
+      ).rejects.toThrow('does not use defineHook()');
+    });
+
     test('handles hook that returns nothing', async () => {
       const { logger } = createCapturingLogger();
       const scriptPath = join(FIXTURES_DIR, 'void-hook.ts');

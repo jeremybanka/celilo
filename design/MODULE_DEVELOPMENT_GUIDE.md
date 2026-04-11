@@ -158,10 +158,57 @@ output "ip_address" {
         enabled: yes
 ```
 
+**scripts/health-check.ts**:
+```typescript
+import { execSync } from 'node:child_process';
+import { defineHook } from '@conductor/capabilities';
+import type { HealthCheckItem } from '@conductor/capabilities';
+import type { HelloWorldConfig } from '../conductor/types';
+
+export default defineHook<HelloWorldConfig, [], [], 'health_check'>({
+  hook: 'health_check',
+  requires: [],
+  handler: async ({ config, logger }) => {
+    const checks: HealthCheckItem[] = [];
+    const containerIp = String(
+      (config as unknown as Record<string, unknown>).container_ip || '',
+    ).split('/')[0];
+
+    logger.info('Checking nginx...');
+    try {
+      const out = execSync(
+        `ssh -o StrictHostKeyChecking=no root@${containerIp} systemctl is-active nginx`,
+        { encoding: 'utf-8', timeout: 10000 },
+      ).trim();
+      checks.push({
+        name: 'nginx_running',
+        status: out === 'active' ? 'pass' : 'fail',
+        message: `nginx is ${out}`,
+      });
+    } catch (error) {
+      checks.push({
+        name: 'nginx_running',
+        status: 'fail',
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    const status = checks.some((c) => c.status === 'fail') ? 'unhealthy' : 'healthy';
+    return { status, checks };
+  },
+});
+```
+
+Three things to notice in the script:
+- **`defineHook` is the only supported pattern.** As of HOOK_API_V2 Phase 8, the executor brand-checks every hook script and rejects raw `async function(context)` exports with a clear migration error.
+- **`hook: 'health_check'`** opts into typed return values from the v1 contract. The handler must return `HealthCheckOutput` or `void`. Other valid hook names: `container_created`, `on_install`, `on_uninstall`, `validate_config`, `health_check`, `on_backup`, `on_backup_analyze`, `on_restore`.
+- **`HelloWorldConfig`** is generated from `manifest.yml` by `conductor module types generate` (and re-generated automatically on `conductor module import`). It lives at `<module>/conductor/types.d.ts` and gives you typed access to every variable declared in `variables.owns`.
+
 That's it! This module:
 1. Creates an LXC container in Proxmox
 2. Installs nginx
 3. Serves a simple HTML page
+4. Checks its own health via SSH
 
 ### Testing Your Module
 
@@ -1039,18 +1086,48 @@ version.
 
 **Capability functions are not hooks.** If your module provides functions
 to other modules via `provides.capabilities[].functions`, those are
-implemented as factory exports in
-`scripts/<capability-name>-functions.ts` and registered in
-`apps/conductor/src/hooks/capability-loader.ts`. They are loaded and
-invoked via the capability function loading mechanism, not the hook
-executor. See `modules/authentik/scripts/idp-functions.ts` for a reference
-implementation. Do **not** add capability function names to the `hooks:`
-block — strict validation will reject them.
+implemented with `defineCapabilityFunction` (see [Capability Functions](#capability-functions)
+below). They are loaded and invoked via the capability function loading
+mechanism, not the hook executor. See `modules/authentik/scripts/idp-functions.ts`
+for a reference implementation. Do **not** add capability function names
+to the `hooks:` block — strict validation will reject them.
 
-**Hook context**: All hooks receive a `HookContext` with access to `config`
-(module configuration), `secrets` (decrypted), `logger`, `capabilities`
-(functions from provider modules), and `debug` flag. Inputs declared by the
-contract version are passed in via the same context object.
+**Hook context**: All hooks receive a `TypedHookContext<Config, Required, Optional>`
+with access to `config` (typed from the module's generated config interface),
+`secrets` (decrypted), `logger` (auto-logs every capability call —
+HOOK_API_V2 D6), `capabilities` (typed by `requires`/`optional`), and
+`debug` flag. Inputs declared by the contract version are accessible via
+the context's index signature (e.g. `ctx.backup_dir`, `ctx.restore_dir`).
+
+**Hook scripts MUST use `defineHook`.** As of HOOK_API_V2 Phase 8 (D8),
+the hook executor brand-checks every imported default export against the
+`CONDUCTOR_HOOK_BRAND` symbol that `defineHook` attaches. Raw
+`async function(context: HookContext)` exports are rejected with a clear
+error pointing at this section. The migration is mechanical:
+
+```typescript
+// ❌ Pre-Phase-8: rejected by the executor
+export default async function onInstall(ctx: HookContext) {
+  const config = ctx.config as Record<string, string>;
+  // ...
+}
+
+// ✅ Post-Phase-8: defineHook with typed config and capabilities
+import { defineHook } from '@conductor/capabilities';
+import type { MyModuleConfig } from '../conductor/types';
+
+export default defineHook<MyModuleConfig, ['public_web'], ['idp'], 'on_install'>({
+  hook: 'on_install',
+  requires: ['public_web'],
+  optional: ['idp'],
+  handler: async ({ config, capabilities, logger }) => {
+    // config is MyModuleConfig
+    // capabilities.public_web is non-null (in `requires`)
+    // capabilities.idp is possibly undefined (in `optional`)
+    // capability calls auto-log via the framework wrapper
+  },
+});
+```
 
 ### Health Checks
 
@@ -1547,96 +1624,108 @@ provides:
 ```
 
 **Step 2**: Implement a factory in `scripts/<capability>-functions.ts`
+using `defineCapabilityFunction`
 
-Convention: the file is named after the capability and exports a factory
-function (`create<CapabilityName>`) that returns an object containing the
-function implementations.
+Convention: the file is named after the capability and default-exports a
+`defineCapabilityFunction` call. The compiler infers the required method
+signatures from the `capability` literal — missing or wrong-typed methods
+are a TypeScript error at the call site.
 
 ```typescript
 // modules/authentik/scripts/idp-functions.ts
-interface IdpCredentials {
-  config: { container_ip: string };
-  secrets: { authentik_bootstrap_token: string };
+import { defineCapabilityFunction } from '@conductor/capabilities';
+import type { AuthentikConfig } from '../conductor/types';
+
+interface AuthentikSecrets {
+  authentik_bootstrap_token: string;
+  [key: string]: string;
 }
 
-export function createIdp({ config, secrets }: IdpCredentials) {
-  const apiUrl = `http://${config.container_ip}:9000`;
-  const token = secrets.authentik_bootstrap_token;
+export default defineCapabilityFunction<'idp', AuthentikConfig, AuthentikSecrets>({
+  capability: 'idp',
+  handler: ({ config, secrets, logger }) => {
+    const apiUrl = `http://${(config as Record<string, unknown>).container_ip}:9000`;
+    const token = secrets.authentik_bootstrap_token;
 
-  return {
-    async create_oidc_client(request: { client_name: string; redirect_uris: string[] }) {
-      const resp = await fetch(`${apiUrl}/api/v3/...`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: JSON.stringify(request),
-      });
-      const data = await resp.json();
-      return { client_id: data.client_id, client_secret: data.client_secret };
-    },
+    return {
+      async create_oidc_client(request) {
+        // request and return type are inferred from CapabilityRegistry['idp']
+        const resp = await fetch(`${apiUrl}/api/v3/providers/oauth2/`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          body: JSON.stringify(request),
+        });
+        const data = await resp.json() as { pk: number; client_id: string; client_secret: string };
+        return {
+          client_id: data.client_id,
+          client_secret: data.client_secret,
+          provider_id: data.pk,
+          application_slug: request.client_name,
+        };
+      },
 
-    async revoke_oidc_client(request: { client_id: string }) {
-      // ...
-    },
-  };
-}
+      async revoke_oidc_client(_request) { /* ... */ },
+      async create_user(_request) { /* ... */ return { user_id: 0, created: true }; },
+    };
+  },
+});
 ```
 
-**Step 3**: Register the factory in Conductor's capability loader
-
-`apps/conductor/src/hooks/capability-loader.ts` has a `CAPABILITY_MODULE_MAP`
-that maps capability names to their script + factory:
-
-```typescript
-const CAPABILITY_MODULE_MAP = {
-  dns_registrar: { script: 'scripts/register-host.ts', factory: 'default' },
-  firewall: { script: 'scripts/firewall-functions.ts', factory: 'createFirewall' },
-  idp: { script: 'scripts/idp-functions.ts', factory: 'createIdp' },
-};
-```
-
-Add an entry for your capability. (This is currently a Conductor-side
-registry, not something modules can extend dynamically — adding a new
-capability function means a small Conductor PR.)
+Three things to notice:
+- The first generic `'idp'` keys into `CapabilityRegistry`, which determines
+  the required method signatures. Missing a method or typing one wrong is
+  a TypeScript error at the call site.
+- The `logger` injected via the factory context is the **hook's** logger
+  (the consuming module's). The framework wraps every method on the
+  returned object with `wrapWithLogging` (HOOK_API_V2 D6) so each call
+  produces `→ idp.create_oidc_client` / `✓` / `✗` markers automatically.
+- No registration step is needed beyond the manifest declaration. The
+  capability-loader picks up branded `defineCapabilityFunction` outputs
+  via the `CONDUCTOR_CAPABILITY_FACTORY_BRAND` symbol the helper attaches.
 
 ### Calling functions from a hook script
 
-In any hook of a consuming module, the `context.capabilities` map contains
-the loaded function interfaces, keyed by capability name:
+In any hook of a consuming module, the typed `capabilities` map contains
+the loaded function interfaces, keyed by capability name. `requires`
+capabilities are non-null; `optional` capabilities may be undefined.
 
 ```typescript
 // modules/lunacycle/conductor/scripts/setup-web.ts
-interface IdpCapability {
-  create_oidc_client(request: {
-    client_name: string;
-    redirect_uris: string[];
-  }): Promise<{ client_id: string; client_secret: string }>;
-}
+import { defineHook } from '@conductor/capabilities';
+import type { LunacycleConfig } from '../types';
 
-export default async function (context: HookContext) {
-  const idp = context.capabilities.idp as IdpCapability | undefined;
+export default defineHook<LunacycleConfig, ['public_web'], ['idp'], 'on_install'>({
+  hook: 'on_install',
+  requires: ['public_web'],
+  optional: ['idp'],
+  handler: async ({ config, capabilities, logger }) => {
+    // capabilities.public_web is PublicWebCapability — guaranteed non-null
+    await capabilities.public_web.publishStaticSite({ ... });
 
-  if (!idp) {
-    context.logger.warn('idp capability not available, skipping OIDC setup');
-    return;
-  }
-
-  const result = await idp.create_oidc_client({
-    client_name: 'lunacycle',
-    redirect_uris: [`https://${context.config.hostname}/auth/callback`],
-  });
-
-  context.logger.success(`OIDC client registered: ${result.client_id}`);
-  // Store result.client_id / client_secret wherever the app needs it.
-}
+    // capabilities.idp is IdpCapability | undefined — null-check required
+    if (capabilities.idp) {
+      const result = await capabilities.idp.create_oidc_client({
+        client_name: 'lunacycle',
+        redirect_uris: [`https://${config.primary_domain}/auth/callback`],
+      });
+      logger.success(`OIDC client registered: ${result.client_id}`);
+    } else {
+      logger.warn('idp capability not available, skipping OIDC setup');
+    }
+  },
+});
 ```
 
 A few things to note:
 
-- `context.capabilities` only contains capabilities your manifest declares
-  in `requires.capabilities`. Other capabilities are not loaded.
-- If the required capability has no installed provider, the entry is
-  `undefined` — handle that case explicitly (the example above warns and
-  returns).
+- `capabilities` only contains capabilities your manifest declares in
+  `requires.capabilities` and `optional.capabilities`. Other capabilities
+  are not loaded.
+- If a `requires` capability has no installed provider, the executor
+  refuses to run the hook (Phase 3 pre-flight check) — your handler is
+  never invoked.
+- If an `optional` capability has no provider, the entry is `undefined`.
+  Handle that case explicitly.
 - Function calls happen at hook execution time, not during template
   generation. They're not available in `.tpl` files; only the **data** from
   `provides.capabilities[].data` is available there via `$capability:` (and
@@ -1656,10 +1745,11 @@ upload, in a single call:
 import { defineHook } from '@conductor/capabilities';
 import type { LunacycleConfig } from '../types';
 
-export default defineHook<LunacycleConfig, ['public_web', 'idp'], [], void>({
-  required: ['public_web', 'idp'],
+export default defineHook<LunacycleConfig, ['public_web', 'idp'], [], 'on_install'>({
+  hook: 'on_install',
+  requires: ['public_web', 'idp'],
   optional: [],
-  run: async (ctx) => {
+  handler: async (ctx) => {
     await ctx.capabilities.public_web.publishStaticSite({
       path: '/lunacycle',
       sourceDir: `${ctx.config.build_artifacts_dir}/dist/apps/lunacycle-web`,

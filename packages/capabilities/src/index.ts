@@ -35,6 +35,9 @@ export type {
   ContractV1HookOutputs,
   BackupHookOutput,
   RestoreHookOutput,
+  HealthCheckItem,
+  HealthCheckOutput,
+  SecretCapturingHookOutput,
   HookOutput,
 } from './contracts';
 
