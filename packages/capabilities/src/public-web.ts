@@ -10,7 +10,7 @@
 
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RouteOps, WebRoute } from './types';
 import { shellEscape } from './utils';
@@ -46,22 +46,110 @@ export interface UploadStaticAssetsResult {
   contentHash: string;
 }
 
+// --- Higher-level operations (HOOK_API_V2 Phase 4 / D4) ---
+//
+// These compose the primitives above into single calls that match how
+// modules actually publish web assets. The motivation: lunacycle's
+// `setup-web.ts` was eight lines of plumbing for each route — register,
+// hand-write a config.js, upload, repeat. The high-level form collapses
+// that into one call per logical site.
+//
+// `moduleId` and `slug` are still on the request types here — Phase 5
+// removes them by capturing `moduleId` in a closure at factory time.
+
+/**
+ * Build-time configuration injected into a static site as
+ * `window.__MODULE_CONFIG__`. Values must be JSON-serializable
+ * primitives so the framework can write a tiny `config.js` file into
+ * the upload directory before tarring it up.
+ *
+ * The frontend reads it via:
+ *
+ * ```typescript
+ * declare global {
+ *   interface Window {
+ *     __MODULE_CONFIG__: { AUTHENTIK_URL: string; CLIENT_ID: string };
+ *   }
+ * }
+ * ```
+ */
+export type ClientConfig = Record<string, string | number | boolean>;
+
+export interface PublishStaticSiteRequest {
+  /** The URL path where the site is served, e.g. "/lunacycle" */
+  path: string;
+  /** Absolute path on the Conductor host to the directory to upload */
+  sourceDir: string;
+  /** Module identifier (Phase 5 removes this — captured in closure) */
+  moduleId: string;
+  /** Slug identifier (Phase 5 removes this — derived from moduleId) */
+  slug: string;
+  /**
+   * Build-time config to inject into the site as `window.__MODULE_CONFIG__`.
+   * If provided, the framework writes a `config.js` file into `sourceDir`
+   * before uploading. Omit if your site serves its config differently or
+   * if you want to write your own file before calling.
+   */
+  clientConfig?: ClientConfig;
+  /** Optional subdomain for the site (uses primary domain if omitted) */
+  subdomain?: string;
+}
+
+export interface PublishStaticSiteResult {
+  success: boolean;
+  path: string;
+  filesUploaded: number;
+  contentHash: string;
+}
+
+export interface RegisterReverseProxyRequest {
+  /** The URL path that proxies to the backend, e.g. "/lunacycle/api" */
+  path: string;
+  /** Backend host (typically the consuming module's container_ip) */
+  targetHost: string;
+  /** Backend port */
+  targetPort: number;
+  /** Module identifier (Phase 5 removes this — captured in closure) */
+  moduleId: string;
+  /** Slug identifier (Phase 5 removes this — derived from moduleId) */
+  slug: string;
+  /** Pass true if the backend speaks WebSockets on this path */
+  websocket?: boolean;
+  /** Optional subdomain for the proxy (uses primary domain if omitted) */
+  subdomain?: string;
+}
+
+export interface RegisterReverseProxyResult {
+  success: boolean;
+  path: string;
+}
+
 /**
  * Public interface exposed by the `public_web` capability to consuming modules.
  *
  * This is the shape that `context.capabilities.public_web` has in a hook
  * script. Consumers import this type via `@conductor/capabilities` rather
  * than redeclaring it locally.
- *
- * Future phases (see `design/TECHNICAL_DESIGN_HOOK_API_V2.md`) add
- * higher-level operations like `publishStaticSite` and
- * `registerReverseProxy`, and remove the `moduleId`/`slug` parameters from
- * the primitive methods. For now this interface reflects the current
- * runtime shape so Phase 1 is non-breaking.
  */
 export interface PublicWebCapability {
+  /**
+   * Higher-level: register a static site route + inject optional
+   * `config.js` + upload assets, all in one call. Prefer this over
+   * `register_route` + `upload_static_assets` for new modules.
+   */
+  publishStaticSite(request: PublishStaticSiteRequest): Promise<PublishStaticSiteResult>;
+  /**
+   * Higher-level: register a reverse-proxy route to a backend service.
+   * Prefer this over `register_route` for new modules.
+   */
+  registerReverseProxy(
+    request: RegisterReverseProxyRequest,
+  ): Promise<RegisterReverseProxyResult>;
+  /** Primitive: register a single route. */
   register_route(request: RegisterRouteRequest): Promise<RegisterRouteResult>;
+  /** Primitive: upload static assets for an already-registered route. */
   upload_static_assets(request: UploadStaticAssetsRequest): Promise<UploadStaticAssetsResult>;
+  /** Unregister every route owned by a given slug. */
   unregister_routes(request: { slug: string }): Promise<void>;
 }
 
@@ -70,33 +158,111 @@ interface ValidationResult {
   errors: string[];
 }
 
+function validatePathString(path: string): string[] {
+  const errors: string[] = [];
+  if (!path) {
+    errors.push('Path is required');
+    return errors;
+  }
+  if (!path.startsWith('/')) errors.push('Path must start with /');
+  if (path.length > 1 && path.endsWith('/')) errors.push('Path must not have a trailing slash');
+  if (path.includes('//')) errors.push('Path must not contain double slashes');
+  return errors;
+}
+
+function validateSlugString(slug: string): string[] {
+  if (!slug) return ['Slug is required'];
+  if (!SLUG_PATTERN.test(slug)) return [`Slug "${slug}" must be kebab-case`];
+  return [];
+}
+
+function validatePortNumber(port: number | undefined | null): string[] {
+  if (port === undefined || port === null) {
+    return ['targetPort is required'];
+  }
+  if (port < 1 || port > 65535) {
+    return ['targetPort must be between 1 and 65535'];
+  }
+  return [];
+}
+
 function validateRouteRequest(request: RegisterRouteRequest): ValidationResult {
   const errors: string[] = [];
 
-  if (!request.slug) {
-    errors.push('Slug is required');
-  } else if (!SLUG_PATTERN.test(request.slug)) {
-    errors.push(`Slug "${request.slug}" must be kebab-case`);
-  }
-
-  if (!request.path) {
-    errors.push('Path is required');
-  } else {
-    if (!request.path.startsWith('/')) errors.push('Path must start with /');
-    if (request.path.length > 1 && request.path.endsWith('/')) errors.push('Path must not have a trailing slash');
-    if (request.path.includes('//')) errors.push('Path must not contain double slashes');
-  }
+  errors.push(...validateSlugString(request.slug));
+  errors.push(...validatePathString(request.path));
 
   if (request.type === 'reverse_proxy') {
     if (!request.targetHost) errors.push('reverse_proxy route requires targetHost');
-    if (request.targetPort === undefined || request.targetPort === null) {
-      errors.push('reverse_proxy route requires targetPort');
-    } else if (request.targetPort < 1 || request.targetPort > 65535) {
-      errors.push('targetPort must be between 1 and 65535');
-    }
+    errors.push(
+      ...validatePortNumber(request.targetPort).map((m) =>
+        m === 'targetPort is required' ? 'reverse_proxy route requires targetPort' : m,
+      ),
+    );
   }
 
   return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Validate a `publishStaticSite` request. Pure function — no side
+ * effects, no filesystem checks (those happen at call time).
+ */
+export function validatePublishStaticSiteRequest(
+  request: PublishStaticSiteRequest,
+): ValidationResult {
+  const errors: string[] = [];
+
+  errors.push(...validatePathString(request.path));
+  errors.push(...validateSlugString(request.slug));
+
+  if (!request.moduleId) errors.push('moduleId is required');
+  if (!request.sourceDir) errors.push('sourceDir is required');
+
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Validate a `registerReverseProxy` request. Pure function — no side
+ * effects.
+ */
+export function validateRegisterReverseProxyRequest(
+  request: RegisterReverseProxyRequest,
+): ValidationResult {
+  const errors: string[] = [];
+
+  errors.push(...validatePathString(request.path));
+  errors.push(...validateSlugString(request.slug));
+
+  if (!request.moduleId) errors.push('moduleId is required');
+  if (!request.targetHost) errors.push('targetHost is required');
+  errors.push(...validatePortNumber(request.targetPort));
+
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Render a `ClientConfig` map as a `config.js` file body that assigns
+ * `window.__MODULE_CONFIG__`. Pure function.
+ *
+ * Strings are JSON-escaped (handles quotes, backslashes, control chars).
+ * Numbers and booleans round-trip via `JSON.stringify`. The output is
+ * valid JavaScript regardless of value contents.
+ *
+ * The frontend reads it via:
+ *
+ * ```typescript
+ * declare global {
+ *   interface Window {
+ *     __MODULE_CONFIG__: { ... };
+ *   }
+ * }
+ * ```
+ */
+export function generateClientConfigJs(config: ClientConfig): string {
+  const banner = '// Generated by Conductor publishStaticSite — do not edit.';
+  const body = `window.__MODULE_CONFIG__ = ${JSON.stringify(config)};`;
+  return `${banner}\n${body}\n`;
 }
 
 // --- Caddyfile generation ---
@@ -254,14 +420,14 @@ interface PublicWebCredentials {
   routeOps: RouteOps;
 }
 
-export function createPublicWeb({ config, routeOps }: PublicWebCredentials) {
+export function createPublicWeb({ config, routeOps }: PublicWebCredentials): PublicWebCapability {
   const caddyIp = String(config.container_ip || '').split('/')[0];
   const hostname = String(config.hostname || '');
   const primaryDomain = String(config.primary_domain || '');
   const email = String(config.email || '');
   const acmeCa = String(config.acme_ca || '') || undefined;
 
-  return {
+  const capability: PublicWebCapability = {
     async register_route(request: RegisterRouteRequest): Promise<RegisterRouteResult> {
       const validation = validateRouteRequest(request);
       if (!validation.valid) {
@@ -367,5 +533,81 @@ export function createPublicWeb({ config, routeOps }: PublicWebCredentials) {
 
       await regenerateAndDeploy(caddyIp, { hostname, primaryDomain, email, acmeCa }, routeOps);
     },
+
+    // --- Higher-level operations (HOOK_API_V2 D4) ---
+    //
+    // These compose the primitives above. They live as methods on the
+    // same object so the runtime cost is just an extra function call;
+    // there is no separate decoration layer.
+
+    async publishStaticSite(
+      request: PublishStaticSiteRequest,
+    ): Promise<PublishStaticSiteResult> {
+      const validation = validatePublishStaticSiteRequest(request);
+      if (!validation.valid) {
+        throw new Error(`Invalid publishStaticSite request: ${validation.errors.join(', ')}`);
+      }
+
+      // Fail early if sourceDir is missing — upload_static_assets would
+      // fail later anyway, but this gives a clearer error and avoids the
+      // route registration / Caddyfile redeploy round-trip on a doomed call.
+      if (!existsSync(request.sourceDir)) {
+        throw new Error(`sourceDir does not exist: ${request.sourceDir}`);
+      }
+
+      // Inject config.js BEFORE upload, so it ends up in the tarball.
+      // The framework owns this filename — modules that need a different
+      // convention should drop down to register_route + upload_static_assets.
+      if (request.clientConfig) {
+        const configPath = join(request.sourceDir, 'config.js');
+        writeFileSync(configPath, generateClientConfigJs(request.clientConfig), 'utf-8');
+      }
+
+      await capability.register_route({
+        slug: request.slug,
+        moduleId: request.moduleId,
+        type: 'static',
+        path: request.path,
+        subdomain: request.subdomain,
+      });
+
+      const uploadResult = await capability.upload_static_assets({
+        slug: request.slug,
+        sourceDir: request.sourceDir,
+      });
+
+      return {
+        success: true,
+        path: request.path,
+        filesUploaded: uploadResult.filesUploaded,
+        contentHash: uploadResult.contentHash,
+      };
+    },
+
+    async registerReverseProxy(
+      request: RegisterReverseProxyRequest,
+    ): Promise<RegisterReverseProxyResult> {
+      const validation = validateRegisterReverseProxyRequest(request);
+      if (!validation.valid) {
+        throw new Error(
+          `Invalid registerReverseProxy request: ${validation.errors.join(', ')}`,
+        );
+      }
+
+      await capability.register_route({
+        slug: request.slug,
+        moduleId: request.moduleId,
+        type: 'reverse_proxy',
+        path: request.path,
+        targetHost: request.targetHost,
+        targetPort: request.targetPort,
+        websocket: request.websocket,
+        subdomain: request.subdomain,
+      });
+
+      return { success: true, path: request.path };
+    },
   };
+
+  return capability;
 }

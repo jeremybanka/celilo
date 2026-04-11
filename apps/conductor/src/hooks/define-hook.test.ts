@@ -55,6 +55,12 @@ function makeContext(overrides: Partial<HookContext> = {}): HookContext {
 // Minimal fakes for the capability interfaces — used in both consumer and
 // provider tests below.
 const fakePublicWeb: PublicWebCapability = {
+  async publishStaticSite() {
+    return { success: true, path: '/test', filesUploaded: 0, contentHash: 'fake' };
+  },
+  async registerReverseProxy() {
+    return { success: true, path: '/test' };
+  },
   async register_route() {
     return { success: true, caddyPath: '/srv/www/test' };
   },
@@ -209,6 +215,12 @@ describe('defineCapabilityFunction', () => {
     const factory = defineCapabilityFunction({
       capability: 'public_web',
       handler: () => ({
+        async publishStaticSite() {
+          return { success: true, path: '/x', filesUploaded: 0, contentHash: 'x' };
+        },
+        async registerReverseProxy() {
+          return { success: true, path: '/x' };
+        },
         async register_route() {
           return { success: true };
         },
