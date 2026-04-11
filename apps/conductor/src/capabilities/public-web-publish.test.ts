@@ -20,9 +20,17 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPublicWeb } from '@conductor/capabilities';
-import type { RouteOps, WebRoute } from '@conductor/capabilities';
+import type { HookLogger, RouteOps, WebRoute } from '@conductor/capabilities';
+import { createCapturingLogger } from '../hooks/logger';
 
 let execSyncSpy: ReturnType<typeof spyOn>;
+
+const noopLogger: HookLogger = {
+  info() {},
+  warn() {},
+  error() {},
+  success() {},
+};
 
 function makeRouteOps(): { ops: RouteOps; routes: WebRoute[] } {
   const routes: WebRoute[] = [];
@@ -99,6 +107,7 @@ describe('publishStaticSite — clientConfig injection', () => {
     const { ops } = makeRouteOps();
     const cap = createPublicWeb({
       moduleId: 'lunacycle',
+      logger: noopLogger,
       config: {
         container_ip: '10.0.10.20/24',
         hostname: 'www',
@@ -139,6 +148,7 @@ describe('publishStaticSite — clientConfig injection', () => {
     const { ops } = makeRouteOps();
     const cap = createPublicWeb({
       moduleId: 'lunacycle',
+      logger: noopLogger,
       config: {
         container_ip: '10.0.10.20/24',
         hostname: 'www',
@@ -162,6 +172,7 @@ describe('publishStaticSite — clientConfig injection', () => {
     const { ops, routes } = makeRouteOps();
     const cap = createPublicWeb({
       moduleId: 'lunacycle',
+      logger: noopLogger,
       config: {
         container_ip: '10.0.10.20/24',
         hostname: 'www',
@@ -188,6 +199,7 @@ describe('publishStaticSite — clientConfig injection', () => {
     const { ops } = makeRouteOps();
     const cap = createPublicWeb({
       moduleId: 'lunacycle',
+      logger: noopLogger,
       config: {
         container_ip: '10.0.10.20/24',
         hostname: 'www',
@@ -211,6 +223,7 @@ describe('publishStaticSite — clientConfig injection', () => {
     const { ops } = makeRouteOps();
     const cap = createPublicWeb({
       moduleId: 'lunacycle',
+      logger: noopLogger,
       config: {
         container_ip: '10.0.10.20/24',
         hostname: 'www',
@@ -246,6 +259,7 @@ describe('registerReverseProxy', () => {
     const { ops, routes } = makeRouteOps();
     const cap = createPublicWeb({
       moduleId: 'lunacycle',
+      logger: noopLogger,
       config: {
         container_ip: '10.0.10.20/24',
         hostname: 'www',
@@ -278,6 +292,7 @@ describe('registerReverseProxy', () => {
     const { ops, routes } = makeRouteOps();
     const cap = createPublicWeb({
       moduleId: 'lunacycle',
+      logger: noopLogger,
       config: {
         container_ip: '10.0.10.20/24',
         hostname: 'www',
@@ -297,5 +312,147 @@ describe('registerReverseProxy', () => {
     ).rejects.toThrow('Invalid registerReverseProxy request');
 
     expect(routes).toHaveLength(0);
+  });
+});
+
+describe('auto-logging — end-to-end through createPublicWeb', () => {
+  let sourceDir: string;
+
+  beforeEach(() => {
+    execSyncSpy = spyOn(childProcess, 'execSync').mockReturnValue(Buffer.from(''));
+    sourceDir = mkdtempSync(join(tmpdir(), 'autolog-publish-'));
+    writeFileSync(join(sourceDir, 'index.html'), '<html></html>', 'utf-8');
+  });
+
+  afterEach(() => {
+    execSyncSpy.mockRestore();
+    rmSync(sourceDir, { recursive: true, force: true });
+  });
+
+  test('successful primitive call emits → and ✓ markers via the captured logger', async () => {
+    const { logger, messages } = createCapturingLogger();
+    const { ops } = makeRouteOps();
+
+    const cap = createPublicWeb({
+      moduleId: 'lunacycle',
+      logger,
+      config: {
+        container_ip: '10.0.10.20/24',
+        hostname: 'www',
+        primary_domain: 'example.com',
+        email: 'admin@example.com',
+      },
+      secrets: {},
+      routeOps: ops,
+    });
+
+    await cap.register_route({
+      type: 'reverse_proxy',
+      path: '/lunacycle/api',
+      targetHost: '10.0.20.42',
+      targetPort: 8080,
+    });
+
+    const messageTexts = messages.map((m) => m.message);
+    expect(messageTexts).toContain('→ public_web.register_route');
+    expect(messageTexts).toContain('✓ public_web.register_route');
+    // The error marker must NOT appear on a successful call.
+    expect(messageTexts.some((m) => m.startsWith('✗'))).toBe(false);
+  });
+
+  test('failed primitive call emits ✗ marker and re-throws', async () => {
+    const { logger, messages } = createCapturingLogger();
+    const { ops } = makeRouteOps();
+
+    const cap = createPublicWeb({
+      moduleId: 'lunacycle',
+      logger,
+      config: {
+        container_ip: '10.0.10.20/24',
+        hostname: 'www',
+        primary_domain: 'example.com',
+        email: 'admin@example.com',
+      },
+      secrets: {},
+      routeOps: ops,
+    });
+
+    // Bad path triggers the validator inside register_route, which
+    // throws — the wrapper should catch, log, and re-throw.
+    await expect(
+      cap.register_route({
+        type: 'static',
+        path: 'no-leading-slash', // invalid
+      }),
+    ).rejects.toThrow('Invalid route');
+
+    const errorMessage = messages.find((m) => m.level === 'error');
+    expect(errorMessage).toBeDefined();
+    expect(errorMessage?.message).toContain('✗ public_web.register_route');
+    expect(errorMessage?.message).toContain('Invalid route');
+  });
+
+  test('high-level call composes its primitives and logs each step', async () => {
+    const { logger, messages } = createCapturingLogger();
+    const { ops } = makeRouteOps();
+
+    const cap = createPublicWeb({
+      moduleId: 'lunacycle',
+      logger,
+      config: {
+        container_ip: '10.0.10.20/24',
+        hostname: 'www',
+        primary_domain: 'example.com',
+        email: 'admin@example.com',
+      },
+      secrets: {},
+      routeOps: ops,
+    });
+
+    await cap.publishStaticSite({ path: '/lunacycle', sourceDir });
+
+    const messageTexts = messages.map((m) => m.message);
+    // The high-level call itself logs.
+    expect(messageTexts).toContain('→ public_web.publishStaticSite');
+    expect(messageTexts).toContain('✓ public_web.publishStaticSite');
+    // It also composes register_route + upload_static_assets internally.
+    // Those run via the unwrapped reference (`capability.<method>` from
+    // inside the factory closure), so they do NOT produce extra arrow
+    // markers — only the outer publishStaticSite call is logged.
+    // This keeps high-level calls a single semantic step in logs.
+    expect(messageTexts.filter((m) => m.startsWith('→'))).toHaveLength(1);
+    expect(messageTexts.filter((m) => m.startsWith('✓'))).toHaveLength(1);
+  });
+
+  test('does not log payloads or result values', async () => {
+    const { logger, messages } = createCapturingLogger();
+    const { ops } = makeRouteOps();
+
+    const cap = createPublicWeb({
+      moduleId: 'lunacycle',
+      logger,
+      config: {
+        container_ip: '10.0.10.20/24',
+        hostname: 'www',
+        primary_domain: 'example.com',
+        email: 'admin@example.com',
+      },
+      secrets: {},
+      routeOps: ops,
+    });
+
+    await cap.register_route({
+      type: 'reverse_proxy',
+      path: '/lunacycle/api',
+      targetHost: '10.0.20.42',
+      targetPort: 8080,
+    });
+
+    // None of the request fields should appear in the log lines.
+    for (const m of messages) {
+      expect(m.message).not.toContain('10.0.20.42');
+      expect(m.message).not.toContain('8080');
+      expect(m.message).not.toContain('lunacycle/api');
+    }
   });
 });

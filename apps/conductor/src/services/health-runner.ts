@@ -84,13 +84,15 @@ export async function runModuleHealthCheck(
     }
   }
 
-  const capabilityFunctions = await loadCapabilityFunctions(moduleId, db);
   const requiredCapabilities = manifest.requires.capabilities.map((c) => c.name);
 
-  // Run the hook
+  // Run the hook. Logger is constructed BEFORE loadCapabilityFunctions
+  // so the auto-logging wrapper (HOOK_API_V2 D6) can capture it for
+  // every capability call.
   let hookResult: HookResult;
   if (options.debug) {
     const logger = createConsoleLogger(moduleId, 'health_check');
+    const capabilityFunctions = await loadCapabilityFunctions(moduleId, db, logger);
     hookResult = await invokeHook(
       module.sourcePath,
       'health_check',
@@ -108,6 +110,7 @@ export async function runModuleHealthCheck(
     });
     gauge.start();
     const logger = createGaugeLogger(gauge, moduleId, 'health_check');
+    const capabilityFunctions = await loadCapabilityFunctions(moduleId, db, logger);
     hookResult = await invokeHook(
       module.sourcePath,
       'health_check',

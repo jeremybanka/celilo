@@ -6,9 +6,17 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { HookLogger } from '@conductor/capabilities';
 import type { DbClient } from '../db/client';
 import { cleanupTestDatabase, setupTestDatabase } from '../test-utils/database';
 import { loadCapabilityFunctions } from './capability-loader';
+
+const noopLogger: HookLogger = {
+  info() {},
+  warn() {},
+  error() {},
+  success() {},
+};
 
 // Minimal test module that exports a default factory
 const TEST_REGISTER_HOST_MODULE = `
@@ -38,7 +46,7 @@ describe('Capability Loader', () => {
   });
 
   test('returns empty object when no capabilities are registered', async () => {
-    const result = await loadCapabilityFunctions('test-module', db);
+    const result = await loadCapabilityFunctions('test-module', db, noopLogger);
     expect(result).toEqual({});
   });
 
@@ -53,7 +61,7 @@ describe('Capability Loader', () => {
       `INSERT INTO capabilities (module_id, capability_name, version, data, registered_at) VALUES ('namecheap', 'dns_registrar', '2.0.0', '{}', unixepoch())`,
     );
 
-    const result = await loadCapabilityFunctions('caddy', db);
+    const result = await loadCapabilityFunctions('caddy', db, noopLogger);
     expect(result).toEqual({});
   });
 
@@ -84,7 +92,7 @@ describe('Capability Loader', () => {
       `INSERT INTO secrets (module_id, name, encrypted_value, iv, auth_tag) VALUES ('namecheap', 'ddns_password', '${ddnsPasswordEnc.encryptedValue}', '${ddnsPasswordEnc.iv}', '${ddnsPasswordEnc.authTag}')`,
     );
 
-    const result = await loadCapabilityFunctions('caddy', db);
+    const result = await loadCapabilityFunctions('caddy', db, noopLogger);
 
     expect(result).toHaveProperty('dns_registrar');
     expect(result.dns_registrar).toBeTruthy();

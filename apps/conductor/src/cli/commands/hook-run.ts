@@ -104,13 +104,15 @@ export async function handleHookRun(
     );
   }
 
-  // Load capability functions for this module
-  const capabilityFunctions = await loadCapabilityFunctions(moduleId, db);
   const requiredCapabilities = manifest.requires.capabilities.map((c) => c.name);
 
-  // Run the hook — use console logger in debug mode, FuelGauge otherwise
+  // Run the hook — use console logger in debug mode, FuelGauge otherwise.
+  // The logger is constructed BEFORE loadCapabilityFunctions so the
+  // auto-logging wrapper (HOOK_API_V2 D6) can capture it for every
+  // capability call.
   if (debug) {
     const logger = createConsoleLogger(moduleId, hookName);
+    const capabilityFunctions = await loadCapabilityFunctions(moduleId, db, logger);
     const result = await invokeHook(
       module.sourcePath,
       hookName,
@@ -142,6 +144,7 @@ export async function handleHookRun(
   const gauge = new FuelGauge(`Running hook: ${hookName}`);
   gauge.start();
   const logger = createGaugeLogger(gauge, moduleId, hookName);
+  const capabilityFunctions = await loadCapabilityFunctions(moduleId, db, logger);
 
   const result = await invokeHook(
     module.sourcePath,

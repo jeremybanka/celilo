@@ -12,8 +12,8 @@
 
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { createPublicWeb } from '@conductor/capabilities';
-import type { RouteOps } from '@conductor/capabilities';
+import { createPublicWeb, wrapWithLogging } from '@conductor/capabilities';
+import type { HookLogger, RouteOps } from '@conductor/capabilities';
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import {
@@ -61,13 +61,20 @@ const CAPABILITY_MODULE_MAP: Record<string, { script: string; factory: string }>
  * Phase 5 API surface (no per-call moduleId) knows whose routes to
  * register/unregister.
  *
+ * The hook's logger is captured by the framework's auto-logging wrapper
+ * (HOOK_API_V2 Phase 6 / D6) so every capability method call produces
+ * `→ <cap>.<method>` / `✓` / `✗` markers without per-call boilerplate
+ * inside the hook script.
+ *
  * @param consumingModuleId - The consuming module's ID
  * @param db - Database connection
+ * @param logger - Hook logger captured by the auto-logging wrapper
  * @returns Map of capability name to function interface
  */
 export async function loadCapabilityFunctions(
   consumingModuleId: string,
   db: DbClient,
+  logger: HookLogger,
 ): Promise<Record<string, unknown>> {
   const result: Record<string, unknown> = {};
 
@@ -115,8 +122,12 @@ export async function loadCapabilityFunctions(
     }
 
     try {
+      // createPublicWeb internally applies wrapWithLogging using the
+      // logger we pass in here, so the consumer doesn't need to wrap
+      // anything at this layer.
       result.public_web = createPublicWeb({
         moduleId: consumingModuleId,
+        logger,
         config: providerConfig,
         secrets: providerSecrets,
         routeOps,
@@ -155,7 +166,11 @@ export async function loadCapabilityFunctions(
         debugLog,
       );
       if (firewallInterface) {
-        result[capName] = firewallInterface;
+        // Wrap with auto-logging at the loader site (HOOK_API_V2 D6).
+        // Once these factories migrate to defineCapabilityFunction in
+        // Phase 8, the wrap-on-load step becomes redundant — that
+        // helper does its own wrapping internally.
+        result[capName] = wrapWithLogging(firewallInterface as object, logger, capName);
       }
       continue;
     }
@@ -205,7 +220,11 @@ export async function loadCapabilityFunctions(
       );
 
       if (capabilityInterface) {
-        result[capName] = capabilityInterface;
+        // Wrap with auto-logging at the loader site (HOOK_API_V2 D6).
+        // Module-side factories don't yet take a logger parameter; once
+        // they migrate to defineCapabilityFunction in Phase 8 the
+        // wrap-on-load becomes redundant (that helper wraps internally).
+        result[capName] = wrapWithLogging(capabilityInterface as object, logger, capName);
       }
     } catch (error) {
       debugLog(

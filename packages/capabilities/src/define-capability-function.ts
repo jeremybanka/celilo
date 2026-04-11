@@ -43,6 +43,7 @@
  */
 
 import type { CapabilityRegistry } from './capability-registry';
+import { wrapWithLogging } from './logging';
 import type { HookLogger } from './types';
 
 /**
@@ -105,14 +106,16 @@ export type CompiledCapabilityFactory<
 /**
  * Wrap a capability factory with the Conductor factory brand.
  *
- * Phase 1 behavior is minimal: the returned function just invokes the
- * handler. Phase 6 (auto-logging) will wrap the returned method table
- * with a logging decorator before giving it back to the consumer.
- *
  * Return-type inference is the headline feature here: if the handler
  * returns an object missing any method declared on
  * `CapabilityRegistry[CapName]`, or with a mismatched signature, it's a
  * TypeScript error at the `defineCapabilityFunction` call site.
+ *
+ * HOOK_API_V2 Phase 6 (D6): the runtime body now wraps the handler's
+ * returned method table with `wrapWithLogging`, using the logger
+ * supplied via the factory context. Every method call from a consumer
+ * automatically produces `→ <cap>.<method>` / `✓` / `✗` log lines —
+ * no per-call boilerplate inside the factory.
  */
 export function defineCapabilityFunction<
   CapName extends keyof CapabilityRegistry,
@@ -122,9 +125,8 @@ export function defineCapabilityFunction<
   def: CapabilityFunctionDefinition<CapName, Config, Secrets>,
 ): CompiledCapabilityFactory<CapName, Config, Secrets> {
   const compiled = ((ctx: CapabilityFactoryContext<Config, Secrets>) => {
-    // Phase 6 will wrap the returned method table with the auto-logging
-    // decorator here. For now, pass through unchanged.
-    return def.handler(ctx);
+    const methods = def.handler(ctx);
+    return wrapWithLogging(methods, ctx.logger, def.capability);
   }) as CompiledCapabilityFactory<CapName, Config, Secrets>;
 
   Object.defineProperty(compiled, CONDUCTOR_CAPABILITY_FACTORY_BRAND, {

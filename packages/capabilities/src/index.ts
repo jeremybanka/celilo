@@ -19,6 +19,7 @@ export type {
 
 // Utilities
 export { shellEscape, shellEscapeArray } from './utils';
+export { wrapWithLogging } from './logging';
 
 // Capability registry
 export type {

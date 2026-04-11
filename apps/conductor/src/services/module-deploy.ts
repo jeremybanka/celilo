@@ -294,9 +294,10 @@ export async function deployModule(
           );
         }
 
-        // Load capability functions for this module (e.g., dns_registrar)
+        // Load capability functions for this module (e.g., dns_registrar).
+        // hookLogger is captured by the auto-logging wrapper (HOOK_API_V2 D6).
         hookLogger.info('Loading capability functions...');
-        const capabilityFunctions = await loadCapabilityFunctions(moduleId, db);
+        const capabilityFunctions = await loadCapabilityFunctions(moduleId, db, hookLogger);
         const capNames = Object.keys(capabilityFunctions);
         hookLogger.info(
           `Loaded capabilities: ${capNames.length > 0 ? capNames.join(', ') : '(none)'}`,
@@ -597,7 +598,7 @@ export async function deployModule(
           );
         }
 
-        const capFunctions = await loadCapabilityFunctions(capRecord.moduleId, db);
+        const capFunctions = await loadCapabilityFunctions(capRecord.moduleId, db, hookLogger);
 
         const hookResult = await invokeHook(
           providerModule.sourcePath,
@@ -764,7 +765,7 @@ export async function deployModule(
           );
         }
 
-        const installCapFunctions = await loadCapabilityFunctions(moduleId, db);
+        const installCapFunctions = await loadCapabilityFunctions(moduleId, db, hookLogger);
         const installResult = await invokeHook(
           module.sourcePath,
           'on_install',

@@ -12,7 +12,8 @@ import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { RouteOps, WebRoute } from './types';
+import { wrapWithLogging } from './logging';
+import type { HookLogger, RouteOps, WebRoute } from './types';
 import { shellEscape } from './utils';
 
 // --- Route validation ---
@@ -414,6 +415,13 @@ interface PublicWebCredentials {
    * The capability-loader passes the module that's calling the hook.
    */
   moduleId: string;
+  /**
+   * Hook logger used by the framework's auto-logging wrapper
+   * (HOOK_API_V2 Phase 6 / D6) to emit `→`/`✓`/`✗` markers around
+   * every capability method call. Captured at factory time so every
+   * call from the hook produces consistent log lines.
+   */
+  logger: HookLogger;
   config: Record<string, unknown>;
   secrets: Record<string, string>;
   routeOps: RouteOps;
@@ -421,6 +429,7 @@ interface PublicWebCredentials {
 
 export function createPublicWeb({
   moduleId,
+  logger,
   config,
   routeOps,
 }: PublicWebCredentials): PublicWebCapability {
@@ -627,5 +636,15 @@ export function createPublicWeb({
     },
   };
 
-  return capability;
+  // Wrap every method with the auto-logging decorator (HOOK_API_V2
+  // Phase 6 / D6). The wrapped object preserves the same shape but
+  // every call now emits `→ public_web.<method>` / `✓` / `✗` lines
+  // through the captured hook logger.
+  //
+  // Note: the high-level methods (publishStaticSite, registerReverseProxy)
+  // call sibling primitives (capability.register_route, etc.) — those
+  // sibling calls go through the *unwrapped* `capability` reference,
+  // so each high-level call produces a single arrow pair plus one pair
+  // per primitive it composes. That's the intended layered behavior.
+  return wrapWithLogging(capability, logger, 'public_web');
 }

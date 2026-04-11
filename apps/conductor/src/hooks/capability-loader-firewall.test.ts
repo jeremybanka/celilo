@@ -8,9 +8,17 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { HookLogger } from '@conductor/capabilities';
 import type { DbClient } from '../db/client';
 import { cleanupTestDatabase, setupTestDatabase } from '../test-utils/database';
 import { loadCapabilityFunctions } from './capability-loader';
+
+const noopLogger: HookLogger = {
+  info() {},
+  warn() {},
+  error() {},
+  success() {},
+};
 
 // Mock greenwave firewall factory
 const MOCK_GREENWAVE_MODULE = `
@@ -100,7 +108,7 @@ describe('Firewall Chain Building', () => {
       );
     }
 
-    const result = await loadCapabilityFunctions('test-consumer', db);
+    const result = await loadCapabilityFunctions('test-consumer', db, noopLogger);
     expect(result.firewall).toBeTruthy();
 
     // Test the interface
@@ -171,7 +179,7 @@ describe('Firewall Chain Building', () => {
       `INSERT INTO module_configs (module_id, key, value) VALUES ('iptables', 'upstream_zone', 'internal')`,
     );
 
-    const result = await loadCapabilityFunctions('test-consumer', db);
+    const result = await loadCapabilityFunctions('test-consumer', db, noopLogger);
     expect(result.firewall).toBeTruthy();
 
     // Test the chain: iptables delegates to greenwave
@@ -218,7 +226,7 @@ describe('Firewall Chain Building', () => {
       `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{}', '["dmz"]')`,
     );
 
-    const _result = await loadCapabilityFunctions('test-consumer', db);
+    const _result = await loadCapabilityFunctions('test-consumer', db, noopLogger);
     // Single provider without has_external — still loads (just can't delegate)
     // But buildFirewallChain is only called with >1 providers
     // Single provider loads normally via the standard path

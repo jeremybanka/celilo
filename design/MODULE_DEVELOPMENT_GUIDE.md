@@ -1692,6 +1692,53 @@ one module each get a distinct `/srv/www/<slug>` directory.
 `unregister_routes()` likewise takes no arguments. It removes every
 route owned by the calling module.
 
+### Capability call logging (HOOK_API_V2 D6)
+
+Every capability method call is automatically logged by the framework.
+You no longer need to wrap calls with `logger.info('Calling X...')`
+boilerplate.
+
+Each call produces three log lines:
+
+```
+→ public_web.register_route       (info, before the call)
+✓ public_web.register_route       (info, after a successful call)
+✗ public_web.register_route: ...  (error, on failure — message included, then re-thrown)
+```
+
+**The framework logs method names only.** No request parameters, no
+result values, no field summaries. The reason is unconditional safety:
+capability requests routinely carry secrets (`create_user({ password })`,
+`create_oidc_client({ client_secret })`), and maintaining a per-method
+allow-list of "fields safe to log" is fragile. The symmetry — never
+log payload, never log result — means there's nothing to forget.
+
+**What's still up to you:**
+- **Semantic narrative**: "Creating default admin user if not exists",
+  "OIDC client already exists, reusing", "Skipping static asset upload
+  because no build_artifacts_dir is configured".
+- **Warnings about unusual state**: "fall-back IP address detected",
+  "no upstream firewall available, skipping NAT setup".
+- **Debug-level payload logging when you really need it.** If you're
+  debugging a specific capability call you can `logger.info` the
+  payload yourself — but be conscious of secrets.
+
+**Don't put secrets in error messages.** Error messages from capability
+methods are propagated through the auto-logger as `✗ <cap>.<method>: <message>`.
+If your capability function throws an error containing a secret
+(`new Error(\`Failed for token ${secret}\`)`), that secret will end up
+in the log. Fix the error at the source — never put secret material
+into error message strings.
+
+**How it's wired**: the framework's hook executor builds a
+`PublicWebCapability` instance per hook invocation, passing in the
+hook's logger. `createPublicWeb` calls `wrapWithLogging` on the returned
+method table before handing it back. Module-side capability factories
+that have migrated to `defineCapabilityFunction` get the same treatment
+automatically; legacy factories are wrapped at the loader site until
+they migrate. The implementation lives in
+`packages/capabilities/src/logging.ts`.
+
 **The `clientConfig` convention** — when `clientConfig` is provided,
 the framework writes a small `config.js` file into `sourceDir` *before*
 uploading, containing:
