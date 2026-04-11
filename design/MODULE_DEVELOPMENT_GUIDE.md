@@ -1739,6 +1739,81 @@ automatically; legacy factories are wrapped at the loader site until
 they migrate. The implementation lives in
 `packages/capabilities/src/logging.ts`.
 
+### Typed hook return values (HOOK_API_V2 D7)
+
+`defineHook` accepts an optional `hook` field that names the lifecycle
+hook the script implements. When provided, TypeScript derives the
+handler's required return type from the v1 contract registry — so
+backup hooks are forced to return `{ artifact_count, size_bytes,
+schema_version }`, restore hooks must return `{ restored_items }`,
+and lifecycle hooks like `on_install` return `void`.
+
+**Void hooks (most common)** — `on_install`, `on_uninstall`,
+`container_created`, `health_check`, and `validate_config` return
+nothing. The handler can omit the return statement entirely:
+
+```typescript
+import { defineHook } from '@conductor/capabilities';
+import type { LunacycleConfig } from '../types';
+
+export default defineHook<LunacycleConfig, ['public_web'], ['idp'], 'on_install'>({
+  hook: 'on_install',
+  requires: ['public_web'],
+  optional: ['idp'],
+  handler: async ({ config, capabilities }) => {
+    await capabilities.public_web.publishStaticSite({ ... });
+    if (capabilities.idp) {
+      await capabilities.idp.create_oidc_client({ ... });
+    }
+    // No return needed — HookOutput<'on_install'> = void
+  },
+});
+```
+
+**Hooks with required outputs** — `on_backup`, `on_backup_analyze`,
+and `on_restore` must return the contract's required fields, or
+TypeScript errors at the `defineHook` call site:
+
+```typescript
+export default defineHook<AuthentikConfig, [], [], 'on_backup'>({
+  hook: 'on_backup',
+  requires: [],
+  handler: async ({ config, secrets }) => {
+    // ... actually run pg_dump or whatever ...
+    return {
+      artifact_count: 1,
+      size_bytes: 12345,
+      schema_version: '2024.10.5',
+    };
+    // Missing any field → TypeScript error before the hook ever runs
+  },
+});
+```
+
+The hook name uses TypeScript's `const` generic so you can write
+`hook: 'on_backup'` without `as const` and the literal type still
+flows through inference. The handler's return type is computed via
+`HookOutput<'on_backup'>` from
+`packages/capabilities/src/contracts.ts`.
+
+**Backwards compat**: pre-Phase-7 callers that omit the `hook` field
+still work — the default return type is `void` and any code that's
+been working without the new field continues unchanged.
+
+**Why type AND runtime checks?** The executor's `validateHookOutputs`
+already enforces the contract at runtime by inspecting the returned
+object. The type-level addition is purely for authoring ergonomics:
+TypeScript catches the missing field at compile time, before the
+hook ever runs. The two layers are complementary — runtime catches
+JS code paths that bypass the type check, the type system catches
+authoring mistakes earlier in the loop.
+
+The runtime contract registry lives in
+`apps/conductor/src/manifest/contracts/v1.ts`. The type-level mirror
+lives in `packages/capabilities/src/contracts.ts`. The two MUST stay
+in sync; adding a new required output field means updating both
+files.
+
 **The `clientConfig` convention** — when `clientConfig` is provided,
 the framework writes a small `config.js` file into `sourceDir` *before*
 uploading, containing:

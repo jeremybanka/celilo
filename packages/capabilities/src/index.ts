@@ -30,6 +30,14 @@ export type {
 } from './capability-registry';
 export { KNOWN_CAPABILITY_NAMES } from './capability-registry';
 
+// Hook contract output types — see HOOK_API_V2 D7 / Phase 7
+export type {
+  ContractV1HookOutputs,
+  BackupHookOutput,
+  RestoreHookOutput,
+  HookOutput,
+} from './contracts';
+
 // Capability interfaces — the shapes that consuming modules see via
 // `context.capabilities.<name>`, and the shapes that provider modules
 // must implement via their factory function.

@@ -30,7 +30,8 @@ import type {
   ResolveCapabilities,
   ResolvePartialCapabilities,
 } from './capability-registry';
-import type { HookContext, HookLogger } from './types';
+import type { HookOutput } from './contracts';
+import type { HookContext, HookLogger, HookName } from './types';
 
 /**
  * Brand symbol attached to every `defineHook` output so the executor
@@ -86,22 +87,39 @@ export interface TypedHookContext<
 
 /**
  * The definition passed to `defineHook`. Authors provide:
+ * - `hook` (optional): the lifecycle hook name. When provided, the
+ *   handler's required return type is inferred from the v1 contract via
+ *   `HookOutput<Hook>`. When omitted, the return type defaults to `void`
+ *   (the legacy behavior — backwards-compatible).
  * - `requires`: capability names their hook depends on (runtime-guaranteed)
  * - `optional` (optional): capability names that may or may not be present
  * - `handler`: the actual async function that runs
  *
  * The generic parameters let TypeScript infer the types of `config` and
  * `capabilities` inside the handler.
+ *
+ * Phase 7 / D7: the `Hook` generic uses a `const` type parameter so authors
+ * can write `hook: 'on_backup'` without `as const` and TypeScript still
+ * narrows it to the literal type — see `defineHook` below.
  */
 export interface HookDefinition<
   Config extends Record<string, unknown>,
   Required extends readonly CapName[],
   Optional extends readonly CapName[] = [],
-  Output = void,
+  Hook extends HookName | undefined = undefined,
 > {
+  /**
+   * The lifecycle hook this script implements. Optional for backwards
+   * compatibility — pre-Phase-7 callers omit it and get `Promise<void>`
+   * as the handler return type. Provide it to opt into typed return
+   * values from the contract registry.
+   */
+  hook?: Hook;
   requires: Required;
   optional?: Optional;
-  handler: (ctx: TypedHookContext<Config, Required, Optional>) => Promise<Output>;
+  handler: (
+    ctx: TypedHookContext<Config, Required, Optional>,
+  ) => Promise<HookOutput<Hook>>;
 }
 
 /**
@@ -127,20 +145,27 @@ export type CompiledHook<Output = void> = ((rawCtx: HookContext) => Promise<Outp
  * Wrap a handler with typed config, required capability assertion, and the
  * Conductor hook brand.
  *
- * Runtime behavior in Phase 1 is minimal: the returned function just casts
- * `rawCtx` to `TypedHookContext` and invokes the handler. The TYPE-level
- * guarantees come from the generic parameters.
+ * Runtime behavior is minimal: the returned function casts `rawCtx` to
+ * `TypedHookContext` and invokes the handler. The TYPE-level guarantees
+ * come from the generic parameters at compile time. The executor's
+ * Phase 3 pre-flight check (D3) enforces required capabilities at
+ * runtime; the executor's `validateHookOutputs` enforces required
+ * outputs at runtime. This wrapper just adds the brand and preserves
+ * the requires/optional metadata.
  *
- * Phase 3 (HOOK_API_V2 D3) will add a runtime pre-flight that throws if
- * any required capability is missing from `rawCtx.capabilities`. That
- * change is additive — no API break for existing `defineHook` callers.
+ * Phase 7 / D7: the `Hook` generic is a `const` type parameter so the
+ * literal hook name flows through inference without needing `as const`
+ * at the call site. Pass `hook: 'on_backup'` and TypeScript will
+ * require the handler to return the contract's backup output shape.
  */
 export function defineHook<
   Config extends Record<string, unknown> = Record<string, unknown>,
   Required extends readonly CapName[] = readonly CapName[],
   Optional extends readonly CapName[] = [],
-  Output = void,
->(def: HookDefinition<Config, Required, Optional, Output>): CompiledHook<Output> {
+  const Hook extends HookName | undefined = undefined,
+>(
+  def: HookDefinition<Config, Required, Optional, Hook>,
+): CompiledHook<HookOutput<Hook>> {
   const requires = def.requires;
   const optional = def.optional ?? ([] as readonly CapName[] as Optional);
 
@@ -149,7 +174,7 @@ export function defineHook<
     // the only runtime action — the type guarantees come from the
     // generic parameters at compile time.
     return def.handler(rawCtx as unknown as TypedHookContext<Config, Required, Optional>);
-  }) as CompiledHook<Output>;
+  }) as CompiledHook<HookOutput<Hook>>;
 
   // Attach metadata visible at runtime. Cast via `Object.defineProperty`
   // so the readonly fields on CompiledHook are honored.

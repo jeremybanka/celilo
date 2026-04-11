@@ -171,14 +171,62 @@ describe('defineHook', () => {
     expect(captured).toEqual({ success: true, caddyPath: '/srv/www/test' });
   });
 
-  test('returns the handler output', async () => {
+  test('returns the handler output for typed hooks (on_backup)', async () => {
     const hook = defineHook({
-      requires: [] as const,
-      handler: async () => ({ hello: 'world' }),
+      hook: 'on_backup',
+      requires: [],
+      handler: async () => ({
+        artifact_count: 5,
+        size_bytes: 12345,
+        schema_version: '1.0.0',
+      }),
     });
 
     const result = await hook(makeContext());
-    expect(result).toEqual({ hello: 'world' });
+    expect(result).toEqual({
+      artifact_count: 5,
+      size_bytes: 12345,
+      schema_version: '1.0.0',
+    });
+  });
+
+  test('void hooks (on_install) need no return statement', async () => {
+    let ran = false;
+    const hook = defineHook({
+      hook: 'on_install',
+      requires: [],
+      handler: async () => {
+        ran = true;
+      },
+    });
+
+    const result = await hook(makeContext());
+    expect(ran).toBe(true);
+    expect(result).toBeUndefined();
+  });
+
+  test('on_restore typed return enforces { restored_items }', async () => {
+    const hook = defineHook({
+      hook: 'on_restore',
+      requires: [],
+      handler: async () => ({ restored_items: 42 }),
+    });
+
+    const result = await hook(makeContext());
+    expect(result).toEqual({ restored_items: 42 });
+  });
+
+  test('hooks without a hook field still work (legacy void default)', async () => {
+    let ran = false;
+    const hook = defineHook({
+      requires: [],
+      handler: async () => {
+        ran = true;
+      },
+    });
+
+    await hook(makeContext());
+    expect(ran).toBe(true);
   });
 });
 
@@ -388,4 +436,53 @@ void defineCapabilityFunction({
       return { user_id: 1, created: true };
     },
   }),
+});
+
+// Check 4 (HOOK_API_V2 D7 / Phase 7): `hook: 'on_install'` allows the
+// handler to omit a return statement — the inferred output is `void`.
+// `hook` doesn't need `as const` thanks to the `const` generic on
+// defineHook.
+void defineHook({
+  hook: 'on_install',
+  requires: [] as const,
+  handler: async () => {
+    // No return — passes because HookOutput<'on_install'> = void
+  },
+});
+
+// Check 5: `hook: 'on_backup'` requires the handler to return the
+// contract's BackupHookOutput shape. Missing or wrong-typed fields
+// would be a TS error at this call site.
+void defineHook({
+  hook: 'on_backup',
+  requires: [] as const,
+  handler: async () => {
+    return {
+      artifact_count: 5,
+      size_bytes: 12345,
+      schema_version: '1.0.0',
+    };
+  },
+});
+
+// Check 6: `hook: 'on_restore'` requires `{ restored_items: number }`.
+void defineHook({
+  hook: 'on_restore',
+  requires: [] as const,
+  handler: async () => {
+    return { restored_items: 42 };
+  },
+});
+
+// Check 7: hooks WITHOUT a `hook` field still typecheck and default to
+// `void` return — the legacy backwards-compat path stays open.
+void defineHook({
+  requires: ['public_web'] as const,
+  handler: async ({ capabilities }) => {
+    await capabilities.public_web.register_route({
+      type: 'static',
+      path: '/legacy',
+    });
+    // No return needed
+  },
 });
