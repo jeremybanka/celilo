@@ -7,7 +7,7 @@
  * returning an `api_key` field is allowed.
  */
 
-import { defineHook } from '@conductor/capabilities';
+import { defineHook } from '@k1ss/capabilities';
 
 export default defineHook({
   hook: 'container_created',

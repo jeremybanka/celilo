@@ -7,13 +7,13 @@
  * All operations are idempotent — safe to call multiple times.
  *
  * Migrated to HOOK_API_V2 Phase 8: defineCapabilityFunction with the
- * canonical IdpCapability interface from @conductor/capabilities. The
+ * canonical IdpCapability interface from @k1ss/capabilities. The
  * framework's wrapWithLogging decorator (Phase 6) auto-logs every method
  * call. Local interface declarations are gone — all types come from the
  * capabilities package.
  */
 
-import { defineCapabilityFunction } from '@conductor/capabilities';
+import { defineCapabilityFunction } from '@k1ss/capabilities';
 import type { AuthentikConfig } from '../conductor/types';
 
 interface AuthentikSecrets {

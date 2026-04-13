@@ -8,7 +8,7 @@
  * + the typed HealthCheckOutput return shape.
  */
 
-import { defineHook } from '@conductor/capabilities';
+import { defineHook } from '@k1ss/capabilities';
 import type { NamecheapConfig } from '../conductor/types';
 
 const DDNS_ENDPOINT =

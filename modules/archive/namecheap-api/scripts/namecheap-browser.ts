@@ -10,7 +10,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { HookContext, HookLogger } from '@conductor/capabilities';
+import type { HookContext, HookLogger } from '@k1ss/capabilities';
 
 export interface EmailReaderInterface {
   waitForEmail(

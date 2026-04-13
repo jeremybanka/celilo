@@ -8,7 +8,7 @@
  */
 
 import { execSync } from 'node:child_process';
-import { defineHook } from '@conductor/capabilities';
+import { defineHook } from '@k1ss/capabilities';
 import type { IptablesConfig } from '../conductor/types';
 
 export default defineHook<IptablesConfig, [], [], 'validate_config'>({

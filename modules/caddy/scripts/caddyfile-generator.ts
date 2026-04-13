@@ -1,4 +1,4 @@
-import type { WebRoute } from '@conductor/capabilities';
+import type { WebRoute } from '@k1ss/capabilities';
 
 export interface CaddyfileConfig {
   hostname: string;

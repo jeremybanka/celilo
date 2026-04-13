@@ -16,7 +16,7 @@ import {
   generateClientConfigJs,
   validatePublishStaticSiteRequest,
   validateRegisterReverseProxyRequest,
-} from '@conductor/capabilities';
+} from '@k1ss/capabilities';
 
 describe('generateClientConfigJs', () => {
   test('renders an empty object as a literal {}', () => {

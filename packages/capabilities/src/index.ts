@@ -1,5 +1,5 @@
 /**
- * @conductor/capabilities
+ * @k1ss/capabilities
  *
  * Shared types, utilities, and framework-owned capability implementations
  * for Conductor modules. Modules import from this package instead of

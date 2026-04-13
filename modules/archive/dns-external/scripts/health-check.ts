@@ -8,7 +8,7 @@
  */
 
 import { execSync } from 'node:child_process';
-import type { HookContext } from '@conductor/capabilities';
+import type { HookContext } from '@k1ss/capabilities';
 
 interface HealthCheckItem {
   name: string;

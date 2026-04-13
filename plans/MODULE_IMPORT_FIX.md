@@ -1,4 +1,4 @@
-# Module Import Fix — Monorepo Restructure + @conductor/capabilities
+# Module Import Fix — Monorepo Restructure + @k1ss/capabilities
 
 **Design doc:** `apps/conductor/designs/MODULE_IMPORT_FIX.md` (after restructure)
 
@@ -25,19 +25,19 @@ Move to standard monorepo layout using `git mv`.
 
 ---
 
-## Phase 2: Create @conductor/capabilities Package
+## Phase 2: Create @k1ss/capabilities Package
 
 **Status:** Pending
 
 ### Tasks
 
-- [ ] Create `packages/capabilities/package.json` (`@conductor/capabilities`)
+- [ ] Create `packages/capabilities/package.json` (`@k1ss/capabilities`)
 - [ ] Create `packages/capabilities/tsconfig.json`
 - [ ] Create `packages/capabilities/src/types.ts` — HookContext, HookLogger, HookResult, WebRoute
 - [ ] Create `packages/capabilities/src/utils.ts` — shellEscape
 - [ ] Create `packages/capabilities/src/public-web.ts` — createPublicWeb + caddyfile generator + route validation
 - [ ] Create `packages/capabilities/src/index.ts` — re-export everything
-- [ ] Add `"@conductor/capabilities": "workspace:*"` to `apps/conductor/package.json`
+- [ ] Add `"@k1ss/capabilities": "workspace:*"` to `apps/conductor/package.json`
 - [ ] Add `drizzle-orm` dependency to `packages/capabilities/package.json`
 - [ ] Run `bun install`
 - [ ] `bunx tsc --noEmit` passes
@@ -70,7 +70,7 @@ Inject DB operations into `createPublicWeb` instead of raw DB access.
 
 **Status:** Pending
 
-Change all 12 `import type { HookContext } from '../../../backend/src/hooks/types'` to `from '@conductor/capabilities'`.
+Change all 12 `import type { HookContext } from '../../../backend/src/hooks/types'` to `from '@k1ss/capabilities'`.
 
 ### Tasks
 
@@ -101,7 +101,7 @@ Update every reference to the old directory structure.
 ### Tasks
 
 - [ ] **CLAUDE.md** — Update all paths (`conductor/backend/` → `apps/conductor/`, `conductor/modules/` → `modules/`, `conductor/e2e/` → `e2e/`)
-- [ ] **CLAUDE.md** — Add rule: "Modules must not import from Conductor. Use `@conductor/capabilities` for types."
+- [ ] **CLAUDE.md** — Add rule: "Modules must not import from Conductor. Use `@k1ss/capabilities` for types."
 - [ ] **design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md** — Update file structure examples and import patterns
 - [ ] **design/MODULE_DEVELOPMENT_GUIDE.md** — Update import examples in hook/capability sections
 - [ ] **E2E docker-compose generator** (`e2e/src/docker-compose-generator.ts`) — Update mount paths

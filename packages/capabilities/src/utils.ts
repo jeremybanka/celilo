@@ -1,5 +1,5 @@
 /**
- * @conductor/capabilities - Utilities
+ * @k1ss/capabilities - Utilities
  *
  * Shell escaping and other utilities available to module scripts.
  */

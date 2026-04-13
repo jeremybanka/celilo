@@ -6,7 +6,7 @@
  * Or with: conductor hook run gmail test_poll -- query="from:someone" wait=true
  */
 
-import type { HookContext } from '@conductor/capabilities';
+import type { HookContext } from '@k1ss/capabilities';
 import { createEmailReader } from './email-reader';
 
 export default async function testPoll(

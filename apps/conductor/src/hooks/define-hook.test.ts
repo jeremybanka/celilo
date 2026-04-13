@@ -1,6 +1,6 @@
 /**
  * Tests for the `defineHook` and `defineCapabilityFunction` helpers
- * exported from `@conductor/capabilities`. These exercise both the
+ * exported from `@k1ss/capabilities`. These exercise both the
  * runtime wiring (brand symbols, metadata, handler invocation) and the
  * TypeScript inference (via `expectTypeOf`-style patterns that are
  * compile-time checks the test file performs on the types).
@@ -29,7 +29,7 @@ import {
   defineHook,
   isCompiledCapabilityFactory,
   isCompiledHook,
-} from '@conductor/capabilities';
+} from '@k1ss/capabilities';
 
 function makeLogger(): HookLogger {
   return {

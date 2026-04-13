@@ -1,5 +1,5 @@
 /**
- * @conductor/capabilities - dns_registrar capability interface
+ * @k1ss/capabilities - dns_registrar capability interface
  *
  * Shape of the DNS registrar capability. Modules that require
  * `dns_registrar` consume this interface via

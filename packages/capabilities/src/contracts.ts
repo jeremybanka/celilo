@@ -1,5 +1,5 @@
 /**
- * @conductor/capabilities - hook contract output types
+ * @k1ss/capabilities - hook contract output types
  *
  * Type-level mirror of the v1 hook contract's outputs (HOOK_API_V2 D7).
  * The runtime source of truth is `apps/conductor/src/manifest/contracts/v1.ts`,

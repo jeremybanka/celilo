@@ -1,5 +1,5 @@
 /**
- * @conductor/capabilities - defineCapabilityFunction helper
+ * @k1ss/capabilities - defineCapabilityFunction helper
  *
  * Ergonomic entry point for capability PROVIDERS — modules that implement
  * a capability function for other modules to consume (e.g. authentik's
@@ -15,7 +15,7 @@
  * Usage (authentik's `idp-functions.ts` after migration):
  *
  * ```typescript
- * import { defineCapabilityFunction } from '@conductor/capabilities';
+ * import { defineCapabilityFunction } from '@k1ss/capabilities';
  * import type { AuthentikConfig } from '../conductor/types'; // generated
  *
  * interface AuthentikSecrets {

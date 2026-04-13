@@ -12,12 +12,8 @@
 
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  createPublicWeb,
-  isCompiledCapabilityFactory,
-  wrapWithLogging,
-} from '@conductor/capabilities';
-import type { HookLogger, RouteOps } from '@conductor/capabilities';
+import { createPublicWeb, isCompiledCapabilityFactory, wrapWithLogging } from '@k1ss/capabilities';
+import type { HookLogger, RouteOps } from '@k1ss/capabilities';
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import {
@@ -55,7 +51,7 @@ const CAPABILITY_MODULE_MAP: Record<string, { script: string; legacyFactoryName:
     script: 'scripts/firewall-functions.ts',
     legacyFactoryName: 'createFirewall',
   },
-  // public_web: handled via framework implementation (createPublicWeb from @conductor/capabilities)
+  // public_web: handled via framework implementation (createPublicWeb from @k1ss/capabilities)
   idp: {
     script: 'scripts/idp-functions.ts',
     legacyFactoryName: 'createIdp',

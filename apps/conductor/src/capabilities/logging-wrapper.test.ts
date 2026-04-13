@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, test } from 'bun:test';
-import { wrapWithLogging } from '@conductor/capabilities';
+import { wrapWithLogging } from '@k1ss/capabilities';
 import { createCapturingLogger } from '../hooks/logger';
 
 describe('wrapWithLogging', () => {

@@ -1,5 +1,5 @@
 /**
- * @conductor/capabilities - Type definitions
+ * @k1ss/capabilities - Type definitions
  *
  * Shared types used by module hook scripts and capability implementations.
  * Modules import these instead of reaching into the Conductor backend.

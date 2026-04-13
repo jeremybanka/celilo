@@ -11,8 +11,8 @@
  */
 
 import { execSync } from 'node:child_process';
-import { defineHook } from '@conductor/capabilities';
-import type { HealthCheckItem } from '@conductor/capabilities';
+import { defineHook } from '@k1ss/capabilities';
+import type { HealthCheckItem } from '@k1ss/capabilities';
 import type { AuthentikConfig } from '../conductor/types';
 
 function run(cmd: string, timeoutMs = 10000): { ok: boolean; stdout: string; stderr: string } {

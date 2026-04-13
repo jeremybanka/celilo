@@ -1,5 +1,5 @@
 /**
- * @conductor/capabilities - capability registry
+ * @k1ss/capabilities - capability registry
  *
  * Central lookup type mapping capability names (as they appear in a
  * manifest's `requires.capabilities[].name`) to their TypeScript interface

@@ -133,7 +133,7 @@ hooks:
 
 ```typescript
 // modules/authentik/scripts/backup.ts
-import type { HookContext, HookResult } from '@conductor/capabilities';
+import type { HookContext, HookResult } from '@k1ss/capabilities';
 import { execSync } from 'node:child_process';
 
 export default async function onBackup(context: HookContext): Promise<HookResult> {

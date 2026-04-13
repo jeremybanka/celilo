@@ -19,8 +19,8 @@ import * as childProcess from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createPublicWeb } from '@conductor/capabilities';
-import type { HookLogger, RouteOps, WebRoute } from '@conductor/capabilities';
+import { createPublicWeb } from '@k1ss/capabilities';
+import type { HookLogger, RouteOps, WebRoute } from '@k1ss/capabilities';
 import { createCapturingLogger } from '../hooks/logger';
 
 let execSyncSpy: ReturnType<typeof spyOn>;

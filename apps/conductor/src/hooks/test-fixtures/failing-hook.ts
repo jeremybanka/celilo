@@ -3,7 +3,7 @@
  * defineHook in HOOK_API_V2 Phase 8.
  */
 
-import { defineHook } from '@conductor/capabilities';
+import { defineHook } from '@k1ss/capabilities';
 
 export default defineHook({
   requires: [],
