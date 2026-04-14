@@ -104,6 +104,7 @@ describe('authentik backup and restore', () => {
 
     console.log(`[${elapsed()}] Configuring modules...`);
     await net.celilo('module secret set namecheap ddns_password test123');
+    await net.celilo('module config set namecheap primary_domain iamtheinternet.org');
     await net.celilo('module config set greenwave router_ip 192.168.0.1');
     await net.celilo('module secret set greenwave router_username admin');
     await net.celilo('module secret set greenwave router_password admin');
@@ -129,6 +130,7 @@ console.log('OK: zones configured');
     await net.celilo('module config set caddy hostname www');
     await net.celilo(
       'module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir',
+    await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
     );
     await net.celilo('module secret set authentik admin_password TestAdmin123!');
     await net.celilo('module config set authentik hostname authentik');

@@ -28,12 +28,14 @@ describe('caddy wrong zone', () => {
 
     // Configure
     await net.celilo('module secret set namecheap ddns_password test123');
+    await net.celilo('module config set namecheap primary_domain iamtheinternet.org');
     await net.celilo('module config set greenwave router_ip 192.168.0.1');
     await net.celilo('module secret set greenwave router_username admin');
     await net.celilo('module secret set greenwave router_password admin');
     await net.celilo('module config set iptables nat_ip 192.168.0.253');
     await net.celilo('module config set caddy hostname www');
     await net.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
+    await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
 
     // Deploy prerequisites
     const namecheap = await net.celilo('module deploy namecheap --no-interactive');
