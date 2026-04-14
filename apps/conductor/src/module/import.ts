@@ -1,4 +1,5 @@
-import { existsSync, statSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { existsSync, statSync, writeFileSync } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -328,6 +329,75 @@ export async function validateWellKnownCapabilities(
  * @param options - Import options
  * @returns Import result
  */
+/**
+ * The minimum package.json auto-generated for modules that have hook
+ * scripts but no package.json. Contains only the framework dep.
+ */
+const DEFAULT_SCRIPTS_PACKAGE_JSON = JSON.stringify(
+  {
+    private: true,
+    dependencies: {
+      '@celilo/capabilities': '^0.1.0',
+    },
+  },
+  null,
+  2,
+);
+
+/**
+ * Install npm dependencies for a module's hook scripts.
+ *
+ * Per NPM_PACKAGE_RESOLUTION design doc (Option B): each module's
+ * scripts/ directory has its own package.json + node_modules for
+ * fully isolated dependency resolution. This function:
+ *
+ * 1. Finds the scripts/ directory (derived from manifest hook paths).
+ * 2. If package.json exists and node_modules/ is missing, runs
+ *    `bun install`.
+ * 3. If no package.json exists but hook scripts do, auto-generates a
+ *    default one with `@celilo/capabilities` and then installs.
+ * 4. If no hooks are declared, does nothing.
+ */
+async function installScriptDependencies(
+  targetPath: string,
+  manifest: ModuleManifest,
+): Promise<void> {
+  // Determine where scripts live by looking at hook declarations.
+  // All hooks use paths like `./scripts/setup-admin.ts`, so the
+  // scripts directory is the common parent.
+  if (!manifest.hooks || Object.keys(manifest.hooks).length === 0) {
+    return; // No hooks → no scripts → nothing to install
+  }
+
+  const scriptsDir = join(targetPath, 'scripts');
+  if (!existsSync(scriptsDir)) {
+    return; // No scripts directory on disk
+  }
+
+  const pkgJsonPath = join(scriptsDir, 'package.json');
+  const nodeModulesPath = join(scriptsDir, 'node_modules');
+
+  // Auto-generate package.json if missing but hooks exist
+  if (!existsSync(pkgJsonPath)) {
+    log.info('Auto-generating scripts/package.json with @celilo/capabilities');
+    writeFileSync(pkgJsonPath, DEFAULT_SCRIPTS_PACKAGE_JSON, 'utf-8');
+  }
+
+  // Skip install if node_modules already exists (pre-bundled via
+  // future --bundle-deps, or a re-import of an already-installed module)
+  if (existsSync(nodeModulesPath)) {
+    return;
+  }
+
+  // Run bun install in the scripts directory
+  log.info('Installing script dependencies...');
+  execSync('bun install', {
+    cwd: scriptsDir,
+    timeout: 120_000,
+    stdio: 'pipe',
+  });
+}
+
 export async function importModule(options: ModuleImportOptions): Promise<ModuleImportResult> {
   const { sourcePath, targetBasePath = getDefaultTargetBase(), db = getDb(), flags = {} } = options;
 
@@ -468,6 +538,21 @@ export async function importModule(options: ModuleImportOptions): Promise<Module
         error: 'Failed to copy module files',
         details: error,
       };
+    }
+
+    // Execution: Install hook script dependencies (NPM_PACKAGE_RESOLUTION Option B).
+    // If the module's scripts/ directory has a package.json, run `bun install`
+    // so the hook scripts can resolve their npm imports (e.g. @celilo/capabilities).
+    // If no package.json exists but hook scripts do, auto-generate one with
+    // just the framework dep — smooths migration for existing modules.
+    try {
+      await installScriptDependencies(targetPath, manifest);
+    } catch (error) {
+      // Non-fatal: the module is importable without deps, but hooks
+      // will fail at runtime. Warn and continue.
+      const msg = error instanceof Error ? error.message : String(error);
+      log.warn(`Failed to install script dependencies: ${msg}`);
+      log.warn('Hook scripts may fail to resolve imports until this is fixed.');
     }
 
     // Execution: Insert to database

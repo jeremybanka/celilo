@@ -46,6 +46,13 @@ async function scanDirectory(dir: string, baseDir: string): Promise<string[]> {
       continue;
     }
 
+    // Skip node_modules anywhere in the tree — these are installed by
+    // the framework during `module import` (NPM_PACKAGE_RESOLUTION
+    // Option B), not part of the module's signed checksums.
+    if (entry.isDirectory() && entry.name === 'node_modules') {
+      continue;
+    }
+
     if (entry.isDirectory()) {
       const subFiles = await scanDirectory(fullPath, baseDir);
       files.push(...subFiles);
