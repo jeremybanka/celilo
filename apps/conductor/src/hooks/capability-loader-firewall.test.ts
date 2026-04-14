@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { HookLogger } from '@k1ss/capabilities';
+import type { HookLogger } from '@celilo/capabilities';
 import type { DbClient } from '../db/client';
 import { cleanupTestDatabase, setupTestDatabase } from '../test-utils/database';
 import { loadCapabilityFunctions } from './capability-loader';
@@ -27,7 +27,7 @@ const noopLogger: HookLogger = {
 //
 // We use an absolute import path to the workspace package because the
 // temp dir where the mock is dropped has no node_modules link to
-// resolve the bare `@k1ss/capabilities` specifier.
+// resolve the bare `@celilo/capabilities` specifier.
 const CAPABILITIES_PKG_PATH = join(__dirname, '../../../..', 'packages/capabilities/src/index.ts');
 const MOCK_GREENWAVE_MODULE = `
 import { defineCapabilityFunction } from '${CAPABILITIES_PKG_PATH}';

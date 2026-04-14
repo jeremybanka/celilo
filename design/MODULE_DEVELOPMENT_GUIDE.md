@@ -161,8 +161,8 @@ output "ip_address" {
 **scripts/health-check.ts**:
 ```typescript
 import { execSync } from 'node:child_process';
-import { defineHook } from '@k1ss/capabilities';
-import type { HealthCheckItem } from '@k1ss/capabilities';
+import { defineHook } from '@celilo/capabilities';
+import type { HealthCheckItem } from '@celilo/capabilities';
 import type { HelloWorldConfig } from '../conductor/types';
 
 export default defineHook<HelloWorldConfig, [], [], 'health_check'>({
@@ -1113,7 +1113,7 @@ export default async function onInstall(ctx: HookContext) {
 }
 
 // ✅ Post-Phase-8: defineHook with typed config and capabilities
-import { defineHook } from '@k1ss/capabilities';
+import { defineHook } from '@celilo/capabilities';
 import type { MyModuleConfig } from '../conductor/types';
 
 export default defineHook<MyModuleConfig, ['public_web'], ['idp'], 'on_install'>({
@@ -1397,7 +1397,7 @@ Hook scripts consume it via `defineHook`:
 
 ```typescript
 import type { CaddyConfig } from '../types';
-import { defineHook } from '@k1ss/capabilities';
+import { defineHook } from '@celilo/capabilities';
 
 export default defineHook<CaddyConfig, ['public_web'], [], void>({
   required: ['public_web'],
@@ -1520,7 +1520,7 @@ optional:
 **Hook script** — `defineHook` mirrors the manifest split:
 
 ```typescript
-import { defineHook } from '@k1ss/capabilities';
+import { defineHook } from '@celilo/capabilities';
 import type { CaddyConfig } from '../types';
 
 export default defineHook<CaddyConfig, ['public_web'], ['dns_registrar'], void>({
@@ -1633,7 +1633,7 @@ are a TypeScript error at the call site.
 
 ```typescript
 // modules/authentik/scripts/idp-functions.ts
-import { defineCapabilityFunction } from '@k1ss/capabilities';
+import { defineCapabilityFunction } from '@celilo/capabilities';
 import type { AuthentikConfig } from '../conductor/types';
 
 interface AuthentikSecrets {
@@ -1691,7 +1691,7 @@ capabilities are non-null; `optional` capabilities may be undefined.
 
 ```typescript
 // modules/lunacycle/conductor/scripts/setup-web.ts
-import { defineHook } from '@k1ss/capabilities';
+import { defineHook } from '@celilo/capabilities';
 import type { LunacycleConfig } from '../types';
 
 export default defineHook<LunacycleConfig, ['public_web'], ['idp'], 'on_install'>({
@@ -1742,7 +1742,7 @@ exposes two composed operations to make that the default path.
 upload, in a single call:
 
 ```typescript
-import { defineHook } from '@k1ss/capabilities';
+import { defineHook } from '@celilo/capabilities';
 import type { LunacycleConfig } from '../types';
 
 export default defineHook<LunacycleConfig, ['public_web', 'idp'], [], 'on_install'>({
@@ -1843,7 +1843,7 @@ and lifecycle hooks like `on_install` return `void`.
 nothing. The handler can omit the return statement entirely:
 
 ```typescript
-import { defineHook } from '@k1ss/capabilities';
+import { defineHook } from '@celilo/capabilities';
 import type { LunacycleConfig } from '../types';
 
 export default defineHook<LunacycleConfig, ['public_web'], ['idp'], 'on_install'>({

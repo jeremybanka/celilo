@@ -9,7 +9,7 @@
  * + framework-managed capability logging.
  */
 
-import { defineHook } from '@k1ss/capabilities';
+import { defineHook } from '@celilo/capabilities';
 import type { CaddyConfig } from '../conductor/types';
 
 export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar'], 'on_install'>({

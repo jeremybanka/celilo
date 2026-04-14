@@ -1,5 +1,5 @@
 /**
- * @k1ss/capabilities - public_web capability implementation
+ * @celilo/capabilities - public_web capability implementation
  *
  * Framework-owned implementation of route registration, static asset
  * upload, and Caddyfile generation. Modules declare they provide
@@ -134,7 +134,7 @@ export interface RegisterReverseProxyResult {
  * Public interface exposed by the `public_web` capability to consuming modules.
  *
  * This is the shape that `context.capabilities.public_web` has in a hook
- * script. Consumers import this type via `@k1ss/capabilities` rather
+ * script. Consumers import this type via `@celilo/capabilities` rather
  * than redeclaring it locally.
  */
 export interface PublicWebCapability {

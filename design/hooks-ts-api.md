@@ -7,7 +7,7 @@
 
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { HookContext } from '@k1ss/capabilities';
+import type { HookContext } from '@celilo/capabilities';
 
 // we shouldn't have to define this type
 interface IdpCapability {

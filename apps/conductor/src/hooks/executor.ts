@@ -12,7 +12,7 @@
 
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { isCompiledHook } from '@k1ss/capabilities';
+import { isCompiledHook } from '@celilo/capabilities';
 import {
   type ContractHookSignature,
   resolveContract,
@@ -166,7 +166,7 @@ export async function executeHookScript(
  * Run a hook script by dynamically importing it.
  *
  * HOOK_API_V2 Phase 8 (D8): the executor only accepts hook scripts that
- * use `defineHook` from `@k1ss/capabilities`. The compiled output
+ * use `defineHook` from `@celilo/capabilities`. The compiled output
  * carries a brand symbol (`CONDUCTOR_HOOK_BRAND`) that this function
  * checks via `isCompiledHook`. Raw `async function(context)` exports are
  * rejected with a clear error pointing at the migration guide — no more
@@ -188,7 +188,7 @@ async function runScript(
 
   if (!isCompiledHook(module.default)) {
     throw new Error(
-      `Hook script ${scriptPath} does not use defineHook(). As of HOOK_API_V2 Phase 8, all hook scripts must wrap their handler with defineHook from @k1ss/capabilities so the executor can verify the brand and apply pre-flight checks. See design/MODULE_DEVELOPMENT_GUIDE.md "Hooks" section for the migration pattern.`,
+      `Hook script ${scriptPath} does not use defineHook(). As of HOOK_API_V2 Phase 8, all hook scripts must wrap their handler with defineHook from @celilo/capabilities so the executor can verify the brand and apply pre-flight checks. See design/MODULE_DEVELOPMENT_GUIDE.md "Hooks" section for the migration pattern.`,
     );
   }
 

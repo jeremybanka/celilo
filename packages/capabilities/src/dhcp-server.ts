@@ -1,5 +1,5 @@
 /**
- * @k1ss/capabilities - DHCP server capability interface
+ * @celilo/capabilities - DHCP server capability interface
  *
  * Shape of the dhcp_server capability. Provided by modules that control
  * a DHCP server (e.g., greenwave ISP router). Consumers can configure

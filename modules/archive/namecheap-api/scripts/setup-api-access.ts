@@ -10,7 +10,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { HookContext } from '@k1ss/capabilities';
+import type { HookContext } from '@celilo/capabilities';
 import { createAuthenticatedSession } from './namecheap-browser';
 
 const NC_API_BASE = 'https://ap.www.namecheap.com/api/v1/ncpl/apiaccess/ui';

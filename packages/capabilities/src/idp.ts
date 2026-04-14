@@ -1,5 +1,5 @@
 /**
- * @k1ss/capabilities - idp capability interface
+ * @celilo/capabilities - idp capability interface
  *
  * Shape of the identity provider capability. Modules that require `idp`
  * consume this interface via `context.capabilities.idp`; modules that

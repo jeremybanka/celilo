@@ -1,5 +1,5 @@
 /**
- * @k1ss/capabilities - Utilities
+ * @celilo/capabilities - Utilities
  *
  * Shell escaping and other utilities available to module scripts.
  */

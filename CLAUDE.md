@@ -134,14 +134,14 @@ The only time to mention error origins is when asking the user "Should I fix the
 
 **Modules must NOT import anything from Conductor backend.** Module scripts are copied to a data directory during deployment, breaking all relative path imports. Instead:
 
-- **Types** (`HookContext`, `WebRoute`, etc.): Import from `@k1ss/capabilities`
-- **Capability implementations** (`createPublicWeb`): Live in `@k1ss/capabilities`, not in module scripts
+- **Types** (`HookContext`, `WebRoute`, etc.): Import from `@celilo/capabilities`
+- **Capability implementations** (`createPublicWeb`): Live in `@celilo/capabilities`, not in module scripts
 - **Backend functionality** (DB access, etc.): Injected by the framework via factory arguments, never imported directly
 - **npm packages** (`node:child_process`, `drizzle-orm`, etc.): Import normally — these resolve from `node_modules`
 
 ```typescript
 // ✅ CORRECT
-import type { HookContext } from '@k1ss/capabilities';
+import type { HookContext } from '@celilo/capabilities';
 
 // ❌ WRONG — breaks when module is deployed
 import type { HookContext } from '../../../backend/src/hooks/types';

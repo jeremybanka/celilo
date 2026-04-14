@@ -16,7 +16,7 @@ import {
   generateClientConfigJs,
   validatePublishStaticSiteRequest,
   validateRegisterReverseProxyRequest,
-} from '@k1ss/capabilities';
+} from '@celilo/capabilities';
 
 describe('generateClientConfigJs', () => {
   test('renders an empty object as a literal {}', () => {

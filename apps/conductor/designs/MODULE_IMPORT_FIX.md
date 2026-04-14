@@ -1,4 +1,4 @@
-# Module Script Import Fix — Monorepo Restructure + @k1ss/capabilities
+# Module Script Import Fix — Monorepo Restructure + @celilo/capabilities
 
 ## Context
 
@@ -6,7 +6,7 @@ Module scripts import Conductor backend code via relative paths like `import { g
 
 ## Principle
 
-**Modules must not import anything from Conductor.** Types and capability interfaces come from `@k1ss/capabilities`. Backend functionality is injected at runtime.
+**Modules must not import anything from Conductor.** Types and capability interfaces come from `@celilo/capabilities`. Backend functionality is injected at runtime.
 
 ## Directory Restructure
 
@@ -29,7 +29,7 @@ infra/
 ├── apps/
 │   └── conductor/      # was conductor/backend (app + CLI)
 ├── packages/
-│   └── capabilities/   # NEW: @k1ss/capabilities
+│   └── capabilities/   # NEW: @celilo/capabilities
 ├── modules/            # was conductor/modules
 ├── e2e/                # was conductor/e2e
 ├── design/             # unchanged
@@ -68,7 +68,7 @@ infra/
 
 ```
 packages/capabilities/
-├── package.json        # @k1ss/capabilities
+├── package.json        # @celilo/capabilities
 ├── tsconfig.json
 └── src/
     ├── index.ts        # Re-exports everything
@@ -77,7 +77,7 @@ packages/capabilities/
     └── utils.ts        # shellEscape
 ```
 
-### What moves into `@k1ss/capabilities`
+### What moves into `@celilo/capabilities`
 
 | Source | Destination | What |
 |---|---|---|
@@ -114,7 +114,7 @@ All 12 hook scripts:
 import type { HookContext } from '../../../backend/src/hooks/types';
 
 // After
-import type { HookContext } from '@k1ss/capabilities';
+import type { HookContext } from '@celilo/capabilities';
 ```
 
 ## Things that need updating
@@ -138,7 +138,7 @@ The `conductor` script references `conductor/backend/src/cli/index.ts`. After mo
 ### CLAUDE.md
 
 - Update all path references (`conductor/backend/` → `apps/conductor/`, `conductor/modules/` → `modules/`)
-- Add module import rule: "Modules must not import from Conductor. Use `@k1ss/capabilities` for types."
+- Add module import rule: "Modules must not import from Conductor. Use `@celilo/capabilities` for types."
 - Update test commands (working directory changes)
 
 ### Test paths
@@ -162,7 +162,7 @@ The `conductor` script references `conductor/backend/src/cli/index.ts`. After mo
 - Create root `package.json` with workspaces
 - Run `bun install` to re-link
 
-### Phase 2: Create @k1ss/capabilities
+### Phase 2: Create @celilo/capabilities
 
 - Create `packages/capabilities/` with types, public-web, utils
 - Add `drizzle-orm` dependency
@@ -172,7 +172,7 @@ The `conductor` script references `conductor/backend/src/cli/index.ts`. After mo
 
 ### Phase 3: Update all imports
 
-- Update all 12 module hook scripts: `from '@k1ss/capabilities'`
+- Update all 12 module hook scripts: `from '@celilo/capabilities'`
 - Update capability-loader to use framework `createPublicWeb`
 - Remove deleted files from caddy module
 

@@ -7,8 +7,8 @@
  * records for all previously-deployed modules.
  */
 
-import type { HookLogger } from '@k1ss/capabilities';
-import type { DnsInternalCapability } from '@k1ss/capabilities';
+import type { HookLogger } from '@celilo/capabilities';
+import type { DnsInternalCapability } from '@celilo/capabilities';
 import { eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import {

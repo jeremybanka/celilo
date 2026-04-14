@@ -1,5 +1,5 @@
 /**
- * @k1ss/capabilities - internal DNS capability interface
+ * @celilo/capabilities - internal DNS capability interface
  *
  * Shape of the dns_internal capability. Provided by modules that run an
  * internal DNS server (e.g., Technitium). Consumers can register and

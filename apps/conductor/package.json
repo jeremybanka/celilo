@@ -29,7 +29,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1024.0",
     "@clack/prompts": "^1.1.0",
-    "@k1ss/capabilities": "workspace:*",
+    "@celilo/capabilities": "workspace:*",
     "ajv": "^8.18.0",
     "drizzle-orm": "^0.36.4",
     "tar": "^7.5.10",

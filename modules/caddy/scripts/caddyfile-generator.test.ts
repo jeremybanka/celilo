@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { generateCaddyfile, type CaddyfileConfig } from './caddyfile-generator';
-import type { WebRoute } from '@k1ss/capabilities';
+import type { WebRoute } from '@celilo/capabilities';
 
 const defaultConfig: CaddyfileConfig = {
   hostname: 'www',

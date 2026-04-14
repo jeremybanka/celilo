@@ -1,5 +1,5 @@
 /**
- * @k1ss/capabilities
+ * @celilo/capabilities
  *
  * Shared types, utilities, and framework-owned capability implementations
  * for Conductor modules. Modules import from this package instead of

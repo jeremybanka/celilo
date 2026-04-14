@@ -19,7 +19,7 @@
 import { execSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { defineHook } from '@k1ss/capabilities';
+import { defineHook } from '@celilo/capabilities';
 import type { AuthentikConfig } from '../conductor/types';
 
 function run(

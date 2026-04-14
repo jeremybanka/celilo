@@ -1,4 +1,4 @@
-import type { WebRoute } from '@k1ss/capabilities';
+import type { WebRoute } from '@celilo/capabilities';
 
 export interface CaddyfileConfig {
   hostname: string;

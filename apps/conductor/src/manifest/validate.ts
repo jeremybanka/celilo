@@ -1,4 +1,4 @@
-import { KNOWN_CAPABILITY_NAMES } from '@k1ss/capabilities';
+import { KNOWN_CAPABILITY_NAMES } from '@celilo/capabilities';
 import { parse as parseYaml } from 'yaml';
 import type { ZodError } from 'zod';
 import { validateModuleZoneRequirements } from '../services/zone-policy';
@@ -138,7 +138,7 @@ export function validateCapabilityRequirements(
  * misspelled capability name (`requires: [{ name: dns_register }]`) would
  * pass schema validation, fail to load any provider, and give the user a
  * confusing "capability not provided" error far downstream. The known
- * registry lives in `@k1ss/capabilities` so the TS interface and the
+ * registry lives in `@celilo/capabilities` so the TS interface and the
  * runtime list stay in sync.
  *
  * @param manifest - Validated manifest

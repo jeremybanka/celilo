@@ -11,8 +11,8 @@
  * + the typed HealthCheckOutput return shape.
  */
 
-import { defineHook } from '@k1ss/capabilities';
-import type { HealthCheckItem } from '@k1ss/capabilities';
+import { defineHook } from '@celilo/capabilities';
+import type { HealthCheckItem } from '@celilo/capabilities';
 import type { GreenwaveConfig } from '../conductor/types';
 import { getPublicIp, listPortForwards, routerLogin, routerLogout } from './router-api';
 

@@ -1,5 +1,5 @@
 /**
- * @k1ss/capabilities - firewall capability interface
+ * @celilo/capabilities - firewall capability interface
  *
  * Shape of the firewall capability. Multiple modules can provide it
  * depending on the zone: `iptables` for Linux-based firewalls with
@@ -7,7 +7,7 @@
  * The capability-loader picks the right factory based on the provider
  * module's config shape.
  *
- * Consumers import this interface via `@k1ss/capabilities` rather
+ * Consumers import this interface via `@celilo/capabilities` rather
  * than redeclaring it locally.
  */
 

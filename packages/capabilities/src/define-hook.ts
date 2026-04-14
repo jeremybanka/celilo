@@ -1,5 +1,5 @@
 /**
- * @k1ss/capabilities - defineHook helper
+ * @celilo/capabilities - defineHook helper
  *
  * Ergonomic entry point for module hook scripts. Wraps a raw
  * `async function(context: HookContext)` with typed config, typed
@@ -10,7 +10,7 @@
  * Usage:
  *
  * ```typescript
- * import { defineHook } from '@k1ss/capabilities';
+ * import { defineHook } from '@celilo/capabilities';
  * import type { LunacycleConfig } from './conductor/types'; // generated
  *
  * export default defineHook<LunacycleConfig, ['public_web', 'idp']>({

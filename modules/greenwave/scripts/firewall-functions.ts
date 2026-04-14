@@ -6,12 +6,12 @@
  * so exposeService can complete the chain without upstream delegation.
  *
  * Migrated to HOOK_API_V2 Phase 8: defineCapabilityFunction with the
- * canonical FirewallCapability interface from @k1ss/capabilities.
+ * canonical FirewallCapability interface from @celilo/capabilities.
  * The framework's wrapWithLogging decorator (Phase 6) auto-logs every
  * method call.
  */
 
-import { defineCapabilityFunction } from '@k1ss/capabilities';
+import { defineCapabilityFunction } from '@celilo/capabilities';
 import type { GreenwaveConfig } from '../conductor/types';
 import { createIspRouter } from './isp-router-functions';
 

@@ -6,14 +6,14 @@
  * to update an A record.
  *
  * Migrated to HOOK_API_V2 Phase 8: defineCapabilityFunction with the
- * canonical DnsRegistrarCapability interface from @k1ss/capabilities.
+ * canonical DnsRegistrarCapability interface from @celilo/capabilities.
  * The legacy capability-loader adapter that wrapped this script as a
  * hook-style function is gone — the factory now returns the
  * { registerHost } shape directly.
  */
 
-import { defineCapabilityFunction } from '@k1ss/capabilities';
-import type { HookResult } from '@k1ss/capabilities';
+import { defineCapabilityFunction } from '@celilo/capabilities';
+import type { HookResult } from '@celilo/capabilities';
 import type { NamecheapConfig } from '../conductor/types';
 
 interface NamecheapSecrets {

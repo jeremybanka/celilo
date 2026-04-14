@@ -6,7 +6,7 @@
  * the router hands out to DHCP clients.
  */
 
-import { defineCapabilityFunction } from '@k1ss/capabilities';
+import { defineCapabilityFunction } from '@celilo/capabilities';
 import type { GreenwaveConfig } from '../conductor/types';
 import { createIspRouter } from './isp-router-functions';
 

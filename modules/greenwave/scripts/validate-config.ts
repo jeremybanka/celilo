@@ -6,10 +6,10 @@
  *
  * Migrated to HOOK_API_V2 Phase 8: defineHook with hook: 'validate_config'.
  * The returned `{ public_ip }` is captured by the framework as a secret
- * — see SecretCapturingHookOutput in @k1ss/capabilities/contracts.
+ * — see SecretCapturingHookOutput in @celilo/capabilities/contracts.
  */
 
-import { defineHook } from '@k1ss/capabilities';
+import { defineHook } from '@celilo/capabilities';
 import type { GreenwaveConfig } from '../conductor/types';
 import { getPublicIp, routerLogin, routerLogout } from './router-api';
 

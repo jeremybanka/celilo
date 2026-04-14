@@ -6,7 +6,7 @@
  * server to DHCP clients.
  */
 
-import { defineHook } from '@k1ss/capabilities';
+import { defineHook } from '@celilo/capabilities';
 import type { TechnitiumConfig } from '../conductor/types';
 
 export default defineHook<TechnitiumConfig, [], ['dhcp_server'], 'on_install'>({

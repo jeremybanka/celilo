@@ -11,8 +11,8 @@
  * for typed config + framework-managed capability logging.
  */
 
-import { defineHook } from '@k1ss/capabilities';
-import type { HookLogger } from '@k1ss/capabilities';
+import { defineHook } from '@celilo/capabilities';
+import type { HookLogger } from '@celilo/capabilities';
 import type { AuthentikConfig } from '../conductor/types';
 
 async function waitForApi(

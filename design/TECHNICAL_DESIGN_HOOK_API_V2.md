@@ -28,7 +28,7 @@ The immediate trigger for this design is a review of `modules/lunacycle/conducto
 
 These are the raw comments from the code review that motivated this design. Each one becomes a decision below.
 
-1. **Capability interface types are redefined per-consumer.** The `IdpCapability` and `PublicWebCapability` interfaces are redeclared inside `setup-web.ts` because `@k1ss/capabilities` doesn't export them. Every consumer repeats the same declarations.
+1. **Capability interface types are redefined per-consumer.** The `IdpCapability` and `PublicWebCapability` interfaces are redeclared inside `setup-web.ts` because `@celilo/capabilities` doesn't export them. Every consumer repeats the same declarations.
 
 2. **Hook return type is `Record<string, unknown>`.** There's no guidance on what a hook should return, whether anything consumes it, or what shape matches the contract.
 
@@ -46,7 +46,7 @@ These are the raw comments from the code review that motivated this design. Each
 
 This survey is from 2026-04-10. File paths and line numbers are accurate for that commit.
 
-**`@k1ss/capabilities` package** (`packages/capabilities/src/`):
+**`@celilo/capabilities` package** (`packages/capabilities/src/`):
 - Exports factory functions (`createPublicWeb` at `public-web.ts`) and request/response types (`RegisterRouteRequest`, `UploadStaticAssetsRequest`, etc.).
 - Does **not** export composed interface types like `PublicWebCapability` or `IdpCapability`. That's why the lunacycle script has to redefine them.
 - Exports `HookContext`, `HookLogger`, `HookResult`, `HookDefinition`, `HookName` types.
@@ -95,7 +95,7 @@ No `defineHook` helper, no generic type parameters, no type-safe way to declare 
 
 **Problem:** Every module that consumes a capability redefines its interface.
 
-**Solution:** `@k1ss/capabilities` exports composed interface types for every well-known capability, and a `defineHook` helper that ties the manifest's `requires.capabilities` to the type of `HookContext.capabilities`.
+**Solution:** `@celilo/capabilities` exports composed interface types for every well-known capability, and a `defineHook` helper that ties the manifest's `requires.capabilities` to the type of `HookContext.capabilities`.
 
 ```typescript
 // packages/capabilities/src/public-web.ts
@@ -145,7 +145,7 @@ export function defineHook<
 
 **Usage in lunacycle** (after migration):
 ```typescript
-import { defineHook } from '@k1ss/capabilities';
+import { defineHook } from '@celilo/capabilities';
 import type { LunacycleConfig } from './types'; // generated, see D2
 
 export default defineHook({
@@ -440,7 +440,7 @@ The `hook` name is declared in `defineHook`'s config so the helper can pick the 
 
 **Problem:** `defineHook` is the helper for modules that *consume* capabilities. But modules that *provide* capabilities (like authentik's `idp-functions.ts` or namecheap's `register-host.ts`) also deserve the same ergonomic treatment: typed config, typed secrets, access to a logger, and framework-managed auto-logging around each method they expose. Today they're plain TypeScript factories with hand-written parameter types.
 
-**Solution:** `@k1ss/capabilities` exports a `defineCapabilityFunction` helper that capability providers use to declare their factory:
+**Solution:** `@celilo/capabilities` exports a `defineCapabilityFunction` helper that capability providers use to declare their factory:
 
 ```typescript
 // packages/capabilities/src/define-capability-function.ts
@@ -472,7 +472,7 @@ The helper does three things:
 
 ```typescript
 // modules/authentik/scripts/idp-functions.ts
-import { defineCapabilityFunction } from '@k1ss/capabilities';
+import { defineCapabilityFunction } from '@celilo/capabilities';
 import type { AuthentikConfig } from '../conductor/types'; // generated per D2
 
 interface AuthentikSecrets {
@@ -502,7 +502,7 @@ export default defineCapabilityFunction({
 });
 ```
 
-Compare to the current `createIdp` factory: the new version has typed `config`, typed `secrets`, an injected `logger`, auto-logged methods, and compile-time enforcement that the return shape matches `IdpCapability` (which lives in `@k1ss/capabilities`, not redeclared locally).
+Compare to the current `createIdp` factory: the new version has typed `config`, typed `secrets`, an injected `logger`, auto-logged methods, and compile-time enforcement that the return shape matches `IdpCapability` (which lives in `@celilo/capabilities`, not redeclared locally).
 
 **What `defineCapabilityFunction` does NOT change:**
 - The registration in `apps/conductor/src/hooks/capability-loader.ts:CAPABILITY_MODULE_MAP` is unaffected. The loader still imports the module's default export and calls it with a context. The change is purely in the authoring experience.
@@ -614,7 +614,7 @@ Phased to keep each piece reviewable and landable. Earlier phases are non-breaki
 - Update `MODULE_DEVELOPMENT_GUIDE.md` "Capability Functions" and "Hooks" sections to show `defineHook` and `defineCapabilityFunction` as the only supported patterns. Remove any lingering references to the raw `async function(context)` pattern.
 - Update the Quick Start example to use `defineHook`.
 
-**Exit criteria:** No module uses the raw `async function(context: HookContext)` pattern or plain capability factory exports. The executor rejects hook scripts that don't use `defineHook`. All modules import `defineHook`/`defineCapabilityFunction` from `@k1ss/capabilities`, use generated config types, and use high-level capability operations.
+**Exit criteria:** No module uses the raw `async function(context: HookContext)` pattern or plain capability factory exports. The executor rejects hook scripts that don't use `defineHook`. All modules import `defineHook`/`defineCapabilityFunction` from `@celilo/capabilities`, use generated config types, and use high-level capability operations.
 
 ---
 
@@ -679,7 +679,7 @@ Explicitly *not* in scope for this design:
 
 - **Hot-reload of hook scripts.** Hook scripts are dynamically imported once per hook invocation and not cached between invocations. That stays as-is.
 - **Sandboxing or security isolation of hook scripts.** Hooks run in the same Bun process as Conductor and have full filesystem/network access. That's a separate (much bigger) conversation.
-- **A plugin system for adding new well-known capability names.** `CapabilityRegistry` is hardcoded in `@k1ss/capabilities`. Adding a new capability requires a small PR to that package. Dynamic extension is a future concern.
+- **A plugin system for adding new well-known capability names.** `CapabilityRegistry` is hardcoded in `@celilo/capabilities`. Adding a new capability requires a small PR to that package. Dynamic extension is a future concern.
 - **Rewriting the capability function *data* model.** `provides.capabilities[].data`, `$capability:` template resolution, the `loadCapabilityFunctions` dispatch in `capability-loader.ts` — all of that stays. This design is only about the authoring ergonomics of hook scripts.
 - **Changing the contract versioning system.** Contract v1.0 is the baseline for this design. Any changes to canonical hook signatures would still require a new contract version per MANIFEST_V2 D6.
 - **UI for visualizing hook execution or capability graphs.** This design is purely about the TypeScript API surface for module authors.

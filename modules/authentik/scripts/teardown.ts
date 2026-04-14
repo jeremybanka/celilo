@@ -8,7 +8,7 @@
  * typed config + framework-managed capability logging.
  */
 
-import { defineHook } from '@k1ss/capabilities';
+import { defineHook } from '@celilo/capabilities';
 import type { AuthentikConfig } from '../conductor/types';
 
 export default defineHook<AuthentikConfig, [], ['public_web'], 'on_uninstall'>({

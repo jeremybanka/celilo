@@ -8,7 +8,7 @@
  * a persistent API token, so no api_token secret is needed.
  */
 
-import { defineCapabilityFunction } from '@k1ss/capabilities';
+import { defineCapabilityFunction } from '@celilo/capabilities';
 import type { TechnitiumConfig } from '../conductor/types';
 
 interface TechnitiumSecrets {
