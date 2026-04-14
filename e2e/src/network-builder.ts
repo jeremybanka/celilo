@@ -8,6 +8,7 @@ export class NetworkBuilder {
     appMachines: [],
     secureMachines: [],
     internalMachines: [],
+    dhcpClient: false,
     domain: 'iamtheinternet.org',
     ddnsPassword: 'test123',
     verifyRouting: process.env.VERIFY_ROUTING === '1',
@@ -44,6 +45,11 @@ export class NetworkBuilder {
     for (const [name, ip] of Object.entries(machines)) {
       this.config.internalMachines.push({ name, ip, zone: 'internal' });
     }
+    return this;
+  }
+
+  withDhcpClient(): this {
+    this.config.dhcpClient = true;
     return this;
   }
 

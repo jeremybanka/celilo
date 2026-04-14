@@ -24,7 +24,11 @@ iptables -P FORWARD ACCEPT
 # DNS
 echo "nameserver 100.100.0.1" > /etc/resolv.conf
 
-# Start greenwave simulator (will be added in Phase 4)
+# Start dnsmasq DHCP server on internal network
+dnsmasq --conf-dir=/etc/dnsmasq.d --keep-in-foreground --log-facility=- &
+echo "dnsmasq DHCP server started"
+
+# Start greenwave simulator
 if [ -f /simulator/server.ts ]; then
   cd /simulator && bun run server.ts &
 fi

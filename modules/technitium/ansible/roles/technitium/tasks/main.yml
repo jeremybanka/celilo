@@ -65,7 +65,7 @@
 
 - name: Change admin password (first-time setup)
   ansible.builtin.uri:
-    url: "http://127.0.0.1:5380/api/user/changePassword?token={{ technitium_default_login.json.token }}&pass={{ admin_password | urlencode }}"
+    url: "http://127.0.0.1:5380/api/user/changePassword?token={{ technitium_default_login.json.token }}&pass=admin&newPass={{ admin_password | urlencode }}"
     method: GET
     return_content: true
     status_code: [200]

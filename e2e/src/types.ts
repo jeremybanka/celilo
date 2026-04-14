@@ -19,6 +19,8 @@ export interface NetworkConfig {
   verifyRouting: boolean;
   /** Extra volume mounts for the management container (host:container format) */
   managementVolumes: string[];
+  /** Include a DHCP client container on the internal network */
+  dhcpClient: boolean;
 }
 
 export interface ExecResult {

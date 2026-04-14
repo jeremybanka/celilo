@@ -188,6 +188,20 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     );
   }
 
+  // Wait for DHCP client to get a lease (if present)
+  if (config.dhcpClient) {
+    console.log(`[e2e] Waiting for DHCP client lease...`);
+    await waitFor(
+      async () => {
+        const result = dockerExec(projectName, composeDir, 'dhcp-client',
+          'test -f /var/lib/dhcp/dhclient.leases && grep -c lease /var/lib/dhcp/dhclient.leases');
+        return result.exitCode === 0 && Number.parseInt(result.stdout.trim()) > 0;
+      },
+      60_000,
+      'DHCP client lease',
+    );
+  }
+
   // Wait for routing to be fully operational (caddy can reach Pebble)
   if (allMachines.length > 0) {
     await waitFor(

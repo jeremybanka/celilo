@@ -31,3 +31,10 @@ export const TECHNITIUM_STACK = (): NetworkBuilder =>
   network()
     .internal({ 'dns-int': '192.168.0.53' })
     .dmz({ caddy: '10.0.10.10' });
+
+/** Technitium DNS with DHCP client: tests DHCP DNS propagation */
+export const TECHNITIUM_DHCP_STACK = (): NetworkBuilder =>
+  network()
+    .internal({ 'dns-int': '192.168.0.53' })
+    .dmz({ caddy: '10.0.10.10' })
+    .withDhcpClient();

@@ -10,6 +10,7 @@ RUN apt-get update && apt-get install -y \
     procps \
     curl \
     python3 \
+    dnsmasq \
     && rm -rf /var/lib/apt/lists/*
 
 RUN mkdir -p /run/sshd && \
@@ -21,6 +22,7 @@ COPY config/proxy/squid-ca.crt /usr/local/share/ca-certificates/e2e-proxy-ca.crt
 RUN update-ca-certificates
 
 COPY simulators/greenwave/ /simulator/
+COPY config/dhcp/dnsmasq.conf /etc/dnsmasq.d/e2e.conf
 COPY config/routing/fw-isp-routes.sh /startup.sh
 RUN chmod +x /startup.sh
 

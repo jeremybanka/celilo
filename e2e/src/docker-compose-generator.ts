@@ -265,6 +265,15 @@ export function generateComposeYaml(config: NetworkConfig, conductorRoot = '..')
     });
   }
 
+  // --- Optional DHCP client (for testing DHCP DNS propagation) ---
+  if (config.dhcpClient) {
+    services['dhcp-client'] = baseService({
+      build: { context: '.', dockerfile: 'docker/Dockerfile.dhcp-client' },
+      networks: { internal: { ipv4_address: '192.168.0.210' } },
+      cap_add: ['NET_ADMIN'],
+    });
+  }
+
   const compose = { networks, volumes, services };
   return stringify(compose, { lineWidth: 120 });
 }
