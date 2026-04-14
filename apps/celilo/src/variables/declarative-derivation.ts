@@ -170,6 +170,22 @@ export function applyDeclarativeDerivations(
     try {
       const derived = resolveDeclarativeDerivation(variable, context);
       if (derived !== undefined) {
+        // Don't overwrite with a value that still contains unresolved
+        // template references ($self:, $system:, $capability:). This
+        // happens when capability data contains template strings that
+        // can't be fully resolved in the consuming module's context —
+        // e.g. $capability:dns_registrar.primary_domain resolves to
+        // namecheap's "$self:primary_domain", but $self: in that
+        // context is namecheap, not the consumer.
+        const hasUnresolved =
+          derived.includes('$self:') ||
+          derived.includes('$system:') ||
+          derived.includes('$capability:') ||
+          derived.includes('$secret:');
+        if (hasUnresolved && context.selfConfig[variable.name] !== undefined) {
+          // Keep the existing (user-set or previously-resolved) value
+          continue;
+        }
         context.selfConfig[variable.name] = derived;
       }
     } catch (error) {
