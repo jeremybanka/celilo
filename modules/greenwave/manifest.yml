@@ -17,6 +17,13 @@ provides:
         - expose_service
         - unexpose_service
         - list_exposed_services
+    - name: dhcp_server
+      version: 1.0.0
+      data:
+        router_ip: $self:router_ip
+      functions:
+        - set_dns_servers
+        - get_dns_servers
 
 requires:
   capabilities: []

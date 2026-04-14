@@ -12,11 +12,13 @@
 
 import {
   addPortMapping,
+  getDhcpPool,
   getPublicIp,
   isAuthenticated,
   listPortMappings,
   login,
   logout,
+  setDhcpPool,
 } from './state';
 import type { CgiResponse } from './types';
 
@@ -125,6 +127,10 @@ const server = Bun.serve({
         return jsonResponse({ Objects: listPortMappings() });
       }
 
+      if (objectPath.startsWith('Device.DHCPv4.Server.Pool.1')) {
+        return jsonResponse({ Objects: [getDhcpPool()] });
+      }
+
       return jsonResponse({ Objects: [] });
     }
 
@@ -140,6 +146,11 @@ const server = Bun.serve({
 
       if (params.Operation === 'Add' && params.Object?.startsWith('Device.NAT.PortMapping')) {
         const result = addPortMapping(params);
+        return jsonResponse({ Objects: result });
+      }
+
+      if (params.Object?.startsWith('Device.DHCPv4.Server.Pool.1')) {
+        const result = setDhcpPool(params);
         return jsonResponse({ Objects: result });
       }
 

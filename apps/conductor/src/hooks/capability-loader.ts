@@ -56,6 +56,14 @@ const CAPABILITY_MODULE_MAP: Record<string, { script: string; legacyFactoryName:
     script: 'scripts/idp-functions.ts',
     legacyFactoryName: 'createIdp',
   },
+  dhcp_server: {
+    script: 'scripts/dhcp-server-functions.ts',
+    legacyFactoryName: 'default',
+  },
+  dns_internal: {
+    script: 'scripts/dns-internal-functions.ts',
+    legacyFactoryName: 'default',
+  },
 };
 
 /**

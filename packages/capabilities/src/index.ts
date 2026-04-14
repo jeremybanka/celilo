@@ -63,6 +63,8 @@ export type {
   Protocol,
   PortOrRange,
 } from './firewall';
+export type { DhcpServerCapability } from './dhcp-server';
+export type { DnsInternalCapability, DnsRecordRequest } from './dns-internal';
 
 // Authoring helpers — `defineHook` for consumers, `defineCapabilityFunction`
 // for providers. Both brand their output so the runtime can distinguish

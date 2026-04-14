@@ -9,10 +9,13 @@ import {
   type PortForward,
   type RouterPortForward,
   addPortForward,
+  extractParam,
   getPublicIp,
   listPortForwards,
+  routerGet,
   routerLogin,
   routerLogout,
+  routerSet,
 } from './router-api';
 
 interface RouterCredentials {
@@ -95,6 +98,49 @@ export function createIspRouter(creds: RouterCredentials) {
      */
     async listPortForwards(): Promise<RouterPortForward[]> {
       return withSession((session) => listPortForwards(session));
+    },
+
+    /**
+     * Get the DNS servers currently configured for DHCP clients
+     */
+    async getDhcpDns(): Promise<string[]> {
+      return withSession(async (session) => {
+        const data = await routerGet(session, 'Device.DHCPv4.Server.Pool.1.');
+        const dnsServers = extractParam(data, 'DNSServers');
+        return dnsServers.split(',').map((s) => s.trim()).filter(Boolean);
+      });
+    },
+
+    /**
+     * Set the DNS servers handed out to DHCP clients
+     */
+    async setDhcpDns(servers: string[]): Promise<void> {
+      return withSession(async (session) => {
+        await routerSet(session, 'Device.DHCPv4.Server.Pool.1.', {
+          DNSServers: servers.join(','),
+        });
+      });
+    },
+
+    /**
+     * Get the search domain currently configured for DHCP clients
+     */
+    async getDhcpDomainName(): Promise<string> {
+      return withSession(async (session) => {
+        const data = await routerGet(session, 'Device.DHCPv4.Server.Pool.1.');
+        return extractParam(data, 'DomainName');
+      });
+    },
+
+    /**
+     * Set the search domain handed out to DHCP clients
+     */
+    async setDhcpDomainName(domain: string): Promise<void> {
+      return withSession(async (session) => {
+        await routerSet(session, 'Device.DHCPv4.Server.Pool.1.', {
+          DomainName: domain,
+        });
+      });
     },
   };
 }

@@ -11,6 +11,8 @@
  * explicitly a non-goal (see HOOK_API_V2.md Non-Goals).
  */
 
+import type { DhcpServerCapability } from './dhcp-server';
+import type { DnsInternalCapability } from './dns-internal';
 import type { DnsRegistrarCapability } from './dns-registrar';
 import type { FirewallCapability } from './firewall';
 import type { IdpCapability } from './idp';
@@ -27,6 +29,8 @@ export interface CapabilityRegistry {
   idp: IdpCapability;
   dns_registrar: DnsRegistrarCapability;
   firewall: FirewallCapability;
+  dhcp_server: DhcpServerCapability;
+  dns_internal: DnsInternalCapability;
 }
 
 /**
@@ -72,6 +76,8 @@ export const KNOWN_CAPABILITY_NAMES = [
   'idp',
   'dns_registrar',
   'firewall',
+  'dhcp_server',
+  'dns_internal',
 ] as const satisfies readonly (keyof CapabilityRegistry)[];
 
 /** Union of valid capability names, derived from the runtime list. */
