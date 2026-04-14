@@ -4,7 +4,7 @@
  * Updates module code (manifest, scripts, templates) while preserving state
  * (configs, secrets, infrastructure, capabilities).
  *
- * Usage: conductor module update <path>
+ * Usage: celilo module update <path>
  *
  * The module ID is read from the manifest at the given path.
  */
@@ -97,7 +97,7 @@ async function upgradeOne(
     return {
       moduleId,
       success: false,
-      error: `Module '${moduleId}' is not installed. Use 'conductor module import ${sourcePath}' first.`,
+      error: `Module '${moduleId}' is not installed. Use 'celilo module import ${sourcePath}' first.`,
     };
   }
 
@@ -157,8 +157,7 @@ export async function handleModuleUpgrade(
   if (args.length === 0) {
     return {
       success: false,
-      error:
-        'At least one module path is required\n\nUsage: conductor module update <path> [path...]',
+      error: 'At least one module path is required\n\nUsage: celilo module update <path> [path...]',
     };
   }
 

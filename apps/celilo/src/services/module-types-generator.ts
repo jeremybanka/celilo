@@ -2,7 +2,7 @@
  * Module Types Generator
  *
  * Pure codegen: given a validated ModuleManifest, produces the content of
- * `<module>/conductor/types.d.ts` — a TypeScript declaration file exposing
+ * `<module>/celilo/types.d.ts` — a TypeScript declaration file exposing
  * a typed `<ModuleName>Config` interface derived from the manifest's
  * `variables.owns` and `variables.imports` arrays.
  *
@@ -113,7 +113,7 @@ function renderField(
  */
 
 /**
- * Generate the full `<module>/conductor/types.d.ts` content for a manifest.
+ * Generate the full `<module>/celilo/types.d.ts` content for a manifest.
  *
  * Deterministic: calling this twice with the same input produces
  * byte-identical output, so the drift check can compare against the
@@ -123,9 +123,9 @@ export function generateModuleTypes(manifest: ModuleManifest): string {
   const typeName = `${moduleIdToPascalCase(manifest.id)}Config`;
   const lines: string[] = [];
 
-  lines.push('// Generated from manifest.yml by `conductor module types generate`.');
+  lines.push('// Generated from manifest.yml by `celilo module types generate`.');
   lines.push('// Do not edit by hand. Run the command again after changing `variables.owns`.');
-  lines.push('// CI enforces this file stays in sync via `conductor module types check`.');
+  lines.push('// CI enforces this file stays in sync via `celilo module types check`.');
   lines.push('');
   lines.push('/**');
   lines.push(` * Configuration shape for the ${manifest.name} module.`);

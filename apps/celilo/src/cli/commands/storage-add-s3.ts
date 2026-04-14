@@ -83,7 +83,7 @@ export async function handleStorageAddS3(
     if (!result.success) {
       console.log(`\n✗ Verification failed: ${result.message}`);
       celiloOutro(
-        `Storage '${storage.storageId}' added but not verified.\n\nCheck credentials and re-verify: conductor storage verify ${storage.storageId}`,
+        `Storage '${storage.storageId}' added but not verified.\n\nCheck credentials and re-verify: celilo storage verify ${storage.storageId}`,
       );
       return { success: true, message: `Added storage: ${storage.storageId} (not verified)` };
     }
@@ -101,7 +101,7 @@ export async function handleStorageAddS3(
     }
 
     celiloOutro(
-      `Storage '${storage.storageId}' (${name}) added and verified!\n\nStorage ID: ${storage.storageId}\nBucket: ${bucket}\nEndpoint: ${endpoint}\n\nNext steps:\n  conductor backup create              Create a backup\n  conductor storage list               List storage destinations`,
+      `Storage '${storage.storageId}' (${name}) added and verified!\n\nStorage ID: ${storage.storageId}\nBucket: ${bucket}\nEndpoint: ${endpoint}\n\nNext steps:\n  celilo backup create              Create a backup\n  celilo storage list               List storage destinations`,
     );
 
     return { success: true, message: `Added S3 storage: ${storage.storageId}` };

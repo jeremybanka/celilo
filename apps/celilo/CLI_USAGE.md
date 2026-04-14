@@ -31,7 +31,7 @@ celilo help
 # Step 1: Import the module
 ./celilo module import modules/homebridge
 # Output: Successfully imported module: homebridge
-#         Files copied to: /tmp/conductor/modules/homebridge
+#         Files copied to: /tmp/celilo/modules/homebridge
 
 # Step 2: Configure system-wide settings (if not already set)
 ./celilo system config set dns.primary 192.168.0.1
@@ -61,8 +61,8 @@ celilo help
 #           - ...
 
 # Step 6: Review generated files
-ls -la /tmp/conductor/modules/homebridge/generated/
-cd /tmp/conductor/modules/homebridge/generated/
+ls -la /tmp/celilo/modules/homebridge/generated/
+cd /tmp/celilo/modules/homebridge/generated/
 ```
 
 ### 2. Inspecting Configuration
@@ -92,7 +92,7 @@ cd /tmp/conductor/modules/homebridge/generated/
 
 # View encrypted secrets file
 MODULE=homebridge
-SECRETS_FILE=/tmp/conductor/modules/$MODULE/generated/ansible/inventory/secrets.yml
+SECRETS_FILE=/tmp/celilo/modules/$MODULE/generated/ansible/inventory/secrets.yml
 
 # Check it's encrypted
 head -1 $SECRETS_FILE
@@ -131,20 +131,20 @@ ansible-vault edit $SECRETS_FILE \
 # Should no longer show homebridge
 
 # Manually clean up generated files if needed
-rm -rf /tmp/conductor/modules/homebridge/
+rm -rf /tmp/celilo/modules/homebridge/
 ```
 
 ### 6. Using Generated Infrastructure
 
 ```bash
 # Terraform workflow
-cd /tmp/conductor/modules/homebridge/generated/terraform
+cd /tmp/celilo/modules/homebridge/generated/terraform
 terraform init
 terraform plan
 terraform apply
 
 # Ansible workflow
-cd /tmp/conductor/modules/homebridge/generated/ansible
+cd /tmp/celilo/modules/homebridge/generated/ansible
 ansible-playbook playbook.yml \
   -i inventory/ \
   --vault-password-file=<(celilo system vault-password)
@@ -156,14 +156,14 @@ ansible-playbook playbook.yml \
 
 ```bash
 # From anywhere (using wrapper script)
-/path/to/conductor/celilo module list
+/path/to/celilo/celilo module list
 
 # From backend directory (using bun)
-cd /path/to/conductor/backend
+cd /path/to/celilo/backend
 bun run src/cli/index.ts module list
 
 # From backend directory (using npm script)
-cd /path/to/conductor/backend
+cd /path/to/celilo/backend
 bun run dev -- module list
 ```
 
@@ -216,7 +216,7 @@ MODULE=homebridge
 ./celilo module generate $MODULE
 
 echo "Setup complete! Generated files at:"
-echo "  /tmp/conductor/modules/$MODULE/generated/"
+echo "  /tmp/celilo/modules/$MODULE/generated/"
 ```
 
 ### Debugging
@@ -236,10 +236,10 @@ sqlite3 celilo.db "SELECT * FROM module_configs WHERE module_id='homebridge';"
 sqlite3 celilo.db "SELECT name, substr(encrypted_value, 1, 20) || '...' AS encrypted FROM secrets WHERE module_id='homebridge';"
 
 # Check generated files exist
-ls -la /tmp/conductor/modules/homebridge/generated/
+ls -la /tmp/celilo/modules/homebridge/generated/
 
 # Validate generated Terraform
-cd /tmp/conductor/modules/homebridge/generated/terraform
+cd /tmp/celilo/modules/homebridge/generated/terraform
 terraform fmt -check
 terraform validate
 ```
@@ -307,7 +307,7 @@ done
 ./celilo module import ../modules/homebridge
 
 # Absolute path (use your actual path)
-./celilo module import /path/to/conductor/modules/homebridge
+./celilo module import /path/to/celilo/modules/homebridge
 ```
 
 The wrapper script handles relative path conversion automatically for `module import`.
@@ -365,7 +365,7 @@ bun run src/cli/index.ts module import ../modules/homebridge
 
 **Verify files copied**:
 ```bash
-ls -la /tmp/conductor/modules/homebridge/
+ls -la /tmp/celilo/modules/homebridge/
 ```
 
 **Check database**:
@@ -413,7 +413,7 @@ sudo apt-get install ansible
 
 ### Generated Files Not Where Expected
 
-**Default location**: `/tmp/conductor/modules/<module-id>/generated/`
+**Default location**: `/tmp/celilo/modules/<module-id>/generated/`
 
 **Custom location**:
 ```bash
@@ -423,7 +423,7 @@ sudo apt-get install ansible
 **Check generation output**:
 ```bash
 ./celilo module generate homebridge
-# Output shows: "Output: /tmp/conductor/modules/homebridge/generated"
+# Output shows: "Output: /tmp/celilo/modules/homebridge/generated"
 ```
 
 ## Next Steps

@@ -13,7 +13,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle service config set command
  *
- * Usage: conductor service config set <service-id> <key> <value>
+ * Usage: celilo service config set <service-id> <key> <value>
  *
  * @param args - Command arguments
  * @returns Command result
@@ -23,7 +23,7 @@ export async function handleServiceConfigSet(args: string[]): Promise<CommandRes
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor service config set <service-id> <key> <value>`,
+      error: `${error}\n\nUsage: celilo service config set <service-id> <key> <value>`,
     };
   }
 

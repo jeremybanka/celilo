@@ -2,7 +2,7 @@
  * Celilo Module Contract Registry
  *
  * Maps contract version strings to their canonical hook signatures. The
- * manifest's `conductor_contract` field selects which contract applies; the
+ * manifest's `celilo_contract` field selects which contract applies; the
  * registry is the single source of truth for what each version promises.
  *
  * To mint a new contract version: add a new file (e.g. `./v2.ts`), import its
@@ -27,7 +27,7 @@ export interface Contract {
 
 /**
  * Registry of every contract version Celilo knows about.
- * The keys are the strings users write in `conductor_contract`.
+ * The keys are the strings users write in `celilo_contract`.
  *
  * When minting a new version, also add its string literal to
  * `SUPPORTED_CONTRACT_VERSIONS` below so Zod's enum picks it up.
@@ -38,7 +38,7 @@ export const CONTRACTS: Record<string, Contract> = {
 
 /**
  * Const tuple of supported contract version strings, used to drive the Zod
- * enum that validates the manifest's `conductor_contract` field.
+ * enum that validates the manifest's `celilo_contract` field.
  */
 export const SUPPORTED_CONTRACT_VERSIONS = ['1.0'] as const;
 export type SupportedContractVersion = (typeof SUPPORTED_CONTRACT_VERSIONS)[number];
@@ -54,7 +54,7 @@ export function resolveContract(version: string): Contract | undefined {
 
 /**
  * List of all registered contract version strings, used for error messages
- * and for validating the `conductor_contract` field's enum.
+ * and for validating the `celilo_contract` field's enum.
  */
 export function supportedContractVersions(): string[] {
   return Object.keys(CONTRACTS);

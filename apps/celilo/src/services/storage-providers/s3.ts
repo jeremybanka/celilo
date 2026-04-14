@@ -17,7 +17,7 @@ import {
 } from '@aws-sdk/client-s3';
 import type { StorageProvider, StorageVerifyResult } from './types';
 
-const BACKUP_PREFIX = 'conductor-backups';
+const BACKUP_PREFIX = 'celilo-backups';
 
 export interface S3StorageConfig {
   bucket: string;
@@ -122,7 +122,7 @@ export function createS3StorageProvider(config: S3StorageConfig): StorageProvide
     },
 
     async verify(): Promise<StorageVerifyResult> {
-      const testKey = prefixedKey('.conductor-verify-test');
+      const testKey = prefixedKey('.celilo-verify-test');
 
       try {
         // Write test object

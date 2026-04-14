@@ -34,7 +34,7 @@ describe('Filesystem Test Utilities', () => {
       createdDirs.push(dir);
 
       expect(existsSync(dir)).toBe(true);
-      expect(dir).toMatch(/conductor-test-/);
+      expect(dir).toMatch(/celilo-test-/);
     });
 
     test('creates different directories on multiple calls', async () => {

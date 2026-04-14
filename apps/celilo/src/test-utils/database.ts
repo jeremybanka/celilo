@@ -57,7 +57,7 @@ export async function setupTestDatabaseFile(): Promise<{
   path: string;
   cleanup: () => Promise<void>;
 }> {
-  const tempDir = await mkdtemp(join(tmpdir(), 'conductor-test-'));
+  const tempDir = await mkdtemp(join(tmpdir(), 'celilo-test-'));
   const dbPath = join(tempDir, 'test.db');
   const sqlite = new Database(dbPath);
   const db = drizzle(sqlite, { schema });

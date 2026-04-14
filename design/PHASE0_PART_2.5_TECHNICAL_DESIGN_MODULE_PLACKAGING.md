@@ -433,12 +433,12 @@ async function auditModuleIntegrity(moduleId: string): Promise<AuditResult> {
 ### Location
 
 ```
-~/.conductor/integrity_allowlist.yaml
+~/.celilo/integrity_allowlist.yaml
 ```
 
 Or in development mode:
 ```
-./conductor-data/integrity_allowlist.yaml
+./celilo-data/integrity_allowlist.yaml
 ```
 
 ### Format
@@ -545,7 +545,7 @@ function computeHMAC(data: string, key: string): string {
 
 ### Key Management
 
-- Use Celilo's existing master key from `~/.conductor/master.key`
+- Use Celilo's existing master key from `~/.celilo/master.key`
 - Same key used for database encryption and Ansible Vault
 - Security boundary: anyone with master key can sign/verify modules
 

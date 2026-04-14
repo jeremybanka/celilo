@@ -133,7 +133,7 @@ Good point. kind of great to have a system which exposes bugs like this.
 
 ### Documentation Fragments Accumulate Quickly
 
-**Observation**: The `apps/conductor/` directory accumulated 14 implementation notes:
+**Observation**: The `apps/celilo/` directory accumulated 14 implementation notes:
 ```
 BUILD_ARTIFACTS_COMPLETE.md
 BUILD_ARTIFACTS_IMPLEMENTATION.md
@@ -172,7 +172,7 @@ TESTING_GAPS.md
 - `celilo package <source-directory>` → Create .netapp file
 - `celilo module build <module-id>` → Execute build scripts
 
-**Design Document**: [PACKAGE_COMMAND_REFACTOR.md](../apps/conductor/PACKAGE_COMMAND_REFACTOR.md)
+**Design Document**: [PACKAGE_COMMAND_REFACTOR.md](../apps/celilo/PACKAGE_COMMAND_REFACTOR.md)
 
 **Why this emerged**: User questioned the ambiguity, forcing us to think about semantic clarity and user mental models.
 
@@ -187,7 +187,7 @@ TESTING_GAPS.md
 - `${self:var}` → Braced syntax (explicit delimiter for concatenation)
 - Use colon to differentiate from Terraform (`${self:var}` vs `${var.name}`)
 
-**Design Document**: [TEMPLATE_SYNTAX_ENHANCEMENT.md](../apps/conductor/TEMPLATE_SYNTAX_ENHANCEMENT.md)
+**Design Document**: [TEMPLATE_SYNTAX_ENHANCEMENT.md](../apps/celilo/TEMPLATE_SYNTAX_ENHANCEMENT.md)
 
 **Why this emerged**: Real-world templates (Caddy) needed flexibility beyond simple substitution.
 
@@ -225,7 +225,7 @@ TESTING_GAPS.md
 - `test:integration` → Fast tests (15s) without Caddy build
 - `test:integration-slow` → Slow tests (3-5min) with full build
 
-**Design Document**: [TESTING_GAPS.md](../apps/conductor/TESTING_GAPS.md)
+**Design Document**: [TESTING_GAPS.md](../apps/celilo/TESTING_GAPS.md)
 
 **Why this emerged**: Developer velocity suffered waiting for builds during test-driven development.
 
@@ -293,7 +293,7 @@ Please use a newer Go toolchain.
 
 **Problem**: xcaddy parsed output path incorrectly when path contained spaces:
 ```bash
-xcaddy build --output /Users/operator/Library/Application Support/conductor/...
+xcaddy build --output /Users/operator/Library/Application Support/celilo/...
 ```
 
 **Result**: xcaddy interpreted path as `/Users/operator/Library/Application` and used the rest as a version string.
@@ -307,8 +307,8 @@ xcaddy build --output /Users/operator/Library/Application Support/conductor/...
 ### Integration Test Cleanup is Critical
 
 **Problem**: Integration tests leave behind state:
-- Database files (`conductor-test.db`)
-- Temp directories (`/tmp/conductor/`)
+- Database files (`celilo-test.db`)
+- Temp directories (`/tmp/celilo/`)
 - Imported modules in module storage
 
 **Impact**: Failed tests don't clean up, causing cascading failures in subsequent runs.
@@ -402,7 +402,7 @@ SQLiteError: table `capability_secrets` already exists
 
 ### Problem 3: Documentation Debt
 
-**Observation**: 14 implementation notes in `apps/conductor/` not integrated into design docs.
+**Observation**: 14 implementation notes in `apps/celilo/` not integrated into design docs.
 
 **Impact**:
 - Design docs are outdated
@@ -612,7 +612,7 @@ You're right - dependencies in markdown isn't ideal because it's not machine-rea
 - Add "Build System Integration" section (flake.nix, build playbooks)
 - Add "Testing Your Module" section
 
-**5. apps/conductor/README.md**
+**5. apps/celilo/README.md**
 
 **Issue**: Likely outdated with current CLI commands and project structure.
 
@@ -665,17 +665,17 @@ You're right - dependencies in markdown isn't ideal because it's not machine-rea
 **Create**: `design/archive/phase0_part4/`
 
 **Move**:
-- `apps/conductor/BUILD_ARTIFACTS_COMPLETE.md`
-- `apps/conductor/BUILD_ARTIFACTS_IMPLEMENTATION.md`
-- `apps/conductor/PACKAGE_COMMAND_REFACTOR.md`
-- `apps/conductor/TEMPLATE_SYNTAX_ENHANCEMENT.md`
-- `apps/conductor/IDENTIFIER_NAMING_AUDIT.md`
-- `apps/conductor/DRIZZLE_WHERE_CLAUSE_FIX.md`
+- `apps/celilo/BUILD_ARTIFACTS_COMPLETE.md`
+- `apps/celilo/BUILD_ARTIFACTS_IMPLEMENTATION.md`
+- `apps/celilo/PACKAGE_COMMAND_REFACTOR.md`
+- `apps/celilo/TEMPLATE_SYNTAX_ENHANCEMENT.md`
+- `apps/celilo/IDENTIFIER_NAMING_AUDIT.md`
+- `apps/celilo/DRIZZLE_WHERE_CLAUSE_FIX.md`
 
 **Keep** (still relevant):
-- `apps/conductor/INTEGRATION_TESTS.md` (ongoing test guide)
-- `apps/conductor/TESTING_GAPS.md` (ongoing tracking)
-- `apps/conductor/KNOWN_TEST_FAILURES.md` (ongoing tracking)
+- `apps/celilo/INTEGRATION_TESTS.md` (ongoing test guide)
+- `apps/celilo/TESTING_GAPS.md` (ongoing tracking)
+- `apps/celilo/KNOWN_TEST_FAILURES.md` (ongoing tracking)
 
 **10. Update design/README.md**
 

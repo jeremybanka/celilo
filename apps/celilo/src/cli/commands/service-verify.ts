@@ -37,7 +37,7 @@ export async function handleServiceVerify(
     if (!serviceId) {
       return {
         success: false,
-        error: 'Service ID is required\n\nUsage: conductor service verify <service-id>',
+        error: 'Service ID is required\n\nUsage: celilo service verify <service-id>',
       };
     }
 
@@ -46,7 +46,7 @@ export async function handleServiceVerify(
     if (!service) {
       return {
         success: false,
-        error: `Service not found: ${serviceId}\n\nRun 'conductor service list' to see available services.`,
+        error: `Service not found: ${serviceId}\n\nRun 'celilo service list' to see available services.`,
       };
     }
 
@@ -80,7 +80,7 @@ export async function handleServiceVerify(
       testResult.message.includes('missing required permissions')
     ) {
       celiloOutro(
-        `Service '${service.serviceId}' verification failed due to insufficient API token permissions.\n\nSee instructions above to fix permissions, then try again:\n  conductor service verify ${service.serviceId}`,
+        `Service '${service.serviceId}' verification failed due to insufficient API token permissions.\n\nSee instructions above to fix permissions, then try again:\n  celilo service verify ${service.serviceId}`,
       );
 
       return {
@@ -174,7 +174,7 @@ export async function handleServiceVerify(
                   gauge.stop(false);
                   return {
                     success: false,
-                    error: `Template download failed: ${statusResult.data.exitstatus}\n\nThis usually means the Proxmox host cannot reach download.proxmox.com.\n\nTroubleshooting:\n  1. SSH into your Proxmox host and test: curl -I https://download.proxmox.com\n  2. Try downloading manually: pveam download ${templateStorage} ${templateFilename}\n  3. Choose a different Ubuntu version: conductor service reconfigure ${service.serviceId}\n  4. Check DNS and firewall settings on the Proxmox host`,
+                    error: `Template download failed: ${statusResult.data.exitstatus}\n\nThis usually means the Proxmox host cannot reach download.proxmox.com.\n\nTroubleshooting:\n  1. SSH into your Proxmox host and test: curl -I https://download.proxmox.com\n  2. Try downloading manually: pveam download ${templateStorage} ${templateFilename}\n  3. Choose a different Ubuntu version: celilo service reconfigure ${service.serviceId}\n  4. Check DNS and firewall settings on the Proxmox host`,
                   };
                 }
               } else {
@@ -224,7 +224,7 @@ export async function handleServiceVerify(
     }
 
     celiloOutro(
-      `Service '${service.serviceId}' verification failed.\n\nPlease check:\n  - Network connectivity\n  - API credentials\n  - Service configuration\n\nThen try again: conductor service verify ${service.serviceId}`,
+      `Service '${service.serviceId}' verification failed.\n\nPlease check:\n  - Network connectivity\n  - API credentials\n  - Service configuration\n\nThen try again: celilo service verify ${service.serviceId}`,
     );
 
     return {

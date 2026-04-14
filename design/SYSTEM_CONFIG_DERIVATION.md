@@ -5,7 +5,7 @@
 **Related**:
 - [TEMPLATE_VARIABLE_HOOKS.md](./TEMPLATE_VARIABLE_HOOKS.md) - Module variable derivation
 - [SYSTEM_INIT_COMMAND.md](./SYSTEM_INIT_COMMAND.md) - Depends on this design
-- `conductor/schemas/system_config.yml` - System config schema (YAML format)
+- `celilo/schemas/system_config.yml` - System config schema (YAML format)
 
 ## Problem Statement
 
@@ -59,7 +59,7 @@ network.dmz.bridge: "vmbr0"           # Schema default
 
 Replace `system_config.json` with `system_config.yml` that includes derivation metadata.
 
-**File**: `conductor/schemas/system_config.yml`
+**File**: `celilo/schemas/system_config.yml`
 
 ```yaml
 # System Configuration Schema (YAML)
@@ -771,7 +771,7 @@ describe('System Config Derivation Integration', () => {
 ## Implementation Checklist
 
 ### Phase 1: Schema Migration
-- [ ] Create `conductor/schemas/system_config.yml` with all properties
+- [ ] Create `celilo/schemas/system_config.yml` with all properties
 - [ ] Add `base_value`, `derives`, `derived_from` metadata for network zones
 - [ ] Add `default` values for all properties
 - [ ] Define types, patterns, validation rules

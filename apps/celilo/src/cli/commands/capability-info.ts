@@ -7,7 +7,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle capability info command
  *
- * Usage: conductor capability info <name>
+ * Usage: celilo capability info <name>
  *
  * @param args - Command arguments
  * @returns Command result with capability details
@@ -17,7 +17,7 @@ export async function handleCapabilityInfo(args: string[]): Promise<CommandResul
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor capability info <name>`,
+      error: `${error}\n\nUsage: celilo capability info <name>`,
     };
   }
 

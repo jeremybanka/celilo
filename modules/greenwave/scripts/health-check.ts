@@ -13,7 +13,7 @@
 
 import { defineHook } from '@celilo/capabilities';
 import type { HealthCheckItem } from '@celilo/capabilities';
-import type { GreenwaveConfig } from '../conductor/types';
+import type { GreenwaveConfig } from '../celilo/types';
 import { getPublicIp, listPortForwards, routerLogin, routerLogout } from './router-api';
 
 interface GreenwaveSecrets {

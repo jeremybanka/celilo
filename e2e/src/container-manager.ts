@@ -118,9 +118,9 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   try {
     const networks = run('docker network ls --format "{{.Name}}" 2>/dev/null')
       .split('\n')
-      .filter(n => n.startsWith('conductor-e2e-'));
+      .filter(n => n.startsWith('celilo-e2e-'));
     if (networks.length > 0) {
-      // Extract unique project names from network names (e.g., conductor-e2e-123_internal → conductor-e2e-123)
+      // Extract unique project names from network names (e.g., celilo-e2e-123_internal → celilo-e2e-123)
       const projects = [...new Set(networks.map(n => n.replace(/_[^_]+$/, '')))];
       for (const project of projects) {
         try { run(`docker compose -p ${project} down --volumes --remove-orphans`, { timeout: 30_000 }); } catch {}
@@ -129,7 +129,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     }
   } catch {}
 
-  const projectName = `conductor-e2e-${Date.now()}`;
+  const projectName = `celilo-e2e-${Date.now()}`;
 
   // Use the e2e directory directly as compose context (no temp dir copy)
   // This ensures Docker can access all files (config, simulators, etc.)
@@ -215,10 +215,10 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     );
   }
 
-  // Initialize conductor with E2E network configuration
-  console.log(`[e2e] Initializing conductor...`);
+  // Initialize celilo with E2E network configuration
+  console.log(`[e2e] Initializing celilo...`);
   const initResult = dockerExec(projectName, composeDir, 'management',
-    `cd /conductor/apps/conductor && bun run src/cli/index.ts system init --accept-defaults \
+    `cd /celilo/apps/celilo && bun run src/cli/index.ts system init --accept-defaults \
       network.dmz.subnet=10.0.10.0/24 \
       network.app.subnet=10.0.20.0/24 \
       network.secure.subnet=10.0.30.0/24 \
@@ -236,9 +236,9 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   const handle: NetworkHandle = {
     projectName,
 
-    conductor(cmd: string, timeoutMs = 120_000): Promise<ExecResult> {
+    celilo(cmd: string, timeoutMs = 120_000): Promise<ExecResult> {
       return dockerExecAsync(projectName, composeDir, 'management',
-        `cd /conductor/apps/conductor && bun run src/cli/index.ts ${cmd}`, timeoutMs);
+        `cd /celilo/apps/celilo && bun run src/cli/index.ts ${cmd}`, timeoutMs);
     },
 
     exec(container: string, cmd: string, timeoutMs = 60_000): Promise<ExecResult> {

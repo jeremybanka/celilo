@@ -134,7 +134,7 @@ Expected matches:
 After generation, deploy with Ansible:
 
 ```bash
-cd /tmp/conductor/modules/dns-external/generated/ansible
+cd /tmp/celilo/modules/dns-external/generated/ansible
 ansible-playbook -i inventory playbook.yml
 ```
 

@@ -11,14 +11,14 @@ import type { ParsedCommand } from './types';
  * Parse command-line arguments
  *
  * Expected format:
- *   conductor <command> [subcommand] [args...] [--flags]
+ *   celilo <command> [subcommand] [args...] [--flags]
  *
  * Examples:
- *   conductor module import ./path/to/module
- *   conductor module list
- *   conductor module config set homebridge hostname myhost
- *   conductor module generate homebridge
- *   conductor secret set homebridge api_key mykey123
+ *   celilo module import ./path/to/module
+ *   celilo module list
+ *   celilo module config set homebridge hostname myhost
+ *   celilo module generate homebridge
+ *   celilo secret set homebridge api_key mykey123
  *
  * @param argv - Process argv array (usually process.argv)
  * @returns Parsed command structure

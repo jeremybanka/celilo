@@ -21,7 +21,7 @@ describe('secret storage', () => {
 
   beforeEach(() => {
     // Create temporary directory and database
-    testDir = mkdtempSync(join(tmpdir(), 'conductor-test-'));
+    testDir = mkdtempSync(join(tmpdir(), 'celilo-test-'));
     const dbPath = join(testDir, 'test.db');
     const sqlite = new Database(dbPath);
     testDb = drizzle(sqlite, { schema });

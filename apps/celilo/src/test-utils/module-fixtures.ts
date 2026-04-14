@@ -146,7 +146,7 @@ export async function homebridgeModule(
     // SSH configuration
     (
       await cli.run(
-        'system config set ssh.public_key ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@conductor',
+        'system config set ssh.public_key ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@celilo',
       )
     ).expectSuccess();
 

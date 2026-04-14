@@ -11,7 +11,7 @@
 
 ## Context
 
-The hook scripts that modules write (files like `modules/lunacycle/conductor/scripts/setup-web.ts`) are the main way module authors interact with Celilo at runtime. Hooks receive a `HookContext` containing config, secrets, capabilities, and a logger, and return data that the executor validates against the module's declared contract version.
+The hook scripts that modules write (files like `modules/lunacycle/celilo/scripts/setup-web.ts`) are the main way module authors interact with Celilo at runtime. Hooks receive a `HookContext` containing config, secrets, capabilities, and a logger, and return data that the executor validates against the module's declared contract version.
 
 The current API boundary is **minimally typed**. Everything flows through `Record<string, unknown>`:
 
@@ -22,7 +22,7 @@ The current API boundary is **minimally typed**. Everything flows through `Recor
 
 This has a cost: every module re-declares the same interface types, does the same null-checks for capabilities that it already declared as required, writes the same step-by-step progress logs around capability calls, and carries the same assertion-style defensive code (`String(config.foo || '')`, `capabilities?.idp as IdpCapability | undefined`) that the framework could handle once.
 
-The immediate trigger for this design is a review of `modules/lunacycle/conductor/scripts/setup-web.ts` where the author (@psbanka) flagged six categories of friction inline. They're enumerated below.
+The immediate trigger for this design is a review of `modules/lunacycle/celilo/scripts/setup-web.ts` where the author (@psbanka) flagged six categories of friction inline. They're enumerated below.
 
 ## User's pain points (from the lunacycle review)
 
@@ -51,7 +51,7 @@ This survey is from 2026-04-10. File paths and line numbers are accurate for tha
 - Does **not** export composed interface types like `PublicWebCapability` or `IdpCapability`. That's why the lunacycle script has to redefine them.
 - Exports `HookContext`, `HookLogger`, `HookResult`, `HookDefinition`, `HookName` types.
 
-**`HookContext` type** (`apps/conductor/src/hooks/types.ts:38-53` and re-exported from `packages/capabilities/src/types.ts`):
+**`HookContext` type** (`apps/celilo/src/hooks/types.ts:38-53` and re-exported from `packages/capabilities/src/types.ts`):
 ```typescript
 export interface HookContext {
   config: Record<string, unknown>;
@@ -68,16 +68,16 @@ Three of the four most-used fields are `Record<string, unknown>`.
 **Capability function patterns**:
 - `public-web.ts` exports a factory `createPublicWeb({ config, secrets, routeOps })` that returns an object with `register_route`, `upload_static_assets`, `unregister_routes` methods. No higher-level composed operations exist.
 - `idp-functions.ts` in `modules/authentik/scripts/` exports `createIdp({ config, secrets })` returning `create_oidc_client`, `revoke_oidc_client`, `create_user`, etc.
-- Both are registered in `apps/conductor/src/hooks/capability-loader.ts:CAPABILITY_MODULE_MAP`.
+- Both are registered in `apps/celilo/src/hooks/capability-loader.ts:CAPABILITY_MODULE_MAP`.
 - `register_route` takes `{ slug, type, path, moduleId, targetHost?, targetPort?, subdomain?, websocket? }` and returns `{ success, caddyPath? }`. The `slug` is used as the directory name under `/srv/www/` for static content and as the key in the `webRoutes` DB table.
 - `upload_static_assets` takes `{ slug, sourceDir }` and returns `{ success, filesUploaded, contentHash }`. It tars the source directory to the Caddy box via SSH and stores the content hash in the DB.
 
-**Config population** (`apps/conductor/src/variables/context.ts:222-289`):
+**Config population** (`apps/celilo/src/variables/context.ts:222-289`):
 - `buildResolutionContext()` queries the `moduleConfigs` database table to build `selfConfig` as `Record<string, string>` (plus complex types via JSON columns).
 - The manifest's `variables.owns` is used to *validate* and *default* values but the resulting `config` object is still untyped.
 - Celilo has all the type information it needs to give hooks a strongly-typed config. It just doesn't currently propagate it.
 
-**Hook return value usage** (`apps/conductor/src/services/module-deploy.ts:619-657`):
+**Hook return value usage** (`apps/celilo/src/services/module-deploy.ts:619-657`):
 - After `invokeHook` returns, if the hook is `container_created` on a capability provider, the string-valued outputs are encrypted and stored as secrets on the provider module keyed by output name.
 - Other hooks' return values are validated against the contract (`validateHookOutputs` checks required fields from `contracts/v1.ts`) and then mostly ignored. The `on_install` hook, which is what lunacycle's `setup-web.ts` is, has zero required outputs in contract v1.0, so the return value is effectively unused.
 
@@ -166,20 +166,20 @@ The `as const` on `requires` preserves literal types through the generic inferen
 
 **Solution:** Generate a TypeScript `Config` type per module from its `manifest.yml variables.owns` array. The generated file lives in the module directory and is committed alongside the manifest.
 
-**Why codegen:** this project already uses codegen in two places. `drizzle-kit generate` produces SQL migrations from the TypeScript schema in `src/db/schema.ts` — authors run `bun run db:generate` during development and commit the output. MANIFEST_V2's `bun run export:schema` (shipped 2026-04) generates `schemas/module-manifest.schema.json` from the Zod `ModuleManifestSchema` and has a CI drift check. Generating `<module>/conductor/types.d.ts` from `manifest.yml` is the same mental model applied to a new source. Authors edit YAML, types update automatically, drift is caught in CI. The generated file is a `.d.ts` (declaration file), not a `.ts` — editors present it as "type info from your build" rather than "code you wrote," which matches the idiom.
+**Why codegen:** this project already uses codegen in two places. `drizzle-kit generate` produces SQL migrations from the TypeScript schema in `src/db/schema.ts` — authors run `bun run db:generate` during development and commit the output. MANIFEST_V2's `bun run export:schema` (shipped 2026-04) generates `schemas/module-manifest.schema.json` from the Zod `ModuleManifestSchema` and has a CI drift check. Generating `<module>/celilo/types.d.ts` from `manifest.yml` is the same mental model applied to a new source. Authors edit YAML, types update automatically, drift is caught in CI. The generated file is a `.d.ts` (declaration file), not a `.ts` — editors present it as "type info from your build" rather than "code you wrote," which matches the idiom.
 
 **Alternative considered and rejected:** inverting the source of truth so authors define their config schema in Zod/TypeScript and the YAML manifest is generated from it. This would give free type inference via `z.infer`. Rejected because it undoes MANIFEST_V2's IDE validation pipeline: the entire `# yaml-language-server: $schema=...` story assumes humans edit the YAML directly with autocomplete and red underlines. If the YAML becomes generated output, the JSON Schema becomes documentation-only and external modules like lunacycle would have to depend on Celilo's TypeScript packages just to author a manifest.
 
 **CLI commands:**
 
-- **`celilo module types generate <path>`** — primary developer UX. Reads `<path>/manifest.yml`, writes `<path>/conductor/types.d.ts`. Authors run this during development, before writing or updating hook scripts. No side effects beyond writing the types file.
+- **`celilo module types generate <path>`** — primary developer UX. Reads `<path>/manifest.yml`, writes `<path>/celilo/types.d.ts`. Authors run this during development, before writing or updating hook scripts. No side effects beyond writing the types file.
 - **`celilo module import <path>`** — regenerates types automatically as a belt-and-suspenders measure, so the imported module's committed types can't drift from its manifest at import time. This is a safety net, not the primary UX.
-- **`celilo module types check <path>`** — CI check. Regenerates the types in-memory, compares byte-for-byte to the committed `<path>/conductor/types.d.ts`, fails with a "run `celilo module types generate`" hint if they diverge. Same pattern as `bun run check:schema` for the MANIFEST_V2 JSON Schema.
+- **`celilo module types check <path>`** — CI check. Regenerates the types in-memory, compares byte-for-byte to the committed `<path>/celilo/types.d.ts`, fails with a "run `celilo module types generate`" hint if they diverge. Same pattern as `bun run check:schema` for the MANIFEST_V2 JSON Schema.
 
-**Generated file format:** `<module-dir>/conductor/types.d.ts`, committed alongside the manifest:
+**Generated file format:** `<module-dir>/celilo/types.d.ts`, committed alongside the manifest:
 
 ```typescript
-// modules/lunacycle/conductor/types.d.ts  (generated — do not edit)
+// modules/lunacycle/celilo/types.d.ts  (generated — do not edit)
 export interface LunacycleConfig {
   /** Container hostname */
   hostname: string;
@@ -234,7 +234,7 @@ export interface LunacycleConfig {
 
 In the manifest:
 ```yaml
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: lunacycle
 requires:
   capabilities:
@@ -386,11 +386,11 @@ The alternative (applying the wrapper at hook-invocation time with a more dynami
 
 **Problem:** `Record<string, unknown>` as a hook return type says "I don't know what your contract expects."
 
-**Solution:** Derive the return type from the combination of `conductor_contract` version + hook name + entry in the contract's hook signature map.
+**Solution:** Derive the return type from the combination of `celilo_contract` version + hook name + entry in the contract's hook signature map.
 
 ```typescript
-// packages/capabilities/src/contracts.ts  (re-exports from apps/conductor)
-import type { V1_HOOKS } from '@conductor/backend/manifest/contracts/v1';
+// packages/capabilities/src/contracts.ts  (re-exports from apps/celilo)
+import type { V1_HOOKS } from '@celilo/backend/manifest/contracts/v1';
 
 type HookOutputShape<
   Version extends '1.0',
@@ -434,7 +434,7 @@ export default defineHook({
 });
 ```
 
-The `hook` name is declared in `defineHook`'s config so the helper can pick the right output shape. The contract v1.0 output types are encoded as TypeScript types in `packages/capabilities/src/contracts.ts`, re-exported from the backend's `apps/conductor/src/manifest/contracts/v1.ts`.
+The `hook` name is declared in `defineHook`'s config so the helper can pick the right output shape. The contract v1.0 output types are encoded as TypeScript types in `packages/capabilities/src/contracts.ts`, re-exported from the backend's `apps/celilo/src/manifest/contracts/v1.ts`.
 
 ### D8. `defineCapabilityFunction` helper for capability providers
 
@@ -473,7 +473,7 @@ The helper does three things:
 ```typescript
 // modules/authentik/scripts/idp-functions.ts
 import { defineCapabilityFunction } from '@celilo/capabilities';
-import type { AuthentikConfig } from '../conductor/types'; // generated per D2
+import type { AuthentikConfig } from '../celilo/types'; // generated per D2
 
 interface AuthentikSecrets {
   authentik_bootstrap_token: string;
@@ -505,7 +505,7 @@ export default defineCapabilityFunction({
 Compare to the current `createIdp` factory: the new version has typed `config`, typed `secrets`, an injected `logger`, auto-logged methods, and compile-time enforcement that the return shape matches `IdpCapability` (which lives in `@celilo/capabilities`, not redeclared locally).
 
 **What `defineCapabilityFunction` does NOT change:**
-- The registration in `apps/conductor/src/hooks/capability-loader.ts:CAPABILITY_MODULE_MAP` is unaffected. The loader still imports the module's default export and calls it with a context. The change is purely in the authoring experience.
+- The registration in `apps/celilo/src/hooks/capability-loader.ts:CAPABILITY_MODULE_MAP` is unaffected. The loader still imports the module's default export and calls it with a context. The change is purely in the authoring experience.
 - The capability function data model (`provides.capabilities[].data`, `$capability:` template resolution) is unchanged. See Non-Goals.
 
 **Migration:** All existing capability factories (`createPublicWeb`, `createIdp`, `createFirewall`, plus namecheap's `register-host.ts`) migrate to `defineCapabilityFunction` in Phase 8, alongside the hook script migrations.
@@ -537,7 +537,7 @@ Phased to keep each piece reviewable and landable. Earlier phases are non-breaki
 
 ### Phase 2 — Config codegen from `variables.owns` (opt-in)
 
-- Add `apps/conductor/scripts/generate-module-types.ts` that reads a module's `manifest.yml` and writes `<module-dir>/conductor/types.d.ts` with a `<ModuleName>Config` interface.
+- Add `apps/celilo/scripts/generate-module-types.ts` that reads a module's `manifest.yml` and writes `<module-dir>/celilo/types.d.ts` with a `<ModuleName>Config` interface.
 - Add a package.json script: `"module:types": "bun run scripts/generate-module-types.ts"`.
 - Hook the generator into `module import`: when a module is imported, the generator runs automatically and writes `types.d.ts` into the extracted module directory. Authors don't need to remember to run it.
 - Add a CI check: `bun run module:types --check <module-dir>` compares the committed `types.d.ts` to what would be generated from the current manifest, failing if they diverge.
@@ -599,7 +599,7 @@ Phased to keep each piece reviewable and landable. Earlier phases are non-breaki
 
 ### Phase 8 — Migrate existing modules, remove raw pattern, update the guide (breaking)
 
-- Rewrite `modules/lunacycle/conductor/scripts/setup-web.ts` using the full new API as the canonical example.
+- Rewrite `modules/lunacycle/celilo/scripts/setup-web.ts` using the full new API as the canonical example.
 - Rewrite `modules/authentik/scripts/setup-admin.ts`, `teardown.ts`, `backup.ts`, `restore.ts`, `health-check.ts` to use `defineHook` + typed config.
 - Rewrite `modules/caddy/scripts/setup-network.ts` and `health-check.ts`.
 - Rewrite `modules/namecheap/scripts/health-check.ts`.
@@ -610,7 +610,7 @@ Phased to keep each piece reviewable and landable. Earlier phases are non-breaki
   - `modules/authentik/scripts/idp-functions.ts` — use `defineCapabilityFunction({ capability: 'idp', ... })`.
   - `modules/namecheap/scripts/register-host.ts` — use `defineCapabilityFunction({ capability: 'dns_registrar', ... })`.
   - Any firewall providers (`iptables`, `greenwave`) — same.
-- **Remove the raw `async function(context)` compatibility path from the executor.** After Phase 8, `apps/conductor/src/hooks/executor.ts` only accepts default exports that look like `defineHook` outputs. The executor enforces this with a runtime check: the imported default export must have a specific brand/symbol that `defineHook` attaches. Scripts that forget to use `defineHook` fail with a clear error message pointing at the migration guide.
+- **Remove the raw `async function(context)` compatibility path from the executor.** After Phase 8, `apps/celilo/src/hooks/executor.ts` only accepts default exports that look like `defineHook` outputs. The executor enforces this with a runtime check: the imported default export must have a specific brand/symbol that `defineHook` attaches. Scripts that forget to use `defineHook` fail with a clear error message pointing at the migration guide.
 - Update `MODULE_DEVELOPMENT_GUIDE.md` "Capability Functions" and "Hooks" sections to show `defineHook` and `defineCapabilityFunction` as the only supported patterns. Remove any lingering references to the raw `async function(context)` pattern.
 - Update the Quick Start example to use `defineHook`.
 
@@ -629,31 +629,31 @@ Phased to keep each piece reviewable and landable. Earlier phases are non-breaki
 - `packages/capabilities/src/firewall.ts` — `FirewallCapability` interface
 - `packages/capabilities/src/logging.ts` — `wrapWithLogging` helper
 - `packages/capabilities/src/contracts.ts` — contract signature types, re-exported from the backend
-- `apps/conductor/src/cli/commands/module-types.ts` — `celilo module types generate|check` CLI commands
-- `apps/conductor/src/services/module-types-generator.ts` — the codegen logic (shared between the CLI command and the auto-regen on `module import`)
-- `modules/<each>/conductor/types.d.ts` — generated config types (committed)
+- `apps/celilo/src/cli/commands/module-types.ts` — `celilo module types generate|check` CLI commands
+- `apps/celilo/src/services/module-types-generator.ts` — the codegen logic (shared between the CLI command and the auto-regen on `module import`)
+- `modules/<each>/celilo/types.d.ts` — generated config types (committed)
 
 ### Modified files
 - `packages/capabilities/src/public-web.ts` — add `PublicWebCapability` interface, `publishStaticSite`, `registerReverseProxy`, remove `moduleId`/`slug` from public signatures, take `logger` as a factory parameter, migrate to `defineCapabilityFunction`
 - `packages/capabilities/src/types.ts` — keep `HookContext` as the raw shape; add `TypedHookContext<Config, Caps>` alongside
 - `packages/capabilities/src/index.ts` — re-export everything (interfaces, `defineHook`, `defineCapabilityFunction`, etc.)
-- `apps/conductor/src/hooks/types.ts` — keep raw `HookContext`; the helpers live in `packages/capabilities`
-- `apps/conductor/src/hooks/executor.ts` — pre-flight capability check (D3); Phase 8 removes raw-function support and requires `defineHook` brand on the default export
-- `apps/conductor/src/hooks/capability-loader.ts` — pass `moduleId` as factory closure, pass `logger` to each factory, populate required + optional capabilities
-- `apps/conductor/src/manifest/schema.ts` — add `optional.capabilities` top-level field (parallel to `requires.capabilities`)
-- `apps/conductor/src/manifest/validate.ts` — validate capability names in both `requires.capabilities` and `optional.capabilities`
-- `apps/conductor/src/manifest/contracts/v1.ts` — export output type signatures for D7
-- `apps/conductor/src/module/import.ts` — auto-regenerate types as part of the import flow (belt-and-suspenders for D2)
+- `apps/celilo/src/hooks/types.ts` — keep raw `HookContext`; the helpers live in `packages/capabilities`
+- `apps/celilo/src/hooks/executor.ts` — pre-flight capability check (D3); Phase 8 removes raw-function support and requires `defineHook` brand on the default export
+- `apps/celilo/src/hooks/capability-loader.ts` — pass `moduleId` as factory closure, pass `logger` to each factory, populate required + optional capabilities
+- `apps/celilo/src/manifest/schema.ts` — add `optional.capabilities` top-level field (parallel to `requires.capabilities`)
+- `apps/celilo/src/manifest/validate.ts` — validate capability names in both `requires.capabilities` and `optional.capabilities`
+- `apps/celilo/src/manifest/contracts/v1.ts` — export output type signatures for D7
+- `apps/celilo/src/module/import.ts` — auto-regenerate types as part of the import flow (belt-and-suspenders for D2)
 - `modules/authentik/scripts/idp-functions.ts` — no longer redefines `IdpCapability`; migrates to `defineCapabilityFunction({ capability: 'idp', ... })`
 - `modules/namecheap/scripts/register-host.ts` — migrates to `defineCapabilityFunction({ capability: 'dns_registrar', ... })`
-- Every hook script under `modules/*/scripts/` and `modules/*/conductor/scripts/` — migrated to `defineHook`
+- Every hook script under `modules/*/scripts/` and `modules/*/celilo/scripts/` — migrated to `defineHook`
 - `design/MODULE_DEVELOPMENT_GUIDE.md` — updated docs (new `defineHook` / `defineCapabilityFunction` sections, removed raw-pattern references)
 
 ### Reference files
 - `packages/capabilities/src/types.ts` — current `HookContext` definition
-- `apps/conductor/src/hooks/capability-loader.ts` — how capabilities get loaded today
+- `apps/celilo/src/hooks/capability-loader.ts` — how capabilities get loaded today
 - `modules/authentik/scripts/idp-functions.ts` — reference factory implementation
-- `modules/lunacycle/conductor/scripts/setup-web.ts` — the file that motivated this design
+- `modules/lunacycle/celilo/scripts/setup-web.ts` — the file that motivated this design
 
 ---
 

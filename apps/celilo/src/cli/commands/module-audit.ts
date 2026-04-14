@@ -4,7 +4,7 @@ import type { CommandResult } from '../types';
 /**
  * Audit module integrity
  *
- * Usage: conductor module audit <module-id>
+ * Usage: celilo module audit <module-id>
  *
  * Returns a CommandResult so the dispatcher controls process exit
  * behavior. An earlier implementation called `process.exit()` directly,
@@ -15,7 +15,7 @@ export async function moduleAudit(args: string[]): Promise<CommandResult> {
   if (args.length === 0) {
     return {
       success: false,
-      error: 'Module ID is required\n\nUsage: conductor module audit <module-id>',
+      error: 'Module ID is required\n\nUsage: celilo module audit <module-id>',
     };
   }
 

@@ -207,7 +207,7 @@ export async function copyModuleFiles(sourcePath: string, targetPath: string): P
         continue;
       }
 
-      // Skip directories that shouldn't be copied into conductor's data store
+      // Skip directories that shouldn't be copied into celilo's data store
       if (
         entry.isDirectory() &&
         (entry.name === '.git' ||

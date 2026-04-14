@@ -59,7 +59,7 @@ const fixture = await homebridgeModule({
 **Problem:** Naive `split(' ')` didn't handle quoted arguments:
 ```typescript
 // Before: "dns.fallback \"8.8.8.8 1.1.1.1\"" → ["dns.fallback", "\"8.8.8.8", "1.1.1.1\""]
-const argv = ['bun', 'conductor', ...request.command.split(' ')];
+const argv = ['bun', 'celilo', ...request.command.split(' ')];
 ```
 
 **Solution:** Implemented proper quote-aware parser:

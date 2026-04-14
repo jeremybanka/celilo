@@ -81,7 +81,7 @@ describe('Capability data $self: variable resolution', () => {
         '203.0.113.42',
         'dns-external',
         'tsig_key_name',
-        'conductor-ddns',
+        'celilo-ddns',
       );
 
     // Create consumer module (caddy)
@@ -147,7 +147,7 @@ describe('Capability data $self: variable resolution', () => {
 
     expect(result2.success).toBe(true);
     if (result2.success) {
-      expect(result2.value).toBe('conductor-ddns');
+      expect(result2.value).toBe('celilo-ddns');
     }
   });
 

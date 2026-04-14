@@ -13,7 +13,7 @@ import type { CommandResult } from '../types';
  * Handle package command
  *
  * Usage:
- *   conductor package <source-directory> [--output <path>]
+ *   celilo package <source-directory> [--output <path>]
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -28,7 +28,7 @@ export async function handlePackage(
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage:\n  conductor package <source-directory> [--output <path>]`,
+      error: `${error}\n\nUsage:\n  celilo package <source-directory> [--output <path>]`,
     };
   }
 

@@ -14,7 +14,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle system secret get command
  *
- * Usage: conductor system secret get [key]
+ * Usage: celilo system secret get [key]
  * - With key: returns decrypted value for specific key
  * - Without key: lists all system secret keys (not values)
  *

@@ -7,7 +7,7 @@
  */
 
 import { defineCapabilityFunction } from '@celilo/capabilities';
-import type { GreenwaveConfig } from '../conductor/types';
+import type { GreenwaveConfig } from '../celilo/types';
 import { createIspRouter } from './isp-router-functions';
 
 interface GreenwaveDhcpSecrets {

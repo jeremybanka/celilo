@@ -82,10 +82,7 @@ describe('Firewall Chain Building', () => {
 
   beforeEach(async () => {
     db = await setupTestDatabase();
-    tempDir = join(
-      tmpdir(),
-      `conductor-fw-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    );
+    tempDir = join(tmpdir(), `celilo-fw-test-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     mkdirSync(tempDir, { recursive: true });
   });
 

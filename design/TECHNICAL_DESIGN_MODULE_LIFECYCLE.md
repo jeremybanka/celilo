@@ -46,7 +46,7 @@ State questions:
     - [Variable Usage in Templates](#variable-usage-in-templates)
   - [6. Cross-Module Function Calls (Deep Dive)](#6-cross-module-function-calls-deep-dive)
     - [The Problem](#the-problem-1)
-      - [Celilo's Authentication Architecture](#conductors-authentication-architecture)
+      - [Celilo's Authentication Architecture](#celilos-authentication-architecture)
       - [OIDC Flow with Grafana Example](#oidc-flow-with-grafana-example)
     - [Solution: Function Call Requests in Manifest](#solution-function-call-requests-in-manifest)
     - [Cross-Module Function Call Workflow](#cross-module-function-call-workflow)
@@ -174,7 +174,7 @@ If modules define their own capability schemas, we lose interoperability. When t
 Celilo maintains a **registry of standard capability schemas** in the core repository:
 
 ```
-conductor/
+celilo/
 └── schemas/
     └── capabilities/
         ├── dns_external-v1.0.0.json
@@ -248,7 +248,7 @@ Modules declare conformance to a standard schema in their manifest:
 capabilities:
   provides:
     - name: dns
-      version: 1.0.0          # References conductor/schemas/capabilities/dns-v1.0.0.json
+      version: 1.0.0          # References celilo/schemas/capabilities/dns-v1.0.0.json
 ```
 
 **NOT** this (modules don't define their own schemas):
@@ -264,7 +264,7 @@ capabilities:
 During module validation, Celilo:
 
 1. Reads the module's capability declaration (`dns v1.0.0`)
-2. Loads the standard schema from `conductor/schemas/capabilities/dns-v1.0.0.json`
+2. Loads the standard schema from `celilo/schemas/capabilities/dns-v1.0.0.json`
 3. After module deployment, validates the capability data against the standard schema
 4. Rejects modules that don't conform
 
@@ -465,7 +465,7 @@ celilo module lint modules/dns-external
 The Celilo management server is infrastructure-agnostic and can orchestrate deployments across multiple container services (Proxmox, Digital Ocean, etc.) and bare-metal machines. It consists of:
 
 ```
-conductor-server/
+celilo-server/
 ├── backend/                      # Bun + tRPC backend
 │   ├── src/
 │   │   ├── server.ts            # tRPC server setup
@@ -2026,7 +2026,7 @@ The generated Terraform directory now looks like:
              [moduleId]: {
                ansible_host: '$self:server.ip.primary', // Will be resolved after Terraform
                ansible_user: 'root',
-               ansible_ssh_private_key_file: '/tmp/conductor_ssh_key',
+               ansible_ssh_private_key_file: '/tmp/celilo_ssh_key',
              }
            },
            vars: await this.variableResolver.resolveAllVariables(moduleId)
@@ -2499,7 +2499,7 @@ Future enhancement: Celilo could provide an IPAM service that modules query for 
      }).returning();
 
      // Write SSH key to temp file
-     const sshKeyPath = `/tmp/conductor_ssh_${moduleId}`;
+     const sshKeyPath = `/tmp/celilo_ssh_${moduleId}`;
      await fs.writeFile(sshKeyPath, secrets.vps_ssh_key, { mode: 0o600 });
 
      // Update inventory with resolved IP
@@ -4207,14 +4207,14 @@ Celilo maintains a registry of ports assigned to module API services:
 
 Celilo starts the API service as a systemd service:
 ```bash
-# /etc/systemd/system/conductor-module-authentik-api.service
+# /etc/systemd/system/celilo-module-authentik-api.service
 [Unit]
 Description=Celilo Module API: authentik
 After=network.target
 
 [Service]
 Type=simple
-User=conductor
+User=celilo
 WorkingDirectory=/data/modules/authentik/api
 ExecStart=/usr/bin/bun run server.ts
 Environment="PORT=8080"
@@ -4264,14 +4264,14 @@ Celilo uses platform-specific defaults for data storage, supporting the "ejector
 
 | Platform | Module Files | Master Key | Rationale |
 |----------|-------------|------------|-----------|
-| **Linux** | `/var/lib/modules/<module_id>/` | `/var/lib/conductor/master.key` | Standard FHS location for application state. Survives reboots. |
-| **macOS** | `~/Library/Application Support/modules/<module_id>/` | `~/Library/Application Support/conductor/master.key` | Standard macOS application data location. User-owned (no sudo). |
-| **Development** | `./conductor-data/modules/<module_id>/` | `./conductor-data/master.key` | Relative to current directory when `ENVIRONMENT=dev`. |
+| **Linux** | `/var/lib/modules/<module_id>/` | `/var/lib/celilo/master.key` | Standard FHS location for application state. Survives reboots. |
+| **macOS** | `~/Library/Application Support/modules/<module_id>/` | `~/Library/Application Support/celilo/master.key` | Standard macOS application data location. User-owned (no sudo). |
+| **Development** | `./celilo-data/modules/<module_id>/` | `./celilo-data/master.key` | Relative to current directory when `ENVIRONMENT=dev`. |
 
 **Environment Variable Overrides**:
 - `CELILO_DATA_DIR` - Override base data directory (explicit override)
 - `CELILO_MASTER_KEY_PATH` - Override master key file location
-- `ENVIRONMENT=dev` - Enable development mode (uses `./conductor-data/`)
+- `ENVIRONMENT=dev` - Enable development mode (uses `./celilo-data/`)
 
 **Generated Files** (within module directory):
 - Generated Terraform: `<module_dir>/generated/terraform/`
@@ -4283,8 +4283,8 @@ Celilo uses platform-specific defaults for data storage, supporting the "ejector
 - Build artifacts: `<module_dir>/build/`
 
 **Target Systems (LXC Containers)**:
-- Application configs: `/etc/conductor/<module_id>/`
-- Service files: `/etc/systemd/system/conductor-<module_id>.service`
+- Application configs: `/etc/celilo/<module_id>/`
+- Service files: `/etc/systemd/system/celilo-<module_id>.service`
 - Application data: `/var/lib/<service_name>/`
 - Logs: `/var/log/<service_name>/`
 
@@ -4292,7 +4292,7 @@ Celilo uses platform-specific defaults for data storage, supporting the "ejector
 - **Persistent**: Survives reboots and /tmp cleanup
 - **Standard**: Follows platform conventions (FHS on Linux, Apple guidelines on macOS)
 - **Ejector Button**: Users can manage files directly after Celilo setup
-- **Development-Friendly**: Local `./conductor-data/` requires no special permissions
+- **Development-Friendly**: Local `./celilo-data/` requires no special permissions
 - **Transparent**: Admin can inspect configs at well-known locations
 
 ### 9.1 Terraform Secrets Management

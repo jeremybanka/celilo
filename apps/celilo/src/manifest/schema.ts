@@ -194,7 +194,7 @@ export const AnsibleCollectionSchema = z.object({
  * Module manifest schema (v2 shape).
  *
  * Every module must declare which Celilo contract version it complies
- * with via `conductor_contract`. The contract version determines the
+ * with via `celilo_contract`. The contract version determines the
  * canonical inputs/outputs of every lifecycle hook (see `./contracts/v1.ts`).
  */
 export const ModuleManifestSchema = z
@@ -205,7 +205,7 @@ export const ModuleManifestSchema = z
      * here so a future v2 contract can change requirements without breaking
      * v1 modules.
      */
-    conductor_contract: z.enum(SUPPORTED_CONTRACT_VERSIONS),
+    celilo_contract: z.enum(SUPPORTED_CONTRACT_VERSIONS),
 
     id: z
       .string()

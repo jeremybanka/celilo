@@ -219,7 +219,7 @@ export async function handleMachineAdd(
     const earmarkNote = earmark ? `\n  Earmarked for: ${earmark}` : '';
     const roleNote = role === 'router' ? ` (router - ${interfaces.length} interfaces)` : '';
     celiloOutro(
-      `Machine '${detectedInfo.hostname}' added successfully!\n\nDetails:\n  Zone: ${zone}${roleNote}\n  IP: ${ipAddress}\n  Hardware: ${detectedInfo.hardware.cpu_cores} cores, ${detectedInfo.hardware.memory_mb} MB RAM, ${detectedInfo.hardware.disk_gb} GB disk${earmarkNote}\n\nNext steps:\n  - List machines: conductor machine list\n  - Check status: conductor machine status ${detectedInfo.hostname}`,
+      `Machine '${detectedInfo.hostname}' added successfully!\n\nDetails:\n  Zone: ${zone}${roleNote}\n  IP: ${ipAddress}\n  Hardware: ${detectedInfo.hardware.cpu_cores} cores, ${detectedInfo.hardware.memory_mb} MB RAM, ${detectedInfo.hardware.disk_gb} GB disk${earmarkNote}\n\nNext steps:\n  - List machines: celilo machine list\n  - Check status: celilo machine status ${detectedInfo.hostname}`,
     );
 
     return {

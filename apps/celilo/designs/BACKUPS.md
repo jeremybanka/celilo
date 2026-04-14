@@ -74,7 +74,7 @@ Celilo is a CLI tool, not a daemon. It should not run a scheduler.
 **Decision:** Modules declare their preferred backup schedule in the manifest (`hourly`, `daily`, `weekly`, `monthly`, `manual`). The `backup create` command checks each module's declared schedule against its last backup timestamp and only backs up modules that are due. The user sets up their own system cron:
 
 ```
-0 2 * * * cd /path/to/infra && ./celilo backup create --no-interactive 2>&1 >> /var/log/conductor-backup.log
+0 2 * * * cd /path/to/infra && ./celilo backup create --no-interactive 2>&1 >> /var/log/celilo-backup.log
 ```
 
 Passing `--force` overrides the schedule check and backs up immediately.
@@ -196,7 +196,7 @@ export const backupStorages = sqliteTable('backup_storages', {
 - **local:** `{ path: "/mnt/nas/backups" }`
 - **s3:** `{ bucket: "homelab-backups", region: "us-west-2", endpoint: "https://s3.amazonaws.com", accessKeyId: "AKIA...", secretAccessKey: "..." }`
 
-**On creation:** When a storage destination is added, Celilo validates access by: (1) testing credentials, (2) creating the backup directory structure (e.g., `conductor-backups/` prefix), (3) verifying write permissions via a write/read/delete test file, and (4) setting any provider-specific configuration. This runs automatically as part of `storage add`.
+**On creation:** When a storage destination is added, Celilo validates access by: (1) testing credentials, (2) creating the backup directory structure (e.g., `celilo-backups/` prefix), (3) verifying write permissions via a write/read/delete test file, and (4) setting any provider-specific configuration. This runs automatically as part of `storage add`.
 
 ### backups Table
 

@@ -38,46 +38,46 @@ describe('authentik module orchestration', () => {
 
     // Add machines with earmarks
     console.log(`[${elapsed()}] Adding machines...`);
-    await net.conductor('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
-    await net.conductor('machine add 192.168.0.254 --ssh-user root --earmark iptables');
-    await net.conductor('machine add 10.0.10.10 --ssh-user root');
-    await net.conductor('machine add 10.0.20.30 --ssh-user root');
+    await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
+    await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
+    await net.celilo('machine add 10.0.10.10 --ssh-user root');
+    await net.celilo('machine add 10.0.20.30 --ssh-user root');
 
     // Import all modules in dependency order
     console.log(`[${elapsed()}] Importing modules...`);
-    await net.conductor('module import /conductor/modules/namecheap');
-    await net.conductor('module import /conductor/modules/greenwave');
-    await net.conductor('module import /conductor/modules/iptables');
-    await net.conductor('module import /conductor/modules/caddy');
-    await net.conductor('module import /conductor/modules/authentik');
+    await net.celilo('module import /celilo/modules/namecheap');
+    await net.celilo('module import /celilo/modules/greenwave');
+    await net.celilo('module import /celilo/modules/iptables');
+    await net.celilo('module import /celilo/modules/caddy');
+    await net.celilo('module import /celilo/modules/authentik');
 
     // Configure prerequisite modules
     console.log(`[${elapsed()}] Configuring modules...`);
-    await net.conductor('module secret set namecheap ddns_password test123');
-    await net.conductor('module config set greenwave router_ip 192.168.0.1');
-    await net.conductor('module secret set greenwave router_username admin');
-    await net.conductor('module secret set greenwave router_password admin');
-    await net.conductor('module config set iptables nat_ip 192.168.0.253');
-    await net.conductor('module config set caddy hostname www');
-    await net.conductor('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
-    await net.conductor('module secret set authentik admin_password TestAdmin123!');
-    await net.conductor('module config set authentik hostname authentik');
+    await net.celilo('module secret set namecheap ddns_password test123');
+    await net.celilo('module config set greenwave router_ip 192.168.0.1');
+    await net.celilo('module secret set greenwave router_username admin');
+    await net.celilo('module secret set greenwave router_password admin');
+    await net.celilo('module config set iptables nat_ip 192.168.0.253');
+    await net.celilo('module config set caddy hostname www');
+    await net.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
+    await net.celilo('module secret set authentik admin_password TestAdmin123!');
+    await net.celilo('module config set authentik hostname authentik');
 
     // Deploy prerequisite modules
     console.log(`[${elapsed()}] Deploying namecheap...`);
-    const namecheapDeploy = await net.conductor('module deploy namecheap --no-interactive');
+    const namecheapDeploy = await net.celilo('module deploy namecheap --no-interactive');
     expect(namecheapDeploy.exitCode).toBe(0);
 
     console.log(`[${elapsed()}] Deploying greenwave...`);
-    const greenwaveDeploy = await net.conductor('module deploy greenwave --no-interactive');
+    const greenwaveDeploy = await net.celilo('module deploy greenwave --no-interactive');
     expect(greenwaveDeploy.exitCode).toBe(0);
 
     console.log(`[${elapsed()}] Deploying iptables...`);
-    const iptablesDeploy = await net.conductor('module deploy iptables');
+    const iptablesDeploy = await net.celilo('module deploy iptables');
     expect(iptablesDeploy.exitCode).toBe(0);
 
     console.log(`[${elapsed()}] Deploying caddy...`);
-    const caddyDeploy = await net.conductor('module deploy caddy --no-interactive', 180_000);
+    const caddyDeploy = await net.celilo('module deploy caddy --no-interactive', 180_000);
     if (caddyDeploy.exitCode !== 0) {
       console.error('CADDY DEPLOY STDOUT:', caddyDeploy.stdout);
       console.error('CADDY DEPLOY STDERR:', caddyDeploy.stderr);
@@ -96,7 +96,7 @@ describe('authentik module orchestration', () => {
 
     // Deploy authentik — installs Docker, starts Authentik stack, runs on_install hook
     console.log(`[${elapsed()}] Deploying authentik...`);
-    const authentikDeploy = await net.conductor('module deploy authentik --no-interactive', 300_000);
+    const authentikDeploy = await net.celilo('module deploy authentik --no-interactive', 300_000);
     console.log(`[${elapsed()}] Authentik deploy finished (exit=${authentikDeploy.exitCode})`);
     if (authentikDeploy.exitCode !== 0) {
       console.error('AUTHENTIK DEPLOY STDOUT:', authentikDeploy.stdout);

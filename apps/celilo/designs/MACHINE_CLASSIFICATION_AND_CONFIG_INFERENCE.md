@@ -186,7 +186,7 @@ For each variable to prompt:
 ### Phase 3: Update iptables Module Manifest
 
 **Files to modify:**
-- `conductor/modules/iptables/manifest.yml` - Add `derive_from: "$machine:..."` to applicable variables
+- `celilo/modules/iptables/manifest.yml` - Add `derive_from: "$machine:..."` to applicable variables
 
 ### Phase 4: Infrastructure Selection Guards
 
@@ -227,7 +227,7 @@ These are hard blocks. The user must either re-classify the machine or choose di
 - `src/services/config-interview.ts`
 - `src/services/zone-detector.ts`
 - `src/services/infrastructure-selector.ts`
-- `conductor/modules/iptables/manifest.yml`
+- `celilo/modules/iptables/manifest.yml`
 
 **Reference:**
 - `src/services/machine-pool.ts`

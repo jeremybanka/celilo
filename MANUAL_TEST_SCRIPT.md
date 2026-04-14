@@ -1,5 +1,5 @@
 
- cd /conductor/modules
+ cd /celilo/modules
 
   # System init
   c system init --accept-defaults \
@@ -40,6 +40,6 @@
   c module deploy caddy
   c module deploy authentik
 
-  c module import /conductor/e2e/packages/example.netapp --skip-verify
+  c module import /celilo/e2e/packages/example.netapp --skip-verify
 
 ssh fw-ext

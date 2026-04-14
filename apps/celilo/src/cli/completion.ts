@@ -20,9 +20,9 @@ import { listMachines } from '../services/machine-pool';
  * @returns Array of completion suggestions
  */
 export async function getCompletions(words: string[], current: number): Promise<string[]> {
-  // Remove 'conductor' from words if present
-  const args = words[0] === 'conductor' ? words.slice(1) : words;
-  const currentIndex = words[0] === 'conductor' ? current - 1 : current;
+  // Remove 'celilo' from words if present
+  const args = words[0] === 'celilo' ? words.slice(1) : words;
+  const currentIndex = words[0] === 'celilo' ? current - 1 : current;
 
   // Complete top-level commands
   // currentIndex === 0 means we're completing the first word (the command)
@@ -119,13 +119,13 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(subcommands, args[1] || '');
   }
 
-  // Module config subcommands (conductor module config set/get)
+  // Module config subcommands (celilo module config set/get)
   if (command === 'module' && args[1] === 'config' && currentIndex === 2) {
     const subcommands = ['set', 'get'];
     return filterSuggestions(subcommands, args[2] || '');
   }
 
-  // Module types subcommands (conductor module types generate/check)
+  // Module types subcommands (celilo module types generate/check)
   if (command === 'module' && args[1] === 'types' && currentIndex === 2) {
     const subcommands = ['generate', 'check'];
     return filterSuggestions(subcommands, args[2] || '');
@@ -166,7 +166,7 @@ export async function getCompletions(words: string[], current: number): Promise<
     }
   }
 
-  // Module secret subcommands (conductor module secret set/list)
+  // Module secret subcommands (celilo module secret set/list)
   if (command === 'module' && args[1] === 'secret' && currentIndex === 2) {
     const subcommands = ['set', 'list'];
     return filterSuggestions(subcommands, args[2] || '');
@@ -430,19 +430,19 @@ function filterSuggestions(options: string[], current: string): string[] {
  */
 export function generateBashCompletion(): string {
   return `# Celilo bash completion
-_conductor_completion() {
+_celilo_completion() {
     local cur prev words cword
     _init_completion || return
 
-    # Get completions from conductor
-    local completions=$(conductor --get-completions "\${COMP_WORDS[@]}" "\${COMP_CWORD}")
+    # Get completions from celilo
+    local completions=$(celilo --get-completions "\${COMP_WORDS[@]}" "\${COMP_CWORD}")
 
     # Apply completions
     COMPREPLY=( $(compgen -W "$completions" -- "$cur") )
     return 0
 }
 
-complete -F _conductor_completion conductor
+complete -F _celilo_completion celilo
 `;
 }
 
@@ -450,9 +450,9 @@ complete -F _conductor_completion conductor
  * Generate zsh completion script
  */
 export function generateZshCompletion(): string {
-  return `#compdef conductor
+  return `#compdef celilo
 
-_conductor() {
+_celilo() {
     local -a completions
     local -a words_array
     local current_word
@@ -463,9 +463,9 @@ _conductor() {
     # Get words from command line
     words_array=("\${words[@]}")
 
-    # Call conductor to get completions (returns newline-separated list)
+    # Call celilo to get completions (returns newline-separated list)
     local result
-    result=$(conductor --get-completions "\${words_array[@]}" "$current_word" 2>/dev/null)
+    result=$(celilo --get-completions "\${words_array[@]}" "$current_word" 2>/dev/null)
 
     # Split result into array by newlines
     completions=("\${(@f)result}")
@@ -476,6 +476,6 @@ _conductor() {
     fi
 }
 
-compdef _conductor conductor
+compdef _celilo celilo
 `;
 }

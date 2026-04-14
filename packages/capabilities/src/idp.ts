@@ -4,7 +4,7 @@
  * Shape of the identity provider capability. Modules that require `idp`
  * consume this interface via `context.capabilities.idp`; modules that
  * provide `idp` (e.g. authentik) implement the methods via a capability
- * factory registered in `apps/conductor/src/hooks/capability-loader.ts`.
+ * factory registered in `apps/celilo/src/hooks/capability-loader.ts`.
  *
  * Currently the authentik module implements this in
  * `modules/authentik/scripts/idp-functions.ts` via `createIdp()`. That file

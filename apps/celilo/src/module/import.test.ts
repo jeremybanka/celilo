@@ -120,7 +120,7 @@ describe('Module Import', () => {
       await writeFile(
         join(moduleDir, 'manifest.yml'),
         `
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: homebridge
 name: Homebridge
 version: 1.0.0
@@ -206,7 +206,7 @@ version: 1.0.0
   describe('insertModuleToDb', () => {
     test('should insert module record into database', async () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -259,7 +259,7 @@ version: 1.0.0
       await writeFile(
         join(moduleDir, 'manifest.yml'),
         `
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: homebridge
 name: Homebridge
 version: 1.0.0
@@ -337,7 +337,7 @@ version: 1.0.0
       await mkdir(moduleDir, { recursive: true });
       await writeFile(
         join(moduleDir, 'manifest.yml'),
-        'conductor_contract: "1.0"\nid: existing\nname: Existing\nversion: 2.0.0',
+        'celilo_contract: "1.0"\nid: existing\nname: Existing\nversion: 2.0.0',
       );
 
       const result = await importModule({

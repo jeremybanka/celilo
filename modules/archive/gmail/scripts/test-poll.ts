@@ -2,8 +2,8 @@
  * Gmail Poll Test Hook
  *
  * Tests both search and polling in isolation.
- * Run with: conductor hook run gmail test_poll --debug
- * Or with: conductor hook run gmail test_poll -- query="from:someone" wait=true
+ * Run with: celilo hook run gmail test_poll --debug
+ * Or with: celilo hook run gmail test_poll -- query="from:someone" wait=true
  */
 
 import type { HookContext } from '@celilo/capabilities';

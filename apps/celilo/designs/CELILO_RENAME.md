@@ -24,12 +24,12 @@ and the migration path for existing installs.
 | Environment variables (`CONDUCTOR_*`) | ~600 | Mixed | High (test harness) |
 | OS data paths (`~/Library/.../celilo`) | ~60 | Yes | High (existing installs) |
 | Package/workspace names | ~25 | Mixed | Medium |
-| Directory: `apps/conductor/` | 1 top-level + refs | Internal | Medium |
-| Directory: `modules/*/conductor/` | 8 modules | Internal | Deferred (separate doc) |
+| Directory: `apps/celilo/` | 1 top-level + refs | Internal | Medium |
+| Directory: `modules/*/celilo/` | 8 modules | Internal | Deferred (separate doc) |
 | Database filename (`celilo.db`) | ~30 | Indirect | Medium |
-| Manifest field: `conductor_contract` | ~180 | Yes | **Critical** |
+| Manifest field: `celilo_contract` | ~180 | Yes | **Critical** |
 | Brand symbols (`CONDUCTOR_HOOK_BRAND`) | ~20 | No | Medium |
-| Code identifiers (`conductorIntro`) | ~200 | No | Low |
+| Code identifiers (`celiloIntro`) | ~200 | No | Low |
 | Test fixtures + test strings | ~40 | No | Low |
 | Shell scripts / completions | ~50 | Yes | High |
 | Terraform/Ansible templates (.tpl) | ~70 | No | Low (in paths) |
@@ -60,7 +60,7 @@ then a manual pass for capitalization and context.
 **1c. Shell completions**
 
 `_celilo` completion script → `_celilo`. The install script at
-`apps/conductor/completions/install-zsh-completion.sh` renames
+`apps/celilo/completions/install-zsh-completion.sh` renames
 accordingly. Users need to re-run the install script.
 
 ### Phase 2: Environment variables
@@ -93,7 +93,7 @@ Default paths change:
 |---|---|---|
 | macOS | `~/Library/Application Support/celilo` | `~/Library/Application Support/celilo` |
 | Linux | `/var/lib/celilo` | `/var/lib/celilo` |
-| Dev mode | `./conductor-data` | `./celilo-data` |
+| Dev mode | `./celilo-data` | `./celilo-data` |
 
 Database filename: `celilo.db` → `celilo.db`.
 
@@ -111,8 +111,8 @@ path and continue. The migration is a one-time operation.
 
 ### Phase 4: Package/workspace names + app directory
 
-- `apps/conductor/` → `apps/celilo/`
-- `apps/conductor/package.json` name: `@conductor/backend` → `@celilo/cli`
+- `apps/celilo/` → `apps/celilo/`
+- `apps/celilo/package.json` name: `@celilo/backend` → `@celilo/cli`
   (or just `celilo`)
 - Root `package.json` workspace references updated
 
@@ -121,8 +121,8 @@ diff.
 
 ### Phase 5: Code identifiers + brand symbols
 
-- `conductorIntro()` → `celiloIntro()`
-- `conductorOutro()` → `celiloOutro()`
+- `celiloIntro()` → `celiloIntro()`
+- `celiloOutro()` → `celiloOutro()`
 - Other internal variables/functions
 
 Brand symbols:
@@ -150,13 +150,13 @@ Bulk replace across all `.md` files. Manual review for:
 
 ## What does NOT change
 
-### `conductor_contract` manifest field
+### `celilo_contract` manifest field
 
 **This field MUST NOT be renamed.** It's a versioned schema identifier
 that every existing module manifest declares:
 
 ```yaml
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 ```
 
 Renaming it to `celilo_contract` (or anything else) would:
@@ -170,18 +170,18 @@ The field name is a historical artifact that stays forever, like how
 says "Kubernetes" when they type `kubectl`.
 
 The Zod schema, the contract registry, and the validator continue to
-use `conductor_contract` as the field name. The validator's error
+use `celilo_contract` as the field name. The validator's error
 messages can say "Celilo contract version" in prose but the YAML
 key stays.
 
-### `modules/*/conductor/` directory structure
+### `modules/*/celilo/` directory structure
 
-Per the user's request, the rename of `modules/*/conductor/` to
+Per the user's request, the rename of `modules/*/celilo/` to
 `modules/*/celilo/` (or `modules/*/k1ss/hooks/`) is tracked in a
 separate design doc. The current structure stays for now.
 
-This means `conductor/types.d.ts`, `conductor/terraform/`, and
-`conductor/ansible/` paths within modules are unchanged in this effort.
+This means `celilo/types.d.ts`, `celilo/terraform/`, and
+`celilo/ansible/` paths within modules are unchanged in this effort.
 
 ### Terraform/Ansible template content
 
@@ -190,7 +190,7 @@ Template files (`.tpl`) use Celilo variable syntax (`$self:`,
 "celilo" — they use generic terms. No changes needed inside
 templates.
 
-The directory *paths* containing templates (`modules/*/conductor/terraform/`)
+The directory *paths* containing templates (`modules/*/celilo/terraform/`)
 stay per the deferred directory rename above.
 
 ## Implementation order
@@ -220,7 +220,7 @@ migration) make this safe even if some users are on the old version.
 - After Phase 5: tests for the dual-brand-symbol compat in
   `isCompiledHook` and `isCompiledCapabilityFactory`.
 - After Phase 6: grep for stale "celilo" references (excluding
-  `conductor_contract` and `modules/*/conductor/`).
+  `celilo_contract` and `modules/*/celilo/`).
 
 ## Resolved questions
 

@@ -136,8 +136,8 @@ export class CommandTreeParser {
       if (match) {
         const cmdName = match[1];
 
-        // Skip examples (lines starting with "conductor")
-        if (cmdName === 'conductor') {
+        // Skip examples (lines starting with "celilo")
+        if (cmdName === 'celilo') {
           continue;
         }
 

@@ -100,7 +100,7 @@ The reference implementation requires manual web UI access to `/if/flow/initial-
 - The bootstrap token (`AUTHENTIK_BOOTSTRAP_TOKEN`) can be used for API access after initial setup, but the initial admin user must be created through the UI flow or the bootstrap token's implicit admin user
 - Actually: with `AUTHENTIK_BOOTSTRAP_TOKEN` set, Authentik creates a default `akadmin` user. We can use the bootstrap token as an API token directly to configure the admin password via API. **This is the preferred approach** — skip Playwright for initial setup entirely.
 
-**Playwright reference:** `conductor/modules/archive/namecheap-api/scripts/namecheap-browser.ts` for fallback implementation.
+**Playwright reference:** `celilo/modules/archive/namecheap-api/scripts/namecheap-browser.ts` for fallback implementation.
 
 **Revised approach:**
 1. Set `AUTHENTIK_BOOTSTRAP_TOKEN` in `.env` (already done by Ansible)
@@ -200,17 +200,17 @@ This is different from caddy/homebridge which don't need Docker. The manifest sh
 ### Phase 1: Module Scaffold and Infrastructure
 
 **Files to create:**
-- `conductor/modules/authentik/manifest.yml`
-- `conductor/modules/authentik/terraform/main.tf.tpl`
-- `conductor/modules/authentik/terraform/variables.tf.tpl`
-- `conductor/modules/authentik/terraform/outputs.tf.tpl`
-- `conductor/modules/authentik/ansible/playbook.yml.tpl`
-- `conductor/modules/authentik/ansible/roles/authentik/tasks/main.yml`
-- `conductor/modules/authentik/ansible/roles/authentik/templates/docker-compose.yml.j2`
-- `conductor/modules/authentik/ansible/roles/authentik/templates/env.j2`
-- `conductor/modules/authentik/ansible/roles/authentik/templates/authentik.service.j2`
-- `conductor/modules/authentik/ansible/roles/authentik/handlers/main.yml`
-- `conductor/modules/authentik/ansible/roles/authentik/files/authentik-health-check.sh`
+- `celilo/modules/authentik/manifest.yml`
+- `celilo/modules/authentik/terraform/main.tf.tpl`
+- `celilo/modules/authentik/terraform/variables.tf.tpl`
+- `celilo/modules/authentik/terraform/outputs.tf.tpl`
+- `celilo/modules/authentik/ansible/playbook.yml.tpl`
+- `celilo/modules/authentik/ansible/roles/authentik/tasks/main.yml`
+- `celilo/modules/authentik/ansible/roles/authentik/templates/docker-compose.yml.j2`
+- `celilo/modules/authentik/ansible/roles/authentik/templates/env.j2`
+- `celilo/modules/authentik/ansible/roles/authentik/templates/authentik.service.j2`
+- `celilo/modules/authentik/ansible/roles/authentik/handlers/main.yml`
+- `celilo/modules/authentik/ansible/roles/authentik/files/authentik-health-check.sh`
 
 **Conversion from reference implementation:**
 - `reference_implementation/terraform/authentik.tf` → `terraform/main.tf.tpl` (replace hardcoded values with `$self:` and `$system:` variables)
@@ -262,7 +262,7 @@ This is different from caddy/homebridge which don't need Docker. The manifest sh
 ### Phase 3: Capability Loader Integration
 
 **Files to modify:**
-- `conductor/backend/src/hooks/capability-loader.ts` — Add `idp` to the capability module map, pointing to `scripts/idp-functions.ts`
+- `celilo/backend/src/hooks/capability-loader.ts` — Add `idp` to the capability module map, pointing to `scripts/idp-functions.ts`
 
 **IDP capability interface:**
 ```typescript
@@ -284,7 +284,7 @@ interface IdpCapability {
 
 ### Phase 4: E2E Testing
 
-**Test file:** `conductor/e2e/tests/authentik-deploy.test.ts`
+**Test file:** `celilo/e2e/tests/authentik-deploy.test.ts`
 
 **Test topology:**
 - Requires: internal, dmz, app networks
@@ -340,28 +340,28 @@ These items from the reference implementation are intentionally deferred:
 ### New Files
 | File | Purpose |
 |---|---|
-| `conductor/modules/authentik/manifest.yml` | Module declaration |
-| `conductor/modules/authentik/terraform/*.tf.tpl` | Infrastructure templates |
-| `conductor/modules/authentik/ansible/` | Docker Compose deployment role |
-| `conductor/modules/authentik/scripts/setup-admin.ts` | Initial admin setup (on_install) |
-| `conductor/modules/authentik/scripts/health-check.ts` | Health verification |
-| `conductor/modules/authentik/scripts/idp-functions.ts` | IDP capability provider |
-| `conductor/modules/authentik/scripts/teardown.ts` | Cleanup (on_uninstall) |
-| `conductor/e2e/tests/authentik-deploy.test.ts` | E2E test |
+| `celilo/modules/authentik/manifest.yml` | Module declaration |
+| `celilo/modules/authentik/terraform/*.tf.tpl` | Infrastructure templates |
+| `celilo/modules/authentik/ansible/` | Docker Compose deployment role |
+| `celilo/modules/authentik/scripts/setup-admin.ts` | Initial admin setup (on_install) |
+| `celilo/modules/authentik/scripts/health-check.ts` | Health verification |
+| `celilo/modules/authentik/scripts/idp-functions.ts` | IDP capability provider |
+| `celilo/modules/authentik/scripts/teardown.ts` | Cleanup (on_uninstall) |
+| `celilo/e2e/tests/authentik-deploy.test.ts` | E2E test |
 
 ### Modified Files
 | File | Change |
 |---|---|
-| `conductor/backend/src/hooks/capability-loader.ts` | Add `idp` capability mapping |
+| `celilo/backend/src/hooks/capability-loader.ts` | Add `idp` capability mapping |
 
 ### Reference Files
 | File | Why |
 |---|---|
 | `reference_implementation/terraform/authentik.tf` | Source for Terraform template |
 | `reference_implementation/ansible/roles/authentik/` | Source for Ansible role |
-| `conductor/modules/caddy/` | Pattern for full infrastructure module |
-| `conductor/modules/caddy/scripts/setup-network.ts` | Pattern for on_install with capabilities |
-| `conductor/modules/caddy/scripts/public-web-functions.ts` | Pattern for capability provider |
+| `celilo/modules/caddy/` | Pattern for full infrastructure module |
+| `celilo/modules/caddy/scripts/setup-network.ts` | Pattern for on_install with capabilities |
+| `celilo/modules/caddy/scripts/public-web-functions.ts` | Pattern for capability provider |
 
 ## Resolved Decisions
 

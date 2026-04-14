@@ -60,8 +60,8 @@ export interface HookDefinition {
 /**
  * Supported lifecycle hook names.
  *
- * Must stay in sync with `apps/conductor/src/hooks/types.ts` and with the
- * hook signatures in `apps/conductor/src/manifest/contracts/v1.ts`.
+ * Must stay in sync with `apps/celilo/src/hooks/types.ts` and with the
+ * hook signatures in `apps/celilo/src/manifest/contracts/v1.ts`.
  */
 export type HookName =
   | 'container_created'

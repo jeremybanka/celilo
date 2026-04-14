@@ -336,11 +336,11 @@ export function validateDeriveFromSources(manifest: ModuleManifest): ValidationE
 export function validateHookContract(manifest: ModuleManifest): ValidationError | null {
   const errors: Array<{ path: string; message: string }> = [];
 
-  const contract = resolveContract(manifest.conductor_contract);
+  const contract = resolveContract(manifest.celilo_contract);
   if (!contract) {
     errors.push({
-      path: 'conductor_contract',
-      message: `Unsupported conductor_contract version '${manifest.conductor_contract}'. Supported: ${supportedContractVersions().join(', ')}`,
+      path: 'celilo_contract',
+      message: `Unsupported celilo_contract version '${manifest.celilo_contract}'. Supported: ${supportedContractVersions().join(', ')}`,
     });
     return { success: false, errors };
   }
@@ -353,7 +353,7 @@ export function validateHookContract(manifest: ModuleManifest): ValidationError 
     if (!(hookName in contract.hooks)) {
       errors.push({
         path: `hooks.${hookName}`,
-        message: `Hook '${hookName}' is not part of conductor_contract ${manifest.conductor_contract}. Known hooks: ${Object.keys(contract.hooks).join(', ')}`,
+        message: `Hook '${hookName}' is not part of celilo_contract ${manifest.celilo_contract}. Known hooks: ${Object.keys(contract.hooks).join(', ')}`,
       });
     }
   }

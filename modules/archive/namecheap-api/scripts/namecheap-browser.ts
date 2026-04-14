@@ -331,11 +331,11 @@ async function handleEmailVerification(
       'Namecheap requires email verification for this browser, but the email_reader capability is not available.\n\n' +
         'Options:\n' +
         '  1. Deploy the gmail module first for automatic email verification:\n' +
-        '       conductor module import modules/gmail\n' +
-        '       conductor module deploy gmail\n' +
+        '       celilo module import modules/gmail\n' +
+        '       celilo module deploy gmail\n' +
         '     Then re-deploy namecheap.\n\n' +
         '  2. Provide your API key manually (create at https://ap.www.namecheap.com/settings/tools/apiaccess/):\n' +
-        '       conductor module config set namecheap api_key <your-key>',
+        '       celilo module config set namecheap api_key <your-key>',
     );
   }
 

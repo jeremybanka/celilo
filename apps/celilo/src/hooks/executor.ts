@@ -32,8 +32,8 @@ const IDLE_TIMEOUT_MS = 30_000;
  * Policy function (Rule 10.1) - validates inputs.
  *
  * The set of required inputs comes from the contract version registered for
- * the manifest's `conductor_contract`, NOT from the manifest itself. See
- * `apps/conductor/src/manifest/contracts/v1.ts`.
+ * the manifest's `celilo_contract`, NOT from the manifest itself. See
+ * `apps/celilo/src/manifest/contracts/v1.ts`.
  *
  * @param signature - Contract hook signature for this hook name
  * @param inputs - Provided input values
@@ -317,7 +317,7 @@ function findRecentScreenshot(dir: string, since: number): string | undefined {
  *
  * @param modulePath - Absolute path to module directory
  * @param hookName - Name of the hook to execute
- * @param contractVersion - Celilo contract version from `manifest.conductor_contract`
+ * @param contractVersion - Celilo contract version from `manifest.celilo_contract`
  * @param definition - Hook definition from manifest (script + timeout only)
  * @param inputs - Input values for the hook
  * @param config - Module configuration values
@@ -346,7 +346,7 @@ export async function invokeHook(
     return {
       success: false,
       outputs: {},
-      error: `Unsupported conductor_contract version '${contractVersion}'. Supported: ${supportedContractVersions().join(', ')}`,
+      error: `Unsupported celilo_contract version '${contractVersion}'. Supported: ${supportedContractVersions().join(', ')}`,
       duration: Date.now() - startTime,
     };
   }
@@ -356,7 +356,7 @@ export async function invokeHook(
     return {
       success: false,
       outputs: {},
-      error: `Hook '${hookName}' is not part of conductor_contract ${contractVersion}`,
+      error: `Hook '${hookName}' is not part of celilo_contract ${contractVersion}`,
       duration: Date.now() - startTime,
     };
   }

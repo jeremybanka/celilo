@@ -13,36 +13,36 @@ describe('caddy custom hostname', () => {
     net = await CADDY_DEPLOYMENT().start();
 
     // Add machines with earmarks
-    await net.conductor('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
-    await net.conductor('machine add 192.168.0.254 --ssh-user root --earmark iptables');
-    await net.conductor('machine add 10.0.10.10 --ssh-user root');
+    await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
+    await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
+    await net.celilo('machine add 10.0.10.10 --ssh-user root');
 
     // Import all modules
-    await net.conductor('module import /conductor/modules/namecheap');
-    await net.conductor('module import /conductor/modules/greenwave');
-    await net.conductor('module import /conductor/modules/iptables');
-    await net.conductor('module import /conductor/modules/caddy');
+    await net.celilo('module import /celilo/modules/namecheap');
+    await net.celilo('module import /celilo/modules/greenwave');
+    await net.celilo('module import /celilo/modules/iptables');
+    await net.celilo('module import /celilo/modules/caddy');
 
     // Pre-configure — use "deathstar" as hostname instead of "www"
-    await net.conductor('module secret set namecheap ddns_password test123');
-    await net.conductor('module config set greenwave router_ip 192.168.0.1');
-    await net.conductor('module secret set greenwave router_username admin');
-    await net.conductor('module secret set greenwave router_password admin');
-    await net.conductor('module config set iptables nat_ip 192.168.0.253');
-    await net.conductor('module config set caddy hostname deathstar');
-    await net.conductor('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
+    await net.celilo('module secret set namecheap ddns_password test123');
+    await net.celilo('module config set greenwave router_ip 192.168.0.1');
+    await net.celilo('module secret set greenwave router_username admin');
+    await net.celilo('module secret set greenwave router_password admin');
+    await net.celilo('module config set iptables nat_ip 192.168.0.253');
+    await net.celilo('module config set caddy hostname deathstar');
+    await net.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
 
     // Deploy all modules
-    const namecheap = await net.conductor('module deploy namecheap --no-interactive');
+    const namecheap = await net.celilo('module deploy namecheap --no-interactive');
     expect(namecheap.exitCode).toBe(0);
 
-    const greenwave = await net.conductor('module deploy greenwave --no-interactive');
+    const greenwave = await net.celilo('module deploy greenwave --no-interactive');
     expect(greenwave.exitCode).toBe(0);
 
-    const iptables = await net.conductor('module deploy iptables');
+    const iptables = await net.celilo('module deploy iptables');
     expect(iptables.exitCode).toBe(0);
 
-    const caddy = await net.conductor('module deploy caddy --no-interactive', 180_000);
+    const caddy = await net.celilo('module deploy caddy --no-interactive', 180_000);
     expect(caddy.exitCode).toBe(0);
 
     // Verify: DNS resolves deathstar.iamtheinternet.org

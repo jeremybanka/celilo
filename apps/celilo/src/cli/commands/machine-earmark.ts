@@ -29,7 +29,7 @@ export async function handleMachineEarmark(
       return {
         success: false,
         error:
-          'Machine hostname or IP is required\n\nUsage:\n  conductor machine earmark <hostname|ip> <module-id>\n  conductor machine earmark <hostname|ip> --clear',
+          'Machine hostname or IP is required\n\nUsage:\n  celilo machine earmark <hostname|ip> <module-id>\n  celilo machine earmark <hostname|ip> --clear',
       };
     }
 
@@ -62,7 +62,7 @@ export async function handleMachineEarmark(
       return {
         success: false,
         error:
-          'Module ID is required\n\nUsage:\n  conductor machine earmark <hostname|ip> <module-id>\n  conductor machine earmark <hostname|ip> --clear',
+          'Module ID is required\n\nUsage:\n  celilo machine earmark <hostname|ip> <module-id>\n  celilo machine earmark <hostname|ip> --clear',
       };
     }
 

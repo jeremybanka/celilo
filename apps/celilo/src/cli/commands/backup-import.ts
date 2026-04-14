@@ -24,7 +24,7 @@ export async function handleBackupImport(
       return {
         success: false,
         error:
-          'File path and module ID are required\n\nUsage: conductor backup import <file-path> <module-id>',
+          'File path and module ID are required\n\nUsage: celilo backup import <file-path> <module-id>',
       };
     }
 
@@ -84,7 +84,7 @@ export async function handleBackupImport(
     console.log(`  ID: ${result.backupId}`);
 
     celiloOutro(
-      `Import complete. Restore with: conductor backup restore ${result.backupId?.slice(0, 8)}`,
+      `Import complete. Restore with: celilo backup restore ${result.backupId?.slice(0, 8)}`,
     );
 
     return { success: true, message: `Imported backup: ${result.backupId}` };

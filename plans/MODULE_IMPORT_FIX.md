@@ -1,6 +1,6 @@
 # Module Import Fix — Monorepo Restructure + @celilo/capabilities
 
-**Design doc:** `apps/conductor/designs/MODULE_IMPORT_FIX.md` (after restructure)
+**Design doc:** `apps/celilo/designs/MODULE_IMPORT_FIX.md` (after restructure)
 
 ## Phase 1: Directory Restructure
 
@@ -10,13 +10,13 @@ Move to standard monorepo layout using `git mv`.
 
 ### Tasks
 
-- [ ] `git mv conductor/backend apps/celilo`
-- [ ] `git mv conductor/modules modules`
-- [ ] `git mv conductor/e2e e2e`
-- [ ] Move `conductor/celilo` CLI wrapper to repo root
+- [ ] `git mv celilo/backend apps/celilo`
+- [ ] `git mv celilo/modules modules`
+- [ ] `git mv celilo/e2e e2e`
+- [ ] Move `celilo/celilo` CLI wrapper to repo root
 - [ ] Create root `package.json` with workspaces: `["apps/*", "packages/*"]`
-- [ ] Update `celilo` CLI wrapper to reference `apps/conductor/src/cli/index.ts`
-- [ ] Update `apps/conductor/package.json` name if needed
+- [ ] Update `celilo` CLI wrapper to reference `apps/celilo/src/cli/index.ts`
+- [ ] Update `apps/celilo/package.json` name if needed
 - [ ] Run `bun install` to re-link
 - [ ] `bunx tsc --noEmit` passes
 - [ ] `bunx biome check src/` passes
@@ -37,7 +37,7 @@ Move to standard monorepo layout using `git mv`.
 - [ ] Create `packages/capabilities/src/utils.ts` — shellEscape
 - [ ] Create `packages/capabilities/src/public-web.ts` — createPublicWeb + caddyfile generator + route validation
 - [ ] Create `packages/capabilities/src/index.ts` — re-export everything
-- [ ] Add `"@celilo/capabilities": "workspace:*"` to `apps/conductor/package.json`
+- [ ] Add `"@celilo/capabilities": "workspace:*"` to `apps/celilo/package.json`
 - [ ] Add `drizzle-orm` dependency to `packages/capabilities/package.json`
 - [ ] Run `bun install`
 - [ ] `bunx tsc --noEmit` passes
@@ -55,7 +55,7 @@ Inject DB operations into `createPublicWeb` instead of raw DB access.
 - [ ] Define `RouteOps` interface in `packages/capabilities/src/public-web.ts`
   - `getRoutes(moduleId)`, `getAllRoutes()`, `upsertRoute(route)`, `deleteRoute(moduleId, path)`, `deleteRoutesBySlug(slug)`
 - [ ] Update `createPublicWeb` to receive `{ config, secrets, routeOps }` instead of calling `getDb()`
-- [ ] Build `buildRouteOps(db)` function in `apps/conductor/src/hooks/capability-loader.ts`
+- [ ] Build `buildRouteOps(db)` function in `apps/celilo/src/hooks/capability-loader.ts`
 - [ ] Update capability-loader: for `public_web`, use framework `createPublicWeb` with injected route ops (no dynamic import)
 - [ ] Remove `public_web` entry from `CAPABILITY_MODULE_MAP` (no longer dynamically loaded)
 - [ ] Delete `modules/caddy/scripts/public-web-functions.ts`
@@ -100,7 +100,7 @@ Update every reference to the old directory structure.
 
 ### Tasks
 
-- [ ] **CLAUDE.md** — Update all paths (`conductor/backend/` → `apps/conductor/`, `conductor/modules/` → `modules/`, `conductor/e2e/` → `e2e/`)
+- [ ] **CLAUDE.md** — Update all paths (`celilo/backend/` → `apps/celilo/`, `celilo/modules/` → `modules/`, `celilo/e2e/` → `e2e/`)
 - [ ] **CLAUDE.md** — Add rule: "Modules must not import from Celilo. Use `@celilo/capabilities` for types."
 - [ ] **design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md** — Update file structure examples and import patterns
 - [ ] **design/MODULE_DEVELOPMENT_GUIDE.md** — Update import examples in hook/capability sections
@@ -108,9 +108,9 @@ Update every reference to the old directory structure.
 - [ ] **E2E Dockerfiles** (`e2e/docker/Dockerfile.management` etc.) — Update COPY/mount paths
 - [ ] **E2E container-manager.ts** — Update paths to compose files, configs
 - [ ] **E2E network-builder.ts** — Update any hardcoded paths
-- [ ] **E2E test files** — Update module import paths (`/conductor/modules/` → `/modules/`)
+- [ ] **E2E test files** — Update module import paths (`/celilo/modules/` → `/modules/`)
 - [ ] **Integration test paths** — Update `../modules/` references
-- [ ] **apps/conductor/src/config/paths.ts** — Update default module storage path if hardcoded
+- [ ] **apps/celilo/src/config/paths.ts** — Update default module storage path if hardcoded
 - [ ] `.claude/settings.local.json` — Update if it references old paths
 - [ ] `bun run test:completion` passes
 

@@ -9,7 +9,7 @@
  */
 
 import { defineCapabilityFunction } from '@celilo/capabilities';
-import type { TechnitiumConfig } from '../conductor/types';
+import type { TechnitiumConfig } from '../celilo/types';
 
 interface TechnitiumSecrets {
   admin_password: string;

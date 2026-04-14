@@ -59,10 +59,10 @@ jobs:
         image: oven/bun:latest
         volumes:
           - ${{ github.workspace }}:/workspace
-        working_dir: /workspace/conductor/backend
+        working_dir: /workspace/celilo/backend
         env:
           CELILO_DB_PATH: /tmp/test.db
-          CELILO_DATA_DIR: /tmp/conductor
+          CELILO_DATA_DIR: /tmp/celilo
         options: --tmpfs /tmp
 
     steps:
@@ -201,8 +201,8 @@ describe('Integration Tests with Containers', () => {
 
 **Where Dependencies Are**:
 ```
-apps/conductor/package.json      # Node.js dependencies
-conductor/frontend/package.json     # Frontend dependencies
+apps/celilo/package.json      # Node.js dependencies
+celilo/frontend/package.json     # Frontend dependencies
 modules/*/flake.nix                 # Nix dependencies (per module)
 reference_implementation/requirements.txt  # Python dependencies
 ```
@@ -326,7 +326,7 @@ reference_implementation/requirements.txt  # Python dependencies
 FROM oven/bun:latest
 
 WORKDIR /app
-COPY conductor/backend /app
+COPY celilo/backend /app
 RUN bun install --production
 
 EXPOSE 3000

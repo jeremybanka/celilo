@@ -7,7 +7,7 @@
 
   # Add local storage destination
   ./celilo storage add local
-  # Use name: "Test Backups", path: /tmp/conductor-test-backups
+  # Use name: "Test Backups", path: /tmp/celilo-test-backups
 
   # Verify it was created
   ./celilo storage list
@@ -27,7 +27,7 @@
   ./celilo backup list
 
   # Verify the encrypted file exists on disk
-  ls -la /tmp/conductor-test-backups/conductor-backups/system/
+  ls -la /tmp/celilo-test-backups/celilo-backups/system/
 
   3. System State Restore
 
@@ -52,7 +52,7 @@
   ./celilo backup list
 
   # Verify encrypted archive exists
-  ls -la /tmp/conductor-test-backups/conductor-backups/modules/<module-id>/
+  ls -la /tmp/celilo-test-backups/celilo-backups/modules/<module-id>/
 
   If no module has on_backup yet, you can test the schedule/eligibility logic:
 
@@ -100,4 +100,4 @@
 
   8. Cleanup
 
-  rm -rf /tmp/conductor-test-backups
+  rm -rf /tmp/celilo-test-backups

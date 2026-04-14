@@ -4,7 +4,7 @@
  * Runs a module hook in isolation for testing/debugging
  *
  * Usage:
- *   conductor hook run <module-id> <hook-name> [--debug] [key=value...]
+ *   celilo hook run <module-id> <hook-name> [--debug] [key=value...]
  */
 
 import { eq } from 'drizzle-orm';
@@ -36,7 +36,7 @@ export async function handleHookRun(
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage:\n  conductor hook run <module-id> <hook-name> [--debug] [key=value...]`,
+      error: `${error}\n\nUsage:\n  celilo hook run <module-id> <hook-name> [--debug] [key=value...]`,
     };
   }
 
@@ -116,7 +116,7 @@ export async function handleHookRun(
     const result = await invokeHook(
       module.sourcePath,
       hookName,
-      manifest.conductor_contract,
+      manifest.celilo_contract,
       hookDef,
       inputs,
       configMap,
@@ -149,7 +149,7 @@ export async function handleHookRun(
   const result = await invokeHook(
     module.sourcePath,
     hookName,
-    manifest.conductor_contract,
+    manifest.celilo_contract,
     hookDef,
     inputs,
     configMap,

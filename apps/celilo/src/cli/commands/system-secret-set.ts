@@ -22,7 +22,7 @@ type SystemSecretKey = (typeof VALID_SYSTEM_SECRET_KEYS)[number];
 /**
  * Handle system secret set command
  *
- * Usage: conductor system secret set <key> <value>
+ * Usage: celilo system secret set <key> <value>
  *
  * @param args - Command arguments
  * @returns Command result
@@ -33,7 +33,7 @@ export async function handleSystemSecretSet(args: string[]): Promise<CommandResu
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor system secret set <key> <value>\n\nValid keys: ${VALID_SYSTEM_SECRET_KEYS.join(', ')}`,
+      error: `${error}\n\nUsage: celilo system secret set <key> <value>\n\nValid keys: ${VALID_SYSTEM_SECRET_KEYS.join(', ')}`,
     };
   }
 

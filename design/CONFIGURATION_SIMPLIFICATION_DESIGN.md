@@ -130,7 +130,7 @@ resources:
 
 **Celilo's well-known registry:**
 
-> **Note:** Celilo maintains standard schemas for all capabilities in `conductor/schemas/capabilities/`. See [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md § Capability Schema Design](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md#capability-schema-design) for the complete validation framework. This section adds **well-known capability metadata** (hostname, zone requirements) that extends the existing schema validation system.
+> **Note:** Celilo maintains standard schemas for all capabilities in `celilo/schemas/capabilities/`. See [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md § Capability Schema Design](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md#capability-schema-design) for the complete validation framework. This section adds **well-known capability metadata** (hostname, zone requirements) that extends the existing schema validation system.
 
 ```typescript
 // src/capabilities/well-known.ts
@@ -233,7 +233,7 @@ export const WELL_KNOWN_CAPABILITIES = { ... };
 
 **Option B: Registry File**
 ```json
-// conductor/schemas/well_known_capabilities.json
+// celilo/schemas/well_known_capabilities.json
 {
   "public_web": {
     "canonical_hostname": "www",
@@ -272,7 +272,7 @@ const CORE_CAPABILITIES = {
 };
 
 // Load additional from file (optional)
-const CUSTOM_CAPABILITIES = loadCapabilityRegistry('~/.conductor/capabilities.json');
+const CUSTOM_CAPABILITIES = loadCapabilityRegistry('~/.celilo/capabilities.json');
 
 export const WELL_KNOWN_CAPABILITIES = {
   ...CORE_CAPABILITIES,
@@ -848,7 +848,7 @@ export async function getAvailableIPs(zone: string, db: Database): Promise<strin
 
 #### Task 3: Extend System Config Schema
 
-**File:** `conductor/schemas/system_config.json`
+**File:** `celilo/schemas/system_config.json`
 
 **Add:**
 ```json

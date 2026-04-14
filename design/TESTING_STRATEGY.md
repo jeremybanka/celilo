@@ -69,7 +69,7 @@ describe('Manifest Validation', () => {
 
 **Organization**:
 ```
-apps/conductor/test/
+apps/celilo/test/
 ├── manifest/
 │   ├── schema.test.ts          # Manifest validation
 │   └── parser.test.ts          # Manifest parsing
@@ -153,7 +153,7 @@ describe('Module Lifecycle', () => {
 
 **Organization**:
 ```
-apps/conductor/test-integration/
+apps/celilo/test-integration/
 ├── module-lifecycle.test.ts    # Import, configure, generate
 ├── module-packaging.test.ts    # Package creation/verification
 ├── variable-resolution.test.ts # Template variable resolution
@@ -213,7 +213,7 @@ describe('Module Build (Slow)', () => {
 
 **Organization**:
 ```
-apps/conductor/test-integration-slow/
+apps/celilo/test-integration-slow/
 ├── module-build.test.ts        # Full Nix/Docker builds
 ├── end-to-end.test.ts          # Complete deployment workflows
 └── performance.test.ts         # Performance benchmarks
@@ -333,7 +333,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export async function setupTestDatabase(): Promise<Database> {
-  const tempDir = await mkdtemp(join(tmpdir(), 'conductor-test-'));
+  const tempDir = await mkdtemp(join(tmpdir(), 'celilo-test-'));
   const dbPath = join(tempDir, 'test.db');
   const db = new Database(dbPath);
 
@@ -355,7 +355,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export async function createTempDirectory(): Promise<string> {
-  return await mkdtemp(join(tmpdir(), 'conductor-test-'));
+  return await mkdtemp(join(tmpdir(), 'celilo-test-'));
 }
 
 export async function removeTempDirectory(dir: string): Promise<void> {
@@ -479,7 +479,7 @@ test('builds module', () => {
 ```typescript
 // Always test with paths containing spaces
 const testCases = [
-  { name: 'simple path', path: '/tmp/conductor' },
+  { name: 'simple path', path: '/tmp/celilo' },
   { name: 'path with spaces', path: '/tmp/celilo test/build' },
   { name: 'path with quotes', path: '/tmp/celilo "test"/build' },
 ];
@@ -678,7 +678,7 @@ test('error case', () => { ... });
 
 ## Related Documents
 
-- [INTEGRATION_TESTS.md](../apps/conductor/INTEGRATION_TESTS.md) - Integration test implementation details
+- [INTEGRATION_TESTS.md](../apps/celilo/INTEGRATION_TESTS.md) - Integration test implementation details
 - [CLAUDE.md](../CLAUDE.md) - Rule 7.4: Run tests before committing
 - [POST_PHASE0_P4_RETROSPECTIVE.md](POST_PHASE0_P4_RETROSPECTIVE.md) - Testing lessons learned
 - [plans/P0PART4_RETROSPECTIVE_IMPLEMENTATION_PLAN.md](../plans/P0PART4_RETROSPECTIVE_IMPLEMENTATION_PLAN.md) - Test stabilization spike

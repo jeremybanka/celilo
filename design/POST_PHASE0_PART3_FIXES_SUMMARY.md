@@ -250,7 +250,7 @@ $ celilo system config set dns.primary 192.168.0.1.999
 Updated system config: dns.primary = 192.168.0.1.999  # ❌ Should reject
 ```
 
-**Solution:** Create `conductor/schemas/system_config.json` with hardcoded schema
+**Solution:** Create `celilo/schemas/system_config.json` with hardcoded schema
 **Status:** Deferred - needs separate design discussion
 
 ### Secrets Validation (P1)

@@ -99,7 +99,7 @@ export async function handleBackupList(
     if (backupList.length === 0) {
       console.log('No backups found.\n');
       console.log('Create a backup:');
-      console.log('  conductor backup create');
+      console.log('  celilo backup create');
       return { success: true, message: 'No backups found' };
     }
 
@@ -120,7 +120,7 @@ export async function handleBackupList(
     }
 
     console.log(`\n${backupList.length} backup${backupList.length === 1 ? '' : 's'} shown.`);
-    console.log('Run "conductor backup list <id>" for details.\n');
+    console.log('Run "celilo backup list <id>" for details.\n');
 
     return { success: true, message: `Found ${backupList.length} backup(s)` };
   } catch (error) {

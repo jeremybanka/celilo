@@ -25,8 +25,8 @@ describe('System Init Command', () => {
 
     expect(output).toContain('Initializing Celilo');
     expect(output).toContain('Configure infrastructure');
-    expect(output).toContain('conductor service add');
-    expect(output).toContain('conductor machine add');
+    expect(output).toContain('celilo service add');
+    expect(output).toContain('celilo machine add');
     expect(output).toContain('Network zones');
     expect(output).toContain('Gateway IPs auto-computed');
     expect(output).toContain('System initialization complete');

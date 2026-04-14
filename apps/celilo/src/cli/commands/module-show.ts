@@ -15,7 +15,7 @@ import type { CommandResult } from '../types';
  * Handle module show-config command
  * Shows ALL configuration including auto-derived values
  *
- * Usage: conductor module show-config <module-id>
+ * Usage: celilo module show-config <module-id>
  *
  * @param args - Command arguments
  * @returns Command result
@@ -25,7 +25,7 @@ export async function handleModuleShowConfig(args: string[]): Promise<CommandRes
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor module show-config <module-id>`,
+      error: `${error}\n\nUsage: celilo module show-config <module-id>`,
     };
   }
 
@@ -114,7 +114,7 @@ export async function handleModuleShowConfig(args: string[]): Promise<CommandRes
  * Handle module show-zone command
  * Shows which zone the module is in
  *
- * Usage: conductor module show-zone <module-id>
+ * Usage: celilo module show-zone <module-id>
  *
  * @param args - Command arguments
  * @returns Command result
@@ -124,7 +124,7 @@ export async function handleModuleShowZone(args: string[]): Promise<CommandResul
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor module show-zone <module-id>`,
+      error: `${error}\n\nUsage: celilo module show-zone <module-id>`,
     };
   }
 

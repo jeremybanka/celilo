@@ -26,7 +26,7 @@ The bullets below are historical context for failures that have been resolved.
 **Integration test MANIFEST_V2 fallout (2026-04-10, 65 failures)** — After
 MANIFEST_V2 Phase 1 reshaped the schema (`requires.machine` instead of
 `resources.machine`, `variables.owns`/`imports` instead of `declares`/`uses`,
-required `conductor_contract`), and Phase 2 D9 removed `primary_domain` and
+required `celilo_contract`), and Phase 2 D9 removed `primary_domain` and
 `admin.email` from system config, several integration test files still used
 the old shape. Fixed in one pass:
 
@@ -34,7 +34,7 @@ the old shape. Fixed in one pass:
   literals. Replaced `variables.declares` → `variables.owns` and
   `resources.machine` → `requires.machine` (with explicit `capabilities: []`).
 - `test-integration/module/zone-validation.test.ts` — 6 inline YAML manifest
-  fixtures. Added `conductor_contract: "1.0"`, moved `resources.machine` under
+  fixtures. Added `celilo_contract: "1.0"`, moved `resources.machine` under
   `requires`, dropped `resources.ansible` (no longer in the schema), renamed
   `variables.declares`/`uses` to `owns`/`imports`.
 - `test-integration/system/init.test.ts` — removed assertions for

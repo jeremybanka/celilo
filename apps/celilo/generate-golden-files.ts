@@ -78,7 +78,7 @@ async function cleanState(): Promise<void> {
   }
 
   // Remove all generated output
-  const tmpBase = '/tmp/conductor-golden';
+  const tmpBase = '/tmp/celilo-golden';
   if (existsSync(tmpBase)) {
     rmSync(tmpBase, { recursive: true });
   }
@@ -276,7 +276,7 @@ async function generateTemplates(moduleId: string): Promise<string> {
   // Auto-populate capability secrets from module secrets if needed
   await populateCapabilitySecretsFromModuleSecrets(moduleId);
 
-  const generatedOutput = `/tmp/conductor-golden/modules/${moduleId}/generated`;
+  const generatedOutput = `/tmp/celilo-golden/modules/${moduleId}/generated`;
   execSync(`bun run src/cli/index.ts module generate ${moduleId} --output ${generatedOutput}`);
 
   return generatedOutput;

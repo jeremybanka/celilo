@@ -14,7 +14,7 @@ import {
 import { dirname, join, relative } from 'node:path';
 import type { StorageProvider, StorageVerifyResult } from './types';
 
-const BACKUP_PREFIX = 'conductor-backups';
+const BACKUP_PREFIX = 'celilo-backups';
 
 export interface LocalStorageConfig {
   path: string;
@@ -62,7 +62,7 @@ export function createLocalStorageProvider(config: LocalStorageConfig): StorageP
         mkdirSync(basePath, { recursive: true });
 
         // Write test file
-        const testFile = join(basePath, '.conductor-verify-test');
+        const testFile = join(basePath, '.celilo-verify-test');
         writeFileSync(testFile, 'verify');
 
         // Read it back

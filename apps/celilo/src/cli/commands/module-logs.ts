@@ -14,7 +14,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle module logs command
  *
- * Usage: conductor module logs <id> [--tail <n>]
+ * Usage: celilo module logs <id> [--tail <n>]
  */
 export async function handleModuleLogs(
   args: string[],
@@ -24,7 +24,7 @@ export async function handleModuleLogs(
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor module logs <id> [--tail <n>]`,
+      error: `${error}\n\nUsage: celilo module logs <id> [--tail <n>]`,
     };
   }
 

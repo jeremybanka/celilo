@@ -327,7 +327,7 @@ export interface InfrastructureInfo {
  * - Machines: use machine IP, SSH user, and SSH key path from database
  *
  * @param moduleId - Module identifier
- * @param outputPath - Base output path (e.g., /tmp/conductor/modules/homebridge/generated)
+ * @param outputPath - Base output path (e.g., /tmp/celilo/modules/homebridge/generated)
  * @param db - Database connection
  * @param infrastructure - Optional infrastructure selection info
  * @returns Generation result with list of created files

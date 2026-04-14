@@ -19,7 +19,7 @@ CLI-only interface for:
 ## Project Structure
 
 ```
-conductor/backend/
+celilo/backend/
 ├── src/
 │   ├── db/
 │   │   ├── schema.ts          # Drizzle ORM schema
@@ -184,7 +184,7 @@ bun run src/cli/index.ts module config set test-module container_ip 10.0.20.100
 bun run src/cli/index.ts module generate test-module
 
 # 4. Inspect generated files
-ls -la /tmp/conductor/modules/test-module/generated/
+ls -la /tmp/celilo/modules/test-module/generated/
 
 # 5. Clean up
 bun run src/cli/index.ts module remove test-module
@@ -199,7 +199,7 @@ bun run src/cli/index.ts secret set homebridge api_key test-key-123
 bun run src/cli/index.ts system vault-password
 
 # View encrypted Ansible secrets
-ansible-vault view /tmp/conductor/modules/homebridge/generated/ansible/inventory/secrets.yml \
+ansible-vault view /tmp/celilo/modules/homebridge/generated/ansible/inventory/secrets.yml \
   --vault-password-file=<(bun run src/cli/index.ts system vault-password)
 ```
 
@@ -252,9 +252,9 @@ See [../../design/MODULE_DEVELOPMENT_GUIDE.md](../../design/MODULE_DEVELOPMENT_G
 ### Database Location
 
 **Default locations**:
-- **macOS**: `~/Library/Application Support/conductor/celilo.db`
-- **Linux**: `/var/lib/conductor/celilo.db`
-- **Development** (`ENVIRONMENT=dev`): `./conductor-data/celilo.db`
+- **macOS**: `~/Library/Application Support/celilo/celilo.db`
+- **Linux**: `/var/lib/celilo/celilo.db`
+- **Development** (`ENVIRONMENT=dev`): `./celilo-data/celilo.db`
 
 **Override**: Set `CELILO_DB_PATH` environment variable to use a custom location.
 
@@ -348,16 +348,16 @@ sqlite> SELECT * FROM module_configs WHERE module_id = 'homebridge';
 **Check generated files**:
 ```bash
 # Generated files location
-ls -la /tmp/conductor/modules/<module-id>/generated/
+ls -la /tmp/celilo/modules/<module-id>/generated/
 
 # View Terraform
-cat /tmp/conductor/modules/<module-id>/generated/terraform/main.tf
+cat /tmp/celilo/modules/<module-id>/generated/terraform/main.tf
 
 # View Ansible
-cat /tmp/conductor/modules/<module-id>/generated/ansible/playbook.yml
+cat /tmp/celilo/modules/<module-id>/generated/ansible/playbook.yml
 
 # Check encrypted secrets
-ansible-vault view /tmp/conductor/modules/<module-id>/generated/ansible/inventory/secrets.yml \
+ansible-vault view /tmp/celilo/modules/<module-id>/generated/ansible/inventory/secrets.yml \
   --vault-password-file=<(bun run src/cli/index.ts system vault-password)
 ```
 
@@ -452,7 +452,7 @@ Following Rule 10.1, functions are separated by responsibility:
 
 1. **Validate** directory structure and manifest
 2. **Check** module doesn't already exist
-3. **Copy** files to target location (`/tmp/conductor/modules/{module-id}/`)
+3. **Copy** files to target location (`/tmp/celilo/modules/{module-id}/`)
 4. **Insert** module record to database with state `IMPORTED`
 
 ### Example Usage
@@ -462,7 +462,7 @@ import { importModule } from './module/import';
 
 const result = await importModule({
   sourcePath: './modules/homebridge',
-  targetBasePath: '/data/conductor/modules',
+  targetBasePath: '/data/celilo/modules',
 });
 
 if (!result.success) {
@@ -622,8 +622,8 @@ AES-256-GCM encryption for module secrets following Rule 10.1 separation:
 ### Master Key Management
 
 **Location**:
-- Development: `/tmp/conductor/master.key` (configurable via `CELILO_MASTER_KEY_PATH`)
-- Production: `/etc/conductor/master.key`
+- Development: `/tmp/celilo/master.key` (configurable via `CELILO_MASTER_KEY_PATH`)
+- Production: `/etc/celilo/master.key`
 
 **Generation**:
 ```typescript
@@ -797,7 +797,7 @@ ansible-vault edit inventory/secrets.yml \
 
 **Run Ansible playbook**:
 ```bash
-cd /tmp/conductor/modules/homebridge/generated/ansible
+cd /tmp/celilo/modules/homebridge/generated/ansible
 
 # Option 1: Process substitution (recommended)
 ansible-playbook playbook.yml \
@@ -865,16 +865,16 @@ bun run test:integration
 celilo module generate homebridge
 
 # 2. Check secrets file is encrypted
-head /tmp/conductor/modules/homebridge/generated/ansible/inventory/secrets.yml
+head /tmp/celilo/modules/homebridge/generated/ansible/inventory/secrets.yml
 # Should start with: $ANSIBLE_VAULT;1.1;AES256
 
 # 3. Decrypt and verify
-ansible-vault view /tmp/conductor/modules/homebridge/generated/ansible/inventory/secrets.yml \
+ansible-vault view /tmp/celilo/modules/homebridge/generated/ansible/inventory/secrets.yml \
   --vault-password-file=<(celilo system vault-password)
 # Should show YAML with secret values
 
 # 4. Check templates use Jinja2
-cat /tmp/conductor/modules/homebridge/generated/ansible/roles/homebridge/templates/config.json
+cat /tmp/celilo/modules/homebridge/generated/ansible/roles/homebridge/templates/config.json
 # Should contain {{ variable_name }}, not plaintext secrets
 ```
 
@@ -1073,7 +1073,7 @@ celilo module import <path> [--target <path>]
 
 # Example
 celilo module import ./modules/homebridge
-celilo module import ./modules/homebridge --target /data/conductor/modules
+celilo module import ./modules/homebridge --target /data/celilo/modules
 ```
 
 **Module List**
@@ -1222,8 +1222,8 @@ export async function main(): Promise<void> {
 
 **Recommended:** Use the top-level wrapper script (from anywhere):
 ```bash
-/path/to/conductor/celilo module list
-/path/to/conductor/celilo system config get
+/path/to/celilo/celilo module list
+/path/to/celilo/celilo system config get
 ```
 
 Or run directly from backend directory:
@@ -1234,7 +1234,7 @@ bun run src/cli/index.ts module import ./path
 
 Or build a binary:
 ```bash
-bun build src/cli/index.ts --compile --outfile conductor
+bun build src/cli/index.ts --compile --outfile celilo
 ./celilo module list
 ```
 
@@ -1326,7 +1326,7 @@ ip = "$self:container_ip"  # Not 'containerIP', 'container-ip', etc.
 
 **Error**:
 ```
-Error: ENOENT: no such file or directory, open '/Users/user/Application Support/conductor/...'
+Error: ENOENT: no such file or directory, open '/Users/user/Application Support/celilo/...'
 ```
 
 **Cause**: Unquoted path in shell command with spaces.
@@ -1456,7 +1456,7 @@ node src/cli/index.ts     # ❌ Doesn't resolve @/ aliases
 
 **Error**:
 ```
-Error: EACCES: permission denied, open '/etc/conductor/master.key'
+Error: EACCES: permission denied, open '/etc/celilo/master.key'
 ```
 
 **Cause**: Master key file has wrong permissions or wrong owner.
@@ -1464,13 +1464,13 @@ Error: EACCES: permission denied, open '/etc/conductor/master.key'
 **Solution**: Fix permissions:
 ```bash
 # Check current permissions
-ls -la /tmp/conductor/master.key
+ls -la /tmp/celilo/master.key
 
 # Fix permissions (owner read/write only)
-chmod 600 /tmp/conductor/master.key
+chmod 600 /tmp/celilo/master.key
 
 # Or regenerate (WARNING: invalidates all encrypted secrets!)
-rm /tmp/conductor/master.key
+rm /tmp/celilo/master.key
 celilo system vault-password  # Generates new key
 ```
 

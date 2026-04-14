@@ -13,7 +13,7 @@
 
 import { defineHook } from '@celilo/capabilities';
 import type { HookLogger } from '@celilo/capabilities';
-import type { AuthentikConfig } from '../conductor/types';
+import type { AuthentikConfig } from '../celilo/types';
 
 async function waitForApi(
   apiUrl: string,

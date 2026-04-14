@@ -56,7 +56,7 @@ async function determineModuleStatus(
 /**
  * Handle status command
  *
- * Usage: conductor status
+ * Usage: celilo status
  *
  * @returns Command result with system and module status
  */

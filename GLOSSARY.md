@@ -92,7 +92,7 @@ Project-specific terminology for the Celilo home lab orchestration system.
 ## Security
 
 **Master Key**
-: Encryption key stored in `/etc/conductor/master.key` used to encrypt/decrypt module secrets. Generated during bootstrap.
+: Encryption key stored in `/etc/celilo/master.key` used to encrypt/decrypt module secrets. Generated during bootstrap.
 
 **Secret Namespacing**
 : Secrets are automatically scoped per module. When `grafana` references `$secret:db_password`, it gets grafana's password, not authentik's.
@@ -106,7 +106,7 @@ Project-specific terminology for the Celilo home lab orchestration system.
 ## Data Storage
 
 **SQLite Database**
-: Primary data store for Celilo. Located at `/data/conductor/celilo.db`. Contains:
+: Primary data store for Celilo. Located at `/data/celilo/celilo.db`. Contains:
 - Modules, configurations, capabilities
 - Secrets (encrypted)
 - Audit logs

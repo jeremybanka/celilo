@@ -19,8 +19,8 @@ function loadSchema(): SystemConfigSchema {
   // Try common locations (relative to this file's directory and cwd)
   const thisDir = dirname(new URL(import.meta.url).pathname);
   const candidates = [
-    join(thisDir, '..', '..', '..', 'schemas', 'system_config.json'), // Relative to src/cli/commands/ → apps/conductor/schemas/
-    './schemas/system_config.json', // From cwd (apps/conductor)
+    join(thisDir, '..', '..', '..', 'schemas', 'system_config.json'), // Relative to src/cli/commands/ → apps/celilo/schemas/
+    './schemas/system_config.json', // From cwd (apps/celilo)
     join(process.cwd(), 'schemas', 'system_config.json'),
   ];
 
@@ -42,7 +42,7 @@ function loadSchema(): SystemConfigSchema {
 /**
  * Handle system config set command
  *
- * Usage: conductor system config set <key> <value>
+ * Usage: celilo system config set <key> <value>
  *
  * @param args - Command arguments
  * @returns Command result
@@ -53,7 +53,7 @@ export function handleSystemConfigSet(args: string[]): CommandResult {
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor system config set <key> <value>`,
+      error: `${error}\n\nUsage: celilo system config set <key> <value>`,
     };
   }
 
@@ -115,7 +115,7 @@ export function handleSystemConfigSet(args: string[]): CommandResult {
 /**
  * Handle system config get command
  *
- * Usage: conductor system config get [key]
+ * Usage: celilo system config get [key]
  *
  * @param args - Command arguments
  * @returns Command result

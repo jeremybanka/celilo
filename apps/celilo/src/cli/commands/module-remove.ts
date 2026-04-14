@@ -20,7 +20,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle module remove command
  *
- * Usage: conductor module remove <id> [--force]
+ * Usage: celilo module remove <id> [--force]
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -35,7 +35,7 @@ export async function handleModuleRemove(
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor module remove <id> [--force]`,
+      error: `${error}\n\nUsage: celilo module remove <id> [--force]`,
     };
   }
 

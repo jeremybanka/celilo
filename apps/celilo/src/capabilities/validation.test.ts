@@ -81,7 +81,7 @@ describe('Capability Access Validation', () => {
   describe('getProviderManifest', () => {
     test('should return manifest when capability exists', () => {
       const mockManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -139,7 +139,7 @@ describe('Capability Access Validation', () => {
 
     test('should parse JSON manifest correctly', () => {
       const mockManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -176,7 +176,7 @@ describe('Capability Access Validation', () => {
   describe('validateCapabilityAccess', () => {
     test('should return success when module does not require capabilities', async () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -195,7 +195,7 @@ describe('Capability Access Validation', () => {
 
     test('should return success when module requires capabilities array is empty', async () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -216,7 +216,7 @@ describe('Capability Access Validation', () => {
 
     test('should return error when required capability not found', async () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'caddy',
         name: 'Caddy',
         version: '1.0.0',
@@ -243,7 +243,7 @@ describe('Capability Access Validation', () => {
 
     test('should return success when capability has no secrets', async () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',
@@ -256,7 +256,7 @@ describe('Capability Access Validation', () => {
       };
 
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -289,7 +289,7 @@ describe('Capability Access Validation', () => {
 
     test('should return success when secret has no readable_by restriction', async () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',
@@ -302,7 +302,7 @@ describe('Capability Access Validation', () => {
       };
 
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -343,7 +343,7 @@ describe('Capability Access Validation', () => {
 
     test('should return success when consumer matches allowlist', async () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'caddy',
         name: 'Caddy',
         version: '1.0.0',
@@ -364,7 +364,7 @@ describe('Capability Access Validation', () => {
       };
 
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -405,7 +405,7 @@ describe('Capability Access Validation', () => {
 
     test('should return error when consumer does not match allowlist', async () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'some-app',
         name: 'Some App',
         version: '1.0.0',
@@ -426,7 +426,7 @@ describe('Capability Access Validation', () => {
       };
 
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -471,7 +471,7 @@ describe('Capability Access Validation', () => {
 
     test('should return error when consumer provides no capabilities', async () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',
@@ -484,7 +484,7 @@ describe('Capability Access Validation', () => {
       };
 
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -526,7 +526,7 @@ describe('Capability Access Validation', () => {
 
     test('should validate all required capabilities', async () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'complex-app',
         name: 'Complex App',
         version: '1.0.0',

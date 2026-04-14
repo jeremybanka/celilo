@@ -182,10 +182,10 @@ Store derived values as a cache with a generation counter. Each deploy increment
 
 ## Critical Files
 
-- `apps/conductor/src/variables/context.ts` — builds resolution context, persists derived values
-- `apps/conductor/src/variables/declarative-derivation.ts` — resolves `derive_from` templates
-- `apps/conductor/src/db/schema.ts` — `module_configs` table definition
-- `apps/conductor/src/templates/generator.ts` — consumes resolution context for template generation
+- `apps/celilo/src/variables/context.ts` — builds resolution context, persists derived values
+- `apps/celilo/src/variables/declarative-derivation.ts` — resolves `derive_from` templates
+- `apps/celilo/src/db/schema.ts` — `module_configs` table definition
+- `apps/celilo/src/templates/generator.ts` — consumes resolution context for template generation
 
 ## Open Questions
 

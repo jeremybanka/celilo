@@ -136,7 +136,7 @@ function allocateIP(zone: string, db: DbClient['$client']): string {
   if (!subnetRow) {
     throw new Error(
       `Zone subnet not configured: network.${zone}.subnet\n` +
-        `Run: conductor system config set network.${zone}.subnet <cidr>`,
+        `Run: celilo system config set network.${zone}.subnet <cidr>`,
     );
   }
 

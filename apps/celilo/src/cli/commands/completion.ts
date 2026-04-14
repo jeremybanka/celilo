@@ -30,11 +30,11 @@ export async function handleCompletion(
         error: `Shell argument required.
 
 Usage:
-  conductor completion bash    Generate bash completion script
-  conductor completion zsh     Generate zsh completion script
+  celilo completion bash    Generate bash completion script
+  celilo completion zsh     Generate zsh completion script
 
 Install zsh completions:
-  conductor completion zsh > ~/.zsh/completions/_conductor
+  celilo completion zsh > ~/.zsh/completions/_celilo
   exec zsh
 `,
       };
@@ -68,14 +68,14 @@ Supported shells:
 
 Usage:
   # Bash
-  conductor completion bash > /etc/bash_completion.d/conductor
+  celilo completion bash > /etc/bash_completion.d/celilo
   # OR for user install:
-  conductor completion bash >> ~/.bashrc
+  celilo completion bash >> ~/.bashrc
 
   # Zsh
-  conductor completion zsh > ~/.zsh/completions/_conductor
+  celilo completion zsh > ~/.zsh/completions/_celilo
   # OR for user install:
-  conductor completion zsh > /usr/local/share/zsh/site-functions/_conductor
+  celilo completion zsh > /usr/local/share/zsh/site-functions/_celilo
 `,
     };
   } catch (error) {

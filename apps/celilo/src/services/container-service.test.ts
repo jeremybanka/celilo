@@ -25,7 +25,7 @@ describe('container-service', () => {
 
   beforeEach(async () => {
     // Create temp directory for test database
-    testDir = mkdtempSync(join(tmpdir(), 'conductor-test-'));
+    testDir = mkdtempSync(join(tmpdir(), 'celilo-test-'));
     testDbPath = join(testDir, 'test.db');
 
     // Set environment variable for database path
@@ -68,7 +68,7 @@ describe('container-service', () => {
         },
         apiCredentials: {
           api_url: 'https://proxmox.local:8006/api2/json',
-          api_token_id: 'root@pam!conductor',
+          api_token_id: 'root@pam!celilo',
           api_token_secret: 'test-token-secret',
         },
       });
@@ -110,7 +110,7 @@ describe('container-service', () => {
         providerConfig: {},
         apiCredentials: {
           api_url: 'https://test.local',
-          api_token_id: 'root@pam!conductor',
+          api_token_id: 'root@pam!celilo',
           api_token_secret: 'secret-token-123',
         },
       });
@@ -251,7 +251,7 @@ describe('container-service', () => {
         providerConfig: {},
         apiCredentials: {
           api_url: 'https://proxmox.local:8006',
-          api_token_id: 'root@pam!conductor',
+          api_token_id: 'root@pam!celilo',
           api_token_secret: 'secret-token-123',
         },
       });
@@ -259,7 +259,7 @@ describe('container-service', () => {
       const credentials = await getServiceCredentials(service.id);
 
       expect((credentials as { api_url: string }).api_url).toBe('https://proxmox.local:8006');
-      expect((credentials as { api_token_id: string }).api_token_id).toBe('root@pam!conductor');
+      expect((credentials as { api_token_id: string }).api_token_id).toBe('root@pam!celilo');
       expect((credentials as { api_token_secret: string }).api_token_secret).toBe(
         'secret-token-123',
       );

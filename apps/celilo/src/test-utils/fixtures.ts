@@ -21,7 +21,7 @@ import { parse as parseYaml } from 'yaml';
  * @example
  * ```typescript
  * const modulePath = getFixturePath('modules/artifact-test');
- * // Returns: /absolute/path/to/conductor/backend/test-fixtures/modules/artifact-test
+ * // Returns: /absolute/path/to/celilo/backend/test-fixtures/modules/artifact-test
  * ```
  */
 export function getFixturePath(fixtureName: string): string {

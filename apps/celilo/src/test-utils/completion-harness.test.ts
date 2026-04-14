@@ -29,7 +29,7 @@ describe('CompletionHarness', () => {
 
   describe('getCompletions', () => {
     test('returns top-level commands', async () => {
-      const completions = await harness.getCompletions(['conductor']);
+      const completions = await harness.getCompletions(['celilo']);
 
       expect(completions).toContain('module');
       expect(completions).toContain('service');
@@ -37,7 +37,7 @@ describe('CompletionHarness', () => {
     });
 
     test('returns subcommands for service', async () => {
-      const completions = await harness.getCompletions(['conductor', 'service']);
+      const completions = await harness.getCompletions(['celilo', 'service']);
 
       expect(completions).toContain('add');
       expect(completions).toContain('list');
@@ -46,7 +46,7 @@ describe('CompletionHarness', () => {
     });
 
     test('returns subcommands for module', async () => {
-      const completions = await harness.getCompletions(['conductor', 'module']);
+      const completions = await harness.getCompletions(['celilo', 'module']);
 
       expect(completions).toContain('import');
       expect(completions).toContain('list');
@@ -55,25 +55,25 @@ describe('CompletionHarness', () => {
     });
 
     test('returns empty array for invalid command', async () => {
-      const completions = await harness.getCompletions(['conductor', 'invalid']);
+      const completions = await harness.getCompletions(['celilo', 'invalid']);
 
       expect(completions).toEqual([]);
     });
 
     test('returns empty array for too many args', async () => {
-      const completions = await harness.getCompletions(['conductor', 'service', 'list', 'extra']);
+      const completions = await harness.getCompletions(['celilo', 'service', 'list', 'extra']);
 
       expect(completions).toEqual([]);
     });
 
     test('supports partial word matching with partial=true', async () => {
       // Without partial flag: completes AFTER 'service' (all subcommands)
-      const afterCompletions = await harness.getCompletions(['conductor', 'service']);
+      const afterCompletions = await harness.getCompletions(['celilo', 'service']);
       expect(afterCompletions).toContain('add');
       expect(afterCompletions).toContain('list');
 
       // With partial=true: completes 'se' itself (prefix matching commands)
-      const partialCompletions = await harness.getCompletions(['conductor', 'se'], true);
+      const partialCompletions = await harness.getCompletions(['celilo', 'se'], true);
       expect(partialCompletions).toContain('service');
       expect(partialCompletions).not.toContain('module');
     });
@@ -81,46 +81,46 @@ describe('CompletionHarness', () => {
 
   describe('expectCompletionsInclude', () => {
     test('passes when all expected values are present', async () => {
-      await harness.expectCompletionsInclude(['conductor', 'service'], ['add', 'list']);
+      await harness.expectCompletionsInclude(['celilo', 'service'], ['add', 'list']);
     });
 
     test('fails when expected value is missing', async () => {
       await expect(
-        harness.expectCompletionsInclude(['conductor', 'service'], ['nonexistent']),
+        harness.expectCompletionsInclude(['celilo', 'service'], ['nonexistent']),
       ).rejects.toThrow();
     });
   });
 
   describe('expectCompletionsExact', () => {
     test('passes when completions match exactly', async () => {
-      const completions = await harness.getCompletions(['conductor', 'service']);
-      await harness.expectCompletionsExact(['conductor', 'service'], completions);
+      const completions = await harness.getCompletions(['celilo', 'service']);
+      await harness.expectCompletionsExact(['celilo', 'service'], completions);
     });
 
     test('fails when completions do not match', async () => {
       await expect(
-        harness.expectCompletionsExact(['conductor', 'service'], ['add']),
+        harness.expectCompletionsExact(['celilo', 'service'], ['add']),
       ).rejects.toThrow();
     });
   });
 
   describe('expectNoCompletions', () => {
     test('passes when no completions are returned', async () => {
-      await harness.expectNoCompletions(['conductor', 'invalid']);
+      await harness.expectNoCompletions(['celilo', 'invalid']);
     });
 
     test('fails when completions are returned', async () => {
-      await expect(harness.expectNoCompletions(['conductor', 'service'])).rejects.toThrow();
+      await expect(harness.expectNoCompletions(['celilo', 'service'])).rejects.toThrow();
     });
   });
 
   describe('expectSomeCompletions', () => {
     test('passes when completions are returned', async () => {
-      await harness.expectSomeCompletions(['conductor']);
+      await harness.expectSomeCompletions(['celilo']);
     });
 
     test('fails when no completions are returned', async () => {
-      await expect(harness.expectSomeCompletions(['conductor', 'invalid'])).rejects.toThrow();
+      await expect(harness.expectSomeCompletions(['celilo', 'invalid'])).rejects.toThrow();
     });
   });
 });

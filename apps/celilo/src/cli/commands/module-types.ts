@@ -1,7 +1,7 @@
 /**
  * Module types command
  *
- * Generates TypeScript `<module>/conductor/types.d.ts` files from a
+ * Generates TypeScript `<module>/celilo/types.d.ts` files from a
  * module's `variables.owns` / `variables.imports` declarations in
  * manifest.yml. The generated file exposes a `<ModuleName>Config`
  * interface that hook scripts import via `defineHook<ConfigT, ...>`.
@@ -9,8 +9,8 @@
  * See `design/TECHNICAL_DESIGN_HOOK_API_V2.md` D2 for the design rationale.
  *
  * Subcommands:
- *   conductor module types generate <module-dir>  — write types.d.ts
- *   conductor module types check <module-dir>     — CI drift check
+ *   celilo module types generate <module-dir>  — write types.d.ts
+ *   celilo module types check <module-dir>     — CI drift check
  */
 
 import { existsSync } from 'node:fs';
@@ -22,7 +22,7 @@ import { generateModuleTypes } from '../../services/module-types-generator';
 import { getArg, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
 
-const TYPES_FILE_RELATIVE_PATH = join('conductor', 'types.d.ts');
+const TYPES_FILE_RELATIVE_PATH = join('celilo', 'types.d.ts');
 
 type LoadManifestResult =
   | { ok: true; manifest: ModuleManifest }
@@ -75,10 +75,10 @@ async function loadManifest(modulePath: string): Promise<LoadManifestResult> {
 }
 
 /**
- * Handle `conductor module types generate <module-dir>`.
+ * Handle `celilo module types generate <module-dir>`.
  *
  * Reads the manifest, generates the types file content, writes it to
- * `<module-dir>/conductor/types.d.ts`, creating the `conductor/`
+ * `<module-dir>/celilo/types.d.ts`, creating the `celilo/`
  * subdirectory if needed.
  */
 export async function handleModuleTypesGenerate(args: string[]): Promise<CommandResult> {
@@ -86,7 +86,7 @@ export async function handleModuleTypesGenerate(args: string[]): Promise<Command
   if (err) {
     return {
       success: false,
-      error: `${err}\n\nUsage: conductor module types generate <module-dir>`,
+      error: `${err}\n\nUsage: celilo module types generate <module-dir>`,
     };
   }
 
@@ -94,7 +94,7 @@ export async function handleModuleTypesGenerate(args: string[]): Promise<Command
   if (!modulePath) {
     return {
       success: false,
-      error: 'Module directory is required\n\nUsage: conductor module types generate <module-dir>',
+      error: 'Module directory is required\n\nUsage: celilo module types generate <module-dir>',
     };
   }
 
@@ -114,7 +114,7 @@ export async function handleModuleTypesGenerate(args: string[]): Promise<Command
 }
 
 /**
- * Handle `conductor module types check <module-dir>`.
+ * Handle `celilo module types check <module-dir>`.
  *
  * Regenerates the expected types file content in-memory and compares it
  * byte-for-byte to the committed file. Fails if they differ or if the
@@ -125,7 +125,7 @@ export async function handleModuleTypesCheck(args: string[]): Promise<CommandRes
   if (err) {
     return {
       success: false,
-      error: `${err}\n\nUsage: conductor module types check <module-dir>`,
+      error: `${err}\n\nUsage: celilo module types check <module-dir>`,
     };
   }
 
@@ -133,7 +133,7 @@ export async function handleModuleTypesCheck(args: string[]): Promise<CommandRes
   if (!modulePath) {
     return {
       success: false,
-      error: 'Module directory is required\n\nUsage: conductor module types check <module-dir>',
+      error: 'Module directory is required\n\nUsage: celilo module types check <module-dir>',
     };
   }
 
@@ -146,7 +146,7 @@ export async function handleModuleTypesCheck(args: string[]): Promise<CommandRes
   if (!existsSync(outputPath)) {
     return {
       success: false,
-      error: `Types file missing: ${outputPath}\n\nRun 'conductor module types generate ${modulePath}' to create it.`,
+      error: `Types file missing: ${outputPath}\n\nRun 'celilo module types generate ${modulePath}' to create it.`,
     };
   }
 
@@ -154,7 +154,7 @@ export async function handleModuleTypesCheck(args: string[]): Promise<CommandRes
   if (actual !== expected) {
     return {
       success: false,
-      error: `Types file is stale: ${outputPath}\n\nIt does not match what would be generated from the current manifest.yml.\nRun 'conductor module types generate ${modulePath}' to regenerate.`,
+      error: `Types file is stale: ${outputPath}\n\nIt does not match what would be generated from the current manifest.yml.\nRun 'celilo module types generate ${modulePath}' to regenerate.`,
     };
   }
 
@@ -166,7 +166,7 @@ export async function handleModuleTypesCheck(args: string[]): Promise<CommandRes
 
 /**
  * Silent generator used as the belt-and-suspenders step in
- * `conductor module import`. Writes types to the imported module's
+ * `celilo module import`. Writes types to the imported module's
  * directory and swallows errors with a warning — failing to regenerate
  * types should not abort an import.
  *

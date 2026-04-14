@@ -30,8 +30,8 @@ export interface ExecResult {
 }
 
 export interface NetworkHandle {
-  /** Run a conductor CLI command on the management machine */
-  conductor(cmd: string, timeoutMs?: number): Promise<ExecResult>;
+  /** Run a celilo CLI command on the management machine */
+  celilo(cmd: string, timeoutMs?: number): Promise<ExecResult>;
 
   /** Execute an arbitrary command in any container */
   exec(container: string, cmd: string, timeoutMs?: number): Promise<ExecResult>;

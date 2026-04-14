@@ -91,7 +91,7 @@ describe('Database Test Utilities', () => {
       const { db, path: dbPath, cleanup } = await setupTestDatabaseFile();
 
       // Path should be a valid file path
-      expect(dbPath).toMatch(/\/conductor-test-.*\/test\.db$/);
+      expect(dbPath).toMatch(/\/celilo-test-.*\/test\.db$/);
 
       // Insert some data
       await db.insert(modules).values({

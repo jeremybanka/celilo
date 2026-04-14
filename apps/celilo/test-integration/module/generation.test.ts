@@ -29,7 +29,7 @@ describe('Module Generation', () => {
     (await cli.run('system config set network.dmz.subnet "10.0.10.0/24"')).expectSuccess();
     (
       await cli.run(
-        'system config set ssh.public_key "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@conductor"',
+        'system config set ssh.public_key "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@celilo"',
       )
     ).expectSuccess();
     // primary_domain and admin.email were removed from system config in

@@ -234,7 +234,7 @@ CREATE TABLE `capability_secrets` (
 
 ### Phase 1: Database Schema Extension
 
-**File:** `apps/conductor/drizzle/0006_add_capability_secrets.sql`
+**File:** `apps/celilo/drizzle/0006_add_capability_secrets.sql`
 
 ```sql
 CREATE TABLE `capability_secrets` (
@@ -377,7 +377,7 @@ Load capability secrets during context building (no changes needed - secrets loa
 
 ### Phase 5: Manifest Schema Extension
 
-**File:** `apps/conductor/src/manifest/schema.ts`
+**File:** `apps/celilo/src/manifest/schema.ts`
 
 Add to capability schema:
 ```typescript

@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../../schemas/module-manifest.schema.json
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: iptables
 name: iptables Firewall
 version: 1.0.0

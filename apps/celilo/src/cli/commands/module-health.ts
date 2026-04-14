@@ -2,7 +2,7 @@
  * Module health check command
  *
  * Usage:
- *   conductor module health [module-id] [--json] [--debug]
+ *   celilo module health [module-id] [--json] [--debug]
  */
 
 import { getDb } from '../../db/client';

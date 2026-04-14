@@ -53,7 +53,7 @@ export async function planDeployment(
 
   if (!infrastructure) {
     throw new Error(
-      `No infrastructure selected for module ${moduleId}. Run 'conductor module generate ${moduleId}' first to select infrastructure (container service or machine) and generate templates.`,
+      `No infrastructure selected for module ${moduleId}. Run 'celilo module generate ${moduleId}' first to select infrastructure (container service or machine) and generate templates.`,
     );
   }
 

@@ -41,7 +41,7 @@ Namecheap offers **Dynamic DNS** — a simple HTTP API that updates A records us
 
 ### 2. Namecheap Module Redesign
 
-The existing namecheap module (browser automation + full API) is archived to `conductor/modules/archive/namecheap-api/` for users who prefer direct API access. A new, lightweight namecheap module replaces it as a Dynamic DNS record manager.
+The existing namecheap module (browser automation + full API) is archived to `celilo/modules/archive/namecheap-api/` for users who prefer direct API access. A new, lightweight namecheap module replaces it as a Dynamic DNS record manager.
 
 **New capability name:** `dns_registrar` (same name, new shape)
 
@@ -97,11 +97,11 @@ provides:
 
 ### 4. Module Archival: gmail, dns-external, namecheap-api
 
-Move to `conductor/modules/archive/` for potential future use:
+Move to `celilo/modules/archive/` for potential future use:
 
-- `conductor/modules/gmail/` → `conductor/modules/archive/gmail/`
-- `conductor/modules/dns-external/` → `conductor/modules/archive/dns-external/`
-- `conductor/modules/namecheap/` → `conductor/modules/archive/namecheap-api/` (renamed)
+- `celilo/modules/gmail/` → `celilo/modules/archive/gmail/`
+- `celilo/modules/dns-external/` → `celilo/modules/archive/dns-external/`
+- `celilo/modules/namecheap/` → `celilo/modules/archive/namecheap-api/` (renamed)
 
 These modules are no longer actively imported but preserved for users who may want the full Namecheap API approach or authoritative DNS setup.
 
@@ -140,35 +140,35 @@ When caddy is deployed:
 
 ### Phase 1: Archive Existing Modules
 
-- Move `conductor/modules/namecheap/` → `conductor/modules/archive/namecheap-api/`
-- Move `conductor/modules/gmail/` → `conductor/modules/archive/gmail/`
-- Move `conductor/modules/dns-external/` → `conductor/modules/archive/dns-external/`
+- Move `celilo/modules/namecheap/` → `celilo/modules/archive/namecheap-api/`
+- Move `celilo/modules/gmail/` → `celilo/modules/archive/gmail/`
+- Move `celilo/modules/dns-external/` → `celilo/modules/archive/dns-external/`
 
 ### Phase 2: Create New Namecheap Module
 
 **Files to create:**
-- `conductor/modules/namecheap/manifest.yml` — Dynamic DNS variables, capability schema, hooks
-- `conductor/modules/namecheap/schema/user_config.json` — simplified schema
-- `conductor/modules/namecheap/schema/secrets.json` — only ddns_password
-- `conductor/modules/namecheap/scripts/register-host.ts` — Dynamic DNS API call
-- `conductor/modules/namecheap/scripts/health-check.ts` — verify DNS resolution
-- `conductor/modules/namecheap/README.md` — setup instructions (enable DDNS in Namecheap UI)
+- `celilo/modules/namecheap/manifest.yml` — Dynamic DNS variables, capability schema, hooks
+- `celilo/modules/namecheap/schema/user_config.json` — simplified schema
+- `celilo/modules/namecheap/schema/secrets.json` — only ddns_password
+- `celilo/modules/namecheap/scripts/register-host.ts` — Dynamic DNS API call
+- `celilo/modules/namecheap/scripts/health-check.ts` — verify DNS resolution
+- `celilo/modules/namecheap/README.md` — setup instructions (enable DDNS in Namecheap UI)
 
 ### Phase 3: Simplify Caddy Module
 
 **Files to modify:**
-- `conductor/modules/caddy/manifest.yml` — remove dns_external requirement, add dns_registrar requirement
+- `celilo/modules/caddy/manifest.yml` — remove dns_external requirement, add dns_registrar requirement
 - Caddy Ansible templates — remove RFC2136 config, use stock Caddy
 - Caddy Caddyfile template — remove `dns rfc2136 {...}` block
 
 **Files to delete:**
-- `conductor/modules/caddy/build/` — no custom build needed
-- `conductor/modules/caddy/flake.nix` — no Nix build environment needed
+- `celilo/modules/caddy/build/` — no custom build needed
+- `celilo/modules/caddy/flake.nix` — no Nix build environment needed
 
 ### Phase 4: Update Capability System
 
 **Files to modify:**
-- `conductor/backend/src/capabilities/well-known.ts` — remove dns_external, email_reader; update dns_registrar schema
+- `celilo/backend/src/capabilities/well-known.ts` — remove dns_external, email_reader; update dns_registrar schema
 - Update any tests referencing removed capabilities
 
 ### Phase 5: Update Design Docs and Tests
@@ -195,23 +195,23 @@ When caddy is deployed:
 ## Critical Files
 
 **New/Modified:**
-- `conductor/modules/namecheap/manifest.yml`
-- `conductor/modules/namecheap/scripts/register-host.ts`
-- `conductor/modules/namecheap/schema/`
-- `conductor/modules/caddy/manifest.yml`
-- `conductor/modules/caddy/ansible/` templates
-- `conductor/backend/src/capabilities/well-known.ts`
+- `celilo/modules/namecheap/manifest.yml`
+- `celilo/modules/namecheap/scripts/register-host.ts`
+- `celilo/modules/namecheap/schema/`
+- `celilo/modules/caddy/manifest.yml`
+- `celilo/modules/caddy/ansible/` templates
+- `celilo/backend/src/capabilities/well-known.ts`
 
-**Archived (moved to `conductor/modules/archive/`):**
-- `conductor/modules/archive/gmail/` (from `conductor/modules/gmail/`)
-- `conductor/modules/archive/dns-external/` (from `conductor/modules/dns-external/`)
-- `conductor/modules/archive/namecheap-api/` (from `conductor/modules/namecheap/`)
+**Archived (moved to `celilo/modules/archive/`):**
+- `celilo/modules/archive/gmail/` (from `celilo/modules/gmail/`)
+- `celilo/modules/archive/dns-external/` (from `celilo/modules/dns-external/`)
+- `celilo/modules/archive/namecheap-api/` (from `celilo/modules/namecheap/`)
 
 **Deleted from caddy:**
-- `conductor/modules/caddy/build/`
-- `conductor/modules/caddy/flake.nix`
+- `celilo/modules/caddy/build/`
+- `celilo/modules/caddy/flake.nix`
 
 **Reference:**
-- `conductor/backend/src/capabilities/registration.ts`
-- `conductor/backend/src/capabilities/lookup.ts`
-- `conductor/backend/src/manifest/schema.ts`
+- `celilo/backend/src/capabilities/registration.ts`
+- `celilo/backend/src/capabilities/lookup.ts`
+- `celilo/backend/src/manifest/schema.ts`

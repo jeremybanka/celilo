@@ -6,7 +6,7 @@ Celilo needs end-to-end testing that exercises the full deployment flow: importi
 
 The solution is a Docker-based simulated internet: a docker-compose environment with real routing, real DNS hierarchy, and service simulators that behave like Namecheap, the ISP router, and Let's Encrypt. Celilo runs inside this simulated network and deploys to Docker containers as if they were real machines.
 
-An example of this approach exists at `example-e2e-test-env/` with 77 containers and 34 networks. Our version is focused and minimal: ~15 containers, 6 networks, targeted at testing conductor's deployment flows.
+An example of this approach exists at `example-e2e-test-env/` with 77 containers and 34 networks. Our version is focused and minimal: ~15 containers, 6 networks, targeted at testing celilo's deployment flows.
 
 ## Network Topology
 
@@ -52,7 +52,7 @@ An example of this approach exists at `example-e2e-test-env/` with 77 containers
 | Machine | Networks | IPs | Role |
 |---------|----------|-----|------|
 | **management** | internal | 192.168.0.100 | Runs celilo CLI, bun, ansible, SSH client |
-| **fw-main** | internal, dmz, app, secure | 192.168.0.254, 10.0.10.1, 10.0.20.1, 10.0.30.1 | iptables firewall (managed by conductor) |
+| **fw-main** | internal, dmz, app, secure | 192.168.0.254, 10.0.10.1, 10.0.20.1, 10.0.30.1 | iptables firewall (managed by celilo) |
 | **fw-isp** | internal, isp-external | 192.168.0.1, 1.1.1.100 | Greenwave router simulator |
 | **fw-ext** | isp-external, internet-external | 1.1.1.101, 2.0.0.1 | Simple router between ISP and internet |
 | **comcast-resolver** | isp-external | 1.1.1.1 | Unbound recursive DNS resolver |
@@ -117,7 +117,7 @@ Test harness sets `DDNS_ENDPOINT=http://dynamicdns.park-your-domain.com:8080/upd
 
 Runs on `fw-isp` (192.168.0.1 / 1.1.1.100). A Bun HTTPS server on port 443 with self-signed TLS.
 
-Implements the C4000XG REST API subset used by conductor's greenwave module:
+Implements the C4000XG REST API subset used by celilo's greenwave module:
 - `POST /cgi/cgi_action` — Login (returns session cookie) and logout
 - `GET /cgi/cgi_get?Object=...` — Read config (public IP, port mappings)
 - `POST /cgi/cgi_set` — Add/remove port forward rules
@@ -152,18 +152,18 @@ describe('caddy full deployment', () => {
       .dmz({ caddy: '10.0.10.10' })
       .start();
 
-    // Register machines with conductor
-    await net.conductor('machine add 10.0.10.10 --ssh-user root --ssh-key /root/.ssh/id_ed25519');
+    // Register machines with celilo
+    await net.celilo('machine add 10.0.10.10 --ssh-user root --ssh-key /root/.ssh/id_ed25519');
 
     // Import and configure modules
-    await net.conductor('module import /modules/namecheap');
-    await net.conductor('module import /modules/iptables');
-    await net.conductor('module import /modules/caddy');
+    await net.celilo('module import /modules/namecheap');
+    await net.celilo('module import /modules/iptables');
+    await net.celilo('module import /modules/caddy');
 
     // Deploy (triggers full chain: DDNS → firewall → ACME → HTTPS)
-    await net.conductor('module deploy namecheap');
-    await net.conductor('module deploy iptables');
-    await net.conductor('module deploy caddy');
+    await net.celilo('module deploy namecheap');
+    await net.celilo('module deploy iptables');
+    await net.celilo('module deploy caddy');
 
     // Verify: HTTPS accessible from outside (DNS resolves naturally, Pebble CA trusted)
     const html = await net.exec('fw-ext', 'curl https://www.iamtheinternet.com');
@@ -177,7 +177,7 @@ describe('caddy full deployment', () => {
 ```typescript
 interface NetworkHandle {
   /** Run a celilo CLI command on the management machine */
-  conductor(cmd: string): Promise<ExecResult>;
+  celilo(cmd: string): Promise<ExecResult>;
 
   /** Execute an arbitrary command in any container */
   exec(container: string, cmd: string): Promise<ExecResult>;
@@ -348,7 +348,7 @@ All firewalls/routers run `ip_forward=1` and `MASQUERADE` on their outbound inte
 - Test: full caddy deployment with HTTPS certificate
 
 ### Phase 7: iptables Module Tests
-- Cross-zone firewall rules via conductor
+- Cross-zone firewall rules via celilo
 - Test: zone isolation works correctly
 
 ## Startup Sequence
@@ -356,7 +356,7 @@ All firewalls/routers run `ip_forward=1` and `MASQUERADE` on their outbound inte
 1. **Build images** (cached, parallel)
 2. **Start all containers** — fixed infrastructure and dynamic test machines together via `docker compose up -d`
 3. **Wait for DNS convergence** — poll until `dig iamtheinternet.com @1.1.1.1` returns a result. This is the only readiness gate; everything else (SSH, routing) is expected to be ready by the time tests actually need it, since module import/config takes time.
-4. **Initialize conductor** — `bun install` (cached in named volume), `system init --accept-defaults`
+4. **Initialize celilo** — `bun install` (cached in named volume), `system init --accept-defaults`
 5. **Return NetworkHandle** to test
 
 **Optional debugging mode:** If `VERIFY_ROUTING=1` is set, step 3 also pings all machines and verifies cross-network routing. This is off by default to keep startup fast.

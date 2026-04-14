@@ -18,7 +18,7 @@ describe('secret-schema-loader', () => {
 
   beforeEach(() => {
     // Create temporary directory for test module
-    tempDir = mkdtempSync(join(tmpdir(), 'conductor-test-'));
+    tempDir = mkdtempSync(join(tmpdir(), 'celilo-test-'));
 
     // Set up test database
     process.env.CELILO_DB_PATH = join(tempDir, 'test.db');

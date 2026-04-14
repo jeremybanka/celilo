@@ -204,17 +204,15 @@ describe('Template Generator', () => {
     });
 
     test('should strip prefix before ansible/ directory', () => {
-      expect(getOutputFilename('conductor/ansible/playbook.yml.tpl')).toBe('ansible/playbook.yml');
-      expect(getOutputFilename('conductor/ansible/roles/app/tasks/main.yml.tpl')).toBe(
+      expect(getOutputFilename('celilo/ansible/playbook.yml.tpl')).toBe('ansible/playbook.yml');
+      expect(getOutputFilename('celilo/ansible/roles/app/tasks/main.yml.tpl')).toBe(
         'ansible/roles/app/tasks/main.yml',
       );
     });
 
     test('should strip prefix before terraform/ directory', () => {
-      expect(getOutputFilename('conductor/terraform/main.tf.tpl')).toBe('terraform/main.tf');
-      expect(getOutputFilename('conductor/terraform/variables.tf.tpl')).toBe(
-        'terraform/variables.tf',
-      );
+      expect(getOutputFilename('celilo/terraform/main.tf.tpl')).toBe('terraform/main.tf');
+      expect(getOutputFilename('celilo/terraform/variables.tf.tpl')).toBe('terraform/variables.tf');
     });
 
     test('should not strip ansible/terraform at root level', () => {

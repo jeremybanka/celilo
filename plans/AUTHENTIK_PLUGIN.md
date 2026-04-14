@@ -1,6 +1,6 @@
 # Authentik Module - Implementation Plan
 
-**Design doc:** `conductor/backend/designs/AUTHENTIK_PLUGIN.md`
+**Design doc:** `celilo/backend/designs/AUTHENTIK_PLUGIN.md`
 
 ## Phase 0: Secret Auto-Generation Feature
 
@@ -18,9 +18,9 @@ Before the module can auto-generate secrets, we need the `generate` field on sec
 - [ ] Integration test: deploy auto-generates secrets and stores them encrypted
 
 ### Key Files
-- `conductor/backend/src/manifest/schema.ts`
-- `conductor/backend/src/services/deploy-validation.ts`
-- `conductor/backend/src/services/config-interview.ts`
+- `celilo/backend/src/manifest/schema.ts`
+- `celilo/backend/src/services/deploy-validation.ts`
+- `celilo/backend/src/services/config-interview.ts`
 
 ---
 
@@ -30,16 +30,16 @@ Before the module can auto-generate secrets, we need the `generate` field on sec
 
 ### Tasks
 
-- [x] Create `conductor/modules/authentik/manifest.yml`
+- [x] Create `celilo/modules/authentik/manifest.yml`
   - id: authentik, zone: app, version: 2024.2.2 (pinned)
   - requires: public_web, dns_registrar, firewall
   - provides: idp v1.0.0 with create_oidc_client, revoke_oidc_client
   - resources: 2 CPU, 2048 MB, 20 GB + 10 GB mount, nesting=true
   - secrets: authentik_secret_key (generate), authentik_postgres_password (generate), authentik_bootstrap_token (generate), admin_password (user-provided)
-- [ ] Verify manifest imports successfully: `celilo module import conductor/modules/authentik`
+- [ ] Verify manifest imports successfully: `celilo module import celilo/modules/authentik`
 
 ### Key Files
-- `conductor/modules/authentik/manifest.yml`
+- `celilo/modules/authentik/manifest.yml`
 
 ---
 
@@ -63,7 +63,7 @@ Convert `reference_implementation/terraform/authentik.tf` to Celilo templates.
 
 ### Reference
 - `reference_implementation/terraform/authentik.tf` — source
-- `conductor/modules/caddy/terraform/main.tf.tpl` — pattern
+- `celilo/modules/caddy/terraform/main.tf.tpl` — pattern
 
 ---
 
@@ -90,7 +90,7 @@ Convert `reference_implementation/ansible/roles/authentik/` to Celilo templates.
 
 ### Reference
 - `reference_implementation/ansible/roles/authentik/` — source
-- `conductor/modules/caddy/ansible/` — pattern
+- `celilo/modules/caddy/ansible/` — pattern
 
 ---
 
@@ -119,9 +119,9 @@ Convert `reference_implementation/ansible/roles/authentik/` to Celilo templates.
   - Unregister routes from caddy via public_web.unregister_routes
 
 ### Reference
-- `conductor/modules/caddy/scripts/setup-network.ts` — on_install pattern
-- `conductor/modules/caddy/scripts/public-web-functions.ts` — capability provider pattern
-- `conductor/modules/archive/namecheap-api/scripts/namecheap-browser.ts` — Playwright pattern
+- `celilo/modules/caddy/scripts/setup-network.ts` — on_install pattern
+- `celilo/modules/caddy/scripts/public-web-functions.ts` — capability provider pattern
+- `celilo/modules/archive/namecheap-api/scripts/namecheap-browser.ts` — Playwright pattern
 
 ---
 
@@ -137,7 +137,7 @@ Convert `reference_implementation/ansible/roles/authentik/` to Celilo templates.
 - [ ] Unit test: capability loader resolves idp capability
 
 ### Key Files
-- `conductor/backend/src/hooks/capability-loader.ts`
+- `celilo/backend/src/hooks/capability-loader.ts`
 
 ---
 
@@ -160,7 +160,7 @@ Convert `reference_implementation/ansible/roles/authentik/` to Celilo templates.
 
 ### Tasks
 
-- [ ] Create `conductor/e2e/tests/authentik-deploy.test.ts`
+- [ ] Create `celilo/e2e/tests/authentik-deploy.test.ts`
   - Network: internal + dmz + app zones
   - Deploy prerequisite modules (iptables, greenwave, namecheap, caddy)
   - Deploy authentik to app zone
@@ -171,11 +171,11 @@ Convert `reference_implementation/ansible/roles/authentik/` to Celilo templates.
   - Verify HTTPS end-to-end from simulated internet
   - Optional: create OIDC client via idp capability function
 - [ ] May need to add e2e container size specification for authentik (heavier than typical modules)
-- [ ] Verify `cd conductor/e2e && bun run vitest run` passes
+- [ ] Verify `cd celilo/e2e && bun run vitest run` passes
 
 ### Reference
-- `conductor/e2e/tests/caddy-deploy.test.ts` — deployment test pattern
-- `conductor/e2e/tests/lunacycle-deploy.test.ts` — multi-module test pattern
+- `celilo/e2e/tests/caddy-deploy.test.ts` — deployment test pattern
+- `celilo/e2e/tests/lunacycle-deploy.test.ts` — multi-module test pattern
 
 ---
 
@@ -188,6 +188,6 @@ Before marking complete:
 - [ ] `bunx biome check src/` — zero linting errors
 - [ ] `bunx tsc --noEmit` — zero type errors
 - [ ] `bun run test:completion` — completion coverage passes
-- [ ] `cd conductor/e2e && bun run vitest run` — e2e tests pass
+- [ ] `cd celilo/e2e && bun run vitest run` — e2e tests pass
 - [ ] Module imports, configures, and generates without errors
 - [ ] Design doc updated with any implementation deviations

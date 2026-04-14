@@ -36,7 +36,7 @@ describe('Capability Loader', () => {
     db = await setupTestDatabase();
     tempDir = join(
       tmpdir(),
-      `conductor-cap-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `celilo-cap-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     mkdirSync(tempDir, { recursive: true });
   });

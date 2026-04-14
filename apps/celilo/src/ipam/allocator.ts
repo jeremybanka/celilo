@@ -67,7 +67,7 @@ export async function allocateResources(
 
   if (subnetRecords.length === 0) {
     throw new Error(
-      `Network zone '${zone}' not configured. Run: conductor system config set ${subnetKey} "10.0.X.0/24"`,
+      `Network zone '${zone}' not configured. Run: celilo system config set ${subnetKey} "10.0.X.0/24"`,
     );
   }
 

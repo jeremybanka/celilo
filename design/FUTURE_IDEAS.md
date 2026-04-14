@@ -135,7 +135,7 @@ Apply changes? [y/N]: y
 
 2. **Create temp file with current value:**
    ```typescript
-   const tempFile = `/tmp/conductor-edit-${moduleId}-${key}-${Date.now()}.json`;
+   const tempFile = `/tmp/celilo-edit-${moduleId}-${key}-${Date.now()}.json`;
    const currentValue = await getModuleConfig(moduleId, key);
    await writeFile(tempFile, JSON.stringify(currentValue, null, 2));
    ```

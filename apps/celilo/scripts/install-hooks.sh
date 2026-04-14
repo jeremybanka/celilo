@@ -1,6 +1,6 @@
 #!/bin/bash
-# Install git hooks for the conductor backend project
-# Usage: ./scripts/install-hooks.sh (from conductor/backend directory)
+# Install git hooks for the celilo backend project
+# Usage: ./scripts/install-hooks.sh (from celilo/backend directory)
 
 set -e
 
@@ -11,7 +11,7 @@ if [ -z "$GIT_ROOT" ]; then
   exit 1
 fi
 
-# Get the directory where this script is located (should be conductor/backend/scripts)
+# Get the directory where this script is located (should be celilo/backend/scripts)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOOKS_SOURCE_DIR="$SCRIPT_DIR/hooks"
 GIT_HOOKS_DIR="$GIT_ROOT/.git/hooks"

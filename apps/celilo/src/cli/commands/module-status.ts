@@ -11,7 +11,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle module status command
  *
- * Usage: conductor module status <id>
+ * Usage: celilo module status <id>
  *
  * @param args - Command arguments
  * @returns Command result
@@ -22,7 +22,7 @@ export async function handleModuleStatus(args: string[]): Promise<CommandResult>
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor module status <id>`,
+      error: `${error}\n\nUsage: celilo module status <id>`,
     };
   }
 

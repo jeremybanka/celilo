@@ -340,7 +340,7 @@ describe('Hook Executor', () => {
       );
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain("Unsupported conductor_contract version '99.99'");
+      expect(result.error).toContain("Unsupported celilo_contract version '99.99'");
     });
 
     test('rejects unknown hook name within a known contract', async () => {
@@ -350,7 +350,7 @@ describe('Hook Executor', () => {
       const result = await invokeHook(__dirname, 'on_poop', '1.0', definition, {}, {}, {}, logger);
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain("Hook 'on_poop' is not part of conductor_contract 1.0");
+      expect(result.error).toContain("Hook 'on_poop' is not part of celilo_contract 1.0");
     });
 
     test('pre-flight: fails when a required capability is missing', async () => {

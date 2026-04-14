@@ -57,7 +57,7 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
 
     // Create manifest with infrastructure variables
     const manifest: ModuleManifest = {
-      conductor_contract: '1.0',
+      celilo_contract: '1.0',
       id: moduleId,
       name: 'DNS External',
       version: '1.0.0',
@@ -136,7 +136,7 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
     const moduleId = 'test-module';
 
     const manifest: ModuleManifest = {
-      conductor_contract: '1.0',
+      celilo_contract: '1.0',
       id: moduleId,
       name: 'Test',
       version: '1.0.0',
@@ -203,7 +203,7 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
     const moduleId = 'homebridge';
 
     const manifest: ModuleManifest = {
-      conductor_contract: '1.0',
+      celilo_contract: '1.0',
       id: moduleId,
       name: 'Homebridge',
       version: '1.0.0',
@@ -304,7 +304,7 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
     const moduleId = 'test-module';
 
     const manifest: ModuleManifest = {
-      conductor_contract: '1.0',
+      celilo_contract: '1.0',
       id: moduleId,
       name: 'Test',
       version: '1.0.0',
@@ -367,7 +367,7 @@ describe('resolveInfrastructureVariables - Digital Ocean Container Service', () 
     const moduleId = 'dns-external';
 
     const manifest: ModuleManifest = {
-      conductor_contract: '1.0',
+      celilo_contract: '1.0',
       id: moduleId,
       name: 'DNS External',
       version: '1.0.0',
@@ -458,7 +458,7 @@ describe('resolveInfrastructureVariables - User Override', () => {
     const moduleId = 'dns-external';
 
     const manifest: ModuleManifest = {
-      conductor_contract: '1.0',
+      celilo_contract: '1.0',
       id: moduleId,
       name: 'DNS External',
       version: '1.0.0',
@@ -522,7 +522,7 @@ describe('resolveInfrastructureVariables - Required vs Optional', () => {
     const moduleId = 'test-module';
 
     const manifest: ModuleManifest = {
-      conductor_contract: '1.0',
+      celilo_contract: '1.0',
       id: moduleId,
       name: 'Test',
       version: '1.0.0',
@@ -573,7 +573,7 @@ describe('resolveInfrastructureVariables - Required vs Optional', () => {
     const moduleId = 'test-module';
 
     const manifest: ModuleManifest = {
-      conductor_contract: '1.0',
+      celilo_contract: '1.0',
       id: moduleId,
       name: 'Test',
       version: '1.0.0',
@@ -635,7 +635,7 @@ describe('resolveInfrastructureVariables - Required vs Optional', () => {
 describe('resolveInfrastructureVariables - Edge Cases', () => {
   test('returns empty when no infrastructure variables declared', async () => {
     const manifest: ModuleManifest = {
-      conductor_contract: '1.0',
+      celilo_contract: '1.0',
       id: 'test-module',
       name: 'Test',
       version: '1.0.0',
@@ -662,7 +662,7 @@ describe('resolveInfrastructureVariables - Edge Cases', () => {
 
   test('throws when no infrastructure selected', async () => {
     const manifest: ModuleManifest = {
-      conductor_contract: '1.0',
+      celilo_contract: '1.0',
       id: 'test-module',
       name: 'Test',
       version: '1.0.0',
@@ -690,7 +690,7 @@ describe('resolveInfrastructureVariables - Edge Cases', () => {
     const moduleId = 'test-module';
 
     const manifest: ModuleManifest = {
-      conductor_contract: '1.0',
+      celilo_contract: '1.0',
       id: moduleId,
       name: 'Test',
       version: '1.0.0',

@@ -21,7 +21,7 @@ The project currently uses "module" to describe importable units that add functi
 | `moduleId` | `moduleId` |
 | `module_id` | `module_id` |
 | `module-import` | `module-import` |
-| `conductor/modules/` | `conductor/modules/` |
+| `celilo/modules/` | `celilo/modules/` |
 
 ## Exclusions (DO NOT rename)
 
@@ -47,7 +47,7 @@ The project currently uses "module" to describe importable units that add functi
 - Update help text, completion scripts, error messages
 
 ### Phase 4: Directory & File Renames
-- `conductor/modules/` → `conductor/modules/`
+- `celilo/modules/` → `celilo/modules/`
 - All `module-*.ts` files → `module-*.ts`
 - Test fixtures and test files with "module" in name
 

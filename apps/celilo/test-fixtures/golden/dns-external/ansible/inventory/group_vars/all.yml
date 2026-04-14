@@ -12,4 +12,4 @@ proxmox_api_url: https://proxmox.example.com:8006/api2/json
 proxmox_default_target_node: pve
 proxmox_lxc_template: local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst
 routing_internal_gateway: 192.168.0.254
-ssh_public_key: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@conductor
+ssh_public_key: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@celilo

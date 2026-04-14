@@ -7,7 +7,7 @@
  */
 
 import { defineHook } from '@celilo/capabilities';
-import type { TechnitiumConfig } from '../conductor/types';
+import type { TechnitiumConfig } from '../celilo/types';
 
 export default defineHook<TechnitiumConfig, [], ['dhcp_server'], 'on_install'>({
   hook: 'on_install',

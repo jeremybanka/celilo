@@ -13,7 +13,7 @@ import type { CommandResult } from '../types';
  * Handle module build command
  *
  * Usage:
- *   conductor module build <module-id>
+ *   celilo module build <module-id>
  *
  * @param args - Command arguments
  * @param flags - Command flags (unused)
@@ -28,7 +28,7 @@ export async function handleModuleBuild(
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage:\n  conductor module build <module-id>`,
+      error: `${error}\n\nUsage:\n  celilo module build <module-id>`,
     };
   }
 

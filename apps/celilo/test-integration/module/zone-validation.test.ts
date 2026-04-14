@@ -18,7 +18,7 @@ describe('Zone-Based Policy Enforcement', () => {
     ctx = await setupIntegrationTest();
 
     // Create temp directory for test modules
-    testModuleDir = join(tmpdir(), `conductor-zone-test-${Date.now()}`);
+    testModuleDir = join(tmpdir(), `celilo-zone-test-${Date.now()}`);
     mkdirSync(testModuleDir, { recursive: true });
   });
 
@@ -37,7 +37,7 @@ describe('Zone-Based Policy Enforcement', () => {
     mkdirSync(moduleDir);
 
     const manifest = `
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: dns-test-valid
 name: DNS Test Valid
 version: 1.0.0
@@ -75,7 +75,7 @@ requires:
     mkdirSync(moduleDir);
 
     const manifest = `
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: web-test-valid
 name: Web Test Valid
 version: 1.0.0
@@ -110,7 +110,7 @@ requires:
     mkdirSync(moduleDir);
 
     const manifest = `
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: web-test-invalid
 name: Web Test Invalid
 version: 1.0.0
@@ -150,7 +150,7 @@ requires:
     mkdirSync(moduleDir);
 
     const manifest = `
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: custom-test
 name: Custom Test
 version: 1.0.0
@@ -185,7 +185,7 @@ requires:
     mkdirSync(moduleDir);
 
     const manifest = `
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: no-zone-test
 name: No Zone Test
 version: 1.0.0
@@ -217,7 +217,7 @@ requires:
     mkdirSync(moduleDir);
 
     const manifest = `
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: no-infra-test
 name: No Infrastructure Test
 version: 1.0.0

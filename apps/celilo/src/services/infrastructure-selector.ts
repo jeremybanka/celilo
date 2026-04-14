@@ -83,7 +83,7 @@ interface RejectionReason {
  */
 function buildInfrastructureErrorMessage(zone: string, rejections: RejectionReason[]): string {
   if (rejections.length === 0) {
-    return `No infrastructure available for zone '${zone}'. Configure a container service with 'conductor service add' or add a machine with 'conductor machine add'.`;
+    return `No infrastructure available for zone '${zone}'. Configure a container service with 'celilo service add' or add a machine with 'celilo machine add'.`;
   }
 
   const details = rejections

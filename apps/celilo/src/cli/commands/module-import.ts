@@ -13,7 +13,7 @@ import { generateTypesForImportedModule } from './module-types';
 /**
  * Handle module import command
  *
- * Usage: conductor module import <path> [--target <path>]
+ * Usage: celilo module import <path> [--target <path>]
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -28,7 +28,7 @@ export async function handleModuleImport(
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor module import <path> [--target <path>]`,
+      error: `${error}\n\nUsage: celilo module import <path> [--target <path>]`,
     };
   }
 
@@ -62,7 +62,7 @@ export async function handleModuleImport(
     };
   }
 
-  // Belt-and-suspenders: regenerate the module's conductor/types.d.ts so
+  // Belt-and-suspenders: regenerate the module's celilo/types.d.ts so
   // the imported module can never have stale types. Non-fatal on error —
   // a codegen failure should not abort a successful import.
   const typesPath = await generateTypesForImportedModule(result.targetPath);

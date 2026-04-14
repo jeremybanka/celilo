@@ -10,7 +10,7 @@
 
 ### For New Team Members
 ```bash
-cd conductor/backend
+cd celilo/backend
 ./scripts/install-hooks.sh
 ```
 
@@ -35,7 +35,7 @@ Blocks commits containing incorrect Drizzle where() patterns:
 ## Files Created
 
 ```
-conductor/backend/scripts/
+celilo/backend/scripts/
 ├── check-drizzle-queries.sh    # Pattern checker (✅ already existed)
 ├── install-hooks.sh            # Hook installer (✅ NEW)
 └── hooks/

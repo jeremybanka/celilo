@@ -2,7 +2,7 @@
  * @celilo/capabilities - hook contract output types
  *
  * Type-level mirror of the v1 hook contract's outputs (HOOK_API_V2 D7).
- * The runtime source of truth is `apps/conductor/src/manifest/contracts/v1.ts`,
+ * The runtime source of truth is `apps/celilo/src/manifest/contracts/v1.ts`,
  * which the hook executor uses to validate `validateHookOutputs` at
  * runtime. This file expresses the same shapes at the TypeScript level so
  * `defineHook` can derive a strongly-typed return type from the hook name.
@@ -59,7 +59,7 @@ export interface HealthCheckItem {
 /**
  * Output shape for `health_check`. The framework reads `status` and
  * `checks` from the returned object to populate
- * `conductor module health` output. Both fields are optional — a
+ * `celilo module health` output. Both fields are optional — a
  * health-check script can return `void` if it has no structured data
  * to share, but most return the full shape.
  *
@@ -87,7 +87,7 @@ export type SecretCapturingHookOutput = Record<string, unknown> | void;
 
 /**
  * Map of hook name → required output type, mirroring `V1_HOOKS` outputs in
- * `apps/conductor/src/manifest/contracts/v1.ts`.
+ * `apps/celilo/src/manifest/contracts/v1.ts`.
  *
  * `defineHook` looks up the handler's expected return type via this map
  * when the author provides a `hook` field in the definition. The shapes

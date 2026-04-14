@@ -698,7 +698,7 @@ celilo module generate caddy
 ### Documentation
 - `design/P0P4_RETRO_ZERO_CONFIG.md` - This design document
 - `MODULE_DEVELOPMENT_GUIDE.md` - Update with zero-config patterns
-- `apps/conductor/README.md` - Update CLI examples
+- `apps/celilo/README.md` - Update CLI examples
 
 ### Testing
 - `test-integration/module/zero-config.test.ts` - New integration tests

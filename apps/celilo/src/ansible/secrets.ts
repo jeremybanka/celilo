@@ -112,7 +112,7 @@ export async function encryptWithAnsibleVault(
   }
 
   // Create temporary directory for vault operations
-  const tempDir = await mkdtemp(join(tmpdir(), 'conductor-vault-'));
+  const tempDir = await mkdtemp(join(tmpdir(), 'celilo-vault-'));
 
   try {
     // Write plaintext YAML to temp file

@@ -6,7 +6,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle capability list command
  *
- * Usage: conductor capability list
+ * Usage: celilo capability list
  *
  * @returns Command result with all registered capabilities
  */

@@ -151,14 +151,14 @@ Kebab-case is the standard in major ecosystems:
 
 **npm packages**:
 ```bash
-npm install @conductor/dns-external  ✅ Standard
-npm install @conductor/dns_external  ❌ Non-standard
+npm install @celilo/dns-external  ✅ Standard
+npm install @celilo/dns_external  ❌ Non-standard
 ```
 
 **Docker images**:
 ```bash
-docker pull conductor/dns-external   ✅ Standard
-docker pull conductor/dns_external   ❌ Non-standard
+docker pull celilo/dns-external   ✅ Standard
+docker pull celilo/dns_external   ❌ Non-standard
 ```
 
 **Kubernetes resources**:
@@ -171,8 +171,8 @@ metadata:
 
 **Git repositories**:
 ```
-github.com/conductor/dns-external    ✅ Common
-github.com/conductor/dns_external    ❌ Uncommon
+github.com/celilo/dns-external    ✅ Common
+github.com/celilo/dns_external    ❌ Uncommon
 ```
 
 ### 3. Single Rule = Less Cognitive Load

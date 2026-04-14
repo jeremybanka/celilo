@@ -102,14 +102,14 @@ function initWithDefaults(overrides: Record<string, string> = {}): CommandResult
 
   console.log('\n📦 Next: Configure infrastructure');
   console.log('  Container services:');
-  console.log('    - conductor service add proxmox');
-  console.log('    - conductor service add digitalocean');
+  console.log('    - celilo service add proxmox');
+  console.log('    - celilo service add digitalocean');
   console.log('  Existing hardware:');
-  console.log('    - conductor machine add');
+  console.log('    - celilo machine add');
 
   if (!sshKeyDetected) {
     console.log('\n⚠ SSH key required:');
-    console.log('  conductor system config set ssh.public_key "$(cat ~/.ssh/id_ed25519.pub)"');
+    console.log('  celilo system config set ssh.public_key "$(cat ~/.ssh/id_ed25519.pub)"');
   }
 
   console.log('\nSystem initialization complete!');
@@ -298,14 +298,14 @@ async function initInteractive(cliOverrides: Record<string, string> = {}): Promi
   console.log('\nNext steps:');
   console.log('  1. Configure infrastructure:');
   console.log('     Container services:');
-  console.log('       - conductor service add proxmox');
-  console.log('       - conductor service add digitalocean');
+  console.log('       - celilo service add proxmox');
+  console.log('       - celilo service add digitalocean');
   console.log('     Existing hardware:');
-  console.log('       - conductor machine add');
+  console.log('       - celilo machine add');
   console.log('');
-  console.log('  2. Import a module:    conductor module import <path>');
-  console.log('  3. Configure module:   conductor module config set <module-id> <key> <value>');
-  console.log('  4. Generate infra:     conductor module generate <module-id>');
+  console.log('  2. Import a module:    celilo module import <path>');
+  console.log('  3. Configure module:   celilo module config set <module-id> <key> <value>');
+  console.log('  4. Generate infra:     celilo module generate <module-id>');
 
   return {
     success: true,

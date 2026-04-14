@@ -78,7 +78,7 @@ Build just enough Celilo infrastructure to import, validate, and generate a sing
 - `celilo module show <module_id>` - Show module details
 
 **7. Basic Secret Management**
-- Generate master key on first run (`/etc/conductor/master.key`)
+- Generate master key on first run (`/etc/celilo/master.key`)
 - Encrypt/decrypt secrets with AES-256-GCM
 - CLI: `celilo secret set <module_id> <name> <value>`
 
@@ -97,7 +97,7 @@ Build just enough Celilo infrastructure to import, validate, and generate a sing
 ### Deliverables
 
 ```
-conductor/
+celilo/
 ├── backend/
 │   ├── src/
 │   │   ├── db/

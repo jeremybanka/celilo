@@ -50,7 +50,7 @@ export async function validateAndPrepareDeployment(
   if (!module) {
     return {
       success: false,
-      error: `Module '${moduleId}' not found. Run: conductor module import <path>`,
+      error: `Module '${moduleId}' not found. Run: celilo module import <path>`,
     };
   }
 
@@ -195,10 +195,10 @@ function getSuggestedDeploymentOrder(
     // Convert capability name to module ID convention
     // e.g., dns_registrar -> dns-registrar
     const moduleId = missingCapabilities[i].replace(/_/g, '-');
-    lines.push(`  ${i + 1}. conductor module deploy ${moduleId}`);
+    lines.push(`  ${i + 1}. celilo module deploy ${moduleId}`);
   }
 
-  lines.push(`  ${missingCapabilities.length + 1}. conductor module deploy ${consumerModuleId}`);
+  lines.push(`  ${missingCapabilities.length + 1}. celilo module deploy ${consumerModuleId}`);
 
   return lines.join('\n');
 }

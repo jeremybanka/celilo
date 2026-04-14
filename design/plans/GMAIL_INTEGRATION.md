@@ -367,8 +367,8 @@ modules/gmail/
 
 **Files to modify:**
 ```
-apps/conductor/src/hooks/executor.ts    # Load capability functions into context
-apps/conductor/src/hooks/types.ts       # Add capabilities to HookContext
+apps/celilo/src/hooks/executor.ts    # Load capability functions into context
+apps/celilo/src/hooks/types.ts       # Add capabilities to HookContext
 ```
 
 **Deliverables:**

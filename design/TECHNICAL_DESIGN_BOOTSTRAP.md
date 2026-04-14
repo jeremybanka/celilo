@@ -33,7 +33,7 @@ Ending state: Celilo management server is running and ready to install modules.
 User runs Ansible playbook from their laptop:
 ```bash
 git clone https://github.com/yourusername/celilo.git
-cd conductor/bootstrap
+cd celilo/bootstrap
 ansible-playbook bootstrap.yml -i inventory.yml
 ```
 
@@ -300,8 +300,8 @@ add-apt-repository --yes --update ppa:ansible/ansible
 apt-get install -y ansible
 
 # Create celilo user
-useradd -m -s /bin/bash conductor
-usermod -aG docker conductor
+useradd -m -s /bin/bash celilo
+usermod -aG docker celilo
 ```
 
 **Install Celilo Application**:
@@ -309,7 +309,7 @@ usermod -aG docker conductor
 # Clone Celilo repo (or download release)
 cd /opt
 git clone https://github.com/yourusername/celilo.git
-cd conductor
+cd celilo
 
 # Install dependencies
 bun install
@@ -322,12 +322,12 @@ bun run db:migrate
 
 # Generate secrets
 export CELILO_SECRET_KEY=$(openssl rand -base64 32)
-echo "CELILO_SECRET_KEY=$CELILO_SECRET_KEY" > /etc/conductor/celilo.env
+echo "CELILO_SECRET_KEY=$CELILO_SECRET_KEY" > /etc/celilo/celilo.env
 
 # Generate admin password
 ADMIN_PASSWORD=$(openssl rand -base64 16)
-echo "Admin password: $ADMIN_PASSWORD" | tee /root/conductor_admin_password.txt
-chmod 600 /root/conductor_admin_password.txt
+echo "Admin password: $ADMIN_PASSWORD" | tee /root/celilo_admin_password.txt
+chmod 600 /root/celilo_admin_password.txt
 
 # Create admin user in database
 bun run scripts/create-admin-user.ts --username admin --password "$ADMIN_PASSWORD"
@@ -342,10 +342,10 @@ After=network.target
 
 [Service]
 Type=simple
-User=conductor
-WorkingDirectory=/opt/conductor
-EnvironmentFile=/etc/conductor/celilo.env
-ExecStart=/home/conductor/.bun/bin/bun run start
+User=celilo
+WorkingDirectory=/opt/celilo
+EnvironmentFile=/etc/celilo/celilo.env
+ExecStart=/home/celilo/.bun/bin/bun run start
 Restart=always
 RestartSec=10
 
@@ -355,8 +355,8 @@ WantedBy=multi-user.target
 
 ```bash
 systemctl daemon-reload
-systemctl enable conductor
-systemctl start conductor
+systemctl enable celilo
+systemctl start celilo
 ```
 
 ### Phase 0.5: Security Configuration
@@ -365,10 +365,10 @@ systemctl start conductor
 ```bash
 # Self-signed certificate for now
 # Later, users can install ACME module for Let's Encrypt
-openssl req -x509 -newkey rsa:4096 -keyout /etc/conductor/tls.key -out /etc/conductor/tls.crt -days 365 -nodes -subj "/CN=celilo"
+openssl req -x509 -newkey rsa:4096 -keyout /etc/celilo/tls.key -out /etc/celilo/tls.crt -days 365 -nodes -subj "/CN=celilo"
 
-chmod 600 /etc/conductor/tls.key
-chmod 644 /etc/conductor/tls.crt
+chmod 600 /etc/celilo/tls.key
+chmod 644 /etc/celilo/tls.crt
 ```
 
 **Lock Down SSH**:
@@ -487,7 +487,7 @@ options:
 **Partial Cleanup**:
 ```bash
 # If bootstrap fails, user can clean up:
-conductor-bootstrap --cleanup
+celilo-bootstrap --cleanup
 
 # This removes:
 # - Management server LXC container
@@ -496,7 +496,7 @@ conductor-bootstrap --cleanup
 ```
 
 **Logging**:
-- Bootstrap process logs everything to `/var/log/conductor-bootstrap.log`
+- Bootstrap process logs everything to `/var/log/celilo-bootstrap.log`
 - User can review logs to diagnose issues
 
 ### Testing Bootstrap

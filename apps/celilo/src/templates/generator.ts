@@ -47,8 +47,8 @@ const COPY_AS_IS_EXTENSIONS = ['.yml', '.yaml', '.tf'];
  * Template directories to process
  */
 // Directories to scan for template files. Supports both root-level and
-// conductor/ subdirectory layouts (e.g., ansible/ or conductor/ansible/).
-const TEMPLATE_DIRS = ['terraform', 'ansible', 'conductor/terraform', 'conductor/ansible'];
+// celilo/ subdirectory layouts (e.g., ansible/ or celilo/ansible/).
+const TEMPLATE_DIRS = ['terraform', 'ansible', 'celilo/terraform', 'celilo/ansible'];
 
 /**
  * Check if file is a template that needs variable resolution
@@ -110,9 +110,9 @@ export function getOutputFilename(templateFilename: string): string {
   }
 
   // Normalize path: strip any prefix before ansible/ or terraform/
-  // e.g., "conductor/ansible/playbook.yml" → "ansible/playbook.yml"
+  // e.g., "celilo/ansible/playbook.yml" → "ansible/playbook.yml"
   // This allows modules to organize deployment files in subdirectories
-  // (e.g., conductor/) while generating to the standard layout.
+  // (e.g., celilo/) while generating to the standard layout.
   const ansibleIdx = result.indexOf('ansible/');
   if (ansibleIdx > 0) {
     result = result.slice(ansibleIdx);
@@ -337,8 +337,8 @@ Collections may be corrupted. Remove and reinstall:
 ${collections.map((col) => `ansible-galaxy collection remove ${col.name}`).join('\n')}
 
 # Reimport module (will reinstall collections)
-conductor module remove ${moduleId}
-conductor module import modules/${moduleId}
+celilo module remove ${moduleId}
+celilo module import modules/${moduleId}
 \`\`\`
 `;
 
@@ -404,7 +404,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
         success: false,
         error:
           `Missing required configuration for module ${moduleId}:\n\n${varList}\n\n` +
-          `Set missing values with: conductor module config set ${moduleId} <key> <value>`,
+          `Set missing values with: celilo module config set ${moduleId} <key> <value>`,
       };
     }
   }

@@ -13,7 +13,7 @@ system:
       gateway: "10.0.10.1"
       subnet: "10.0.10.0/24"
   ssh:
-    public_key: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@conductor"
+    public_key: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@celilo"
   primary_domain: "example.com"
   admin:
     email: "admin@example.com"
@@ -44,7 +44,7 @@ modules:
 
     # Optional overrides for testing (tests use example.net instead of system default example.com)
     primary_domain: "example.net"  # Override system.primary_domain for this test
-    tsig_key_name: "ddns_lunacycle"  # Override default "conductor_ddns"
+    tsig_key_name: "ddns_lunacycle"  # Override default "celilo_ddns"
 
     # All other values auto-derived or use defaults:
     # - hostname: "dns-ext" (auto-derived from well-known capability)
@@ -70,4 +70,4 @@ modules:
 
   # caddy: Phase 0 Part 4 module with IPAM auto-allocation
   # Golden files not generated for Caddy since VMID/IP are dynamically allocated
-  # See conductor/backend/INTEGRATION_TESTS.md for Caddy test procedure
+  # See celilo/backend/INTEGRATION_TESTS.md for Caddy test procedure

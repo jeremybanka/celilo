@@ -110,13 +110,13 @@ export async function handleServiceAddDigitalOcean(
       );
 
       celiloOutro(
-        `Service '${service.serviceId}' (${name}) added but not verified.\n\nNext steps:\n  - Fix the connection issue\n  - Re-verify: conductor service verify ${service.serviceId}\n  - Check status: conductor service list`,
+        `Service '${service.serviceId}' (${name}) added but not verified.\n\nNext steps:\n  - Fix the connection issue\n  - Re-verify: celilo service verify ${service.serviceId}\n  - Check status: celilo service list`,
       );
     } else {
       console.log(`✓ ${testResult.message}`);
 
       celiloOutro(
-        `Service '${service.serviceId}' (${name}) added and verified successfully!\n\nService ID: ${service.serviceId}\n\nNext steps:\n  - Generate module: conductor module generate <module-id>\n  - List services: conductor service list`,
+        `Service '${service.serviceId}' (${name}) added and verified successfully!\n\nService ID: ${service.serviceId}\n\nNext steps:\n  - Generate module: celilo module generate <module-id>\n  - List services: celilo service list`,
       );
     }
 

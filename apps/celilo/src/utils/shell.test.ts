@@ -14,7 +14,7 @@ describe('shellEscape', () => {
     });
 
     test('escapes absolute path', () => {
-      expect(shellEscape('/usr/local/bin/conductor')).toBe("'/usr/local/bin/conductor'");
+      expect(shellEscape('/usr/local/bin/celilo')).toBe("'/usr/local/bin/celilo'");
     });
 
     test('escapes relative path', () => {
@@ -165,8 +165,8 @@ describe('shellEscape', () => {
     });
 
     test('escapes build directory with spaces', () => {
-      const path = '/tmp/conductor modules/caddy/build';
-      expect(shellEscape(path)).toBe("'/tmp/conductor modules/caddy/build'");
+      const path = '/tmp/celilo modules/caddy/build';
+      expect(shellEscape(path)).toBe("'/tmp/celilo modules/caddy/build'");
     });
 
     test('escapes Windows-style path (if encountered)', () => {

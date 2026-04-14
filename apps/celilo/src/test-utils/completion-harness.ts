@@ -17,7 +17,7 @@ export class CompletionHarness {
   /**
    * Get completions for a given set of words
    *
-   * @param words - The command words (e.g., ['conductor', 'service'])
+   * @param words - The command words (e.g., ['celilo', 'service'])
    * @param partial - If true, complete the last word (for prefix matching). If false (default), complete after all words
    * @returns Array of completion suggestions
    */

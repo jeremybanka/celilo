@@ -11,7 +11,7 @@ describe('Capability Secret Access', () => {
   describe('isCapabilityFieldSecret', () => {
     test('should return true when field is marked as secret', () => {
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -56,7 +56,7 @@ describe('Capability Secret Access', () => {
 
     test('should return true for any secret in the list', () => {
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -98,7 +98,7 @@ describe('Capability Secret Access', () => {
 
     test('should return false when field is not in secrets list', () => {
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -137,7 +137,7 @@ describe('Capability Secret Access', () => {
 
     test('should return false when capability has no secrets', () => {
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -183,7 +183,7 @@ describe('Capability Secret Access', () => {
 
     test('should match exact secret name', () => {
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -227,7 +227,7 @@ describe('Capability Secret Access', () => {
   describe('checkCapabilitySecretAccess', () => {
     test('should return true when consumer matches allowlist', () => {
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -253,7 +253,7 @@ describe('Capability Secret Access', () => {
       };
 
       const consumerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'caddy',
         name: 'Caddy',
         version: '1.0.0',
@@ -298,7 +298,7 @@ describe('Capability Secret Access', () => {
 
     test('should return false when consumer does not match allowlist', () => {
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -324,7 +324,7 @@ describe('Capability Secret Access', () => {
       };
 
       const consumerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'some-app',
         name: 'Some App',
         version: '1.0.0',
@@ -367,7 +367,7 @@ describe('Capability Secret Access', () => {
 
     test('should return true when secret has no readable_by restriction', () => {
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -393,7 +393,7 @@ describe('Capability Secret Access', () => {
       };
 
       const consumerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',
@@ -429,7 +429,7 @@ describe('Capability Secret Access', () => {
 
     test('should return true when readable_by is empty array', () => {
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -455,7 +455,7 @@ describe('Capability Secret Access', () => {
       };
 
       const consumerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',
@@ -507,7 +507,7 @@ describe('Capability Secret Access', () => {
 
     test('should return false when consumer not found', () => {
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -558,7 +558,7 @@ describe('Capability Secret Access', () => {
 
     test('should return false when secret not found in capability', () => {
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -583,7 +583,7 @@ describe('Capability Secret Access', () => {
       };
 
       const consumerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',
@@ -623,7 +623,7 @@ describe('Capability Secret Access', () => {
 
     test('should return false when capability has no secrets', () => {
       const providerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'provider',
         name: 'Provider',
         version: '1.0.0',
@@ -643,7 +643,7 @@ describe('Capability Secret Access', () => {
       };
 
       const consumerManifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'consumer',
         name: 'Consumer',
         version: '1.0.0',

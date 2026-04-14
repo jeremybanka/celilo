@@ -80,7 +80,7 @@ variables:
       required: false
       description: TSIG key identifier for DNS updates
       source: user
-      default: "conductor_ddns"
+      default: "celilo_ddns"
 
     - name: home_tunnel_ip
       type: string

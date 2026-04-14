@@ -13,7 +13,7 @@ import type { CommandResult } from '../types';
  * Handle module deploy command
  *
  * Usage:
- *   conductor module deploy <module-id> [--no-interactive] [--debug]
+ *   celilo module deploy <module-id> [--no-interactive] [--debug]
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -28,7 +28,7 @@ export async function handleModuleDeploy(
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage:\n  conductor module deploy <module-id> [--no-interactive]`,
+      error: `${error}\n\nUsage:\n  celilo module deploy <module-id> [--no-interactive]`,
     };
   }
 

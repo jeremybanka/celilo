@@ -87,7 +87,7 @@ export default async function setupApiAccess({
   await page.goto('https://ap.www.namecheap.com/settings/tools/apiaccess/');
 
   // Check if key already exists
-  const existingKey = await page.$(`[data-key-name="conductor-dns-external"]`);
+  const existingKey = await page.$(`[data-key-name="celilo-dns-external"]`);
   if (existingKey) {
     logger.info('API key already exists, reusing');
     const apiKey = await page.$eval('#api-key-value', el => el.value);
@@ -97,7 +97,7 @@ export default async function setupApiAccess({
 
   // Create new API key
   await page.click('#create-api-key');
-  await page.fill('#api-key-name', 'conductor-dns-external');
+  await page.fill('#api-key-name', 'celilo-dns-external');
   const apiKey = await page.$eval('#api-key-value', el => el.value);
 
   logger.info('Whitelisting VPS IP...');
@@ -635,7 +635,7 @@ export async function deployModule(moduleId: string, db: DbClient) {
 
 **Files to Create:**
 ```
-apps/conductor/src/hooks/
+apps/celilo/src/hooks/
 ├── executor.ts           # Hook execution engine
 ├── logger.ts            # Hook logging utilities
 ├── sandbox.ts           # Sandboxed script execution
@@ -694,7 +694,7 @@ export default async function setupApiAccess({
     await page.goto('https://ap.www.namecheap.com/settings/tools/apiaccess/');
 
     // Check if key exists
-    const keyName = 'conductor-dns-external';
+    const keyName = 'celilo-dns-external';
     const existingKey = await page.$(`[data-key-name="${keyName}"]`);
 
     let apiKey;
@@ -987,7 +987,7 @@ modules/dns-external/
 
 ### Reference Files:
 ```
-apps/conductor/src/capabilities/
+apps/celilo/src/capabilities/
 ├── resolver.ts (capability variable resolution)
 ├── secrets.ts (capability secret access)
 └── validation.ts (capability availability checks)

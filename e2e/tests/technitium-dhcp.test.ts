@@ -13,38 +13,38 @@ describe('technitium DNS with DHCP propagation', () => {
     net = await TECHNITIUM_DHCP_STACK().start();
 
     // --- Phase 0: Add machines ---
-    await net.conductor('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
-    await net.conductor('machine add 192.168.0.254 --ssh-user root --earmark iptables');
-    await net.conductor(
+    await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
+    await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
+    await net.celilo(
       'machine add 192.168.0.53 --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone internal',
     );
-    await net.conductor(
+    await net.celilo(
       'machine add 10.0.10.10 --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone dmz',
     );
 
     // --- Phase 1: Import modules ---
-    await net.conductor('module import /conductor/modules/namecheap');
-    await net.conductor('module import /conductor/modules/greenwave');
-    await net.conductor('module import /conductor/modules/iptables');
-    await net.conductor('module import /conductor/modules/technitium');
+    await net.celilo('module import /celilo/modules/namecheap');
+    await net.celilo('module import /celilo/modules/greenwave');
+    await net.celilo('module import /celilo/modules/iptables');
+    await net.celilo('module import /celilo/modules/technitium');
 
     // --- Phase 2: Configure modules ---
-    await net.conductor('module config set namecheap primary_domain iamtheinternet.org');
-    await net.conductor('module secret set namecheap ddns_password test123');
-    await net.conductor('module config set greenwave router_ip 192.168.0.1');
-    await net.conductor('module secret set greenwave router_username admin');
-    await net.conductor('module secret set greenwave router_password admin');
-    await net.conductor('module config set iptables nat_ip 192.168.0.253');
+    await net.celilo('module config set namecheap primary_domain iamtheinternet.org');
+    await net.celilo('module secret set namecheap ddns_password test123');
+    await net.celilo('module config set greenwave router_ip 192.168.0.1');
+    await net.celilo('module secret set greenwave router_username admin');
+    await net.celilo('module secret set greenwave router_password admin');
+    await net.celilo('module config set iptables nat_ip 192.168.0.253');
 
     // Technitium
-    await net.conductor('module config set technitium upstream_dns 100.100.0.1');
-    await net.conductor('module config set technitium container_ip 192.168.0.53/24');
-    await net.conductor('module config set technitium vmid 9999');
-    await net.conductor('module config set technitium hostname dns-int');
-    await net.conductor('module config set technitium gateway 192.168.0.254');
-    await net.conductor('module config set technitium vlan 0');
-    await net.conductor('module secret set technitium admin_password technitium-admin-pass');
-    await net.conductor('module secret set technitium api_token test-api-token');
+    await net.celilo('module config set technitium upstream_dns 100.100.0.1');
+    await net.celilo('module config set technitium container_ip 192.168.0.53/24');
+    await net.celilo('module config set technitium vmid 9999');
+    await net.celilo('module config set technitium hostname dns-int');
+    await net.celilo('module config set technitium gateway 192.168.0.254');
+    await net.celilo('module config set technitium vlan 0');
+    await net.celilo('module secret set technitium admin_password technitium-admin-pass');
+    await net.celilo('module secret set technitium api_token test-api-token');
 
     // --- Phase 3: Verify DHCP client got a lease with default DNS ---
     // Before technitium deploys, the DHCP lease should show 192.168.0.1 as DNS
@@ -56,19 +56,19 @@ describe('technitium DNS with DHCP propagation', () => {
     expect(leaseCheck.stdout).toContain('192.168.0.1');
 
     // --- Phase 4: Deploy infrastructure modules ---
-    const namecheap = await net.conductor('module deploy namecheap --no-interactive');
+    const namecheap = await net.celilo('module deploy namecheap --no-interactive');
     expect(namecheap.exitCode).toBe(0);
 
-    const greenwave = await net.conductor('module deploy greenwave --no-interactive');
+    const greenwave = await net.celilo('module deploy greenwave --no-interactive');
     expect(greenwave.exitCode).toBe(0);
 
-    const iptables = await net.conductor('module deploy iptables');
+    const iptables = await net.celilo('module deploy iptables');
     expect(iptables.exitCode).toBe(0);
 
     // --- Phase 5: Deploy Technitium ---
     // on_install hook should call dhcp_server.setDnsServers([192.168.0.53])
     // which updates dnsmasq on the greenwave simulator
-    const technitium = await net.conductor('module deploy technitium --no-interactive', 180_000);
+    const technitium = await net.celilo('module deploy technitium --no-interactive', 180_000);
     expect(technitium.exitCode).toBe(0);
 
     // --- Phase 6: Restart dnsmasq to apply the updated config ---

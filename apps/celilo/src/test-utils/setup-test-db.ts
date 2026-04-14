@@ -11,9 +11,9 @@ function findMigrationsFolder(): string {
   // Try common locations
   const candidates = [
     './drizzle', // Running from backend directory
-    './backend/drizzle', // Running from conductor directory
+    './backend/drizzle', // Running from celilo directory
     join(process.cwd(), 'drizzle'), // Absolute from backend
-    join(process.cwd(), 'backend', 'drizzle'), // Absolute from conductor
+    join(process.cwd(), 'backend', 'drizzle'), // Absolute from celilo
   ];
 
   for (const candidate of candidates) {
@@ -82,9 +82,9 @@ export async function cleanupTestDatabase(db: DbClient, testDbPath: string) {
 /**
  * Generate unique test database path
  *
- * @param prefix - Optional prefix for the database file (defaults to 'test-conductor')
+ * @param prefix - Optional prefix for the database file (defaults to 'test-celilo')
  * @returns Unique database file path
  */
-export function generateTestDbPath(prefix = 'test-conductor'): string {
+export function generateTestDbPath(prefix = 'test-celilo'): string {
   return `./${prefix}-${Date.now()}-${Math.random()}.db`;
 }

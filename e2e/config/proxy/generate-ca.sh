@@ -7,7 +7,7 @@ CERT_DIR=/etc/squid/ssl
 mkdir -p "$CERT_DIR"
 
 openssl req -new -newkey rsa:2048 -days 3650 -nodes -x509 \
-    -subj "/C=US/ST=Test/L=E2E/O=Conductor E2E/CN=E2E Forward Proxy CA" \
+    -subj "/C=US/ST=Test/L=E2E/O=Celilo E2E/CN=E2E Forward Proxy CA" \
     -keyout "$CERT_DIR/squid-ca.pem" \
     -out "$CERT_DIR/squid-ca.pem" 2>/dev/null
 

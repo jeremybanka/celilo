@@ -1,6 +1,6 @@
-// Generated from manifest.yml by `conductor module types generate`.
+// Generated from manifest.yml by `celilo module types generate`.
 // Do not edit by hand. Run the command again after changing `variables.owns`.
-// CI enforces this file stays in sync via `conductor module types check`.
+// CI enforces this file stays in sync via `celilo module types check`.
 
 /**
  * Configuration shape for the Namecheap Dynamic DNS module.

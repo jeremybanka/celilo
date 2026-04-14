@@ -9,7 +9,7 @@ import {
   validateVariableSources,
 } from './validate';
 
-const CONTRACT_LINE = 'conductor_contract: "1.0"';
+const CONTRACT_LINE = 'celilo_contract: "1.0"';
 
 describe('validateManifest', () => {
   test('should validate minimal valid manifest', () => {
@@ -171,7 +171,7 @@ variables:
     }
   });
 
-  test('should reject manifest missing conductor_contract', () => {
+  test('should reject manifest missing celilo_contract', () => {
     const yaml = `
 id: test-module
 name: Test
@@ -180,13 +180,13 @@ version: 1.0.0
     const result = validateManifest(yaml);
     expect(result.success).toBe(false);
     if (!result.success) {
-      expect(result.errors.some((e) => e.path === 'conductor_contract')).toBe(true);
+      expect(result.errors.some((e) => e.path === 'celilo_contract')).toBe(true);
     }
   });
 
-  test('should reject manifest with unsupported conductor_contract version', () => {
+  test('should reject manifest with unsupported celilo_contract version', () => {
     const yaml = `
-conductor_contract: "9.9"
+celilo_contract: "9.9"
 id: test-module
 name: Test
 version: 1.0.0
@@ -597,7 +597,7 @@ version: 1.0.0
 describe('validateCapabilityNames', () => {
   test('accepts known capability names in requires', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'lunacycle',
       name: 'LunaCycle',
       version: '1.0.0',
@@ -616,7 +616,7 @@ describe('validateCapabilityNames', () => {
 
   test('accepts known capability names in optional', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'caddy',
       name: 'Caddy',
       version: '1.0.0',
@@ -633,7 +633,7 @@ describe('validateCapabilityNames', () => {
 
   test('rejects unknown capability name in requires', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'broken',
       name: 'Broken',
       version: '1.0.0',
@@ -656,7 +656,7 @@ describe('validateCapabilityNames', () => {
 
   test('rejects unknown capability name in optional', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'broken',
       name: 'Broken',
       version: '1.0.0',
@@ -678,7 +678,7 @@ describe('validateCapabilityNames', () => {
 
   test('reports both required and optional unknowns in one pass', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'broken',
       name: 'Broken',
       version: '1.0.0',
@@ -701,7 +701,7 @@ describe('validateCapabilityNames', () => {
 
   test('passes when no capabilities declared', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'standalone',
       name: 'Standalone',
       version: '1.0.0',
@@ -717,7 +717,7 @@ describe('validateCapabilityNames', () => {
 describe('validateCapabilityRequirements', () => {
   test('should pass when all required capabilities are available', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'caddy',
       name: 'Caddy',
       version: '1.0.0',
@@ -735,7 +735,7 @@ describe('validateCapabilityRequirements', () => {
 
   test('should fail when required capability is missing', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'caddy',
       name: 'Caddy',
       version: '1.0.0',
@@ -760,7 +760,7 @@ describe('validateCapabilityRequirements', () => {
 
   test('should pass when no capabilities required', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'homebridge',
       name: 'Homebridge',
       version: '1.0.0',
@@ -778,7 +778,7 @@ describe('validateCapabilityRequirements', () => {
 describe('validateVariableSources', () => {
   test('should pass when imported capability variables reference required capabilities', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'caddy',
       name: 'Caddy',
       version: '1.0.0',
@@ -806,7 +806,7 @@ describe('validateVariableSources', () => {
 
   test('should fail when imported capability variable references unrequired capability', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'caddy',
       name: 'Caddy',
       version: '1.0.0',
@@ -835,7 +835,7 @@ describe('validateVariableSources', () => {
 
   test('should pass when imported capability variable references an optional capability', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'caddy',
       name: 'Caddy',
       version: '1.0.0',
@@ -863,7 +863,7 @@ describe('validateVariableSources', () => {
 
   test('should fail when imported capability variable has invalid reference format', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'test',
       name: 'Test',
       version: '1.0.0',
@@ -885,7 +885,7 @@ describe('validateVariableSources', () => {
 
   test('should pass when no variables import capabilities', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'homebridge',
       name: 'Homebridge',
       version: '1.0.0',
@@ -913,7 +913,7 @@ describe('validateVariableSources', () => {
 describe('validateDeriveFromSources', () => {
   test('should pass when capability source uses $capability: prefix', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'lunacycle',
       name: 'LunaCycle',
       version: '1.0.0',
@@ -940,7 +940,7 @@ describe('validateDeriveFromSources', () => {
   test('should reject capability source with $system: prefix in derive_from (regression)', () => {
     // This is the original lunacycle bug that motivated D7.
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'lunacycle',
       name: 'LunaCycle',
       version: '1.0.0',
@@ -970,7 +970,7 @@ describe('validateDeriveFromSources', () => {
 
   test('should pass for variables without derive_from', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'test',
       name: 'Test',
       version: '1.0.0',
@@ -998,7 +998,7 @@ describe('validateDeriveFromSources', () => {
 describe('validateHookContract', () => {
   test('should pass when all declared hooks are in v1 contract', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'test',
       name: 'Test',
       version: '1.0.0',
@@ -1017,7 +1017,7 @@ describe('validateHookContract', () => {
 
   test('should pass for manifests with no hooks block', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'test',
       name: 'Test',
       version: '1.0.0',
@@ -1034,7 +1034,7 @@ describe('validateHookContract', () => {
 describe('validateProvidesNoCrossCapabilityRefs', () => {
   test('should pass when capability data has no cross-capability references', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'authentik',
       name: 'Authentik',
       version: '1.0.0',
@@ -1060,7 +1060,7 @@ describe('validateProvidesNoCrossCapabilityRefs', () => {
 
   test('should reject capability data containing $capability: reference (D9 firm rule)', () => {
     const manifest = {
-      conductor_contract: '1.0' as const,
+      celilo_contract: '1.0' as const,
       id: 'authentik',
       name: 'Authentik',
       version: '1.0.0',

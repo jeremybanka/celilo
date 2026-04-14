@@ -19,8 +19,8 @@ export async function handleStorageList(
     if (storages.length === 0) {
       console.log('No backup storage destinations configured.\n');
       console.log('Add storage:');
-      console.log('  conductor storage add local');
-      console.log('  conductor storage add s3');
+      console.log('  celilo storage add local');
+      console.log('  celilo storage add s3');
       return { success: true, message: 'No storage destinations found' };
     }
 
@@ -37,7 +37,7 @@ export async function handleStorageList(
       try {
         const creds = await getStorageCredentials(storage.id);
         if (storage.providerName === 'local' && 'path' in creds) {
-          console.log(`  Path:     ${creds.path}/conductor-backups/`);
+          console.log(`  Path:     ${creds.path}/celilo-backups/`);
         } else if (storage.providerName === 's3' && 'bucket' in creds) {
           const s3 = creds as { bucket: string; endpoint: string };
           console.log(`  Bucket:   ${s3.bucket}`);

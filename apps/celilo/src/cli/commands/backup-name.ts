@@ -3,9 +3,9 @@
  * Set or view a human-readable name/annotation on a backup.
  *
  * Usage:
- *   conductor backup name <backup-id> <name...>    Set a name
- *   conductor backup name <backup-id>              Show current name
- *   conductor backup name <backup-id> --clear      Remove the name
+ *   celilo backup name <backup-id> <name...>    Set a name
+ *   celilo backup name <backup-id>              Show current name
+ *   celilo backup name <backup-id> --clear      Remove the name
  */
 
 import { formatSize, getBackup, updateBackupName } from '../../services/backup-metadata';
@@ -23,7 +23,7 @@ export async function handleBackupName(
       return {
         success: false,
         error:
-          'Backup ID is required\n\nUsage:\n  conductor backup name <backup-id> <name...>\n  conductor backup name <backup-id> --clear',
+          'Backup ID is required\n\nUsage:\n  celilo backup name <backup-id> <name...>\n  celilo backup name <backup-id> --clear',
       };
     }
 

@@ -9,7 +9,7 @@
 
 import { execSync } from 'node:child_process';
 import { defineHook } from '@celilo/capabilities';
-import type { IptablesConfig } from '../conductor/types';
+import type { IptablesConfig } from '../celilo/types';
 
 export default defineHook<IptablesConfig, [], [], 'validate_config'>({
   hook: 'validate_config',

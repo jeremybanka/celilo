@@ -20,7 +20,7 @@ import { execSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineHook } from '@celilo/capabilities';
-import type { AuthentikConfig } from '../conductor/types';
+import type { AuthentikConfig } from '../celilo/types';
 
 function run(
   cmd: string,

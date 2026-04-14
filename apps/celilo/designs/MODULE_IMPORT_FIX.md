@@ -2,7 +2,7 @@
 
 ## Context
 
-Module scripts import Celilo backend code via relative paths like `import { getDb } from '../../../backend/src/db/client'`. These paths break when modules are copied to the data directory during deployment. Additionally, the current directory layout (`conductor/backend/`, `conductor/modules/`, `conductor/e2e/`) doesn't follow monorepo conventions and makes shared packages awkward.
+Module scripts import Celilo backend code via relative paths like `import { getDb } from '../../../backend/src/db/client'`. These paths break when modules are copied to the data directory during deployment. Additionally, the current directory layout (`celilo/backend/`, `celilo/modules/`, `celilo/e2e/`) doesn't follow monorepo conventions and makes shared packages awkward.
 
 ## Principle
 
@@ -13,7 +13,7 @@ Module scripts import Celilo backend code via relative paths like `import { getD
 ### Before
 ```
 infra/
-├── conductor/
+├── celilo/
 │   ├── backend/        # app + CLI
 │   ├── modules/        # module definitions
 │   ├── e2e/            # end-to-end tests
@@ -27,11 +27,11 @@ infra/
 ```
 infra/
 ├── apps/
-│   └── conductor/      # was conductor/backend (app + CLI)
+│   └── celilo/      # was celilo/backend (app + CLI)
 ├── packages/
 │   └── capabilities/   # NEW: @celilo/capabilities
-├── modules/            # was conductor/modules
-├── e2e/                # was conductor/e2e
+├── modules/            # was celilo/modules
+├── e2e/                # was celilo/e2e
 ├── design/             # unchanged
 ├── plans/              # unchanged
 ├── reference_implementation/  # unchanged
@@ -44,13 +44,13 @@ infra/
 
 | Before | After | Notes |
 |---|---|---|
-| `conductor/backend/` | `apps/conductor/` | Main app, all `src/` code |
-| `conductor/modules/` | `modules/` | Module definitions |
-| `conductor/e2e/` | `e2e/` | E2E test environment |
-| `conductor/celilo` | `celilo` | CLI wrapper script (update paths inside) |
-| `conductor/backend/designs/` | `apps/conductor/designs/` | Moves with backend |
-| `conductor/backend/test-integration/` | `apps/conductor/test-integration/` | Moves with backend |
-| `conductor/backend/test-fixtures/` | `apps/conductor/test-fixtures/` | Moves with backend |
+| `celilo/backend/` | `apps/celilo/` | Main app, all `src/` code |
+| `celilo/modules/` | `modules/` | Module definitions |
+| `celilo/e2e/` | `e2e/` | E2E test environment |
+| `celilo/celilo` | `celilo` | CLI wrapper script (update paths inside) |
+| `celilo/backend/designs/` | `apps/celilo/designs/` | Moves with backend |
+| `celilo/backend/test-integration/` | `apps/celilo/test-integration/` | Moves with backend |
+| `celilo/backend/test-fixtures/` | `apps/celilo/test-fixtures/` | Moves with backend |
 | (new) | `packages/capabilities/` | Shared types + public-web |
 | (new) | `package.json` | Workspace root |
 
@@ -121,30 +121,30 @@ import type { HookContext } from '@celilo/capabilities';
 
 ### E2E Docker mounts
 
-The management container currently mounts `conductor/` as `/conductor/`. After restructure, we need to mount the entire repo or adjust paths:
+The management container currently mounts `celilo/` as `/celilo/`. After restructure, we need to mount the entire repo or adjust paths:
 
 | Before | After |
 |---|---|
-| `/conductor/backend/` | `/apps/conductor/` |
-| `/conductor/modules/` | `/modules/` |
-| `/conductor/e2e/` | `/e2e/` |
+| `/celilo/backend/` | `/apps/celilo/` |
+| `/celilo/modules/` | `/modules/` |
+| `/celilo/e2e/` | `/e2e/` |
 
 The docker-compose generator and Dockerfiles need updating.
 
 ### CLI wrapper script
 
-The `celilo` script references `conductor/backend/src/cli/index.ts`. After move, it becomes `apps/conductor/src/cli/index.ts`.
+The `celilo` script references `celilo/backend/src/cli/index.ts`. After move, it becomes `apps/celilo/src/cli/index.ts`.
 
 ### CLAUDE.md
 
-- Update all path references (`conductor/backend/` → `apps/conductor/`, `conductor/modules/` → `modules/`)
+- Update all path references (`celilo/backend/` → `apps/celilo/`, `celilo/modules/` → `modules/`)
 - Add module import rule: "Modules must not import from Celilo. Use `@celilo/capabilities` for types."
 - Update test commands (working directory changes)
 
 ### Test paths
 
 - Integration tests reference `../modules/` — path changes to `../../modules/`
-- E2E tests reference `/conductor/modules/` — changes to `/modules/`
+- E2E tests reference `/celilo/modules/` — changes to `/modules/`
 
 ### Design docs
 
@@ -155,9 +155,9 @@ The `celilo` script references `conductor/backend/src/cli/index.ts`. After move,
 
 ### Phase 1: Directory restructure (git mv)
 
-- `git mv conductor/backend apps/celilo`
-- `git mv conductor/modules modules`
-- `git mv conductor/e2e e2e`
+- `git mv celilo/backend apps/celilo`
+- `git mv celilo/modules modules`
+- `git mv celilo/e2e e2e`
 - Move CLI wrapper script
 - Create root `package.json` with workspaces
 - Run `bun install` to re-link
@@ -166,7 +166,7 @@ The `celilo` script references `conductor/backend/src/cli/index.ts`. After move,
 
 - Create `packages/capabilities/` with types, public-web, utils
 - Add `drizzle-orm` dependency
-- Add workspace dependency in `apps/conductor/package.json`
+- Add workspace dependency in `apps/celilo/package.json`
 - Move `createPublicWeb`, caddyfile generator, route validation into package
 - Build route operations in capability-loader
 

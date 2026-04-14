@@ -5,7 +5,7 @@
 
 ## Related Documents
 - [TEMPLATE_VARIABLE_HOOKS.md](./TEMPLATE_VARIABLE_HOOKS.md) - Declarative derivation for module variables
-- `conductor/schemas/system_config.json` - System configuration schema
+- `celilo/schemas/system_config.json` - System configuration schema
 
 ## Problem
 
@@ -98,7 +98,7 @@ We need the SAME system for system configuration:
 
 ## Required System Configuration
 
-All configuration defined in `conductor/schemas/system_config.json` (~30 properties).
+All configuration defined in `celilo/schemas/system_config.json` (~30 properties).
 
 ### Base Values (User Enters These)
 
@@ -391,7 +391,7 @@ test('system init with --accept-defaults creates all config', async () => {
 ## File Structure
 
 ```
-apps/conductor/src/
+apps/celilo/src/
 ├── services/
 │   ├── system-config-derivation.ts  # NEW: Derivation functions
 │   └── system-init.ts               # NEW: Init logic and defaults
@@ -399,7 +399,7 @@ apps/conductor/src/
 │   └── system-init.ts               # NEW: CLI command with prompts
 └── cli/index.ts                     # MODIFY: Add routing
 
-conductor/schemas/
+celilo/schemas/
 └── system_config.json               # MODIFY: Add derivation metadata
 ```
 

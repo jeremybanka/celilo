@@ -9,7 +9,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle service config get command
  *
- * Usage: conductor service config get <service-id> [key]
+ * Usage: celilo service config get <service-id> [key]
  *
  * @param args - Command arguments
  * @returns Command result
@@ -19,7 +19,7 @@ export async function handleServiceConfigGet(args: string[]): Promise<CommandRes
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor service config get <service-id> [key]`,
+      error: `${error}\n\nUsage: celilo service config get <service-id> [key]`,
     };
   }
 

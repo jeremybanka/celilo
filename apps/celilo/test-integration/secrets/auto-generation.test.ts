@@ -17,7 +17,7 @@ describe('Secret Auto-Generation Integration', () => {
   let testDb: ReturnType<typeof getDb>;
 
   beforeEach(() => {
-    tempDir = mkdtempSync(join(tmpdir(), 'conductor-test-'));
+    tempDir = mkdtempSync(join(tmpdir(), 'celilo-test-'));
     process.env.CELILO_DB_PATH = join(tempDir, 'test.db');
     testDb = getDb();
   });

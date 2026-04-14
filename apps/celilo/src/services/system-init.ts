@@ -37,8 +37,8 @@ function loadSchema(): SystemConfigSchema {
   // Try common locations (relative to this file's directory and cwd)
   const thisDir = dirname(new URL(import.meta.url).pathname);
   const candidates = [
-    join(thisDir, '..', '..', 'schemas', 'system_config.json'), // Relative to src/services/ → apps/conductor/schemas/
-    './schemas/system_config.json', // From cwd (apps/conductor)
+    join(thisDir, '..', '..', 'schemas', 'system_config.json'), // Relative to src/services/ → apps/celilo/schemas/
+    './schemas/system_config.json', // From cwd (apps/celilo)
     join(process.cwd(), 'schemas', 'system_config.json'),
   ];
 

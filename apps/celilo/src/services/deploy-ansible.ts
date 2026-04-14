@@ -39,7 +39,7 @@ export async function executeAnsible(
   // Write vault password to temp file (same approach as ansible/secrets.ts)
   // Using /dev/stdin doesn't work reliably — Ansible tries to execute it as a
   // script and hits permission errors on some platforms.
-  const tempDir = await mkdtemp(join(tmpdir(), 'conductor-vault-'));
+  const tempDir = await mkdtemp(join(tmpdir(), 'celilo-vault-'));
   const passwordPath = join(tempDir, 'vault-pass');
   await writeFile(passwordPath, vaultPassword, { mode: 0o600 });
 

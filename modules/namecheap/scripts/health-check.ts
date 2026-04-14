@@ -9,7 +9,7 @@
  */
 
 import { defineHook } from '@celilo/capabilities';
-import type { NamecheapConfig } from '../conductor/types';
+import type { NamecheapConfig } from '../celilo/types';
 
 const DDNS_ENDPOINT =
   process.env.DDNS_ENDPOINT || 'https://dynamicdns.park-your-domain.com/update';

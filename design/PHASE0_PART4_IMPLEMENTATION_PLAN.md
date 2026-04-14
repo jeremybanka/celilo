@@ -309,7 +309,7 @@ celilo ipam unreserve 10.0.10.5
 
 **Feature:** Extend system config schema to support zone-based network settings.
 
-**File:** `conductor/schemas/system_config.json`
+**File:** `celilo/schemas/system_config.json`
 
 **Add:**
 ```json
@@ -783,7 +783,7 @@ hello.{{ primary_domain }} {
 
 ### Task 3: Zone-Based Network Configuration
 
-**File:** `conductor/schemas/system_config.json`
+**File:** `celilo/schemas/system_config.json`
 
 **Changes:**
 - Add `network.{zone}.*` properties

@@ -572,7 +572,7 @@ Generate Python dynamic inventory script for advanced scenarios:
 
 ```python
 #!/usr/bin/env python3
-# inventory/conductor_inventory.py
+# inventory/celilo_inventory.py
 # Queries Celilo API for real-time host information
 ```
 
@@ -584,7 +584,7 @@ Export inventory in format compatible with Ansible Tower/AWX.
 
 - [ANSIBLE_DEPENDENCIES.md](./ANSIBLE_DEPENDENCIES.md) - Ansible collection dependency management and version conflict resolution
 
-- [INTEGRATION_TESTS.md](../apps/conductor/INTEGRATION_TESTS.md)
+- [INTEGRATION_TESTS.md](../apps/celilo/INTEGRATION_TESTS.md)
 - [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md)
 - [Ansible Inventory Documentation](https://docs.ansible.com/ansible/latest/user_guide/intro_inventory.html)
 - [Ansible Variables Documentation](https://docs.ansible.com/ansible/latest/user_guide/playbooks_variables.html)

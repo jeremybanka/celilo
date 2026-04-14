@@ -22,7 +22,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle module generate command
  *
- * Usage: conductor module generate <module-id> [--output <path>]
+ * Usage: celilo module generate <module-id> [--output <path>]
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -37,7 +37,7 @@ export async function handleModuleGenerate(
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor module generate <module-id> [--output <path>]`,
+      error: `${error}\n\nUsage: celilo module generate <module-id> [--output <path>]`,
     };
   }
 
@@ -67,7 +67,7 @@ export async function handleModuleGenerate(
   if (!existsSync(modulePath)) {
     return {
       success: false,
-      error: `Module files not found at: ${modulePath}\n\nThe module files may have been deleted (e.g., /tmp cleanup).\n\nTo fix this:\n  1. Remove the module: conductor module remove ${moduleId}\n  2. Re-import it: conductor module import <original-module-path>\n  3. Reconfigure if needed: conductor module config set ${moduleId} <key> <value>\n  4. Regenerate: conductor module generate ${moduleId}`,
+      error: `Module files not found at: ${modulePath}\n\nThe module files may have been deleted (e.g., /tmp cleanup).\n\nTo fix this:\n  1. Remove the module: celilo module remove ${moduleId}\n  2. Re-import it: celilo module import <original-module-path>\n  3. Reconfigure if needed: celilo module config set ${moduleId} <key> <value>\n  4. Regenerate: celilo module generate ${moduleId}`,
     };
   }
 
@@ -81,7 +81,7 @@ export async function handleModuleGenerate(
         success: false,
         error:
           `Module ${moduleId} requires build step before generation.\n\n` +
-          `Run: conductor module build ${moduleId}`,
+          `Run: celilo module build ${moduleId}`,
       };
     }
 
@@ -92,7 +92,7 @@ export async function handleModuleGenerate(
       if (!artifactsValid) {
         return {
           success: false,
-          error: `Build artifacts missing or invalid.\n\nRebuild: conductor module build ${moduleId}`,
+          error: `Build artifacts missing or invalid.\n\nRebuild: celilo module build ${moduleId}`,
         };
       }
     }

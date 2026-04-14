@@ -32,7 +32,7 @@ export async function handleServiceRemove(
     if (!serviceId) {
       return {
         success: false,
-        error: 'Service ID is required\n\nUsage: conductor service remove <service-id>',
+        error: 'Service ID is required\n\nUsage: celilo service remove <service-id>',
       };
     }
 

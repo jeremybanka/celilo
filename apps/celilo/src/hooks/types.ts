@@ -10,8 +10,8 @@
  * Hook definition from module manifest.
  *
  * Inputs and outputs are no longer carried by the manifest — they live in the
- * contract registry (see `apps/conductor/src/manifest/contracts/v1.ts`),
- * keyed by the manifest's `conductor_contract` version. The executor resolves
+ * contract registry (see `apps/celilo/src/manifest/contracts/v1.ts`),
+ * keyed by the manifest's `celilo_contract` version. The executor resolves
  * the signature at runtime.
  */
 export interface HookDefinition {
@@ -70,8 +70,8 @@ export interface HookResult {
  * Supported lifecycle hook names.
  *
  * Must stay in sync with the canonical hook list in
- * `apps/conductor/src/manifest/contracts/v1.ts` and with the schema's
- * `hooks` block in `apps/conductor/src/manifest/schema.ts`.
+ * `apps/celilo/src/manifest/contracts/v1.ts` and with the schema's
+ * `hooks` block in `apps/celilo/src/manifest/schema.ts`.
  */
 export type HookName =
   | 'container_created'

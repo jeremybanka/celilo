@@ -19,7 +19,7 @@ export async function handleStorageRemove(
     if (!storageId) {
       return {
         success: false,
-        error: 'Storage ID is required\n\nUsage: conductor storage remove <storage-id>',
+        error: 'Storage ID is required\n\nUsage: celilo storage remove <storage-id>',
       };
     }
 

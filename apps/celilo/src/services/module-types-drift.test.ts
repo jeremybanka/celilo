@@ -1,9 +1,9 @@
 /**
- * Drift check: every active module's committed `conductor/types.d.ts`
+ * Drift check: every active module's committed `celilo/types.d.ts`
  * must match what `generateModuleTypes()` would produce from its
  * current `manifest.yml`.
  *
- * This is the CI-level backstop for `conductor module types check`.
+ * This is the CI-level backstop for `celilo module types check`.
  * If a manifest changes `variables.owns`/`variables.imports` but the
  * committed types file is not regenerated, this test fails.
  *
@@ -52,20 +52,20 @@ describe('module types drift check', () => {
       }
 
       const expected = generateModuleTypes(result.data);
-      const typesPath = join(moduleDir, 'conductor', 'types.d.ts');
+      const typesPath = join(moduleDir, 'celilo', 'types.d.ts');
 
       let actual: string;
       try {
         actual = readFileSync(typesPath, 'utf-8');
       } catch {
         throw new Error(
-          `Missing committed types file: ${typesPath}\nRun: conductor module types generate ${moduleDir}`,
+          `Missing committed types file: ${typesPath}\nRun: celilo module types generate ${moduleDir}`,
         );
       }
 
       if (actual !== expected) {
         throw new Error(
-          `Types file is stale: ${typesPath}\nIt does not match what would be generated from the current manifest.yml.\nRun: conductor module types generate ${moduleDir}`,
+          `Types file is stale: ${typesPath}\nIt does not match what would be generated from the current manifest.yml.\nRun: celilo module types generate ${moduleDir}`,
         );
       }
     });

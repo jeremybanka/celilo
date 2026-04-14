@@ -14,7 +14,7 @@
 
 import { defineCapabilityFunction } from '@celilo/capabilities';
 import type { HookResult } from '@celilo/capabilities';
-import type { NamecheapConfig } from '../conductor/types';
+import type { NamecheapConfig } from '../celilo/types';
 
 interface NamecheapSecrets {
   ddns_password: string;
@@ -94,7 +94,7 @@ export default defineCapabilityFunction<'dns_registrar', NamecheapConfig, Namech
               `  1. Log into Namecheap → Domain List → ${domain} → Advanced DNS\n` +
               `  2. Ensure "Dynamic DNS" is enabled (toggle at bottom of page)\n` +
               `  3. Add an A record: Host="${host}", Value="127.0.0.1" (any IP — it will be updated)\n` +
-              `  4. Re-run: conductor module run-hook <module> on_install`;
+              `  4. Re-run: celilo module run-hook <module> on_install`;
           }
 
           return {

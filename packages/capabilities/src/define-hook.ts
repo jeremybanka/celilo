@@ -11,7 +11,7 @@
  *
  * ```typescript
  * import { defineHook } from '@celilo/capabilities';
- * import type { LunacycleConfig } from './conductor/types'; // generated
+ * import type { LunacycleConfig } from './celilo/types'; // generated
  *
  * export default defineHook<LunacycleConfig, ['public_web', 'idp']>({
  *   requires: ['public_web', 'idp'] as const,

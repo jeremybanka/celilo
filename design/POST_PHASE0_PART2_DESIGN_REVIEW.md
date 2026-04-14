@@ -162,7 +162,7 @@ Use platform-specific defaults with development mode override.
 
 **Development Mode:**
 - When `ENVIRONMENT=dev` environment variable is set
-- Use `./conductor-data/modules/` (relative to current directory)
+- Use `./celilo-data/modules/` (relative to current directory)
 - Perfect for unit testing and development workflows
 - No system permissions needed
 
@@ -180,14 +180,14 @@ function getModuleStoragePath(): string {
 
   // Development mode
   if (process.env.ENVIRONMENT === 'dev') {
-    return path.join(process.cwd(), 'conductor-data', 'modules');
+    return path.join(process.cwd(), 'celilo-data', 'modules');
   }
 
   // Platform defaults
   if (process.platform === 'darwin') {
-    return path.join(os.homedir(), 'Library/Application Support/conductor/modules');
+    return path.join(os.homedir(), 'Library/Application Support/celilo/modules');
   } else {
-    return '/var/lib/conductor/modules';
+    return '/var/lib/celilo/modules';
   }
 }
 ```
@@ -213,7 +213,7 @@ function getModuleStoragePath(): string {
 - Build command: `celilo module build <source-directory>`
 - Import command: `celilo module import <module.cpl>`
 - Audit on every CLI invocation (warn and allow, not fail hard)
-- Integrity allow-list for user customizations (~/.conductor/integrity_allowlist.json)
+- Integrity allow-list for user customizations (~/.celilo/integrity_allowlist.json)
 - Simple HMAC signing (not GPG)
 - File-based distribution (no registry for Phase 0)
 

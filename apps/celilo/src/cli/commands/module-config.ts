@@ -17,7 +17,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle module config set command
  *
- * Usage: conductor module config set <module-id> <key> <value>
+ * Usage: celilo module config set <module-id> <key> <value>
  *
  * @param args - Command arguments
  * @returns Command result
@@ -28,7 +28,7 @@ export async function handleModuleConfigSet(args: string[]): Promise<CommandResu
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor module config set <module-id> <key> <value>`,
+      error: `${error}\n\nUsage: celilo module config set <module-id> <key> <value>`,
     };
   }
 
@@ -90,7 +90,7 @@ export async function handleModuleConfigSet(args: string[]): Promise<CommandResu
 /**
  * Handle module config get command
  *
- * Usage: conductor module config get <module-id> [key]
+ * Usage: celilo module config get <module-id> [key]
  *
  * @param args - Command arguments
  * @returns Command result
@@ -101,7 +101,7 @@ export async function handleModuleConfigGet(args: string[]): Promise<CommandResu
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor module config get <module-id> [key]`,
+      error: `${error}\n\nUsage: celilo module config get <module-id> [key]`,
     };
   }
 

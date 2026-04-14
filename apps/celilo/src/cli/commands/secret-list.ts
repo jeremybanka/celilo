@@ -11,7 +11,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle secret list command
  *
- * Usage: conductor secret list <module-id>
+ * Usage: celilo secret list <module-id>
  *
  * Lists all secrets declared in the module manifest and shows which ones are configured.
  *
@@ -24,7 +24,7 @@ export async function handleSecretList(args: string[]): Promise<CommandResult> {
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor secret list <module-id>`,
+      error: `${error}\n\nUsage: celilo secret list <module-id>`,
     };
   }
 

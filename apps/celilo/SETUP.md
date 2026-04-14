@@ -51,7 +51,7 @@ This guide walks through setting up a development environment for Celilo.
 
 ```bash
 # 1. Clone repository
-cd /path/to/conductor
+cd /path/to/celilo
 
 # 2. Install dependencies
 cd backend
@@ -108,7 +108,7 @@ terraform --version
 ### 2. Project Setup
 
 ```bash
-cd conductor/backend
+cd celilo/backend
 
 # Install Node.js dependencies
 bun install
@@ -209,7 +209,7 @@ You can skip Ansible Vault encryption during development, but secrets will fail 
 **Solution**:
 ```bash
 # Ensure you're in the full celilo repository
-ls -la /path/to/conductor/modules/homebridge
+ls -la /path/to/celilo/modules/homebridge
 
 # If missing, integration tests will skip homebridge tests automatically
 ```
@@ -221,7 +221,7 @@ ls -la /path/to/conductor/modules/homebridge
 **Solution**:
 ```bash
 # Stop any running processes
-pkill -f conductor
+pkill -f celilo
 
 # Remove WAL files
 rm -f celilo.db-wal celilo.db-shm
@@ -305,10 +305,10 @@ sqlite3 celilo.db "SELECT * FROM modules;"
 ./celilo module generate homebridge
 
 # 5. View generated files
-ls -la /tmp/conductor/modules/homebridge/generated/
+ls -la /tmp/celilo/modules/homebridge/generated/
 
 # 6. Check encrypted secrets
 ./celilo system vault-password
-ansible-vault view /tmp/conductor/modules/homebridge/generated/ansible/inventory/secrets.yml \
+ansible-vault view /tmp/celilo/modules/homebridge/generated/ansible/inventory/secrets.yml \
   --vault-password-file=<(./celilo system vault-password)
 ```

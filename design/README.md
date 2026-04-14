@@ -34,7 +34,7 @@ Security architecture covering:
 - Module isolation & sandboxing (systemd services on management server)
 - **Module integrity verification** (package signing, runtime auditing) 🆕
 - Authentication & authorization (admin/admin bootstrap → OIDC via Authentik)
-- Secrets management (AES-256-GCM encryption, master key in `/etc/conductor/master.key`)
+- Secrets management (AES-256-GCM encryption, master key in `/etc/celilo/master.key`)
 - Network security (VLAN architecture, firewall rules)
 - Audit logging (SQLite table, 90-day retention)
 - Security defaults (random secrets, no default passwords)
@@ -42,7 +42,7 @@ Security architecture covering:
 **Key Decisions**:
 - Module API services run as systemd services (containerization deferred)
 - Bootstrap with admin/admin, then switch to OIDC when Authentik is installed
-- Master key stored in `/etc/conductor/master.key` (also used for HMAC signing)
+- Master key stored in `/etc/celilo/master.key` (also used for HMAC signing)
 - Firewall: ACCEPT initially, DENY ALL + explicit rules later
 - Single admin role (complex RBAC deferred)
 

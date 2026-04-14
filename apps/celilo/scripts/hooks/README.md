@@ -4,7 +4,7 @@ This directory contains git hooks for the Celilo project.
 
 ## Installation
 
-From the `conductor/backend` directory, run:
+From the `celilo/backend` directory, run:
 
 ```bash
 ./scripts/install-hooks.sh

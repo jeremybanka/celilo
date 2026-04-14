@@ -353,7 +353,7 @@ interface InstalledCollection {
 }
 ```
 
-**Cache location:** `~/.conductor/ansible-deps-cache.json`
+**Cache location:** `~/.celilo/ansible-deps-cache.json`
 
 **Cache invalidation:**
 - Module imported/removed
@@ -866,7 +866,7 @@ Update dns-external? (y/n) y
 
 - [TECHNICAL_DESIGN_ANSIBLE_GENERATION.md](./TECHNICAL_DESIGN_ANSIBLE_GENERATION.md) - Ansible generation architecture and variable resolution strategy
 - [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Module manifest format and lifecycle management
-- [INTEGRATION_TESTS.md](../apps/conductor/INTEGRATION_TESTS.md) - Testing strategy including Ansible validation
+- [INTEGRATION_TESTS.md](../apps/celilo/INTEGRATION_TESTS.md) - Testing strategy including Ansible validation
 
 ## References
 

@@ -14,7 +14,7 @@
  */
 
 import { defineCapabilityFunction } from '@celilo/capabilities';
-import type { AuthentikConfig } from '../conductor/types';
+import type { AuthentikConfig } from '../celilo/types';
 
 interface AuthentikSecrets {
   authentik_bootstrap_token: string;

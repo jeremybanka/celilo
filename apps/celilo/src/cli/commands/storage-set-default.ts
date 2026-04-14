@@ -21,7 +21,7 @@ export async function handleStorageSetDefault(
     if (!storageId) {
       return {
         success: false,
-        error: 'Storage ID is required\n\nUsage: conductor storage set-default <storage-id>',
+        error: 'Storage ID is required\n\nUsage: celilo storage set-default <storage-id>',
       };
     }
 

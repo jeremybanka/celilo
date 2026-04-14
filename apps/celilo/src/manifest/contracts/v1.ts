@@ -2,7 +2,7 @@
  * Celilo Module Contract — v1.0
  *
  * Defines the canonical signature of every lifecycle hook in contract version
- * "1.0". A module that declares `conductor_contract: "1.0"` in its manifest
+ * "1.0". A module that declares `celilo_contract: "1.0"` in its manifest
  * promises to implement these hooks with these exact inputs and outputs.
  *
  * Why this exists:
@@ -13,7 +13,7 @@
  * source of truth.
  *
  * The contract is enforced by `validateHookInputs` and `validateHookOutputs`
- * in `apps/conductor/src/hooks/executor.ts` — at execution time the executor
+ * in `apps/celilo/src/hooks/executor.ts` — at execution time the executor
  * looks up the canonical inputs/outputs from the contract registered for the
  * manifest's declared version.
  *

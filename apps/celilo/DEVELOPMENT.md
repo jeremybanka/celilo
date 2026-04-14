@@ -20,7 +20,7 @@ brew install ansible terraform  # macOS
 curl -fsSL https://bun.sh/install | bash
 
 # 2. Clone and setup
-cd conductor/backend
+cd celilo/backend
 bun install
 bun run db:migrate
 
@@ -138,7 +138,7 @@ bun run dev -- module list
 **Working with secrets**:
 ```bash
 # View encrypted secrets file
-ansible-vault view /tmp/conductor/modules/homebridge/generated/ansible/inventory/secrets.yml \
+ansible-vault view /tmp/celilo/modules/homebridge/generated/ansible/inventory/secrets.yml \
   --vault-password-file=<(./celilo system vault-password)
 
 # Secrets are:
@@ -242,7 +242,7 @@ if (parsed.command === 'new-command') {
 - ❌ Compiled output (`dist/`, `build/`)
 - ❌ Database files (`*.db`, `*.db-shm`, `*.db-wal`)
 - ❌ Test artifacts (`test-debug.db*`, `test-fixtures/*.db*`)
-- ❌ Generated output (`/tmp/conductor/*`)
+- ❌ Generated output (`/tmp/celilo/*`)
 - ❌ Node modules (`node_modules/`)
 - ❌ IDE files (`.vscode/`, `.idea/`)
 
@@ -294,7 +294,7 @@ bun run test:integration    # Review diff in output
 
 ```bash
 # Start work
-cd conductor/backend
+cd celilo/backend
 bun test --watch        # Run tests in watch mode
 
 # Make changes
@@ -312,15 +312,15 @@ bun run lint:fix
 bun run db:studio
 
 # Check generated output
-ls -la /tmp/conductor/modules/*/generated/
+ls -la /tmp/celilo/modules/*/generated/
 
 # Decrypt secrets
-ansible-vault view /tmp/conductor/modules/homebridge/generated/ansible/inventory/secrets.yml \
+ansible-vault view /tmp/celilo/modules/homebridge/generated/ansible/inventory/secrets.yml \
   --vault-password-file=<(./celilo system vault-password)
 
 # Clean test artifacts
 rm -f celilo.db* test-debug.db*
-rm -rf /tmp/conductor/
+rm -rf /tmp/celilo/
 ```
 
 ### Getting Help
@@ -374,7 +374,7 @@ git add test-fixtures/golden/
 **Database locked**:
 ```bash
 # Kill processes
-pkill -f conductor
+pkill -f celilo
 
 # Remove lock files
 rm -f celilo.db-shm celilo.db-wal

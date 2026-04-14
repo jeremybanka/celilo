@@ -26,8 +26,7 @@ export async function handleMachineRemove(
     if (!identifier) {
       return {
         success: false,
-        error:
-          'Hostname or IP address is required\n\nUsage: conductor machine remove <hostname|ip>',
+        error: 'Hostname or IP address is required\n\nUsage: celilo machine remove <hostname|ip>',
       };
     }
 

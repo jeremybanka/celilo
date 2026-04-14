@@ -54,7 +54,7 @@ export function resolveStorage(storageId?: string) {
     }
     if (!storage.verified) {
       throw new Error(
-        `Storage '${storage.storageId}' is not verified. Run: conductor storage verify ${storage.storageId}`,
+        `Storage '${storage.storageId}' is not verified. Run: celilo storage verify ${storage.storageId}`,
       );
     }
     return storage;
@@ -63,12 +63,12 @@ export function resolveStorage(storageId?: string) {
   const defaultStorage = getDefaultBackupStorage();
   if (!defaultStorage) {
     throw new Error(
-      'No default backup storage configured.\n\nAdd storage first: conductor storage add local',
+      'No default backup storage configured.\n\nAdd storage first: celilo storage add local',
     );
   }
   if (!defaultStorage.verified) {
     throw new Error(
-      `Default storage '${defaultStorage.storageId}' is not verified. Run: conductor storage verify ${defaultStorage.storageId}`,
+      `Default storage '${defaultStorage.storageId}' is not verified. Run: celilo storage verify ${defaultStorage.storageId}`,
     );
   }
   return defaultStorage;
@@ -95,7 +95,7 @@ export async function createSystemStateBackup(
     backupType: 'system_state',
   });
 
-  const tempDir = join(tmpdir(), `conductor-backup-${record.id}`);
+  const tempDir = join(tmpdir(), `celilo-backup-${record.id}`);
 
   try {
     mkdirSync(tempDir, { recursive: true });
@@ -282,7 +282,7 @@ export async function createModuleBackup(
     moduleVersion: manifest.version,
   });
 
-  const tempDir = join(tmpdir(), `conductor-backup-${record.id}`);
+  const tempDir = join(tmpdir(), `celilo-backup-${record.id}`);
   const backupDir = join(tempDir, 'artifacts');
 
   try {
@@ -296,7 +296,7 @@ export async function createModuleBackup(
     const hookResult = await invokeHook(
       mod.sourcePath,
       'on_backup',
-      manifest.conductor_contract,
+      manifest.celilo_contract,
       hookDef,
       { backup_dir: backupDir },
       configMap,
@@ -418,7 +418,7 @@ export async function importModuleBackup(
     moduleVersion: manifest.version,
   });
 
-  const tempDir = join(tmpdir(), `conductor-backup-${record.id}`);
+  const tempDir = join(tmpdir(), `celilo-backup-${record.id}`);
   const artifactDir = join(tempDir, 'artifacts');
 
   try {
@@ -444,7 +444,7 @@ export async function importModuleBackup(
       const analyzeResult = await invokeHook(
         mod.sourcePath,
         'on_backup_analyze',
-        manifest.conductor_contract,
+        manifest.celilo_contract,
         analyzeHook,
         { artifact_path: destPath },
         configMap,

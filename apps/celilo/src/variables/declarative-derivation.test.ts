@@ -388,7 +388,7 @@ describe('applyDeclarativeDerivations', () => {
   describe('basic derivations', () => {
     test('applies single derivation', () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -424,7 +424,7 @@ describe('applyDeclarativeDerivations', () => {
 
     test('applies multiple derivations in order', () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -470,7 +470,7 @@ describe('applyDeclarativeDerivations', () => {
   describe('user config precedence', () => {
     test('does not overwrite user-provided values', () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -509,7 +509,7 @@ describe('applyDeclarativeDerivations', () => {
   describe('dependency resolution', () => {
     test('resolves dependencies in declaration order', () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -566,7 +566,7 @@ describe('applyDeclarativeDerivations', () => {
   describe('error handling', () => {
     test('throws error for required variable with missing dependency', () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -602,7 +602,7 @@ describe('applyDeclarativeDerivations', () => {
 
     test('silently skips optional variable with missing dependency', () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -640,7 +640,7 @@ describe('applyDeclarativeDerivations', () => {
 
     test('throws error for non-string type', () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -678,7 +678,7 @@ describe('applyDeclarativeDerivations', () => {
   describe('skips', () => {
     test('skips variables without derive_from', () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -715,7 +715,7 @@ describe('applyDeclarativeDerivations', () => {
 
     test('handles manifest with no variables', () => {
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',

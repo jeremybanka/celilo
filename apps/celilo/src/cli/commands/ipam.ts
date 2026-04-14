@@ -19,7 +19,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle IPAM VMID reserve command
  *
- * Usage: conductor ipam vmid reserve <vmid-or-range> --reason <reason>
+ * Usage: celilo ipam vmid reserve <vmid-or-range> --reason <reason>
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -33,7 +33,7 @@ export async function handleIpamVmidReserve(
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor ipam vmid reserve <vmid-or-range> --reason <reason>`,
+      error: `${error}\n\nUsage: celilo ipam vmid reserve <vmid-or-range> --reason <reason>`,
     };
   }
 
@@ -115,7 +115,7 @@ export async function handleIpamVmidReserve(
 /**
  * Handle IPAM VMID unreserve command
  *
- * Usage: conductor ipam vmid unreserve <vmid-or-range>
+ * Usage: celilo ipam vmid unreserve <vmid-or-range>
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -129,7 +129,7 @@ export async function handleIpamVmidUnreserve(
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor ipam vmid unreserve <vmid-or-range>`,
+      error: `${error}\n\nUsage: celilo ipam vmid unreserve <vmid-or-range>`,
     };
   }
 
@@ -202,7 +202,7 @@ export async function handleIpamVmidUnreserve(
 /**
  * Handle IPAM VMID list-reservations command
  *
- * Usage: conductor ipam vmid list-reservations
+ * Usage: celilo ipam vmid list-reservations
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -246,7 +246,7 @@ export async function handleIpamVmidListReservations(
 /**
  * Handle IPAM IP exclude command
  *
- * Usage: conductor ipam ip exclude <ip-range> --reason <reason> [--zone <zone>]
+ * Usage: celilo ipam ip exclude <ip-range> --reason <reason> [--zone <zone>]
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -260,7 +260,7 @@ export async function handleIpamIpReserve(
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor ipam ip exclude <ip-range> --reason <reason> [--zone <zone>]`,
+      error: `${error}\n\nUsage: celilo ipam ip exclude <ip-range> --reason <reason> [--zone <zone>]`,
     };
   }
 
@@ -333,7 +333,7 @@ export async function handleIpamIpReserve(
 /**
  * Handle IPAM IP include command (remove exclusion)
  *
- * Usage: conductor ipam ip include <ip-or-range> [--zone <zone>]
+ * Usage: celilo ipam ip include <ip-or-range> [--zone <zone>]
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -347,7 +347,7 @@ export async function handleIpamIpUnreserve(
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor ipam ip include <ip-or-range> [--zone <zone>]`,
+      error: `${error}\n\nUsage: celilo ipam ip include <ip-or-range> [--zone <zone>]`,
     };
   }
 
@@ -400,7 +400,7 @@ export async function handleIpamIpUnreserve(
 /**
  * Handle IPAM IP list-exclusions command
  *
- * Usage: conductor ipam ip list-exclusions
+ * Usage: celilo ipam ip list-exclusions
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -447,7 +447,7 @@ export async function handleIpamIpListReservations(
 /**
  * Handle IPAM show command - comprehensive summary
  *
- * Usage: conductor ipam show
+ * Usage: celilo ipam show
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -560,7 +560,7 @@ export async function handleIpamShow(
 /**
  * Handle IPAM list-allocations command
  *
- * Usage: conductor ipam list-allocations
+ * Usage: celilo ipam list-allocations
  *
  * @param args - Command arguments
  * @param flags - Command flags

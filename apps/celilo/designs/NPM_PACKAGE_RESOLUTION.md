@@ -10,21 +10,21 @@ import { defineHook } from '@celilo/capabilities';
 ```
 
 This works during development because the monorepo's workspace link
-resolves the import from `apps/conductor/node_modules/@celilo/capabilities`.
+resolves the import from `apps/celilo/node_modules/@celilo/capabilities`.
 But when Celilo is distributed as a CLI (`npm i -g @celilo/cli`) and
 modules are deployed to an OS-specific data directory, there's no
 `node_modules` anywhere in the module's ancestor path. The import fails:
 
 ```
 Cannot find module '@celilo/capabilities' from
-  '/Users/operator/Library/Application Support/conductor/modules/lunacycle/conductor/scripts/setup-web.ts'
+  '/Users/operator/Library/Application Support/celilo/modules/lunacycle/celilo/scripts/setup-web.ts'
 ```
 
 This design addresses: **how does a deployed module script resolve its
 npm imports when the CLI is installed globally?**
 
 Scope: dependency resolution only. The `celilo` -> `k1ss` directory
-rename and the `conductor/scripts/` -> `k1ss/hooks/` restructure are
+rename and the `celilo/scripts/` -> `k1ss/hooks/` restructure are
 tracked in a separate design doc.
 
 ## Current Data Directory Layout
@@ -35,7 +35,7 @@ The data directory uses OS-specific conventions (`src/config/paths.ts`):
 |----------|---|---|
 | **macOS** | `~/Library/Application Support/celilo` | Standard macOS app data location |
 | **Linux** | `/var/lib/celilo` | FHS data directory for services |
-| **Dev mode** (`ENVIRONMENT=dev`) | `./conductor-data` | Local working directory |
+| **Dev mode** (`ENVIRONMENT=dev`) | `./celilo-data` | Local working directory |
 
 Override: `CELILO_DATA_DIR` env var takes precedence on all platforms.
 
@@ -48,7 +48,7 @@ Inside the data dir:
 └── modules/
     ├── authentik/          # Imported module files
     │   ├── manifest.yml
-    │   ├── conductor/
+    │   ├── celilo/
     │   │   ├── scripts/    # ← import '@celilo/capabilities' fails here
     │   │   └── types.d.ts
     │   └── ...
@@ -56,7 +56,7 @@ Inside the data dir:
         └── ...
 ```
 
-The problem: `modules/authentik/conductor/scripts/setup-web.ts` says
+The problem: `modules/authentik/celilo/scripts/setup-web.ts` says
 `import '@celilo/capabilities'`, and node/bun walks up the directory
 tree looking for `node_modules/@celilo/capabilities` — but nobody put it
 anywhere in the ancestor chain.
@@ -87,7 +87,7 @@ process.env.NODE_PATH = join(CLI_INSTALL_DIR, 'node_modules');
 
 ### Option B: Per-module `node_modules` (recommended)
 
-Each module's `conductor/scripts/` directory (future: `k1ss/hooks/`)
+Each module's `celilo/scripts/` directory (future: `k1ss/hooks/`)
 contains its own `package.json` declaring its dependencies. During
 `module import`, the CLI runs `bun install` in that directory. Each
 module gets fully isolated dependency resolution.
@@ -95,7 +95,7 @@ module gets fully isolated dependency resolution.
 ```
 <data-dir>/modules/authentik/
 ├── manifest.yml
-├── conductor/
+├── celilo/
 │   ├── scripts/
 │   │   ├── package.json          ← { "@celilo/capabilities": "^0.1.0", ... }
 │   │   ├── node_modules/         ← resolved deps, isolated per module
@@ -170,7 +170,7 @@ exclusive with Option B.
 
 ### How a module declares dependencies
 
-The module's `conductor/scripts/` directory contains a `package.json`:
+The module's `celilo/scripts/` directory contains a `package.json`:
 
 ```json
 {
@@ -202,7 +202,7 @@ and ships inside the `.netapp` package.
 
 #### 1. Module authoring
 
-The module author creates `conductor/scripts/package.json` alongside
+The module author creates `celilo/scripts/package.json` alongside
 their hook scripts. They run `bun install` locally during development
 to resolve deps. The resulting `node_modules/` is `.gitignore`'d (not
 committed) but available for local testing.
@@ -214,7 +214,7 @@ this `package.json`.
 
 #### 2. `k1ss package .`
 
-The packaging step includes `conductor/scripts/package.json` in the
+The packaging step includes `celilo/scripts/package.json` in the
 tarball. It does NOT include `node_modules/` by default (keeping
 packages small and platform-independent).
 
@@ -224,10 +224,10 @@ deps and include `node_modules/` in the tarball for offline deploy.
 #### 3. `k1ss module import <path-or-netapp>`
 
 After extracting the module to `<data-dir>/modules/<id>/`, the import
-step checks for `conductor/scripts/package.json`. If present:
+step checks for `celilo/scripts/package.json`. If present:
 
 ```typescript
-const scriptsDir = join(targetPath, 'conductor', 'scripts');
+const scriptsDir = join(targetPath, 'celilo', 'scripts');
 const pkgJsonPath = join(scriptsDir, 'package.json');
 
 if (existsSync(pkgJsonPath) && !existsSync(join(scriptsDir, 'node_modules'))) {
@@ -248,7 +248,7 @@ The executor calls `import(scriptPath)`. The script's
 `import '@celilo/capabilities'` resolves to:
 
 ```
-<data-dir>/modules/<id>/conductor/scripts/node_modules/@celilo/capabilities/
+<data-dir>/modules/<id>/celilo/scripts/node_modules/@celilo/capabilities/
 ```
 
 Standard bun/node resolution — walks up from the script to the nearest
@@ -259,7 +259,7 @@ Standard bun/node resolution — walks up from the script to the nearest
 The CLI knows which `@celilo/capabilities` version it's compatible with
 (a constant like `EXPECTED_CAPABILITIES_VERSION`). During `module
 import` or `module deploy`, it can read the module's
-`conductor/scripts/node_modules/@celilo/capabilities/package.json` and
+`celilo/scripts/node_modules/@celilo/capabilities/package.json` and
 warn if the installed version is incompatible:
 
 ```
@@ -272,43 +272,43 @@ an older capabilities version if no breaking changes were introduced.
 
 ### Path concerns
 
-**macOS:** `~/Library/Application Support/conductor/modules/<id>/conductor/scripts/node_modules/`
+**macOS:** `~/Library/Application Support/celilo/modules/<id>/celilo/scripts/node_modules/`
 The space in "Application Support" is handled by bun/node's module
 resolution (it operates on the path as a string, not via shell
 expansion). No escaping needed.
 
-**Linux:** `/var/lib/conductor/modules/<id>/conductor/scripts/node_modules/`
+**Linux:** `/var/lib/celilo/modules/<id>/celilo/scripts/node_modules/`
 Standard. No issues.
 
-**Dev mode:** `./conductor-data/modules/<id>/conductor/scripts/node_modules/`
+**Dev mode:** `./celilo-data/modules/<id>/celilo/scripts/node_modules/`
 Works out of the box.
 
 ### Module audit impact
 
 `module audit` already excludes framework-owned paths (see
 `FRAMEWORK_OWNED_PATHS` in `src/module/packaging/audit.ts`). We add:
-- `conductor/scripts/node_modules/` — excluded from extra-file detection
+- `celilo/scripts/node_modules/` — excluded from extra-file detection
   (framework-managed, not part of the module's signed checksums)
-- `conductor/scripts/package.json` — included in checksums (it's
+- `celilo/scripts/package.json` — included in checksums (it's
   part of the module's source, authored by the module developer)
 
 ### What needs to change
 
 | File | Change |
 |---|---|
-| `src/module/import.ts` | After copying files, check for `conductor/scripts/package.json` and run `bun install` if `node_modules/` is missing |
+| `src/module/import.ts` | After copying files, check for `celilo/scripts/package.json` and run `bun install` if `node_modules/` is missing |
 | `src/module/packaging/build.ts` | Add `node_modules` to `EXCLUDE_PATTERNS` so packages don't ship it by default |
-| `src/module/packaging/audit.ts` | Add `conductor/scripts/node_modules/` to `FRAMEWORK_OWNED_PATHS` (or a broader `node_modules` exclusion) |
-| Each active module | Add `conductor/scripts/package.json` with `@celilo/capabilities` dep |
+| `src/module/packaging/audit.ts` | Add `celilo/scripts/node_modules/` to `FRAMEWORK_OWNED_PATHS` (or a broader `node_modules` exclusion) |
+| Each active module | Add `celilo/scripts/package.json` with `@celilo/capabilities` dep |
 | `packages/capabilities/package.json` | Already published as `@celilo/capabilities@0.1.0` |
 | `src/hooks/executor.ts` | No change needed — standard resolution handles it |
 
 ### Migration for existing modules
 
-Existing modules don't have `conductor/scripts/package.json`. The
+Existing modules don't have `celilo/scripts/package.json`. The
 migration is:
 
-1. Add a `package.json` to each module's `conductor/scripts/` directory
+1. Add a `package.json` to each module's `celilo/scripts/` directory
    (can be automated via a script or done manually).
 2. Re-import the module (`k1ss module import <path>`), which triggers
    `bun install`.
@@ -333,7 +333,7 @@ framework dep. Module authors who need more deps add them manually.
    is needed. This is the Option D optimization layered on top of
    Option B. Not needed for v1.
 
-3. **`conductor/scripts/` directory rename:** The rename to `k1ss/hooks/`
+3. **`celilo/scripts/` directory rename:** The rename to `k1ss/hooks/`
    is tracked separately. This design works regardless of the directory
    name — the `package.json` + `node_modules` pattern is the same
    whether the dir is called `scripts/` or `hooks/`.

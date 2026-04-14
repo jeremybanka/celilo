@@ -21,7 +21,7 @@ export async function handleBackupRestore(
     if (!backupId) {
       return {
         success: false,
-        error: 'Backup ID is required\n\nUsage: conductor backup restore <backup-id>',
+        error: 'Backup ID is required\n\nUsage: celilo backup restore <backup-id>',
       };
     }
 

@@ -33,7 +33,7 @@ All other variables will be:
 
 ## Changes Required
 
-### 1. Plugin Manifest Changes (`conductor/plugins/dns-external/manifest.yml`)
+### 1. Plugin Manifest Changes (`celilo/plugins/dns-external/manifest.yml`)
 
 #### Remove Variables
 - `tunnel_type` - Remove entirely (only WireGuard implemented)
@@ -57,7 +57,7 @@ All other variables will be:
 
 ### 2. Declarative Derivation Infrastructure
 
-**New file**: `conductor/backend/src/variables/declarative-derivation.ts`
+**New file**: `celilo/backend/src/variables/declarative-derivation.ts`
 
 This file implements **generic** declarative template substitution - NO plugin-specific logic.
 
@@ -123,7 +123,7 @@ This file implements **generic** declarative template substitution - NO plugin-s
 
 **Key difference from old approach**: This is a generic template engine, not plugin-specific logic. Works for ANY plugin that declares `derive_from` in manifest.
 
-### 3. Schema Changes (`conductor/plugins/dns-external/schema/user_config.json`)
+### 3. Schema Changes (`celilo/plugins/dns-external/schema/user_config.json`)
 
 #### Remove from `required` array:
 - `"home_gateway_ip"`
@@ -153,7 +153,7 @@ This file implements **generic** declarative template substitution - NO plugin-s
 
 ### 4. Test Fixture Updates
 
-#### `conductor/backend/test-fixtures/test-values.yml`
+#### `celilo/backend/test-fixtures/test-values.yml`
 
 Update `dns-external` plugin config to remove now-auto-derived variables:
 
@@ -192,7 +192,7 @@ dns-external:
 
 Regenerate golden files after changes:
 ```bash
-cd conductor/backend
+cd celilo/backend
 bun run test:integration -- --updateSnapshot
 ```
 
@@ -203,7 +203,7 @@ Expected changes:
 
 ### 5. Documentation Updates
 
-#### `conductor/plugins/dns-external/README.md`
+#### `celilo/plugins/dns-external/README.md`
 
 **Update "Configuration" section**:
 
@@ -254,7 +254,7 @@ Optional (with defaults):
 
 Verify `dns_external` capability is properly configured:
 
-**File**: `conductor/backend/src/capabilities/well-known.ts`
+**File**: `celilo/backend/src/capabilities/well-known.ts`
 
 **Expected**:
 ```typescript
@@ -317,7 +317,7 @@ celilo plugin config set dns-external vps_ip 192.0.2.20
 celilo plugin generate dns-external
 
 # 3. Verify generated files contain auto-derived values
-cat /tmp/conductor/plugins/dns-external/generated/ansible/inventory/host_vars/dns-ext.yml
+cat /tmp/celilo/plugins/dns-external/generated/ansible/inventory/host_vars/dns-ext.yml
 # Should contain:
 # - hostname: dns-ext (from well-known capability)
 # - primary_domain: example.com (declarative derivation)
@@ -439,18 +439,18 @@ See `plans/future/TYPESCRIPT_DERIVATION_HOOKS.md` for TypeScript-based approach 
 ### Files Modified
 
 **Core infrastructure**:
-- `conductor/backend/src/variables/declarative-derivation.ts` (new)
-- `conductor/backend/src/variables/declarative-derivation.test.ts` (new)
-- `conductor/backend/src/manifest/schema.ts` (added `derive_from` field)
-- `conductor/backend/src/variables/context.ts` (integrated declarative derivation)
+- `celilo/backend/src/variables/declarative-derivation.ts` (new)
+- `celilo/backend/src/variables/declarative-derivation.test.ts` (new)
+- `celilo/backend/src/manifest/schema.ts` (added `derive_from` field)
+- `celilo/backend/src/variables/context.ts` (integrated declarative derivation)
 
 **Plugin updates**:
-- `conductor/plugins/dns-external/manifest.yml` (simplified variables)
-- `conductor/plugins/dns-external/schema/user_config.json` (updated required fields)
-- `conductor/plugins/dns-external/README.md` (updated documentation)
+- `celilo/plugins/dns-external/manifest.yml` (simplified variables)
+- `celilo/plugins/dns-external/schema/user_config.json` (updated required fields)
+- `celilo/plugins/dns-external/README.md` (updated documentation)
 
 **Test updates**:
-- `conductor/backend/test-fixtures/test-values.yml` (simplified config)
-- `conductor/backend/test-fixtures/plugins/dns-external/manifest.yml` (updated)
-- `conductor/backend/test-fixtures/golden/dns-external/` (updated golden files)
-- `conductor/backend/test-integration/plugin/dns-external-generation.test.ts` (updated tests)
+- `celilo/backend/test-fixtures/test-values.yml` (simplified config)
+- `celilo/backend/test-fixtures/plugins/dns-external/manifest.yml` (updated)
+- `celilo/backend/test-fixtures/golden/dns-external/` (updated golden files)
+- `celilo/backend/test-integration/plugin/dns-external-generation.test.ts` (updated tests)

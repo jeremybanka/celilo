@@ -20,7 +20,7 @@ export async function handleBackupDelete(
     if (!backupId) {
       return {
         success: false,
-        error: 'Backup ID is required\n\nUsage: conductor backup delete <backup-id>',
+        error: 'Backup ID is required\n\nUsage: celilo backup delete <backup-id>',
       };
     }
 

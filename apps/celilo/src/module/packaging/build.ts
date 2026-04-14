@@ -49,13 +49,13 @@ const EXCLUDE_PATTERNS = [
 
 /**
  * Path-relative files the framework manages and that should never be
- * bundled into a `.netapp` package. `conductor/types.d.ts` is generated
+ * bundled into a `.netapp` package. `celilo/types.d.ts` is generated
  * post-import by `module import` (HOOK_API_V2 Phase 2 belt-and-suspenders),
  * so shipping the local copy would just stamp the package with whatever
  * was on the author's disk at build time — including potentially stale
  * versions if the manifest changed since.
  */
-const FRAMEWORK_OWNED_PATHS = new Set(['conductor/types.d.ts']);
+const FRAMEWORK_OWNED_PATHS = new Set(['celilo/types.d.ts']);
 
 /**
  * Check if file should be excluded

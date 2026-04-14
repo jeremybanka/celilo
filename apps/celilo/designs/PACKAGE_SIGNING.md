@@ -39,8 +39,8 @@ celilo keys generate
 ```
 
 This creates:
-- `~/.conductor/keys/signing.key` -- Ed25519 private key (never leaves the author's machine)
-- `~/.conductor/keys/signing.pub` -- Ed25519 public key (shared with recipients)
+- `~/.celilo/keys/signing.key` -- Ed25519 private key (never leaves the author's machine)
+- `~/.celilo/keys/signing.pub` -- Ed25519 public key (shared with recipients)
 
 The public key includes a fingerprint (truncated SHA-256 of the public key bytes) for easy identification:
 

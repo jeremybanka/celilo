@@ -83,7 +83,7 @@ export async function setupTestDatabaseFile(): Promise<{
   path: string;
   cleanup: () => Promise<void>;
 }> {
-  const tempDir = await mkdtemp(join(tmpdir(), 'conductor-test-'));
+  const tempDir = await mkdtemp(join(tmpdir(), 'celilo-test-'));
   const dbPath = join(tempDir, 'test.db');
   const db = new Database(dbPath);
   await migrate(db);
@@ -121,7 +121,7 @@ import { join } from 'node:path';
  * Create temporary directory for test
  */
 export async function createTempDirectory(): Promise<string> {
-  return await mkdtemp(join(tmpdir(), 'conductor-test-'));
+  return await mkdtemp(join(tmpdir(), 'celilo-test-'));
 }
 
 /**
@@ -171,7 +171,7 @@ export async function importTestPlugin(
 ): Promise<void> {
   const result = await importPlugin({
     sourcePath: `./test-fixtures/plugins/${pluginId}`,
-    targetBasePath: targetBasePath || '/tmp/conductor/plugins',
+    targetBasePath: targetBasePath || '/tmp/celilo/plugins',
     db,
   });
   if (!result.success) {
@@ -546,7 +546,7 @@ describe('Plugin Import', () => {
 
 ### Task 2.4: Update Package Scripts
 
-**File**: `conductor/backend/package.json`
+**File**: `celilo/backend/package.json`
 
 ```json
 {
@@ -632,7 +632,7 @@ export default defineConfig({
 
 ### Task 3.2: Add Test Filtering Helpers
 
-**File**: `conductor/backend/package.json` (add more scripts)
+**File**: `celilo/backend/package.json` (add more scripts)
 
 ```json
 {
@@ -777,10 +777,10 @@ services:
     image: oven/bun:latest
     volumes:
       - .:/workspace
-    working_dir: /workspace/conductor/backend
+    working_dir: /workspace/celilo/backend
     environment:
       CELILO_DB_PATH: /tmp/test.db
-      CELILO_DATA_DIR: /tmp/conductor
+      CELILO_DATA_DIR: /tmp/celilo
     tmpfs:
       - /tmp
 ```
@@ -855,7 +855,7 @@ If migration encounters issues:
 
 - [SPIKE_INTEGRATION_TEST_STABILIZATION.md](./SPIKE_INTEGRATION_TEST_STABILIZATION.md) - Investigation findings
 - [TESTING_STRATEGY.md](../design/TESTING_STRATEGY.md) - Overall testing strategy
-- [INTEGRATION_TESTS.md](../conductor/backend/INTEGRATION_TESTS.md) - Current docs (will update)
+- [INTEGRATION_TESTS.md](../celilo/backend/INTEGRATION_TESTS.md) - Current docs (will update)
 
 ---
 

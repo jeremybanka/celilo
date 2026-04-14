@@ -5,7 +5,7 @@
  * `dns_registrar` consume this interface via
  * `context.capabilities.dns_registrar`; modules that provide it (e.g.
  * namecheap) implement the methods via a capability factory registered in
- * `apps/conductor/src/hooks/capability-loader.ts`.
+ * `apps/celilo/src/hooks/capability-loader.ts`.
  *
  * Note: the current runtime shape is historically awkward. The namecheap
  * module's `scripts/register-host.ts` is a hook-style script (takes a

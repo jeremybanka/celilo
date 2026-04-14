@@ -20,7 +20,7 @@ describe('infrastructure-selector', () => {
 
   beforeEach(async () => {
     // Create temp directory for test database
-    testDir = mkdtempSync(join(tmpdir(), 'conductor-test-'));
+    testDir = mkdtempSync(join(tmpdir(), 'celilo-test-'));
     testDbPath = join(testDir, 'test.db');
 
     // Set environment variable for database path

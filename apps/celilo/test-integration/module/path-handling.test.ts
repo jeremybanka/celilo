@@ -12,13 +12,13 @@ describe('Path Handling with Spaces', () => {
   let cli: CLIContext;
   const modulePath = 'test-fixtures/paths-with-spaces/test module';
   const moduleId = 'test-module';
-  const packagePath = '/tmp/conductor/test-module-spaces.netapp';
+  const packagePath = '/tmp/celilo/test-module-spaces.netapp';
 
   beforeEach(async () => {
     ctx = await setupIntegrationTest();
 
-    // Create /tmp/conductor directory for package output
-    const tmpCelilo = '/tmp/conductor';
+    // Create /tmp/celilo directory for package output
+    const tmpCelilo = '/tmp/celilo';
     if (!existsSync(tmpCelilo)) {
       mkdirSync(tmpCelilo, { recursive: true });
     }
@@ -38,7 +38,7 @@ describe('Path Handling with Spaces', () => {
     (await cli.run('system config set network.dmz.subnet "10.0.10.0/24"')).expectSuccess();
     (
       await cli.run(
-        'system config set ssh.public_key "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@conductor"',
+        'system config set ssh.public_key "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@celilo"',
       )
     ).expectSuccess();
     // primary_domain and admin.email were removed from system config in

@@ -117,7 +117,7 @@ export default async function setupApiAccess(
   if (!existsSync(cookiePath)) {
     throw new Error(
       'No saved session cookies found. Deploy namecheap first to create a login session:\n' +
-        '  conductor module deploy namecheap',
+        '  celilo module deploy namecheap',
     );
   }
 
@@ -181,7 +181,7 @@ export default async function setupApiAccess(
       'AddIpAddress',
       {
         accountPassword: secrets.password,
-        name: `conductor-${vps_ip}`,
+        name: `celilo-${vps_ip}`,
         ipAddress: vps_ip,
       },
       cookies,

@@ -15,7 +15,7 @@ import {
 
 function baseManifest(overrides: Partial<ModuleManifest> = {}): ModuleManifest {
   return {
-    conductor_contract: '1.0',
+    celilo_contract: '1.0',
     id: 'test-module',
     name: 'Test Module',
     version: '1.0.0',

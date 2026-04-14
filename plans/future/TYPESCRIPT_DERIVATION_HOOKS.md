@@ -42,7 +42,7 @@ dns-external/
 **File**: `plugins/dns-external/hooks/onGenerate.ts`
 
 ```typescript
-import type { DerivationContext, DerivedVariables } from '@conductor/plugin-types';
+import type { DerivationContext, DerivedVariables } from '@celilo/plugin-types';
 
 /**
  * Derive configuration variables from system config and plugin state
@@ -79,7 +79,7 @@ export default function onGenerate(context: DerivationContext): DerivedVariables
 
 ## Type Definitions
 
-**File**: `conductor/backend/src/types/plugin-hooks.ts`
+**File**: `celilo/backend/src/types/plugin-hooks.ts`
 
 ```typescript
 import type { PluginManifest } from '../manifest/schema';
@@ -121,7 +121,7 @@ export type DerivationFunction = (context: DerivationContext) => DerivedVariable
 
 ## Implementation
 
-**File**: `conductor/backend/src/variables/typescript-derivation.ts`
+**File**: `celilo/backend/src/variables/typescript-derivation.ts`
 
 ```typescript
 import { join } from 'node:path';

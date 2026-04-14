@@ -110,7 +110,7 @@ function displayHelp(): CommandResult {
 Celilo - Home Lab Orchestration System
 
 Usage:
-  conductor <command> [subcommand] [args...] [options]
+  celilo <command> [subcommand] [args...] [options]
 
 Commands:
   status                   Show system and module status
@@ -128,28 +128,28 @@ Commands:
   help, --help, -h         Show this help message
 
 For command-specific help:
-  conductor package --help
-  conductor module --help
-  conductor secret --help
-  conductor service --help
-  conductor machine --help
-  conductor system --help
-  conductor ipam --help
+  celilo package --help
+  celilo module --help
+  celilo secret --help
+  celilo service --help
+  celilo machine --help
+  celilo system --help
+  celilo ipam --help
 
 Enable tab completion:
   # Bash
-  conductor completion bash >> ~/.bashrc && source ~/.bashrc
+  celilo completion bash >> ~/.bashrc && source ~/.bashrc
   # Zsh
-  conductor completion zsh >> ~/.zshrc && source ~/.zshrc
+  celilo completion zsh >> ~/.zshrc && source ~/.zshrc
 
 Examples:
-  conductor package ./modules/homebridge
-  conductor module import ./modules/homebridge
-  conductor module list
-  conductor module build caddy
-  conductor module secret set homebridge api_key mykey123
-  conductor system config set dns.primary 192.168.0.1
-  conductor system vault-password
+  celilo package ./modules/homebridge
+  celilo module import ./modules/homebridge
+  celilo module list
+  celilo module build caddy
+  celilo module secret set homebridge api_key mykey123
+  celilo system config set dns.primary 192.168.0.1
+  celilo system vault-password
 `;
 
   return {
@@ -166,7 +166,7 @@ function displayPackageHelp(): CommandResult {
 Celilo - Module Packaging
 
 Usage:
-  conductor package <source-directory> [options]
+  celilo package <source-directory> [options]
 
 Description:
   Creates a distributable .netapp package from a module source directory.
@@ -176,13 +176,13 @@ Options:
   --output <path>    Output path for the package (default: <source-dir>/<module-id>.netapp)
 
 Examples:
-  conductor package ./modules/homebridge
-  conductor package ./my-module --output /tmp/test.netapp
-  conductor package ../custom-module
+  celilo package ./modules/homebridge
+  celilo package ./my-module --output /tmp/test.netapp
+  celilo package ../custom-module
 
 Related Commands:
-  conductor module import <package.netapp>    Import a packaged module
-  conductor module audit <module-id>          Verify package integrity
+  celilo module import <package.netapp>    Import a packaged module
+  celilo module audit <module-id>          Verify package integrity
 `;
 
   return {
@@ -199,7 +199,7 @@ function displayCapabilityHelp(): CommandResult {
 Celilo - Capability Management
 
 Usage:
-  conductor capability <subcommand> [args...]
+  celilo capability <subcommand> [args...]
 
 Subcommands:
   list                    List all registered capabilities
@@ -214,9 +214,9 @@ Description:
   "provides.capabilities" in their manifest.
 
 Examples:
-  conductor capability list
-  conductor capability info dns_registrar
-  conductor capability info public_web
+  celilo capability list
+  celilo capability info dns_registrar
+  celilo capability info public_web
 `;
 
   return {
@@ -233,7 +233,7 @@ function displayModuleHelp(): CommandResult {
 Celilo - Module Management
 
 Usage:
-  conductor module <subcommand> [args...] [options]
+  celilo module <subcommand> [args...] [options]
 
 Subcommands:
   import <path>                        Import a module from directory or .netapp file
@@ -279,25 +279,25 @@ Subcommands:
   update <path> [path...]               Update module code while preserving state (configs, secrets, infra)
 
 Examples:
-  conductor module import ./modules/homebridge
-  conductor module import homebridge.netapp
-  conductor module import /abs/path/to/module --target /custom/location
-  conductor module list
-  conductor module remove homebridge
-  conductor module audit homebridge
-  conductor module config set homebridge hostname myhost
-  conductor module config set homebridge container_ip "192.168.0.110/24"
-  conductor module config get homebridge
-  conductor module config get homebridge hostname
-  conductor module show-config homebridge
-  conductor module show-zone homebridge
-  conductor module build caddy
-  conductor module generate homebridge
-  conductor module generate homebridge --output /custom/output
-  conductor module deploy homebridge
-  conductor module deploy caddy
-  conductor module run-hook caddy on_install
-  conductor module run-hook namecheap validate_config --debug
+  celilo module import ./modules/homebridge
+  celilo module import homebridge.netapp
+  celilo module import /abs/path/to/module --target /custom/location
+  celilo module list
+  celilo module remove homebridge
+  celilo module audit homebridge
+  celilo module config set homebridge hostname myhost
+  celilo module config set homebridge container_ip "192.168.0.110/24"
+  celilo module config get homebridge
+  celilo module config get homebridge hostname
+  celilo module show-config homebridge
+  celilo module show-zone homebridge
+  celilo module build caddy
+  celilo module generate homebridge
+  celilo module generate homebridge --output /custom/output
+  celilo module deploy homebridge
+  celilo module deploy caddy
+  celilo module run-hook caddy on_install
+  celilo module run-hook namecheap validate_config --debug
 `;
 
   return {
@@ -314,7 +314,7 @@ function displayServiceHelp(): CommandResult {
 Celilo - Container Service Management
 
 Usage:
-  conductor service <subcommand> [args...] [options]
+  celilo service <subcommand> [args...] [options]
 
 Subcommands:
   add proxmox           Configure a Proxmox container service
@@ -341,35 +341,35 @@ Description:
 
 Examples:
   # Add container services
-  conductor service add proxmox
-  conductor service add digitalocean
+  celilo service add proxmox
+  celilo service add digitalocean
 
   # List all services
-  conductor service list
+  celilo service list
 
   # List services for specific zone
-  conductor service list --zone dmz
+  celilo service list --zone dmz
 
   # Verify a service connection
-  conductor service verify proxmox-home-lab
+  celilo service verify proxmox-home-lab
 
   # Get service configuration
-  conductor service config get proxmox-home-lab
-  conductor service config get proxmox-home-lab name
-  conductor service config get proxmox-home-lab zones
+  celilo service config get proxmox-home-lab
+  celilo service config get proxmox-home-lab name
+  celilo service config get proxmox-home-lab zones
 
   # Set service configuration
-  conductor service config set proxmox-home-lab name "New Service Name"
-  conductor service config set proxmox-home-lab zones '["dmz", "app"]'
-  conductor service config set proxmox-home-lab providerConfig '{"storage": "local-lvm"}'
+  celilo service config set proxmox-home-lab name "New Service Name"
+  celilo service config set proxmox-home-lab zones '["dmz", "app"]'
+  celilo service config set proxmox-home-lab providerConfig '{"storage": "local-lvm"}'
 
   # Remove service
-  conductor service remove <service-id>
-  conductor service remove <service-id> --force
+  celilo service remove <service-id>
+  celilo service remove <service-id> --force
 
 Related Commands:
-  conductor module generate <module-id>    Generate infrastructure code (uses services)
-  conductor module deploy <module-id>      Deploy module to infrastructure
+  celilo module generate <module-id>    Generate infrastructure code (uses services)
+  celilo module deploy <module-id>      Deploy module to infrastructure
 `;
 
   return {
@@ -386,7 +386,7 @@ function displayBackupHelp(): CommandResult {
 Celilo - Backup Management
 
 Usage:
-  conductor backup <subcommand> [args...] [options]
+  celilo backup <subcommand> [args...] [options]
 
 Subcommands:
   create [module-id]       Create a backup (system state + modules, or specific module)
@@ -428,36 +428,36 @@ Description:
   Module data backups use on_backup hooks defined in module manifests.
 
   Any command that accepts a <backup-id> also accepts a backup name.
-  Use "conductor backup name" to assign human-readable names.
+  Use "celilo backup name" to assign human-readable names.
 
 Examples:
   # Create a full backup (system + all due modules)
-  conductor backup create
+  celilo backup create
 
   # Back up a specific module
-  conductor backup create authentik --force
+  celilo backup create authentik --force
 
   # List recent backups
-  conductor backup list
-  conductor backup list authentik --limit 5
+  celilo backup list
+  celilo backup list authentik --limit 5
 
   # Restore from a backup
-  conductor backup restore <backup-id>
+  celilo backup restore <backup-id>
 
   # Name a backup
-  conductor backup name <backup-id> Data from beso before migration
-  conductor backup name <backup-id> --clear
+  celilo backup name <backup-id> Data from beso before migration
+  celilo backup name <backup-id> --clear
 
   # Prune old backups
-  conductor backup prune --dry-run
-  conductor backup prune
+  celilo backup prune --dry-run
+  celilo backup prune
 
   # Import a local file as a backup
-  conductor backup import ./backups/db.sqlite lunacycle --name "pre-migration"
+  celilo backup import ./backups/db.sqlite lunacycle --name "pre-migration"
 
 Related Commands:
-  conductor storage add local         Add backup storage destination
-  conductor storage list              List storage destinations
+  celilo storage add local         Add backup storage destination
+  celilo storage list              List storage destinations
 `;
 
   return {
@@ -474,7 +474,7 @@ function displayStorageHelp(): CommandResult {
 Celilo - Backup Storage Management
 
 Usage:
-  conductor storage <subcommand> [args...] [options]
+  celilo storage <subcommand> [args...] [options]
 
 Subcommands:
   add local             Add local filesystem storage
@@ -492,24 +492,24 @@ Description:
 
 Examples:
   # Add local storage
-  conductor storage add local
+  celilo storage add local
 
   # List storage destinations
-  conductor storage list
+  celilo storage list
 
   # Verify storage connectivity
-  conductor storage verify local-backups
+  celilo storage verify local-backups
 
   # Set default destination
-  conductor storage set-default local-backups
+  celilo storage set-default local-backups
 
   # Remove storage
-  conductor storage remove local-backups --force
+  celilo storage remove local-backups --force
 
 Related Commands:
-  conductor backup create              Create a backup
-  conductor backup list                List available backups
-  conductor backup restore <id>        Restore from a backup
+  celilo backup create              Create a backup
+  celilo backup list                List available backups
+  celilo backup restore <id>        Restore from a backup
 `;
 
   return {
@@ -526,15 +526,15 @@ function displayMachineHelp(): CommandResult {
 Celilo - Machine Pool Management
 
 Usage:
-  conductor machine <subcommand> [args...] [options]
+  celilo machine <subcommand> [args...] [options]
 
 Subcommands:
   add                   Add a machine to the pool with auto-detection
     Interactive mode (prompts for input):
-      conductor machine add
+      celilo machine add
 
     Non-interactive mode:
-      conductor machine add --ip <ip> --ssh-user <user> --ssh-key-file <path>
+      celilo machine add --ip <ip> --ssh-user <user> --ssh-key-file <path>
     Options:
       --ip <ip>              Machine IP address
       --ssh-user <user>      SSH username (default: root)
@@ -566,31 +566,31 @@ Description:
 
 Examples:
   # Add machine interactively
-  conductor machine add
+  celilo machine add
 
   # Add machine non-interactively
-  conductor machine add --ip 192.168.1.100 --ssh-user ubuntu --ssh-key-file ~/.ssh/id_ed25519
+  celilo machine add --ip 192.168.1.100 --ssh-user ubuntu --ssh-key-file ~/.ssh/id_ed25519
 
   # List all machines
-  conductor machine list
+  celilo machine list
 
   # List machines in specific zone
-  conductor machine list --zone dmz
+  celilo machine list --zone dmz
 
   # Show machine status
-  conductor machine status pi-01
+  celilo machine status pi-01
 
   # Earmark machine for a module
-  conductor machine earmark 10.0.10.10 caddy
-  conductor machine earmark pi-01 --clear
+  celilo machine earmark 10.0.10.10 caddy
+  celilo machine earmark pi-01 --clear
 
   # Remove machine (by hostname or IP)
-  conductor machine remove pi-01
-  conductor machine remove 10.0.10.10 --force
+  celilo machine remove pi-01
+  celilo machine remove 10.0.10.10 --force
 
 Related Commands:
-  conductor service list              List container services
-  conductor module generate <id>      Generate infrastructure code (selects infrastructure)
+  celilo service list              List container services
+  celilo module generate <id>      Generate infrastructure code (selects infrastructure)
 `;
 
   return {
@@ -607,7 +607,7 @@ function displayIpamHelp(): CommandResult {
 Celilo - IPAM (IP Address Management)
 
 Usage:
-  conductor ipam <resource> <action> [args...] [options]
+  celilo ipam <resource> <action> [args...] [options]
 
 Resources:
   vmid          Manage VMID reservations and allocations
@@ -615,14 +615,14 @@ Resources:
   list-allocations    List all IPAM allocations (VMIDs and IPs)
 
 VMID Commands:
-  conductor ipam vmid reserve <vmid-or-range> --reason <reason>
-  conductor ipam vmid unreserve <vmid-or-range>
-  conductor ipam vmid list-reservations
+  celilo ipam vmid reserve <vmid-or-range> --reason <reason>
+  celilo ipam vmid unreserve <vmid-or-range>
+  celilo ipam vmid list-reservations
 
 IP Commands:
-  conductor ipam ip exclude <ip-range> --reason <reason> [--zone <zone>]
-  conductor ipam ip include <ip-or-range> [--zone <zone>]
-  conductor ipam ip list-exclusions
+  celilo ipam ip exclude <ip-range> --reason <reason> [--zone <zone>]
+  celilo ipam ip include <ip-or-range> [--zone <zone>]
+  celilo ipam ip list-exclusions
 
 Description:
   IPAM automatically allocates VMIDs and IP addresses during module generation.
@@ -634,21 +634,21 @@ Description:
 
 Examples:
   # Reserve VMID for existing VM
-  conductor ipam vmid reserve 2100 --reason "Existing Proxmox VM"
-  conductor ipam vmid reserve 2100-2110 --reason "Reserved range"
+  celilo ipam vmid reserve 2100 --reason "Existing Proxmox VM"
+  celilo ipam vmid reserve 2100-2110 --reason "Reserved range"
 
   # Exclude IPs from IPAM allocation (zone auto-detected from IP)
-  conductor ipam ip exclude 10.0.10.1-10.0.10.9 --reason "Infrastructure"
-  conductor ipam ip exclude 192.168.0.1-192.168.0.150 --reason "DHCP managed range"
+  celilo ipam ip exclude 10.0.10.1-10.0.10.9 --reason "Infrastructure"
+  celilo ipam ip exclude 192.168.0.1-192.168.0.150 --reason "DHCP managed range"
 
   # List allocations and reservations
-  conductor ipam list-allocations
-  conductor ipam vmid list-reservations
-  conductor ipam ip list-reservations
+  celilo ipam list-allocations
+  celilo ipam vmid list-reservations
+  celilo ipam ip list-reservations
 
   # Remove reservations
-  conductor ipam vmid unreserve 2100
-  conductor ipam ip unreserve 10.0.10.1 --zone dmz
+  celilo ipam vmid unreserve 2100
+  celilo ipam ip unreserve 10.0.10.1 --zone dmz
 `;
 
   return {
@@ -665,7 +665,7 @@ function displaySystemHelp(): CommandResult {
 Celilo - System Configuration
 
 Usage:
-  conductor system <subcommand> [args...]
+  celilo system <subcommand> [args...]
 
 Subcommands:
   init [--accept-defaults] [key=val...] Initialize system with guided setup or defaults
@@ -688,44 +688,44 @@ Description:
 
   System secrets store encrypted sensitive values like passwords and tokens.
   Note: Provider-specific credentials (Proxmox, DigitalOcean, etc.) are managed
-  via 'conductor service' commands, not system secrets.
+  via 'celilo service' commands, not system secrets.
 
 Examples:
   # Initialize system (first-time setup)
-  conductor system init
-  conductor system init --accept-defaults
-  conductor system init --accept-defaults primary_domain=example.com dns.primary=1.1.1.1
+  celilo system init
+  celilo system init --accept-defaults
+  celilo system init --accept-defaults primary_domain=example.com dns.primary=1.1.1.1
 
   # Set DNS configuration
-  conductor system config set dns.primary 192.168.0.1
-  conductor system config set dns.fallback "8.8.8.8 1.1.1.1"
+  celilo system config set dns.primary 192.168.0.1
+  celilo system config set dns.fallback "8.8.8.8 1.1.1.1"
 
   # Set network configuration
-  conductor system config set network.bridge vmbr0
-  conductor system config set network.dmz.subnet 10.0.10.0/24
+  celilo system config set network.bridge vmbr0
+  celilo system config set network.dmz.subnet 10.0.10.0/24
 
   # Get specific value
-  conductor system config get dns.primary
+  celilo system config get dns.primary
 
   # Get all system config
-  conductor system config get
-  conductor system secret get
+  celilo system config get
+  celilo system secret get
 
   # Get vault password for Ansible
-  conductor system vault-password
+  celilo system vault-password
 
 Using Vault Password:
   # View encrypted Ansible secrets
   ansible-vault view secrets.yml \\
-    --vault-password-file=<(conductor system vault-password)
+    --vault-password-file=<(celilo system vault-password)
 
   # Run Ansible playbook with encrypted secrets
   ansible-playbook playbook.yml \\
-    --vault-password-file=<(conductor system vault-password)
+    --vault-password-file=<(celilo system vault-password)
 
   # Edit encrypted secrets
   ansible-vault edit secrets.yml \\
-    --vault-password-file=<(conductor system vault-password)
+    --vault-password-file=<(celilo system vault-password)
 `;
 
   return {
@@ -746,7 +746,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
   // Handle --get-completions for shell completion (must be before other processing)
   if (parsed.flags['get-completions']) {
     try {
-      // Arguments: conductor --get-completions word1 word2 ... currentIndex
+      // Arguments: celilo --get-completions word1 word2 ... currentIndex
       // The words array and current index are passed as remaining args
       const words = parsed.args.slice(0, -1); // All args except last
       const currentStr = parsed.args[parsed.args.length - 1]; // Last arg is the index
@@ -803,14 +803,14 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         message: [
           'Hook commands:',
           '',
-          '  conductor hook run <module-id> <hook-name> [--debug] [key=value...]',
+          '  celilo hook run <module-id> <hook-name> [--debug] [key=value...]',
           '',
           'Options:',
           '  --debug    Run with visible browser (Playwright hooks)',
           '',
           'Examples:',
-          '  conductor hook run namecheap validate_config --debug',
-          '  conductor hook run namecheap container_created vps_ip=192.0.2.30',
+          '  celilo hook run namecheap validate_config --debug',
+          '  celilo hook run namecheap container_created vps_ip=192.0.2.30',
         ].join('\n'),
       };
     }
@@ -821,7 +821,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     return {
       success: false,
-      error: 'Hook subcommand required\n\nRun "conductor hook --help" for usage',
+      error: 'Hook subcommand required\n\nRun "celilo hook --help" for usage',
     };
   }
 
@@ -833,7 +833,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     if (!parsed.subcommand) {
       return {
         success: false,
-        error: 'Capability subcommand required\n\nRun "conductor capability --help" for usage',
+        error: 'Capability subcommand required\n\nRun "celilo capability --help" for usage',
       };
     }
 
@@ -850,7 +850,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     return {
       success: false,
-      error: `Unknown capability subcommand: ${parsed.subcommand}\n\nRun "conductor capability --help" for usage`,
+      error: `Unknown capability subcommand: ${parsed.subcommand}\n\nRun "celilo capability --help" for usage`,
     };
   }
 
@@ -863,7 +863,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     if (!parsed.subcommand) {
       return {
         success: false,
-        error: 'Module subcommand required\n\nRun "conductor module --help" for usage',
+        error: 'Module subcommand required\n\nRun "celilo module --help" for usage',
       };
     }
 
@@ -893,7 +893,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         if (!configSubcommand) {
           return {
             success: false,
-            error: 'Config action required (set or get)\n\nRun "conductor help" for usage',
+            error: 'Config action required (set or get)\n\nRun "celilo help" for usage',
           };
         }
         const configArgs = parsed.args.slice(1);
@@ -915,7 +915,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
           return {
             success: false,
             error:
-              'Secret action required (set or list)\n\nUsage:\n  conductor module secret set <module-id> <key> <value>\n  conductor module secret list <module-id>',
+              'Secret action required (set or list)\n\nUsage:\n  celilo module secret set <module-id> <key> <value>\n  celilo module secret list <module-id>',
           };
         }
         const moduleSecretArgs = parsed.args.slice(1);
@@ -937,7 +937,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
           return {
             success: false,
             error:
-              'Types action required (generate or check)\n\nUsage:\n  conductor module types generate <module-dir>\n  conductor module types check <module-dir>',
+              'Types action required (generate or check)\n\nUsage:\n  celilo module types generate <module-dir>\n  celilo module types check <module-dir>',
           };
         }
         const typesArgs = parsed.args.slice(1);
@@ -967,7 +967,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       default:
         return {
           success: false,
-          error: `Unknown module subcommand: ${parsed.subcommand}\n\nRun "conductor help" for usage`,
+          error: `Unknown module subcommand: ${parsed.subcommand}\n\nRun "celilo help" for usage`,
         };
     }
   }
@@ -976,7 +976,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     return {
       success: false,
       error:
-        'The top-level "secret" command has been moved.\n\nUse:\n  conductor module secret set <module-id> <key> <value>\n  conductor module secret list <module-id>\n  conductor system secret set <key> <value>\n  conductor system secret get <key>',
+        'The top-level "secret" command has been moved.\n\nUse:\n  celilo module secret set <module-id> <key> <value>\n  celilo module secret list <module-id>\n  celilo system secret set <key> <value>\n  celilo system secret get <key>',
     };
   }
 
@@ -989,7 +989,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     if (!parsed.subcommand) {
       return {
         success: false,
-        error: 'Service subcommand required\n\nRun "conductor service --help" for usage',
+        error: 'Service subcommand required\n\nRun "celilo service --help" for usage',
       };
     }
 
@@ -1003,7 +1003,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return {
           success: false,
           error:
-            'Provider type required (proxmox or digitalocean)\n\nRun "conductor service --help" for usage',
+            'Provider type required (proxmox or digitalocean)\n\nRun "celilo service --help" for usage',
         };
       }
       const addArgs = parsed.args.slice(1);
@@ -1040,7 +1040,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       if (!configSubcommand) {
         return {
           success: false,
-          error: 'Config action required (set or get)\n\nRun "conductor help" for usage',
+          error: 'Config action required (set or get)\n\nRun "celilo help" for usage',
         };
       }
       const configArgs = parsed.args.slice(1);
@@ -1058,7 +1058,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     return {
       success: false,
-      error: `Unknown service subcommand: ${parsed.subcommand}\n\nRun "conductor service --help" for usage`,
+      error: `Unknown service subcommand: ${parsed.subcommand}\n\nRun "celilo service --help" for usage`,
     };
   }
 
@@ -1070,7 +1070,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     if (!parsed.subcommand) {
       return {
         success: false,
-        error: 'Storage subcommand required\n\nRun "conductor storage --help" for usage',
+        error: 'Storage subcommand required\n\nRun "celilo storage --help" for usage',
       };
     }
 
@@ -1085,7 +1085,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       if (!provider) {
         return {
           success: false,
-          error: 'Provider type required (local or s3)\n\nRun "conductor storage --help" for usage',
+          error: 'Provider type required (local or s3)\n\nRun "celilo storage --help" for usage',
         };
       }
       const addArgs = parsed.args.slice(1);
@@ -1125,7 +1125,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     return {
       success: false,
-      error: `Unknown storage subcommand: ${parsed.subcommand}\n\nRun "conductor storage --help" for usage`,
+      error: `Unknown storage subcommand: ${parsed.subcommand}\n\nRun "celilo storage --help" for usage`,
     };
   }
 
@@ -1137,7 +1137,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     if (!parsed.subcommand) {
       return {
         success: false,
-        error: 'Backup subcommand required\n\nRun "conductor backup --help" for usage',
+        error: 'Backup subcommand required\n\nRun "celilo backup --help" for usage',
       };
     }
 
@@ -1181,7 +1181,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     return {
       success: false,
-      error: `Unknown backup subcommand: ${parsed.subcommand}\n\nRun "conductor backup --help" for usage`,
+      error: `Unknown backup subcommand: ${parsed.subcommand}\n\nRun "celilo backup --help" for usage`,
     };
   }
 
@@ -1194,7 +1194,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     if (!parsed.subcommand) {
       return {
         success: false,
-        error: 'Machine subcommand required\n\nRun "conductor machine --help" for usage',
+        error: 'Machine subcommand required\n\nRun "celilo machine --help" for usage',
       };
     }
 
@@ -1223,7 +1223,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     return {
       success: false,
-      error: `Unknown machine subcommand: ${parsed.subcommand}\n\nRun "conductor machine --help" for usage`,
+      error: `Unknown machine subcommand: ${parsed.subcommand}\n\nRun "celilo machine --help" for usage`,
     };
   }
 
@@ -1236,7 +1236,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     if (!parsed.subcommand) {
       return {
         success: false,
-        error: 'System subcommand required\n\nRun "conductor system --help" for usage',
+        error: 'System subcommand required\n\nRun "celilo system --help" for usage',
       };
     }
 
@@ -1252,7 +1252,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       if (!configSubcommand) {
         return {
           success: false,
-          error: 'Config action required (set or get)\n\nRun "conductor system --help" for usage',
+          error: 'Config action required (set or get)\n\nRun "celilo system --help" for usage',
         };
       }
       const configArgs = parsed.args.slice(1);
@@ -1273,7 +1273,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       if (!secretSubcommand) {
         return {
           success: false,
-          error: 'Secret action required (set or get)\n\nRun "conductor system --help" for usage',
+          error: 'Secret action required (set or get)\n\nRun "celilo system --help" for usage',
         };
       }
       const secretArgs = parsed.args.slice(1);
@@ -1295,7 +1295,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     return {
       success: false,
-      error: `Unknown system subcommand: ${parsed.subcommand}\n\nRun "conductor system --help" for usage`,
+      error: `Unknown system subcommand: ${parsed.subcommand}\n\nRun "celilo system --help" for usage`,
     };
   }
 
@@ -1308,7 +1308,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     if (!parsed.subcommand) {
       return {
         success: false,
-        error: 'IPAM subcommand required\n\nRun "conductor ipam --help" for usage',
+        error: 'IPAM subcommand required\n\nRun "celilo ipam --help" for usage',
       };
     }
 
@@ -1332,7 +1332,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return {
           success: false,
           error:
-            'VMID action required (reserve, unreserve, list-reservations)\n\nRun "conductor ipam --help" for usage',
+            'VMID action required (reserve, unreserve, list-reservations)\n\nRun "celilo ipam --help" for usage',
         };
       }
       const vmidArgs = parsed.args.slice(1);
@@ -1358,7 +1358,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return {
           success: false,
           error:
-            'IP action required (exclude, include, list-exclusions)\n\nRun "conductor ipam --help" for usage',
+            'IP action required (exclude, include, list-exclusions)\n\nRun "celilo ipam --help" for usage',
         };
       }
       const ipArgs = parsed.args.slice(1);
@@ -1379,13 +1379,13 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     return {
       success: false,
-      error: `Unknown IPAM subcommand: ${parsed.subcommand}\n\nRun "conductor ipam --help" for usage`,
+      error: `Unknown IPAM subcommand: ${parsed.subcommand}\n\nRun "celilo ipam --help" for usage`,
     };
   }
 
   return {
     success: false,
-    error: `Unknown command: ${parsed.command}\n\nRun "conductor help" for usage`,
+    error: `Unknown command: ${parsed.command}\n\nRun "celilo help" for usage`,
   };
 }
 
@@ -1496,7 +1496,7 @@ async function serverMode(): Promise<void> {
 
       // Execute command
       const startTime = Date.now();
-      const argv = ['bun', 'conductor', ...parseCommand(request.command)];
+      const argv = ['bun', 'celilo', ...parseCommand(request.command)];
       const result = await runCli(argv);
       const duration = Date.now() - startTime;
 

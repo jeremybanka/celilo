@@ -137,7 +137,7 @@
 
 - name: Create API token for programmatic access
   ansible.builtin.uri:
-    url: "http://127.0.0.1:5380/api/user/createToken?token={{ technitium_session_token }}&user=admin&tokenName=conductor"
+    url: "http://127.0.0.1:5380/api/user/createToken?token={{ technitium_session_token }}&user=admin&tokenName=celilo"
     method: GET
     return_content: true
     status_code: [200]

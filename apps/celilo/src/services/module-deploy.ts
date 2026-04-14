@@ -106,7 +106,7 @@ export async function deployModule(
         encoding: 'utf-8',
         timeout: 5000,
       });
-      const e2eContainers = running.split('\n').filter((n) => n.startsWith('conductor-e2e-'));
+      const e2eContainers = running.split('\n').filter((n) => n.startsWith('celilo-e2e-'));
       if (e2eContainers.length > 0) {
         return {
           success: false,
@@ -185,7 +185,7 @@ export async function deployModule(
         const varList = remainingMissing.map((v) => `  - ${v.name} (${v.source})`).join('\n');
         return {
           success: false,
-          error: `Missing required configuration:\n${varList}\n\nConfigure with: conductor module config set ${moduleId} <variable> <value>\nOr run without --no-interactive to be prompted.`,
+          error: `Missing required configuration:\n${varList}\n\nConfigure with: celilo module config set ${moduleId} <variable> <value>\nOr run without --no-interactive to be prompted.`,
           phases,
         };
       }
@@ -306,7 +306,7 @@ export async function deployModule(
         const hookResult = await invokeHook(
           module.sourcePath,
           'validate_config',
-          manifest.conductor_contract,
+          manifest.celilo_contract,
           hookDef,
           {},
           configMap,
@@ -603,7 +603,7 @@ export async function deployModule(
         const hookResult = await invokeHook(
           providerModule.sourcePath,
           'container_created',
-          providerManifest.conductor_contract,
+          providerManifest.celilo_contract,
           containerCreatedHook,
           { vps_ip: vpsIp },
           providerConfigMap,
@@ -769,7 +769,7 @@ export async function deployModule(
         const installResult = await invokeHook(
           module.sourcePath,
           'on_install',
-          manifest.conductor_contract,
+          manifest.celilo_contract,
           onInstallDef,
           {},
           installConfigMap,
@@ -786,8 +786,8 @@ export async function deployModule(
           gauge.stop(false);
           log.error(`on_install hook failed: ${installResult.error}`);
           log.error('Module remains in DEPLOYED state. Fix the issue and retry:');
-          log.error(`  conductor module run-hook ${moduleId} on_install`);
-          log.error(`  conductor module deploy ${moduleId}`);
+          log.error(`  celilo module run-hook ${moduleId} on_install`);
+          log.error(`  celilo module deploy ${moduleId}`);
           return {
             success: false,
             phases,
@@ -815,9 +815,7 @@ export async function deployModule(
             .map((c) => `  ✗ ${c.name}: ${c.message}`)
             .join('\n');
           log.warn(`Health checks failed:\n${failedChecks}`);
-          log.warn(
-            `Module is INSTALLED but not VERIFIED. Run: conductor module health ${moduleId}`,
-          );
+          log.warn(`Module is INSTALLED but not VERIFIED. Run: celilo module health ${moduleId}`);
         } else {
           const summary = healthResult.checks
             .map((c) => `  ${c.status === 'pass' ? '✓' : '⚠'} ${c.name}`)

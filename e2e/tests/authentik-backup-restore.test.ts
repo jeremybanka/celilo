@@ -90,30 +90,30 @@ describe('authentik backup and restore', () => {
     net = await AUTHENTIK_DEPLOYMENT().start();
 
     console.log(`[${elapsed()}] Adding machines...`);
-    await net.conductor('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
-    await net.conductor('machine add 192.168.0.254 --ssh-user root --earmark iptables');
-    await net.conductor('machine add 10.0.10.10 --ssh-user root');
-    await net.conductor('machine add 10.0.20.30 --ssh-user root');
+    await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
+    await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
+    await net.celilo('machine add 10.0.10.10 --ssh-user root');
+    await net.celilo('machine add 10.0.20.30 --ssh-user root');
 
     console.log(`[${elapsed()}] Importing modules...`);
-    await net.conductor('module import /conductor/modules/namecheap');
-    await net.conductor('module import /conductor/modules/greenwave');
-    await net.conductor('module import /conductor/modules/iptables');
-    await net.conductor('module import /conductor/modules/caddy');
-    await net.conductor('module import /conductor/modules/authentik');
+    await net.celilo('module import /celilo/modules/namecheap');
+    await net.celilo('module import /celilo/modules/greenwave');
+    await net.celilo('module import /celilo/modules/iptables');
+    await net.celilo('module import /celilo/modules/caddy');
+    await net.celilo('module import /celilo/modules/authentik');
 
     console.log(`[${elapsed()}] Configuring modules...`);
-    await net.conductor('module secret set namecheap ddns_password test123');
-    await net.conductor('module config set greenwave router_ip 192.168.0.1');
-    await net.conductor('module secret set greenwave router_username admin');
-    await net.conductor('module secret set greenwave router_password admin');
-    await net.conductor('module config set iptables firewall_ip 192.168.0.254');
-    await net.conductor('module config set iptables nat_ip 192.168.0.253');
+    await net.celilo('module secret set namecheap ddns_password test123');
+    await net.celilo('module config set greenwave router_ip 192.168.0.1');
+    await net.celilo('module secret set greenwave router_username admin');
+    await net.celilo('module secret set greenwave router_password admin');
+    await net.celilo('module config set iptables firewall_ip 192.168.0.254');
+    await net.celilo('module config set iptables nat_ip 192.168.0.253');
 
     // zones multi-select: config set CLI can't handle this format (pre-existing bug)
     const insertScript = `
 import Database from 'bun:sqlite';
-const db = new Database('/var/lib/conductor/conductor.db');
+const db = new Database('/var/lib/celilo/celilo.db');
 const stmt = db.prepare('INSERT OR REPLACE INTO module_configs (module_id, key, value, created_at, updated_at) VALUES (?, ?, ?, unixepoch(), unixepoch())');
 stmt.run('iptables', 'zones', 'dmz,app,secure');
 stmt.run('iptables', 'zone_ip_dmz', '10.0.10.1');
@@ -126,24 +126,24 @@ console.log('OK: zones configured');
       `echo '${Buffer.from(insertScript).toString('base64')}' | base64 -d | bun run -`,
     );
 
-    await net.conductor('module config set caddy hostname www');
-    await net.conductor(
+    await net.celilo('module config set caddy hostname www');
+    await net.celilo(
       'module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir',
     );
-    await net.conductor('module secret set authentik admin_password TestAdmin123!');
-    await net.conductor('module config set authentik hostname authentik');
+    await net.celilo('module secret set authentik admin_password TestAdmin123!');
+    await net.celilo('module config set authentik hostname authentik');
 
     // Deploy prerequisites only (not authentik — that goes in the test body)
     console.log(`[${elapsed()}] Deploying namecheap...`);
-    const namecheap = await net.conductor('module deploy namecheap --no-interactive');
+    const namecheap = await net.celilo('module deploy namecheap --no-interactive');
     expect(namecheap.exitCode).toBe(0);
 
     console.log(`[${elapsed()}] Deploying greenwave...`);
-    const greenwave = await net.conductor('module deploy greenwave --no-interactive');
+    const greenwave = await net.celilo('module deploy greenwave --no-interactive');
     expect(greenwave.exitCode).toBe(0);
 
     console.log(`[${elapsed()}] Deploying iptables...`);
-    const iptables = await net.conductor('module deploy iptables --no-interactive');
+    const iptables = await net.celilo('module deploy iptables --no-interactive');
     if (iptables.exitCode !== 0) {
       console.error('IPTABLES STDOUT:', iptables.stdout);
       console.error('IPTABLES STDERR:', iptables.stderr);
@@ -151,7 +151,7 @@ console.log('OK: zones configured');
     expect(iptables.exitCode).toBe(0);
 
     console.log(`[${elapsed()}] Deploying caddy...`);
-    const caddy = await net.conductor('module deploy caddy --no-interactive', 180_000);
+    const caddy = await net.celilo('module deploy caddy --no-interactive', 180_000);
     if (caddy.exitCode !== 0) {
       console.error('CADDY STDOUT:', caddy.stdout);
       console.error('CADDY STDERR:', caddy.stderr);
@@ -172,7 +172,7 @@ console.log('OK: zones configured');
     // Deploy authentik — Docker + images are pre-installed in the app-zone image.
     // The Ansible health check retries are limited; we do the real wait below.
     console.log(`[${elapsed()}] Deploying authentik...`);
-    const authentikDeploy = await net.conductor(
+    const authentikDeploy = await net.celilo(
       'module deploy authentik --no-interactive',
       300_000,
     );
@@ -200,7 +200,7 @@ console.log('OK: zones configured');
     // manifest variable, so config set rejects it. Insert directly via bun.
     const setIpScript = `
 import Database from 'bun:sqlite';
-const db = new Database('/var/lib/conductor/conductor.db');
+const db = new Database('/var/lib/celilo/celilo.db');
 db.prepare('INSERT OR REPLACE INTO module_configs (module_id, key, value, created_at, updated_at) VALUES (?, ?, ?, unixepoch(), unixepoch())').run('authentik', 'container_ip', '10.0.20.30');
 console.log('OK: container_ip set');
 `;
@@ -212,8 +212,8 @@ console.log('OK: container_ip set');
 
     // Set up backup storage
     console.log(`[${elapsed()}] Setting up backup storage...`);
-    const storageAdd = await net.conductor(
-      'storage add local --name TestBackups --path /tmp/conductor-test-backups',
+    const storageAdd = await net.celilo(
+      'storage add local --name TestBackups --path /tmp/celilo-test-backups',
     );
     if (storageAdd.exitCode !== 0) {
       console.error('STORAGE ADD STDOUT:', storageAdd.stdout);
@@ -256,7 +256,7 @@ console.log('OK: container_ip set');
 
     // Create backup
     console.log(`[${elapsed()}] Creating backup...`);
-    const backupCreate = await net.conductor('backup create --force', 120_000);
+    const backupCreate = await net.celilo('backup create --force', 120_000);
     console.log(`[${elapsed()}] Backup: exit=${backupCreate.exitCode}`);
     if (backupCreate.exitCode !== 0) {
       console.error('BACKUP STDOUT:', backupCreate.stdout);
@@ -268,7 +268,7 @@ console.log('OK: container_ip set');
     // Verify backup files on disk
     const backupFiles = await net.exec(
       'management',
-      'find /tmp/conductor-test-backups -name "*.backup" -type f',
+      'find /tmp/celilo-test-backups -name "*.backup" -type f',
     );
     const authentikBackupFile = backupFiles.stdout
       .trim()
@@ -282,7 +282,7 @@ console.log('OK: container_ip set');
     expect(head.stdout).toContain('{');
 
     // Get backup ID
-    const backupList = await net.conductor('backup list');
+    const backupList = await net.celilo('backup list');
     const authentikLine = backupList.stdout
       .split('\n')
       .find((line) => line.includes('authentik') && line.includes('✓'));
@@ -304,7 +304,7 @@ console.log('OK: container_ip set');
 
     // Restore backup
     console.log(`[${elapsed()}] Restoring backup ${backupId}...`);
-    const restore = await net.conductor(`backup restore ${backupId} --yes`, 300_000);
+    const restore = await net.celilo(`backup restore ${backupId} --yes`, 300_000);
     console.log(`[${elapsed()}] Restore: exit=${restore.exitCode}`);
     if (restore.exitCode !== 0) {
       console.error('RESTORE STDOUT:', restore.stdout);

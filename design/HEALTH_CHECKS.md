@@ -189,8 +189,8 @@ $ celilo module health --watch --interval 60
 
 **Files:**
 ```
-apps/conductor/src/cli/commands/module-health.ts
-apps/conductor/src/services/health-runner.ts
+apps/celilo/src/cli/commands/module-health.ts
+apps/celilo/src/services/health-runner.ts
 ```
 
 - `celilo module health [module-id]` command

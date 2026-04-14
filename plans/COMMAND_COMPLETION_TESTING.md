@@ -21,7 +21,7 @@ c service verify <TAB>  # Should show service IDs
 
 **Status:** Complete
 
-**File:** `conductor/backend/src/cli/command-tree-parser.ts`
+**File:** `celilo/backend/src/cli/command-tree-parser.ts`
 
 ### Tasks
 
@@ -114,7 +114,7 @@ test('discovers service subcommands', async () => {
 
 **Status:** Complete
 
-**File:** `conductor/backend/src/test-utils/completion-harness.ts`
+**File:** `celilo/backend/src/test-utils/completion-harness.ts`
 
 ### Tasks
 
@@ -174,7 +174,7 @@ export class CompletionHarness {
 ```typescript
 test('getCompletions returns top-level commands', async () => {
   const harness = new CompletionHarness(ctx.cli);
-  const completions = await harness.getCompletions(['conductor']);
+  const completions = await harness.getCompletions(['celilo']);
 
   expect(completions).toContain('plugin');
   expect(completions).toContain('service');
@@ -184,7 +184,7 @@ test('expectCompletionsInclude helper works', async () => {
   const harness = new CompletionHarness(ctx.cli);
 
   await harness.expectCompletionsInclude(
-    ['conductor', 'service'],
+    ['celilo', 'service'],
     ['add', 'list', 'verify', 'remove']
   );
 });
@@ -194,7 +194,7 @@ test('expectCompletionsInclude helper works', async () => {
 
 **Status:** Complete
 
-**File:** `conductor/backend/test-integration/completion/coverage.test.ts`
+**File:** `celilo/backend/test-integration/completion/coverage.test.ts`
 
 ### Tasks
 
@@ -227,7 +227,7 @@ describe('Command Completion Coverage', () => {
     const tree = await parser.discover();
     const topLevel = Array.from(tree.keys());
 
-    const completions = await harness.getCompletions(['conductor']);
+    const completions = await harness.getCompletions(['celilo']);
 
     const missing = topLevel.filter(cmd => !completions.includes(cmd));
     expect(missing).toEqual([]);
@@ -238,7 +238,7 @@ describe('Command Completion Coverage', () => {
     const service = tree.get('service');
     const expected = service.subcommands.map(s => s.name);
 
-    await harness.expectCompletionsExact(['conductor', 'service'], expected);
+    await harness.expectCompletionsExact(['celilo', 'service'], expected);
   });
 
   test('service verify completes with service IDs', async () => {
@@ -261,7 +261,7 @@ describe('Command Completion Coverage', () => {
       });
 
       const completions = await harness.getCompletions([
-        'conductor', 'service', 'verify'
+        'celilo', 'service', 'verify'
       ]);
 
       expect(completions).toContain('test-service');
@@ -276,7 +276,7 @@ describe('Command Completion Coverage', () => {
 
 **Status:** Complete
 
-**File:** `conductor/backend/test-integration/completion/positions.test.ts`
+**File:** `celilo/backend/test-integration/completion/positions.test.ts`
 
 ### Tasks
 
@@ -304,7 +304,7 @@ describe('Completion Position Correctness', () => {
 
   test('service subcommands at position 2', async () => {
     await harness.expectCompletionsExact(
-      ['conductor', 'service'],
+      ['celilo', 'service'],
       ['add', 'list', 'verify', 'remove']
     );
   });
@@ -327,7 +327,7 @@ describe('Completion Position Correctness', () => {
     });
 
     const completions = await harness.getCompletions([
-      'conductor', 'service', 'verify'
+      'celilo', 'service', 'verify'
     ]);
 
     expect(completions).toContain('my-service');
@@ -335,12 +335,12 @@ describe('Completion Position Correctness', () => {
 
   test('no completions after final argument', async () => {
     await harness.expectNoCompletions([
-      'conductor', 'service', 'verify', 'my-service'
+      'celilo', 'service', 'verify', 'my-service'
     ]);
   });
 
   test('partial matching works', async () => {
-    const completions = await harness.getCompletions(['conductor', 'ser']);
+    const completions = await harness.getCompletions(['celilo', 'ser']);
     expect(completions).toContain('service');
   });
 });
@@ -364,21 +364,21 @@ describe('Completion Position Correctness', () => {
 ```yaml
 - name: Run unit tests
   run: |
-    cd conductor/backend
+    cd celilo/backend
     bun test
 
 - name: Run integration tests
   run: |
-    cd conductor/backend
+    cd celilo/backend
     bun run test:integration
 
 - name: Run completion tests
   run: |
-    cd conductor/backend
+    cd celilo/backend
     bun test test-integration/completion/
 ```
 
-**Update `conductor/backend/package.json`:**
+**Update `celilo/backend/package.json`:**
 
 ```json
 {

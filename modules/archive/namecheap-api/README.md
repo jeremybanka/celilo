@@ -59,8 +59,8 @@ This will:
 After the first successful login, browser cookies are saved. Subsequent deploys and hook runs reuse these cookies, skipping the login + email verification flow entirely. Cookies are stored at:
 
 ```
-~/Library/Application Support/conductor/modules/namecheap/cookies.json  (macOS)
-/var/lib/conductor/modules/namecheap/cookies.json                       (Linux)
+~/Library/Application Support/celilo/modules/namecheap/cookies.json  (macOS)
+/var/lib/celilo/modules/namecheap/cookies.json                       (Linux)
 ```
 
 If cookies expire, the module automatically logs in again.
@@ -101,7 +101,7 @@ celilo module deploy namecheap
 **Fix:** The module will automatically re-login. If it persists:
 ```bash
 # Delete stale cookies
-rm ~/Library/Application\ Support/conductor/modules/namecheap/cookies.json
+rm ~/Library/Application\ Support/celilo/modules/namecheap/cookies.json
 celilo module deploy namecheap
 ```
 

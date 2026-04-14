@@ -25,7 +25,7 @@ describe('Machine Commands', () => {
       const output = runCli(ctx.cli, 'machine list');
 
       expect(output).toContain('No machines in pool');
-      expect(output).toContain('conductor machine add');
+      expect(output).toContain('celilo machine add');
     });
 
     test('lists all machines in pool', async () => {

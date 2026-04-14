@@ -17,7 +17,7 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -50,7 +50,7 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -89,7 +89,7 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'dns-external',
         name: 'DNS External',
         version: '1.0.0',
@@ -126,7 +126,7 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -155,7 +155,7 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -185,7 +185,7 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -213,7 +213,7 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -244,7 +244,7 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -280,7 +280,7 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -312,7 +312,7 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -343,7 +343,7 @@ describe('Capability Registration', () => {
       };
 
       const manifest: ModuleManifest = {
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',

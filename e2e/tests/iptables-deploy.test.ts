@@ -16,19 +16,19 @@ describe('iptables firewall deployment', () => {
       .start();
 
     // Add fw-main as a machine
-    await net.conductor(
+    await net.celilo(
       'machine add 192.168.0.254 --ssh-user root --ssh-key /root/.ssh/id_ed25519 --zone internal',
     );
 
     // Import iptables module
-    await net.conductor('module import /conductor/modules/iptables');
+    await net.celilo('module import /celilo/modules/iptables');
 
     // Configure iptables for fw-main
-    await net.conductor('module config set iptables firewall_ip 192.168.0.254');
-    await net.conductor('module config set iptables nat_ip 192.168.0.254');
+    await net.celilo('module config set iptables firewall_ip 192.168.0.254');
+    await net.celilo('module config set iptables nat_ip 192.168.0.254');
 
     // Deploy iptables
-    const deploy = await net.conductor('module deploy iptables');
+    const deploy = await net.celilo('module deploy iptables');
     expect(deploy.exitCode).toBe(0);
 
     // Verify fw-main has iptables rules applied

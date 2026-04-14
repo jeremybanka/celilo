@@ -108,7 +108,7 @@ describe('CommandTreeParser', () => {
   describe('parseHelpText', () => {
     test('parses command names from help text', () => {
       const helpText = `
-Usage: conductor <command> [options]
+Usage: celilo <command> [options]
 
 Commands:
   module                   Manage modules
@@ -130,7 +130,7 @@ Commands:
 
     test('filters out non-command words', () => {
       const helpText = `
-Usage: conductor <command>
+Usage: celilo <command>
 
 Commands:
   module                   Manage modules

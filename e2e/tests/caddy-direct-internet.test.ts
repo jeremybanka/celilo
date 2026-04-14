@@ -17,30 +17,30 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
 
     // In direct-internet topology, fw-main is on isp-external (100.100.0.100)
     // No fw-isp exists — fw-main handles external routing directly
-    await net.conductor('machine add 192.168.0.254 --ssh-user root --earmark iptables');
-    await net.conductor('machine add 10.0.10.10 --ssh-user root');
+    await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
+    await net.celilo('machine add 10.0.10.10 --ssh-user root');
 
     // Import modules — no greenwave needed
-    await net.conductor('module import /conductor/modules/namecheap');
-    await net.conductor('module import /conductor/modules/iptables');
-    await net.conductor('module import /conductor/modules/caddy');
+    await net.celilo('module import /celilo/modules/namecheap');
+    await net.celilo('module import /celilo/modules/iptables');
+    await net.celilo('module import /celilo/modules/caddy');
 
     // Configure — no greenwave secrets needed
-    await net.conductor('module secret set namecheap ddns_password test123');
-    await net.conductor('module config set iptables nat_ip 192.168.0.253');
-    await net.conductor('module config set caddy hostname www');
-    await net.conductor('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
+    await net.celilo('module secret set namecheap ddns_password test123');
+    await net.celilo('module config set iptables nat_ip 192.168.0.253');
+    await net.celilo('module config set caddy hostname www');
+    await net.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
 
     // Deploy namecheap (DNS registrar)
-    const namecheap = await net.conductor('module deploy namecheap --no-interactive');
+    const namecheap = await net.celilo('module deploy namecheap --no-interactive');
     expect(namecheap.exitCode).toBe(0);
 
     // Deploy iptables — should detect external interface and NOT require upstream
-    const iptables = await net.conductor('module deploy iptables');
+    const iptables = await net.celilo('module deploy iptables');
     expect(iptables.exitCode).toBe(0);
 
     // Deploy caddy
-    const caddy = await net.conductor('module deploy caddy --no-interactive', 180_000);
+    const caddy = await net.celilo('module deploy caddy --no-interactive', 180_000);
     expect(caddy.exitCode).toBe(0);
 
     // Verify: fw-main has DNAT rules on its external interface

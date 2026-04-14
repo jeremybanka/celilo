@@ -23,7 +23,7 @@ describe('ssh-key-manager', () => {
 
   beforeEach(async () => {
     // Create temp directory for test database and data
-    testDir = mkdtempSync(join(tmpdir(), 'conductor-test-'));
+    testDir = mkdtempSync(join(tmpdir(), 'celilo-test-'));
     testDbPath = join(testDir, 'test.db');
     dataDir = join(testDir, 'data');
 

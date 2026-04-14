@@ -12,7 +12,7 @@ Celilo has two integration test suites:
 
 **Run with:**
 ```bash
-cd conductor/backend
+cd celilo/backend
 bun run test:integration
 ```
 
@@ -44,7 +44,7 @@ See `test-integration/README.md` for detailed documentation.
 
 **Run with:**
 ```bash
-cd conductor/backend
+cd celilo/backend
 bun run test:integration        # Fast tests (skip Caddy build)
 bun run test:integration-slow   # Full tests (include Caddy build)
 ```
@@ -73,7 +73,7 @@ bun run test:integration-slow   # Full tests (include Caddy build)
 
 **Quick run:**
 ```bash
-cd conductor/backend
+cd celilo/backend
 bun run test:integration
 ```
 
@@ -95,7 +95,7 @@ This runs the full automated test suite defined in `test-integration.ts`. The au
 
 **For comprehensive testing before releases:**
 ```bash
-cd conductor/backend
+cd celilo/backend
 bun run test:integration-slow
 ```
 
@@ -188,7 +188,7 @@ You can run commands in three ways:
 
 1. **Using the wrapper script** (recommended, works from anywhere):
    ```bash
-   /path/to/conductor/celilo <command>
+   /path/to/celilo/celilo <command>
    # Or from celilo directory:
    ./celilo <command>
    ```
@@ -358,7 +358,7 @@ Verify the complete module workflow: remove → import → configure → generat
   - `ansible/inventory/host_vars/iot.yml`
   - `ansible/inventory/group_vars/all.yml`
   - `ansible/secrets.yml` (encrypted with ansible-vault)
-- Output directory: `/tmp/conductor/modules/homebridge/generated`
+- Output directory: `/tmp/celilo/modules/homebridge/generated`
 
 #### 2f. Verify Generated Output
 
@@ -366,30 +366,30 @@ Compare generated files with reference implementation to ensure semantic equival
 
 **Terraform validation:**
 ```bash
-cd /tmp/conductor/modules/homebridge/generated/terraform
+cd /tmp/celilo/modules/homebridge/generated/terraform
 terraform fmt -check
 # Expected: No output (files are valid HCL)
 ```
 
 **Ansible inventory structure check:**
 ```bash
-ls -la /tmp/conductor/modules/homebridge/generated/ansible/inventory/
+ls -la /tmp/celilo/modules/homebridge/generated/ansible/inventory/
 # Expected: hosts.ini, host_vars/, group_vars/
 
-cat /tmp/conductor/modules/homebridge/generated/ansible/inventory/hosts.ini
+cat /tmp/celilo/modules/homebridge/generated/ansible/inventory/hosts.ini
 # Expected: [homebridge] group with iot host
 
-cat /tmp/conductor/modules/homebridge/generated/ansible/inventory/host_vars/iot.yml
+cat /tmp/celilo/modules/homebridge/generated/ansible/inventory/host_vars/iot.yml
 # Expected: YAML with vmid, container_ip, bridge settings, etc.
 
-cat /tmp/conductor/modules/homebridge/generated/ansible/inventory/group_vars/all.yml
+cat /tmp/celilo/modules/homebridge/generated/ansible/inventory/group_vars/all.yml
 # Expected: YAML with system-wide variables (dns_primary, dns_fallback, routing_internal_gateway)
 ```
 
 **Ansible variable usage check:**
 ```bash
-grep "DNS={{ dns_primary }}" /tmp/conductor/modules/homebridge/generated/ansible/roles/homebridge/tasks/main.yml
-grep "Gateway={{ routing_internal_gateway }}" /tmp/conductor/modules/homebridge/generated/ansible/roles/homebridge/tasks/main.yml
+grep "DNS={{ dns_primary }}" /tmp/celilo/modules/homebridge/generated/ansible/roles/homebridge/tasks/main.yml
+grep "Gateway={{ routing_internal_gateway }}" /tmp/celilo/modules/homebridge/generated/ansible/roles/homebridge/tasks/main.yml
 # Expected: Templates use Ansible Jinja2 syntax for system variables
 ```
 
@@ -410,8 +410,8 @@ grep "Gateway={{ routing_internal_gateway }}" /tmp/conductor/modules/homebridge/
 ### Quick Test Run (Recommended)
 
 ```bash
-# From conductor/backend directory
-cd conductor/backend
+# From celilo/backend directory
+cd celilo/backend
 
 # 1. Run unit tests
 bun test
@@ -430,11 +430,11 @@ bun run test:golden
 
 ```bash
 # From celilo root directory
-cd conductor
+cd celilo
 
 # 1. Clean state (optional)
 rm -rf backend/data/celilo.db backend/data/celilo.db-wal backend/data/celilo.db-shm
-rm -rf /tmp/conductor
+rm -rf /tmp/celilo
 
 # 2. Run manual tests (Test 0, Test 1, Test 2 above)
 ./celilo help
@@ -442,7 +442,7 @@ rm -rf /tmp/conductor
 # ... (execute all commands from manual tests above)
 
 # 3. Verify output
-ls -la /tmp/conductor/modules/homebridge/generated
+ls -la /tmp/celilo/modules/homebridge/generated
 ```
 
 ---
@@ -748,13 +748,13 @@ To manually run Ansible validation tools on generated output:
 #### Option 1: Test Environment (Easiest)
 
 ```bash
-cd conductor/backend
+cd celilo/backend
 
 # Run integration tests (generates output and vault password file)
 bun run test:integration
 
 # Manually validate test output
-cd data/conductor-test-data/modules/dns-external/generated/ansible
+cd data/celilo-test-data/modules/dns-external/generated/ansible
 
 # Run ansible-lint (uses ANSIBLE_VAULT_PASSWORD_FILE env var)
 ANSIBLE_VAULT_PASSWORD_FILE=../../../../vault-password.txt ansible-lint playbook.yml
@@ -768,11 +768,11 @@ ansible-inventory -i inventory --list
 
 #### Option 2: Production Output
 
-For validating production-generated files in `~/Library/Application Support/conductor/`:
+For validating production-generated files in `~/Library/Application Support/celilo/`:
 
 ```bash
 # Navigate to the generated ansible directory
-cd ~/Library/Application\ Support/conductor/modules/dns-external/generated/ansible
+cd ~/Library/Application\ Support/celilo/modules/dns-external/generated/ansible
 
 # Extract vault password to temp file
 celilo system vault-password > /tmp/vault-password.txt
@@ -823,7 +823,7 @@ ANSIBLE_VAULT_PASSWORD_FILE=<(celilo system vault-password) ansible-lint playboo
 For quick checks without decrypting secrets.yml:
 
 ```bash
-cd ~/Library/Application\ Support/conductor/modules/dns-external/generated/ansible
+cd ~/Library/Application\ Support/celilo/modules/dns-external/generated/ansible
 
 # Temporarily rename secrets.yml
 mv secrets.yml secrets.yml.bak
@@ -961,23 +961,23 @@ Verify the dns-external module workflow with Ansible inventory generation.
 
 **Ansible inventory structure check:**
 ```bash
-ls -la /tmp/conductor/modules/dns-external/generated/ansible/inventory/
+ls -la /tmp/celilo/modules/dns-external/generated/ansible/inventory/
 # Expected: hosts.ini, host_vars/, group_vars/
 
-cat /tmp/conductor/modules/dns-external/generated/ansible/inventory/hosts.ini
+cat /tmp/celilo/modules/dns-external/generated/ansible/inventory/hosts.ini
 # Expected: [dns_external] group with dns-ext host
 
-cat /tmp/conductor/modules/dns-external/generated/ansible/inventory/host_vars/dns-ext.yml
+cat /tmp/celilo/modules/dns-external/generated/ansible/inventory/host_vars/dns-ext.yml
 # Expected: YAML with vps_ip, primary_domain, tunnel config, etc.
 
-cat /tmp/conductor/modules/dns-external/generated/ansible/inventory/group_vars/all.yml
+cat /tmp/celilo/modules/dns-external/generated/ansible/inventory/group_vars/all.yml
 # Expected: YAML with system-wide variables (dns_primary, dns_fallback, routing_internal_gateway)
 ```
 
 **Ansible variable usage check:**
 ```bash
-grep "{{ vps_ip }}" /tmp/conductor/modules/dns-external/generated/ansible/roles/dns_authoritative/templates/knot.conf
-grep "{{ primary_domain }}" /tmp/conductor/modules/dns-external/generated/ansible/roles/dns_authoritative/templates/knot.conf
+grep "{{ vps_ip }}" /tmp/celilo/modules/dns-external/generated/ansible/roles/dns_authoritative/templates/knot.conf
+grep "{{ primary_domain }}" /tmp/celilo/modules/dns-external/generated/ansible/roles/dns_authoritative/templates/knot.conf
 # Expected: Templates use Ansible Jinja2 syntax, not Celilo $self: syntax
 ```
 

@@ -1243,7 +1243,7 @@ if (!resolvedPath.startsWith(allowedDir)) {
 
 ```bash
 # User workflow (end-to-end)
-cd conductor
+cd celilo
 
 # 1. Import module
 ./celilo module import modules/dns-external

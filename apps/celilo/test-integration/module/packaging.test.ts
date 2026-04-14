@@ -24,7 +24,7 @@ describe('Module Packaging and Integrity', () => {
   let cli: CLIContext;
   const modulePath = './test-fixtures/modules/artifact-test';
   const moduleId = 'artifact-test';
-  const packagePath = '/tmp/conductor/artifact-test-packaging.netapp';
+  const packagePath = '/tmp/celilo/artifact-test-packaging.netapp';
 
   beforeEach(async () => {
     ctx = await setupIntegrationTest();
@@ -33,8 +33,8 @@ describe('Module Packaging and Integrity', () => {
       CELILO_DATA_DIR: ctx.dataDir,
     });
 
-    // Create /tmp/conductor directory for package output
-    const tmpCelilo = '/tmp/conductor';
+    // Create /tmp/celilo directory for package output
+    const tmpCelilo = '/tmp/celilo';
     if (!existsSync(tmpCelilo)) {
       mkdirSync(tmpCelilo, { recursive: true });
     }

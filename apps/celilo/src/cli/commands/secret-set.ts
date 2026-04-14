@@ -13,7 +13,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle secret set command
  *
- * Usage: conductor secret set <module-id> <name> <value>
+ * Usage: celilo secret set <module-id> <name> <value>
  *
  * @param args - Command arguments
  * @returns Command result
@@ -24,7 +24,7 @@ export async function handleSecretSet(args: string[]): Promise<CommandResult> {
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor secret set <module-id> <name> <value>`,
+      error: `${error}\n\nUsage: celilo secret set <module-id> <name> <value>`,
     };
   }
 

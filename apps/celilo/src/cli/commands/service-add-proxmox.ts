@@ -99,8 +99,8 @@ export async function handleServiceAddProxmox(
 
     const apiTokenId = await promptText({
       message: 'API Token ID:',
-      defaultValue: 'root@pam!conductor',
-      placeholder: 'root@pam!conductor',
+      defaultValue: 'root@pam!celilo',
+      placeholder: 'root@pam!celilo',
       validate: validateRequired('API token ID'),
     });
 
@@ -291,12 +291,12 @@ export async function handleServiceAddProxmox(
           );
           console.log('Next steps:');
           console.log(
-            `  1. Try a different version: conductor service reconfigure ${service.serviceId}`,
+            `  1. Try a different version: celilo service reconfigure ${service.serviceId}`,
           );
           console.log(
             `  2. Download manually: ssh root@${ipAddress} pveam download ${templateStorage} ${templateFilename}`,
           );
-          console.log(`  3. Then verify: conductor service verify ${service.serviceId}`);
+          console.log(`  3. Then verify: celilo service verify ${service.serviceId}`);
         }
       } else {
         console.log(
@@ -319,13 +319,13 @@ export async function handleServiceAddProxmox(
       );
 
       celiloOutro(
-        `Service '${service.serviceId}' (${name}) added but not verified.\n\nNext steps:\n  - Fix the connection issue\n  - Re-verify: conductor service verify ${service.serviceId}\n  - Check status: conductor service list`,
+        `Service '${service.serviceId}' (${name}) added but not verified.\n\nNext steps:\n  - Fix the connection issue\n  - Re-verify: celilo service verify ${service.serviceId}\n  - Check status: celilo service list`,
       );
     } else {
       console.log(`✓ ${testResult.message}`);
 
       celiloOutro(
-        `Service '${service.serviceId}' (${name}) added and verified successfully!\n\nService ID: ${service.serviceId}\n\nNext steps:\n  - Generate module: conductor module generate <module-id>\n  - List services: conductor service list`,
+        `Service '${service.serviceId}' (${name}) added and verified successfully!\n\nService ID: ${service.serviceId}\n\nNext steps:\n  - Generate module: celilo module generate <module-id>\n  - List services: celilo service list`,
       );
     }
 

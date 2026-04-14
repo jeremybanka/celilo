@@ -7,7 +7,7 @@ This directory contains integration tests for Celilo, run via `bun test` (Bun's 
 ### All Integration Tests
 
 ```bash
-# From conductor/backend directory
+# From celilo/backend directory
 bun run test:integration
 ```
 
@@ -615,7 +615,7 @@ bun test test-integration -t "sets system config"
 console.log('Database:', dbPath);
 
 # Then inspect in another terminal
-sqlite3 /tmp/conductor-test-<timestamp>/test.db
+sqlite3 /tmp/celilo-test-<timestamp>/test.db
 ```
 
 ### Keep Test Artifacts

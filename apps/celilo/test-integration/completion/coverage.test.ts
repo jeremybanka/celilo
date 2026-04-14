@@ -47,7 +47,7 @@ describe('Command Completion Coverage', () => {
       const tree = await parser.discover();
       const topLevel = Array.from(tree.keys());
 
-      const completions = await harness.getCompletions(['conductor']);
+      const completions = await harness.getCompletions(['celilo']);
 
       // Check that every discovered command appears in completions
       const missing = topLevel.filter((cmd) => !completions.includes(cmd));
@@ -67,7 +67,7 @@ describe('Command Completion Coverage', () => {
         }
 
         const expected = cmdNode.subcommands.map((s) => s.name);
-        const completions = await harness.getCompletions(['conductor', cmdName]);
+        const completions = await harness.getCompletions(['celilo', cmdName]);
         const missing = expected.filter((sub) => !completions.includes(sub));
 
         if (missing.length > 0) {
@@ -96,7 +96,7 @@ describe('Command Completion Coverage', () => {
         updatedAt: new Date(),
       });
 
-      const completions = await harness.getCompletions(['conductor', 'service', 'verify']);
+      const completions = await harness.getCompletions(['celilo', 'service', 'verify']);
 
       expect(completions).toContain('test-service');
     });
@@ -117,7 +117,7 @@ describe('Command Completion Coverage', () => {
         updatedAt: new Date(),
       });
 
-      const completions = await harness.getCompletions(['conductor', 'service', 'remove']);
+      const completions = await harness.getCompletions(['celilo', 'service', 'remove']);
 
       expect(completions).toContain('my-proxmox');
     });
@@ -136,7 +136,7 @@ describe('Command Completion Coverage', () => {
         updatedAt: new Date(),
       });
 
-      const completions = await harness.getCompletions(['conductor', 'module', 'remove']);
+      const completions = await harness.getCompletions(['celilo', 'module', 'remove']);
 
       expect(completions).toContain('test-completion-module');
     });
@@ -158,7 +158,7 @@ describe('Command Completion Coverage', () => {
         updatedAt: new Date(),
       });
 
-      const completions = await harness.getCompletions(['conductor', 'machine', 'remove']);
+      const completions = await harness.getCompletions(['celilo', 'machine', 'remove']);
 
       expect(completions).toContain('test-completion-host');
     });
@@ -239,7 +239,7 @@ describe('Command Completion Coverage', () => {
         if (!cmd.subcommands || cmd.subcommands.length === 0) continue;
 
         const registrySubcommands = cmd.subcommands.map((s) => s.name);
-        const completions = await harness.getCompletions(['conductor', cmd.name]);
+        const completions = await harness.getCompletions(['celilo', cmd.name]);
         const missing = registrySubcommands.filter((sub) => !completions.includes(sub));
 
         if (missing.length > 0) {
@@ -255,16 +255,16 @@ describe('Command Completion Coverage', () => {
 
   describe('Edge cases', () => {
     test('invalid command returns empty completions', async () => {
-      await harness.expectNoCompletions(['conductor', 'nonexistent']);
+      await harness.expectNoCompletions(['celilo', 'nonexistent']);
     });
 
     test('too many arguments returns empty completions', async () => {
-      await harness.expectNoCompletions(['conductor', 'service', 'list', 'extra']);
+      await harness.expectNoCompletions(['celilo', 'service', 'list', 'extra']);
     });
 
     test('partial word matching works', async () => {
       // Test completing a partial word (prefix matching)
-      const completions = await harness.getCompletions(['conductor', 'se'], true);
+      const completions = await harness.getCompletions(['celilo', 'se'], true);
 
       // Should suggest commands starting with 'se'
       expect(completions).toContain('service');
@@ -276,7 +276,7 @@ describe('Command Completion Coverage', () => {
 
     test('partial matching for subcommands', async () => {
       // Test completing partial subcommand
-      const completions = await harness.getCompletions(['conductor', 'service', 'ver'], true);
+      const completions = await harness.getCompletions(['celilo', 'service', 'ver'], true);
 
       expect(completions).toContain('verify');
       expect(completions).not.toContain('add');
@@ -284,7 +284,7 @@ describe('Command Completion Coverage', () => {
     });
 
     test('partial matching for module subcommands', async () => {
-      const completions = await harness.getCompletions(['conductor', 'module', 'rem'], true);
+      const completions = await harness.getCompletions(['celilo', 'module', 'rem'], true);
 
       expect(completions).toContain('remove');
       expect(completions).not.toContain('import');

@@ -8,7 +8,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle system vault-password command
  *
- * Usage: conductor system vault-password
+ * Usage: celilo system vault-password
  *
  * Returns the Ansible Vault password derived from the master key.
  * Used for decrypting ansible/inventory/secrets.yml files.

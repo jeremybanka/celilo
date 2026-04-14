@@ -25,7 +25,7 @@ import { join } from 'node:path';
  * ```
  */
 export async function createTempDirectory(): Promise<string> {
-  return await mkdtemp(join(tmpdir(), 'conductor-test-'));
+  return await mkdtemp(join(tmpdir(), 'celilo-test-'));
 }
 
 /**

@@ -35,8 +35,8 @@ export async function handleServiceList(
     if (services.length === 0) {
       console.log('No container services configured.\n');
       console.log('Add a service:');
-      console.log('  conductor service add proxmox');
-      console.log('  conductor service add digitalocean');
+      console.log('  celilo service add proxmox');
+      console.log('  celilo service add digitalocean');
       return { success: true, message: 'No services found' };
     }
 

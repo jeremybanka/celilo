@@ -9,7 +9,7 @@
  */
 
 import { defineHook } from '@celilo/capabilities';
-import type { AuthentikConfig } from '../conductor/types';
+import type { AuthentikConfig } from '../celilo/types';
 
 export default defineHook<AuthentikConfig, [], ['public_web'], 'on_uninstall'>({
   hook: 'on_uninstall',

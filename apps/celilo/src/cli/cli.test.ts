@@ -98,7 +98,7 @@ describe('CLI Integration', () => {
     await writeFile(
       join(TEST_MODULE_DIR, 'manifest.yml'),
       `
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: test-module
 name: Test Module
 version: 1.0.0
@@ -150,7 +150,7 @@ secrets:
 
   describe('help', () => {
     test('should display help with no arguments', async () => {
-      const result = await runCli(['node', 'conductor']);
+      const result = await runCli(['node', 'celilo']);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
@@ -161,7 +161,7 @@ secrets:
     });
 
     test('should display help with help command', async () => {
-      const result = await runCli(['node', 'conductor', 'help']);
+      const result = await runCli(['node', 'celilo', 'help']);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
@@ -171,7 +171,7 @@ secrets:
 
   describe('unknown commands', () => {
     test('should error on unknown command', async () => {
-      const result = await runCli(['node', 'conductor', 'unknown']);
+      const result = await runCli(['node', 'celilo', 'unknown']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
@@ -179,7 +179,7 @@ secrets:
     });
 
     test('should error on unknown module subcommand', async () => {
-      const result = await runCli(['node', 'conductor', 'module', 'unknown']);
+      const result = await runCli(['node', 'celilo', 'module', 'unknown']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
@@ -187,7 +187,7 @@ secrets:
     });
 
     test('should error on module without subcommand', async () => {
-      const result = await runCli(['node', 'conductor', 'module']);
+      const result = await runCli(['node', 'celilo', 'module']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
@@ -197,7 +197,7 @@ secrets:
 
   describe('module list', () => {
     test('should list no modules when empty', async () => {
-      const result = await runCli(['node', 'conductor', 'module', 'list']);
+      const result = await runCli(['node', 'celilo', 'module', 'list']);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
@@ -211,7 +211,7 @@ secrets:
         `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test Module', '1.0.0', '/path', '{}')`,
       );
 
-      const result = await runCli(['node', 'conductor', 'module', 'list']);
+      const result = await runCli(['node', 'celilo', 'module', 'list']);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
@@ -226,7 +226,7 @@ secrets:
         `INSERT INTO modules (id, name, version, description, source_path, manifest_data) VALUES ('test-module', 'Test Module', '1.0.0', 'A test module', '/path', '{}')`,
       );
 
-      const result = await runCli(['node', 'conductor', 'module', 'list']);
+      const result = await runCli(['node', 'celilo', 'module', 'list']);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
@@ -239,7 +239,7 @@ secrets:
         `INSERT INTO modules (id, name, version, source_path, manifest_data, error_message) VALUES ('test-module', 'Test Module', '1.0.0', '/path', '{}', 'Something went wrong')`,
       );
 
-      const result = await runCli(['node', 'conductor', 'module', 'list']);
+      const result = await runCli(['node', 'celilo', 'module', 'list']);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
@@ -252,7 +252,7 @@ secrets:
       const db = getDb();
       // Insert test module with variable declarations
       const manifestData = JSON.stringify({
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -271,7 +271,7 @@ secrets:
     test('should set config value', async () => {
       const result = await runCli([
         'node',
-        'conductor',
+        'celilo',
         'module',
         'config',
         'set',
@@ -304,7 +304,7 @@ secrets:
 
       const result = await runCli([
         'node',
-        'conductor',
+        'celilo',
         'module',
         'config',
         'set',
@@ -329,7 +329,7 @@ secrets:
     test('should error on invalid config key', async () => {
       const result = await runCli([
         'node',
-        'conductor',
+        'celilo',
         'module',
         'config',
         'set',
@@ -347,7 +347,7 @@ secrets:
     test('should error on missing module for config set', async () => {
       const result = await runCli([
         'node',
-        'conductor',
+        'celilo',
         'module',
         'config',
         'set',
@@ -369,7 +369,7 @@ secrets:
 
       const result = await runCli([
         'node',
-        'conductor',
+        'celilo',
         'module',
         'config',
         'get',
@@ -391,7 +391,7 @@ secrets:
         ])
         .run();
 
-      const result = await runCli(['node', 'conductor', 'module', 'config', 'get', 'test-module']);
+      const result = await runCli(['node', 'celilo', 'module', 'config', 'get', 'test-module']);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
@@ -402,7 +402,7 @@ secrets:
     test('should error on missing config key', async () => {
       const result = await runCli([
         'node',
-        'conductor',
+        'celilo',
         'module',
         'config',
         'get',
@@ -416,7 +416,7 @@ secrets:
     });
 
     test('should show message when no config set', async () => {
-      const result = await runCli(['node', 'conductor', 'module', 'config', 'get', 'test-module']);
+      const result = await runCli(['node', 'celilo', 'module', 'config', 'get', 'test-module']);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
@@ -424,7 +424,7 @@ secrets:
     });
 
     test('should error on insufficient args for config set', async () => {
-      const result = await runCli(['node', 'conductor', 'module', 'config', 'set', 'test-module']);
+      const result = await runCli(['node', 'celilo', 'module', 'config', 'set', 'test-module']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
@@ -432,7 +432,7 @@ secrets:
     });
 
     test('should error on missing config action', async () => {
-      const result = await runCli(['node', 'conductor', 'module', 'config']);
+      const result = await runCli(['node', 'celilo', 'module', 'config']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
@@ -445,7 +445,7 @@ secrets:
       const db = getDb();
       // Insert test module with secrets manifest
       const manifestData = JSON.stringify({
-        conductor_contract: '1.0',
+        celilo_contract: '1.0',
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
@@ -469,7 +469,7 @@ secrets:
     test('should set encrypted secret', async () => {
       const result = await runCli([
         'node',
-        'conductor',
+        'celilo',
         'module',
         'secret',
         'set',
@@ -510,7 +510,7 @@ secrets:
 
       const result = await runCli([
         'node',
-        'conductor',
+        'celilo',
         'module',
         'secret',
         'set',
@@ -532,7 +532,7 @@ secrets:
     test('should error on missing module for secret set', async () => {
       const result = await runCli([
         'node',
-        'conductor',
+        'celilo',
         'module',
         'secret',
         'set',
@@ -549,7 +549,7 @@ secrets:
     test('should error on invalid secret name', async () => {
       const result = await runCli([
         'node',
-        'conductor',
+        'celilo',
         'module',
         'secret',
         'set',
@@ -565,7 +565,7 @@ secrets:
     });
 
     test('should error on insufficient args', async () => {
-      const result = await runCli(['node', 'conductor', 'module', 'secret', 'set', 'test-module']);
+      const result = await runCli(['node', 'celilo', 'module', 'secret', 'set', 'test-module']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
@@ -575,7 +575,7 @@ secrets:
 
   describe('module import', () => {
     test('should error on missing path', async () => {
-      const result = await runCli(['node', 'conductor', 'module', 'import']);
+      const result = await runCli(['node', 'celilo', 'module', 'import']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
@@ -583,7 +583,7 @@ secrets:
     });
 
     test('should error on non-existent path', async () => {
-      const result = await runCli(['node', 'conductor', 'module', 'import', './nonexistent']);
+      const result = await runCli(['node', 'celilo', 'module', 'import', './nonexistent']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
@@ -591,7 +591,7 @@ secrets:
     });
 
     test('should import valid module', async () => {
-      const result = await runCli(['node', 'conductor', 'module', 'import', TEST_MODULE_DIR]);
+      const result = await runCli(['node', 'celilo', 'module', 'import', TEST_MODULE_DIR]);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
@@ -627,7 +627,7 @@ secrets:
     });
 
     test('should generate templates', async () => {
-      const result = await runCli(['node', 'conductor', 'module', 'generate', 'test-module']);
+      const result = await runCli(['node', 'celilo', 'module', 'generate', 'test-module']);
 
       expect(result.success).toBe(true);
       if (!result.success) return;
@@ -636,7 +636,7 @@ secrets:
     });
 
     test('should error on missing module', async () => {
-      const result = await runCli(['node', 'conductor', 'module', 'generate', 'nonexistent']);
+      const result = await runCli(['node', 'celilo', 'module', 'generate', 'nonexistent']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
@@ -644,7 +644,7 @@ secrets:
     });
 
     test('should error on insufficient args', async () => {
-      const result = await runCli(['node', 'conductor', 'module', 'generate']);
+      const result = await runCli(['node', 'celilo', 'module', 'generate']);
 
       expect(result.success).toBe(false);
       if (result.success) return;

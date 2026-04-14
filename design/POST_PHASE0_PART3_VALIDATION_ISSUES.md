@@ -352,15 +352,15 @@ Shouldn't `roles/dns_authoritative/templates/knot.conf` have a `.j2` extension?
 <!-- COMMENT
 This does not seem to be true:
 ```
-➜  celilo git:(conductor) ✗ celilo module remove dns-external
+➜  celilo git:(celilo) ✗ celilo module remove dns-external
 Successfully removed module: dns-external
-➜  celilo git:(conductor) ✗ celilo module import modules/dns-external
+➜  celilo git:(celilo) ✗ celilo module import modules/dns-external
 Installing Ansible collections...
   ✓ community.general 12.4.0 already installed
 ✓ 1 collection(s) already installed
 Successfully imported module: dns-external
 Files copied to: /Users/operator/Library/Application Support/modules/dns-external
-➜  celilo git:(conductor) ✗ cd -
+➜  celilo git:(celilo) ✗ cd -
 ~/Library/Application Support/modules/dns-external/generated/ansible
 direnv: unloading
 ➜  ansible ls roles/dns_authoritative/templates
@@ -406,7 +406,7 @@ knot.conf wg1.conf  zonefile
 ### Immediate (Before Phase 0 Part 4)
 
 **1. Add System Config Schema**
-- Create `conductor/schemas/system_config.json`
+- Create `celilo/schemas/system_config.json`
 - Implement validation in `src/cli/commands/system-config.ts`
 - Add tests for validation
 

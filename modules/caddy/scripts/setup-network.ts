@@ -10,7 +10,7 @@
  */
 
 import { defineHook } from '@celilo/capabilities';
-import type { CaddyConfig } from '../conductor/types';
+import type { CaddyConfig } from '../celilo/types';
 
 export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar'], 'on_install'>({
   hook: 'on_install',
@@ -64,13 +64,13 @@ export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar'], 'on_in
           );
         } else {
           throw new Error(
-            `DNS registration failed: ${result.error}\n\nRecovery: fix the issue above, then run:\n  conductor module run-hook caddy on_install`,
+            `DNS registration failed: ${result.error}\n\nRecovery: fix the issue above, then run:\n  celilo module run-hook caddy on_install`,
           );
         }
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         throw new Error(
-          `DNS registration failed: ${msg}\n\nRecovery: fix the issue above, then run:\n  conductor module run-hook caddy on_install`,
+          `DNS registration failed: ${msg}\n\nRecovery: fix the issue above, then run:\n  celilo module run-hook caddy on_install`,
         );
       }
     } else {

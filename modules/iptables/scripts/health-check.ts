@@ -13,7 +13,7 @@
 import { execSync } from 'node:child_process';
 import { defineHook } from '@celilo/capabilities';
 import type { HealthCheckItem } from '@celilo/capabilities';
-import type { IptablesConfig } from '../conductor/types';
+import type { IptablesConfig } from '../celilo/types';
 
 function run(cmd: string, timeoutMs = 10000): { ok: boolean; stdout: string; stderr: string } {
   try {

@@ -218,7 +218,7 @@ This removes all routes for that slug, deletes `/srv/www/lunacycle/`, regenerate
 ### Lunacycle Module
 
 ```yaml
-# conductor/modules/lunacycle/manifest.yml
+# celilo/modules/lunacycle/manifest.yml
 id: lunacycle
 name: LunaCycle
 version: 1.0.0
@@ -279,7 +279,7 @@ build:
 
 ```typescript
 // modules/lunacycle/scripts/setup-web.ts
-import type { HookContext } from '@conductor/hooks';
+import type { HookContext } from '@celilo/hooks';
 
 export default async function setupWeb(context: HookContext) {
   const { capabilities, config } = context;
@@ -413,7 +413,7 @@ Store routes in a JSON file on the Caddy host. Simpler but disconnected from Cel
 8. Caddy reload after route changes
 
 ### Phase 3: Lunacycle Module
-9. Create `conductor/modules/lunacycle/manifest.yml`
+9. Create `celilo/modules/lunacycle/manifest.yml`
 10. Create build script
 11. Create Ansible playbook (app server deployment, data directory, systemd service)
 12. Create `on_install` hook (route registration + asset upload)
@@ -437,22 +437,22 @@ Store routes in a JSON file on the Caddy host. Simpler but disconnected from Cel
 ## Critical Files
 
 **New files:**
-- `conductor/modules/lunacycle/manifest.yml`
-- `conductor/modules/lunacycle/scripts/build.sh`
-- `conductor/modules/lunacycle/scripts/setup-web.ts`
-- `conductor/modules/lunacycle/scripts/teardown-web.ts`
-- `conductor/modules/lunacycle/ansible/playbook.yml.tpl`
-- `conductor/modules/lunacycle/ansible/roles/lunacycle/tasks/main.yml.tpl`
-- `conductor/modules/lunacycle/ansible/roles/lunacycle/templates/lunacycle.service.j2`
-- `conductor/modules/caddy/scripts/capability-functions.ts` (register_route, upload_static_assets)
+- `celilo/modules/lunacycle/manifest.yml`
+- `celilo/modules/lunacycle/scripts/build.sh`
+- `celilo/modules/lunacycle/scripts/setup-web.ts`
+- `celilo/modules/lunacycle/scripts/teardown-web.ts`
+- `celilo/modules/lunacycle/ansible/playbook.yml.tpl`
+- `celilo/modules/lunacycle/ansible/roles/lunacycle/tasks/main.yml.tpl`
+- `celilo/modules/lunacycle/ansible/roles/lunacycle/templates/lunacycle.service.j2`
+- `celilo/modules/caddy/scripts/capability-functions.ts` (register_route, upload_static_assets)
 
 **Modified files:**
-- `conductor/backend/src/db/schema.ts` -- Add `web_routes` table
-- `conductor/modules/caddy/manifest.yml` -- Declare capability functions
-- `conductor/modules/caddy/ansible/roles/caddy/templates/Caddyfile.j2` -- Dynamic route generation
+- `celilo/backend/src/db/schema.ts` -- Add `web_routes` table
+- `celilo/modules/caddy/manifest.yml` -- Declare capability functions
+- `celilo/modules/caddy/ansible/roles/caddy/templates/Caddyfile.j2` -- Dynamic route generation
 
 **Reference files:**
-- `conductor/backend/src/capabilities/well-known.ts` -- public_web definition
-- `conductor/backend/src/manifest/schema.ts` -- Capability requirement schema
+- `celilo/backend/src/capabilities/well-known.ts` -- public_web definition
+- `celilo/backend/src/manifest/schema.ts` -- Capability requirement schema
 - `~/hobby/lunacycle/package.json` -- Lunacycle build configuration
 - `~/hobby/lunacycle/vite.config.ts` -- Needs `base` path update

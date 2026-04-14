@@ -59,7 +59,7 @@ export async function resolveInfrastructureVariables(
   if (!infraSelection) {
     throw new Error(
       `No infrastructure selected for module ${moduleId}. ` +
-        `Run 'conductor module generate ${moduleId}' first.`,
+        `Run 'celilo module generate ${moduleId}' first.`,
     );
   }
 
@@ -134,7 +134,7 @@ export async function resolveInfrastructureVariables(
       if (!vmid || !containerIp) {
         throw new Error(
           `IPAM allocation not found for module ${moduleId}. ` +
-            `Run 'conductor module generate ${moduleId}' first.`,
+            `Run 'celilo module generate ${moduleId}' first.`,
         );
       }
 

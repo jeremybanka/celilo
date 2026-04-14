@@ -4,7 +4,7 @@ import { getArg, getFlag, hasFlag, parseArguments, validateRequiredArgs } from '
 describe('CLI Parser', () => {
   describe('parseArguments', () => {
     test('should parse command only', () => {
-      const result = parseArguments(['node', 'conductor', 'help']);
+      const result = parseArguments(['node', 'celilo', 'help']);
 
       expect(result.command).toBe('help');
       expect(result.subcommand).toBeUndefined();
@@ -13,7 +13,7 @@ describe('CLI Parser', () => {
     });
 
     test('should parse command with subcommand', () => {
-      const result = parseArguments(['node', 'conductor', 'module', 'list']);
+      const result = parseArguments(['node', 'celilo', 'module', 'list']);
 
       expect(result.command).toBe('module');
       expect(result.subcommand).toBe('list');
@@ -22,7 +22,7 @@ describe('CLI Parser', () => {
     });
 
     test('should parse command with subcommand and args', () => {
-      const result = parseArguments(['node', 'conductor', 'module', 'import', '/path/to/module']);
+      const result = parseArguments(['node', 'celilo', 'module', 'import', '/path/to/module']);
 
       expect(result.command).toBe('module');
       expect(result.subcommand).toBe('import');
@@ -31,7 +31,7 @@ describe('CLI Parser', () => {
     });
 
     test('should parse boolean flags', () => {
-      const result = parseArguments(['node', 'conductor', 'module', 'list', '--verbose']);
+      const result = parseArguments(['node', 'celilo', 'module', 'list', '--verbose']);
 
       expect(result.command).toBe('module');
       expect(result.subcommand).toBe('list');
@@ -42,7 +42,7 @@ describe('CLI Parser', () => {
     test('should parse string flags', () => {
       const result = parseArguments([
         'node',
-        'conductor',
+        'celilo',
         'module',
         'import',
         '/path',
@@ -59,7 +59,7 @@ describe('CLI Parser', () => {
     test('should parse multiple args and flags', () => {
       const result = parseArguments([
         'node',
-        'conductor',
+        'celilo',
         'module',
         'config',
         'set',
@@ -76,7 +76,7 @@ describe('CLI Parser', () => {
     });
 
     test('should handle no arguments as help', () => {
-      const result = parseArguments(['node', 'conductor']);
+      const result = parseArguments(['node', 'celilo']);
 
       expect(result.command).toBe('help');
       expect(result.args).toEqual([]);
@@ -86,7 +86,7 @@ describe('CLI Parser', () => {
     test('should handle flags at end', () => {
       const result = parseArguments([
         'node',
-        'conductor',
+        'celilo',
         'module',
         'generate',
         'homebridge',
@@ -102,7 +102,7 @@ describe('CLI Parser', () => {
     });
 
     test('should treat flag without value as boolean', () => {
-      const result = parseArguments(['node', 'conductor', 'module', 'list', '--json', '--verbose']);
+      const result = parseArguments(['node', 'celilo', 'module', 'list', '--json', '--verbose']);
 
       expect(result.flags).toEqual({ json: true, verbose: true });
     });
@@ -110,7 +110,7 @@ describe('CLI Parser', () => {
     test('should not consume key=value args as flag values', () => {
       const result = parseArguments([
         'node',
-        'conductor',
+        'celilo',
         'system',
         'init',
         '--accept-defaults',

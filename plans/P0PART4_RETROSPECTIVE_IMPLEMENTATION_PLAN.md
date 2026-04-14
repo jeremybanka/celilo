@@ -407,7 +407,7 @@ Highest priority task. Let's finish this.
 **Status**: ✅ **COMPLETE** (2026-03-09)
 
 **Process Established**:
-1. Create implementation notes during development (`conductor/backend/*.md`)
+1. Create implementation notes during development (`celilo/backend/*.md`)
 2. After feature complete:
    - Update relevant design documents
    - Archive implementation notes to `design/archive/`
@@ -425,7 +425,7 @@ Highest priority task. Let's finish this.
 - [x] Create DOCUMENTATION_AUDIT_STATUS.md
 - [x] Update TECHNICAL_DESIGN_PLUGIN_LIFECYCLE.md (variable syntax)
 - [x] Update PLUGIN_DEVELOPMENT_GUIDE.md (naming, syntax, build system)
-- [x] Update conductor/backend/README.md (CLI examples, testing)
+- [x] Update celilo/backend/README.md (CLI examples, testing)
 - [x] Create TEMPLATE_VARIABLE_SYNTAX.md
 - [x] Create TESTING_STRATEGY.md
 - [x] Create IDENTIFIER_NAMING_CONVENTIONS.md

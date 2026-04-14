@@ -16,37 +16,37 @@ describe('caddy wrong zone', () => {
       .start();
 
     // Add machines — caddy machine is on app zone, not dmz
-    await net.conductor('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
-    await net.conductor('machine add 192.168.0.254 --ssh-user root --earmark iptables');
-    await net.conductor('machine add 10.0.20.10 --ssh-user root');
+    await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
+    await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
+    await net.celilo('machine add 10.0.20.10 --ssh-user root');
 
     // Import modules
-    await net.conductor('module import /conductor/modules/namecheap');
-    await net.conductor('module import /conductor/modules/greenwave');
-    await net.conductor('module import /conductor/modules/iptables');
-    await net.conductor('module import /conductor/modules/caddy');
+    await net.celilo('module import /celilo/modules/namecheap');
+    await net.celilo('module import /celilo/modules/greenwave');
+    await net.celilo('module import /celilo/modules/iptables');
+    await net.celilo('module import /celilo/modules/caddy');
 
     // Configure
-    await net.conductor('module secret set namecheap ddns_password test123');
-    await net.conductor('module config set greenwave router_ip 192.168.0.1');
-    await net.conductor('module secret set greenwave router_username admin');
-    await net.conductor('module secret set greenwave router_password admin');
-    await net.conductor('module config set iptables nat_ip 192.168.0.253');
-    await net.conductor('module config set caddy hostname www');
-    await net.conductor('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
+    await net.celilo('module secret set namecheap ddns_password test123');
+    await net.celilo('module config set greenwave router_ip 192.168.0.1');
+    await net.celilo('module secret set greenwave router_username admin');
+    await net.celilo('module secret set greenwave router_password admin');
+    await net.celilo('module config set iptables nat_ip 192.168.0.253');
+    await net.celilo('module config set caddy hostname www');
+    await net.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
 
     // Deploy prerequisites
-    const namecheap = await net.conductor('module deploy namecheap --no-interactive');
+    const namecheap = await net.celilo('module deploy namecheap --no-interactive');
     expect(namecheap.exitCode).toBe(0);
 
-    const greenwave = await net.conductor('module deploy greenwave --no-interactive');
+    const greenwave = await net.celilo('module deploy greenwave --no-interactive');
     expect(greenwave.exitCode).toBe(0);
 
-    const iptables = await net.conductor('module deploy iptables');
+    const iptables = await net.celilo('module deploy iptables');
     expect(iptables.exitCode).toBe(0);
 
     // Deploy caddy — should fail because no machine available in dmz zone
-    const caddy = await net.conductor('module deploy caddy --no-interactive');
+    const caddy = await net.celilo('module deploy caddy --no-interactive');
     expect(caddy.exitCode).not.toBe(0);
 
     // Error should mention the zone mismatch

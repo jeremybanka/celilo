@@ -10,7 +10,7 @@ This document explains Celilo's security architecture, particularly around secre
 ┌─────────────────────────────────────────────┐
 │ Security Boundary                           │
 │                                             │
-│  /tmp/conductor/master.key (0600)          │
+│  /tmp/celilo/master.key (0600)          │
 │  ├─ File permissions: owner read/write only│
 │  ├─ 32-byte random key (256 bits)          │
 │  └─ Anyone with access can decrypt secrets │
@@ -27,7 +27,7 @@ The vault password is **derived deterministically** from the master key file:
 ```
 celilo system vault-password
     ↓
-Read: /tmp/conductor/master.key
+Read: /tmp/celilo/master.key
     ↓
 Derive: SHA-256("ansible-vault:" + master_key)
     ↓
@@ -146,7 +146,7 @@ $ANSIBLE_VAULT;1.1;AES256
 **Development** (current):
 ```bash
 # Master key location
-/tmp/conductor/master.key
+/tmp/celilo/master.key
 
 # File permissions
 -rw-------  1 pbanka  staff  64  master.key  # 0600 (owner-only)
@@ -155,16 +155,16 @@ $ANSIBLE_VAULT;1.1;AES256
 **Production** (recommended):
 ```bash
 # Master key location
-/etc/conductor/master.key
+/etc/celilo/master.key
 
 # File permissions
 -rw-------  1 root  root  64  master.key  # 0600 (root-only)
 
 # Additional security
-chattr +i /etc/conductor/master.key  # Make immutable (Linux)
+chattr +i /etc/celilo/master.key  # Make immutable (Linux)
 
 # Or use hardware security module (HSM)
-export CELILO_MASTER_KEY_PATH=/dev/hsm/conductor-key
+export CELILO_MASTER_KEY_PATH=/dev/hsm/celilo-key
 ```
 
 ### 2. Access Control
@@ -181,8 +181,8 @@ export CELILO_MASTER_KEY_PATH=/dev/hsm/conductor-key
 **Master key access**:
 ```bash
 # Only celilo service should have read access
-sudo chown celilo:celilo /etc/conductor/master.key
-sudo chmod 0600 /etc/conductor/master.key
+sudo chown celilo:celilo /etc/celilo/master.key
+sudo chmod 0600 /etc/celilo/master.key
 ```
 
 ### 3. Generated Files
@@ -190,7 +190,7 @@ sudo chmod 0600 /etc/conductor/master.key
 **Terraform** (contains plaintext secrets):
 ```bash
 # .gitignore
-/tmp/conductor/modules/*/generated/terraform/
+/tmp/celilo/modules/*/generated/terraform/
 
 # File permissions
 chmod 0600 generated/terraform/*.tf  # Owner-only read/write
@@ -210,7 +210,7 @@ git add generated/ansible/
 **Database** (encrypted secrets):
 ```bash
 # Safe to backup (secrets encrypted)
-cp celilo.db backups/conductor-$(date +%Y%m%d).db
+cp celilo.db backups/celilo-$(date +%Y%m%d).db
 
 # Can store in cloud backup (secrets remain encrypted)
 ```
@@ -300,8 +300,8 @@ ansible-vault view secrets.yml --vault-password=$(celilo system vault-password)
     MASTER_KEY: ${{ secrets.CONDUCTOR_MASTER_KEY }}
   run: |
     # Restore master key from secure secret
-    echo "$MASTER_KEY" > /tmp/conductor/master.key
-    chmod 0600 /tmp/conductor/master.key
+    echo "$MASTER_KEY" > /tmp/celilo/master.key
+    chmod 0600 /tmp/celilo/master.key
 
     # Deploy with vault password
     ansible-playbook playbook.yml \
@@ -312,8 +312,8 @@ ansible-vault view secrets.yml --vault-password=$(celilo system vault-password)
 ```yaml
 deploy:
   script:
-    - echo "$CONDUCTOR_MASTER_KEY" > /tmp/conductor/master.key
-    - chmod 0600 /tmp/conductor/master.key
+    - echo "$CONDUCTOR_MASTER_KEY" > /tmp/celilo/master.key
+    - chmod 0600 /tmp/celilo/master.key
     - ansible-playbook playbook.yml --vault-password-file=<(celilo system vault-password)
   variables:
     CONDUCTOR_MASTER_KEY:
@@ -331,7 +331,7 @@ deploy:
 - [ ] Master key in `/tmp` (acceptable for dev)
 
 **Production**:
-- [ ] Master key in secure location (`/etc/conductor/master.key`)
+- [ ] Master key in secure location (`/etc/celilo/master.key`)
 - [ ] Master key file permissions: 0600 (root-only)
 - [ ] Master key backed up separately (encrypted)
 - [ ] Generated Terraform files not committed (plaintext secrets)

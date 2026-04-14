@@ -25,8 +25,8 @@ describe('Service Commands', () => {
       const output = runCli(ctx.cli, 'service list');
 
       expect(output).toContain('No container services configured');
-      expect(output).toContain('conductor service add proxmox');
-      expect(output).toContain('conductor service add digitalocean');
+      expect(output).toContain('celilo service add proxmox');
+      expect(output).toContain('celilo service add digitalocean');
     });
 
     test('lists all configured services', async () => {

@@ -107,7 +107,7 @@ const TOPOLOGY_SERVICES: Record<TopologyPreset, () => Record<string, unknown>> =
 // Compose generation
 // ---------------------------------------------------------------------------
 
-export function generateComposeYaml(config: NetworkConfig, conductorRoot = '..'): string {
+export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): string {
   const networks: Record<string, unknown> = {
     internal: networkDef('192.168.0.0/24', '192.168.0.250'),
     dmz: networkDef('10.0.10.0/24', '10.0.10.250'),
@@ -139,7 +139,7 @@ export function generateComposeYaml(config: NetworkConfig, conductorRoot = '..')
     networks: { internal: { ipv4_address: '192.168.0.100' } },
     cap_add: ['NET_ADMIN'],
     volumes: [
-      `${conductorRoot}:/conductor`,
+      `${celiloRoot}:/celilo`,
       'ssh-keys:/ssh-keys',
       ...(config.managementVolumes ?? []),
     ],

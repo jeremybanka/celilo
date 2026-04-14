@@ -70,7 +70,7 @@ celilo module generate dns-external
 
 **Optional** (with sensible defaults):
 
-- **tsig_key_name** - TSIG key identifier (default: `conductor_ddns`)
+- **tsig_key_name** - TSIG key identifier (default: `celilo_ddns`)
 - **home_tunnel_ip** - Home side tunnel IP (default: `10.255.254.1/30`)
 - **vps_tunnel_ip** - VPS side tunnel IP (default: `10.255.254.2/30`)
 - **tunnel_listen_port** - WireGuard listen port (default: `51821`)
@@ -143,7 +143,7 @@ Expected matches:
 After generation, deploy with Ansible:
 
 ```bash
-cd /tmp/conductor/modules/dns-external/generated/ansible
+cd /tmp/celilo/modules/dns-external/generated/ansible
 ansible-playbook -i inventory playbook.yml
 ```
 

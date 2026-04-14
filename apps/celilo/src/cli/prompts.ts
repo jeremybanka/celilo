@@ -6,7 +6,7 @@
 import * as p from '@clack/prompts';
 
 /**
- * Interactive prompt wrapper with conductor branding
+ * Interactive prompt wrapper with celilo branding
  */
 export async function celiloIntro(title: string): Promise<void> {
   p.intro(title);

@@ -32,7 +32,7 @@ export interface RestoreResult {
  */
 export async function restoreSystemStateBackup(backup: Backup): Promise<RestoreResult> {
   const provider = await createStorageProvider(backup.storageId);
-  const tempDir = join(tmpdir(), `conductor-restore-${backup.id}`);
+  const tempDir = join(tmpdir(), `celilo-restore-${backup.id}`);
 
   try {
     mkdirSync(tempDir, { recursive: true });
@@ -146,7 +146,7 @@ export async function restoreModuleBackup(
   }
 
   const provider = await createStorageProvider(backup.storageId);
-  const tempDir = join(tmpdir(), `conductor-restore-${backup.id}`);
+  const tempDir = join(tmpdir(), `celilo-restore-${backup.id}`);
   const restoreDir = join(tempDir, 'artifacts');
 
   try {
@@ -175,7 +175,7 @@ export async function restoreModuleBackup(
     const hookResult = await invokeHook(
       mod.sourcePath,
       'on_restore',
-      manifest.conductor_contract,
+      manifest.celilo_contract,
       hookDef,
       {
         restore_dir: restoreDir,

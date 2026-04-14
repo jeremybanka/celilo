@@ -25,9 +25,9 @@ export function findMigrationsFolder(): string {
   // Try common locations
   const candidates = [
     './drizzle', // Running from backend directory
-    './backend/drizzle', // Running from conductor directory
+    './backend/drizzle', // Running from celilo directory
     join(process.cwd(), 'drizzle'), // Absolute from backend
-    join(process.cwd(), 'backend', 'drizzle'), // Absolute from conductor
+    join(process.cwd(), 'backend', 'drizzle'), // Absolute from celilo
     join(currentDir, '../../drizzle'), // Relative to this file
   ];
 

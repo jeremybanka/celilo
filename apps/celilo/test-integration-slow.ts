@@ -31,7 +31,7 @@ const BLUE = '\x1b[34m';
 const RESET = '\x1b[0m';
 
 const CLI = 'bun run src/cli/index.ts';
-const TEST_DB = 'data/conductor-test.db';
+const TEST_DB = 'data/celilo-test.db';
 const CADDY_MODULE_PATH = join(process.cwd(), '..', 'modules', 'caddy');
 
 function log(message: string, color = RESET): void {

@@ -124,27 +124,27 @@ it('deploys caddy without greenwave when fw-main has direct internet', async () 
     .start();
 
   // No greenwave module needed — fw-main handles everything
-  await net.conductor('machine add 192.168.0.254 --ssh-user root --earmark iptables');
-  await net.conductor('machine add 10.0.10.10 --ssh-user root');
+  await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
+  await net.celilo('machine add 10.0.10.10 --ssh-user root');
 
-  await net.conductor('module import /conductor/modules/namecheap');
-  await net.conductor('module import /conductor/modules/iptables');
-  await net.conductor('module import /conductor/modules/caddy');
+  await net.celilo('module import /celilo/modules/namecheap');
+  await net.celilo('module import /celilo/modules/iptables');
+  await net.celilo('module import /celilo/modules/caddy');
 
   // No greenwave secrets needed
-  await net.conductor('module secret set namecheap ddns_password test123');
-  await net.conductor('module config set iptables nat_ip 192.168.0.253');
-  await net.conductor('module config set caddy hostname www');
-  await net.conductor('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
+  await net.celilo('module secret set namecheap ddns_password test123');
+  await net.celilo('module config set iptables nat_ip 192.168.0.253');
+  await net.celilo('module config set caddy hostname www');
+  await net.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
 
   // Deploy without greenwave
-  const namecheap = await net.conductor('module deploy namecheap --no-interactive');
+  const namecheap = await net.celilo('module deploy namecheap --no-interactive');
   expect(namecheap.exitCode).toBe(0);
 
-  const iptables = await net.conductor('module deploy iptables');
+  const iptables = await net.celilo('module deploy iptables');
   expect(iptables.exitCode).toBe(0);
 
-  const caddy = await net.conductor('module deploy caddy --no-interactive', 180_000);
+  const caddy = await net.celilo('module deploy caddy --no-interactive', 180_000);
   expect(caddy.exitCode).toBe(0);
 
   // Verify: no iptables rules on fw-isp (it doesn't exist)

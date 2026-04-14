@@ -50,7 +50,7 @@ describe('Container Services and Machine Pool CLI Integration', () => {
       const proxmoxCreds = encryptSecret(
         JSON.stringify({
           api_url: 'https://proxmox.local:8006',
-          token_id: 'root@pam!conductor',
+          token_id: 'root@pam!celilo',
           token_secret: 'test-secret',
         }),
         masterKey,

@@ -162,7 +162,7 @@ Management uses `zsh` (with celilo aliases). All other containers use `bash`.
 From the management shell (`./bin/e2e-shell` or after `./bin/e2e-up`):
 
 ```bash
-cd /conductor/modules
+cd /celilo/modules
 
 # System init
 c system init --accept-defaults \
@@ -248,12 +248,12 @@ describe('my deployment test', () => {
     net = await CADDY_DEPLOYMENT().start();
 
     // 2. Add machines, import modules, configure
-    await net.conductor('machine add 10.0.10.10 --ssh-user root');
-    await net.conductor('module import /conductor/modules/caddy');
-    await net.conductor('module config set caddy hostname www');
+    await net.celilo('machine add 10.0.10.10 --ssh-user root');
+    await net.celilo('module import /celilo/modules/caddy');
+    await net.celilo('module config set caddy hostname www');
 
     // 3. Deploy
-    const result = await net.conductor('module deploy caddy --no-interactive');
+    const result = await net.celilo('module deploy caddy --no-interactive');
     expect(result.exitCode).toBe(0);
 
     // 4. Verify from any container
@@ -267,7 +267,7 @@ describe('my deployment test', () => {
 
 | Method | Description |
 |--------|-------------|
-| `conductor(cmd, timeout?)` | Run a celilo CLI command on the management machine |
+| `celilo(cmd, timeout?)` | Run a celilo CLI command on the management machine |
 | `exec(container, cmd, timeout?)` | Execute a command in any container |
 | `dig(name)` | Resolve a DNS name from management |
 | `waitFor(check, timeout, label)` | Poll until a condition is true |

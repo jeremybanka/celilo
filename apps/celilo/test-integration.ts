@@ -128,15 +128,15 @@ async function runIntegrationTests(): Promise<void> {
   log('=====================================', BLUE);
 
   const CLI = 'bun run src/cli/index.ts';
-  const TEST_DB = './data/conductor-test.db';
-  const TEST_DATA_DIR = './data/conductor-test-data';
+  const TEST_DB = './data/celilo-test.db';
+  const TEST_DATA_DIR = './data/celilo-test-data';
   const MODULE_PATH = '../../modules/homebridge';
   let GENERATED_OUTPUT = '';
 
   // Check if homebridge module exists
   if (!existsSync(MODULE_PATH)) {
     log(`Skipping homebridge tests - module not found at: ${MODULE_PATH}`, YELLOW);
-    log('This is expected if you are not running in the full conductor repository', YELLOW);
+    log('This is expected if you are not running in the full celilo repository', YELLOW);
     return;
   }
 
@@ -195,7 +195,7 @@ async function runIntegrationTests(): Promise<void> {
     runCommand(`${CLI} system config set network.dmz.gateway 10.0.10.1`);
     runCommand(`${CLI} system config set network.dmz.subnet "10.0.10.0/24"`);
     runCommand(
-      `${CLI} system config set ssh.public_key "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@conductor"`,
+      `${CLI} system config set ssh.public_key "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... test@celilo"`,
     );
     runCommand(`${CLI} system config set primary_domain example.com`);
     runCommand(`${CLI} system config set admin.email admin@example.com`);
@@ -347,8 +347,8 @@ async function runIntegrationTests(): Promise<void> {
     // Test 3: Module Packaging and Integrity (before generate to keep module clean)
     logSection('Test 3: Module Packaging and Integrity');
 
-    const TEST_PACKAGE = '/tmp/conductor/homebridge-test.netapp';
-    const TEST_MODULE_STORAGE = '/tmp/conductor/module-storage';
+    const TEST_PACKAGE = '/tmp/celilo/homebridge-test.netapp';
+    const TEST_MODULE_STORAGE = '/tmp/celilo/module-storage';
 
     // Clean up any existing test artifacts
     if (existsSync(TEST_PACKAGE)) {
@@ -529,7 +529,7 @@ async function runIntegrationTests(): Promise<void> {
 
     // Test module with build artifacts
     const ARTIFACT_MODULE_PATH = join(__dirname, 'test-fixtures/modules/artifact-test');
-    const ARTIFACT_PACKAGE = '/tmp/conductor/artifact-test.netapp';
+    const ARTIFACT_PACKAGE = '/tmp/celilo/artifact-test.netapp';
     const ARTIFACT_BUILD_DIR = join(ARTIFACT_MODULE_PATH, 'build');
 
     // Generate test artifacts (simulating build process)
@@ -1253,7 +1253,7 @@ async function runIntegrationTests(): Promise<void> {
         testsPassed++;
       } else {
         log(
-          '⚠ SKIP: Build artifact test (requires manual build: conductor module build caddy)',
+          '⚠ SKIP: Build artifact test (requires manual build: celilo module build caddy)',
           YELLOW,
         );
         log(`  Expected artifact: ${expectedArtifact}`, YELLOW);
@@ -1347,7 +1347,7 @@ async function runIntegrationTests(): Promise<void> {
       // Now Caddy generation should succeed (if build has been run)
       // Note: Generation requires BOTH the artifact file AND a database build record
       // The artifact must exist at expectedArtifact path
-      // AND `conductor module build caddy` must have been run to create the DB record
+      // AND `celilo module build caddy` must have been run to create the DB record
 
       // Try generation - if it fails due to build requirement, skip remaining tests
       const caddyGenerateAttempt = runCommand(
@@ -1359,7 +1359,7 @@ async function runIntegrationTests(): Promise<void> {
 
       if (buildRequired) {
         log('⚠ SKIP: Caddy generation tests (build not completed in test database)', YELLOW);
-        log('  Caddy requires "conductor module build caddy" to create build record', YELLOW);
+        log('  Caddy requires "celilo module build caddy" to create build record', YELLOW);
         log('  Artifact exists but no database record in test environment', YELLOW);
         log('  Skipping tests: 6.4, 6.5, 6.6 (IPAM, inventory, capability data)', YELLOW);
         testsRun++; // Count the attempted generation
@@ -1500,7 +1500,7 @@ async function runIntegrationTests(): Promise<void> {
 
     // Query capabilities - the system should track which modules provide which capabilities
     // For now, we verify this through manifest validation and generation
-    // TODO: Add `conductor capability list` command to query registered capabilities
+    // TODO: Add `celilo capability list` command to query registered capabilities
 
     logSection('Test 7.2: Capability Requirements Validation');
 

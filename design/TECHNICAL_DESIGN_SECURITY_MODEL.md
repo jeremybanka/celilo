@@ -119,8 +119,8 @@ Celilo provides cryptographic verification of module packages to detect tamperin
 - Used for HMAC-SHA256 signing of module packages
 - Also used for encrypting secrets in database (see Section 3)
 - Stored in platform-specific secure location:
-  - Linux: `/var/lib/conductor/master.key`
-  - macOS: `~/Library/Application Support/conductor/master.key`
+  - Linux: `/var/lib/celilo/master.key`
+  - macOS: `~/Library/Application Support/celilo/master.key`
   - Override: `CELILO_MASTER_KEY_PATH` environment variable
 - Generated automatically on first run if not exists
 - **Critical**: Backup this key securely - without it, packages can't be verified
@@ -287,7 +287,7 @@ Great.
 **CELILO_SECRET_KEY**:
 - 256-bit encryption key
 - **Source** (TODO: decide):
-  - Option A: Generated during bootstrap, stored in `/etc/conductor/master.key` with 0600 permissions
+  - Option A: Generated during bootstrap, stored in `/etc/celilo/master.key` with 0600 permissions
   - Option B: Provided via environment variable (12-factor app style)
   - Option C: External key management service (KMS) - overkill?
 
@@ -425,7 +425,7 @@ ansible-playbook playbook.yml --vault-password-file <(echo "$VAULT_PASSWORD")
 ```
 
 **Production Recommendations**:
-- Store master key in secure location (`/var/lib/conductor/master.key` with 0600 permissions)
+- Store master key in secure location (`/var/lib/celilo/master.key` with 0600 permissions)
 - Back up master key separately from database
 - Consider external KMS for master key in high-security environments
 

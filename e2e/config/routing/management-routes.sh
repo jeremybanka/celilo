@@ -31,19 +31,19 @@ ip route add 10.0.30.0/24 via 192.168.0.254    # secure via fw-main
 # DNS — use the simulated resolver
 echo "nameserver 100.100.0.1" > /etc/resolv.conf
 
-# Create conductor data directory (Linux default: /var/lib/conductor/)
-mkdir -p /var/lib/conductor/modules
+# Create celilo data directory (Linux default: /var/lib/celilo/)
+mkdir -p /var/lib/celilo/modules
 
 # Dependencies come from the host bind mount (node_modules/)
-# If missing, run 'cd apps/conductor && bun install' on the host first.
-cd /conductor/apps/conductor
+# If missing, run 'cd apps/celilo && bun install' on the host first.
+cd /celilo/apps/celilo
 if [ ! -d node_modules/@clack ]; then
-  echo "WARNING: node_modules not found. Run 'cd apps/conductor && bun install' on the host."
+  echo "WARNING: node_modules not found. Run 'cd apps/celilo && bun install' on the host."
 fi
 
-# Generate zsh completion script from conductor
+# Generate zsh completion script from celilo
 mkdir -p /root/.zsh/completions
-bun run /conductor/apps/conductor/src/cli/index.ts completion zsh > /root/.zsh/completions/_conductor 2>/dev/null || true
+bun run /celilo/apps/celilo/src/cli/index.ts completion zsh > /root/.zsh/completions/_celilo 2>/dev/null || true
 
 # Shell setup: aliases and completion for zsh
 cat > /root/.zshrc << 'ZSHRC'
@@ -67,29 +67,29 @@ bindkey '^N' down-history
 bindkey '^R' history-incremental-search-backward
 
 # Prompt
-PROMPT='%F{cyan}conductor%f:%F{yellow}%~%f# '
+PROMPT='%F{cyan}celilo%f:%F{yellow}%~%f# '
 
 # Commands
-conductor() { bun run /conductor/apps/conductor/src/cli/index.ts "$@"; }
-c() { conductor "$@"; }
+celilo() { bun run /celilo/apps/celilo/src/cli/index.ts "$@"; }
+c() { celilo "$@"; }
 alias ll='ls -la'
 
-# Tab completion — use conductor's built-in zsh completion generator
+# Tab completion — use celilo's built-in zsh completion generator
 fpath=(~/.zsh/completions $fpath)
 autoload -Uz compinit && compinit -u
 
 # Also bind `c` to the same completion
-compdef _conductor c
+compdef _celilo c
 
-cd /conductor/apps/conductor
+cd /celilo/apps/celilo
 ZSHRC
 
 # Also set up bash aliases (for non-zsh shells)
 cat > /root/.bashrc << 'BASHRC'
 export PATH="/root/.bun/bin:$PATH"
-alias conductor='bun run /conductor/apps/conductor/src/cli/index.ts'
-alias c='conductor'
-cd /conductor/apps/conductor
+alias celilo='bun run /celilo/apps/celilo/src/cli/index.ts'
+alias c='celilo'
+cd /celilo/apps/celilo
 BASHRC
 
 echo "Management machine ready"

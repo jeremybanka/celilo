@@ -27,7 +27,7 @@ Current integration tests have reliability and maintainability issues:
 
 ### Test Infrastructure
 
-**File**: `conductor/backend/test-integration.ts` (1600 lines)
+**File**: `celilo/backend/test-integration.ts` (1600 lines)
 
 **Current Approach**:
 ```typescript
@@ -44,7 +44,7 @@ function runCommand(command: string, expectSuccess = true): string {
 // Single async function with all tests
 async function runIntegrationTests(): Promise<void> {
   // Setup
-  const TEST_DB = '/tmp/conductor-integration-test.db';
+  const TEST_DB = '/tmp/celilo-integration-test.db';
 
   // Test 1: System Configuration
   // Test 2: Homebridge Plugin
@@ -247,7 +247,7 @@ import { join } from 'node:path';
  * Create temporary directory for test
  */
 export async function createTempDirectory(): Promise<string> {
-  return await mkdtemp(join(tmpdir(), 'conductor-test-'));
+  return await mkdtemp(join(tmpdir(), 'celilo-test-'));
 }
 
 /**
@@ -361,7 +361,7 @@ export async function createTestFixture(
 **Problem**: Tests interfere with developer's local environment
 
 **Current Issues**:
-- Tests create files in `/tmp/conductor/`
+- Tests create files in `/tmp/celilo/`
 - Tests use local database file
 - Tests can't run in true isolation on same machine
 
@@ -381,11 +381,11 @@ services:
     image: oven/bun:latest
     volumes:
       - ../:/workspace
-    working_dir: /workspace/conductor/backend
+    working_dir: /workspace/celilo/backend
     command: bun run test:integration
     environment:
       CELILO_DB_PATH: /tmp/test.db
-      CELILO_DATA_DIR: /tmp/conductor
+      CELILO_DATA_DIR: /tmp/celilo
     tmpfs:
       - /tmp
 ```
@@ -462,7 +462,7 @@ I'm very open to this strategy. Perhaps we tackle this when we implement CI/CD. 
 **Proposed Structure**:
 
 ```
-conductor/backend/test-integration/
+celilo/backend/test-integration/
 ├── setup.ts                    # Shared setup utilities
 ├── plugin/
 │   ├── import.test.ts         # Plugin import tests
@@ -770,7 +770,7 @@ defer
 ## Related Documents
 
 - [TESTING_STRATEGY.md](../design/TESTING_STRATEGY.md) - Overall testing strategy
-- [INTEGRATION_TESTS.md](../conductor/backend/INTEGRATION_TESTS.md) - Current integration test docs
+- [INTEGRATION_TESTS.md](../celilo/backend/INTEGRATION_TESTS.md) - Current integration test docs
 - [POST_PHASE0_P4_RETROSPECTIVE.md](../design/POST_PHASE0_P4_RETROSPECTIVE.md) - Retrospective findings
 
 ---

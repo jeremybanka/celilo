@@ -18,7 +18,7 @@ export async function handleStorageVerify(
     if (!storageId) {
       return {
         success: false,
-        error: 'Storage ID is required\n\nUsage: conductor storage verify <storage-id>',
+        error: 'Storage ID is required\n\nUsage: celilo storage verify <storage-id>',
       };
     }
 

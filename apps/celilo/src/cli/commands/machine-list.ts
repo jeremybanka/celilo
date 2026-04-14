@@ -32,7 +32,7 @@ export async function handleMachineList(
     if (machines.length === 0) {
       console.log('No machines in pool.\n');
       console.log('Add a machine:');
-      console.log('  conductor machine add');
+      console.log('  celilo machine add');
       return { success: true, message: 'No machines found' };
     }
 

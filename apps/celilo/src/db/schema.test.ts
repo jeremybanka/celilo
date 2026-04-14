@@ -12,7 +12,7 @@ describe('Database Schema', () => {
 
   beforeEach(async () => {
     // Create unique database path for each test
-    testDbPath = `./test-conductor-${Date.now()}-${Math.random()}.db`;
+    testDbPath = `./test-celilo-${Date.now()}-${Math.random()}.db`;
 
     // Create fresh database
     db = createDbClient({ path: testDbPath });

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# Conductor CLI - Zsh Completion Installer
+# Celilo CLI - Zsh Completion Installer
 #
-# Generates and installs zsh completion for the Conductor CLI.
+# Generates and installs zsh completion for the Celilo CLI.
 # The completion script is auto-generated from the command registry
 # to ensure it is always in sync with the CLI.
 
@@ -20,7 +20,7 @@ COMPLETION_FILE="_celilo"
 COMPLETION_DIR="$HOME/.zsh/completions"
 ZSHRC="$HOME/.zshrc"
 
-echo -e "${BLUE}🎛️  Conductor CLI - Zsh Completion Installer${NC}\n"
+echo -e "${BLUE}🎛️  Celilo CLI - Zsh Completion Installer${NC}\n"
 
 # Check if zsh is installed
 if ! command -v zsh &> /dev/null; then
@@ -36,7 +36,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONDUCTOR="$SCRIPT_DIR/../../../celilo"
 
 if [[ ! -x "$CONDUCTOR" ]]; then
-    echo -e "${RED}✗ Conductor CLI not found at: $CONDUCTOR${NC}"
+    echo -e "${RED}✗ Celilo CLI not found at: $CONDUCTOR${NC}"
     echo -e "  Make sure you're running this from the celilo/completions/ directory."
     exit 1
 fi
@@ -88,7 +88,7 @@ else
         # Insert fpath before compinit using sed
         # macOS sed requires -i '' for in-place editing
         sed -i '' "${COMPINIT_LINE}i\\
-# Conductor CLI completions\\
+# Celilo CLI completions\\
 fpath=(~/.zsh/completions \$fpath)\\
 
 " "$ZSHRC"
@@ -96,7 +96,7 @@ fpath=(~/.zsh/completions \$fpath)\\
     else
         # No compinit found, append both fpath and compinit at end
         echo "" >> "$ZSHRC"
-        echo "# Conductor CLI completions" >> "$ZSHRC"
+        echo "# Celilo CLI completions" >> "$ZSHRC"
         echo "fpath=(~/.zsh/completions \$fpath)" >> "$ZSHRC"
         echo "autoload -Uz compinit && compinit" >> "$ZSHRC"
         echo -e "${GREEN}✓${NC} Added completion directory and compinit"

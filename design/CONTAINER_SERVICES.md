@@ -359,7 +359,7 @@ celilo service add proxmox
 Proxmox Configuration
 ─────────────────────
 ? Proxmox API URL: (https://proxmox.local:8006/api2/json)
-? API Token ID: (root@pam!conductor)
+? API Token ID: (root@pam!celilo)
 ? API Token Secret: ••••••••••••••••••••••••••••••••
 ? Default target node: (pve)
 ? LXC template: (local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst)

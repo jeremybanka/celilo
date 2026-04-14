@@ -43,7 +43,7 @@ export async function handleServiceReconfigure(
   if (!serviceId) {
     return {
       success: false,
-      error: 'Usage: conductor service reconfigure <service-id>',
+      error: 'Usage: celilo service reconfigure <service-id>',
     };
   }
 
@@ -181,7 +181,7 @@ export async function handleServiceReconfigure(
               gauge.stop(false);
               return {
                 success: false,
-                error: `Template download failed: ${statusResult.data.exitstatus}\n\nThis usually means the Proxmox host cannot reach download.proxmox.com.\n\nTroubleshooting:\n  1. Try a different Ubuntu version: conductor service reconfigure ${serviceId}\n  2. Download manually: pveam download ${templateStorage} ${templateFilename}\n  3. Check DNS and firewall settings on the Proxmox host`,
+                error: `Template download failed: ${statusResult.data.exitstatus}\n\nThis usually means the Proxmox host cannot reach download.proxmox.com.\n\nTroubleshooting:\n  1. Try a different Ubuntu version: celilo service reconfigure ${serviceId}\n  2. Download manually: pveam download ${templateStorage} ${templateFilename}\n  3. Check DNS and firewall settings on the Proxmox host`,
               };
             }
           } else {
@@ -214,7 +214,7 @@ export async function handleServiceReconfigure(
         `  Target node: ${targetNode}\n` +
         `  Storage: ${storage}\n` +
         `  Template: ${lxcTemplate}\n\n` +
-        `Next steps:\n  - Verify: conductor service verify ${serviceId}\n  - Deploy: conductor module deploy <module-id>`,
+        `Next steps:\n  - Verify: celilo service verify ${serviceId}\n  - Deploy: celilo module deploy <module-id>`,
     );
 
     return {

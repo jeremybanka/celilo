@@ -431,7 +431,7 @@ export function formatConflictError(conflicts: DependencyMergeResult['conflicts'
   lines.push('   Report the compatibility issue so dependencies can be updated');
   lines.push('');
   lines.push('For more information, see:');
-  lines.push('  https://docs.conductor.example.com/ansible-dependencies');
+  lines.push('  https://docs.celilo.example.com/ansible-dependencies');
 
   return lines.join('\n');
 }
@@ -470,7 +470,7 @@ interface DependencyCacheEntry {
 function getDependencyCachePath(): string {
   const { homedir } = require('node:os');
   const { join } = require('node:path');
-  return join(homedir(), '.conductor', 'ansible-deps-cache.json');
+  return join(homedir(), '.celilo', 'ansible-deps-cache.json');
 }
 
 /**

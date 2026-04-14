@@ -56,7 +56,7 @@ hello-world/
 **manifest.yml**:
 ```yaml
 # yaml-language-server: $schema=../../schemas/module-manifest.schema.json
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: hello-world
 name: Hello World
 version: 1.0.0
@@ -88,8 +88,8 @@ hooks:
 
 Three things to notice:
 - `# yaml-language-server: $schema=...` at the top — enables real-time validation in any editor with YAML language server support (see [IDE Validation Setup](#ide-validation-setup) below).
-- `conductor_contract: "1.0"` — every manifest declares which Celilo contract version it complies with. Determines hook signatures and validation rules.
-- `requires.machine` — infrastructure goes inside `requires`, alongside capability dependencies. There's no separate `resources:` top-level key. There's also no `resources.terraform`/`resources.ansible` file list — the generator auto-discovers templates in `terraform/`, `ansible/`, `conductor/terraform/`, and `conductor/ansible/`.
+- `celilo_contract: "1.0"` — every manifest declares which Celilo contract version it complies with. Determines hook signatures and validation rules.
+- `requires.machine` — infrastructure goes inside `requires`, alongside capability dependencies. There's no separate `resources:` top-level key. There's also no `resources.terraform`/`resources.ansible` file list — the generator auto-discovers templates in `terraform/`, `ansible/`, `celilo/terraform/`, and `celilo/ansible/`.
 
 **terraform/main.tf**:
 ```hcl
@@ -163,7 +163,7 @@ output "ip_address" {
 import { execSync } from 'node:child_process';
 import { defineHook } from '@celilo/capabilities';
 import type { HealthCheckItem } from '@celilo/capabilities';
-import type { HelloWorldConfig } from '../conductor/types';
+import type { HelloWorldConfig } from '../celilo/types';
 
 export default defineHook<HelloWorldConfig, [], [], 'health_check'>({
   hook: 'health_check',
@@ -202,7 +202,7 @@ export default defineHook<HelloWorldConfig, [], [], 'health_check'>({
 Three things to notice in the script:
 - **`defineHook` is the only supported pattern.** As of HOOK_API_V2 Phase 8, the executor brand-checks every hook script and rejects raw `async function(context)` exports with a clear migration error.
 - **`hook: 'health_check'`** opts into typed return values from the v1 contract. The handler must return `HealthCheckOutput` or `void`. Other valid hook names: `container_created`, `on_install`, `on_uninstall`, `validate_config`, `health_check`, `on_backup`, `on_backup_analyze`, `on_restore`.
-- **`HelloWorldConfig`** is generated from `manifest.yml` by `celilo module types generate` (and re-generated automatically on `celilo module import`). It lives at `<module>/conductor/types.d.ts` and gives you typed access to every variable declared in `variables.owns`.
+- **`HelloWorldConfig`** is generated from `manifest.yml` by `celilo module types generate` (and re-generated automatically on `celilo module import`). It lives at `<module>/celilo/types.d.ts` and gives you typed access to every variable declared in `variables.owns`.
 
 That's it! This module:
 1. Creates an LXC container in Proxmox
@@ -223,10 +223,10 @@ tar -czf hello-world.tar.gz hello-world/
 ## Celilo Contract Version
 
 Every manifest must declare which version of the Celilo module contract
-it complies with via the `conductor_contract` field at the top:
+it complies with via the `celilo_contract` field at the top:
 
 ```yaml
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: my-module
 # ...
 ```
@@ -234,7 +234,7 @@ id: my-module
 The contract version is **separate from your module's `version`**.
 - `version` is your module's own semver — it changes when you ship a new
   release.
-- `conductor_contract` is the version of Celilo's manifest format and
+- `celilo_contract` is the version of Celilo's manifest format and
   hook signatures your manifest targets — it changes only when Celilo
   introduces a new (potentially breaking) contract.
 
@@ -243,12 +243,12 @@ other value with a clear error listing the supported versions.
 
 ### What contract v1.0 promises
 
-When you declare `conductor_contract: "1.0"`, you're committing to Celilo
+When you declare `celilo_contract: "1.0"`, you're committing to Celilo
 that your manifest:
 
 - Has the v1.0 manifest shape (the schema documented in this guide).
 - Implements lifecycle hooks with the v1.0 canonical signatures (defined in
-  `apps/conductor/src/manifest/contracts/v1.ts` and listed in the [Hooks
+  `apps/celilo/src/manifest/contracts/v1.ts` and listed in the [Hooks
   table above](#hooks)). This means:
   - `on_backup` takes `backup_dir` as input and returns `artifact_count`,
     `size_bytes`, `schema_version`.
@@ -261,7 +261,7 @@ In return, Celilo promises:
 
 - The v1.0 contract is stable. The canonical hook signatures will not
   change without a new contract version.
-- Manifests declaring `conductor_contract: "1.0"` will continue to validate
+- Manifests declaring `celilo_contract: "1.0"` will continue to validate
   even after future contract versions are added to the registry.
 
 ### Why contract versioning?
@@ -291,7 +291,7 @@ have three options:
    validate it against the v1.0 schema and run hooks with v1.0 signatures.
    Useful for stable modules you don't want to touch.
 2. **Migrate to v2.0** — update your manifest to declare
-   `conductor_contract: "2.0"`, adjust any fields the new version requires,
+   `celilo_contract: "2.0"`, adjust any fields the new version requires,
    and update your hook scripts to match the new signatures. The validator
    tells you what's missing or wrong.
 3. **Ship two manifests** — keep `manifest.yml` on v1.0 and add a
@@ -376,11 +376,11 @@ the runtime validator catches semantic ones. Both are enforced.
 
 ### Regenerating the schema
 
-If you change the Zod schema in `apps/conductor/src/manifest/schema.ts`, you
+If you change the Zod schema in `apps/celilo/src/manifest/schema.ts`, you
 must regenerate the exported JSON Schema:
 
 ```bash
-cd apps/conductor
+cd apps/celilo
 bun run export:schema
 ```
 
@@ -527,7 +527,7 @@ Modules automatically get gateway, VLAN, subnet, and bridge based on their zone.
 
 **manifest.yml**:
 ```yaml
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: caddy
 name: Caddy Reverse Proxy
 version: 1.0.0
@@ -714,10 +714,10 @@ Backward compatibility: Modules without well-known capabilities or IPAM variable
 - `dns-external.example.com` ❌ Invalid
 
 **2. Ecosystem Alignment**:
-- npm packages: `@conductor/dns-external`
-- Docker images: `conductor/dns-external`
+- npm packages: `@celilo/dns-external`
+- Docker images: `celilo/dns-external`
 - Kubernetes resources: `name: dns-external`
-- Git repositories: `github.com/conductor/dns-external`
+- Git repositories: `github.com/celilo/dns-external`
 
 **3. Single Consistent Rule**:
 - Less cognitive load
@@ -773,15 +773,15 @@ Celilo validates module IDs at import:
 ### Required Fields
 
 ```yaml
-conductor_contract: "1.0"        # Contract version (see "Celilo Contract Version" below)
+celilo_contract: "1.0"        # Contract version (see "Celilo Contract Version" below)
 id: module-name                  # Unique identifier (kebab-case)
 name: "Human-Readable Name"      # Display name
 version: 1.0.0                   # Semantic version (your module's version)
 description: "Short description" # Optional but recommended
 ```
 
-`conductor_contract` and `version` are different things:
-- `conductor_contract` says which version of Celilo's manifest format and hook signatures the manifest targets. There's currently one supported value: `"1.0"`.
+`celilo_contract` and `version` are different things:
+- `celilo_contract` says which version of Celilo's manifest format and hook signatures the manifest targets. There's currently one supported value: `"1.0"`.
 - `version` is your module's own semantic version, independent of Celilo.
 
 ### Capabilities
@@ -831,7 +831,7 @@ requires:
 ```
 
 The generator auto-discovers Terraform and Ansible templates by globbing
-`terraform/`, `ansible/`, `conductor/terraform/`, and `conductor/ansible/`
+`terraform/`, `ansible/`, `celilo/terraform/`, and `celilo/ansible/`
 under the module directory. There's no manifest field listing template files.
 
 Available zones: `internal`, `dmz`, `app`, `secure`, `external`. See the
@@ -972,7 +972,7 @@ category** the value belongs to. It's used for:
 That last point is the **derive_from prefix rule**: if `source: capability`,
 then `derive_from` may only contain `$capability:` references and `{var}`
 substitutions — no `$system:` references. The validator
-(`validateDeriveFromSources` in `apps/conductor/src/manifest/validate.ts`)
+(`validateDeriveFromSources` in `apps/celilo/src/manifest/validate.ts`)
 catches mismatches at import time. The original lunacycle bug that
 motivated this rule was a manifest with
 `source: capability, derive_from: "$system:primary_domain"` — the source
@@ -1013,7 +1013,7 @@ export default async function (context: HookContext) {
 ```
 
 The `context.capabilities` map is populated by Celilo's
-`loadCapabilityFunctions` (`apps/conductor/src/hooks/capability-loader.ts`)
+`loadCapabilityFunctions` (`apps/celilo/src/hooks/capability-loader.ts`)
 based on which capabilities your module declares in `requires.capabilities`
 AND which provider modules are installed. If the capability isn't required
 by your manifest, it won't appear in `context.capabilities`. If the
@@ -1045,11 +1045,11 @@ Some modules also provide JSON Schema files in `schema/user_config.json` and `sc
 Hooks are TypeScript scripts that run at specific points in the module
 lifecycle. Each hook specifies a script path and timeout in milliseconds.
 **Hooks no longer carry `inputs:` or `outputs:` arrays** — those are defined
-once in the [Celilo contract version](#conductor-contract-version) the
-manifest declares (e.g. `conductor_contract: "1.0"`), so all modules
+once in the [Celilo contract version](#celilo-contract-version) the
+manifest declares (e.g. `celilo_contract: "1.0"`), so all modules
 implementing a given hook share the same canonical signature.
 
-**Canonical hooks in contract v1.0** (defined in `apps/conductor/src/manifest/contracts/v1.ts`):
+**Canonical hooks in contract v1.0** (defined in `apps/celilo/src/manifest/contracts/v1.ts`):
 
 | Hook | When it fires | Required inputs | Required outputs | Example use |
 |---|---|---|---|---|
@@ -1081,7 +1081,7 @@ hooks:
 The schema's `hooks:` block is `.strict()` — declaring a hook name that
 isn't in the canonical list (e.g. `on_poop`, or a typo like `on_isntall`) is
 a validation error at `module import` time. The validator also rejects
-declared hooks that aren't part of the manifest's `conductor_contract`
+declared hooks that aren't part of the manifest's `celilo_contract`
 version.
 
 **Capability functions are not hooks.** If your module provides functions
@@ -1114,7 +1114,7 @@ export default async function onInstall(ctx: HookContext) {
 
 // ✅ Post-Phase-8: defineHook with typed config and capabilities
 import { defineHook } from '@celilo/capabilities';
-import type { MyModuleConfig } from '../conductor/types';
+import type { MyModuleConfig } from '../celilo/types';
 
 export default defineHook<MyModuleConfig, ['public_web'], ['idp'], 'on_install'>({
   hook: 'on_install',
@@ -1339,16 +1339,16 @@ variables:
       from: backend.server.ip.primary
 ```
 
-### Generated Config Types (`conductor/types.d.ts`)
+### Generated Config Types (`celilo/types.d.ts`)
 
 Every module ships a generated TypeScript interface for its config at
-`<module>/conductor/types.d.ts`. Hook scripts import it via `defineHook`
+`<module>/celilo/types.d.ts`. Hook scripts import it via `defineHook`
 so that `ctx.config` is fully typed — no more `as` casts, no drift between
 the manifest and the hook contract.
 
 **What's generated:**
 
-- File path: `<module>/conductor/types.d.ts`
+- File path: `<module>/celilo/types.d.ts`
 - Interface name: PascalCase of the module id + `Config`
   (e.g. `caddy` → `CaddyConfig`, `dns-external` → `DnsExternalConfig`)
 - Fields: one per entry in `variables.owns` and `variables.imports`
@@ -1377,7 +1377,7 @@ variables:
       description: Container hostname (canonical hostname for public_web capability)
 ```
 
-…Celilo generates `modules/caddy/conductor/types.d.ts`:
+…Celilo generates `modules/caddy/celilo/types.d.ts`:
 
 ```typescript
 // Generated from manifest.yml by `celilo module types generate`.
@@ -1426,7 +1426,7 @@ export default defineHook<CaddyConfig, ['public_web'], [], void>({
 **CI enforcement:**
 
 The drift check runs as part of `bun test` — see
-`apps/conductor/src/services/module-types-drift.test.ts`. It iterates
+`apps/celilo/src/services/module-types-drift.test.ts`. It iterates
 every active `modules/*/manifest.yml`, regenerates the expected types
 in-memory, and asserts byte-equality with the committed file. A stale
 types file will fail this test with a message telling you which
@@ -1436,7 +1436,7 @@ types file will fail this test with a message telling you which
 
 1. Edit `variables.owns` / `variables.imports` in `manifest.yml`.
 2. Run `celilo module types generate modules/<id>` — writes
-   `modules/<id>/conductor/types.d.ts`.
+   `modules/<id>/celilo/types.d.ts`.
 3. Commit **both** files together.
 4. Hook scripts that import the interface get an immediate type error
    on any field you renamed or removed.
@@ -1456,7 +1456,7 @@ capabilities:
 **Step 2**: Register after deployment
 ```typescript
 // In your module's post-install hook or API service
-await conductorAPI.registerCapability('web', {
+await celiloAPI.registerCapability('web', {
   name: 'web',
   version: '1.0.0',
   server: {
@@ -1502,7 +1502,7 @@ A module can declare two kinds of capability dependencies:
 and optionally uses `dns_registrar` for ACME DNS-01 challenges:
 
 ```yaml
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: caddy
 name: Caddy
 
@@ -1634,7 +1634,7 @@ are a TypeScript error at the call site.
 ```typescript
 // modules/authentik/scripts/idp-functions.ts
 import { defineCapabilityFunction } from '@celilo/capabilities';
-import type { AuthentikConfig } from '../conductor/types';
+import type { AuthentikConfig } from '../celilo/types';
 
 interface AuthentikSecrets {
   authentik_bootstrap_token: string;
@@ -1690,7 +1690,7 @@ the loaded function interfaces, keyed by capability name. `requires`
 capabilities are non-null; `optional` capabilities may be undefined.
 
 ```typescript
-// modules/lunacycle/conductor/scripts/setup-web.ts
+// modules/lunacycle/celilo/scripts/setup-web.ts
 import { defineHook } from '@celilo/capabilities';
 import type { LunacycleConfig } from '../types';
 
@@ -1899,7 +1899,7 @@ JS code paths that bypass the type check, the type system catches
 authoring mistakes earlier in the loop.
 
 The runtime contract registry lives in
-`apps/conductor/src/manifest/contracts/v1.ts`. The type-level mirror
+`apps/celilo/src/manifest/contracts/v1.ts`. The type-level mirror
 lives in `packages/capabilities/src/contracts.ts`. The two MUST stay
 in sync; adding a new required output field means updating both
 files.
@@ -2558,7 +2558,7 @@ modules:
 
 **2. Generate golden files**:
 ```bash
-cd apps/conductor
+cd apps/celilo
 
 # Generate expected output
 bun run src/cli/index.ts module generate my-module \
@@ -2657,7 +2657,7 @@ ansible-playbook -i test_inventory ansible/deploy.yml
 
 **3. Test manifest validation**:
 ```bash
-cd apps/conductor
+cd apps/celilo
 bun run src/cli/index.ts module validate ../modules/my-module
 ```
 
@@ -2876,7 +2876,7 @@ password: {{{ $secret:db_password }}}
 
 > **Note:** The patterns below are illustrative sketches showing how the
 > pieces compose. They reference real V2 fields but may omit boilerplate
-> (e.g. `conductor_contract`, `secrets`, `hooks`) for brevity. For complete
+> (e.g. `celilo_contract`, `secrets`, `hooks`) for brevity. For complete
 > working manifests, look at the active modules in `modules/` —
 > `caddy`, `authentik`, `homebridge`, `namecheap`, `iptables`, and `greenwave`
 > all have full V2-shape manifests you can read.
@@ -2888,7 +2888,7 @@ A web app that needs DNS, public HTTPS ingress, and OIDC. The app's
 OIDC client.
 
 ```yaml
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: my-web-app
 name: My Web App
 version: 1.0.0
@@ -2935,7 +2935,7 @@ A module that provisions a database container and exposes a `database`
 capability so other modules can connect to it.
 
 ```yaml
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: postgres
 name: PostgreSQL
 version: 1.0.0
@@ -2982,7 +2982,7 @@ A module that only talks to an external HTTP API and exposes a capability,
 without deploying any container or VM. Omits `requires.machine` entirely.
 
 ```yaml
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: namecheap
 name: Namecheap Dynamic DNS
 version: 2.0.0
@@ -3066,8 +3066,8 @@ secrets:
 
 ```bash
 # Clone module examples repo
-git clone https://github.com/yourusername/conductor-modules.git
-cd conductor-modules/examples
+git clone https://github.com/yourusername/celilo-modules.git
+cd celilo-modules/examples
 ```
 
 ## Next Steps
@@ -3075,12 +3075,12 @@ cd conductor-modules/examples
 1. Study the example modules
 2. Create a simple module following Quick Start
 3. Test in a development Celilo instance
-4. Join the community: https://discord.gg/conductor
+4. Join the community: https://discord.gg/celilo
 5. Share your module!
 
 ## Getting Help
 
 - **Documentation**: https://celilo.dev/docs
-- **Discord**: https://discord.gg/conductor
-- **GitHub Issues**: https://github.com/yourusername/conductor/issues
+- **Discord**: https://discord.gg/celilo
+- **GitHub Issues**: https://github.com/yourusername/celilo/issues
 - **Module Registry**: https://modules.celilo.dev

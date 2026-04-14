@@ -1,7 +1,7 @@
 /**
  * Greenwave C4000XG Router Simulator
  *
- * Implements the REST API subset used by conductor's greenwave module:
+ * Implements the REST API subset used by celilo's greenwave module:
  *   POST /cgi/cgi_action  — Login/logout
  *   GET  /cgi/cgi_get     — Read config objects (public IP, port mappings)
  *   POST /cgi/cgi_set     — Add/modify port forwarding rules

@@ -5,7 +5,7 @@ import type { CommandResult } from '../types';
 /**
  * Handle module list command
  *
- * Usage: conductor module list
+ * Usage: celilo module list
  *
  * @returns Command result
  */

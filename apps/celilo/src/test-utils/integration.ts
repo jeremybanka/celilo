@@ -54,7 +54,7 @@ export async function setupIntegrationTest(): Promise<IntegrationTestContext> {
   const dbCleanup = testDb.cleanup;
 
   // Setup isolated data directory (use mkdtemp to avoid timestamp collisions in parallel tests)
-  const dataDir = await mkdtemp(join(tmpdir(), 'conductor-test-'));
+  const dataDir = await mkdtemp(join(tmpdir(), 'celilo-test-'));
 
   // CLI with isolated environment
   const cli = `CELILO_DB_PATH="${dbPath}" CELILO_DATA_DIR="${dataDir}" bun run src/cli/index.ts`;

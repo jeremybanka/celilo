@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../../schemas/module-manifest.schema.json
-conductor_contract: "1.0"
+celilo_contract: "1.0"
 id: caddy
 name: Caddy Web Server
 version: 2.0.0

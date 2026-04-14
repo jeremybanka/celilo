@@ -27,7 +27,7 @@ export async function handleMachineStatus(
     if (!hostname) {
       return {
         success: false,
-        error: 'Hostname is required\n\nUsage: conductor machine status <hostname>',
+        error: 'Hostname is required\n\nUsage: celilo machine status <hostname>',
       };
     }
 

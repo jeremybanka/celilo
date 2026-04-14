@@ -96,7 +96,7 @@ export async function runModuleHealthCheck(
     hookResult = await invokeHook(
       module.sourcePath,
       'health_check',
-      manifest.conductor_contract,
+      manifest.celilo_contract,
       hookDef,
       {},
       configMap,
@@ -114,7 +114,7 @@ export async function runModuleHealthCheck(
     hookResult = await invokeHook(
       module.sourcePath,
       'health_check',
-      manifest.conductor_contract,
+      manifest.celilo_contract,
       hookDef,
       {},
       configMap,

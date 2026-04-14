@@ -66,7 +66,7 @@ function relaxAdditionalProperties(node: unknown): void {
  * unknown keys. The path is rooted at the top of the generated object.
  *
  * Keep this list in sync with the `.strict()` calls in
- * `apps/conductor/src/manifest/schema.ts`.
+ * `apps/celilo/src/manifest/schema.ts`.
  */
 const STRICT_PATHS: ReadonlyArray<readonly string[]> = [
   // Root ModuleManifestSchema — rejects unknown top-level keys.
@@ -101,7 +101,7 @@ function generate(): string {
     $id: 'https://github.com/psbanka/infra/schemas/module-manifest.schema.json',
     title: 'Celilo Module Manifest',
     description:
-      'Schema for modules/<id>/manifest.yml. See design/MODULE_DEVELOPMENT_GUIDE.md for the full module authoring guide and field-by-field reference. Generated from apps/conductor/src/manifest/schema.ts via `bun run export:schema` — do not edit by hand.',
+      'Schema for modules/<id>/manifest.yml. See design/MODULE_DEVELOPMENT_GUIDE.md for the full module authoring guide and field-by-field reference. Generated from apps/celilo/src/manifest/schema.ts via `bun run export:schema` — do not edit by hand.',
     ...jsonSchema,
   };
 

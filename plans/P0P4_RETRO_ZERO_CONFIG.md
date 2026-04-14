@@ -228,7 +228,7 @@ celilo plugin generate caddy   # All zero-config happens here
   - [ ] Document `source: $system.ipam.*` syntax
   - [ ] Document well-known capability auto-assignment
   - [ ] Show before/after examples
-- [ ] Update `conductor/backend/README.md`:
+- [ ] Update `celilo/backend/README.md`:
   - [ ] Update CLI examples to show zero-config workflow
   - [ ] Add IPAM management command examples
   - [ ] Update plugin development quickstart

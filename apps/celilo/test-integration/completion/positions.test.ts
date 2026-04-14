@@ -33,7 +33,7 @@ describe('Completion Position Correctness', () => {
 
   describe('Top-level command position (position 1)', () => {
     test('completes top-level commands at position 1', async () => {
-      const completions = await harness.getCompletions(['conductor']);
+      const completions = await harness.getCompletions(['celilo']);
 
       expect(completions).toContain('module');
       expect(completions).toContain('service');
@@ -53,7 +53,7 @@ describe('Completion Position Correctness', () => {
 
   describe('Subcommand position (position 2)', () => {
     test('module subcommands at position 2', async () => {
-      const completions = await harness.getCompletions(['conductor', 'module']);
+      const completions = await harness.getCompletions(['celilo', 'module']);
 
       expect(completions).toContain('import');
       expect(completions).toContain('list');
@@ -62,7 +62,7 @@ describe('Completion Position Correctness', () => {
     });
 
     test('service subcommands at position 2', async () => {
-      const completions = await harness.getCompletions(['conductor', 'service']);
+      const completions = await harness.getCompletions(['celilo', 'service']);
 
       expect(completions).toContain('add');
       expect(completions).toContain('list');
@@ -71,7 +71,7 @@ describe('Completion Position Correctness', () => {
     });
 
     test('machine subcommands at position 2', async () => {
-      const completions = await harness.getCompletions(['conductor', 'machine']);
+      const completions = await harness.getCompletions(['celilo', 'machine']);
 
       expect(completions).toContain('add');
       expect(completions).toContain('list');
@@ -80,7 +80,7 @@ describe('Completion Position Correctness', () => {
     });
 
     test('invalid command at position 1 returns no subcommands', async () => {
-      await harness.expectNoCompletions(['conductor', 'invalid']);
+      await harness.expectNoCompletions(['celilo', 'invalid']);
     });
   });
 
@@ -100,7 +100,7 @@ describe('Completion Position Correctness', () => {
         updatedAt: new Date(),
       });
 
-      const completions = await harness.getCompletions(['conductor', 'service', 'verify']);
+      const completions = await harness.getCompletions(['celilo', 'service', 'verify']);
 
       expect(completions).toContain('pos-test-service');
     });
@@ -120,7 +120,7 @@ describe('Completion Position Correctness', () => {
         updatedAt: new Date(),
       });
 
-      const completions = await harness.getCompletions(['conductor', 'service', 'remove']);
+      const completions = await harness.getCompletions(['celilo', 'service', 'remove']);
 
       expect(completions).toContain('pos-remove-service');
     });
@@ -138,7 +138,7 @@ describe('Completion Position Correctness', () => {
         updatedAt: new Date(),
       });
 
-      const completions = await harness.getCompletions(['conductor', 'module', 'remove']);
+      const completions = await harness.getCompletions(['celilo', 'module', 'remove']);
 
       expect(completions).toContain('pos-test-module');
     });
@@ -159,13 +159,13 @@ describe('Completion Position Correctness', () => {
         updatedAt: new Date(),
       });
 
-      const completions = await harness.getCompletions(['conductor', 'machine', 'remove']);
+      const completions = await harness.getCompletions(['celilo', 'machine', 'remove']);
 
       expect(completions).toContain('pos-test-host');
     });
 
     test('service add completes providers at position 3', async () => {
-      const completions = await harness.getCompletions(['conductor', 'service', 'add']);
+      const completions = await harness.getCompletions(['celilo', 'service', 'add']);
 
       expect(completions).toContain('proxmox');
       expect(completions).toContain('digitalocean');
@@ -190,7 +190,7 @@ describe('Completion Position Correctness', () => {
 
       // After providing the service ID, there should be no more completions
       await harness.expectNoCompletions([
-        'conductor',
+        'celilo',
         'service',
         'verify',
         'boundary-test-service',
@@ -198,12 +198,12 @@ describe('Completion Position Correctness', () => {
     });
 
     test('no completions for service list (takes no args)', async () => {
-      await harness.expectNoCompletions(['conductor', 'service', 'list', '']);
+      await harness.expectNoCompletions(['celilo', 'service', 'list', '']);
     });
 
     test('no completions at excessive position', async () => {
       await harness.expectNoCompletions([
-        'conductor',
+        'celilo',
         'service',
         'verify',
         'service-id',
@@ -215,24 +215,24 @@ describe('Completion Position Correctness', () => {
 
   describe('Invalid position handling', () => {
     test('invalid subcommand returns no completions at position 3', async () => {
-      await harness.expectNoCompletions(['conductor', 'service', 'invalid-subcommand']);
+      await harness.expectNoCompletions(['celilo', 'service', 'invalid-subcommand']);
     });
 
     test('invalid command path returns no completions', async () => {
-      await harness.expectNoCompletions(['conductor', 'notacommand', 'also-invalid']);
+      await harness.expectNoCompletions(['celilo', 'notacommand', 'also-invalid']);
     });
   });
 
   describe('Multi-word position tests', () => {
     test('module config command at position 2', async () => {
-      const completions = await harness.getCompletions(['conductor', 'module']);
+      const completions = await harness.getCompletions(['celilo', 'module']);
 
       // 'config' should be a standalone subcommand
       expect(completions).toContain('config');
     });
 
     test('system subcommands at position 2', async () => {
-      const completions = await harness.getCompletions(['conductor', 'system']);
+      const completions = await harness.getCompletions(['celilo', 'system']);
 
       // Should include all system subcommands
       expect(completions.length).toBeGreaterThan(0);
@@ -280,13 +280,13 @@ describe('Completion Position Correctness', () => {
       });
 
       // All these commands should complete at position 3
-      const serviceCompletions = await harness.getCompletions(['conductor', 'service', 'verify']);
+      const serviceCompletions = await harness.getCompletions(['celilo', 'service', 'verify']);
       expect(serviceCompletions).toContain('consistency-service-id');
 
-      const moduleCompletions = await harness.getCompletions(['conductor', 'module', 'remove']);
+      const moduleCompletions = await harness.getCompletions(['celilo', 'module', 'remove']);
       expect(moduleCompletions).toContain('consistency-module');
 
-      const machineCompletions = await harness.getCompletions(['conductor', 'machine', 'remove']);
+      const machineCompletions = await harness.getCompletions(['celilo', 'machine', 'remove']);
       expect(machineCompletions).toContain('consistency-host');
     });
   });

@@ -104,7 +104,7 @@ celilo ipam unreserve 10.0.10.5
 
 **Benefit:** Modules automatically get VLAN/gateway/subnet from zone configuration.
 
-**File:** `conductor/schemas/system_config.json` (extend)
+**File:** `celilo/schemas/system_config.json` (extend)
 
 ---
 
