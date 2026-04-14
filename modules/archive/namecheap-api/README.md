@@ -14,8 +14,8 @@ Manages domain registrar configuration via the Namecheap API. Provides the `dns_
 Namecheap triggers email verification when logging in from a new browser. The Gmail module reads verification codes automatically.
 
 ```bash
-conductor module import modules/gmail
-conductor module deploy gmail
+celilo module import modules/gmail
+celilo module deploy gmail
 ```
 
 You'll need a Google Cloud project with Gmail API enabled and OAuth2 credentials. See the [Gmail module README](../gmail/README.md).
@@ -23,8 +23,8 @@ You'll need a Google Cloud project with Gmail API enabled and OAuth2 credentials
 ### 2. Deploy Namecheap
 
 ```bash
-conductor module import modules/namecheap
-conductor module deploy namecheap
+celilo module import modules/namecheap
+celilo module deploy namecheap
 ```
 
 You'll be prompted for:
@@ -41,7 +41,7 @@ The deploy will:
 Once namecheap is deployed, dns-external can use it:
 
 ```bash
-conductor module deploy dns-external
+celilo module deploy dns-external
 ```
 
 This will:
@@ -90,8 +90,8 @@ A future Cloudflare or Route53 module would provide the same `dns_registrar` cap
 
 **Fix:** Ensure the Gmail module is deployed:
 ```bash
-conductor capability list  # Should show email_reader
-conductor module deploy namecheap
+celilo capability list  # Should show email_reader
+celilo module deploy namecheap
 ```
 
 ### "API returned HTTP 401"
@@ -102,7 +102,7 @@ conductor module deploy namecheap
 ```bash
 # Delete stale cookies
 rm ~/Library/Application\ Support/conductor/modules/namecheap/cookies.json
-conductor module deploy namecheap
+celilo module deploy namecheap
 ```
 
 ### "Object exists" during glue record registration
@@ -123,7 +123,7 @@ conductor module deploy namecheap
 
 **Fix:** Ensure `primary_domain` is set in system config:
 ```bash
-conductor system config get primary_domain
+celilo system config get primary_domain
 ```
 
 ### Manual API Key Configuration
@@ -135,5 +135,5 @@ If automated login doesn't work, you can provide the API key manually:
 3. Whitelist your VPS IP
 4. Set the key:
 ```bash
-conductor secret set namecheap api_key <your-key>
+celilo secret set namecheap api_key <your-key>
 ```

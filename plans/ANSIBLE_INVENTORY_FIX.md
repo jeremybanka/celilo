@@ -10,7 +10,7 @@
 
 **Current State:**
 - homebridge plugin generates incomplete Ansible structure (missing inventory/hosts.ini, host_vars/, group_vars/)
-- Templates have Conductor-resolved hardcoded values instead of Ansible variables
+- Templates have Celilo-resolved hardcoded values instead of Ansible variables
 - No validation that generated Ansible is actually runnable
 - Design docs describe incorrect approach
 
@@ -157,7 +157,7 @@ Generated Ansible must pass:
   ```
 - **Remove `.tpl` extensions** from pure Ansible files
 - **Keep `.j2` extensions** for Ansible templates (config.json.j2)
-- Update all Conductor variable syntax (`$system:`, `$self:`, `$secret:`) to Ansible syntax (`{{ var }}`)
+- Update all Celilo variable syntax (`$system:`, `$self:`, `$secret:`) to Ansible syntax (`{{ var }}`)
 
 **Files to update:**
 - `plugins/homebridge/ansible/playbook.yml.tpl` → `playbook.yml`
@@ -362,7 +362,7 @@ Phase 5: Documentation ← After all implementation complete
 
 **This plan is complete when:**
 1. ✅ Both homebridge and dns-external generate proper inventory structure
-2. ✅ Templates use Ansible Jinja2 syntax, not Conductor syntax
+2. ✅ Templates use Ansible Jinja2 syntax, not Celilo syntax
 3. ✅ Arrays and objects work in host_vars
 4. ✅ Generated Ansible passes ansible-lint and syntax checks
 5. ✅ Integration tests validate Ansible structure

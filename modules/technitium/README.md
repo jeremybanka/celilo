@@ -67,7 +67,7 @@ This module provides the `dns_internal` capability (v1.0.0).
 After deploying Technitium, update the system DNS configuration to point at it:
 
 ```bash
-conductor system config set dns.primary <technitium-container-ip>
+celilo system config set dns.primary <technitium-container-ip>
 ```
 
 This causes other modules to use Technitium as their DNS resolver on their next deploy cycle.

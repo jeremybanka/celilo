@@ -2,7 +2,7 @@
  * @celilo/capabilities - Type definitions
  *
  * Shared types used by module hook scripts and capability implementations.
- * Modules import these instead of reaching into the Conductor backend.
+ * Modules import these instead of reaching into the Celilo backend.
  */
 
 /**

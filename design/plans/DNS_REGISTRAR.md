@@ -57,7 +57,7 @@ hooks:
 - Has access to Playwright for web automation
 - Can log progress back to user
 - Returns structured data (outputs)
-- Conductor enforces timeouts
+- Celilo enforces timeouts
 
 **Example Hook:**
 ```javascript
@@ -68,7 +68,7 @@ export default async function setupApiAccess({
   vps_ip,
   config,    // Module config (username, etc.)
   secrets,   // Module secrets (password)
-  logger     // Log back to Conductor
+  logger     // Log back to Celilo
 }) {
   logger.info('Logging into Namecheap...');
 
@@ -136,7 +136,7 @@ export default async function setupApiAccess({
 
 **Deployment Stages:**
 ```
-1. import     - Load module into Conductor
+1. import     - Load module into Celilo
 2. configure  - Collect user input, validate, store config
 3. build      - Prepare dependencies (optional)
 4. generate-terraform - Create .tf files from templates
@@ -244,7 +244,7 @@ async function validateNamecheapCredentials(username: string, password: string) 
 
 **CLI-Level Capability Enforcement:**
 
-Conductor CLI enforces capability dependencies at deployment time, not via variables:
+Celilo CLI enforces capability dependencies at deployment time, not via variables:
 
 ```typescript
 // src/services/module-deploy.ts
@@ -264,7 +264,7 @@ export async function validateCapabilityDependencies(moduleId: string, db: DbCli
     if (provider.state !== 'CONFIGURED' && provider.state !== 'INSTALLED') {
       throw new Error(
         `Module '${moduleId}' requires capability '${requiredCapability}' from '${provider.id}'.\n` +
-        `Provider module state: ${provider.state}. Run: conductor module deploy ${provider.id}`
+        `Provider module state: ${provider.state}. Run: celilo module deploy ${provider.id}`
       );
     }
   }
@@ -473,7 +473,7 @@ resources:
 
 **Hook Execution Environment:**
 
-Conductor provides a standardized Node.js runtime for hooks with:
+Celilo provides a standardized Node.js runtime for hooks with:
 - **Playwright**: Pre-installed for web automation
 - **Timeouts**: Both total time and time-since-last-log
 - **Logging**: Hooks can send progress updates to user
@@ -490,7 +490,7 @@ export default async function hookName({
   config,    // { username, primary_domain, domains }
   secrets,   // { password }
 
-  // Conductor utilities
+  // Celilo utilities
   logger     // { info, warn, error, success }
 }: HookContext): Promise<HookOutputs> {
   // Hook implementation
@@ -610,7 +610,7 @@ export async function deployModule(moduleId: string, db: DbClient) {
 
 1. **capability list** - List all registered capabilities
    ```bash
-   conductor capability list
+   celilo capability list
    # Output:
    # dns_registrar (provided by: namecheap, state: CONFIGURED)
    # dns_authoritative (provided by: dns-external, state: INSTALLED)
@@ -618,7 +618,7 @@ export async function deployModule(moduleId: string, db: DbClient) {
 
 2. **capability info <name>** - Show capability details
    ```bash
-   conductor capability info dns_registrar
+   celilo capability info dns_registrar
    # Output:
    # Capability: dns_registrar
    # Provider: namecheap (v1.0.0)
@@ -739,8 +739,8 @@ export default async function setupApiAccess({
 
 **Configuration Flow:**
 ```bash
-conductor module import modules/namecheap
-conductor module deploy namecheap
+celilo module import modules/namecheap
+celilo module deploy namecheap
 
 # Interactive prompts:
 # - Username: your-namecheap-username
@@ -761,7 +761,7 @@ conductor module deploy namecheap
 **Test Verification:**
 ```bash
 # Check capability is registered
-conductor capability list
+celilo capability list
 # Output should include:
 # dns_registrar (provided by: namecheap, state: CONFIGURED)
 ```
@@ -849,14 +849,14 @@ variables:
 **Deployment Flow:**
 ```bash
 # 1. Deploy namecheap first
-conductor module import modules/namecheap
-conductor module deploy namecheap
+celilo module import modules/namecheap
+celilo module deploy namecheap
 # Stores: username, password, domains
 # Validates: password by testing login
 # State: CONFIGURED
 
 # 2. Deploy dns-external (automatic hook execution)
-conductor module deploy dns-external
+celilo module deploy dns-external
 
 # Deployment stages:
 # a. Generate Terraform
@@ -948,8 +948,8 @@ if (!capabilityAvailable('dns_registrar')) {
   throw new Error(
     'dns-external requires dns-registrar capability.\n' +
     'Deploy namecheap module first:\n' +
-    '  conductor module import modules/namecheap\n' +
-    '  conductor module config namecheap'
+    '  celilo module import modules/namecheap\n' +
+    '  celilo module config namecheap'
   );
 }
 
@@ -1073,7 +1073,7 @@ if (!dnsHealthy) {
 If NS update fails or causes issues:
 
 ```bash
-conductor module rollback dns-external
+celilo module rollback dns-external
 # Reverts registrar NS records to previous state
 ```
 

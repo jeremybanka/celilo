@@ -19,27 +19,27 @@ Current module configuration requires too much manual input. Example: Caddy modu
 **User experience today:**
 ```bash
 # 15 commands to configure Caddy! 😱
-conductor module config set caddy vmid 2120
-conductor module config set caddy hostname web
-conductor module config set caddy container_ip "10.0.20.10/24"
-conductor module config set caddy gateway "10.0.20.254"
-conductor module config set caddy vlan 20
-conductor module config set caddy cores 2
-conductor module config set caddy memory 2048
-conductor module config set caddy storage "datacenter"
-conductor module config set caddy rootfs_size "20G"
-conductor module config set caddy admin_email "admin@example.com"
-conductor module config set caddy primary_domain "example.com"
-conductor module config set caddy inventory.hostname web
-conductor module config set caddy inventory.ansible_host "10.0.20.10"
-conductor module config set caddy inventory.ansible_user root
-conductor module config set caddy inventory.groups '["caddy"]'
+celilo module config set caddy vmid 2120
+celilo module config set caddy hostname web
+celilo module config set caddy container_ip "10.0.20.10/24"
+celilo module config set caddy gateway "10.0.20.254"
+celilo module config set caddy vlan 20
+celilo module config set caddy cores 2
+celilo module config set caddy memory 2048
+celilo module config set caddy storage "datacenter"
+celilo module config set caddy rootfs_size "20G"
+celilo module config set caddy admin_email "admin@example.com"
+celilo module config set caddy primary_domain "example.com"
+celilo module config set caddy inventory.hostname web
+celilo module config set caddy inventory.ansible_host "10.0.20.10"
+celilo module config set caddy inventory.ansible_user root
+celilo module config set caddy inventory.groups '["caddy"]'
 ```
 
 **Desired user experience:**
 ```bash
 # Zero configuration! 🎉
-conductor module install caddy
+celilo module install caddy
 ```
 
 ---
@@ -48,12 +48,12 @@ conductor module install caddy
 
 ### 1. Well-Known Capabilities Drive Configuration
 
-When a module provides a well-known capability (like `public_web`), Conductor automatically knows:
+When a module provides a well-known capability (like `public_web`), Celilo automatically knows:
 - **Canonical hostname** - `www` for public web server
 - **Required zone** - `dmz` (security requirement for internet-facing services)
 - **Standard interface** - Data structure other modules can consume
 
-**The module doesn't define these - Conductor does.**
+**The module doesn't define these - Celilo does.**
 
 ### 2. Zone-Based Network Configuration
 
@@ -98,7 +98,7 @@ Configure once for entire system:
 
 ### Concept
 
-Certain capabilities have **standardized contracts** that Conductor enforces:
+Certain capabilities have **standardized contracts** that Celilo enforces:
 
 | Capability | Hostname | Zone | Required | Data Schema |
 |------------|----------|------|----------|-------------|
@@ -118,7 +118,7 @@ version: 1.0.0
 
 provides:
   capabilities:
-    - name: public_web  # That's it! Conductor knows the rest
+    - name: public_web  # That's it! Celilo knows the rest
       version: 1.0.0
 
 resources:
@@ -128,9 +128,9 @@ resources:
     rootfs_size: "20G"
 ```
 
-**Conductor's well-known registry:**
+**Celilo's well-known registry:**
 
-> **Note:** Conductor maintains standard schemas for all capabilities in `conductor/schemas/capabilities/`. See [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md § Capability Schema Design](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md#capability-schema-design) for the complete validation framework. This section adds **well-known capability metadata** (hostname, zone requirements) that extends the existing schema validation system.
+> **Note:** Celilo maintains standard schemas for all capabilities in `conductor/schemas/capabilities/`. See [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md § Capability Schema Design](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md#capability-schema-design) for the complete validation framework. This section adds **well-known capability metadata** (hostname, zone requirements) that extends the existing schema validation system.
 
 ```typescript
 // src/capabilities/well-known.ts
@@ -194,7 +194,7 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
 ### Validation Flow
 
 1. **Module declares capability**: `provides: capabilities: - name: public_web`
-2. **Conductor checks registry**: Is `public_web` well-known?
+2. **Celilo checks registry**: Is `public_web` well-known?
 3. **If well-known:**
    - Set `hostname = 'www'`
    - Enforce `zone = 'dmz'` (block import if user tries to override)
@@ -214,7 +214,7 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
 
 ### Open Design Question: How Are Well-Known Capabilities Defined?
 
-**Option A: Hardcoded in Conductor Core**
+**Option A: Hardcoded in Celilo Core**
 ```typescript
 // src/capabilities/well-known.ts
 export const WELL_KNOWN_CAPABILITIES = { ... };
@@ -223,10 +223,10 @@ export const WELL_KNOWN_CAPABILITIES = { ... };
 **Pros:**
 - Type-safe and compile-time checked
 - Fast (no file I/O)
-- Clear what's "core" to Conductor
+- Clear what's "core" to Celilo
 
 **Cons:**
-- Requires Conductor update to add new well-known capabilities
+- Requires Celilo update to add new well-known capabilities
 - Not extensible without code changes
 
 ---
@@ -303,7 +303,7 @@ export const WELL_KNOWN_CAPABILITIES = {
 
 ### Category 1: Well-Known Capability Defaults
 
-**Automatically set by Conductor when module provides well-known capability:**
+**Automatically set by Celilo when module provides well-known capability:**
 
 | Variable | Set By | Example |
 |----------|--------|---------|
@@ -327,17 +327,17 @@ export const WELL_KNOWN_CAPABILITIES = {
 
 **System configuration (one-time setup):**
 ```bash
-conductor system config set network.dmz.vlan 10
-conductor system config set network.dmz.gateway "10.0.10.254"
-conductor system config set network.dmz.subnet "10.0.10.0/24"
+celilo system config set network.dmz.vlan 10
+celilo system config set network.dmz.gateway "10.0.10.254"
+celilo system config set network.dmz.subnet "10.0.10.0/24"
 
-conductor system config set network.app.vlan 20
-conductor system config set network.app.gateway "10.0.20.254"
-conductor system config set network.app.subnet "10.0.20.0/24"
+celilo system config set network.app.vlan 20
+celilo system config set network.app.gateway "10.0.20.254"
+celilo system config set network.app.subnet "10.0.20.0/24"
 
-conductor system config set network.secure.vlan 30
-conductor system config set network.secure.gateway "10.0.30.254"
-conductor system config set network.secure.subnet "10.0.30.0/24"
+celilo system config set network.secure.vlan 30
+celilo system config set network.secure.gateway "10.0.30.254"
+celilo system config set network.secure.subnet "10.0.30.0/24"
 ```
 
 **Implementation:** Phase 0 (extend system config schema)
@@ -367,8 +367,8 @@ resources:
 
 **User can override:**
 ```bash
-conductor module config set caddy cores 4
-conductor module config set caddy memory 4096
+celilo module config set caddy cores 4
+celilo module config set caddy memory 4096
 ```
 
 **Implementation:** Phase 0 (new manifest section)
@@ -390,8 +390,8 @@ yes.
 
 **System configuration:**
 ```bash
-conductor system config set vm.defaults.storage "datacenter"
-conductor system config set admin.email "admin@example.com"
+celilo system config set vm.defaults.storage "datacenter"
+celilo system config set admin.email "admin@example.com"
 ```
 
 **Implementation:** Phase 0 (extend system config schema)
@@ -404,7 +404,7 @@ yes.
 
 ### Category 5: Auto-Allocated (IPAM)
 
-**Automatically allocated by Conductor:**
+**Automatically allocated by Celilo:**
 
 | Variable | Allocation Strategy |
 |----------|---------------------|
@@ -488,19 +488,19 @@ Users can reserve IPs for infrastructure or external services:
 
 ```bash
 # Reserve IP for external load balancer
-conductor ipam reserve 10.0.10.5 --zone dmz --reason "External load balancer"
+celilo ipam reserve 10.0.10.5 --zone dmz --reason "External load balancer"
 
 # Reserve IP range for manually-managed VMs
-conductor ipam reserve 10.0.10.100-10.0.10.110 --zone dmz --reason "Manual VM range"
+celilo ipam reserve 10.0.10.100-10.0.10.110 --zone dmz --reason "Manual VM range"
 
 # List all reservations
-conductor ipam list-reservations
+celilo ipam list-reservations
 # IP              Zone    Reason                       Reserved At
 # 10.0.10.5       dmz     External load balancer       2026-03-07 10:00
 # 10.0.10.100-110 dmz     Manual VM range              2026-03-07 10:15
 
 # Remove reservation
-conductor ipam unreserve 10.0.10.5
+celilo ipam unreserve 10.0.10.5
 ```
 
 **Database table:**
@@ -579,7 +579,7 @@ description: Reverse proxy with automatic HTTPS via ACME DNS-01 challenges
 # Capability declaration (drives hostname, zone, capability data)
 provides:
   capabilities:
-    - name: public_web  # Conductor knows: hostname=www, zone=dmz, enforced=true
+    - name: public_web  # Celilo knows: hostname=www, zone=dmz, enforced=true
       version: 1.0.0
 
 # Capability dependencies
@@ -655,7 +655,7 @@ resources:
 
 ### Cross-Module Secret Sharing: TSIG Keys
 
-The TSIG key must be shared between dns-external and Caddy. Rather than requiring the user to manually generate and configure it in both places, Conductor uses **cross-module function calls** (see [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md § Cross-Module Function Calls](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md#6-cross-module-function-calls-deep-dive)).
+The TSIG key must be shared between dns-external and Caddy. Rather than requiring the user to manually generate and configure it in both places, Celilo uses **cross-module function calls** (see [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md § Cross-Module Function Calls](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md#6-cross-module-function-calls-deep-dive)).
 
 **How it works:**
 
@@ -680,7 +680,7 @@ The TSIG key must be shared between dns-external and Caddy. Rather than requirin
    - Calls `dns-external` module's API: `POST /functions/generate_tsig_key`
    - dns-external generates TSIG key (or returns existing if already created)
    - Returns: `{ "tsig_secret": "base64-encoded-key" }`
-   - Conductor stores as encrypted secret: `ddns_tsig_key`
+   - Celilo stores as encrypted secret: `ddns_tsig_key`
 
 3. **Both modules use same key:**
    - **dns-external**: Uses key in Knot DNS configuration for DDNS authentication
@@ -738,35 +738,35 @@ provides:
 
 ```bash
 # Configure network zones
-conductor system config set network.dmz.vlan 10
-conductor system config set network.dmz.gateway "10.0.10.254"
-conductor system config set network.dmz.subnet "10.0.10.0/24"
+celilo system config set network.dmz.vlan 10
+celilo system config set network.dmz.gateway "10.0.10.254"
+celilo system config set network.dmz.subnet "10.0.10.0/24"
 
-conductor system config set network.app.vlan 20
-conductor system config set network.app.gateway "10.0.20.254"
-conductor system config set network.app.subnet "10.0.20.0/24"
+celilo system config set network.app.vlan 20
+celilo system config set network.app.gateway "10.0.20.254"
+celilo system config set network.app.subnet "10.0.20.0/24"
 
-conductor system config set network.secure.vlan 30
-conductor system config set network.secure.gateway "10.0.30.254"
-conductor system config set network.secure.subnet "10.0.30.0/24"
+celilo system config set network.secure.vlan 30
+celilo system config set network.secure.gateway "10.0.30.254"
+celilo system config set network.secure.subnet "10.0.30.0/24"
 
 # Configure VM defaults
-conductor system config set vm.defaults.storage "datacenter"
+celilo system config set vm.defaults.storage "datacenter"
 
 # Configure admin settings
-conductor system config set admin.email "admin@example.com"
+celilo system config set admin.email "admin@example.com"
 ```
 
 **Or use bootstrap wizard (Phase 1):**
 ```bash
-conductor bootstrap  # Interactive setup
+celilo bootstrap  # Interactive setup
 ```
 
 ### Install Caddy (Zero Configuration!)
 
 ```bash
 # Install module
-conductor module install caddy
+celilo module install caddy
 
 # Output:
 # ✓ Imported module: caddy (public_web capability)
@@ -778,8 +778,8 @@ conductor module install caddy
 # ✓ Ready to deploy
 
 # Generate and deploy (no manual configuration!)
-conductor module generate caddy
-conductor module deploy caddy
+celilo module generate caddy
+celilo module deploy caddy
 ```
 
 **That's it! From 15 config values to 0, including automatic secret generation.**
@@ -1001,35 +1001,35 @@ Allow custom well-known capabilities via config file
 ### Before (Current - 15 config values)
 
 ```bash
-conductor module config set caddy vmid 2120
-conductor module config set caddy hostname web
-conductor module config set caddy container_ip "10.0.20.10/24"
-conductor module config set caddy gateway "10.0.20.254"
-conductor module config set caddy vlan 20
-conductor module config set caddy cores 2
-conductor module config set caddy memory 2048
-conductor module config set caddy storage "datacenter"
-conductor module config set caddy rootfs_size "20G"
-conductor module config set caddy admin_email "admin@example.com"
-conductor module config set caddy primary_domain "example.com"
-conductor module config set caddy inventory.hostname web
-conductor module config set caddy inventory.ansible_host "10.0.20.10"
-conductor module config set caddy inventory.ansible_user root
-conductor module config set caddy inventory.groups '["caddy"]'
+celilo module config set caddy vmid 2120
+celilo module config set caddy hostname web
+celilo module config set caddy container_ip "10.0.20.10/24"
+celilo module config set caddy gateway "10.0.20.254"
+celilo module config set caddy vlan 20
+celilo module config set caddy cores 2
+celilo module config set caddy memory 2048
+celilo module config set caddy storage "datacenter"
+celilo module config set caddy rootfs_size "20G"
+celilo module config set caddy admin_email "admin@example.com"
+celilo module config set caddy primary_domain "example.com"
+celilo module config set caddy inventory.hostname web
+celilo module config set caddy inventory.ansible_host "10.0.20.10"
+celilo module config set caddy inventory.ansible_user root
+celilo module config set caddy inventory.groups '["caddy"]'
 ```
 
 ### After Phase 0 (0 config values!)
 
 ```bash
 # One-time system setup (done once for all modules)
-conductor system config set network.dmz.vlan 10
-conductor system config set network.dmz.gateway "10.0.10.254"
-conductor system config set network.dmz.subnet "10.0.10.0/24"
-conductor system config set vm.defaults.storage "datacenter"
-conductor system config set admin.email "admin@example.com"
+celilo system config set network.dmz.vlan 10
+celilo system config set network.dmz.gateway "10.0.10.254"
+celilo system config set network.dmz.subnet "10.0.10.0/24"
+celilo system config set vm.defaults.storage "datacenter"
+celilo system config set admin.email "admin@example.com"
 
 # Install Caddy (fully automatic - even secrets!)
-conductor module install caddy
+celilo module install caddy
 # ✓ TSIG key auto-generated via dns-external module function call
 # ✓ VMID and IP auto-allocated via IPAM
 # ✓ Hostname and zone set from well-known capability (www, dmz)
@@ -1069,7 +1069,7 @@ conductor module install caddy
 **Mitigation:**
 - Start with simple sequential allocation
 - Extensive testing with multiple modules
-- Add manual override: `conductor module config set caddy container_ip "10.0.10.50/24"`
+- Add manual override: `celilo module config set caddy container_ip "10.0.10.50/24"`
 - IPAM errors are clear: "No available IPs in network.dmz.subnet (10.0.10.0/24)"
 
 ### Risk 2: Well-Known Capability Rigidity

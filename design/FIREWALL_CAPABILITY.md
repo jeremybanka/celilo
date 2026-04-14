@@ -113,7 +113,7 @@ This means you can deploy Caddy to the DMZ zone via Proxmox without a firewall. 
 
 **Deployment sequence example:**
 
-1. Initialize conductor → `internal` zone exists
+1. Initialize celilo → `internal` zone exists
 2. Set up Proxmox service → configured for `internal` and `dmz`
 3. Deploy Caddy to DMZ → works (LXC created, Caddy installed)
 4. Caddy's `on_install` calls `firewall.exposeService()` → **fails** (no firewall for dmz)

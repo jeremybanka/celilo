@@ -13,19 +13,19 @@ Provides the `email_reader` capability via the Gmail API. Other modules use this
 2. **Enable Gmail API**: https://console.cloud.google.com/apis/library/gmail.googleapis.com
 3. **Configure OAuth consent screen**: https://console.cloud.google.com/apis/credentials/consent
    - User Type: External
-   - App name: "Conductor" (or anything)
+   - App name: "Celilo" (or anything)
    - Add your Gmail address as a test user
 4. **Create OAuth credentials**: https://console.cloud.google.com/apis/credentials
    - Create Credentials → OAuth client ID
    - Application type: Desktop app
-   - Name: "Conductor CLI"
+   - Name: "Celilo CLI"
    - Note the **Client ID** and **Client Secret**
 
 ## Deploy
 
 ```bash
-conductor module import modules/gmail
-conductor module deploy gmail
+celilo module import modules/gmail
+celilo module deploy gmail
 ```
 
 You'll be prompted for:
@@ -79,8 +79,8 @@ Available functions:
 
 **Fix:** Revoke access and re-deploy:
 1. Go to https://myaccount.google.com/permissions
-2. Remove "Conductor" (or your app name)
-3. `conductor module remove gmail && conductor module import modules/gmail && conductor module deploy gmail`
+2. Remove "Celilo" (or your app name)
+3. `celilo module remove gmail && celilo module import modules/gmail && celilo module deploy gmail`
 
 ### "This app is blocked"
 
@@ -94,7 +94,7 @@ Available functions:
 
 **Fix:** Re-deploy to re-authorize:
 ```bash
-conductor module remove gmail
-conductor module import modules/gmail
-conductor module deploy gmail
+celilo module remove gmail
+celilo module import modules/gmail
+celilo module deploy gmail
 ```

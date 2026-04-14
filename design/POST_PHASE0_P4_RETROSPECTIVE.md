@@ -21,13 +21,13 @@ Phase 0 Part 4 **significantly diverged** from the implementation plan. Instead 
 
 **Current State**: Caddy module requires ~15 manual configuration commands:
 ```bash
-conductor module config set caddy vmid 2120
-conductor module config set caddy hostname www
-conductor module config set caddy container_ip "10.0.10.10/24"
-conductor module config set caddy gateway "10.0.10.254"
-conductor module config set caddy vlan 10
-conductor module config set caddy cores 2
-conductor module config set caddy memory 2048
+celilo module config set caddy vmid 2120
+celilo module config set caddy hostname www
+celilo module config set caddy container_ip "10.0.10.10/24"
+celilo module config set caddy gateway "10.0.10.254"
+celilo module config set caddy vlan 10
+celilo module config set caddy cores 2
+celilo module config set caddy memory 2048
 # ... and more
 ```
 
@@ -35,7 +35,7 @@ conductor module config set caddy memory 2048
 
 1. **IPAM System**: Automatic VMID and IP allocation from zone subnet
    - Database tables: `ip_allocations`, `ip_reservations`
-   - CLI: `conductor ipam reserve/unreserve/list-reservations`
+   - CLI: `celilo ipam reserve/unreserve/list-reservations`
    - Allocates next available VMID (starting from 2100)
    - Allocates next available IP from zone subnet (10.0.10.10, 10.0.10.11, etc.)
 
@@ -161,16 +161,16 @@ TESTING_GAPS.md
 
 ## 2. What Emergent Designs Came Out of Part 4?
 
-### Command Semantic Clarity: `conductor package` vs `conductor module build`
+### Command Semantic Clarity: `celilo package` vs `celilo module build`
 
-**Problem**: `conductor module build` was ambiguous:
+**Problem**: `celilo module build` was ambiguous:
 - With path argument: create .netapp package
 - With module ID: execute build scripts
 - Detection via path heuristics (fragile)
 
 **Solution**: Split into two commands:
-- `conductor package <source-directory>` → Create .netapp file
-- `conductor module build <module-id>` → Execute build scripts
+- `celilo package <source-directory>` → Create .netapp file
+- `celilo module build <module-id>` → Execute build scripts
 
 **Design Document**: [PACKAGE_COMMAND_REFACTOR.md](../apps/conductor/PACKAGE_COMMAND_REFACTOR.md)
 

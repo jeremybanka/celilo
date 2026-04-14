@@ -1,0 +1,118 @@
+/**
+ * Celilo Module Contract — v1.0
+ *
+ * Defines the canonical signature of every lifecycle hook in contract version
+ * "1.0". A module that declares `conductor_contract: "1.0"` in its manifest
+ * promises to implement these hooks with these exact inputs and outputs.
+ *
+ * Why this exists:
+ * Before contract versioning, every module redeclared inputs/outputs arrays
+ * for every hook in its manifest. That meant if Celilo changed the
+ * canonical signature of a hook (say, added a required input to on_backup),
+ * we had to hand-edit every manifest to match. This file is now the single
+ * source of truth.
+ *
+ * The contract is enforced by `validateHookInputs` and `validateHookOutputs`
+ * in `apps/conductor/src/hooks/executor.ts` — at execution time the executor
+ * looks up the canonical inputs/outputs from the contract registered for the
+ * manifest's declared version.
+ *
+ * Adding a new optional input or output is a v1.x additive change.
+ * Adding a new required input or removing a required output is a breaking
+ * change and requires a v2.0 contract.
+ */
+
+/**
+ * Per-input/output metadata.
+ *
+ * `required: true` — the executor enforces presence at runtime.
+ * `required: false` — the value is allowed but not mandatory; modules may
+ *   produce or accept it without violating the contract.
+ */
+export interface ContractField {
+  required: boolean;
+}
+
+/**
+ * Signature for a single lifecycle hook within a contract version.
+ */
+export interface ContractHookSignature {
+  /** Inputs the executor must supply when calling the hook. */
+  inputs: Record<string, ContractField>;
+  /** Outputs the executor enforces against the hook's return value. */
+  outputs: Record<string, ContractField>;
+}
+
+/**
+ * Full contract for a version: a map of canonical hook name → signature.
+ * Only hook names listed here are valid; declaring a hook not in this map is
+ * a manifest validation error.
+ */
+export type ContractHooks = Record<string, ContractHookSignature>;
+
+/**
+ * Contract v1.0 — current canonical hook signatures.
+ *
+ * These mirror the inputs/outputs that pre-Phase-2 manifests declared
+ * inline. The values were derived from a survey of every active manifest in
+ * the repo at the time the contract was minted.
+ */
+export const V1_HOOKS: ContractHooks = {
+  container_created: {
+    inputs: {},
+    outputs: {},
+  },
+  on_install: {
+    inputs: {},
+    outputs: {},
+  },
+  on_uninstall: {
+    inputs: {},
+    outputs: {},
+  },
+  health_check: {
+    inputs: {},
+    outputs: {},
+  },
+  validate_config: {
+    inputs: {},
+    outputs: {},
+  },
+  on_backup: {
+    inputs: {
+      backup_dir: { required: true },
+    },
+    outputs: {
+      artifact_count: { required: true },
+      size_bytes: { required: true },
+      schema_version: { required: true },
+    },
+  },
+  on_backup_analyze: {
+    inputs: {
+      artifact_path: { required: true },
+    },
+    outputs: {
+      artifact_count: { required: true },
+      size_bytes: { required: true },
+      schema_version: { required: true },
+    },
+  },
+  on_restore: {
+    inputs: {
+      restore_dir: { required: true },
+      schema_version: { required: true },
+    },
+    outputs: {
+      restored_items: { required: true },
+    },
+  },
+};
+
+/**
+ * Contract v1.0 metadata.
+ */
+export const V1_CONTRACT = {
+  version: '1.0' as const,
+  hooks: V1_HOOKS,
+};

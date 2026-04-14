@@ -9,10 +9,10 @@ We are going to defer this work for now. We have a working management server. Th
 
 ## Document Purpose
 
-This document defines how Conductor goes from nothing to a working system - the "Phase 0" problem.
+This document defines how Celilo goes from nothing to a working system - the "Phase 0" problem.
 
-Starting state: You have Proxmox installed and want to set up Conductor.
-Ending state: Conductor management server is running and ready to install modules.
+Starting state: You have Proxmox installed and want to set up Celilo.
+Ending state: Celilo management server is running and ready to install modules.
 
 ## Related Documents
 - [Module Lifecycle](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - What happens after bootstrap
@@ -21,7 +21,7 @@ Ending state: Conductor management server is running and ready to install module
 
 ## Bootstrap Philosophy
 
-**Self-Hosting**: Conductor should manage its own infrastructure as much as possible.
+**Self-Hosting**: Celilo should manage its own infrastructure as much as possible.
 **Minimal Manual Steps**: Automate everything that can be automated.
 **Idempotent**: Can re-run bootstrap safely if something fails.
 **Transparent**: User can see and understand what's happening.
@@ -32,7 +32,7 @@ Ending state: Conductor management server is running and ready to install module
 
 User runs Ansible playbook from their laptop:
 ```bash
-git clone https://github.com/yourusername/conductor.git
+git clone https://github.com/yourusername/celilo.git
 cd conductor/bootstrap
 ansible-playbook bootstrap.yml -i inventory.yml
 ```
@@ -50,8 +50,8 @@ ansible-playbook bootstrap.yml -i inventory.yml
 
 User downloads a bootstrap script and runs it:
 ```bash
-curl -fsSL https://conductor.dev/bootstrap.sh | bash
-# Or: wget -qO- https://conductor.dev/bootstrap.sh | bash
+curl -fsSL https://celilo.dev/bootstrap.sh | bash
+# Or: wget -qO- https://celilo.dev/bootstrap.sh | bash
 ```
 
 The script:
@@ -71,8 +71,8 @@ The script:
 
 ### Option C: Manual LXC + Web UI First-Run Wizard
 
-User manually creates an LXC container, installs Conductor, then:
-1. Access http://conductor:3000
+User manually creates an LXC container, installs Celilo, then:
+1. Access http://celilo:3000
 2. First-run wizard guides through setup
 3. Wizard configures Proxmox connection, networks, etc.
 
@@ -126,9 +126,9 @@ Management server is not an LXC. Management server is independent of proxmox. At
 
 ### 4. Management Server Software Installation
 - Install system dependencies (Docker, Bun, Ansible, Terraform, etc.)
-- Install Conductor application
+- Install Celilo application
 - Initialize database (SQLite)
-- Generate secrets (CONDUCTOR_SECRET_KEY, admin password)
+- Generate secrets (CELILO_SECRET_KEY, admin password)
 
 <!-- COMMENT
 Yes.
@@ -182,7 +182,7 @@ networks:
     subnet: "10.0.30.0/24"
 
 management_server:
-  hostname: "conductor"
+  hostname: "celilo"
   ip: "192.168.0.10"
   cpu: 4
   memory: 8192  # MB
@@ -238,7 +238,7 @@ pveam download local ubuntu-22.04-standard_22.04-1_amd64.tar.zst
 
 # Create container
 pct create 100 local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst \
-  --hostname conductor \
+  --hostname celilo \
   --memory 8192 \
   --cores 4 \
   --rootfs local-lvm:100 \
@@ -299,16 +299,16 @@ apt-get install -y software-properties-common
 add-apt-repository --yes --update ppa:ansible/ansible
 apt-get install -y ansible
 
-# Create conductor user
+# Create celilo user
 useradd -m -s /bin/bash conductor
 usermod -aG docker conductor
 ```
 
-**Install Conductor Application**:
+**Install Celilo Application**:
 ```bash
-# Clone Conductor repo (or download release)
+# Clone Celilo repo (or download release)
 cd /opt
-git clone https://github.com/yourusername/conductor.git
+git clone https://github.com/yourusername/celilo.git
 cd conductor
 
 # Install dependencies
@@ -321,8 +321,8 @@ bun run build
 bun run db:migrate
 
 # Generate secrets
-export CONDUCTOR_SECRET_KEY=$(openssl rand -base64 32)
-echo "CONDUCTOR_SECRET_KEY=$CONDUCTOR_SECRET_KEY" > /etc/conductor/conductor.env
+export CELILO_SECRET_KEY=$(openssl rand -base64 32)
+echo "CELILO_SECRET_KEY=$CELILO_SECRET_KEY" > /etc/conductor/celilo.env
 
 # Generate admin password
 ADMIN_PASSWORD=$(openssl rand -base64 16)
@@ -335,16 +335,16 @@ bun run scripts/create-admin-user.ts --username admin --password "$ADMIN_PASSWOR
 
 **Create Systemd Service**:
 ```ini
-# /etc/systemd/system/conductor.service
+# /etc/systemd/system/celilo.service
 [Unit]
-Description=Conductor Management Server
+Description=Celilo Management Server
 After=network.target
 
 [Service]
 Type=simple
 User=conductor
 WorkingDirectory=/opt/conductor
-EnvironmentFile=/etc/conductor/conductor.env
+EnvironmentFile=/etc/conductor/celilo.env
 ExecStart=/home/conductor/.bun/bin/bun run start
 Restart=always
 RestartSec=10
@@ -365,7 +365,7 @@ systemctl start conductor
 ```bash
 # Self-signed certificate for now
 # Later, users can install ACME module for Let's Encrypt
-openssl req -x509 -newkey rsa:4096 -keyout /etc/conductor/tls.key -out /etc/conductor/tls.crt -days 365 -nodes -subj "/CN=conductor"
+openssl req -x509 -newkey rsa:4096 -keyout /etc/conductor/tls.key -out /etc/conductor/tls.crt -days 365 -nodes -subj "/CN=celilo"
 
 chmod 600 /etc/conductor/tls.key
 chmod 644 /etc/conductor/tls.crt
@@ -399,7 +399,7 @@ ufw --force enable
 **Display Credentials**:
 ```
 ========================================
-Conductor Bootstrap Complete!
+Celilo Bootstrap Complete!
 ========================================
 
 Management UI: https://192.168.0.10
@@ -415,7 +415,7 @@ Next Steps:
 4. Install the web module (reverse proxy)
 5. Install the IDP module (authentication)
 
-Documentation: https://conductor.dev/docs/getting-started
+Documentation: https://celilo.dev/docs/getting-started
 ========================================
 ```
 
@@ -423,7 +423,7 @@ Documentation: https://conductor.dev/docs/getting-started
 
 **bootstrap-config.yaml**:
 ```yaml
-# Conductor Bootstrap Configuration
+# Celilo Bootstrap Configuration
 
 proxmox:
   api_endpoint: "https://proxmox.home.lab:8006"
@@ -453,7 +453,7 @@ networks:
     vlan_id: 30
 
 management_server:
-  hostname: "conductor"
+  hostname: "celilo"
   ip: "192.168.0.10"
   resources:
     cpu_cores: 4

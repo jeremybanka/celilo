@@ -9,7 +9,7 @@
 
 ## Problem
 
-First-time users encounter a wall of missing variable errors when trying to use Conductor. No guidance on what system configuration is required or how to set it up.
+First-time users encounter a wall of missing variable errors when trying to use Celilo. No guidance on what system configuration is required or how to set it up.
 
 ```
 Error: Failed to resolve variables in templates:
@@ -20,7 +20,7 @@ Error: Failed to resolve variables in templates:
 
 ## Solution Overview
 
-Add `conductor system init` command with:
+Add `celilo system init` command with:
 - **Interactive prompts** for base configuration values only
 - **Declarative derivation** for computed values (parallel to module system)
 - **Reasonable defaults** for all fields
@@ -190,10 +190,10 @@ vm:
 Uses a prompt library like `@inquirer/prompts` for better UX.
 
 ```bash
-conductor system init
+celilo system init
 
 ╔══════════════════════════════════════════════════════╗
-║  Welcome to Conductor! Let's configure your system.  ║
+║  Welcome to Celilo! Let's configure your system.  ║
 ╚══════════════════════════════════════════════════════╝
 
 Proxmox Configuration
@@ -255,9 +255,9 @@ Configuration Summary
 System initialization complete! 🎉
 
 Next steps:
-  1. Import a module:  conductor module import <path>
-  2. Configure module:  conductor module config set <module-id> <key> <value>
-  3. Generate infra:    conductor module generate <module-id>
+  1. Import a module:  celilo module import <path>
+  2. Configure module:  celilo module config set <module-id> <key> <value>
+  3. Generate infra:    celilo module generate <module-id>
 ```
 
 ### Accept Defaults Mode (for testing)
@@ -265,9 +265,9 @@ Next steps:
 No interactive prompts - uses all defaults immediately.
 
 ```bash
-conductor system init --accept-defaults
+celilo system init --accept-defaults
 
-Initializing Conductor with default configuration...
+Initializing Celilo with default configuration...
 
 ✓ Proxmox configuration (defaults)
 ✓ Network zones (dmz, app, secure, internal)
@@ -277,9 +277,9 @@ Initializing Conductor with default configuration...
 
 ⚠ Warning: Using default values for testing/development only.
 Update these before production use:
-  - conductor system secret set proxmox.root_password <password>
-  - conductor system config set proxmox.api_url <your-proxmox-url>
-  - conductor system config set ssh.public_key "$(cat ~/.ssh/id_ed25519.pub)"
+  - celilo system secret set proxmox.root_password <password>
+  - celilo system config set proxmox.api_url <your-proxmox-url>
+  - celilo system config set ssh.public_key "$(cat ~/.ssh/id_ed25519.pub)"
 
 System initialization complete!
 ```
@@ -420,14 +420,14 @@ Phase 1 (Derivation):
 - ✅ Unit tests for derivation functions
 
 Phase 2 (System Init):
-- ✅ User can run `conductor system init` and answer prompts
+- ✅ User can run `celilo system init` and answer prompts
 - ✅ `--accept-defaults` works for integration tests
 - ✅ All base system config set with defaults
 - ✅ All derived config computed automatically
 - ✅ Secrets encrypted in database
 - ✅ Validation prevents invalid values
 - ✅ Clear progress indicators and summary
-- ✅ No errors when running `conductor module generate` after init
+- ✅ No errors when running `celilo module generate` after init
 
 Phase 3 (Polish):
 - ✅ Warning shown when reinitializing existing system

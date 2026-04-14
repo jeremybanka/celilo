@@ -504,11 +504,11 @@ Users can still manually set derived values:
 
 ```bash
 # Set base (triggers derivation)
-conductor system config set network.dmz.subnet "10.0.10.0/24"
+celilo system config set network.dmz.subnet "10.0.10.0/24"
 # Derives: network.dmz.gateway = "10.0.10.1"
 
 # Override derived value manually
-conductor system config set network.dmz.gateway "10.0.10.254"
+celilo system config set network.dmz.gateway "10.0.10.254"
 # This DOES NOT re-derive - user override takes precedence
 ```
 
@@ -518,7 +518,7 @@ conductor system config set network.dmz.gateway "10.0.10.254"
 
 ```
 ┌─────────────────────────────────────────────────┐
-│ User: conductor system config set              │
+│ User: celilo system config set              │
 │       network.dmz.subnet "10.0.10.0/24"        │
 └─────────────────┬───────────────────────────────┘
                   │
@@ -609,11 +609,11 @@ When base value changes, re-derive ALL dependent values:
 
 ```bash
 # Initial setup
-conductor system config set network.dmz.subnet "10.0.10.0/24"
+celilo system config set network.dmz.subnet "10.0.10.0/24"
 # Derives: gateway=10.0.10.1
 
 # Change base
-conductor system config set network.dmz.subnet "10.0.20.0/24"
+celilo system config set network.dmz.subnet "10.0.20.0/24"
 # Re-derives: gateway=10.0.20.1 (overwrites previous value)
 ```
 
@@ -835,7 +835,7 @@ describe('System Config Derivation Integration', () => {
 
 - Derived-from-derived dependencies (requires topological sort)
 - User override tracking and protection
-- Derivation preview (`conductor system config preview network.dmz.subnet "10.0.20.0/24"`)
+- Derivation preview (`celilo system config preview network.dmz.subnet "10.0.20.0/24"`)
 - Schema migration system for upgrades
 - Additional derivation functions as needed
 - Schema documentation generator

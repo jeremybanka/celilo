@@ -125,7 +125,7 @@ Both libraries solve **different problems** with different trade-offs:
 | Aspect | Ajv (JSON Schema) | Zod (TypeScript) |
 |--------|------------------|------------------|
 | **Use Case** | Module configuration | Application code |
-| **Audience** | Module authors (may not know TS) | Conductor developers |
+| **Audience** | Module authors (may not know TS) | Celilo developers |
 | **Format** | JSON (schema/user_config.json) | TypeScript code |
 | **Portability** | Industry standard, tool support | TypeScript-specific |
 | **Type Safety** | Runtime only | Runtime + compile-time |
@@ -161,7 +161,7 @@ Both libraries solve **different problems** with different trade-offs:
 ```typescript
 // src/config/env.ts
 const envSchema = z.object({
-  CONDUCTOR_DB_PATH: z.string().default('./conductor.db'),
+  CELILO_DB_PATH: z.string().default('./celilo.db'),
   NODE_ENV: z.enum(['development', 'production', 'test']),
   PORT: z.string().transform(Number).default('3000'),
 });
@@ -287,7 +287,7 @@ variables:
 Support reading complex values from files to avoid shell escaping issues:
 
 ```bash
-conductor module config set dns-external zone_records '@/path/to/records.json'
+celilo module config set dns-external zone_records '@/path/to/records.json'
 ```
 
 ### Implementation Success
@@ -306,11 +306,11 @@ $ cat > zone-records.json <<EOF
 EOF
 
 # Set config (validates against schema)
-$ conductor module config set dns-external zone_records '@zone-records.json'
+$ celilo module config set dns-external zone_records '@zone-records.json'
 ✓ Set config for dns-external: zone_records
 
 # Retrieve (pretty-printed JSON)
-$ conductor module config get dns-external zone_records
+$ celilo module config get dns-external zone_records
 zone_records = [
   {
     "name": "www",
@@ -323,14 +323,14 @@ zone_records = [
 
 **Also supports inline JSON:**
 ```bash
-conductor module config set dns-external zone_records '[{"name":"api","type":"A","value":"10.0.0.1"}]'
+celilo module config set dns-external zone_records '[{"name":"api","type":"A","value":"10.0.0.1"}]'
 ```
 
 ### Validation Integration
 
 **JSON Schema validation happens automatically:**
 ```bash
-$ conductor module config set dns-external zone_records '@invalid-records.json'
+$ celilo module config set dns-external zone_records '@invalid-records.json'
 Error: Validation error: /0 must have required property 'type'
 ```
 
@@ -349,7 +349,7 @@ Error: Validation error: /0 must have required property 'type'
 
 ### Design Confirmation
 
-Phase 0 Part 2 established that Ansible templates should use Ansible's native Jinja2 syntax (`{{ variable }}`) and variables should be resolved at Ansible runtime, not Conductor generation time.
+Phase 0 Part 2 established that Ansible templates should use Ansible's native Jinja2 syntax (`{{ variable }}`) and variables should be resolved at Ansible runtime, not Celilo generation time.
 
 **Phase 0 Part 3 validated this design with complex types.**
 
@@ -359,7 +359,7 @@ Phase 0 Part 2 established that Ansible templates should use Ansible's native Ji
 
 1. **User sets config:**
    ```bash
-   conductor module config set dns-external zone_records '@records.json'
+   celilo module config set dns-external zone_records '@records.json'
    ```
 
 2. **Stored in database:**
@@ -398,12 +398,12 @@ Phase 0 Part 2 established that Ansible templates should use Ansible's native Ji
 
 **Arrays and objects work seamlessly with Ansible's native variable system.**
 
-The design decision to use Ansible runtime resolution (not Conductor generation-time resolution) was **essential** for complex types:
+The design decision to use Ansible runtime resolution (not Celilo generation-time resolution) was **essential** for complex types:
 
 - ✅ Ansible's Jinja2 can iterate over arrays (`{% for %}`)
 - ✅ Ansible's Jinja2 can access object properties (`{{ record.name }}`)
 - ✅ Module authors can use full Ansible features (filters, conditionals, etc.)
-- ✅ No special handling needed in Conductor - just pass data through
+- ✅ No special handling needed in Celilo - just pass data through
 
 ### Code Changes
 
@@ -617,7 +617,7 @@ export function setModuleConfigValue(
 ```typescript
 // Test helper
 async function setupTestDatabase(path: string) {
-  process.env.CONDUCTOR_DB_PATH = path;
+  process.env.CELILO_DB_PATH = path;
   await runMigrations(path);  // Use real migrations
   return createDbClient({ path });
 }
@@ -734,7 +734,7 @@ WHERE key = 'zone_records'
 
 4. Add manifest validation
    - Warn if `schema:` references non-existent property
-   - Lint command: `conductor module lint <path>`
+   - Lint command: `celilo module lint <path>`
 
 #### Future Enhancements
 5. Schema caching for performance

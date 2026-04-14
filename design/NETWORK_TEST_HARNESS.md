@@ -2,9 +2,9 @@
 
 ## Context
 
-Conductor needs end-to-end testing that exercises the full deployment flow: importing modules, configuring DNS, setting up firewalls, deploying services, and obtaining TLS certificates. Unit and integration tests validate individual components, but cannot test the real interactions between SSH, Ansible, iptables, DNS resolution, and ACME certificate issuance.
+Celilo needs end-to-end testing that exercises the full deployment flow: importing modules, configuring DNS, setting up firewalls, deploying services, and obtaining TLS certificates. Unit and integration tests validate individual components, but cannot test the real interactions between SSH, Ansible, iptables, DNS resolution, and ACME certificate issuance.
 
-The solution is a Docker-based simulated internet: a docker-compose environment with real routing, real DNS hierarchy, and service simulators that behave like Namecheap, the ISP router, and Let's Encrypt. Conductor runs inside this simulated network and deploys to Docker containers as if they were real machines.
+The solution is a Docker-based simulated internet: a docker-compose environment with real routing, real DNS hierarchy, and service simulators that behave like Namecheap, the ISP router, and Let's Encrypt. Celilo runs inside this simulated network and deploys to Docker containers as if they were real machines.
 
 An example of this approach exists at `example-e2e-test-env/` with 77 containers and 34 networks. Our version is focused and minimal: ~15 containers, 6 networks, targeted at testing conductor's deployment flows.
 
@@ -51,7 +51,7 @@ An example of this approach exists at `example-e2e-test-env/` with 77 containers
 
 | Machine | Networks | IPs | Role |
 |---------|----------|-----|------|
-| **management** | internal | 192.168.0.100 | Runs conductor CLI, bun, ansible, SSH client |
+| **management** | internal | 192.168.0.100 | Runs celilo CLI, bun, ansible, SSH client |
 | **fw-main** | internal, dmz, app, secure | 192.168.0.254, 10.0.10.1, 10.0.20.1, 10.0.30.1 | iptables firewall (managed by conductor) |
 | **fw-isp** | internal, isp-external | 192.168.0.1, 1.1.1.100 | Greenwave router simulator |
 | **fw-ext** | isp-external, internet-external | 1.1.1.101, 2.0.0.1 | Simple router between ISP and internet |
@@ -73,20 +73,20 @@ Added via the test API builder pattern (e.g., `network().dmz({ caddy: '10.0.10.1
 
 ## Design Decisions
 
-### 1. Management Machine Runs Conductor (Not Host)
+### 1. Management Machine Runs Celilo (Not Host)
 
-Conductor runs inside the `management` container (192.168.0.100), not on the host machine.
+Celilo runs inside the `management` container (192.168.0.100), not on the host machine.
 
 **Why:**
-- Conductor SSH's into machines using the simulated network. Running on host would require port-mapping gymnastics for every target machine.
+- Celilo SSH's into machines using the simulated network. Running on host would require port-mapping gymnastics for every target machine.
 - The management container has realistic routing: internet traffic goes through fw-isp → fw-ext, just like a real home lab.
 - DNS resolution goes through the simulated chain (comcast-resolver → root → tld → authoritative).
 - Isolation: tests can't accidentally affect the host system.
 
 **How:**
-- Conductor source tree is **bind-mounted read-only** at `/conductor` — no image rebuild when code changes.
+- Celilo source tree is **bind-mounted read-only** at `/celilo` — no image rebuild when code changes.
 - `bun install` output cached in a Docker named volume.
-- Conductor DB lives in a separate volume, destroyed on `compose down`.
+- Celilo DB lives in a separate volume, destroyed on `compose down`.
 
 ### 2. Simulators
 
@@ -103,7 +103,7 @@ When called:
 4. Signals Knot to reload: `knotc zone-reload iamtheinternet.com`
 5. Returns XML matching real Namecheap response format
 
-**DNS routing for `dynamicdns.park-your-domain.com`:** The register-host.ts code uses a hardcoded URL. Rather than modifying conductor code, the DNS chain resolves this naturally:
+**DNS routing for `dynamicdns.park-your-domain.com`:** The register-host.ts code uses a hardcoded URL. Rather than modifying celilo code, the DNS chain resolves this naturally:
 - `com.` zone delegates `park-your-domain.com` to namecheap-dns
 - namecheap-dns serves a `park-your-domain.com` zone with `dynamicdns IN A 2.0.0.55`
 
@@ -176,7 +176,7 @@ describe('caddy full deployment', () => {
 
 ```typescript
 interface NetworkHandle {
-  /** Run a conductor CLI command on the management machine */
+  /** Run a celilo CLI command on the management machine */
   conductor(cmd: string): Promise<ExecResult>;
 
   /** Execute an arbitrary command in any container */
@@ -210,7 +210,7 @@ export const FULL_STACK = () => network()
 - **SSH key distribution:** A single ed25519 keypair is generated once and shared via a Docker named volume. Management gets the private key; all SSH-enabled machines get the public key in `authorized_keys`.
 - **DNS resolver for all machines:** All machines (except DNS servers themselves) set `/etc/resolv.conf` to `nameserver 1.1.1.1`. The comcast-resolver is reachable via the routing chain.
 - **No test parallelism:** Fixed network CIDRs mean only one test network can run at a time. Tests run sequentially. This is acceptable for E2E tests.
-- **Docker image caching:** Images are built once and cached. Only simulator code changes require rebuilds (management uses bind mount, so conductor code changes are free).
+- **Docker image caching:** Images are built once and cached. Only simulator code changes require rebuilds (management uses bind mount, so celilo code changes are free).
 - **`ip_masquerade: false`:** All Docker networks disable IP masquerade to prevent Docker from adding NAT rules that would bypass the simulated routing.
 - **Container capabilities:** Routers/firewalls need `NET_ADMIN`, `SYS_ADMIN` and `net.ipv4.ip_forward=1`. Target machines need `NET_ADMIN` for route manipulation.
 - **ACME via DNS interception:** Instead of overriding Caddy's ACME URL, we make `acme-v02.api.letsencrypt.org` resolve to Pebble (2.0.0.100) in our simulated DNS. Caddy uses its default Let's Encrypt config with zero changes. Pebble listens on port 443 to match the real endpoint.
@@ -339,9 +339,9 @@ All firewalls/routers run `ip_forward=1` and `MASQUERADE` on their outbound inte
 - Bun HTTPS server implementing C4000XG REST API subset
 - Test: port forward via API, curl reaches internal machine from outside
 
-### Phase 5: Test API + Conductor Integration
+### Phase 5: Test API + Celilo Integration
 - NetworkBuilder fluent API, CLIContext on management, readiness checks
-- Test: `conductor machine add` via SSH to target machine
+- Test: `celilo machine add` via SSH to target machine
 
 ### Phase 6: Pebble (Let's Encrypt) Integration
 - Pebble config, ACME CA override for Caddy

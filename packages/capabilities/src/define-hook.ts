@@ -37,10 +37,10 @@ import type { HookContext, HookLogger, HookName } from './types';
  * Brand symbol attached to every `defineHook` output so the executor
  * (Phase 8) can distinguish new-style hooks from legacy raw functions.
  * The symbol is exported under a well-known name so the executor can
- * detect it via `Reflect.get(fn, CONDUCTOR_HOOK_BRAND)` without importing
+ * detect it via `Reflect.get(fn, CELILO_HOOK_BRAND)` without importing
  * this package directly.
  */
-export const CONDUCTOR_HOOK_BRAND = Symbol.for('conductor.hook');
+export const CELILO_HOOK_BRAND = Symbol.for('celilo.hook');
 
 /**
  * A capability name that is known to the registry. Used as the constraint
@@ -127,7 +127,7 @@ export interface HookDefinition<
  * returns the handler's output.
  */
 export type CompiledHook<Output = void> = ((rawCtx: HookContext) => Promise<Output>) & {
-  readonly [CONDUCTOR_HOOK_BRAND]: true;
+  readonly [CELILO_HOOK_BRAND]: true;
   /**
    * Required capability names, preserved at runtime so the executor's
    * pre-flight check (HOOK_API_V2 D3, Phase 3) can assert presence before
@@ -143,7 +143,7 @@ export type CompiledHook<Output = void> = ((rawCtx: HookContext) => Promise<Outp
 
 /**
  * Wrap a handler with typed config, required capability assertion, and the
- * Conductor hook brand.
+ * Celilo hook brand.
  *
  * Runtime behavior is minimal: the returned function casts `rawCtx` to
  * `TypedHookContext` and invokes the handler. The TYPE-level guarantees
@@ -178,7 +178,7 @@ export function defineHook<
 
   // Attach metadata visible at runtime. Cast via `Object.defineProperty`
   // so the readonly fields on CompiledHook are honored.
-  Object.defineProperty(compiled, CONDUCTOR_HOOK_BRAND, {
+  Object.defineProperty(compiled, CELILO_HOOK_BRAND, {
     value: true,
     enumerable: false,
     writable: false,
@@ -201,7 +201,7 @@ export function defineHook<
 }
 
 /**
- * Runtime helper: is the given function a Conductor hook produced by
+ * Runtime helper: is the given function a Celilo hook produced by
  * `defineHook`? Used by the executor (Phase 8) to decide whether to apply
  * pre-flight checks and invoke via the compiled wrapper, or to fall back
  * to the legacy raw-function path (Phases 1–7) / reject (Phase 8+).
@@ -209,6 +209,6 @@ export function defineHook<
 export function isCompiledHook(fn: unknown): fn is CompiledHook<unknown> {
   return (
     typeof fn === 'function' &&
-    Reflect.get(fn, CONDUCTOR_HOOK_BRAND) === true
+    Reflect.get(fn, CELILO_HOOK_BRAND) === true
   );
 }

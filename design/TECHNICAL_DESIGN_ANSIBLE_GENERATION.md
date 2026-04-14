@@ -6,17 +6,17 @@
 
 ## Problem Statement
 
-Conductor needs to generate Ansible configurations that match the reference implementation structure. Currently, the homebridge module uses Conductor's variable resolution system (`$system:`, `$self:`, `$secret:`) to inject values directly into templates. This approach has limitations:
+Celilo needs to generate Ansible configurations that match the reference implementation structure. Currently, the homebridge module uses Celilo's variable resolution system (`$system:`, `$self:`, `$secret:`) to inject values directly into templates. This approach has limitations:
 
-1. **Cannot handle arrays/objects** - Conductor's variable resolver only supports primitives
+1. **Cannot handle arrays/objects** - Celilo's variable resolver only supports primitives
 2. **Doesn't match reference implementation** - Reference uses Ansible's native systems (host_vars, group_vars, vault)
 3. **Loses Ansible's capabilities** - Ansible's powerful Jinja2 templating and vault decryption are bypassed
 
 ## Design Decision
 
-**Conductor's role**: Generate a complete Ansible project structure with inventory, host_vars, group_vars, and vault files. Let Ansible do variable resolution and vault decryption during playbook execution.
+**Celilo's role**: Generate a complete Ansible project structure with inventory, host_vars, group_vars, and vault files. Let Ansible do variable resolution and vault decryption during playbook execution.
 
-**NOT Conductor's role**: Resolve every variable and inject final values into templates.
+**NOT Celilo's role**: Resolve every variable and inject final values into templates.
 
 ## Architecture
 
@@ -45,11 +45,11 @@ Conductor needs to generate Ansible configurations that match the reference impl
 ### Variable Resolution Flow
 
 ```
-User Config (Conductor DB)
+User Config (Celilo DB)
     ↓
-System Config (Conductor DB)
+System Config (Celilo DB)
     ↓
-Secrets (Conductor DB, encrypted)
+Secrets (Celilo DB, encrypted)
     ↓
 [CONDUCTOR GENERATES]
     ↓
@@ -188,7 +188,7 @@ export function generateGroupVars(
 
 **File: `inventory/secrets.yml`**
 
-Generated from Conductor secrets, encrypted with Ansible Vault:
+Generated from Celilo secrets, encrypted with Ansible Vault:
 
 ```yaml
 $ANSIBLE_VAULT;1.1;AES256
@@ -218,7 +218,7 @@ export async function generateAnsibleSecrets(
 
 ### 4a. Complex Variables (Arrays and Objects)
 
-Conductor's inventory generation fully supports complex variable types (arrays and objects) in addition to primitives (string, number, boolean).
+Celilo's inventory generation fully supports complex variable types (arrays and objects) in addition to primitives (string, number, boolean).
 
 #### Storage in Database
 
@@ -263,13 +263,13 @@ cat > zone-records.json <<EOF
 EOF
 
 # Configure module (automatically validates against schema)
-conductor module config set dns-external zone_records '@zone-records.json'
+celilo module config set dns-external zone_records '@zone-records.json'
 ```
 
 **Inline JSON also supported:**
 
 ```bash
-conductor module config set dns-external zone_records '[{"name":"api","type":"A","value":"10.0.0.1"}]'
+celilo module config set dns-external zone_records '[{"name":"api","type":"A","value":"10.0.0.1"}]'
 ```
 
 #### Generation in host_vars
@@ -362,7 +362,7 @@ $TTL 300
 {% endfor %}
 ```
 
-**Ansible renders this at runtime** (not Conductor generation time):
+**Ansible renders this at runtime** (not Celilo generation time):
 
 ```dns
 ; Zone file for example.net
@@ -392,9 +392,9 @@ mail            IN      A               192.0.2.20
    - Ansible templates → Final output
 
 2. **Ansible's Jinja2 engine handles all complexity:**
-   - Conductor just generates YAML structure
+   - Celilo just generates YAML structure
    - Ansible loops, filters, conditionals work seamlessly
-   - No special handling needed in Conductor
+   - No special handling needed in Celilo
 
 3. **Type preservation:**
    - Arrays remain arrays
@@ -407,7 +407,7 @@ mail            IN      A               192.0.2.20
    - YAML generation preserves types
    - Ansible runtime errors if template uses wrong paths
 
-### 5. Template Files (No Conductor Variables)
+### 5. Template Files (No Celilo Variables)
 
 **Before (homebridge - INCORRECT):**
 
@@ -417,8 +417,8 @@ mail            IN      A               192.0.2.20
   ansible.builtin.copy:
     content: |
       [Resolve]
-      DNS=$system:dns.primary          # ❌ Conductor variable
-      FallbackDNS=$system:dns.fallback # ❌ Conductor variable
+      DNS=$system:dns.primary          # ❌ Celilo variable
+      FallbackDNS=$system:dns.fallback # ❌ Celilo variable
 ```
 
 **After (dns-external - CORRECT):**
@@ -450,7 +450,7 @@ $TTL 300
 {% endfor %}
 ```
 
-**Key Change:** No `.tpl` extension needed. Files are pure Ansible, not Conductor templates.
+**Key Change:** No `.tpl` extension needed. Files are pure Ansible, not Celilo templates.
 
 ## Migration Strategy
 
@@ -458,7 +458,7 @@ $TTL 300
 
 1. **Update manifest.yml**
    - Remove `.tpl` extensions from resource declarations
-   - Variables marked as going to host_vars (not resolved by Conductor)
+   - Variables marked as going to host_vars (not resolved by Celilo)
 
 2. **Update generator code**
    - Generate `inventory/hosts.ini`
@@ -467,9 +467,9 @@ $TTL 300
    - Generate `inventory/secrets.yml` (already works)
 
 3. **Update templates**
-   - Remove Conductor variable syntax (`$self:`, `$system:`, `$secret:`)
+   - Remove Celilo variable syntax (`$self:`, `$system:`, `$secret:`)
    - Use Ansible Jinja2 syntax (`{{ variable_name }}`)
-   - No template extension needed (files are not Conductor templates)
+   - No template extension needed (files are not Celilo templates)
 
 4. **Update tests**
    - Golden files include inventory structure
@@ -484,7 +484,7 @@ $TTL 300
 - Update integration tests
 
 **Option B: Support both approaches temporarily**
-- Files with `.tpl` extension → Conductor resolution
+- Files with `.tpl` extension → Celilo resolution
 - Files without `.tpl` → Pass-through to Ansible
 - Deprecate `.tpl` approach in Phase 1
 
@@ -492,7 +492,7 @@ $TTL 300
 
 ## Variable Type Support Matrix
 
-| Type | Conductor Resolution | Ansible host_vars | Example |
+| Type | Celilo Resolution | Ansible host_vars | Example |
 |------|---------------------|-------------------|---------|
 | String | ✅ (legacy) | ✅ (preferred) | `"value"` |
 | Number | ✅ (legacy) | ✅ (preferred) | `42` |
@@ -505,7 +505,7 @@ $TTL 300
 
 | Extension | Purpose | Variable Resolution |
 |-----------|---------|-------------------|
-| `.tpl` | Conductor template (legacy) | Conductor resolves `$self:`, `$system:`, `$secret:` |
+| `.tpl` | Celilo template (legacy) | Celilo resolves `$self:`, `$system:`, `$secret:` |
 | `.yml`, `.yaml` | Pure Ansible file | Ansible resolves `{{ variable }}` |
 | `.j2` | Ansible Jinja2 template | Ansible resolves `{{ variable }}` |
 | `.tf` | Terraform file | Terraform resolves variables |
@@ -519,7 +519,7 @@ $TTL 300
 3. **Ansible Best Practices** - Uses Ansible's native systems as intended
 4. **Debugging** - Users can inspect inventory/host_vars easily
 5. **Flexibility** - Users can manually edit generated vars files
-6. **Tool Mastery** - Each tool (Conductor, Ansible, Terraform) does what it's best at
+6. **Tool Mastery** - Each tool (Celilo, Ansible, Terraform) does what it's best at
 
 ## Definition of Done
 
@@ -529,7 +529,7 @@ For dns-external module to be complete:
 - [ ] Generate `inventory/host_vars/<hostname>.yml` with module config (including arrays)
 - [ ] Generate `inventory/group_vars/all.yml` with system config
 - [ ] Generate `inventory/secrets.yml` encrypted with Ansible Vault
-- [ ] Templates use Ansible Jinja2 syntax (`{{ var }}`), not Conductor syntax (`$self:var`)
+- [ ] Templates use Ansible Jinja2 syntax (`{{ var }}`), not Celilo syntax (`$self:var`)
 - [ ] Golden files match reference implementation structure
 - [ ] Integration tests validate generated inventory structure
 - [ ] Comparison to reference implementation shows semantic equivalence
@@ -544,7 +544,7 @@ For dns-external module to be complete:
    - `generateGroupVars()` - Create group_vars YAML
 
 2. **Update:** `backend/src/templates/generator.ts`
-   - Detect file type (Conductor template vs Ansible file)
+   - Detect file type (Celilo template vs Ansible file)
    - For Ansible files: copy as-is, no variable resolution
    - Generate inventory files alongside playbook
 
@@ -573,7 +573,7 @@ Generate Python dynamic inventory script for advanced scenarios:
 ```python
 #!/usr/bin/env python3
 # inventory/conductor_inventory.py
-# Queries Conductor API for real-time host information
+# Queries Celilo API for real-time host information
 ```
 
 ### Phase 2: Ansible Tower/AWX Integration
@@ -591,6 +591,6 @@ Export inventory in format compatible with Ansible Tower/AWX.
 
 ## Approval
 
-This design aligns with Conductor's philosophy: orchestrate infrastructure tools, don't replace them.
+This design aligns with Celilo's philosophy: orchestrate infrastructure tools, don't replace them.
 
 **Approved:** 2026-03-06

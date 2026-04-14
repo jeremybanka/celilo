@@ -2,7 +2,7 @@
 
 ## Overview
 
-Phase 0 builds the minimal viable Conductor core by iteratively implementing modules that match our existing reference implementation in `reference_implementation/`. This approach gives us:
+Phase 0 builds the minimal viable Celilo core by iteratively implementing modules that match our existing reference implementation in `reference_implementation/`. This approach gives us:
 
 1. **Known-good targets** - Real working Ansible/Terraform code
 2. **Clear validation** - Generated code should match reference implementation
@@ -22,7 +22,7 @@ Phase 0 is complete when we can:
 
 Estimated: 7-8 weeks for foundation + 5 modules
 
-- Weeks 1-2: Core Conductor infrastructure
+- Weeks 1-2: Core Celilo infrastructure
 - Weeks 2-3: Homebridge module
 - Weeks 3-4: DNS External module
 - Weeks 4-5: Caddy module
@@ -30,10 +30,10 @@ Estimated: 7-8 weeks for foundation + 5 modules
 - Weeks 6-7: Firewall module
 - Week 8: Integration testing and documentation
 
-## Part 1: Minimal Viable Conductor Core (Weeks 1-2)
+## Part 1: Minimal Viable Celilo Core (Weeks 1-2)
 
 ### Goal
-Build just enough Conductor infrastructure to import, validate, and generate a single module's code.
+Build just enough Celilo infrastructure to import, validate, and generate a single module's code.
 
 ### What We Build
 
@@ -43,7 +43,7 @@ Build just enough Conductor infrastructure to import, validate, and generate a s
 - Schema versioning/migrations
 
 **2. Module Import**
-- CLI command: `conductor module import ./modules/homebridge`
+- CLI command: `celilo module import ./modules/homebridge`
 - Read manifest.yml
 - Validate manifest schema (Zod)
 - Copy module files to `/data/modules/<module_id>/`
@@ -65,22 +65,22 @@ Build just enough Conductor infrastructure to import, validate, and generate a s
 - Resolve variables in Terraform and Ansible templates
 
 **5. Template Generation**
-- CLI command: `conductor module generate <module_id>`
+- CLI command: `celilo module generate <module_id>`
 - Load module templates from `/data/modules/<module_id>/terraform/`, `/ansible/`
 - Resolve all variables
 - Write rendered output to `/data/modules/<module_id>/generated/`
 
 **6. CLI Interface**
-- `conductor module import <path>` - Import module
-- `conductor module list` - Show imported modules
-- `conductor module config set <module_id> <key> <value>` - Set config
-- `conductor module generate <module_id>` - Generate templates
-- `conductor module show <module_id>` - Show module details
+- `celilo module import <path>` - Import module
+- `celilo module list` - Show imported modules
+- `celilo module config set <module_id> <key> <value>` - Set config
+- `celilo module generate <module_id>` - Generate templates
+- `celilo module show <module_id>` - Show module details
 
 **7. Basic Secret Management**
 - Generate master key on first run (`/etc/conductor/master.key`)
 - Encrypt/decrypt secrets with AES-256-GCM
-- CLI: `conductor secret set <module_id> <name> <value>`
+- CLI: `celilo secret set <module_id> <name> <value>`
 
 ### What We DON'T Build Yet
 
@@ -212,10 +212,10 @@ Take existing code from `reference_implementation/ansible/homebridge.yml` and co
 
 **Step 4: Import and Generate**
 ```bash
-conductor module import ./modules/homebridge
-conductor module config set homebridge container_ip 192.168.0.50
-conductor module config set homebridge homebridge_pin 031-45-154
-conductor module generate homebridge
+celilo module import ./modules/homebridge
+celilo module config set homebridge container_ip 192.168.0.50
+celilo module config set homebridge homebridge_pin 031-45-154
+celilo module generate homebridge
 ```
 
 **Step 5: Compare Output**
@@ -264,12 +264,12 @@ Verify homebridge works exactly like reference implementation.
 - Tests capability registration
 - Still no capability dependencies
 
-### New Conductor Features Needed
+### New Celilo Features Needed
 
 **1. Capability Registration**
 After module generates successfully:
 ```bash
-conductor module register-capability dns-external dns_external \
+celilo module register-capability dns-external dns_external \
   --data nameserver=ns1.example.com \
   --data zone=example.com
 ```
@@ -282,7 +282,7 @@ VALUES ('dns-external', 'dns_external', '{"nameserver": "ns1.example.com", ...}'
 
 **2. Secret Management (already built in Part 1)**
 ```bash
-conductor secret set dns-external tsig_key "base64encodedkey"
+celilo secret set dns-external tsig_key "base64encodedkey"
 ```
 
 Template uses:
@@ -330,12 +330,12 @@ Take code from `reference_implementation/ansible/dns.yml` and `reference_impleme
 
 **Step 3: Import, Configure, Generate**
 ```bash
-conductor module import ./modules/dns-external
-conductor module config set dns-external zone example.com
-conductor module config set dns-external container_ip 10.0.10.10
-conductor secret set dns-external tsig_key "$(cat tsig.key)"
-conductor module generate dns-external
-conductor module register-capability dns-external dns_external
+celilo module import ./modules/dns-external
+celilo module config set dns-external zone example.com
+celilo module config set dns-external container_ip 10.0.10.10
+celilo secret set dns-external tsig_key "$(cat tsig.key)"
+celilo module generate dns-external
+celilo module register-capability dns-external dns_external
 ```
 
 **Step 4: Compare and Deploy**
@@ -365,7 +365,7 @@ Same diff/compare/iterate process as homebridge.
 - Support for both simple (`$self:var`) and braced (`${self:var}`) forms
 
 ✅ **Command Clarity:**
-- Split `conductor module build` into `conductor package` (create .netapp) and `conductor module build` (execute build scripts)
+- Split `celilo module build` into `celilo package` (create .netapp) and `celilo module build` (execute build scripts)
 - Clear semantic distinction between packaging and building
 
 ✅ **Naming Standardization:**
@@ -392,7 +392,7 @@ Same diff/compare/iterate process as homebridge.
 - Tests cross-module data flow (implemented)
 - Build system integration (implemented)
 
-### New Conductor Features Needed
+### New Celilo Features Needed
 
 **1. Capability Dependency Resolution**
 
@@ -405,7 +405,7 @@ requires:
       version: "^1.0.0"
 ```
 
-Conductor must:
+Celilo must:
 - Check that a module provides `dns_external`
 - Verify version compatibility
 - Make capability data available for variable resolution
@@ -419,7 +419,7 @@ dns_server: "$capability:dns_external.nameserver"
 dns_zone: "$capability:dns_external.zone"
 ```
 
-Conductor must:
+Celilo must:
 - Look up which module provides `dns_external` (dns-external module)
 - Fetch capability data from `capabilities` table
 - Substitute values
@@ -467,9 +467,9 @@ From `reference_implementation/ansible/web-server.yml`
 
 **Step 3: Import, Configure, Generate**
 ```bash
-conductor module import ./modules/caddy
-conductor module config set caddy container_ip 10.0.20.10
-conductor module generate caddy  # Auto-resolves dns_external capability
+celilo module import ./modules/caddy
+celilo module config set caddy container_ip 10.0.20.10
+celilo module generate caddy  # Auto-resolves dns_external capability
 ```
 
 **Step 4: Verify Cross-Module Resolution**
@@ -631,10 +631,10 @@ Key complexity: `iptables-rules.v4.j2` template with many rules.
 
 **Step 3: Import, Configure, Generate**
 ```bash
-conductor module import ./modules/firewall
-conductor module config set firewall wan_interface eno1
-conductor module config set firewall lan_interface vmbr0
-conductor module generate firewall
+celilo module import ./modules/firewall
+celilo module config set firewall wan_interface eno1
+celilo module config set firewall lan_interface vmbr0
+celilo module generate firewall
 ```
 
 **Step 4: Validate Complex Template**
@@ -730,7 +730,7 @@ For each module:
 **Mitigation:**
 - Keep templates simple (basic variable substitution)
 - Don't try to be a full templating engine
-- Complex logic stays in Ansible/Terraform, not Conductor templates
+- Complex logic stays in Ansible/Terraform, not Celilo templates
 
 ## Success Metrics
 

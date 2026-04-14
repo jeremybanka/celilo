@@ -2,7 +2,7 @@
 
 ## Overview
 
-Successfully created and tested the first real Conductor module by converting the Homebridge reference implementation into a templated module structure.
+Successfully created and tested the first real Celilo module by converting the Homebridge reference implementation into a templated module structure.
 
 ## What Was Built
 
@@ -194,7 +194,7 @@ Terraform and Ansible handle that complexity natively.
 - Validates TSIG key secret management
 - First module to provide data for other modules
 
-The Homebridge module successfully validates the core Conductor workflow:
+The Homebridge module successfully validates the core Celilo workflow:
 1. ✅ Import module from directory
 2. ✅ Configure via CLI
 3. ✅ Generate templates with variable resolution

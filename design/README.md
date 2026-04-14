@@ -1,11 +1,11 @@
-# Conductor Design Documents
+# Celilo Design Documents
 
-This directory contains all design and specification documents for the Conductor project.
+This directory contains all design and specification documents for the Celilo project.
 
 ## Product Documentation
 
 ### [PRODUCT_REQUIREMENTS.md](./PRODUCT_REQUIREMENTS.md)
-Original product requirements document (PRD) defining the vision, goals, and requirements for Conductor's module system.
+Original product requirements document (PRD) defining the vision, goals, and requirements for Celilo's module system.
 
 ## Technical Design Documents
 
@@ -18,14 +18,14 @@ Complete technical design for the module lifecycle system, covering:
 - **Module packaging and distribution** (`.netapp` format, build/import/audit commands) 🆕
 - State machine (IMPORTED → VALIDATED → CONFIGURED → GENERATING → DEPLOYING → INSTALLED)
 - Variable resolution framework (`$capability:`, `$secret:`, `$self:`, `$system:`)
-- Cross-module function calls and capability system (Conductor/Bun proxies module APIs)
-- Two-stage template processing (Conductor variables → Ansible variables)
+- Cross-module function calls and capability system (Celilo/Bun proxies module APIs)
+- Two-stage template processing (Celilo variables → Ansible variables)
 - Lifecycle management and cleanup (`on_uninstall` hooks)
 - Complete walkthrough with Grafana example
 
 **Recent Updates**:
 - Added Section 2.5: Module Packaging and Distribution (Phase 0 Part 2.5)
-- Conductor (Bun) handles API proxying for module APIs, not Caddy
+- Celilo (Bun) handles API proxying for module APIs, not Caddy
 
 ### [TECHNICAL_DESIGN_SECURITY_MODEL.md](./TECHNICAL_DESIGN_SECURITY_MODEL.md) ✅ Complete
 **Status**: Reviewed and approved (updated with module integrity verification)
@@ -49,7 +49,7 @@ Security architecture covering:
 **Recent Updates**:
 - Added Section 1 (subsection): Module Integrity Verification (Phase 0 Part 2.5)
 - HMAC-SHA256 package signing with master key
-- Runtime auditing with `conductor module audit`
+- Runtime auditing with `celilo module audit`
 
 ### [TECHNICAL_DESIGN_BOOTSTRAP.md](./TECHNICAL_DESIGN_BOOTSTRAP.md) 🚧 Draft
 **Status**: Not yet reviewed
@@ -59,7 +59,7 @@ Bootstrap and initial setup ("Phase 0"), covering:
 - Prerequisites validation (Proxmox connection, resources)
 - Network configuration (VLAN creation, firewall rules)
 - Management server LXC creation
-- Software installation (Docker, Bun, Terraform, Ansible, Conductor)
+- Software installation (Docker, Bun, Terraform, Ansible, Celilo)
 - Security setup (TLS cert, SSH lockdown, admin password)
 - Error handling and recovery
 
@@ -210,7 +210,7 @@ Zero-configuration features deferred from Phase 0 Part 4:
 - Module-recommended defaults
 - Auto-derivation of inventory variables
 
-**Goal**: Achieve `conductor module install caddy` with zero manual configuration.
+**Goal**: Achieve `celilo module install caddy` with zero manual configuration.
 
 ## Archive
 

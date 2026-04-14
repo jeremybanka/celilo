@@ -21,19 +21,19 @@ pass review without change requests.
 
 ## Testing Methodology - Isolated Test Instances
 
-**CRITICAL: Never test on the user's live Conductor instance.**
+**CRITICAL: Never test on the user's live Celilo instance.**
 
-The user's Conductor CLI (`./conductor`) is configured for their personal use and contains live data. **Always use an isolated test instance** with known state.
+The user's Celilo CLI (`./celilo`) is configured for their personal use and contains live data. **Always use an isolated test instance** with known state.
 
 ### Setting Up Test Environment
 
 **Use test database environment variable:**
 ```bash
-# Set test database path BEFORE running any conductor commands
-export CONDUCTOR_DB_PATH="/tmp/test-conductor.db"
+# Set test database path BEFORE running any celilo commands
+export CELILO_DB_PATH="/tmp/test-celilo.db"
 
 # OR wrap in a script:
-CONDUCTOR_DB_PATH="/tmp/test-conductor.db" bun run src/cli/index.ts ...
+CELILO_DB_PATH="/tmp/test-celilo.db" bun run src/cli/index.ts ...
 ```
 
 **Initialize test database with known state:**
@@ -41,8 +41,8 @@ CONDUCTOR_DB_PATH="/tmp/test-conductor.db" bun run src/cli/index.ts ...
 Note: Interactive commands (`service add`, `module config`) cannot read from stdin/heredoc. For those commands, use integration tests or document the manual steps for the user.
 
 ```bash
-# From apps/conductor directory
-export CONDUCTOR_DB_PATH="/tmp/test-conductor-$(date +%s).db"
+# From apps/celilo directory
+export CELILO_DB_PATH="/tmp/test-celilo-$(date +%s).db"
 
 # Initialize with defaults
 bun run src/cli/index.ts system init --accept-defaults
@@ -109,7 +109,7 @@ The only time to mention error origins is when asking the user "Should I fix the
 
 ## Project Context
 
-**Conductor** is a home lab orchestration system built with TypeScript, tRPC, and Bun.
+**Celilo** is a home lab orchestration system built with TypeScript, tRPC, and Bun.
 
 **Before writing code:**
 - Read [GLOSSARY.md](./GLOSSARY.md) for project terminology (module, capability, etc.)
@@ -126,13 +126,13 @@ The only time to mention error origins is when asking the user "Should I fix the
 - Tools: Biome (formatting/linting), Vitest (testing)
 
 **Running the CLI:**
-- Use the wrapper script: `./conductor <command>` (works from any directory)
-- Or from `apps/conductor/`: `bun run src/cli/index.ts <command>`
-- Entry point: `apps/conductor/src/cli/index.ts`
+- Use the wrapper script: `./celilo <command>` (works from any directory)
+- Or from `apps/celilo/`: `bun run src/cli/index.ts <command>`
+- Entry point: `apps/celilo/src/cli/index.ts`
 
 **⚠️ CRITICAL: Module Script Imports**
 
-**Modules must NOT import anything from Conductor backend.** Module scripts are copied to a data directory during deployment, breaking all relative path imports. Instead:
+**Modules must NOT import anything from Celilo backend.** Module scripts are copied to a data directory during deployment, breaking all relative path imports. Instead:
 
 - **Types** (`HookContext`, `WebRoute`, etc.): Import from `@celilo/capabilities`
 - **Capability implementations** (`createPublicWeb`): Live in `@celilo/capabilities`, not in module scripts
@@ -168,14 +168,14 @@ import type { HookContext } from '../../../backend/src/hooks/types';
 **Examples:**
 ```bash
 # ✅ CORRECT
-conductor machine remove iot
-conductor machine status homebridge
-conductor service remove "Proxmox Home Lab"
-conductor module remove dns-external
+celilo machine remove iot
+celilo machine status homebridge
+celilo service remove "Proxmox Home Lab"
+celilo module remove dns-external
 
 # ❌ WRONG
-conductor machine remove f473fcaa-2322-4724-b8fd-7f490e6ae5ed
-conductor service remove a5d0d0b9-04c3-4ea5-9329-027f1f19324f
+celilo machine remove f473fcaa-2322-4724-b8fd-7f490e6ae5ed
+celilo service remove a5d0d0b9-04c3-4ea5-9329-027f1f19324f
 ```
 
 **Implementation:**
@@ -291,10 +291,10 @@ try {
 - Call `stop(true)` on success, `stop(false)` on error
 
 **Testing:**
-- Unit tests: `bun test` (from apps/conductor directory)
-- Fast integration tests: `bun run test:integration` (from apps/conductor directory)
+- Unit tests: `bun test` (from apps/celilo directory)
+- Fast integration tests: `bun run test:integration` (from apps/celilo directory)
 - Slow integration tests: `bun run test:integration-slow` (includes Caddy build, 3-5 minutes)
-- Completion tests: `bun run test:completion` (from apps/conductor directory) - validates tab completion coverage
+- Completion tests: `bun run test:completion` (from apps/celilo directory) - validates tab completion coverage
 - Before committing: Always run `bun test && bun run test:integration` (see Rule 7.4 and Rule 9.4)
 - Before major releases: Run `bun run test:integration-slow` for full coverage
 - E2E tests: `cd e2e && bun run vitest run` (requires Docker, ~5 min)
@@ -314,15 +314,15 @@ try {
 3. Tests will fail if any discovered command lacks completion
 4. Regenerate and install the live completion script:
    ```bash
-   ~/hobby/infra/apps/conductor/completions/install-zsh-completion.sh
+   ~/hobby/infra/apps/celilo/completions/install-zsh-completion.sh
    ```
-   This regenerates from the command registry, installs to `~/.zsh/completions/_conductor`, and clears the zcompdump cache. The user must then run `exec zsh` to reload. **Never write the completion file manually** — always use this script.
+   This regenerates from the command registry, installs to `~/.zsh/completions/_celilo`, and clears the zcompdump cache. The user must then run `exec zsh` to reload. **Never write the completion file manually** — always use this script.
 
 **Completion infrastructure:**
 - `CommandTreeParser` - Discovers commands from `--help` output
 - `CompletionHarness` - Test utilities for completion validation
   - Supports **partial word matching** via `getCompletions(words, partial=true)`
-  - Example: `harness.getCompletions(['conductor', 'se'], true)` returns `['service', 'secret']`
+  - Example: `harness.getCompletions(['celilo', 'se'], true)` returns `['service', 'secret']`
 - `test-integration/completion/coverage.test.ts` - Ensures 100% command coverage
 - `test-integration/completion/positions.test.ts` - Validates position-specific completions
 - All completions use **prefix matching** via `filterSuggestions()` function
@@ -346,11 +346,11 @@ if (command === 'module' && currentIndex === 1) {
 **NEVER use production database in tests.** All automated tests MUST use isolated test databases.
 
 **Production database location:**
-- macOS: `~/Library/Application Support/conductor/conductor.db`
-- Linux: `/var/lib/conductor/conductor.db`
+- macOS: `~/Library/Application Support/celilo/celilo.db`
+- Linux: `/var/lib/celilo/celilo.db`
 
 **Test isolation:**
-- Unit tests: Set `process.env.CONDUCTOR_DB_PATH` to temp file before any database access
+- Unit tests: Set `process.env.CELILO_DB_PATH` to temp file before any database access
 - Integration tests: Use `setupIntegrationTest()` which returns `ctx.cli` with isolated environment
 - NEVER call `getDb()` or run CLI without setting test environment variables first
 
@@ -358,10 +358,10 @@ if (command === 'module' && currentIndex === 1) {
 ```typescript
 import { getDb } from '@/db/client';
 
-const TEST_DB_PATH = '/tmp/test-conductor.db';
+const TEST_DB_PATH = '/tmp/test-celilo.db';
 
 beforeEach(() => {
-  process.env.CONDUCTOR_DB_PATH = TEST_DB_PATH;
+  process.env.CELILO_DB_PATH = TEST_DB_PATH;
 });
 
 test('my test', () => {
@@ -428,8 +428,8 @@ describe('My Feature', () => {
 
     // Create persistent CLI process (reused for all commands)
     cli = await CLIContext.create('src/cli/index.ts', {
-      CONDUCTOR_DB_PATH: ctx.dbPath,
-      CONDUCTOR_DATA_DIR: ctx.dataDir,
+      CELILO_DB_PATH: ctx.dbPath,
+      CELILO_DATA_DIR: ctx.dataDir,
     });
   });
 
@@ -516,7 +516,7 @@ execSync(`tar -czf archive.tar.gz ${shellEscape(directory)}`);
 **Why this matters:**
 - Encountered 3 times during Phase 0 Part 4
 - Causes mysterious failures that are hard to debug
-- macOS paths like `/Users/user/Library/Application Support/conductor` WILL break unquoted commands
+- macOS paths like `/Users/user/Library/Application Support/celilo` WILL break unquoted commands
 - Security: prevents command injection from malicious paths
 
 **Shell Escape Utility (`src/utils/shell.ts`):**
@@ -618,9 +618,9 @@ db.select()
 
 **ALWAYS use operator functions. NEVER use JavaScript operators (===, !==, >, <, etc.) in where() clauses.**
 
-**Conductor Variable Templating:**
+**Celilo Variable Templating:**
 
-Conductor uses `.tpl` (template) files that contain Conductor variables which are resolved during module generation.
+Celilo uses `.tpl` (template) files that contain Celilo variables which are resolved during module generation.
 
 **Variable Syntax (two forms):**
 ```hcl
@@ -641,30 +641,30 @@ url = "${system:base_url}/api"       # Concatenation with other text
 - `$capability:name.path` - Cross-module capability data
 
 **Important: Colon-based syntax avoids conflicts with Terraform**
-- Conductor: `${self:disk}` (has colon) → We process
+- Celilo: `${self:disk}` (has colon) → We process
 - Terraform: `${var.hostname}` (uses dot) → We ignore
 - Terraform: `${local.ip}` (uses dot) → We ignore
 
 This allows both syntaxes to coexist safely in `.tf.tpl` files.
 
 **Template Processing:**
-- `.tf.tpl` → Conductor resolves variables → `main.tf` (Terraform then processes)
-- `.yml.tpl` → Conductor resolves variables → `playbook.yml` (Ansible then processes)
+- `.tf.tpl` → Celilo resolves variables → `main.tf` (Terraform then processes)
+- `.yml.tpl` → Celilo resolves variables → `playbook.yml` (Ansible then processes)
 
 **Examples:**
 ```hcl
 # Terraform template (main.tf.tpl)
 resource "proxmox_lxc" "app" {
-  target_node = "$self:target_node"         # Conductor resolves
-  vmid = $self:vmid                         # Conductor resolves
-  hostname = "${var.hostname}"              # Terraform resolves (ignored by Conductor)
+  target_node = "$self:target_node"         # Celilo resolves
+  vmid = $self:vmid                         # Celilo resolves
+  hostname = "${var.hostname}"              # Terraform resolves (ignored by Celilo)
 
   rootfs {
-    size = "${self:disk}G"                  # Conductor resolves with suffix
+    size = "${self:disk}G"                  # Celilo resolves with suffix
   }
 
   network {
-    ip = "${local.container_ip}"            # Terraform resolves (ignored by Conductor)
+    ip = "${local.container_ip}"            # Terraform resolves (ignored by Celilo)
   }
 }
 ```
@@ -692,7 +692,7 @@ resource "proxmox_lxc" "app" {
 
 **When planning features that involve architectural decisions:**
 
-1. **Create design document** - ALWAYS create a design document in `apps/conductor/designs/` directory
+1. **Create design document** - ALWAYS create a design document in `apps/celilo/designs/` directory
    - Name format: `FEATURE_NAME.md` (e.g., `CONFIG_INTERVIEW.md`)
    - Include: Context, user vision, design decisions, implementation plan, verification
    - This is REQUIRED 100% of the time when planning features
@@ -703,7 +703,7 @@ resource "proxmox_lxc" "app" {
    - Design phase is collaborative exploration, not solo decision-making
 
 3. **Document location**:
-   - Feature designs: `apps/conductor/designs/FEATURE_NAME.md`
+   - Feature designs: `apps/celilo/designs/FEATURE_NAME.md`
    - High-level architecture: `design/TECHNICAL_DESIGN_*.md` (root-level)
    - Module guides: `design/MODULE_DEVELOPMENT_GUIDE.md`
 
@@ -774,9 +774,9 @@ Once you've answered these, I'll finalize the document.
 
 ## Module Development - Definition of Done
 
-**When creating or modifying Conductor modules:**
+**When creating or modifying Celilo modules:**
 
-Conductor's role is to **generate** complete Infrastructure-as-Code projects (Terraform, Ansible) that match industry-standard structures. Conductor orchestrates; it does not replace tool-native systems.
+Celilo's role is to **generate** complete Infrastructure-as-Code projects (Terraform, Ansible) that match industry-standard structures. Celilo orchestrates; it does not replace tool-native systems.
 
 ### Universal Infrastructure Abstraction
 
@@ -824,7 +824,7 @@ variables:
 2. **Let Tools Do What They're Good At**
    - Ansible resolves variables with Jinja2
    - Terraform manages infrastructure state
-   - Conductor orchestrates generation and deployment
+   - Celilo orchestrates generation and deployment
 
 3. **Support All Data Types**
    - Primitives (string, number, boolean) → host_vars/group_vars
@@ -844,11 +844,11 @@ variables:
 
 **Templates MUST use:**
 - Ansible Jinja2 syntax: `{{ variable_name }}`
-- NOT Conductor syntax: `$self:variable_name` ❌
+- NOT Celilo syntax: `$self:variable_name` ❌
 
 **File extensions:**
-- `.yml`, `.yaml` - Pure Ansible files (no Conductor resolution)
-- `.j2` - Ansible Jinja2 templates (Ansible will resolve these, NOT Conductor)
+- `.yml`, `.yaml` - Pure Ansible files (no Celilo resolution)
+- `.j2` - Ansible Jinja2 templates (Ansible will resolve these, NOT Celilo)
 
 ### Terraform Module Requirements
 
@@ -978,7 +978,7 @@ A module is complete when:
 
 ### Common Mistakes to Avoid
 
-❌ **Using Conductor variables in Ansible templates**
+❌ **Using Celilo variables in Ansible templates**
 ```yaml
 # WRONG
 DNS={{ $system:dns.primary }}
@@ -990,9 +990,9 @@ DNS={{ $system:dns.primary }}
 DNS={{ dns_primary }}
 ```
 
-❌ **Trying to resolve arrays with Conductor**
+❌ **Trying to resolve arrays with Celilo**
 ```yaml
-# WRONG - Conductor can't resolve arrays
+# WRONG - Celilo can't resolve arrays
 {% for item in $self:array_variable %}
 ```
 
@@ -1018,7 +1018,7 @@ password: {{ db_password }}  # From secrets.yml
 
 - [TECHNICAL_DESIGN_ANSIBLE_GENERATION.md](./design/TECHNICAL_DESIGN_ANSIBLE_GENERATION.md) - Ansible generation architecture
 - [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Module lifecycle
-- [INTEGRATION_TESTS.md](./apps/conductor/INTEGRATION_TESTS.md) - Testing requirements
+- [INTEGRATION_TESTS.md](./apps/celilo/INTEGRATION_TESTS.md) - Testing requirements
 - [MODULE_DEVELOPMENT_GUIDE.md](./design/MODULE_DEVELOPMENT_GUIDE.md) - Module authoring guide
 
 ---
@@ -1409,8 +1409,8 @@ are worse than no tests. Use Vitest as the test framework.
   either fix them or delete them -- they provide false confidence.
 
 - **Rule 7.4**: Run all tests before committing. ALWAYS run `bun test` and verify
-  all tests pass before staging changes. For Conductor specifically, also run the
-  integration test workflow documented in `apps/conductor/INTEGRATION_TESTS.md`.
+  all tests pass before staging changes. For Celilo specifically, also run the
+  integration test workflow documented in `apps/celilo/INTEGRATION_TESTS.md`.
   Catching regressions before commit is mandatory.
 
 - **Rule 7.5**: Track known test failures explicitly. Before starting new work, check

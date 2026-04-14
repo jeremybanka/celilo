@@ -8,7 +8,7 @@
 
 ## Overview
 
-Conductor uses a comprehensive testing strategy with three test tiers: **unit tests**, **fast integration tests**, and **slow integration tests**. This document explains when to use each tier, how to organize tests, and best practices for test isolation.
+Celilo uses a comprehensive testing strategy with three test tiers: **unit tests**, **fast integration tests**, and **slow integration tests**. This document explains when to use each tier, how to organize tests, and best practices for test isolation.
 
 **Key Principle**: Tests should be fast by default, comprehensive when needed, and never leak state between runs.
 
@@ -404,7 +404,7 @@ afterEach(() => {
 });
 
 test('uses custom config path', () => {
-  process.env.CONDUCTOR_CONFIG = '/custom/path';
+  process.env.CELILO_CONFIG = '/custom/path';
   // Test with custom path
   // Will be restored after test
 });
@@ -480,8 +480,8 @@ test('builds module', () => {
 // Always test with paths containing spaces
 const testCases = [
   { name: 'simple path', path: '/tmp/conductor' },
-  { name: 'path with spaces', path: '/tmp/conductor test/build' },
-  { name: 'path with quotes', path: '/tmp/conductor "test"/build' },
+  { name: 'path with spaces', path: '/tmp/celilo test/build' },
+  { name: 'path with quotes', path: '/tmp/celilo "test"/build' },
 ];
 
 for (const { name, path } of testCases) {

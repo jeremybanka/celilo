@@ -144,7 +144,7 @@ export function hasDerivationHook(pluginPath: string): boolean {
  * Execution function - performs dynamic import and calls plugin code
  *
  * SECURITY CONSIDERATIONS:
- * - Plugin code runs in Conductor's process (same trust boundary as manifest)
+ * - Plugin code runs in Celilo's process (same trust boundary as manifest)
  * - No network access enforced (how? TBD - see security section)
  * - Function should be pure (no side effects)
  * - Timeout enforced (5 seconds max)
@@ -428,7 +428,7 @@ If a plugin starts with declarative templates but needs more complex logic:
 Add CLI command to show derivation process:
 
 ```bash
-conductor plugin config show-derivation dns-external
+celilo plugin config show-derivation dns-external
 
 # Output:
 Variable Derivation for dns-external:

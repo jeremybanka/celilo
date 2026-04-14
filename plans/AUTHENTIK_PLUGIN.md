@@ -36,7 +36,7 @@ Before the module can auto-generate secrets, we need the `generate` field on sec
   - provides: idp v1.0.0 with create_oidc_client, revoke_oidc_client
   - resources: 2 CPU, 2048 MB, 20 GB + 10 GB mount, nesting=true
   - secrets: authentik_secret_key (generate), authentik_postgres_password (generate), authentik_bootstrap_token (generate), admin_password (user-provided)
-- [ ] Verify manifest imports successfully: `conductor module import conductor/modules/authentik`
+- [ ] Verify manifest imports successfully: `celilo module import conductor/modules/authentik`
 
 ### Key Files
 - `conductor/modules/authentik/manifest.yml`
@@ -47,7 +47,7 @@ Before the module can auto-generate secrets, we need the `generate` field on sec
 
 **Status:** Complete
 
-Convert `reference_implementation/terraform/authentik.tf` to Conductor templates.
+Convert `reference_implementation/terraform/authentik.tf` to Celilo templates.
 
 ### Tasks
 
@@ -59,7 +59,7 @@ Convert `reference_implementation/terraform/authentik.tf` to Conductor templates
   - Proxmox provider config from `$system:` variables
 - [ ] Create `terraform/variables.tf.tpl` — Proxmox credentials as sensitive variables
 - [ ] Create `terraform/outputs.tf.tpl` — container_id, container_ip
-- [ ] Verify template renders with `conductor module generate authentik`
+- [ ] Verify template renders with `celilo module generate authentik`
 
 ### Reference
 - `reference_implementation/terraform/authentik.tf` — source
@@ -71,11 +71,11 @@ Convert `reference_implementation/terraform/authentik.tf` to Conductor templates
 
 **Status:** Complete
 
-Convert `reference_implementation/ansible/roles/authentik/` to Conductor templates.
+Convert `reference_implementation/ansible/roles/authentik/` to Celilo templates.
 
 ### Tasks
 
-- [ ] Create `ansible/playbook.yml.tpl` — entry point with Conductor `$self:` vars
+- [ ] Create `ansible/playbook.yml.tpl` — entry point with Celilo `$self:` vars
 - [ ] Create `ansible/roles/authentik/tasks/main.yml` — install Docker, create dirs, deploy configs, start service, health wait
   - Adapt from reference_implementation; keep Docker install + compose deploy + health check logic
   - Remove LDAP provider/application setup (deferred)

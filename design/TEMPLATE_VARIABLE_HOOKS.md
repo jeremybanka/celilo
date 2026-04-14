@@ -9,9 +9,9 @@
 
 ### The Module Pollution Problem
 
-As modules become more sophisticated, they need to derive configuration variables from system config and other sources. Currently, this logic is being added directly to Conductor's core (`buildResolutionContext()` in `context.ts`), which violates the module architecture principle:
+As modules become more sophisticated, they need to derive configuration variables from system config and other sources. Currently, this logic is being added directly to Celilo's core (`buildResolutionContext()` in `context.ts`), which violates the module architecture principle:
 
-**There should NEVER be code in Conductor that is specifically there to support a module.**
+**There should NEVER be code in Celilo that is specifically there to support a module.**
 
 Example of the problem:
 ```typescript
@@ -28,15 +28,15 @@ function autoDeriveVpsVariables(...) {
 ```
 
 **This leads to:**
-- Conductor core polluted with module-specific logic
+- Celilo core polluted with module-specific logic
 - No clear separation of concerns
 - Hard to maintain (20 modules = 20 special cases in core)
 - Modules are not truly self-contained
-- Can't ship modules independently of Conductor
+- Can't ship modules independently of Celilo
 
 ### Design Principle
 
-**Bright Line Rule**: Conductor orchestrates modules but never contains module-specific business logic. All module behavior must live within the module directory.
+**Bright Line Rule**: Celilo orchestrates modules but never contains module-specific business logic. All module behavior must live within the module directory.
 
 ## Solution: Declarative Template-Based Derivation
 
@@ -372,8 +372,8 @@ variables:
 **User experience**:
 ```bash
 # Only ONE required config!
-conductor module config set dns-external vps_ip 192.0.2.20
-conductor module generate dns-external
+celilo module config set dns-external vps_ip 192.0.2.20
+celilo module generate dns-external
 
 # All other values auto-derived:
 # - hostname: "dns-ext" (from well-known capability)
@@ -537,7 +537,7 @@ describe('Variable Derivation Integration', () => {
    - **Solution**: Process variables in declaration order, fail on undefined references
 
 3. **Debugging**: How do module authors debug derivation logic?
-   - **Proposal**: Add `conductor module config show-derived <module>` command
+   - **Proposal**: Add `celilo module config show-derived <module>` command
    - Shows derivation process step-by-step with sources
 
 4. **Extended syntax**: Should we add helper functions to templates?
@@ -546,13 +546,13 @@ describe('Variable Derivation Integration', () => {
 
 ## Success Criteria
 
-- [ ] No module-specific logic in `context.ts` or any Conductor core files
+- [ ] No module-specific logic in `context.ts` or any Celilo core files
 - [ ] `dns-external` generates with only `vps_ip` configuration
 - [ ] Declarative derivations work for simple string templates
 - [ ] All tests pass (unit + integration)
 - [ ] Module authors can declare variable derivations in manifest
 - [ ] Documentation explains derivation syntax and limitations
-- [ ] `conductor module config show-derived` command shows derivation process
+- [ ] `celilo module config show-derived` command shows derivation process
 
 ## Approval
 

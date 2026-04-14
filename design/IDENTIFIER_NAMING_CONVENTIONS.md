@@ -8,7 +8,7 @@
 
 ## Overview
 
-Conductor uses **kebab-case** for all user-facing identifiers to ensure DNS compliance, ecosystem alignment, and consistency. This document defines the naming standard, explains the rationale, and provides migration guidance.
+Celilo uses **kebab-case** for all user-facing identifiers to ensure DNS compliance, ecosystem alignment, and consistency. This document defines the naming standard, explains the rationale, and provides migration guidance.
 
 ---
 
@@ -189,8 +189,8 @@ One rule for all identifiers is simpler than:
 
 Kebab-case works in URLs without escaping:
 ```
-https://conductor.example.com/modules/dns-external  ✅ Clean
-https://conductor.example.com/modules/dns_external  ✅ Works but inconsistent
+https://celilo.example.com/modules/dns-external  ✅ Clean
+https://celilo.example.com/modules/dns_external  ✅ Works but inconsistent
 ```
 
 ---
@@ -275,17 +275,17 @@ id: dns-external
 
 **3. Update Database (if module already imported)**
 ```bash
-conductor module remove dns_external
-conductor module import ./modules/dns-external
+celilo module remove dns_external
+celilo module import ./modules/dns-external
 ```
 
 **4. Update Configuration References**
 ```bash
 # Old commands
-conductor module config set dns_external hostname dns
+celilo module config set dns_external hostname dns
 
 # New commands
-conductor module config set dns-external hostname dns-ext
+celilo module config set dns-external hostname dns-ext
 ```
 
 **5. Update Code References**
@@ -409,13 +409,13 @@ test('rejects invalid module IDs', () => {
 # ✅ Correct
 Install the dns-external module:
 ```bash
-conductor module import ./modules/dns-external
+celilo module import ./modules/dns-external
 ```
 
 # ❌ Wrong
 Install the dns_external module:
 ```bash
-conductor module import ./modules/dns_external
+celilo module import ./modules/dns_external
 ```
 ```
 

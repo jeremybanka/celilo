@@ -5,7 +5,7 @@
 
 ## Document Purpose
 
-This document defines how Conductor handles errors gracefully and allows recovery from failure states.
+This document defines how Celilo handles errors gracefully and allows recovery from failure states.
 
 Covers:
 1. **State Machine Error States**: What happens when transitions fail
@@ -128,7 +128,7 @@ async retryFromError(moduleId: string): Promise<void> {
 ### Handling Partial Terraform State
 
 **Terraform State File**:
-- Conductor maintains Terraform state at `/data/terraform.tfstate`
+- Celilo maintains Terraform state at `/data/terraform.tfstate`
 - State tracks what resources actually exist
 - If apply fails, state file reflects partial reality
 
@@ -160,7 +160,7 @@ terraform apply
 - Try to continue from where it failed
 - Risky - might leave system in inconsistent state
 
-**Conductor's Approach**:
+**Celilo's Approach**:
 1. **Detect Failure**: Check Terraform exit code and stderr
 2. **Parse Error**: Try to understand what failed
 3. **User Decision**: Show user the state and options
@@ -201,7 +201,7 @@ async handleTerraformFailure(
 
 ### Terraform State Locking
 
-**Problem**: Multiple Conductor processes trying to run Terraform simultaneously
+**Problem**: Multiple Celilo processes trying to run Terraform simultaneously
 
 **Solution**: Use Terraform state locking
 - SQLite doesn't support native locking
@@ -273,7 +273,7 @@ async acquireTerraformLock(moduleId: string): Promise<void> {
   # Better: Only runs if file doesn't exist
 ```
 
-**Conductor's Approach**:
+**Celilo's Approach**:
 ```typescript
 async handleAnsibleFailure(
   moduleId: string,
@@ -425,7 +425,7 @@ async executeFunctionCall(
 - Would need to write "undo" tasks manually
 - Most modules don't have an "undo" operation
 
-**Conductor's Approach**: **Cleanup, not Rollback**
+**Celilo's Approach**: **Cleanup, not Rollback**
 
 ### Cleanup on Failure
 
@@ -477,7 +477,7 @@ Some failures require human judgment:
 **SSH Access**:
 ```bash
 # From management UI
-conductor ssh <module-id>
+celilo ssh <module-id>
 
 # Directly
 ssh root@<container-ip>
@@ -486,19 +486,19 @@ ssh root@<container-ip>
 **Log Access**:
 ```bash
 # View deployment logs
-conductor logs <module-id> --phase deployment
+celilo logs <module-id> --phase deployment
 
 # View service logs
-conductor logs <module-id> --service
+celilo logs <module-id> --service
 ```
 
 **State Inspection**:
 ```bash
 # View Terraform state
-conductor terraform state show <module-id>
+celilo terraform state show <module-id>
 
 # View Ansible facts
-conductor ansible facts <module-id>
+celilo ansible facts <module-id>
 ```
 
 **Mark as Fixed**:

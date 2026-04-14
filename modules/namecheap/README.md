@@ -13,7 +13,7 @@ Before importing this module, you need to enable Dynamic DNS on your Namecheap d
 4. Scroll to **Dynamic DNS** and toggle it **ON**
 5. A **Dynamic DNS Password** will appear — copy it
 
-You'll enter this password when configuring the module with `conductor module config namecheap`.
+You'll enter this password when configuring the module with `celilo module config namecheap`.
 
 For more details, see [Namecheap's Dynamic DNS guide](https://www.namecheap.com/support/knowledgebase/article.aspx/36/11/how-do-i-start-using-dynamic-dns/).
 

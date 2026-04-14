@@ -11,7 +11,7 @@
 
 ## Document Purpose
 
-This document defines the technical design for **container services** and **machine pools**, making Conductor infrastructure-agnostic and removing the hardcoded Proxmox assumption. This change enables:
+This document defines the technical design for **container services** and **machine pools**, making Celilo infrastructure-agnostic and removing the hardcoded Proxmox assumption. This change enables:
 
 1. **Infrastructure flexibility** - Support multiple container services (Proxmox, Digital Ocean, others)
 2. **Bring-your-own-hardware** - Add pre-existing machines (Raspberry Pi, VPS, etc.) to a pool
@@ -24,7 +24,7 @@ This document defines the technical design for **container services** and **mach
 
 ### Current Architecture (Phase 0)
 
-Conductor assumes Proxmox is available during `conductor system init`:
+Celilo assumes Proxmox is available during `celilo system init`:
 
 ```yaml
 # Hardcoded in system init
@@ -36,7 +36,7 @@ proxmox:
 ```
 
 **Problems:**
-1. Users without Proxmox cannot use Conductor
+1. Users without Proxmox cannot use Celilo
 2. Digital Ocean VPS for `dns-external` is assumed but not configured
 3. No way to use pre-existing hardware (Raspberry Pi, manual VPS setup)
 4. Cannot mix infrastructure types (internal Proxmox + external DO)
@@ -46,13 +46,13 @@ proxmox:
 
 **Container services** are optional and explicitly configured:
 ```bash
-conductor service add proxmox
-conductor service add digital-ocean
+celilo service add proxmox
+celilo service add digital-ocean
 ```
 
 **Machine pool** accepts pre-existing hardware:
 ```bash
-conductor machine add \
+celilo machine add \
   --hostname rpi4 \
   --zone internal \
   --ip 192.168.1.100 \
@@ -94,7 +94,7 @@ provider_name: proxmox
 zones: [internal, dmz, app, secure]
 api_credentials:
   api_url: "https://proxmox.local:8006/api2/json"
-  api_token_id: "root@pam!conductor"
+  api_token_id: "root@pam!celilo"
   api_token_secret: "encrypted-secret"
 provider_config:
   default_target_node: "pve"
@@ -122,7 +122,7 @@ provider_config:
 
 ### Machine Pool
 
-**Definition:** Pre-existing machines (physical or virtual) that users have set up independently and added to Conductor for hosting modules.
+**Definition:** Pre-existing machines (physical or virtual) that users have set up independently and added to Celilo for hosting modules.
 
 **Properties:**
 - `id` (string) - Primary key (auto-generated UUID)
@@ -169,9 +169,9 @@ hardware:
 assigned_module_ids: ["dns-external"]  # In use
 ```
 
-**Note on SSH keys:** SSH private keys are stored encrypted in the database (`ssh_key_encrypted` field). The `ssh_key_path` field is used only for the temporary Ansible inventory generation. When Ansible runs, Conductor:
+**Note on SSH keys:** SSH private keys are stored encrypted in the database (`ssh_key_encrypted` field). The `ssh_key_path` field is used only for the temporary Ansible inventory generation. When Ansible runs, Celilo:
 1. Decrypts the key from database
-2. Writes it temporarily to `$CONDUCTOR_DIR/tmp/ansible-keys/machine-{id}.key`
+2. Writes it temporarily to `$CELILO_DIR/tmp/ansible-keys/machine-{id}.key`
 3. References this path in the Ansible inventory
 4. Deletes the temporary key file after Ansible execution
 
@@ -265,7 +265,7 @@ interface ModuleInfrastructure {
 
 ### Infrastructure Selection Algorithm
 
-When `conductor module generate <module-id>` is executed:
+When `celilo module generate <module-id>` is executed:
 
 ```typescript
 function selectInfrastructure(module: Module): Infrastructure {
@@ -316,8 +316,8 @@ function selectInfrastructure(module: Module): Infrastructure {
   // 3. No infrastructure available
   throw new Error(
     `No infrastructure available for zone '${zone}'. ` +
-    `Configure a container service with 'conductor service add' or ` +
-    `add a machine with 'conductor machine add'.`
+    `Configure a container service with 'celilo service add' or ` +
+    `add a machine with 'celilo machine add'.`
   );
 }
 ```
@@ -335,14 +335,14 @@ function selectInfrastructure(module: Module): Infrastructure {
 
 ## CLI Commands
 
-### `conductor service add <service-type>`
+### `celilo service add <service-type>`
 
 Configure a container service. Interactive prompts based on service type.
 
 **Example: Proxmox**
 
 ```bash
-conductor service add proxmox
+celilo service add proxmox
 
 ╔═══════════════════════════════════════════════╗
 ║  Add Proxmox Container Service                ║
@@ -377,8 +377,8 @@ Testing connection...
 Service 'Proxmox Home Lab' added successfully!
 
 Next steps:
-  - Generate module: conductor module generate <module-id>
-  - List services: conductor service list
+  - Generate module: celilo module generate <module-id>
+  - List services: celilo service list
 ```
 
 <!-- COMMENT
@@ -388,7 +388,7 @@ Nice
 **Example: Digital Ocean**
 
 ```bash
-conductor service add digital-ocean
+celilo service add digital-ocean
 
 ╔═══════════════════════════════════════════════╗
 ║  Add Digital Ocean Container Service          ║
@@ -432,18 +432,18 @@ Provisioning: Terraform (digitalocean provider)
 Droplet size auto-selected based on module requirements.
 
 Next steps:
-  - Generate module: conductor module generate dns-external
-  - List services: conductor service list
+  - Generate module: celilo module generate dns-external
+  - List services: celilo service list
 ```
 
 **Note:** Digital Ocean provisioning uses the Terraform provider exclusively. Direct API support is not implemented.
 
-### `conductor service list`
+### `celilo service list`
 
 List all configured container services.
 
 ```bash
-conductor service list
+celilo service list
 
 Container Services
 ══════════════════
@@ -466,12 +466,12 @@ Total: 2 services, 4 containers/droplets
 great
 -->
 
-### `conductor service remove <service-id>`
+### `celilo service remove <service-id>`
 
 Remove a container service (with safety checks).
 
 ```bash
-conductor service remove proxmox-home
+celilo service remove proxmox-home
 
 ⚠ Warning: This service has active containers:
   - homebridge (internal)
@@ -479,19 +479,19 @@ conductor service remove proxmox-home
   - dns-internal (app)
 
 You must shut down these modules first:
-  conductor module shutdown homebridge
-  conductor module shutdown caddy
-  conductor module shutdown dns-internal
+  celilo module shutdown homebridge
+  celilo module shutdown caddy
+  celilo module shutdown dns-internal
 
-Then retry: conductor service remove proxmox-home
+Then retry: celilo service remove proxmox-home
 ```
 
-### `conductor machine add`
+### `celilo machine add`
 
-Add a pre-existing machine to the pool. Conductor will SSH to the machine and auto-detect hardware specifications.
+Add a pre-existing machine to the pool. Celilo will SSH to the machine and auto-detect hardware specifications.
 
 ```bash
-conductor machine add
+celilo machine add
 
 ╔═══════════════════════════════════════════════╗
 ║  Add Machine to Pool                          ║
@@ -524,8 +524,8 @@ Configuration:
   Disk: 128 GB
 
 Next steps:
-  - Generate module: conductor module generate <module-id>
-  - List machines: conductor machine list
+  - Generate module: celilo module generate <module-id>
+  - List machines: celilo machine list
 ```
 
 **Auto-detection process:**
@@ -544,7 +544,7 @@ Next steps:
 
 **Non-interactive mode:**
 ```bash
-conductor machine add \
+celilo machine add \
   --ip 192.168.1.100 \
   --ssh-user ubuntu \
   --ssh-key-file ~/.ssh/id_ed25519
@@ -555,12 +555,12 @@ conductor machine add \
 # Zone auto-detected from IP address
 ```
 
-### `conductor machine list`
+### `celilo machine list`
 
 List all machines in the pool.
 
 ```bash
-conductor machine list
+celilo machine list
 
 Machine Pool
 ════════════
@@ -578,33 +578,33 @@ dns-ext (external)
 Total: 2 machines (1 available, 1 in use)
 ```
 
-### `conductor machine remove <hostname>`
+### `celilo machine remove <hostname>`
 
 Remove a machine from the pool (with safety checks).
 
 ```bash
-conductor machine remove dns-ext
+celilo machine remove dns-ext
 
 ⚠ Warning: This machine is in use by module: dns-external
 
 You must shut down the module first:
-  conductor module shutdown dns-external
+  celilo module shutdown dns-external
 
-Then retry: conductor machine remove dns-ext
+Then retry: celilo machine remove dns-ext
 ```
 
 ```bash
-conductor machine remove rpi4-lr
+celilo machine remove rpi4-lr
 
 Machine 'rpi4-lr' removed from pool.
 ```
 
-### `conductor machine status <hostname>`
+### `celilo machine status <hostname>`
 
 Check machine health and status.
 
 ```bash
-conductor machine status rpi4-lr
+celilo machine status rpi4-lr
 
 Machine: rpi4-lr
 ════════════════
@@ -635,7 +635,7 @@ Last checked: 2026-03-18 10:15:43
 
 **Old flow (Phase 0):**
 ```bash
-conductor module generate homebridge
+celilo module generate homebridge
 
 Generating infrastructure for homebridge...
 ✓ Resolved variables
@@ -645,7 +645,7 @@ Generating infrastructure for homebridge...
 
 **New flow (Phase 1+) - Container service available:**
 ```bash
-conductor module generate homebridge
+celilo module generate homebridge
 
 Checking infrastructure availability...
 ✓ Found container service: Proxmox Home Lab (internal, dmz, app, secure)
@@ -661,7 +661,7 @@ Infrastructure: Proxmox container (new)
 
 **New flow - No container service, using machine pool:**
 ```bash
-conductor module generate homebridge
+celilo module generate homebridge
 
 Checking infrastructure availability...
 ✗ No container services configured for zone 'internal'
@@ -678,7 +678,7 @@ Infrastructure: Existing machine rpi4-lr
 
 **Error case:**
 ```bash
-conductor module generate dns-external
+celilo module generate dns-external
 
 Checking infrastructure availability...
 ✗ No infrastructure available for zone 'external'
@@ -691,12 +691,12 @@ Required:
 
 Options:
   1. Add a pre-existing VPS to the machine pool:
-     conductor machine add
+     celilo machine add
 
   2. Configure a container service for external zone:
-     conductor service add digital-ocean
+     celilo service add digital-ocean
 
-Then retry: conductor module generate dns-external
+Then retry: celilo module generate dns-external
 ```
 
 ### Template Generation Logic
@@ -764,14 +764,14 @@ dns-ext ansible_host=167.99.123.45 ansible_user=root
 **For machine pool:**
 ```ini
 [homebridge]
-rpi4-lr ansible_host=192.168.1.100 ansible_user=ubuntu ansible_ssh_private_key_file=$CONDUCTOR_DIR/tmp/ansible-keys/machine-{uuid}.key
+rpi4-lr ansible_host=192.168.1.100 ansible_user=ubuntu ansible_ssh_private_key_file=$CELILO_DIR/tmp/ansible-keys/machine-{uuid}.key
 ```
 
-**Note:** SSH keys are stored encrypted in the database. When Ansible runs, Conductor temporarily decrypts and writes the key to `$CONDUCTOR_DIR/tmp/ansible-keys/` for Ansible to use, then deletes the temporary file after execution. This keeps keys secure (encrypted at rest) while allowing Ansible filesystem access.
+**Note:** SSH keys are stored encrypted in the database. When Ansible runs, Celilo temporarily decrypts and writes the key to `$CELILO_DIR/tmp/ansible-keys/` for Ansible to use, then deletes the temporary file after execution. This keeps keys secure (encrypted at rest) while allowing Ansible filesystem access.
 
 ## Zone-Based Policies (MVP Requirement)
 
-**Default network policy:** Conductor enforces zone requirements for well-known capabilities to ensure security best practices.
+**Default network policy:** Celilo enforces zone requirements for well-known capabilities to ensure security best practices.
 
 ### Zone Requirements
 
@@ -833,7 +833,7 @@ Network policies will become configurable in the future, allowing users to overr
 
 **Current state (Phase 0):**
 - Proxmox config in `system_config` table
-- `conductor system init` prompts for Proxmox settings
+- `celilo system init` prompts for Proxmox settings
 - All modules assume Proxmox exists
 
 **Migration steps:**
@@ -851,8 +851,8 @@ Network policies will become configurable in the future, allowing users to overr
 
 3. **Add new CLI commands** (additive):
    ```bash
-   conductor service add proxmox
-   conductor machine add
+   celilo service add proxmox
+   celilo machine add
    ```
 
 4. **Update module generation** (backward compatible):
@@ -861,12 +861,12 @@ Network policies will become configurable in the future, allowing users to overr
    - Log deprecation warning
 
 5. **Update system init** (Phase 1.1):
-   - Remove Proxmox prompts from `conductor system init`
-   - Add guidance: "Run 'conductor service add proxmox' to configure Proxmox"
+   - Remove Proxmox prompts from `celilo system init`
+   - Add guidance: "Run 'celilo service add proxmox' to configure Proxmox"
 
 6. **Migrate existing installations** (Phase 1.2):
    ```bash
-   conductor migrate-proxmox-config
+   celilo migrate-proxmox-config
 
    Found Proxmox configuration in system config.
    Migrating to container service...
@@ -1052,7 +1052,7 @@ resource "digitalocean_droplet" "server" {
 
   ssh_keys = var.do_ssh_keys
 
-  tags = ["conductor", "zone-external", "module-${var.module_id}"]
+  tags = ["celilo", "zone-external", "module-${var.module_id}"]
 }
 
 output "ip_address" {
@@ -1215,7 +1215,7 @@ test('module generate uses container service when no machines', async () => {
 
 2. **Machine migration:**
    - Move module from one machine to another
-   - `conductor module migrate <module-id> --to-machine <machine-id>`
+   - `celilo module migrate <module-id> --to-machine <machine-id>`
    - Backup data, provision new machine, restore data
    - Update DNS, update inventory
 
@@ -1275,7 +1275,7 @@ test('module generate uses container service when no machines', async () => {
    - **Proposal:** Yes, show estimated monthly cost per module for Digital Ocean.
 
 3. **Terraform state management:** Where should Terraform state be stored?
-   - **Decision:** Local state only (`$CONDUCTOR_DIR/modules/<module-id>/terraform/terraform.tfstate`). No remote state backend required.
+   - **Decision:** Local state only (`$CELILO_DIR/modules/<module-id>/terraform/terraform.tfstate`). No remote state backend required.
 
 4. **Multiple container services of same type:** Can users add multiple Proxmox servers or multiple DO accounts?
    - **Decision:** Yes, allow multiple services of same type. Distinguished by unique ID.
@@ -1286,15 +1286,15 @@ test('module generate uses container service when no machines', async () => {
 ## Success Criteria
 
 Phase 1.0 (Container Services):
-- ✅ Users can run `conductor service add proxmox`
-- ✅ Users can run `conductor service add digital-ocean`
+- ✅ Users can run `celilo service add proxmox`
+- ✅ Users can run `celilo service add digital-ocean`
 - ✅ Services stored in database with encrypted credentials
 - ✅ Module generation checks for available services
 - ✅ Terraform generation works for both Proxmox and Digital Ocean
 - ✅ Clear error messages when no infrastructure available
 
 Phase 1.1 (Machine Pool):
-- ✅ Users can run `conductor machine add`
+- ✅ Users can run `celilo machine add`
 - ✅ Machines stored in database with hardware specs
 - ✅ Module generation prefers machines over services
 - ✅ Machines marked as `in-use` when assigned to module
@@ -1302,7 +1302,7 @@ Phase 1.1 (Machine Pool):
 - ✅ Clear error messages when hardware requirements not met
 
 Phase 1.2 (Migration):
-- ✅ `conductor system init` no longer prompts for Proxmox
+- ✅ `celilo system init` no longer prompts for Proxmox
 - ✅ Migration tool moves Proxmox config to `container_services` table
 - ✅ Existing modules continue working without changes
 - ✅ Deprecation warnings logged for `system_config.proxmox.*`

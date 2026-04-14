@@ -20,7 +20,7 @@ The following features were originally specified in [PHASE0_PART4_IMPLEMENTATION
 
 ### 1. Well-Known Capabilities Registry
 
-**Feature:** Conductor maintains registry of standardized capabilities with predefined hostnames, zones, and schemas.
+**Feature:** Celilo maintains registry of standardized capabilities with predefined hostnames, zones, and schemas.
 
 **Example:**
 ```typescript
@@ -72,9 +72,9 @@ CREATE TABLE ip_reservations (
 
 **CLI Commands:**
 ```bash
-conductor ipam reserve 10.0.10.5 --zone dmz --reason "External load balancer"
-conductor ipam list-reservations
-conductor ipam unreserve 10.0.10.5
+celilo ipam reserve 10.0.10.5 --zone dmz --reason "External load balancer"
+celilo ipam list-reservations
+celilo ipam unreserve 10.0.10.5
 ```
 
 **Benefit:** Eliminates manual VMID/IP management, prevents conflicts.
@@ -192,34 +192,34 @@ With all Phase 1 features implemented, module installation becomes:
 
 **Before (Phase 0 - Manual Configuration):**
 ```bash
-conductor module import ./modules/caddy
-conductor module config set caddy vmid 2120
-conductor module config set caddy hostname www
-conductor module config set caddy container_ip "10.0.10.10/24"
-conductor module config set caddy gateway "10.0.10.254"
-conductor module config set caddy vlan 10
-conductor module config set caddy cores 2
-conductor module config set caddy memory 2048
-conductor module config set caddy storage "datacenter"
-conductor module config set caddy rootfs_size "20G"
-conductor secret set caddy ddns_tsig_key "base64-key"
-conductor module generate caddy
+celilo module import ./modules/caddy
+celilo module config set caddy vmid 2120
+celilo module config set caddy hostname www
+celilo module config set caddy container_ip "10.0.10.10/24"
+celilo module config set caddy gateway "10.0.10.254"
+celilo module config set caddy vlan 10
+celilo module config set caddy cores 2
+celilo module config set caddy memory 2048
+celilo module config set caddy storage "datacenter"
+celilo module config set caddy rootfs_size "20G"
+celilo secret set caddy ddns_tsig_key "base64-key"
+celilo module generate caddy
 ```
 
 **After (Phase 1 - Zero Configuration):**
 ```bash
 # One-time system setup (applies to ALL modules)
-conductor system config set network.dmz.vlan 10
-conductor system config set network.dmz.gateway "10.0.10.254"
-conductor system config set network.dmz.subnet "10.0.10.0/24"
-conductor system config set vm.defaults.storage "datacenter"
+celilo system config set network.dmz.vlan 10
+celilo system config set network.dmz.gateway "10.0.10.254"
+celilo system config set network.dmz.subnet "10.0.10.0/24"
+celilo system config set vm.defaults.storage "datacenter"
 
 # Install Caddy - everything automatic!
-conductor module install caddy
+celilo module install caddy
 
 # Build and deploy
-conductor module build caddy
-conductor module deploy caddy
+celilo module build caddy
+celilo module deploy caddy
 ```
 
 **What happens automatically:**

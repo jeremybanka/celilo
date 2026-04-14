@@ -61,7 +61,7 @@ function startCallbackServer(): Promise<{ port: number; getCode: () => Promise<s
           res.end(`
             <html><body style="font-family: sans-serif; padding: 40px; text-align: center;">
               <h2 style="color: #2e7d32;">Authorization Successful</h2>
-              <p>Conductor has been authorized to read your Gmail.</p>
+              <p>Celilo has been authorized to read your Gmail.</p>
               <p>You can close this window.</p>
             </body></html>
           `);

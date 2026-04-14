@@ -2,7 +2,7 @@
 
 ## Context
 
-Conductor currently stores derived configuration values (capability-sourced, infrastructure-sourced, system-derived) in the `module_configs` database table alongside user-provided values. This conflates two categories of data with fundamentally different lifecycles:
+Celilo currently stores derived configuration values (capability-sourced, infrastructure-sourced, system-derived) in the `module_configs` database table alongside user-provided values. This conflates two categories of data with fundamentally different lifecycles:
 
 1. **User-provided values** — set once by the user, persist until explicitly changed
 2. **Derived values** — computed from upstream data (capabilities, system config, infrastructure), should reflect the current state of their source
@@ -85,7 +85,7 @@ This works but is fragile — it requires every code path to correctly identify 
 ### 1. Staleness Is the Default
 
 A stored derived value is correct at the moment it's written. Any of these can invalidate it:
-- System config changes (`conductor system config set ...`)
+- System config changes (`celilo system config set ...`)
 - Capability provider redeployed with different data
 - Infrastructure changes (IP reallocation, node migration)
 - Module re-import with different manifest

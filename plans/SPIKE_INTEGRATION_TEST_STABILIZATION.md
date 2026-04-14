@@ -384,8 +384,8 @@ services:
     working_dir: /workspace/conductor/backend
     command: bun run test:integration
     environment:
-      CONDUCTOR_DB_PATH: /tmp/test.db
-      CONDUCTOR_DATA_DIR: /tmp/conductor
+      CELILO_DB_PATH: /tmp/test.db
+      CELILO_DATA_DIR: /tmp/conductor
     tmpfs:
       - /tmp
 ```

@@ -4,7 +4,7 @@
 
 **Problem**: VMID pool is currently global, but VMIDs are actually scoped to individual Proxmox servers/clusters. This causes conflicts when containers already exist on the Proxmox server.
 
-**Discovery**: User deployed a container with VMID 200 on Proxmox before Conductor allocated it, causing a conflict during module deployment.
+**Discovery**: User deployed a container with VMID 200 on Proxmox before Celilo allocated it, causing a conflict during module deployment.
 
 ## Current Architecture
 
@@ -45,7 +45,7 @@ Each Proxmox service gets its own VMID pool:
   vmid_pool: {
     range_start: 200,
     range_end: 299,
-    allocated: [203, 205, 207],  // Conductor-allocated VMIDs
+    allocated: [203, 205, 207],  // Celilo-allocated VMIDs
     reserved: [200, 201, 202],   // Pre-existing on server
   }
 }
@@ -53,7 +53,7 @@ Each Proxmox service gets its own VMID pool:
 
 ### Pool Initialization on Service Add
 
-When user runs `conductor service add` for a Proxmox service:
+When user runs `celilo service add` for a Proxmox service:
 
 1. **Prompt for VMID range** (or use defaults: 200-299)
 2. **Connect to Proxmox** using provided credentials
@@ -155,9 +155,9 @@ I don't love this; this actually seems more complex to me than the new vmid_allo
 - [ ] Add transaction: allocation + module_config insert atomic
 
 ### Phase 4: Pool Management Commands
-- [ ] `conductor service vmid-pool status <service>` - Show pool state
-- [ ] `conductor service vmid-pool sync <service>` - Re-scan Proxmox and update reserved
-- [ ] `conductor service vmid-pool expand <service>` - Change range (e.g., 200-399)
+- [ ] `celilo service vmid-pool status <service>` - Show pool state
+- [ ] `celilo service vmid-pool sync <service>` - Re-scan Proxmox and update reserved
+- [ ] `celilo service vmid-pool expand <service>` - Change range (e.g., 200-399)
 
 ### Phase 5: Cleanup & Testing
 - [ ] Remove global VMID pool code
@@ -469,14 +469,14 @@ VMID range end [299]:
 ### `service vmid-pool status`
 
 ```bash
-$ conductor service vmid-pool status "Proxmox Home Lab"
+$ celilo service vmid-pool status "Proxmox Home Lab"
 
 VMID Pool Status: Proxmox Home Lab
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 Range:      200-299 (100 total)
 Available:  94
-Allocated:  3 (by Conductor)
+Allocated:  3 (by Celilo)
 Reserved:   3 (pre-existing on Proxmox)
 
 Allocated VMIDs:
@@ -490,13 +490,13 @@ Reserved VMIDs:
   202  existing-app
 
 To synchronize with current Proxmox state:
-  conductor service vmid-pool sync "Proxmox Home Lab"
+  celilo service vmid-pool sync "Proxmox Home Lab"
 ```
 
 ### `service vmid-pool sync`
 
 ```bash
-$ conductor service vmid-pool sync "Proxmox Home Lab"
+$ celilo service vmid-pool sync "Proxmox Home Lab"
 
 ⠋ Querying Proxmox for current containers...
 ✓ Found 4 containers
@@ -572,7 +572,7 @@ Before implementing, I need your input on:
 <!-- COMMENT
 That's fine
 -->
-2. Proxmox Clusters: Does a single Proxmox "service" in Conductor represent one server or potentially a cluster (with shared VMID namespace)?
+2. Proxmox Clusters: Does a single Proxmox "service" in Celilo represent one server or potentially a cluster (with shared VMID namespace)?
 <!-- COMMENT
 "service" represents a cluster with shared VMID namespace.
 -->

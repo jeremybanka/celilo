@@ -45,7 +45,7 @@ class CommandTreeParser {
   constructor(private cli: CLIContext) {}
 
   async discover(): Promise<Map<string, CommandNode>> {
-    // 1. Run: conductor --help
+    // 1. Run: celilo --help
     const helpOutput = await runCli(this.cli, '--help');
     const topLevel = this.parseHelpText(helpOutput.message);
 
@@ -244,8 +244,8 @@ describe('Command Completion Coverage', () => {
   test('service verify completes with service IDs', async () => {
     // Add test service
     const db = getDb();
-    const originalDbPath = process.env.CONDUCTOR_DB_PATH;
-    process.env.CONDUCTOR_DB_PATH = ctx.dbPath;
+    const originalDbPath = process.env.CELILO_DB_PATH;
+    process.env.CELILO_DB_PATH = ctx.dbPath;
 
     try {
       await db.insert(containerServices).values({
@@ -266,7 +266,7 @@ describe('Command Completion Coverage', () => {
 
       expect(completions).toContain('test-service');
     } finally {
-      process.env.CONDUCTOR_DB_PATH = originalDbPath;
+      process.env.CELILO_DB_PATH = originalDbPath;
     }
   });
 });
@@ -312,7 +312,7 @@ describe('Completion Position Correctness', () => {
   test('service verify argument at position 3', async () => {
     // Setup test data
     const db = getDb();
-    process.env.CONDUCTOR_DB_PATH = ctx.dbPath;
+    process.env.CELILO_DB_PATH = ctx.dbPath;
 
     await db.insert(containerServices).values({
       id: 'test-id',

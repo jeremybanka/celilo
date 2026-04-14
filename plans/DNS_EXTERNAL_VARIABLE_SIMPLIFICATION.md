@@ -8,7 +8,7 @@
 
 Simplify `dns-external` plugin configuration by reducing required user variables from 10 to just 1: `vps_ip`.
 
-This will be accomplished using **declarative variable derivation** - a generic template system that allows plugins to declare how variables should be derived without adding plugin-specific code to Conductor core.
+This will be accomplished using **declarative variable derivation** - a generic template system that allows plugins to declare how variables should be derived without adding plugin-specific code to Celilo core.
 
 All other variables will be:
 - Auto-derived from system config (via declarative templates)
@@ -285,7 +285,7 @@ dns_external: {
 8. **Regenerate golden files** - Run integration tests with snapshot update
 9. **Documentation updates** - Update `dns-external/README.md`
 10. **Testing** - Verify all tests pass (unit + integration)
-11. **Manual testing** - Run `conductor plugin generate dns-external`
+11. **Manual testing** - Run `celilo plugin generate dns-external`
 
 ## Testing Strategy
 
@@ -310,11 +310,11 @@ dns_external: {
 ### Manual Testing
 ```bash
 # 1. Set up system config
-conductor system config set primary_domain example.com
+celilo system config set primary_domain example.com
 
 # 2. Generate dns-external plugin with only vps_ip
-conductor plugin config set dns-external vps_ip 192.0.2.20
-conductor plugin generate dns-external
+celilo plugin config set dns-external vps_ip 192.0.2.20
+celilo plugin generate dns-external
 
 # 3. Verify generated files contain auto-derived values
 cat /tmp/conductor/plugins/dns-external/generated/ansible/inventory/host_vars/dns-ext.yml
@@ -325,13 +325,13 @@ cat /tmp/conductor/plugins/dns-external/generated/ansible/inventory/host_vars/dn
 # - home_networks: 10.0.10.0/24,10.0.20.0/24,10.0.30.0/24 (default)
 
 # 4. Optional: Show derivation process
-conductor plugin config show-derived dns-external
+celilo plugin config show-derived dns-external
 # (Future enhancement - shows how each variable was derived)
 ```
 
 ## Success Criteria
 
-- [ ] `conductor plugin generate dns-external` requires only `vps_ip` configuration
+- [ ] `celilo plugin generate dns-external` requires only `vps_ip` configuration
 - [ ] Auto-derived variables appear in generated inventory/host_vars
 - [ ] All unit tests pass
 - [ ] All integration tests pass
@@ -357,9 +357,9 @@ Git branch strategy:
 ### Declarative Derivation Benefits
 The declarative derivation system is **generic and plugin-agnostic**:
 - Works for ANY plugin that declares `derive_from` in manifest
-- No plugin-specific code in Conductor core
-- Future plugins can use this pattern without Conductor changes
-- Maintains bright line between plugin code and Conductor code
+- No plugin-specific code in Celilo core
+- Future plugins can use this pattern without Celilo changes
+- Maintains bright line between plugin code and Celilo code
 
 ### Other Plugins Can Use This Pattern
 Future plugins (VPS-based or container-based) can declare derivations:
@@ -403,7 +403,7 @@ See `plans/future/TYPESCRIPT_DERIVATION_HOOKS.md` for TypeScript-based approach 
    - Users can override if needed
    - Future: Extended template syntax or TypeScript hooks if needed
 
-4. **Debugging support**: Add `conductor plugin config show-derived <plugin>` command (future)
+4. **Debugging support**: Add `celilo plugin config show-derived <plugin>` command (future)
    - Shows derivation process step-by-step
    - Helps plugin authors debug derivation issues
    - Not required for initial implementation
@@ -428,7 +428,7 @@ See `plans/future/TYPESCRIPT_DERIVATION_HOOKS.md` for TypeScript-based approach 
 
 ✅ **Generic system**: Declarative derivation works for ANY plugin, not just dns-external
 
-✅ **No plugin pollution**: Zero plugin-specific code in Conductor core
+✅ **No plugin pollution**: Zero plugin-specific code in Celilo core
 
 ✅ **All tests passing**:
 - 22 new unit tests for declarative derivation

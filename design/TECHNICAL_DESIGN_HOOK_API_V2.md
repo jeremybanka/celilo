@@ -11,7 +11,7 @@
 
 ## Context
 
-The hook scripts that modules write (files like `modules/lunacycle/conductor/scripts/setup-web.ts`) are the main way module authors interact with Conductor at runtime. Hooks receive a `HookContext` containing config, secrets, capabilities, and a logger, and return data that the executor validates against the module's declared contract version.
+The hook scripts that modules write (files like `modules/lunacycle/conductor/scripts/setup-web.ts`) are the main way module authors interact with Celilo at runtime. Hooks receive a `HookContext` containing config, secrets, capabilities, and a logger, and return data that the executor validates against the module's declared contract version.
 
 The current API boundary is **minimally typed**. Everything flows through `Record<string, unknown>`:
 
@@ -75,7 +75,7 @@ Three of the four most-used fields are `Record<string, unknown>`.
 **Config population** (`apps/conductor/src/variables/context.ts:222-289`):
 - `buildResolutionContext()` queries the `moduleConfigs` database table to build `selfConfig` as `Record<string, string>` (plus complex types via JSON columns).
 - The manifest's `variables.owns` is used to *validate* and *default* values but the resulting `config` object is still untyped.
-- Conductor has all the type information it needs to give hooks a strongly-typed config. It just doesn't currently propagate it.
+- Celilo has all the type information it needs to give hooks a strongly-typed config. It just doesn't currently propagate it.
 
 **Hook return value usage** (`apps/conductor/src/services/module-deploy.ts:619-657`):
 - After `invokeHook` returns, if the hook is `container_created` on a capability provider, the string-valued outputs are encrypted and stored as secrets on the provider module keyed by output name.
@@ -168,13 +168,13 @@ The `as const` on `requires` preserves literal types through the generic inferen
 
 **Why codegen:** this project already uses codegen in two places. `drizzle-kit generate` produces SQL migrations from the TypeScript schema in `src/db/schema.ts` — authors run `bun run db:generate` during development and commit the output. MANIFEST_V2's `bun run export:schema` (shipped 2026-04) generates `schemas/module-manifest.schema.json` from the Zod `ModuleManifestSchema` and has a CI drift check. Generating `<module>/conductor/types.d.ts` from `manifest.yml` is the same mental model applied to a new source. Authors edit YAML, types update automatically, drift is caught in CI. The generated file is a `.d.ts` (declaration file), not a `.ts` — editors present it as "type info from your build" rather than "code you wrote," which matches the idiom.
 
-**Alternative considered and rejected:** inverting the source of truth so authors define their config schema in Zod/TypeScript and the YAML manifest is generated from it. This would give free type inference via `z.infer`. Rejected because it undoes MANIFEST_V2's IDE validation pipeline: the entire `# yaml-language-server: $schema=...` story assumes humans edit the YAML directly with autocomplete and red underlines. If the YAML becomes generated output, the JSON Schema becomes documentation-only and external modules like lunacycle would have to depend on Conductor's TypeScript packages just to author a manifest.
+**Alternative considered and rejected:** inverting the source of truth so authors define their config schema in Zod/TypeScript and the YAML manifest is generated from it. This would give free type inference via `z.infer`. Rejected because it undoes MANIFEST_V2's IDE validation pipeline: the entire `# yaml-language-server: $schema=...` story assumes humans edit the YAML directly with autocomplete and red underlines. If the YAML becomes generated output, the JSON Schema becomes documentation-only and external modules like lunacycle would have to depend on Celilo's TypeScript packages just to author a manifest.
 
 **CLI commands:**
 
-- **`conductor module types generate <path>`** — primary developer UX. Reads `<path>/manifest.yml`, writes `<path>/conductor/types.d.ts`. Authors run this during development, before writing or updating hook scripts. No side effects beyond writing the types file.
-- **`conductor module import <path>`** — regenerates types automatically as a belt-and-suspenders measure, so the imported module's committed types can't drift from its manifest at import time. This is a safety net, not the primary UX.
-- **`conductor module types check <path>`** — CI check. Regenerates the types in-memory, compares byte-for-byte to the committed `<path>/conductor/types.d.ts`, fails with a "run `conductor module types generate`" hint if they diverge. Same pattern as `bun run check:schema` for the MANIFEST_V2 JSON Schema.
+- **`celilo module types generate <path>`** — primary developer UX. Reads `<path>/manifest.yml`, writes `<path>/conductor/types.d.ts`. Authors run this during development, before writing or updating hook scripts. No side effects beyond writing the types file.
+- **`celilo module import <path>`** — regenerates types automatically as a belt-and-suspenders measure, so the imported module's committed types can't drift from its manifest at import time. This is a safety net, not the primary UX.
+- **`celilo module types check <path>`** — CI check. Regenerates the types in-memory, compares byte-for-byte to the committed `<path>/conductor/types.d.ts`, fails with a "run `celilo module types generate`" hint if they diverge. Same pattern as `bun run check:schema` for the MANIFEST_V2 JSON Schema.
 
 **Generated file format:** `<module-dir>/conductor/types.d.ts`, committed alongside the manifest:
 
@@ -212,12 +212,12 @@ export interface LunacycleConfig {
 - `type: array` → `unknown[]` (or a typed array if `items:` is declared, future enhancement)
 - `type: object` → `Record<string, unknown>` (same note)
 
-**Validation at invocation time:** Before running any hook, the executor asserts that every `required: true` variable (after defaults and derivation) is present in the config, and fails fast with "Required variable X is missing; set it via `conductor module config set ...`" if not. This turns the codegen type into a runtime guarantee.
+**Validation at invocation time:** Before running any hook, the executor asserts that every `required: true` variable (after defaults and derivation) is present in the config, and fails fast with "Required variable X is missing; set it via `celilo module config set ...`" if not. This turns the codegen type into a runtime guarantee.
 
 **Ergonomics:**
-- Authors run `conductor module types generate <path>` during development, before writing hook scripts. Then import normally with `conductor module import <path>`.
-- The generated file is committed so the module works standalone. External modules like lunacycle can generate their types locally (by checking out Conductor or via a small helper script) and commit the result — they don't need Conductor running to author a manifest.
-- The guide documents: "If you change `variables.owns` in your manifest, regenerate types with `conductor module types generate <path>`. CI enforces that the committed types match the manifest via `conductor module types check <path>`."
+- Authors run `celilo module types generate <path>` during development, before writing hook scripts. Then import normally with `celilo module import <path>`.
+- The generated file is committed so the module works standalone. External modules like lunacycle can generate their types locally (by checking out Celilo or via a small helper script) and commit the result — they don't need Celilo running to author a manifest.
+- The guide documents: "If you change `variables.owns` in your manifest, regenerate types with `celilo module types generate <path>`. CI enforces that the committed types match the manifest via `celilo module types check <path>`."
 
 **Runtime-only typing was considered and rejected.** The alternative — `defineHook<LunacycleConfig, ['public_web', 'idp']>` with a hand-written `LunacycleConfig` — requires authors to keep the TypeScript type in sync with the YAML manifest manually. Strictly worse than codegen.
 
@@ -280,7 +280,7 @@ export default defineHook({
 interface PublishStaticSiteRequest {
   /** The URL path where the site is served, e.g. "/lunacycle" */
   path: string;
-  /** Absolute path on the Conductor host to the directory to upload */
+  /** Absolute path on the Celilo host to the directory to upload */
   sourceDir: string;
   /**
    * Build-time config to inject into the site as window.__MODULE_CONFIG__.
@@ -629,7 +629,7 @@ Phased to keep each piece reviewable and landable. Earlier phases are non-breaki
 - `packages/capabilities/src/firewall.ts` — `FirewallCapability` interface
 - `packages/capabilities/src/logging.ts` — `wrapWithLogging` helper
 - `packages/capabilities/src/contracts.ts` — contract signature types, re-exported from the backend
-- `apps/conductor/src/cli/commands/module-types.ts` — `conductor module types generate|check` CLI commands
+- `apps/conductor/src/cli/commands/module-types.ts` — `celilo module types generate|check` CLI commands
 - `apps/conductor/src/services/module-types-generator.ts` — the codegen logic (shared between the CLI command and the auto-regen on `module import`)
 - `modules/<each>/conductor/types.d.ts` — generated config types (committed)
 
@@ -662,7 +662,7 @@ Phased to keep each piece reviewable and landable. Earlier phases are non-breaki
 All open questions from review rounds 1 and 2 are resolved. Decisions captured here for traceability:
 
 - **D2 — codegen vs runtime-only:** codegen is the right choice. Manifest stays the source of truth; types are generated via a CLI command and committed.
-- **D2 — CLI command shape:** `conductor module types generate <path>` is the primary developer command. `conductor module import <path>` regenerates types as a safety net. `conductor module types check <path>` is the CI drift check.
+- **D2 — CLI command shape:** `celilo module types generate <path>` is the primary developer command. `celilo module import <path>` regenerates types as a safety net. `celilo module types check <path>` is the CI drift check.
 - **D2 — complex variable types:** emit `unknown[]` for `type: array` and `Record<string, unknown>` for `type: object`. Richer sub-item type declarations (e.g. `items:` on arrays) can be added later without breaking existing manifests.
 - **D3 — `optional.capabilities` placement:** top-level `optional:` block, parallel to `requires:`. Declaring per-entry `optional: true` flags would be more compact but less discoverable; the parallel structure reads better and matches the `requires` keyword users already learn.
 - **D4 — `clientConfig` opinionation:** ship it as an opinionated default in `public_web.publishStaticSite`. Modules that need a different convention fall back to the lower-level `upload_static_assets` primitive.
@@ -678,7 +678,7 @@ All open questions from review rounds 1 and 2 are resolved. Decisions captured h
 Explicitly *not* in scope for this design:
 
 - **Hot-reload of hook scripts.** Hook scripts are dynamically imported once per hook invocation and not cached between invocations. That stays as-is.
-- **Sandboxing or security isolation of hook scripts.** Hooks run in the same Bun process as Conductor and have full filesystem/network access. That's a separate (much bigger) conversation.
+- **Sandboxing or security isolation of hook scripts.** Hooks run in the same Bun process as Celilo and have full filesystem/network access. That's a separate (much bigger) conversation.
 - **A plugin system for adding new well-known capability names.** `CapabilityRegistry` is hardcoded in `@celilo/capabilities`. Adding a new capability requires a small PR to that package. Dynamic extension is a future concern.
 - **Rewriting the capability function *data* model.** `provides.capabilities[].data`, `$capability:` template resolution, the `loadCapabilityFunctions` dispatch in `capability-loader.ts` — all of that stays. This design is only about the authoring ergonomics of hook scripts.
 - **Changing the contract versioning system.** Contract v1.0 is the baseline for this design. Any changes to canonical hook signatures would still require a new contract version per MANIFEST_V2 D6.

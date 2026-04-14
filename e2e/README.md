@@ -1,6 +1,6 @@
-# Conductor E2E Test Environment
+# Celilo E2E Test Environment
 
-A Docker-based simulated internet for end-to-end testing of Conductor's full deployment flow: importing modules, configuring firewalls, registering DNS, deploying services via Ansible, and obtaining TLS certificates via ACME.
+A Docker-based simulated internet for end-to-end testing of Celilo's full deployment flow: importing modules, configuring firewalls, registering DNS, deploying services via Ansible, and obtaining TLS certificates via ACME.
 
 ![Network Diagram](docs/network-diagram.svg)
 
@@ -8,7 +8,7 @@ A Docker-based simulated internet for end-to-end testing of Conductor's full dep
 
 Unit and integration tests validate individual components, but can't test the real interactions between SSH, Ansible, iptables, DNS resolution, and ACME certificate issuance. The E2E environment simulates a complete internet with real routing, a real DNS hierarchy, and service simulators that behave like Namecheap, the ISP router, and Let's Encrypt.
 
-Conductor runs inside this simulated network and deploys to Docker containers as if they were real machines. From Conductor's perspective, it's deploying to a real home lab with a real ISP and real internet services.
+Celilo runs inside this simulated network and deploys to Docker containers as if they were real machines. From Celilo's perspective, it's deploying to a real home lab with a real ISP and real internet services.
 
 ## Network Architecture
 
@@ -32,8 +32,8 @@ All networks except `real-internet` have Docker IP masquerade **disabled** — t
 
 | Machine | Role | Networks | IPs |
 |---------|------|----------|-----|
-| **management** | Conductor CLI, Ansible, SSH | internal | 192.168.0.100 |
-| **fw-main** | iptables firewall (managed by Conductor) | internal, dmz, app, secure | 192.168.0.254, 10.0.10.1, 10.0.20.1, 10.0.30.1 |
+| **management** | Celilo CLI, Ansible, SSH | internal | 192.168.0.100 |
+| **fw-main** | iptables firewall (managed by Celilo) | internal, dmz, app, secure | 192.168.0.254, 10.0.10.1, 10.0.20.1, 10.0.30.1 |
 | **fw-isp** | Greenwave router simulator | internal, isp-external | 192.168.0.1, 100.100.0.100 |
 | **fw-ext** | Edge router + transparent HTTPS proxy (Squid) | isp-external, internet-external, real-internet | 100.100.0.101, 100.64.0.1, 172.30.0.5 |
 | **comcast-resolver** | Unbound recursive DNS resolver | isp-external, real-internet | 100.100.0.1, 172.30.0.4 |
@@ -78,7 +78,7 @@ The DNS system is a hybrid of simulated and real resolution:
 **Real domains** (forwarded to actual DNS):
 - Everything else (e.g., `dl.cloudsmith.io`, `deb.debian.org`) is forwarded by Unbound to `8.8.8.8` and `1.1.1.1` via the `real-internet` bridge.
 
-This means Conductor's modules install real packages from the internet while all domain-specific operations (DDNS, ACME) go through the simulation.
+This means Celilo's modules install real packages from the internet while all domain-specific operations (DDNS, ACME) go through the simulation.
 
 ## Transparent HTTPS Proxy
 
@@ -139,7 +139,7 @@ cd e2e
 ./bin/e2e-up --custom '{"dmz":{"caddy":"10.0.10.10","web":"10.0.10.20"}}'
 ```
 
-After startup, you're dropped into the management machine shell with tab completion for `conductor` commands (aliased as `c`).
+After startup, you're dropped into the management machine shell with tab completion for `celilo` commands (aliased as `c`).
 
 ### Accessing Machines
 
@@ -155,7 +155,7 @@ After startup, you're dropped into the management machine shell with tab complet
 ./bin/e2e-shell letsencrypt
 ```
 
-Management uses `zsh` (with conductor aliases). All other containers use `bash`.
+Management uses `zsh` (with celilo aliases). All other containers use `bash`.
 
 ### Running the Manual Test Script
 
@@ -227,7 +227,7 @@ curl -s https://www.iamtheinternet.org
 
 ## Writing Automated Tests
 
-Tests use Vitest and the `NetworkBuilder` API to start isolated networks, run Conductor commands, and verify results.
+Tests use Vitest and the `NetworkBuilder` API to start isolated networks, run Celilo commands, and verify results.
 
 ### Test Structure
 
@@ -267,7 +267,7 @@ describe('my deployment test', () => {
 
 | Method | Description |
 |--------|-------------|
-| `conductor(cmd, timeout?)` | Run a conductor CLI command on the management machine |
+| `conductor(cmd, timeout?)` | Run a celilo CLI command on the management machine |
 | `exec(container, cmd, timeout?)` | Execute a command in any container |
 | `dig(name)` | Resolve a DNS name from management |
 | `waitFor(check, timeout, label)` | Poll until a condition is true |
@@ -318,9 +318,9 @@ Tests run sequentially (fixed CIDRs prevent parallelism). The container manager 
 
 **No test parallelism:** Fixed network CIDRs mean only one test network can run at a time. Tests run sequentially via Vitest's `singleFork` config.
 
-**Bind-mounted source:** The conductor source tree is bind-mounted at `/conductor` on the management container. Code changes take effect immediately without rebuilding images.
+**Bind-mounted source:** The celilo source tree is bind-mounted at `/celilo` on the management container. Code changes take effect immediately without rebuilding images.
 
-**Docker image caching:** Images are built once and cached. Only config/simulator changes require rebuilds. The management container uses the bind mount, so conductor code changes are free.
+**Docker image caching:** Images are built once and cached. Only config/simulator changes require rebuilds. The management container uses the bind mount, so celilo code changes are free.
 
 **ACME via DNS interception:** Instead of overriding Caddy's ACME URL, `acme-v02.api.letsencrypt.org` resolves to Pebble (100.64.0.100) in the simulated DNS. The caddy module's `acme_ca` variable allows pointing to Pebble's `/dir` endpoint (vs Let's Encrypt's `/directory`).
 

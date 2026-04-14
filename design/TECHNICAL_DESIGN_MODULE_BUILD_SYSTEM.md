@@ -11,7 +11,7 @@
 Some modules require building custom software binaries before deployment. Example: **Caddy Web Server** needs to be compiled with custom DNS provider modules (RFC2136 for ACME DNS-01 challenges).
 
 **Requirements:**
-- Build on management server (where Conductor runs)
+- Build on management server (where Celilo runs)
 - Cross-compile for target architecture (typically amd64)
 - Reproducible builds (deterministic environment)
 - Module-specific build instructions
@@ -23,7 +23,7 @@ Some modules require building custom software binaries before deployment. Exampl
 
 ### 1. Nix-Based Build Environment
 
-Modules can provide a `flake.nix` file to define their build environment. Conductor detects this and uses Nix to create isolated, reproducible build environments.
+Modules can provide a `flake.nix` file to define their build environment. Celilo detects this and uses Nix to create isolated, reproducible build environments.
 
 **Why Nix:**
 - Fully reproducible builds
@@ -217,10 +217,10 @@ build:
 When user imports a module with `build.required: true`:
 
 ```bash
-conductor module import /path/to/modules/caddy
+celilo module import /path/to/modules/caddy
 ```
 
-**Conductor checks:**
+**Celilo checks:**
 1. Does `flake.nix` exist?
 2. Does `build/playbook.yml` exist?
 3. Are build requirements specified in manifest?
@@ -229,7 +229,7 @@ conductor module import /path/to/modules/caddy
 ```
 ✓ Imported module: caddy
 ℹ Module requires build step before deployment
-  Run: conductor module build caddy
+  Run: celilo module build caddy
 ```
 
 ### 2. Module Build
@@ -237,10 +237,10 @@ conductor module import /path/to/modules/caddy
 User triggers build explicitly:
 
 ```bash
-conductor module build caddy
+celilo module build caddy
 ```
 
-**Conductor executes:**
+**Celilo executes:**
 
 1. **Enter Nix environment** (if `environment: nix`):
    ```bash
@@ -280,20 +280,20 @@ Building caddy module...
 When generating deployment artifacts:
 
 ```bash
-conductor module generate caddy
+celilo module generate caddy
 ```
 
-**Conductor checks:**
+**Celilo checks:**
 1. Has module been built? (query `module_builds` table)
 2. Are all required artifacts present?
-3. If not: error with message to run `conductor module build caddy`
+3. If not: error with message to run `celilo module build caddy`
 
 ### 4. Module Deployment
 
 Ansible playbook copies build artifact to target server:
 
 ```bash
-conductor module deploy caddy
+celilo module deploy caddy
 ```
 
 Deployment playbook references `~/caddy-build/caddy-linux-amd64` and copies it to `/usr/bin/caddy` on target container.
@@ -454,7 +454,7 @@ if (manifest.build?.required) {
 
   if (!buildStatus || buildStatus.status !== 'success') {
     throw new Error(
-      `Module ${moduleId} requires build step. Run: conductor module build ${moduleId}`
+      `Module ${moduleId} requires build step. Run: celilo module build ${moduleId}`
     );
   }
 
@@ -466,7 +466,7 @@ if (manifest.build?.required) {
 
   if (!artifactsValid) {
     throw new Error(
-      `Build artifacts missing or invalid. Rebuild: conductor module build ${moduleId}`
+      `Build artifacts missing or invalid. Rebuild: celilo module build ${moduleId}`
     );
   }
 }
@@ -480,14 +480,14 @@ if (manifest.build?.required) {
 
 ```bash
 # Import module with build requirement
-$ conductor module import /path/to/modules/caddy
+$ celilo module import /path/to/modules/caddy
 
 ✓ Imported module: caddy
 ℹ Module requires build step before deployment
-  Run: conductor module build caddy
+  Run: celilo module build caddy
 
 # Build module
-$ conductor module build caddy
+$ celilo module build caddy
 
 Building caddy module...
 ℹ Entering Nix environment (flake.nix detected)...
@@ -501,7 +501,7 @@ Running build playbook...
 ✓ Build successful
 
 # Configure module (zero config with Phase 0 Part 4 simplifications!)
-$ conductor module configure caddy
+$ celilo module configure caddy
 
 ✓ Auto-allocated VMID: 2110
 ✓ Auto-allocated IP: 10.0.10.10/24
@@ -510,7 +510,7 @@ $ conductor module configure caddy
 ✓ Configuration complete
 
 # Generate deployment artifacts
-$ conductor module generate caddy
+$ celilo module generate caddy
 
 ✓ Build artifacts validated
 Generating Terraform...
@@ -518,7 +518,7 @@ Generating Ansible...
 ✓ Generation complete
 
 # Deploy
-$ conductor module deploy caddy
+$ celilo module deploy caddy
 ```
 
 ### Rebuild After Code Change
@@ -528,15 +528,15 @@ $ conductor module deploy caddy
 $ git -C modules/caddy pull
 
 # Rebuild
-$ conductor module build caddy
+$ celilo module build caddy
 
 Building caddy module...
 ℹ Existing build artifacts found, rebuilding...
 ✓ Build successful
 
 # Regenerate and redeploy
-$ conductor module generate caddy
-$ conductor module deploy caddy
+$ celilo module generate caddy
+$ celilo module deploy caddy
 ```
 
 ---

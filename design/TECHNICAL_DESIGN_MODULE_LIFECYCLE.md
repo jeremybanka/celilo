@@ -46,7 +46,7 @@ State questions:
     - [Variable Usage in Templates](#variable-usage-in-templates)
   - [6. Cross-Module Function Calls (Deep Dive)](#6-cross-module-function-calls-deep-dive)
     - [The Problem](#the-problem-1)
-      - [Conductor's Authentication Architecture](#conductors-authentication-architecture)
+      - [Celilo's Authentication Architecture](#conductors-authentication-architecture)
       - [OIDC Flow with Grafana Example](#oidc-flow-with-grafana-example)
     - [Solution: Function Call Requests in Manifest](#solution-function-call-requests-in-manifest)
     - [Cross-Module Function Call Workflow](#cross-module-function-call-workflow)
@@ -75,7 +75,7 @@ These are open design questions that need clarification before implementation:
 
 ## Document Purpose
 
-This document provides a comprehensive technical design for the Conductor module system, focusing on the complete lifecycle of a module from import to post-installation. We use the `dns-external` module as our primary example, with references to how `web` and `idp` modules will interact in a multi-module system.
+This document provides a comprehensive technical design for the Celilo module system, focusing on the complete lifecycle of a module from import to post-installation. We use the `dns-external` module as our primary example, with references to how `web` and `idp` modules will interact in a multi-module system.
 
 This design addresses two critical technical challenges:
 1. **Variable Resolution Framework**: How variables like `$capability:dns_external.server.ip.primary` are declared, resolved, and injected
@@ -83,7 +83,7 @@ This design addresses two critical technical challenges:
 
 ## 1. Module File Structure
 
-A Conductor module is a directory containing all files needed to deploy and manage a service. Modules fall into three categories, each with a different file structure:
+A Celilo module is a directory containing all files needed to deploy and manage a service. Modules fall into three categories, each with a different file structure:
 
 ### Module Categories
 
@@ -100,7 +100,7 @@ A Conductor module is a directory containing all files needed to deploy and mana
 caddy/
 ├── manifest.yml                   # Module manifest
 ├── terraform/
-│   ├── main.tf.tpl               # Terraform templates (.tpl = Conductor resolves variables)
+│   ├── main.tf.tpl               # Terraform templates (.tpl = Celilo resolves variables)
 │   ├── variables.tf.tpl
 │   └── outputs.tf.tpl
 ├── ansible/
@@ -156,7 +156,7 @@ namecheap/
 - Hooks
 - Event subscriptions
 
-**schema/user_config.json** - JSON Schema defining the questions to ask the user during installation. The filename `user_config.json` is a Conductor naming convention - all modules use this name.
+**schema/user_config.json** - JSON Schema defining the questions to ask the user during installation. The filename `user_config.json` is a Celilo naming convention - all modules use this name.
 
 **schema/capability_dns.json** - This file is NO LONGER USED. See "Capability Schema Design" section below for the new approach.
 
@@ -164,14 +164,14 @@ namecheap/
 
 ### Capability Schema Design
 
-**Design Decision**: Conductor defines standard schemas for all common capabilities. Modules must conform to these schemas to ensure interoperability.
+**Design Decision**: Celilo defines standard schemas for all common capabilities. Modules must conform to these schemas to ensure interoperability.
 
 #### The Problem
 If modules define their own capability schemas, we lose interoperability. When the `web` module declares it needs `$capability:dns_external.server.ip.primary`, it makes an assumption about the structure. If two DNS modules define their capability differently, they cannot be swapped - defeating the purpose of a capability-based system.
 
 #### The Solution: Standard Capability Schemas
 
-Conductor maintains a **registry of standard capability schemas** in the core repository:
+Celilo maintains a **registry of standard capability schemas** in the core repository:
 
 ```
 conductor/
@@ -204,7 +204,7 @@ This is the minimal schema based on what's actually used in the system (YAGNI pr
 ```json
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://conductor.dev/schemas/capabilities/dns_external-v1.0.0.json",
+  "$id": "https://celilo.dev/schemas/capabilities/dns_external-v1.0.0.json",
   "type": "object",
   "required": ["name", "version", "server"],
   "properties": {
@@ -261,7 +261,7 @@ capabilities:
 
 #### Validation Process
 
-During module validation, Conductor:
+During module validation, Celilo:
 
 1. Reads the module's capability declaration (`dns v1.0.0`)
 2. Loads the standard schema from `conductor/schemas/capabilities/dns-v1.0.0.json`
@@ -318,7 +318,7 @@ Custom capabilities:
 
 ### Configuration Validation
 
-Conductor uses two validation libraries for different purposes:
+Celilo uses two validation libraries for different purposes:
 
 **Ajv (JSON Schema)** - Module Configuration
 - **Location**: `schema/user_config.json` and `schema/secrets.json` in module directories
@@ -362,9 +362,9 @@ Conductor uses two validation libraries for different purposes:
 import { z } from 'zod';
 
 const envSchema = z.object({
-  CONDUCTOR_DB_PATH: z.string().default('./conductor.db'),
-  CONDUCTOR_MASTER_KEY_PATH: z.string().default('./master.key'),
-  CONDUCTOR_DATA_DIR: z.string().default('./data'),
+  CELILO_DB_PATH: z.string().default('./celilo.db'),
+  CELILO_MASTER_KEY_PATH: z.string().default('./master.key'),
+  CELILO_DATA_DIR: z.string().default('./data'),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.string().regex(/^\d+$/).transform(Number).default('3000'),
 });
@@ -452,7 +452,7 @@ variables:
 **Validation:**
 Future enhancement - lint command to verify manifest `schema:` references point to existing properties:
 ```bash
-conductor module lint modules/dns-external
+celilo module lint modules/dns-external
 ✓ manifest.yml valid
 ✓ All schema references exist
 ⚠ Warning: zone_records has schema reference but no description
@@ -462,7 +462,7 @@ conductor module lint modules/dns-external
 
 ### Management Server Components
 
-The Conductor management server is infrastructure-agnostic and can orchestrate deployments across multiple container services (Proxmox, Digital Ocean, etc.) and bare-metal machines. It consists of:
+The Celilo management server is infrastructure-agnostic and can orchestrate deployments across multiple container services (Proxmox, Digital Ocean, etc.) and bare-metal machines. It consists of:
 
 ```
 conductor-server/
@@ -499,7 +499,7 @@ conductor-server/
 │       ├── pages/
 │       └── components/
 └── data/
-    ├── conductor.db             # SQLite database
+    ├── celilo.db             # SQLite database
     ├── modules/                 # Imported module files
     │   ├── dns-external/
     │   ├── web/
@@ -666,7 +666,7 @@ export const module_infrastructure = sqliteTable('module_infrastructure', {
 
 ## 2.5. Module Packaging and Distribution
 
-Conductor supports two methods for importing modules:
+Celilo supports two methods for importing modules:
 
 1. **Directory Import**: Import directly from a local directory (development/testing)
 2. **Package Import**: Import from a signed `.netapp` package (distribution/production)
@@ -713,14 +713,14 @@ dns-external.netapp (tarball)
 HMAC-SHA256(checksums.json, master_key)
 ```
 
-The signature is computed over the entire `checksums.json` file using the Conductor master key. This provides both authenticity (only someone with the master key can create valid signatures) and integrity (any tampering with checksums.json will be detected).
+The signature is computed over the entire `checksums.json` file using the Celilo master key. This provides both authenticity (only someone with the master key can create valid signatures) and integrity (any tampering with checksums.json will be detected).
 
 ### 2.5.2. Building Packages
 
 **Command:**
 
 ```bash
-conductor module build <source-directory> [--output <path>]
+celilo module build <source-directory> [--output <path>]
 ```
 
 **Algorithm:**
@@ -749,10 +749,10 @@ conductor module build <source-directory> [--output <path>]
 
 ```bash
 # Import from directory (no integrity tracking)
-conductor module import ./modules/dns-external
+celilo module import ./modules/dns-external
 
 # Import from package (with integrity tracking)
-conductor module import dns-external.netapp
+celilo module import dns-external.netapp
 ```
 
 **Package Import Algorithm:**
@@ -784,7 +784,7 @@ conductor module import dns-external.netapp
 **Command:**
 
 ```bash
-conductor module audit <module-id>
+celilo module audit <module-id>
 ```
 
 **Algorithm:**
@@ -877,11 +877,11 @@ export const moduleIntegrity = sqliteTable('module_integrity', {
 
 ## 2.6. Infrastructure Selection
 
-Conductor is infrastructure-agnostic and supports deploying modules across multiple types of infrastructure:
+Celilo is infrastructure-agnostic and supports deploying modules across multiple types of infrastructure:
 1. **Container services** (Proxmox, Digital Ocean, AWS, GCP, Azure) - provision new containers/VMs on demand
 2. **Machine pool** - pre-existing hardware (Raspberry Pi, VPS, bare metal) added by users
 
-When a module is generated, Conductor automatically selects the appropriate infrastructure based on availability and zone requirements.
+When a module is generated, Celilo automatically selects the appropriate infrastructure based on availability and zone requirements.
 
 ### 2.6.1. Infrastructure Types
 
@@ -895,7 +895,7 @@ When a module is generated, Conductor automatically selects the appropriate infr
   - Multiple modules can be deployed (no capacity limits)
 
 **Machine Pool**
-- Definition: Pre-existing machines (physical or virtual) added to Conductor
+- Definition: Pre-existing machines (physical or virtual) added to Celilo
 - Examples: Raspberry Pi, manually-created VPS, bare metal servers
 - Characteristics:
   - Requires SSH credentials
@@ -905,7 +905,7 @@ When a module is generated, Conductor automatically selects the appropriate infr
 
 ### 2.6.2. Selection Algorithm
 
-When `conductor module generate <module-id>` executes, the **InfrastructureSelector** service chooses infrastructure using this algorithm:
+When `celilo module generate <module-id>` executes, the **InfrastructureSelector** service chooses infrastructure using this algorithm:
 
 ```typescript
 function selectInfrastructure(module: Module): Infrastructure {
@@ -938,8 +938,8 @@ function selectInfrastructure(module: Module): Infrastructure {
   // Priority 3: No infrastructure available
   throw new InfrastructureError(
     `No infrastructure available for zone '${zone}'. ` +
-    `Configure a container service with 'conductor service add' or ` +
-    `add a machine with 'conductor machine add'.`
+    `Configure a container service with 'celilo service add' or ` +
+    `add a machine with 'celilo machine add'.`
   );
 }
 ```
@@ -1000,23 +1000,23 @@ Users manage infrastructure via CLI:
 
 **Container services:**
 ```bash
-conductor service add proxmox          # Add Proxmox container service
-conductor service add digital-ocean    # Add Digital Ocean service
-conductor service list                 # List all services
-conductor service remove <service-id>  # Remove service (with safety checks)
+celilo service add proxmox          # Add Proxmox container service
+celilo service add digital-ocean    # Add Digital Ocean service
+celilo service list                 # List all services
+celilo service remove <service-id>  # Remove service (with safety checks)
 ```
 
 **Machine pool:**
 ```bash
-conductor machine add                  # Add machine (interactive SSH detection)
-conductor machine list                 # List all machines
-conductor machine status <hostname>    # Check machine health
-conductor machine remove <hostname>    # Remove machine (with safety checks)
+celilo machine add                  # Add machine (interactive SSH detection)
+celilo machine list                 # List all machines
+celilo machine status <hostname>    # Check machine health
+celilo machine remove <hostname>    # Remove machine (with safety checks)
 ```
 
 ### 2.6.6. Infrastructure Assignment Tracking
 
-When a module is generated, Conductor records the infrastructure assignment in the `module_infrastructure` table:
+When a module is generated, Celilo records the infrastructure assignment in the `module_infrastructure` table:
 
 ```typescript
 // For container service
@@ -1051,7 +1051,7 @@ IMPORTED → VALIDATED → INSTALL_REQUESTED → CONFIGURED → GENERATING → D
 ```
 
 States:
-- **IMPORTED**: Module files copied to conductor, basic file structure verified
+- **IMPORTED**: Module files copied to celilo, basic file structure verified
 - **VALIDATED**: Manifest parsed, schemas validated, no syntax errors
 - **INSTALL_REQUESTED**: User has requested installation, system verifies all prerequisites/dependencies are met
 - **CONFIGURED**: User interview complete, all required data collected
@@ -1063,11 +1063,11 @@ Error handling: Any state can transition to an error condition (not shown in dia
 
 ## 4. The dns-external Module Installation Story
 
-Now let's walk through the complete lifecycle of installing the `dns-external` module. This narrative follows the actual code paths through the Conductor system.
+Now let's walk through the complete lifecycle of installing the `dns-external` module. This narrative follows the actual code paths through the Celilo system.
 
 ### Step 1: Importing the Module
 
-**User Action**: User navigates to the Conductor web UI and clicks "Import Module". They either:
+**User Action**: User navigates to the Celilo web UI and clicks "Import Module". They either:
 - Upload a `.tar.gz` file containing the module
 - Provide a Git repository URL
 - Select from a curated module catalog (future)
@@ -1191,7 +1191,7 @@ For this example, the user uploads `dns-external.tar.gz`.
      const manifest = module.manifest;
      const moduleDir = path.join(DATA_DIR, 'modules', moduleId);
 
-     // Step 1: Validate manifest against Conductor API version
+     // Step 1: Validate manifest against Celilo API version
      if (!this.isCompatibleApiVersion(manifest.api_version)) {
        return { valid: false, error: 'Incompatible API version' };
      }
@@ -1229,9 +1229,9 @@ For this example, the user uploads `dns-external.tar.gz`.
            continue;
          }
 
-         // Standard capabilities must reference valid Conductor schemas
+         // Standard capabilities must reference valid Celilo schemas
          const standardSchemaPath = path.join(
-           CONDUCTOR_ROOT,
+           CELILO_ROOT,
            'schemas',
            'capabilities',
            `${cap.name}-v${cap.version}.json`
@@ -1240,7 +1240,7 @@ For this example, the user uploads `dns-external.tar.gz`.
          if (!fs.existsSync(standardSchemaPath)) {
            return {
              valid: false,
-             error: `Capability ${cap.name} v${cap.version} is not a valid Conductor standard capability. Available: dns_external, dns_internal, dns_resolver, idp, capability_functions`
+             error: `Capability ${cap.name} v${cap.version} is not a valid Celilo standard capability. Available: dns_external, dns_internal, dns_resolver, idp, capability_functions`
            };
          }
        }
@@ -1572,13 +1572,13 @@ variables:
 - `user_config` - Value comes from user configuration interview
 - `computed` - Value is computed from other variables (e.g., `"https://$self:web_server_ip/admin"`)
 - `capability` - Value comes from another module's capability data
-- `system` - Value comes from Conductor system configuration (not declared by modules, always available)
+- `system` - Value comes from Celilo system configuration (not declared by modules, always available)
 
 The VariableResolver identifies:
 - `dns_server_ip`: Will be populated by Terraform output (not available yet)
 - `dns_tunnel_endpoint`: Can be resolved immediately from user_config
 
-2. **System-provided variables**: Some variables are provided by Conductor itself:
+2. **System-provided variables**: Some variables are provided by Celilo itself:
    ```typescript
    async resolveSystemVariables(moduleId: string): Promise<Record<string, any>> {
      return {
@@ -1837,9 +1837,9 @@ Now we have all the information needed. Time to generate the actual infrastructu
        `  Memory: ≥${requirements.memory} MB\n` +
        `  Disk: ≥${requirements.disk} GB\n\n` +
        `Options:\n` +
-       `  1. Configure a container service: conductor service add ${zone === 'external' ? 'digital-ocean' : 'proxmox'}\n` +
-       `  2. Add a pre-existing machine: conductor machine add\n\n` +
-       `Then retry: conductor module generate ${moduleId}`
+       `  1. Configure a container service: celilo service add ${zone === 'external' ? 'digital-ocean' : 'proxmox'}\n` +
+       `  2. Add a pre-existing machine: celilo machine add\n\n` +
+       `Then retry: celilo module generate ${moduleId}`
      );
    }
 
@@ -1988,7 +1988,7 @@ The generated Terraform directory now looks like:
 ├── main.tf                    # From module - defines resources (LXC container, networking)
 ├── variables.tf               # From module - declares input variables
 ├── outputs.tf                 # From module - defines outputs (server IP, etc)
-├── backend.tf                 # Generated by Conductor - configures state storage
+├── backend.tf                 # Generated by Celilo - configures state storage
 └── terraform.tfvars.json      # Generated from resolved variables - provides variable values
 ```
 
@@ -1996,8 +1996,8 @@ The generated Terraform directory now looks like:
 - **main.tf**: The core Terraform configuration from the module. Defines the LXC container, network configuration, storage, and any other infrastructure resources.
 - **variables.tf**: Declares all input variables that main.tf expects (module provides this to document what inputs it needs).
 - **outputs.tf**: Declares what values Terraform should export after creation (e.g., `dns_server_ip`). These outputs become `$self:*` variables.
-- **backend.tf**: Generated by Conductor to configure where Terraform stores its state file (local file in this case).
-- **terraform.tfvars.json**: Generated by Conductor with actual values for all variables (resolved from user config, system vars, etc).
+- **backend.tf**: Generated by Celilo to configure where Terraform stores its state file (local file in this case).
+- **terraform.tfvars.json**: Generated by Celilo with actual values for all variables (resolved from user config, system vars, etc).
 
 4. **AnsibleGenerator** creates the Ansible inventory and variable files (handles both infrastructure types):
    ```typescript
@@ -2446,7 +2446,7 @@ For MVP, modules specify their own IP addresses. This works because:
 2. Network segmentation (separate VLANs) prevents conflicts
 3. Modules can reference `$system:networks.dmz.subnet` to know what range to use
 
-Future enhancement: Conductor could provide an IPAM service that modules query for available IPs, but YAGNI for MVP.
+Future enhancement: Celilo could provide an IPAM service that modules query for available IPs, but YAGNI for MVP.
 
 3. **Resolve Terraform Outputs** (container service only) - Now we can resolve variables that depend on Terraform:
    ```typescript
@@ -2617,8 +2617,8 @@ hooks:
 - **namecheap** - Validates DDNS credentials against Namecheap API
 
 **Health Check Philosophy**:
-Conductor performs health checks ONCE after deployment to verify the module is working, and on-demand via the CLI (`conductor hook run <module> health_check`). Ongoing monitoring is delegated to Prometheus/Grafana:
-- Conductor's role: Verify successful initial deployment
+Celilo performs health checks ONCE after deployment to verify the module is working, and on-demand via the CLI (`celilo hook run <module> health_check`). Ongoing monitoring is delegated to Prometheus/Grafana:
+- Celilo's role: Verify successful initial deployment
 - Prometheus's role: Continuous monitoring, alerting, metrics
 - Clear separation of concerns: deployment vs monitoring
 
@@ -2626,7 +2626,7 @@ All health checks pass. The module is now fully deployed!
 
 ### Step 12: Lifecycle Hooks
 
-Conductor defines five lifecycle hook types (see `backend/src/hooks/types.ts`). Each hook is a TypeScript script that receives a `HookContext` with access to module config, secrets, a logger, and capability function interfaces from provider modules.
+Celilo defines five lifecycle hook types (see `backend/src/hooks/types.ts`). Each hook is a TypeScript script that receives a `HookContext` with access to module config, secrets, a logger, and capability function interfaces from provider modules.
 
 #### Hook Types
 
@@ -2710,7 +2710,7 @@ All hooks receive:
 - Default total timeout: 60 seconds (configurable per-hook in manifest)
 - Idle timeout: 30 seconds without log output (prevents hung scripts)
 - Debug mode: 10-minute timeout for interactive debugging
-- Hooks can be tested in isolation via `conductor hook run <module> <hook-name>`
+- Hooks can be tested in isolation via `celilo hook run <module> <hook-name>`
 
 ### Step 13: Event Subscriptions
 
@@ -2843,7 +2843,7 @@ Now let's examine exactly how variables work throughout the system.
 
 ### Variable Types and Syntax
 
-Conductor supports two syntaxes for variable references:
+Celilo supports two syntaxes for variable references:
 
 **Simple Syntax**: `$type:path` - Used for standalone variables
 ```hcl
@@ -2858,7 +2858,7 @@ url = "${system:base_url}/api"       # URL construction
 ```
 
 **Colon Differentiation from Terraform**: The colon (`:`) after the type is critical:
-- **Conductor variables**: `${self:disk}` (has colon) → Conductor processes
+- **Celilo variables**: `${self:disk}` (has colon) → Celilo processes
 - **Terraform variables**: `${var.hostname}` (uses dot) → Terraform processes
 - **Terraform locals**: `${local.ip}` (uses dot) → Terraform processes
 
@@ -2872,7 +2872,7 @@ This allows both syntaxes to coexist safely in `.tf.tpl` files without conflicts
    - Example: `$capability:dns_external.server.ip.primary`
    - Braced example: `${capability:dns_external.server.ip.primary}:53` (with port suffix)
    - Resolved by looking up the capability in the `capabilities` table
-   - **Important**: Capabilities and their structure are canonical and defined by Conductor in `schemas/capabilities/`. The paths (like `server.ip.primary`) are standardized so any module needing DNS can reference these exact same paths regardless of which DNS implementation is installed.
+   - **Important**: Capabilities and their structure are canonical and defined by Celilo in `schemas/capabilities/`. The paths (like `server.ip.primary`) are standardized so any module needing DNS can reference these exact same paths regardless of which DNS implementation is installed.
    - **DNS Capability Types**: There are multiple DNS-related capabilities:
      - `dns_external`: Public-facing DNS (e.g., CloudFlare API)
      - `dns_internal`: Internal/private DNS for homelab services
@@ -2896,8 +2896,8 @@ This allows both syntaxes to coexist safely in `.tf.tpl` files without conflicts
 4. **System variables**: `$system:<category>.<attribute>`
    - Example: `$system:networks.dmz.subnet`
    - Braced example: `${system:protocol}://${system:host}:${system:port}/api` (URL construction)
-   - Resolved from Conductor's system configuration
-   - **Complete list of system variables** (defined by Conductor, always available):
+   - Resolved from Celilo's system configuration
+   - **Complete list of system variables** (defined by Celilo, always available):
      ```
      $system:management_server.ip             # 192.168.0.10
      $system:networks.home.subnet             # 192.168.0.0/24
@@ -2978,8 +2978,8 @@ capabilities:
       version: 1.0.0
 ```
 
-This declaration is validated during module import against Conductor's capability schema at `schemas/capabilities/web-v1.0.0.json`. The validation checks:
-- Does this capability exist in Conductor's schema registry?
+This declaration is validated during module import against Celilo's capability schema at `schemas/capabilities/web-v1.0.0.json`. The validation checks:
+- Does this capability exist in Celilo's schema registry?
 - Is the version valid?
 - Does the manifest reference a supported capability?
 
@@ -3034,7 +3034,7 @@ The capability schema includes required functions. For example, `schemas/capabil
 
 When a module registers the IDP capability, it must include the functions it provides. If required functions are missing, registration fails.
 
-**Key Point**: Modules don't define what data a capability requires - Conductor does via canonical schemas. Modules simply:
+**Key Point**: Modules don't define what data a capability requires - Celilo does via canonical schemas. Modules simply:
 1. Declare "I provide capability X" (validated during import)
 2. Supply the required data (validated during registration)
 
@@ -3044,7 +3044,7 @@ Now other modules can reference `$capability:web.server.ip.primary`.
 
 **Summary**:
 - `variables.declares` → internal to module → `$self:*` → not validated against any schema
-- `capabilities.provides` → exposed to other modules → `$capability:*` → MUST conform to Conductor's canonical schema
+- `capabilities.provides` → exposed to other modules → `$capability:*` → MUST conform to Celilo's canonical schema
 
 
 ### Variable Resolution Lifecycle
@@ -3188,8 +3188,8 @@ export class VariableResolver {
   ): Promise<string> {
     // CrossModuleDataManager.getSecrets() handles decryption internally
     // Secrets are encrypted at rest in the database using a system key
-    // The system key is loaded from environment variable CONDUCTOR_SECRET_KEY
-    // which is set during Conductor installation (stored in systemd unit file)
+    // The system key is loaded from environment variable CELILO_SECRET_KEY
+    // which is set during Celilo installation (stored in systemd unit file)
     const secrets = await this.secretManager.getSecrets(moduleId);
 
     if (!(secretName in secrets)) {
@@ -3297,10 +3297,10 @@ export class VariableResolver {
 
 **Ansible Strategy: Inventory-Based Variable Resolution**
 
-Conductor generates Ansible inventory files (hosts.ini, host_vars/, group_vars/) with all configuration values. Ansible templates use standard Jinja2 syntax (`{{ variable }}`) and Ansible resolves these variables at runtime.
+Celilo generates Ansible inventory files (hosts.ini, host_vars/, group_vars/) with all configuration values. Ansible templates use standard Jinja2 syntax (`{{ variable }}`) and Ansible resolves these variables at runtime.
 
 **Why This Approach?**
-1. **Supports all data types** - Arrays, objects, nested structures (Conductor's variable resolver only supports primitives)
+1. **Supports all data types** - Arrays, objects, nested structures (Celilo's variable resolver only supports primitives)
 2. **Matches Ansible best practices** - Uses Ansible's native inventory and vault systems
 3. **Preserves Ansible capabilities** - Module authors can use Ansible facts, conditionals, loops
 4. **Easier debugging** - Standard Ansible variable resolution, users can inspect inventory files
@@ -3347,14 +3347,14 @@ oidc_client_id: web_client_abc123
 oidc_client_secret: secret_xyz789
 ```
 
-**Conductor's Role**:
+**Celilo's Role**:
 1. Resolve cross-module references (e.g., get DNS server IP from dns-external module)
 2. Generate inventory files with resolved values
 3. Encrypt secrets in secrets.yml with Ansible Vault
 4. Let Ansible handle template rendering at runtime
 
 **Key Benefits**:
-1. **Clear separation**: Conductor orchestrates, Ansible executes
+1. **Clear separation**: Celilo orchestrates, Ansible executes
 2. **Full YAML support**: Arrays, objects, nested structures work naturally
 3. **Tool mastery**: Each tool does what it's best at
 4. **Standard patterns**: Matches reference implementations and Ansible documentation
@@ -3373,24 +3373,24 @@ When we install an application module like `grafana` that has native OIDC suppor
 
 This is a general pattern: **modules need to call functions on other modules to get configuration data**. Some of that data is sensitive (passwords, client secrets) and needs encryption at rest.
 
-#### Conductor's Authentication Architecture
+#### Celilo's Authentication Architecture
 
 **Two Types of Applications:**
 
 1. **Apps with Native OIDC Support** (e.g., Grafana, Home Assistant, etc.):
    - App implements its own OIDC client
-   - Conductor generates OIDC credentials via `idp` module
+   - Celilo generates OIDC credentials via `idp` module
    - Credentials passed to app via environment variables
    - App handles authentication, sessions, token refresh
    - Caddy just reverse proxies (no authentication middleware)
 
 2. **Apps without OIDC Support** (e.g., simple web UIs):
    - App handles its own authentication (username/password, API keys, etc.)
-   - Conductor doesn't provide authentication
+   - Celilo doesn't provide authentication
    - Caddy just reverse proxies (no authentication middleware)
    - Can be placed behind VPN for access control
 
-**Conductor's Role:** Infrastructure provisioning, credential generation, and configuration management. **Not** an authentication middleware layer.
+**Celilo's Role:** Infrastructure provisioning, credential generation, and configuration management. **Not** an authentication middleware layer.
 
 #### OIDC Flow with Grafana Example
 
@@ -3425,7 +3425,7 @@ When Grafana has OIDC configured via environment variables:
 - **Grafana implements full OIDC client** - not Caddy
 - **Grafana manages sessions and token lifecycle** - refresh tokens, validation, etc.
 - **Caddy is just a reverse proxy** - TLS termination and routing only
-- **Conductor orchestrates OIDC credential generation** - calls `authentik` module's create_oidc_client function
+- **Celilo orchestrates OIDC credential generation** - calls `authentik` module's create_oidc_client function
 
 For this to work, Grafana needs OIDC credentials and configuration:
 - `GF_AUTH_GENERIC_OAUTH_ENABLED=true`
@@ -3662,14 +3662,14 @@ The `authentik` module exposes tRPC endpoints for various functions (OIDC client
 
 **Module API Service Deployment:**
 
-When a module that provides functions is installed, Conductor deploys a module API service **on the management server**:
+When a module that provides functions is installed, Celilo deploys a module API service **on the management server**:
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │ Management Server (192.168.0.10)                                 │
 │                                                                   │
 │  ┌─────────────────────────────────────────────────────────┐    │
-│  │ Conductor (Bun) (port 3000) - Unified API               │    │
+│  │ Celilo (Bun) (port 3000) - Unified API               │    │
 │  │  /api/module/*              → Core routes               │    │
 │  │  /api/trpc/*                → tRPC endpoints            │    │
 │  │  /api/functions/idp/*       → Proxy to Authentik (8080)│    │
@@ -3699,12 +3699,12 @@ When a module that provides functions is installed, Conductor deploys a module A
 
 **Key Points:**
 - Module API services run **on the management server**, not in target containers
-- They have direct access to Conductor's database
-- Conductor assigns ports automatically (8080, 8081, 8082, etc.)
-- **Conductor (Bun) proxies all module APIs** under `/api/functions/<capability>/*`
-- Conductor also serves the frontend (SPA) from `/`
+- They have direct access to Celilo's database
+- Celilo assigns ports automatically (8080, 8081, 8082, etc.)
+- **Celilo (Bun) proxies all module APIs** under `/api/functions/<capability>/*`
+- Celilo also serves the frontend (SPA) from `/`
 - No CORS issues - unified API surface at `http://mgmt-server:3000/api/*`
-- Caddy still used for serving deployed web applications (e.g., Grafana), not for Conductor's API
+- Caddy still used for serving deployed web applications (e.g., Grafana), not for Celilo's API
 
 **Module API Service Code:**
 
@@ -3836,7 +3836,7 @@ private async executeFunctionCall(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'X-Conductor-Auth': await this.getInternalAuthToken(),
+      'X-Celilo-Auth': await this.getInternalAuthToken(),
     },
     body: JSON.stringify(resolvedParams),
   });
@@ -3943,7 +3943,7 @@ private async executeCleanupFunction(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'X-Conductor-Auth': await this.getInternalAuthToken(),
+      'X-Celilo-Auth': await this.getInternalAuthToken(),
     },
     body: JSON.stringify(resolvedParams),
   });
@@ -4084,7 +4084,7 @@ The Ansible playbook deploys Grafana with environment variables configured for O
       GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: "contains(groups[*], 'grafana-admins') && 'Admin' || 'Viewer'"
 ```
 
-**Conductor generates inventory files** with resolved cross-module values:
+**Celilo generates inventory files** with resolved cross-module values:
 ```yaml
 # inventory/host_vars/grafana-01.yml
 domain: grafana.example.net
@@ -4128,7 +4128,7 @@ grafana.example.net {
 - **Grafana implements OIDC client** - handles full authentication flow
 - **Grafana manages sessions** - uses refresh tokens for long-lived sessions
 - **Caddy is just a reverse proxy** - TLS termination and routing only
-- **All credentials passed via environment variables** - secure, templated by Conductor
+- **All credentials passed via environment variables** - secure, templated by Celilo
 
 All variables resolved before Ansible runs.
 
@@ -4183,7 +4183,7 @@ This registration data is validated against `schemas/capabilities/idp-v1.0.0.jso
 
 ### Module API Service Deployment
 
-When the `authentik` module is installed, Conductor also deploys its API service on the management server:
+When the `authentik` module is installed, Celilo also deploys its API service on the management server:
 
 **Step 1: Extract API Service Files**
 
@@ -4196,20 +4196,20 @@ modules/authentik/
 │   └── package.json       # Dependencies
 ```
 
-**Step 2: Conductor Assigns Port**
+**Step 2: Celilo Assigns Port**
 
-Conductor maintains a registry of ports assigned to module API services:
+Celilo maintains a registry of ports assigned to module API services:
 - First module with functions: 8080
 - Second module with functions: 8081
 - etc.
 
 **Step 3: Start API Service**
 
-Conductor starts the API service as a systemd service:
+Celilo starts the API service as a systemd service:
 ```bash
 # /etc/systemd/system/conductor-module-authentik-api.service
 [Unit]
-Description=Conductor Module API: authentik
+Description=Celilo Module API: authentik
 After=network.target
 
 [Service]
@@ -4218,7 +4218,7 @@ User=conductor
 WorkingDirectory=/data/modules/authentik/api
 ExecStart=/usr/bin/bun run server.ts
 Environment="PORT=8080"
-Environment="DATABASE_URL=/data/conductor.db"
+Environment="DATABASE_URL=/data/celilo.db"
 Restart=always
 
 [Install]
@@ -4227,10 +4227,10 @@ WantedBy=multi-user.target
 
 **Step 4: Register Module API Route**
 
-Conductor registers the module API's internal route in its routing table:
+Celilo registers the module API's internal route in its routing table:
 ```typescript
-// Conductor internally registers the route
-conductor.registerModuleAPI({
+// Celilo internally registers the route
+celilo.registerModuleAPI({
   capability: 'idp',
   moduleId: 'authentik',
   port: 8080,
@@ -4238,12 +4238,12 @@ conductor.registerModuleAPI({
 });
 ```
 
-When a request comes to `/api/functions/idp/*`, Conductor proxies it to `localhost:8080`.
+When a request comes to `/api/functions/idp/*`, Celilo proxies it to `localhost:8080`.
 
 **When Module is Uninstalled:**
 1. Stop the API service systemd unit
 2. Remove the systemd service file
-3. Unregister the route from Conductor's routing table
+3. Unregister the route from Celilo's routing table
 4. Delete module files from `/data/modules/<module_id>/`
 
 ## 9. Data Storage Locations
@@ -4260,7 +4260,7 @@ When a request comes to `/api/functions/idp/*`, Conductor proxies it to `localho
 
 **Filesystem Storage (Platform-Specific)**:
 
-Conductor uses platform-specific defaults for data storage, supporting the "ejector button" scenario where users can manage generated configs directly.
+Celilo uses platform-specific defaults for data storage, supporting the "ejector button" scenario where users can manage generated configs directly.
 
 | Platform | Module Files | Master Key | Rationale |
 |----------|-------------|------------|-----------|
@@ -4269,8 +4269,8 @@ Conductor uses platform-specific defaults for data storage, supporting the "ejec
 | **Development** | `./conductor-data/modules/<module_id>/` | `./conductor-data/master.key` | Relative to current directory when `ENVIRONMENT=dev`. |
 
 **Environment Variable Overrides**:
-- `CONDUCTOR_DATA_DIR` - Override base data directory (explicit override)
-- `CONDUCTOR_MASTER_KEY_PATH` - Override master key file location
+- `CELILO_DATA_DIR` - Override base data directory (explicit override)
+- `CELILO_MASTER_KEY_PATH` - Override master key file location
 - `ENVIRONMENT=dev` - Enable development mode (uses `./conductor-data/`)
 
 **Generated Files** (within module directory):
@@ -4291,7 +4291,7 @@ Conductor uses platform-specific defaults for data storage, supporting the "ejec
 **Why Platform-Specific Paths?**
 - **Persistent**: Survives reboots and /tmp cleanup
 - **Standard**: Follows platform conventions (FHS on Linux, Apple guidelines on macOS)
-- **Ejector Button**: Users can manage files directly after Conductor setup
+- **Ejector Button**: Users can manage files directly after Celilo setup
 - **Development-Friendly**: Local `./conductor-data/` requires no special permissions
 - **Transparent**: Admin can inspect configs at well-known locations
 
@@ -4331,9 +4331,9 @@ resource "lxc_container" "app" {
 }
 ```
 
-**Conductor Execution**:
+**Celilo Execution**:
 ```typescript
-// When running terraform apply, Conductor injects secrets as env vars
+// When running terraform apply, Celilo injects secrets as env vars
 const secrets = await getModuleSecrets(moduleId);
 const env = {
   ...process.env,
@@ -4346,7 +4346,7 @@ await exec('terraform apply', { env, cwd: terraformDir });
 
 **Benefits**:
 - **No Plaintext**: Generated `.tf` files contain no secrets
-- **Ejector Button**: Users can manage secrets externally after Conductor setup
+- **Ejector Button**: Users can manage secrets externally after Celilo setup
 - **Standard Pattern**: Uses Terraform's built-in variable system
 - **Clean Separation**: Configuration vs secrets clearly separated
 
@@ -4357,7 +4357,7 @@ await exec('terraform apply', { env, cwd: terraformDir });
 
 ### 9.2 Ansible Inventory Generation
 
-Conductor generates a complete Ansible inventory structure matching reference implementation patterns. All variables are resolved at Ansible runtime from inventory files.
+Celilo generates a complete Ansible inventory structure matching reference implementation patterns. All variables are resolved at Ansible runtime from inventory files.
 
 **Generated Inventory Structure**:
 ```
@@ -4459,14 +4459,14 @@ Address = {{ wireguard_config.tunnel_ip }}
 PrivateKey = {{ wireguard_private_key }}  # From secrets.yml
 ```
 
-**Conductor's Generation Process**:
+**Celilo's Generation Process**:
 1. Query module configuration and system configuration from database
 2. Resolve cross-module references (e.g., query dns-external module for IP)
 3. Generate `inventory/hosts.ini` with host definitions
 4. Generate `inventory/group_vars/all.yml` with system configuration
 5. Generate `inventory/host_vars/<hostname>.yml` with module configuration
 6. Generate `inventory/secrets.yml` encrypted with Ansible Vault
-7. Copy module templates as-is (no variable resolution by Conductor)
+7. Copy module templates as-is (no variable resolution by Celilo)
 
 **Benefits**:
 - **Full YAML support**: Arrays, objects, nested structures work naturally
@@ -4479,15 +4479,15 @@ PrivateKey = {{ wireguard_private_key }}  # From secrets.yml
 
 ### 9.3 Template Resolution Strategies
 
-Conductor uses different strategies for Ansible vs Terraform to respect each tool's capabilities.
+Celilo uses different strategies for Ansible vs Terraform to respect each tool's capabilities.
 
 **Ansible: Inventory-Based Runtime Resolution**
 
-Ansible has native Jinja2 support, inventory variables, and Vault encryption. Conductor generates inventory files; Ansible resolves variables at runtime.
+Ansible has native Jinja2 support, inventory variables, and Vault encryption. Celilo generates inventory files; Ansible resolves variables at runtime.
 
-**Conductor's Generation Process**:
+**Celilo's Generation Process**:
 ```typescript
-// Conductor resolves cross-module references
+// Celilo resolves cross-module references
 const dnsServerIp = await queryCapability('dns_external', 'server.ip.primary');
 const systemDns = await getSystemConfig('dns.primary');
 
@@ -4508,7 +4508,7 @@ await generateSecrets({
 });
 ```
 
-**Generated Ansible Files** (no Conductor variables, pure Ansible):
+**Generated Ansible Files** (no Celilo variables, pure Ansible):
 ```yaml
 # inventory/host_vars/web-01.yml
 backend_server_ip: 10.0.20.15
@@ -4538,9 +4538,9 @@ server {
 
 **Terraform: Generation-Time Resolution**
 
-Terraform has no native secret management or inventory system. Conductor resolves all variables at generation time and uses environment variables for secrets.
+Terraform has no native secret management or inventory system. Celilo resolves all variables at generation time and uses environment variables for secrets.
 
-**Conductor's Generation Process**:
+**Celilo's Generation Process**:
 ```typescript
 // Resolve all variables (same as Ansible)
 const dnsServerIp = await queryCapability('dns_external', 'server.ip.primary');
@@ -4561,7 +4561,7 @@ resource "lxc_container" "dns" {
 
 **Generated Terraform**:
 ```hcl
-# main.tf (fully resolved, no Conductor variables)
+# main.tf (fully resolved, no Celilo variables)
 resource "lxc_container" "dns" {
   hostname = "myhost"
   ip_address = "192.168.1.10"
@@ -4578,7 +4578,7 @@ resource "lxc_container" "dns" {
 |--------|---------|-----------|
 | **Variable Storage** | Inventory files (host_vars, group_vars) | Generated directly in HCL |
 | **Secret Management** | Ansible Vault (built-in) | Environment variables (TF_VAR_*) |
-| **Variable Resolution** | Runtime (Ansible Jinja2 + inventory) | Generation time (Conductor) |
+| **Variable Resolution** | Runtime (Ansible Jinja2 + inventory) | Generation time (Celilo) |
 | **Complex Data Types** | Arrays, objects, nested structures | Primitives only |
 | **Why This Approach** | Leverage Ansible's powerful variable system | No native secret/inventory management |
 
@@ -4653,7 +4653,7 @@ The test environment runs entirely in Docker, simulating:
 - **Recursive DNS** hierarchy (root, TLD, authoritative)
 - **ACME server** (Pebble) for certificate issuance
 - **Internal network** with VLAN segmentation
-- **Conductor management server** running the full CLI
+- **Celilo management server** running the full CLI
 
 Tests use the `NetworkHandle` API to interact with containers and verify network-level behavior (DNS resolution, HTTP connectivity, certificate validity).
 
@@ -4665,7 +4665,7 @@ This document has walked through the complete lifecycle of module installation u
 
 1. **File Structure**: Module layout across three categories (full infrastructure, earmarked machine, external service)
 2. **System Architecture**: Management server components and database schema (including infrastructure tables)
-3. **Infrastructure Selection**: How Conductor chooses between container services and machine pool
+3. **Infrastructure Selection**: How Celilo chooses between container services and machine pool
 4. **State Machine**: Detailed states and transitions during installation
 5. **Installation Lifecycle**: 14 steps from import to post-install hooks
 6. **Variable Resolution**: Complete framework for resolving `$capability:`, `$secret:`, `$self:`, `$system:` variables

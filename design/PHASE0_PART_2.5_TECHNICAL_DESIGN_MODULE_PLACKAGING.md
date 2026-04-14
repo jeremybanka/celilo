@@ -27,9 +27,9 @@ This specification has been fully implemented and integrated into the main desig
 - ✅ All 226 unit tests passing
 - ✅ 138/139 integration tests passing (1 unrelated failure)
 - ✅ Commands implemented:
-  - `conductor module build <dir>` - Create signed packages
-  - `conductor module import <file.netapp>` - Import with verification
-  - `conductor module audit <id>` - Runtime integrity checks
+  - `celilo module build <dir>` - Create signed packages
+  - `celilo module import <file.netapp>` - Import with verification
+  - `celilo module audit <id>` - Runtime integrity checks
 - ✅ Database migration created (0002_lying_nova.sql)
 - ✅ Full test coverage for packaging workflow
 
@@ -43,7 +43,7 @@ This document remains as the original detailed specification. For current docume
 
 ## Document Purpose
 
-This document specifies the design and implementation of Conductor's module packaging, distribution, and integrity verification system. This system ensures modules cannot be tampered with, are complete (no missing files), and are clean (no unexpected files).
+This document specifies the design and implementation of Celilo's module packaging, distribution, and integrity verification system. This system ensures modules cannot be tampered with, are complete (no missing files), and are clean (no unexpected files).
 
 ---
 
@@ -68,13 +68,13 @@ This document specifies the design and implementation of Conductor's module pack
 
 ### File Structure
 
-**Note:** The module ID is chosen by the module author and declared in `manifest.yaml` (e.g., `id: "dns-external"`). Conductor does not generate or modify module IDs.
+**Note:** The module ID is chosen by the module author and declared in `manifest.yaml` (e.g., `id: "dns-external"`). Celilo does not generate or modify module IDs.
 
 ```
 dns-external.netapp (tarball)
 ├── manifest.yaml           # Module metadata (NO checksums here)
 ├── checksums.json          # Separate checksums file (xxHash of every file)
-├── signature.sig           # Simple signature (HMAC with conductor key)
+├── signature.sig           # Simple signature (HMAC with celilo key)
 └── <module files>          # All module source files
     ├── terraform/
     │   ├── main.tf
@@ -110,7 +110,7 @@ dns-external.netapp (tarball)
 ### signature.sig Format
 
 ```
-HMAC-SHA256 signature of checksums.json using Conductor's master key
+HMAC-SHA256 signature of checksums.json using Celilo's master key
 ```
 
 **Security Note:** The signature itself is verified by recomputing the HMAC-SHA256 of checksums.json using the master key. If signature.sig is tampered with, the computed signature won't match, and import fails. No need to store signature checksum separately.
@@ -122,11 +122,11 @@ HMAC-SHA256 signature of checksums.json using Conductor's master key
 ### Command
 
 ```bash
-conductor module build <source-directory>
+celilo module build <source-directory>
 
 # Examples:
-conductor module build ./modules/dns-external/
-conductor module build ~/projects/my-custom-module/
+celilo module build ./modules/dns-external/
+celilo module build ~/projects/my-custom-module/
 ```
 
 ### Algorithm
@@ -204,11 +204,11 @@ async function buildModule(sourceDir: string): Promise<string> {
 ### Command
 
 ```bash
-conductor module import <module.netapp>
+celilo module import <module.netapp>
 
 # Examples:
-conductor module import ./dns-external.netapp
-conductor module import ~/downloads/custom-module.netapp
+celilo module import ./dns-external.netapp
+celilo module import ~/downloads/custom-module.netapp
 ```
 
 ### Algorithm
@@ -324,9 +324,9 @@ Run integrity audit on **every CLI invocation** to detect tampering early.
 
 ```bash
 # Every command triggers audit
-conductor module list        # Audits before listing
-conductor module generate    # Audits before generating
-conductor config set         # Audits before config changes
+celilo module list        # Audits before listing
+celilo module generate    # Audits before generating
+celilo config set         # Audits before config changes
 ```
 
 ### Algorithm
@@ -485,22 +485,22 @@ homebridge:
 
 ```bash
 # Add to allowlist (supports wildcard patterns)
-conductor module allowlist add <module-id> --modified <path> [--reason <text>]
-conductor module allowlist add <module-id> --extra <path> [--reason <text>]
+celilo module allowlist add <module-id> --modified <path> [--reason <text>]
+celilo module allowlist add <module-id> --extra <path> [--reason <text>]
 
 # Examples with wildcards:
-conductor module allowlist add dns-external --modified "terraform/*.tf" --reason "Custom vars"
-conductor module allowlist add dns-external --extra "ansible/**/*.yaml" --reason "Custom roles"
+celilo module allowlist add dns-external --modified "terraform/*.tf" --reason "Custom vars"
+celilo module allowlist add dns-external --extra "ansible/**/*.yaml" --reason "Custom roles"
 
 # Remove from allowlist
-conductor module allowlist remove <module-id> --path <path>
+celilo module allowlist remove <module-id> --path <path>
 
 # View allowlist
-conductor module allowlist show <module-id>
-conductor module allowlist show --all
+celilo module allowlist show <module-id>
+celilo module allowlist show --all
 
 # Clear allowlist for module
-conductor module allowlist clear <module-id>
+celilo module allowlist clear <module-id>
 ```
 
 ---
@@ -528,7 +528,7 @@ async function computeXXHash(filePath: string): Promise<string> {
 
 ### Signature: HMAC-SHA256
 
-Use HMAC-SHA256 with Conductor's master key for signing checksums.json.
+Use HMAC-SHA256 with Celilo's master key for signing checksums.json.
 
 ```typescript
 function computeHMAC(data: string, key: string): string {
@@ -545,7 +545,7 @@ function computeHMAC(data: string, key: string): string {
 
 ### Key Management
 
-- Use Conductor's existing master key from `~/.conductor/master.key`
+- Use Celilo's existing master key from `~/.conductor/master.key`
 - Same key used for database encryption and Ansible Vault
 - Security boundary: anyone with master key can sign/verify modules
 
@@ -562,11 +562,11 @@ Users distribute modules as `.netapp` files:
 
 ```bash
 # Author builds and shares
-conductor module build ./my-module/
+celilo module build ./my-module/
 # Produces: my-module.netapp
 
 # User downloads and imports
-conductor module import ~/downloads/my-module.netapp
+celilo module import ~/downloads/my-module.netapp
 ```
 
 ### Future: Registry-Based
@@ -575,10 +575,10 @@ If ecosystem grows, can add centralized registry:
 
 ```bash
 # Install from registry
-conductor module install @lunacycle/dns-external@1.2.0
+celilo module install @lunacycle/dns-external@1.2.0
 
 # Publish to registry
-conductor module publish ./dns-external.netapp --registry https://registry.lunacycle.io
+celilo module publish ./dns-external.netapp --registry https://registry.lunacycle.io
 ```
 
 The `.netapp` format supports both models - no format changes needed.
@@ -609,46 +609,46 @@ export const moduleIntegrityTable = sqliteTable('module_integrity', {
 ### Build Module Package
 
 ```bash
-conductor module build <source-directory>
+celilo module build <source-directory>
 
 # Options:
 #   --output <path>    Custom output path (default: ./<module-id>.netapp)
 #   --no-signature     Skip signing (for testing only)
 
 # Examples:
-conductor module build ./modules/dns-external/
-conductor module build ~/projects/my-module/ --output /tmp/test.netapp
+celilo module build ./modules/dns-external/
+celilo module build ~/projects/my-module/ --output /tmp/test.netapp
 ```
 
 ### Import Module Package
 
 ```bash
-conductor module import <module.netapp>
+celilo module import <module.netapp>
 
 # Options:
 #   --force            Overwrite existing module
 #   --no-verify        Skip signature verification (dangerous!)
 
 # Examples:
-conductor module import ./dns-external.netapp
-conductor module import ~/downloads/custom-module.netapp --force
+celilo module import ./dns-external.netapp
+celilo module import ~/downloads/custom-module.netapp --force
 ```
 
 ### Audit Module Integrity
 
 ```bash
 # Audit specific module
-conductor module audit <module-id>
+celilo module audit <module-id>
 
 # Audit all modules
-conductor module audit --all
+celilo module audit --all
 
 # Show violations only
-conductor module audit --show-violations
+celilo module audit --show-violations
 
 # Examples:
-conductor module audit dns-external
-conductor module audit --all --show-violations
+celilo module audit dns-external
+celilo module audit --all --show-violations
 ```
 
 ### Manage Integrity Allowlist
@@ -659,23 +659,23 @@ Skip
 
 ```bash
 # Add to allowlist
-conductor module allowlist add <module-id> --modified <path> [--reason <text>]
-conductor module allowlist add <module-id> --extra <path> [--reason <text>]
+celilo module allowlist add <module-id> --modified <path> [--reason <text>]
+celilo module allowlist add <module-id> --extra <path> [--reason <text>]
 
 # Remove from allowlist
-conductor module allowlist remove <module-id> --path <path>
+celilo module allowlist remove <module-id> --path <path>
 
 # View allowlist
-conductor module allowlist show <module-id>
-conductor module allowlist show --all
+celilo module allowlist show <module-id>
+celilo module allowlist show --all
 
 # Clear allowlist for module
-conductor module allowlist clear <module-id>
+celilo module allowlist clear <module-id>
 
 # Examples:
-conductor module allowlist add dns-external --modified ansible/playbook.yaml --reason "Custom configuration"
-conductor module allowlist remove dns-external --path ansible/playbook.yaml
-conductor module allowlist show dns-external
+celilo module allowlist add dns-external --modified ansible/playbook.yaml --reason "Custom configuration"
+celilo module allowlist remove dns-external --path ansible/playbook.yaml
+celilo module allowlist show dns-external
 ```
 
 ---
@@ -688,7 +688,7 @@ conductor module allowlist show dns-external
 |-------|---------|----------|
 | Missing manifest | `manifest.yaml not found in source directory` | Check source directory path |
 | Invalid manifest | `Invalid manifest.yaml: <details>` | Fix manifest schema violations |
-| Master key not found | `Master key not found. Run: conductor init` | Initialize Conductor |
+| Master key not found | `Master key not found. Run: celilo init` | Initialize Celilo |
 
 ### Import Errors
 
@@ -708,7 +708,7 @@ conductor module allowlist show dns-external
    extra: terraform/custom.tf
 
 Hint: If these modifications are intentional, add to allowlist:
-   conductor module allowlist add dns-external --modified ansible/playbook.yaml
+   celilo module allowlist add dns-external --modified ansible/playbook.yaml
 ```
 
 ---
@@ -733,16 +733,16 @@ describe('Module Packaging', () => {
 
 ```bash
 # Build and import workflow
-conductor module build ./test-fixtures/sample-module/
-conductor module import ./sample-module.netapp
-conductor module audit sample-module
+celilo module build ./test-fixtures/sample-module/
+celilo module import ./sample-module.netapp
+celilo module audit sample-module
 
 # Tampering detection
 # (modify file after import, verify audit detects it)
 
 # Allowlist workflow
-conductor module allowlist add sample-module --modified test.yaml
-conductor module audit sample-module  # Should not warn
+celilo module allowlist add sample-module --modified test.yaml
+celilo module audit sample-module  # Should not warn
 ```
 
 ---

@@ -2,8 +2,8 @@
  * @celilo/capabilities
  *
  * Shared types, utilities, and framework-owned capability implementations
- * for Conductor modules. Modules import from this package instead of
- * reaching into the Conductor backend.
+ * for Celilo modules. Modules import from this package instead of
+ * reaching into the Celilo backend.
  */
 
 // Core types
@@ -72,7 +72,7 @@ export type { DnsInternalCapability, DnsRecordRequest } from './dns-internal';
 export {
   defineHook,
   isCompiledHook,
-  CONDUCTOR_HOOK_BRAND,
+  CELILO_HOOK_BRAND,
 } from './define-hook';
 export type {
   HookDefinition as DefineHookDefinition,
@@ -82,7 +82,7 @@ export type {
 export {
   defineCapabilityFunction,
   isCompiledCapabilityFactory,
-  CONDUCTOR_CAPABILITY_FACTORY_BRAND,
+  CELILO_CAPABILITY_FACTORY_BRAND,
 } from './define-capability-function';
 export type {
   CapabilityFactoryContext,

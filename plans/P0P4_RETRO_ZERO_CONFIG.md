@@ -9,7 +9,7 @@
 
 ## Overview
 
-Implement zero-configuration plugin installation where `conductor plugin generate` automatically:
+Implement zero-configuration plugin installation where `celilo plugin generate` automatically:
 - Assigns hostname and zone (from well-known capabilities)
 - Applies VM resource defaults (from manifest)
 - Allocates VMID and IP address (from IPAM)
@@ -17,8 +17,8 @@ Implement zero-configuration plugin installation where `conductor plugin generat
 
 **User Experience Target**:
 ```bash
-conductor plugin import caddy     # Just registers plugin
-conductor plugin generate caddy   # All zero-config happens here
+celilo plugin import caddy     # Just registers plugin
+celilo plugin generate caddy   # All zero-config happens here
 # → Ready to deploy (no intermediate config needed)
 ```
 
@@ -45,13 +45,13 @@ conductor plugin generate caddy   # All zero-config happens here
   - [x] `isVMIDAvailable(vmid, db)`
   - [x] Update `allocateVMID(db)` to skip reserved VMIDs
 - [x] Create CLI commands in `src/cli/commands/ipam.ts`:
-  - [x] `conductor ipam vmid reserve <vmid-or-range> --reason <reason>`
-  - [x] `conductor ipam vmid unreserve <vmid-or-range>`
-  - [x] `conductor ipam vmid list-reservations`
-  - [x] `conductor ipam ip reserve <ip-range> --zone <zone> --reason <reason>`
-  - [x] `conductor ipam ip unreserve <ip-or-range> --zone <zone>`
-  - [x] `conductor ipam ip list-reservations`
-  - [x] `conductor ipam list-allocations`
+  - [x] `celilo ipam vmid reserve <vmid-or-range> --reason <reason>`
+  - [x] `celilo ipam vmid unreserve <vmid-or-range>`
+  - [x] `celilo ipam vmid list-reservations`
+  - [x] `celilo ipam ip reserve <ip-range> --zone <zone> --reason <reason>`
+  - [x] `celilo ipam ip unreserve <ip-or-range> --zone <zone>`
+  - [x] `celilo ipam ip list-reservations`
+  - [x] `celilo ipam list-allocations`
 - [x] Wire up commands in `src/cli/index.ts`
 - [x] Add help text for IPAM commands
 
@@ -194,18 +194,18 @@ conductor plugin generate caddy   # All zero-config happens here
 
 **Tasks**:
 - [x] Add IPAM IP management commands (completed in Step 1):
-  - [x] `conductor ipam list-allocations`
-  - [x] `conductor ipam ip reserve <ip-range> --zone <zone> --reason <reason>`
-  - [x] `conductor ipam ip unreserve <ip-or-range> --zone <zone>`
-  - [x] `conductor ipam ip list-reservations`
-  - [x] `conductor ipam vmid reserve <vmid-or-range> --reason <reason>`
-  - [x] `conductor ipam vmid unreserve <vmid-or-range>`
-  - [x] `conductor ipam vmid list-reservations`
+  - [x] `celilo ipam list-allocations`
+  - [x] `celilo ipam ip reserve <ip-range> --zone <zone> --reason <reason>`
+  - [x] `celilo ipam ip unreserve <ip-or-range> --zone <zone>`
+  - [x] `celilo ipam ip list-reservations`
+  - [x] `celilo ipam vmid reserve <vmid-or-range> --reason <reason>`
+  - [x] `celilo ipam vmid unreserve <vmid-or-range>`
+  - [x] `celilo ipam vmid list-reservations`
 - [x] Add debugging commands:
-  - [x] `conductor plugin show-config <plugin-id>` - shows all config including auto-derived values
-  - [x] `conductor plugin show-zone <plugin-id>` - shows plugin's zone and network config
+  - [x] `celilo plugin show-config <plugin-id>` - shows all config including auto-derived values
+  - [x] `celilo plugin show-zone <plugin-id>` - shows plugin's zone and network config
 - [x] Update help text for all commands
-- [ ] Add flags to `conductor plugin generate` (deferred - not critical):
+- [ ] Add flags to `celilo plugin generate` (deferred - not critical):
   - [ ] `--no-auto-config` (skip IPAM auto-allocation)
   - [ ] `--zone <zone>` (override zone detection)
 
@@ -282,26 +282,26 @@ conductor plugin generate caddy   # All zero-config happens here
 
 **Before** (15 commands):
 ```bash
-conductor plugin import caddy
-conductor plugin config set caddy vmid 2120
-conductor plugin config set caddy hostname www
-conductor plugin config set caddy container_ip "10.0.10.10/24"
-conductor plugin config set caddy gateway "10.0.10.254"
-conductor plugin config set caddy vlan 10
-conductor plugin config set caddy cores 2
-conductor plugin config set caddy memory 2048
-conductor plugin config set caddy storage "datacenter"
-conductor plugin config set caddy rootfs_size "8G"
-conductor plugin config set caddy target_node "pve"
-conductor plugin config set caddy bridge "vmbr0"
-conductor plugin config set caddy subnet "10.0.10.0/24"
-conductor plugin generate caddy
+celilo plugin import caddy
+celilo plugin config set caddy vmid 2120
+celilo plugin config set caddy hostname www
+celilo plugin config set caddy container_ip "10.0.10.10/24"
+celilo plugin config set caddy gateway "10.0.10.254"
+celilo plugin config set caddy vlan 10
+celilo plugin config set caddy cores 2
+celilo plugin config set caddy memory 2048
+celilo plugin config set caddy storage "datacenter"
+celilo plugin config set caddy rootfs_size "8G"
+celilo plugin config set caddy target_node "pve"
+celilo plugin config set caddy bridge "vmbr0"
+celilo plugin config set caddy subnet "10.0.10.0/24"
+celilo plugin generate caddy
 ```
 
 **After** (0 infrastructure commands):
 ```bash
-conductor plugin import caddy     # Just registers plugin
-conductor plugin generate caddy   # All zero-config happens here
+celilo plugin import caddy     # Just registers plugin
+celilo plugin generate caddy   # All zero-config happens here
 # → Auto-assigns: hostname=www, zone=dmz
 # → Auto-applies: cores=2, memory=2048, storage=datacenter, rootfs_size=8G
 # → Auto-allocates: vmid=2120, container_ip=10.0.10.10/24

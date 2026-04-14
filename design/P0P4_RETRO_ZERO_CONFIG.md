@@ -17,7 +17,7 @@
 - Users manually set: vmid, hostname, container_ip, gateway, vlan, cores, memory, etc.
 
 **Goal**: Design zero-configuration module installation where:
-- `conductor module import caddy` → automatically gets hostname, zone, VMID, IP, network config
+- `celilo module import caddy` → automatically gets hostname, zone, VMID, IP, network config
 - System derives values from well-known capability patterns
 - Users only configure app-specific settings (API keys, domain names, etc.)
 - Infrastructure values (vmid, IPs, VLANs) are managed automatically
@@ -123,21 +123,21 @@ system:
 
 **Caddy Module Today** (15+ commands):
 ```bash
-conductor module import caddy
-conductor module config set caddy vmid 2120
-conductor module config set caddy hostname www
-conductor module config set caddy container_ip "10.0.10.10/24"
-conductor module config set caddy gateway "10.0.10.254"
-conductor module config set caddy vlan 10
-conductor module config set caddy cores 2
-conductor module config set caddy memory 2048
-conductor module config set caddy storage "datacenter"
-conductor module config set caddy rootfs_size "8G"
-conductor module config set caddy target_node "pve"
-conductor module config set caddy bridge "vmbr0"
-conductor module config set caddy subnet "10.0.10.0/24"
+celilo module import caddy
+celilo module config set caddy vmid 2120
+celilo module config set caddy hostname www
+celilo module config set caddy container_ip "10.0.10.10/24"
+celilo module config set caddy gateway "10.0.10.254"
+celilo module config set caddy vlan 10
+celilo module config set caddy cores 2
+celilo module config set caddy memory 2048
+celilo module config set caddy storage "datacenter"
+celilo module config set caddy rootfs_size "8G"
+celilo module config set caddy target_node "pve"
+celilo module config set caddy bridge "vmbr0"
+celilo module config set caddy subnet "10.0.10.0/24"
 # ... plus app-specific config
-conductor module generate caddy
+celilo module generate caddy
 ```
 
 ---
@@ -147,8 +147,8 @@ conductor module generate caddy
 ### Architecture Overview
 
 User Action:
-  conductor module import caddy
-  conductor module generate caddy
+  celilo module import caddy
+  celilo module generate caddy
 
 Detection Layer:
   1. Check if module provides well-known capability (public_web)
@@ -259,15 +259,15 @@ if (ipamRequests.length > 0) {
 
 ```bash
 # IP allocation management
-conductor ipam list-allocations              # Show all IP/VMID allocations
-conductor ipam ip reserve <ip-range> --zone <zone> --reason <reason>
-conductor ipam ip unreserve <ip-or-range> --zone <zone>
-conductor ipam ip list-reservations
+celilo ipam list-allocations              # Show all IP/VMID allocations
+celilo ipam ip reserve <ip-range> --zone <zone> --reason <reason>
+celilo ipam ip unreserve <ip-or-range> --zone <zone>
+celilo ipam ip list-reservations
 
 # VMID allocation management
-conductor ipam vmid reserve <vmid-or-range> --reason <reason>
-conductor ipam vmid unreserve <vmid-or-range>
-conductor ipam vmid list-reservations
+celilo ipam vmid reserve <vmid-or-range> --reason <reason>
+celilo ipam vmid unreserve <vmid-or-range>
+celilo ipam vmid list-reservations
 ```
 
 ---
@@ -454,8 +454,8 @@ okay
   3. Remove manual config requirements
 - User experience:
   ```bash
-  conductor module import caddy     # Just registers module
-  conductor module generate caddy   # All zero-config happens here
+  celilo module import caddy     # Just registers module
+  celilo module generate caddy   # All zero-config happens here
   # → Auto-assigns: hostname=www, zone=dmz, cores=2, memory=2048
   # → Auto-allocates: vmid=2120, container_ip=10.0.10.10/24
   # → Auto-derives: gateway, vlan, subnet
@@ -511,13 +511,13 @@ variables:
 
 **Zero-Config Experience**:
 ```bash
-conductor module import my-new-app
+celilo module import my-new-app
 # → Module registered, no auto-config yet
 
-conductor module config set my-new-app api_key "abc123"
+celilo module config set my-new-app api_key "abc123"
 # → User only configures app-specific values
 
-conductor module generate my-new-app
+celilo module generate my-new-app
 # → Auto-assigns (well-known): hostname, zone
 # → Auto-applies (manifest): cores, memory, storage
 # → Auto-allocates (IPAM): vmid, container_ip
@@ -555,26 +555,26 @@ CREATE TABLE vmidReservations (
 
 ```bash
 # IPAM IP management
-conductor ipam ip list-allocations              # Show IP allocations by module
-conductor ipam ip reserve <ip-range> --zone <zone> --reason <reason>
-conductor ipam ip unreserve <ip-or-range> --zone <zone>
-conductor ipam ip list-reservations
+celilo ipam ip list-allocations              # Show IP allocations by module
+celilo ipam ip reserve <ip-range> --zone <zone> --reason <reason>
+celilo ipam ip unreserve <ip-or-range> --zone <zone>
+celilo ipam ip list-reservations
 
 
 
 # IPAM VMID management
-conductor ipam vmid list-allocations            # Show VMID allocations by module
-conductor ipam vmid reserve <vmid-or-range> --reason <reason>
-conductor ipam vmid unreserve <vmid-or-range>
-conductor ipam vmid list-reservations
+celilo ipam vmid list-allocations            # Show VMID allocations by module
+celilo ipam vmid reserve <vmid-or-range> --reason <reason>
+celilo ipam vmid unreserve <vmid-or-range>
+celilo ipam vmid list-reservations
 
 # Module generate with flags
-conductor module generate <module-id> --no-auto-config  # Skip IPAM auto-allocation
-conductor module generate <module-id> --zone <zone>     # Override zone detection
+celilo module generate <module-id> --no-auto-config  # Skip IPAM auto-allocation
+celilo module generate <module-id> --zone <zone>     # Override zone detection
 
 # Debugging
-conductor module show-config <module-id>  # Show all config including auto-derived
-conductor module show-zone <module-id>    # Show which zone module is in
+celilo module show-config <module-id>  # Show all config including auto-derived
+celilo module show-zone <module-id>    # Show which zone module is in
 ```
 
 
@@ -639,29 +639,29 @@ conductor module show-zone <module-id>    # Show which zone module is in
 
 **Before** (15 commands):
 ```bash
-conductor module import caddy
-conductor module config set caddy vmid 2120
-conductor module config set caddy hostname www
-conductor module config set caddy container_ip "10.0.10.10/24"
-conductor module config set caddy gateway "10.0.10.254"
-conductor module config set caddy vlan 10
-conductor module config set caddy cores 2
-conductor module config set caddy memory 2048
-conductor module config set caddy storage "datacenter"
-conductor module config set caddy rootfs_size "8G"
-conductor module config set caddy target_node "pve"
-conductor module config set caddy bridge "vmbr0"
-conductor module config set caddy subnet "10.0.10.0/24"
+celilo module import caddy
+celilo module config set caddy vmid 2120
+celilo module config set caddy hostname www
+celilo module config set caddy container_ip "10.0.10.10/24"
+celilo module config set caddy gateway "10.0.10.254"
+celilo module config set caddy vlan 10
+celilo module config set caddy cores 2
+celilo module config set caddy memory 2048
+celilo module config set caddy storage "datacenter"
+celilo module config set caddy rootfs_size "8G"
+celilo module config set caddy target_node "pve"
+celilo module config set caddy bridge "vmbr0"
+celilo module config set caddy subnet "10.0.10.0/24"
 # ... plus app-specific config
-conductor module generate caddy
+celilo module generate caddy
 ```
 
 **After** (0 infrastructure commands):
 ```bash
-conductor module import caddy
+celilo module import caddy
 # → Module registered
 
-conductor module generate caddy
+celilo module generate caddy
 # → Auto-assigns (well-known): hostname=www, zone=dmz
 # → Auto-applies (manifest): cores=2, memory=2048, storage=datacenter, rootfs_size=8G
 # → Auto-allocates (IPAM): vmid=2120, container_ip=10.0.10.10/24

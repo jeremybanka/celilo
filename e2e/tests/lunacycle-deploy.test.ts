@@ -78,11 +78,11 @@ describe('lunacycle deployment', () => {
     await net?.stop();
   });
 
-  it('deploys lunacycle via Conductor and serves content through caddy', async () => {
+  it('deploys lunacycle via Celilo and serves content through caddy', async () => {
     const t0 = Date.now();
     const elapsed = () => `${((Date.now() - t0) / 1000).toFixed(0)}s`;
 
-    // Deploy lunacycle — Conductor runs Ansible to deploy the server binary,
+    // Deploy lunacycle — Celilo runs Ansible to deploy the server binary,
     // then the on_install hook registers routes with caddy and uploads static assets
     console.log(`[${elapsed()}] Deploying lunacycle...`);
     const lunacycleDeploy = await net.conductor('module deploy lunacycle --no-interactive', 180_000);

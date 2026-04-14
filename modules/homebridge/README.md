@@ -45,42 +45,42 @@ HomeKit bridge for smart home devices, providing iOS/macOS Home app integration 
 
 **All platform credentials are configured via the Homebridge web UI after deployment.**
 
-Conductor deploys a minimal Homebridge configuration with only the Config UI platform enabled. Users add and configure device platforms (VeSync, Leviton, Lutron, TP-Link, Tuya) through the web interface.
+Celilo deploys a minimal Homebridge configuration with only the Config UI platform enabled. Users add and configure device platforms (VeSync, Leviton, Lutron, TP-Link, Tuya) through the web interface.
 
 **Why UI-based configuration?**
 - **Idempotency**: Ansible only creates the initial config file, never overwrites user changes
 - **Flexibility**: Users can add, remove, or reconfigure platforms without redeploying
-- **Security**: Credentials stored locally by Homebridge, not in Conductor's database
-- **Simplicity**: No need to define 10+ secrets in Conductor for platforms you may not use
+- **Security**: Credentials stored locally by Homebridge, not in Celilo's database
+- **Simplicity**: No need to define 10+ secrets in Celilo for platforms you may not use
 
 ## Usage
 
 ### Import Module
 
 ```bash
-conductor module import ./modules/homebridge
+celilo module import ./modules/homebridge
 ```
 
 ### Configure
 
 ```bash
 # Container infrastructure
-conductor module config set homebridge vmid 2110
-conductor module config set homebridge hostname iot
-conductor module config set homebridge container_ip 192.168.0.110/24
-conductor module config set homebridge gateway 192.168.0.254
-conductor module config set homebridge vlan 192
+celilo module config set homebridge vmid 2110
+celilo module config set homebridge hostname iot
+celilo module config set homebridge container_ip 192.168.0.110/24
+celilo module config set homebridge gateway 192.168.0.254
+celilo module config set homebridge vlan 192
 
 # Homebridge settings
-conductor module config set homebridge bridge_name "Home Bridge"
-conductor module config set homebridge bridge_username "0E:21:4A:BC:DE:F0"
-conductor module config set homebridge bridge_pin "031-45-154"
+celilo module config set homebridge bridge_name "Home Bridge"
+celilo module config set homebridge bridge_username "0E:21:4A:BC:DE:F0"
+celilo module config set homebridge bridge_pin "031-45-154"
 ```
 
 ### Generate Templates
 
 ```bash
-conductor module generate homebridge
+celilo module generate homebridge
 ```
 
 Generated files will be in `/data/modules/homebridge/generated/`:

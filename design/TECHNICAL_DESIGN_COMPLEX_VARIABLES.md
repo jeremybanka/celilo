@@ -6,7 +6,7 @@
 
 ## Executive Summary
 
-Conductor currently only supports primitive variable types (string, number, boolean). This limitation makes modules like `dns-external` largely worthless, as they cannot express essential configuration like DNS zone records (arrays of objects). This design extends Conductor's variable system to support arrays and objects while maintaining backwards compatibility with existing modules.
+Celilo currently only supports primitive variable types (string, number, boolean). This limitation makes modules like `dns-external` largely worthless, as they cannot express essential configuration like DNS zone records (arrays of objects). This design extends Celilo's variable system to support arrays and objects while maintaining backwards compatibility with existing modules.
 
 ## Problem Statement
 
@@ -28,7 +28,7 @@ zone_records:
 ```
 
 Currently, users must:
-1. Deploy the infrastructure with Conductor
+1. Deploy the infrastructure with Celilo
 2. SSH into the VPS manually
 3. Edit `/var/lib/knot/zones/<domain>.zone` by hand
 4. Reload Knot DNS manually
@@ -64,7 +64,7 @@ This defeats the entire purpose of infrastructure-as-code orchestration.
 ```
 manifest.yml (declares: name, type, required)
     ↓
-CLI: conductor module config set <id> <key> <value>
+CLI: celilo module config set <id> <key> <value>
     ↓
 SQLite: module_configs (key: string, value: string)
     ↓
@@ -81,9 +81,9 @@ Ansible Jinja2 resolution
 
 ```bash
 # Primitives
-conductor module config set dns-external vps_ip "192.0.2.20"
-conductor module config set dns-external tunnel_port 51821
-conductor module config set dns-external enable_ddns true
+celilo module config set dns-external vps_ip "192.0.2.20"
+celilo module config set dns-external tunnel_port 51821
+celilo module config set dns-external enable_ddns true
 ```
 
 Stored in DB as strings, parsed during inventory generation:
@@ -101,10 +101,10 @@ function parseConfigValue(value: string): unknown {
 
 ```bash
 # Arrays - NO SYNTAX
-conductor module config set dns-external zone_records ???
+celilo module config set dns-external zone_records ???
 
 # Objects - NO SYNTAX
-conductor module config set dns-external nameservers ???
+celilo module config set dns-external nameservers ???
 ```
 
 No CLI syntax for complex types, no storage mechanism, no validation.
@@ -231,7 +231,7 @@ ALTER TABLE module_configs ADD COLUMN value_json TEXT;
 
 **A. JSON input via command line**
 ```bash
-conductor module config set dns-external zone_records \
+celilo module config set dns-external zone_records \
   '[{"name":"www","type":"A","value":"1.2.3.4"}]'
 ```
 - ✅ Explicit and unambiguous
@@ -246,7 +246,7 @@ Shell-escaping is not that hard if you use single-quotes.
 **B. File-based input**
 ```bash
 # Create zone_records.json
-conductor module config set dns-external zone_records @zone_records.json
+celilo module config set dns-external zone_records @zone_records.json
 ```
 - ✅ Clean CLI syntax
 - ✅ Supports large/complex structures
@@ -256,7 +256,7 @@ conductor module config set dns-external zone_records @zone_records.json
 
 **C. Interactive editor (like `kubectl edit`)**
 ```bash
-conductor module config edit dns-external zone_records
+celilo module config edit dns-external zone_records
 # Opens $EDITOR with current value
 ```
 - ✅ Best UX for complex editing
@@ -266,8 +266,8 @@ conductor module config edit dns-external zone_records
 
 **D. Specialized subcommands**
 ```bash
-conductor module config add-array dns-external zone_records '{"name":"www",...}'
-conductor module config remove-array dns-external zone_records 0
+celilo module config add-array dns-external zone_records '{"name":"www",...}'
+celilo module config remove-array dns-external zone_records 0
 ```
 - ✅ Array-specific operations
 - ❌ Doesn't scale (too many commands)
@@ -282,10 +282,10 @@ Yes. Agreed.
 **Implementation:**
 ```bash
 # File-based (primary method)
-conductor module config set dns-external zone_records @zone_records.json
+celilo module config set dns-external zone_records @zone_records.json
 
 # JSON string (fallback for simple cases)
-conductor module config set dns-external zone_records '["item1","item2"]'
+celilo module config set dns-external zone_records '["item1","item2"]'
 
 # Auto-detection: If value starts with '@', read from file; else treat as JSON/string
 ```
@@ -330,7 +330,7 @@ Agreed.
 -->
 
 **Validation flow:**
-1. User runs: `conductor module config set dns-external zone_records @records.json`
+1. User runs: `celilo module config set dns-external zone_records @records.json`
 2. Read `modules/dns-external/schema/user_config.json`
 3. Parse JSON from file/string
 4. Validate against schema using Zod (convert JSON Schema → Zod)
@@ -639,10 +639,10 @@ cat > /tmp/zone_records.json <<EOF
 EOF
 
 # Set via file
-conductor module config set dns-external zone_records @/tmp/zone_records.json
+celilo module config set dns-external zone_records @/tmp/zone_records.json
 
 # Get (should show pretty-printed JSON)
-conductor module config get dns-external zone_records
+celilo module config get dns-external zone_records
 ```
 
 ### Phase 3: Schema Enhancements
@@ -733,7 +733,7 @@ $TTL 3600
 @       IN  NS      ns1.{{ primary_domain }}.
 @       IN  NS      ns2.{{ primary_domain }}.
 
-; Zone records (configured via Conductor)
+; Zone records (configured via Celilo)
 {% for record in zone_records %}
 {% if record.priority is defined %}
 {{ "%-15s"|format(record.name) }} IN  {{ "%-6s"|format(record.type) }} {{ record.priority }} {{ record.value }}
@@ -746,10 +746,10 @@ $TTL 3600
 **Testing:**
 ```bash
 # Configure zone records
-conductor module config set dns-external zone_records @zone_records.json
+celilo module config set dns-external zone_records @zone_records.json
 
 # Generate
-conductor module generate dns-external
+celilo module generate dns-external
 
 # Verify output
 cat generated/ansible/roles/dns_authoritative/templates/zonefile
@@ -908,7 +908,7 @@ parseConfigValue("not-json")              // → "not-json" (string)
 
 **Input:**
 ```bash
-conductor module config set dns-external zone_records '[{incomplete'
+celilo module config set dns-external zone_records '[{incomplete'
 ```
 
 **Handling:**
@@ -945,7 +945,7 @@ if (!result.success) {
 
 **Input:**
 ```bash
-conductor module config set dns-external zone_records @/nonexistent.json
+celilo module config set dns-external zone_records @/nonexistent.json
 ```
 
 **Handling:**
@@ -984,7 +984,7 @@ if (Array.isArray(parsed) && parsed.length === 0) {
 
 **Input:**
 ```bash
-conductor module config set dns-external zone_records @huge-10mb-file.json
+celilo module config set dns-external zone_records @huge-10mb-file.json
 ```
 
 **Handling:**
@@ -1042,21 +1042,21 @@ cat > /tmp/zone_records.json <<EOF
 EOF
 
 # 2. Import module
-conductor module import modules/dns-external
+celilo module import modules/dns-external
 
 # 3. Configure primitives (existing flow)
-conductor module config set dns-external vps_ip "192.0.2.20"
-conductor module config set dns-external primary_domain "example.com"
+celilo module config set dns-external vps_ip "192.0.2.20"
+celilo module config set dns-external primary_domain "example.com"
 
 # 4. Configure complex value via file
-conductor module config set dns-external zone_records @/tmp/zone_records.json
+celilo module config set dns-external zone_records @/tmp/zone_records.json
 
 # 5. View configuration
-conductor module config get dns-external zone_records
+celilo module config get dns-external zone_records
 # Should show pretty-printed JSON
 
 # 6. Generate templates
-conductor module generate dns-external
+celilo module generate dns-external
 
 # 7. Verify zone file
 cat generated/ansible/roles/dns_authoritative/templates/zonefile
@@ -1075,7 +1075,7 @@ cat generated/ansible/inventory/host_vars/dns-ext.yml
 
 # 9. Test schema validation (invalid type)
 echo '[{"name":"test","type":"INVALID","value":"1.2.3.4"}]' | \
-  conductor module config set dns-external zone_records -
+  celilo module config set dns-external zone_records -
 # Should fail with clear error message
 
 # 10. Deploy to verify Ansible works
@@ -1158,30 +1158,30 @@ if (!resolvedPath.startsWith(allowedDir)) {
 
 1. **Interactive Edit Mode**
    ```bash
-   conductor module config edit dns-external zone_records
+   celilo module config edit dns-external zone_records
    # Opens $EDITOR with current JSON, validates on save
    ```
 
 2. **Array Operations**
    ```bash
-   conductor module config array-add dns-external zone_records '{"name":"www",...}'
-   conductor module config array-remove dns-external zone_records 2  # index
-   conductor module config array-list dns-external zone_records
+   celilo module config array-add dns-external zone_records '{"name":"www",...}'
+   celilo module config array-remove dns-external zone_records 2  # index
+   celilo module config array-list dns-external zone_records
    ```
 
 3. **JSON Path Queries**
    ```bash
-   conductor module config get dns-external zone_records[0].name
-   conductor module config set dns-external zone_records[0].value "1.2.3.4"
+   celilo module config get dns-external zone_records[0].name
+   celilo module config set dns-external zone_records[0].value "1.2.3.4"
    ```
 
 4. **Import from External Sources**
    ```bash
    # Import from existing zone file
-   conductor module config import-zonefile dns-external @/var/lib/knot/zones/example.com.zone
+   celilo module config import-zonefile dns-external @/var/lib/knot/zones/example.com.zone
 
    # Import from DNS query
-   conductor module config import-dns dns-external example.com
+   celilo module config import-dns dns-external example.com
    ```
 
 ### Future Module Use Cases
@@ -1246,12 +1246,12 @@ if (!resolvedPath.startsWith(allowedDir)) {
 cd conductor
 
 # 1. Import module
-./conductor module import modules/dns-external
+./celilo module import modules/dns-external
 
 # 2. Configure infrastructure (primitives)
-./conductor module config set dns-external vps_ip "192.0.2.20"
-./conductor module config set dns-external primary_domain "example.com"
-./conductor module config set dns-external home_gateway_ip "203.0.113.10"
+./celilo module config set dns-external vps_ip "192.0.2.20"
+./celilo module config set dns-external primary_domain "example.com"
+./celilo module config set dns-external home_gateway_ip "203.0.113.10"
 
 # 3. Configure zone records (complex - THE NEW CAPABILITY)
 cat > /tmp/zone_records.json <<EOF
@@ -1264,10 +1264,10 @@ cat > /tmp/zone_records.json <<EOF
 ]
 EOF
 
-./conductor module config set dns-external zone_records @/tmp/zone_records.json
+./celilo module config set dns-external zone_records @/tmp/zone_records.json
 
 # 4. Generate infrastructure code
-./conductor module generate dns-external
+./celilo module generate dns-external
 
 # 5. Deploy (fully automated, no manual zone file editing)
 cd generated/ansible

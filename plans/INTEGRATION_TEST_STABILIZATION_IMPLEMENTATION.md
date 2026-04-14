@@ -666,7 +666,7 @@ bun run test:integration:watch
 ```markdown
 # Integration Tests
 
-Vitest-based integration tests for Conductor CLI.
+Vitest-based integration tests for Celilo CLI.
 
 ## Running Tests
 
@@ -779,8 +779,8 @@ services:
       - .:/workspace
     working_dir: /workspace/conductor/backend
     environment:
-      CONDUCTOR_DB_PATH: /tmp/test.db
-      CONDUCTOR_DATA_DIR: /tmp/conductor
+      CELILO_DB_PATH: /tmp/test.db
+      CELILO_DATA_DIR: /tmp/conductor
     tmpfs:
       - /tmp
 ```

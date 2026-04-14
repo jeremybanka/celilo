@@ -193,7 +193,7 @@ Unlike existing solutions (Kubernetes, Docker Compose, existing self-hosting pla
 
 3. System translates these to provider-specific configurations
 
-<!-- COMMENT: We're going to need a technical design document for "how does something like a web reverse-proxy module accept configuration instructions from another module such as mattermost and translate that into Ansible configs?" (assuming we're staying with Ansible) It seems to me that Conductor is going to need to generate ansible configs dynamically based on what modules are currently installed, what the exact environment is, and what variables are configured in the system. -->
+<!-- COMMENT: We're going to need a technical design document for "how does something like a web reverse-proxy module accept configuration instructions from another module such as mattermost and translate that into Ansible configs?" (assuming we're staying with Ansible) It seems to me that Celilo is going to need to generate ansible configs dynamically based on what modules are currently installed, what the exact environment is, and what variables are configured in the system. -->
 
 
 4. Updates firewall rules (OPNsense API)

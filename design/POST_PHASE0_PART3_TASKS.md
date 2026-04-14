@@ -134,7 +134,7 @@ export async function setModuleConfigValue(
 
 ### 4. Add Manifest Validation
 
-**Command:** `conductor module lint <path>`
+**Command:** `celilo module lint <path>`
 
 **Problem:**
 - No validation that manifest.schema references exist in schema/user_config.json
@@ -151,7 +151,7 @@ Create module linter that validates manifest consistency:
 3. Warn if complex type (array/object) declared without schema: reference
 
 // Example output:
-$ conductor module lint modules/dns-external
+$ celilo module lint modules/dns-external
 ✓ manifest.yml valid
 ✓ All schema references exist
 ⚠ Warning: zone_records has schema reference but no description
@@ -180,12 +180,12 @@ Examples: zone_records (array of objects), ssl_certificates (nested objects)
 
 ### JSON Schema
 Industry-standard format for describing and validating JSON data structures.
-Used in Conductor for module configuration schemas (schema/user_config.json).
+Used in Celilo for module configuration schemas (schema/user_config.json).
 Provides validation, documentation, and IDE autocomplete capabilities.
 
 ### Zod
 TypeScript-first schema validation library.
-Used in Conductor for application code validation (environment variables, tRPC endpoints).
+Used in Celilo for application code validation (environment variables, tRPC endpoints).
 Provides type-safe validation with automatic TypeScript type inference.
 ```
 
@@ -201,7 +201,7 @@ Provides type-safe validation with automatic TypeScript type inference.
 ```markdown
 ## Configuration Validation
 
-Conductor uses two validation libraries for different purposes:
+Celilo uses two validation libraries for different purposes:
 
 **Ajv (JSON Schema)** - Module Configuration
 - Location: `schema/user_config.json` and `schema/secrets.json`
@@ -248,7 +248,7 @@ variables:
 ```markdown
 ## Complex Variables (Arrays and Objects)
 
-Conductor's inventory generation supports complex variable types.
+Celilo's inventory generation supports complex variable types.
 
 ### Storage
 
@@ -319,7 +319,7 @@ cat > zone-records.json <<EOF
 EOF
 
 # Configure module
-conductor module config set dns-external zone_records '@zone-records.json'
+celilo module config set dns-external zone_records '@zone-records.json'
 ```
 
 **JSON Schema validation automatically checks:**

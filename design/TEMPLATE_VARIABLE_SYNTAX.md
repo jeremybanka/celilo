@@ -8,13 +8,13 @@
 
 ## Overview
 
-Conductor uses a template variable syntax that allows modules to reference configuration, secrets, capabilities, and system settings within Terraform and Ansible templates. This document defines the syntax, provides usage guidelines, and explains how Conductor variables coexist safely with Terraform's native variable syntax.
+Celilo uses a template variable syntax that allows modules to reference configuration, secrets, capabilities, and system settings within Terraform and Ansible templates. This document defines the syntax, provides usage guidelines, and explains how Celilo variables coexist safely with Terraform's native variable syntax.
 
 ---
 
 ## Variable Syntax
 
-Conductor supports **two syntaxes** for variable references:
+Celilo supports **two syntaxes** for variable references:
 
 ### Simple Syntax: `$type:path`
 
@@ -79,7 +79,7 @@ disk_size = "${self:resources.vm.disk}G"
 ```
 
 **Sources**:
-- User configuration (from `conductor module config set`)
+- User configuration (from `celilo module config set`)
 - Terraform outputs (after deployment)
 - Computed values (derived from other variables)
 
@@ -89,7 +89,7 @@ disk_size = "${self:resources.vm.disk}G"
 
 ### 2. System Variables: `$system:path`
 
-Reference system-wide configuration managed by Conductor.
+Reference system-wide configuration managed by Celilo.
 
 **Examples**:
 ```hcl
@@ -110,7 +110,7 @@ $system:proxmox.api_url          # https://proxmox.example.com:8006/api2/json
 $system:proxmox.default_target_node  # pve
 ```
 
-**Namespace**: Global, managed via `conductor system config set`.
+**Namespace**: Global, managed via `celilo system config set`.
 
 ---
 
@@ -140,7 +140,7 @@ Reference system-wide encrypted secrets.
 root_password = "$system_secret:proxmox.root_password"
 ```
 
-**Namespace**: Global, managed via `conductor system secret set`.
+**Namespace**: Global, managed via `celilo system secret set`.
 
 **Use case**: Secrets shared across modules (Proxmox credentials, etc.).
 
@@ -176,12 +176,12 @@ ip = "${local.ip_address}"            # Terraform local
 resource_id = "${proxmox_lxc.app.id}" # Terraform resource reference
 ```
 
-If Conductor also used `${...}` without differentiation, we'd have conflicts.
+If Celilo also used `${...}` without differentiation, we'd have conflicts.
 
 ### The Solution: Colon-Based Differentiation
 
-Conductor variables **require a colon** after the type:
-- **Conductor**: `${self:disk}`, `${system:domain}` (has colon)
+Celilo variables **require a colon** after the type:
+- **Celilo**: `${self:disk}`, `${system:domain}` (has colon)
 - **Terraform**: `${var.hostname}`, `${local.ip}` (uses dot)
 
 This allows both syntaxes to coexist in the same `.tf.tpl` file:
@@ -189,7 +189,7 @@ This allows both syntaxes to coexist in the same `.tf.tpl` file:
 ```hcl
 # modules/caddy/terraform/main.tf.tpl
 resource "proxmox_lxc" "caddy" {
-  # Conductor variables (we process during generation)
+  # Celilo variables (we process during generation)
   target_node = "$self:target_node"         # Simple syntax
   vmid = $self:vmid                         # Simple syntax
   cores = $self:resources.vm.cpu            # Simple syntax
@@ -200,18 +200,18 @@ resource "proxmox_lxc" "caddy" {
   }
 
   # Terraform variables (Terraform processes during apply)
-  password = "${var.root_password}"         # Ignored by Conductor (uses dot)
-  ssh_keys = "${var.ssh_public_key}"        # Ignored by Conductor (uses dot)
+  password = "${var.root_password}"         # Ignored by Celilo (uses dot)
+  ssh_keys = "${var.ssh_public_key}"        # Ignored by Celilo (uses dot)
 }
 ```
 
 ### Processing Flow
 
-1. **Conductor processes `.tf.tpl`** → Resolves `$self:`, `$system:`, etc. → Outputs `main.tf`
+1. **Celilo processes `.tf.tpl`** → Resolves `$self:`, `$system:`, etc. → Outputs `main.tf`
 2. **Terraform processes `main.tf`** → Resolves `${var.*}`, `${local.*}` → Applies infrastructure
 
 No conflicts because:
-- Conductor only matches patterns with colons
+- Celilo only matches patterns with colons
 - Terraform only sees dotted patterns in the generated output
 
 ---
@@ -220,43 +220,43 @@ No conflicts because:
 
 ### Template File Extensions
 
-**`.tpl` files**: Templates processed by Conductor
+**`.tpl` files**: Templates processed by Celilo
 
 Examples:
-- `main.tf.tpl` → Conductor resolves variables → `main.tf` (Terraform then processes)
-- `playbook.yml.tpl` → Conductor resolves variables → `playbook.yml` (Ansible then processes)
-- `config.json.tpl` → Conductor resolves variables → `config.json` (application consumes)
+- `main.tf.tpl` → Celilo resolves variables → `main.tf` (Terraform then processes)
+- `playbook.yml.tpl` → Celilo resolves variables → `playbook.yml` (Ansible then processes)
+- `config.json.tpl` → Celilo resolves variables → `config.json` (application consumes)
 
 **Non-`.tpl` files**: Passed through unchanged
 
 Examples:
-- `outputs.tf` → Copied as-is (no Conductor processing)
+- `outputs.tf` → Copied as-is (no Celilo processing)
 - `README.md` → Copied as-is
 
 ### Two-Stage Processing
 
 Many templates undergo **two stages** of variable resolution:
 
-**Stage 1: Conductor Variables** (at generation time)
+**Stage 1: Celilo Variables** (at generation time)
 ```yaml
 # playbook.yml.tpl
 - name: Configure DNS
   vars:
-    dns_server: "$system:dns.primary"       # Conductor resolves
-    primary_domain: "$system:primary_domain" # Conductor resolves
+    dns_server: "$system:dns.primary"       # Celilo resolves
+    primary_domain: "$system:primary_domain" # Celilo resolves
 ```
 
 **Stage 2: Ansible/Terraform Variables** (at runtime)
 ```yaml
-# Generated playbook.yml (after Conductor processing)
+# Generated playbook.yml (after Celilo processing)
 - name: Configure DNS
   vars:
-    dns_server: "192.168.0.1"              # Conductor resolved
-    primary_domain: "example.com"          # Conductor resolved
+    dns_server: "192.168.0.1"              # Celilo resolved
+    primary_domain: "example.com"          # Celilo resolved
     config_path: "{{ ansible_env.HOME }}"  # Ansible will resolve
 ```
 
-**Key principle**: Conductor processes `$type:path` and `${type:path}`. Ansible/Terraform process their own native syntax (`{{ }}`, `${var.*}`).
+**Key principle**: Celilo processes `$type:path` and `${type:path}`. Ansible/Terraform process their own native syntax (`{{ }}`, `${var.*}`).
 
 ---
 
@@ -292,27 +292,27 @@ image = "${system:registry}/${self:app_name}:${self:version}"
 data_dir = "${system:base_path}/${self:app_name}/data"
 ```
 
-### Mixed Conductor and Terraform Variables
+### Mixed Celilo and Terraform Variables
 
 ```hcl
 resource "proxmox_lxc" "caddy" {
-  # Conductor variables
+  # Celilo variables
   target_node = "$self:target_node"
   vmid = $self:vmid
   hostname = "$self:hostname"
 
-  # Mixed: Conductor + Terraform
-  cores = $self:resources.vm.cpu        # Conductor
-  memory = $self:resources.vm.memory    # Conductor
+  # Mixed: Celilo + Terraform
+  cores = $self:resources.vm.cpu        # Celilo
+  memory = $self:resources.vm.memory    # Celilo
 
-  # Terraform variables (Conductor ignores these)
+  # Terraform variables (Celilo ignores these)
   password = "${var.root_password}"
   ssh_keys = "${var.ssh_public_key}"
 
   network {
-    # Conductor variable
+    # Celilo variable
     bridge = "$system:network.dmz.bridge"
-    # Terraform local (Conductor ignores)
+    # Terraform local (Celilo ignores)
     ip = "${local.container_ip}"
   }
 }
@@ -387,16 +387,16 @@ Always quote variables used in shell commands:
   shell: cd "{{ build_path }}" && make
 ```
 
-### 4. Keep Conductor and Tool Variables Separate
+### 4. Keep Celilo and Tool Variables Separate
 
-Don't mix Conductor variable resolution with runtime tool resolution:
+Don't mix Celilo variable resolution with runtime tool resolution:
 
 ```yaml
 # Bad: Confusing mix
 app_path: "$system:base_path/{{ app_name }}"
 
 # Good: One or the other
-app_path: "${system:base_path}/${self:app_name}"  # All Conductor
+app_path: "${system:base_path}/${self:app_name}"  # All Celilo
 app_path: "{{ base_path }}/{{ app_name }}"        # All Ansible
 ```
 
@@ -423,7 +423,7 @@ macOS default directories contain spaces (`Application Support`). Always test te
 ```typescript
 // test-fixtures/test-values.yml
 system_config:
-  base_path: "/Users/test/Library/Application Support/conductor"
+  base_path: "/Users/test/Library/Application Support/celilo"
 
 modules:
   test:
@@ -436,11 +436,11 @@ Test that Terraform variables are not processed:
 
 ```hcl
 # Template should preserve Terraform syntax
-hostname = "${var.hostname}"        # NOT processed by Conductor
-ip = "${local.ip_address}"          # NOT processed by Conductor
+hostname = "${var.hostname}"        # NOT processed by Celilo
+ip = "${local.ip_address}"          # NOT processed by Celilo
 
-# Conductor variables should resolve
-vmid = $self:vmid                   # Processed by Conductor
+# Celilo variables should resolve
+vmid = $self:vmid                   # Processed by Celilo
 ```
 
 Expected output:
@@ -486,7 +486,7 @@ const VARIABLE_PATTERN = /\$\{(self|system|system_secret|secret|capability):([a-
 2. Typo in type: `$slf:vmid` instead of `$self:vmid`
 3. Variable not defined in configuration
 
-**Fix**: Verify syntax and check configuration with `conductor module config get <module-id>`
+**Fix**: Verify syntax and check configuration with `celilo module config get <module-id>`
 
 ### Concatenation Not Working
 

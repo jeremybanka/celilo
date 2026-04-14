@@ -27,7 +27,7 @@ zonefile.j2
 
 ### Solution
 Split extension handling:
-- **`.tpl`** → Stripped (temporary Conductor processing extension)
+- **`.tpl`** → Stripped (temporary Celilo processing extension)
 - **`.j2`** → Kept (Ansible Jinja2 templates need this extension)
 
 ### Changes
@@ -54,7 +54,7 @@ Split extension handling:
 
 ### Verification
 ```bash
-$ conductor module generate dns-external
+$ celilo module generate dns-external
 Successfully generated 9 files:
   - ansible/roles/dns_authoritative/templates/knot.conf.j2 ✅
   - ansible/roles/dns_authoritative/templates/wg1.conf.j2 ✅
@@ -223,19 +223,19 @@ it('should reject type mismatch based on manifest', async () => {
 
 **Type validation:**
 ```bash
-$ conductor module config set homebridge vmid apple
+$ celilo module config set homebridge vmid apple
 Error: Validation error: Expected integer, got string ✅
 
-$ conductor module config set homebridge vmid 2110
+$ celilo module config set homebridge vmid 2110
 Set config for homebridge: vmid ✅
 ```
 
 **Range validation:**
 ```bash
-$ conductor module config set homebridge vmid 99
+$ celilo module config set homebridge vmid 99
 Error: Validation error: Value must be >= 100 ✅
 
-$ conductor module config set homebridge vlan 5000
+$ celilo module config set homebridge vlan 5000
 Error: Validation error: Value must be <= 4094 ✅
 ```
 
@@ -246,7 +246,7 @@ Error: Validation error: Value must be <= 4094 ✅
 ### System Config Validation (P0)
 **Issue:** System config still accepts any key/value
 ```bash
-$ conductor system config set dns.primary 192.168.0.1.999
+$ celilo system config set dns.primary 192.168.0.1.999
 Updated system config: dns.primary = 192.168.0.1.999  # ❌ Should reject
 ```
 
@@ -256,7 +256,7 @@ Updated system config: dns.primary = 192.168.0.1.999  # ❌ Should reject
 ### Secrets Validation (P1)
 **Issue:** Secrets accept non-existent names
 ```bash
-$ conductor secret set homebridge vesync_poopsie "value"
+$ celilo secret set homebridge vesync_poopsie "value"
 Set secret for homebridge: vesync_poopsie  # ❌ Should reject (typo)
 ```
 

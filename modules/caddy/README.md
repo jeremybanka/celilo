@@ -72,13 +72,13 @@ Custom Caddy binary built with:
 ### 1. Import Module
 
 ```bash
-conductor module import ./modules/caddy
+celilo module import ./modules/caddy
 ```
 
 ### 2. Build Custom Caddy Binary
 
 ```bash
-conductor module build caddy
+celilo module build caddy
 ```
 
 This will:
@@ -99,35 +99,35 @@ Building caddy...
 
 ```bash
 # Set required system configuration
-conductor system config set proxmox.api_url "https://proxmox.example.com:8006/api2/json"
-conductor system config set proxmox.target_node "pve"
-conductor system config set proxmox.lxc_template "local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst"
+celilo system config set proxmox.api_url "https://proxmox.example.com:8006/api2/json"
+celilo system config set proxmox.target_node "pve"
+celilo system config set proxmox.lxc_template "local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst"
 
 # Set system secrets (encrypted)
-conductor system secret set proxmox.root_password "changeme"
+celilo system secret set proxmox.root_password "changeme"
 
 # Network configuration (DMZ zone)
-conductor system config set network.dmz.bridge "vmbr0"
-conductor system config set network.dmz.vlan 10
-conductor system config set network.dmz.gateway "10.0.10.1"
-conductor system config set network.dmz.subnet "10.0.10.0/24"
+celilo system config set network.dmz.bridge "vmbr0"
+celilo system config set network.dmz.vlan 10
+celilo system config set network.dmz.gateway "10.0.10.1"
+celilo system config set network.dmz.subnet "10.0.10.0/24"
 
 # Domain and email
-conductor system config set primary_domain "example.com"
-conductor system config set admin.email "admin@example.com"
+celilo system config set primary_domain "example.com"
+celilo system config set admin.email "admin@example.com"
 
 # SSH key for container access
-conductor system config set ssh.public_key "$(cat ~/.ssh/id_rsa.pub)"
+celilo system config set ssh.public_key "$(cat ~/.ssh/id_rsa.pub)"
 ```
 
 ### 4. Configure Module
 
 ```bash
 # Set hostname (canonical hostname for public_web capability)
-conductor module config set caddy hostname www
+celilo module config set caddy hostname www
 
 # TSIG secret for RFC2136 DNS updates (get from dns-external module)
-conductor secret set caddy tsig_secret "your-base64-encoded-tsig-secret"
+celilo secret set caddy tsig_secret "your-base64-encoded-tsig-secret"
 ```
 
 **Note:** With Phase 0 Part 4, you only configure:
@@ -139,7 +139,7 @@ Everything else (VMID, IP, zone, resources) is auto-allocated!
 ### 5. Generate Deployment Artifacts
 
 ```bash
-conductor module generate caddy
+celilo module generate caddy
 ```
 
 This will:
@@ -158,7 +158,7 @@ terraform apply
 
 # Deploy with Ansible
 cd ../ansible
-ansible-playbook playbook.yml --vault-password-file=<(conductor system vault-password)
+ansible-playbook playbook.yml --vault-password-file=<(celilo system vault-password)
 ```
 
 ## Configuration
@@ -213,7 +213,7 @@ Caddy uses RFC2136 for DNS-01 ACME challenges. Ensure:
 
 ```bash
 # Check build logs
-conductor module build caddy
+celilo module build caddy
 
 # Manually test build
 cd modules/caddy
@@ -239,8 +239,8 @@ EOF
 
 ```bash
 # Verify DMZ zone configuration
-conductor system config get network.dmz.subnet
-conductor system config get network.dmz.gateway
+celilo system config get network.dmz.subnet
+celilo system config get network.dmz.gateway
 
 # Check container network
 ssh root@<caddy-ip>

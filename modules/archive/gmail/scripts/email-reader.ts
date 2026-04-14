@@ -236,7 +236,7 @@ export function createEmailReader(creds: GmailCredentials) {
 
       // Use a broad time-only query first, then filter matches client-side
       const timeQuery = `newer_than:10m`;
-      const verbose = process.env.CONDUCTOR_DEBUG === '1';
+      const verbose = process.env.CELILO_DEBUG === '1';
       const debugLog = verbose
         ? (msg: string) => process.stderr.write(`[email-reader] ${msg}\n`)
         : (_msg: string) => {};

@@ -2,7 +2,7 @@
 
 ## Context
 
-Several third-party services (Namecheap, potentially others) trigger email verification when automated browser logins are detected from untrusted devices. This blocks Conductor's Playwright-based automation hooks from completing authentication flows.
+Several third-party services (Namecheap, potentially others) trigger email verification when automated browser logins are detected from untrusted devices. This blocks Celilo's Playwright-based automation hooks from completing authentication flows.
 
 **Specific trigger:** The namecheap module's `validate_config` hook successfully logs in via Playwright, but Namecheap sends a verification email and blocks the session until the user clicks a link. Without programmatic email access, the automation is a dead end.
 
@@ -39,16 +39,16 @@ Gmail-only is acceptable because:
 
 ### 2. OAuth2 Flow
 
-**Challenge:** Conductor runs as a CLI tool on a local machine, not a web server. Standard OAuth2 web flows require a redirect URI.
+**Challenge:** Celilo runs as a CLI tool on a local machine, not a web server. Standard OAuth2 web flows require a redirect URI.
 
 **Solution: Loopback redirect (Desktop app flow)**
 
-1. Conductor starts a temporary local HTTP server on a random port (e.g., `http://localhost:PORT/callback`)
+1. Celilo starts a temporary local HTTP server on a random port (e.g., `http://localhost:PORT/callback`)
 2. Opens the user's browser to Google's OAuth2 consent screen
 3. User authorizes, Google redirects to `localhost:PORT/callback` with the auth code
-4. Conductor exchanges the code for tokens
+4. Celilo exchanges the code for tokens
 5. Temporary server shuts down
-6. Refresh token stored encrypted in Conductor's secrets table
+6. Refresh token stored encrypted in Celilo's secrets table
 
 **Google Cloud Console setup (one-time, by user):**
 - Create a Google Cloud project
@@ -165,7 +165,7 @@ export default async function validateCredentials(context: HookContext) {
       'Namecheap requires email verification for new browser logins.\n' +
       'Either:\n' +
       '  1. Deploy the gmail module for automatic verification\n' +
-      '  2. Provide your API key manually: conductor module config set namecheap api_key <key>'
+      '  2. Provide your API key manually: celilo module config set namecheap api_key <key>'
     );
   }
 
@@ -274,7 +274,7 @@ hooks:
 The `validate_config` hook handles the OAuth2 flow:
 
 ```
-1. User runs: conductor module deploy gmail
+1. User runs: celilo module deploy gmail
 2. Interview collects: email_address, client_id, client_secret
 3. validate_config hook runs:
    a. Starts temporary HTTP server on localhost:PORT
@@ -301,7 +301,7 @@ The current capability system passes **data** (variables, secrets) between modul
 
 **Option B: Hook-based RPC**
 - Consumer module's hook requests email via a standard mechanism
-- Conductor executor invokes the gmail module's functions on behalf of the consumer
+- Celilo executor invokes the gmail module's functions on behalf of the consumer
 - More decoupled but more complex
 
 **Option C: Shared service process**
@@ -333,7 +333,7 @@ async function getValidAccessToken(moduleId: string, db: DbClient): Promise<stri
 
   // Refresh
   if (!refreshToken) {
-    throw new Error('No refresh token. Re-run: conductor module deploy gmail');
+    throw new Error('No refresh token. Re-run: celilo module deploy gmail');
   }
 
   const newTokens = await refreshAccessToken(refreshToken, clientId, clientSecret);
@@ -407,16 +407,16 @@ apps/conductor/src/hooks/types.ts       # Add capabilities to HookContext
 
 **Manual testing checklist:**
 - [ ] Create GCP project and OAuth credentials
-- [ ] Run `conductor module deploy gmail`
+- [ ] Run `celilo module deploy gmail`
 - [ ] Browser opens, authorize, tokens stored
-- [ ] `conductor hook run gmail validate_config --debug` succeeds
+- [ ] `celilo hook run gmail validate_config --debug` succeeds
 - [ ] From namecheap hook: `emailReader.searchEmails('...')` returns results
 
 ## Risks and Mitigations
 
 **Risk 1: Google OAuth2 requires app verification for sensitive scopes**
 - `gmail.readonly` is a "restricted" scope — requires Google verification for published apps
-- **Mitigation:** Conductor uses "Desktop application" credential type with user's own GCP project. No app verification needed for self-use.
+- **Mitigation:** Celilo uses "Desktop application" credential type with user's own GCP project. No app verification needed for self-use.
 
 **Risk 2: Token revocation**
 - User could revoke access in Google Account settings

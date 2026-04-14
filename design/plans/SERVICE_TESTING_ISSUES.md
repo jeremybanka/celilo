@@ -7,7 +7,7 @@
 
 ### 1. Command-line Completion Not Loading New Commands
 **Status:** ✅ Fixed
-**Description:** `conductor service` and `conductor machine` commands were not showing in zsh completion.
+**Description:** `celilo service` and `celilo machine` commands were not showing in zsh completion.
 **Root Cause:** Duplicate `service)` case statement in completion file.
 **Fix:** Removed duplicate case, completion file now correct.
 **Testing Required:** User needs to reload shell after reinstall.
@@ -21,11 +21,11 @@
 ### 3. Production Database Contains Test Data
 **Status:** ✅ Verified + Documented
 **Description:** User's production database contains test services/machines from manual testing.
-**Root Cause:** Manual testing with `conductor service add` / `conductor machine add` created real database entries.
+**Root Cause:** Manual testing with `celilo service add` / `celilo machine add` created real database entries.
 **Investigation Results:**
 - ✅ All automated tests properly use isolated databases
 - ✅ Integration tests use `setupIntegrationTest()` which creates temp DBs
-- ✅ Unit tests set `CONDUCTOR_DB_PATH` env var before database access
+- ✅ Unit tests set `CELILO_DB_PATH` env var before database access
 - ✅ No tests write to production database
 **Resolution:**
 - ✅ Updated CLAUDE.md with test isolation requirements
@@ -35,7 +35,7 @@
 
 ### 4. Machine Add Prompts for SSH Key Path
 **Status:** ✅ Fixed
-**Description:** `conductor machine add` prompted user for SSH private key path, but this is already determinable from system setting (`ssh.public_key`).
+**Description:** `celilo machine add` prompted user for SSH private key path, but this is already determinable from system setting (`ssh.public_key`).
 **Solution Implemented:**
 - Added `findSshPrivateKey()` function that reads `ssh.public_key` from system config
 - Matches public key type (ssh-ed25519, ssh-rsa, etc.) to find private key in `~/.ssh/`
@@ -47,7 +47,7 @@
 
 ### 5. SSH Username Should Default to Root
 **Status:** ✅ Already Fixed
-**Description:** `conductor machine add` prompts for SSH username.
+**Description:** `celilo machine add` prompts for SSH username.
 **Status:** Already defaulted to `root` at line 101 of machine-add.ts
 **No action needed.**
 **Priority:** ~~Low~~ → Complete
@@ -115,9 +115,9 @@
 **Current Workaround for dns-external:**
 ```bash
 # Manual config until auto-injection implemented
-conductor module config set dns-external vps_ip 192.0.2.20
-conductor module config set dns-external hostname dns-ext
-conductor module deploy dns-external
+celilo module config set dns-external vps_ip 192.0.2.20
+celilo module config set dns-external hostname dns-ext
+celilo module deploy dns-external
 ```
 
 **Implementation Needed:**
@@ -141,13 +141,13 @@ conductor module deploy dns-external
 
 ### 8. Missing assignedModuleIds Field in Machine Add
 **Status:** ✅ Fixed
-**Description:** `conductor machine add` didn't provide `assignedModuleIds`, causing JSON parse error on `machine list`.
+**Description:** `celilo machine add` didn't provide `assignedModuleIds`, causing JSON parse error on `machine list`.
 **Root Cause:** Missing required field in addMachine() call - `assignedModuleIds: undefined` → JSON.stringify → `"undefined"` → parse fails.
 **Solution Implemented:**
 - Added `assignedModuleIds: []` to machine add call
 - Added defensive JSON parsing in listMachines(), getMachine(), getMachineByHostname()
 - Corrupted machine records now handled gracefully with empty array fallback
-**Testing:** User should remove corrupted machine and re-add: `conductor machine remove <id>` then `conductor machine add`
+**Testing:** User should remove corrupted machine and re-add: `celilo machine remove <id>` then `celilo machine add`
 **Priority:** ~~Critical~~ → Complete
 
 ### 9. Shell Command Quoting in Machine Detection

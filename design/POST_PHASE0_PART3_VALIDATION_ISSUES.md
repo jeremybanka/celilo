@@ -21,11 +21,11 @@ System configuration accepts ANY key/value pair with zero validation:
 
 ```bash
 # Invalid IP - accepted
-$ conductor system config set dns.primary 192.168.0.1.999
+$ celilo system config set dns.primary 192.168.0.1.999
 Updated system config: dns.primary = 192.168.0.1.999
 
 # Arbitrary keys - accepted
-$ conductor system config set dns.primaryfoo 192.168.0.1.999
+$ celilo system config set dns.primaryfoo 192.168.0.1.999
 Set system config: dns.primaryfoo = 192.168.0.1.999
 ```
 
@@ -91,7 +91,7 @@ Module config validates keys against manifest but NOT values:
 
 ```bash
 # Invalid value for numeric field - accepted
-$ conductor module config set homebridge vmid apple
+$ celilo module config set homebridge vmid apple
 Set config for homebridge: vmid
 
 # Should reject non-numeric value
@@ -176,7 +176,7 @@ Secrets can be set for non-existent secret names:
 
 ```bash
 # Typo in secret name - accepted
-$ conductor secret set homebridge vesync_poopsie "CONFIGURE_IN_UI"
+$ celilo secret set homebridge vesync_poopsie "CONFIGURE_IN_UI"
 Set secret for homebridge: vesync_poopsie
 
 # Should be: vesync_password
@@ -249,7 +249,7 @@ Great solution. Similar question though about `schema/secrets.json`. Should this
 Integration test instructions reference config keys that don't exist in user's system:
 
 ```bash
-$ conductor module config set homebridge inventory.hostname iot
+$ celilo module config set homebridge inventory.hostname iot
 Error: Invalid config key 'inventory.hostname' for module homebridge.
 
 Valid keys: vmid, hostname, container_ip, gateway, vlan, cores, memory,
@@ -275,8 +275,8 @@ Add note to INTEGRATION_TESTS.md:
 re-import the module to load the updated manifest:
 
 ```bash
-conductor module remove homebridge
-conductor module import modules/homebridge
+celilo module remove homebridge
+celilo module import modules/homebridge
 ```
 ```
 
@@ -312,7 +312,7 @@ The reference implementation did not have group_vars. Why do we generate it now?
 
 ### Answer
 
-**Design Decision (Phase 0 Part 2):** Conductor generates complete Ansible inventory structure including group_vars.
+**Design Decision (Phase 0 Part 2):** Celilo generates complete Ansible inventory structure including group_vars.
 
 <!-- COMMENT
 Great
@@ -330,7 +330,7 @@ Great
 
 **Reference implementation difference:**
 - Reference implementation was manual - admin copied values between configs
-- Conductor automates this - stores system config once, generates group_vars for all modules
+- Celilo automates this - stores system config once, generates group_vars for all modules
 
 **Conclusion:** This is correct behavior. group_vars is intentional and follows Ansible best practices.
 
@@ -352,15 +352,15 @@ Shouldn't `roles/dns_authoritative/templates/knot.conf` have a `.j2` extension?
 <!-- COMMENT
 This does not seem to be true:
 ```
-➜  conductor git:(conductor) ✗ conductor module remove dns-external
+➜  celilo git:(conductor) ✗ celilo module remove dns-external
 Successfully removed module: dns-external
-➜  conductor git:(conductor) ✗ conductor module import modules/dns-external
+➜  celilo git:(conductor) ✗ celilo module import modules/dns-external
 Installing Ansible collections...
   ✓ community.general 12.4.0 already installed
 ✓ 1 collection(s) already installed
 Successfully imported module: dns-external
 Files copied to: /Users/operator/Library/Application Support/modules/dns-external
-➜  conductor git:(conductor) ✗ cd -
+➜  celilo git:(conductor) ✗ cd -
 ~/Library/Application Support/modules/dns-external/generated/ansible
 direnv: unloading
 ➜  ansible ls roles/dns_authoritative/templates

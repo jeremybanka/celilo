@@ -52,8 +52,8 @@ import type { HookLogger } from './types';
  * plain-factory pattern. Exported under a well-known symbol name so the
  * loader can detect it without importing this package directly.
  */
-export const CONDUCTOR_CAPABILITY_FACTORY_BRAND = Symbol.for(
-  'conductor.capability-factory',
+export const CELILO_CAPABILITY_FACTORY_BRAND = Symbol.for(
+  'celilo.capability-factory',
 );
 
 /**
@@ -98,13 +98,13 @@ export type CompiledCapabilityFactory<
   Config extends Record<string, unknown>,
   Secrets extends Record<string, string>,
 > = ((ctx: CapabilityFactoryContext<Config, Secrets>) => CapabilityRegistry[CapName]) & {
-  readonly [CONDUCTOR_CAPABILITY_FACTORY_BRAND]: true;
+  readonly [CELILO_CAPABILITY_FACTORY_BRAND]: true;
   /** The capability name this factory implements. */
   readonly capability: CapName;
 };
 
 /**
- * Wrap a capability factory with the Conductor factory brand.
+ * Wrap a capability factory with the Celilo factory brand.
  *
  * Return-type inference is the headline feature here: if the handler
  * returns an object missing any method declared on
@@ -129,7 +129,7 @@ export function defineCapabilityFunction<
     return wrapWithLogging(methods, ctx.logger, def.capability);
   }) as CompiledCapabilityFactory<CapName, Config, Secrets>;
 
-  Object.defineProperty(compiled, CONDUCTOR_CAPABILITY_FACTORY_BRAND, {
+  Object.defineProperty(compiled, CELILO_CAPABILITY_FACTORY_BRAND, {
     value: true,
     enumerable: false,
     writable: false,
@@ -146,7 +146,7 @@ export function defineCapabilityFunction<
 }
 
 /**
- * Runtime helper: is the given value a Conductor capability factory
+ * Runtime helper: is the given value a Celilo capability factory
  * produced by `defineCapabilityFunction`? Used by the capability-loader
  * to distinguish new-style factories from the legacy plain-function
  * pattern.
@@ -160,6 +160,6 @@ export function isCompiledCapabilityFactory(
 > {
   return (
     typeof fn === 'function' &&
-    Reflect.get(fn, CONDUCTOR_CAPABILITY_FACTORY_BRAND) === true
+    Reflect.get(fn, CELILO_CAPABILITY_FACTORY_BRAND) === true
   );
 }

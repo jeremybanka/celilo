@@ -7,8 +7,8 @@
  * 3. Custom templates
  * 4. Certificates
  *
- * Artifacts are written to the backup_dir provided by Conductor.
- * Conductor handles archiving, encryption, and upload.
+ * Artifacts are written to the backup_dir provided by Celilo.
+ * Celilo handles archiving, encryption, and upload.
  *
  * Migrated to HOOK_API_V2 Phase 8: defineHook with hook: 'on_backup'
  * for typed return values. The contract requires

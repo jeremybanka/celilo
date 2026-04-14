@@ -12,7 +12,7 @@
 
 **What was actually built in Phase 0 Part 4:**
 - ✅ Template variable concatenation with braced syntax (`${self:disk}G`)
-- ✅ Command semantic clarity (`conductor package` vs `conductor module build`)
+- ✅ Command semantic clarity (`celilo package` vs `celilo module build`)
 - ✅ Kebab-case naming standardization across all identifiers
 - ✅ Two-tier testing strategy (fast/slow integration tests)
 - ✅ Working Caddy module with Nix + Ansible build system
@@ -52,7 +52,7 @@ Phase 0 Part 4 implements the **Caddy Web Server module** as the first module to
 - **Capability consumption** - Requires dns_external capability
 - **Build system** - Custom Caddy binary compilation
 
-**Result:** Zero manual configuration values. User runs `conductor module install caddy` and it's ready to deploy.
+**Result:** Zero manual configuration values. User runs `celilo module install caddy` and it's ready to deploy.
 
 **Source:** [docs/PHASE0_IMPLEMENTATION_PLAN.md](../docs/PHASE0_IMPLEMENTATION_PLAN.md#part-4-third-module---public-web-caddy-weeks-4-5)
 
@@ -78,41 +78,41 @@ Phase 0 Part 4 implements the **Caddy Web Server module** as the first module to
 ### Before (Manual Configuration - 15 values)
 
 ```bash
-conductor module config set caddy vmid 2120
-conductor module config set caddy hostname web
-conductor module config set caddy container_ip "10.0.20.10/24"
-conductor module config set caddy gateway "10.0.20.254"
-conductor module config set caddy vlan 20
-conductor module config set caddy cores 2
-conductor module config set caddy memory 2048
-conductor module config set caddy storage "datacenter"
-conductor module config set caddy rootfs_size "20G"
-conductor module config set caddy admin_email "admin@example.com"
-conductor module config set caddy primary_domain "example.com"
-conductor module config set caddy inventory.hostname web
-conductor module config set caddy inventory.ansible_host "10.0.20.10"
-conductor module config set caddy inventory.ansible_user root
-conductor module config set caddy inventory.groups '["caddy"]'
-conductor secret set caddy ddns_tsig_key "base64-key"
+celilo module config set caddy vmid 2120
+celilo module config set caddy hostname web
+celilo module config set caddy container_ip "10.0.20.10/24"
+celilo module config set caddy gateway "10.0.20.254"
+celilo module config set caddy vlan 20
+celilo module config set caddy cores 2
+celilo module config set caddy memory 2048
+celilo module config set caddy storage "datacenter"
+celilo module config set caddy rootfs_size "20G"
+celilo module config set caddy admin_email "admin@example.com"
+celilo module config set caddy primary_domain "example.com"
+celilo module config set caddy inventory.hostname web
+celilo module config set caddy inventory.ansible_host "10.0.20.10"
+celilo module config set caddy inventory.ansible_user root
+celilo module config set caddy inventory.groups '["caddy"]'
+celilo secret set caddy ddns_tsig_key "base64-key"
 ```
 
 ### After (Zero Configuration!)
 
 ```bash
 # One-time system setup (applies to ALL modules)
-conductor system config set network.dmz.vlan 10
-conductor system config set network.dmz.gateway "10.0.10.254"
-conductor system config set network.dmz.subnet "10.0.10.0/24"
-conductor system config set vm.defaults.storage "datacenter"
-conductor system config set admin.email "admin@example.com"
+celilo system config set network.dmz.vlan 10
+celilo system config set network.dmz.gateway "10.0.10.254"
+celilo system config set network.dmz.subnet "10.0.10.0/24"
+celilo system config set vm.defaults.storage "datacenter"
+celilo system config set admin.email "admin@example.com"
 
 # Install Caddy - everything automatic!
-conductor module install caddy
+celilo module install caddy
 
 # Build and deploy
-conductor module build caddy
-conductor module generate caddy
-conductor module deploy caddy
+celilo module build caddy
+celilo module generate caddy
+celilo module deploy caddy
 ```
 
 ### Configuration Breakdown
@@ -136,11 +136,11 @@ conductor module deploy caddy
 
 ---
 
-## New Conductor Features Required
+## New Celilo Features Required
 
 ### 1. Well-Known Capabilities Registry
 
-**Feature:** Conductor maintains registry of standardized capabilities with predefined hostnames, zones, and schemas.
+**Feature:** Celilo maintains registry of standardized capabilities with predefined hostnames, zones, and schemas.
 
 **File:** `src/capabilities/well-known.ts` (new)
 
@@ -193,7 +193,7 @@ export function validateZoneRequirement(capability: string, zone: string): Valid
 
 **Validation:**
 - Module declares `provides: capabilities: - name: public_web`
-- Conductor checks if `public_web` is well-known
+- Celilo checks if `public_web` is well-known
 - If yes: auto-set hostname=`www`, zone=`dmz`, enforce zone requirement
 - If no: **ERROR - halt import** (only well-known capabilities permitted in Phase 0)
 
@@ -292,9 +292,9 @@ export async function listReservations(db: Database): Promise<IPReservation[]>;
 
 **CLI Commands:**
 ```bash
-conductor ipam reserve 10.0.10.5 --zone dmz --reason "External load balancer"
-conductor ipam list-reservations
-conductor ipam unreserve 10.0.10.5
+celilo ipam reserve 10.0.10.5 --zone dmz --reason "External load balancer"
+celilo ipam list-reservations
+celilo ipam unreserve 10.0.10.5
 ```
 
 **Why Phase 0 (Cannot Defer):**
@@ -338,7 +338,7 @@ conductor ipam unreserve 10.0.10.5
 
 **Variable Resolution:**
 When module provides `public_web` capability:
-1. Conductor sets `zone = 'dmz'` (from well-known registry)
+1. Celilo sets `zone = 'dmz'` (from well-known registry)
 2. Variable resolver loads `network.dmz.vlan`, `network.dmz.gateway` from system config
 3. IPAM allocates `container_ip` from `network.dmz.subnet`
 
@@ -398,7 +398,7 @@ provides:
 5. Calls dns-external's tRPC endpoint: `POST /functions/generate_tsig_key`
 6. dns-external generates TSIG key (or returns existing if already created)
 7. Returns `{ "tsig_secret": "base64-encoded-key" }`
-8. Conductor stores as encrypted secret: `ddns_tsig_key`
+8. Celilo stores as encrypted secret: `ddns_tsig_key`
 9. Both Caddy and dns-external use same key
 
 **dns-external Module Updates:**
@@ -517,7 +517,7 @@ build:
 
 **CLI:**
 ```bash
-conductor module build caddy  # Compiles Caddy with RFC2136 provider
+celilo module build caddy  # Compiles Caddy with RFC2136 provider
 ```
 
 **Implementation:** See TECHNICAL_DESIGN_MODULE_BUILD_SYSTEM.md for complete specification.
@@ -560,7 +560,7 @@ description: Reverse proxy with automatic HTTPS via ACME DNS-01 challenges
 # Well-known capability (drives hostname, zone, data schema)
 provides:
   capabilities:
-    - name: public_web  # Conductor knows: hostname=www, zone=dmz
+    - name: public_web  # Celilo knows: hostname=www, zone=dmz
       version: 1.0.0
 
 # Capability dependencies
@@ -685,7 +685,7 @@ hello.{{ primary_domain }} {
 }
 
 # Reverse proxy configuration for other services
-# (Other modules will add their own proxy rules via Conductor)
+# (Other modules will add their own proxy rules via Celilo)
 ```
 
 **ansible/roles/caddy/templates/hello.html.j2:**
@@ -694,7 +694,7 @@ hello.{{ primary_domain }} {
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Conductor - Caddy Ready</title>
+    <title>Celilo - Caddy Ready</title>
     <style>
         body {
             font-family: system-ui, sans-serif;
@@ -708,11 +708,11 @@ hello.{{ primary_domain }} {
     </style>
 </head>
 <body>
-    <h1>Hello from Conductor!</h1>
+    <h1>Hello from Celilo!</h1>
     <p class="status">✓ Caddy Web Server is running</p>
     <p>Domain: <strong>hello.{{ primary_domain }}</strong></p>
     <p>HTTPS: <strong>{{ "Enabled via ACME DNS-01" }}</strong></p>
-    <p>Deployed by: <strong>Conductor</strong></p>
+    <p>Deployed by: <strong>Celilo</strong></p>
 </body>
 </html>
 ```
@@ -1108,7 +1108,7 @@ Phase 0 Part 4 is complete when:
 **Question:** What if capability provider updates its data? Does consumer need to regenerate?
 
 **Options:**
-- **Option A:** Manual regeneration required (`conductor module generate caddy`)
+- **Option A:** Manual regeneration required (`celilo module generate caddy`)
 - **Option B:** Track capability dependencies, auto-mark consumers as stale
 
 **Recommendation:** Option A for Phase 0, Option B for Phase 1
@@ -1132,7 +1132,7 @@ Phase 0 Part 4 is complete when:
 **Mitigation:**
 - Start with simple sequential allocation
 - Extensive testing with multiple modules
-- Manual override available: `conductor module config set caddy container_ip "10.0.10.50/24"`
+- Manual override available: `celilo module config set caddy container_ip "10.0.10.50/24"`
 - IP reservation system for infrastructure
 
 ### Risk 2: Build System Reliability

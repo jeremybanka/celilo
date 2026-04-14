@@ -60,7 +60,7 @@ This is last on the list because it represents new features and not cleanup.
   - ✅ Backward compatibility (manual config still works)
   - ✅ Testing strategy defined
 
-**Key Design Decision**: All zero-config happens during `conductor plugin generate`, NOT during import.
+**Key Design Decision**: All zero-config happens during `celilo plugin generate`, NOT during import.
 
 **Implementation Plan**: [P0P4_RETRO_ZERO_CONFIG.md](./P0P4_RETRO_ZERO_CONFIG.md) - 8 steps, 15-19 hours
 

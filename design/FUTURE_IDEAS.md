@@ -51,7 +51,7 @@ modules/dns-external/
 - Zero manual setup required
 - Reproducible infrastructure
 - Easy to destroy and recreate
-- Consistent with Conductor's IaC philosophy
+- Consistent with Celilo's IaC philosophy
 
 ### Challenges
 - Requires cloud provider API credentials
@@ -84,7 +84,7 @@ User selects provider during configuration interview.
 Editing complex JSON structures via CLI is tedious for large configurations. Users must:
 1. Create a JSON file manually
 2. Validate JSON syntax themselves
-3. Run `conductor module config set <id> <key> @file.json`
+3. Run `celilo module config set <id> <key> @file.json`
 4. If there's an error, edit the file and repeat
 
 This workflow is functional but not optimal for iterative editing.
@@ -94,7 +94,7 @@ This workflow is functional but not optimal for iterative editing.
 Add an interactive edit mode similar to `kubectl edit`:
 
 ```bash
-conductor module config edit dns-external zone_records
+celilo module config edit dns-external zone_records
 # Opens $EDITOR with current JSON
 # Validates on save
 # Shows diff before applying
@@ -104,7 +104,7 @@ conductor module config edit dns-external zone_records
 ### User Experience
 
 ```bash
-$ conductor module config edit dns-external zone_records
+$ celilo module config edit dns-external zone_records
 
 # Opens editor (e.g., vim, nano, vscode) with:
 # [
@@ -182,7 +182,7 @@ Apply changes? [y/N]: y
 For users without terminal editor preference:
 
 ```bash
-conductor module config edit-web dns-external zone_records
+celilo module config edit-web dns-external zone_records
 # Opens http://localhost:8080/edit/dns-external/zone_records in browser
 # Monaco editor (VSCode editor) with JSON syntax highlighting
 # Real-time validation
@@ -215,9 +215,9 @@ This is a **nice-to-have** enhancement, not critical for Phase 0:
 Every module that creates a Proxmox container requires the user to specify a unique VMID:
 
 ```bash
-conductor module config set homebridge vmid 2110
-conductor module config set caddy vmid 2120
-conductor module config set dns-external vmid 2130
+celilo module config set homebridge vmid 2110
+celilo module config set caddy vmid 2120
+celilo module config set dns-external vmid 2130
 ```
 
 **Issues with current approach:**
@@ -232,19 +232,19 @@ conductor module config set dns-external vmid 2130
 **Automatic VMID allocation with sensible defaults:**
 
 ```bash
-conductor module install homebridge
+celilo module install homebridge
 # Automatically allocates next available VMID (e.g., 2110)
 
-conductor module install caddy
+celilo module install caddy
 # Automatically allocates 2111
 
-conductor system config get vmid.next
+celilo system config get vmid.next
 # Shows next available VMID
 ```
 
 **Optional manual override:**
 ```bash
-conductor module config set homebridge vmid 3000
+celilo module config set homebridge vmid 3000
 # User can still specify if desired
 ```
 
@@ -389,23 +389,23 @@ async function syncVMIDsWithProxmox() {
 **System-level settings:**
 ```bash
 # Set VMID allocation range
-conductor system config set vmid.range "2100-2999"
+celilo system config set vmid.range "2100-2999"
 
 # Set starting VMID
-conductor system config set vmid.next "2100"
+celilo system config set vmid.next "2100"
 
 # Enable/disable auto-allocation
-conductor system config set vmid.auto_allocate "true"
+celilo system config set vmid.auto_allocate "true"
 ```
 
 **Per-module override:**
 ```bash
 # Use auto-allocation (default)
-conductor module install homebridge
+celilo module install homebridge
 # → Gets VMID 2110
 
 # Manual override
-conductor module config set homebridge vmid 3000
+celilo module config set homebridge vmid 3000
 # → Uses 3000 instead
 ```
 
@@ -414,20 +414,20 @@ conductor module config set homebridge vmid 3000
 **Before (current):**
 ```bash
 # User must track VMIDs manually
-conductor module config set homebridge vmid 2110
-conductor module config set caddy vmid 2120
-conductor module config set dns-external vmid 2130
+celilo module config set homebridge vmid 2110
+celilo module config set caddy vmid 2120
+celilo module config set dns-external vmid 2130
 ```
 
 **After (with auto-allocation):**
 ```bash
-# Conductor manages VMIDs automatically
-conductor module install homebridge    # → VMID 2110
-conductor module install caddy         # → VMID 2111
-conductor module install dns-external  # → VMID 2112
+# Celilo manages VMIDs automatically
+celilo module install homebridge    # → VMID 2110
+celilo module install caddy         # → VMID 2111
+celilo module install dns-external  # → VMID 2112
 
 # Optional: View allocations
-conductor system vmid list
+celilo system vmid list
 # VMID  Module         Allocated
 # 2110  homebridge     2026-03-07 10:00
 # 2111  caddy          2026-03-07 10:15
@@ -587,7 +587,7 @@ Allow users to grant/revoke secret access during module import or via CLI:
 
 **During Import (Interactive Prompt):**
 ```bash
-$ conductor module import ../modules/caddy
+$ celilo module import ../modules/caddy
 
 Importing module: caddy
 
@@ -616,19 +616,19 @@ Grant permission? [y/N]: y
 
 **With Auto-Grant Flag:**
 ```bash
-conductor module import ../modules/caddy --auto-grant-permissions
+celilo module import ../modules/caddy --auto-grant-permissions
 ```
 
 **Via CLI (Post-Import):**
 ```bash
 # Grant access
-conductor capability grant-permission caddy dns_external tsig
+celilo capability grant-permission caddy dns_external tsig
 
 # Revoke access
-conductor capability revoke-permission caddy dns_external tsig
+celilo capability revoke-permission caddy dns_external tsig
 
 # List grants
-conductor capability list-permissions
+celilo capability list-permissions
 # Consumer    Provider       Secret    Granted At           Granted By
 # caddy       dns_external   tsig      2026-03-08 10:00     user
 ```
@@ -733,21 +733,21 @@ variables:
 
 ### Why This Is Hard
 
-**Problem 1: Caddy doesn't know about Conductor**
+**Problem 1: Caddy doesn't know about Celilo**
 
-Caddy is a standalone binary that expects to make RFC2136 DNS updates directly. It doesn't have a module system or API to call Conductor functions.
+Caddy is a standalone binary that expects to make RFC2136 DNS updates directly. It doesn't have a module system or API to call Celilo functions.
 
 **Potential Solution:**
-- Wrap Caddy in a Conductor shim that intercepts DNS update requests
+- Wrap Caddy in a Celilo shim that intercepts DNS update requests
 - Extremely complex, fragile, and hard to maintain
 - Breaks whenever Caddy updates
 
 **Problem 2: Runtime vs. Generation-Time**
 
-Conductor generates static configuration files. Function calls would need to happen at runtime (when Caddy requests a certificate), not during generation.
+Celilo generates static configuration files. Function calls would need to happen at runtime (when Caddy requests a certificate), not during generation.
 
 **Potential Solution:**
-- Run Conductor daemon alongside modules
+- Run Celilo daemon alongside modules
 - Modules make API calls to daemon
 - Daemon routes calls to capability providers
 - Requires complete module lifecycle management system
@@ -794,10 +794,10 @@ ALTER TABLE capability_secrets ADD COLUMN rotated_at integer;
 **CLI Command:**
 ```bash
 # Rotate secret (auto-generate new value)
-conductor capability rotate-secret dns_external tsig
+celilo capability rotate-secret dns_external tsig
 
 # Rotate with specific value
-conductor capability rotate-secret dns_external tsig --value "new-base64-encoded-secret"
+celilo capability rotate-secret dns_external tsig --value "new-base64-encoded-secret"
 ```
 
 **Rotation Flow:**

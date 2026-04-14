@@ -10,12 +10,12 @@ Move to standard monorepo layout using `git mv`.
 
 ### Tasks
 
-- [ ] `git mv conductor/backend apps/conductor`
+- [ ] `git mv conductor/backend apps/celilo`
 - [ ] `git mv conductor/modules modules`
 - [ ] `git mv conductor/e2e e2e`
-- [ ] Move `conductor/conductor` CLI wrapper to repo root
+- [ ] Move `conductor/celilo` CLI wrapper to repo root
 - [ ] Create root `package.json` with workspaces: `["apps/*", "packages/*"]`
-- [ ] Update `conductor` CLI wrapper to reference `apps/conductor/src/cli/index.ts`
+- [ ] Update `celilo` CLI wrapper to reference `apps/conductor/src/cli/index.ts`
 - [ ] Update `apps/conductor/package.json` name if needed
 - [ ] Run `bun install` to re-link
 - [ ] `bunx tsc --noEmit` passes
@@ -101,7 +101,7 @@ Update every reference to the old directory structure.
 ### Tasks
 
 - [ ] **CLAUDE.md** — Update all paths (`conductor/backend/` → `apps/conductor/`, `conductor/modules/` → `modules/`, `conductor/e2e/` → `e2e/`)
-- [ ] **CLAUDE.md** — Add rule: "Modules must not import from Conductor. Use `@celilo/capabilities` for types."
+- [ ] **CLAUDE.md** — Add rule: "Modules must not import from Celilo. Use `@celilo/capabilities` for types."
 - [ ] **design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md** — Update file structure examples and import patterns
 - [ ] **design/MODULE_DEVELOPMENT_GUIDE.md** — Update import examples in hook/capability sections
 - [ ] **E2E docker-compose generator** (`e2e/src/docker-compose-generator.ts`) — Update mount paths
@@ -129,6 +129,6 @@ Update every reference to the old directory structure.
 - [ ] `bun run test:completion` — completion coverage passes
 - [ ] E2E: `caddy-deploy.test.ts` passes
 - [ ] E2E: `authentik-deploy.test.ts` passes
-- [ ] CLI: `./conductor module list` works from repo root
+- [ ] CLI: `./celilo module list` works from repo root
 - [ ] Design doc updated with any deviations
 - [ ] Commit

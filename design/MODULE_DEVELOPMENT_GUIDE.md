@@ -5,7 +5,7 @@
 
 ## Document Purpose
 
-This is a comprehensive guide for developers creating Conductor modules.
+This is a comprehensive guide for developers creating Celilo modules.
 
 Covers:
 1. **Getting Started**: Module structure and minimal example
@@ -24,7 +24,7 @@ Covers:
 
 ## Module Categories
 
-Conductor modules fall into three categories based on how they interact with infrastructure:
+Celilo modules fall into three categories based on how they interact with infrastructure:
 
 | Category | Description | `resources` section | Terraform | Ansible | Examples |
 |---|---|---|---|---|---|
@@ -36,7 +36,7 @@ Conductor modules fall into three categories based on how they interact with inf
 
 **Earmarked Machine** modules operate on machines already in the pool. They derive configuration from the machine record (IP address, zones) via `$machine:` variables and use hooks for validation and health checks.
 
-**External Service** modules talk to APIs or devices outside the Conductor-managed network. They use hooks to validate credentials and check health, and may provide capabilities to other modules (e.g., namecheap provides `dns_registrar`).
+**External Service** modules talk to APIs or devices outside the Celilo-managed network. They use hooks to validate credentials and check health, and may provide capabilities to other modules (e.g., namecheap provides `dns_registrar`).
 
 ## Quick Start
 
@@ -88,7 +88,7 @@ hooks:
 
 Three things to notice:
 - `# yaml-language-server: $schema=...` at the top — enables real-time validation in any editor with YAML language server support (see [IDE Validation Setup](#ide-validation-setup) below).
-- `conductor_contract: "1.0"` — every manifest declares which Conductor contract version it complies with. Determines hook signatures and validation rules.
+- `conductor_contract: "1.0"` — every manifest declares which Celilo contract version it complies with. Determines hook signatures and validation rules.
 - `requires.machine` — infrastructure goes inside `requires`, alongside capability dependencies. There's no separate `resources:` top-level key. There's also no `resources.terraform`/`resources.ansible` file list — the generator auto-discovers templates in `terraform/`, `ansible/`, `conductor/terraform/`, and `conductor/ansible/`.
 
 **terraform/main.tf**:
@@ -145,7 +145,7 @@ output "ip_address" {
         content: |
           <html>
             <body>
-              <h1>Hello from Conductor!</h1>
+              <h1>Hello from Celilo!</h1>
               <p>This is a simple module example.</p>
             </body>
           </html>
@@ -202,7 +202,7 @@ export default defineHook<HelloWorldConfig, [], [], 'health_check'>({
 Three things to notice in the script:
 - **`defineHook` is the only supported pattern.** As of HOOK_API_V2 Phase 8, the executor brand-checks every hook script and rejects raw `async function(context)` exports with a clear migration error.
 - **`hook: 'health_check'`** opts into typed return values from the v1 contract. The handler must return `HealthCheckOutput` or `void`. Other valid hook names: `container_created`, `on_install`, `on_uninstall`, `validate_config`, `health_check`, `on_backup`, `on_backup_analyze`, `on_restore`.
-- **`HelloWorldConfig`** is generated from `manifest.yml` by `conductor module types generate` (and re-generated automatically on `conductor module import`). It lives at `<module>/conductor/types.d.ts` and gives you typed access to every variable declared in `variables.owns`.
+- **`HelloWorldConfig`** is generated from `manifest.yml` by `celilo module types generate` (and re-generated automatically on `celilo module import`). It lives at `<module>/conductor/types.d.ts` and gives you typed access to every variable declared in `variables.owns`.
 
 That's it! This module:
 1. Creates an LXC container in Proxmox
@@ -216,13 +216,13 @@ That's it! This module:
 # Package module
 tar -czf hello-world.tar.gz hello-world/
 
-# Import into Conductor
+# Import into Celilo
 # (Use the web UI or API)
 ```
 
-## Conductor Contract Version
+## Celilo Contract Version
 
-Every manifest must declare which version of the Conductor module contract
+Every manifest must declare which version of the Celilo module contract
 it complies with via the `conductor_contract` field at the top:
 
 ```yaml
@@ -234,8 +234,8 @@ id: my-module
 The contract version is **separate from your module's `version`**.
 - `version` is your module's own semver — it changes when you ship a new
   release.
-- `conductor_contract` is the version of Conductor's manifest format and
-  hook signatures your manifest targets — it changes only when Conductor
+- `conductor_contract` is the version of Celilo's manifest format and
+  hook signatures your manifest targets — it changes only when Celilo
   introduces a new (potentially breaking) contract.
 
 Currently there's one supported value: `"1.0"`. The validator rejects any
@@ -243,7 +243,7 @@ other value with a clear error listing the supported versions.
 
 ### What contract v1.0 promises
 
-When you declare `conductor_contract: "1.0"`, you're committing to Conductor
+When you declare `conductor_contract: "1.0"`, you're committing to Celilo
 that your manifest:
 
 - Has the v1.0 manifest shape (the schema documented in this guide).
@@ -257,7 +257,7 @@ that your manifest:
   - The other canonical hooks have no required inputs or outputs.
 - Does not declare hook names outside the canonical set.
 
-In return, Conductor promises:
+In return, Celilo promises:
 
 - The v1.0 contract is stable. The canonical hook signatures will not
   change without a new contract version.
@@ -267,7 +267,7 @@ In return, Conductor promises:
 ### Why contract versioning?
 
 Before contract versioning, every module redeclared `inputs:` and
-`outputs:` arrays for every hook in its manifest. That meant if Conductor
+`outputs:` arrays for every hook in its manifest. That meant if Celilo
 ever needed to change a hook's canonical signature (say, adding a required
 input to `on_backup`), every module had to be hand-edited. Worse, modules
 could declare any input/output they wanted, including ones that didn't
@@ -287,7 +287,7 @@ Right now there's only one version, so this section is forward-looking.
 When v2.0 lands, the registry will hold both `"1.0"` and `"2.0"`. You'll
 have three options:
 
-1. **Stay on v1.0** — keep your manifest as-is. Conductor continues to
+1. **Stay on v1.0** — keep your manifest as-is. Celilo continues to
    validate it against the v1.0 schema and run hooks with v1.0 signatures.
    Useful for stable modules you don't want to touch.
 2. **Migrate to v2.0** — update your manifest to declare
@@ -303,7 +303,7 @@ modules independently. There's no flag day.
 
 ## IDE Validation Setup
 
-Conductor exports its Zod manifest schema as a JSON Schema file at
+Celilo exports its Zod manifest schema as a JSON Schema file at
 `schemas/module-manifest.schema.json` (committed at the repo root). Any
 editor with a YAML language server can use this file to give you
 **real-time validation, autocomplete, and hover docs** while editing
@@ -391,11 +391,11 @@ source — if it's stale, the check fails with "Schema is out of sync; run
 
 ## Zero-Configuration Modules (Phase 0 Part 4)
 
-**NEW**: Conductor now supports zero-configuration modules that automatically derive infrastructure settings during generation. This reduces configuration from 15+ manual commands to zero for standard modules.
+**NEW**: Celilo now supports zero-configuration modules that automatically derive infrastructure settings during generation. This reduces configuration from 15+ manual commands to zero for standard modules.
 
 ### What Gets Auto-Configured
 
-When you run `conductor module generate`, Conductor automatically assigns:
+When you run `celilo module generate`, Celilo automatically assigns:
 
 1. **Hostname & Zone** - From well-known capabilities
 2. **VMID & Container IP** - From IPAM (IP Address Management)
@@ -406,26 +406,26 @@ When you run `conductor module generate`, Conductor automatically assigns:
 
 **Before** (Manual Configuration - 15+ commands):
 ```bash
-conductor module import caddy
-conductor module config set caddy vmid 2120
-conductor module config set caddy hostname www
-conductor module config set caddy container_ip "10.0.10.10/24"
-conductor module config set caddy gateway "10.0.10.254"
-conductor module config set caddy vlan 10
-conductor module config set caddy subnet "10.0.10.0/24"
-conductor module config set caddy bridge "vmbr0"
-conductor module config set caddy cores 2
-conductor module config set caddy memory 2048
-conductor module config set caddy storage "datacenter"
-conductor module config set caddy disk 20
+celilo module import caddy
+celilo module config set caddy vmid 2120
+celilo module config set caddy hostname www
+celilo module config set caddy container_ip "10.0.10.10/24"
+celilo module config set caddy gateway "10.0.10.254"
+celilo module config set caddy vlan 10
+celilo module config set caddy subnet "10.0.10.0/24"
+celilo module config set caddy bridge "vmbr0"
+celilo module config set caddy cores 2
+celilo module config set caddy memory 2048
+celilo module config set caddy storage "datacenter"
+celilo module config set caddy disk 20
 # ... plus app-specific config
-conductor module generate caddy
+celilo module generate caddy
 ```
 
 **After** (Zero-Config):
 ```bash
-conductor module import caddy
-conductor module generate caddy  # All infrastructure auto-configured!
+celilo module import caddy
+celilo module generate caddy  # All infrastructure auto-configured!
 ```
 
 ### How to Enable Zero-Config
@@ -475,7 +475,7 @@ variables:
       description: "Container IP address with CIDR (auto-allocated from zone subnet)"
 ```
 
-Conductor will automatically:
+Celilo will automatically:
 - Allocate next available VMID (starting from 2100)
 - Allocate next available IP from the zone's subnet
 - Skip reserved VMIDs and IPs
@@ -497,7 +497,7 @@ requires:
     zone: dmz       # Required network zone
 ```
 
-Conductor will automatically apply these defaults if not manually configured.
+Celilo will automatically apply these defaults if not manually configured.
 
 #### 4. Network Config from Zone
 
@@ -579,13 +579,13 @@ variables:
 **Usage**:
 ```bash
 # Import module
-conductor module import ./modules/caddy
+celilo module import ./modules/caddy
 
 # Configure ONLY app-specific settings
-conductor module config set caddy domain "example.com"
+celilo module config set caddy domain "example.com"
 
 # Generate - everything else is automatic!
-conductor module generate caddy
+celilo module generate caddy
 ```
 
 **Result**: Module has:
@@ -608,15 +608,15 @@ Users can still override any auto-configured value:
 
 ```bash
 # Override hostname
-conductor module config set caddy hostname custom-web
+celilo module config set caddy hostname custom-web
 
 # Override VMID
-conductor module config set caddy vmid 9999
+celilo module config set caddy vmid 9999
 
 # Override network config
-conductor module config set caddy gateway "10.0.10.254"
+celilo module config set caddy gateway "10.0.10.254"
 
-conductor module generate caddy  # Uses overrides
+celilo module generate caddy  # Uses overrides
 ```
 
 **Rule**: Explicit configuration always wins over auto-configuration.
@@ -627,13 +627,13 @@ Use debugging commands to see what was auto-configured:
 
 ```bash
 # Show all configuration (user + auto-derived)
-conductor module show-config caddy
+celilo module show-config caddy
 
 # Show zone and network configuration
-conductor module show-zone caddy
+celilo module show-zone caddy
 
 # List all IPAM allocations
-conductor ipam list-allocations
+celilo ipam list-allocations
 ```
 
 ### IPAM Management
@@ -642,14 +642,14 @@ Reserve VMIDs and IPs for existing infrastructure:
 
 ```bash
 # Reserve VMID for existing VM
-conductor ipam vmid reserve 2100 --reason "Existing Proxmox VM"
+celilo ipam vmid reserve 2100 --reason "Existing Proxmox VM"
 
 # Reserve IP range for infrastructure
-conductor ipam ip reserve 10.0.10.1-10.0.10.9 --zone dmz --reason "Infrastructure IPs"
+celilo ipam ip reserve 10.0.10.1-10.0.10.9 --zone dmz --reason "Infrastructure IPs"
 
 # List reservations
-conductor ipam vmid list-reservations
-conductor ipam ip list-reservations
+celilo ipam vmid list-reservations
+celilo ipam ip list-reservations
 ```
 
 ### VPS/External Modules
@@ -684,7 +684,7 @@ Backward compatibility: Modules without well-known capabilities or IPAM variable
 
 ## Identifier Naming Conventions
 
-**CRITICAL**: Conductor uses **kebab-case** for all user-facing identifiers.
+**CRITICAL**: Celilo uses **kebab-case** for all user-facing identifiers.
 
 ### The Rule: Kebab-Case for Everything User-Facing
 
@@ -745,7 +745,7 @@ provides:
 
 ### Validation
 
-Conductor validates module IDs at import:
+Celilo validates module IDs at import:
 
 ```typescript
 // Validation regex
@@ -773,7 +773,7 @@ Conductor validates module IDs at import:
 ### Required Fields
 
 ```yaml
-conductor_contract: "1.0"        # Contract version (see "Conductor Contract Version" below)
+conductor_contract: "1.0"        # Contract version (see "Celilo Contract Version" below)
 id: module-name                  # Unique identifier (kebab-case)
 name: "Human-Readable Name"      # Display name
 version: 1.0.0                   # Semantic version (your module's version)
@@ -781,8 +781,8 @@ description: "Short description" # Optional but recommended
 ```
 
 `conductor_contract` and `version` are different things:
-- `conductor_contract` says which version of Conductor's manifest format and hook signatures the manifest targets. There's currently one supported value: `"1.0"`.
-- `version` is your module's own semantic version, independent of Conductor.
+- `conductor_contract` says which version of Celilo's manifest format and hook signatures the manifest targets. There's currently one supported value: `"1.0"`.
+- `version` is your module's own semantic version, independent of Celilo.
 
 ### Capabilities
 
@@ -895,7 +895,7 @@ distinction confuses people the first time they see it. Here's the mental
 model:
 
 - **`owns`** is your module's *configuration surface*. Values listed here
-  are what Conductor stores in the module's config table. They're the
+  are what Celilo stores in the module's config table. They're the
   "knobs" your module exposes. Each entry says how the value is sourced
   (user input, capability derivation, infrastructure, etc.) and shows up in
   templates as `$self:<name>`. Think of `owns` as "values I own — I decide
@@ -914,11 +914,11 @@ internally:
   variable resolver every time templates are rendered.
 - `imports` entries get resolved once at generation time, written into
   host_vars as plain YAML values, and then consumed by Ansible at deploy
-  time without any further Conductor involvement.
+  time without any further Celilo involvement.
 
 You can almost always express the same thing both ways. Use `imports` when:
 1. The value is needed inside an Ansible Jinja2 template (`{{ var }}`),
-   not a Conductor template (`$self:var`).
+   not a Celilo template (`$self:var`).
 2. You want the value frozen at generation time, not re-resolved.
 
 Use `owns` when:
@@ -1012,7 +1012,7 @@ export default async function (context: HookContext) {
 }
 ```
 
-The `context.capabilities` map is populated by Conductor's
+The `context.capabilities` map is populated by Celilo's
 `loadCapabilityFunctions` (`apps/conductor/src/hooks/capability-loader.ts`)
 based on which capabilities your module declares in `requires.capabilities`
 AND which provider modules are installed. If the capability isn't required
@@ -1045,7 +1045,7 @@ Some modules also provide JSON Schema files in `schema/user_config.json` and `sc
 Hooks are TypeScript scripts that run at specific points in the module
 lifecycle. Each hook specifies a script path and timeout in milliseconds.
 **Hooks no longer carry `inputs:` or `outputs:` arrays** — those are defined
-once in the [Conductor contract version](#conductor-contract-version) the
+once in the [Celilo contract version](#conductor-contract-version) the
 manifest declares (e.g. `conductor_contract: "1.0"`), so all modules
 implementing a given hook share the same canonical signature.
 
@@ -1168,7 +1168,7 @@ ui:
 
 ### Variable Syntax: Simple vs Braced
 
-Conductor supports **two syntaxes** for variable references:
+Celilo supports **two syntaxes** for variable references:
 
 #### Simple Syntax: `$type:path`
 
@@ -1211,12 +1211,12 @@ data_dir: "${system:base_path}/${self:app_name}/data"
 
 #### Coexistence with Terraform/Ansible
 
-**Important**: Conductor uses **colon-based syntax** to avoid conflicts with Terraform.
+**Important**: Celilo uses **colon-based syntax** to avoid conflicts with Terraform.
 
 ```hcl
-# Conductor variables (processed during generation)
-vmid = $self:vmid                         # Conductor (colon after type)
-size = "${self:requires.machine.disk}G"       # Conductor (colon after type)
+# Celilo variables (processed during generation)
+vmid = $self:vmid                         # Celilo (colon after type)
+size = "${self:requires.machine.disk}G"       # Celilo (colon after type)
 
 # Terraform variables (Terraform processes during apply)
 password = "${var.root_password}"         # Terraform (uses dot)
@@ -1224,7 +1224,7 @@ ssh_keys = "${var.ssh_public_key}"        # Terraform (uses dot)
 ip = "${local.container_ip}"              # Terraform (uses dot)
 ```
 
-**Conductor only matches patterns with colons.** Terraform variables use dots, so they coexist safely.
+**Celilo only matches patterns with colons.** Terraform variables use dots, so they coexist safely.
 
 **For complete details, see**: [TEMPLATE_VARIABLE_SYNTAX.md](./TEMPLATE_VARIABLE_SYNTAX.md)
 
@@ -1250,7 +1250,7 @@ ip = "${local.container_ip}"              # Terraform (uses dot)
   - `$secret:oidc_client_secret`
 
 **4. System Variables** (`$system:<path>`):
-- Reference Conductor system configuration
+- Reference Celilo system configuration
 - Examples:
   - `$system:networks.dmz.subnet`
   - `$system:proxmox.api_endpoint`
@@ -1265,11 +1265,11 @@ ip = "${local.container_ip}"              # Terraform (uses dot)
 
 **Two-Stage Template Processing**:
 
-**Stage 1**: Conductor resolves its variables (at generation time):
+**Stage 1**: Celilo resolves its variables (at generation time):
 ```hcl
 # terraform/main.tf.tpl
 resource "proxmox_lxc" "app" {
-  # Conductor processes these
+  # Celilo processes these
   vmid = $self:vmid
   hostname = "$self:hostname"
   cores = $self:requires.machine.cpu
@@ -1278,7 +1278,7 @@ resource "proxmox_lxc" "app" {
     size = "${self:requires.machine.disk}G"
   }
 
-  # Terraform processes these (Conductor ignores them)
+  # Terraform processes these (Celilo ignores them)
   password = "${var.root_password}"
   ssh_keys = "${var.ssh_public_key}"
 }
@@ -1286,11 +1286,11 @@ resource "proxmox_lxc" "app" {
 
 **Stage 2**: Ansible/Terraform resolve their native syntax (at runtime):
 ```yaml
-# ansible/playbook.yml.tpl (after Conductor processing)
+# ansible/playbook.yml.tpl (after Celilo processing)
 - name: Configure DNS
   vars:
-    dns_server: "192.168.0.1"          # Conductor already resolved
-    primary_domain: "example.com"      # Conductor already resolved
+    dns_server: "192.168.0.1"          # Celilo already resolved
+    primary_domain: "example.com"      # Celilo already resolved
     config_path: "{{ ansible_env.HOME }}"  # Ansible will resolve
 ```
 
@@ -1377,12 +1377,12 @@ variables:
       description: Container hostname (canonical hostname for public_web capability)
 ```
 
-…Conductor generates `modules/caddy/conductor/types.d.ts`:
+…Celilo generates `modules/caddy/conductor/types.d.ts`:
 
 ```typescript
-// Generated from manifest.yml by `conductor module types generate`.
+// Generated from manifest.yml by `celilo module types generate`.
 // Do not edit by hand. Run the command again after changing `variables.owns`.
-// CI enforces this file stays in sync via `conductor module types check`.
+// CI enforces this file stays in sync via `celilo module types check`.
 
 export interface CaddyConfig {
   // Module-owned variables (from variables.owns)
@@ -1413,12 +1413,12 @@ export default defineHook<CaddyConfig, ['public_web'], [], void>({
 
 | Command | Purpose |
 |---|---|
-| `conductor module types generate <module-dir>` | Regenerate the types file after editing `variables.owns` / `variables.imports`. |
-| `conductor module types check <module-dir>` | CI drift check — fails if the committed file is missing or does not match what would be generated now. |
+| `celilo module types generate <module-dir>` | Regenerate the types file after editing `variables.owns` / `variables.imports`. |
+| `celilo module types check <module-dir>` | CI drift check — fails if the committed file is missing or does not match what would be generated now. |
 
 **When types are regenerated automatically:**
 
-- `conductor module import <path>` regenerates types for the imported
+- `celilo module import <path>` regenerates types for the imported
   module as a belt-and-suspenders step. If the import itself succeeds
   but codegen fails, the import is still considered successful (codegen
   errors are logged but non-fatal).
@@ -1430,12 +1430,12 @@ The drift check runs as part of `bun test` — see
 every active `modules/*/manifest.yml`, regenerates the expected types
 in-memory, and asserts byte-equality with the committed file. A stale
 types file will fail this test with a message telling you which
-`conductor module types generate` command to run.
+`celilo module types generate` command to run.
 
 **Workflow when you edit a manifest:**
 
 1. Edit `variables.owns` / `variables.imports` in `manifest.yml`.
-2. Run `conductor module types generate modules/<id>` — writes
+2. Run `celilo module types generate modules/<id>` — writes
    `modules/<id>/conductor/types.d.ts`.
 3. Commit **both** files together.
 4. Hook scripts that import the interface get an immediate type error
@@ -1480,7 +1480,7 @@ requires:
       version: 2.0.0
 ```
 
-Conductor will:
+Celilo will:
 1. Check if any module provides `dns_registrar`
 2. Block installation until dependency is met
 3. Make capability data available via `$capability:dns_registrar.*`
@@ -1495,7 +1495,7 @@ A module can declare two kinds of capability dependencies:
 
 | Block | When to use | Runtime guarantee | TypeScript shape |
 |---|---|---|---|
-| `requires.capabilities` | The hook cannot run without this capability. | Conductor refuses to invoke the hook unless a provider is loaded. Hook code can assume non-null. | `capabilities.idp: IdpCapability` |
+| `requires.capabilities` | The hook cannot run without this capability. | Celilo refuses to invoke the hook unless a provider is loaded. Hook code can assume non-null. | `capabilities.idp: IdpCapability` |
 | `optional.capabilities` | The hook *uses* this capability if available, falls back if not. | Loaded into context if a provider is installed; otherwise `undefined`. Hook code must null-check. | `capabilities.monitoring?: MonitoringCapability` |
 
 **Manifest example** — Caddy requires `public_web` (it *is* the web server)
@@ -1600,7 +1600,7 @@ fundamentally different categories of dependency separately.
 Capability functions let one module call typed methods on another. They're
 how, for example, lunacycle's `on_install` hook registers itself as an OIDC
 client with authentik. Functions live in plain TypeScript files, get loaded
-by Conductor's capability loader, and arrive at consumer hooks via
+by Celilo's capability loader, and arrive at consumer hooks via
 `HookContext.capabilities`.
 
 ### Providing functions
@@ -1909,7 +1909,7 @@ the framework writes a small `config.js` file into `sourceDir` *before*
 uploading, containing:
 
 ```javascript
-// Generated by Conductor publishStaticSite — do not edit.
+// Generated by Celilo publishStaticSite — do not edit.
 window.__MODULE_CONFIG__ = {"AUTHENTIK_URL":"...","CLIENT_ID":"..."};
 ```
 
@@ -1932,14 +1932,14 @@ const config = window.__MODULE_CONFIG__;
 
 `config.js` ships next to `index.html` in your `dist/`, gets cached
 like any other static asset, and means your build can be environment-
-agnostic — Conductor stamps the per-deployment values at upload time.
+agnostic — Celilo stamps the per-deployment values at upload time.
 
 **When to drop down to the primitives:**
 
 - You need a different filename than `config.js` (some bundlers expect
   e.g. `runtime-config.js`).
 - You write the file yourself in your build pipeline and don't want
-  Conductor to overwrite it.
+  Celilo to overwrite it.
 - You're publishing assets for a server-rendered framework that has its
   own config-injection mechanism.
 
@@ -1979,7 +1979,7 @@ for unusual layouts.
 }
 ```
 
-Conductor will:
+Celilo will:
 1. Generate a form from this schema
 2. Validate user input
 3. Store in `module_installations.user_config`
@@ -2021,7 +2021,7 @@ admin_email: {{{ $self:config.admin_email }}}
 ```
 
 **Sources**:
-- `generated`: Conductor generates (high entropy)
+- `generated`: Celilo generates (high entropy)
 - `user`: User must provide
 - `module_generated`: From function call (see Function Calls section)
 
@@ -2052,7 +2052,7 @@ Secrets are:
 >     - dist/server
 > ```
 
-Some modules need to build artifacts (binaries, Docker images, etc.) before deployment. Conductor supports automated builds through **Nix flakes** and **Ansible build playbooks**.
+Some modules need to build artifacts (binaries, Docker images, etc.) before deployment. Celilo supports automated builds through **Nix flakes** and **Ansible build playbooks**.
 
 ### When to Use Builds
 
@@ -2125,7 +2125,7 @@ build:
 
 **Build command**:
 ```bash
-# Conductor automatically runs
+# Celilo automatically runs
 nix build .#packages.x86_64-linux.caddy
 ```
 
@@ -2183,7 +2183,7 @@ modules/myapp/
     - name: Copy artifact
       copy:
         src: /tmp/myapp/dist/myapp
-        dest: "{{ lookup('env', 'CONDUCTOR_BUILD_OUTPUT') }}/myapp"
+        dest: "{{ lookup('env', 'CELILO_BUILD_OUTPUT') }}/myapp"
         mode: '0755'
 ```
 
@@ -2199,7 +2199,7 @@ build:
 
 **Build command**:
 ```bash
-# Conductor automatically runs
+# Celilo automatically runs
 ansible-playbook build/build.yml
 ```
 
@@ -2212,11 +2212,11 @@ ansible-playbook build/build.yml
 
 **Automatic Nix Detection**:
 
-Conductor automatically detects if a module uses Nix by checking for `flake.nix` in the module directory. If detected, builds run inside `nix develop` shell with all dependencies from the flake.
+Celilo automatically detects if a module uses Nix by checking for `flake.nix` in the module directory. If detected, builds run inside `nix develop` shell with all dependencies from the flake.
 
 **Fallback Behavior**:
 
-If `flake.nix` exists but the `nix` command is not available in PATH, Conductor will:
+If `flake.nix` exists but the `nix` command is not available in PATH, Celilo will:
 1. Log a warning: `⚠️  flake.nix detected but nix command not available - using system Ansible`
 2. Fall back to running the build playbook with system Ansible
 3. Continue the build (may succeed or fail depending on dependencies)
@@ -2232,13 +2232,13 @@ build:
 
 ```bash
 # With nix available:
-$ conductor module build caddy
+$ celilo module build caddy
 Building caddy...
 ℹ Entering Nix environment (flake.nix detected)...
 # Uses: nix develop --command ansible-playbook build/playbook.yml
 
 # Without nix in PATH:
-$ conductor module build caddy
+$ celilo module build caddy
 Building caddy...
 ⚠️  flake.nix detected but nix command not available - using system Ansible
 # Uses: ansible-playbook build/playbook.yml
@@ -2278,7 +2278,7 @@ If your build absolutely requires Nix, add validation to your playbook:
 
 ### Build Artifacts Storage
 
-**After building**, Conductor stores artifacts in the module's build directory:
+**After building**, Celilo stores artifacts in the module's build directory:
 
 ```
 ~/.modules/<module-id>/build/
@@ -2306,7 +2306,7 @@ resource "null_resource" "upload_binary" {
 # ansible/playbook.yml
 - name: Deploy binary
   copy:
-    src: "{{ lookup('env', 'CONDUCTOR_MODULE_DIR') }}/build/caddy"
+    src: "{{ lookup('env', 'CELILO_MODULE_DIR') }}/build/caddy"
     dest: /usr/local/bin/caddy
     mode: '0755'
 ```
@@ -2332,7 +2332,7 @@ nix build .#caddy
 
 # Test Ansible build
 ansible-playbook build/build.yml \
-  -e "CONDUCTOR_BUILD_OUTPUT=$(pwd)/test-output"
+  -e "CELILO_BUILD_OUTPUT=$(pwd)/test-output"
 ```
 
 **Integration tests**:
@@ -2505,7 +2505,7 @@ ui:
 
 ## Testing Your Module
 
-Conductor uses a **three-tier testing strategy**: unit tests, fast integration tests, and slow integration tests. This section explains how to test your module at each level.
+Celilo uses a **three-tier testing strategy**: unit tests, fast integration tests, and slow integration tests. This section explains how to test your module at each level.
 
 ### Testing Overview
 
@@ -2634,7 +2634,7 @@ bun run test:integration-slow
 
 ### Local Manual Testing
 
-Before submitting to Conductor, test your module manually:
+Before submitting to Celilo, test your module manually:
 
 **1. Test Terraform**:
 ```bash
@@ -2663,7 +2663,7 @@ bun run src/cli/index.ts module validate ../modules/my-module
 
 **4. Test full import**:
 ```bash
-# Import to local Conductor instance
+# Import to local Celilo instance
 bun run src/cli/index.ts module import ../modules/my-module
 ```
 
@@ -2719,7 +2719,7 @@ for (const { name, modulePath } of testCases) {
 **Test build script locally**:
 ```bash
 cd modules/my-module
-CONDUCTOR_BUILD_OUTPUT=$(pwd)/test-output \
+CELILO_BUILD_OUTPUT=$(pwd)/test-output \
   ansible-playbook build/build.yml
 
 # Verify artifact
@@ -2774,7 +2774,7 @@ Before submitting your module:
 - [ ] Slow integration tests pass (if build required: `bun run test:integration-slow`)
 - [ ] Tested with paths containing spaces
 - [ ] Ansible playbook is idempotent (safe to re-run)
-- [ ] Manual testing in dev Conductor instance successful
+- [ ] Manual testing in dev Celilo instance successful
 
 ## Best Practices
 
@@ -2842,7 +2842,7 @@ ip: 10.0.20.10  # This might not be available
 
 # Good
 ip: dhcp
-# Or: Get from Conductor's network config
+# Or: Get from Celilo's network config
 ```
 
 ❌ **Don't store secrets in manifest or code**
@@ -3026,7 +3026,7 @@ secrets:
 ### Module Stuck in GENERATING
 
 **Error**: Variable resolution failed
-- Check logs: `conductor logs <module-id> --phase generating`
+- Check logs: `celilo logs <module-id> --phase generating`
 - Verify all required variables are available
 - Check variable syntax (`:` vs `.`)
 
@@ -3041,7 +3041,7 @@ secrets:
 
 **Error**: "Task failed"
 - Check Ansible logs
-- SSH to container: `conductor ssh <module-id>`
+- SSH to container: `celilo ssh <module-id>`
 - Run Ansible in verbose mode
 
 ### Health Checks Failing
@@ -3074,13 +3074,13 @@ cd conductor-modules/examples
 
 1. Study the example modules
 2. Create a simple module following Quick Start
-3. Test in a development Conductor instance
+3. Test in a development Celilo instance
 4. Join the community: https://discord.gg/conductor
 5. Share your module!
 
 ## Getting Help
 
-- **Documentation**: https://conductor.dev/docs
+- **Documentation**: https://celilo.dev/docs
 - **Discord**: https://discord.gg/conductor
 - **GitHub Issues**: https://github.com/yourusername/conductor/issues
-- **Module Registry**: https://modules.conductor.dev
+- **Module Registry**: https://modules.celilo.dev

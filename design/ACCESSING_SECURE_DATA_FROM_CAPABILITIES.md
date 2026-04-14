@@ -192,7 +192,7 @@ provides:
 {{ $capability:dns_external.tsig }}
 ```
 
-During resolution, Conductor sees `dns_external.tsig` is marked as secret in manifest and:
+During resolution, Celilo sees `dns_external.tsig` is marked as secret in manifest and:
 1. Checks if caddy provides a capability in the `readable_by` allowlist
 2. Decrypts the secret from `capability_secrets` table
 3. Returns the plaintext value for template generation
@@ -469,7 +469,7 @@ Change:
 
 **Flag for auto-generating secrets:**
 ```bash
-conductor module import ../modules/dns-external --auto-generate-secrets
+celilo module import ../modules/dns-external --auto-generate-secrets
 ```
 
 Skips prompts and auto-generates all secrets that support generation (TSIG keys, passwords, etc.).
@@ -479,7 +479,7 @@ Skips prompts and auto-generates all secrets that support generation (TSIG keys,
 ### Flow 1: Import Provider Module (dns-external)
 
 ```bash
-$ conductor module import ../modules/dns-external
+$ celilo module import ../modules/dns-external
 
 Importing module: dns-external
 
@@ -501,7 +501,7 @@ Enter value for tsig (or press Enter to auto-generate): [Enter]
 
 **With auto-generate flag:**
 ```bash
-$ conductor module import ../modules/dns-external --auto-generate-secrets
+$ celilo module import ../modules/dns-external --auto-generate-secrets
 
 Importing module: dns-external
   ✓ Capability dns_external registered
@@ -514,7 +514,7 @@ Importing module: dns-external
 ### Flow 2: Import Consumer Module (caddy)
 
 ```bash
-$ conductor module import ../modules/caddy
+$ celilo module import ../modules/caddy
 
 Importing module: caddy
 
@@ -537,7 +537,7 @@ Validating capability access:
 ### Flow 3: Import Consumer Without Access
 
 ```bash
-$ conductor module import ../modules/some-other-module
+$ celilo module import ../modules/some-other-module
 
 Importing module: some-other-module
 
@@ -583,7 +583,7 @@ Import failed.
 **Threat:** Malicious module declares it provides `public_web` to gain access to TSIG secrets
 
 **Mitigation:**
-- Well-known capabilities (like `public_web`) enforced by Conductor
+- Well-known capabilities (like `public_web`) enforced by Celilo
 - Can't declare `public_web` unless actually implementing web server functionality
 - Zone requirements validate capability claims (e.g., `public_web` must be in `dmz` zone)
 - User reviews manifest during import

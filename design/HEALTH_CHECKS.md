@@ -40,8 +40,8 @@ IMPORTED → CONFIGURED → GENERATING → DEPLOYING → INSTALLED → VERIFIED
 
 State transitions:
 - Deploy success → `INSTALLED`
-- `conductor module health <id>` passes → `VERIFIED`
-- `conductor module health <id>` fails after being VERIFIED → back to `INSTALLED`
+- `celilo module health <id>` passes → `VERIFIED`
+- `celilo module health <id>` fails after being VERIFIED → back to `INSTALLED`
 - Re-deploy → back to `INSTALLED` (re-verification needed)
 
 ### 3. Health Check Hook Contract
@@ -137,22 +137,22 @@ export default async function healthCheck(context: HookContext): Promise<HealthC
 
 ```bash
 # Check all deployed modules
-conductor module health
+celilo module health
 
 # Check one module
-conductor module health dns-external
+celilo module health dns-external
 
 # Machine-readable output
-conductor module health --json
+celilo module health --json
 
 # Watch mode (poll on interval)
-conductor module health --watch [--interval 60]
+celilo module health --watch [--interval 60]
 ```
 
 ### 6. CLI Output
 
 ```
-$ conductor module health
+$ celilo module health
 
   dns-external ● healthy → VERIFIED
     ✓ knot_running     Knot DNS is active
@@ -176,7 +176,7 @@ Actually, let me reconsider: should `degraded` still verify? It depends on wheth
 ### 7. Watch Mode
 
 ```
-$ conductor module health --watch --interval 60
+$ celilo module health --watch --interval 60
 
   [19:00:00] dns-external ⚠ degraded (2 pass, 1 warn)
   [19:01:00] dns-external ⚠ degraded (2 pass, 1 warn)
@@ -193,7 +193,7 @@ apps/conductor/src/cli/commands/module-health.ts
 apps/conductor/src/services/health-runner.ts
 ```
 
-- `conductor module health [module-id]` command
+- `celilo module health [module-id]` command
 - Invokes `health_check` hook on modules
 - Parses structured return value
 - Formatted output with status symbols
@@ -221,7 +221,7 @@ After successful deploy, suggest running health check:
 ```
 ✓ Module 'dns-external' deployed successfully (INSTALLED)
 
-  Run health checks: conductor module health dns-external
+  Run health checks: celilo module health dns-external
 ```
 
 ## Module-Specific Health Checks
@@ -246,8 +246,8 @@ After successful deploy, suggest running health check:
 
 ## Success Criteria
 
-- [ ] `conductor module health` shows status for all deployed modules
-- [ ] `conductor module health dns-external` runs health check hook, shows results
+- [ ] `celilo module health` shows status for all deployed modules
+- [ ] `celilo module health dns-external` runs health check hook, shows results
 - [ ] Passing health check transitions module state to VERIFIED
 - [ ] `--json` produces valid structured output
 - [ ] Modules without health_check hooks show "no health check defined"

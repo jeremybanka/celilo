@@ -62,9 +62,9 @@ variables:
 ### CLI Configuration
 
 ```bash
-conductor module config set caddy container_ip "10.0.20.10/24"
-conductor module config set caddy gateway "10.0.20.254"
-conductor module config set caddy vlan 20
+celilo module config set caddy container_ip "10.0.20.10/24"
+celilo module config set caddy gateway "10.0.20.254"
+celilo module config set caddy vlan 20
 ```
 
 ### Template Usage
@@ -172,14 +172,14 @@ variables:
 
 ```bash
 # Dot notation in CLI
-conductor module config set caddy vm.vmid 2120
-conductor module config set caddy vm.hostname web
-conductor module config set caddy vm.network.ip "10.0.20.10/24"
-conductor module config set caddy vm.network.gateway "10.0.20.254"
-conductor module config set caddy vm.network.vlan 20
+celilo module config set caddy vm.vmid 2120
+celilo module config set caddy vm.hostname web
+celilo module config set caddy vm.network.ip "10.0.20.10/24"
+celilo module config set caddy vm.network.gateway "10.0.20.254"
+celilo module config set caddy vm.network.vlan 20
 
 # Alternative: Bulk setting via JSON
-conductor module config set caddy vm.network '{
+celilo module config set caddy vm.network '{
   "ip": "10.0.20.10/24",
   "gateway": "10.0.20.254",
   "vlan": 20
@@ -287,14 +287,14 @@ variables:
 
 ```bash
 # Underscore prefix indicates grouping
-conductor module config set caddy vm_vmid 2120
-conductor module config set caddy vm_hostname web
-conductor module config set caddy vm_ip "10.0.20.10/24"
-conductor module config set caddy vm_gateway "10.0.20.254"
-conductor module config set caddy vm_vlan 20
+celilo module config set caddy vm_vmid 2120
+celilo module config set caddy vm_hostname web
+celilo module config set caddy vm_ip "10.0.20.10/24"
+celilo module config set caddy vm_gateway "10.0.20.254"
+celilo module config set caddy vm_vlan 20
 
 # Dot notation reserved for special namespaces (inventory, system)
-conductor module config set caddy inventory.hostname web
+celilo module config set caddy inventory.hostname web
 ```
 
 ### Template Usage
@@ -477,18 +477,18 @@ variables:
 
 ```bash
 # VM settings (vm_* prefix)
-conductor module config set caddy vm_vmid 2120
-conductor module config set caddy vm_hostname web
-conductor module config set caddy vm_ip "10.0.20.10/24"
-conductor module config set caddy vm_gateway "10.0.20.254"
-conductor module config set caddy vm_vlan 20
+celilo module config set caddy vm_vmid 2120
+celilo module config set caddy vm_hostname web
+celilo module config set caddy vm_ip "10.0.20.10/24"
+celilo module config set caddy vm_gateway "10.0.20.254"
+celilo module config set caddy vm_vlan 20
 
 # Application settings (no prefix)
-conductor module config set caddy admin_email "admin@example.com"
+celilo module config set caddy admin_email "admin@example.com"
 
 # Inventory settings (dot notation)
-conductor module config set caddy inventory.hostname web
-conductor module config set caddy inventory.ansible_host "10.0.20.10"
+celilo module config set caddy inventory.hostname web
+celilo module config set caddy inventory.ansible_host "10.0.20.10"
 ```
 
 ---
@@ -533,8 +533,8 @@ This allows modules to evolve to nested structure when complexity warrants it, w
 
 ### Phase 1 (Future)
 
-5. **System defaults** - Enable `conductor system config set vm.defaults '{"cores": 2, "memory": 2048}'`
-6. **Bulk operations** - Support `conductor module config set caddy vm @defaults.json`
+5. **System defaults** - Enable `celilo system config set vm.defaults '{"cores": 2, "memory": 2048}'`
+6. **Bulk operations** - Support `celilo module config set caddy vm @defaults.json`
 7. **True nested support** - Add object type with schema validation (if needed)
 
 ---

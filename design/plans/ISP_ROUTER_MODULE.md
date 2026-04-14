@@ -23,15 +23,15 @@ The reference implementation (`reference_implementation/roles/isp_router/`) alre
 
 ```bash
 # Deploy greenwave module (configures router access)
-conductor module import modules/greenwave
-conductor module deploy greenwave
+celilo module import modules/greenwave
+celilo module deploy greenwave
 
 # Deploy Caddy — automatically:
 #   1. Asks isp_router to forward ports 80/443
 #   2. Gets public IP from isp_router
 #   3. Registers www A record at Knot DNS
 #   4. Obtains Let's Encrypt certificate
-conductor module deploy caddy
+celilo module deploy caddy
 ```
 
 No manual router configuration. No manual DNS records. The full chain is automated.
@@ -112,7 +112,7 @@ This matches the pattern established with namecheap: the management machine runs
 The greenwave module should support additional port forwards configured directly by the user, not just those requested by other modules:
 
 ```yaml
-# During module config or via conductor module config
+# During module config or via celilo module config
 port_forwards:
   - external_port: 25
     internal_port: 25

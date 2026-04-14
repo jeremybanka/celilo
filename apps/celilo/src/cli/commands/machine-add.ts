@@ -1,0 +1,235 @@
+/**
+ * Machine Add Command
+ * Add a machine to the machine pool with auto-detection
+ */
+
+import { existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { getDb } from '../../db/client';
+import {
+  detectMachineInfo,
+  detectNetworkInterfaces,
+  testSshConnection,
+} from '../../services/machine-detector';
+import { addMachine, getMachineByIp } from '../../services/machine-pool';
+import { loadExistingConfiguration } from '../../services/system-init';
+import { detectZoneFromIp } from '../../services/zone-detector';
+import { celiloIntro, celiloOutro, promptText } from '../prompts';
+import type { CommandResult } from '../types';
+import { validateIpAddress, validateRequired } from '../validators';
+
+/**
+ * Auto-detect SSH private key from system configuration
+ *
+ * Reads ssh.public_key from system config and finds matching private key in ~/.ssh/
+ *
+ * @returns Path to SSH private key, or null if not found
+ */
+function findSshPrivateKey(): string | null {
+  try {
+    const db = getDb();
+    const config = loadExistingConfiguration(db);
+    const publicKey = config['ssh.public_key'];
+
+    if (!publicKey) {
+      return null;
+    }
+
+    // Extract key type from public key (e.g., "ssh-ed25519", "ssh-rsa")
+    const keyType = publicKey.split(' ')[0];
+
+    const sshDir = join(process.env.HOME || '~', '.ssh');
+    if (!existsSync(sshDir)) {
+      return null;
+    }
+
+    // Common private key filenames based on type
+    const keyFileMap: Record<string, string[]> = {
+      'ssh-ed25519': ['id_ed25519'],
+      'ssh-rsa': ['id_rsa'],
+      'ecdsa-sha2-nistp256': ['id_ecdsa'],
+      'ecdsa-sha2-nistp384': ['id_ecdsa'],
+      'ecdsa-sha2-nistp521': ['id_ecdsa'],
+    };
+
+    const candidateFiles = keyFileMap[keyType] || ['id_rsa', 'id_ed25519', 'id_ecdsa'];
+
+    // Try common key files
+    for (const keyFile of candidateFiles) {
+      const keyPath = join(sshDir, keyFile);
+      if (existsSync(keyPath)) {
+        // Verify this is the matching private key by checking if public key exists
+        const pubKeyPath = `${keyPath}.pub`;
+        if (existsSync(pubKeyPath)) {
+          const pubKeyContent = readFileSync(pubKeyPath, 'utf8').trim();
+          // Check if public keys match (compare key type and key data, ignore comment)
+          const [sysType, sysKey] = publicKey.split(' ');
+          const [fileType, fileKey] = pubKeyContent.split(' ');
+          if (sysType === fileType && sysKey === fileKey) {
+            return keyPath;
+          }
+        }
+      }
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Handle machine add command
+ *
+ * @param args - Command arguments (unused for interactive mode)
+ * @param flags - Command flags (--ip, --ssh-user, --ssh-key-file for non-interactive)
+ */
+export async function handleMachineAdd(
+  args: string[],
+  flags: Record<string, boolean | string> = {},
+): Promise<CommandResult> {
+  try {
+    celiloIntro('Add Machine to Pool');
+
+    // Hybrid mode: use flags for what's provided, prompt for what's missing
+    let ipAddress: string;
+    let sshUser: string;
+    let sshKeyPath: string;
+
+    // IP address: from positional arg, --ip flag, or prompt
+    if (args[0] && /^\d+\.\d+\.\d+\.\d+$/.test(args[0])) {
+      ipAddress = args[0];
+    } else if (typeof flags.ip === 'string') {
+      ipAddress = flags.ip;
+    } else {
+      ipAddress = await promptText({
+        message: 'Machine IP address:',
+        validate: validateIpAddress,
+      });
+    }
+
+    // Check for duplicate IP
+    const existing = await getMachineByIp(ipAddress);
+    if (existing) {
+      return {
+        success: false,
+        error: `Machine with IP ${ipAddress} already exists (hostname: ${existing.hostname}, zone: ${existing.zone})`,
+      };
+    }
+
+    // SSH user: from flag, default to 'root', or prompt
+    if (typeof flags['ssh-user'] === 'string') {
+      sshUser = flags['ssh-user'];
+    } else {
+      sshUser = await promptText({
+        message: 'SSH username:',
+        defaultValue: 'root',
+        placeholder: 'root',
+        validate: validateRequired('SSH username'),
+      });
+    }
+
+    // SSH key: from flag, auto-detect, or error
+    if (typeof flags['ssh-key-file'] === 'string') {
+      sshKeyPath = flags['ssh-key-file'];
+      const expandedPath = sshKeyPath.replace(/^~/, process.env.HOME || '~');
+      if (!existsSync(expandedPath)) {
+        return { success: false, error: `SSH key file not found: ${expandedPath}` };
+      }
+    } else {
+      // Auto-detect SSH key from system config
+      const detectedKeyPath = findSshPrivateKey();
+      if (!detectedKeyPath) {
+        return {
+          success: false,
+          error:
+            'Cannot find SSH private key.\n\n' +
+            'The ssh.public_key system config is set, but no matching private key was found in ~/.ssh/\n\n' +
+            'Specify manually with: --ssh-key-file ~/.ssh/id_ed25519',
+        };
+      }
+      sshKeyPath = detectedKeyPath;
+      console.log(`Using SSH key: ${sshKeyPath}`);
+    }
+
+    // Expand tilde in path
+    const expandedKeyPath = sshKeyPath.replace(/^~/, process.env.HOME || '~');
+
+    // Read SSH key content
+    const sshKey = readFileSync(expandedKeyPath, 'utf8');
+
+    console.log('\nTesting SSH connection...');
+
+    // Test SSH connectivity
+    const canConnect = await testSshConnection(ipAddress, sshUser, expandedKeyPath);
+    if (!canConnect) {
+      return {
+        success: false,
+        error: `Cannot connect to ${sshUser}@${ipAddress} with provided SSH key`,
+      };
+    }
+
+    console.log('✓ SSH connection successful\n');
+
+    console.log('Detecting machine information...');
+
+    // Auto-detect machine info
+    const detectedInfo = await detectMachineInfo(ipAddress, sshUser, expandedKeyPath);
+
+    console.log('✓ Machine detected:');
+    console.log(`  Hostname: ${detectedInfo.hostname}`);
+    console.log(`  OS: ${detectedInfo.osInfo}`);
+    console.log(
+      `  CPU: ${detectedInfo.hardware.cpu_cores} cores (${detectedInfo.hardware.arch || 'unknown'})`,
+    );
+    console.log(`  Memory: ${detectedInfo.hardware.memory_mb} MB`);
+    console.log(`  Disk: ${detectedInfo.hardware.disk_gb} GB\n`);
+
+    // Auto-detect zone from IP
+    console.log('Detecting network zone...');
+    const zone = await detectZoneFromIp(ipAddress);
+    console.log(`✓ Zone: ${zone}\n`);
+
+    // Detect network interfaces and classify machine
+    console.log('Detecting network interfaces...');
+    const { interfaces, role } = await detectNetworkInterfaces(ipAddress, sshUser, expandedKeyPath);
+
+    console.log(`✓ Role: ${role}`);
+    for (const iface of interfaces) {
+      console.log(`  ${iface.name}: ${iface.ipAddress} (${iface.zone})`);
+    }
+    console.log('');
+
+    // Add machine to pool
+    const earmark = typeof flags.earmark === 'string' ? flags.earmark : undefined;
+    const machine = await addMachine({
+      hostname: detectedInfo.hostname,
+      zone,
+      ipAddress,
+      sshUser,
+      sshKey,
+      hardware: detectedInfo.hardware,
+      role,
+      interfaces,
+      assignedModuleIds: [],
+      earmarkedModule: earmark || null,
+    });
+
+    const earmarkNote = earmark ? `\n  Earmarked for: ${earmark}` : '';
+    const roleNote = role === 'router' ? ` (router - ${interfaces.length} interfaces)` : '';
+    celiloOutro(
+      `Machine '${detectedInfo.hostname}' added successfully!\n\nDetails:\n  Zone: ${zone}${roleNote}\n  IP: ${ipAddress}\n  Hardware: ${detectedInfo.hardware.cpu_cores} cores, ${detectedInfo.hardware.memory_mb} MB RAM, ${detectedInfo.hardware.disk_gb} GB disk${earmarkNote}\n\nNext steps:\n  - List machines: conductor machine list\n  - Check status: conductor machine status ${detectedInfo.hostname}`,
+    );
+
+    return {
+      success: true,
+      message: `Added machine: ${machine.id}`,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: `Failed to add machine: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+}

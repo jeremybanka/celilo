@@ -5,7 +5,7 @@
 
 ## Document Purpose
 
-This document defines Conductor's frontend architecture, covering:
+This document defines Celilo's frontend architecture, covering:
 1. **Technology Stack**: React, tRPC, state management
 2. **Module UI Integration**: How modules provide their own UI components
 3. **Real-Time Updates**: WebSocket/subscriptions for live state updates
@@ -266,7 +266,7 @@ const ModuleUIContainer: React.FC = () => {
 // Modules receive these props
 interface ModuleUIProps {
   moduleId: string;
-  // Module can use tRPC client to call Conductor API
+  // Module can use tRPC client to call Celilo API
   api: typeof trpc;
 }
 
@@ -288,12 +288,12 @@ const GrafanaDashboard: React.FC<ModuleUIProps> = ({ moduleId, api }) => {
 
 **Module UI Isolation**:
 - Module UI runs in the same browser context (no iframe)
-- Module can access Conductor API (via tRPC)
+- Module can access Celilo API (via tRPC)
 - Module code is not sandboxed (trust required)
 
 **Code Review**:
 - Module UIs should be reviewed before importing
-- Conductor could show warning: "This module UI is not verified"
+- Celilo could show warning: "This module UI is not verified"
 
 **CSP (Content Security Policy)**:
 - Strict CSP to prevent XSS
@@ -428,7 +428,7 @@ const LogViewer: React.FC<{ moduleId: string; phase: string }> = ({ moduleId, ph
 
 ## 5. State Management
 
-Conductor uses a three-layer state management approach:
+Celilo uses a three-layer state management approach:
 1. **TanStack Query** - Server state (modules, resources, system data)
 2. **Jotai** - Shared client state (sidebar state, theme, UI preferences)
 3. **React `useState`** - Component-local state (form inputs, modal visibility)
@@ -625,7 +625,7 @@ bun run preview
 
 ### Serving Frontend
 
-**Conductor's Approach**: Backend (Bun) serves frontend and proxies module APIs
+**Celilo's Approach**: Backend (Bun) serves frontend and proxies module APIs
 
 **Why this design**:
 - Single service handles everything (frontend + API + module API proxying)
@@ -645,9 +645,9 @@ serve({
   fetch(req) {
     const url = new URL(req.url);
 
-    // Core Conductor API (tRPC, module management)
+    // Core Celilo API (tRPC, module management)
     if (url.pathname.startsWith('/api/trpc') || url.pathname.startsWith('/api/module')) {
-      return handleConductorAPI(req);
+      return handleCeliloAPI(req);
     }
 
     // Module API proxying
@@ -690,8 +690,8 @@ async function proxyToModuleAPI(req: Request): Promise<Response> {
 
 **Caddy's Role**:
 - Caddy is still used by web applications (Grafana, etc.) for reverse proxying
-- Caddy can optionally sit in front of Conductor for TLS termination in production
-- But Conductor itself handles all API routing internally
+- Caddy can optionally sit in front of Celilo for TLS termination in production
+- But Celilo itself handles all API routing internally
 
 ## 8. Module UI Development Workflow
 
@@ -761,7 +761,7 @@ ui:
   module_path: ui/dist/remoteEntry.js
 ```
 
-**7. Test in Conductor**:
+**7. Test in Celilo**:
 - Import module
 - Navigate to module UI
 - See your components rendered

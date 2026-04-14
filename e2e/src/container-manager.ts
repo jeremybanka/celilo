@@ -228,7 +228,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
       dns.primary=100.100.0.1 \
       dns.fallback=1.0.0.1,8.8.8.8`);
   if (initResult.exitCode !== 0) {
-    throw new Error(`Conductor init failed: ${initResult.stderr}`);
+    throw new Error(`Celilo init failed: ${initResult.stderr}`);
   }
 
   console.log(`[e2e] Network ready (project: ${projectName})`);

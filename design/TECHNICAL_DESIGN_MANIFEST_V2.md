@@ -11,7 +11,7 @@
 
 ## Context
 
-`manifest.yml` is the primary contract between a module and Conductor. It declares what a module needs (capabilities, infrastructure), what it exposes (capabilities, hooks), and how its configuration surface is shaped (variables, secrets). Every module in `modules/` has one.
+`manifest.yml` is the primary contract between a module and Celilo. It declares what a module needs (capabilities, infrastructure), what it exposes (capabilities, hooks), and how its configuration surface is shaped (variables, secrets). Every module in `modules/` has one.
 
 The format grew organically across Phases 0.1 → 0.4. As a result, it has accumulated:
 
@@ -33,7 +33,7 @@ From the review conversation:
 1. **Module authors should get red-underline feedback in VSCode** while editing `manifest.yml`, not at `module import` time.
 2. **Delete dead fields** rather than documenting them.
 3. **Restructure** so the manifest reflects the actual mental model: "here's what I require, here's what I provide, here's my config surface."
-4. **A module should declare which Conductor contract version it complies with.** That declaration covers the shape of the manifest *and* the canonical inputs/outputs of each lifecycle hook — so modules don't redeclare boilerplate on every hook. If the contract version evolves, old modules stay pinned to the version they target.
+4. **A module should declare which Celilo contract version it complies with.** That declaration covers the shape of the manifest *and* the canonical inputs/outputs of each lifecycle hook — so modules don't redeclare boilerplate on every hook. If the contract version evolves, old modules stay pinned to the version they target.
 5. **Optional hook outputs should be expressed in types, not per-manifest lists.** The contract (maintained in code) defines what's optional; the manifest just says "I implement this hook against contract v1."
 6. **Produce a Module Developer's Guide update** so the explanations in this design doc (especially the nuances of `source` / `derive_from` and variable resolution) are discoverable for future authors. `design/MODULE_DEVELOPMENT_GUIDE.md` already exists and should be updated as part of this work.
 
@@ -218,9 +218,9 @@ version: 1.0.0
 
 **Semantics:**
 
-- `conductor_contract` is a semver string identifying which version of the Conductor module contract this manifest complies with. Separate from the *module's* `version` field, which is the module's own semver.
+- `conductor_contract` is a semver string identifying which version of the Celilo module contract this manifest complies with. Separate from the *module's* `version` field, which is the module's own semver.
 
-- Conductor ships with a registry of contract versions in code (e.g. `apps/conductor/src/manifest/contracts/v1.ts`). Each contract version defines:
+- Celilo ships with a registry of contract versions in code (e.g. `apps/conductor/src/manifest/contracts/v1.ts`). Each contract version defines:
   - The shape of the manifest (what fields are allowed, required, deprecated).
   - The canonical signature of every lifecycle hook — inputs, outputs, which are required vs optional.
 - The Zod schema becomes a *discriminated union over contract version.* When `conductor_contract: "1.0"` is declared, the v1.0 schema applies. When `conductor_contract: "2.0"` is declared, the v2.0 schema applies. Both can coexist in the repo.
@@ -291,15 +291,15 @@ This section is written *after* the schema work lands so we can reference the fi
 4. Cross-referenced `well-known.ts` and every `provides.capabilities` block to detect keys re-exposed via a capability.
 
 **Key findings:**
-- **Zero strictly-unused keys.** Every entry is consumed either by module templates or by Conductor's internal planning code.
+- **Zero strictly-unused keys.** Every entry is consumed either by module templates or by Celilo's internal planning code.
 - **One clear redundancy:** `primary_domain` is re-exposed by the `dns_registrar` capability (via namecheap) and is also referenced directly by the `auth` well-known capability at `apps/conductor/src/capabilities/well-known.ts:103`. Two owners for the same value. **Decision: remove from system config.**
 - **One split:** `admin.email` is referenced by authentik and caddy manifests but no capability re-exposes it. On inspection the two consumers are not actually reading the same concept — caddy wants an ACME contact email (could be `webmaster@`), authentik wants the operator's admin-user email. Collapsing them into one system key forces them to be identical, which isn't right. **Decision: remove from system config and split into two separately-configurable values** — authentik takes an `admin_email` as `source: user` input and exposes it through the `auth` capability as `admin_email`; caddy takes its own `source: user` input named `acme_email` with no default. This kills the system-config key and makes the two concepts independent.
-- **13 network/infrastructure keys** (`network.bridge`, `network.{dmz,app,secure,internal}.{subnet,gateway,vlan}`) and **2 DNS keys** (`dns.primary`, `dns.fallback`) plus **`ssh.public_key`** are all actively consumed by Conductor's own template generator, zone allocator, and system initializer. These are internal scaffolding, not a module-facing interop surface. They stay.
+- **13 network/infrastructure keys** (`network.bridge`, `network.{dmz,app,secure,internal}.{subnet,gateway,vlan}`) and **2 DNS keys** (`dns.primary`, `dns.fallback`) plus **`ssh.public_key`** are all actively consumed by Celilo's own template generator, zone allocator, and system initializer. These are internal scaffolding, not a module-facing interop surface. They stay.
 - **Firm rule for well-known capability templates:** data templates in well-known capability definitions (`apps/conductor/src/capabilities/well-known.ts`) must not cross-reference other capabilities. Cross-capability derivation creates implicit ordering dependencies between capability providers. If an auth-capability value needs the primary domain, the authentik module derives it in its own manifest and exposes it through `provides.capabilities[].data` — the well-known capability itself never reaches across.
 
 #### Inventory
 
-| Key | Module `$system:` refs | Conductor internal refs | Classification |
+| Key | Module `$system:` refs | Celilo internal refs | Classification |
 |---|---:|---:|---|
 | `primary_domain` | 7 | 84 | **REMOVE** — owned by `dns_registrar` capability |
 | `admin.email` | 2 | 17 | **REMOVE** — split into `$capability:auth.admin_email` and caddy-local `acme_email` |
@@ -338,7 +338,7 @@ This is the only unambiguous removal. The work is:
 7. **CLI completion** at `apps/conductor/src/commands/generate-zsh-completion.ts`: remove `primary_domain` from the known system config keys list.
 8. **Documentation** — any references to `$system:primary_domain` in `design/` or README files become `$capability:dns_registrar.primary_domain`.
 
-**Consequence for systems without a `dns_registrar` module:** A system with no DNS registrar installed has no primary domain concept at all. That is the right answer. If you aren't managing DNS, why does Conductor need to know your domain? Previously this was possible ("homelab.local" was the default); post-cleanup, modules that need a primary domain declare that they require the `dns_registrar` capability, and `module import` fails with a clear error if it's not satisfied.
+**Consequence for systems without a `dns_registrar` module:** A system with no DNS registrar installed has no primary domain concept at all. That is the right answer. If you aren't managing DNS, why does Celilo need to know your domain? Previously this was possible ("homelab.local" was the default); post-cleanup, modules that need a primary domain declare that they require the `dns_registrar` capability, and `module import` fails with a clear error if it's not satisfied.
 
 #### Removal plan for `admin.email`
 
@@ -356,13 +356,13 @@ Smaller change than `primary_domain` — only two modules touch it, no system-wi
 
 ## Implementation Plan
 
-Three phases: one to unblock IDE authoring (non-breaking), one big-bang breaking change that touches every manifest and the schema at once, and one to update docs once the shape is final. There's no PR discipline reason to split the breaking work further — Conductor has no users in Phase 0, the changes are hard-cut with no compatibility shim, and doing the per-manifest rewrite eight times in eight phases would be pointless churn.
+Three phases: one to unblock IDE authoring (non-breaking), one big-bang breaking change that touches every manifest and the schema at once, and one to update docs once the shape is final. There's no PR discipline reason to split the breaking work further — Celilo has no users in Phase 0, the changes are hard-cut with no compatibility shim, and doing the per-manifest rewrite eight times in eight phases would be pointless churn.
 
 ### Phase 1 — IDE validation scaffolding (non-breaking)
 
 Ship the JSON Schema export infrastructure against the *current* schema, so authors get immediate feedback on the format as-is. Non-breaking; lands first so authors get red underlines while Phase 2 is still being written.
 
-- Add `zod-to-json-schema` dependency to `apps/conductor`.
+- Add `zod-to-json-schema` dependency to `apps/celilo`.
 - Add `apps/conductor/scripts/export-manifest-schema.ts` that writes `schemas/module-manifest.schema.json`.
 - Add `bun run export:schema` script in `apps/conductor/package.json`.
 - Add `bun run check:schema` that regenerates in-memory and compares.
@@ -375,7 +375,7 @@ Ship the JSON Schema export infrastructure against the *current* schema, so auth
 
 ### Phase 2 — The big-bang rewrite
 
-Single breaking change. Touches the schema, every manifest, the system config, and several Conductor internals in one pass. No backward compatibility shims, no transition windows — hard cut. Every modification is mechanical once the schema is in place; batching them together means every manifest gets rewritten once instead of four times.
+Single breaking change. Touches the schema, every manifest, the system config, and several Celilo internals in one pass. No backward compatibility shims, no transition windows — hard cut. Every modification is mechanical once the schema is in place; batching them together means every manifest gets rewritten once instead of four times.
 
 **Schema changes (D2, D4, D5, D6, D7):**
 - Remove `resources.terraform`, `resources.ansible`, `backup.estimated_size_mb` from `ModuleManifestSchema` (D2).

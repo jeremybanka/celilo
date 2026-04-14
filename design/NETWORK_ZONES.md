@@ -5,7 +5,7 @@
 
 ## Overview
 
-Network zones define security boundaries and deployment locations for Conductor modules. Zones enforce security policies through well-known capability requirements.
+Network zones define security boundaries and deployment locations for Celilo modules. Zones enforce security policies through well-known capability requirements.
 
 ## Zone Definitions
 
@@ -59,7 +59,7 @@ export type NetworkZone = 'dmz' | 'app' | 'secure' | 'external';
 
 ## Validation
 
-Conductor enforces zone requirements during module import and generation:
+Celilo enforces zone requirements during module import and generation:
 
 ```typescript
 // Example: dns_external capability MUST be in external zone

@@ -46,8 +46,8 @@ The VPS acts as the public-facing DNS server while maintaining a secure tunnel t
 This Phase 0 implementation focuses on validating the module lifecycle and template generation system. The following limitations exist:
 
 - **Manual VPS provisioning** - VPS must exist before module installation (automated provisioning in future)
-- **Manual zone record management** - DNS zone records are included as commented samples in the generated zone file. Users must edit `/var/lib/knot/zones/<domain>.zone` directly after deployment. Future phases will support dynamic zone record management via Conductor API.
-- **No array variables** - Conductor's variable resolution system currently supports only primitive types (strings, numbers, booleans). Complex data structures like zone record arrays will be supported in a future phase.
+- **Manual zone record management** - DNS zone records are included as commented samples in the generated zone file. Users must edit `/var/lib/knot/zones/<domain>.zone` directly after deployment. Future phases will support dynamic zone record management via Celilo API.
+- **No array variables** - Celilo's variable resolution system currently supports only primitive types (strings, numbers, booleans). Complex data structures like zone record arrays will be supported in a future phase.
 
 ## Configuration
 
@@ -58,8 +58,8 @@ This Phase 0 implementation focuses on validating the module lifecycle and templ
 - **vps_ip** - Public IP address of VPS (e.g., `192.0.2.20`)
 
 ```bash
-conductor module config set dns-external vps_ip 192.0.2.20
-conductor module generate dns-external
+celilo module config set dns-external vps_ip 192.0.2.20
+celilo module generate dns-external
 ```
 
 **Auto-derived** (no user configuration needed):
