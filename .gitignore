@@ -67,3 +67,4 @@ conductor.db
 node_modules/
 bun.lock
 modules/.tmp-module-extract/
+modules/*/scripts/node_modules/

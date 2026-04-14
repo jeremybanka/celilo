@@ -223,8 +223,6 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
       network.app.subnet=10.0.20.0/24 \
       network.secure.subnet=10.0.30.0/24 \
       network.internal.subnet=192.168.0.0/24 \
-      primary_domain=${config.domain} \
-      admin.email=admin@${config.domain} \
       dns.primary=100.100.0.1 \
       dns.fallback=1.0.0.1,8.8.8.8`);
   if (initResult.exitCode !== 0) {

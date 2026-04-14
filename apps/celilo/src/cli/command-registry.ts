@@ -101,6 +101,11 @@ export const COMMANDS: CommandDef[] = [
             description: 'Auto-generate capability secrets',
             takesValue: false,
           },
+          {
+            name: 'skip-verify',
+            description: 'Skip package signature verification',
+            takesValue: false,
+          },
         ],
       },
       { name: 'list', description: 'List all installed modules' },

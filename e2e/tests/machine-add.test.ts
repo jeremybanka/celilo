@@ -18,7 +18,7 @@ describe('celilo machine add', () => {
 
     // Add the machine to celilo
     const result = await net.celilo(
-      'machine add 10.0.10.10 --ssh-user root --ssh-key /root/.ssh/id_ed25519 --zone dmz',
+      'machine add 10.0.10.10 --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone dmz',
     );
     expect(result.exitCode).toBe(0);
 

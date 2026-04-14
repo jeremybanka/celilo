@@ -207,13 +207,22 @@ export async function copyModuleFiles(sourcePath: string, targetPath: string): P
         continue;
       }
 
-      // Skip directories that shouldn't be copied into celilo's data store
+      // Skip directories that shouldn't be copied into celilo's data store.
+      // node_modules inside scripts/ ARE kept — they contain the module's
+      // runtime deps (@celilo/capabilities etc.). Top-level node_modules
+      // (monorepo workspace deps, build tools) are skipped.
       if (
         entry.isDirectory() &&
-        (entry.name === '.git' ||
-          entry.name === 'node_modules' ||
-          entry.name === '.next' ||
-          entry.name === '.cache')
+        (entry.name === '.git' || entry.name === '.next' || entry.name === '.cache')
+      ) {
+        continue;
+      }
+
+      if (
+        entry.isDirectory() &&
+        entry.name === 'node_modules' &&
+        !src.endsWith('/scripts') &&
+        !src.endsWith('\\scripts')
       ) {
         continue;
       }
