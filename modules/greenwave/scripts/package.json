@@ -1,4 +1,5 @@
 {
+  "name": "greenwave-celilo-hooks",
   "private": true,
   "dependencies": {
     "@celilo/capabilities": "^0.1.0"
