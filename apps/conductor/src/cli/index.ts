@@ -6,7 +6,7 @@
 
 import * as p from '@clack/prompts';
 import { CLIServerRequestSchema, parseJsonWithValidation } from '../validation/schemas';
-import { COMMANDS } from './command-registry';
+import { COMMANDS, type CommandDef } from './command-registry';
 import { handleCapabilityInfo } from './commands/capability-info';
 import { handleCapabilityList } from './commands/capability-list';
 import { handleCompletion } from './commands/completion';
@@ -63,12 +63,15 @@ import type { CommandResult } from './types';
 
 /**
  * Look up a command definition from the registry and validate flags.
+ * Walks the full subcommand chain (e.g., ipam -> ip -> reserve) to find
+ * the leaf command where flags are defined.
  * Returns an error CommandResult if unknown flags are found, or null if valid.
  */
 function checkFlags(
   command: string,
   subcommand: string | undefined,
   flags: Record<string, string | boolean>,
+  args: string[] = [],
 ): CommandResult | null {
   // Skip validation for help requests
   if (flags.help || flags.h) return null;
@@ -76,7 +79,19 @@ function checkFlags(
   const topDef = COMMANDS.find((c) => c.name === command);
   if (!topDef) return null;
 
-  const commandDef = subcommand ? topDef.subcommands?.find((s) => s.name === subcommand) : topDef;
+  let commandDef: CommandDef | undefined = subcommand
+    ? topDef.subcommands?.find((s) => s.name === subcommand)
+    : topDef;
+  if (!commandDef) return null;
+
+  // Walk deeper into nested subcommands using args
+  // e.g., for "ipam ip reserve", subcommand='ip' and args=['reserve', ...]
+  // We need to find the 'reserve' sub-subcommand to get its flags
+  for (const arg of args) {
+    const deeper: CommandDef | undefined = commandDef?.subcommands?.find((s) => s.name === arg);
+    if (!deeper) break;
+    commandDef = deeper;
+  }
 
   if (!commandDef) return null;
 
@@ -261,7 +276,7 @@ Subcommands:
     Options:
       --debug                            Run with visible browser (Playwright hooks)
 
-  upgrade <path> [path...]              Update module code while preserving state (configs, secrets, infra)
+  update <path> [path...]               Update module code while preserving state (configs, secrets, infra)
 
 Examples:
   conductor module import ./modules/homebridge
@@ -605,25 +620,26 @@ VMID Commands:
   conductor ipam vmid list-reservations
 
 IP Commands:
-  conductor ipam ip reserve <ip-range> --zone <zone> --reason <reason>
-  conductor ipam ip unreserve <ip-or-range> --zone <zone>
-  conductor ipam ip list-reservations
+  conductor ipam ip exclude <ip-range> --reason <reason> [--zone <zone>]
+  conductor ipam ip include <ip-or-range> [--zone <zone>]
+  conductor ipam ip list-exclusions
 
 Description:
   IPAM automatically allocates VMIDs and IP addresses during module generation.
-  Reservations prevent automatic allocation of specific VMIDs or IPs.
+  Exclusions prevent IPAM from allocating specific IPs (e.g., DHCP ranges, infrastructure).
 
   VMIDs start at 2100 and increment sequentially.
   IPs are allocated from zone subnets (network.{zone}.subnet).
+  Zone is auto-detected from the IP address unless overridden with --zone.
 
 Examples:
   # Reserve VMID for existing VM
   conductor ipam vmid reserve 2100 --reason "Existing Proxmox VM"
   conductor ipam vmid reserve 2100-2110 --reason "Reserved range"
 
-  # Reserve infrastructure IPs
-  conductor ipam ip reserve 10.0.10.1-10.0.10.9 --zone dmz --reason "Infrastructure"
-  conductor ipam ip reserve 192.168.0.1 --zone home --reason "Gateway"
+  # Exclude IPs from IPAM allocation (zone auto-detected from IP)
+  conductor ipam ip exclude 10.0.10.1-10.0.10.9 --reason "Infrastructure"
+  conductor ipam ip exclude 192.168.0.1-192.168.0.150 --reason "DHCP managed range"
 
   # List allocations and reservations
   conductor ipam list-allocations
@@ -821,7 +837,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       };
     }
 
-    const capFlagError = checkFlags('capability', parsed.subcommand, parsed.flags);
+    const capFlagError = checkFlags('capability', parsed.subcommand, parsed.flags, parsed.args);
     if (capFlagError) return capFlagError;
 
     if (parsed.subcommand === 'list') {
@@ -851,7 +867,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       };
     }
 
-    const flagError = checkFlags('module', parsed.subcommand, parsed.flags);
+    const flagError = checkFlags('module', parsed.subcommand, parsed.flags, parsed.args);
     if (flagError) return flagError;
 
     switch (parsed.subcommand) {
@@ -867,7 +883,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleModuleHealth(parsed.args, parsed.flags);
       case 'remove':
         return handleModuleRemove(parsed.args, parsed.flags);
-      case 'upgrade':
+      case 'update':
         return handleModuleUpgrade(parsed.args, parsed.flags);
       case 'audit':
         return moduleAudit(parsed.args);
@@ -977,7 +993,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       };
     }
 
-    const svcFlagError = checkFlags('service', parsed.subcommand, parsed.flags);
+    const svcFlagError = checkFlags('service', parsed.subcommand, parsed.flags, parsed.args);
     if (svcFlagError) return svcFlagError;
 
     if (parsed.subcommand === 'add') {
@@ -1060,7 +1076,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     // Skip flag validation for 'add' — flags belong to the sub-subcommand (local/s3)
     if (parsed.subcommand !== 'add') {
-      const storageFlagError = checkFlags('storage', parsed.subcommand, parsed.flags);
+      const storageFlagError = checkFlags('storage', parsed.subcommand, parsed.flags, parsed.args);
       if (storageFlagError) return storageFlagError;
     }
 
@@ -1125,7 +1141,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       };
     }
 
-    const backupFlagError = checkFlags('backup', parsed.subcommand, parsed.flags);
+    const backupFlagError = checkFlags('backup', parsed.subcommand, parsed.flags, parsed.args);
     if (backupFlagError) return backupFlagError;
 
     if (parsed.subcommand === 'create') {
@@ -1182,7 +1198,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       };
     }
 
-    const machFlagError = checkFlags('machine', parsed.subcommand, parsed.flags);
+    const machFlagError = checkFlags('machine', parsed.subcommand, parsed.flags, parsed.args);
     if (machFlagError) return machFlagError;
 
     if (parsed.subcommand === 'add') {
@@ -1224,7 +1240,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       };
     }
 
-    const sysFlagError = checkFlags('system', parsed.subcommand, parsed.flags);
+    const sysFlagError = checkFlags('system', parsed.subcommand, parsed.flags, parsed.args);
     if (sysFlagError) return sysFlagError;
 
     if (parsed.subcommand === 'init') {
@@ -1296,7 +1312,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       };
     }
 
-    const ipamFlagError = checkFlags('ipam', parsed.subcommand, parsed.flags);
+    const ipamFlagError = checkFlags('ipam', parsed.subcommand, parsed.flags, parsed.args);
     if (ipamFlagError) return ipamFlagError;
 
     // Handle show command (comprehensive summary)
@@ -1342,17 +1358,17 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return {
           success: false,
           error:
-            'IP action required (reserve, unreserve, list-reservations)\n\nRun "conductor ipam --help" for usage',
+            'IP action required (exclude, include, list-exclusions)\n\nRun "conductor ipam --help" for usage',
         };
       }
       const ipArgs = parsed.args.slice(1);
-      if (ipSubcommand === 'reserve') {
+      if (ipSubcommand === 'exclude') {
         return handleIpamIpReserve(ipArgs, parsed.flags);
       }
-      if (ipSubcommand === 'unreserve') {
+      if (ipSubcommand === 'include') {
         return handleIpamIpUnreserve(ipArgs, parsed.flags);
       }
-      if (ipSubcommand === 'list-reservations') {
+      if (ipSubcommand === 'list-exclusions') {
         return handleIpamIpListReservations(ipArgs, parsed.flags);
       }
       return {

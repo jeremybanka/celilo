@@ -100,7 +100,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'import',
       'list',
       'remove',
-      'upgrade',
+      'update',
       'audit',
       'config',
       'show-config',

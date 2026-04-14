@@ -826,6 +826,23 @@ export async function deployModule(
         }
       }
 
+      // Auto-register module hostname in internal DNS (if available)
+      let dnsRegistered = true;
+      try {
+        const { autoRegisterDns } = await import('./dns-auto-register');
+        await autoRegisterDns(moduleId, db, log);
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        log.warn(`DNS auto-registration failed: ${msg}`);
+        dnsRegistered = false;
+      }
+
+      if (!dnsRegistered) {
+        log.warn(
+          `Module '${moduleId}' deployed but DNS registration failed. Internal DNS records may need manual setup.`,
+        );
+      }
+
       return {
         success: true,
         phases,

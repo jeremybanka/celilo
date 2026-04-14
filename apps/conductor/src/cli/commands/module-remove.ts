@@ -141,6 +141,14 @@ export async function handleModuleRemove(
     log.success('Infrastructure destroyed');
   }
 
+  // Remove DNS record (if dns_internal is available)
+  try {
+    const { autoDeregisterDns } = await import('../../services/dns-auto-register');
+    await autoDeregisterDns(moduleId, db, log);
+  } catch {
+    // Non-fatal -- continue with removal
+  }
+
   // Deallocate IPAM resources (if any)
   await deallocateForModule(moduleId, db);
 

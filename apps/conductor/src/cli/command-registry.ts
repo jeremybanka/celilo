@@ -117,7 +117,7 @@ export const COMMANDS: CommandDef[] = [
         ],
       },
       {
-        name: 'upgrade',
+        name: 'update',
         description: 'Update module code while preserving state',
         args: [
           {
@@ -529,36 +529,36 @@ export const COMMANDS: CommandDef[] = [
       },
       {
         name: 'ip',
-        description: 'Manage IP address reservations',
+        description: 'Manage IP address exclusions',
         subcommands: [
           {
-            name: 'reserve',
-            description: 'Reserve IP address or range',
+            name: 'exclude',
+            description: 'Exclude IP address or range from IPAM allocation',
             args: [{ name: 'ip-or-range', description: 'IP or range' }],
             flags: [
               {
                 name: 'zone',
-                description: 'Network zone',
+                description: 'Network zone (auto-detected from IP)',
                 takesValue: true,
-                valueHint: 'dmz app secure',
+                valueHint: 'internal dmz app secure',
               },
-              { name: 'reason', description: 'Reservation reason', takesValue: true },
+              { name: 'reason', description: 'Exclusion reason', takesValue: true },
             ],
           },
           {
-            name: 'unreserve',
-            description: 'Unreserve IP address or range',
+            name: 'include',
+            description: 'Remove IP exclusion (allow IPAM to allocate again)',
             args: [{ name: 'ip-or-range', description: 'IP or range' }],
             flags: [
               {
                 name: 'zone',
-                description: 'Network zone',
+                description: 'Network zone (auto-detected from IP)',
                 takesValue: true,
-                valueHint: 'dmz app secure',
+                valueHint: 'internal dmz app secure',
               },
             ],
           },
-          { name: 'list-reservations', description: 'List all IP reservations' },
+          { name: 'list-exclusions', description: 'List all IP exclusions' },
         ],
       },
     ],

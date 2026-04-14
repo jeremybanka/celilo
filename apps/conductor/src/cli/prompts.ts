@@ -47,23 +47,39 @@ export async function promptText(options: {
 }
 
 /**
- * Prompt for password/secret input
+ * Prompt for password/secret input with confirmation.
+ * Asks the user to enter the value twice and verifies they match.
  */
 export async function promptPassword(options: {
   message: string;
   validate?: (value: string | undefined) => string | Error | undefined;
 }): Promise<string> {
-  const result = await p.password({
-    message: options.message,
-    validate: options.validate,
-  });
+  while (true) {
+    const result = await p.password({
+      message: options.message,
+      validate: options.validate,
+    });
 
-  if (p.isCancel(result)) {
-    p.cancel('Operation cancelled');
-    process.exit(0);
+    if (p.isCancel(result)) {
+      p.cancel('Operation cancelled');
+      process.exit(0);
+    }
+
+    const confirm = await p.password({
+      message: `Confirm ${options.message}`,
+    });
+
+    if (p.isCancel(confirm)) {
+      p.cancel('Operation cancelled');
+      process.exit(0);
+    }
+
+    if (result === confirm) {
+      return result as string;
+    }
+
+    p.log.warning('Passwords do not match. Please try again.');
   }
-
-  return result as string;
 }
 
 /**

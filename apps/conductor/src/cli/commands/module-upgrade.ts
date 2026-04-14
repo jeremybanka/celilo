@@ -1,10 +1,10 @@
 /**
- * Module upgrade command
+ * Module update command
  *
  * Updates module code (manifest, scripts, templates) while preserving state
  * (configs, secrets, infrastructure, capabilities).
  *
- * Usage: conductor module upgrade <path>
+ * Usage: conductor module update <path>
  *
  * The module ID is read from the manifest at the given path.
  */
@@ -158,7 +158,7 @@ export async function handleModuleUpgrade(
     return {
       success: false,
       error:
-        'At least one module path is required\n\nUsage: conductor module upgrade <path> [path...]',
+        'At least one module path is required\n\nUsage: conductor module update <path> [path...]',
     };
   }
 
@@ -188,6 +188,6 @@ export async function handleModuleUpgrade(
   const names = succeeded.map((r) => r.moduleId).join(', ');
   return {
     success: true,
-    message: `Successfully upgraded ${succeeded.length} module(s): ${names}`,
+    message: `Successfully updated ${succeeded.length} module(s): ${names}`,
   };
 }

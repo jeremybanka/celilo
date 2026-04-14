@@ -59,7 +59,7 @@ export async function executeTerraform(
   if (phases) phases.terraformInit = true;
 
   // 2. Run terraform plan with streaming progress
-  const planResult = await executeBuildWithProgress({
+  let planResult = await executeBuildWithProgress({
     command: 'terraform',
     args: ['plan', '-detailed-exitcode', '-no-color'],
     cwd: terraformDir,
@@ -67,6 +67,27 @@ export async function executeTerraform(
     env: terraformEnv,
     noInteractive,
   });
+
+  // Auto-recover from stale state lock (e.g., interrupted previous deploy)
+  if (!planResult.success && planResult.output.includes('Error acquiring the state lock')) {
+    const unlocked = await autoForceUnlock(
+      terraformDir,
+      planResult.output,
+      terraformEnv,
+      noInteractive,
+    );
+    if (unlocked) {
+      log.info('Retrying plan after lock recovery...');
+      planResult = await executeBuildWithProgress({
+        command: 'terraform',
+        args: ['plan', '-detailed-exitcode', '-no-color'],
+        cwd: terraformDir,
+        title: 'Planning infrastructure',
+        env: terraformEnv,
+        noInteractive,
+      });
+    }
+  }
 
   // Terraform plan exit codes:
   // 0 = no changes
@@ -110,7 +131,7 @@ export async function executeTerraform(
   }
 
   // 3. Run terraform apply with streaming progress
-  const applyResult = await executeTerraformCommand(
+  let applyResult = await executeTerraformCommand(
     'apply',
     ['-auto-approve'],
     terraformDir,
@@ -118,6 +139,27 @@ export async function executeTerraform(
     terraformEnv,
     noInteractive,
   );
+
+  // Auto-recover from stale state lock during apply
+  if (!applyResult.success && applyResult.output.includes('Error acquiring the state lock')) {
+    const unlocked = await autoForceUnlock(
+      terraformDir,
+      applyResult.output,
+      terraformEnv,
+      noInteractive,
+    );
+    if (unlocked) {
+      log.info('Retrying apply after lock recovery...');
+      applyResult = await executeTerraformCommand(
+        'apply',
+        ['-auto-approve'],
+        terraformDir,
+        'Applying infrastructure',
+        terraformEnv,
+        noInteractive,
+      );
+    }
+  }
 
   if (!applyResult.success) {
     // Check if failure is due to "already exists" - this happens when Terraform
@@ -245,6 +287,43 @@ async function attemptAutoImport(
  * @param env - Environment variables
  * @returns Execution result
  */
+/**
+ * Auto-recover from a stale Terraform state lock.
+ * Parses the lock ID from the error output and runs force-unlock.
+ */
+async function autoForceUnlock(
+  terraformDir: string,
+  errorOutput: string,
+  terraformEnv: Record<string, string>,
+  noInteractive?: boolean,
+): Promise<boolean> {
+  const lockIdMatch = errorOutput.match(/ID:\s+([0-9a-f-]+)/);
+  if (!lockIdMatch) {
+    log.warn('State lock detected but could not parse lock ID');
+    return false;
+  }
+
+  const lockId = lockIdMatch[1];
+  log.warn(`Stale state lock detected (${lockId}) -- auto-recovering...`);
+
+  const result = await executeBuildWithProgress({
+    command: 'terraform',
+    args: ['force-unlock', '-force', lockId],
+    cwd: terraformDir,
+    title: 'Removing stale state lock',
+    env: { ...terraformEnv, TF_IN_AUTOMATION: '1' },
+    noInteractive,
+  });
+
+  if (result.success) {
+    log.success('State lock removed');
+    return true;
+  }
+
+  log.error(`Failed to remove state lock: ${result.error || result.output}`);
+  return false;
+}
+
 /**
  * Parse Terraform error output into a clear, actionable message
  */

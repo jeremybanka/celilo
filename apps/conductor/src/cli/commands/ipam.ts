@@ -5,6 +5,7 @@
 
 import { getDb } from '../../db/client';
 import {
+  inferZoneFromIP,
   listReservations,
   listVMIDReservations,
   reserveIP,
@@ -243,9 +244,9 @@ export async function handleIpamVmidListReservations(
 }
 
 /**
- * Handle IPAM IP reserve command
+ * Handle IPAM IP exclude command
  *
- * Usage: conductor ipam ip reserve <ip-range> --zone <zone> --reason <reason>
+ * Usage: conductor ipam ip exclude <ip-range> --reason <reason> [--zone <zone>]
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -259,7 +260,7 @@ export async function handleIpamIpReserve(
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor ipam ip reserve <ip-range> --zone <zone> --reason <reason>`,
+      error: `${error}\n\nUsage: conductor ipam ip exclude <ip-range> --reason <reason> [--zone <zone>]`,
     };
   }
 
@@ -268,22 +269,6 @@ export async function handleIpamIpReserve(
     return {
       success: false,
       error: 'IP or range is required',
-    };
-  }
-
-  // Parse zone flag
-  const zone = getFlag(flags, 'zone');
-  if (!zone) {
-    return {
-      success: false,
-      error: 'Zone is required. Use --zone <dmz|app|secure>',
-    };
-  }
-
-  if (zone !== 'dmz' && zone !== 'app' && zone !== 'secure') {
-    return {
-      success: false,
-      error: `Invalid zone: ${zone}. Must be dmz, app, or secure`,
     };
   }
 
@@ -313,11 +298,29 @@ export async function handleIpamIpReserve(
       ipStart = ipArg;
     }
 
+    // Infer zone from IP, or use explicit --zone override
+    const explicitZone = getFlag(flags, 'zone');
+    const zone = explicitZone || (await inferZoneFromIP(ipStart, db));
+
+    if (!zone) {
+      return {
+        success: false,
+        error: `Cannot determine zone for IP ${ipStart}. It doesn't match any configured zone subnet. Use --zone to specify manually.`,
+      };
+    }
+
+    if (zone !== 'dmz' && zone !== 'app' && zone !== 'secure' && zone !== 'internal') {
+      return {
+        success: false,
+        error: `Invalid zone: ${zone}. Must be internal, dmz, app, or secure`,
+      };
+    }
+
     await reserveIP(ipStart, zone, reason, ipEnd, db);
 
     return {
       success: true,
-      message: `Reserved IP ${ipEnd ? `${ipStart}-${ipEnd}` : ipStart} in zone ${zone}: ${reason}`,
+      message: `Excluded IP ${ipEnd ? `${ipStart}-${ipEnd}` : ipStart} in zone ${zone}: ${reason}`,
     };
   } catch (err) {
     return {
@@ -328,9 +331,9 @@ export async function handleIpamIpReserve(
 }
 
 /**
- * Handle IPAM IP unreserve command
+ * Handle IPAM IP include command (remove exclusion)
  *
- * Usage: conductor ipam ip unreserve <ip-or-range> --zone <zone>
+ * Usage: conductor ipam ip include <ip-or-range> [--zone <zone>]
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -344,7 +347,7 @@ export async function handleIpamIpUnreserve(
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage: conductor ipam ip unreserve <ip-or-range> --zone <zone>`,
+      error: `${error}\n\nUsage: conductor ipam ip include <ip-or-range> [--zone <zone>]`,
     };
   }
 
@@ -356,33 +359,35 @@ export async function handleIpamIpUnreserve(
     };
   }
 
-  // Parse zone flag
-  const zone = getFlag(flags, 'zone');
-  if (!zone) {
-    return {
-      success: false,
-      error: 'Zone is required. Use --zone <dmz|app|secure>',
-    };
-  }
-
-  if (zone !== 'dmz' && zone !== 'app' && zone !== 'secure') {
-    return {
-      success: false,
-      error: `Invalid zone: ${zone}. Must be dmz, app, or secure`,
-    };
-  }
-
   const db = getDb();
 
   try {
     // Parse IP (take first part if range)
     const ipStart = ipArg.includes('-') ? ipArg.split('-')[0].trim() : ipArg;
 
+    // Infer zone from IP, or use explicit --zone override
+    const explicitZone = getFlag(flags, 'zone');
+    const zone = explicitZone || (await inferZoneFromIP(ipStart, db));
+
+    if (!zone) {
+      return {
+        success: false,
+        error: `Cannot determine zone for IP ${ipStart}. Use --zone to specify manually.`,
+      };
+    }
+
+    if (zone !== 'dmz' && zone !== 'app' && zone !== 'secure' && zone !== 'internal') {
+      return {
+        success: false,
+        error: `Invalid zone: ${zone}. Must be internal, dmz, app, or secure`,
+      };
+    }
+
     await unreserveIP(ipStart, zone, db);
 
     return {
       success: true,
-      message: `Unreserved IP ${ipArg} in zone ${zone}`,
+      message: `Removed exclusion for IP ${ipArg} in zone ${zone}`,
     };
   } catch (err) {
     return {
@@ -393,9 +398,9 @@ export async function handleIpamIpUnreserve(
 }
 
 /**
- * Handle IPAM IP list-reservations command
+ * Handle IPAM IP list-exclusions command
  *
- * Usage: conductor ipam ip list-reservations
+ * Usage: conductor ipam ip list-exclusions
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -413,17 +418,17 @@ export async function handleIpamIpListReservations(
     if (reservations.length === 0) {
       return {
         success: true,
-        message: 'No IP reservations',
+        message: 'No IP exclusions',
       };
     }
 
-    const lines = ['IP Reservations:', ''];
+    const lines = ['IP Exclusions:', ''];
     for (const reservation of reservations) {
       const range = reservation.ipEnd
         ? `${reservation.ipStart}-${reservation.ipEnd}`
         : reservation.ipStart;
       lines.push(`${range} (${reservation.zone}): ${reservation.reason}`);
-      lines.push(`  Reserved: ${new Date(reservation.reservedAt).toLocaleString()}`);
+      lines.push(`  Excluded: ${new Date(reservation.reservedAt).toLocaleString()}`);
     }
 
     return {
@@ -484,7 +489,7 @@ export async function handleIpamShow(
     lines.push('');
 
     // IP section - group by zone
-    const zones = ['dmz', 'app', 'secure'];
+    const zones = ['internal', 'dmz', 'app', 'secure'];
     for (const zone of zones) {
       const zoneAllocations = allocations.filter((a) => a.zone === zone);
       const zoneReservations = ipReservations.filter((r) => r.zone === zone);
@@ -505,7 +510,7 @@ export async function handleIpamShow(
       }
       lines.push('');
 
-      lines.push(`IP Reservations (${zoneName}):`);
+      lines.push(`IP Exclusions (${zoneName}):`);
       if (zoneReservations.length === 0) {
         lines.push('  (none)');
       } else {
@@ -533,7 +538,7 @@ export async function handleIpamShow(
       }
       return sum + 1;
     }, 0);
-    lines.push(`  IPs: ${totalIpAllocations} allocated, ${totalIpReservations} reserved`);
+    lines.push(`  IPs: ${totalIpAllocations} allocated, ${totalIpReservations} excluded`);
 
     return {
       success: true,
