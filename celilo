@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Conductor CLI Wrapper
-# Usage: ./conductor-cli <command> [args...]
+# Celilo CLI Wrapper
+# Usage: ./celilo <command> [args...]
 #
 
 set -e
@@ -13,7 +13,7 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 ORIGINAL_CWD="$PWD"
 
 # Backend directory
-BACKEND_DIR="$SCRIPT_DIR/apps/conductor"
+BACKEND_DIR="$SCRIPT_DIR/apps/celilo"
 
 # CLI entry point
 CLI_SCRIPT="$BACKEND_DIR/src/cli/index.ts"
@@ -60,6 +60,6 @@ for arg in "$@"; do
 done
 
 # Run the CLI, passing processed arguments and preserving exit code
-# CONDUCTOR_ORIGINAL_CWD lets the CLI resolve relative paths from the user's directory
+# CELILO_ORIGINAL_CWD lets the CLI resolve relative paths from the user's directory
 cd "$BACKEND_DIR"
-CONDUCTOR_ORIGINAL_CWD="$ORIGINAL_CWD" exec bun run "$CLI_SCRIPT" "${PROCESSED_ARGS[@]}"
+CELILO_ORIGINAL_CWD="$ORIGINAL_CWD" exec bun run "$CLI_SCRIPT" "${PROCESSED_ARGS[@]}"
