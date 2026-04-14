@@ -50,6 +50,7 @@ describe('lunacycle deployment', () => {
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
     await net.celilo('module secret set authentik admin_password TestAdmin123!');
     await net.celilo('module config set authentik hostname authentik');
+    await net.celilo('module config set authentik admin_email admin@iamtheinternet.org');
     await net.celilo('module config set lunacycle app_port 3000');
 
     // Deploy infrastructure + authentik (lunacycle depends on public_web + idp)
