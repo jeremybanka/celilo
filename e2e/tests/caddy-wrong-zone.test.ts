@@ -34,6 +34,7 @@ describe('caddy wrong zone', () => {
     await net.celilo('module secret set greenwave router_password admin');
     await net.celilo('module config set iptables nat_ip 192.168.0.253');
     await net.celilo('module config set caddy hostname www');
+    await net.celilo('module config set caddy primary_domain iamtheinternet.org');
     await net.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
 

@@ -128,6 +128,7 @@ console.log('OK: zones configured');
     );
 
     await net.celilo('module config set caddy hostname www');
+    await net.celilo('module config set caddy primary_domain iamtheinternet.org');
     await net.celilo(
       'module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir',
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');

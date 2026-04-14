@@ -31,6 +31,7 @@ describe('caddy full deployment', () => {
     await net.celilo('module secret set greenwave router_password admin');
     await net.celilo('module config set iptables nat_ip 192.168.0.253');
     await net.celilo('module config set caddy hostname www');
+    await net.celilo('module config set caddy primary_domain iamtheinternet.org');
     await net.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
 
@@ -45,6 +46,13 @@ describe('caddy full deployment', () => {
     expect(iptables.exitCode).toBe(0);
 
     const caddy = await net.celilo('module deploy caddy --no-interactive', 180_000);
+    if (caddy.exitCode !== 0) {
+      // Debug: capture caddy journal before failing
+      const journal = await net.exec('caddy', 'journalctl -xeu caddy.service --no-pager -n 50 2>&1 || cat /var/log/caddy/*.log 2>&1 || echo "No logs found"');
+      console.error('[DEBUG] Caddy service failure journal:\n', journal.stdout);
+      const caddyfile = await net.exec('caddy', 'cat /etc/caddy/Caddyfile 2>&1 || echo "No Caddyfile"');
+      console.error('[DEBUG] Caddyfile:\n', caddyfile.stdout);
+    }
     expect(caddy.exitCode).toBe(0);
 
     // Verify: DNS resolves

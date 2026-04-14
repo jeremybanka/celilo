@@ -535,6 +535,25 @@ export async function buildResolutionContext(
       const isChanged =
         decl?.source && rederivableSources.has(decl.source) && preDeriveValues[key] !== value;
 
+      // Don't persist values that still contain unresolved template
+      // variables ($self:, $system:, $capability:). This happens when
+      // capability data contains template references that can't be
+      // fully resolved in the consuming module's context — e.g.,
+      // $capability:dns_registrar.primary_domain resolves to
+      // namecheap's capability data "$self:primary_domain", but
+      // $self: in that context refers to namecheap, not the consumer.
+      // Persisting the raw template would poison the config with an
+      // unresolvable string. Keep the user-set value (if any) instead.
+      if (
+        typeof value === 'string' &&
+        (value.includes('$self:') ||
+          value.includes('$system:') ||
+          value.includes('$capability:') ||
+          value.includes('$secret:'))
+      ) {
+        continue;
+      }
+
       if (isNew || isChanged) {
         await db
           .insert(moduleConfigs)
