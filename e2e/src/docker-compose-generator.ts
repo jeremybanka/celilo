@@ -1,5 +1,6 @@
 import { stringify } from 'yaml';
 import type { MachineSpec, NetworkConfig, TopologyPreset } from './types';
+import { ZONE_GATEWAYS } from './types';
 
 const NETWORK_DRIVER_OPTS = {
   'com.docker.network.bridge.enable_ip_masquerade': 'false',
@@ -235,16 +236,12 @@ export function generateComposeYaml(config: NetworkConfig, conductorRoot = '..')
     ...config.dmzMachines,
     ...config.appMachines,
     ...config.secureMachines,
+    ...config.internalMachines,
   ];
 
   for (const machine of allMachines) {
     const zoneNetwork = machine.zone;
-    const gateway =
-      machine.zone === 'dmz'
-        ? '10.0.10.1'
-        : machine.zone === 'app'
-          ? '10.0.20.1'
-          : '10.0.30.1';
+    const gateway = ZONE_GATEWAYS[machine.zone];
 
     // App-zone machines use a Docker-pre-installed image with cached images
     // to avoid multi-minute Docker pulls during deploy
@@ -273,5 +270,5 @@ export function generateComposeYaml(config: NetworkConfig, conductorRoot = '..')
 }
 
 export function getAllMachines(config: NetworkConfig): MachineSpec[] {
-  return [...config.dmzMachines, ...config.appMachines, ...config.secureMachines];
+  return [...config.dmzMachines, ...config.appMachines, ...config.secureMachines, ...config.internalMachines];
 }

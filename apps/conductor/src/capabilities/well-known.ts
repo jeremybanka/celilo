@@ -15,7 +15,7 @@
  * External Zone (Cloud/VPS):
  * - external: Services hosted outside home network (no VLAN, e.g., VPS on internet)
  */
-export type NetworkZone = 'dmz' | 'app' | 'secure' | 'external';
+export type NetworkZone = 'internal' | 'dmz' | 'app' | 'secure' | 'external';
 
 export interface WellKnownCapability {
   canonical_hostname: string;
@@ -66,12 +66,12 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
 
   /**
    * dns_internal - Internal DNS resolver
-   * Example: Unbound recursive resolver for LAN
-   * Security: App zone (not public, but accessible to all internal services)
+   * Example: Technitium DNS server for split-horizon LAN resolution
+   * Security: Internal zone (backbone service reachable from all zones)
    */
   dns_internal: {
     canonical_hostname: 'dns-int',
-    required_zone: 'app',
+    required_zone: 'internal',
     zone_enforced: true,
     data_schema: {
       server: {
@@ -130,6 +130,20 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
         port: '$self:port',
         name: '$self:database_name',
       },
+    },
+  },
+
+  /**
+   * dhcp_server - DHCP server with configurable DNS
+   * Example: ISP router (GreenWave C4000XG) DHCP service
+   * Security: Zone-agnostic (external service, no infrastructure)
+   */
+  dhcp_server: {
+    canonical_hostname: 'dhcp',
+    required_zone: 'internal',
+    zone_enforced: false,
+    data_schema: {
+      router_ip: '$self:router_ip',
     },
   },
 };

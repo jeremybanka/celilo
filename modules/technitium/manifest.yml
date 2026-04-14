@@ -1,0 +1,125 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+conductor_contract: "1.0"
+id: technitium
+name: Technitium DNS Server
+version: 1.0.0
+description: Internal DNS resolver and authoritative server for split-horizon DNS. Provides recursive resolution and internal zone management via web UI and HTTP API.
+
+requires:
+  capabilities: []
+  machine:
+    cpu: 1
+    memory: 512
+    disk: 10
+    storage: local-lvm
+    zone: internal
+
+optional:
+  capabilities:
+    - name: dhcp_server
+      version: 1.0.0
+
+provides:
+  capabilities:
+    - name: dns_internal
+      version: 1.0.0
+      data:
+        server:
+          ip: $self:container_ip
+          hostname: $self:hostname
+        api:
+          port: 5380
+          protocol: http
+        dns:
+          port: 53
+          primary_zone: $self:primary_zone
+      functions:
+        - register_record
+      secrets:
+        - name: api_token
+          type: string
+          readable_by: ["dns_internal"]
+          secret_ref: $secret:api_token
+
+variables:
+  owns:
+    # Container infrastructure (auto-allocated/derived)
+    - name: vmid
+      type: integer
+      required: false
+      description: Proxmox VM ID (auto-allocated by IPAM, not needed for machine deployments)
+      source: infrastructure
+
+    - name: target_node
+      type: string
+      required: false
+      description: Proxmox node for VM/LXC deployment (auto-derived from container service, not needed for machine deployments)
+      source: infrastructure
+
+    - name: lxc_template
+      type: string
+      required: false
+      description: LXC template path (auto-derived from container service, not needed for machine deployments)
+      source: infrastructure
+
+    - name: container_ip
+      type: string
+      required: false
+      description: IP address for container in CIDR format (auto-allocated by IPAM)
+      source: infrastructure
+
+    - name: gateway
+      type: string
+      required: false
+      description: Gateway IP address (auto-derived from zone configuration)
+      source: infrastructure
+
+    - name: vlan
+      type: integer
+      required: false
+      description: VLAN tag for network (auto-derived from zone configuration)
+      source: infrastructure
+
+    # User-configurable variables
+    - name: hostname
+      type: string
+      required: false
+      description: Container hostname
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      default: "dns-int"
+
+    - name: primary_zone
+      type: string
+      required: false
+      description: DNS zone Technitium is authoritative for (defaults to system primary_domain)
+      source: system
+      derive_from: "$system:primary_domain"
+
+    - name: upstream_dns
+      type: string
+      required: false
+      description: Upstream DNS forwarder for external resolution
+      source: user
+      default: "1.1.1.1"
+
+  imports: []
+
+secrets:
+  declares:
+    - name: admin_password
+      description: Technitium web UI admin password
+      required: true
+    - name: api_token
+      description: API token for programmatic DNS record management
+
+hooks:
+  on_install:
+    script: ./scripts/on-install.ts
+    timeout: 30000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 15000
+
+ansible:
+  collections: []

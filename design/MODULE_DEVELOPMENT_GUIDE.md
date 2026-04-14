@@ -450,7 +450,7 @@ provides:
 **Well-Known Capabilities:**
 - `public_web` → hostname=`www`, zone=`dmz` (Public-facing services)
 - `dns_external` → hostname=`dns-ext`, zone=`external` (VPS-hosted DNS)
-- `dns_internal` → hostname=`dns-int`, zone=`app` (Internal DNS resolver)
+- `dns_internal` → hostname=`dns-int`, zone=`internal` (Internal DNS resolver)
 - `auth` → hostname=`auth`, zone=`secure` (Authentication/IdP)
 - `database` → hostname=`db`, zone=`secure` (Database servers)
 

@@ -26,7 +26,7 @@ const ZONE_REQUIREMENTS: Record<string, NetworkZone> = {
   // Future capabilities:
   // idp: 'secure',           // Identity provider (sensitive)
   // database: 'secure',      // Databases (sensitive data)
-  // dns_internal: 'app',     // Internal DNS (application zone)
+  // dns_internal: 'internal', // Internal DNS (backbone service)
 };
 
 /**

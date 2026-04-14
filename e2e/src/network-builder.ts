@@ -7,6 +7,7 @@ export class NetworkBuilder {
     dmzMachines: [],
     appMachines: [],
     secureMachines: [],
+    internalMachines: [],
     domain: 'iamtheinternet.org',
     ddnsPassword: 'test123',
     verifyRouting: process.env.VERIFY_ROUTING === '1',
@@ -35,6 +36,13 @@ export class NetworkBuilder {
   secure(machines: Record<string, string>): this {
     for (const [name, ip] of Object.entries(machines)) {
       this.config.secureMachines.push({ name, ip, zone: 'secure' });
+    }
+    return this;
+  }
+
+  internal(machines: Record<string, string>): this {
+    for (const [name, ip] of Object.entries(machines)) {
+      this.config.internalMachines.push({ name, ip, zone: 'internal' });
     }
     return this;
   }

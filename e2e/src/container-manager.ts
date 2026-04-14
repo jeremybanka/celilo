@@ -175,7 +175,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
 
   // Wait for all target machines to complete setup (systemd boot + routing)
   console.log(`[e2e] Waiting for target machines...`);
-  const allMachines = [...config.dmzMachines, ...config.appMachines, ...config.secureMachines];
+  const allMachines = [...config.dmzMachines, ...config.appMachines, ...config.secureMachines, ...config.internalMachines];
   for (const machine of allMachines) {
     await waitFor(
       async () => {

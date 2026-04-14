@@ -1,4 +1,4 @@
-export type Zone = 'dmz' | 'app' | 'secure';
+export type Zone = 'dmz' | 'app' | 'secure' | 'internal';
 
 export interface MachineSpec {
   name: string;
@@ -13,6 +13,7 @@ export interface NetworkConfig {
   dmzMachines: MachineSpec[];
   appMachines: MachineSpec[];
   secureMachines: MachineSpec[];
+  internalMachines: MachineSpec[];
   domain: string;
   ddnsPassword: string;
   verifyRouting: boolean;
@@ -54,10 +55,12 @@ export const ZONE_GATEWAYS: Record<Zone, string> = {
   dmz: '10.0.10.1',
   app: '10.0.20.1',
   secure: '10.0.30.1',
+  internal: '192.168.0.254',
 };
 
 export const ZONE_SUBNETS: Record<Zone, string> = {
   dmz: '10.0.10.0/24',
   app: '10.0.20.0/24',
   secure: '10.0.30.0/24',
+  internal: '192.168.0.0/24',
 };

@@ -15,7 +15,7 @@ The homelab currently handles DNS registration via Namecheap (external registrar
 
 ## User's Vision
 
-Deploy Technitium as an LXC container in the **DMZ zone** to serve as the primary internal DNS resolver for the homelab. Internal machines and containers point their DNS at Technitium, which:
+Deploy Technitium as an LXC container in the **internal zone** to serve as the primary internal DNS resolver for the homelab. Internal machines and containers point their DNS at Technitium, which:
 
 1. Resolves internal hostnames to internal IPs (authoritative for internal zones)
 2. Forwards external queries upstream (recursive resolver)
@@ -28,8 +28,16 @@ Deploy Technitium as an LXC container in the **DMZ zone** to serve as the primar
 Technitium runs as a containerized service, same pattern as Caddy/Homebridge. Needs:
 - Terraform for LXC provisioning
 - Ansible for installation and configuration
-- Zone: **app** (per the well-known capability `dns_internal` defined in MODULE_DEVELOPMENT_GUIDE)
+- Zone: **internal** (DNS is a backbone service reachable from all zones; internal is the natural home since it doesn't serve internet traffic)
 - Hostname: **dns-int** (auto-assigned from well-known capability)
+
+**Zone rationale:** Internal was chosen over DMZ because:
+- Technitium does not take requests from the internet
+- It takes requests from servers in dmz, app, secure, and internal zones
+- DMZ hosts don't typically take requests from app/secure zones
+- Many clients are in the internal zone; placing DNS there avoids cross-zone routing complexity
+
+The well-known capability table in MODULE_DEVELOPMENT_GUIDE will be updated from `zone: app` to `zone: internal`.
 
 ### 2. Installation Method
 
@@ -42,9 +50,9 @@ Ansible will handle this idempotently (check if already installed, install if no
 
 ### 3. Provided Capability: `dns_internal`
 
-`dns_internal` is already defined as a **well-known capability** in the MODULE_DEVELOPMENT_GUIDE with:
+`dns_internal` is a **well-known capability** (defined in MODULE_DEVELOPMENT_GUIDE) with:
 - Auto-hostname: `dns-int`
-- Auto-zone: `app`
+- Auto-zone: `internal`
 
 Technitium provides this capability so other modules can:
 - Look up the DNS server IP for use as their resolver
@@ -77,76 +85,79 @@ provides:
 
 ### 4. Required Capabilities
 
-- **`dns_registrar`** (v2.0.0) - To derive the primary domain and register Technitium's own hostname
+None. Technitium manages its own internal zones independently and does not need a domain registrar.
 
 ### 5. Variables
 
 **User-configurable:**
-- `primary_zone` - The internal DNS zone name (e.g., `home.example.com` or `lan.example.com`)
 - `upstream_dns` - Upstream DNS forwarder (default: `1.1.1.1`)
 
 **Auto-derived (zero-config via well-known capability + IPAM):**
+- `primary_zone` - From system `primary_domain` (the zone Technitium is authoritative for, enabling split-horizon: same domain, different answers inside vs outside)
 - `hostname` - Auto-assigned `dns-int` from well-known capability
-- `container_ip` - IPAM auto-allocated from `app` zone subnet
+- `container_ip` - IPAM auto-allocated from `internal` zone subnet
 - `vmid` - IPAM auto-allocated
-- `primary_domain` - From dns_registrar capability
 - `target_node`, `lxc_template` - From infrastructure
 
-### 6. Secrets
+### 6. Interaction with `dns.primary` System Config
+
+The system already has a `dns.primary` configuration item that gets injected into every container's `systemd-resolved` config as their DNS resolver. After deploying Technitium, the user should manually update this:
+
+```bash
+conductor system config set dns.primary <technitium-container-ip>
+```
+
+This is intentionally manual -- modules do not modify system configuration. The relationship is:
+- Technitium's `dns_internal` capability exposes its IP
+- The user decides when to point `dns.primary` at it
+- Other modules pick up the new DNS on their next generate/deploy cycle
+
+### 7. Secrets
 
 - `api_token` - Technitium API token for programmatic zone/record management
-- `admin_password` - Admin UI password
+- `admin_password` - Admin UI password (collected from user during config interview)
 
-### 7. Ansible Roles
+### 8. Ansible Roles
 
 **Role: `technitium`**
 - Install Technitium DNS via official install script (`install.sh`)
 - Configure as systemd service (already handled by install script)
+- Set admin password via API
 - Set up primary internal zone via API
 - Configure upstream forwarders via API
-- Set admin password via API
 
-### 8. Machine Resources
+### 9. Machine Resources
 
 - CPU: 1
 - Memory: 512 MB
 - Disk: 10 GB
 - Storage: local-lvm
-- Zone: app (from well-known capability)
+- Zone: internal
 
 ## Capability Interaction Map
 
 ```
-                    +-----------------+
-                    |   namecheap     |
-                    | (dns_registrar) |
-                    +--------+--------+
-                             |
-              provides: primary_domain
-                             |
-         +-------------------+-------------------+
-         |                   |                   |
-    +----v----+        +-----v-----+       +-----v-----+
-    |  caddy  |        | technitium|       | authentik  |
-    | (pub_web)|       |(dns_intern)|      |   (idp)    |
-    +---------+        +-----+-----+       +-----------+
-                             |
-              provides: dns_internal
-              (server IP, API, zone)
-                             |
-              +------+-------+------+
-              |      |       |      |
-           (any module that needs internal DNS
-            resolution or record registration)
+    +-------------+
+    |  technitium |
+    |(dns_internal)|
+    +------+------+
+           |
+    provides: dns_internal
+    (server IP, API, zone)
+           |
+    +------+-------+------+
+    |      |       |      |
+ (any module that needs internal DNS
+  resolution or record registration)
 ```
 
-**Modules that would consume `dns_internal`:**
-- **caddy** - Could register reverse proxy hostnames in internal DNS
-- **homebridge** - Could register its hostname for local access
-- **authentik** - Could register auth subdomain internally
+**Modules that could consume `dns_internal` (as optional dependency):**
+- **caddy** - Register reverse proxy hostnames in internal DNS
+- **homebridge** - Register its hostname for local access
+- **authentik** - Register auth subdomain internally
 - Any future module needing internal DNS records
 
-**Note:** Consuming `dns_internal` should be **optional** for most modules. They work without it but get automatic DNS registration when Technitium is deployed.
+**Note:** Consuming `dns_internal` is **optional** for all modules. They work without it but get automatic DNS registration when Technitium is deployed. The manifest schema supports `optional.capabilities` (added in HOOK_API_V2 Phase 3).
 
 ## Implementation Plan
 
@@ -155,6 +166,7 @@ provides:
 2. Create Terraform templates for LXC provisioning
 3. Create Ansible role for Technitium installation
 4. Create basic hooks (health_check)
+5. Update well-known capability table in MODULE_DEVELOPMENT_GUIDE (`dns_internal` zone: `app` -> `internal`)
 
 ### Phase 2: Capability Registration
 1. Define `dns_internal` capability in manifest
@@ -181,11 +193,13 @@ provides:
 - `modules/technitium/terraform/outputs.tf.tpl`
 - `modules/technitium/ansible/roles/technitium/tasks/main.yml`
 - `modules/technitium/ansible/roles/technitium/handlers/main.yml`
-- `modules/technitium/ansible/roles/technitium/templates/`
 - `modules/technitium/scripts/health-check.ts`
 - `modules/technitium/README.md`
 
+**Modified:**
+- `design/MODULE_DEVELOPMENT_GUIDE.md` - Update well-known capability zone
+
 **Reference:**
-- `modules/caddy/manifest.yml` - DMZ zone module pattern
+- `modules/caddy/manifest.yml` - Full infrastructure module pattern
 - `modules/caddy/terraform/` - Terraform template pattern
-- `modules/caddy/ansible/` - Ansible role pattern
+- `modules/homebridge/ansible/` - Ansible role pattern

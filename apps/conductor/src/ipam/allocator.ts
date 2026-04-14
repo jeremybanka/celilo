@@ -15,6 +15,31 @@ import { generateIPsInSubnet, isIPInRange, isInSubnet, stripCIDR } from './subne
 // Type that accepts both database client and transaction
 type DbOrTransaction = BunSQLiteDatabase<typeof schema> | DbClient;
 
+/** Zones that support IPAM auto-allocation of VMID and container IP */
+export type IpamZone = 'dmz' | 'app' | 'secure' | 'internal';
+
+const IPAM_ZONES: IpamZone[] = ['internal', 'dmz', 'app', 'secure'];
+
+/**
+ * Infer which zone an IP address belongs to by checking configured zone subnets.
+ * Returns null if the IP doesn't match any known zone.
+ */
+export async function inferZoneFromIP(ip: string, db: DbOrTransaction): Promise<IpamZone | null> {
+  const bareIp = stripCIDR(ip);
+  for (const zone of IPAM_ZONES) {
+    const subnetKey = `network.${zone}.subnet`;
+    const records = await db
+      .select()
+      .from(systemConfig)
+      .where(eq(systemConfig.key, subnetKey))
+      .all();
+    if (records.length > 0 && isInSubnet(bareIp, records[0].value)) {
+      return zone;
+    }
+  }
+  return null;
+}
+
 export interface IPAMAllocation {
   vmid: number;
   containerIp: string; // CIDR format (e.g., "10.0.10.10/24")
@@ -26,7 +51,7 @@ export interface IPAMAllocation {
  */
 export async function allocateResources(
   moduleId: string,
-  zone: 'dmz' | 'app' | 'secure',
+  zone: IpamZone,
   db: DbOrTransaction,
 ): Promise<IPAMAllocation> {
   // Allocate VMID (sequential from 2100)
@@ -101,7 +126,7 @@ export async function allocateVMID(db: DbOrTransaction): Promise<number> {
  */
 export async function allocateIPFromSubnet(
   subnet: string,
-  zone: 'dmz' | 'app' | 'secure',
+  zone: IpamZone,
   db: DbOrTransaction,
 ): Promise<string> {
   // Get all allocated IPs in this subnet
@@ -182,7 +207,7 @@ export async function getAllocation(
  */
 export async function reserveIP(
   ipStart: string,
-  zone: 'dmz' | 'app' | 'secure',
+  zone: IpamZone,
   reason: string,
   ipEnd: string | null,
   db: DbOrTransaction,
@@ -202,7 +227,7 @@ export async function reserveIP(
  */
 export async function unreserveIP(
   ipStart: string,
-  zone: 'dmz' | 'app' | 'secure',
+  zone: IpamZone,
   db: DbOrTransaction,
 ): Promise<void> {
   const ip = stripCIDR(ipStart);
@@ -237,7 +262,7 @@ export async function getAllocatedIPsInSubnet(
  */
 export async function isIPAvailable(
   ip: string,
-  zone: 'dmz' | 'app' | 'secure',
+  zone: IpamZone,
   db: DbOrTransaction,
 ): Promise<boolean> {
   // Check if allocated

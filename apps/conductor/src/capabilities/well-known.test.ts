@@ -27,7 +27,7 @@ describe('Well-Known Capabilities Registry', () => {
     test('should have dns_internal capability', () => {
       expect(WELL_KNOWN_CAPABILITIES.dns_internal).toBeDefined();
       expect(WELL_KNOWN_CAPABILITIES.dns_internal.canonical_hostname).toBe('dns-int');
-      expect(WELL_KNOWN_CAPABILITIES.dns_internal.required_zone).toBe('app');
+      expect(WELL_KNOWN_CAPABILITIES.dns_internal.required_zone).toBe('internal');
       expect(WELL_KNOWN_CAPABILITIES.dns_internal.zone_enforced).toBe(true);
     });
 
@@ -43,6 +43,13 @@ describe('Well-Known Capabilities Registry', () => {
       expect(WELL_KNOWN_CAPABILITIES.database.canonical_hostname).toBe('db');
       expect(WELL_KNOWN_CAPABILITIES.database.required_zone).toBe('secure');
       expect(WELL_KNOWN_CAPABILITIES.database.zone_enforced).toBe(true);
+    });
+
+    test('should have dhcp_server capability', () => {
+      expect(WELL_KNOWN_CAPABILITIES.dhcp_server).toBeDefined();
+      expect(WELL_KNOWN_CAPABILITIES.dhcp_server.canonical_hostname).toBe('dhcp');
+      expect(WELL_KNOWN_CAPABILITIES.dhcp_server.required_zone).toBe('internal');
+      expect(WELL_KNOWN_CAPABILITIES.dhcp_server.zone_enforced).toBe(false);
     });
 
     test('all capabilities should have required fields', () => {
@@ -62,6 +69,7 @@ describe('Well-Known Capabilities Registry', () => {
       expect(isWellKnown('dns_internal')).toBe(true);
       expect(isWellKnown('auth')).toBe(true);
       expect(isWellKnown('database')).toBe(true);
+      expect(isWellKnown('dhcp_server')).toBe(true);
     });
 
     test('should return false for unknown capabilities', () => {
@@ -82,7 +90,7 @@ describe('Well-Known Capabilities Registry', () => {
     test('should throw error for unknown capability', () => {
       expect(() => getWellKnownCapability('unknown')).toThrow('Unknown capability: unknown');
       expect(() => getWellKnownCapability('unknown')).toThrow(
-        'Supported capabilities: public_web, dns_registrar, dns_internal, auth, database',
+        'Supported capabilities: public_web, dns_registrar, dns_internal, auth, database, dhcp_server',
       );
     });
   });
@@ -96,7 +104,8 @@ describe('Well-Known Capabilities Registry', () => {
       expect(capabilities).toContain('dns_internal');
       expect(capabilities).toContain('auth');
       expect(capabilities).toContain('database');
-      expect(capabilities.length).toBe(5);
+      expect(capabilities).toContain('dhcp_server');
+      expect(capabilities.length).toBe(6);
     });
   });
 
@@ -132,7 +141,7 @@ describe('Well-Known Capabilities Registry', () => {
     });
 
     test('should validate correct zone for dns_internal', () => {
-      const result = validateZoneRequirement('dns_internal', 'app');
+      const result = validateZoneRequirement('dns_internal', 'internal');
 
       expect(result.valid).toBe(true);
     });
@@ -222,8 +231,8 @@ describe('Well-Known Capabilities Registry', () => {
       expect(WELL_KNOWN_CAPABILITIES.database.required_zone).toBe('secure');
     });
 
-    test('internal services must be in app zone', () => {
-      expect(WELL_KNOWN_CAPABILITIES.dns_internal.required_zone).toBe('app');
+    test('internal services must be in internal zone', () => {
+      expect(WELL_KNOWN_CAPABILITIES.dns_internal.required_zone).toBe('internal');
     });
   });
 });

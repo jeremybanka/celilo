@@ -1,0 +1,10 @@
+---
+- name: Restart technitium
+  ansible.builtin.service:
+    name: dns
+    state: restarted
+
+- name: Restart systemd-resolved
+  ansible.builtin.service:
+    name: systemd-resolved
+    state: restarted

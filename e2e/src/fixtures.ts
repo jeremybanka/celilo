@@ -25,3 +25,9 @@ export const MULTI_DMZ = (): NetworkBuilder =>
     caddy: '10.0.10.10',
     'web-app': '10.0.10.20',
   });
+
+/** Technitium DNS + Caddy: internal DNS resolver + full web stack */
+export const TECHNITIUM_STACK = (): NetworkBuilder =>
+  network()
+    .internal({ 'dns-int': '192.168.0.53' })
+    .dmz({ caddy: '10.0.10.10' });

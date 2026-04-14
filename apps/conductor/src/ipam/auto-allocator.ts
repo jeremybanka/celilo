@@ -236,7 +236,7 @@ export async function allocateForModule(
     moduleId,
     vmid,
     containerIp,
-    zone: zone as 'dmz' | 'app' | 'secure',
+    zone: zone as 'dmz' | 'app' | 'secure' | 'internal',
   });
 
   return {

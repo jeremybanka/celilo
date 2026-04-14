@@ -1,0 +1,145 @@
+---
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install required packages
+  ansible.builtin.apt:
+    name:
+      - curl
+      - wget
+      - vim
+      - iproute2
+      - dnsutils
+    state: present
+
+- name: Create resolved.conf.d directory
+  ansible.builtin.file:
+    path: /etc/systemd/resolved.conf.d
+    state: directory
+    mode: '0755'
+
+- name: Configure DNS to use upstream forwarder
+  ansible.builtin.copy:
+    dest: /etc/systemd/resolved.conf.d/dns.conf
+    mode: '0644'
+    content: |
+      [Resolve]
+      DNS={{ upstream_dns }}
+  notify: Restart systemd-resolved
+
+- name: Download Technitium DNS install script
+  ansible.builtin.get_url:
+    url: https://download.technitium.com/dns/install.sh
+    dest: /tmp/technitium-install.sh
+    mode: '0755'
+
+- name: Install Technitium DNS Server
+  ansible.builtin.command:
+    cmd: bash /tmp/technitium-install.sh
+    creates: /opt/technitium/dns
+  notify: Restart technitium
+
+- name: Ensure Technitium DNS service is enabled and started
+  ansible.builtin.service:
+    name: dns
+    state: started
+    enabled: true
+
+- name: Wait for Technitium API to be ready
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:5380/api/user/login?user=admin&pass=admin"
+    method: GET
+    return_content: true
+    status_code: [200]
+  register: technitium_default_login
+  retries: 10
+  delay: 3
+  until: technitium_default_login.status == 200
+  failed_when: false
+
+- name: Check if default password login succeeded
+  ansible.builtin.set_fact:
+    technitium_using_default_password: "{{ technitium_default_login.json.status is defined and technitium_default_login.json.status == 'ok' }}"
+
+- name: Change admin password (first-time setup)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:5380/api/user/changePassword?token={{ technitium_default_login.json.token }}&pass={{ admin_password | urlencode }}"
+    method: GET
+    return_content: true
+    status_code: [200]
+  register: technitium_password_change
+  when: technitium_using_default_password | bool
+
+- name: Use existing session token when password was just changed
+  ansible.builtin.set_fact:
+    technitium_session_token: "{{ technitium_default_login.json.token }}"
+  when: technitium_using_default_password | bool
+
+- name: Login with configured password when default password already changed
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:5380/api/user/login?user=admin&pass={{ admin_password | urlencode }}"
+    method: GET
+    return_content: true
+    status_code: [200]
+  register: technitium_fresh_login
+  when: not (technitium_using_default_password | bool)
+
+- name: Set session token from fresh login
+  ansible.builtin.set_fact:
+    technitium_session_token: "{{ technitium_fresh_login.json.token }}"
+  when: not (technitium_using_default_password | bool)
+
+- name: List DHCP scopes
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:5380/api/dhcp/scopes/list?token={{ technitium_session_token }}"
+    method: GET
+    return_content: true
+    status_code: [200]
+  register: technitium_dhcp_scopes
+
+- name: Disable all DHCP scopes (DNS-only mode)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:5380/api/dhcp/scopes/disable?token={{ technitium_session_token }}&name={{ item.name | urlencode }}"
+    method: GET
+    return_content: true
+    status_code: [200]
+  loop: "{{ technitium_dhcp_scopes.json.response.scopes | default([]) }}"
+  when: technitium_dhcp_scopes.json.response.scopes is defined and technitium_dhcp_scopes.json.response.scopes | length > 0
+
+- name: Set DNS server domain name
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:5380/api/settings/set?token={{ technitium_session_token }}&dnsServerDomain={{ hostname }}.{{ primary_zone }}"
+    method: GET
+    return_content: true
+    status_code: [200]
+
+- name: Configure upstream DNS forwarders
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:5380/api/settings/set?token={{ technitium_session_token }}&forwarders={{ upstream_dns | urlencode }}"
+    method: GET
+    return_content: true
+    status_code: [200]
+
+- name: Create primary internal zone
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:5380/api/zones/create?token={{ technitium_session_token }}&zone={{ primary_zone | urlencode }}&type=Primary"
+    method: GET
+    return_content: true
+    status_code: [200]
+  register: technitium_zone_create
+  failed_when: >
+    technitium_zone_create.status != 200 or
+    (technitium_zone_create.json.status is defined and
+     technitium_zone_create.json.status == 'error' and
+     'already exists' not in (technitium_zone_create.json.errorMessage | default('')))
+
+- name: Create API token for programmatic access
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:5380/api/user/createToken?token={{ technitium_session_token }}&user=admin&tokenName=conductor"
+    method: GET
+    return_content: true
+    status_code: [200]
+  register: technitium_api_token
+  when: api_token is not defined or api_token == ""

@@ -350,10 +350,6 @@ export async function buildResolutionContext(
           containerIp = existing.containerIp;
         } else {
           // Allocate new resources (persists to ipAllocations)
-          // Type assertion: internal zones are not yet supported by IPAM
-          if (zone === 'internal') {
-            throw new Error('IPAM allocation not yet supported for internal zone');
-          }
           const allocation = await allocateResources(moduleId, zone, tx);
           vmid = allocation.vmid;
           containerIp = allocation.containerIp;
