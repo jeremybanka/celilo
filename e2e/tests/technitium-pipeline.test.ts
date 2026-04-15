@@ -145,31 +145,30 @@ describe('technitium DNS pipeline', () => {
       const setDns = await net.celilo('system config set dns.primary 192.168.0.53');
       expect(setDns.exitCode).toBe(0);
 
-      // Verify recursive resolution (external names via upstream)
+      // Verify recursive resolution — query a domain Technitium does NOT own.
+      // (iamtheinternet.org is a local primary zone, so Technitium answers
+      // authoritatively without forwarding. Use park-your-domain.com instead.)
       progress('verifying recursive DNS resolution', 'recursive DNS works');
       await net.waitFor(
         async () => {
-          const result = await net.exec('dns-int', 'dig @127.0.0.1 iamtheinternet.org +short +time=5');
+          const result = await net.exec('dns-int', 'dig @127.0.0.1 park-your-domain.com +short +time=5');
           return result.exitCode === 0 && result.stdout.trim().length > 0;
         },
         30_000,
-        'Technitium resolving external names via upstream',
+        'Technitium forwarding to upstream resolver',
       );
 
-      // DEBUG: check technitium state before authoritative zone check
-      await net.debug('dns-int');
-
-      // Verify authoritative zone
+      // Verify authoritative zone — query the SOA for the zone itself
       progress('verifying authoritative zone', 'authoritative zone responding');
-      const internalZone = await net.exec('dns-int', 'dig @127.0.0.1 home.iamtheinternet.org SOA +short +time=5');
+      const internalZone = await net.exec('dns-int', 'dig @127.0.0.1 iamtheinternet.org SOA +short +time=5');
       expect(internalZone.exitCode).toBe(0);
       expect(internalZone.stdout.trim().length).toBeGreaterThan(0);
 
-      // Verify cross-zone resolution (DMZ → internal)
+      // Verify cross-zone resolution (DMZ → internal) — use a forwarded domain
       progress('verifying cross-zone DNS', 'cross-zone DNS works');
       await net.waitFor(
         async () => {
-          const result = await net.exec('caddy', 'dig @192.168.0.53 iamtheinternet.org +short +time=5');
+          const result = await net.exec('caddy', 'dig @192.168.0.53 park-your-domain.com +short +time=5');
           return result.exitCode === 0 && result.stdout.trim().length > 0;
         },
         30_000,
