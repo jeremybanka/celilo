@@ -183,6 +183,9 @@ show_progress() {
     fi
     local pct=$(( (STEP_COUNT * 100) / ESTIMATED_STEPS ))
     [ $pct -gt 99 ] && pct=99
+    # Never let percentage decrease
+    [ $pct -lt $LAST_PCT ] && pct=$LAST_PCT
+    LAST_PCT=$pct
     local now=$(date +%s)
     local elapsed=$((now - test_start))
     printf "  ${DIM}%3ds${NC} ${CYAN}%2d%%${NC} %s\n" "$elapsed" "$pct" "$step"
@@ -213,6 +216,7 @@ for ((i=0; i<TOTAL; i++)); do
   STEP_COUNT=0
   ESTIMATED_STEPS=15
   LAST_PROGRESS=""
+  LAST_PCT=0
   TEST_START=$(date +%s)
   PIPE=$(mktemp -u)
   mkfifo "$PIPE"
