@@ -176,8 +176,22 @@ class ProgressDisplay {
     }
   }
 
+  /** Finalize pending on success */
   flush() {
     this.finalizePending();
+  }
+
+  /** Abandon pending step on failure (erase the … line in interactive mode) */
+  abandon() {
+    if (!this.pending) return;
+    if (interactive) {
+      const linesToErase = this.subEventCount + 1;
+      for (let i = 0; i < linesToErase; i++) {
+        process.stdout.write(`${MOVE_UP}${CLEAR_LINE}`);
+      }
+    }
+    this.pending = null;
+    this.subEventCount = 0;
   }
 }
 
@@ -339,7 +353,11 @@ async function runTest(
 
     proc.on('close', (code) => {
       const duration = Math.floor((Date.now() - start) / 1000);
-      display.flush();
+      if (code === 0) {
+        display.flush();
+      } else {
+        display.abandon();
+      }
 
       writeFileSync(logFile, stdout + '\n---STDERR---\n' + stderr);
 
