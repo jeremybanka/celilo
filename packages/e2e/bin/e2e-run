@@ -175,6 +175,38 @@ show_progress() {
   elif [[ "$line" == *"Prerequisites ready"* ]]; then
     step="prerequisites ready"
 
+  # Backup/restore operations
+  elif [[ "$line" == *"Creating backup"* ]]; then
+    step="creating backup"
+  elif [[ "$line" == *"Restoring backup"* ]]; then
+    step="restoring backup"
+  elif [[ "$line" == *"backed up"* ]]; then
+    step="✔ backup complete"
+  elif [[ "$line" == *"on_restore completed"* ]]; then
+    step="✔ restore complete"
+  elif [[ "$line" == *"Setting up backup"* ]] || [[ "$line" == *"backup storage"* ]]; then
+    step="setting up backup storage"
+  elif [[ "$line" == *"Creating delete_me"* ]] || [[ "$line" == *"Creating.*user"* ]]; then
+    step="creating test user"
+  elif [[ "$line" == *"Deleting user"* ]]; then
+    step="deleting test user"
+  elif [[ "$line" == *"After restore"* ]]; then
+    step="verifying restore"
+  elif [[ "$line" == *"Test passed"* ]]; then
+    step="✔ test passed"
+  elif [[ "$line" == *"Waiting for API"* ]] || [[ "$line" == *"Waiting for Authentik"* ]]; then
+    step="waiting for API"
+  elif [[ "$line" == *"Verifying containers"* ]]; then
+    step="verifying containers"
+  elif [[ "$line" == *"Verifying API"* ]]; then
+    step="verifying API"
+  elif [[ "$line" == *"Verifying deployment"* ]]; then
+    step="verifying deployment"
+
+  # Generic test console.log with [Ns] prefix — catch anything we missed
+  elif [[ "$line" =~ \[[0-9]+s\]\ (.+) ]]; then
+    step="${BASH_REMATCH[1]}"
+
   # Celilo CLI: "Deploying module: namecheap"
   elif [[ "$line" == *"Deploying module:"* ]]; then
     local module=$(echo "$line" | sed -n 's/.*Deploying module: \([^ ]*\).*/\1/p')
