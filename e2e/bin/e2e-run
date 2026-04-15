@@ -17,13 +17,32 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 E2E_DIR="$(dirname "$SCRIPT_DIR")"
 cd "$E2E_DIR"
 
+# Handle Ctrl+C: kill running test, clean up, and exit immediately.
+# Without this, SIGINT goes to the background bun process but the
+# script continues to the next test.
+INTERRUPTED=false
+cleanup_and_exit() {
+  INTERRUPTED=true
+  echo ""
+  echo -e "${RED}Interrupted. Cleaning up...${NC}"
+  # Kill any running test process
+  [ -n "$TEST_PID" ] && kill $TEST_PID 2>/dev/null
+  # Remove named pipe
+  [ -n "$PIPE" ] && rm -f "$PIPE"
+  # Clean up Docker
+  docker network prune -f > /dev/null 2>&1 || true
+  echo -e "${RED}Aborted.${NC}"
+  exit 130
+}
+trap cleanup_and_exit INT TERM
+
 # Colors
 GREEN='\033[0;32m'
 RED='\033[0;31m'
-YELLOW='\033[0;33m'
 DIM='\033[2m'
 BOLD='\033[1m'
-NC='\033[0m' # No Color
+CYAN='\033[0;36m'
+NC='\033[0m'
 
 # Create results directory
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
@@ -56,14 +75,16 @@ echo ""
 
 SUITE_START=$(date +%s)
 
+# Track step count per test for percentage
+STEP_COUNT=0
+
 # Parse a line of test output and display as a progress step.
-# Recognizes [e2e] messages from container-manager and [NNs] messages
-# from test console.log. Everything else goes to the log only.
 show_progress() {
   local line="$1"
+  local test_start="$2"
   local step=""
 
-  # Container manager progress: [e2e] Building images...
+  # Container manager progress
   if [[ "$line" == *"[e2e] Building images"* ]]; then
     step="building Docker images"
   elif [[ "$line" == *"[e2e] Starting containers"* ]]; then
@@ -76,6 +97,8 @@ show_progress() {
     step="verifying routing"
   elif [[ "$line" == *"[e2e] Waiting for target"* ]]; then
     step="waiting for target machines"
+  elif [[ "$line" == *"[e2e] Waiting for DHCP"* ]]; then
+    step="waiting for DHCP"
   elif [[ "$line" == *"[e2e] Initializing celilo"* ]]; then
     step="initializing celilo"
   elif [[ "$line" == *"[e2e] Network ready"* ]]; then
@@ -83,7 +106,7 @@ show_progress() {
   elif [[ "$line" == *"[e2e] Stopping network"* ]]; then
     step="stopping network"
 
-  # Test-level progress: [45s] Deploying namecheap...
+  # Test-level progress
   elif [[ "$line" == *"Adding machines"* ]]; then
     step="adding machines"
   elif [[ "$line" == *"Importing modules"* ]]; then
@@ -93,13 +116,12 @@ show_progress() {
   elif [[ "$line" == *"Prerequisites ready"* ]]; then
     step="prerequisites ready"
   elif [[ "$line" == *"Deploying "* ]]; then
-    # Extract module name: "[45s] Deploying namecheap..." -> "deploying namecheap"
     local module=$(echo "$line" | sed -n 's/.*Deploying \([a-z_-]*\).*/\1/p')
     if [ -n "$module" ]; then
       step="deploying $module"
     fi
 
-  # Celilo CLI output: ✓ Module 'namecheap' deployed successfully
+  # Celilo CLI success output
   elif [[ "$line" == *"deployed successfully"* ]]; then
     local module=$(echo "$line" | sed -n "s/.*Module '\([^']*\)' deployed.*/\1/p")
     if [ -n "$module" ]; then
@@ -107,16 +129,22 @@ show_progress() {
     fi
   elif [[ "$line" == *"Successfully imported"* ]]; then
     step="✔ module imported"
+  elif [[ "$line" == *"Set config for"* ]]; then
+    return  # Skip config set noise — too many lines
+  elif [[ "$line" == *"Set secret for"* ]]; then
+    return  # Skip secret set noise
 
-  # Generic error detection
-  elif [[ "$line" == *"Error:"* ]] && [[ "$line" != *"vitest"* ]]; then
-    local err=$(echo "$line" | sed 's/.*Error: //' | cut -c1-60)
+  # Error detection
+  elif [[ "$line" == *"Error:"* ]] && [[ "$line" != *"vitest"* ]] && [[ "$line" != *"bun test"* ]]; then
+    local err=$(echo "$line" | sed 's/.*Error: //' | cut -c1-70)
     step="✗ $err"
   fi
 
   if [ -n "$step" ]; then
-    # Clear the current substep line and write the new one
-    printf "\r\033[K  ${DIM}… %s${NC}" "$step"
+    STEP_COUNT=$((STEP_COUNT + 1))
+    local now=$(date +%s)
+    local elapsed=$((now - test_start))
+    printf "  ${DIM}%3ds${NC}  %s\n" "$elapsed" "$step"
   fi
 }
 
@@ -126,13 +154,22 @@ for ((i=0; i<TOTAL; i++)); do
   TEST_DIR="$RESULTS_DIR/$NAME"
   mkdir -p "$TEST_DIR"
 
-  # Progress header
-  ELAPSED=$(($(date +%s) - SUITE_START))
-  printf "${BOLD}[%d/%d]${NC} %s\n" "$((i+1))" "$TOTAL" "$NAME"
+  # Percentage complete (based on test count, not time)
+  PCT=$(( (i * 100) / TOTAL ))
+  ELAPSED_TOTAL=$(($(date +%s) - SUITE_START))
+  if [ $i -gt 0 ]; then
+    AVG_PER_TEST=$((ELAPSED_TOTAL / i))
+    REMAINING=$(( (TOTAL - i) * AVG_PER_TEST ))
+    ETA_MIN=$((REMAINING / 60))
+    ETA_SEC=$((REMAINING % 60))
+    ETA_STR=" — ~${ETA_MIN}m ${ETA_SEC}s remaining"
+  else
+    ETA_STR=""
+  fi
 
-  # Run test, streaming output through the progress parser while
-  # also capturing to log files. We use a named pipe so we can
-  # read line-by-line in real time.
+  echo -e "${BOLD}[${i}/${TOTAL}] ${CYAN}${PCT}%${NC}${BOLD} ${NAME}${NC}${DIM}${ETA_STR}${NC}"
+
+  STEP_COUNT=0
   TEST_START=$(date +%s)
   PIPE=$(mktemp -u)
   mkfifo "$PIPE"
@@ -143,7 +180,7 @@ for ((i=0; i<TOTAL; i++)); do
 
   # Foreground: read pipe line-by-line and show progress
   while IFS= read -r line; do
-    show_progress "$line"
+    show_progress "$line" "$TEST_START"
   done < "$PIPE"
 
   # Wait for test to finish and get exit code
@@ -154,20 +191,18 @@ for ((i=0; i<TOTAL; i++)); do
   TEST_END=$(date +%s)
   DURATION=$((TEST_END - TEST_START))
 
-  # Clear the substep line and show the result
-  printf "\r\033[K"
   if [ $EXIT_CODE -eq 0 ]; then
-    printf "  ${GREEN}✔ passed${NC} ${DIM}(%ds)${NC}\n" "$DURATION"
+    echo -e "  ${GREEN}✔ passed (${DURATION}s)${NC}"
     PASSED=$((PASSED + 1))
     RESULTS+=("✓|$NAME|${DURATION}s")
     echo '{"status":"pass","duration":'$DURATION'}' > "$TEST_DIR/result.json"
   else
-    printf "  ${RED}✗ failed${NC} ${DIM}(%ds)${NC}\n" "$DURATION"
+    echo -e "  ${RED}✗ failed (${DURATION}s)${NC}"
     FAILED=$((FAILED + 1))
     ERROR=$(grep -E "Error:|expected.*to be|Timeout" "$TEST_DIR/output.log" 2>/dev/null | grep -v "vitest\|bun test" | head -1 | sed 's/.*Error: //' | cut -c1-80)
     RESULTS+=("✗|$NAME|${DURATION}s|$ERROR")
     echo '{"status":"fail","duration":'$DURATION',"error":"'"${ERROR//\"/\\\"}"'"}' > "$TEST_DIR/result.json"
-    printf "  ${RED}  └─ %s${NC}\n" "$ERROR"
+    echo -e "  ${RED}  └─ ${ERROR}${NC}"
   fi
   echo ""
 
