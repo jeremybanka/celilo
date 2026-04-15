@@ -70,9 +70,16 @@ describe('caddy custom hostname', () => {
     );
 
     progress('verifying HTTPS from internet', 'HTTPS verified with custom hostname deathstar');
-    const curl = await net.exec('fw-ext',
-      'curl -s --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://deathstar.iamtheinternet.org');
-    expect(curl.stdout).toContain('Caddy reverse proxy is running');
+    // Retry HTTPS check — caddy may need a moment after ACME cert issuance
+    await net.waitFor(
+      async () => {
+        const result = await net.exec('fw-ext',
+          'curl -sf --max-time 5 --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://deathstar.iamtheinternet.org 2>&1');
+        return result.stdout.includes('Caddy reverse proxy is running');
+      },
+      30_000,
+      'HTTPS response from deathstar.iamtheinternet.org',
+    );
 
     progress.done('HTTPS verified with custom hostname deathstar');
   }, 300_000);

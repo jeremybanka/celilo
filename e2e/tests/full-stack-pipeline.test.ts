@@ -171,11 +171,17 @@ describe('full stack pipeline', () => {
         'ACME certificate issuance',
       );
 
-      // Verify HTTPS from the internet
+      // Verify HTTPS from the internet (retry — caddy may need a moment after cert issuance)
       progress('verifying HTTPS from internet', 'HTTPS verified from internet');
-      const curl = await net.exec('fw-ext',
-        'curl -s --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://www.iamtheinternet.org');
-      expect(curl.stdout).toContain('Caddy reverse proxy is running');
+      await net.waitFor(
+        async () => {
+          const result = await net.exec('fw-ext',
+            'curl -sf --max-time 5 --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://www.iamtheinternet.org 2>&1');
+          return result.stdout.includes('Caddy reverse proxy is running');
+        },
+        30_000,
+        'HTTPS response from www.iamtheinternet.org',
+      );
 
       progress.done('caddy deployed with valid HTTPS');
     } catch (err) {

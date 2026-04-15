@@ -82,11 +82,17 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
       'ACME certificate issuance',
     );
 
-    // Verify: HTTPS accessible from the internet
+    // Verify: HTTPS accessible from the internet (retry — caddy may need a moment after cert issuance)
     progress('verifying HTTPS from internet', 'HTTPS serves correctly');
-    const curl = await net.exec('fw-ext',
-      'curl -s --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://www.iamtheinternet.org');
-    expect(curl.stdout).toContain('Caddy reverse proxy is running');
+    await net.waitFor(
+      async () => {
+        const result = await net.exec('fw-ext',
+          'curl -sf --max-time 5 --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://www.iamtheinternet.org 2>&1');
+        return result.stdout.includes('Caddy reverse proxy is running');
+      },
+      30_000,
+      'HTTPS response from www.iamtheinternet.org',
+    );
 
     progress.done('caddy serves HTTPS without ISP router (direct internet)');
   }, 300_000);
