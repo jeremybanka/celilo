@@ -13,18 +13,18 @@ describe('caddy custom hostname', () => {
   test('deploys caddy with custom hostname "deathstar" and serves HTTPS', async () => {
     net = await CADDY_DEPLOYMENT().start();
 
-    // Add machines with earmarks
+    progress('adding machines', 'machines added');
     await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
     await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
     await net.celilo('machine add 10.0.10.10 --ssh-user root');
 
-    // Import all modules
+    progress('importing modules', 'modules imported');
     await net.celilo('module import /celilo/modules/namecheap');
     await net.celilo('module import /celilo/modules/greenwave');
     await net.celilo('module import /celilo/modules/iptables');
     await net.celilo('module import /celilo/modules/caddy');
 
-    // Pre-configure — use "deathstar" as hostname instead of "www"
+    progress('configuring modules', 'modules configured');
     await net.celilo('module secret set namecheap ddns_password test123');
     await net.celilo('module config set namecheap primary_domain iamtheinternet.org');
     await net.celilo('module config set greenwave router_ip 192.168.0.1');
@@ -36,13 +36,19 @@ describe('caddy custom hostname', () => {
     await net.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
 
-    // Deploy all modules
+    progress('deploying namecheap', 'namecheap deployed');
     await net.celilo('module deploy namecheap --no-interactive');
+
+    progress('deploying greenwave', 'greenwave deployed');
     await net.celilo('module deploy greenwave --no-interactive');
+
+    progress('deploying iptables', 'iptables deployed');
     await net.celilo('module deploy iptables');
+
+    progress('deploying caddy', 'caddy deployed');
     await net.celilo('module deploy caddy --no-interactive', 180_000);
 
-    // Verify: DNS resolves deathstar.iamtheinternet.org
+    progress('verifying DNS for deathstar.iamtheinternet.org', 'DNS resolves');
     await net.waitFor(
       async () => {
         const ip = await net.dig('deathstar.iamtheinternet.org');
@@ -52,7 +58,7 @@ describe('caddy custom hostname', () => {
       'DNS resolution for deathstar.iamtheinternet.org',
     );
 
-    // Verify: ACME certificate obtained
+    progress('verifying ACME certificate', 'ACME certificate issued');
     await net.waitFor(
       async () => {
         const result = await net.exec('caddy',
@@ -63,7 +69,7 @@ describe('caddy custom hostname', () => {
       'ACME certificate issuance',
     );
 
-    // Verify: HTTPS accessible from the internet
+    progress('verifying HTTPS from internet', 'HTTPS verified with custom hostname deathstar');
     const curl = await net.exec('fw-ext',
       'curl -s --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://deathstar.iamtheinternet.org');
     expect(curl.stdout).toContain('Caddy reverse proxy is running');

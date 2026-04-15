@@ -38,9 +38,11 @@ const red = '\x1b[31m';
 const cyan = '\x1b[36m';
 const reset = '\x1b[0m';
 
-// No terminal cursor manipulation — just print lines forward.
-// Cursor tricks (MOVE_UP, CLEAR_LINE) cause rendering issues
-// when steps complete faster than the terminal can flush.
+// Terminal control for interactive mode
+const CLEAR_LINE = '\x1b[2K\r';
+const MOVE_UP = '\x1b[A';
+
+const interactive = process.stdout.isTTY && !process.argv.includes('--no-interactive');
 
 // ─── Timing ──────────────────────────────────────────────────────────
 
@@ -85,42 +87,59 @@ class ProgressDisplay {
   private pending: PendingStep | null = null;
   private testStart = 0;
   private expectedDuration: number | undefined;
-  private hasPendingLine = false;
+  /** Number of sub-event lines printed below the current "… doing" line */
+  private subEventCount = 0;
 
   reset(testStart: number, expectedDuration: number | undefined) {
     this.pending = null;
     this.testStart = testStart;
     this.expectedDuration = expectedDuration;
-    this.hasPendingLine = false;
+    this.subEventCount = 0;
   }
 
-  /** Finalize any pending step — print the done line */
+  private time(): string {
+    const elapsed = Math.floor((Date.now() - this.testStart) / 1000);
+    return formatCountdown(elapsed, this.expectedDuration);
+  }
+
+  /**
+   * In interactive mode: erase the "… doing" line and all sub-event
+   * lines below it, then print the "✔ done" line in their place.
+   * In non-interactive mode: just append the done line.
+   */
   private finalizePending() {
     if (!this.pending) return;
-    const elapsed = Math.floor((Date.now() - this.testStart) / 1000);
-    const countdown = formatCountdown(elapsed, this.expectedDuration);
-    process.stdout.write(`  ${countdown}  ${green}✔${reset} ${this.pending.doneMsg}\n`);
+    if (interactive) {
+      // Erase sub-event lines + the pending "…" line
+      const linesToErase = this.subEventCount + 1;
+      for (let i = 0; i < linesToErase; i++) {
+        process.stdout.write(`${MOVE_UP}${CLEAR_LINE}`);
+      }
+    }
+    process.stdout.write(`  ${this.time()}  ${green}✔${reset} ${this.pending.doneMsg}\n`);
     this.pending = null;
+    this.subEventCount = 0;
   }
 
-  /** Finalize pending with a failure message */
   private finalizeFailed(message: string) {
-    const elapsed = Math.floor((Date.now() - this.testStart) / 1000);
-    const countdown = formatCountdown(elapsed, this.expectedDuration);
-    process.stdout.write(`  ${countdown}  ${red}✗${reset} ${message}\n`);
+    if (interactive && this.pending) {
+      const linesToErase = this.subEventCount + 1;
+      for (let i = 0; i < linesToErase; i++) {
+        process.stdout.write(`${MOVE_UP}${CLEAR_LINE}`);
+      }
+    }
+    process.stdout.write(`  ${this.time()}  ${red}✗${reset} ${message}\n`);
     this.pending = null;
+    this.subEventCount = 0;
   }
 
-  /** Start a new step (auto-finalizes any pending step) */
   startStep(doingMsg: string, doneMsg: string) {
     this.finalizePending();
-    const elapsed = Math.floor((Date.now() - this.testStart) / 1000);
-    const countdown = formatCountdown(elapsed, this.expectedDuration);
     this.pending = { doingMsg, doneMsg, startTime: Date.now() };
-    process.stdout.write(`  ${countdown}  ${dim}…${reset} ${doingMsg}\n`);
+    this.subEventCount = 0;
+    process.stdout.write(`  ${this.time()}  ${dim}…${reset} ${doingMsg}\n`);
   }
 
-  /** Explicitly finalize the current step */
   doneStep(overrideMessage?: string) {
     if (this.pending && overrideMessage) {
       this.pending.doneMsg = overrideMessage;
@@ -128,27 +147,35 @@ class ProgressDisplay {
     this.finalizePending();
   }
 
-  /** Mark current step as failed */
   failStep(message: string) {
     this.finalizeFailed(message);
   }
 
-  /** Show an instant event (finalizes any pending step first) */
   instantEvent(message: string) {
     this.finalizePending();
-    const elapsed = Math.floor((Date.now() - this.testStart) / 1000);
-    const countdown = formatCountdown(elapsed, this.expectedDuration);
-    process.stdout.write(`  ${countdown}  ${message}\n`);
+    process.stdout.write(`  ${this.time()}  ${message}\n`);
   }
 
-  /** Show a sub-event under the current step (indented, doesn't finalize) */
+  /**
+   * Show a sub-event under the current "… doing" step.
+   * Interactive: replaces the "… doing" line with the sub-event,
+   * then reprints "… doing" below it — so the pending line is always last.
+   * Non-interactive: just appends indented.
+   */
   subEvent(message: string) {
-    const elapsed = Math.floor((Date.now() - this.testStart) / 1000);
-    const countdown = formatCountdown(elapsed, this.expectedDuration);
-    process.stdout.write(`  ${countdown}    ${message}\n`);
+    if (interactive && this.pending) {
+      // Replace the "… doing" line with this sub-event (permanent)
+      process.stdout.write(`${MOVE_UP}${CLEAR_LINE}`);
+      process.stdout.write(`  ${this.time()}    ${message}\n`);
+      // Reprint the "… doing" line as the new bottom line
+      process.stdout.write(`  ${this.time()}  ${dim}…${reset} ${this.pending.doingMsg}\n`);
+      this.subEventCount++;
+    } else {
+      process.stdout.write(`  ${this.time()}    ${message}\n`);
+      if (this.pending) this.subEventCount++;
+    }
   }
 
-  /** Finalize anything pending at end of test */
   flush() {
     this.finalizePending();
   }
