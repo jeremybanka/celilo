@@ -18,7 +18,7 @@ export interface IptablesConfig {
   /** NAT IP for port-forwarded traffic on the internal network (e.g., 192.168.0.253) */
   nat_ip: string;
   /** Zones this firewall has interfaces on */
-  zones: string;
+  zones: unknown[];
   /** Current NAT port mappings (managed by capability functions) */
   nat_rules: unknown[];
 }

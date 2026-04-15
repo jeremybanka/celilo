@@ -17,11 +17,11 @@ export default defineHook<IptablesConfig, [], [], 'validate_config'>({
   handler: async ({ config, logger }) => {
     const firewallIp = config.firewall_ip;
     const natIp = config.nat_ip;
-    const zonesStr = config.zones || '';
-    const zones = zonesStr
-      .split(',')
-      .map((z) => z.trim())
-      .filter(Boolean);
+    const rawZones = config.zones || [];
+    // zones arrives as an array from the DB, or a comma-separated string (legacy)
+    const zones: string[] = Array.isArray(rawZones)
+      ? rawZones.map(String)
+      : String(rawZones).split(',').map((z) => z.trim()).filter(Boolean);
 
     if (zones.length === 0) {
       throw new Error('No zones configured.');

@@ -37,7 +37,7 @@ variables:
       source: user
 
     - name: zones
-      type: string
+      type: array
       required: true
       description: "Zones this firewall has interfaces on"
       source: user

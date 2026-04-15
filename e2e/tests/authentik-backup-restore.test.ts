@@ -111,16 +111,19 @@ describe('authentik backup and restore', () => {
     await net.celilo('module config set iptables firewall_ip 192.168.0.254');
     await net.celilo('module config set iptables nat_ip 192.168.0.253');
 
-    // zones multi-select: config set CLI can't handle this format (pre-existing bug)
+    // Set zones as a proper JSON array via CLI
+    await net.celilo('module config set iptables zones \'["dmz","app","secure"]\'');
+
+    // Zone IPs are dynamic per_selection keys (not declared in manifest),
+    // so we insert them directly into the DB
     const insertScript = `
 import Database from 'bun:sqlite';
 const db = new Database('/var/lib/celilo/celilo.db');
 const stmt = db.prepare('INSERT OR REPLACE INTO module_configs (module_id, key, value, created_at, updated_at) VALUES (?, ?, ?, unixepoch(), unixepoch())');
-stmt.run('iptables', 'zones', 'dmz,app,secure');
 stmt.run('iptables', 'zone_ip_dmz', '10.0.10.1');
 stmt.run('iptables', 'zone_ip_app', '10.0.20.1');
 stmt.run('iptables', 'zone_ip_secure', '10.0.30.1');
-console.log('OK: zones configured');
+console.log('OK: zone IPs configured');
 `;
     await net.exec(
       'management',

@@ -44,6 +44,7 @@ describe('lunacycle deployment', () => {
     await net.celilo('module secret set greenwave router_username admin');
     await net.celilo('module secret set greenwave router_password admin');
     await net.celilo('module config set iptables nat_ip 192.168.0.253');
+    await net.celilo('module config set iptables zones \'["internal","dmz","app"]\'');
     await net.celilo('module config set caddy hostname www');
     await net.celilo('module config set caddy primary_domain iamtheinternet.org');
     await net.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');

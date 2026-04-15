@@ -36,6 +36,7 @@ describe('technitium DNS with DHCP propagation', () => {
     await net.celilo('module secret set greenwave router_username admin');
     await net.celilo('module secret set greenwave router_password admin');
     await net.celilo('module config set iptables nat_ip 192.168.0.253');
+    await net.celilo('module config set iptables zones \'["internal","dmz"]\'');
 
     // Technitium
     await net.celilo('module config set technitium upstream_dns 100.100.0.1');
