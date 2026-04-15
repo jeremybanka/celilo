@@ -323,7 +323,8 @@ async function runTest(
   display.reset(start, expectedDuration);
 
   return new Promise<TestResult>((resolveTest) => {
-    const proc = spawn('bun', ['test', '--timeout', '300000', file], {
+    // 10 minute timeout per test (allows for debug sessions)
+    const proc = spawn('bun', ['test', '--timeout', '600000', file], {
       cwd: PKG_DIR,
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env },
@@ -452,7 +453,7 @@ function isSharedInfraHealthy(): boolean {
   const containers = dockerComposeShared('ps -q');
   if (!containers) return false;
   return dockerComposeShared(
-    'exec -T comcast-resolver dig @127.0.0.1 iamtheinternet.org NS +short +timeout=2',
+    'exec -T namecheap-dns dig @127.0.0.1 iamtheinternet.org SOA +short +timeout=2',
   ).length > 0;
 }
 
@@ -472,7 +473,7 @@ async function main() {
   let testFiles = readdirSync(testsPath)
     .filter((f) => f.endsWith('.test.ts'))
     .sort()
-    .map((f) => join(testsPath, f));
+    .map((f) => resolve(testsPath, f));
 
   if (patterns.length > 0) {
     testFiles = testFiles.filter((f) => patterns.some((p) => basename(f, '.test.ts').includes(p)));

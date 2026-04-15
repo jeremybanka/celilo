@@ -39,7 +39,7 @@ case "${1:-status}" in
 
     echo -e "${DIM}Waiting for DNS convergence...${NC}"
     for i in $(seq 1 30); do
-      DNS=$(docker compose -f "$SHARED_COMPOSE" -p "$SHARED_PROJECT" exec -T comcast-resolver dig @127.0.0.1 iamtheinternet.org NS +short +timeout=2 2>/dev/null || true)
+      DNS=$(docker compose -f "$SHARED_COMPOSE" -p "$SHARED_PROJECT" exec -T namecheap-dns dig @127.0.0.1 iamtheinternet.org SOA +short +timeout=2 2>/dev/null || true)
       if [ -n "$DNS" ]; then
         echo -e "${GREEN}Shared infrastructure ready${NC}"
         echo ""
@@ -72,7 +72,7 @@ case "${1:-status}" in
       docker compose -f "$SHARED_COMPOSE" -p "$SHARED_PROJECT" ps --format "  {{.Name}}\t{{.Status}}"
 
       # Health check
-      DNS=$(docker compose -f "$SHARED_COMPOSE" -p "$SHARED_PROJECT" exec -T comcast-resolver dig @127.0.0.1 iamtheinternet.org NS +short +timeout=2 2>/dev/null || true)
+      DNS=$(docker compose -f "$SHARED_COMPOSE" -p "$SHARED_PROJECT" exec -T namecheap-dns dig @127.0.0.1 iamtheinternet.org SOA +short +timeout=2 2>/dev/null || true)
       echo ""
       if [ -n "$DNS" ]; then
         echo -e "  DNS: ${GREEN}healthy${NC}"

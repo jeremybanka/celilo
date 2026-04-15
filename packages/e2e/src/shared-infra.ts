@@ -58,7 +58,7 @@ export async function ensureSharedInfra(): Promise<void> {
     // Verify DNS is still healthy
     try {
       const result = run(
-        `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} exec -T comcast-resolver dig @127.0.0.1 iamtheinternet.org NS +short +timeout=2`,
+        `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} exec -T namecheap-dns dig @127.0.0.1 iamtheinternet.org SOA +short +timeout=2`,
         { cwd: getE2eDir(), timeout: 10_000 },
       );
       if (result.trim().length > 0) {
@@ -115,7 +115,7 @@ export async function ensureSharedInfra(): Promise<void> {
   while (Date.now() - start < timeout) {
     try {
       const result = run(
-        `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} exec -T comcast-resolver dig @127.0.0.1 iamtheinternet.org NS +short +timeout=2`,
+        `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} exec -T namecheap-dns dig @127.0.0.1 iamtheinternet.org SOA +short +timeout=2`,
         { cwd: e2eDir, timeout: 10_000 },
       );
       if (result.trim().length > 0) {

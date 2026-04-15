@@ -65,7 +65,6 @@ export const SHARED_PROJECT_NAME = 'celilo-e2e-shared';
 
 /** Docker network names as created by the shared infrastructure project */
 export const SHARED_NETWORKS = {
-  'isp-external': `${SHARED_PROJECT_NAME}_isp-external`,
   'internet-external': `${SHARED_PROJECT_NAME}_internet-external`,
   'real-internet': `${SHARED_PROJECT_NAME}_real-internet`,
 } as const;
@@ -140,12 +139,14 @@ const TOPOLOGY_SERVICES: Record<TopologyPreset, () => Record<string, unknown>> =
 
 /**
  * Generate the compose YAML for shared infrastructure that runs once
- * per test suite. Contains: fw-ext, DNS hierarchy, Pebble ACME, apt-cache.
- * Owns the isp-external, internet-external, and real-internet networks.
+ * per test suite. Contains: DNS hierarchy, Pebble ACME, apt-cache.
+ * Owns the internet-external and real-internet networks.
+ *
+ * fw-ext and comcast-resolver are per-test because they route to
+ * per-test containers (fw-isp/fw-main) and need those to exist first.
  */
 export function generateSharedInfraYaml(): string {
   const networks: Record<string, unknown> = {
-    'isp-external': networkDef('100.100.0.0/24', '100.100.0.250'),
     'internet-external': networkDef('100.64.0.0/24', '100.64.0.250'),
     'real-internet': {
       driver: 'bridge',
@@ -158,26 +159,6 @@ export function generateSharedInfraYaml(): string {
   };
 
   const services: Record<string, unknown> = {};
-
-  services['fw-ext'] = baseService({
-    build: { context: '.', dockerfile: 'docker/Dockerfile.router' },
-    networks: {
-      'isp-external': { ipv4_address: '100.100.0.101' },
-      'internet-external': { ipv4_address: '100.64.0.1' },
-      'real-internet': { ipv4_address: '172.30.0.5' },
-    },
-    cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
-    sysctls: ROUTER_SYSCTLS,
-  });
-
-  services['comcast-resolver'] = baseService({
-    build: { context: '.', dockerfile: 'docker/Dockerfile.resolver' },
-    networks: {
-      'isp-external': { ipv4_address: '100.100.0.1' },
-      'real-internet': { ipv4_address: '172.30.0.4' },
-    },
-    cap_add: ['NET_ADMIN'],
-  });
 
   services['root-dns'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.authoritative-dns' },
@@ -252,10 +233,15 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot = '..'
     dmz: networkDef('10.0.10.0/24', '10.0.10.250'),
     app: networkDef('10.0.20.0/24', '10.0.20.250'),
     secure: networkDef('10.0.30.0/24', '10.0.30.250'),
-    // isp-external is owned by the shared infra project — reference it
-    'isp-external': {
+    'isp-external': networkDef('100.100.0.0/24', '100.100.0.250'),
+    // internet-external and real-internet are owned by shared infra
+    'internet-external': {
       external: true,
-      name: SHARED_NETWORKS['isp-external'],
+      name: SHARED_NETWORKS['internet-external'],
+    },
+    'real-internet': {
+      external: true,
+      name: SHARED_NETWORKS['real-internet'],
     },
   };
 
@@ -286,6 +272,27 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot = '..'
   // --- Topology-specific infrastructure (south of fw-ext) ---
   const topologyFn = TOPOLOGY_SERVICES[config.topology] || TOPOLOGY_SERVICES.default;
   Object.assign(services, topologyFn());
+
+  // --- Routing infrastructure (bridges per-test to shared infra) ---
+  services['fw-ext'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.router' },
+    networks: {
+      'isp-external': { ipv4_address: '100.100.0.101' },
+      'internet-external': { ipv4_address: '100.64.0.1' },
+      'real-internet': { ipv4_address: '172.30.0.5' },
+    },
+    cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
+    sysctls: ROUTER_SYSCTLS,
+  });
+
+  services['comcast-resolver'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.resolver' },
+    networks: {
+      'isp-external': { ipv4_address: '100.100.0.1' },
+      'real-internet': { ipv4_address: '172.30.0.4' },
+    },
+    cap_add: ['NET_ADMIN'],
+  });
 
   // --- Dynamic test machines ---
   const allMachines = [

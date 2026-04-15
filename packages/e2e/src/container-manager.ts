@@ -73,8 +73,7 @@ const SHARED_COMPOSE_FILE = 'docker-compose.shared.yml';
 
 /** Containers that live in the shared infra project, not the per-test project */
 const SHARED_CONTAINERS = new Set([
-  'fw-ext', 'comcast-resolver', 'root-dns', 'tld-dns',
-  'namecheap-dns', 'letsencrypt', 'apt-cache',
+  'root-dns', 'tld-dns', 'namecheap-dns', 'letsencrypt', 'apt-cache',
 ]);
 
 function dockerExec(projectName: string, composeDir: string, container: string, cmd: string, timeoutMs = 60_000): ExecResult {
@@ -224,8 +223,17 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   console.log('[progress:start] starting containers | containers running');
   run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} up -d`, { cwd: composeDir, timeout: 120_000 });
 
-  // DNS convergence is handled by shared infra — skip it here.
-  // Just verify routing from per-test containers to shared infra.
+  // Wait for DNS convergence (comcast-resolver is per-test, needs to reach shared DNS)
+  console.log('[progress:start] waiting for DNS convergence | DNS converged');
+  await waitFor(
+    async () => {
+      const result = dockerExec(projectName, composeDir, 'comcast-resolver',
+        'dig @127.0.0.1 iamtheinternet.org NS +short +timeout=2');
+      return result.exitCode === 0 && result.stdout.trim().length > 0;
+    },
+    60_000,
+    'DNS convergence',
+  );
 
   // Optional routing verification
   if (config.verifyRouting) {
