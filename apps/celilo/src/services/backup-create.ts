@@ -304,7 +304,6 @@ export async function createModuleBackup(
       logger,
       {
         debug: false,
-        requiredCapabilities: manifest.requires.capabilities.map((c) => c.name),
       },
     );
 
@@ -452,7 +451,6 @@ export async function importModuleBackup(
         logger,
         {
           debug: false,
-          requiredCapabilities: manifest.requires.capabilities.map((c) => c.name),
         },
       );
 

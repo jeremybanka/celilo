@@ -186,7 +186,6 @@ export async function restoreModuleBackup(
       logger,
       {
         debug: false,
-        requiredCapabilities: manifest.requires.capabilities.map((c) => c.name),
       },
     );
 
