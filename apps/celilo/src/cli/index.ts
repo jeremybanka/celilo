@@ -958,6 +958,9 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleModuleBuild(parsed.args, parsed.flags);
       case 'deploy':
         return handleModuleDeploy(parsed.args, parsed.flags);
+      case 'validate':
+        // Alias for `module deploy --preflight`
+        return handleModuleDeploy(parsed.args, { ...parsed.flags, preflight: true });
       case 'run-hook':
         return handleHookRun(parsed.args, parsed.flags);
       case 'show-config':

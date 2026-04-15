@@ -227,7 +227,17 @@ export const COMMANDS: CommandDef[] = [
             takesValue: false,
           },
           { name: 'debug', description: 'Enable debug mode', takesValue: false },
+          {
+            name: 'preflight',
+            description: 'Run pre-flight validation only (no deployment)',
+            takesValue: false,
+          },
         ],
+      },
+      {
+        name: 'validate',
+        description: 'Pre-flight check: validate module is ready for deployment',
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
       },
       {
         name: 'status',

@@ -5,6 +5,7 @@
  */
 
 import { getDb } from '../../db/client';
+import { formatPreflightResult, runPreflight } from '../../services/deploy-preflight';
 import { deployModule } from '../../services/module-deploy';
 import { getArg, hasFlag, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
@@ -13,7 +14,7 @@ import type { CommandResult } from '../types';
  * Handle module deploy command
  *
  * Usage:
- *   celilo module deploy <module-id> [--no-interactive] [--debug]
+ *   celilo module deploy <module-id> [--no-interactive] [--debug] [--preflight]
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -28,7 +29,7 @@ export async function handleModuleDeploy(
   if (error) {
     return {
       success: false,
-      error: `${error}\n\nUsage:\n  celilo module deploy <module-id> [--no-interactive]`,
+      error: `${error}\n\nUsage:\n  celilo module deploy <module-id> [--no-interactive] [--preflight]`,
     };
   }
 
@@ -41,6 +42,14 @@ export async function handleModuleDeploy(
   }
 
   const db = getDb();
+
+  // --preflight: fast validation only, no actual deployment
+  if (hasFlag(flags, 'preflight')) {
+    const preflight = await runPreflight(moduleId, db);
+    const message = formatPreflightResult(preflight);
+    return preflight.success ? { success: true, message } : { success: false, error: message };
+  }
+
   const noInteractive = hasFlag(flags, 'no-interactive');
   const debug = hasFlag(flags, 'debug');
 

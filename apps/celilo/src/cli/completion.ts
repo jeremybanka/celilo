@@ -115,6 +115,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'secret',
       'status',
       'types',
+      'validate',
     ];
     return filterSuggestions(subcommands, args[1] || '');
   }
