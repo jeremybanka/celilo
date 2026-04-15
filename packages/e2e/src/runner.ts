@@ -38,9 +38,9 @@ const red = '\x1b[31m';
 const cyan = '\x1b[36m';
 const reset = '\x1b[0m';
 
-// Terminal control
-const CLEAR_LINE = '\x1b[2K';
-const MOVE_UP = '\x1b[A';
+// No terminal cursor manipulation — just print lines forward.
+// Cursor tricks (MOVE_UP, CLEAR_LINE) cause rendering issues
+// when steps complete faster than the terminal can flush.
 
 // ─── Timing ──────────────────────────────────────────────────────────
 
@@ -94,44 +94,30 @@ class ProgressDisplay {
     this.hasPendingLine = false;
   }
 
-  /** Finalize any pending step, replacing its line with the done message */
+  /** Finalize any pending step — print the done line */
   private finalizePending() {
     if (!this.pending) return;
     const elapsed = Math.floor((Date.now() - this.testStart) / 1000);
     const countdown = formatCountdown(elapsed, this.expectedDuration);
-
-    if (this.hasPendingLine) {
-      // Move up and overwrite the pending "… doing" line
-      process.stdout.write(`${MOVE_UP}${CLEAR_LINE}`);
-    }
     process.stdout.write(`  ${countdown}  ${green}✔${reset} ${this.pending.doneMsg}\n`);
     this.pending = null;
-    this.hasPendingLine = false;
   }
 
   /** Finalize pending with a failure message */
   private finalizeFailed(message: string) {
     const elapsed = Math.floor((Date.now() - this.testStart) / 1000);
     const countdown = formatCountdown(elapsed, this.expectedDuration);
-
-    if (this.hasPendingLine) {
-      process.stdout.write(`${MOVE_UP}${CLEAR_LINE}`);
-    }
     process.stdout.write(`  ${countdown}  ${red}✗${reset} ${message}\n`);
     this.pending = null;
-    this.hasPendingLine = false;
   }
 
   /** Start a new step (auto-finalizes any pending step) */
   startStep(doingMsg: string, doneMsg: string) {
     this.finalizePending();
-
     const elapsed = Math.floor((Date.now() - this.testStart) / 1000);
     const countdown = formatCountdown(elapsed, this.expectedDuration);
-
     this.pending = { doingMsg, doneMsg, startTime: Date.now() };
     process.stdout.write(`  ${countdown}  ${dim}…${reset} ${doingMsg}\n`);
-    this.hasPendingLine = true;
   }
 
   /** Explicitly finalize the current step */
@@ -155,27 +141,11 @@ class ProgressDisplay {
     process.stdout.write(`  ${countdown}  ${message}\n`);
   }
 
-  /**
-   * Show a sub-event under the current pending step without finalizing it.
-   * Used for CLI signals (module imported, Ansible running) that happen
-   * within a test's progress step.
-   */
+  /** Show a sub-event under the current step (indented, doesn't finalize) */
   subEvent(message: string) {
-    // If there's a pending "…" line, overwrite it with this sub-event,
-    // then reprint the "…" line so the pending step stays visible.
     const elapsed = Math.floor((Date.now() - this.testStart) / 1000);
     const countdown = formatCountdown(elapsed, this.expectedDuration);
-
-    if (this.pending && this.hasPendingLine) {
-      // Replace the "… doing" line with this sub-event
-      process.stdout.write(`${MOVE_UP}${CLEAR_LINE}`);
-      process.stdout.write(`  ${countdown}    ${message}\n`);
-      // Reprint the pending "… doing" line
-      process.stdout.write(`  ${countdown}  ${dim}…${reset} ${this.pending.doingMsg}\n`);
-    } else {
-      // No pending step — just show it as a standalone line
-      process.stdout.write(`  ${countdown}    ${message}\n`);
-    }
+    process.stdout.write(`  ${countdown}    ${message}\n`);
   }
 
   /** Finalize anything pending at end of test */
