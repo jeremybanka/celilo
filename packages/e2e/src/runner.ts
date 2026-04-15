@@ -334,30 +334,42 @@ async function runTest(
     const lines: string[] = [];
 
     function handleDebugPause(project: string, container: string) {
-      display.instantEvent(`${bold}\x1b[33m⏸ DEBUG: dropping into ${container}${reset}`);
+      display.instantEvent(`${bold}\x1b[33m⏸ DEBUG: paused at ${container}${reset}`);
 
+      const signalFile = join(PKG_DIR, `.debug-resume-${proc.pid}`);
       const border = '═'.repeat(56);
       process.stdout.write(`\n${bold}\x1b[33m╔${border}╗${reset}\n`);
-      process.stdout.write(`${bold}\x1b[33m║  DEBUG: interactive shell on ${container.padEnd(25)} ║${reset}\n`);
+      process.stdout.write(`${bold}\x1b[33m║  DEBUG: test paused                                    ║${reset}\n`);
       process.stdout.write(`${bold}\x1b[33m╠${border}╣${reset}\n`);
-      process.stdout.write(`${bold}\x1b[33m║${reset}  ${dim}Type 'exit' to resume the test.${' '.repeat(23)}${reset}${bold}\x1b[33m║${reset}\n`);
-      process.stdout.write(`${bold}\x1b[33m║${reset}  ${dim}Other containers:${' '.repeat(37)}${reset}${bold}\x1b[33m║${reset}\n`);
-      process.stdout.write(`${bold}\x1b[33m║${reset}    ${dim}docker compose -f docker-compose.test.yml${reset}\n`);
-      process.stdout.write(`${bold}\x1b[33m║${reset}    ${dim}  -p ${project} exec -it <name> bash${reset}\n`);
-      process.stdout.write(`${bold}\x1b[33m╚${border}╝${reset}\n\n`);
+      process.stdout.write(`${bold}\x1b[33m║${reset}  Project:   ${bold}${project}${reset}\n`);
+      process.stdout.write(`${bold}\x1b[33m║${reset}  Container: ${bold}${container}${reset}\n`);
+      process.stdout.write(`${bold}\x1b[33m║${reset}\n`);
+      process.stdout.write(`${bold}\x1b[33m║${reset}  ${dim}Run commands:${reset}\n`);
+      process.stdout.write(`${bold}\x1b[33m║${reset}    docker compose -f docker-compose.test.yml \\\n`);
+      process.stdout.write(`${bold}\x1b[33m║${reset}      -p ${project} exec ${container} bash -c '<cmd>'\n`);
+      process.stdout.write(`${bold}\x1b[33m║${reset}\n`);
 
-      spawnSync('docker', [
-        'compose', '-f', 'docker-compose.test.yml', '-p', project,
-        'exec', container, 'bash',
-      ], {
-        cwd: PKG_DIR,
-        stdio: 'inherit',
-      });
+      if (interactive) {
+        process.stdout.write(`${bold}\x1b[33m║${reset}  ${dim}Or get a shell: type 'exit' to resume the test.${reset}\n`);
+        process.stdout.write(`${bold}\x1b[33m╚${border}╝${reset}\n\n`);
+
+        spawnSync('docker', [
+          'compose', '-f', 'docker-compose.test.yml', '-p', project,
+          'exec', container, 'bash',
+        ], {
+          cwd: PKG_DIR,
+          stdio: 'inherit',
+        });
+      } else {
+        process.stdout.write(`${bold}\x1b[33m║${reset}  ${dim}Resume: touch ${signalFile}${reset}\n`);
+        process.stdout.write(`${bold}\x1b[33m╚${border}╝${reset}\n\n`);
+
+        // Non-interactive: just wait for the signal file (no shell)
+        // The caller creates the file when they're done investigating.
+        return;
+      }
 
       process.stdout.write(`\n${dim}Resuming test...${reset}\n\n`);
-
-      // Signal the test to continue by creating the resume file
-      const signalFile = join(PKG_DIR, `.debug-resume-${proc.pid}`);
       writeFileSync(signalFile, 'resume');
     }
 
