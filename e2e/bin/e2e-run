@@ -6,6 +6,10 @@
 # Shows sub-steps as they happen (building, deploying, configuring).
 # Captures full output per test in e2e/results/<timestamp>/.
 #
+# Shared infrastructure (DNS, Pebble, apt-cache) is started once
+# before the first test and torn down after the last test. Per-test
+# containers connect to the shared networks.
+#
 # Usage:
 #   ./e2e/bin/e2e-run              # run all tests
 #   ./e2e/bin/e2e-run smoke caddy  # run tests matching these patterns
@@ -17,9 +21,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 E2E_DIR="$(dirname "$SCRIPT_DIR")"
 cd "$E2E_DIR"
 
+SHARED_PROJECT="celilo-e2e-shared"
+SHARED_COMPOSE="docker-compose.shared.yml"
+
 # Handle Ctrl+C: kill running test, clean up, and exit immediately.
-# Without this, SIGINT goes to the background bun process but the
-# script continues to the next test.
 INTERRUPTED=false
 cleanup_and_exit() {
   INTERRUPTED=true
@@ -29,6 +34,9 @@ cleanup_and_exit() {
   [ -n "$TEST_PID" ] && kill $TEST_PID 2>/dev/null
   # Remove named pipe
   [ -n "$PIPE" ] && rm -f "$PIPE"
+  # Tear down shared infra
+  echo -e "${DIM}  Stopping shared infrastructure...${NC}"
+  docker compose -f "$SHARED_COMPOSE" -p "$SHARED_PROJECT" down --volumes --remove-orphans > /dev/null 2>&1 || true
   # Clean up Docker
   docker network prune -f > /dev/null 2>&1 || true
   echo -e "${RED}Aborted.${NC}"
@@ -75,11 +83,37 @@ echo ""
 
 SUITE_START=$(date +%s)
 
+# ─── Shared Infrastructure Startup ────────────────────────────────────
+# The first test will call ensureSharedInfra() which starts the shared
+# project. But we also pre-check here so the runner can show progress.
+echo -e "${BOLD}Shared Infrastructure${NC}"
+
+# Check if shared infra is already running
+SHARED_RUNNING=false
+SHARED_CONTAINERS=$(docker compose -f "$SHARED_COMPOSE" -p "$SHARED_PROJECT" ps -q 2>/dev/null || true)
+if [ -n "$SHARED_CONTAINERS" ]; then
+  # Verify DNS is healthy
+  DNS_CHECK=$(docker compose -f "$SHARED_COMPOSE" -p "$SHARED_PROJECT" exec -T comcast-resolver dig @127.0.0.1 iamtheinternet.org NS +short +timeout=2 2>/dev/null || true)
+  if [ -n "$DNS_CHECK" ]; then
+    SHARED_RUNNING=true
+    echo -e "  ${GREEN}✔ already running (DNS healthy)${NC}"
+  else
+    echo -e "  ${DIM}DNS unhealthy, restarting...${NC}"
+    docker compose -f "$SHARED_COMPOSE" -p "$SHARED_PROJECT" down --volumes --remove-orphans > /dev/null 2>&1 || true
+  fi
+fi
+
+if [ "$SHARED_RUNNING" = false ]; then
+  echo -e "  ${DIM}Starting DNS hierarchy, Pebble ACME, apt-cache...${NC}"
+  # The actual startup happens inside the first test's ensureSharedInfra()
+  # call. We just report it here for visibility.
+fi
+
+SHARED_END=$(date +%s)
+echo ""
+
 # Track step count per test for percentage
 STEP_COUNT=0
-# Estimate total steps per test based on common patterns.
-# Infrastructure setup = ~8 steps, each module = ~2 (import+deploy), config = 1.
-# Updated dynamically as we discover the test's actual step count.
 ESTIMATED_STEPS=15
 
 # Parse a line of test output and display as a progress step.
@@ -88,13 +122,23 @@ show_progress() {
   local test_start="$2"
   local step=""
 
-  # Container manager progress
-  if [[ "$line" == *"[e2e] Building images"* ]]; then
-    step="building Docker images"
+  # Shared infra progress (from ensureSharedInfra)
+  if [[ "$line" == *"[e2e] Shared infrastructure ready"* ]]; then
+    step="✔ shared infrastructure ready"
+  elif [[ "$line" == *"[e2e] Building shared"* ]]; then
+    step="building shared infrastructure images"
+  elif [[ "$line" == *"[e2e] Starting shared"* ]]; then
+    step="starting shared infrastructure"
+  elif [[ "$line" == *"[e2e] Cleaning up stale shared"* ]]; then
+    step="cleaning up stale shared infra"
+
+  # Per-test container manager progress
+  elif [[ "$line" == *"[e2e] Building images"* ]]; then
+    step="building test images"
   elif [[ "$line" == *"[e2e] Starting containers"* ]]; then
-    step="starting containers"
+    step="starting test containers"
   elif [[ "$line" == *"[e2e] Cleaning up"* ]]; then
-    step="cleaning up stale resources"
+    step="cleaning up stale test resources"
   elif [[ "$line" == *"[e2e] Waiting for DNS"* ]]; then
     step="waiting for DNS convergence"
   elif [[ "$line" == *"[e2e] Verifying routing"* ]]; then
@@ -246,9 +290,14 @@ for ((i=0; i<TOTAL; i++)); do
   fi
   echo ""
 
-  # Clean up Docker between tests
+  # Clean up per-test Docker resources between tests (not shared infra)
   docker network prune -f > /dev/null 2>&1 || true
 done
+
+# ─── Shared Infrastructure Teardown ───────────────────────────────────
+echo -e "${DIM}Stopping shared infrastructure...${NC}"
+docker compose -f "$SHARED_COMPOSE" -p "$SHARED_PROJECT" down --volumes --remove-orphans > /dev/null 2>&1 || true
+docker network prune -f > /dev/null 2>&1 || true
 
 SUITE_END=$(date +%s)
 SUITE_DURATION=$((SUITE_END - SUITE_START))

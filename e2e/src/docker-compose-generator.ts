@@ -57,6 +57,20 @@ function baseService(opts: {
 }
 
 // ---------------------------------------------------------------------------
+// Shared infrastructure project name. Used by both the shared infra
+// manager and per-test compose files (to reference external networks).
+// ---------------------------------------------------------------------------
+
+export const SHARED_PROJECT_NAME = 'celilo-e2e-shared';
+
+/** Docker network names as created by the shared infrastructure project */
+export const SHARED_NETWORKS = {
+  'isp-external': `${SHARED_PROJECT_NAME}_isp-external`,
+  'internet-external': `${SHARED_PROJECT_NAME}_internet-external`,
+  'real-internet': `${SHARED_PROJECT_NAME}_real-internet`,
+} as const;
+
+// ---------------------------------------------------------------------------
 // Topology: services south of fw-ext (firewalls, ISP routers)
 // ---------------------------------------------------------------------------
 
@@ -121,15 +135,16 @@ const TOPOLOGY_SERVICES: Record<TopologyPreset, () => Record<string, unknown>> =
 };
 
 // ---------------------------------------------------------------------------
-// Compose generation
+// Shared infrastructure compose (DNS, Pebble, apt-cache, fw-ext)
 // ---------------------------------------------------------------------------
 
-export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): string {
+/**
+ * Generate the compose YAML for shared infrastructure that runs once
+ * per test suite. Contains: fw-ext, DNS hierarchy, Pebble ACME, apt-cache.
+ * Owns the isp-external, internet-external, and real-internet networks.
+ */
+export function generateSharedInfraYaml(): string {
   const networks: Record<string, unknown> = {
-    internal: networkDef('192.168.0.0/24', '192.168.0.250'),
-    dmz: networkDef('10.0.10.0/24', '10.0.10.250'),
-    app: networkDef('10.0.20.0/24', '10.0.20.250'),
-    secure: networkDef('10.0.30.0/24', '10.0.30.250'),
     'isp-external': networkDef('100.100.0.0/24', '100.100.0.250'),
     'internet-external': networkDef('100.64.0.0/24', '100.64.0.250'),
     'real-internet': {
@@ -139,39 +154,10 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
   };
 
   const volumes: Record<string, unknown> = {
-    'ssh-keys': { driver: 'local' },
     'apt-cache': { driver: 'local' },
   };
 
   const services: Record<string, unknown> = {};
-
-  // --- Management (always present) ---
-
-  // In direct-internet topology, management routes through fw-main (192.168.0.254)
-  // In default topology, management routes through fw-isp (192.168.0.1)
-  const managementDefaultGw = config.topology === 'direct-internet' ? '192.168.0.254' : '192.168.0.1';
-
-  services.management = baseService({
-    build: { context: '.', dockerfile: 'docker/Dockerfile.management' },
-    networks: { internal: { ipv4_address: '192.168.0.100' } },
-    cap_add: ['NET_ADMIN'],
-    volumes: [
-      `${celiloRoot}:/celilo`,
-      'ssh-keys:/ssh-keys',
-      ...(config.managementVolumes ?? []),
-    ],
-    environment: {
-      DDNS_ENDPOINT: 'http://100.64.0.55:8080/update',
-      DEFAULT_GATEWAY: managementDefaultGw,
-    },
-  });
-
-  // --- Topology-specific infrastructure (south of fw-ext) ---
-
-  const topologyFn = TOPOLOGY_SERVICES[config.topology] || TOPOLOGY_SERVICES.default;
-  Object.assign(services, topologyFn());
-
-  // --- Fixed infrastructure (north of fw-ext, always present) ---
 
   services['fw-ext'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.router' },
@@ -247,8 +233,61 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     ],
   });
 
-  // --- Dynamic test machines ---
+  const compose = { networks, volumes, services };
+  return stringify(compose, { lineWidth: 120 });
+}
 
+// ---------------------------------------------------------------------------
+// Per-test compose generation
+// ---------------------------------------------------------------------------
+
+/**
+ * Generate the compose YAML for a single test's containers.
+ * References the shared infrastructure's isp-external network as external.
+ * Creates its own internal, dmz, app, secure networks.
+ */
+export function generateTestComposeYaml(config: NetworkConfig, celiloRoot = '..'): string {
+  const networks: Record<string, unknown> = {
+    internal: networkDef('192.168.0.0/24', '192.168.0.250'),
+    dmz: networkDef('10.0.10.0/24', '10.0.10.250'),
+    app: networkDef('10.0.20.0/24', '10.0.20.250'),
+    secure: networkDef('10.0.30.0/24', '10.0.30.250'),
+    // isp-external is owned by the shared infra project — reference it
+    'isp-external': {
+      external: true,
+      name: SHARED_NETWORKS['isp-external'],
+    },
+  };
+
+  const volumes: Record<string, unknown> = {
+    'ssh-keys': { driver: 'local' },
+  };
+
+  const services: Record<string, unknown> = {};
+
+  // --- Management (always present) ---
+  const managementDefaultGw = config.topology === 'direct-internet' ? '192.168.0.254' : '192.168.0.1';
+
+  services.management = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.management' },
+    networks: { internal: { ipv4_address: '192.168.0.100' } },
+    cap_add: ['NET_ADMIN'],
+    volumes: [
+      `${celiloRoot}:/celilo`,
+      'ssh-keys:/ssh-keys',
+      ...(config.managementVolumes ?? []),
+    ],
+    environment: {
+      DDNS_ENDPOINT: 'http://100.64.0.55:8080/update',
+      DEFAULT_GATEWAY: managementDefaultGw,
+    },
+  });
+
+  // --- Topology-specific infrastructure (south of fw-ext) ---
+  const topologyFn = TOPOLOGY_SERVICES[config.topology] || TOPOLOGY_SERVICES.default;
+  Object.assign(services, topologyFn());
+
+  // --- Dynamic test machines ---
   const allMachines = [
     ...config.dmzMachines,
     ...config.appMachines,
@@ -260,8 +299,6 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     const zoneNetwork = machine.zone;
     const gateway = ZONE_GATEWAYS[machine.zone];
 
-    // App-zone machines use a Docker-pre-installed image with cached images
-    // to avoid multi-minute Docker pulls during deploy
     const isAppZone = machine.zone === 'app';
     const dockerfile = isAppZone
       ? 'docker/Dockerfile.target-machine-docker'
@@ -282,7 +319,169 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     });
   }
 
-  // --- Optional DHCP client (for testing DHCP DNS propagation) ---
+  // --- Optional DHCP client ---
+  if (config.dhcpClient) {
+    services['dhcp-client'] = baseService({
+      build: { context: '.', dockerfile: 'docker/Dockerfile.dhcp-client' },
+      networks: { internal: { ipv4_address: '192.168.0.210' } },
+      cap_add: ['NET_ADMIN'],
+    });
+  }
+
+  const compose = { networks, volumes, services };
+  return stringify(compose, { lineWidth: 120 });
+}
+
+// ---------------------------------------------------------------------------
+// Legacy: monolithic compose (kept for standalone/fallback use)
+// ---------------------------------------------------------------------------
+
+export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): string {
+  const networks: Record<string, unknown> = {
+    internal: networkDef('192.168.0.0/24', '192.168.0.250'),
+    dmz: networkDef('10.0.10.0/24', '10.0.10.250'),
+    app: networkDef('10.0.20.0/24', '10.0.20.250'),
+    secure: networkDef('10.0.30.0/24', '10.0.30.250'),
+    'isp-external': networkDef('100.100.0.0/24', '100.100.0.250'),
+    'internet-external': networkDef('100.64.0.0/24', '100.64.0.250'),
+    'real-internet': {
+      driver: 'bridge',
+      ipam: { config: [{ subnet: '172.30.0.0/24' }] },
+    },
+  };
+
+  const volumes: Record<string, unknown> = {
+    'ssh-keys': { driver: 'local' },
+    'apt-cache': { driver: 'local' },
+  };
+
+  const services: Record<string, unknown> = {};
+
+  const managementDefaultGw = config.topology === 'direct-internet' ? '192.168.0.254' : '192.168.0.1';
+
+  services.management = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.management' },
+    networks: { internal: { ipv4_address: '192.168.0.100' } },
+    cap_add: ['NET_ADMIN'],
+    volumes: [
+      `${celiloRoot}:/celilo`,
+      'ssh-keys:/ssh-keys',
+      ...(config.managementVolumes ?? []),
+    ],
+    environment: {
+      DDNS_ENDPOINT: 'http://100.64.0.55:8080/update',
+      DEFAULT_GATEWAY: managementDefaultGw,
+    },
+  });
+
+  const topologyFn = TOPOLOGY_SERVICES[config.topology] || TOPOLOGY_SERVICES.default;
+  Object.assign(services, topologyFn());
+
+  services['fw-ext'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.router' },
+    networks: {
+      'isp-external': { ipv4_address: '100.100.0.101' },
+      'internet-external': { ipv4_address: '100.64.0.1' },
+      'real-internet': { ipv4_address: '172.30.0.5' },
+    },
+    cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
+    sysctls: ROUTER_SYSCTLS,
+  });
+
+  services['comcast-resolver'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.resolver' },
+    networks: {
+      'isp-external': { ipv4_address: '100.100.0.1' },
+      'real-internet': { ipv4_address: '172.30.0.4' },
+    },
+    cap_add: ['NET_ADMIN'],
+  });
+
+  services['root-dns'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.authoritative-dns' },
+    networks: { 'internet-external': { ipv4_address: '100.64.0.53' } },
+    cap_add: ['NET_ADMIN'],
+    volumes: [
+      './config/dns/knot-root.conf:/config/knot.conf:ro',
+      './config/dns/root.zone:/config/root.zone:ro',
+    ],
+  });
+
+  services['tld-dns'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.authoritative-dns' },
+    networks: { 'internet-external': { ipv4_address: '100.64.0.54' } },
+    cap_add: ['NET_ADMIN'],
+    volumes: [
+      './config/dns/knot-tld.conf:/config/knot.conf:ro',
+      './config/dns/com.zone:/config/com.zone:ro',
+      './config/dns/org.zone:/config/org.zone:ro',
+    ],
+  });
+
+  services['namecheap-dns'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.namecheap-dns' },
+    networks: { 'internet-external': { ipv4_address: '100.64.0.55' } },
+    cap_add: ['NET_ADMIN'],
+    volumes: [
+      './config/dns/knot-namecheap.conf:/config/knot.conf:ro',
+      './config/dns/iamtheinternet.org.zone:/config/iamtheinternet.org.zone',
+      './config/dns/park-your-domain.com.zone:/config/park-your-domain.com.zone',
+    ],
+  });
+
+  services['apt-cache'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.apt-cache' },
+    networks: {
+      'internet-external': { ipv4_address: '100.64.0.2' },
+      'real-internet': { ipv4_address: '172.30.0.2' },
+    },
+    cap_add: ['NET_ADMIN'],
+    volumes: ['apt-cache:/var/cache/apt-cacher-ng'],
+  });
+
+  services.letsencrypt = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.pebble' },
+    networks: { 'internet-external': { ipv4_address: '100.64.0.100' } },
+    cap_add: ['NET_ADMIN'],
+    command: '-config /config/pebble-config.json -dnsserver 100.100.0.1:53',
+    volumes: [
+      './config/pebble/pebble-config.json:/config/pebble-config.json:ro',
+      './config/pebble/pebble-tls.crt:/config/pebble-tls.crt:ro',
+      './config/pebble/pebble-tls.key:/config/pebble-tls.key:ro',
+    ],
+  });
+
+  const allMachines = [
+    ...config.dmzMachines,
+    ...config.appMachines,
+    ...config.secureMachines,
+    ...config.internalMachines,
+  ];
+
+  for (const machine of allMachines) {
+    const zoneNetwork = machine.zone;
+    const gateway = ZONE_GATEWAYS[machine.zone];
+
+    const isAppZone = machine.zone === 'app';
+    const dockerfile = isAppZone
+      ? 'docker/Dockerfile.target-machine-docker'
+      : 'docker/Dockerfile.target-machine';
+
+    const machineVolumes = ['ssh-keys:/ssh-keys:ro'];
+    if (isAppZone) {
+      machineVolumes.push('./docker-image-cache:/docker-image-cache:ro');
+    }
+
+    services[machine.name] = baseService({
+      build: { context: '.', dockerfile },
+      networks: { [zoneNetwork]: { ipv4_address: machine.ip } },
+      privileged: true,
+      volumes: machineVolumes,
+      environment: { GATEWAY: gateway },
+      tmpfs: ['/run', '/run/lock', '/tmp'],
+    });
+  }
+
   if (config.dhcpClient) {
     services['dhcp-client'] = baseService({
       build: { context: '.', dockerfile: 'docker/Dockerfile.dhcp-client' },
