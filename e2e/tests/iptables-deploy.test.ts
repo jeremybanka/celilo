@@ -26,6 +26,7 @@ describe('iptables firewall deployment', () => {
     // Configure iptables for fw-main
     await net.celilo('module config set iptables firewall_ip 192.168.0.254');
     await net.celilo('module config set iptables nat_ip 192.168.0.254');
+    await net.celilo('module config set iptables zones internal');
 
     // Deploy iptables
     const deploy = await net.celilo('module deploy iptables');
