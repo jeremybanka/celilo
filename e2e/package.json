@@ -3,14 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "test": "vitest run --config vitest.config.ts",
-    "test:smoke": "vitest run --config vitest.config.ts tests/smoke.test.ts"
+    "test": "bun test --timeout 300000 tests/",
+    "test:smoke": "bun test --timeout 300000 tests/smoke.test.ts"
   },
   "dependencies": {
     "yaml": "^2.8.0"
   },
   "devDependencies": {
-    "@types/bun": "latest",
-    "vitest": "^3.2.1"
+    "@types/bun": "latest"
   }
 }

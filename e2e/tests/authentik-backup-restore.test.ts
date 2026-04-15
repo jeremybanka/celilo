@@ -6,7 +6,7 @@
  * verifies the user is back.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { AUTHENTIK_DEPLOYMENT } from '../src/fixtures';
 import type { NetworkHandle } from '../src/types';
 
@@ -169,7 +169,7 @@ console.log('OK: zones configured');
     await net?.stop();
   });
 
-  it('backs up authentik, deletes a user, restores, and user comes back', async () => {
+  test('backs up authentik, deletes a user, restores, and user comes back', async () => {
     const t0 = Date.now();
     const elapsed = () => `${((Date.now() - t0) / 1000).toFixed(0)}s`;
 

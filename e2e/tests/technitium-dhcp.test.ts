@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { TECHNITIUM_DHCP_STACK } from '../src/fixtures';
 import type { NetworkHandle } from '../src/types';
 
@@ -9,7 +9,7 @@ describe('technitium DNS with DHCP propagation', () => {
     await net?.stop();
   });
 
-  it('deploys technitium, configures DHCP DNS, and DHCP client resolves through it', async () => {
+  test('deploys technitium, configures DHCP DNS, and DHCP client resolves through it', async () => {
     net = await TECHNITIUM_DHCP_STACK().start();
 
     // --- Phase 0: Add machines ---

@@ -7,6 +7,31 @@ import { generateComposeYaml } from './docker-compose-generator';
 
 const COMPOSE_TIMEOUT = 120_000;
 
+// Track active project names so process-level cleanup can tear them down.
+const activeProjects: Set<string> = new Set();
+
+/**
+ * Process-level cleanup: tear down any active e2e resources when the
+ * process exits — whether from a clean exit, SIGTERM, SIGINT, or an
+ * unhandled error. This catches the case where a test times out and
+ * afterAll doesn't run.
+ */
+function cleanupOnExit() {
+  for (const project of activeProjects) {
+    try {
+      execSync(
+        `docker compose -p ${project} down --volumes --remove-orphans`,
+        { timeout: 30_000, stdio: 'pipe' },
+      );
+    } catch {}
+  }
+  try { execSync('docker network prune -f', { timeout: 10_000, stdio: 'pipe' }); } catch {}
+}
+
+process.on('SIGTERM', () => { cleanupOnExit(); process.exit(1); });
+process.on('SIGINT', () => { cleanupOnExit(); process.exit(1); });
+process.on('beforeExit', () => { cleanupOnExit(); });
+
 function run(cmd: string, opts?: ExecSyncOptions): string {
   return execSync(cmd, {
     timeout: COMPOSE_TIMEOUT,
@@ -114,22 +139,46 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     // docker ps failed — ignore (Docker may not be running)
   }
 
-  // Clean up any leftover networks/containers from previous failed test runs
+  // Aggressive cleanup of ALL stale e2e resources (self-healing).
+  // If a previous test crashed, timed out, or the runner was killed,
+  // Docker resources may be left behind. Clean them up BEFORE starting
+  // so the next run always starts from a clean slate.
+  console.log('[e2e] Cleaning up stale resources...');
   try {
-    const networks = run('docker network ls --format "{{.Name}}" 2>/dev/null')
-      .split('\n')
-      .filter(n => n.startsWith('celilo-e2e-'));
-    if (networks.length > 0) {
-      // Extract unique project names from network names (e.g., celilo-e2e-123_internal → celilo-e2e-123)
-      const projects = [...new Set(networks.map(n => n.replace(/_[^_]+$/, '')))];
-      for (const project of projects) {
-        try { run(`docker compose -p ${project} down --volumes --remove-orphans`, { timeout: 30_000 }); } catch {}
+    // Step 1: Force-kill all celilo-e2e containers
+    try {
+      const containers = run('docker ps -aq --filter "name=celilo-e2e" 2>/dev/null');
+      if (containers.trim()) {
+        run(`docker rm -f ${containers.replace(/\n/g, ' ')}`, { timeout: 30_000 });
       }
-      try { run('docker network prune -f', { timeout: 10_000 }); } catch {}
-    }
-  } catch {}
+    } catch {}
+
+    // Step 2: Remove all celilo-e2e networks (compose down + manual rm)
+    try {
+      const networks = run('docker network ls --format "{{.Name}}" 2>/dev/null')
+        .split('\n')
+        .filter(n => n.startsWith('celilo-e2e-'));
+      if (networks.length > 0) {
+        const projects = [...new Set(networks.map(n => n.replace(/_[^_]+$/, '')))];
+        for (const project of projects) {
+          try { run(`docker compose -p ${project} down --volumes --remove-orphans`, { timeout: 30_000 }); } catch {}
+        }
+        // Force-remove any networks that survived compose down
+        for (const net of networks) {
+          try { run(`docker network rm ${net}`, { timeout: 5_000 }); } catch {}
+        }
+      }
+    } catch {}
+
+    // Step 3: Prune dangling resources
+    try { run('docker network prune -f', { timeout: 10_000 }); } catch {}
+    try { run('docker volume prune -f', { timeout: 10_000 }); } catch {}
+  } catch {
+    // Cleanup is best-effort — don't fail the test if cleanup itself fails
+  }
 
   const projectName = `celilo-e2e-${Date.now()}`;
+  activeProjects.add(projectName);
 
   // Use the e2e directory directly as compose context (no temp dir copy)
   // This ensures Docker can access all files (config, simulators, etc.)
@@ -259,6 +308,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
       } catch {
         // Best effort cleanup
       }
+      activeProjects.delete(projectName);
     },
   };
 

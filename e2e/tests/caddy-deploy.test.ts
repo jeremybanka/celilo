@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { CADDY_DEPLOYMENT } from '../src/fixtures';
 import type { NetworkHandle } from '../src/types';
 
@@ -9,7 +9,7 @@ describe('caddy full deployment', () => {
     await net?.stop();
   });
 
-  it('deploys caddy with HTTPS via simulated internet', async () => {
+  test('deploys caddy with HTTPS via simulated internet', async () => {
     net = await CADDY_DEPLOYMENT().start();
 
     // Add machines with earmarks

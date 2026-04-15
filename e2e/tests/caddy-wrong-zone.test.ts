@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { network } from '../src/network-builder';
 import type { NetworkHandle } from '../src/types';
 
@@ -9,7 +9,7 @@ describe('caddy wrong zone', () => {
     await net?.stop();
   });
 
-  it('fails to deploy caddy when target machine is on the wrong zone', async () => {
+  test('fails to deploy caddy when target machine is on the wrong zone', async () => {
     // Start network with caddy machine on the APP network instead of DMZ
     net = await network()
       .app({ caddy: '10.0.20.10' })

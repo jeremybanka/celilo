@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { network } from '../src/network-builder';
 import type { NetworkHandle } from '../src/types';
 
@@ -9,7 +9,7 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
     await net?.stop();
   });
 
-  it('deploys caddy without greenwave when fw-main has external interface', async () => {
+  test('deploys caddy without greenwave when fw-main has external interface', async () => {
     net = await network()
       .topology('direct-internet')
       .dmz({ caddy: '10.0.10.10' })

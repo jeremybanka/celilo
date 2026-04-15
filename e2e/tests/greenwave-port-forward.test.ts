@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { CADDY_DEPLOYMENT } from '../src/fixtures';
 import type { NetworkHandle } from '../src/types';
 
@@ -9,7 +9,7 @@ describe('greenwave port forwarding', () => {
     await net?.stop();
   });
 
-  it('forwards ports from ISP external to internal machines', async () => {
+  test('forwards ports from ISP external to internal machines', async () => {
     net = await CADDY_DEPLOYMENT().start();
 
     // Start a simple HTTP server on the caddy machine

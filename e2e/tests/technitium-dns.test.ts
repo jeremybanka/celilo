@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { TECHNITIUM_STACK } from '../src/fixtures';
 import type { NetworkHandle } from '../src/types';
 
@@ -9,7 +9,7 @@ describe('technitium DNS deployment', () => {
     await net?.stop();
   });
 
-  it('deploys technitium and provides cross-zone DNS resolution', async () => {
+  test('deploys technitium and provides cross-zone DNS resolution', async () => {
     net = await TECHNITIUM_STACK().start();
 
     // --- Phase 0: Add machines ---

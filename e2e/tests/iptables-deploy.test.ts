@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { network } from '../src/network-builder';
 import type { NetworkHandle } from '../src/types';
 
@@ -9,7 +9,7 @@ describe('iptables firewall deployment', () => {
     await net?.stop();
   });
 
-  it('deploys iptables module to fw-main and manages zone firewall rules', async () => {
+  test('deploys iptables module to fw-main and manages zone firewall rules', async () => {
     net = await network()
       .dmz({ caddy: '10.0.10.10' })
       .app({ 'web-app': '10.0.20.100' })

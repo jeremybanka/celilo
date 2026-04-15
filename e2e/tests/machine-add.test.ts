@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { CADDY_DEPLOYMENT } from '../src/fixtures';
 import type { NetworkHandle } from '../src/types';
 
@@ -9,7 +9,7 @@ describe('celilo machine add', () => {
     await net?.stop();
   });
 
-  it('adds a dmz machine via SSH', async () => {
+  test('adds a dmz machine via SSH', async () => {
     net = await CADDY_DEPLOYMENT().start();
 
     // Verify SSH works from management to caddy machine

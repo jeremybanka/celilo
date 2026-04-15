@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { INFRASTRUCTURE_ONLY } from '../src/fixtures';
 import type { NetworkHandle } from '../src/types';
 
@@ -9,7 +9,7 @@ describe('namecheap DDNS', () => {
     await net?.stop();
   });
 
-  it('updates DNS via DDNS API and resolves through the full chain', async () => {
+  test('updates DNS via DDNS API and resolves through the full chain', async () => {
     net = await INFRASTRUCTURE_ONLY().start();
 
     // Call the DDNS API to register www.iamtheinternet.org -> 10.0.10.10
@@ -28,7 +28,7 @@ describe('namecheap DDNS', () => {
     expect(resolved).toBe('10.0.10.10');
   }, 120_000);
 
-  it('rejects invalid password', async () => {
+  test('rejects invalid password', async () => {
     // Reuse network from previous test if still up, or start new
     if (!net) {
       net = await INFRASTRUCTURE_ONLY().start();
@@ -42,7 +42,7 @@ describe('namecheap DDNS', () => {
     expect(update.stdout).toContain('Passwords do not match');
   }, 60_000);
 
-  it('auto-detects source IP when ip param is omitted', async () => {
+  test('auto-detects source IP when ip param is omitted', async () => {
     if (!net) {
       net = await INFRASTRUCTURE_ONLY().start();
     }

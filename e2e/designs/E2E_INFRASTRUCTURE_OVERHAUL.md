@@ -248,18 +248,13 @@ modules), and the Pebble ACME server (needs its own TLS).
 | Cleanup on timeout | Small | Medium — prevents resource leaks |
 | Lighter-weight simulators | Large | Medium — reduces Docker footprint |
 
-## Open Questions
+## Resolved Questions
 
-1. **Should we save Docker images to a tarball for colima restarts?**
-   `docker save celilo-e2e/*.tar` → `docker load` after restart.
-   Avoids the full rebuild. Worth it if colima restarts are common.
+1. **Docker image tarballs:** Yes — save images to tarball after build,
+   load after colima restart. Avoids the full rebuild.
 
-2. **Should the custom test runner be a standalone tool or a wrapper
-   around bun:test?** A wrapper (like `e2e/bin/e2e-run`) that calls
-   `bun test` per test file and captures output is simpler than a
-   full custom runner.
+2. **Test runner:** Wrapper around bun:test (`e2e/bin/e2e-run`) for now.
+   Calls `bun test` per test file and captures output.
 
-3. **How much of the DNS hierarchy is actually tested?** If only
-   caddy-deploy actually exercises the full chain (client →
-   recursive → authoritative → DDNS update → re-query), the other
-   tests might work with a simpler DNS setup.
+3. **DNS hierarchy simplification:** Deferred to Phase 2 of lighter-weight
+   simulation. Not a blocking question for the initial overhaul.

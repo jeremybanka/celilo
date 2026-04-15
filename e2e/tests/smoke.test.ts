@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { network, type NetworkHandle } from '../src/network-builder';
 
 describe('e2e smoke test', () => {
@@ -8,7 +8,7 @@ describe('e2e smoke test', () => {
     await net?.stop();
   });
 
-  it('starts the network and verifies basic connectivity', async () => {
+  test('starts the network and verifies basic connectivity', async () => {
     net = await network()
       .dmz({ caddy: '10.0.10.10' })
       .withRoutingVerification()

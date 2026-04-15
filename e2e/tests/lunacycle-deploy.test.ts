@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { network } from '../src/network-builder';
 import type { NetworkHandle } from '../src/types';
 
@@ -82,7 +82,7 @@ describe('lunacycle deployment', () => {
     await net?.stop();
   });
 
-  it('deploys lunacycle via Celilo and serves content through caddy', async () => {
+  test('deploys lunacycle via Celilo and serves content through caddy', async () => {
     const t0 = Date.now();
     const elapsed = () => `${((Date.now() - t0) / 1000).toFixed(0)}s`;
 

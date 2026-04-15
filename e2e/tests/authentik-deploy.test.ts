@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { AUTHENTIK_DEPLOYMENT } from '../src/fixtures';
 import type { NetworkHandle } from '../src/types';
 
@@ -94,7 +94,7 @@ describe('authentik module orchestration', () => {
     await net?.stop();
   });
 
-  it('deploys authentik with Docker via Ansible', async () => {
+  test('deploys authentik with Docker via Ansible', async () => {
     const t0 = Date.now();
     const elapsed = () => `${((Date.now() - t0) / 1000).toFixed(0)}s`;
 

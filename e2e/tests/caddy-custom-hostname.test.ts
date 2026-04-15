@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { CADDY_DEPLOYMENT } from '../src/fixtures';
 import type { NetworkHandle } from '../src/types';
 
@@ -9,7 +9,7 @@ describe('caddy custom hostname', () => {
     await net?.stop();
   });
 
-  it('deploys caddy with custom hostname "deathstar" and serves HTTPS', async () => {
+  test('deploys caddy with custom hostname "deathstar" and serves HTTPS', async () => {
     net = await CADDY_DEPLOYMENT().start();
 
     // Add machines with earmarks
