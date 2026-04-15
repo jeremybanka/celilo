@@ -4,11 +4,13 @@
 #
 # Runs each test file sequentially with real-time progress display.
 # Shows sub-steps as they happen (building, deploying, configuring).
-# Captures full output per test in e2e/results/<timestamp>/.
+# Captures full output per test in results/<timestamp>/.
+#
+# Tracks historical timing in .e2e-timing.json (gitignored). When
+# history exists, shows elapsed / expected instead of blind percentages.
 #
 # Shared infrastructure (DNS, Pebble, apt-cache) is started once
-# before the first test and torn down after the last test. Per-test
-# containers connect to the shared networks.
+# before the first test and torn down after the last test.
 #
 # Usage:
 #   ./e2e/bin/e2e-run              # run all tests
@@ -18,30 +20,24 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Package root (where docker/, config/ live)
 PKG_DIR="$(dirname "$SCRIPT_DIR")"
-# Test directory — can be overridden via E2E_TEST_DIR env var.
-# Default: look for tests/ relative to CWD, or fall back to package dir.
 E2E_TEST_DIR="${E2E_TEST_DIR:-$(pwd)}"
 cd "$PKG_DIR"
 
 SHARED_PROJECT="celilo-e2e-shared"
 SHARED_COMPOSE="docker-compose.shared.yml"
+TIMING_FILE="$E2E_TEST_DIR/.e2e-timing.json"
 
-# Handle Ctrl+C: kill running test, clean up, and exit immediately.
+# Handle Ctrl+C
 INTERRUPTED=false
 cleanup_and_exit() {
   INTERRUPTED=true
   echo ""
   echo -e "${RED}Interrupted. Cleaning up...${NC}"
-  # Kill any running test process
   [ -n "$TEST_PID" ] && kill $TEST_PID 2>/dev/null
-  # Remove named pipe
   [ -n "$PIPE" ] && rm -f "$PIPE"
-  # Tear down shared infra
   echo -e "${DIM}  Stopping shared infrastructure...${NC}"
   docker compose -f "$SHARED_COMPOSE" -p "$SHARED_PROJECT" down --volumes --remove-orphans > /dev/null 2>&1 || true
-  # Clean up Docker
   docker network prune -f > /dev/null 2>&1 || true
   echo -e "${RED}Aborted.${NC}"
   exit 130
@@ -56,12 +52,78 @@ BOLD='\033[1m'
 CYAN='\033[0;36m'
 NC='\033[0m'
 
-# Create results directory (in the test project, not the package)
+# ─── Timing History ──────────────────────────────────────────────────
+# Load historical durations. File format:
+#   { "smoke": 28, "caddy-custom-hostname": 120, ... }
+# Values are the last known duration in seconds.
+
+declare -A TIMING_HISTORY
+
+load_timing() {
+  if [ -f "$TIMING_FILE" ]; then
+    while IFS='=' read -r key val; do
+      TIMING_HISTORY["$key"]="$val"
+    done < <(python3 -c "
+import json, sys
+try:
+  d = json.load(open('$TIMING_FILE'))
+  for k, v in d.items(): print(f'{k}={v}')
+except: pass
+" 2>/dev/null)
+  fi
+}
+
+save_timing() {
+  python3 -c "
+import json
+d = {}
+try: d = json.load(open('$TIMING_FILE'))
+except: pass
+$(for key in "${!TIMING_HISTORY[@]}"; do echo "d['$key'] = ${TIMING_HISTORY[$key]}"; done)
+json.dump(d, open('$TIMING_FILE', 'w'), indent=2, sort_keys=True)
+print()
+" 2>/dev/null || true
+}
+
+format_duration() {
+  local secs=$1
+  if [ "$secs" -ge 60 ]; then
+    printf "%dm%ds" $((secs / 60)) $((secs % 60))
+  else
+    printf "%ds" "$secs"
+  fi
+}
+
+# Get expected duration for a test, or "" if unknown
+get_expected() {
+  local name=$1
+  echo "${TIMING_HISTORY[$name]:-}"
+}
+
+# Sum expected durations for a list of test names
+sum_expected() {
+  local total=0
+  local known=0
+  for name in "$@"; do
+    local exp="${TIMING_HISTORY[$name]:-}"
+    if [ -n "$exp" ]; then
+      total=$((total + exp))
+      known=$((known + 1))
+    fi
+  done
+  # If we don't know any, return empty
+  [ $known -eq 0 ] && echo "" && return
+  echo "$total"
+}
+
+load_timing
+
+# ─── Test Discovery ──────────────────────────────────────────────────
+
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
 RESULTS_DIR="$E2E_TEST_DIR/results/$TIMESTAMP"
 mkdir -p "$RESULTS_DIR"
 
-# Discover test files from E2E_TEST_DIR
 TESTS_PATH="$E2E_TEST_DIR/tests"
 if [ ! -d "$TESTS_PATH" ]; then
   echo -e "${RED}No tests/ directory found at $TESTS_PATH${NC}"
@@ -85,25 +147,33 @@ PASSED=0
 FAILED=0
 RESULTS=()
 
+# Collect test names for ETA calculation
+TEST_NAMES=()
+for f in "${TEST_FILES[@]}"; do
+  TEST_NAMES+=("$(basename "$f" .test.ts)")
+done
+
+SUITE_EXPECTED=$(sum_expected "${TEST_NAMES[@]}")
+
 echo ""
 echo -e "${BOLD}╔══════════════════════════════════════════════════════════════╗${NC}"
 echo -e "${BOLD}║  Celilo E2E Tests                                          ║${NC}"
-printf  "${BOLD}║  %d test(s) queued — %s                              ║${NC}\n" "$TOTAL" "$(date +%H:%M:%S)"
+if [ -n "$SUITE_EXPECTED" ]; then
+  printf  "${BOLD}║  %d test(s) queued — expected ~%s                    ║${NC}\n" "$TOTAL" "$(format_duration "$SUITE_EXPECTED")"
+else
+  printf  "${BOLD}║  %d test(s) queued — %s (no timing history)          ║${NC}\n" "$TOTAL" "$(date +%H:%M:%S)"
+fi
 echo -e "${BOLD}╚══════════════════════════════════════════════════════════════╝${NC}"
 echo ""
 
 SUITE_START=$(date +%s)
 
 # ─── Shared Infrastructure Startup ────────────────────────────────────
-# The first test will call ensureSharedInfra() which starts the shared
-# project. But we also pre-check here so the runner can show progress.
 echo -e "${BOLD}Shared Infrastructure${NC}"
 
-# Check if shared infra is already running
 SHARED_RUNNING=false
 SHARED_CONTAINERS=$(docker compose -f "$SHARED_COMPOSE" -p "$SHARED_PROJECT" ps -q 2>/dev/null || true)
 if [ -n "$SHARED_CONTAINERS" ]; then
-  # Verify DNS is healthy
   DNS_CHECK=$(docker compose -f "$SHARED_COMPOSE" -p "$SHARED_PROJECT" exec -T comcast-resolver dig @127.0.0.1 iamtheinternet.org NS +short +timeout=2 2>/dev/null || true)
   if [ -n "$DNS_CHECK" ]; then
     SHARED_RUNNING=true
@@ -116,27 +186,11 @@ fi
 
 if [ "$SHARED_RUNNING" = false ]; then
   echo -e "  ${DIM}Starting DNS hierarchy, Pebble ACME, apt-cache...${NC}"
-  # The actual startup happens inside the first test's ensureSharedInfra()
-  # call. We just report it here for visibility.
 fi
-
-SHARED_END=$(date +%s)
 echo ""
 
-# Track step count per test for percentage
-STEP_COUNT=0
-ESTIMATED_STEPS=15
-LAST_PROGRESS=""
+# ─── Progress Display ────────────────────────────────────────────────
 
-# Parse a line of test output and display as a progress step.
-#
-# The protocol is simple: any line containing "[progress] <message>"
-# is displayed. Tests emit these via:
-#   import { progress } from '@celilo/e2e';
-#   progress('deploying caddy');
-#
-# Infrastructure code (container-manager, shared-infra) and the celilo
-# CLI also emit a few recognizable signals. Everything else is noise.
 show_progress() {
   local line="$1"
   local test_start="$2"
@@ -146,7 +200,7 @@ show_progress() {
   if [[ "$line" =~ \[progress\]\ (.*) ]]; then
     step="${BASH_REMATCH[1]}"
 
-  # Celilo CLI signals (emitted by the CLI itself, not test code)
+  # Celilo CLI signals
   elif [[ "$line" == *"deployed successfully"* ]]; then
     local module=$(echo "$line" | sed -n "s/.*Module '\([^']*\)' deployed.*/\1/p")
     step="✔ ${module:-module} deployed"
@@ -163,34 +217,26 @@ show_progress() {
     step="terraform init"
   elif [[ "$line" == *"terraform apply"* ]] || [[ "$line" == *"Terraform apply"* ]]; then
     step="terraform apply"
-
-  # Ansible health retries (chatty but useful for long waits)
   elif [[ "$line" == *"RETRYING"* ]] && [[ "$line" == *"healthy"* ]]; then
     local retries=$(echo "$line" | sed -n 's/.*(\([0-9]*\) retries left).*/\1/p')
     step="waiting for health check ($retries retries left)"
-
-  # Error detection
   elif [[ "$line" == *"Error:"* ]] && [[ "$line" != *"bun test"* ]] && [[ "$line" != *"ipv4: Address already"* ]]; then
     local err=$(echo "$line" | sed 's/.*Error: //' | cut -c1-70)
     step="✗ $err"
   fi
 
   if [ -n "$step" ]; then
-    STEP_COUNT=$((STEP_COUNT + 1))
-    LAST_PROGRESS="$step"
-    if [ $STEP_COUNT -gt $ESTIMATED_STEPS ]; then
-      ESTIMATED_STEPS=$((STEP_COUNT + 3))
-    fi
-    local pct=$(( (STEP_COUNT * 100) / ESTIMATED_STEPS ))
-    [ $pct -gt 99 ] && pct=99
-    # Never let percentage decrease
-    [ $pct -lt $LAST_PCT ] && pct=$LAST_PCT
-    LAST_PCT=$pct
     local now=$(date +%s)
     local elapsed=$((now - test_start))
-    printf "  ${DIM}%3ds${NC} ${CYAN}%2d%%${NC} %s\n" "$elapsed" "$pct" "$step"
+    if [ -n "$CURRENT_EXPECTED" ]; then
+      printf "  ${DIM}%3ds${NC} / ${DIM}~%ss${NC}  %s\n" "$elapsed" "$CURRENT_EXPECTED" "$step"
+    else
+      printf "  ${DIM}%3ds${NC}  %s\n" "$elapsed" "$step"
+    fi
   fi
 }
+
+# ─── Test Loop ───────────────────────────────────────────────────────
 
 for ((i=0; i<TOTAL; i++)); do
   FILE="${TEST_FILES[$i]}"
@@ -198,39 +244,42 @@ for ((i=0; i<TOTAL; i++)); do
   TEST_DIR="$RESULTS_DIR/$NAME"
   mkdir -p "$TEST_DIR"
 
-  # Percentage complete (based on test count, not time)
-  PCT=$(( (i * 100) / TOTAL ))
-  ELAPSED_TOTAL=$(($(date +%s) - SUITE_START))
-  if [ $i -gt 0 ]; then
-    AVG_PER_TEST=$((ELAPSED_TOTAL / i))
-    REMAINING=$(( (TOTAL - i) * AVG_PER_TEST ))
-    ETA_MIN=$((REMAINING / 60))
-    ETA_SEC=$((REMAINING % 60))
-    ETA_STR=" — ~${ETA_MIN}m ${ETA_SEC}s remaining"
+  # Suite-level ETA: sum expected durations for remaining tests
+  REMAINING_NAMES=("${TEST_NAMES[@]:$((i+1))}")
+  REMAINING_EXPECTED=$(sum_expected "${REMAINING_NAMES[@]}")
+
+  CURRENT_EXPECTED=$(get_expected "$NAME")
+  if [ -n "$CURRENT_EXPECTED" ]; then
+    EXP_STR=" ${DIM}(expect ~$(format_duration "$CURRENT_EXPECTED"))${NC}"
+  else
+    EXP_STR=" ${DIM}(no history)${NC}"
+  fi
+
+  if [ -n "$REMAINING_EXPECTED" ] && [ $i -gt 0 ]; then
+    # Add current test's expected time too
+    if [ -n "$CURRENT_EXPECTED" ]; then
+      TOTAL_REMAINING=$((CURRENT_EXPECTED + REMAINING_EXPECTED))
+    else
+      TOTAL_REMAINING=$REMAINING_EXPECTED
+    fi
+    ETA_STR=" — ~$(format_duration "$TOTAL_REMAINING") remaining"
   else
     ETA_STR=""
   fi
 
-  echo -e "${BOLD}[${i}/${TOTAL}] ${CYAN}${PCT}%${NC}${BOLD} ${NAME}${NC}${DIM}${ETA_STR}${NC}"
+  echo -e "${BOLD}[$((i+1))/${TOTAL}] ${NAME}${NC}${EXP_STR}${DIM}${ETA_STR}${NC}"
 
-  STEP_COUNT=0
-  ESTIMATED_STEPS=15
-  LAST_PROGRESS=""
-  LAST_PCT=0
   TEST_START=$(date +%s)
   PIPE=$(mktemp -u)
   mkfifo "$PIPE"
 
-  # Background: run bun test, merge stdout+stderr, tee to log + pipe
   (bun test --timeout 300000 "$FILE" 2>&1 | tee "$TEST_DIR/output.log" > "$PIPE") &
   TEST_PID=$!
 
-  # Foreground: read pipe line-by-line and show progress
   while IFS= read -r line; do
     show_progress "$line" "$TEST_START"
   done < "$PIPE"
 
-  # Wait for test to finish and get exit code
   wait $TEST_PID 2>/dev/null
   EXIT_CODE=$?
   rm -f "$PIPE"
@@ -238,12 +287,13 @@ for ((i=0; i<TOTAL; i++)); do
   TEST_END=$(date +%s)
   DURATION=$((TEST_END - TEST_START))
 
-  # Extract assertion count from bun:test output (e.g. "3 expect() calls")
-  EXPECT_COUNT=$(grep -oP '\d+ expect\(\) calls' "$TEST_DIR/output.log" 2>/dev/null | grep -oP '^\d+' || echo "")
+  # Always update timing history (even on failure — duration is still useful)
+  TIMING_HISTORY["$NAME"]=$DURATION
+
+  # Extract assertion count from bun:test output
+  EXPECT_COUNT=$(grep -o '[0-9]* expect() calls' "$TEST_DIR/output.log" 2>/dev/null | grep -o '^[0-9]*' || echo "")
 
   if [ $EXIT_CODE -eq 0 ]; then
-    # Guard against false passes: if bun:test reports 0 expect() calls,
-    # the test didn't actually assert anything — it likely exited early.
     if [ -n "$EXPECT_COUNT" ] && [ "$EXPECT_COUNT" -eq 0 ]; then
       echo -e "  ${RED}✗ suspicious pass — 0 assertions (${DURATION}s)${NC}"
       echo -e "  ${RED}  └─ test ran no expect() calls; likely exited before reaching assertions${NC}"
@@ -266,11 +316,13 @@ for ((i=0; i<TOTAL; i++)); do
   fi
   echo ""
 
-  # Clean up per-test Docker resources between tests (not shared infra)
   docker network prune -f > /dev/null 2>&1 || true
 done
 
-# ─── Shared Infrastructure Teardown ───────────────────────────────────
+# ─── Save Timing History ─────────────────────────────────────────────
+save_timing
+
+# ─── Shared Infrastructure Teardown ──────────────────────────────────
 echo -e "${DIM}Stopping shared infrastructure...${NC}"
 docker compose -f "$SHARED_COMPOSE" -p "$SHARED_PROJECT" down --volumes --remove-orphans > /dev/null 2>&1 || true
 docker network prune -f > /dev/null 2>&1 || true
@@ -301,7 +353,6 @@ echo -e "${BOLD}╚════════════════════�
 echo ""
 echo -e "Full logs: ${DIM}$RESULTS_DIR${NC}"
 
-# Write summary
 cat > "$RESULTS_DIR/summary.json" <<EOF
 {
   "timestamp": "$TIMESTAMP",
@@ -312,8 +363,7 @@ cat > "$RESULTS_DIR/summary.json" <<EOF
 }
 EOF
 
-# Add results dir to gitignore if not already there
 grep -q "^results/" "$E2E_TEST_DIR/.gitignore" 2>/dev/null || echo "results/" >> "$E2E_TEST_DIR/.gitignore"
+grep -q "^\.e2e-timing\.json" "$E2E_TEST_DIR/.gitignore" 2>/dev/null || echo ".e2e-timing.json" >> "$E2E_TEST_DIR/.gitignore"
 
-# Exit with failure if any tests failed
 [ $FAILED -eq 0 ]
