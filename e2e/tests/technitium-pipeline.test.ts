@@ -1,0 +1,217 @@
+/**
+ * Technitium DNS Pipeline Test
+ *
+ * Deploys internal DNS infrastructure in layers on a single network:
+ *   1. Infrastructure: greenwave, iptables
+ *   2. Technitium DNS: deploy, verify service, DNS resolution
+ *   3. DHCP propagation: verify DHCP client gets updated DNS
+ *
+ * Each stage depends on the previous. If technitium fails, DHCP is skipped.
+ *
+ * Replaces: technitium-dns, technitium-dhcp
+ */
+
+import { afterAll, describe, expect, test } from 'bun:test';
+import { network, progress } from '@celilo/e2e';
+import type { NetworkHandle } from '@celilo/e2e/types';
+
+function assertDeploy(result: { exitCode: number; stdout: string; stderr: string }, label: string) {
+  if (result.exitCode !== 0) {
+    throw new Error(
+      `${label} deploy failed (exit ${result.exitCode}):\n${result.stdout.slice(-1500)}\n${result.stderr.slice(-500)}`,
+    );
+  }
+}
+
+describe('technitium DNS pipeline', () => {
+  let net: NetworkHandle;
+  let stageError: string | null = null;
+
+  function requireStage(stage: string) {
+    if (stageError) {
+      throw new Error(`Skipped: ${stage} stage failed — ${stageError}`);
+    }
+  }
+
+  afterAll(async () => {
+    await net?.stop();
+  });
+
+  // Stage 0: Start network with DNS server + DMZ + DHCP client
+  test('start network and configure modules', async () => {
+    net = await network()
+      .internal({ 'dns-int': '192.168.0.53' })
+      .dmz({ caddy: '10.0.10.10' })
+      .withDhcpClient()
+      .start();
+
+    progress('adding machines');
+    await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
+    await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
+    await net.celilo('machine add 192.168.0.53 --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone internal');
+    await net.celilo('machine add 10.0.10.10 --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone dmz');
+
+    progress('importing modules');
+    await net.celilo('module import /celilo/modules/namecheap');
+    await net.celilo('module import /celilo/modules/greenwave');
+    await net.celilo('module import /celilo/modules/iptables');
+    await net.celilo('module import /celilo/modules/technitium');
+
+    progress('configuring modules');
+    await net.celilo('module config set namecheap primary_domain iamtheinternet.org');
+    await net.celilo('module secret set namecheap ddns_password test123');
+    await net.celilo('module config set greenwave router_ip 192.168.0.1');
+    await net.celilo('module secret set greenwave router_username admin');
+    await net.celilo('module secret set greenwave router_password admin');
+    await net.celilo('module config set iptables nat_ip 192.168.0.253');
+    await net.celilo('module config set iptables zones \'["internal","dmz"]\'');
+    await net.celilo('module config set technitium upstream_dns 100.100.0.1');
+    await net.celilo('module config set technitium container_ip 192.168.0.53/24');
+    await net.celilo('module config set technitium vmid 9999');
+    await net.celilo('module config set technitium hostname dns-int');
+    await net.celilo('module config set technitium primary_zone iamtheinternet.org');
+    await net.celilo('module config set technitium gateway 192.168.0.254');
+    await net.celilo('module config set technitium vlan 0');
+    await net.celilo('module secret set technitium admin_password technitium-admin-pass');
+    await net.celilo('module secret set technitium api_token test-api-token');
+
+    progress.done('network ready, modules configured');
+  }, 120_000);
+
+  // Stage 1: Deploy infrastructure
+  test('deploy infrastructure (namecheap, greenwave, iptables)', async () => {
+    try {
+      requireStage('network');
+
+      progress('deploying namecheap');
+      assertDeploy(await net.celilo('module deploy namecheap --no-interactive'), 'namecheap');
+
+      progress('deploying greenwave');
+      assertDeploy(await net.celilo('module deploy greenwave --no-interactive'), 'greenwave');
+
+      progress('deploying iptables');
+      assertDeploy(await net.celilo('module deploy iptables'), 'iptables');
+
+      progress.done('infrastructure deployed');
+    } catch (err) {
+      stageError = `infrastructure: ${err instanceof Error ? err.message : String(err)}`;
+      throw err;
+    }
+  }, 120_000);
+
+  // Stage 2: Verify DHCP client has default DNS (before technitium)
+  test('DHCP client has default DNS before technitium', async () => {
+    requireStage('infrastructure');
+
+    const leaseCheck = await net.exec('dhcp-client', 'cat /var/lib/dhcp/dhclient.leases 2>/dev/null');
+    expect(leaseCheck.exitCode).toBe(0);
+    expect(leaseCheck.stdout).toContain('192.168.0.1');
+    progress.done('DHCP client has default DNS (192.168.0.1)');
+  }, 30_000);
+
+  // Stage 3: Deploy technitium and verify DNS
+  test('deploy technitium and verify DNS resolution', async () => {
+    try {
+      requireStage('infrastructure');
+
+      progress('deploying technitium');
+      const technitium = await net.celilo('module deploy technitium --no-interactive', 180_000);
+      assertDeploy(technitium, 'technitium');
+
+      // Verify service is running
+      progress('verifying technitium service');
+      await net.waitFor(
+        async () => {
+          const result = await net.exec('dns-int', 'systemctl is-active dns 2>/dev/null');
+          return result.stdout.trim() === 'active';
+        },
+        30_000,
+        'Technitium service active',
+      );
+
+      // Verify web UI responding
+      await net.waitFor(
+        async () => {
+          const result = await net.exec('dns-int', "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5380/");
+          return result.stdout.trim() === '200' || result.stdout.trim() === '302';
+        },
+        30_000,
+        'Technitium web UI responding',
+      );
+
+      // Verify DNS port 53
+      await net.waitFor(
+        async () => {
+          const result = await net.exec('dns-int', 'dig @127.0.0.1 version.server CH TXT +short +time=2');
+          return result.exitCode === 0;
+        },
+        30_000,
+        'Technitium DNS port 53 responding',
+      );
+
+      // Update system DNS config
+      progress('updating system DNS to technitium');
+      const setDns = await net.celilo('system config set dns.primary 192.168.0.53');
+      expect(setDns.exitCode).toBe(0);
+
+      // Verify recursive resolution (external names via upstream)
+      progress('verifying recursive DNS resolution');
+      await net.waitFor(
+        async () => {
+          const result = await net.exec('dns-int', 'dig @127.0.0.1 iamtheinternet.org +short +time=5');
+          return result.exitCode === 0 && result.stdout.trim().length > 0;
+        },
+        30_000,
+        'Technitium resolving external names via upstream',
+      );
+
+      // Verify authoritative zone
+      progress('verifying authoritative zone');
+      const internalZone = await net.exec('dns-int', 'dig @127.0.0.1 home.iamtheinternet.org SOA +short +time=5');
+      expect(internalZone.exitCode).toBe(0);
+      expect(internalZone.stdout.trim().length).toBeGreaterThan(0);
+
+      // Verify cross-zone resolution (DMZ → internal)
+      progress('verifying cross-zone DNS (DMZ → internal)');
+      await net.waitFor(
+        async () => {
+          const result = await net.exec('caddy', 'dig @192.168.0.53 iamtheinternet.org +short +time=5');
+          return result.exitCode === 0 && result.stdout.trim().length > 0;
+        },
+        30_000,
+        'DMZ machine resolving through Technitium',
+      );
+
+      progress.done('technitium DNS fully operational');
+    } catch (err) {
+      stageError = `technitium: ${err instanceof Error ? err.message : String(err)}`;
+      throw err;
+    }
+  }, 300_000);
+
+  // Stage 4: Verify DHCP propagation
+  test('DHCP client gets updated DNS after technitium deploy', async () => {
+    requireStage('technitium');
+
+    // Restart dnsmasq to serve updated config from on_install hook
+    progress('restarting dnsmasq for new DNS config');
+    await net.exec('fw-isp', 'pkill -9 dnsmasq; sleep 1; dnsmasq --conf-dir=/etc/dnsmasq.d --log-facility=/dev/stderr');
+
+    // Renew DHCP lease
+    progress('renewing DHCP lease');
+    await net.exec('dhcp-client', 'pkill dhclient 2>/dev/null; rm -f /var/lib/dhcp/dhclient.leases; sleep 1; dhclient -v eth0 2>&1 || true');
+
+    // Verify DHCP client now has Technitium as DNS
+    progress('verifying DHCP lease has technitium DNS');
+    const leaseAfter = await net.exec('dhcp-client', 'cat /var/lib/dhcp/dhclient.leases 2>/dev/null');
+    expect(leaseAfter.stdout).toContain('192.168.0.53');
+
+    // Verify DHCP client can resolve through Technitium
+    progress('verifying DHCP client resolves through technitium');
+    const digResult = await net.exec('dhcp-client', 'dig @192.168.0.53 dns-int.iamtheinternet.org +short +time=5');
+    expect(digResult.exitCode).toBe(0);
+    expect(digResult.stdout.trim()).toBe('192.168.0.53');
+
+    progress.done('DHCP DNS propagation verified');
+  }, 120_000);
+});
