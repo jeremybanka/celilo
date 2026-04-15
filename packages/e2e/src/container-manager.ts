@@ -167,7 +167,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   await ensureSharedInfra();
 
   // Clean up stale per-test containers (self-healing from prior crashes)
-  console.log('[e2e] Cleaning up stale test resources...');
+  console.log('[progress] Cleaning up stale test resources...');
   try {
     // Force-kill per-test containers (not shared infra)
     try {
@@ -205,10 +205,10 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   writeFileSync(join(composeDir, COMPOSE_FILE), yaml);
 
   // Build and start per-test containers only
-  console.log('[e2e] Building images...');
+  console.log('[progress] Building images...');
   run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} build`, { cwd: composeDir, timeout: 300_000 });
 
-  console.log('[e2e] Starting containers...');
+  console.log('[progress] Starting containers...');
   run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} up -d`, { cwd: composeDir, timeout: 120_000 });
 
   // DNS convergence is handled by shared infra — skip it here.
@@ -216,7 +216,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
 
   // Optional routing verification
   if (config.verifyRouting) {
-    console.log('[e2e] Verifying routing...');
+    console.log('[progress] Verifying routing...');
     await waitFor(
       async () => {
         const result = dockerExec(projectName, composeDir, 'management',
@@ -231,7 +231,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   // Wait for all target machines to complete setup (systemd boot + routing)
   const allMachines = [...config.dmzMachines, ...config.appMachines, ...config.secureMachines, ...config.internalMachines];
   if (allMachines.length > 0) {
-    console.log('[e2e] Waiting for target machines...');
+    console.log('[progress] Waiting for target machines...');
   }
   for (const machine of allMachines) {
     await waitFor(
@@ -247,7 +247,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
 
   // Wait for DHCP client lease
   if (config.dhcpClient) {
-    console.log('[e2e] Waiting for DHCP client lease...');
+    console.log('[progress] Waiting for DHCP client lease...');
     await waitFor(
       async () => {
         const result = dockerExec(projectName, composeDir, 'dhcp-client',
@@ -273,7 +273,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   }
 
   // Initialize celilo
-  console.log('[e2e] Initializing celilo...');
+  console.log('[progress] Initializing celilo...');
   const initResult = dockerExec(projectName, composeDir, 'management',
     `cd /celilo/apps/celilo && bun run src/cli/index.ts system init --accept-defaults \
       network.dmz.subnet=10.0.10.0/24 \

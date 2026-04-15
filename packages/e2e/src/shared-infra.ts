@@ -66,7 +66,7 @@ export async function ensureSharedInfra(): Promise<void> {
       }
     } catch {
       // DNS check failed — restart shared infra
-      console.log('[e2e] Shared infra DNS check failed, restarting...');
+      console.log('[progress] Shared infra DNS check failed, restarting...');
       await stopSharedInfra();
     }
   }
@@ -74,7 +74,7 @@ export async function ensureSharedInfra(): Promise<void> {
   const e2eDir = getE2eDir();
 
   // Clean up any stale shared infra resources
-  console.log('[e2e] Cleaning up stale shared infrastructure...');
+  console.log('[progress] Cleaning up stale shared infrastructure...');
   try {
     run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} down --volumes --remove-orphans`,
       { cwd: e2eDir, timeout: 30_000 });
@@ -100,16 +100,16 @@ export async function ensureSharedInfra(): Promise<void> {
   writeFileSync(join(e2eDir, SHARED_COMPOSE_FILE), yaml);
 
   // Build and start
-  console.log('[e2e] Building shared infrastructure images...');
+  console.log('[progress] Building shared infrastructure images...');
   run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} build`,
     { cwd: e2eDir, timeout: 300_000 });
 
-  console.log('[e2e] Starting shared infrastructure...');
+  console.log('[progress] Starting shared infrastructure...');
   run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} up -d`,
     { cwd: e2eDir, timeout: 120_000 });
 
   // Wait for DNS convergence
-  console.log('[e2e] Waiting for DNS convergence...');
+  console.log('[progress] Waiting for DNS convergence...');
   const start = Date.now();
   const timeout = 60_000;
   while (Date.now() - start < timeout) {
@@ -120,7 +120,7 @@ export async function ensureSharedInfra(): Promise<void> {
       );
       if (result.trim().length > 0) {
         sharedInfraRunning = true;
-        console.log('[e2e] Shared infrastructure ready');
+        console.log('[progress] Shared infrastructure ready');
         return;
       }
     } catch {
@@ -135,7 +135,7 @@ export async function ensureSharedInfra(): Promise<void> {
  * Stop the shared infrastructure. Called once at the end of the test suite.
  */
 export async function stopSharedInfra(): Promise<void> {
-  console.log('[e2e] Stopping shared infrastructure...');
+  console.log('[progress] Stopping shared infrastructure...');
   const e2eDir = getE2eDir();
   try {
     run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} down --volumes --remove-orphans`,

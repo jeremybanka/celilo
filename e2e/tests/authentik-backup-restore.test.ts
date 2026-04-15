@@ -7,7 +7,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { AUTHENTIK_DEPLOYMENT } from '@celilo/e2e/fixtures';
+import { AUTHENTIK_DEPLOYMENT, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 /** Base64-encode a string for safe shell transport */
@@ -94,25 +94,22 @@ describe('authentik backup and restore', () => {
 
   beforeAll(async () => {
     try {
-      const t0 = Date.now();
-      const elapsed = () => `${((Date.now() - t0) / 1000).toFixed(0)}s`;
-
       net = await AUTHENTIK_DEPLOYMENT().start();
 
-      console.log(`[${elapsed()}] Adding machines...`);
+      progress('Adding machines');
       await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
       await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
       await net.celilo('machine add 10.0.10.10 --ssh-user root');
       await net.celilo('machine add 10.0.20.30 --ssh-user root');
 
-      console.log(`[${elapsed()}] Importing modules...`);
+      progress('Importing modules');
       await net.celilo('module import /celilo/modules/namecheap');
       await net.celilo('module import /celilo/modules/greenwave');
       await net.celilo('module import /celilo/modules/iptables');
       await net.celilo('module import /celilo/modules/caddy');
       await net.celilo('module import /celilo/modules/authentik');
 
-      console.log(`[${elapsed()}] Configuring modules...`);
+      progress('Configuring modules');
       await net.celilo('module secret set namecheap ddns_password test123');
       await net.celilo('module config set namecheap primary_domain iamtheinternet.org');
       await net.celilo('module config set greenwave router_ip 192.168.0.1');
@@ -151,19 +148,19 @@ console.log('OK: zone IPs configured');
       await net.celilo('module config set authentik admin_email admin@iamtheinternet.org');
 
       // Deploy prerequisites only (not authentik — that goes in the test body)
-      console.log(`[${elapsed()}] Deploying namecheap...`);
+      progress('Deploying namecheap');
       assertDeploy(await net.celilo('module deploy namecheap --no-interactive'), 'namecheap');
 
-      console.log(`[${elapsed()}] Deploying greenwave...`);
+      progress('Deploying greenwave');
       assertDeploy(await net.celilo('module deploy greenwave --no-interactive'), 'greenwave');
 
-      console.log(`[${elapsed()}] Deploying iptables...`);
+      progress('Deploying iptables');
       assertDeploy(await net.celilo('module deploy iptables --no-interactive'), 'iptables');
 
-      console.log(`[${elapsed()}] Deploying caddy...`);
+      progress('Deploying caddy');
       assertDeploy(await net.celilo('module deploy caddy --no-interactive', 180_000), 'caddy');
 
-      console.log(`[${elapsed()}] Prerequisites ready.`);
+      progress('Prerequisites ready');
     } catch (err) {
       setupError = err instanceof Error ? err : new Error(String(err));
       console.error('SETUP FAILED:', setupError.message);
@@ -177,19 +174,16 @@ console.log('OK: zone IPs configured');
   test('backs up authentik, deletes a user, restores, and user comes back', async () => {
     if (setupError) throw setupError;
 
-    const t0 = Date.now();
-    const elapsed = () => `${((Date.now() - t0) / 1000).toFixed(0)}s`;
-
     // Deploy authentik — Docker + images are pre-installed in the app-zone image.
     // The Ansible health check retries are limited; we do the real wait below.
-    console.log(`[${elapsed()}] Deploying authentik...`);
+    progress('Deploying authentik');
     const authentikDeploy = await net.celilo(
       'module deploy authentik --no-interactive',
       300_000,
     );
     // The deploy may "fail" because the Ansible health check times out before
     // authentik finishes starting. That's OK — we wait for it ourselves below.
-    console.log(`[${elapsed()}] Authentik deploy finished (exit=${authentikDeploy.exitCode})`);
+    progress(`Authentik deploy finished (exit=${authentikDeploy.exitCode})`);
     if (authentikDeploy.exitCode !== 0) {
       // Check if it was just the health check that failed (Docker containers running)
       const dockerPs = await net.exec('authentik', 'docker ps --format "{{.Names}}" 2>/dev/null');
@@ -203,7 +197,7 @@ console.log('OK: zone IPs configured');
         console.error('SERVER LOGS:', logs.stdout);
         throw new Error('Authentik deploy failed — containers not running');
       }
-      console.log(`[${elapsed()}] Deploy exited non-zero but containers are running — waiting for health`);
+      progress('Deploy exited non-zero but containers are running — waiting for health');
     }
 
     // Ensure container_ip is set (the backup hook needs it to SSH into the machine).
@@ -219,10 +213,10 @@ console.log('OK: container_ip set');
       'management',
       `echo '${Buffer.from(setIpScript).toString('base64')}' | base64 -d | bun run -`,
     );
-    console.log(`[${elapsed()}] Set container_ip: ${setIp.stdout.trim()}`);
+    progress(`Set container_ip: ${setIp.stdout.trim()}`);
 
     // Set up backup storage
-    console.log(`[${elapsed()}] Setting up backup storage...`);
+    progress('Setting up backup storage');
     const storageAdd = await net.celilo(
       'storage add local --name TestBackups --path /tmp/celilo-test-backups',
     );
@@ -235,7 +229,7 @@ console.log('OK: container_ip set');
     // If deploy succeeded, the Ansible health check already confirmed the API is up.
     // If deploy failed but containers are running, wait for health ourselves.
     if (authentikDeploy.exitCode !== 0) {
-      console.log(`[${elapsed()}] Waiting for Authentik API...`);
+      progress('Waiting for Authentik API');
       await net.waitFor(
         async () => {
           const r = await net.exec(
@@ -248,27 +242,27 @@ console.log('OK: container_ip set');
         'Authentik API ready',
       );
     } else {
-      console.log(`[${elapsed()}] Authentik API confirmed healthy by deploy`);
+      progress('Authentik API confirmed healthy by deploy');
     }
 
     // Create test user
-    console.log(`[${elapsed()}] Creating delete_me user...`);
+    progress('Creating delete_me user');
     await net.exec('authentik', `echo ${b64(CREATE_USER_SCRIPT)} | base64 -d > /tmp/create-user.py`);
     const createResult = await net.exec('authentik', 'python3 /tmp/create-user.py 2>&1');
-    console.log(`[${elapsed()}] Create: ${createResult.stdout.trim()}`);
+    progress(`Create: ${createResult.stdout.trim()}`);
     expect(createResult.exitCode).toBe(0);
     expect(createResult.stdout).toMatch(/CREATED:\d+|EXISTS:\d+/);
 
     // Verify user exists
     await net.exec('authentik', `echo ${b64(CHECK_USER_SCRIPT)} | base64 -d > /tmp/check-user.py`);
     const checkBefore = await net.exec('authentik', 'python3 /tmp/check-user.py 2>&1');
-    console.log(`[${elapsed()}] Before backup: ${checkBefore.stdout.trim()}`);
+    progress(`Before backup: ${checkBefore.stdout.trim()}`);
     expect(checkBefore.stdout).toContain('FOUND:');
 
     // Create backup
-    console.log(`[${elapsed()}] Creating backup...`);
+    progress('Creating backup');
     const backupCreate = await net.celilo('backup create --force', 120_000);
-    console.log(`[${elapsed()}] Backup: exit=${backupCreate.exitCode}`);
+    progress(`Backup: exit=${backupCreate.exitCode}`);
     if (backupCreate.exitCode !== 0) {
       console.error('BACKUP STDOUT:', backupCreate.stdout);
       console.error('BACKUP STDERR:', backupCreate.stderr);
@@ -286,7 +280,7 @@ console.log('OK: container_ip set');
       .split('\n')
       .find((f) => f.includes('authentik'));
     expect(authentikBackupFile).toBeDefined();
-    console.log(`[${elapsed()}] Backup file: ${authentikBackupFile}`);
+    progress(`Backup file: ${authentikBackupFile}`);
 
     // Verify file is encrypted JSON
     const head = await net.exec('management', `head -c 20 "${authentikBackupFile}"`);
@@ -299,24 +293,24 @@ console.log('OK: container_ip set');
       .find((line) => line.includes('authentik') && line.includes('✓'));
     const backupId = authentikLine?.trim().match(/[a-f0-9]{8}/)?.[0];
     expect(backupId).toBeDefined();
-    console.log(`[${elapsed()}] Backup ID: ${backupId}`);
+    progress(`Backup ID: ${backupId}`);
 
     // Delete the test user
-    console.log(`[${elapsed()}] Deleting user...`);
+    progress('Deleting user');
     await net.exec('authentik', `echo ${b64(DELETE_USER_SCRIPT)} | base64 -d > /tmp/delete-user.py`);
     const deleteResult = await net.exec('authentik', 'python3 /tmp/delete-user.py 2>&1');
-    console.log(`[${elapsed()}] Delete: ${deleteResult.stdout.trim()}`);
+    progress(`Delete: ${deleteResult.stdout.trim()}`);
     expect(deleteResult.stdout).toMatch(/DELETED:\d+/);
 
     // Verify user is gone
     const checkGone = await net.exec('authentik', 'python3 /tmp/check-user.py 2>&1');
-    console.log(`[${elapsed()}] After delete: ${checkGone.stdout.trim()}`);
+    progress(`After delete: ${checkGone.stdout.trim()}`);
     expect(checkGone.stdout).toContain('NOT_FOUND');
 
     // Restore backup
-    console.log(`[${elapsed()}] Restoring backup ${backupId}...`);
+    progress(`Restoring backup ${backupId}...`);
     const restore = await net.celilo(`backup restore ${backupId} --yes`, 300_000);
-    console.log(`[${elapsed()}] Restore: exit=${restore.exitCode}`);
+    progress(`Restore: exit=${restore.exitCode}`);
     if (restore.exitCode !== 0) {
       console.error('RESTORE STDOUT:', restore.stdout);
       console.error('RESTORE STDERR:', restore.stderr);
@@ -325,7 +319,7 @@ console.log('OK: container_ip set');
     expect(restore.stdout).toContain('on_restore completed');
 
     // Wait for API after restore — authentik re-runs Django migrations on startup
-    console.log(`[${elapsed()}] Waiting for API after restore...`);
+    progress('Waiting for API after restore');
     await net.waitFor(
       async () => {
         const r = await net.exec(
@@ -340,9 +334,9 @@ console.log('OK: container_ip set');
 
     // Verify user is back
     const checkBack = await net.exec('authentik', 'python3 /tmp/check-user.py 2>&1');
-    console.log(`[${elapsed()}] After restore: ${checkBack.stdout.trim()}`);
+    progress(`After restore: ${checkBack.stdout.trim()}`);
     expect(checkBack.stdout).toContain('FOUND:');
 
-    console.log(`[${elapsed()}] Test passed!`);
+    progress('Test passed!');
   }, 1_200_000);
 });

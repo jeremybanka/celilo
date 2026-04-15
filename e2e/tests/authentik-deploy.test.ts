@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { AUTHENTIK_DEPLOYMENT } from '@celilo/e2e/fixtures';
+import { AUTHENTIK_DEPLOYMENT, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 function b64(content: string): string {
@@ -42,20 +42,17 @@ describe('authentik module orchestration', () => {
 
   beforeAll(async () => {
     try {
-      const t0 = Date.now();
-      const elapsed = () => `${((Date.now() - t0) / 1000).toFixed(0)}s`;
-
       net = await AUTHENTIK_DEPLOYMENT().start();
 
       // Add machines with earmarks
-      console.log(`[${elapsed()}] Adding machines...`);
+      progress('adding machines');
       await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
       await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
       await net.celilo('machine add 10.0.10.10 --ssh-user root');
       await net.celilo('machine add 10.0.20.30 --ssh-user root');
 
       // Import all modules in dependency order
-      console.log(`[${elapsed()}] Importing modules...`);
+      progress('importing modules');
       await net.celilo('module import /celilo/modules/namecheap');
       await net.celilo('module import /celilo/modules/greenwave');
       await net.celilo('module import /celilo/modules/iptables');
@@ -63,7 +60,7 @@ describe('authentik module orchestration', () => {
       await net.celilo('module import /celilo/modules/authentik');
 
       // Configure prerequisite modules
-      console.log(`[${elapsed()}] Configuring modules...`);
+      progress('configuring modules');
       await net.celilo('module secret set namecheap ddns_password test123');
       await net.celilo('module config set namecheap primary_domain iamtheinternet.org');
       await net.celilo('module config set greenwave router_ip 192.168.0.1');
@@ -79,19 +76,19 @@ describe('authentik module orchestration', () => {
       await net.celilo('module config set authentik admin_email admin@iamtheinternet.org');
 
       // Deploy prerequisite modules
-      console.log(`[${elapsed()}] Deploying namecheap...`);
+      progress('deploying namecheap');
       assertDeploy(await net.celilo('module deploy namecheap --no-interactive'), 'namecheap');
 
-      console.log(`[${elapsed()}] Deploying greenwave...`);
+      progress('deploying greenwave');
       assertDeploy(await net.celilo('module deploy greenwave --no-interactive'), 'greenwave');
 
-      console.log(`[${elapsed()}] Deploying iptables...`);
+      progress('deploying iptables');
       assertDeploy(await net.celilo('module deploy iptables'), 'iptables');
 
-      console.log(`[${elapsed()}] Deploying caddy...`);
+      progress('deploying caddy');
       assertDeploy(await net.celilo('module deploy caddy --no-interactive', 180_000), 'caddy');
 
-      console.log(`[${elapsed()}] Prerequisites ready.`);
+      progress('prerequisites ready');
     } catch (err) {
       setupError = err instanceof Error ? err : new Error(String(err));
       console.error('SETUP FAILED:', setupError.message);
@@ -109,9 +106,9 @@ describe('authentik module orchestration', () => {
     const elapsed = () => `${((Date.now() - t0) / 1000).toFixed(0)}s`;
 
     // Deploy authentik — installs Docker, starts Authentik stack, runs on_install hook
-    console.log(`[${elapsed()}] Deploying authentik...`);
+    progress('deploying authentik');
     const authentikDeploy = await net.celilo('module deploy authentik --no-interactive', 300_000);
-    console.log(`[${elapsed()}] Authentik deploy finished (exit=${authentikDeploy.exitCode})`);
+    progress(`authentik deploy finished (exit=${authentikDeploy.exitCode})`);
     if (authentikDeploy.exitCode !== 0) {
       console.error('AUTHENTIK DEPLOY STDOUT:', authentikDeploy.stdout);
       console.error('AUTHENTIK DEPLOY STDERR:', authentikDeploy.stderr);
@@ -127,14 +124,14 @@ describe('authentik module orchestration', () => {
     expect(authentikDeploy.exitCode).toBe(0);
 
     // Verify: Docker containers running
-    console.log(`[${elapsed()}] Verifying containers...`);
+    progress('verifying containers');
     const dockerPs = await net.exec('authentik', 'docker ps --format "{{.Names}}" 2>/dev/null');
     expect(dockerPs.stdout).toContain('authentik-server');
     expect(dockerPs.stdout).toContain('authentik-postgresql');
     expect(dockerPs.stdout).toContain('authentik-redis');
 
     // Verify: Authentik API responds with akadmin user via bootstrap token
-    console.log(`[${elapsed()}] Verifying API...`);
+    progress('verifying API');
     const apiProbe = await net.exec('authentik',
       'python3 -c "' +
       "import urllib.request; " +

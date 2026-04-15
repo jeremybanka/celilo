@@ -24,6 +24,9 @@
 // Builder API
 export { network, NetworkBuilder } from './network-builder';
 
+// Progress reporting (emit signals the test runner displays)
+export { progress } from './progress';
+
 // Types
 export type {
   NetworkConfig,
