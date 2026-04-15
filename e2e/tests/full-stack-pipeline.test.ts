@@ -21,14 +21,6 @@ function b64(content: string): string {
   return Buffer.from(content).toString('base64');
 }
 
-function assertDeploy(result: { exitCode: number; stdout: string; stderr: string }, label: string) {
-  if (result.exitCode !== 0) {
-    throw new Error(
-      `${label} deploy failed (exit ${result.exitCode}):\n${result.stdout.slice(-1500)}\n${result.stderr.slice(-500)}`,
-    );
-  }
-}
-
 // -- Python scripts for authentik user management --
 
 const CREATE_USER_SCRIPT = `
@@ -131,13 +123,13 @@ describe('full stack pipeline', () => {
       requireStage('network');
 
       progress('deploying namecheap');
-      assertDeploy(await net.celilo('module deploy namecheap --no-interactive'), 'namecheap');
+      await net.celilo('module deploy namecheap --no-interactive');
 
       progress('deploying greenwave');
-      assertDeploy(await net.celilo('module deploy greenwave --no-interactive'), 'greenwave');
+      await net.celilo('module deploy greenwave --no-interactive');
 
       progress('deploying iptables');
-      assertDeploy(await net.celilo('module deploy iptables'), 'iptables');
+      await net.celilo('module deploy iptables');
 
       // Verify iptables rules on fw-main
       const rules = await net.exec('fw-main', 'iptables -L -n');
@@ -155,14 +147,7 @@ describe('full stack pipeline', () => {
       requireStage('infrastructure');
 
       progress('deploying caddy');
-      const caddy = await net.celilo('module deploy caddy --no-interactive', 180_000);
-      if (caddy.exitCode !== 0) {
-        const journal = await net.exec('caddy', 'journalctl -xeu caddy.service --no-pager -n 30 2>&1 || echo "No logs"');
-        console.error('[DEBUG] Caddy journal:\n', journal.stdout);
-        const caddyfile = await net.exec('caddy', 'cat /etc/caddy/Caddyfile 2>&1 || echo "No Caddyfile"');
-        console.error('[DEBUG] Caddyfile:\n', caddyfile.stdout);
-      }
-      assertDeploy(caddy, 'caddy');
+      await net.celilo('module deploy caddy --no-interactive', 180_000);
 
       // Verify DNS resolves
       progress('verifying DNS resolution');
@@ -206,16 +191,6 @@ describe('full stack pipeline', () => {
 
       progress('deploying authentik');
       const authentikDeploy = await net.celilo('module deploy authentik --no-interactive', 300_000);
-      progress(`authentik deploy finished (exit=${authentikDeploy.exitCode})`);
-      if (authentikDeploy.exitCode !== 0) {
-        console.error('STDOUT:', authentikDeploy.stdout.slice(-2000));
-        console.error('STDERR:', authentikDeploy.stderr);
-        const dockerPs = await net.exec('authentik', 'docker ps -a 2>&1');
-        console.error('DOCKER PS:', dockerPs.stdout);
-        const logs = await net.exec('authentik', 'docker logs authentik-server-1 2>&1 | tail -40 || echo "no logs"');
-        console.error('SERVER LOGS:', logs.stdout);
-      }
-      assertDeploy(authentikDeploy, 'authentik');
 
       // Verify Docker containers running
       progress('verifying containers');
@@ -260,8 +235,7 @@ console.log('OK');
 
     // Set up backup storage
     progress('setting up backup storage');
-    const storageAdd = await net.celilo('storage add local --name TestBackups --path /tmp/celilo-test-backups');
-    assertDeploy(storageAdd, 'storage add');
+    await net.celilo('storage add local --name TestBackups --path /tmp/celilo-test-backups');
 
     // Create test user
     progress('creating test user');
@@ -279,8 +253,6 @@ console.log('OK');
     // Create backup
     progress('creating backup');
     const backupCreate = await net.celilo('backup create --force', 120_000);
-    progress(`backup: exit=${backupCreate.exitCode}`);
-    expect(backupCreate.exitCode).toBe(0);
     expect(backupCreate.stdout).toContain('authentik backed up');
 
     // Get backup ID
@@ -303,8 +275,6 @@ console.log('OK');
     // Restore
     progress(`restoring backup ${backupId}`);
     const restore = await net.celilo(`backup restore ${backupId} --yes`, 300_000);
-    progress(`restore: exit=${restore.exitCode}`);
-    expect(restore.exitCode).toBe(0);
     expect(restore.stdout).toContain('on_restore completed');
 
     // Wait for API after restore

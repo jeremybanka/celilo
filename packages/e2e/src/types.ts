@@ -35,9 +35,26 @@ export interface ExecResult {
   exitCode: number;
 }
 
+/** Error thrown when a celilo CLI command exits non-zero */
+export class CeliloCommandError extends Error {
+  constructor(
+    public readonly cmd: string,
+    public readonly result: ExecResult,
+  ) {
+    const tail = result.stdout.slice(-500) + result.stderr.slice(-200);
+    super(`celilo ${cmd} failed (exit ${result.exitCode}):\n${tail}`);
+    this.name = 'CeliloCommandError';
+  }
+}
+
 export interface NetworkHandle {
-  /** Run a celilo CLI command on the management machine */
+  /**
+   * Run a celilo CLI command on the management machine.
+   * Throws CeliloCommandError on non-zero exit.
+   * Pass `{ check: false }` to get the raw ExecResult instead.
+   */
   celilo(cmd: string, timeoutMs?: number): Promise<ExecResult>;
+  celilo(cmd: string, opts: { check: false; timeoutMs?: number }): Promise<ExecResult>;
 
   /** Execute an arbitrary command in any container */
   exec(container: string, cmd: string, timeoutMs?: number): Promise<ExecResult>;

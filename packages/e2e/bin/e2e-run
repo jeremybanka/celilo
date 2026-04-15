@@ -126,6 +126,7 @@ echo ""
 # Track step count per test for percentage
 STEP_COUNT=0
 ESTIMATED_STEPS=15
+LAST_PROGRESS=""
 
 # Parse a line of test output and display as a progress step.
 #
@@ -176,12 +177,12 @@ show_progress() {
 
   if [ -n "$step" ]; then
     STEP_COUNT=$((STEP_COUNT + 1))
-    # Update estimate upward if we're exceeding it
+    LAST_PROGRESS="$step"
     if [ $STEP_COUNT -gt $ESTIMATED_STEPS ]; then
-      ESTIMATED_STEPS=$((STEP_COUNT + 5))
+      ESTIMATED_STEPS=$((STEP_COUNT + 3))
     fi
     local pct=$(( (STEP_COUNT * 100) / ESTIMATED_STEPS ))
-    [ $pct -gt 99 ] && pct=99  # Don't show 100% until actually done
+    [ $pct -gt 99 ] && pct=99
     local now=$(date +%s)
     local elapsed=$((now - test_start))
     printf "  ${DIM}%3ds${NC} ${CYAN}%2d%%${NC} %s\n" "$elapsed" "$pct" "$step"
@@ -210,6 +211,8 @@ for ((i=0; i<TOTAL; i++)); do
   echo -e "${BOLD}[${i}/${TOTAL}] ${CYAN}${PCT}%${NC}${BOLD} ${NAME}${NC}${DIM}${ETA_STR}${NC}"
 
   STEP_COUNT=0
+  ESTIMATED_STEPS=15
+  LAST_PROGRESS=""
   TEST_START=$(date +%s)
   PIPE=$(mktemp -u)
   mkfifo "$PIPE"
@@ -231,11 +234,24 @@ for ((i=0; i<TOTAL; i++)); do
   TEST_END=$(date +%s)
   DURATION=$((TEST_END - TEST_START))
 
+  # Extract assertion count from bun:test output (e.g. "3 expect() calls")
+  EXPECT_COUNT=$(grep -oP '\d+ expect\(\) calls' "$TEST_DIR/output.log" 2>/dev/null | grep -oP '^\d+' || echo "")
+
   if [ $EXIT_CODE -eq 0 ]; then
-    echo -e "  ${GREEN}✔ passed (${DURATION}s)${NC}"
-    PASSED=$((PASSED + 1))
-    RESULTS+=("✓|$NAME|${DURATION}s")
-    echo '{"status":"pass","duration":'$DURATION'}' > "$TEST_DIR/result.json"
+    # Guard against false passes: if bun:test reports 0 expect() calls,
+    # the test didn't actually assert anything — it likely exited early.
+    if [ -n "$EXPECT_COUNT" ] && [ "$EXPECT_COUNT" -eq 0 ]; then
+      echo -e "  ${RED}✗ suspicious pass — 0 assertions (${DURATION}s)${NC}"
+      echo -e "  ${RED}  └─ test ran no expect() calls; likely exited before reaching assertions${NC}"
+      FAILED=$((FAILED + 1))
+      RESULTS+=("✗|$NAME|${DURATION}s|0 assertions — test exited early")
+      echo '{"status":"fail","duration":'$DURATION',"error":"0 assertions"}' > "$TEST_DIR/result.json"
+    else
+      echo -e "  ${GREEN}✔ passed (${DURATION}s)${NC}"
+      PASSED=$((PASSED + 1))
+      RESULTS+=("✓|$NAME|${DURATION}s")
+      echo '{"status":"pass","duration":'$DURATION'}' > "$TEST_DIR/result.json"
+    fi
   else
     echo -e "  ${RED}✗ failed (${DURATION}s)${NC}"
     FAILED=$((FAILED + 1))

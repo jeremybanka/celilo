@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
+import { progress } from '@celilo/e2e';
 import { INFRASTRUCTURE_ONLY } from '@celilo/e2e/fixtures';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
@@ -26,6 +27,8 @@ describe('namecheap DDNS', () => {
     // Resolve through the full chain from management machine
     const resolved = await net.dig('www.iamtheinternet.org');
     expect(resolved).toBe('10.0.10.10');
+
+    progress.done('DDNS update propagated to authoritative DNS');
   }, 120_000);
 
   test('rejects invalid password', async () => {

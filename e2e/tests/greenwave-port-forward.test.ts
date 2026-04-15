@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
+import { progress } from '@celilo/e2e';
 import { CADDY_DEPLOYMENT } from '@celilo/e2e/fixtures';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
@@ -37,5 +38,7 @@ describe('greenwave port forwarding', () => {
     );
     expect(listResult.stdout).toContain('8080');
     expect(listResult.stdout).toContain('10.0.10.10');
+
+    progress.done('port forward created and listed via router API');
   }, 120_000);
 });

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { network } from '@celilo/e2e';
+import { network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 describe('caddy wrong zone', () => {
@@ -39,21 +39,18 @@ describe('caddy wrong zone', () => {
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
 
     // Deploy prerequisites
-    const namecheap = await net.celilo('module deploy namecheap --no-interactive');
-    expect(namecheap.exitCode).toBe(0);
-
-    const greenwave = await net.celilo('module deploy greenwave --no-interactive');
-    expect(greenwave.exitCode).toBe(0);
-
-    const iptables = await net.celilo('module deploy iptables');
-    expect(iptables.exitCode).toBe(0);
+    await net.celilo('module deploy namecheap --no-interactive');
+    await net.celilo('module deploy greenwave --no-interactive');
+    await net.celilo('module deploy iptables');
 
     // Deploy caddy — should fail because no machine available in dmz zone
-    const caddy = await net.celilo('module deploy caddy --no-interactive');
+    const caddy = await net.celilo('module deploy caddy --no-interactive', { check: false });
     expect(caddy.exitCode).not.toBe(0);
 
     // Error should mention the zone mismatch
     const output = caddy.stdout + caddy.stderr;
     expect(output).toMatch(/No.*infrastructure.*dmz|No suitable infrastructure/i);
+
+    progress.done('caddy deploy correctly rejected when no machine in dmz zone');
   }, 300_000);
 });

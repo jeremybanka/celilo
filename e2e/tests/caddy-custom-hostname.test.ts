@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
+import { progress } from '@celilo/e2e';
 import { CADDY_DEPLOYMENT } from '@celilo/e2e/fixtures';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
@@ -36,17 +37,10 @@ describe('caddy custom hostname', () => {
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
 
     // Deploy all modules
-    const namecheap = await net.celilo('module deploy namecheap --no-interactive');
-    expect(namecheap.exitCode).toBe(0);
-
-    const greenwave = await net.celilo('module deploy greenwave --no-interactive');
-    expect(greenwave.exitCode).toBe(0);
-
-    const iptables = await net.celilo('module deploy iptables');
-    expect(iptables.exitCode).toBe(0);
-
-    const caddy = await net.celilo('module deploy caddy --no-interactive', 180_000);
-    expect(caddy.exitCode).toBe(0);
+    await net.celilo('module deploy namecheap --no-interactive');
+    await net.celilo('module deploy greenwave --no-interactive');
+    await net.celilo('module deploy iptables');
+    await net.celilo('module deploy caddy --no-interactive', 180_000);
 
     // Verify: DNS resolves deathstar.iamtheinternet.org
     await net.waitFor(
@@ -73,5 +67,7 @@ describe('caddy custom hostname', () => {
     const curl = await net.exec('fw-ext',
       'curl -s --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://deathstar.iamtheinternet.org');
     expect(curl.stdout).toContain('Caddy reverse proxy is running');
+
+    progress.done('HTTPS verified with custom hostname deathstar');
   }, 300_000);
 });

@@ -36,7 +36,7 @@ export type {
   Zone,
   TopologyPreset,
 } from './types';
-export { ZONE_GATEWAYS, ZONE_SUBNETS } from './types';
+export { CeliloCommandError, ZONE_GATEWAYS, ZONE_SUBNETS } from './types';
 
 // Common fixtures
 export {

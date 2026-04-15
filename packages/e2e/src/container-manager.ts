@@ -2,6 +2,7 @@ import { execSync, spawn, type ExecSyncOptions } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { ExecResult, NetworkConfig, NetworkHandle } from './types';
+import { CeliloCommandError } from './types';
 import { generateTestComposeYaml } from './docker-compose-generator';
 import { ensureSharedInfra } from './shared-infra';
 
@@ -291,9 +292,17 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   const handle: NetworkHandle = {
     projectName,
 
-    celilo(cmd: string, timeoutMs = 120_000): Promise<ExecResult> {
-      return dockerExecAsync(projectName, composeDir, 'management',
+    async celilo(cmd: string, optsOrTimeout?: number | { check?: boolean; timeoutMs?: number }): Promise<ExecResult> {
+      const check = typeof optsOrTimeout === 'object' ? (optsOrTimeout.check ?? true) : true;
+      const timeoutMs = typeof optsOrTimeout === 'number' ? optsOrTimeout : (optsOrTimeout?.timeoutMs ?? 120_000);
+
+      const result = await dockerExecAsync(projectName, composeDir, 'management',
         `cd /celilo/apps/celilo && bun run src/cli/index.ts ${cmd}`, timeoutMs);
+
+      if (check && result.exitCode !== 0) {
+        throw new CeliloCommandError(cmd, result);
+      }
+      return result;
     },
 
     exec(container: string, cmd: string, timeoutMs = 60_000): Promise<ExecResult> {

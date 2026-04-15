@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { network, type NetworkHandle } from '@celilo/e2e';
+import { network, progress, type NetworkHandle } from '@celilo/e2e';
 
 describe('e2e smoke test', () => {
   let net: NetworkHandle;
@@ -34,5 +34,7 @@ describe('e2e smoke test', () => {
     const dnsResult = await net.dig('iamtheinternet.org');
     // Should get NS record or SOA at minimum
     expect(dnsResult.length).toBeGreaterThan(0);
+
+    progress.done('network connectivity verified across all zones');
   }, 180_000);
 });

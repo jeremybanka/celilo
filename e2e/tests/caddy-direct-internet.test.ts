@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { network } from '@celilo/e2e';
+import { network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 describe('caddy with direct internet (fw-main on isp-external)', () => {
@@ -35,16 +35,13 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
 
     // Deploy namecheap (DNS registrar)
-    const namecheap = await net.celilo('module deploy namecheap --no-interactive');
-    expect(namecheap.exitCode).toBe(0);
+    await net.celilo('module deploy namecheap --no-interactive');
 
     // Deploy iptables — should detect external interface and NOT require upstream
-    const iptables = await net.celilo('module deploy iptables');
-    expect(iptables.exitCode).toBe(0);
+    await net.celilo('module deploy iptables');
 
     // Deploy caddy
-    const caddy = await net.celilo('module deploy caddy --no-interactive', 180_000);
-    expect(caddy.exitCode).toBe(0);
+    await net.celilo('module deploy caddy --no-interactive', 180_000);
 
     // Verify: fw-main has DNAT rules on its external interface
     const fwMainRules = await net.exec('fw-main', 'iptables -t nat -L PREROUTING -n');
@@ -80,5 +77,7 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
     const curl = await net.exec('fw-ext',
       'curl -s --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://www.iamtheinternet.org');
     expect(curl.stdout).toContain('Caddy reverse proxy is running');
+
+    progress.done('caddy serves HTTPS without ISP router (direct internet)');
   }, 300_000);
 });

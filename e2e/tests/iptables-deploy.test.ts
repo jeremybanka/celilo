@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { network } from '@celilo/e2e';
+import { network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 describe('iptables firewall deployment', () => {
@@ -29,11 +29,12 @@ describe('iptables firewall deployment', () => {
     await net.celilo('module config set iptables zones \'["internal"]\'');
 
     // Deploy iptables
-    const deploy = await net.celilo('module deploy iptables');
-    expect(deploy.exitCode).toBe(0);
+    await net.celilo('module deploy iptables');
 
     // Verify fw-main has iptables rules applied
     const rules = await net.exec('fw-main', 'iptables -L -n');
     expect(rules.exitCode).toBe(0);
+
+    progress.done('iptables rules applied on firewall');
   }, 180_000);
 });

@@ -15,14 +15,6 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
-function assertDeploy(result: { exitCode: number; stdout: string; stderr: string }, label: string) {
-  if (result.exitCode !== 0) {
-    throw new Error(
-      `${label} deploy failed (exit ${result.exitCode}):\n${result.stdout.slice(-1500)}\n${result.stderr.slice(-500)}`,
-    );
-  }
-}
-
 describe('technitium DNS pipeline', () => {
   let net: NetworkHandle;
   let stageError: string | null = null;
@@ -84,13 +76,13 @@ describe('technitium DNS pipeline', () => {
       requireStage('network');
 
       progress('deploying namecheap');
-      assertDeploy(await net.celilo('module deploy namecheap --no-interactive'), 'namecheap');
+      await net.celilo('module deploy namecheap --no-interactive');
 
       progress('deploying greenwave');
-      assertDeploy(await net.celilo('module deploy greenwave --no-interactive'), 'greenwave');
+      await net.celilo('module deploy greenwave --no-interactive');
 
       progress('deploying iptables');
-      assertDeploy(await net.celilo('module deploy iptables'), 'iptables');
+      await net.celilo('module deploy iptables');
 
       progress.done('infrastructure deployed');
     } catch (err) {
@@ -115,8 +107,7 @@ describe('technitium DNS pipeline', () => {
       requireStage('infrastructure');
 
       progress('deploying technitium');
-      const technitium = await net.celilo('module deploy technitium --no-interactive', 180_000);
-      assertDeploy(technitium, 'technitium');
+      await net.celilo('module deploy technitium --no-interactive', 180_000);
 
       // Verify service is running
       progress('verifying technitium service');
