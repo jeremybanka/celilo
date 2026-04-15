@@ -17,7 +17,7 @@
  *   Countdown goes negative when over estimate.
  */
 
-import { spawn, execSync } from 'node:child_process';
+import { spawn, spawnSync, execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
@@ -333,6 +333,34 @@ async function runTest(
     let stderr = '';
     const lines: string[] = [];
 
+    function handleDebugPause(project: string, container: string) {
+      display.instantEvent(`${bold}\x1b[33m⏸ DEBUG: dropping into ${container}${reset}`);
+
+      const border = '═'.repeat(56);
+      process.stdout.write(`\n${bold}\x1b[33m╔${border}╗${reset}\n`);
+      process.stdout.write(`${bold}\x1b[33m║  DEBUG: interactive shell on ${container.padEnd(25)} ║${reset}\n`);
+      process.stdout.write(`${bold}\x1b[33m╠${border}╣${reset}\n`);
+      process.stdout.write(`${bold}\x1b[33m║${reset}  ${dim}Type 'exit' to resume the test.${' '.repeat(23)}${reset}${bold}\x1b[33m║${reset}\n`);
+      process.stdout.write(`${bold}\x1b[33m║${reset}  ${dim}Other containers:${' '.repeat(37)}${reset}${bold}\x1b[33m║${reset}\n`);
+      process.stdout.write(`${bold}\x1b[33m║${reset}    ${dim}docker compose -f docker-compose.test.yml${reset}\n`);
+      process.stdout.write(`${bold}\x1b[33m║${reset}    ${dim}  -p ${project} exec -it <name> bash${reset}\n`);
+      process.stdout.write(`${bold}\x1b[33m╚${border}╝${reset}\n\n`);
+
+      spawnSync('docker', [
+        'compose', '-f', 'docker-compose.test.yml', '-p', project,
+        'exec', container, 'bash',
+      ], {
+        cwd: PKG_DIR,
+        stdio: 'inherit',
+      });
+
+      process.stdout.write(`\n${dim}Resuming test...${reset}\n\n`);
+
+      // Signal the test to continue by creating the resume file
+      const signalFile = join(PKG_DIR, `.debug-resume-${proc.pid}`);
+      writeFileSync(signalFile, 'resume');
+    }
+
     function processChunk(chunk: Buffer) {
       const text = chunk.toString();
       stdout += text;
@@ -341,6 +369,14 @@ async function runTest(
         const trimmed = part.trim();
         if (!trimmed) continue;
         lines.push(trimmed);
+
+        // Check for debug pause signal: [debug:pause] <project> <container>
+        const debugMatch = trimmed.match(/\[debug:pause\] (\S+) (\S+)/);
+        if (debugMatch) {
+          handleDebugPause(debugMatch[1], debugMatch[2]);
+          continue;
+        }
+
         parseLine(trimmed, display);
       }
     }

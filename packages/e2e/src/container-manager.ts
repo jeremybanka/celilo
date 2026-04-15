@@ -1,4 +1,4 @@
-import { execSync, spawn, type ExecSyncOptions } from 'node:child_process';
+import { execSync, spawn, spawnSync, type ExecSyncOptions } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { ExecResult, NetworkConfig, NetworkHandle } from './types';
@@ -313,6 +313,28 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
       const result = dockerExec(projectName, composeDir, 'management',
         `dig +short ${name}`);
       return result.stdout.trim();
+    },
+
+    async debug(container = 'management'): Promise<void> {
+      // Signal the runner to hand us the terminal
+      console.log(`[debug:pause] ${projectName} ${container}`);
+
+      // The runner intercepts [debug:pause] and spawns the interactive
+      // shell itself (since it owns the terminal). It writes a signal
+      // file when the user exits the shell.
+      const signalFile = join(composeDir, `.debug-resume-${process.pid}`);
+
+      // Wait for the runner to create the signal file
+      const start = Date.now();
+      const timeout = 3_600_000; // 1 hour max debug session
+      while (!existsSync(signalFile) && Date.now() - start < timeout) {
+        await new Promise(r => setTimeout(r, 500));
+      }
+
+      // Clean up
+      try { require('node:fs').unlinkSync(signalFile); } catch {}
+
+      console.log('[debug:resumed]');
     },
 
     waitFor,

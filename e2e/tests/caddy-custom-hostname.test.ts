@@ -69,6 +69,9 @@ describe('caddy custom hostname', () => {
       'ACME certificate issuance',
     );
 
+    // DEBUG: inspect the network state before HTTPS verification
+    await net.debug('fw-ext');
+
     // Verify: HTTPS accessible from the internet
     progress('verifying HTTPS from internet', 'HTTPS verified with custom hostname deathstar');
     let lastCurlOutput = '';

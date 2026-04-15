@@ -59,6 +59,14 @@ export interface NetworkHandle {
   /** Execute an arbitrary command in any container */
   exec(container: string, cmd: string, timeoutMs?: number): Promise<ExecResult>;
 
+  /**
+   * Pause the test and drop into an interactive shell for debugging.
+   * The test resumes when you exit the shell.
+   *
+   * @param container - Which container to shell into (default: 'management')
+   */
+  debug(container?: string): Promise<void>;
+
   /** Resolve a DNS name from the management machine */
   dig(name: string): Promise<string>;
 
