@@ -554,7 +554,10 @@ async function main() {
 
     const result = await runTest(file, name, expected, logDir, display);
     results.push(result);
-    history[name] = result.duration;
+    // Only save meaningful durations — crashes (<10s) would poison future ETAs
+    if (result.duration >= 10) {
+      history[name] = result.duration;
+    }
 
     if (result.status === 'pass') {
       console.log(`  ${green}✔ passed (${result.duration}s)${reset}`);

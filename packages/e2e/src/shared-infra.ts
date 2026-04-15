@@ -94,6 +94,17 @@ export async function ensureSharedInfra(): Promise<void> {
   } catch {}
 
   try { run('docker network prune -f', { timeout: 10_000 }); } catch {}
+  try { run('docker volume prune -f', { timeout: 10_000 }); } catch {}
+
+  // Force-remove any leftover networks by name
+  try {
+    const staleNets = run('docker network ls --format "{{.Name}}"')
+      .split('\n')
+      .filter(n => n.startsWith('celilo-e2e'));
+    for (const net of staleNets) {
+      try { run(`docker network rm ${net}`, { timeout: 5_000 }); } catch {}
+    }
+  } catch {}
 
   // Generate and write compose file
   const yaml = generateSharedInfraYaml();

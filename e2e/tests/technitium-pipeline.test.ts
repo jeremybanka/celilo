@@ -156,6 +156,9 @@ describe('technitium DNS pipeline', () => {
         'Technitium resolving external names via upstream',
       );
 
+      // DEBUG: check technitium state before authoritative zone check
+      await net.debug('dns-int');
+
       // Verify authoritative zone
       progress('verifying authoritative zone', 'authoritative zone responding');
       const internalZone = await net.exec('dns-int', 'dig @127.0.0.1 home.iamtheinternet.org SOA +short +time=5');
