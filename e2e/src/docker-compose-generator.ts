@@ -20,6 +20,20 @@ function networkDef(subnet: string, gateway: string) {
   };
 }
 
+/**
+ * Image tag prefix for pre-built e2e images. When images with these
+ * tags exist locally, `docker compose build` skips rebuilding them.
+ * The e2e-build script creates these tags; e2e-save/e2e-load persist
+ * them across colima restarts.
+ */
+const IMAGE_PREFIX = 'celilo-e2e';
+
+function imageTag(dockerfile: string): string {
+  // docker/Dockerfile.management -> celilo-e2e/management
+  const name = dockerfile.replace('docker/Dockerfile.', '');
+  return `${IMAGE_PREFIX}/${name}`;
+}
+
 function baseService(opts: {
   build?: { context: string; dockerfile: string };
   image?: string;
@@ -33,10 +47,13 @@ function baseService(opts: {
   tmpfs?: string[];
   privileged?: boolean;
 }) {
-  return {
-    ...opts,
-    restart: 'unless-stopped',
-  };
+  // Auto-assign an image tag from the Dockerfile name so Docker can
+  // skip builds when pre-built images exist.
+  const service: Record<string, unknown> = { ...opts, restart: 'unless-stopped' };
+  if (opts.build && !opts.image) {
+    service.image = imageTag(opts.build.dockerfile);
+  }
+  return service;
 }
 
 // ---------------------------------------------------------------------------

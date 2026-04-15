@@ -3,3 +3,5 @@ docker-compose.yml
 docker-compose.test.yml
 packages/*.netapp
 docker-image-cache/
+results/
+.docker-cache/
