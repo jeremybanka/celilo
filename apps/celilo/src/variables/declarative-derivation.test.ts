@@ -638,7 +638,7 @@ describe('applyDeclarativeDerivations', () => {
       expect(context.selfConfig.primary_domain).toBeUndefined();
     });
 
-    test('throws error for non-string type', () => {
+    test('skips non-string types (handled by config interview instead)', () => {
       const manifest: ModuleManifest = {
         celilo_contract: '1.0',
         id: 'test-module',
@@ -653,7 +653,7 @@ describe('applyDeclarativeDerivations', () => {
               type: 'number',
               required: false,
               source: 'user',
-              derive_from: '$system:port', // Invalid: number type
+              derive_from: '$system:port',
             },
           ],
           imports: [],
@@ -669,9 +669,10 @@ describe('applyDeclarativeDerivations', () => {
         capabilities: {},
       };
 
-      expect(() => applyDeclarativeDerivations(manifest, context)).toThrow(
-        'Declarative derivation only supports string types (variable: port, type: number)',
-      );
+      applyDeclarativeDerivations(manifest, context);
+
+      // Non-string variable is skipped — port remains unset
+      expect(context.selfConfig.port).toBeUndefined();
     });
   });
 

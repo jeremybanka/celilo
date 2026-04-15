@@ -160,11 +160,11 @@ export function applyDeclarativeDerivations(
       continue;
     }
 
-    // Only works for string types
+    // Declarative derivation only resolves string template expressions.
+    // Non-string types (arrays, objects) with derive_from are handled by
+    // the config interview system instead.
     if (variable.type !== 'string') {
-      throw new Error(
-        `Declarative derivation only supports string types (variable: ${variable.name}, type: ${variable.type})`,
-      );
+      continue;
     }
 
     try {

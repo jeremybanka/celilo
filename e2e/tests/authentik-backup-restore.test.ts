@@ -79,44 +79,54 @@ else:
     print('NOT_FOUND')
 `;
 
+/** Throw with deploy output on failure — unlike expect(), this propagates from beforeAll */
+function assertDeploy(result: { exitCode: number; stdout: string; stderr: string }, label: string) {
+  if (result.exitCode !== 0) {
+    throw new Error(
+      `${label} failed (exit ${result.exitCode}):\n${result.stdout.slice(-1000)}\n${result.stderr.slice(-500)}`,
+    );
+  }
+}
+
 describe('authentik backup and restore', () => {
   let net: NetworkHandle;
+  let setupError: Error | null = null;
 
-  // Deploy prerequisites in beforeAll (matches authentik-deploy.test.ts pattern)
   beforeAll(async () => {
-    const t0 = Date.now();
-    const elapsed = () => `${((Date.now() - t0) / 1000).toFixed(0)}s`;
+    try {
+      const t0 = Date.now();
+      const elapsed = () => `${((Date.now() - t0) / 1000).toFixed(0)}s`;
 
-    net = await AUTHENTIK_DEPLOYMENT().start();
+      net = await AUTHENTIK_DEPLOYMENT().start();
 
-    console.log(`[${elapsed()}] Adding machines...`);
-    await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
-    await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
-    await net.celilo('machine add 10.0.10.10 --ssh-user root');
-    await net.celilo('machine add 10.0.20.30 --ssh-user root');
+      console.log(`[${elapsed()}] Adding machines...`);
+      await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
+      await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
+      await net.celilo('machine add 10.0.10.10 --ssh-user root');
+      await net.celilo('machine add 10.0.20.30 --ssh-user root');
 
-    console.log(`[${elapsed()}] Importing modules...`);
-    await net.celilo('module import /celilo/modules/namecheap');
-    await net.celilo('module import /celilo/modules/greenwave');
-    await net.celilo('module import /celilo/modules/iptables');
-    await net.celilo('module import /celilo/modules/caddy');
-    await net.celilo('module import /celilo/modules/authentik');
+      console.log(`[${elapsed()}] Importing modules...`);
+      await net.celilo('module import /celilo/modules/namecheap');
+      await net.celilo('module import /celilo/modules/greenwave');
+      await net.celilo('module import /celilo/modules/iptables');
+      await net.celilo('module import /celilo/modules/caddy');
+      await net.celilo('module import /celilo/modules/authentik');
 
-    console.log(`[${elapsed()}] Configuring modules...`);
-    await net.celilo('module secret set namecheap ddns_password test123');
-    await net.celilo('module config set namecheap primary_domain iamtheinternet.org');
-    await net.celilo('module config set greenwave router_ip 192.168.0.1');
-    await net.celilo('module secret set greenwave router_username admin');
-    await net.celilo('module secret set greenwave router_password admin');
-    await net.celilo('module config set iptables firewall_ip 192.168.0.254');
-    await net.celilo('module config set iptables nat_ip 192.168.0.253');
+      console.log(`[${elapsed()}] Configuring modules...`);
+      await net.celilo('module secret set namecheap ddns_password test123');
+      await net.celilo('module config set namecheap primary_domain iamtheinternet.org');
+      await net.celilo('module config set greenwave router_ip 192.168.0.1');
+      await net.celilo('module secret set greenwave router_username admin');
+      await net.celilo('module secret set greenwave router_password admin');
+      await net.celilo('module config set iptables firewall_ip 192.168.0.254');
+      await net.celilo('module config set iptables nat_ip 192.168.0.253');
 
-    // Set zones as a proper JSON array via CLI
-    await net.celilo('module config set iptables zones \'["dmz","app","secure"]\'');
+      // Set zones as a proper JSON array via CLI
+      await net.celilo('module config set iptables zones \'["dmz","app","secure"]\'');
 
-    // Zone IPs are dynamic per_selection keys (not declared in manifest),
-    // so we insert them directly into the DB
-    const insertScript = `
+      // Zone IPs are dynamic per_selection keys (not declared in manifest),
+      // so we insert them directly into the DB
+      const insertScript = `
 import Database from 'bun:sqlite';
 const db = new Database('/var/lib/celilo/celilo.db');
 const stmt = db.prepare('INSERT OR REPLACE INTO module_configs (module_id, key, value, created_at, updated_at) VALUES (?, ?, ?, unixepoch(), unixepoch())');
@@ -125,47 +135,39 @@ stmt.run('iptables', 'zone_ip_app', '10.0.20.1');
 stmt.run('iptables', 'zone_ip_secure', '10.0.30.1');
 console.log('OK: zone IPs configured');
 `;
-    await net.exec(
-      'management',
-      `echo '${Buffer.from(insertScript).toString('base64')}' | base64 -d | bun run -`,
-    );
+      await net.exec(
+        'management',
+        `echo '${Buffer.from(insertScript).toString('base64')}' | base64 -d | bun run -`,
+      );
 
-    await net.celilo('module config set caddy hostname www');
-    await net.celilo('module config set caddy primary_domain iamtheinternet.org');
-    await net.celilo(
-      'module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir',
-    );
-    await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
-    await net.celilo('module secret set authentik admin_password TestAdmin123!');
-    await net.celilo('module config set authentik hostname authentik');
-    await net.celilo('module config set authentik admin_email admin@iamtheinternet.org');
+      await net.celilo('module config set caddy hostname www');
+      await net.celilo('module config set caddy primary_domain iamtheinternet.org');
+      await net.celilo(
+        'module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir',
+      );
+      await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
+      await net.celilo('module secret set authentik admin_password TestAdmin123!');
+      await net.celilo('module config set authentik hostname authentik');
+      await net.celilo('module config set authentik admin_email admin@iamtheinternet.org');
 
-    // Deploy prerequisites only (not authentik — that goes in the test body)
-    console.log(`[${elapsed()}] Deploying namecheap...`);
-    const namecheap = await net.celilo('module deploy namecheap --no-interactive');
-    expect(namecheap.exitCode).toBe(0);
+      // Deploy prerequisites only (not authentik — that goes in the test body)
+      console.log(`[${elapsed()}] Deploying namecheap...`);
+      assertDeploy(await net.celilo('module deploy namecheap --no-interactive'), 'namecheap');
 
-    console.log(`[${elapsed()}] Deploying greenwave...`);
-    const greenwave = await net.celilo('module deploy greenwave --no-interactive');
-    expect(greenwave.exitCode).toBe(0);
+      console.log(`[${elapsed()}] Deploying greenwave...`);
+      assertDeploy(await net.celilo('module deploy greenwave --no-interactive'), 'greenwave');
 
-    console.log(`[${elapsed()}] Deploying iptables...`);
-    const iptables = await net.celilo('module deploy iptables --no-interactive');
-    if (iptables.exitCode !== 0) {
-      console.error('IPTABLES STDOUT:', iptables.stdout);
-      console.error('IPTABLES STDERR:', iptables.stderr);
+      console.log(`[${elapsed()}] Deploying iptables...`);
+      assertDeploy(await net.celilo('module deploy iptables --no-interactive'), 'iptables');
+
+      console.log(`[${elapsed()}] Deploying caddy...`);
+      assertDeploy(await net.celilo('module deploy caddy --no-interactive', 180_000), 'caddy');
+
+      console.log(`[${elapsed()}] Prerequisites ready.`);
+    } catch (err) {
+      setupError = err instanceof Error ? err : new Error(String(err));
+      console.error('SETUP FAILED:', setupError.message);
     }
-    expect(iptables.exitCode).toBe(0);
-
-    console.log(`[${elapsed()}] Deploying caddy...`);
-    const caddy = await net.celilo('module deploy caddy --no-interactive', 180_000);
-    if (caddy.exitCode !== 0) {
-      console.error('CADDY STDOUT:', caddy.stdout);
-      console.error('CADDY STDERR:', caddy.stderr);
-    }
-    expect(caddy.exitCode).toBe(0);
-
-    console.log(`[${elapsed()}] Prerequisites ready.`);
   }, 300_000);
 
   afterAll(async () => {
@@ -173,6 +175,8 @@ console.log('OK: zone IPs configured');
   });
 
   test('backs up authentik, deletes a user, restores, and user comes back', async () => {
+    if (setupError) throw setupError;
+
     const t0 = Date.now();
     const elapsed = () => `${((Date.now() - t0) / 1000).toFixed(0)}s`;
 
