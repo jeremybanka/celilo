@@ -88,6 +88,48 @@ function parseProgress(line: string): string | null {
   return null;
 }
 
+// ─── Error Extraction ────────────────────────────────────────────────
+
+/**
+ * Extract a useful failure message from bun:test output.
+ *
+ * bun:test prints assertion errors like:
+ *   error: expect(received).toContain(expected)
+ *   Expected substring: "Caddy reverse proxy is running"
+ *   Received string:    ""
+ *
+ * Or CeliloCommandError:
+ *   error: celilo module deploy caddy --no-interactive failed (exit 1):
+ *   ...last 500 chars of stdout...
+ *
+ * We want to capture enough context to diagnose without reading the log.
+ */
+function extractFailureMessage(lines: string[], exitCode: number): string {
+  // Find the first "error:" line (bun:test assertion format)
+  const errorIdx = lines.findIndex(
+    (l) => l.startsWith('error:') && !l.includes('bun test'),
+  );
+
+  if (errorIdx >= 0) {
+    // Grab the error line plus the next few context lines
+    const context = lines
+      .slice(errorIdx, errorIdx + 5)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0 && !l.startsWith('at '));
+    return context.join('\n    ');
+  }
+
+  // Look for CeliloCommandError or other Error: patterns
+  const celiloError = lines.find((l) => l.includes('CeliloCommandError') || l.includes('celilo') && l.includes('failed'));
+  if (celiloError) return celiloError.slice(0, 120);
+
+  // Look for timeout
+  const timeout = lines.find((l) => l.includes('Timeout') || l.includes('timed out'));
+  if (timeout) return timeout.slice(0, 120);
+
+  return `exit code ${exitCode}`;
+}
+
 // ─── Test Execution ──────────────────────────────────────────────────
 
 interface TestResult {
@@ -177,14 +219,7 @@ async function runTest(
           resolveTest({ name, status: 'pass', duration, expectCount });
         }
       } else {
-        // Find the first error line for the summary
-        const errorLine =
-          lines.find(
-            (l) =>
-              (l.includes('Error:') || l.includes('expected') || l.includes('Timeout')) &&
-              !l.includes('bun test'),
-          ) || `exit code ${code}`;
-        const error = errorLine.replace(/.*Error: /, '').slice(0, 80);
+        const error = extractFailureMessage(lines, code ?? 1);
         resolveTest({ name, status: 'fail', duration, expectCount, error });
       }
     });
