@@ -147,12 +147,35 @@ class ProgressDisplay {
     this.finalizeFailed(message);
   }
 
-  /** Show an instant event (no before/after, just a completed line) */
+  /** Show an instant event (finalizes any pending step first) */
   instantEvent(message: string) {
     this.finalizePending();
     const elapsed = Math.floor((Date.now() - this.testStart) / 1000);
     const countdown = formatCountdown(elapsed, this.expectedDuration);
     process.stdout.write(`  ${countdown}  ${message}\n`);
+  }
+
+  /**
+   * Show a sub-event under the current pending step without finalizing it.
+   * Used for CLI signals (module imported, Ansible running) that happen
+   * within a test's progress step.
+   */
+  subEvent(message: string) {
+    // If there's a pending "…" line, overwrite it with this sub-event,
+    // then reprint the "…" line so the pending step stays visible.
+    const elapsed = Math.floor((Date.now() - this.testStart) / 1000);
+    const countdown = formatCountdown(elapsed, this.expectedDuration);
+
+    if (this.pending && this.hasPendingLine) {
+      // Replace the "… doing" line with this sub-event
+      process.stdout.write(`${MOVE_UP}${CLEAR_LINE}`);
+      process.stdout.write(`  ${countdown}    ${message}\n`);
+      // Reprint the pending "… doing" line
+      process.stdout.write(`  ${countdown}  ${dim}…${reset} ${this.pending.doingMsg}\n`);
+    } else {
+      // No pending step — just show it as a standalone line
+      process.stdout.write(`  ${countdown}    ${message}\n`);
+    }
   }
 
   /** Finalize anything pending at end of test */
@@ -193,52 +216,51 @@ function parseLine(line: string, display: ProgressDisplay): void {
     return;
   }
 
-  // Celilo CLI signals (instant events)
+  // Celilo CLI signals — shown as sub-events under the current step.
+  // These must NOT finalize the test's progress step.
   const deployMatch = line.match(/Module '([^']+)' deployed successfully/);
   if (deployMatch) {
-    display.doneStep(`${deployMatch[1]} deployed`);
+    display.subEvent(`${green}✔${reset} ${deployMatch[1]} deployed`);
     return;
   }
 
   const importMatch = line.match(/Successfully imported module: (\S+)/);
   if (importMatch) {
-    display.doneStep(`${importMatch[1]} imported`);
+    display.subEvent(`${green}✔${reset} ${importMatch[1]} imported`);
     return;
   }
 
   if (line.includes('Deploying software')) {
-    display.startStep('running Ansible', 'Ansible complete');
+    display.subEvent('running Ansible');
     return;
   }
   if (line.includes('Infrastructure selected')) {
-    display.instantEvent('infrastructure selected');
+    display.subEvent('infrastructure selected');
     return;
   }
   if (line.includes('Terraform skipped')) {
-    display.instantEvent('terraform skipped (existing machine)');
+    display.subEvent('terraform skipped (existing machine)');
     return;
   }
   if (line.includes('terraform init') || line.includes('Terraform init')) {
-    display.startStep('running terraform init', 'terraform initialized');
+    display.subEvent('running terraform init');
     return;
   }
   if (line.includes('terraform apply') || line.includes('Terraform apply')) {
-    display.startStep('running terraform apply', 'terraform applied');
+    display.subEvent('running terraform apply');
     return;
   }
 
   const retryMatch = line.match(/RETRYING.*?(\d+) retries left/);
   if (retryMatch) {
-    // Update the pending step's "doing" message in-place
-    const remaining = retryMatch[1];
-    display.startStep(`waiting for health check (${remaining} retries left)`, 'health check passed');
+    display.subEvent(`health check (${retryMatch[1]} retries left)`);
     return;
   }
 
   // Error lines
   if (line.includes('Error:') && !line.includes('bun test') && !line.includes('ipv4: Address already')) {
     const err = line.replace(/.*Error: /, '').slice(0, 70);
-    display.failStep(err);
+    display.subEvent(`${red}✗${reset} ${err}`);
   }
 }
 
