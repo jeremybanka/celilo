@@ -69,34 +69,17 @@ describe('caddy custom hostname', () => {
       'ACME certificate issuance',
     );
 
-    // DEBUG: inspect the network state before HTTPS verification
-    await net.debug('fw-ext');
-
     // Verify: HTTPS accessible from the internet
     progress('verifying HTTPS from internet', 'HTTPS verified with custom hostname deathstar');
-    let lastCurlOutput = '';
-    try {
-      await net.waitFor(
-        async () => {
-          const result = await net.exec('fw-ext',
-            'curl -sv --max-time 5 --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://deathstar.iamtheinternet.org 2>&1');
-          lastCurlOutput = result.stdout;
-          return result.stdout.includes('Caddy reverse proxy is running');
-        },
-        30_000,
-        'HTTPS response from deathstar.iamtheinternet.org',
-      );
-    } catch (err) {
-      // Dump diagnostics before failing
-      console.error('[DEBUG] Last curl output:', lastCurlOutput);
-      const dnsCheck = await net.exec('fw-ext', 'dig +short deathstar.iamtheinternet.org @100.100.0.1');
-      console.error('[DEBUG] DNS from fw-ext:', dnsCheck.stdout.trim());
-      const caddyStatus = await net.exec('caddy', 'systemctl is-active caddy 2>/dev/null; curl -s http://localhost:80 2>&1 | head -5');
-      console.error('[DEBUG] Caddy status:', caddyStatus.stdout.trim());
-      const caddyfile = await net.exec('caddy', 'cat /etc/caddy/Caddyfile 2>/dev/null | head -20');
-      console.error('[DEBUG] Caddyfile:', caddyfile.stdout.trim());
-      throw err;
-    }
+    await net.waitFor(
+      async () => {
+        const result = await net.exec('fw-ext',
+          'curl -sf --max-time 5 --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://deathstar.iamtheinternet.org 2>&1');
+        return result.stdout.includes('Caddy reverse proxy is running');
+      },
+      30_000,
+      'HTTPS response from deathstar.iamtheinternet.org',
+    );
 
     progress.done('HTTPS verified with custom hostname deathstar');
   }, 300_000);

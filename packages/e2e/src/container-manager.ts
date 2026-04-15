@@ -3,7 +3,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { ExecResult, NetworkConfig, NetworkHandle } from './types';
 import { CeliloCommandError } from './types';
-import { generateTestComposeYaml } from './docker-compose-generator';
+import { generateTestComposeYaml, SHARED_PROJECT_NAME } from './docker-compose-generator';
 import { ensureSharedInfra } from './shared-infra';
 
 /** Package root — where docker/, config/, simulators/ live */
@@ -69,11 +69,23 @@ function run(cmd: string, opts?: ExecSyncOptions): string {
 }
 
 const COMPOSE_FILE = 'docker-compose.test.yml';
+const SHARED_COMPOSE_FILE = 'docker-compose.shared.yml';
+
+/** Containers that live in the shared infra project, not the per-test project */
+const SHARED_CONTAINERS = new Set([
+  'fw-ext', 'comcast-resolver', 'root-dns', 'tld-dns',
+  'namecheap-dns', 'letsencrypt', 'apt-cache',
+]);
 
 function dockerExec(projectName: string, composeDir: string, container: string, cmd: string, timeoutMs = 60_000): ExecResult {
+  // Use the shared infra project for shared containers
+  const isShared = SHARED_CONTAINERS.has(container);
+  const project = isShared ? SHARED_PROJECT_NAME : projectName;
+  const composeFile = isShared ? SHARED_COMPOSE_FILE : COMPOSE_FILE;
+
   try {
     const stdout = run(
-      `docker compose -f ${COMPOSE_FILE} -p ${projectName} exec -T ${container} bash -c ${JSON.stringify(cmd)}`,
+      `docker compose -f ${composeFile} -p ${project} exec -T ${container} bash -c ${JSON.stringify(cmd)}`,
       { cwd: composeDir, timeout: timeoutMs },
     );
     return { stdout, stderr: '', exitCode: 0 };
