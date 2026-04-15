@@ -1,0 +1,129 @@
+#!/bin/bash
+#
+# E2E Test Runner with Progress Reporting
+#
+# Runs each test file sequentially, shows timing per test, and
+# prints a summary at the end. Captures full output per test in
+# e2e/results/<timestamp>/.
+#
+# Usage:
+#   ./e2e/bin/e2e-run              # run all tests
+#   ./e2e/bin/e2e-run smoke caddy  # run tests matching these patterns
+#
+
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+E2E_DIR="$(dirname "$SCRIPT_DIR")"
+cd "$E2E_DIR"
+
+# Create results directory
+TIMESTAMP=$(date +%Y%m%d-%H%M%S)
+RESULTS_DIR="$E2E_DIR/results/$TIMESTAMP"
+mkdir -p "$RESULTS_DIR"
+
+# Discover test files
+if [ $# -gt 0 ]; then
+  # Filter by patterns
+  TEST_FILES=()
+  for pattern in "$@"; do
+    for f in tests/*${pattern}*.test.ts; do
+      [ -f "$f" ] && TEST_FILES+=("$f")
+    done
+  done
+else
+  TEST_FILES=(tests/*.test.ts)
+fi
+
+TOTAL=${#TEST_FILES[@]}
+PASSED=0
+FAILED=0
+SKIPPED=0
+RESULTS=()
+
+echo ""
+echo "╔══════════════════════════════════════════════════════════════╗"
+echo "║  Celilo E2E Tests                                          ║"
+echo "║  $TOTAL test(s) queued — $(date +%H:%M:%S)                              ║"
+echo "╚══════════════════════════════════════════════════════════════╝"
+echo ""
+
+SUITE_START=$(date +%s)
+
+for ((i=0; i<TOTAL; i++)); do
+  FILE="${TEST_FILES[$i]}"
+  NAME=$(basename "$FILE" .test.ts)
+  TEST_DIR="$RESULTS_DIR/$NAME"
+  mkdir -p "$TEST_DIR"
+
+  # Progress header
+  ELAPSED=$(($(date +%s) - SUITE_START))
+  printf "[%d/%d] %-30s " "$((i+1))" "$TOTAL" "$NAME"
+
+  # Run test and capture output
+  TEST_START=$(date +%s)
+  if bun test --timeout 300000 "$FILE" > "$TEST_DIR/stdout.log" 2> "$TEST_DIR/stderr.log"; then
+    TEST_END=$(date +%s)
+    DURATION=$((TEST_END - TEST_START))
+    printf "✓ %3ds\n" "$DURATION"
+    PASSED=$((PASSED + 1))
+    RESULTS+=("✓|$NAME|${DURATION}s")
+    echo '{"status":"pass","duration":'$DURATION'}' > "$TEST_DIR/result.json"
+  else
+    TEST_END=$(date +%s)
+    DURATION=$((TEST_END - TEST_START))
+    printf "✗ %3ds\n" "$DURATION"
+    FAILED=$((FAILED + 1))
+    # Extract the key error line
+    ERROR=$(grep -E "Error:|expected.*to be|Timeout" "$TEST_DIR/stdout.log" "$TEST_DIR/stderr.log" 2>/dev/null | head -1 | sed 's/^.*Error: //' | cut -c1-80)
+    RESULTS+=("✗|$NAME|${DURATION}s|$ERROR")
+    echo '{"status":"fail","duration":'$DURATION',"error":"'"${ERROR//\"/\\\"}"'"}' > "$TEST_DIR/result.json"
+
+    # Show brief error context
+    printf "  └─ %s\n" "$ERROR"
+  fi
+
+  # Clean up Docker between tests
+  docker network prune -f > /dev/null 2>&1 || true
+done
+
+SUITE_END=$(date +%s)
+SUITE_DURATION=$((SUITE_END - SUITE_START))
+SUITE_MINUTES=$((SUITE_DURATION / 60))
+SUITE_SECONDS=$((SUITE_DURATION % 60))
+
+echo ""
+echo "╔══════════════════════════════════════════════════════════════╗"
+echo "║  Results: $PASSED passed, $FAILED failed — ${SUITE_MINUTES}m ${SUITE_SECONDS}s total"
+echo "╠══════════════════════════════════════════════════════════════╣"
+
+for result in "${RESULTS[@]}"; do
+  IFS='|' read -r icon name duration error <<< "$result"
+  if [ -n "$error" ]; then
+    printf "║  %s %-28s %6s\n" "$icon" "$name" "$duration"
+    printf "║    └─ %s\n" "$error"
+  else
+    printf "║  %s %-28s %6s\n" "$icon" "$name" "$duration"
+  fi
+done
+
+echo "╚══════════════════════════════════════════════════════════════╝"
+echo ""
+echo "Full logs: $RESULTS_DIR"
+
+# Write summary
+cat > "$RESULTS_DIR/summary.json" <<EOF
+{
+  "timestamp": "$TIMESTAMP",
+  "total": $TOTAL,
+  "passed": $PASSED,
+  "failed": $FAILED,
+  "duration": $SUITE_DURATION
+}
+EOF
+
+# Add results dir to gitignore if not already there
+grep -q "^results/" "$E2E_DIR/.gitignore" 2>/dev/null || echo "results/" >> "$E2E_DIR/.gitignore"
+
+# Exit with failure if any tests failed
+[ $FAILED -eq 0 ]
