@@ -1,10 +1,10 @@
 #!/bin/bash
 #
-# E2E Test Runner with Progress Reporting
+# E2E Test Runner with Live Progress Reporting
 #
-# Runs each test file sequentially, shows timing per test, and
-# prints a summary at the end. Captures full output per test in
-# e2e/results/<timestamp>/.
+# Runs each test file sequentially with real-time progress display.
+# Shows sub-steps as they happen (building, deploying, configuring).
+# Captures full output per test in e2e/results/<timestamp>/.
 #
 # Usage:
 #   ./e2e/bin/e2e-run              # run all tests
@@ -17,6 +17,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 E2E_DIR="$(dirname "$SCRIPT_DIR")"
 cd "$E2E_DIR"
 
+# Colors
+GREEN='\033[0;32m'
+RED='\033[0;31m'
+YELLOW='\033[0;33m'
+DIM='\033[2m'
+BOLD='\033[1m'
+NC='\033[0m' # No Color
+
 # Create results directory
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
 RESULTS_DIR="$E2E_DIR/results/$TIMESTAMP"
@@ -24,7 +32,6 @@ mkdir -p "$RESULTS_DIR"
 
 # Discover test files
 if [ $# -gt 0 ]; then
-  # Filter by patterns
   TEST_FILES=()
   for pattern in "$@"; do
     for f in tests/*${pattern}*.test.ts; do
@@ -38,17 +45,80 @@ fi
 TOTAL=${#TEST_FILES[@]}
 PASSED=0
 FAILED=0
-SKIPPED=0
 RESULTS=()
 
 echo ""
-echo "╔══════════════════════════════════════════════════════════════╗"
-echo "║  Celilo E2E Tests                                          ║"
-echo "║  $TOTAL test(s) queued — $(date +%H:%M:%S)                              ║"
-echo "╚══════════════════════════════════════════════════════════════╝"
+echo -e "${BOLD}╔══════════════════════════════════════════════════════════════╗${NC}"
+echo -e "${BOLD}║  Celilo E2E Tests                                          ║${NC}"
+printf  "${BOLD}║  %d test(s) queued — %s                              ║${NC}\n" "$TOTAL" "$(date +%H:%M:%S)"
+echo -e "${BOLD}╚══════════════════════════════════════════════════════════════╝${NC}"
 echo ""
 
 SUITE_START=$(date +%s)
+
+# Parse a line of test output and display as a progress step.
+# Recognizes [e2e] messages from container-manager and [NNs] messages
+# from test console.log. Everything else goes to the log only.
+show_progress() {
+  local line="$1"
+  local step=""
+
+  # Container manager progress: [e2e] Building images...
+  if [[ "$line" == *"[e2e] Building images"* ]]; then
+    step="building Docker images"
+  elif [[ "$line" == *"[e2e] Starting containers"* ]]; then
+    step="starting containers"
+  elif [[ "$line" == *"[e2e] Cleaning up"* ]]; then
+    step="cleaning up stale resources"
+  elif [[ "$line" == *"[e2e] Waiting for DNS"* ]]; then
+    step="waiting for DNS convergence"
+  elif [[ "$line" == *"[e2e] Verifying routing"* ]]; then
+    step="verifying routing"
+  elif [[ "$line" == *"[e2e] Waiting for target"* ]]; then
+    step="waiting for target machines"
+  elif [[ "$line" == *"[e2e] Initializing celilo"* ]]; then
+    step="initializing celilo"
+  elif [[ "$line" == *"[e2e] Network ready"* ]]; then
+    step="network ready"
+  elif [[ "$line" == *"[e2e] Stopping network"* ]]; then
+    step="stopping network"
+
+  # Test-level progress: [45s] Deploying namecheap...
+  elif [[ "$line" == *"Adding machines"* ]]; then
+    step="adding machines"
+  elif [[ "$line" == *"Importing modules"* ]]; then
+    step="importing modules"
+  elif [[ "$line" == *"Configuring modules"* ]]; then
+    step="configuring modules"
+  elif [[ "$line" == *"Prerequisites ready"* ]]; then
+    step="prerequisites ready"
+  elif [[ "$line" == *"Deploying "* ]]; then
+    # Extract module name: "[45s] Deploying namecheap..." -> "deploying namecheap"
+    local module=$(echo "$line" | sed -n 's/.*Deploying \([a-z_-]*\).*/\1/p')
+    if [ -n "$module" ]; then
+      step="deploying $module"
+    fi
+
+  # Celilo CLI output: ✓ Module 'namecheap' deployed successfully
+  elif [[ "$line" == *"deployed successfully"* ]]; then
+    local module=$(echo "$line" | sed -n "s/.*Module '\([^']*\)' deployed.*/\1/p")
+    if [ -n "$module" ]; then
+      step="✔ $module deployed"
+    fi
+  elif [[ "$line" == *"Successfully imported"* ]]; then
+    step="✔ module imported"
+
+  # Generic error detection
+  elif [[ "$line" == *"Error:"* ]] && [[ "$line" != *"vitest"* ]]; then
+    local err=$(echo "$line" | sed 's/.*Error: //' | cut -c1-60)
+    step="✗ $err"
+  fi
+
+  if [ -n "$step" ]; then
+    # Clear the current substep line and write the new one
+    printf "\r\033[K  ${DIM}… %s${NC}" "$step"
+  fi
+}
 
 for ((i=0; i<TOTAL; i++)); do
   FILE="${TEST_FILES[$i]}"
@@ -58,30 +128,48 @@ for ((i=0; i<TOTAL; i++)); do
 
   # Progress header
   ELAPSED=$(($(date +%s) - SUITE_START))
-  printf "[%d/%d] %-30s " "$((i+1))" "$TOTAL" "$NAME"
+  printf "${BOLD}[%d/%d]${NC} %s\n" "$((i+1))" "$TOTAL" "$NAME"
 
-  # Run test and capture output
+  # Run test, streaming output through the progress parser while
+  # also capturing to log files. We use a named pipe so we can
+  # read line-by-line in real time.
   TEST_START=$(date +%s)
-  if bun test --timeout 300000 "$FILE" > "$TEST_DIR/stdout.log" 2> "$TEST_DIR/stderr.log"; then
-    TEST_END=$(date +%s)
-    DURATION=$((TEST_END - TEST_START))
-    printf "✓ %3ds\n" "$DURATION"
+  PIPE=$(mktemp -u)
+  mkfifo "$PIPE"
+
+  # Background: run bun test, merge stdout+stderr, tee to log + pipe
+  (bun test --timeout 300000 "$FILE" 2>&1 | tee "$TEST_DIR/output.log" > "$PIPE") &
+  TEST_PID=$!
+
+  # Foreground: read pipe line-by-line and show progress
+  while IFS= read -r line; do
+    show_progress "$line"
+  done < "$PIPE"
+
+  # Wait for test to finish and get exit code
+  wait $TEST_PID 2>/dev/null
+  EXIT_CODE=$?
+  rm -f "$PIPE"
+
+  TEST_END=$(date +%s)
+  DURATION=$((TEST_END - TEST_START))
+
+  # Clear the substep line and show the result
+  printf "\r\033[K"
+  if [ $EXIT_CODE -eq 0 ]; then
+    printf "  ${GREEN}✔ passed${NC} ${DIM}(%ds)${NC}\n" "$DURATION"
     PASSED=$((PASSED + 1))
     RESULTS+=("✓|$NAME|${DURATION}s")
     echo '{"status":"pass","duration":'$DURATION'}' > "$TEST_DIR/result.json"
   else
-    TEST_END=$(date +%s)
-    DURATION=$((TEST_END - TEST_START))
-    printf "✗ %3ds\n" "$DURATION"
+    printf "  ${RED}✗ failed${NC} ${DIM}(%ds)${NC}\n" "$DURATION"
     FAILED=$((FAILED + 1))
-    # Extract the key error line
-    ERROR=$(grep -E "Error:|expected.*to be|Timeout" "$TEST_DIR/stdout.log" "$TEST_DIR/stderr.log" 2>/dev/null | head -1 | sed 's/^.*Error: //' | cut -c1-80)
+    ERROR=$(grep -E "Error:|expected.*to be|Timeout" "$TEST_DIR/output.log" 2>/dev/null | grep -v "vitest\|bun test" | head -1 | sed 's/.*Error: //' | cut -c1-80)
     RESULTS+=("✗|$NAME|${DURATION}s|$ERROR")
     echo '{"status":"fail","duration":'$DURATION',"error":"'"${ERROR//\"/\\\"}"'"}' > "$TEST_DIR/result.json"
-
-    # Show brief error context
-    printf "  └─ %s\n" "$ERROR"
+    printf "  ${RED}  └─ %s${NC}\n" "$ERROR"
   fi
+  echo ""
 
   # Clean up Docker between tests
   docker network prune -f > /dev/null 2>&1 || true
@@ -93,23 +181,25 @@ SUITE_MINUTES=$((SUITE_DURATION / 60))
 SUITE_SECONDS=$((SUITE_DURATION % 60))
 
 echo ""
-echo "╔══════════════════════════════════════════════════════════════╗"
-echo "║  Results: $PASSED passed, $FAILED failed — ${SUITE_MINUTES}m ${SUITE_SECONDS}s total"
-echo "╠══════════════════════════════════════════════════════════════╣"
+echo -e "${BOLD}╔══════════════════════════════════════════════════════════════╗${NC}"
+printf  "${BOLD}║  Results: ${GREEN}%d passed${NC}${BOLD}, ${RED}%d failed${NC}${BOLD} — %dm %ds total             ║${NC}\n" "$PASSED" "$FAILED" "$SUITE_MINUTES" "$SUITE_SECONDS"
+echo -e "${BOLD}╠══════════════════════════════════════════════════════════════╣${NC}"
 
 for result in "${RESULTS[@]}"; do
   IFS='|' read -r icon name duration error <<< "$result"
-  if [ -n "$error" ]; then
-    printf "║  %s %-28s %6s\n" "$icon" "$name" "$duration"
-    printf "║    └─ %s\n" "$error"
+  if [ "$icon" = "✓" ]; then
+    printf "${BOLD}║${NC}  ${GREEN}%s${NC} %-28s ${DIM}%6s${NC}\n" "$icon" "$name" "$duration"
   else
-    printf "║  %s %-28s %6s\n" "$icon" "$name" "$duration"
+    printf "${BOLD}║${NC}  ${RED}%s${NC} %-28s ${DIM}%6s${NC}\n" "$icon" "$name" "$duration"
+    if [ -n "$error" ]; then
+      printf "${BOLD}║${NC}    ${RED}└─ %s${NC}\n" "$error"
+    fi
   fi
 done
 
-echo "╚══════════════════════════════════════════════════════════════╝"
+echo -e "${BOLD}╚══════════════════════════════════════════════════════════════╝${NC}"
 echo ""
-echo "Full logs: $RESULTS_DIR"
+echo -e "Full logs: ${DIM}$RESULTS_DIR${NC}"
 
 # Write summary
 cat > "$RESULTS_DIR/summary.json" <<EOF
