@@ -308,6 +308,7 @@ interface TestResult {
   status: 'pass' | 'fail' | 'suspicious';
   duration: number;
   error?: string;
+  hadDebugPause?: boolean;
 }
 
 async function runTest(
@@ -321,10 +322,11 @@ async function runTest(
   const logFile = join(logDir, 'output.log');
 
   display.reset(start, expectedDuration);
+  let hadDebugPause = false;
 
   return new Promise<TestResult>((resolveTest) => {
-    // 10 minute timeout per test (allows for debug sessions)
-    const proc = spawn('bun', ['test', '--timeout', '600000', file], {
+    // 1 hour timeout per test (debug sessions can be long)
+    const proc = spawn('bun', ['test', '--timeout', '3600000', file], {
       cwd: PKG_DIR,
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env },
@@ -386,6 +388,7 @@ async function runTest(
         // Check for debug pause signal: [debug:pause] <project> <container>
         const debugMatch = trimmed.match(/\[debug:pause\] (\S+) (\S+)/);
         if (debugMatch) {
+          hadDebugPause = true;
           handleDebugPause(debugMatch[1], debugMatch[2]);
           continue;
         }
@@ -419,16 +422,18 @@ async function runTest(
             name,
             status: 'suspicious',
             duration,
+            hadDebugPause,
             error: '0 assertions — test likely exited before reaching assertions',
           });
         } else {
-          resolveTest({ name, status: 'pass', duration });
+          resolveTest({ name, status: 'pass', duration, hadDebugPause });
         }
       } else {
         resolveTest({
           name,
           status: 'fail',
           duration,
+          hadDebugPause,
           error: extractFailureMessage(lines, code ?? 1),
         });
       }
@@ -554,8 +559,9 @@ async function main() {
 
     const result = await runTest(file, name, expected, logDir, display);
     results.push(result);
-    // Only save meaningful durations — crashes (<10s) would poison future ETAs
-    if (result.duration >= 10) {
+    // Only save meaningful durations — crashes (<10s) and debug sessions
+    // would poison future ETAs
+    if (result.duration >= 10 && !result.hadDebugPause) {
       history[name] = result.duration;
     }
 

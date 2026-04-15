@@ -346,7 +346,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
 
       // Wait for the runner to create the signal file
       const start = Date.now();
-      const timeout = 3_600_000; // 1 hour max debug session
+      const timeout = 86_400_000; // 24 hour max debug session
       while (!existsSync(signalFile) && Date.now() - start < timeout) {
         await new Promise(r => setTimeout(r, 500));
       }
