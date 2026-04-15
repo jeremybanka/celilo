@@ -287,7 +287,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     throw new Error(`Celilo init failed: ${initResult.stderr}`);
   }
 
-  console.log(`[e2e] Network ready (project: ${projectName})`);
+  console.log('[progress:done] network ready');
 
   const handle: NetworkHandle = {
     projectName,
@@ -318,7 +318,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     waitFor,
 
     async stop(): Promise<void> {
-      console.log(`[e2e] Stopping network (project: ${projectName})...`);
+      console.log('[progress:start] stopping network | network stopped');
       try {
         run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} down --volumes --remove-orphans`,
           { cwd: composeDir, timeout: 60_000 });
