@@ -69,6 +69,18 @@ export class NetworkBuilder {
     return this;
   }
 
+  /**
+   * Set the path to the Celilo project root. This directory is mounted
+   * into the management container at /celilo, providing access to the
+   * Celilo CLI and module source code.
+   *
+   * If not set, auto-detected by walking up from the @celilo/e2e package.
+   */
+  celilo(rootPath: string): this {
+    this.config.celiloRoot = rootPath;
+    return this;
+  }
+
   async start(): Promise<NetworkHandle> {
     return startNetwork(this.config);
   }

@@ -1,0 +1,45 @@
+{
+  "name": "@celilo/e2e",
+  "version": "0.1.0",
+  "description": "E2E test infrastructure for Celilo-deployed applications. Provides a simulated internet with DNS hierarchy, ACME server, firewalls, and target machines in Docker.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types.ts",
+    "./fixtures": "./src/fixtures.ts"
+  },
+  "bin": {
+    "celilo-e2e-run": "./bin/e2e-run",
+    "celilo-e2e-build": "./bin/e2e-build",
+    "celilo-e2e-load": "./bin/e2e-load",
+    "celilo-e2e-infra": "./bin/e2e-infra"
+  },
+  "files": [
+    "src/",
+    "docker/",
+    "config/",
+    "simulators/",
+    "bin/",
+    "README.md"
+  ],
+  "dependencies": {
+    "yaml": "^2.8.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "keywords": [
+    "celilo",
+    "e2e",
+    "testing",
+    "docker",
+    "infrastructure"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/psbanka/infra",
+    "directory": "packages/e2e"
+  }
+}

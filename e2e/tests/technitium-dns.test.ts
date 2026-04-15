@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { TECHNITIUM_STACK } from '../src/fixtures';
-import type { NetworkHandle } from '../src/types';
+import { TECHNITIUM_STACK } from '@celilo/e2e/fixtures';
+import type { NetworkHandle } from '@celilo/e2e/types';
 
 describe('technitium DNS deployment', () => {
   let net: NetworkHandle;

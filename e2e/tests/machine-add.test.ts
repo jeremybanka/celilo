@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { CADDY_DEPLOYMENT } from '../src/fixtures';
-import type { NetworkHandle } from '../src/types';
+import { CADDY_DEPLOYMENT } from '@celilo/e2e/fixtures';
+import type { NetworkHandle } from '@celilo/e2e/types';
 
 describe('celilo machine add', () => {
   let net: NetworkHandle;

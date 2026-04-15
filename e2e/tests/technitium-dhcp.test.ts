@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { TECHNITIUM_DHCP_STACK } from '../src/fixtures';
-import type { NetworkHandle } from '../src/types';
+import { TECHNITIUM_DHCP_STACK } from '@celilo/e2e/fixtures';
+import type { NetworkHandle } from '@celilo/e2e/types';
 
 describe('technitium DNS with DHCP propagation', () => {
   let net: NetworkHandle;

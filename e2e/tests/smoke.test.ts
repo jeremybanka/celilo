@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { network, type NetworkHandle } from '../src/network-builder';
+import { network, type NetworkHandle } from '@celilo/e2e';
 
 describe('e2e smoke test', () => {
   let net: NetworkHandle;

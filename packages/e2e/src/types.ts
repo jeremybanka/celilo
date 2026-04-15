@@ -21,6 +21,12 @@ export interface NetworkConfig {
   managementVolumes: string[];
   /** Include a DHCP client container on the internal network */
   dhcpClient: boolean;
+  /**
+   * Absolute path to the Celilo project root (the directory containing apps/celilo/).
+   * Mounted into the management container at /celilo so the CLI is available.
+   * If not set, auto-detected by walking up from the package directory.
+   */
+  celiloRoot?: string;
 }
 
 export interface ExecResult {

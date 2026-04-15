@@ -1,0 +1,59 @@
+/**
+ * @celilo/e2e — E2E test infrastructure for Celilo-deployed applications.
+ *
+ * Provides a simulated internet environment in Docker with:
+ * - DNS hierarchy (root → TLD → registrar → recursive resolver)
+ * - ACME server (Pebble, simulating Let's Encrypt)
+ * - APT cache (speeds up package installs in containers)
+ * - Firewall topology (ISP router, main firewall, zone routing)
+ * - Target machines (systemd-based containers for deployment)
+ *
+ * Usage:
+ *   import { network } from '@celilo/e2e';
+ *
+ *   const net = await network()
+ *     .dmz({ caddy: '10.0.10.10' })
+ *     .app({ myapp: '10.0.20.10' })
+ *     .start();
+ *
+ *   await net.celilo('module deploy myapp --no-interactive');
+ *   // ... assertions ...
+ *   await net.stop();
+ */
+
+// Builder API
+export { network, NetworkBuilder } from './network-builder';
+
+// Types
+export type {
+  NetworkConfig,
+  NetworkHandle,
+  ExecResult,
+  MachineSpec,
+  Zone,
+  TopologyPreset,
+} from './types';
+export { ZONE_GATEWAYS, ZONE_SUBNETS } from './types';
+
+// Common fixtures
+export {
+  CADDY_DEPLOYMENT,
+  FULL_STACK,
+  INFRASTRUCTURE_ONLY,
+  AUTHENTIK_DEPLOYMENT,
+  MULTI_DMZ,
+  TECHNITIUM_STACK,
+  TECHNITIUM_DHCP_STACK,
+} from './fixtures';
+
+// Shared infrastructure management (for test runners)
+export { ensureSharedInfra, stopSharedInfra, isSharedInfraRunning } from './shared-infra';
+
+// Low-level (for custom compose generation)
+export {
+  generateSharedInfraYaml,
+  generateTestComposeYaml,
+  generateComposeYaml,
+  SHARED_PROJECT_NAME,
+  SHARED_NETWORKS,
+} from './docker-compose-generator';

@@ -1,5 +1,5 @@
 {
-  "name": "celilo-e2e",
+  "name": "celilo-e2e-tests",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -7,7 +7,7 @@
     "test:smoke": "bun test --timeout 300000 tests/smoke.test.ts"
   },
   "dependencies": {
-    "yaml": "^2.8.0"
+    "@celilo/e2e": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "latest"

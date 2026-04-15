@@ -7,8 +7,8 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { AUTHENTIK_DEPLOYMENT } from '../src/fixtures';
-import type { NetworkHandle } from '../src/types';
+import { AUTHENTIK_DEPLOYMENT } from '@celilo/e2e/fixtures';
+import type { NetworkHandle } from '@celilo/e2e/types';
 
 /** Base64-encode a string for safe shell transport */
 function b64(content: string): string {

@@ -1,17 +1,16 @@
 {
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ES2022",
+    "target": "ESNext",
+    "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "outDir": "dist",
-    "rootDir": ".",
-    "baseUrl": ".",
+    "types": ["bun-types"],
     "paths": {
-      "@/*": ["src/*"]
+      "@celilo/e2e": ["../packages/e2e/src/index.ts"],
+      "@celilo/e2e/*": ["../packages/e2e/src/*"]
     }
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "simulators/**/*.ts"]
+  "include": ["tests/**/*.ts"]
 }

@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { network } from '../src/network-builder';
-import type { NetworkHandle } from '../src/types';
+import { network } from '@celilo/e2e';
+import type { NetworkHandle } from '@celilo/e2e/types';
 
 describe('iptables firewall deployment', () => {
   let net: NetworkHandle;

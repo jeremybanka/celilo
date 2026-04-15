@@ -26,5 +26,5 @@ COPY config/ssh/generate-keys.sh /config/ssh/generate-keys.sh
 COPY config/routing/management-routes.sh /startup.sh
 RUN chmod +x /startup.sh /config/ssh/generate-keys.sh
 
-WORKDIR /conductor/apps/conductor
+WORKDIR /celilo/apps/celilo
 CMD ["/startup.sh"]

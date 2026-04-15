@@ -1,9 +1,32 @@
 import { execSync, spawn, type ExecSyncOptions } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import type { ExecResult, NetworkConfig, NetworkHandle } from './types';
 import { generateTestComposeYaml } from './docker-compose-generator';
 import { ensureSharedInfra } from './shared-infra';
+
+/** Package root — where docker/, config/, simulators/ live */
+const PACKAGE_ROOT = join(__dirname, '..');
+
+/**
+ * Find the Celilo project root by walking up from the package directory.
+ * Looks for apps/celilo/ as the marker.
+ */
+function findCeliloRoot(): string {
+  let dir = PACKAGE_ROOT;
+  for (let i = 0; i < 10; i++) {
+    if (existsSync(join(dir, 'apps', 'celilo'))) {
+      return dir;
+    }
+    const parent = resolve(dir, '..');
+    if (parent === dir) break;
+    dir = parent;
+  }
+  throw new Error(
+    'Could not find Celilo project root (directory containing apps/celilo/).\n' +
+    'Set it explicitly: network().celilo("/path/to/infra").start()',
+  );
+}
 
 const COMPOSE_TIMEOUT = 120_000;
 
@@ -174,11 +197,11 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   const projectName = `celilo-e2e-${Date.now()}`;
   activeProjects.add(projectName);
 
-  const e2eDir = join(__dirname, '..');
-  const composeDir = e2eDir;
+  const composeDir = PACKAGE_ROOT;
+  const celiloRoot = config.celiloRoot ?? findCeliloRoot();
 
   // Generate per-test compose (references shared infra networks as external)
-  const yaml = generateTestComposeYaml(config);
+  const yaml = generateTestComposeYaml(config, celiloRoot);
   writeFileSync(join(composeDir, COMPOSE_FILE), yaml);
 
   // Build and start per-test containers only

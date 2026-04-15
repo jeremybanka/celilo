@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { INFRASTRUCTURE_ONLY } from '../src/fixtures';
-import type { NetworkHandle } from '../src/types';
+import { INFRASTRUCTURE_ONLY } from '@celilo/e2e/fixtures';
+import type { NetworkHandle } from '@celilo/e2e/types';
 
 describe('namecheap DDNS', () => {
   let net: NetworkHandle;
