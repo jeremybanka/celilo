@@ -77,6 +77,10 @@ SUITE_START=$(date +%s)
 
 # Track step count per test for percentage
 STEP_COUNT=0
+# Estimate total steps per test based on common patterns.
+# Infrastructure setup = ~8 steps, each module = ~2 (import+deploy), config = 1.
+# Updated dynamically as we discover the test's actual step count.
+ESTIMATED_STEPS=15
 
 # Parse a line of test output and display as a progress step.
 show_progress() {
@@ -106,7 +110,7 @@ show_progress() {
   elif [[ "$line" == *"[e2e] Stopping network"* ]]; then
     step="stopping network"
 
-  # Test-level progress
+  # Test-level progress (console.log from tests)
   elif [[ "$line" == *"Adding machines"* ]]; then
     step="adding machines"
   elif [[ "$line" == *"Importing modules"* ]]; then
@@ -115,36 +119,72 @@ show_progress() {
     step="configuring modules"
   elif [[ "$line" == *"Prerequisites ready"* ]]; then
     step="prerequisites ready"
-  elif [[ "$line" == *"Deploying "* ]]; then
-    local module=$(echo "$line" | sed -n 's/.*Deploying \([a-z_-]*\).*/\1/p')
+
+  # Celilo CLI: "Deploying module: namecheap"
+  elif [[ "$line" == *"Deploying module:"* ]]; then
+    local module=$(echo "$line" | sed -n 's/.*Deploying module: \([^ ]*\).*/\1/p')
     if [ -n "$module" ]; then
       step="deploying $module"
+    else
+      step="deploying module"
     fi
+  # Celilo CLI: "Deploying software..."
+  elif [[ "$line" == *"Deploying software"* ]]; then
+    step="running Ansible"
 
-  # Celilo CLI success output
+  # Test console.log: "[45s] Deploying namecheap..."
+  elif [[ "$line" =~ Deploying\ ([a-z_-]+) ]]; then
+    step="deploying ${BASH_REMATCH[1]}"
+
+  # Celilo CLI: "✓ Module 'namecheap' deployed successfully"
   elif [[ "$line" == *"deployed successfully"* ]]; then
     local module=$(echo "$line" | sed -n "s/.*Module '\([^']*\)' deployed.*/\1/p")
-    if [ -n "$module" ]; then
-      step="✔ $module deployed"
-    fi
-  elif [[ "$line" == *"Successfully imported"* ]]; then
-    step="✔ module imported"
-  elif [[ "$line" == *"Set config for"* ]]; then
-    return  # Skip config set noise — too many lines
-  elif [[ "$line" == *"Set secret for"* ]]; then
-    return  # Skip secret set noise
+    step="✔ ${module:-module} deployed"
+
+  # Celilo CLI: "Successfully imported module: namecheap"
+  elif [[ "$line" == *"Successfully imported module:"* ]]; then
+    local module=$(echo "$line" | sed -n 's/.*imported module: \([^ ]*\).*/\1/p')
+    step="✔ ${module:-module} imported"
+
+  # Celilo CLI: "Infrastructure selected: machine"
+  elif [[ "$line" == *"Infrastructure selected"* ]]; then
+    step="infrastructure selected"
+  # Celilo CLI: "Terraform"
+  elif [[ "$line" == *"Terraform skipped"* ]]; then
+    step="terraform skipped (existing machine)"
+  elif [[ "$line" == *"terraform init"* ]] || [[ "$line" == *"Terraform init"* ]]; then
+    step="terraform init"
+  elif [[ "$line" == *"terraform apply"* ]] || [[ "$line" == *"Terraform apply"* ]]; then
+    step="terraform apply"
+
+  # Ansible health retries
+  elif [[ "$line" == *"RETRYING"* ]] && [[ "$line" == *"healthy"* ]]; then
+    local retries=$(echo "$line" | sed -n 's/.*(\([0-9]*\) retries left).*/\1/p')
+    step="waiting for health check ($retries retries left)"
+
+  # Skip noise
+  elif [[ "$line" == *"Set config for"* ]]; then return
+  elif [[ "$line" == *"Set secret for"* ]]; then return
+  elif [[ "$line" == *"Auto-generated"* ]]; then return
+  elif [[ "$line" == *"Warning: Permanently added"* ]]; then return
 
   # Error detection
-  elif [[ "$line" == *"Error:"* ]] && [[ "$line" != *"vitest"* ]] && [[ "$line" != *"bun test"* ]]; then
+  elif [[ "$line" == *"Error:"* ]] && [[ "$line" != *"vitest"* ]] && [[ "$line" != *"bun test"* ]] && [[ "$line" != *"ipv4: Address already"* ]]; then
     local err=$(echo "$line" | sed 's/.*Error: //' | cut -c1-70)
     step="✗ $err"
   fi
 
   if [ -n "$step" ]; then
     STEP_COUNT=$((STEP_COUNT + 1))
+    # Update estimate upward if we're exceeding it
+    if [ $STEP_COUNT -gt $ESTIMATED_STEPS ]; then
+      ESTIMATED_STEPS=$((STEP_COUNT + 5))
+    fi
+    local pct=$(( (STEP_COUNT * 100) / ESTIMATED_STEPS ))
+    [ $pct -gt 99 ] && pct=99  # Don't show 100% until actually done
     local now=$(date +%s)
     local elapsed=$((now - test_start))
-    printf "  ${DIM}%3ds${NC}  %s\n" "$elapsed" "$step"
+    printf "  ${DIM}%3ds${NC} ${CYAN}%2d%%${NC} %s\n" "$elapsed" "$pct" "$step"
   fi
 }
 
