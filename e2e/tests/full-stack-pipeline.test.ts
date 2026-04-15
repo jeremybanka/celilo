@@ -87,20 +87,20 @@ describe('full stack pipeline', () => {
       .app({ authentik: '10.0.20.30' })
       .start();
 
-    progress('adding machines');
+    progress('adding machines', 'machines added');
     await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
     await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
     await net.celilo('machine add 10.0.10.10 --ssh-user root');
     await net.celilo('machine add 10.0.20.30 --ssh-user root');
 
-    progress('importing modules');
+    progress('importing modules', 'modules imported');
     await net.celilo('module import /celilo/modules/namecheap');
     await net.celilo('module import /celilo/modules/greenwave');
     await net.celilo('module import /celilo/modules/iptables');
     await net.celilo('module import /celilo/modules/caddy');
     await net.celilo('module import /celilo/modules/authentik');
 
-    progress('configuring modules');
+    progress('configuring modules', 'modules configured');
     await net.celilo('module secret set namecheap ddns_password test123');
     await net.celilo('module config set namecheap primary_domain iamtheinternet.org');
     await net.celilo('module config set greenwave router_ip 192.168.0.1');
@@ -122,13 +122,13 @@ describe('full stack pipeline', () => {
     try {
       requireStage('network');
 
-      progress('deploying namecheap');
+      progress('deploying namecheap', 'namecheap deployed');
       await net.celilo('module deploy namecheap --no-interactive');
 
-      progress('deploying greenwave');
+      progress('deploying greenwave', 'greenwave deployed');
       await net.celilo('module deploy greenwave --no-interactive');
 
-      progress('deploying iptables');
+      progress('deploying iptables', 'iptables deployed');
       await net.celilo('module deploy iptables');
 
       // Verify iptables rules on fw-main
@@ -146,11 +146,11 @@ describe('full stack pipeline', () => {
     try {
       requireStage('infrastructure');
 
-      progress('deploying caddy');
+      progress('deploying caddy', 'caddy deployed');
       await net.celilo('module deploy caddy --no-interactive', 180_000);
 
       // Verify DNS resolves
-      progress('verifying DNS resolution');
+      progress('verifying DNS resolution', 'DNS resolves');
       await net.waitFor(
         async () => {
           const ip = await net.dig('www.iamtheinternet.org');
@@ -161,7 +161,7 @@ describe('full stack pipeline', () => {
       );
 
       // Verify ACME certificate
-      progress('verifying ACME certificate');
+      progress('verifying ACME certificate', 'ACME certificate issued');
       await net.waitFor(
         async () => {
           const result = await net.exec('caddy', 'find /var/lib/caddy -name "*.crt" 2>/dev/null');
@@ -172,7 +172,7 @@ describe('full stack pipeline', () => {
       );
 
       // Verify HTTPS from the internet
-      progress('verifying HTTPS from internet');
+      progress('verifying HTTPS from internet', 'HTTPS verified from internet');
       const curl = await net.exec('fw-ext',
         'curl -s --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://www.iamtheinternet.org');
       expect(curl.stdout).toContain('Caddy reverse proxy is running');
@@ -189,18 +189,18 @@ describe('full stack pipeline', () => {
     try {
       requireStage('caddy');
 
-      progress('deploying authentik');
+      progress('deploying authentik', 'authentik deployed');
       const authentikDeploy = await net.celilo('module deploy authentik --no-interactive', 300_000);
 
       // Verify Docker containers running
-      progress('verifying containers');
+      progress('verifying containers', 'containers running');
       const dockerPs = await net.exec('authentik', 'docker ps --format "{{.Names}}" 2>/dev/null');
       expect(dockerPs.stdout).toContain('authentik-server');
       expect(dockerPs.stdout).toContain('authentik-postgresql');
       expect(dockerPs.stdout).toContain('authentik-redis');
 
       // Verify API responds
-      progress('verifying API');
+      progress('verifying API', 'API responding');
       const apiProbe = await net.exec('authentik',
         'python3 -c "' +
         "import urllib.request; " +
@@ -234,11 +234,11 @@ console.log('OK');
     await net.exec('management', `echo '${Buffer.from(setIpScript).toString('base64')}' | base64 -d | bun run -`);
 
     // Set up backup storage
-    progress('setting up backup storage');
+    progress('setting up backup storage', 'backup storage ready');
     await net.celilo('storage add local --name TestBackups --path /tmp/celilo-test-backups');
 
     // Create test user
-    progress('creating test user');
+    progress('creating test user', 'test user created');
     await net.exec('authentik', `echo ${b64(CREATE_USER_SCRIPT)} | base64 -d > /tmp/create-user.py`);
     const createResult = await net.exec('authentik', 'python3 /tmp/create-user.py 2>&1');
     progress(`create user: ${createResult.stdout.trim()}`);
@@ -251,7 +251,7 @@ console.log('OK');
     expect(checkBefore.stdout).toContain('FOUND:');
 
     // Create backup
-    progress('creating backup');
+    progress('creating backup', 'backup created');
     const backupCreate = await net.celilo('backup create --force', 120_000);
     expect(backupCreate.stdout).toContain('authentik backed up');
 
@@ -263,7 +263,7 @@ console.log('OK');
     progress(`backup ID: ${backupId}`);
 
     // Delete user
-    progress('deleting test user');
+    progress('deleting test user', 'test user deleted');
     await net.exec('authentik', `echo ${b64(DELETE_USER_SCRIPT)} | base64 -d > /tmp/delete-user.py`);
     const deleteResult = await net.exec('authentik', 'python3 /tmp/delete-user.py 2>&1');
     expect(deleteResult.stdout).toMatch(/DELETED:\d+/);
@@ -278,7 +278,7 @@ console.log('OK');
     expect(restore.stdout).toContain('on_restore completed');
 
     // Wait for API after restore
-    progress('waiting for API after restore');
+    progress('waiting for API after restore', 'API healthy after restore');
     await net.waitFor(
       async () => {
         const r = await net.exec('authentik',
