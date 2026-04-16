@@ -117,6 +117,7 @@ _celilo_plugin() {
           _arguments \
             '--target[Target directory]:target:_directories' \
             '--auto-generate-secrets[Auto-generate capability secrets]' \
+            '--skip-verify[Skip package signature verification]' \
             '1:Plugin path:_files -/'
           ;;
         list)

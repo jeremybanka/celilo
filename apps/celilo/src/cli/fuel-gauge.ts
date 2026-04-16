@@ -53,6 +53,8 @@ export class FuelGauge {
   private sigintHandler?: () => void;
   private alreadyCleanedUp = false; // Track if we've already cleaned up terminal
   private linesDrawn = 0; // Track exactly how many lines were drawn last frame
+  private startTime = Date.now();
+  private lastOutputTime = Date.now();
 
   constructor(title: string, options: FuelGaugeOptions = {}) {
     this.title = title;
@@ -141,6 +143,7 @@ export class FuelGauge {
     }
 
     this.hasNewOutput = true;
+    this.lastOutputTime = Date.now();
   }
 
   /**
@@ -351,13 +354,21 @@ export class FuelGauge {
       return s + ' '.repeat(remaining);
     };
 
-    // Title line
-    const titleText = `▸ ${this.title}`;
+    // Title line with elapsed time
+    const elapsedSecs = Math.floor((Date.now() - this.startTime) / 1000);
+    const elapsedStr = elapsedSecs > 0 ? ` (${elapsedSecs}s)` : '';
+    const titleText = `▸ ${this.title}${elapsedStr}`;
     frame += `${pad(colors.cyan(titleText), titleText.length + 2)}\n`;
     lineCount++;
 
+    // If process has been silent for >5s, inject a status line so user knows it's alive
+    const silentSecs = Math.floor((Date.now() - this.lastOutputTime) / 1000);
+    const silentLines = silentSecs >= 5 ? ['  Status: running'] : [];
+
     // Output preview lines
-    const displayLines = this.formatOutputLines(this.outputLines, this.maxDisplayLines);
+    const sourceLines =
+      silentLines.length > 0 ? [...this.outputLines, ...silentLines] : this.outputLines;
+    const displayLines = this.formatOutputLines(sourceLines, this.maxDisplayLines);
     for (const line of displayLines) {
       frame += `${pad(colors.dim(line), line.length)}\n`;
       lineCount++;
