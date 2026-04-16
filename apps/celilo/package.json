@@ -1,6 +1,6 @@
 {
   "name": "@celilo/cli",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Celilo — home lab orchestration CLI",
   "type": "module",
   "bin": {
@@ -10,7 +10,8 @@
     "bin/",
     "src/",
     "drizzle/",
-    "schemas/"
+    "schemas/",
+    "tsconfig.json"
   ],
   "keywords": ["celilo", "homelab", "orchestration", "ansible", "terraform"],
   "license": "MIT",
