@@ -22,9 +22,12 @@ RUN update-ca-certificates
 # Point apt at the simulated apt cache proxy (for runtime apt usage)
 RUN echo 'Acquire::http::Proxy "http://100.64.0.2:3142";' > /etc/apt/apt.conf.d/00proxy
 
+# Install celilo CLI from npm — provides the `celilo` command
+RUN bun add -g @celilo/cli@0.1.0
+
 COPY config/ssh/generate-keys.sh /config/ssh/generate-keys.sh
 COPY config/routing/management-routes.sh /startup.sh
 RUN chmod +x /startup.sh /config/ssh/generate-keys.sh
 
-WORKDIR /celilo/apps/celilo
+WORKDIR /root
 CMD ["/startup.sh"]

@@ -227,7 +227,7 @@ export function generateSharedInfraYaml(): string {
  * References the shared infrastructure's isp-external network as external.
  * Creates its own internal, dmz, app, secure networks.
  */
-export function generateTestComposeYaml(config: NetworkConfig, celiloRoot = '..'): string {
+export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: string): string {
   const networks: Record<string, unknown> = {
     internal: networkDef('192.168.0.0/24', '192.168.0.250'),
     dmz: networkDef('10.0.10.0/24', '10.0.10.250'),
@@ -259,7 +259,7 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot = '..'
     networks: { internal: { ipv4_address: '192.168.0.100' } },
     cap_add: ['NET_ADMIN'],
     volumes: [
-      `${celiloRoot}:/celilo`,
+      ...(celiloRoot ? [`${celiloRoot}:/celilo`] : []),
       'ssh-keys:/ssh-keys',
       ...(config.managementVolumes ?? []),
     ],
@@ -371,7 +371,7 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     networks: { internal: { ipv4_address: '192.168.0.100' } },
     cap_add: ['NET_ADMIN'],
     volumes: [
-      `${celiloRoot}:/celilo`,
+      ...(celiloRoot ? [`${celiloRoot}:/celilo`] : []),
       'ssh-keys:/ssh-keys',
       ...(config.managementVolumes ?? []),
     ],

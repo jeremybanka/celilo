@@ -1,0 +1,12 @@
+**/*.test.ts
+**/*.test-*.ts
+test-fixtures/
+test-integration/
+test-utils/
+designs/
+*.config.*
+tsconfig.json
+CLAUDE.md
+*.md
+scripts/
+completions/

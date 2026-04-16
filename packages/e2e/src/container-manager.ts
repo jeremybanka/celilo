@@ -13,7 +13,12 @@ const PACKAGE_ROOT = join(__dirname, '..');
  * Find the Celilo project root by walking up from the package directory.
  * Looks for apps/celilo/ as the marker.
  */
-function findCeliloRoot(): string {
+/**
+ * Try to find the Celilo project root by walking up from the package directory.
+ * Returns undefined if not found — the CLI is pre-installed in Docker so this
+ * is only needed for development (mounting local source).
+ */
+function findCeliloRoot(): string | undefined {
   let dir = PACKAGE_ROOT;
   for (let i = 0; i < 10; i++) {
     if (existsSync(join(dir, 'apps', 'celilo'))) {
@@ -23,10 +28,7 @@ function findCeliloRoot(): string {
     if (parent === dir) break;
     dir = parent;
   }
-  throw new Error(
-    'Could not find Celilo project root (directory containing apps/celilo/).\n' +
-    'Set it explicitly: network().celilo("/path/to/infra").start()',
-  );
+  return undefined;
 }
 
 const COMPOSE_TIMEOUT = 120_000;
@@ -296,7 +298,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   // Initialize celilo
   console.log('[progress:start] initializing celilo | celilo initialized');
   const initResult = dockerExec(projectName, composeDir, 'management',
-    `cd /celilo/apps/celilo && bun run src/cli/index.ts system init --accept-defaults \
+    `celilo system init --accept-defaults \
       network.dmz.subnet=10.0.10.0/24 \
       network.app.subnet=10.0.20.0/24 \
       network.secure.subnet=10.0.30.0/24 \
@@ -317,7 +319,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
       const timeoutMs = typeof optsOrTimeout === 'number' ? optsOrTimeout : (optsOrTimeout?.timeoutMs ?? 120_000);
 
       const result = await dockerExecAsync(projectName, composeDir, 'management',
-        `cd /celilo/apps/celilo && bun run src/cli/index.ts ${cmd}`, timeoutMs);
+        `celilo ${cmd}`, timeoutMs);
 
       if (check && result.exitCode !== 0) {
         throw new CeliloCommandError(cmd, result);

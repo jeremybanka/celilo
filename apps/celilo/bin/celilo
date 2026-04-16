@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+#
+# Celilo CLI — requires bun (https://bun.sh)
+#
+set -e
+
+if ! command -v bun &> /dev/null; then
+  echo "Error: celilo requires bun. Install from https://bun.sh" >&2
+  exit 1
+fi
+
+# Resolve the CLI entry point relative to this script
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CLI_SCRIPT="$SCRIPT_DIR/../src/cli/index.ts"
+
+exec bun run "$CLI_SCRIPT" "$@"
