@@ -135,6 +135,13 @@
      technitium_zone_create.json.status == 'error' and
      'already exists' not in (technitium_zone_create.json.errorMessage | default('')))
 
+- name: Register DNS server's own A record in the primary zone
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:5380/api/zones/records/add?token={{ technitium_session_token }}&domain={{ hostname }}.{{ primary_zone }}&type=A&ipAddress={{ container_ip | regex_replace('/.*', '') }}&overwrite=true"
+    method: GET
+    return_content: true
+    status_code: [200]
+
 - name: Create API token for programmatic access
   ansible.builtin.uri:
     url: "http://127.0.0.1:5380/api/user/createToken?token={{ technitium_session_token }}&user=admin&tokenName=celilo"

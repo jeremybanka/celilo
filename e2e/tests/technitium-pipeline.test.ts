@@ -145,14 +145,13 @@ describe('technitium DNS pipeline', () => {
       const setDns = await net.celilo('system config set dns.primary 192.168.0.53');
       expect(setDns.exitCode).toBe(0);
 
-      // Verify recursive resolution — query a domain Technitium does NOT own.
-      // (iamtheinternet.org is a local primary zone, so Technitium answers
-      // authoritatively without forwarding. Use park-your-domain.com instead.)
+      // Verify recursive resolution — query a record Technitium does NOT own
+      // but that exists in the simulated DNS (ns1.park-your-domain.com → 100.64.0.55).
       progress('verifying recursive DNS resolution', 'recursive DNS works');
       await net.waitFor(
         async () => {
-          const result = await net.exec('dns-int', 'dig @127.0.0.1 park-your-domain.com +short +time=5');
-          return result.exitCode === 0 && result.stdout.trim().length > 0;
+          const result = await net.exec('dns-int', 'dig @127.0.0.1 ns1.park-your-domain.com +short +time=5');
+          return result.exitCode === 0 && result.stdout.trim().includes('100.64.0.55');
         },
         30_000,
         'Technitium forwarding to upstream resolver',
@@ -164,12 +163,12 @@ describe('technitium DNS pipeline', () => {
       expect(internalZone.exitCode).toBe(0);
       expect(internalZone.stdout.trim().length).toBeGreaterThan(0);
 
-      // Verify cross-zone resolution (DMZ → internal) — use a forwarded domain
+      // Verify cross-zone resolution (DMZ → internal) — use a forwarded record
       progress('verifying cross-zone DNS', 'cross-zone DNS works');
       await net.waitFor(
         async () => {
-          const result = await net.exec('caddy', 'dig @192.168.0.53 park-your-domain.com +short +time=5');
-          return result.exitCode === 0 && result.stdout.trim().length > 0;
+          const result = await net.exec('caddy', 'dig @192.168.0.53 ns1.park-your-domain.com +short +time=5');
+          return result.exitCode === 0 && result.stdout.trim().includes('100.64.0.55');
         },
         30_000,
         'DMZ machine resolving through Technitium',
@@ -200,6 +199,7 @@ describe('technitium DNS pipeline', () => {
     expect(leaseAfter.stdout).toContain('192.168.0.53');
 
     // Verify DHCP client can resolve through Technitium
+    // dns-int.iamtheinternet.org is registered by Ansible during deploy
     progress('verifying DHCP client DNS resolution', 'DHCP client resolves through technitium');
     const digResult = await net.exec('dhcp-client', 'dig @192.168.0.53 dns-int.iamtheinternet.org +short +time=5');
     expect(digResult.exitCode).toBe(0);
