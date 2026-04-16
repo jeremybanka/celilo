@@ -1,10 +1,13 @@
 #!/bin/bash
-# Tear down ALL E2E test artifacts — interactive sessions AND orphaned test runs.
+# Tear down E2E test artifacts:
+# - Persistent test networks (from `e2e-run --keep`)
+# - Interactive sessions (from `e2e-up`)
+# - Orphaned test runs
 #
 # Usage:
-#   ./bin/e2e-down           # Stop and remove everything
-#   ./bin/e2e-down --keep    # Stop containers but keep volumes (faster restart)
-#   ./bin/e2e-down --all     # Also stop module containers (authentik, etc.) that compete for resources
+#   ./bin/e2e-down           # tear down everything e2e-related
+#   ./bin/e2e-down --keep    # stop containers but keep volumes
+#   ./bin/e2e-down --all     # also stop module containers that compete for resources
 
 set -e
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,20 +22,42 @@ for arg in "$@"; do
   esac
 done
 
-# 1. Stop the interactive session (if running)
-echo "Stopping interactive session..."
-docker compose -p "conductor-e2e-interactive" down --remove-orphans 2>/dev/null || true
+# 1. Tear down any persistent test networks (look for marker files in common test dirs)
+for dir in "$(pwd)" "$(pwd)/../../e2e" "$(pwd)/../../../e2e"; do
+  MARKER="$dir/.e2e-persistent.json"
+  if [ -f "$MARKER" ]; then
+    PROJECT=$(bun -e "console.log(JSON.parse(require('fs').readFileSync('$MARKER', 'utf-8')).projectName)" 2>/dev/null || echo "")
+    if [ -n "$PROJECT" ]; then
+      echo "Tearing down persistent network: $PROJECT"
+      docker compose -f docker-compose.test.yml -p "$PROJECT" down --volumes --remove-orphans 2>/dev/null || true
+    fi
+    rm -f "$MARKER"
+  fi
+done
 
-# 2. Kill ALL containers matching conductor-e2e-* (orphaned test runs)
-CONTAINERS=$(docker ps -a --filter "name=conductor-e2e" --format "{{.ID}}" 2>/dev/null)
+# Also check E2E_TEST_DIR if set
+if [ -n "$E2E_TEST_DIR" ] && [ -f "$E2E_TEST_DIR/.e2e-persistent.json" ]; then
+  PROJECT=$(bun -e "console.log(JSON.parse(require('fs').readFileSync('$E2E_TEST_DIR/.e2e-persistent.json', 'utf-8')).projectName)" 2>/dev/null || echo "")
+  if [ -n "$PROJECT" ]; then
+    echo "Tearing down persistent network: $PROJECT"
+    docker compose -f docker-compose.test.yml -p "$PROJECT" down --volumes --remove-orphans 2>/dev/null || true
+  fi
+  rm -f "$E2E_TEST_DIR/.e2e-persistent.json"
+fi
+
+# 2. Stop the interactive session (if running)
+echo "Stopping interactive session..."
+docker compose -p "celilo-e2e-interactive" down --remove-orphans 2>/dev/null || true
+
+# 3. Kill ALL containers matching celilo-e2e-* (orphaned test runs)
+CONTAINERS=$(docker ps -a --filter "name=celilo-e2e" --format "{{.ID}}" 2>/dev/null)
 if [ -n "$CONTAINERS" ]; then
   COUNT=$(echo "$CONTAINERS" | wc -l | tr -d ' ')
   echo "Removing $COUNT orphaned e2e containers..."
   echo "$CONTAINERS" | xargs docker rm -f 2>/dev/null || true
 fi
 
-# 3. Stop module containers that compete for resources (--all flag)
-# These come from local docker-compose runs, not from e2e, but starve the VM.
+# 4. Stop module containers that compete for resources (--all flag)
 if [ "$STOP_ALL" = true ]; then
   MODULE_PATTERNS="authentik- caddy- build-your-own-internet-"
   for pattern in $MODULE_PATTERNS; do
@@ -45,23 +70,23 @@ if [ "$STOP_ALL" = true ]; then
   done
 fi
 
-# 3. Remove all conductor-e2e networks
-NETWORKS=$(docker network ls --filter "name=conductor-e2e" --format "{{.ID}}" 2>/dev/null)
+# 5. Remove all celilo-e2e networks
+NETWORKS=$(docker network ls --filter "name=celilo-e2e" --format "{{.ID}}" 2>/dev/null)
 if [ -n "$NETWORKS" ]; then
   echo "Removing e2e networks..."
   echo "$NETWORKS" | xargs docker network rm 2>/dev/null || true
 fi
 
-# 4. Remove volumes (unless --keep)
+# 6. Remove volumes (unless --keep)
 if [ "$KEEP_VOLUMES" = false ]; then
-  VOLUMES=$(docker volume ls --filter "name=conductor-e2e" --format "{{.Name}}" 2>/dev/null)
+  VOLUMES=$(docker volume ls --filter "name=celilo-e2e" --format "{{.Name}}" 2>/dev/null)
   if [ -n "$VOLUMES" ]; then
     echo "Removing e2e volumes..."
     echo "$VOLUMES" | xargs docker volume rm 2>/dev/null || true
   fi
 fi
 
-# 5. Clean up generated compose file
+# 7. Clean up generated compose files
 rm -f docker-compose.test.yml
 
 echo "E2E environment cleaned."

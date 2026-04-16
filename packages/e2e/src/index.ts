@@ -24,6 +24,9 @@
 // Builder API
 export { network, NetworkBuilder } from './network-builder';
 
+// Reconnect to an existing network (for --reuse mode)
+export { reconnectNetwork } from './container-manager';
+
 // Progress reporting (emit signals the test runner displays)
 export { progress } from './progress';
 

@@ -310,6 +310,8 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   }
 
   console.log('[progress:done] network ready');
+  // Emit project name so the runner can persist it if --keep is set
+  console.log(`[e2e:project] ${projectName}`);
 
   const handle: NetworkHandle = {
     projectName,
@@ -362,6 +364,12 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     waitFor,
 
     async stop(): Promise<void> {
+      // Respect --keep / --reuse: don't tear down the network
+      if (process.env.CELILO_E2E_KEEP === '1' || process.env.CELILO_E2E_REUSE === '1') {
+        console.log(`[progress:done] network kept alive (project: ${projectName})`);
+        activeProjects.delete(projectName);  // don't re-teardown on exit
+        return;
+      }
       console.log('[progress:start] stopping network | network stopped');
       try {
         run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} down --volumes --remove-orphans`,
@@ -374,4 +382,91 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   };
 
   return handle;
+}
+
+/**
+ * Reconnect to an existing test network (previously kept alive with --keep).
+ * Returns a NetworkHandle pointing to the existing Docker project. Skips
+ * all the setup (image build, container start, celilo init) — assumes the
+ * network is already running and healthy.
+ *
+ * If the project doesn't exist, throws with an actionable error.
+ */
+export function reconnectNetwork(projectName: string): NetworkHandle {
+  const composeDir = PACKAGE_ROOT;
+
+  // Verify the project actually exists
+  try {
+    const result = run(
+      `docker compose -f ${COMPOSE_FILE} -p ${projectName} ps -q`,
+      { cwd: composeDir, timeout: 10_000 },
+    );
+    if (!result.trim()) {
+      throw new Error(`No containers found for project ${projectName}`);
+    }
+  } catch (err) {
+    throw new Error(
+      `Cannot reconnect to network '${projectName}': ${err instanceof Error ? err.message : String(err)}\n` +
+      `Fix: Run without --reuse to create a fresh network, or check if containers were torn down.`,
+    );
+  }
+
+  activeProjects.add(projectName);
+  console.log(`[progress:done] reconnected to existing network (${projectName})`);
+  console.log(`[e2e:project] ${projectName}`);
+
+  return {
+    projectName,
+
+    async celilo(cmd: string, optsOrTimeout?: number | { check?: boolean; timeoutMs?: number }): Promise<ExecResult> {
+      const check = typeof optsOrTimeout === 'object' ? (optsOrTimeout.check ?? true) : true;
+      const timeoutMs = typeof optsOrTimeout === 'number' ? optsOrTimeout : (optsOrTimeout?.timeoutMs ?? 120_000);
+
+      const result = await dockerExecAsync(projectName, composeDir, 'management',
+        `celilo ${cmd}`, timeoutMs);
+
+      if (check && result.exitCode !== 0) {
+        throw new CeliloCommandError(cmd, result);
+      }
+      return result;
+    },
+
+    exec(container: string, cmd: string, timeoutMs = 60_000): Promise<ExecResult> {
+      return Promise.resolve(dockerExec(projectName, composeDir, container, cmd, timeoutMs));
+    },
+
+    async dig(name: string): Promise<string> {
+      const result = dockerExec(projectName, composeDir, 'management',
+        `dig +short ${name}`);
+      return result.stdout.trim();
+    },
+
+    async debug(container = 'management'): Promise<void> {
+      console.log(`[debug:pause] ${projectName} ${container}`);
+      const signalFile = join(composeDir, `.debug-resume-${process.pid}`);
+      const start = Date.now();
+      const timeout = 86_400_000;
+      while (!existsSync(signalFile) && Date.now() - start < timeout) {
+        await new Promise(r => setTimeout(r, 500));
+      }
+      try { require('node:fs').unlinkSync(signalFile); } catch {}
+      console.log('[debug:resumed]');
+    },
+
+    waitFor,
+
+    async stop(): Promise<void> {
+      // Respect --keep / --reuse: don't tear down
+      if (process.env.CELILO_E2E_KEEP === '1' || process.env.CELILO_E2E_REUSE === '1') {
+        console.log(`[progress:done] network kept alive (project: ${projectName})`);
+        activeProjects.delete(projectName);
+        return;
+      }
+      try {
+        run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} down --volumes --remove-orphans`,
+          { cwd: composeDir, timeout: 60_000 });
+      } catch {}
+      activeProjects.delete(projectName);
+    },
+  };
 }

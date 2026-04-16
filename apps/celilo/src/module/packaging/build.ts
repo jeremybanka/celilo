@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, relative } from 'node:path';
@@ -140,17 +140,36 @@ export async function buildModule(options: ModuleBuildOptions): Promise<ModuleBu
     return { success: false, error: dirError };
   }
 
-  // Copy source to a temp directory so the build doesn't pollute the
-  // source tree and avoids workspace resolution issues (e.g., a
-  // monorepo's root package.json triggering bun workspace linking).
+  // Copy source to a temp dir for building. Use `bun pm pack` to determine
+  // what to copy — respects the package.json `files` field (or .npmignore),
+  // so we only copy what the build actually needs. This avoids copying
+  // node_modules, build artifacts, git history, etc.
   const buildDir = mkdtempSync(join(tmpdir(), 'celilo-package-'));
 
   try {
-    console.log('Copying source to build directory...');
-    cpSync(sourceDir, buildDir, {
-      recursive: true,
-      filter: (src) => !shouldExclude(relative(sourceDir, src)),
-    });
+    console.log('Staging source for build (via bun pm pack)...');
+    try {
+      // bun pm pack creates a .tgz of the package respecting files/.npmignore
+      execSync(`bun pm pack --destination ${buildDir}`, {
+        cwd: sourceDir,
+        stdio: 'pipe',
+        timeout: 60_000,
+      });
+      // Find the .tgz and extract it
+      const tarballs = execSync(`ls ${buildDir}/*.tgz`, { encoding: 'utf-8' }).trim().split('\n');
+      if (tarballs.length === 0) throw new Error('bun pm pack produced no tarball');
+      execSync(`tar -xzf ${tarballs[0]} --strip-components=1 -C ${buildDir}`, {
+        timeout: 60_000,
+      });
+      // Clean up the tarball
+      rmSync(tarballs[0], { force: true });
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      return {
+        success: false,
+        error: `Failed to stage source for build: ${errMsg}\n\nTip: Add a "files" field to your package.json listing the files/directories needed for the build.`,
+      };
+    }
 
     // Read manifest to get module ID
     const manifestPath = join(buildDir, 'manifest.yml');
@@ -230,7 +249,7 @@ export async function buildModule(options: ModuleBuildOptions): Promise<ModuleBu
       error: `Failed to build module: ${error instanceof Error ? error.message : 'Unknown error'}`,
     };
   } finally {
-    // Clean up temp directory
+    // Clean up temp build directory
     rmSync(buildDir, { recursive: true, force: true });
   }
 }

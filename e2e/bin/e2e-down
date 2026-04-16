@@ -1,0 +1,4 @@
+#!/bin/bash
+# Wrapper that runs the @celilo/e2e teardown.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+E2E_TEST_DIR="$(dirname "$SCRIPT_DIR")" exec "$(dirname "$SCRIPT_DIR")/../packages/e2e/bin/e2e-down" "$@"

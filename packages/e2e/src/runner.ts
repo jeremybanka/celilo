@@ -27,7 +27,13 @@ const PKG_DIR = resolve(import.meta.dir, '..');
 const testDir = process.env.E2E_TEST_DIR || process.cwd();
 const testsPath = join(testDir, 'tests');
 const timingFile = join(testDir, '.e2e-timing.json');
-const patterns = process.argv.slice(2);
+const persistentFile = join(testDir, '.e2e-persistent.json');
+
+// Parse flags out of argv
+const rawArgs = process.argv.slice(2);
+const flagKeep = rawArgs.includes('--keep');
+const flagReuse = rawArgs.includes('--reuse');
+const patterns = rawArgs.filter((a) => !a.startsWith('--'));
 
 // ─── Colors ──────────────────────────────────────────────────────────
 
@@ -309,6 +315,7 @@ interface TestResult {
   duration: number;
   error?: string;
   hadDebugPause?: boolean;
+  projectName?: string;
 }
 
 async function runTest(
@@ -323,13 +330,29 @@ async function runTest(
 
   display.reset(start, expectedDuration);
   let hadDebugPause = false;
+  let capturedProjectName: string | undefined;
 
   return new Promise<TestResult>((resolveTest) => {
+    // Env vars let the test detect --keep / --reuse modes
+    const testEnv: NodeJS.ProcessEnv = { ...process.env };
+    if (flagKeep) testEnv.CELILO_E2E_KEEP = '1';
+    if (flagReuse) {
+      // Read the persistent project and pass it to the test
+      try {
+        const data = JSON.parse(readFileSync(persistentFile, 'utf-8'));
+        testEnv.CELILO_E2E_REUSE = '1';
+        testEnv.CELILO_E2E_PROJECT = data.projectName;
+      } catch {
+        console.error(`${red}✗ --reuse: no persistent network found. Run with --keep first.${reset}`);
+        process.exit(1);
+      }
+    }
+
     // 1 hour timeout per test (debug sessions can be long)
     const proc = spawn('bun', ['test', '--timeout', '3600000', file], {
       cwd: PKG_DIR,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env },
+      env: testEnv,
     });
 
     let stdout = '';
@@ -393,6 +416,13 @@ async function runTest(
           continue;
         }
 
+        // Capture project name for persistent network tracking
+        const projectMatch = trimmed.match(/\[e2e:project\] (\S+)/);
+        if (projectMatch) {
+          capturedProjectName = projectMatch[1];
+          continue;
+        }
+
         parseLine(trimmed, display);
       }
     }
@@ -423,10 +453,11 @@ async function runTest(
             status: 'suspicious',
             duration,
             hadDebugPause,
+            projectName: capturedProjectName,
             error: '0 assertions — test likely exited before reaching assertions',
           });
         } else {
-          resolveTest({ name, status: 'pass', duration, hadDebugPause });
+          resolveTest({ name, status: 'pass', duration, hadDebugPause, projectName: capturedProjectName });
         }
       } else {
         resolveTest({
@@ -434,6 +465,7 @@ async function runTest(
           status: 'fail',
           duration,
           hadDebugPause,
+          projectName: capturedProjectName,
           error: extractFailureMessage(lines, code ?? 1),
         });
       }
@@ -554,6 +586,21 @@ async function main() {
     // would poison future ETAs
     if (result.duration >= 10 && !result.hadDebugPause) {
       history[name] = result.duration;
+    }
+
+    // Write persistent network info if --keep was set and we captured a project
+    if (flagKeep && result.projectName) {
+      writeFileSync(
+        persistentFile,
+        JSON.stringify({
+          projectName: result.projectName,
+          testFile: file,
+          createdAt: new Date().toISOString(),
+        }, null, 2) + '\n',
+      );
+      console.log(`${dim}  Persistent network: ${result.projectName}${reset}`);
+      console.log(`${dim}  Reuse: ${basename(process.argv[1])} --reuse${reset}`);
+      console.log(`${dim}  Tear down: e2e-down${reset}`);
     }
 
     if (result.status === 'pass') {
