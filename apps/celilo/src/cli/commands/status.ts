@@ -13,40 +13,40 @@ import type { ModuleManifest } from '../../manifest/schema';
 import type { CommandResult } from '../types';
 
 /**
- * Determine module status based on configuration and filesystem
+ * Determine module status for display.
+ *
+ * Uses the DB state as the primary source of truth.
+ * Falls back to filesystem / config inspection for IMPORTED/CONFIGURED modules
+ * that haven't yet been deployed.
  */
 async function determineModuleStatus(
   _moduleId: string,
   manifest: ModuleManifest,
   configs: (typeof moduleConfigs.$inferSelect)[],
   generatedPath: string,
+  dbState: string,
 ): Promise<{
-  status: 'IMPORTED' | 'CONFIGURED' | 'GENERATED' | 'DEPLOYED' | 'NEEDS_UPDATE';
+  status: 'IMPORTED' | 'CONFIGURED' | 'GENERATED' | 'DEPLOYED' | 'VERIFIED' | 'NEEDS_UPDATE';
   missingCount?: number;
 }> {
-  // Check if generated directory exists and has recent files
+  // Deployed states come directly from the DB — don't infer from filesystem
+  if (dbState === 'VERIFIED') return { status: 'VERIFIED' };
+  if (dbState === 'INSTALLED') return { status: 'DEPLOYED' };
+
+  // For pre-deploy states, derive from filesystem / config
   if (existsSync(generatedPath)) {
-    // TODO: Add DEPLOYED and NEEDS_UPDATE detection
-    // For now, if generated exists, it's GENERATED
     return { status: 'GENERATED' };
   }
 
-  // Check if all required variables are set
   const requiredVars = manifest.variables?.owns?.filter((v) => v.required) || [];
   const configMap = new Map(configs.map((c) => [c.key, true]));
-
   const missingVars = requiredVars.filter((v) => !configMap.has(v.name));
-
-  if (missingVars.length === 0 && requiredVars.length > 0) {
-    return { status: 'CONFIGURED' };
-  }
 
   if (missingVars.length > 0) {
     return { status: 'IMPORTED', missingCount: missingVars.length };
   }
 
-  // No required variables, but some config set
-  if (configs.length > 0) {
+  if (requiredVars.length > 0 || configs.length > 0) {
     return { status: 'CONFIGURED' };
   }
 
@@ -116,10 +116,16 @@ export async function handleStatus(): Promise<CommandResult> {
           manifest,
           moduleConfigsList,
           generatedPath,
+          module.state,
         );
 
         // Status icon
-        const icon = statusInfo.status === 'GENERATED' ? '✓' : '⚠';
+        const icon =
+          statusInfo.status === 'VERIFIED' ||
+          statusInfo.status === 'DEPLOYED' ||
+          statusInfo.status === 'GENERATED'
+            ? '✓'
+            : '⚠';
 
         lines.push(`  ${icon} ${module.id} (v${module.version})`);
         lines.push(`    Status: ${statusInfo.status}`);
@@ -169,7 +175,11 @@ export async function handleStatus(): Promise<CommandResult> {
         }
 
         // Show when last generated (if applicable)
-        if (statusInfo.status === 'GENERATED') {
+        if (
+          statusInfo.status === 'GENERATED' ||
+          statusInfo.status === 'DEPLOYED' ||
+          statusInfo.status === 'VERIFIED'
+        ) {
           try {
             const stats = await stat(generatedPath);
             const age = Date.now() - stats.mtimeMs;
@@ -197,11 +207,11 @@ export async function handleStatus(): Promise<CommandResult> {
 
     // Legend
     lines.push('Legend:');
-    lines.push('  IMPORTED      - Module imported, not configured');
-    lines.push('  CONFIGURED    - Configuration complete, not generated');
-    lines.push('  GENERATED     - Infrastructure code generated, not deployed');
-    lines.push('  DEPLOYED      - Running in production (not yet implemented)');
-    lines.push('  NEEDS_UPDATE  - Configuration changed, needs regeneration (not yet implemented)');
+    lines.push('  IMPORTED   - Module imported, not configured');
+    lines.push('  CONFIGURED - Configuration complete, not generated');
+    lines.push('  GENERATED  - Infrastructure code generated, not deployed');
+    lines.push('  DEPLOYED   - Deployed (Ansible complete, health check pending)');
+    lines.push('  VERIFIED   - Deployed and health checks passed');
 
     return {
       success: true,
