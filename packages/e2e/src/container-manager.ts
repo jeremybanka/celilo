@@ -108,9 +108,11 @@ function dockerExecAsync(
   timeoutMs = 60_000,
 ): Promise<ExecResult> {
   return new Promise((resolve) => {
+    // stdbuf -oL forces line-buffered stdout so output streams in real time
+    // rather than appearing in one burst when the process's buffer flushes.
     const args = [
       'compose', '-f', COMPOSE_FILE, '-p', projectName,
-      'exec', '-T', container, 'bash', '-c', cmd,
+      'exec', '-T', container, 'stdbuf', '-oL', 'bash', '-c', cmd,
     ];
     const child = spawn('docker', args, { cwd: composeDir });
 
@@ -156,6 +158,66 @@ async function waitFor(
     await new Promise((r) => setTimeout(r, 2000));
   }
   throw new Error(`Timeout waiting for ${label} after ${timeoutMs}ms`);
+}
+
+/**
+ * Run `docker compose build` with per-service progress signals.
+ * Uses --progress=plain so output is parseable on non-TTY.
+ * Emits one [progress:start] per service being built so the runner
+ * shows "building <service>" as each image is compiled.
+ */
+async function streamingBuild(
+  projectName: string,
+  composeDir: string,
+  composeFile: string,
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const proc = spawn(
+      'docker',
+      ['compose', '-f', composeFile, '-p', projectName, 'build', '--progress=plain'],
+      { cwd: composeDir },
+    );
+
+    const seenServices = new Set<string>();
+    let stderr = '';
+
+    function handleLine(line: string) {
+      // --progress=plain lines look like: #5 [management 2/4] RUN apt-get ...
+      const svcMatch = line.match(/\[([a-z][a-z0-9-]*)\s+\d+\/\d+\]/);
+      if (svcMatch) {
+        const svc = svcMatch[1];
+        if (!seenServices.has(svc)) {
+          seenServices.add(svc);
+          // Each new service auto-finalizes the previous [progress:start] in the runner.
+          console.log(`[progress:start] building image: ${svc} | ${svc} image ready`);
+        }
+      }
+    }
+
+    let buf = '';
+    function onData(chunk: Buffer) {
+      buf += chunk.toString();
+      const lines = buf.split('\n');
+      buf = lines.pop() ?? '';
+      for (const line of lines) handleLine(line.trim());
+    }
+
+    proc.stdout.on('data', onData);
+    proc.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString();
+      onData(chunk);
+    });
+
+    proc.on('close', (code) => {
+      if (buf.trim()) handleLine(buf.trim());
+      if (code === 0) {
+        console.log('[progress:done] images built');
+        resolve();
+      } else {
+        reject(new Error(`docker compose build failed (exit ${code}):\n${stderr.slice(-500)}`));
+      }
+    });
+  });
 }
 
 export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle> {
@@ -218,9 +280,9 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   const yaml = generateTestComposeYaml(config, celiloRoot);
   writeFileSync(join(composeDir, COMPOSE_FILE), yaml);
 
-  // Build and start per-test containers only
-  console.log('[progress:start] building Docker images | images built');
-  run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} build`, { cwd: composeDir, timeout: 600_000 });
+  // Build and start per-test containers only — stream output so the runner
+  // can show which service is currently being built (can take minutes on cold cache).
+  await streamingBuild(projectName, composeDir, COMPOSE_FILE);
 
   console.log('[progress:start] starting containers | containers running');
   run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} up -d`, { cwd: composeDir, timeout: 120_000 });

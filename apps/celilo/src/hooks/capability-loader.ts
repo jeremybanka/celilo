@@ -124,22 +124,6 @@ export async function loadCapabilityFunctions(
     const providerSecrets = await loadModuleSecrets(provider.moduleId, masterKey, db);
     const routeOps = buildRouteOps(db);
 
-    // Inject target IP if module is deployed to a machine (not in moduleConfigs table)
-    if (!providerConfig.target_ip) {
-      const infra = db
-        .select()
-        .from(moduleInfrastructure)
-        .where(eq(moduleInfrastructure.moduleId, provider.moduleId))
-        .get();
-      if (infra?.machineId) {
-        const machine = db.select().from(machines).where(eq(machines.id, infra.machineId)).get();
-        if (machine) {
-          providerConfig.target_ip = machine.ipAddress;
-          debugLog(`public_web: injected target_ip=${machine.ipAddress} from machine`);
-        }
-      }
-    }
-
     try {
       // createPublicWeb internally applies wrapWithLogging using the
       // logger we pass in here, so the consumer doesn't need to wrap
@@ -308,7 +292,11 @@ function buildCapabilityInterface(
 }
 
 /**
- * Load all config values for a module
+ * Load all config values for a module.
+ *
+ * Injects `target_ip` from the deployment machine when the module was deployed
+ * to an existing machine (IPAM writes `target_ip` to moduleConfigs for
+ * container deploys, but machine deploys skip that path).
  */
 async function loadModuleConfig(moduleId: string, db: DbClient): Promise<Record<string, unknown>> {
   const configs = db.select().from(moduleConfigs).where(eq(moduleConfigs.moduleId, moduleId)).all();
@@ -317,6 +305,21 @@ async function loadModuleConfig(moduleId: string, db: DbClient): Promise<Record<
   for (const c of configs) {
     result[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
   }
+
+  if (!result.target_ip) {
+    const infra = db
+      .select()
+      .from(moduleInfrastructure)
+      .where(eq(moduleInfrastructure.moduleId, moduleId))
+      .get();
+    if (infra?.machineId) {
+      const machine = db.select().from(machines).where(eq(machines.id, infra.machineId)).get();
+      if (machine) {
+        result.target_ip = machine.ipAddress;
+      }
+    }
+  }
+
   return result;
 }
 

@@ -4,3 +4,4 @@ docker-compose.test.yml
 docker-compose.shared.yml
 docker-image-cache/
 .docker-cache/
+netapps/*.netapp

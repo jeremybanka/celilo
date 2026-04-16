@@ -22,8 +22,18 @@ RUN update-ca-certificates
 # Point apt at the simulated apt cache proxy (for runtime apt usage)
 RUN echo 'Acquire::http::Proxy "http://100.64.0.2:3142";' > /etc/apt/apt.conf.d/00proxy
 
-# Install celilo CLI from npm — provides the `celilo` command
-RUN bun add -g @celilo/cli@0.1.4
+# Install celilo CLI from npm. bun installs the bin to /usr/local/bin/celilo
+# on the oven/bun base image. We rename it so our shim can fall back to it.
+RUN bun add -g @celilo/cli@0.1.5 \
+    && mv /usr/local/bin/celilo /usr/local/bin/celilo-npm
+
+# Shim: prefer /celilo source when mounted (dev loop), fall back to npm install.
+RUN printf '#!/bin/bash\nif [ -d /celilo/apps/celilo ]; then\n  exec bun run /celilo/apps/celilo/src/cli/index.ts "$@"\nfi\nexec /usr/local/bin/celilo-npm "$@"\n' > /usr/local/bin/celilo \
+    && chmod +x /usr/local/bin/celilo
+
+# Standard modules pre-packaged as .netapp files — built by e2e-build.
+# Tests import from /netapps/<module>.netapp instead of the monorepo mount.
+COPY netapps/ /netapps/
 
 COPY config/ssh/generate-keys.sh /config/ssh/generate-keys.sh
 COPY config/routing/management-routes.sh /startup.sh

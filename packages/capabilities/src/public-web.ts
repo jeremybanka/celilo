@@ -436,7 +436,7 @@ export function createPublicWeb({
   const caddyIp = String(config.target_ip || '').split('/')[0];
   const hostname = String(config.hostname || '');
   const primaryDomain = String(config.primary_domain || '');
-  const email = String(config.email || '');
+  const email = String(config.acme_email || config.email || '');
   const acmeCa = String(config.acme_ca || '') || undefined;
 
   const capability: PublicWebCapability = {
