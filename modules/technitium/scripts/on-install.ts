@@ -15,7 +15,7 @@ export default defineHook<TechnitiumConfig, [], ['dhcp_server'], 'on_install'>({
   optional: ['dhcp_server'],
   handler: async ({ config, capabilities, logger }) => {
     const containerIp = String(
-      (config as unknown as Record<string, unknown>).container_ip || '',
+      (config as unknown as Record<string, unknown>).target_ip || '',
     ).split('/')[0];
 
     if (!containerIp) {

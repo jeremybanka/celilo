@@ -27,7 +27,7 @@ variables:
       description: Container hostname
       source: user
 
-    - name: container_ip
+    - name: target_ip
       type: string
       required: true
       description: Container IP address

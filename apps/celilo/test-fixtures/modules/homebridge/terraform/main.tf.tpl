@@ -31,7 +31,7 @@ resource "proxmox_lxc" "homebridge" {
     name   = "eth0"
     bridge = "vmbr0"
     tag    = $self:vlan
-    ip     = "$self:container_ip"
+    ip     = "$self:target_ip"
     gw     = "$self:gateway"
   }
 

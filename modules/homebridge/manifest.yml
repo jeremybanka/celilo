@@ -38,7 +38,7 @@ variables:
       description: LXC template path (auto-derived from selected service)
       source: infrastructure
 
-    - name: container_ip
+    - name: target_ip
       type: string
       required: true
       description: IP address for container in CIDR format (auto-allocated by IPAM)

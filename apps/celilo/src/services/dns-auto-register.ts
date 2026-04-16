@@ -38,15 +38,15 @@ async function getModuleHostAndIp(
 
   if (!hostnameConfig?.value) return null;
 
-  // Get IP: try container_ip first, then machine IP
-  const containerIpConfig = db
+  // Get IP: try target_ip first, then machine IP
+  const targetIpConfig = db
     .select()
     .from(moduleConfigs)
     .where(eq(moduleConfigs.moduleId, moduleId))
     .all()
-    .find((c) => c.key === 'container_ip');
+    .find((c) => c.key === 'target_ip');
 
-  let ip = containerIpConfig?.value;
+  let ip = targetIpConfig?.value;
 
   if (!ip) {
     // Try machine IP from infrastructure assignment

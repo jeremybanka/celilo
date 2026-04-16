@@ -29,7 +29,7 @@ const mockDb = {
 const createContext = (overrides?: Partial<ResolutionContext>): ResolutionContext => ({
   moduleId: 'test-module',
   selfConfig: {
-    container_ip: '192.168.0.50',
+    target_ip: '192.168.0.50',
     hostname: 'homebridge',
     cores: '2',
     'resources.machine.cpu': '2',
@@ -69,8 +69,8 @@ describe('resolveVariable', () => {
   test('should resolve self variable', async () => {
     const variable: VariableReference = {
       type: 'self',
-      path: 'container_ip',
-      raw: '$self:container_ip',
+      path: 'target_ip',
+      raw: '$self:target_ip',
     };
     const context = createContext();
 
@@ -245,7 +245,7 @@ describe('resolveVariable', () => {
 
 describe('resolveTemplate', () => {
   test('should resolve template with single variable', async () => {
-    const template = 'ip: $self:container_ip';
+    const template = 'ip: $self:target_ip';
     const context = createContext();
 
     const result = await resolveTemplate(template, context, mockDb);
@@ -259,7 +259,7 @@ describe('resolveTemplate', () => {
   test('should resolve template with multiple variables', async () => {
     const template = `
 hostname: $self:hostname
-ip: $self:container_ip
+ip: $self:target_ip
 domain: $system:network.domain
 `;
     const context = createContext();
@@ -276,7 +276,7 @@ domain: $system:network.domain
 
   test('should resolve template with mixed variable types', async () => {
     const template = `
-container_ip: $self:container_ip
+target_ip: $self:target_ip
 management_ip: $system:management.ip
 dns_server: $capability:dns_external.nameserver
 api_key: $secret:api_key
@@ -287,7 +287,7 @@ api_key: $secret:api_key
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.content).toContain('container_ip: 192.168.0.50');
+      expect(result.content).toContain('target_ip: 192.168.0.50');
       expect(result.content).toContain('management_ip: 192.168.0.10');
       expect(result.content).toContain('dns_server: ns1.example.com');
       expect(result.content).toContain('api_key: secret123');
@@ -324,7 +324,7 @@ resource "proxmox_lxc" "container" {
   hostname = "$self:hostname"
   cores    = $self:cores
   network {
-    ip = "$self:container_ip/24"
+    ip = "$self:target_ip/24"
     gateway = "$system:management.ip"
   }
   environment = {
@@ -362,7 +362,7 @@ resource "proxmox_lxc" "container" {
 
   test('should return errors for missing variables', async () => {
     const template = `
-ip: $self:container_ip
+ip: $self:target_ip
 missing: $self:missing_var
 another_missing: $secret:missing_secret
 `;
@@ -380,9 +380,9 @@ another_missing: $secret:missing_secret
 
   test('should handle repeated variables', async () => {
     const template = `
-ip1: $self:container_ip
-ip2: $self:container_ip
-ip3: $self:container_ip
+ip1: $self:target_ip
+ip2: $self:target_ip
+ip3: $self:target_ip
 `;
     const context = createContext();
 
@@ -393,7 +393,7 @@ ip3: $self:container_ip
       expect(result.content).toContain('ip1: 192.168.0.50');
       expect(result.content).toContain('ip2: 192.168.0.50');
       expect(result.content).toContain('ip3: 192.168.0.50');
-      expect(result.content).not.toContain('$self:container_ip');
+      expect(result.content).not.toContain('$self:target_ip');
     }
   });
 
@@ -420,7 +420,7 @@ $self:hostname
     const template = 'ansible_host: $self:inventory.ansible_host';
     const context = createContext({
       selfConfig: {
-        container_ip: '10.0.10.10/24',
+        target_ip: '10.0.10.10/24',
         'inventory.ansible_host': '10.0.10.10', // Auto-derived (CIDR stripped)
         'inventory.ansible_user': 'root',
         'inventory.groups': 'test',

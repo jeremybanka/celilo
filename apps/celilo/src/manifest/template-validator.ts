@@ -68,7 +68,7 @@ function pathExistsInManifest(manifest: ModuleManifest, path: string): boolean {
  */
 const AUTO_ALLOCATED_VARIABLES = new Set([
   'vmid', // Auto-allocated by IPAM (container-based modules)
-  'container_ip', // Auto-allocated by IPAM (container-based modules)
+  'target_ip', // Auto-allocated by IPAM or injected from machine infrastructure
   'vlan', // Auto-derived from zone configuration
   'gateway', // Auto-derived from zone configuration
   'target_node', // Can be auto-derived from system config

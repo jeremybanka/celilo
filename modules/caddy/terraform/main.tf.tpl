@@ -35,7 +35,7 @@ resource "proxmox_lxc" "caddy" {
     name   = "eth0"
     bridge = "$system:network.bridge"
     tag    = $system:network.dmz.vlan
-    ip     = "$self:container_ip"
+    ip     = "$self:target_ip"
     gw     = "$system:network.dmz.gateway"
   }
 

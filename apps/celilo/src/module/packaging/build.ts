@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, relative } from 'node:path';
@@ -140,35 +140,43 @@ export async function buildModule(options: ModuleBuildOptions): Promise<ModuleBu
     return { success: false, error: dirError };
   }
 
-  // Copy source to a temp dir for building. Use `bun pm pack` to determine
-  // what to copy — respects the package.json `files` field (or .npmignore),
-  // so we only copy what the build actually needs. This avoids copying
-  // node_modules, build artifacts, git history, etc.
+  // Copy source to a temp dir for building. Strategy:
+  // - If the source has a package.json, use `bun pm pack` to respect the
+  //   `files` field (or .npmignore), copying only what the build needs.
+  //   Avoids copying node_modules, build artifacts, git history.
+  // - If no package.json (simple modules, test fixtures), fall back to
+  //   recursive copy with EXCLUDE_PATTERNS filter.
   const buildDir = mkdtempSync(join(tmpdir(), 'celilo-package-'));
+  const hasPackageJson = existsSync(join(sourceDir, 'package.json'));
 
   try {
-    console.log('Staging source for build (via bun pm pack)...');
-    try {
-      // bun pm pack creates a .tgz of the package respecting files/.npmignore
-      execSync(`bun pm pack --destination ${buildDir}`, {
-        cwd: sourceDir,
-        stdio: 'pipe',
-        timeout: 60_000,
+    if (hasPackageJson) {
+      console.log('Staging source for build (via bun pm pack)...');
+      try {
+        execSync(`bun pm pack --destination ${buildDir}`, {
+          cwd: sourceDir,
+          stdio: 'pipe',
+          timeout: 60_000,
+        });
+        const tarballs = execSync(`ls ${buildDir}/*.tgz`, { encoding: 'utf-8' }).trim().split('\n');
+        if (tarballs.length === 0) throw new Error('bun pm pack produced no tarball');
+        execSync(`tar -xzf ${tarballs[0]} --strip-components=1 -C ${buildDir}`, {
+          timeout: 60_000,
+        });
+        rmSync(tarballs[0], { force: true });
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        return {
+          success: false,
+          error: `Failed to stage source for build: ${errMsg}\n\nTip: Add a "files" field to your package.json listing the files/directories needed for the build.`,
+        };
+      }
+    } else {
+      console.log('Staging source for build (no package.json, using file copy)...');
+      cpSync(sourceDir, buildDir, {
+        recursive: true,
+        filter: (src) => !shouldExclude(relative(sourceDir, src)),
       });
-      // Find the .tgz and extract it
-      const tarballs = execSync(`ls ${buildDir}/*.tgz`, { encoding: 'utf-8' }).trim().split('\n');
-      if (tarballs.length === 0) throw new Error('bun pm pack produced no tarball');
-      execSync(`tar -xzf ${tarballs[0]} --strip-components=1 -C ${buildDir}`, {
-        timeout: 60_000,
-      });
-      // Clean up the tarball
-      rmSync(tarballs[0], { force: true });
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      return {
-        success: false,
-        error: `Failed to stage source for build: ${errMsg}\n\nTip: Add a "files" field to your package.json listing the files/directories needed for the build.`,
-      };
     }
 
     // Read manifest to get module ID

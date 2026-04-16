@@ -25,7 +25,7 @@
  * export default defineCapabilityFunction({
  *   capability: 'idp' as const,
  *   handler: ({ config, secrets, logger }) => {
- *     const apiUrl = `http://${config.container_ip}:9000`;
+ *     const apiUrl = `http://${config.target_ip}:9000`;
  *     const token = secrets.authentik_bootstrap_token;
  *
  *     return {

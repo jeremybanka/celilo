@@ -40,7 +40,7 @@ function createTestManifest(overrides?: Partial<ModuleManifest>): ModuleManifest
           source: 'user',
         },
         {
-          name: 'container_ip',
+          name: 'target_ip',
           type: 'string',
           required: false,
           source: 'user',

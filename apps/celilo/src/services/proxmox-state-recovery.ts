@@ -31,7 +31,7 @@ interface TerraformState {
 }
 
 /**
- * Ensure module_configs has vmid and container_ip from Terraform state
+ * Ensure module_configs has vmid and target_ip from Terraform state
  * This recovers from state drift scenarios where container was deleted/recreated
  *
  * @param moduleId - Module identifier
@@ -43,7 +43,7 @@ export async function ensureProxmoxConfigFromState(
   terraformDir: string,
   db: DbClient,
 ): Promise<void> {
-  // Check if vmid and container_ip already exist
+  // Check if vmid and target_ip already exist
   const existingVmid = await db
     .select()
     .from(moduleConfigs)
@@ -53,7 +53,7 @@ export async function ensureProxmoxConfigFromState(
   const existingContainerIp = await db
     .select()
     .from(moduleConfigs)
-    .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, 'container_ip')))
+    .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, 'target_ip')))
     .get();
 
   // If both exist, no recovery needed
@@ -104,7 +104,7 @@ export async function ensureProxmoxConfigFromState(
   }
 
   // Store in module_configs (recovery)
-  log.warn('  Recovering vmid and container_ip from Terraform state...');
+  log.warn('  Recovering vmid and target_ip from Terraform state...');
 
   if (!existingVmid) {
     await db
@@ -126,7 +126,7 @@ export async function ensureProxmoxConfigFromState(
       .insert(moduleConfigs)
       .values({
         moduleId,
-        key: 'container_ip',
+        key: 'target_ip',
         value: containerIp,
       })
       .onConflictDoUpdate({
@@ -136,5 +136,5 @@ export async function ensureProxmoxConfigFromState(
       .run();
   }
 
-  log.success(`  Recovered: vmid=${vmid}, container_ip=${containerIp}`);
+  log.success(`  Recovered: vmid=${vmid}, target_ip=${containerIp}`);
 }

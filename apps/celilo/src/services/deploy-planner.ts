@@ -126,15 +126,15 @@ export async function extractTargetHost(
   const hostname = configMap.get('hostname') || moduleId;
 
   // Extract IP - support infrastructure-derived variables
-  // Priority: container_ip > ip.primary > vps_ip (backward compatibility)
+  // Priority: target_ip > ip.primary > vps_ip (backward compatibility)
   let ip = '';
-  const containerIp = configMap.get('container_ip');
+  const targetIp = configMap.get('target_ip');
   const ipPrimary = configMap.get('ip.primary');
   const vpsIp = configMap.get('vps_ip');
 
-  if (containerIp) {
-    // Container IP format: "10.0.10.10/24" - extract just IP
-    ip = containerIp.split('/')[0];
+  if (targetIp) {
+    // Target IP format can be "10.0.10.10/24" - extract just IP
+    ip = targetIp.split('/')[0];
   } else if (ipPrimary) {
     // Infrastructure-derived IP (already plain format)
     ip = ipPrimary;

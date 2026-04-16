@@ -92,7 +92,7 @@ async function autoAssignFromWellKnown(
  * Policy function - checks manifest and config
  *
  * A module needs IPAM if:
- * 1. It declares vmid and container_ip variables (container-based), AND
+ * 1. It declares vmid and target_ip variables (container-based), AND
  * 2. These values are not already set in module config
  *
  * @param manifest - Module manifest
@@ -106,16 +106,16 @@ function needsIpamAllocation(
   const variables = manifest.variables?.owns ?? [];
 
   const hasVmid = variables.some((v) => v.name === 'vmid');
-  const hasContainerIp = variables.some((v) => v.name === 'container_ip');
+  const hasTargetIp = variables.some((v) => v.name === 'target_ip');
 
-  // Module must declare both vmid and container_ip to be container-based
-  if (!hasVmid || !hasContainerIp) {
+  // Module must declare both vmid and target_ip to be container-based
+  if (!hasVmid || !hasTargetIp) {
     return false;
   }
 
   // Check if already allocated (both must be present)
   const vmidSet = selfConfig.vmid !== undefined && selfConfig.vmid !== '';
-  const ipSet = selfConfig.container_ip !== undefined && selfConfig.container_ip !== '';
+  const ipSet = selfConfig.target_ip !== undefined && selfConfig.target_ip !== '';
 
   // Need allocation if either is missing
   return !vmidSet || !ipSet;
@@ -162,7 +162,7 @@ function determineModuleZone(
  *
  * These variables are automatically available in Ansible templates:
  * - inventory.hostname: Derived from hostname variable
- * - inventory.ansible_host: Derived from container_ip (strips CIDR) or vps_ip
+ * - inventory.ansible_host: Derived from target_ip (strips CIDR) or vps_ip
  * - inventory.ansible_user: Defaults to "root"
  * - inventory.groups: Derived from module ID
  *
@@ -181,9 +181,9 @@ function autoDeriveInventoryVariables(
     derived['inventory.hostname'] = selfConfig.hostname;
   }
 
-  // Auto-derive ansible_host from container_ip (strips CIDR) or vps_ip
-  if (selfConfig.container_ip) {
-    derived['inventory.ansible_host'] = stripCidr(selfConfig.container_ip);
+  // Auto-derive ansible_host from target_ip (strips CIDR) or vps_ip
+  if (selfConfig.target_ip) {
+    derived['inventory.ansible_host'] = stripCidr(selfConfig.target_ip);
   } else if (selfConfig.vps_ip) {
     // VPS-based modules use vps_ip directly (no CIDR to strip)
     derived['inventory.ansible_host'] = selfConfig.vps_ip;
@@ -329,7 +329,7 @@ export async function buildResolutionContext(
   }
 
   // IPAM auto-allocation
-  // If module declares vmid/container_ip but they're not configured, allocate automatically
+  // If module declares vmid/target_ip but they're not configured, allocate automatically
   if (module?.manifestData) {
     const manifest = module.manifestData as ModuleManifest;
 
@@ -342,17 +342,17 @@ export async function buildResolutionContext(
         const existing = await getAllocation(moduleId, tx);
 
         let vmid: number;
-        let containerIp: string;
+        let allocatedIp: string;
 
         if (existing) {
           // Use existing allocation
           vmid = existing.vmid;
-          containerIp = existing.containerIp;
+          allocatedIp = existing.containerIp;
         } else {
           // Allocate new resources (persists to ipAllocations)
           const allocation = await allocateResources(moduleId, zone, tx);
           vmid = allocation.vmid;
-          containerIp = allocation.containerIp;
+          allocatedIp = allocation.containerIp;
         }
 
         // Ensure values are in module config (upsert to handle existing keys)
@@ -366,15 +366,15 @@ export async function buildResolutionContext(
 
         await tx
           .insert(moduleConfigs)
-          .values({ moduleId, key: 'container_ip', value: containerIp })
+          .values({ moduleId, key: 'target_ip', value: allocatedIp })
           .onConflictDoUpdate({
             target: [moduleConfigs.moduleId, moduleConfigs.key],
-            set: { value: containerIp },
+            set: { value: allocatedIp },
           });
 
         // Update selfConfig with allocated values
         selfConfig.vmid = String(vmid);
-        selfConfig.container_ip = containerIp;
+        selfConfig.target_ip = allocatedIp;
       });
     }
   }

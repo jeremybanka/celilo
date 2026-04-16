@@ -3,14 +3,14 @@ import { hasVariables, isValidVariableFormat, parseVariables } from './parser';
 
 describe('parseVariables', () => {
   test('should parse self variables', () => {
-    const content = 'ip: $self:container_ip';
+    const content = 'ip: $self:target_ip';
     const variables = parseVariables(content);
 
     expect(variables).toHaveLength(1);
     expect(variables[0]).toEqual({
       type: 'self',
-      path: 'container_ip',
-      raw: '$self:container_ip',
+      path: 'target_ip',
+      raw: '$self:target_ip',
     });
   });
 
@@ -52,7 +52,7 @@ describe('parseVariables', () => {
 
   test('should parse multiple variables in same content', () => {
     const content = `
-      ip: $self:container_ip
+      ip: $self:target_ip
       dns: $capability:dns_external.nameserver
       key: $secret:api_key
     `;
@@ -101,7 +101,7 @@ resource "proxmox_lxc" "homebridge" {
   cores    = $self:cores
   memory   = $self:memory
   network {
-    ip = "$self:container_ip/24"
+    ip = "$self:target_ip/24"
     gw = "$system:management.ip"
   }
 }
@@ -189,7 +189,7 @@ resource "proxmox_lxc" "homebridge" {
 
 describe('hasVariables', () => {
   test('should return true for content with variables', () => {
-    expect(hasVariables('ip: $self:container_ip')).toBe(true);
+    expect(hasVariables('ip: $self:target_ip')).toBe(true);
     expect(hasVariables('$secret:key')).toBe(true);
   });
 
@@ -206,7 +206,7 @@ describe('hasVariables', () => {
 
 describe('isValidVariableFormat', () => {
   test('should validate correct variable formats', () => {
-    expect(isValidVariableFormat('$self:container_ip')).toBe(true);
+    expect(isValidVariableFormat('$self:target_ip')).toBe(true);
     expect(isValidVariableFormat('$system:management.ip')).toBe(true);
     expect(isValidVariableFormat('$secret:api_key')).toBe(true);
     expect(isValidVariableFormat('$capability:dns_external.nameserver')).toBe(true);
@@ -219,7 +219,7 @@ describe('isValidVariableFormat', () => {
   });
 
   test('should reject invalid variable formats', () => {
-    expect(isValidVariableFormat('self:container_ip')).toBe(false); // missing $
+    expect(isValidVariableFormat('self:target_ip')).toBe(false); // missing $
     expect(isValidVariableFormat('$unknown:value')).toBe(false); // invalid type
     expect(isValidVariableFormat('$self:')).toBe(false); // missing path
     expect(isValidVariableFormat('$self')).toBe(false); // missing colon and path

@@ -41,7 +41,7 @@ export default defineHook<CaddyConfig, [], [], 'health_check'>({
 
     const looseConfig = config as unknown as Record<string, unknown>;
     const containerIp = String(
-      looseConfig.container_ip || looseConfig['ip.primary'] || '',
+      looseConfig.target_ip || looseConfig['ip.primary'] || '',
     ).split('/')[0];
     const primaryDomain = config.primary_domain || '';
     const hostname = config.hostname || 'www';

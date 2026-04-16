@@ -115,7 +115,7 @@ export interface PublishStaticSiteResult {
 export interface RegisterReverseProxyRequest {
   /** The URL path that proxies to the backend, e.g. "/lunacycle/api" */
   path: string;
-  /** Backend host (typically the consuming module's container_ip) */
+  /** Backend host (typically the consuming module's target_ip) */
   targetHost: string;
   /** Backend port */
   targetPort: number;
@@ -433,7 +433,7 @@ export function createPublicWeb({
   config,
   routeOps,
 }: PublicWebCredentials): PublicWebCapability {
-  const caddyIp = String(config.container_ip || '').split('/')[0];
+  const caddyIp = String(config.target_ip || '').split('/')[0];
   const hostname = String(config.hostname || '');
   const primaryDomain = String(config.primary_domain || '');
   const email = String(config.email || '');

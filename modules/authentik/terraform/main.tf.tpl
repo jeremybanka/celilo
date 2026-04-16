@@ -44,7 +44,7 @@ resource "proxmox_lxc" "authentik" {
     name   = "eth0"
     bridge = "$system:network.bridge"
     tag    = $system:network.app.vlan
-    ip     = "$self:container_ip"
+    ip     = "$self:target_ip"
     gw     = "$system:network.app.gateway"
   }
 

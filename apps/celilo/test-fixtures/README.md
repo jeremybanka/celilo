@@ -92,7 +92,7 @@ modules:
   homebridge:
     vmid: 2110
     hostname: "iot"
-    container_ip: "192.168.0.110/24"
+    target_ip: "192.168.0.110/24"
     # ... etc
 ```
 

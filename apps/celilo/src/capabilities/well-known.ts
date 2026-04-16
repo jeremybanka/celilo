@@ -41,7 +41,7 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
     data_schema: {
       server: {
         ip: {
-          primary: '$self:container_ip',
+          primary: '$self:target_ip',
         },
         port: 443,
       },
@@ -76,7 +76,7 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
     data_schema: {
       server: {
         ip: {
-          primary: '$self:container_ip',
+          primary: '$self:target_ip',
         },
         port: 53,
       },
@@ -102,7 +102,7 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
     data_schema: {
       server: {
         ip: {
-          primary: '$self:container_ip',
+          primary: '$self:target_ip',
         },
         port: 9000,
       },
@@ -121,12 +121,12 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
     data_schema: {
       server: {
         ip: {
-          primary: '$self:container_ip',
+          primary: '$self:target_ip',
         },
         port: '$self:port', // Database-specific port
       },
       connection: {
-        host: '$self:container_ip',
+        host: '$self:target_ip',
         port: '$self:port',
         name: '$self:database_name',
       },

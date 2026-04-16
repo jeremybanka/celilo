@@ -99,14 +99,14 @@ describe('generateHostVarsYaml', () => {
     const vars = {
       vmid: 2110,
       hostname: 'iot',
-      container_ip: '192.168.0.110/24',
+      target_ip: '192.168.0.110/24',
     };
 
     const result = generateHostVarsYaml(vars);
 
     expect(result).toContain('vmid: 2110');
     expect(result).toContain('hostname: iot');
-    expect(result).toContain('container_ip: 192.168.0.110/24');
+    expect(result).toContain('target_ip: 192.168.0.110/24');
   });
 
   test('generates YAML for arrays', () => {
@@ -289,7 +289,7 @@ describe('Database integration', () => {
           { moduleId: 'homebridge', key: 'hostname', value: 'iot', valueJson: null },
           {
             moduleId: 'homebridge',
-            key: 'container_ip',
+            key: 'target_ip',
             value: '192.168.0.110/24',
             valueJson: null,
           },
@@ -301,7 +301,7 @@ describe('Database integration', () => {
 
       expect(vars.vmid).toBe(2110);
       expect(vars.hostname).toBe('iot');
-      expect(vars.container_ip).toBe('192.168.0.110/24');
+      expect(vars.target_ip).toBe('192.168.0.110/24');
       expect(vars.cores).toBe(1);
     });
 
@@ -404,7 +404,7 @@ describe('Database integration', () => {
       db.insert(moduleConfigs)
         .values([
           { moduleId: 'homebridge', key: 'hostname', value: 'iot' },
-          { moduleId: 'homebridge', key: 'container_ip', value: '192.168.0.110/24' },
+          { moduleId: 'homebridge', key: 'target_ip', value: '192.168.0.110/24' },
         ])
         .run();
 
@@ -446,7 +446,7 @@ describe('Database integration', () => {
       db.insert(moduleConfigs)
         .values([
           { moduleId: 'test', key: 'hostname', value: 'iot' },
-          // Missing container_ip or vps_ip for ansible_host
+          // Missing target_ip or vps_ip for ansible_host
         ])
         .run();
 

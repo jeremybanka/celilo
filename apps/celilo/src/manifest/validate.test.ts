@@ -894,7 +894,7 @@ describe('validateVariableSources', () => {
       variables: {
         owns: [
           {
-            name: 'container_ip',
+            name: 'target_ip',
             type: 'string' as const,
             required: true,
             source: 'user' as const,

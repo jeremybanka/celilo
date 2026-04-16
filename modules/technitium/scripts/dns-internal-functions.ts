@@ -62,7 +62,7 @@ export default defineCapabilityFunction<'dns_internal', TechnitiumConfig, Techni
   capability: 'dns_internal',
   handler: ({ config, secrets, logger }) => {
     const containerIp = String(
-      (config as unknown as Record<string, unknown>).container_ip || '',
+      (config as unknown as Record<string, unknown>).target_ip || '',
     ).split('/')[0];
     const baseUrl = `http://${containerIp}:5380`;
     const password = secrets.admin_password;

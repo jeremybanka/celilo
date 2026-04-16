@@ -23,11 +23,11 @@ export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar'], 'on_in
       return;
     }
 
-    // Get Caddy container IP (strip CIDR if present). container_ip is
+    // Get Caddy container IP (strip CIDR if present). target_ip is
     // injected by the framework at runtime — not in CaddyConfig.
     const looseConfig = config as unknown as Record<string, unknown>;
     const containerIp = String(
-      looseConfig.container_ip || looseConfig['ip.primary'] || '',
+      looseConfig.target_ip || looseConfig['ip.primary'] || '',
     ).split('/')[0];
     if (!containerIp) {
       logger.warn('No container IP found — cannot expose service');

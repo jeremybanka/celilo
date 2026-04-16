@@ -80,7 +80,7 @@ export async function runModuleHealthCheck(
     const machine = await getMachine(infraRecord.machineId);
     if (machine) {
       configMap['ip.primary'] = machine.ipAddress;
-      configMap.container_ip = machine.ipAddress;
+      configMap.target_ip = machine.ipAddress;
     }
   }
 

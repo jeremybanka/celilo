@@ -52,7 +52,7 @@ export default defineHook<AuthentikConfig, [], [], 'on_restore'>({
     const schemaVersion = (ctx.schema_version as string) || '';
 
     const containerIp = String(
-      (config as unknown as Record<string, unknown>).container_ip || '',
+      (config as unknown as Record<string, unknown>).target_ip || '',
     ).split('/')[0];
     if (!containerIp) {
       throw new Error('No container IP configured');

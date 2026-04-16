@@ -259,13 +259,11 @@ export function extractInventoryHost(moduleId: string, db: DbClient): InventoryH
   }
 
   // Auto-derive ansible_host from infrastructure variables
-  // Priority: container_ip > ip.primary > vps_ip (for backward compatibility)
-  if (moduleConfig.container_ip) {
-    const slashIndex = moduleConfig.container_ip.indexOf('/');
+  // Priority: target_ip > ip.primary > vps_ip (for backward compatibility)
+  if (moduleConfig.target_ip) {
+    const slashIndex = moduleConfig.target_ip.indexOf('/');
     derived['inventory.ansible_host'] =
-      slashIndex === -1
-        ? moduleConfig.container_ip
-        : moduleConfig.container_ip.slice(0, slashIndex);
+      slashIndex === -1 ? moduleConfig.target_ip : moduleConfig.target_ip.slice(0, slashIndex);
   } else if (moduleConfig['ip.primary']) {
     derived['inventory.ansible_host'] = moduleConfig['ip.primary'];
   } else if (moduleConfig.vps_ip) {

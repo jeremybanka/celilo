@@ -128,10 +128,10 @@ export async function resolveInfrastructureVariables(
     } else if (service.providerName === 'proxmox') {
       // Proxmox - use IPAM allocation + service provider config
       const vmid = await getModuleConfig(moduleId, 'vmid', db);
-      const containerIp = await getModuleConfig(moduleId, 'container_ip', db);
+      const targetIp = await getModuleConfig(moduleId, 'target_ip', db);
       const hostname = (await getModuleConfig(moduleId, 'hostname', db)) || moduleId;
 
-      if (!vmid || !containerIp) {
+      if (!vmid || !targetIp) {
         throw new Error(
           `IPAM allocation not found for module ${moduleId}. ` +
             `Run 'celilo module generate ${moduleId}' first.`,
@@ -143,7 +143,7 @@ export async function resolveInfrastructureVariables(
 
       properties = extractProxmoxProperties(
         Number.parseInt(vmid, 10),
-        containerIp,
+        targetIp,
         hostname,
         providerConfig,
       );

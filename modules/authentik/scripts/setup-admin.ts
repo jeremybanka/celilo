@@ -105,7 +105,7 @@ export default defineHook<
   optional: ['firewall', 'public_web', 'dns_registrar'],
   handler: async ({ config, secrets, logger, capabilities }) => {
     const containerIp = String(
-      (config as unknown as Record<string, unknown>).container_ip || '',
+      (config as unknown as Record<string, unknown>).target_ip || '',
     ).split('/')[0];
     if (!containerIp) {
       throw new Error('No container IP found');

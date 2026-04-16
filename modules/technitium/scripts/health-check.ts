@@ -37,7 +37,7 @@ export default defineHook<TechnitiumConfig, [], [], 'health_check'>({
     const checks: HealthCheckItem[] = [];
 
     const looseConfig = config as unknown as Record<string, unknown>;
-    const containerIp = String(looseConfig.container_ip || '').split('/')[0];
+    const containerIp = String(looseConfig.target_ip || '').split('/')[0];
 
     if (!containerIp) {
       return {

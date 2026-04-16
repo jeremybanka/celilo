@@ -24,7 +24,7 @@ modules:
     vmid: 2110
     target_node: "pve"
     hostname: "iot"
-    container_ip: "192.168.0.110/24"
+    target_ip: "192.168.0.110/24"
     gateway: "192.168.0.254"
     vlan: 192
     cores: 1
@@ -66,7 +66,7 @@ modules:
     # Located in: test-fixtures/paths-with-spaces/test module/
     # Only used for import/config/packaging tests, not generation
     # hostname: "test-app"
-    # container_ip: "10.0.20.200/24"
+    # target_ip: "10.0.20.200/24"
 
   # caddy: Phase 0 Part 4 module with IPAM auto-allocation
   # Golden files not generated for Caddy since VMID/IP are dynamically allocated

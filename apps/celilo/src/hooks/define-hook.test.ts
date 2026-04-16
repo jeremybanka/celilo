@@ -286,7 +286,7 @@ describe('defineCapabilityFunction', () => {
     const factory = defineCapabilityFunction({
       capability: 'idp',
       handler: ({ config, secrets }) => {
-        expect(config).toEqual({ container_ip: '10.0.0.5' });
+        expect(config).toEqual({ target_ip: '10.0.0.5' });
         expect(secrets.token).toBe('abc');
         return {
           async create_oidc_client(
@@ -310,7 +310,7 @@ describe('defineCapabilityFunction', () => {
     });
 
     const methods = factory({
-      config: { container_ip: '10.0.0.5' },
+      config: { target_ip: '10.0.0.5' },
       secrets: { token: 'abc' },
       logger: makeLogger(),
     });

@@ -43,7 +43,7 @@ describe('Capability Registration', () => {
         version: '1.0.0',
         data: {
           server: {
-            ip: '$self:container_ip',
+            ip: '$self:target_ip',
             port: 443,
           },
         },
@@ -65,7 +65,7 @@ describe('Capability Registration', () => {
       // Variables are preserved, not resolved
       expect(result).toEqual({
         server: {
-          ip: '$self:container_ip',
+          ip: '$self:target_ip',
           port: 443,
         },
       });
@@ -177,7 +177,7 @@ describe('Capability Registration', () => {
         name: 'test_capability',
         version: '1.0.0',
         data: {
-          variable: '$self:container_ip',
+          variable: '$self:target_ip',
           literal: 'not-a-variable',
           with_dollar: '$100',
           empty: '',
@@ -198,7 +198,7 @@ describe('Capability Registration', () => {
       const result = buildCapabilityData(capability, manifest);
 
       expect(result).toEqual({
-        variable: '$self:container_ip',
+        variable: '$self:target_ip',
         literal: 'not-a-variable',
         with_dollar: '$100',
         empty: '',
@@ -337,7 +337,7 @@ describe('Capability Registration', () => {
         version: '1.0.0',
         data: {
           server: {
-            ip: '$self:container_ip',
+            ip: '$self:target_ip',
           },
         },
       };
@@ -360,7 +360,7 @@ describe('Capability Registration', () => {
       (result as any).server.ip = 'modified';
 
       // Original should be unchanged
-      expect(capability.data.server.ip).toBe('$self:container_ip');
+      expect(capability.data.server.ip).toBe('$self:target_ip');
     });
   });
 

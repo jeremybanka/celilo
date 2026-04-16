@@ -58,7 +58,7 @@ describe('technitium DNS pipeline', () => {
     await net.celilo('module config set iptables nat_ip 192.168.0.253');
     await net.celilo('module config set iptables zones \'["internal","dmz"]\'');
     await net.celilo('module config set technitium upstream_dns 100.100.0.1');
-    await net.celilo('module config set technitium container_ip 192.168.0.53/24');
+    await net.celilo('module config set technitium target_ip 192.168.0.53/24');
     await net.celilo('module config set technitium vmid 9999');
     await net.celilo('module config set technitium hostname dns-int');
     await net.celilo('module config set technitium primary_zone iamtheinternet.org');

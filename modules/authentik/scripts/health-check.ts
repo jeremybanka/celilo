@@ -39,11 +39,11 @@ export default defineHook<AuthentikConfig, [], [], 'health_check'>({
   handler: async ({ config, secrets, logger }) => {
     const checks: HealthCheckItem[] = [];
 
-    // container_ip is injected by the framework at runtime (infrastructure-
+    // target_ip is injected by the framework at runtime (infrastructure-
     // derived variable, not declared in variables.owns) so it's not part of
     // AuthentikConfig. Cast through Record<string, unknown> to read it.
     const containerIp = String(
-      (config as unknown as Record<string, unknown>).container_ip || '',
+      (config as unknown as Record<string, unknown>).target_ip || '',
     ).split('/')[0];
     if (!containerIp) {
       return {

@@ -4,7 +4,7 @@
 
 /**
  * Variable reference parsed from template
- * Example: $self:container_ip -> { type: 'self', path: 'container_ip', raw: '$self:container_ip' }
+ * Example: $self:target_ip -> { type: 'self', path: 'target_ip', raw: '$self:target_ip' }
  */
 export interface VariableReference {
   type: 'self' | 'system' | 'system_secret' | 'secret' | 'capability';

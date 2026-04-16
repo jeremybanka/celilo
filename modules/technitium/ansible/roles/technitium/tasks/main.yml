@@ -137,7 +137,7 @@
 
 - name: Register DNS server's own A record in the primary zone
   ansible.builtin.uri:
-    url: "http://127.0.0.1:5380/api/zones/records/add?token={{ technitium_session_token }}&domain={{ hostname }}.{{ primary_zone }}&type=A&ipAddress={{ container_ip | regex_replace('/.*', '') }}&overwrite=true"
+    url: "http://127.0.0.1:5380/api/zones/records/add?token={{ technitium_session_token }}&domain={{ hostname }}.{{ primary_zone }}&type=A&ipAddress={{ target_ip | regex_replace('/.*', '') }}&overwrite=true"
     method: GET
     return_content: true
     status_code: [200]

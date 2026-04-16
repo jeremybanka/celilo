@@ -621,7 +621,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       // biome-ignore lint/style/noNonNullAssertion: value is NOT NULL in schema, guaranteed to exist
       context.selfConfig.vmid = String(vmidConfig.value!);
       // biome-ignore lint/style/noNonNullAssertion: value is NOT NULL in schema, guaranteed to exist
-      context.selfConfig.container_ip = ipConfig.value!;
+      context.selfConfig.target_ip = ipConfig.value!;
     }
 
     // Add infrastructure properties to context (target_node, lxc_template, storage)

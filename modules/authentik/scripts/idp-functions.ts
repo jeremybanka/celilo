@@ -139,13 +139,13 @@ export default defineCapabilityFunction<'idp', AuthentikConfig, AuthentikSecrets
   capability: 'idp',
   handler: ({ config, secrets }) => {
     const containerIp = String(
-      (config as unknown as Record<string, unknown>).container_ip || '',
+      (config as unknown as Record<string, unknown>).target_ip || '',
     ).split('/')[0];
     const apiUrl = `http://${containerIp}:9000`;
     const token = secrets.authentik_bootstrap_token;
 
     if (!containerIp || !token) {
-      throw new Error('IDP capability requires container_ip and authentik_bootstrap_token');
+      throw new Error('IDP capability requires target_ip and authentik_bootstrap_token');
     }
 
     return {

@@ -35,7 +35,7 @@ resource "proxmox_lxc" "technitium" {
     name   = "eth0"
     bridge = "$system:network.bridge"
     tag    = $system:network.internal.vlan
-    ip     = "$self:container_ip"
+    ip     = "$self:target_ip"
     gw     = "$system:network.internal.gateway"
   }
 

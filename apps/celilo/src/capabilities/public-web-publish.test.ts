@@ -109,7 +109,7 @@ describe('publishStaticSite — clientConfig injection', () => {
       moduleId: 'lunacycle',
       logger: noopLogger,
       config: {
-        container_ip: '10.0.10.20/24',
+        target_ip: '10.0.10.20/24',
         hostname: 'www',
         primary_domain: 'example.com',
         email: 'admin@example.com',
@@ -150,7 +150,7 @@ describe('publishStaticSite — clientConfig injection', () => {
       moduleId: 'lunacycle',
       logger: noopLogger,
       config: {
-        container_ip: '10.0.10.20/24',
+        target_ip: '10.0.10.20/24',
         hostname: 'www',
         primary_domain: 'example.com',
         email: 'admin@example.com',
@@ -174,7 +174,7 @@ describe('publishStaticSite — clientConfig injection', () => {
       moduleId: 'lunacycle',
       logger: noopLogger,
       config: {
-        container_ip: '10.0.10.20/24',
+        target_ip: '10.0.10.20/24',
         hostname: 'www',
         primary_domain: 'example.com',
         email: 'admin@example.com',
@@ -201,7 +201,7 @@ describe('publishStaticSite — clientConfig injection', () => {
       moduleId: 'lunacycle',
       logger: noopLogger,
       config: {
-        container_ip: '10.0.10.20/24',
+        target_ip: '10.0.10.20/24',
         hostname: 'www',
         primary_domain: 'example.com',
         email: 'admin@example.com',
@@ -225,7 +225,7 @@ describe('publishStaticSite — clientConfig injection', () => {
       moduleId: 'lunacycle',
       logger: noopLogger,
       config: {
-        container_ip: '10.0.10.20/24',
+        target_ip: '10.0.10.20/24',
         hostname: 'www',
         primary_domain: 'example.com',
         email: 'admin@example.com',
@@ -261,7 +261,7 @@ describe('registerReverseProxy', () => {
       moduleId: 'lunacycle',
       logger: noopLogger,
       config: {
-        container_ip: '10.0.10.20/24',
+        target_ip: '10.0.10.20/24',
         hostname: 'www',
         primary_domain: 'example.com',
         email: 'admin@example.com',
@@ -294,7 +294,7 @@ describe('registerReverseProxy', () => {
       moduleId: 'lunacycle',
       logger: noopLogger,
       config: {
-        container_ip: '10.0.10.20/24',
+        target_ip: '10.0.10.20/24',
         hostname: 'www',
         primary_domain: 'example.com',
         email: 'admin@example.com',
@@ -337,7 +337,7 @@ describe('auto-logging — end-to-end through createPublicWeb', () => {
       moduleId: 'lunacycle',
       logger,
       config: {
-        container_ip: '10.0.10.20/24',
+        target_ip: '10.0.10.20/24',
         hostname: 'www',
         primary_domain: 'example.com',
         email: 'admin@example.com',
@@ -368,7 +368,7 @@ describe('auto-logging — end-to-end through createPublicWeb', () => {
       moduleId: 'lunacycle',
       logger,
       config: {
-        container_ip: '10.0.10.20/24',
+        target_ip: '10.0.10.20/24',
         hostname: 'www',
         primary_domain: 'example.com',
         email: 'admin@example.com',
@@ -400,7 +400,7 @@ describe('auto-logging — end-to-end through createPublicWeb', () => {
       moduleId: 'lunacycle',
       logger,
       config: {
-        container_ip: '10.0.10.20/24',
+        target_ip: '10.0.10.20/24',
         hostname: 'www',
         primary_domain: 'example.com',
         email: 'admin@example.com',
@@ -432,7 +432,7 @@ describe('auto-logging — end-to-end through createPublicWeb', () => {
       moduleId: 'lunacycle',
       logger,
       config: {
-        container_ip: '10.0.10.20/24',
+        target_ip: '10.0.10.20/24',
         hostname: 'www',
         primary_domain: 'example.com',
         email: 'admin@example.com',

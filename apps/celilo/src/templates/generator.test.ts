@@ -321,7 +321,7 @@ describe('Template Generator', () => {
 
       db.insert(moduleConfigs)
         .values([
-          { moduleId: 'test-module', key: 'container_ip', value: '192.168.0.50' },
+          { moduleId: 'test-module', key: 'target_ip', value: '192.168.0.50' },
           { moduleId: 'test-module', key: 'hostname', value: 'test' },
         ])
         .run();
@@ -340,7 +340,7 @@ describe('Template Generator', () => {
 resource "proxmox_lxc" "container" {
   hostname = "$self:hostname"
   network {
-    ip = "$self:container_ip/24"
+    ip = "$self:target_ip/24"
     gateway = "$system:management.ip"
   }
 }

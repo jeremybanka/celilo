@@ -79,7 +79,7 @@ describe('Deploy Validation Integration', () => {
     }
 
     // Configure required variables for homebridge
-    // Note: vmid, container_ip, gateway, vlan are auto-allocated in Phase 0 Part 4
+    // Note: vmid, target_ip, gateway, vlan are auto-allocated in Phase 0 Part 4
     runCli(ctx.cli, 'module config set homebridge target_node pve');
     runCli(ctx.cli, 'module config set homebridge hostname homebridge-test');
     runCli(ctx.cli, 'module config set homebridge bridge_name "Test Bridge"');

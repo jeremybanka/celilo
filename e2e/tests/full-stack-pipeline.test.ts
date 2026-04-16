@@ -230,11 +230,11 @@ describe('full stack pipeline', () => {
   test('backup and restore preserves data', async () => {
     requireStage('authentik');
 
-    // Set container_ip for backup hook (dynamic key, not in manifest)
+    // Set target_ip for backup hook (dynamic key, not in manifest)
     const setIpScript = `
 import Database from 'bun:sqlite';
 const db = new Database('/var/lib/celilo/celilo.db');
-db.prepare('INSERT OR REPLACE INTO module_configs (module_id, key, value, created_at, updated_at) VALUES (?, ?, ?, unixepoch(), unixepoch())').run('authentik', 'container_ip', '10.0.20.30');
+db.prepare('INSERT OR REPLACE INTO module_configs (module_id, key, value, created_at, updated_at) VALUES (?, ?, ?, unixepoch(), unixepoch())').run('authentik', 'target_ip', '10.0.20.30');
 console.log('OK');
 `;
     await net.exec('management', `echo '${Buffer.from(setIpScript).toString('base64')}' | base64 -d | bun run -`);

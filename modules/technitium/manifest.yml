@@ -25,7 +25,7 @@ provides:
       version: 1.0.0
       data:
         server:
-          ip: $self:container_ip
+          ip: $self:target_ip
           hostname: $self:hostname
         api:
           port: 5380
@@ -62,7 +62,7 @@ variables:
       description: LXC template path (auto-derived from container service, not needed for machine deployments)
       source: infrastructure
 
-    - name: container_ip
+    - name: target_ip
       type: string
       required: false
       description: IP address for container in CIDR format (auto-allocated by IPAM)

@@ -68,7 +68,7 @@ export async function handleModuleShowConfig(args: string[]): Promise<CommandRes
       if (
         key.startsWith('inventory.') ||
         key === 'vmid' ||
-        key === 'container_ip' ||
+        key === 'target_ip' ||
         key === 'gateway' ||
         key === 'vlan' ||
         key === 'subnet' ||

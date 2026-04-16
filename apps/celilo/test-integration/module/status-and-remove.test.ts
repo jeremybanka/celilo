@@ -51,13 +51,13 @@ describe('Module Status and Remove Commands', () => {
       // Import and configure module
       await cli.run(`module import ${modulePath}`);
       await cli.run(`module config set ${moduleId} hostname test-host`);
-      await cli.run(`module config set ${moduleId} container_ip 192.168.1.100`);
+      await cli.run(`module config set ${moduleId} target_ip 192.168.1.100`);
 
       // Check status shows config
       const statusResult = await cli.run(`module status ${moduleId}`);
       statusResult.expectSuccess();
       expect(statusResult.stdout).toContain('hostname: test-host');
-      expect(statusResult.stdout).toContain('container_ip: 192.168.1.100');
+      expect(statusResult.stdout).toContain('target_ip: 192.168.1.100');
     });
 
     test('fails for non-existent module', async () => {

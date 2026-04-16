@@ -20,7 +20,7 @@ export interface TechnitiumConfig {
   /** LXC template path (auto-derived from container service, not needed for machine deployments) */
   lxc_template?: string;
   /** IP address for container in CIDR format (auto-allocated by IPAM) */
-  container_ip?: string;
+  target_ip?: string;
   /** Gateway IP address (auto-derived from zone configuration) */
   gateway?: string;
   /** VLAN tag for network (auto-derived from zone configuration) */

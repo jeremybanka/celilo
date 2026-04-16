@@ -41,7 +41,7 @@ describe('Module Generation', () => {
     // Import and configure module
     (await cli.run(`module import ${modulePath}`)).expectSuccess();
     (await cli.run(`module config set ${moduleId} hostname test-host`)).expectSuccess();
-    (await cli.run(`module config set ${moduleId} container_ip "10.0.10.100/24"`)).expectSuccess();
+    (await cli.run(`module config set ${moduleId} target_ip "10.0.10.100/24"`)).expectSuccess();
 
     // Note: artifact-test declares build artifacts but we don't run build
     // This allows us to test error handling

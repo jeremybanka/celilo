@@ -3,9 +3,9 @@ output "container_id" {
   value       = proxmox_lxc.caddy.vmid
 }
 
-output "container_ip" {
+output "target_ip" {
   description = "Container IP address"
-  value       = "$self:container_ip"
+  value       = "$self:target_ip"
 }
 
 output "hostname" {

@@ -124,8 +124,8 @@ export async function loadCapabilityFunctions(
     const providerSecrets = await loadModuleSecrets(provider.moduleId, masterKey, db);
     const routeOps = buildRouteOps(db);
 
-    // Inject machine IP if module is deployed to a machine (not in moduleConfigs table)
-    if (!providerConfig.container_ip) {
+    // Inject target IP if module is deployed to a machine (not in moduleConfigs table)
+    if (!providerConfig.target_ip) {
       const infra = db
         .select()
         .from(moduleInfrastructure)
@@ -134,8 +134,8 @@ export async function loadCapabilityFunctions(
       if (infra?.machineId) {
         const machine = db.select().from(machines).where(eq(machines.id, infra.machineId)).get();
         if (machine) {
-          providerConfig.container_ip = machine.ipAddress;
-          debugLog(`public_web: injected container_ip=${machine.ipAddress} from machine`);
+          providerConfig.target_ip = machine.ipAddress;
+          debugLog(`public_web: injected target_ip=${machine.ipAddress} from machine`);
         }
       }
     }

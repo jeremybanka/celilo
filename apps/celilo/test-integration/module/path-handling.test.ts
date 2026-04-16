@@ -87,13 +87,13 @@ describe('Path Handling with Spaces', () => {
     test('configures module imported from path with spaces', async () => {
       (await cli.run(`module config set ${moduleId} hostname test-app`)).expectSuccess();
       (
-        await cli.run(`module config set ${moduleId} container_ip "10.0.20.200/24"`)
+        await cli.run(`module config set ${moduleId} target_ip "10.0.20.200/24"`)
       ).expectSuccess();
 
       const result = await cli.run(`module config get ${moduleId}`);
 
       expect(result.stdout).toContain('hostname');
-      expect(result.stdout).toContain('container_ip');
+      expect(result.stdout).toContain('target_ip');
     });
   });
 
@@ -102,7 +102,7 @@ describe('Path Handling with Spaces', () => {
       (await cli.run(`module import "${modulePath}"`)).expectSuccess();
       (await cli.run(`module config set ${moduleId} hostname test-app`)).expectSuccess();
       (
-        await cli.run(`module config set ${moduleId} container_ip "10.0.20.200/24"`)
+        await cli.run(`module config set ${moduleId} target_ip "10.0.20.200/24"`)
       ).expectSuccess();
     });
 

@@ -3,7 +3,7 @@
  *
  * Tests automatic configuration of modules:
  * - Well-known capability auto-assignment (hostname, zone)
- * - IPAM auto-allocation (vmid, container_ip)
+ * - IPAM auto-allocation (vmid, target_ip)
  * - Zone-based networking (gateway, vlan, subnet, bridge)
  * - VM resource defaults (cores, memory, disk, storage)
  *
@@ -82,7 +82,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -147,7 +147,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -192,7 +192,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -258,7 +258,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -295,7 +295,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -330,7 +330,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -361,7 +361,7 @@ describe('Zero-Configuration Modules', () => {
   });
 
   describe('IPAM Auto-Allocation', () => {
-    test('should auto-allocate vmid and container_ip for new module', async () => {
+    test('should auto-allocate vmid and target_ip for new module', async () => {
       const manifest: ModuleManifest = {
         id: 'test-ipam',
         name: 'Test IPAM',
@@ -370,7 +370,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -396,8 +396,8 @@ describe('Zero-Configuration Modules', () => {
       // Should have allocated vmid and IP
       expect(context.selfConfig.vmid).toBeDefined();
       expect(Number.parseInt(context.selfConfig.vmid as string)).toBeGreaterThanOrEqual(2100);
-      expect(context.selfConfig.container_ip).toBeDefined();
-      expect(context.selfConfig.container_ip).toMatch(/^10\.0\.10\.\d+\/24$/);
+      expect(context.selfConfig.target_ip).toBeDefined();
+      expect(context.selfConfig.target_ip).toMatch(/^10\.0\.10\.\d+\/24$/);
 
       // Verify stored in ipAllocations
       const allocation = db
@@ -418,7 +418,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -437,7 +437,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -476,8 +476,8 @@ describe('Zero-Configuration Modules', () => {
       expect(vmid2).toBe(vmid1 + 1);
 
       // IPs should be sequential
-      const ip1 = (context1.selfConfig.container_ip as string).split('/')[0];
-      const ip2 = (context2.selfConfig.container_ip as string).split('/')[0];
+      const ip1 = (context1.selfConfig.target_ip as string).split('/')[0];
+      const ip2 = (context2.selfConfig.target_ip as string).split('/')[0];
       const lastOctet1 = Number.parseInt(ip1.split('.')[3]);
       const lastOctet2 = Number.parseInt(ip2.split('.')[3]);
       expect(lastOctet2).toBe(lastOctet1 + 1);
@@ -492,7 +492,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -516,12 +516,12 @@ describe('Zero-Configuration Modules', () => {
       // First generation
       const context1 = await buildResolutionContext('test-idempotent', db);
       const vmid1 = context1.selfConfig.vmid;
-      const ip1 = context1.selfConfig.container_ip;
+      const ip1 = context1.selfConfig.target_ip;
 
       // Second generation (should reuse same allocation)
       const context2 = await buildResolutionContext('test-idempotent', db);
       const vmid2 = context2.selfConfig.vmid;
-      const ip2 = context2.selfConfig.container_ip;
+      const ip2 = context2.selfConfig.target_ip;
 
       expect(vmid2).toBe(vmid1);
       expect(ip2).toBe(ip1);
@@ -544,7 +544,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -575,7 +575,7 @@ describe('Zero-Configuration Modules', () => {
           },
           {
             moduleId: 'test-manual',
-            key: 'container_ip',
+            key: 'target_ip',
             value: '10.0.10.99/24',
           },
         ])
@@ -585,7 +585,7 @@ describe('Zero-Configuration Modules', () => {
 
       // Should use manual config, not auto-allocate
       expect(context.selfConfig.vmid).toBe('9999');
-      expect(context.selfConfig.container_ip).toBe('10.0.10.99/24');
+      expect(context.selfConfig.target_ip).toBe('10.0.10.99/24');
 
       // Should NOT have created IPAM allocation
       const allocation = db
@@ -596,7 +596,7 @@ describe('Zero-Configuration Modules', () => {
       expect(allocation).toBeUndefined();
     });
 
-    test('should skip IPAM for VPS modules (no container_ip)', async () => {
+    test('should skip IPAM for VPS modules (no target_ip)', async () => {
       const manifest: ModuleManifest = {
         id: 'test-vps',
         name: 'Test VPS',
@@ -634,10 +634,10 @@ describe('Zero-Configuration Modules', () => {
 
       const context = await buildResolutionContext('test-vps', db);
 
-      // Should have vps_ip, no vmid or container_ip
+      // Should have vps_ip, no vmid or target_ip
       expect(context.selfConfig.vps_ip).toBe('203.0.113.10');
       expect(context.selfConfig.vmid).toBeUndefined();
-      expect(context.selfConfig.container_ip).toBeUndefined();
+      expect(context.selfConfig.target_ip).toBeUndefined();
 
       // Should NOT have IPAM allocation
       const allocation = db
@@ -659,7 +659,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -702,7 +702,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -754,7 +754,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
       };
@@ -789,7 +789,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -828,7 +828,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -865,7 +865,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -902,7 +902,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
         },
         requires: {
@@ -1003,7 +1003,7 @@ describe('Zero-Configuration Modules', () => {
         variables: {
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
-            { name: 'container_ip', type: 'string', required: true, source: 'user' },
+            { name: 'target_ip', type: 'string', required: true, source: 'user' },
             { name: 'domain', type: 'string', required: true, source: 'user' },
           ],
         },
@@ -1047,8 +1047,8 @@ describe('Zero-Configuration Modules', () => {
       // IPAM auto-allocation
       expect(context.selfConfig.vmid).toBeDefined();
       expect(Number.parseInt(context.selfConfig.vmid as string)).toBeGreaterThanOrEqual(2100);
-      expect(context.selfConfig.container_ip).toBeDefined();
-      expect(context.selfConfig.container_ip).toMatch(/^10\.0\.10\.\d+\/24$/);
+      expect(context.selfConfig.target_ip).toBeDefined();
+      expect(context.selfConfig.target_ip).toMatch(/^10\.0\.10\.\d+\/24$/);
 
       // VM resource defaults
       expect(context.selfConfig.cores).toBe('2');

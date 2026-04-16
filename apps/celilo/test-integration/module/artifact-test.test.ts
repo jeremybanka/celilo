@@ -65,25 +65,25 @@ describe('Artifact Test Module', () => {
     test('sets and retrieves module config', async () => {
       (await cli.run(`module config set ${moduleId} hostname test-host`)).expectSuccess();
       (
-        await cli.run(`module config set ${moduleId} container_ip "10.0.10.100/24"`)
+        await cli.run(`module config set ${moduleId} target_ip "10.0.10.100/24"`)
       ).expectSuccess();
 
       const result = await cli.run(`module config get ${moduleId}`);
 
       expect(result.stdout).toContain('hostname');
-      expect(result.stdout).toContain('container_ip');
+      expect(result.stdout).toContain('target_ip');
     });
 
     test('sets all required configuration', async () => {
       (await cli.run(`module config set ${moduleId} hostname test-host`)).expectSuccess();
       (
-        await cli.run(`module config set ${moduleId} container_ip "10.0.10.100/24"`)
+        await cli.run(`module config set ${moduleId} target_ip "10.0.10.100/24"`)
       ).expectSuccess();
 
       const result = await cli.run(`module config get ${moduleId}`);
 
       expect(result.stdout).toContain('hostname');
-      expect(result.stdout).toContain('container_ip');
+      expect(result.stdout).toContain('target_ip');
     });
   });
 
@@ -99,7 +99,7 @@ describe('Artifact Test Module', () => {
     });
 
     test('accepts valid CIDR notation', async () => {
-      const result = await cli.run(`module config set ${moduleId} container_ip "10.0.20.200/24"`);
+      const result = await cli.run(`module config set ${moduleId} target_ip "10.0.20.200/24"`);
 
       expect(result.stdout).toContain(`Set config for ${moduleId}`);
     });

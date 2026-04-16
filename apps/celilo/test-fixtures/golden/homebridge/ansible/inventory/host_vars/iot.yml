@@ -7,7 +7,6 @@ bridge_name: Home Bridge
 bridge_pin: 031-45-154
 bridge_port: 51826
 bridge_username: 0E:21:4A:BC:DE:F0
-container_ip: 10.0.20.10/24
 cores: 1
 disk: 20
 gateway: 10.0.20.1
@@ -15,6 +14,7 @@ hostname: iot
 memory: 1024
 storage: datacenter
 subnet: 10.0.20.0/24
+target_ip: 10.0.20.10/24
 vlan: 20
 vmid: 2100
 zone: app

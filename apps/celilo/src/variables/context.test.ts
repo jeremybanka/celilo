@@ -166,7 +166,7 @@ describe('Variable Context', () => {
 
       db.insert(moduleConfigs)
         .values([
-          { moduleId: 'homebridge', key: 'container_ip', value: '192.168.0.50' },
+          { moduleId: 'homebridge', key: 'target_ip', value: '192.168.0.50' },
           { moduleId: 'homebridge', key: 'hostname', value: 'homebridge' },
         ])
         .run();
@@ -174,7 +174,7 @@ describe('Variable Context', () => {
       const context = await buildResolutionContext('homebridge', db);
 
       expect(context.moduleId).toBe('homebridge');
-      expect(context.selfConfig.container_ip).toBe('192.168.0.50');
+      expect(context.selfConfig.target_ip).toBe('192.168.0.50');
       expect(context.selfConfig.hostname).toBe('homebridge');
       // Auto-derived variables
       expect(context.selfConfig['inventory.ansible_host']).toBe('192.168.0.50');
@@ -262,7 +262,7 @@ describe('Variable Context', () => {
       );
 
       db.insert(moduleConfigs)
-        .values({ moduleId: 'caddy', key: 'container_ip', value: '10.0.20.10' })
+        .values({ moduleId: 'caddy', key: 'target_ip', value: '10.0.20.10' })
         .run();
 
       db.insert(secrets)
@@ -290,7 +290,7 @@ describe('Variable Context', () => {
 
       const context = await buildResolutionContext('caddy', db);
 
-      expect(context.selfConfig.container_ip).toBe('10.0.20.10');
+      expect(context.selfConfig.target_ip).toBe('10.0.20.10');
       expect(context.secrets.ssl_cert).toBe('cert_data');
       expect(context.capabilities.dns_external).toBeDefined();
       expect(context.systemConfig['dns.primary']).toBe('192.168.0.1');
@@ -303,7 +303,7 @@ describe('Variable Context', () => {
       // Should have auto-derived inventory variables
       expect(context.selfConfig['inventory.ansible_user']).toBe('root');
       expect(context.selfConfig['inventory.groups']).toBe('empty-module');
-      // Should not have ansible_host (no container_ip)
+      // Should not have ansible_host (no target_ip)
       expect(context.selfConfig['inventory.ansible_host']).toBeUndefined();
       expect(context.secrets).toEqual({});
       expect(context.capabilities).toEqual({});
@@ -367,18 +367,18 @@ describe('Variable Context', () => {
       expect(context.selfConfig['requires.machine.memory']).toBeUndefined();
     });
 
-    test('should auto-derive inventory variables from container_ip', async () => {
+    test('should auto-derive inventory variables from target_ip', async () => {
       db.$client.run(
         `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test', '1.0.0', '/path', '{}')`,
       );
 
       db.insert(moduleConfigs)
-        .values({ moduleId: 'test-module', key: 'container_ip', value: '10.0.10.10/24' })
+        .values({ moduleId: 'test-module', key: 'target_ip', value: '10.0.10.10/24' })
         .run();
 
       const context = await buildResolutionContext('test-module', db);
 
-      // Should strip CIDR from container_ip
+      // Should strip CIDR from target_ip
       expect(context.selfConfig['inventory.ansible_host']).toBe('10.0.10.10');
       expect(context.selfConfig['inventory.ansible_user']).toBe('root');
       expect(context.selfConfig['inventory.groups']).toBe('test-module');
@@ -391,7 +391,7 @@ describe('Variable Context', () => {
 
       db.insert(moduleConfigs)
         .values([
-          { moduleId: 'custom', key: 'container_ip', value: '10.0.20.10' },
+          { moduleId: 'custom', key: 'target_ip', value: '10.0.20.10' },
           { moduleId: 'custom', key: 'inventory.ansible_user', value: 'admin' },
         ])
         .run();
@@ -403,13 +403,13 @@ describe('Variable Context', () => {
       expect(context.selfConfig['inventory.ansible_host']).toBe('10.0.20.10');
     });
 
-    test('should handle container_ip without CIDR', async () => {
+    test('should handle target_ip without CIDR', async () => {
       db.$client.run(
         `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('no-cidr', 'No CIDR', '1.0.0', '/path', '{}')`,
       );
 
       db.insert(moduleConfigs)
-        .values({ moduleId: 'no-cidr', key: 'container_ip', value: '192.168.1.100' })
+        .values({ moduleId: 'no-cidr', key: 'target_ip', value: '192.168.1.100' })
         .run();
 
       const context = await buildResolutionContext('no-cidr', db);
@@ -418,8 +418,8 @@ describe('Variable Context', () => {
       expect(context.selfConfig['inventory.ansible_host']).toBe('192.168.1.100');
     });
 
-    test('should auto-allocate IPAM resources when module declares vmid and container_ip', async () => {
-      // Create module with manifest that declares vmid and container_ip
+    test('should auto-allocate IPAM resources when module declares vmid and target_ip', async () => {
+      // Create module with manifest that declares vmid and target_ip
       db.insert(modules)
         .values({
           id: 'auto-module',
@@ -433,7 +433,7 @@ describe('Variable Context', () => {
             variables: {
               owns: [
                 { name: 'vmid', type: 'integer', required: true, source: 'user' },
-                { name: 'container_ip', type: 'string', required: true, source: 'user' },
+                { name: 'target_ip', type: 'string', required: true, source: 'user' },
               ],
             },
             requires: {
@@ -447,9 +447,9 @@ describe('Variable Context', () => {
 
       const context = await buildResolutionContext('auto-module', db);
 
-      // Should have auto-allocated vmid and container_ip
+      // Should have auto-allocated vmid and target_ip
       expect(context.selfConfig.vmid).toBe('2100');
-      expect(context.selfConfig.container_ip).toBe('10.0.10.10/24');
+      expect(context.selfConfig.target_ip).toBe('10.0.10.10/24');
 
       // Verify allocation persisted to database
       const allocations = await db.select().from(ipAllocations).all();
@@ -465,7 +465,7 @@ describe('Variable Context', () => {
         .where(eq(moduleConfigs.moduleId, 'auto-module'))
         .all();
       const vmidConfig = configs.find((c) => c.key === 'vmid');
-      const ipConfig = configs.find((c) => c.key === 'container_ip');
+      const ipConfig = configs.find((c) => c.key === 'target_ip');
       expect(vmidConfig?.value).toBe('2100');
       expect(ipConfig?.value).toBe('10.0.10.10/24');
     });
@@ -485,7 +485,7 @@ describe('Variable Context', () => {
             variables: {
               owns: [
                 { name: 'vmid', type: 'integer', required: true, source: 'user' },
-                { name: 'container_ip', type: 'string', required: true, source: 'user' },
+                { name: 'target_ip', type: 'string', required: true, source: 'user' },
               ],
             },
           },
@@ -506,14 +506,14 @@ describe('Variable Context', () => {
 
       // Should reuse existing allocation
       expect(context.selfConfig.vmid).toBe('2150');
-      expect(context.selfConfig.container_ip).toBe('10.0.10.50/24');
+      expect(context.selfConfig.target_ip).toBe('10.0.10.50/24');
 
       // Should not create duplicate allocation
       const allocations = await db.select().from(ipAllocations).all();
       expect(allocations).toHaveLength(1);
     });
 
-    test('should skip IPAM allocation if vmid and container_ip already configured', async () => {
+    test('should skip IPAM allocation if vmid and target_ip already configured', async () => {
       // Create module with existing config
       db.insert(modules)
         .values({
@@ -528,7 +528,7 @@ describe('Variable Context', () => {
             variables: {
               owns: [
                 { name: 'vmid', type: 'integer', required: true, source: 'user' },
-                { name: 'container_ip', type: 'string', required: true, source: 'user' },
+                { name: 'target_ip', type: 'string', required: true, source: 'user' },
               ],
             },
           },
@@ -538,7 +538,7 @@ describe('Variable Context', () => {
       db.insert(moduleConfigs)
         .values([
           { moduleId: 'manual-config', key: 'vmid', value: '9999' },
-          { moduleId: 'manual-config', key: 'container_ip', value: '192.168.99.99/24' },
+          { moduleId: 'manual-config', key: 'target_ip', value: '192.168.99.99/24' },
         ])
         .run();
 
@@ -546,15 +546,15 @@ describe('Variable Context', () => {
 
       // Should use existing config
       expect(context.selfConfig.vmid).toBe('9999');
-      expect(context.selfConfig.container_ip).toBe('192.168.99.99/24');
+      expect(context.selfConfig.target_ip).toBe('192.168.99.99/24');
 
       // Should not create allocation
       const allocations = await db.select().from(ipAllocations).all();
       expect(allocations).toHaveLength(0);
     });
 
-    test('should skip IPAM allocation for VPS modules without container_ip', async () => {
-      // Create VPS module (no container_ip variable)
+    test('should skip IPAM allocation for VPS modules without target_ip', async () => {
+      // Create VPS module (no target_ip variable)
       db.insert(modules)
         .values({
           id: 'vps-module',
@@ -576,7 +576,7 @@ describe('Variable Context', () => {
 
       // Should not allocate IPAM resources
       expect(context.selfConfig.vmid).toBeUndefined();
-      expect(context.selfConfig.container_ip).toBeUndefined();
+      expect(context.selfConfig.target_ip).toBeUndefined();
 
       const allocations = await db.select().from(ipAllocations).all();
       expect(allocations).toHaveLength(0);
@@ -597,7 +597,7 @@ describe('Variable Context', () => {
             variables: {
               owns: [
                 { name: 'vmid', type: 'integer', required: true, source: 'user' },
-                { name: 'container_ip', type: 'string', required: true, source: 'user' },
+                { name: 'target_ip', type: 'string', required: true, source: 'user' },
               ],
             },
           },
@@ -618,7 +618,7 @@ describe('Variable Context', () => {
             variables: {
               owns: [
                 { name: 'vmid', type: 'integer', required: true, source: 'user' },
-                { name: 'container_ip', type: 'string', required: true, source: 'user' },
+                { name: 'target_ip', type: 'string', required: true, source: 'user' },
               ],
             },
           },
@@ -634,8 +634,8 @@ describe('Variable Context', () => {
       expect(context2.selfConfig.vmid).toBe('2101');
 
       // Should have sequential IPs
-      expect(context1.selfConfig.container_ip).toBe('10.0.10.10/24');
-      expect(context2.selfConfig.container_ip).toBe('10.0.10.11/24');
+      expect(context1.selfConfig.target_ip).toBe('10.0.10.10/24');
+      expect(context2.selfConfig.target_ip).toBe('10.0.10.11/24');
 
       const allocations = await db.select().from(ipAllocations).all();
       expect(allocations).toHaveLength(2);
@@ -1254,7 +1254,7 @@ describe('Variable Context', () => {
 
     test('should auto-derive inventory variables in buildContextFromData', () => {
       const context = buildContextFromData('my-module', {
-        selfConfig: { container_ip: '10.0.30.15/24', hostname: 'my-host' },
+        selfConfig: { target_ip: '10.0.30.15/24', hostname: 'my-host' },
       });
 
       expect(context.selfConfig['inventory.ansible_host']).toBe('10.0.30.15');

@@ -741,13 +741,13 @@ export async function deployModule(
           installConfigMap[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
         }
 
-        // Inject machine IP into hook config for machine deployments
+        // Inject target IP into hook config — works for both machine and container deploys
         if (machineId) {
           const { getMachine } = await import('./machine-pool');
           const deployMachine = await getMachine(machineId);
           if (deployMachine) {
             installConfigMap['ip.primary'] = deployMachine.ipAddress;
-            installConfigMap.container_ip = deployMachine.ipAddress;
+            installConfigMap.target_ip = deployMachine.ipAddress;
           }
         }
 

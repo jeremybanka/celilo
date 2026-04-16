@@ -121,7 +121,7 @@ describe('Database Schema', () => {
     // Insert config
     const newConfig: NewModuleConfig = {
       moduleId: 'homebridge',
-      key: 'container_ip',
+      key: 'target_ip',
       value: '192.168.0.50',
     };
 
@@ -129,7 +129,7 @@ describe('Database Schema', () => {
 
     expect(result).toBeDefined();
     expect(result.moduleId).toBe('homebridge');
-    expect(result.key).toBe('container_ip');
+    expect(result.key).toBe('target_ip');
     expect(result.value).toBe('192.168.0.50');
   });
 
@@ -206,7 +206,7 @@ describe('Database Schema', () => {
     // Insert config
     const newConfig: NewModuleConfig = {
       moduleId: 'homebridge',
-      key: 'container_ip',
+      key: 'target_ip',
       value: '192.168.0.50',
     };
     db.insert(moduleConfigs).values(newConfig).run();

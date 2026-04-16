@@ -170,7 +170,7 @@ describe('Well-Known Capabilities Registry', () => {
       expect(schema).toEqual({
         server: {
           ip: {
-            primary: '$self:container_ip',
+            primary: '$self:target_ip',
           },
           port: 443,
         },
@@ -196,7 +196,7 @@ describe('Well-Known Capabilities Registry', () => {
       expect(schema).toEqual({
         server: {
           ip: {
-            primary: '$self:container_ip',
+            primary: '$self:target_ip',
           },
           port: 9000,
         },

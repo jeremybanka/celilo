@@ -277,7 +277,7 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
       },
       {
         moduleId,
-        key: 'container_ip',
+        key: 'target_ip',
         value: '10.0.10.5',
         valueJson: null,
       },

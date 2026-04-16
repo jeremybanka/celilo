@@ -24,7 +24,7 @@ HomeKit bridge for smart home devices, providing iOS/macOS Home app integration 
 |----------|----------|---------|-------------|
 | `vmid` | Yes | - | Proxmox VM ID for the container |
 | `hostname` | Yes | - | Container hostname |
-| `container_ip` | Yes | - | IP address (CIDR format, e.g. 192.168.0.50/24) |
+| `target_ip` | Yes | - | IP address (CIDR format, e.g. 192.168.0.50/24) |
 | `gateway` | Yes | - | Gateway IP address |
 | `vlan` | Yes | - | VLAN tag for network |
 | `cores` | No | 1 | Number of CPU cores |
@@ -67,7 +67,7 @@ celilo module import ./modules/homebridge
 # Container infrastructure
 celilo module config set homebridge vmid 2110
 celilo module config set homebridge hostname iot
-celilo module config set homebridge container_ip 192.168.0.110/24
+celilo module config set homebridge target_ip 192.168.0.110/24
 celilo module config set homebridge gateway 192.168.0.254
 celilo module config set homebridge vlan 192
 
@@ -105,7 +105,7 @@ ansible-playbook -i <inventory> playbook.yml
 
 After deployment, access the Homebridge UI at:
 ```
-http://<container_ip>:8581
+http://<target_ip>:8581
 ```
 
 Default credentials:
