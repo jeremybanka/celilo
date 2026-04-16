@@ -1,5 +1,35 @@
+import { execSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { startNetwork } from './container-manager';
 import type { NetworkConfig, NetworkHandle, TopologyPreset } from './types';
+
+/**
+ * If a mounted path looks like a celilo module (has scripts/package.json),
+ * ensure its dependencies are installed on the host before Docker starts.
+ */
+async function ensureModuleDeps(hostPath: string): Promise<void> {
+  // Check common locations for a module's scripts dir
+  for (const scriptsDir of [
+    join(hostPath, 'scripts'),
+    join(hostPath, 'celilo', 'scripts'),
+  ]) {
+    const pkgJson = join(scriptsDir, 'package.json');
+    const nodeModules = join(scriptsDir, 'node_modules');
+    if (existsSync(pkgJson) && !existsSync(nodeModules)) {
+      console.log(`[progress:start] installing deps in ${scriptsDir} | deps installed`);
+      try {
+        execSync('bun install', { cwd: scriptsDir, timeout: 30_000, stdio: 'pipe' });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new Error(
+          `Failed to install module dependencies in ${scriptsDir}:\n${msg}\n\n` +
+          `Fix: cd ${scriptsDir} && bun install`,
+        );
+      }
+    }
+  }
+}
 
 export class NetworkBuilder {
   private config: NetworkConfig = {
@@ -82,6 +112,13 @@ export class NetworkBuilder {
   }
 
   async start(): Promise<NetworkHandle> {
+    // Pre-flight: ensure mounted module directories have deps installed.
+    // Without this, `module import` tries to `bun install` inside Docker
+    // through the simulated internet, which is slow or fails.
+    for (const vol of this.config.managementVolumes) {
+      const [hostPath] = vol.split(':');
+      await ensureModuleDeps(hostPath);
+    }
     return startNetwork(this.config);
   }
 }
