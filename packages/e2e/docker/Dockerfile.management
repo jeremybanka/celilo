@@ -23,7 +23,7 @@ RUN update-ca-certificates
 RUN echo 'Acquire::http::Proxy "http://100.64.0.2:3142";' > /etc/apt/apt.conf.d/00proxy
 
 # Install celilo CLI from npm — provides the `celilo` command
-RUN bun add -g @celilo/cli@0.1.2
+RUN bun add -g @celilo/cli@0.1.3
 
 COPY config/ssh/generate-keys.sh /config/ssh/generate-keys.sh
 COPY config/routing/management-routes.sh /startup.sh
