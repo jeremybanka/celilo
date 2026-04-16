@@ -505,15 +505,6 @@ async function main() {
   console.log(`${bold}╚══════════════════════════════════════════════════════════════╝${reset}`);
   console.log();
 
-  // Shared infra check
-  console.log(`${bold}Shared Infrastructure${reset}`);
-  if (isSharedInfraHealthy()) {
-    console.log(`  ${green}✔ already running (DNS healthy)${reset}`);
-  } else {
-    console.log(`  ${dim}Will start on first test...${reset}`);
-  }
-  console.log();
-
   const suiteStart = Date.now();
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const resultsDir = join(testDir, 'results', timestamp);

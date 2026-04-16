@@ -9,8 +9,14 @@ if ! command -v bun &> /dev/null; then
   exit 1
 fi
 
-# Resolve the CLI entry point relative to this script
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CLI_SCRIPT="$SCRIPT_DIR/../src/cli/index.ts"
+# Resolve symlinks to find the actual package directory
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+SCRIPT_DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
 
+CLI_SCRIPT="$SCRIPT_DIR/../src/cli/index.ts"
 exec bun run "$CLI_SCRIPT" "$@"
