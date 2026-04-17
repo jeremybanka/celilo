@@ -829,7 +829,10 @@ export async function deployModule(
           noInteractive: options.noInteractive,
         });
 
-        if (healthResult.status === 'unhealthy') {
+        if (healthResult.status === 'error') {
+          log.warn(`Health check error: ${healthResult.error}`);
+          log.warn(`Module is INSTALLED but not VERIFIED. Run: celilo module health ${moduleId}`);
+        } else if (healthResult.status === 'unhealthy') {
           const failedChecks = healthResult.checks
             .filter((c) => c.status === 'fail')
             .map((c) => `  ✗ ${c.name}: ${c.message}`)

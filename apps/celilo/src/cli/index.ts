@@ -915,7 +915,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
           return {
             success: false,
             error:
-              'Secret action required (set or list)\n\nUsage:\n  celilo module secret set <module-id> <key> <value>\n  celilo module secret list <module-id>',
+              'Secret action required\n\nUsage:\n  celilo module secret set <module-id> <key> <value>\n  celilo module secret get <module-id> <key>\n  celilo module secret list <module-id>',
           };
         }
         const moduleSecretArgs = parsed.args.slice(1);
@@ -924,6 +924,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         }
         if (moduleSecretSubcommand === 'list') {
           return handleSecretList(moduleSecretArgs);
+        }
+        if (moduleSecretSubcommand === 'get') {
+          const { handleModuleSecretGet } = await import('./commands/module-secret-get');
+          return handleModuleSecretGet(moduleSecretArgs);
         }
         return {
           success: false,
