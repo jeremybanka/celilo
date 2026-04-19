@@ -19,12 +19,13 @@ async function waitForApi(
   apiUrl: string,
   token: string,
   logger: HookLogger,
-  maxRetries = 30,
+  maxRetries = 60,
 ): Promise<void> {
   for (let i = 0; i < maxRetries; i++) {
     try {
       const resp = await fetch(`${apiUrl}/api/v3/admin/version/`, {
         headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(5000),
       });
       if (resp.ok) {
         logger.success('Authentik API is ready');
@@ -34,7 +35,7 @@ async function waitForApi(
       // Not ready yet
     }
     logger.info(`Waiting for Authentik API... (${i + 1}/${maxRetries})`);
-    await new Promise((r) => setTimeout(r, 10000));
+    await new Promise((r) => setTimeout(r, 5000));
   }
   throw new Error('Authentik API did not become ready within timeout');
 }

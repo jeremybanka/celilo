@@ -19,6 +19,65 @@ export interface AnsibleResult {
 }
 
 /**
+ * Parse raw Ansible output lines into concise human-readable status.
+ * Returns null for lines that should be suppressed (decorative separators, etc.)
+ */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally stripping ANSI escape codes
+const ANSI_ESCAPE = /\x1b\[[0-9;]*m/g;
+
+/**
+ * Emit structured progress markers to stdout for each Ansible play/task.
+ * Uses console.log (same channel as log.info) so the e2e runner sees them
+ * in real-time. The runner matches [ansible:play] / [ansible:task] patterns.
+ */
+function emitAnsibleProgress(rawChunk: string): void {
+  for (const line of rawChunk.split('\n')) {
+    const stripped = line.replace(ANSI_ESCAPE, '').trim();
+    if (/^PLAY \[/.test(stripped)) {
+      const name = stripped.replace(/^PLAY \[/, '').replace(/\].*$/, '');
+      process.stderr.write(`[ansible:play] ${name}\n`);
+    } else if (/^TASK \[/.test(stripped)) {
+      const name = stripped.replace(/^TASK \[/, '').replace(/\].*$/, '');
+      process.stderr.write(`[ansible:task] ${name}\n`);
+    } else if (/^RUNNING HANDLER \[/.test(stripped)) {
+      const name = stripped.replace(/^RUNNING HANDLER \[/, '').replace(/\].*$/, '');
+      process.stderr.write(`[ansible:handler] ${name}\n`);
+    } else if (/^\w[\w.-]+ *:/.test(stripped) && stripped.includes('ok=')) {
+      process.stderr.write(`[ansible:recap] ${stripped}\n`);
+    }
+  }
+}
+
+function parseAnsibleLine(line: string): string | null {
+  const stripped = line.replace(ANSI_ESCAPE, '').trim();
+
+  if (/^PLAY \[/.test(stripped)) {
+    const name = stripped.replace(/^PLAY \[/, '').replace(/\].*$/, '');
+    return `▶ ${name}`;
+  }
+  if (/^TASK \[/.test(stripped)) {
+    const name = stripped.replace(/^TASK \[/, '').replace(/\].*$/, '');
+    return `  • ${name}`;
+  }
+  if (/^RUNNING HANDLER \[/.test(stripped)) {
+    const name = stripped.replace(/^RUNNING HANDLER \[/, '').replace(/\].*$/, '');
+    return `  ↺ handler: ${name}`;
+  }
+  if (/^ok:/.test(stripped)) return '    ok';
+  if (/^changed:/.test(stripped)) return '    changed';
+  if (/^skipping:/.test(stripped)) return '    skipped';
+  if (/^failed:/.test(stripped)) return '    FAILED';
+  if (/^fatal:/.test(stripped)) return `    FATAL: ${stripped.slice(7)}`;
+  if (/^PLAY RECAP/.test(stripped)) return '  recap:';
+  if (/^\w[\w.-]+ *:/.test(stripped) && stripped.includes('ok=')) return `    ${stripped}`;
+
+  // Suppress decorative separator lines (all * or = chars)
+  if (/^[*=\s]+$/.test(stripped)) return null;
+
+  return null;
+}
+
+/**
  * Execute Ansible playbook with streaming progress
  * Execution function - performs software deployment
  *
@@ -33,12 +92,8 @@ export async function executeAnsible(
   const inventoryPath = join(ansibleDir, 'inventory', 'hosts.ini');
   const playbookPath = join(ansibleDir, 'playbook.yml');
 
-  // Get Ansible Vault password
   const vaultPassword = await getVaultPassword();
 
-  // Write vault password to temp file (same approach as ansible/secrets.ts)
-  // Using /dev/stdin doesn't work reliably — Ansible tries to execute it as a
-  // script and hits permission errors on some platforms.
   const tempDir = await mkdtemp(join(tmpdir(), 'celilo-vault-'));
   const passwordPath = join(tempDir, 'vault-pass');
   await writeFile(passwordPath, vaultPassword, { mode: 0o600 });
@@ -47,8 +102,6 @@ export async function executeAnsible(
   log.info('Deploying software...');
 
   try {
-    // Execute ansible-playbook with streaming progress
-    // Note: Paths escaped for shell execution (macOS paths contain spaces)
     const result = await executeBuildWithProgress({
       command: 'ansible-playbook',
       args: [
@@ -59,11 +112,16 @@ export async function executeAnsible(
         shellEscape(playbookPath),
       ],
       cwd: ansibleDir,
+      // PYTHONUNBUFFERED=1: forces Python (Ansible) to flush stdout immediately
+      // instead of buffering when writing to a pipe — makes progress stream in
+      // real-time rather than appearing in one burst at the end.
+      env: { PYTHONUNBUFFERED: '1' },
       title: 'Deploying software',
       noInteractive: options?.noInteractive,
+      filterOutput: parseAnsibleLine,
+      onOutput: emitAnsibleProgress,
     });
 
-    // Persist full output to log file for debugging
     const timestamp = new Date().toISOString();
     const logHeader = `\n--- Ansible deploy ${timestamp} ---\n`;
     await appendFile(logPath, logHeader + result.output, 'utf-8');

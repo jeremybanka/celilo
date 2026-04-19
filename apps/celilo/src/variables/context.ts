@@ -203,6 +203,29 @@ function autoDeriveInventoryVariables(
 }
 
 /**
+ * Recursively resolve "$self:key" strings in a capability data object using
+ * the provider module's actual config values. Non-string values and strings
+ * that don't start with "$self:" are returned unchanged.
+ */
+function resolveSelfRefsInObject(
+  obj: Record<string, unknown>,
+  providerConfig: Record<string, string>,
+): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (typeof value === 'string' && value.startsWith('$self:')) {
+      const selfKey = value.slice(6);
+      result[key] = providerConfig[selfKey] ?? value;
+    } else if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      result[key] = resolveSelfRefsInObject(value as Record<string, unknown>, providerConfig);
+    } else {
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
+/**
  * Build resolution context for a module
  *
  * Execution function (Rule 10.1) - performs database queries
@@ -418,7 +441,26 @@ export async function buildResolutionContext(
     } else {
       data = row.data;
     }
-    capabilitiesMap[row.capabilityName] = data as Record<string, unknown>;
+
+    // Lazily resolve $self: references in capability data using the provider
+    // module's actual config values. Capability data is stored with unresolved
+    // $self: references (e.g. namecheap stores primary_domain: "$self:primary_domain")
+    // because the real value isn't known at import time. We resolve them here so
+    // consuming modules see the actual values (e.g. "iamtheinternet.org") rather
+    // than the raw template strings.
+    const providerConfigs = db
+      .select()
+      .from(moduleConfigs)
+      .where(eq(moduleConfigs.moduleId, row.moduleId))
+      .all();
+    const providerConfigMap: Record<string, string> = {};
+    for (const c of providerConfigs) {
+      providerConfigMap[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
+    }
+    capabilitiesMap[row.capabilityName] = resolveSelfRefsInObject(
+      data as Record<string, unknown>,
+      providerConfigMap,
+    );
   }
 
   // Fetch system configuration (for $system: variables)

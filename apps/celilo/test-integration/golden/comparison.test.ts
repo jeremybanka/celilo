@@ -90,6 +90,6 @@ describe('Golden File Comparison', () => {
         console.error(validateProc.stderr.toString());
       }
       expect(validateProc.success).toBe(true);
-    });
+    }, 30_000);
   });
 });

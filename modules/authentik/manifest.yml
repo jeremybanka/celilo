@@ -129,7 +129,7 @@ backup:
 hooks:
   on_install:
     script: ./scripts/setup-admin.ts
-    timeout: 120000
+    timeout: 360000
   health_check:
     script: ./scripts/health-check.ts
     timeout: 60000

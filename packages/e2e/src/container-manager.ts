@@ -14,11 +14,21 @@ const PACKAGE_ROOT = join(__dirname, '..');
  * Looks for apps/celilo/ as the marker.
  */
 /**
- * Try to find the Celilo project root by walking up from the package directory.
- * Returns undefined if not found — the CLI is pre-installed in Docker so this
- * is only needed for development (mounting local source).
+ * Try to find the Celilo project root.
+ *
+ * Resolution order:
+ * 1. CELILO_E2E_INFRA_ROOT env var — explicit path (dev) or empty string
+ *    (force published mode). Empty string means "do not mount source".
+ * 2. Walk up from the package directory looking for apps/celilo/. Works
+ *    automatically when @celilo/e2e is used directly inside the infra repo.
+ * 3. undefined — falls back to the baked-in npm package inside Docker.
  */
 function findCeliloRoot(): string | undefined {
+  const envRoot = process.env.CELILO_E2E_INFRA_ROOT;
+  if (envRoot !== undefined) {
+    return envRoot === '' ? undefined : envRoot;
+  }
+
   let dir = PACKAGE_ROOT;
   for (let i = 0; i < 10; i++) {
     if (existsSync(join(dir, 'apps', 'celilo'))) {

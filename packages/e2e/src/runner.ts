@@ -20,6 +20,7 @@
 import { spawn, spawnSync, execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { parseLine } from './parse-line';
 
 // ─── Config ──────────────────────────────────────────────────────────
 
@@ -33,6 +34,8 @@ const persistentFile = join(testDir, '.e2e-persistent.json');
 const rawArgs = process.argv.slice(2);
 const flagKeep = rawArgs.includes('--keep');
 const flagReuse = rawArgs.includes('--reuse');
+const flagLive = rawArgs.includes('--live');
+const flagPublished = rawArgs.includes('--published');
 const patterns = rawArgs.filter((a) => !a.startsWith('--'));
 
 // ─── Colors ──────────────────────────────────────────────────────────
@@ -201,86 +204,6 @@ class ProgressDisplay {
   }
 }
 
-// ─── Line Parsing ────────────────────────────────────────────────────
-
-function parseLine(line: string, display: ProgressDisplay): void {
-  // Protocol: [progress:start] doing | done
-  const startMatch = line.match(/\[progress:start\] (.*?) \| (.*)/);
-  if (startMatch) {
-    display.startStep(startMatch[1], startMatch[2]);
-    return;
-  }
-
-  // Protocol: [progress:done] optional message
-  const doneMatch = line.match(/\[progress:done\](.*)/);
-  if (doneMatch) {
-    const msg = doneMatch[1].trim();
-    display.doneStep(msg || undefined);
-    return;
-  }
-
-  // Protocol: [progress:fail] message
-  const failMatch = line.match(/\[progress:fail\] (.*)/);
-  if (failMatch) {
-    display.failStep(failMatch[1]);
-    return;
-  }
-
-  // Legacy: [progress] message (treat as instant event)
-  const legacyMatch = line.match(/\[progress\] (.*)/);
-  if (legacyMatch) {
-    display.instantEvent(legacyMatch[1]);
-    return;
-  }
-
-  // Celilo CLI signals — shown as sub-events under the current step.
-  // These must NOT finalize the test's progress step.
-  const deployMatch = line.match(/Module '([^']+)' deployed successfully/);
-  if (deployMatch) {
-    display.subEvent(`${green}✔${reset} ${deployMatch[1]} deployed`);
-    return;
-  }
-
-  const importMatch = line.match(/Successfully imported module: (\S+)/);
-  if (importMatch) {
-    display.subEvent(`${green}✔${reset} ${importMatch[1]} imported`);
-    return;
-  }
-
-  if (line.includes('Deploying software')) {
-    display.subEvent('running Ansible');
-    return;
-  }
-  if (line.includes('Infrastructure selected')) {
-    display.subEvent('infrastructure selected');
-    return;
-  }
-  if (line.includes('Terraform skipped')) {
-    display.subEvent('terraform skipped (existing machine)');
-    return;
-  }
-  if (line.includes('terraform init') || line.includes('Terraform init')) {
-    display.subEvent('running terraform init');
-    return;
-  }
-  if (line.includes('terraform apply') || line.includes('Terraform apply')) {
-    display.subEvent('running terraform apply');
-    return;
-  }
-
-  const retryMatch = line.match(/RETRYING.*?(\d+) retries left/);
-  if (retryMatch) {
-    display.subEvent(`health check (${retryMatch[1]} retries left)`);
-    return;
-  }
-
-  // Error lines
-  if (line.includes('Error:') && !line.includes('bun test') && !line.includes('ipv4: Address already')) {
-    const err = line.replace(/.*Error: /, '').slice(0, 70);
-    display.subEvent(`${red}✗${reset} ${err}`);
-  }
-}
-
 // ─── Error Extraction ────────────────────────────────────────────────
 
 function extractFailureMessage(lines: string[], exitCode: number): string {
@@ -333,9 +256,19 @@ async function runTest(
   let capturedProjectName: string | undefined;
 
   return new Promise<TestResult>((resolveTest) => {
-    // Env vars let the test detect --keep / --reuse modes
+    // Env vars let the test detect --keep / --reuse / --live / --published modes
     const testEnv: NodeJS.ProcessEnv = { ...process.env };
     if (flagKeep) testEnv.CELILO_E2E_KEEP = '1';
+    if (flagLive) {
+      // Resolve infra root relative to the test directory (sibling repo convention)
+      const inferredRoot = resolve(testDir, '../../infra');
+      testEnv.CELILO_E2E_INFRA_ROOT = existsSync(join(inferredRoot, 'apps', 'celilo'))
+        ? inferredRoot
+        : resolve(PKG_DIR, '..', '..'); // fallback: @celilo/e2e is inside the infra monorepo
+    }
+    if (flagPublished) {
+      testEnv.CELILO_E2E_INFRA_ROOT = ''; // empty = force published mode
+    }
     if (flagReuse) {
       // Read the persistent project and pass it to the test
       try {

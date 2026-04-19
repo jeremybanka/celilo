@@ -22,19 +22,27 @@ export function createGaugeLogger(
   hookName: string,
 ): HookLogger {
   const prefix = `[${moduleId}:${hookName}]`;
+  const nonInteractive = !process.stdout.isTTY;
+
+  function emit(line: string) {
+    gauge.addOutput(line);
+    if (nonInteractive) {
+      process.stdout.write(`${line}\n`);
+    }
+  }
 
   return {
     info(message: string) {
-      gauge.addOutput(`${prefix} ${message}`);
+      emit(`${prefix} ${message}`);
     },
     warn(message: string) {
-      gauge.addOutput(`${prefix} ⚠ ${message}`);
+      emit(`${prefix} ⚠ ${message}`);
     },
     error(message: string) {
-      gauge.addOutput(`${prefix} ✗ ${message}`);
+      emit(`${prefix} ✗ ${message}`);
     },
     success(message: string) {
-      gauge.addOutput(`${prefix} ✓ ${message}`);
+      emit(`${prefix} ✓ ${message}`);
     },
   };
 }

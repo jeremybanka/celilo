@@ -14,6 +14,8 @@ export interface BuildStreamOptions {
   env?: Record<string, string>;
   stdin?: string;
   onOutput?: (line: string) => void;
+  /** Transform each output line before display. Return null to suppress. Raw output is always captured for logs. */
+  filterOutput?: (line: string) => string | null;
   title?: string; // Custom title for progress indicator (defaults to "Building module")
   noInteractive?: boolean; // Skip animation, stream output directly
 }
@@ -48,6 +50,7 @@ export async function executeBuildWithProgress(
     env,
     stdin,
     onOutput,
+    filterOutput,
     title = 'Building module',
     noInteractive,
   } = options;
@@ -107,17 +110,18 @@ export async function executeBuildWithProgress(
         if (backgrounded) return; // Don't process output after backgrounding
 
         const text = data.toString();
-        outputLines.push(text);
+        outputLines.push(text); // always capture raw for log
 
-        // In non-interactive mode, stream directly to stdout
-        if (skipAnimation) {
-          process.stdout.write(text);
-        }
-
-        // Feed lines to fuel-gauge for scrolling display
-        const lines = text.split('\n').filter((l: string) => l.trim());
+        const lines = text.split('\n');
         for (const line of lines) {
-          gauge.addOutput(line);
+          if (!line.trim()) continue;
+          const display = filterOutput ? filterOutput(line) : line;
+          if (display === null) continue;
+
+          if (skipAnimation) {
+            process.stdout.write(`${display}\n`);
+          }
+          gauge.addOutput(display);
         }
 
         if (onOutput) {

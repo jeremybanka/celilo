@@ -17,6 +17,7 @@ import { createGaugeLogger } from '../hooks/logger';
 import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
+import { buildResolutionContext } from '../variables/context';
 import { interviewForMissingConfig, interviewForMissingSecrets } from './config-interview';
 import { getContainerService, getServiceCredentials } from './container-service';
 import { executeAnsible } from './deploy-ansible';
@@ -759,6 +760,21 @@ export async function deployModule(
         const installConfigMap: Record<string, unknown> = {};
         for (const c of installConfigs) {
           installConfigMap[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
+        }
+
+        // Resolve capability-derived variables (e.g. source: capability with derive_from).
+        // buildResolutionContext resolves $self: refs in capability data and applies
+        // declarative derivations so that $capability:dns_registrar.primary_domain
+        // yields "iamtheinternet.org" rather than the raw "$self:primary_domain" template.
+        const installContext = await buildResolutionContext(moduleId, db);
+        for (const [key, value] of Object.entries(installContext.selfConfig)) {
+          if (
+            !(key in installConfigMap) ||
+            (typeof installConfigMap[key] === 'string' &&
+              (installConfigMap[key] as string).startsWith('$'))
+          ) {
+            installConfigMap[key] = value;
+          }
         }
 
         // Inject target IP into hook config — works for both machine and container deploys
