@@ -10,15 +10,21 @@
     "./fixtures": "./src/fixtures.ts"
   },
   "bin": {
+    "cele2e": "./bin/cele2e",
     "celilo-e2e-run": "./bin/e2e-run",
     "celilo-e2e-build": "./bin/e2e-build",
     "celilo-e2e-load": "./bin/e2e-load",
     "celilo-e2e-infra": "./bin/e2e-infra"
   },
+  "scripts": {
+    "test": "bun test tests/",
+    "test:completion": "bun test tests/completion"
+  },
   "files": [
     "src/",
     "docker/",
     "config/",
+    "completions/",
     "simulators/",
     "bin/",
     "netapps/",

@@ -8,7 +8,7 @@
 #   ./bin/e2e-shell namecheap-dns  # Shell into namecheap-dns
 
 set -e
-PROJECT_NAME="conductor-e2e-interactive"
+PROJECT_NAME="celilo-e2e-interactive"
 CONTAINER="${1:-management}"
 
 # Check if network is running

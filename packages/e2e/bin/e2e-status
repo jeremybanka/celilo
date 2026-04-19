@@ -1,7 +1,7 @@
 #!/bin/bash
 # Show status of the E2E test network.
 
-PROJECT_NAME="conductor-e2e-interactive"
+PROJECT_NAME="celilo-e2e-interactive"
 
 echo "=== Containers ==="
 docker compose -p "$PROJECT_NAME" ps 2>/dev/null || { echo "No E2E network running."; exit 0; }

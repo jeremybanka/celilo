@@ -5,3 +5,5 @@ docker-compose.shared.yml
 docker-image-cache/
 .docker-cache/
 netapps/*.netapp
+results/
+.e2e-timing.json

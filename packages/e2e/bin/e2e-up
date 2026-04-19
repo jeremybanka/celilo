@@ -15,7 +15,7 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$SCRIPT_DIR"
 
-PROJECT_NAME="conductor-e2e-interactive"
+PROJECT_NAME="celilo-e2e-interactive"
 
 # Parse args
 PRESET="infrastructure"
@@ -148,13 +148,13 @@ echo "  letsencrypt:       100.64.0.100      (Pebble ACME)"
 echo "  apt-cache:         100.64.0.2        (apt proxy → real internet)"
 echo ""
 echo "Commands:"
-echo "  ./bin/e2e-shell                   Reconnect to management"
-echo "  ./bin/e2e-shell <container>       Shell into any container"
-echo "  ./bin/e2e-down                    Tear everything down"
+echo "  cele2e shell                      Reconnect to management"
+echo "  cele2e shell <container>          Shell into any container"
+echo "  cele2e down                       Tear everything down"
 echo "  docker compose -p $PROJECT_NAME ps    List containers"
 echo ""
 echo "Dropping you into the management machine..."
-echo "(use 'conductor <cmd>' or 'c <cmd>' — tab completion works)"
+echo "(use 'celilo <cmd>' — tab completion works)"
 echo ""
 
 docker compose -p "$PROJECT_NAME" exec management zsh -li
