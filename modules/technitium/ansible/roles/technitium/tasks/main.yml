@@ -29,17 +29,24 @@
       DNS={{ upstream_dns }}
   notify: Restart systemd-resolved
 
+- name: Check if Technitium is already installed
+  ansible.builtin.stat:
+    path: /opt/technitium/dns/DnsServerApp.dll
+  register: technitium_binary
+
 - name: Download Technitium DNS install script
   ansible.builtin.get_url:
     url: https://download.technitium.com/dns/install.sh
     dest: /tmp/technitium-install.sh
     mode: '0755'
+  when: not technitium_binary.stat.exists
 
 - name: Install Technitium DNS Server
   ansible.builtin.command:
     cmd: bash /tmp/technitium-install.sh
     creates: /opt/technitium/dns
   notify: Restart technitium
+  when: not technitium_binary.stat.exists
 
 - name: Ensure Technitium DNS service is enabled and started
   ansible.builtin.service:

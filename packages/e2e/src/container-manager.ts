@@ -118,11 +118,11 @@ function dockerExecAsync(
   timeoutMs = 60_000,
 ): Promise<ExecResult> {
   return new Promise((resolve) => {
-    // stdbuf -oL forces line-buffered stdout so output streams in real time
-    // rather than appearing in one burst when the process's buffer flushes.
+    // stdbuf -oL -eL forces line-buffered stdout and stderr so Ansible play/task
+    // markers stream in real time rather than arriving in one burst at the end.
     const args = [
       'compose', '-f', COMPOSE_FILE, '-p', projectName,
-      'exec', '-T', container, 'stdbuf', '-oL', 'bash', '-c', cmd,
+      'exec', '-T', container, 'stdbuf', '-oL', '-eL', 'bash', '-c', cmd,
     ];
     const child = spawn('docker', args, { cwd: composeDir });
 

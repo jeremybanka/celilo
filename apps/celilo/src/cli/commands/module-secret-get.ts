@@ -53,6 +53,7 @@ export async function handleModuleSecretGet(args: string[]): Promise<CommandResu
   return {
     success: true,
     message: decrypted,
+    rawOutput: true,
     data: { moduleId, key, value: decrypted },
   };
 }

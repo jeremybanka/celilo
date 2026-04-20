@@ -676,6 +676,312 @@ describe('applyDeclarativeDerivations', () => {
     });
   });
 
+  describe('capability data with unresolved $self: refs', () => {
+    // This is the real-world scenario: namecheap's dns_registrar capability is stored
+    // in the DB with raw {primary_domain: "$self:primary_domain"} by buildCapabilityData.
+    // When lunacycle's primary_domain derives from $capability:dns_registrar.primary_domain,
+    // it receives the string "$self:primary_domain" — which can't be resolved in lunacycle's
+    // context. The key must remain unset rather than being poisoned with the raw template.
+    test('does not set selfConfig when capability value still contains $self: ref', () => {
+      const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        id: 'lunacycle',
+        name: 'Lunacycle',
+        version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: {
+          owns: [
+            {
+              name: 'primary_domain',
+              type: 'string',
+              required: false,
+              source: 'capability',
+              derive_from: '$capability:dns_registrar.primary_domain',
+            },
+          ],
+          imports: [],
+        },
+      };
+
+      const context: ResolutionContext = {
+        moduleId: 'lunacycle',
+        selfConfig: {}, // primary_domain not set yet
+        systemConfig: {},
+        systemSecrets: {},
+        secrets: {},
+        capabilities: {
+          // Raw capability data as stored by buildCapabilityData — $self: unresolved
+          dns_registrar: { primary_domain: '$self:primary_domain' },
+        },
+      };
+
+      applyDeclarativeDerivations(manifest, context);
+
+      // Must NOT be set to '$self:primary_domain' — that poisons downstream code
+      expect(context.selfConfig.primary_domain).toBeUndefined();
+    });
+
+    test('uses existing selfConfig value when capability returns unresolved $self: ref', () => {
+      const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        id: 'lunacycle',
+        name: 'Lunacycle',
+        version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: {
+          owns: [
+            {
+              name: 'primary_domain',
+              type: 'string',
+              required: false,
+              source: 'capability',
+              derive_from: '$capability:dns_registrar.primary_domain',
+            },
+          ],
+          imports: [],
+        },
+      };
+
+      const context: ResolutionContext = {
+        moduleId: 'lunacycle',
+        selfConfig: { primary_domain: 'iamtheinternet.org' }, // Previously resolved value
+        systemConfig: {},
+        systemSecrets: {},
+        secrets: {},
+        capabilities: {
+          dns_registrar: { primary_domain: '$self:primary_domain' }, // Raw, unresolved
+        },
+      };
+
+      applyDeclarativeDerivations(manifest, context);
+
+      // Should keep the existing resolved value
+      expect(context.selfConfig.primary_domain).toBe('iamtheinternet.org');
+    });
+  });
+
+  describe('capability data with unresolved $secret: refs', () => {
+    // $secret: is not handled by substituteVariables (only $system:, {var}, $capability:
+    // are resolved). So if a capability stores "$secret:api_key", it passes through
+    // all 5 resolution passes unchanged and must be skipped.
+    test('does not set selfConfig when capability value contains $secret: ref', () => {
+      const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        id: 'consumer',
+        name: 'Consumer',
+        version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: {
+          owns: [
+            {
+              name: 'api_key',
+              type: 'string',
+              required: false,
+              source: 'capability',
+              derive_from: '$capability:provider.api_key',
+            },
+          ],
+          imports: [],
+        },
+      };
+
+      const context: ResolutionContext = {
+        moduleId: 'consumer',
+        selfConfig: {},
+        systemConfig: {},
+        systemSecrets: {},
+        secrets: {},
+        capabilities: {
+          provider: { api_key: '$secret:provider_api_key' },
+        },
+      };
+
+      applyDeclarativeDerivations(manifest, context);
+
+      expect(context.selfConfig.api_key).toBeUndefined();
+    });
+  });
+
+  describe('two-level resolution via capability', () => {
+    // Capability data contains $system: refs — the multi-pass loop in
+    // resolveDeclarativeDerivation resolves them. This tests applyDeclarativeDerivations
+    // end-to-end, not just resolveDeclarativeDerivation in isolation.
+    test('resolves $system: ref inside capability value', () => {
+      const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        id: 'caddy',
+        name: 'Caddy',
+        version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: {
+          owns: [
+            {
+              name: 'auth_url',
+              type: 'string',
+              required: false,
+              source: 'capability',
+              derive_from: '$capability:idp.auth_url',
+            },
+          ],
+          imports: [],
+        },
+      };
+
+      const context: ResolutionContext = {
+        moduleId: 'caddy',
+        selfConfig: {},
+        systemConfig: { primary_domain: 'example.com' },
+        systemSecrets: {},
+        secrets: {},
+        capabilities: {
+          // Capability data uses $system: — this CAN be resolved in the consumer's context
+          idp: { auth_url: 'https://auth.$system:primary_domain' },
+        },
+      };
+
+      applyDeclarativeDerivations(manifest, context);
+
+      expect(context.selfConfig.auth_url).toBe('https://auth.example.com');
+    });
+  });
+
+  describe('circular variable references', () => {
+    // Both optional variables reference each other — each throws "Missing variable"
+    // on first pass (the other isn't set yet). Both should remain unset.
+    test('silently skips both optional variables in a circular reference', () => {
+      const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        id: 'test-module',
+        name: 'Test Module',
+        version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: {
+          owns: [
+            {
+              name: 'foo',
+              type: 'string',
+              required: false,
+              source: 'user',
+              derive_from: '{bar}',
+            },
+            {
+              name: 'bar',
+              type: 'string',
+              required: false,
+              source: 'user',
+              derive_from: '{foo}',
+            },
+          ],
+          imports: [],
+        },
+      };
+
+      const context: ResolutionContext = {
+        moduleId: 'test-module',
+        selfConfig: {},
+        systemConfig: {},
+        systemSecrets: {},
+        secrets: {},
+        capabilities: {},
+      };
+
+      applyDeclarativeDerivations(manifest, context);
+
+      expect(context.selfConfig.foo).toBeUndefined();
+      expect(context.selfConfig.bar).toBeUndefined();
+    });
+
+    test('throws when either circular variable is required', () => {
+      const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        id: 'test-module',
+        name: 'Test Module',
+        version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: {
+          owns: [
+            {
+              name: 'foo',
+              type: 'string',
+              required: true, // Required — must throw
+              source: 'user',
+              derive_from: '{bar}',
+            },
+            {
+              name: 'bar',
+              type: 'string',
+              required: false,
+              source: 'user',
+              derive_from: '{foo}',
+            },
+          ],
+          imports: [],
+        },
+      };
+
+      const context: ResolutionContext = {
+        moduleId: 'test-module',
+        selfConfig: {},
+        systemConfig: {},
+        systemSecrets: {},
+        secrets: {},
+        capabilities: {},
+      };
+
+      expect(() => applyDeclarativeDerivations(manifest, context)).toThrow(
+        "Missing variable: bar (required by variable 'foo')",
+      );
+    });
+  });
+
+  describe('$self: directly in derive_from', () => {
+    // $self: in derive_from is a manifest authoring error — substituteVariables
+    // does not handle $self:, so it passes through all resolution passes unchanged.
+    // The hasUnresolved check must prevent it from poisoning selfConfig.
+    test('does not set selfConfig when derive_from contains $self: directly', () => {
+      const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        id: 'test-module',
+        name: 'Test Module',
+        version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: {
+          owns: [
+            {
+              name: 'hostname_copy',
+              type: 'string',
+              required: false,
+              source: 'user',
+              derive_from: '$self:hostname', // Wrong syntax — $self: is not supported in derive_from
+            },
+          ],
+          imports: [],
+        },
+      };
+
+      const context: ResolutionContext = {
+        moduleId: 'test-module',
+        selfConfig: { hostname: 'my-host' },
+        systemConfig: {},
+        systemSecrets: {},
+        secrets: {},
+        capabilities: {},
+      };
+
+      applyDeclarativeDerivations(manifest, context);
+
+      // $self: passes through unresolved; must not poison selfConfig
+      expect(context.selfConfig.hostname_copy).toBeUndefined();
+    });
+  });
+
   describe('skips', () => {
     test('skips variables without derive_from', () => {
       const manifest: ModuleManifest = {

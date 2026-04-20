@@ -306,13 +306,15 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
     const zoneNetwork = machine.zone;
     const gateway = ZONE_GATEWAYS[machine.zone];
 
-    const isAppZone = machine.zone === 'app';
-    const dockerfile = isAppZone
-      ? 'docker/Dockerfile.target-machine-docker'
-      : 'docker/Dockerfile.target-machine';
+    const needsDocker = machine.zone === 'app' || machine.docker === true;
+    const dockerfile = machine.dockerfile
+      || (needsDocker ? 'docker/Dockerfile.target-machine-docker' : 'docker/Dockerfile.target-machine');
 
     const machineVolumes = ['ssh-keys:/ssh-keys:ro'];
-    if (isAppZone) {
+
+    // Mount the host image cache into Docker-capable machines so the
+    // docker-image-preload service can load them at startup without pulling.
+    if (needsDocker) {
       machineVolumes.push('./docker-image-cache:/docker-image-cache:ro');
     }
 
@@ -469,13 +471,13 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     const zoneNetwork = machine.zone;
     const gateway = ZONE_GATEWAYS[machine.zone];
 
-    const isAppZone = machine.zone === 'app';
-    const dockerfile = isAppZone
-      ? 'docker/Dockerfile.target-machine-docker'
-      : 'docker/Dockerfile.target-machine';
+    const needsDocker = machine.zone === 'app' || machine.docker === true;
+    const dockerfile = machine.dockerfile
+      || (needsDocker ? 'docker/Dockerfile.target-machine-docker' : 'docker/Dockerfile.target-machine');
 
     const machineVolumes = ['ssh-keys:/ssh-keys:ro'];
-    if (isAppZone) {
+
+    if (needsDocker) {
       machineVolumes.push('./docker-image-cache:/docker-image-cache:ro');
     }
 

@@ -12,6 +12,7 @@ import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { DnsInternalCapability } from './dns-internal';
 import { wrapWithLogging } from './logging';
 import type { HookLogger, RouteOps, WebRoute } from './types';
 import { shellEscape } from './utils';
@@ -425,6 +426,12 @@ interface PublicWebCredentials {
   config: Record<string, unknown>;
   secrets: Record<string, string>;
   routeOps: RouteOps;
+  /**
+   * Optional split-horizon DNS capability. When present, subdomain route
+   * registrations also create an A record pointing to Caddy's internal IP,
+   * so internal machines resolve the subdomain correctly without hairpin NAT.
+   */
+  dnsInternal?: DnsInternalCapability;
 }
 
 export function createPublicWeb({
@@ -432,6 +439,7 @@ export function createPublicWeb({
   logger,
   config,
   routeOps,
+  dnsInternal,
 }: PublicWebCredentials): PublicWebCapability {
   const caddyIp = String(config.target_ip || '').split('/')[0];
   const hostname = String(config.hostname || '');
@@ -473,6 +481,22 @@ export function createPublicWeb({
       });
 
       await regenerateAndDeploy(caddyIp, { hostname, primaryDomain, email, acmeCa }, routeOps);
+
+      // Register subdomain A record in internal DNS when available (split-horizon).
+      // Points the subdomain at Caddy's internal IP so internal machines reach it
+      // directly without relying on hairpin NAT through the ISP router.
+      if (request.subdomain && dnsInternal && primaryDomain && caddyIp) {
+        try {
+          await dnsInternal.registerRecord({
+            host: `${request.subdomain}.${primaryDomain}`,
+            type: 'A',
+            value: caddyIp,
+          });
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error);
+          logger.warn(`Internal DNS registration for ${request.subdomain}.${primaryDomain} failed (non-fatal): ${msg}`);
+        }
+      }
 
       return {
         success: true,

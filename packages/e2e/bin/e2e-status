@@ -1,10 +1,16 @@
 #!/bin/bash
 # Show status of the E2E test network.
 
-PROJECT_NAME="celilo-e2e-interactive"
+PROJECT_NAME="${CELILO_E2E_PROJECT:-celilo-e2e-interactive}"
 
 echo "=== Containers ==="
-docker compose -p "$PROJECT_NAME" ps 2>/dev/null || { echo "No E2E network running."; exit 0; }
+if ! docker compose -p "$PROJECT_NAME" ps 2>/dev/null | grep -q .; then
+  echo "No E2E network running (project: $PROJECT_NAME)."
+  echo ""
+  echo "Start one with: cele2e up  or  cele2e run --keep"
+  exit 0
+fi
+docker compose -p "$PROJECT_NAME" ps
 
 echo ""
 echo "=== DNS Check ==="

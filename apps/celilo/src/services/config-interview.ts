@@ -82,6 +82,80 @@ function resolveMachineZoneIp(machine: Machine, zone: string): string | null {
 }
 
 /**
+ * Auto-derive $machine: variables from a machine without prompting.
+ * Called in both interactive and non-interactive deployments so machine-
+ * catalogued data (zones, zone IPs, etc.) is always applied automatically.
+ *
+ * @returns InterviewResult with the keys that were successfully derived
+ */
+export async function autoDeriveMachineConfig(
+  moduleId: string,
+  missingVariables: MissingVariable[],
+  db: DbClient,
+  machine: Machine,
+): Promise<InterviewResult> {
+  const configured: string[] = [];
+
+  for (const variable of missingVariables) {
+    if (!variable.derive_from?.startsWith('$machine:')) continue;
+
+    const derived = resolveMachineDerivation(variable.derive_from, machine);
+    if (derived === null) continue;
+
+    log.info(`✓ ${variable.name} = ${derived} (auto-derived from ${machine.hostname})`);
+
+    await db
+      .insert(moduleConfigs)
+      .values({
+        moduleId,
+        key: variable.name,
+        value: derived,
+        valueJson: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [moduleConfigs.moduleId, moduleConfigs.key],
+        set: { value: derived, updatedAt: new Date() },
+      });
+    configured.push(variable.name);
+
+    // Handle per_selection follow-ups (e.g., zone_ip_* from zone list)
+    if (variable.options && variable.per_selection) {
+      for (const selectedVal of derived.split(',')) {
+        const followUpKey = variable.per_selection.key_pattern.replace('{value}', selectedVal);
+        let followUpValue: string | null = null;
+
+        if (variable.per_selection.derive_from === '$machine:zone_ip') {
+          followUpValue = resolveMachineZoneIp(machine, selectedVal);
+        }
+
+        if (followUpValue !== null) {
+          log.info(`✓ ${followUpKey} = ${followUpValue} (auto-derived from ${machine.hostname})`);
+          await db
+            .insert(moduleConfigs)
+            .values({
+              moduleId,
+              key: followUpKey,
+              value: followUpValue,
+              valueJson: null,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            })
+            .onConflictDoUpdate({
+              target: [moduleConfigs.moduleId, moduleConfigs.key],
+              set: { value: followUpValue, updatedAt: new Date() },
+            });
+          configured.push(followUpKey);
+        }
+      }
+    }
+  }
+
+  return { success: true, configured };
+}
+
+/**
  * Interview user for missing required configuration
  *
  * @param moduleId - Module identifier

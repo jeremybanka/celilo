@@ -53,7 +53,7 @@ Commands:
   run [pattern]     Run e2e tests (pattern filters by test file name)
   up [preset]       Start interactive test network
   down              Tear down running network
-  build-infra [dirs...] Rebuild @celilo/e2e Docker images and standard module .netapps
+  build-infra [dirs...] Rebuild Docker images and package all modules as .netapps
   clear-timing      Clear saved timing history used for test ETAs
   version           Show cele2e version
   shell [container] Shell into a running container (default: management)
@@ -79,6 +79,7 @@ Options for \`down\`:
 
 Options for \`build-infra\`:
   --save            Save Docker images to tarball after build
+  --skip-modules    Skip .netapp packaging (only rebuild Docker images)
 
 Examples:
   cele2e run                        # run all tests
@@ -86,8 +87,8 @@ Examples:
   cele2e run --reuse deploy         # reuse existing network
   cele2e up --full-stack            # interactive full-stack environment
   cele2e shell caddy                # debug running caddy container
-  cele2e build-infra                # rebuild Docker images for the test network
-  cele2e build-infra ../../modules/caddy  # also repackage a specific module
+  cele2e build-infra                # rebuild Docker images + repackage all modules
+  cele2e build-infra --skip-modules # rebuild Docker images only (faster)
   cele2e scaffold lunacycle-auth    # create tests/lunacycle-auth.test.ts
   cele2e completion zsh             # print zsh completion script
 `);
@@ -120,9 +121,11 @@ switch (command) {
 
   case 'status': {
     const persistentFile = join(testDir, '.e2e-persistent.json');
+    let projectName: string | undefined;
     if (existsSync(persistentFile)) {
       try {
         const data = JSON.parse(readFileSync(persistentFile, 'utf-8'));
+        projectName = data.projectName;
         console.log('=== Persistent Test Network ===');
         console.log(`  Project:  ${data.projectName}`);
         console.log(`  Test:     ${data.testFile}`);
@@ -132,7 +135,7 @@ switch (command) {
         console.log('');
       } catch { /* ignore parse errors */ }
     }
-    runScript('e2e-status', args);
+    runScript('e2e-status', args, projectName ? { CELILO_E2E_PROJECT: projectName } : undefined);
   }
 
   case 'load':
@@ -140,8 +143,9 @@ switch (command) {
 
   case 'build-infra': {
     const save = args.includes('--save');
+    const skipModules = args.includes('--skip-modules');
     const moduleDirs = args.filter((a) => !a.startsWith('--'));
-    runBuild({ pkgDir: PKG_DIR, moduleDirs, save });
+    runBuild({ pkgDir: PKG_DIR, moduleDirs, save, skipModules });
     break;
   }
 

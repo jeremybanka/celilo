@@ -17,6 +17,8 @@ RUN chsh -s /bin/zsh root
 
 # Trust the E2E forward proxy CA (for transparent HTTPS interception)
 COPY config/proxy/squid-ca.crt /usr/local/share/ca-certificates/e2e-proxy-ca.crt
+# Trust Pebble's test CA (so bun fetch() trusts certs issued by the simulated Let's Encrypt)
+COPY config/pebble/pebble-ca.crt /usr/local/share/ca-certificates/pebble-ca.crt
 RUN update-ca-certificates
 
 # Point apt at the simulated apt cache proxy (for runtime apt usage)

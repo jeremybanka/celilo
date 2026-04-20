@@ -1,0 +1,14 @@
+---
+- name: Restart knot
+  ansible.builtin.service:
+    name: knot
+    state: restarted
+
+- name: Reload knot zone
+  ansible.builtin.command: knotc zone-reload {{ primary_zone }}.
+  changed_when: true
+
+- name: Restart unbound
+  ansible.builtin.service:
+    name: unbound
+    state: restarted

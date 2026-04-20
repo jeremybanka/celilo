@@ -50,8 +50,11 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     name: 'build-infra',
-    description: 'Rebuild @celilo/e2e Docker images and standard module .netapps',
-    flags: [{ name: '--save', description: 'Save Docker images to tarball after build' }],
+    description: 'Rebuild Docker images and package all modules as .netapps',
+    flags: [
+      { name: '--save', description: 'Save Docker images to tarball after build' },
+      { name: '--skip-modules', description: 'Skip .netapp packaging (only rebuild Docker images)' },
+    ],
   },
   {
     name: 'clear-timing',

@@ -182,8 +182,10 @@ export function applyDeclarativeDerivations(
           derived.includes('$system:') ||
           derived.includes('$capability:') ||
           derived.includes('$secret:');
-        if (hasUnresolved && context.selfConfig[variable.name] !== undefined) {
-          // Keep the existing (user-set or previously-resolved) value
+        if (hasUnresolved) {
+          // Don't store a value that still contains unresolved template refs.
+          // This happens when a capability's data contains $self: refs that
+          // resolve in the provider's context, not the consumer's.
           continue;
         }
         context.selfConfig[variable.name] = derived;

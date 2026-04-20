@@ -1,0 +1,122 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+celilo_contract: "1.0"
+id: knot-unbound-internal
+name: Internal DNS Resolver (Knot + Unbound)
+version: 1.0.0
+description: Internal split-horizon DNS using Knot (authoritative) and Unbound (recursive). Lighter-weight alternative to Technitium — no .NET runtime, plain apt packages.
+
+requires:
+  capabilities:
+    - name: dns_registrar
+      version: 2.0.0
+  machine:
+    cpu: 1
+    memory: 256
+    disk: 5
+    storage: local-lvm
+    zone: internal
+
+optional:
+  capabilities:
+    - name: dhcp_server
+      version: 1.0.0
+
+provides:
+  capabilities:
+    - name: dns_internal
+      version: 1.0.0
+      data:
+        server:
+          ip: $self:target_ip
+          hostname: $self:hostname
+        dns:
+          port: 53
+          knot_port: 5353
+          primary_zone: $self:primary_zone
+      functions:
+        - register_record
+        - delete_record
+      secrets:
+        - name: tsig_key
+          type: string
+          readable_by: ["dns_internal"]
+          secret_ref: $secret:tsig_key
+
+variables:
+  owns:
+    - name: vmid
+      type: integer
+      required: false
+      description: Proxmox VM ID (auto-allocated by IPAM, not needed for machine deployments)
+      source: infrastructure
+
+    - name: target_node
+      type: string
+      required: false
+      description: Proxmox node for VM/LXC deployment
+      source: infrastructure
+
+    - name: lxc_template
+      type: string
+      required: false
+      description: LXC template path
+      source: infrastructure
+
+    - name: target_ip
+      type: string
+      required: false
+      description: IP address for container in CIDR format (auto-allocated by IPAM)
+      source: infrastructure
+
+    - name: gateway
+      type: string
+      required: false
+      description: Gateway IP address
+      source: infrastructure
+
+    - name: vlan
+      type: integer
+      required: false
+      description: VLAN tag
+      source: infrastructure
+
+    - name: hostname
+      type: string
+      required: false
+      description: Container hostname
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      default: "dns-int"
+
+    - name: primary_zone
+      type: string
+      required: false
+      description: DNS zone served authoritatively (derived from dns_registrar capability)
+      source: capability
+      derive_from: "$capability:dns_registrar.primary_domain"
+
+    - name: upstream_dns
+      type: string
+      required: false
+      description: Upstream DNS forwarder for external resolution
+      source: user
+      default: "1.1.1.1"
+
+  imports: []
+
+secrets:
+  declares:
+    - name: tsig_key
+      description: Base64-encoded HMAC-SHA256 TSIG key used by nsupdate for authenticated DNS record updates
+      required: true
+
+hooks:
+  on_install:
+    script: ./scripts/on-install.ts
+    timeout: 30000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 15000
+
+ansible:
+  collections: []

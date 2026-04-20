@@ -1,0 +1,14 @@
+[Unit]
+Description=Pre-load cached Docker images for e2e acceleration
+After=docker.service
+Requires=docker.service
+ConditionPathIsDirectory=/docker-image-cache
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/docker-image-preload.sh
+RemainAfterExit=yes
+StandardOutput=journal
+
+[Install]
+WantedBy=multi-user.target

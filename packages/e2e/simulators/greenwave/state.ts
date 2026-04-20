@@ -161,28 +161,23 @@ function applyIptablesRule(mapping: PortMapping): void {
   const intIp = mapping.internalClient;
   const intPort = mapping.internalPort;
 
-  try {
+  function addRules(p: string) {
     // DNAT incoming traffic on external interface destined for our public IP
     execSync(
-      `iptables -t nat -A PREROUTING -i ${EXTERNAL_INTERFACE} -d ${PUBLIC_IP} -p ${proto} --dport ${extPort} -j DNAT --to-destination ${intIp}:${intPort}`,
+      `iptables -t nat -A PREROUTING -i ${EXTERNAL_INTERFACE} -d ${PUBLIC_IP} -p ${p} --dport ${extPort} -j DNAT --to-destination ${intIp}:${intPort}`,
       { timeout: 5000 },
     );
     // Allow forwarded traffic
     execSync(
-      `iptables -A FORWARD -p ${proto} -d ${intIp} --dport ${intPort} -j ACCEPT`,
+      `iptables -A FORWARD -p ${p} -d ${intIp} --dport ${intPort} -j ACCEPT`,
       { timeout: 5000 },
     );
+  }
 
-    // If protocol is TCP/UDP, also add UDP rules
+  try {
+    addRules(proto);
     if (mapping.protocol === 'TCP/UDP') {
-      execSync(
-        `iptables -t nat -A PREROUTING -i ${EXTERNAL_INTERFACE} -d ${PUBLIC_IP} -p udp --dport ${extPort} -j DNAT --to-destination ${intIp}:${intPort}`,
-        { timeout: 5000 },
-      );
-      execSync(
-        `iptables -A FORWARD -p udp -d ${intIp} --dport ${intPort} -j ACCEPT`,
-        { timeout: 5000 },
-      );
+      addRules('udp');
     }
   } catch (err) {
     console.error(`[greenwave] Failed to apply iptables rule:`, err);

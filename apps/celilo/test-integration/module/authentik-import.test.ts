@@ -7,7 +7,10 @@
  * - Module configuration and generation
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+
+// beforeEach does 14 CLI commands (system config + 3 module imports) — slow under full suite load
+setDefaultTimeout(30_000);
 import { CLIContext } from '../../src/test-utils/cli-context';
 import {
   type IntegrationTestContext,

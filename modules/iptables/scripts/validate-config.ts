@@ -30,18 +30,6 @@ export default defineHook<IptablesConfig, [], [], 'validate_config'>({
     logger.info(`Zones: ${zones.join(', ')}`);
     logger.info(`NAT IP: ${natIp}`);
 
-    // Show per-zone firewall IPs (read from the loose config — these
-    // are dynamic keys not declared in IptablesConfig).
-    const looseConfig = config as unknown as Record<string, unknown>;
-    for (const zone of zones) {
-      const zoneIp = looseConfig[`zone_ip_${zone}`];
-      if (zoneIp) {
-        logger.info(`  ${zone}: ${zoneIp}`);
-      } else {
-        logger.warn(`  ${zone}: no IP configured`);
-      }
-    }
-
     // Validate SSH access
     logger.info(`Testing SSH to ${firewallIp}...`);
     try {

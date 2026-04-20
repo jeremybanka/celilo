@@ -1,0 +1,12 @@
+$ORIGIN {{ primary_zone }}.
+$TTL 300
+
+@   IN SOA {{ hostname }}.{{ primary_zone }}. hostmaster.{{ primary_zone }}. (
+        1          ; serial
+        3600       ; refresh
+        600        ; retry
+        1209600    ; expire
+        300 )      ; minimum TTL
+
+@         IN NS  {{ hostname }}.{{ primary_zone }}.
+{{ hostname }}  IN A   {{ target_ip | regex_replace('/.*', '') }}

@@ -1,0 +1,37 @@
+server:
+  listen: [ "0.0.0.0@5353" ]
+  rundir: "/run/knot"
+  user: knot:knot
+
+log:
+  - target: syslog
+    any: info
+
+control:
+  listen: /run/knot/knot.sock
+
+database:
+  storage: /var/lib/knot
+
+key:
+  - id: celilo-key
+    algorithm: hmac-sha256
+    secret: "{{ tsig_key }}"
+
+acl:
+  - id: celilo-update
+    key: celilo-key
+    action: update
+
+template:
+  - id: default
+    storage: /var/lib/knot/zones
+    file: "%s.zone"
+    zonefile-sync: 0
+    zonefile-load: difference-no-serial
+    journal-content: all
+
+zone:
+  - domain: {{ primary_zone }}.
+    file: {{ primary_zone }}.zone
+    acl: [ celilo-update ]

@@ -11,6 +11,26 @@ import { execSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, mkdirSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
+/** Walk up from pkgDir to find the monorepo root (contains a `modules/` dir). */
+function findMonorepoRoot(pkgDir: string): string | null {
+  let dir = pkgDir;
+  for (let i = 0; i < 10; i++) {
+    if (existsSync(join(dir, 'modules'))) return dir;
+    const parent = resolve(dir, '..');
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return null;
+}
+
+/** Return paths to all modules that have a manifest.yml. */
+function discoverModuleDirs(repoRoot: string): string[] {
+  const modulesDir = join(repoRoot, 'modules');
+  return readdirSync(modulesDir)
+    .map((name) => join(modulesDir, name))
+    .filter((dir) => existsSync(join(dir, 'manifest.yml')));
+}
+
 const bold = '\x1b[1m';
 const dim = '\x1b[2m';
 const green = '\x1b[32m';
@@ -21,6 +41,7 @@ interface BuildOptions {
   pkgDir: string;
   moduleDirs: string[];
   save: boolean;
+  skipModules: boolean;
 }
 
 function packageNetapp(moduleDir: string, netappsDir: string): void {
@@ -36,14 +57,15 @@ function packageNetapp(moduleDir: string, netappsDir: string): void {
   process.stdout.write(`  ${String(name).padEnd(20)} `);
   const start = Date.now();
 
-  // Find celilo CLI: prefer wrapper script, fall back to bun
-  const celiloWrapper = resolve(absDir, '../../../celilo');
-  const celiloTs = resolve(absDir, '../../../apps/celilo/src/cli/index.ts');
+  // Find celilo CLI by locating the monorepo root from the module's directory.
+  const repoRoot = findMonorepoRoot(absDir);
+  const celiloWrapper = repoRoot ? join(repoRoot, 'celilo') : null;
+  const celiloTs = repoRoot ? join(repoRoot, 'apps/celilo/src/cli/index.ts') : null;
 
   let result: ReturnType<typeof spawnSync>;
-  if (existsSync(celiloWrapper)) {
+  if (celiloWrapper && existsSync(celiloWrapper)) {
     result = spawnSync(celiloWrapper, ['package', absDir, '--output', out], { stdio: 'pipe' });
-  } else if (existsSync(celiloTs)) {
+  } else if (celiloTs && existsSync(celiloTs)) {
     result = spawnSync('bun', ['run', celiloTs, 'package', absDir, '--output', out], {
       stdio: 'pipe',
     });
@@ -151,16 +173,26 @@ function saveImages(pkgDir: string): void {
 }
 
 export function runBuild(options: BuildOptions): void {
-  const { pkgDir, moduleDirs, save } = options;
+  const { pkgDir, moduleDirs, save, skipModules } = options;
   const netappsDir = join(pkgDir, 'netapps');
   mkdirSync(netappsDir, { recursive: true });
 
-  if (moduleDirs.length > 0) {
-    console.log(`${bold}Packaging modules...${reset}\n`);
-    for (const dir of moduleDirs) {
-      packageNetapp(dir, netappsDir);
+  if (!skipModules) {
+    // Explicit dirs take precedence; fall back to auto-discovering all modules.
+    const dirs = moduleDirs.length > 0
+      ? moduleDirs
+      : (() => {
+          const root = findMonorepoRoot(pkgDir);
+          return root ? discoverModuleDirs(root) : [];
+        })();
+
+    if (dirs.length > 0) {
+      console.log(`${bold}Packaging modules...${reset}\n`);
+      for (const dir of dirs) {
+        packageNetapp(dir, netappsDir);
+      }
+      console.log('');
     }
-    console.log('');
   }
 
   console.log(`${bold}Building E2E Docker images...${reset}\n`);

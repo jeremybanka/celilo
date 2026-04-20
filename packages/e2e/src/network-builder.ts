@@ -78,6 +78,27 @@ export class NetworkBuilder {
     return this;
   }
 
+  /** Add internal-zone machines that need the Docker-capable image (e.g., Technitium) */
+  internalDocker(machines: Record<string, string>): this {
+    for (const [name, ip] of Object.entries(machines)) {
+      this.config.internalMachines.push({ name, ip, zone: 'internal', docker: true });
+    }
+    return this;
+  }
+
+  /** Add a Technitium DNS machine using the dedicated pre-installed image */
+  technitium(machines: Record<string, string>): this {
+    for (const [name, ip] of Object.entries(machines)) {
+      this.config.internalMachines.push({
+        name,
+        ip,
+        zone: 'internal',
+        dockerfile: 'docker/Dockerfile.target-technitium',
+      });
+    }
+    return this;
+  }
+
   withDhcpClient(): this {
     this.config.dhcpClient = true;
     return this;

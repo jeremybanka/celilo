@@ -15,6 +15,7 @@ import { defineHook } from '@celilo/capabilities';
 import type { HealthCheckItem } from '@celilo/capabilities';
 import type { GreenwaveConfig } from '../celilo/types';
 import { getPublicIp, listPortForwards, routerLogin, routerLogout } from './router-api';
+import { getRegisteredForwards } from './port-forward-registry';
 
 interface GreenwaveSecrets {
   router_username: string;
@@ -72,22 +73,50 @@ export default defineHook<GreenwaveConfig, [], [], 'health_check'>({
         });
       }
 
-      // Check 3: Port forwards
+      // Check 3: Port forwards — compare registry (expected) vs router (actual)
       logger.info('Checking port forwards...');
       try {
-        const forwards = await listPortForwards(session);
-        const ansibleForwards = forwards.filter((f) => f.via === 'Ansible' && f.enabled);
-        checks.push({
-          name: 'port_forwards',
-          status: ansibleForwards.length > 0 ? 'pass' : 'warn',
-          message:
-            ansibleForwards.length > 0
-              ? `${ansibleForwards.length} Ansible-managed port forward(s) active`
-              : 'No Ansible-managed port forwards found',
-          details: ansibleForwards
-            .map((f) => `${f.externalPort}/${f.protocol} → ${f.internalIp}:${f.internalPort}`)
-            .join(', '),
-        });
+        const actualForwards = await listPortForwards(session);
+        const activeActual = actualForwards.filter((f) => f.enabled);
+        const expected = getRegisteredForwards();
+
+        if (expected.length === 0) {
+          checks.push({
+            name: 'port_forwards',
+            status: 'pass',
+            message: 'No port forwards registered yet',
+          });
+        } else {
+          const missing = expected.filter(
+            (reg) =>
+              !activeActual.some(
+                (act) =>
+                  act.externalPort === reg.externalPort &&
+                  act.protocol === reg.protocol &&
+                  act.internalIp === reg.internalIp,
+              ),
+          );
+
+          if (missing.length === 0) {
+            checks.push({
+              name: 'port_forwards',
+              status: 'pass',
+              message: `All ${expected.length} registered port forward(s) active`,
+              details: expected
+                .map((f) => `${f.externalPort}/${f.protocol} → ${f.internalIp}:${f.internalPort}`)
+                .join(', '),
+            });
+          } else {
+            checks.push({
+              name: 'port_forwards',
+              status: 'fail',
+              message: `${missing.length} of ${expected.length} registered port forward(s) missing from router`,
+              details: missing
+                .map((f) => `${f.externalPort}/${f.protocol} → ${f.internalIp}:${f.internalPort} (${f.description})`)
+                .join(', '),
+            });
+          }
+        }
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         checks.push({
@@ -104,9 +133,10 @@ export default defineHook<GreenwaveConfig, [], [], 'health_check'>({
     const hasWarn = checks.some((c) => c.status === 'warn');
     const status = hasFail ? 'unhealthy' : hasWarn ? 'degraded' : 'healthy';
 
-    logger.success(
-      `Health: ${status} (${checks.filter((c) => c.status === 'pass').length}/${checks.length} pass)`,
-    );
+    const summary = `Health: ${status} (${checks.filter((c) => c.status === 'pass').length}/${checks.length} pass)`;
+    if (status === 'healthy') logger.success(summary);
+    else if (status === 'degraded') logger.warn(summary);
+    else logger.error(summary);
 
     return { status, checks };
   },

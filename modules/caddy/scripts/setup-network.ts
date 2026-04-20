@@ -12,10 +12,10 @@
 import { defineHook } from '@celilo/capabilities';
 import type { CaddyConfig } from '../celilo/types';
 
-export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar'], 'on_install'>({
+export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar', 'dns_internal'], 'on_install'>({
   hook: 'on_install',
   requires: [],
-  optional: ['firewall', 'dns_registrar'],
+  optional: ['firewall', 'dns_registrar', 'dns_internal'],
   handler: async ({ config, logger, capabilities }) => {
     if (!capabilities.firewall) {
       logger.warn('firewall capability not available — skipping port exposure');
@@ -76,6 +76,26 @@ export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar'], 'on_in
     } else {
       logger.warn('dns_registrar capability not available — skipping DNS registration');
       logger.warn('Deploy a DNS registrar module first (e.g., namecheap)');
+    }
+
+    // Step 3: Register internal split-horizon A record (if Technitium is deployed).
+    // Internal machines resolve www/auth to Caddy's DMZ IP directly, bypassing
+    // the ISP router which doesn't support hairpin NAT.
+    if (capabilities.dns_internal) {
+      const primaryDomain = (config as unknown as Record<string, unknown>).primary_domain as string;
+      if (primaryDomain) {
+        try {
+          await capabilities.dns_internal.registerRecord({
+            host: `${hostname}.${primaryDomain}`,
+            type: 'A',
+            value: containerIp,
+          });
+          logger.success(`Internal DNS registered: ${hostname}.${primaryDomain} → ${containerIp}`);
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error);
+          logger.warn(`Internal DNS registration failed (non-fatal): ${msg}`);
+        }
+      }
     }
 
     // Capture public_ip as a secret for downstream tooling.

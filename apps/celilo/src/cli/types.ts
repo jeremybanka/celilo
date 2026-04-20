@@ -19,6 +19,11 @@ export interface CommandSuccess {
   success: true;
   message: string;
   data?: unknown;
+  /**
+   * When true, the CLI writes `message` directly to stdout (no clack formatting).
+   * Use for commands designed to be consumed by scripts (e.g. `module secret get`).
+   */
+  rawOutput?: boolean;
 }
 
 export interface CommandError {

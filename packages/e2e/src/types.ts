@@ -4,6 +4,10 @@ export interface MachineSpec {
   name: string;
   ip: string;
   zone: Zone;
+  /** Use the Docker-capable image (normally only app zone; set for internal machines that need Docker) */
+  docker?: boolean;
+  /** Override the Dockerfile used for this machine (relative to the e2e package) */
+  dockerfile?: string;
 }
 
 export type TopologyPreset = 'default' | 'direct-internet';

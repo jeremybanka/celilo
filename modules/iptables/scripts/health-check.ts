@@ -75,8 +75,8 @@ export default defineHook<IptablesConfig, [], [], 'health_check'>({
     const dnatCount = (natResult.stdout.match(/DNAT/g) || []).length;
     checks.push({
       name: 'nat_rules',
-      status: dnatCount > 0 ? 'pass' : 'warn',
-      message: dnatCount > 0 ? `${dnatCount} DNAT rule(s) active` : 'No DNAT rules active',
+      status: 'pass',
+      message: dnatCount > 0 ? `${dnatCount} DNAT rule(s) active` : 'No DNAT rules active (none registered yet)',
       details: dnatCount > 0 ? natResult.stdout : undefined,
     });
 
@@ -84,9 +84,10 @@ export default defineHook<IptablesConfig, [], [], 'health_check'>({
     const hasWarn = checks.some((c) => c.status === 'warn');
     const status = hasFail ? 'unhealthy' : hasWarn ? 'degraded' : 'healthy';
 
-    logger.success(
-      `Health: ${status} (${checks.filter((c) => c.status === 'pass').length}/${checks.length} pass)`,
-    );
+    const summary = `Health: ${status} (${checks.filter((c) => c.status === 'pass').length}/${checks.length} pass)`;
+    if (status === 'healthy') logger.success(summary);
+    else if (status === 'degraded') logger.warn(summary);
+    else logger.error(summary);
     return { status, checks };
   },
 });

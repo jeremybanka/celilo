@@ -457,9 +457,17 @@ export async function deployModule(
           debug: options.debug,
           noInteractive: options.noInteractive,
         });
-        if (healthResult.status === 'healthy' || healthResult.status === 'degraded') {
-          log.success('Health checks passed → VERIFIED');
+        if (healthResult.status === 'error') {
+          return { success: false, phases, error: `Health check failed: ${healthResult.error}` };
         }
+        if (healthResult.status === 'unhealthy') {
+          const failedChecks = healthResult.checks
+            .filter((c) => c.status === 'fail')
+            .map((c) => `  ✗ ${c.name}: ${c.message}`)
+            .join('\n');
+          return { success: false, phases, error: `Health checks failed:\n${failedChecks}` };
+        }
+        log.success('Health checks passed → VERIFIED');
       }
 
       return {
@@ -880,21 +888,27 @@ export async function deployModule(
         });
 
         if (healthResult.status === 'error') {
-          log.warn(`Health check error: ${healthResult.error}`);
-          log.warn(`Module is INSTALLED but not VERIFIED. Run: celilo module health ${moduleId}`);
-        } else if (healthResult.status === 'unhealthy') {
+          return {
+            success: false,
+            phases,
+            error: `Health check failed: ${healthResult.error}`,
+          };
+        }
+        if (healthResult.status === 'unhealthy') {
           const failedChecks = healthResult.checks
             .filter((c) => c.status === 'fail')
             .map((c) => `  ✗ ${c.name}: ${c.message}`)
             .join('\n');
-          log.warn(`Health checks failed:\n${failedChecks}`);
-          log.warn(`Module is INSTALLED but not VERIFIED. Run: celilo module health ${moduleId}`);
-        } else {
-          const summary = healthResult.checks
-            .map((c) => `  ${c.status === 'pass' ? '✓' : '⚠'} ${c.name}`)
-            .join('\n');
-          log.success(`Health checks passed → VERIFIED\n${summary}`);
+          return {
+            success: false,
+            phases,
+            error: `Health checks failed:\n${failedChecks}`,
+          };
         }
+        const summary = healthResult.checks
+          .map((c) => `  ${c.status === 'pass' ? '✓' : '⚠'} ${c.name}`)
+          .join('\n');
+        log.success(`Health checks passed → VERIFIED\n${summary}`);
       }
 
       // Auto-register module hostname in internal DNS (if available)

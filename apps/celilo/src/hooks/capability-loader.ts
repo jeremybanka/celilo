@@ -17,7 +17,7 @@ import {
   isCompiledCapabilityFactory,
   wrapWithLogging,
 } from '@celilo/capabilities';
-import type { HookLogger, RouteOps } from '@celilo/capabilities';
+import type { DnsInternalCapability, HookLogger, RouteOps } from '@celilo/capabilities';
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import {
@@ -110,41 +110,9 @@ export async function loadCapabilityFunctions(
     `Loading capabilities. Registry has: public_web (framework), ${Object.keys(CAPABILITY_MODULE_MAP).join(', ')}`,
   );
 
-  // Handle public_web via framework implementation (no dynamic import needed)
-  const publicWebProviders = db
-    .select()
-    .from(capabilities)
-    .where(eq(capabilities.capabilityName, 'public_web'))
-    .all();
-
-  if (publicWebProviders.length > 0) {
-    const provider = publicWebProviders[0];
-    debugLog(`public_web: found provider module ${provider.moduleId}`);
-    const providerConfig = await loadModuleConfig(provider.moduleId, db);
-    const providerSecrets = await loadModuleSecrets(provider.moduleId, masterKey, db);
-    const routeOps = buildRouteOps(db);
-
-    try {
-      // createPublicWeb internally applies wrapWithLogging using the
-      // logger we pass in here, so the consumer doesn't need to wrap
-      // anything at this layer.
-      result.public_web = createPublicWeb({
-        moduleId: consumingModuleId,
-        logger,
-        config: providerConfig,
-        secrets: providerSecrets,
-        routeOps,
-      });
-      debugLog(`public_web: loaded via framework implementation for ${consumingModuleId}`);
-    } catch (error) {
-      debugLog(
-        `public_web: FAILED to load: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  } else {
-    debugLog('public_web: not registered in DB, skipping');
-  }
-
+  // Load all non-public_web capabilities first so dns_internal (and others)
+  // are available when we construct the framework-owned public_web capability.
+  // public_web optionally threads dns_internal through for split-horizon DNS.
   for (const [capName, moduleInfo] of Object.entries(CAPABILITY_MODULE_MAP)) {
     // Check if this capability is registered (a provider module is deployed)
     // For zone-scoped capabilities (like firewall), there may be multiple providers
@@ -249,6 +217,41 @@ export async function loadCapabilityFunctions(
         `${capName}: FAILED to load: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
+  }
+
+  // Handle public_web via framework implementation (no dynamic import needed).
+  // Loaded after the capability loop so dns_internal is already available to
+  // thread through for split-horizon DNS record registration.
+  const publicWebProviders = db
+    .select()
+    .from(capabilities)
+    .where(eq(capabilities.capabilityName, 'public_web'))
+    .all();
+
+  if (publicWebProviders.length > 0) {
+    const provider = publicWebProviders[0];
+    debugLog(`public_web: found provider module ${provider.moduleId}`);
+    const providerConfig = await loadModuleConfig(provider.moduleId, db);
+    const providerSecrets = await loadModuleSecrets(provider.moduleId, masterKey, db);
+    const routeOps = buildRouteOps(db);
+
+    try {
+      result.public_web = createPublicWeb({
+        moduleId: consumingModuleId,
+        logger,
+        config: providerConfig,
+        secrets: providerSecrets,
+        routeOps,
+        dnsInternal: result.dns_internal as DnsInternalCapability | undefined,
+      });
+      debugLog(`public_web: loaded via framework implementation for ${consumingModuleId}`);
+    } catch (error) {
+      debugLog(
+        `public_web: FAILED to load: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  } else {
+    debugLog('public_web: not registered in DB, skipping');
   }
 
   return result;

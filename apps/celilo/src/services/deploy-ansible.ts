@@ -31,19 +31,23 @@ const ANSI_ESCAPE = /\x1b\[[0-9;]*m/g;
  * in real-time. The runner matches [ansible:play] / [ansible:task] patterns.
  */
 function emitAnsibleProgress(rawChunk: string): void {
+  // In non-TTY mode (e.g. inside a Docker exec) write to stdout, which is
+  // line-buffered by stdbuf. stderr may arrive batched or out-of-order through
+  // docker exec -T, so stdout gives the e2e runner reliable real-time delivery.
+  const out = process.stdout.isTTY ? process.stderr : process.stdout;
   for (const line of rawChunk.split('\n')) {
     const stripped = line.replace(ANSI_ESCAPE, '').trim();
     if (/^PLAY \[/.test(stripped)) {
       const name = stripped.replace(/^PLAY \[/, '').replace(/\].*$/, '');
-      process.stderr.write(`[ansible:play] ${name}\n`);
+      out.write(`[ansible:play] ${name}\n`);
     } else if (/^TASK \[/.test(stripped)) {
       const name = stripped.replace(/^TASK \[/, '').replace(/\].*$/, '');
-      process.stderr.write(`[ansible:task] ${name}\n`);
+      out.write(`[ansible:task] ${name}\n`);
     } else if (/^RUNNING HANDLER \[/.test(stripped)) {
       const name = stripped.replace(/^RUNNING HANDLER \[/, '').replace(/\].*$/, '');
-      process.stderr.write(`[ansible:handler] ${name}\n`);
+      out.write(`[ansible:handler] ${name}\n`);
     } else if (/^\w[\w.-]+ *:/.test(stripped) && stripped.includes('ok=')) {
-      process.stderr.write(`[ansible:recap] ${stripped}\n`);
+      out.write(`[ansible:recap] ${stripped}\n`);
     }
   }
 }

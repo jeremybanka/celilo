@@ -36,6 +36,7 @@ const flagKeep = rawArgs.includes('--keep');
 const flagReuse = rawArgs.includes('--reuse');
 const flagLive = rawArgs.includes('--live');
 const flagPublished = rawArgs.includes('--published');
+const flagVerbose = rawArgs.includes('--verbose');
 const patterns = rawArgs.filter((a) => !a.startsWith('--'));
 
 // ─── Colors ──────────────────────────────────────────────────────────
@@ -51,7 +52,7 @@ const reset = '\x1b[0m';
 const CLEAR_LINE = '\x1b[2K\r';
 const MOVE_UP = '\x1b[A';
 
-const interactive = process.stdout.isTTY && !process.argv.includes('--no-interactive');
+const interactive = process.stdout.isTTY && !process.argv.includes('--no-interactive') && !flagVerbose;
 
 // ─── Timing ──────────────────────────────────────────────────────────
 
@@ -202,32 +203,66 @@ class ProgressDisplay {
     this.pending = null;
     this.subEventCount = 0;
   }
+
+  /** Like abandon() but marks the step as failed so the user can see where it broke */
+  abandonFailed() {
+    if (!this.pending) return;
+    this.finalizeFailed(this.pending.doingMsg);
+  }
 }
 
 // ─── Error Extraction ────────────────────────────────────────────────
 
-function extractFailureMessage(lines: string[], exitCode: number): string {
-  const errorIdx = lines.findIndex(
-    (l) => l.startsWith('error:') && !l.includes('bun test'),
-  );
+// Strips ANSI escape sequences so pattern matching works on bun's coloured output
+const ANSI_RE = /\x1b\[[0-9;]*m/g;
+function stripAnsi(s: string): string {
+  return s.replace(ANSI_RE, '');
+}
 
+function extractFailureMessage(lines: string[], exitCode: number): string {
+  const plain = lines.map(stripAnsi);
+
+  // bun's own test failure: "✗ test name [Xms]" — extract the failing test name
+  const bunFailIdx = plain.findIndex((l) => /^\s*✗\s+\S/.test(l) && !l.includes('failed ('));
+  if (bunFailIdx >= 0) {
+    const testName = plain[bunFailIdx].replace(/^\s*✗\s+/, '').replace(/\s*\[\d+ms\].*$/, '').trim();
+    // Grab the error detail on the next few lines (bun indents it under the test)
+    const detail = plain
+      .slice(bunFailIdx + 1, bunFailIdx + 6)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0 && !l.startsWith('at ') && !l.startsWith('│') && l !== '└─')
+      .slice(0, 2)
+      .join(' — ');
+    return detail ? `${testName}: ${detail}` : testName;
+  }
+
+  // "error: ..." lines (may be indented in bun output)
+  const errorIdx = plain.findIndex(
+    (l) => l.trimStart().startsWith('error:') && !l.includes('bun test'),
+  );
   if (errorIdx >= 0) {
-    const context = lines
+    const context = plain
       .slice(errorIdx, errorIdx + 5)
       .map((l) => l.trim())
       .filter((l) => l.length > 0 && !l.startsWith('at '));
     return context.join('\n    ');
   }
 
-  const celiloError = lines.find(
+  const celiloError = plain.find(
     (l) => l.includes('CeliloCommandError') || (l.includes('celilo') && l.includes('failed')),
   );
   if (celiloError) return celiloError.slice(0, 120);
 
-  const timeout = lines.find((l) => l.includes('Timeout') || l.includes('timed out'));
+  const timeout = plain.find((l) => l.includes('Timeout') || l.includes('timed out'));
   if (timeout) return timeout.slice(0, 120);
 
-  return `exit code ${exitCode}`;
+  // Last resort: print the last few non-empty, non-progress lines from the output
+  const tail = plain
+    .filter((l) => l.length > 0 && !l.startsWith('[progress') && !l.startsWith('[e2e:') && !l.startsWith('[ansible:'))
+    .slice(-3)
+    .map((l) => l.trim())
+    .join(' | ');
+  return tail || `exit code ${exitCode}`;
 }
 
 // ─── Test Execution ──────────────────────────────────────────────────
@@ -237,6 +272,8 @@ interface TestResult {
   status: 'pass' | 'fail' | 'suspicious';
   duration: number;
   error?: string;
+  /** Last ~30 lines of raw test output, shown on failure so the user doesn't have to dig in logs */
+  rawTail?: string;
   hadDebugPause?: boolean;
   projectName?: string;
 }
@@ -371,7 +408,7 @@ async function runTest(
       if (code === 0) {
         display.flush();
       } else {
-        display.abandon();
+        display.abandonFailed();
       }
 
       writeFileSync(logFile, stdout + '\n---STDERR---\n' + stderr);
@@ -393,6 +430,20 @@ async function runTest(
           resolveTest({ name, status: 'pass', duration, hadDebugPause, projectName: capturedProjectName });
         }
       } else {
+        // Collect a raw tail: strip ANSI, drop internal protocol lines, keep last 30
+        const rawTail = (stdout + stderr)
+          .split('\n')
+          .map(stripAnsi)
+          .map((l) => l.trimEnd())
+          .filter((l) =>
+            l.length > 0 &&
+            !l.startsWith('[progress') &&
+            !l.startsWith('[e2e:') &&
+            !l.startsWith('[ansible:') &&
+            !l.startsWith('[debug:'),
+          )
+          .slice(-30)
+          .join('\n');
         resolveTest({
           name,
           status: 'fail',
@@ -400,6 +451,7 @@ async function runTest(
           hadDebugPause,
           projectName: capturedProjectName,
           error: extractFailureMessage(lines, code ?? 1),
+          rawTail,
         });
       }
     });
@@ -547,6 +599,14 @@ async function main() {
       console.log(`  ${red}✗ failed (${result.duration}s)${reset}`);
       if (result.error) {
         console.log(`  ${red}  └─ ${result.error}${reset}`);
+      }
+      if (result.rawTail) {
+        console.log();
+        console.log(`${dim}  ── test output ──────────────────────────────────────${reset}`);
+        for (const line of result.rawTail.split('\n')) {
+          console.log(`  ${dim}${line}${reset}`);
+        }
+        console.log(`${dim}  ─────────────────────────────────────────────────────${reset}`);
       }
       failed++;
     }

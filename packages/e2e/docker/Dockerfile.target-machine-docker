@@ -1,6 +1,6 @@
-# Target machine with Docker pre-installed and authentik images pre-pulled.
-# Used for app-zone machines that will run Docker Compose workloads.
-# This avoids a 10+ minute Docker pull during e2e test deploy time.
+# Target machine with Docker pre-installed.
+# Used for app-zone machines that run Docker Compose workloads (e.g. authentik).
+# Docker itself is baked in; application images are pulled at deploy time by each module.
 
 FROM ubuntu:22.04
 
@@ -87,22 +87,14 @@ RUN mkdir -p /etc/docker && \
 
 RUN systemctl enable docker
 
-# Pre-cached image loading service:
-# At first boot, if /docker-image-cache/*.tar exists, load them into Docker.
-# This avoids multi-minute pulls during e2e test deploy.
-RUN echo '#!/bin/bash\n\
-set -e\n\
-if ls /docker-image-cache/*.tar 1>/dev/null 2>&1; then\n\
-  for img in /docker-image-cache/*.tar; do\n\
-    echo "Loading cached Docker image: $img"\n\
-    docker load < "$img"\n\
-  done\n\
-fi\n' > /usr/local/bin/load-cached-images.sh && \
-    chmod +x /usr/local/bin/load-cached-images.sh
+# Pre-load cached Docker images on startup (e2e acceleration)
+# /docker-image-cache is bind-mounted from the host by the compose generator.
+# The service is a no-op if the directory is absent or empty.
+COPY config/routing/docker-image-preload.sh /usr/local/bin/docker-image-preload.sh
+RUN chmod +x /usr/local/bin/docker-image-preload.sh
+COPY config/routing/docker-image-preload.service /etc/systemd/system/docker-image-preload.service
+RUN systemctl enable docker-image-preload
 
-RUN printf '[Unit]\nDescription=Load pre-cached Docker images\nAfter=docker.service\nRequires=docker.service\n\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/load-cached-images.sh\nRemainAfterExit=yes\n\n[Install]\nWantedBy=multi-user.target\n' \
-    > /etc/systemd/system/load-docker-cache.service && \
-    systemctl enable load-docker-cache
 
 STOPSIGNAL SIGRTMIN+3
 ENTRYPOINT ["/sbin/init"]

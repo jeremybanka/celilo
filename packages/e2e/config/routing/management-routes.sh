@@ -28,8 +28,11 @@ ip route add 10.0.10.0/24 via 192.168.0.254    # dmz via fw-main
 ip route add 10.0.20.0/24 via 192.168.0.254    # app via fw-main
 ip route add 10.0.30.0/24 via 192.168.0.254    # secure via fw-main
 
-# DNS — use the simulated resolver
-echo "nameserver 100.100.0.1" > /etc/resolv.conf
+# DNS — Technitium internal resolver (split-horizon) with public fallback.
+# Technitium at 192.168.0.10 is authoritative for iamtheinternet.org internally,
+# resolving www/auth to Caddy's DMZ IP (10.0.10.10) rather than the public WAN IP.
+# Fall back to the simulated public resolver if Technitium is not yet up.
+printf 'nameserver 192.168.0.10\nnameserver 100.100.0.1\n' > /etc/resolv.conf
 
 # Create celilo data directory (Linux default: /var/lib/celilo/)
 mkdir -p /var/lib/celilo/modules
