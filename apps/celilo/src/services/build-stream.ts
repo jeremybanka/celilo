@@ -1,7 +1,9 @@
 /**
  * Build Stream Executor
  *
- * Executes build commands with streaming output and fuel-gauge progress indicator
+ * Executes build commands with streaming output and fuel-gauge progress indicator.
+ * Interactive (TTY) mode: FuelGauge animation with scrolling preview.
+ * Non-interactive mode: raw streaming to stdout/stderr, no FuelGauge instantiated.
  */
 
 import { spawn } from 'node:child_process';
@@ -13,11 +15,11 @@ export interface BuildStreamOptions {
   cwd: string;
   env?: Record<string, string>;
   stdin?: string;
-  onOutput?: (line: string) => void;
+  onOutput?: (chunk: string) => void;
   /** Transform each output line before display. Return null to suppress. Raw output is always captured for logs. */
   filterOutput?: (line: string) => string | null;
-  title?: string; // Custom title for progress indicator (defaults to "Building module")
-  noInteractive?: boolean; // Skip animation, stream output directly
+  title?: string;
+  noInteractive?: boolean;
 }
 
 export interface BuildStreamResult {
@@ -25,181 +27,175 @@ export interface BuildStreamResult {
   exitCode: number;
   output: string;
   error?: string;
-  backgrounded?: boolean; // True if user pressed ESC to background
+  backgrounded?: boolean;
+}
+
+function spawnChild(options: BuildStreamOptions) {
+  const { command, args, cwd, env, stdin } = options;
+  const child = spawn(command, args, {
+    cwd,
+    env: { ...process.env, ...env },
+    stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+    shell: true,
+  });
+  if (stdin && child.stdin) {
+    child.stdin.write(stdin);
+    child.stdin.end();
+  }
+  return child;
 }
 
 /**
- * Execute build command with fuel-gauge progress indicator
- *
- * Features:
- * - Cylon-style back-and-forth progress bar
- * - Scrolling output preview (3-4 lines)
- * - On success: clean terminal
- * - On error: show last 8 lines of output
- *
- * @param options - Build execution options
- * @returns Build result with success status and output
+ * Non-interactive path: no FuelGauge, raw streaming to stdout/stderr.
+ * onOutput is still called so callers can emit structured markers.
  */
-export async function executeBuildWithProgress(
-  options: BuildStreamOptions,
-): Promise<BuildStreamResult> {
-  const {
-    command,
-    args,
-    cwd,
-    env,
-    stdin,
-    onOutput,
-    filterOutput,
-    title = 'Building module',
-    noInteractive,
-  } = options;
+function executeStreaming(options: BuildStreamOptions): Promise<BuildStreamResult> {
+  const { onOutput, filterOutput } = options;
+
+  return new Promise((resolve) => {
+    const outputLines: string[] = [];
+    const errorLines: string[] = [];
+
+    const child = spawnChild(options);
+
+    const sigintHandler = () => {
+      if (!child.killed) child.kill('SIGINT');
+    };
+    process.on('SIGINT', sigintHandler);
+
+    if (child.stdout) {
+      child.stdout.on('data', (data: Buffer) => {
+        const text = data.toString();
+        outputLines.push(text);
+
+        if (filterOutput) {
+          for (const line of text.split('\n')) {
+            if (!line.trim()) continue;
+            const display = filterOutput(line);
+            if (display !== null) process.stdout.write(`${display}\n`);
+          }
+        } else {
+          process.stdout.write(text);
+        }
+
+        onOutput?.(text);
+      });
+    }
+
+    if (child.stderr) {
+      child.stderr.on('data', (data: Buffer) => {
+        const text = data.toString();
+        errorLines.push(text);
+        process.stderr.write(text);
+        onOutput?.(text);
+      });
+    }
+
+    child.on('close', (exitCode) => {
+      process.off('SIGINT', sigintHandler);
+      const output = outputLines.join('') + errorLines.join('');
+      if (exitCode === 0) {
+        resolve({ success: true, exitCode: 0, output });
+      } else {
+        resolve({
+          success: false,
+          exitCode: exitCode ?? 1,
+          output,
+          error: `Build exited with code ${exitCode}`,
+        });
+      }
+    });
+
+    child.on('error', (error) => {
+      process.off('SIGINT', sigintHandler);
+      resolve({ success: false, exitCode: 1, output: outputLines.join(''), error: error.message });
+    });
+  });
+}
+
+/**
+ * Interactive path: FuelGauge animation with Cylon-style progress bar.
+ */
+function executeWithGauge(options: BuildStreamOptions): Promise<BuildStreamResult> {
+  const { onOutput, filterOutput, title = 'Building module' } = options;
 
   return new Promise((resolve) => {
     const outputLines: string[] = [];
     const errorLines: string[] = [];
     let backgrounded = false;
 
-    // Skip animation in tests/non-TTY or when --no-interactive
-    const skipAnimation = !process.stdout.isTTY || !!noInteractive;
-
-    // Start fuel-gauge progress indicator
     const gauge = new FuelGauge(title, {
-      skipAnimation, // Skip animation in tests/non-TTY/no-interactive
       onBackground: () => {
-        // User pressed ESC - return control immediately
         backgrounded = true;
-        // Clean up signal handler when backgrounding
         process.off('SIGINT', sigintHandler);
-        resolve({
-          success: true,
-          exitCode: 0,
-          output: '',
-          backgrounded: true,
-        });
+        resolve({ success: true, exitCode: 0, output: '', backgrounded: true });
       },
     });
     gauge.start();
 
-    // Spawn child process
-    // Use shell: true to support script wrappers (e.g., tfenv's terraform script)
-    const child = spawn(command, args, {
-      cwd,
-      env: { ...process.env, ...env },
-      stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
-      shell: true,
-    });
+    const child = spawnChild(options);
 
-    // Forward SIGINT (Ctrl+C) to child process
     const sigintHandler = () => {
-      if (child && !child.killed) {
-        child.kill('SIGINT');
-      }
+      if (!child.killed) child.kill('SIGINT');
     };
     process.on('SIGINT', sigintHandler);
 
-    // Pass stdin data if provided
-    if (stdin && child.stdin) {
-      child.stdin.write(stdin);
-      child.stdin.end();
-    }
-
-    // Capture stdout - feed to fuel-gauge for display
     if (child.stdout) {
-      child.stdout.on('data', (data) => {
-        if (backgrounded) return; // Don't process output after backgrounding
-
+      child.stdout.on('data', (data: Buffer) => {
+        if (backgrounded) return;
         const text = data.toString();
-        outputLines.push(text); // always capture raw for log
+        outputLines.push(text);
 
-        const lines = text.split('\n');
-        for (const line of lines) {
+        for (const line of text.split('\n')) {
           if (!line.trim()) continue;
           const display = filterOutput ? filterOutput(line) : line;
-          if (display === null) continue;
-
-          if (skipAnimation) {
-            process.stdout.write(`${display}\n`);
-          }
-          gauge.addOutput(display);
+          if (display !== null) gauge.addOutput(display);
         }
 
-        if (onOutput) {
-          onOutput(text);
-        }
+        onOutput?.(text);
       });
     }
 
-    // Capture stderr - also feed to fuel-gauge
     if (child.stderr) {
-      child.stderr.on('data', (data) => {
-        if (backgrounded) return; // Don't process output after backgrounding
-
+      child.stderr.on('data', (data: Buffer) => {
+        if (backgrounded) return;
         const text = data.toString();
         errorLines.push(text);
-
-        // In non-interactive mode, stream directly to stderr
-        if (skipAnimation) {
-          process.stderr.write(text);
-        }
-
-        // Show stderr in fuel-gauge too
-        const lines = text.split('\n').filter((l: string) => l.trim());
-        for (const line of lines) {
+        for (const line of text.split('\n').filter((l: string) => l.trim())) {
           gauge.addOutput(line);
         }
-
-        if (onOutput) {
-          onOutput(text);
-        }
+        onOutput?.(text);
       });
     }
 
-    // Handle completion
-    child.on('close', (exitCode: number | null) => {
-      if (backgrounded) return; // Already resolved when backgrounded
-
-      // Clean up signal handler
+    child.on('close', (exitCode) => {
+      if (backgrounded) return;
       process.off('SIGINT', sigintHandler);
-
-      const output = outputLines.join('');
-      const errorOutput = errorLines.join('');
-
+      const output = outputLines.join('') + errorLines.join('');
       if (exitCode === 0) {
-        // Success: clean terminal, no output left behind
         gauge.stop(true);
-        resolve({
-          success: true,
-          exitCode: exitCode || 0,
-          output: output + errorOutput,
-        });
+        resolve({ success: true, exitCode: 0, output });
       } else {
-        // Error: show full output for debugging
         gauge.stop(false);
         resolve({
           success: false,
-          exitCode: exitCode || 1,
-          output: output + errorOutput,
+          exitCode: exitCode ?? 1,
+          output,
           error: `Build exited with code ${exitCode}`,
         });
       }
     });
 
-    // Handle spawn errors
     child.on('error', (error) => {
-      if (backgrounded) return; // Already resolved when backgrounded
-
-      // Clean up signal handler
+      if (backgrounded) return;
       process.off('SIGINT', sigintHandler);
-
-      // Error: show output for debugging
       gauge.stop(false);
-      resolve({
-        success: false,
-        exitCode: 1,
-        output: outputLines.join(''),
-        error: error.message,
-      });
+      resolve({ success: false, exitCode: 1, output: outputLines.join(''), error: error.message });
     });
   });
+}
+
+export function executeBuildWithProgress(options: BuildStreamOptions): Promise<BuildStreamResult> {
+  const nonInteractive = !process.stdout.isTTY || !!options.noInteractive;
+  return nonInteractive ? executeStreaming(options) : executeWithGauge(options);
 }

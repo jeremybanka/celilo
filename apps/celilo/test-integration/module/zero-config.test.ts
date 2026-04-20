@@ -8,8 +8,7 @@
  * - VM resource defaults (cores, memory, disk, storage)
  *
  * NOTE: These tests use direct imports from src/ and in-memory databases.
- * Run with `bun test` - vitest is incompatible due to Bun-specific module resolution.
- * See package.json "test:integration:module:zero-config" script.
+ * Run with `bun test` or via package.json "test:integration:module:zero-config" script.
  */
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';

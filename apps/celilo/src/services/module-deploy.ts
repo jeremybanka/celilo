@@ -18,7 +18,11 @@ import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { buildResolutionContext } from '../variables/context';
-import { interviewForMissingConfig, interviewForMissingSecrets } from './config-interview';
+import {
+  autoDeriveMachineConfig,
+  interviewForMissingConfig,
+  interviewForMissingSecrets,
+} from './config-interview';
 import { getContainerService, getServiceCredentials } from './container-service';
 import { executeAnsible } from './deploy-ansible';
 import { planDeployment } from './deploy-planner';
@@ -100,26 +104,31 @@ export async function deployModule(
   const phases: DeployResult['phases'] = {};
 
   try {
-    // Check for e2e test containers — live and e2e environments are mutually exclusive
-    try {
-      const { execSync } = await import('node:child_process');
-      const running = execSync('docker ps --format "{{.Names}}" 2>/dev/null', {
-        encoding: 'utf-8',
-        timeout: 5000,
-      });
-      const e2eContainers = running.split('\n').filter((n) => n.startsWith('celilo-e2e-'));
-      if (e2eContainers.length > 0) {
-        return {
-          success: false,
-          error:
-            'Cannot deploy: e2e test containers are running.\n' +
-            'Live and e2e environments are mutually exclusive.\n' +
-            'Stop e2e tests first: cd e2e && ./bin/e2e-down',
-          phases,
-        };
+    // Check for e2e test containers — live and e2e environments are mutually exclusive.
+    // Skip when using a test database (integration tests use os.tmpdir() paths).
+    const { tmpdir } = await import('node:os');
+    const usingTestDb = process.env.CELILO_DB_PATH?.startsWith(tmpdir());
+    if (!usingTestDb) {
+      try {
+        const { execSync } = await import('node:child_process');
+        const running = execSync('docker ps --format "{{.Names}}" 2>/dev/null', {
+          encoding: 'utf-8',
+          timeout: 5000,
+        });
+        const e2eContainers = running.split('\n').filter((n) => n.startsWith('celilo-e2e-'));
+        if (e2eContainers.length > 0) {
+          return {
+            success: false,
+            error:
+              'Cannot deploy: e2e test containers are running.\n' +
+              'Live and e2e environments are mutually exclusive.\n' +
+              'Stop e2e tests first: cd e2e && ./bin/e2e-down',
+            phases,
+          };
+        }
+      } catch {
+        // docker ps failed — Docker may not be installed or running, that's fine
       }
-    } catch {
-      // docker ps failed — Docker may not be installed or running, that's fine
     }
 
     log.info(`Deploying module: ${moduleId}`);
@@ -154,7 +163,7 @@ export async function deployModule(
       const autoGeneratableSecrets = validation.missingVariables.filter(
         (v) => v.source === 'secret' && v.generate,
       );
-      const remainingMissing = validation.missingVariables.filter(
+      let remainingMissing = validation.missingVariables.filter(
         (v) => !(v.source === 'secret' && v.generate),
       );
 
@@ -179,6 +188,31 @@ export async function deployModule(
         const ansiblePath = join(generatedPath, 'ansible');
         const secretsYamlPath = join(ansiblePath, 'inventory', 'group_vars', 'all', 'secrets.yml');
         await generateAnsibleSecrets(moduleId, secretsYamlPath, db);
+      }
+
+      // Always auto-derive $machine: variables — even in non-interactive mode.
+      // Machine data (interfaces, zone IPs) is catalogued at machine add time and
+      // should never require user prompting.
+      const machineDerivable = remainingMissing.filter((v) =>
+        v.derive_from?.startsWith('$machine:'),
+      );
+      if (machineDerivable.length > 0) {
+        const isFirewall = manifest.provides?.capabilities?.some((cap) => cap.name === 'firewall');
+        const moduleZone = manifest.requires?.machine?.zone;
+        const matchedMachine = await findMachineForModule(
+          moduleId,
+          moduleZone,
+          isFirewall ? 'router' : undefined,
+        );
+        if (matchedMachine) {
+          const derived = await autoDeriveMachineConfig(
+            moduleId,
+            machineDerivable,
+            db,
+            matchedMachine,
+          );
+          remainingMissing = remainingMissing.filter((v) => !derived.configured.includes(v.name));
+        }
       }
 
       if (remainingMissing.length > 0 && options.noInteractive) {

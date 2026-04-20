@@ -10,17 +10,23 @@ import { getDb } from '@/db/client';
 import { containerServices } from '@/db/schema';
 import { machines } from '@/db/schema';
 import { modules } from '@/db/schema';
+import { CLIContext } from '@/test-utils/cli-context';
 import { CompletionHarness } from '@/test-utils/completion-harness';
 import type { IntegrationTestContext } from '@/test-utils/integration';
 import { setupIntegrationTest } from '@/test-utils/integration';
 
 describe('Completion Position Correctness', () => {
   let ctx: IntegrationTestContext;
+  let cli: CLIContext;
   let harness: CompletionHarness;
 
   beforeEach(async () => {
     ctx = await setupIntegrationTest();
-    harness = new CompletionHarness(ctx.cli);
+    cli = await CLIContext.create('src/cli/index.ts', {
+      CELILO_DB_PATH: ctx.dbPath,
+      CELILO_DATA_DIR: ctx.dataDir,
+    });
+    harness = new CompletionHarness(cli);
 
     // Set env vars for getDb() calls in this process
     process.env.CELILO_DB_PATH = ctx.dbPath;
@@ -28,6 +34,7 @@ describe('Completion Position Correctness', () => {
   });
 
   afterEach(async () => {
+    await cli.dispose();
     await ctx.cleanup();
   });
 

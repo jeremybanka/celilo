@@ -1558,6 +1558,12 @@ export async function main(): Promise<void> {
         process.exit(0);
       }
 
+      // Script-friendly commands bypass clack and write directly to stdout
+      if (result.rawOutput) {
+        process.stdout.write(`${result.message}\n`);
+        process.exit(0);
+      }
+
       // Handle multi-line messages: split on section boundaries (\n\n) so
       // lines within a section are logged together (avoiding clack's per-call spacing).
       const sections = result.message.split('\n\n');

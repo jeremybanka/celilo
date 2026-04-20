@@ -19,7 +19,7 @@ describe('CompletionHarness', () => {
       CELILO_DB_PATH: ctx.dbPath,
       CELILO_DATA_DIR: ctx.dataDir,
     });
-    harness = new CompletionHarness(ctx.cli);
+    harness = new CompletionHarness(cli);
   });
 
   afterEach(async () => {

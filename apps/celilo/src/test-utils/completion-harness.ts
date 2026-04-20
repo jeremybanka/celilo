@@ -6,13 +6,13 @@
  */
 
 import { expect } from 'bun:test';
-import { runCli } from './cli';
+import type { CLIContext } from './cli-context';
 
 /**
  * Test harness for CLI completion
  */
 export class CompletionHarness {
-  constructor(private cli: string) {}
+  constructor(private cli: CLIContext) {}
 
   /**
    * Get completions for a given set of words
@@ -26,10 +26,10 @@ export class CompletionHarness {
     // If partial=false, we're completing the next word after all current words
     const currentIndex = partial && words.length > 0 ? words.length - 1 : words.length;
     try {
-      const result = runCli(this.cli, `--get-completions ${words.join(' ')} ${currentIndex}`);
+      const result = await this.cli.run(`--get-completions ${words.join(' ')} ${currentIndex}`);
 
       // Parse completion output (one per line)
-      return result.split('\n').filter(Boolean);
+      return result.stdout.split('\n').filter(Boolean);
     } catch (_error) {
       // Completion errors return empty array
       return [];

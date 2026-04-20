@@ -297,12 +297,31 @@ try {
 - Completion tests: `bun run test:completion` (from apps/celilo directory) - validates tab completion coverage
 - Before committing: Always run `bun test && bun run test:integration` (see Rule 7.4 and Rule 9.4)
 - Before major releases: Run `bun run test:integration-slow` for full coverage
-- E2E tests: `cd e2e && bun run vitest run` (requires Docker, ~5 min)
+- E2E tests: `cele2e run <test-name>` (requires Docker, ~5 min)
   - **ASK THE USER before running e2e tests.** They spin up Docker infrastructure, take several minutes, and can disrupt the user's environment. Never run them autonomously.
   - Must pass before committing changes to: modules, e2e infrastructure, deploy flow, capability system, or Ansible generation
   - Do NOT need to run on every commit (slow, requires Docker)
   - Test timeouts must stay at 5 minutes (300_000ms) or less per test. Do NOT increase global timeouts.
+  - **ALWAYS use `cele2e run` — never `bun test` directly** for e2e tests. `cele2e run` handles network lifecycle correctly.
+  - Use `cele2e run <test-name> --keep` when troubleshooting failures — keeps containers running so you can `cele2e shell management` and inspect logs (e.g. `cat /var/lib/celilo/modules/<id>/generated/deploy.log`)
   - See `e2e/README.md` for detailed documentation
+
+**⚠️ CRITICAL: `cele2e build-infra` must be re-run after ANY of these changes:**
+
+The user CANNOT pick up these changes without rebuilding. Always tell the user explicitly:
+> "You need to run `cele2e build-infra` before testing this."
+
+Changes that require `cele2e build-infra`:
+- Any file under `packages/e2e/docker/` (Dockerfiles)
+- Any file under `packages/e2e/config/` (scripts, services, configs copied into images)
+- `packages/e2e/src/docker-compose-generator.ts` (affects generated compose files — rebuild ensures the new compose is used)
+
+Changes that do NOT require `cele2e build-infra` (bun runs TypeScript directly):
+- `packages/e2e/src/runner.ts`
+- `packages/e2e/src/container-manager.ts`
+- `packages/e2e/src/parse-line.ts`
+- `packages/e2e/src/network-builder.ts`
+- Any other `.ts` source file in `packages/e2e/src/`
 
 **⚠️ CRITICAL: Command Completion Testing**
 

@@ -29,8 +29,8 @@ describe('Command Completion Coverage', () => {
       CELILO_DB_PATH: ctx.dbPath,
       CELILO_DATA_DIR: ctx.dataDir,
     });
-    harness = new CompletionHarness(ctx.cli);
-    parser = new CommandTreeParser(ctx.cli);
+    harness = new CompletionHarness(cli);
+    parser = new CommandTreeParser(cli);
 
     // Set env vars for getDb() calls in this process
     process.env.CELILO_DB_PATH = ctx.dbPath;

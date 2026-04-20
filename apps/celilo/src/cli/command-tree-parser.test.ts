@@ -19,7 +19,7 @@ describe('CommandTreeParser', () => {
       CELILO_DB_PATH: ctx.dbPath,
       CELILO_DATA_DIR: ctx.dataDir,
     });
-    parser = new CommandTreeParser(ctx.cli);
+    parser = new CommandTreeParser(cli);
   });
 
   afterEach(async () => {

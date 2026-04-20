@@ -5,7 +5,7 @@
  * Used for automated completion testing to ensure 100% coverage.
  */
 
-import { runCli } from '../test-utils/cli';
+import type { CLIContext } from '../test-utils/cli-context';
 
 /**
  * A node in the command tree
@@ -21,7 +21,7 @@ export interface CommandNode {
  * Parser that discovers command structure from help text
  */
 export class CommandTreeParser {
-  constructor(private cli: string) {}
+  constructor(private cli: CLIContext) {}
 
   /**
    * Discover all commands by parsing help output
@@ -30,15 +30,15 @@ export class CommandTreeParser {
    */
   async discover(): Promise<Map<string, CommandNode>> {
     // Get top-level commands
-    const helpOutput = runCli(this.cli, '--help');
-    const topLevelCommands = this.parseHelpText(helpOutput);
+    const helpResult = await this.cli.run('--help');
+    const topLevelCommands = this.parseHelpText(helpResult.stdout);
     const tree = new Map<string, CommandNode>();
 
     // For each top-level command, discover its subcommands
     for (const cmdName of topLevelCommands) {
       try {
-        const subHelpOutput = runCli(this.cli, `${cmdName} --help`);
-        const subcommandNames = this.parseHelpText(subHelpOutput);
+        const subHelpResult = await this.cli.run(`${cmdName} --help`);
+        const subcommandNames = this.parseHelpText(subHelpResult.stdout);
 
         // Check if subcommands are actually the same as top-level commands
         // This happens when a command like 'help' just shows the main help again
@@ -111,10 +111,11 @@ export class CommandTreeParser {
 
       // Check if we're leaving the Commands section
       // Look for major section headers that appear with little/no indentation
-      // Examples: "  Usage:", "  Options:", "  Description:", "  For command-specific help:"
+      // Examples: "Usage:", "Options:", "Description:", "  For command-specific help:"
+      // NOTE: Must NOT match nested "    Options:" (4-space indent) inside subcommand listings
       if (
         inCommandSection &&
-        /^[│\s]{0,4}(Usage|Options|Description|Examples|For|Enable):/i.test(line)
+        /^[│\s]{0,3}(Usage|Options|Description|Examples|For|Enable|Related):/i.test(line)
       ) {
         inCommandSection = false;
         continue;

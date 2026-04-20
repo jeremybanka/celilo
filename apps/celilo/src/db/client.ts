@@ -19,7 +19,7 @@ interface DatabaseConfig {
  * Find migrations folder relative to current working directory
  */
 export function findMigrationsFolder(): string {
-  // Get directory of current file (works in both Bun and Node/vitest)
+  // Get directory of current file
   const currentDir = dirname(fileURLToPath(import.meta.url));
 
   // Try common locations
