@@ -114,6 +114,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'run-hook',
       'secret',
       'status',
+      'terraform-unlock',
       'types',
       'validate',
     ];
@@ -306,6 +307,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'build',
       'run-hook',
       'status',
+      'terraform-unlock',
     ];
     if (moduleCommands.includes(args[1] || '')) {
       const db = getDb();

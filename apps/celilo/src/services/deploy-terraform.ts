@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { log } from '../cli/prompts';
 import { executeBuildWithProgress } from './build-stream';
@@ -288,39 +289,45 @@ async function attemptAutoImport(
  * @returns Execution result
  */
 /**
- * Auto-recover from a stale Terraform state lock.
- * Parses the lock ID from the error output and runs force-unlock.
+ * Detect a stale Terraform state lock and surface actionable guidance.
+ *
+ * We intentionally do NOT auto-delete: if Terraform crashed mid-apply the
+ * state file may be inconsistent, and blindly retrying could double-apply
+ * partial infrastructure changes. The user should verify state before
+ * unlocking.
  */
 async function autoForceUnlock(
   terraformDir: string,
   errorOutput: string,
-  terraformEnv: Record<string, string>,
-  noInteractive?: boolean,
+  _terraformEnv: Record<string, string>,
+  _noInteractive?: boolean,
 ): Promise<boolean> {
   const lockIdMatch = errorOutput.match(/ID:\s+([0-9a-f-]+)/);
-  if (!lockIdMatch) {
-    log.warn('State lock detected but could not parse lock ID');
-    return false;
+  const lockId = lockIdMatch?.[1];
+
+  const lockFile = join(terraformDir, '.terraform.tfstate.lock.info');
+  const isLocalLock = existsSync(lockFile);
+
+  // Try to surface who holds the lock and when it was created.
+  let lockInfo = '';
+  if (isLocalLock) {
+    try {
+      const raw = JSON.parse(readFileSync(lockFile, 'utf-8')) as Record<string, string>;
+      const who = raw.Who ?? 'unknown';
+      const created = raw.Created ? new Date(raw.Created).toLocaleString() : 'unknown';
+      const op = raw.Operation ?? 'unknown';
+      lockInfo = `  Held by: ${who}\n  Operation: ${op}\n  Created: ${created}`;
+    } catch {
+      lockInfo = `  Lock file: ${lockFile}`;
+    }
+  } else if (lockId) {
+    lockInfo = `  Lock ID: ${lockId}`;
   }
 
-  const lockId = lockIdMatch[1];
-  log.warn(`Stale state lock detected (${lockId}) -- auto-recovering...`);
+  log.error(
+    `Terraform state is locked — another deploy may be running, or a previous one crashed.\n${lockInfo}\n\nIf no other deploy is running, unlock with:\n  celilo module terraform-unlock <module-id>`,
+  );
 
-  const result = await executeBuildWithProgress({
-    command: 'terraform',
-    args: ['force-unlock', '-force', lockId],
-    cwd: terraformDir,
-    title: 'Removing stale state lock',
-    env: { ...terraformEnv, TF_IN_AUTOMATION: '1' },
-    noInteractive,
-  });
-
-  if (result.success) {
-    log.success('State lock removed');
-    return true;
-  }
-
-  log.error(`Failed to remove state lock: ${result.error || result.output}`);
   return false;
 }
 

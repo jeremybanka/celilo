@@ -38,6 +38,7 @@ import { handleModuleLogs } from './commands/module-logs';
 import { handleModuleRemove } from './commands/module-remove';
 import { handleModuleShowConfig, handleModuleShowZone } from './commands/module-show';
 import { handleModuleStatus } from './commands/module-status';
+import { handleModuleTerraformUnlock } from './commands/module-terraform-unlock';
 import { handleModuleTypesCheck, handleModuleTypesGenerate } from './commands/module-types';
 import { handleModuleUpgrade } from './commands/module-upgrade';
 import { handlePackage } from './commands/package';
@@ -967,6 +968,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleModuleDeploy(parsed.args, { ...parsed.flags, preflight: true });
       case 'run-hook':
         return handleHookRun(parsed.args, parsed.flags);
+      case 'terraform-unlock':
+        return handleModuleTerraformUnlock(parsed.args);
       case 'show-config':
         return handleModuleShowConfig(parsed.args);
       case 'show-zone':
