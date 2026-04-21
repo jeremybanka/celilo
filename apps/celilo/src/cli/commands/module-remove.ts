@@ -7,10 +7,11 @@
 
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, ne } from 'drizzle-orm';
 import { getDb } from '../../db/client';
-import { moduleInfrastructure, modules } from '../../db/schema';
+import { capabilities as capabilitiesTable, moduleInfrastructure, modules } from '../../db/schema';
 import { deallocateForModule } from '../../ipam/auto-allocator';
+import { ModuleManifestSchema } from '../../manifest/schema';
 import { executeBuildWithProgress } from '../../services/build-stream';
 import { getContainerService, getServiceCredentials } from '../../services/container-service';
 import { getArg, hasFlag, validateRequiredArgs } from '../parser';
@@ -59,6 +60,35 @@ export async function handleModuleRemove(
       success: false,
       error: `Module not found: ${moduleId}`,
     };
+  }
+
+  // Check if any other installed module requires a capability this module provides
+  const providedCapabilities = db
+    .select()
+    .from(capabilitiesTable)
+    .where(eq(capabilitiesTable.moduleId, moduleId))
+    .all();
+
+  if (providedCapabilities.length > 0) {
+    const providedNames = new Set(providedCapabilities.map((c) => c.capabilityName));
+    const otherModules = db.select().from(modules).where(ne(modules.id, moduleId)).all();
+
+    const dependents = otherModules
+      .filter((m) => {
+        const parsed = ModuleManifestSchema.safeParse(m.manifestData);
+        if (!parsed.success) return false;
+        return (parsed.data.requires?.capabilities ?? []).some((req) =>
+          providedNames.has(req.name),
+        );
+      })
+      .map((m) => m.id);
+
+    if (dependents.length > 0) {
+      return {
+        success: false,
+        error: `Cannot remove '${moduleId}': the following installed modules depend on its capabilities: ${dependents.join(', ')}`,
+      };
+    }
   }
 
   // Check if module has infrastructure that needs to be destroyed

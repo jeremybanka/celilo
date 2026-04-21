@@ -1,0 +1,31 @@
+celilo_contract: "1.0"
+id: dns-consumer
+name: DNS Consumer Test Module
+version: 1.0.0
+description: Minimal test fixture that requires dns_external capability
+
+requires:
+  capabilities:
+    - name: dns_external
+      version: 1.0.0
+  machine:
+    cpu: 1
+    memory: 512
+    disk: 10
+    storage: local-lvm
+    zone: app
+
+provides:
+  capabilities: []
+
+variables:
+  declares: []
+  owns: []
+  imports: []
+
+secrets:
+  declares: []
+
+ansible:
+  playbook: playbook.yml
+  collections: []
