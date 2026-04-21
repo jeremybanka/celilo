@@ -68,3 +68,12 @@ node_modules/
 bun.lock
 modules/.tmp-module-extract/
 modules/*/scripts/node_modules/
+apps/celilo/.tmp-module-extract/
+
+# e2e runtime artifacts
+e2e/docker-compose*.yml
+e2e/.docker-cache/
+e2e/docker-image-cache/
+
+# Debug/resume files
+packages/e2e/.debug-resume-*
