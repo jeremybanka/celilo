@@ -1,6 +1,7 @@
 import { execSync, spawn, spawnSync, type ExecSyncOptions } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
 import type { ExecResult, NetworkConfig, NetworkHandle } from './types';
 import { CeliloCommandError } from './types';
 import { generateTestComposeYaml, SHARED_PROJECT_NAME } from './docker-compose-generator';
@@ -85,8 +86,10 @@ const SHARED_COMPOSE_FILE = 'docker-compose.shared.yml';
 
 /** Containers that live in the shared infra project, not the per-test project */
 const SHARED_CONTAINERS = new Set([
-  'root-dns', 'tld-dns', 'namecheap-dns', 'letsencrypt', 'apt-cache',
+  'root-dns', 'tld-dns', 'namecheap-dns', 'letsencrypt', 'apt-cache', 'registry',
 ]);
+
+const REGISTRY_IP = '100.64.0.56';
 
 function dockerExec(projectName: string, composeDir: string, container: string, cmd: string, timeoutMs = 60_000): ExecResult {
   // Use the shared infra project for shared containers
@@ -408,7 +411,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     async dig(name: string): Promise<string> {
       const result = dockerExec(projectName, composeDir, 'management',
         `dig +short ${name}`);
-      return result.stdout.trim();
+      return result.stdout.split('\n').filter(l => !l.startsWith(';;')).join('\n').trim();
     },
 
     async debug(container = 'management'): Promise<void> {
@@ -434,6 +437,36 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     },
 
     waitFor,
+
+    async publishModule(localPath: string): Promise<void> {
+      const absPath = resolve(localPath);
+      const moduleId = basename(absPath);
+      const tmpFile = join(tmpdir(), `${moduleId}-${Date.now()}.netapp`);
+
+      // Package on the host using the celilo CLI from the infra root
+      const celiloCliPath = join(celiloRoot ?? PACKAGE_ROOT, 'apps/celilo/src/cli/index.ts');
+      try {
+        run(`bun run ${JSON.stringify(celiloCliPath)} package ${JSON.stringify(absPath)} --output ${JSON.stringify(tmpFile)}`,
+          { timeout: 60_000 });
+      } catch (err) {
+        throw new Error(`Failed to package module at ${absPath}: ${String(err)}`);
+      }
+
+      try {
+        // Copy the .netapp into the management container
+        run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} cp ${JSON.stringify(tmpFile)} management:/tmp/upload.netapp`,
+          { cwd: composeDir, timeout: 30_000 });
+
+        // Upload from management container to the registry
+        const result = dockerExec(projectName, composeDir, 'management',
+          `curl -f -s -X PUT http://${REGISTRY_IP}/upload -H 'Content-Disposition: attachment; filename="${moduleId}.netapp"' --data-binary @/tmp/upload.netapp`);
+        if (result.exitCode !== 0) {
+          throw new Error(`Registry upload failed: ${result.stdout} ${result.stderr}`);
+        }
+      } finally {
+        try { execSync(`rm -f ${JSON.stringify(tmpFile)}`, { stdio: 'pipe' }); } catch {}
+      }
+    },
 
     async stop(): Promise<void> {
       // Respect --keep / --reuse: don't tear down the network
@@ -510,7 +543,7 @@ export function reconnectNetwork(projectName: string): NetworkHandle {
     async dig(name: string): Promise<string> {
       const result = dockerExec(projectName, composeDir, 'management',
         `dig +short ${name}`);
-      return result.stdout.trim();
+      return result.stdout.split('\n').filter(l => !l.startsWith(';;')).join('\n').trim();
     },
 
     async debug(container = 'management'): Promise<void> {
@@ -526,6 +559,31 @@ export function reconnectNetwork(projectName: string): NetworkHandle {
     },
 
     waitFor,
+
+    async publishModule(localPath: string): Promise<void> {
+      const absPath = resolve(localPath);
+      const moduleId = basename(absPath);
+      const tmpFile = join(tmpdir(), `${moduleId}-${Date.now()}.netapp`);
+      const celiloRoot = findCeliloRoot();
+      const celiloCliPath = join(celiloRoot ?? PACKAGE_ROOT, 'apps/celilo/src/cli/index.ts');
+      try {
+        run(`bun run ${JSON.stringify(celiloCliPath)} package ${JSON.stringify(absPath)} --output ${JSON.stringify(tmpFile)}`,
+          { timeout: 60_000 });
+      } catch (err) {
+        throw new Error(`Failed to package module at ${absPath}: ${String(err)}`);
+      }
+      try {
+        run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} cp ${JSON.stringify(tmpFile)} management:/tmp/upload.netapp`,
+          { cwd: composeDir, timeout: 30_000 });
+        const result = dockerExec(projectName, composeDir, 'management',
+          `curl -f -s -X PUT http://${REGISTRY_IP}/upload -H 'Content-Disposition: attachment; filename="${moduleId}.netapp"' --data-binary @/tmp/upload.netapp`);
+        if (result.exitCode !== 0) {
+          throw new Error(`Registry upload failed: ${result.stdout} ${result.stderr}`);
+        }
+      } finally {
+        try { execSync(`rm -f ${JSON.stringify(tmpFile)}`, { stdio: 'pipe' }); } catch {}
+      }
+    },
 
     async stop(): Promise<void> {
       // Respect --keep / --reuse: don't tear down

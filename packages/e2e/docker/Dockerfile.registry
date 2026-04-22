@@ -1,0 +1,9 @@
+FROM oven/bun:1
+
+WORKDIR /app
+COPY src/registry-server.ts ./
+
+# /modules is volume-mounted with the repo's modules/ directory
+# /uploads and /cache are created at runtime
+EXPOSE 80
+CMD ["bun", "run", "registry-server.ts"]

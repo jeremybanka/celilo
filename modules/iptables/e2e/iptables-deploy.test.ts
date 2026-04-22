@@ -21,9 +21,9 @@ describe('iptables firewall deployment', () => {
       'machine add 192.168.0.254 --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone internal',
     );
 
-    // Import iptables module
+    // Import iptables module from the registry
     progress('importing iptables module', 'module imported');
-    await net.celilo('module import /celilo/modules/iptables');
+    await net.celilo('module import public-registry iptables');
 
     // Configure iptables for fw-main
     progress('configuring iptables module', 'module configured');

@@ -132,9 +132,19 @@ function generateCommandFunction(cmd: CommandDef, path: string[], lines: string[
   lines.push('  local curcontext="$curcontext" state line');
   lines.push('  typeset -A opt_args');
   lines.push('');
-  lines.push('  _arguments -C \\');
-  lines.push(`    '1: :${fnName}_commands' \\`);
-  lines.push("    '*::arg:->args'");
+  const flagArgs = cmd.flags && cmd.flags.length > 0 ? generateFlagArgs(cmd.flags) : [];
+  if (flagArgs.length > 0) {
+    lines.push('  _arguments -C \\');
+    for (const flag of flagArgs) {
+      lines.push(`    ${flag} \\`);
+    }
+    lines.push(`    '1: :${fnName}_commands' \\`);
+    lines.push("    '*::arg:->args'");
+  } else {
+    lines.push('  _arguments -C \\');
+    lines.push(`    '1: :${fnName}_commands' \\`);
+    lines.push("    '*::arg:->args'");
+  }
   lines.push('');
   lines.push('  case $state in');
   lines.push('    args)');

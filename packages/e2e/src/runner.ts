@@ -26,7 +26,9 @@ import { parseLine } from './parse-line';
 
 const PKG_DIR = resolve(import.meta.dir, '..');
 const testDir = process.env.E2E_TEST_DIR || process.cwd();
-const testsPath = join(testDir, 'tests');
+/** Set by `cele2e run <module-path>` to run tests from that module's e2e/ dir */
+const moduleDir = process.env.E2E_MODULE_DIR;
+const testsPath = moduleDir ? join(moduleDir, 'e2e') : join(testDir, 'tests');
 const timingFile = join(testDir, '.e2e-timing.json');
 const persistentFile = join(testDir, '.e2e-persistent.json');
 
@@ -484,10 +486,43 @@ function stopSharedInfra(): void {
   try { execSync('docker network prune -f', { stdio: 'pipe', timeout: 10_000 }); } catch {}
 }
 
+// ─── Docker Check ────────────────────────────────────────────────────
+
+function assertDockerAvailable(): void {
+  try {
+    execSync('docker info', { stdio: 'pipe', timeout: 5_000 });
+  } catch {
+    console.error(`\n${red}✗ Docker is not running.${reset}`);
+    console.error(`  Start it with: ${bold}colima start${reset}`);
+    console.error(`  Then retry:    ${bold}cele2e run${reset}\n`);
+    process.exit(1);
+  }
+}
+
 // ─── Main ────────────────────────────────────────────────────────────
 
 async function main() {
-  if (!existsSync(testsPath)) {
+  assertDockerAvailable();
+
+  if (moduleDir) {
+    if (!existsSync(join(moduleDir, 'manifest.yml'))) {
+      console.error(`${red}Not a celilo module: no manifest.yml found at ${moduleDir}${reset}`);
+      process.exit(1);
+    }
+    if (!existsSync(testsPath)) {
+      console.error(`${red}No e2e/ directory found in module: ${moduleDir}${reset}`);
+      console.error(`${red}Create ${moduleDir}/e2e/*.test.ts to add tests.${reset}`);
+      process.exit(1);
+    }
+    // Auto-install e2e/ dependencies if package.json exists but node_modules is missing
+    const e2ePkg = join(testsPath, 'package.json');
+    const e2eNodeModules = join(testsPath, 'node_modules');
+    if (existsSync(e2ePkg) && !existsSync(e2eNodeModules)) {
+      process.stdout.write(`${dim}Installing module e2e dependencies...${reset}\n`);
+      execSync('bun install', { cwd: testsPath, stdio: 'inherit' });
+      process.stdout.write('\n');
+    }
+  } else if (!existsSync(testsPath)) {
     console.error(`${red}No tests/ directory found at ${testsPath}${reset}`);
     process.exit(1);
   }
@@ -511,9 +546,10 @@ async function main() {
   const hasHistory = testNames.some((n) => history[n]);
   const suiteExpected = testNames.reduce((sum, n) => sum + (history[n] || 0), 0);
 
+  const moduleLabel = moduleDir ? ` — ${basename(moduleDir)}` : '';
   console.log();
   console.log(`${bold}╔══════════════════════════════════════════════════════════════╗${reset}`);
-  console.log(`${bold}║  Celilo E2E Tests                                          ║${reset}`);
+  console.log(`${bold}║  Celilo E2E Tests${moduleLabel.padEnd(44)}║${reset}`);
   if (hasHistory) {
     console.log(`${bold}║  ${testFiles.length} test(s) — expected ~${formatDuration(suiteExpected).padEnd(30)}║${reset}`);
   } else {

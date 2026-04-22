@@ -574,12 +574,12 @@ secrets:
   });
 
   describe('module import', () => {
-    test('should error on missing path', async () => {
+    test('should error on missing subcommand', async () => {
       const result = await runCli(['node', 'celilo', 'module', 'import']);
 
       expect(result.success).toBe(false);
       if (result.success) return;
-      expect(result.error).toContain('Missing required arguments');
+      expect(result.error).toContain('Subcommand required');
     });
 
     test('should error on non-existent path', async () => {

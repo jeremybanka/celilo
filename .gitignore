@@ -68,6 +68,7 @@ node_modules/
 bun.lock
 modules/.tmp-module-extract/
 modules/*/scripts/node_modules/
+modules/*/e2e/node_modules/
 apps/celilo/.tmp-module-extract/
 
 # e2e runtime artifacts

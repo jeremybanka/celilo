@@ -18,9 +18,9 @@ export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar', 'dns_in
   optional: ['firewall', 'dns_registrar', 'dns_internal'],
   handler: async ({ config, logger, capabilities }) => {
     if (!capabilities.firewall) {
-      logger.warn('firewall capability not available — skipping port exposure');
-      logger.warn('Deploy a firewall module first (e.g., greenwave or iptables)');
-      return;
+      throw new Error(
+        'firewall capability not available — deploy a firewall module first (e.g., greenwave or iptables)',
+      );
     }
 
     // Get Caddy container IP (strip CIDR if present). target_ip is
@@ -30,14 +30,14 @@ export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar', 'dns_in
       looseConfig.target_ip || looseConfig['ip.primary'] || '',
     ).split('/')[0];
     if (!containerIp) {
-      logger.warn('No container IP found — cannot expose service');
-      return;
+      throw new Error('no container IP found in module config — cannot expose service');
     }
 
     const hostname = config.hostname || 'www';
 
     // Step 1: Expose service via firewall (handles full chain to internet)
     let publicIp: string;
+    let natIp: string;
     try {
       const result = await capabilities.firewall.exposeService({
         internalIp: containerIp,
@@ -46,6 +46,7 @@ export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar', 'dns_in
         description: 'Caddy HTTPS reverse proxy',
       });
       publicIp = result.externalIp;
+      natIp = result.natIp;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       throw new Error(`Port exposure failed: ${msg}`);
@@ -79,8 +80,8 @@ export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar', 'dns_in
     }
 
     // Step 3: Register internal split-horizon A record (if Technitium is deployed).
-    // Internal machines resolve www/auth to Caddy's DMZ IP directly, bypassing
-    // the ISP router which doesn't support hairpin NAT.
+    // Uses natIp (the iptables internal-facing address) so users in the internal
+    // zone reach Caddy via DNAT rather than hairpin NAT through the ISP router.
     if (capabilities.dns_internal) {
       const primaryDomain = (config as unknown as Record<string, unknown>).primary_domain as string;
       if (primaryDomain) {
@@ -88,9 +89,9 @@ export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar', 'dns_in
           await capabilities.dns_internal.registerRecord({
             host: `${hostname}.${primaryDomain}`,
             type: 'A',
-            value: containerIp,
+            value: natIp,
           });
-          logger.success(`Internal DNS registered: ${hostname}.${primaryDomain} → ${containerIp}`);
+          logger.success(`Internal DNS registered: ${hostname}.${primaryDomain} → ${natIp}`);
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);
           logger.warn(`Internal DNS registration failed (non-fatal): ${msg}`);

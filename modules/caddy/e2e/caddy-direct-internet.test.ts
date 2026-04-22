@@ -23,9 +23,9 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
 
     // Import modules — no greenwave needed
     progress('importing modules', 'modules imported');
-    await net.celilo('module import /celilo/modules/namecheap');
-    await net.celilo('module import /celilo/modules/iptables');
-    await net.celilo('module import /celilo/modules/caddy');
+    await net.celilo('module import public-registry namecheap');
+    await net.celilo('module import public-registry iptables');
+    await net.celilo('module import public-registry caddy');
 
     // Configure — no greenwave secrets needed
     progress('configuring modules', 'modules configured');

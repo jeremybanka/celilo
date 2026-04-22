@@ -19,10 +19,10 @@ describe('caddy custom hostname', () => {
     await net.celilo('machine add 10.0.10.10 --ssh-user root');
 
     progress('importing modules', 'modules imported');
-    await net.celilo('module import /celilo/modules/namecheap');
-    await net.celilo('module import /celilo/modules/greenwave');
-    await net.celilo('module import /celilo/modules/iptables');
-    await net.celilo('module import /celilo/modules/caddy');
+    await net.celilo('module import public-registry namecheap');
+    await net.celilo('module import public-registry greenwave');
+    await net.celilo('module import public-registry iptables');
+    await net.celilo('module import public-registry caddy');
 
     progress('configuring modules', 'modules configured');
     await net.celilo('module secret set namecheap ddns_password test123');
@@ -69,7 +69,6 @@ describe('caddy custom hostname', () => {
       'ACME certificate issuance',
     );
 
-    // Verify: HTTPS accessible from the internet
     progress('verifying HTTPS from internet', 'HTTPS verified with custom hostname deathstar');
     await net.waitFor(
       async () => {

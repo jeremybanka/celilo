@@ -441,18 +441,26 @@ export async function importModule(options: ModuleImportOptions): Promise<Module
         }
       }
 
-      // Read checksums and signature for database storage
-      const checksumsJson = await readFile(join(tempDir, 'checksums.json'), 'utf-8');
-      const ChecksumsFileSchema = z.object({
-        files: z.record(z.string(), z.string()),
-      });
-      const checksumsData = parseJsonWithValidation(
-        checksumsJson,
-        ChecksumsFileSchema,
-        'package checksums.json',
-      );
-      checksums = checksumsData.files;
-      signature = await readFile(join(tempDir, 'signature.sig'), 'utf-8');
+      // Read checksums and signature for database storage (both optional with --skip-verify)
+      try {
+        const checksumsJson = await readFile(join(tempDir, 'checksums.json'), 'utf-8');
+        const ChecksumsFileSchema = z.object({
+          files: z.record(z.string(), z.string()),
+        });
+        const checksumsData = parseJsonWithValidation(
+          checksumsJson,
+          ChecksumsFileSchema,
+          'package checksums.json',
+        );
+        checksums = checksumsData.files;
+      } catch (err) {
+        if (!skipVerify) throw err;
+      }
+      try {
+        signature = await readFile(join(tempDir, 'signature.sig'), 'utf-8');
+      } catch (err) {
+        if (!skipVerify) throw err;
+      }
 
       // Use extracted directory as source
       actualSourcePath = tempDir;

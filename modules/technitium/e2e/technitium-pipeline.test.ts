@@ -44,10 +44,10 @@ describe('technitium DNS pipeline', () => {
     await net.celilo('machine add 10.0.10.10 --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone dmz');
 
     progress('importing modules', 'modules imported');
-    await net.celilo('module import /celilo/modules/namecheap');
-    await net.celilo('module import /celilo/modules/greenwave');
-    await net.celilo('module import /celilo/modules/iptables');
-    await net.celilo('module import /celilo/modules/technitium');
+    await net.celilo('module import public-registry namecheap');
+    await net.celilo('module import public-registry greenwave');
+    await net.celilo('module import public-registry iptables');
+    await net.celilo('module import public-registry technitium');
 
     progress('configuring modules', 'modules configured');
     await net.celilo('module config set namecheap primary_domain iamtheinternet.org');

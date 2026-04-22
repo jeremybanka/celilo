@@ -23,12 +23,13 @@ export interface FlagDef {
 export const COMMANDS: CommandDef[] = [
   {
     name: 'run',
-    description: 'Run e2e tests (pattern filters by test file name)',
+    description: 'Run e2e tests — pass a module path or pattern, or --all-modules',
     flags: [
       { name: '--keep', description: 'Keep network running after tests' },
       { name: '--reuse', description: 'Reuse existing network if running' },
       { name: '--live', description: 'Use live (non-simulated) internet' },
       { name: '--published', description: 'Use published .netapp packages' },
+      { name: '--all-modules', description: 'Run e2e tests for all modules with e2e/ directories' },
     ],
   },
   {
@@ -92,7 +93,7 @@ export const COMMANDS: CommandDef[] = [
 
 export const UP_PRESETS = ['--caddy', '--full-stack', '--infrastructure'];
 
-export const RUN_FLAGS = ['--keep', '--reuse', '--live', '--published'];
+export const RUN_FLAGS = ['--keep', '--reuse', '--live', '--published', '--all-modules'];
 
 export const DOWN_FLAGS = ['--keep', '--all'];
 

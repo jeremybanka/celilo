@@ -214,6 +214,13 @@ export function generateSharedInfraYaml(): string {
     ],
   });
 
+  services.registry = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.registry' },
+    networks: { 'internet-external': { ipv4_address: '100.64.0.56' } },
+    cap_add: ['NET_ADMIN'],
+    volumes: ['../../modules:/modules:ro'],
+  });
+
   const compose = { networks, volumes, services };
   return stringify(compose, { lineWidth: 120 });
 }
@@ -266,6 +273,7 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
     environment: {
       DDNS_ENDPOINT: 'http://100.64.0.55:8080/update',
       DEFAULT_GATEWAY: managementDefaultGw,
+      CELILO_REGISTRY_URL: 'http://celilo.computer',
     },
   });
 
@@ -380,6 +388,7 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     environment: {
       DDNS_ENDPOINT: 'http://100.64.0.55:8080/update',
       DEFAULT_GATEWAY: managementDefaultGw,
+      CELILO_REGISTRY_URL: 'http://celilo.computer',
     },
   });
 
@@ -458,6 +467,13 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
       './config/pebble/pebble-tls.crt:/config/pebble-tls.crt:ro',
       './config/pebble/pebble-tls.key:/config/pebble-tls.key:ro',
     ],
+  });
+
+  services.registry = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.registry' },
+    networks: { 'internet-external': { ipv4_address: '100.64.0.56' } },
+    cap_add: ['NET_ADMIN'],
+    volumes: ['../../modules:/modules:ro'],
   });
 
   const allMachines = [

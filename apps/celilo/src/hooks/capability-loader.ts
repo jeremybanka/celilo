@@ -235,6 +235,25 @@ export async function loadCapabilityFunctions(
     const providerSecrets = await loadModuleSecrets(provider.moduleId, masterKey, db);
     const routeOps = buildRouteOps(db);
 
+    // Find the firewall NAT IP so split-horizon records point to the iptables
+    // internal interface rather than Caddy's unreachable DMZ container IP.
+    const firewallProviders = db
+      .select()
+      .from(capabilities)
+      .where(eq(capabilities.capabilityName, 'firewall'))
+      .all();
+    let firewallNatIp: string | undefined;
+    for (const fp of firewallProviders) {
+      const fpConfig = await loadModuleConfig(fp.moduleId, db);
+      if (typeof fpConfig.nat_ip === 'string' && fpConfig.nat_ip) {
+        firewallNatIp = fpConfig.nat_ip;
+        debugLog(
+          `public_web: using firewall natIp ${firewallNatIp} from ${fp.moduleId} for internal DNS`,
+        );
+        break;
+      }
+    }
+
     try {
       result.public_web = createPublicWeb({
         moduleId: consumingModuleId,
@@ -243,6 +262,7 @@ export async function loadCapabilityFunctions(
         secrets: providerSecrets,
         routeOps,
         dnsInternal: result.dns_internal as DnsInternalCapability | undefined,
+        firewallNatIp,
       });
       debugLog(`public_web: loaded via framework implementation for ${consumingModuleId}`);
     } catch (error) {

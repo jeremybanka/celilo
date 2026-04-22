@@ -81,6 +81,14 @@ export interface NetworkHandle {
     label: string,
   ): Promise<void>;
 
+  /**
+   * Package a local module and upload it to the e2e registry so it can be
+   * imported via `celilo module import public-registry <name>`.
+   *
+   * @param localPath - Absolute or relative path to the module source directory
+   */
+  publishModule(localPath: string): Promise<void>;
+
   /** Tear down the entire network */
   stop(): Promise<void>;
 

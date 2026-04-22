@@ -83,7 +83,7 @@ secrets:
 hooks:
   on_install:
     script: ./scripts/setup-network.ts
-    timeout: 30000
+    timeout: 120000
   health_check:
     script: ./scripts/health-check.ts
     timeout: 30000
@@ -95,3 +95,12 @@ ansible:
       modules_used:
         - systemd
       reason: "Required for systemd service management"
+
+e2e:
+  tests:
+    - file: caddy-custom-hostname.test.ts
+      estimated_seconds: 300
+    - file: caddy-direct-internet.test.ts
+      estimated_seconds: 300
+    - file: caddy-wrong-zone.test.ts
+      estimated_seconds: 300

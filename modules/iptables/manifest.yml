@@ -79,3 +79,8 @@ hooks:
   health_check:
     script: ./scripts/health-check.ts
     timeout: 30000
+
+e2e:
+  tests:
+    - file: iptables-deploy.test.ts
+      estimated_seconds: 120

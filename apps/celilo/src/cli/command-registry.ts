@@ -87,8 +87,19 @@ export const COMMANDS: CommandDef[] = [
     subcommands: [
       {
         name: 'import',
-        description: 'Import module from directory or package',
-        args: [{ name: 'path', description: 'Module path', completion: 'directories' }],
+        description: 'Import a module (file <path> | public-registry <name>)',
+        subcommands: [
+          {
+            name: 'file',
+            description: 'Import from local filesystem',
+            args: [{ name: 'path', description: 'Module path', completion: 'directories' }],
+          },
+          {
+            name: 'public-registry',
+            description: 'Import from celilo.computer registry',
+            args: [{ name: 'name', description: 'Module name' }],
+          },
+        ],
         flags: [
           {
             name: 'target',

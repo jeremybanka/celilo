@@ -348,6 +348,19 @@ export const ModuleManifestSchema = z
         collections: z.array(AnsibleCollectionSchema).default([]),
       })
       .optional(),
+
+    e2e: z
+      .object({
+        tests: z
+          .array(
+            z.object({
+              file: z.string().min(1),
+              estimated_seconds: z.number().positive().optional(),
+            }),
+          )
+          .default([]),
+      })
+      .optional(),
   })
   .strict();
 

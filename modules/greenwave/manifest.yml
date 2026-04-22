@@ -67,3 +67,8 @@ hooks:
   health_check:
     script: ./scripts/health-check.ts
     timeout: 15000
+
+e2e:
+  tests:
+    - file: greenwave-port-forward.test.ts
+      estimated_seconds: 120

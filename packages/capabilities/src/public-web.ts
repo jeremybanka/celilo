@@ -428,10 +428,17 @@ interface PublicWebCredentials {
   routeOps: RouteOps;
   /**
    * Optional split-horizon DNS capability. When present, subdomain route
-   * registrations also create an A record pointing to Caddy's internal IP,
-   * so internal machines resolve the subdomain correctly without hairpin NAT.
+   * registrations also create an A record so internal machines resolve
+   * the subdomain without hairpin NAT.
    */
   dnsInternal?: DnsInternalCapability;
+  /**
+   * The iptables firewall's internal-facing NAT IP (e.g. 192.168.0.253).
+   * When present, split-horizon A records point here instead of Caddy's
+   * container IP so users in the internal zone can actually reach the
+   * service through the firewall's DNAT rules.
+   */
+  firewallNatIp?: string;
 }
 
 export function createPublicWeb({
@@ -440,8 +447,12 @@ export function createPublicWeb({
   config,
   routeOps,
   dnsInternal,
+  firewallNatIp,
 }: PublicWebCredentials): PublicWebCapability {
   const caddyIp = String(config.target_ip || '').split('/')[0];
+  // For internal DNS: use the firewall's internal-facing IP so users in the
+  // internal zone reach the service via DNAT, not Caddy's unreachable DMZ IP.
+  const internalDnsIp = firewallNatIp || caddyIp;
   const hostname = String(config.hostname || '');
   const primaryDomain = String(config.primary_domain || '');
   const email = String(config.acme_email || config.email || '');
@@ -483,14 +494,14 @@ export function createPublicWeb({
       await regenerateAndDeploy(caddyIp, { hostname, primaryDomain, email, acmeCa }, routeOps);
 
       // Register subdomain A record in internal DNS when available (split-horizon).
-      // Points the subdomain at Caddy's internal IP so internal machines reach it
-      // directly without relying on hairpin NAT through the ISP router.
-      if (request.subdomain && dnsInternal && primaryDomain && caddyIp) {
+      // Uses the firewall NAT IP (not Caddy's DMZ IP) so internal-zone users can
+      // reach the service via the iptables DNAT rules.
+      if (request.subdomain && dnsInternal && primaryDomain && internalDnsIp) {
         try {
           await dnsInternal.registerRecord({
             host: `${request.subdomain}.${primaryDomain}`,
             type: 'A',
-            value: caddyIp,
+            value: internalDnsIp,
           });
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);

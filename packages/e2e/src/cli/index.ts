@@ -16,7 +16,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { runBuild } from './build';
 import { runScaffold } from './scaffold';
@@ -24,6 +24,20 @@ import { generateBashCompletion, generateZshCompletion, getCompletions } from '.
 
 const PKG_DIR = resolve(import.meta.dir, '../..');
 const BIN_DIR = join(PKG_DIR, 'bin');
+
+/** Walk up from PKG_DIR to find the monorepo root (has apps/celilo + modules/). */
+function findInfraRoot(): string | undefined {
+  let dir = PKG_DIR;
+  for (let i = 0; i < 6; i++) {
+    if (existsSync(join(dir, 'apps', 'celilo')) && existsSync(join(dir, 'modules'))) {
+      return dir;
+    }
+    const parent = resolve(dir, '..');
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return undefined;
+}
 
 function detectTestDir(): string {
   if (process.env.E2E_TEST_DIR) return process.env.E2E_TEST_DIR;
@@ -107,8 +121,50 @@ if (command === '--get-completions') {
 }
 
 switch (command) {
-  case 'run':
-    runScript('e2e-run', args, { E2E_TEST_DIR: testDir });
+  case 'run': {
+    const allModules = args.includes('--all-modules');
+
+    // Check if any non-flag arg is a module path (has manifest.yml)
+    const modulePath = args
+      .filter((a) => !a.startsWith('--'))
+      .find((a) => existsSync(join(resolve(a), 'manifest.yml')));
+
+    if (modulePath) {
+      const absModulePath = resolve(modulePath);
+      runScript('e2e-run', args.filter((a) => a !== modulePath), {
+        E2E_TEST_DIR: testDir,
+        E2E_MODULE_DIR: absModulePath,
+      });
+    } else if (allModules) {
+      const infraRoot = findInfraRoot();
+      if (!infraRoot) {
+        console.error('Cannot find infra root for --all-modules. Run from the infra repo.');
+        process.exit(1);
+      }
+      const modulesDir = join(infraRoot, 'modules');
+      const e2eModules = readdirSync(modulesDir).filter(
+        (d) => existsSync(join(modulesDir, d, 'manifest.yml')) && existsSync(join(modulesDir, d, 'e2e')),
+      );
+      if (e2eModules.length === 0) {
+        console.log('No modules with e2e/ directories found.');
+        break;
+      }
+      console.log(`Running e2e tests for ${e2eModules.length} module(s): ${e2eModules.join(', ')}`);
+      const runnerArgs = args.filter((a) => a !== '--all-modules');
+      let anyFailed = false;
+      for (const mod of e2eModules) {
+        const result = spawnSync(join(BIN_DIR, 'e2e-run'), runnerArgs, {
+          stdio: 'inherit',
+          env: { ...process.env, E2E_TEST_DIR: testDir, E2E_MODULE_DIR: join(modulesDir, mod) },
+        });
+        if ((result.status ?? 1) !== 0) anyFailed = true;
+      }
+      process.exit(anyFailed ? 1 : 0);
+    } else {
+      runScript('e2e-run', args, { E2E_TEST_DIR: testDir });
+    }
+    break;
+  }
 
   case 'up':
     runScript('e2e-up', args);
