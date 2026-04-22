@@ -440,31 +440,37 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
 
     async publishModule(localPath: string): Promise<void> {
       const absPath = resolve(localPath);
-      const moduleId = basename(absPath);
-      const tmpFile = join(tmpdir(), `${moduleId}-${Date.now()}.netapp`);
+      const isNetapp = absPath.endsWith('.netapp');
+      const moduleId = isNetapp ? basename(absPath).slice(0, -7) : basename(absPath);
 
-      // Package on the host using the celilo CLI from the infra root
-      const celiloCliPath = join(celiloRoot ?? PACKAGE_ROOT, 'apps/celilo/src/cli/index.ts');
-      try {
-        run(`bun run ${JSON.stringify(celiloCliPath)} package ${JSON.stringify(absPath)} --output ${JSON.stringify(tmpFile)}`,
-          { timeout: 60_000 });
-      } catch (err) {
-        throw new Error(`Failed to package module at ${absPath}: ${String(err)}`);
+      let netappPath: string;
+      let cleanup = false;
+
+      if (isNetapp) {
+        netappPath = absPath;
+      } else {
+        // Package the module source directory using the celilo CLI
+        netappPath = join(tmpdir(), `${moduleId}-${Date.now()}.netapp`);
+        cleanup = true;
+        const celiloCliPath = join(celiloRoot ?? PACKAGE_ROOT, 'apps/celilo/src/cli/index.ts');
+        try {
+          run(`bun run ${JSON.stringify(celiloCliPath)} package ${JSON.stringify(absPath)} --output ${JSON.stringify(netappPath)}`,
+            { timeout: 60_000 });
+        } catch (err) {
+          throw new Error(`Failed to package module at ${absPath}: ${String(err)}`);
+        }
       }
 
       try {
-        // Copy the .netapp into the management container
-        run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} cp ${JSON.stringify(tmpFile)} management:/tmp/upload.netapp`,
+        run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} cp ${JSON.stringify(netappPath)} management:/tmp/upload.netapp`,
           { cwd: composeDir, timeout: 30_000 });
-
-        // Upload from management container to the registry
         const result = dockerExec(projectName, composeDir, 'management',
           `curl -f -s -X PUT http://${REGISTRY_IP}/upload -H 'Content-Disposition: attachment; filename="${moduleId}.netapp"' --data-binary @/tmp/upload.netapp`);
         if (result.exitCode !== 0) {
           throw new Error(`Registry upload failed: ${result.stdout} ${result.stderr}`);
         }
       } finally {
-        try { execSync(`rm -f ${JSON.stringify(tmpFile)}`, { stdio: 'pipe' }); } catch {}
+        if (cleanup) try { execSync(`rm -f ${JSON.stringify(netappPath)}`, { stdio: 'pipe' }); } catch {}
       }
     },
 
@@ -562,18 +568,29 @@ export function reconnectNetwork(projectName: string): NetworkHandle {
 
     async publishModule(localPath: string): Promise<void> {
       const absPath = resolve(localPath);
-      const moduleId = basename(absPath);
-      const tmpFile = join(tmpdir(), `${moduleId}-${Date.now()}.netapp`);
-      const celiloRoot = findCeliloRoot();
-      const celiloCliPath = join(celiloRoot ?? PACKAGE_ROOT, 'apps/celilo/src/cli/index.ts');
-      try {
-        run(`bun run ${JSON.stringify(celiloCliPath)} package ${JSON.stringify(absPath)} --output ${JSON.stringify(tmpFile)}`,
-          { timeout: 60_000 });
-      } catch (err) {
-        throw new Error(`Failed to package module at ${absPath}: ${String(err)}`);
+      const isNetapp = absPath.endsWith('.netapp');
+      const moduleId = isNetapp ? basename(absPath).slice(0, -7) : basename(absPath);
+
+      let netappPath: string;
+      let cleanup = false;
+
+      if (isNetapp) {
+        netappPath = absPath;
+      } else {
+        netappPath = join(tmpdir(), `${moduleId}-${Date.now()}.netapp`);
+        cleanup = true;
+        const resolvedCeliloRoot = findCeliloRoot();
+        const celiloCliPath = join(resolvedCeliloRoot ?? PACKAGE_ROOT, 'apps/celilo/src/cli/index.ts');
+        try {
+          run(`bun run ${JSON.stringify(celiloCliPath)} package ${JSON.stringify(absPath)} --output ${JSON.stringify(netappPath)}`,
+            { timeout: 60_000 });
+        } catch (err) {
+          throw new Error(`Failed to package module at ${absPath}: ${String(err)}`);
+        }
       }
+
       try {
-        run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} cp ${JSON.stringify(tmpFile)} management:/tmp/upload.netapp`,
+        run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} cp ${JSON.stringify(netappPath)} management:/tmp/upload.netapp`,
           { cwd: composeDir, timeout: 30_000 });
         const result = dockerExec(projectName, composeDir, 'management',
           `curl -f -s -X PUT http://${REGISTRY_IP}/upload -H 'Content-Disposition: attachment; filename="${moduleId}.netapp"' --data-binary @/tmp/upload.netapp`);
@@ -581,7 +598,7 @@ export function reconnectNetwork(projectName: string): NetworkHandle {
           throw new Error(`Registry upload failed: ${result.stdout} ${result.stderr}`);
         }
       } finally {
-        try { execSync(`rm -f ${JSON.stringify(tmpFile)}`, { stdio: 'pipe' }); } catch {}
+        if (cleanup) try { execSync(`rm -f ${JSON.stringify(netappPath)}`, { stdio: 'pipe' }); } catch {}
       }
     },
 
