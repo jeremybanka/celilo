@@ -2,7 +2,7 @@ $ORIGIN iamtheinternet.org.
 $TTL 300
 
 @ IN SOA ns1.iamtheinternet.org. admin.iamtheinternet.org. (
-    2024010847 300 60 604800 300
+    2024010876 300 60 604800 300
 )
 
 @       IN NS   ns1.iamtheinternet.org.

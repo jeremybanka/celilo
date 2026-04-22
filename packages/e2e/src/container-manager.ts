@@ -89,7 +89,6 @@ const SHARED_CONTAINERS = new Set([
   'root-dns', 'tld-dns', 'namecheap-dns', 'letsencrypt', 'apt-cache', 'registry',
 ]);
 
-const REGISTRY_IP = '100.64.0.56';
 
 function dockerExec(projectName: string, composeDir: string, container: string, cmd: string, timeoutMs = 60_000): ExecResult {
   // Use the shared infra project for shared containers
@@ -462,13 +461,12 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
       }
 
       try {
-        run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} cp ${JSON.stringify(netappPath)} management:/tmp/upload.netapp`,
-          { cwd: composeDir, timeout: 30_000 });
-        const result = dockerExec(projectName, composeDir, 'management',
-          `curl -f -s -X PUT http://${REGISTRY_IP}/upload -H 'Content-Disposition: attachment; filename="${moduleId}.netapp"' --data-binary @/tmp/upload.netapp`);
-        if (result.exitCode !== 0) {
-          throw new Error(`Registry upload failed: ${result.stdout} ${result.stderr}`);
-        }
+        // Copy directly into the registry container's /uploads dir.
+        // The registry rebuilds its index on every request, so no HTTP handshake needed.
+        run(
+          `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} cp ${JSON.stringify(netappPath)} registry:/uploads/${moduleId}.netapp`,
+          { cwd: composeDir, timeout: 120_000 },
+        );
       } finally {
         if (cleanup) try { execSync(`rm -f ${JSON.stringify(netappPath)}`, { stdio: 'pipe' }); } catch {}
       }
@@ -590,13 +588,10 @@ export function reconnectNetwork(projectName: string): NetworkHandle {
       }
 
       try {
-        run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} cp ${JSON.stringify(netappPath)} management:/tmp/upload.netapp`,
-          { cwd: composeDir, timeout: 30_000 });
-        const result = dockerExec(projectName, composeDir, 'management',
-          `curl -f -s -X PUT http://${REGISTRY_IP}/upload -H 'Content-Disposition: attachment; filename="${moduleId}.netapp"' --data-binary @/tmp/upload.netapp`);
-        if (result.exitCode !== 0) {
-          throw new Error(`Registry upload failed: ${result.stdout} ${result.stderr}`);
-        }
+        run(
+          `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} cp ${JSON.stringify(netappPath)} registry:/uploads/${moduleId}.netapp`,
+          { cwd: composeDir, timeout: 120_000 },
+        );
       } finally {
         if (cleanup) try { execSync(`rm -f ${JSON.stringify(netappPath)}`, { stdio: 'pipe' }); } catch {}
       }

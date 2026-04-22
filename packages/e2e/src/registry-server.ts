@@ -132,9 +132,7 @@ async function packageModule(moduleId: string, srcDir: string): Promise<string> 
   return cachePath;
 }
 
-const moduleIndex = buildIndex();
-const moduleList = Object.keys(moduleIndex).join(', ') || '(none)';
-console.log(`Registry started. Available modules: ${moduleList}`);
+console.log(`Registry started. Available modules: ${Object.keys(buildIndex()).join(', ') || '(none)'}`);
 
 Bun.serve({
   port: 80,
@@ -142,6 +140,10 @@ Bun.serve({
   async fetch(request) {
     const url = new URL(request.url);
     const path = url.pathname;
+
+    // Rebuild index on every request so files dropped into /uploads via
+    // `docker compose cp` are immediately visible without an HTTP upload step.
+    const moduleIndex = buildIndex();
 
     // GET /index.json
     if (request.method === 'GET' && path === '/index.json') {
@@ -176,7 +178,7 @@ Bun.serve({
       }
     }
 
-    // PUT /upload
+    // PUT /upload — still supported for compatibility, but prefer docker compose cp
     if (request.method === 'PUT' && path === '/upload') {
       const disposition = request.headers.get('Content-Disposition') ?? '';
       const filenameMatch = disposition.match(/filename="([^"]+)"/);
@@ -190,8 +192,7 @@ Bun.serve({
       await Bun.write(uploadPath, request.body!);
 
       const moduleId = filename.slice(0, -7);
-      moduleIndex[moduleId] = { version: 'uploaded', path: uploadPath, isPackage: true };
-      console.log(`Module uploaded: ${moduleId}`);
+      console.log(`Module uploaded via HTTP: ${moduleId}`);
       return new Response(`Module ${moduleId} uploaded`, { status: 201 });
     }
 

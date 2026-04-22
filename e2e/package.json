@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "test": "bun test --timeout 300000 tests/",
-    "test:smoke": "bun test --timeout 300000 tests/smoke.test.ts"
+    "test:smoke": "bun test --timeout 300000 tests/smoke.test.ts",
+    "test:modules": "./bin/test-all-modules"
   },
   "dependencies": {
     "@celilo/e2e": "workspace:*"

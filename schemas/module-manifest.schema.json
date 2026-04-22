@@ -533,27 +533,12 @@
     "e2e": {
       "type": "object",
       "properties": {
-        "tests": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "file": {
-                "type": "string",
-                "minLength": 1
-              },
-              "estimated_seconds": {
-                "type": "number",
-                "exclusiveMinimum": 0
-              }
-            },
-            "required": [
-              "file"
-            ]
-          },
-          "default": []
+        "tests_dir": {
+          "type": "string",
+          "minLength": 1
         }
-      }
+      },
+      "required": ["tests_dir"]
     }
   },
   "required": [

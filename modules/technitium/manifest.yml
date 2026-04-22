@@ -125,6 +125,4 @@ ansible:
   collections: []
 
 e2e:
-  tests:
-    - file: technitium-pipeline.test.ts
-      estimated_seconds: 300
+  tests_dir: e2e

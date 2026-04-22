@@ -351,14 +351,7 @@ export const ModuleManifestSchema = z
 
     e2e: z
       .object({
-        tests: z
-          .array(
-            z.object({
-              file: z.string().min(1),
-              estimated_seconds: z.number().positive().optional(),
-            }),
-          )
-          .default([]),
+        tests_dir: z.string().min(1),
       })
       .optional(),
   })

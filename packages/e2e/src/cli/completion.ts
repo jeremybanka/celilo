@@ -101,8 +101,7 @@ _cele2e() {
             '--reuse[Reuse existing network if running]' \\
             '--live[Use live (non-simulated) internet]' \\
             '--published[Use published .netapp packages]' \\
-            '--all-modules[Run e2e tests for all modules with e2e/ directories]' \\
-            '*:module path or test pattern:_directories'
+'*:module path or test pattern:_directories'
           ;;
         up)
           _arguments '1: :_cele2e_up_presets'

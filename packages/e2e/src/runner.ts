@@ -20,6 +20,7 @@
 import { spawn, spawnSync, execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { parse as parseYaml } from 'yaml';
 import { parseLine } from './parse-line';
 
 // ─── Config ──────────────────────────────────────────────────────────
@@ -28,7 +29,21 @@ const PKG_DIR = resolve(import.meta.dir, '..');
 const testDir = process.env.E2E_TEST_DIR || process.cwd();
 /** Set by `cele2e run <module-path>` to run tests from that module's e2e/ dir */
 const moduleDir = process.env.E2E_MODULE_DIR;
-const testsPath = moduleDir ? join(moduleDir, 'e2e') : join(testDir, 'tests');
+
+function resolveModuleTestsDir(dir: string): string {
+  const manifestPath = join(dir, 'manifest.yml');
+  if (existsSync(manifestPath)) {
+    try {
+      const parsed = parseYaml(readFileSync(manifestPath, 'utf-8')) as { e2e?: { tests_dir?: string } };
+      if (parsed?.e2e?.tests_dir) return resolve(dir, parsed.e2e.tests_dir);
+    } catch {}
+  }
+  return join(dir, 'e2e');
+}
+
+const testsPath = moduleDir
+  ? resolveModuleTestsDir(moduleDir)
+  : (process.env.E2E_TESTS_PATH ?? join(testDir, 'tests'));
 const timingFile = join(testDir, '.e2e-timing.json');
 const persistentFile = join(testDir, '.e2e-persistent.json');
 
@@ -101,12 +116,19 @@ class ProgressDisplay {
   private expectedDuration: number | undefined;
   /** Number of sub-event lines printed below the current "… doing" line */
   private subEventCount = 0;
+  /** Set when bun reports a test failure — pending steps should show as ✗, not ✔ */
+  private testFailing = false;
 
   reset(testStart: number, expectedDuration: number | undefined) {
     this.pending = null;
     this.testStart = testStart;
     this.expectedDuration = expectedDuration;
     this.subEventCount = 0;
+    this.testFailing = false;
+  }
+
+  markTestFailing() {
+    this.testFailing = true;
   }
 
   private time(): string {
@@ -146,7 +168,11 @@ class ProgressDisplay {
   }
 
   startStep(doingMsg: string, doneMsg: string) {
-    this.finalizePending();
+    if (this.pending && this.testFailing) {
+      this.finalizeFailed(this.pending.doingMsg);
+    } else {
+      this.finalizePending();
+    }
     this.pending = { doingMsg, doneMsg, startTime: Date.now() };
     this.subEventCount = 0;
     process.stdout.write(`  ${this.time()}  ${dim}…${reset} ${doingMsg}\n`);
@@ -395,6 +421,11 @@ async function runTest(
           continue;
         }
 
+        // Detect bun test failure so pending progress steps show ✗ instead of ✔
+        if (/^\s*\(fail\)\s/.test(trimmed) || /^\s*✗\s+.+\[/.test(trimmed)) {
+          display.markTestFailing();
+        }
+
         parseLine(trimmed, display);
       }
     }
@@ -510,8 +541,8 @@ async function main() {
       process.exit(1);
     }
     if (!existsSync(testsPath)) {
-      console.error(`${red}No e2e/ directory found in module: ${moduleDir}${reset}`);
-      console.error(`${red}Create ${moduleDir}/e2e/*.test.ts to add tests.${reset}`);
+      console.error(`${red}No tests directory found at ${testsPath}${reset}`);
+      console.error(`${red}Set e2e.tests_dir in manifest.yml to point to your test files.${reset}`);
       process.exit(1);
     }
     // Auto-install e2e/ dependencies if package.json exists but node_modules is missing

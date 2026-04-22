@@ -10,7 +10,7 @@ const dim = '\x1b[2m';
 const reset = '\x1b[0m';
 
 interface ScaffoldOptions {
-  testDir: string;
+  testsPath: string;
   name: string;
 }
 
@@ -92,12 +92,11 @@ describe('${name}', () => {
 }
 
 export function runScaffold(options: ScaffoldOptions): void {
-  const { testDir, name } = options;
+  const { testsPath, name } = options;
 
-  const testsDir = join(testDir, 'tests');
-  mkdirSync(testsDir, { recursive: true });
+  mkdirSync(testsPath, { recursive: true });
 
-  const outPath = join(testsDir, `${name}.test.ts`);
+  const outPath = join(testsPath, `${name}.test.ts`);
   if (existsSync(outPath)) {
     console.error(`Error: ${outPath} already exists`);
     process.exit(1);

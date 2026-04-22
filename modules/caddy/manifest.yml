@@ -97,10 +97,4 @@ ansible:
       reason: "Required for systemd service management"
 
 e2e:
-  tests:
-    - file: caddy-custom-hostname.test.ts
-      estimated_seconds: 300
-    - file: caddy-direct-internet.test.ts
-      estimated_seconds: 300
-    - file: caddy-wrong-zone.test.ts
-      estimated_seconds: 300
+  tests_dir: e2e

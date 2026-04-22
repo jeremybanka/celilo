@@ -122,6 +122,4 @@ ansible:
   collections: []
 
 e2e:
-  tests:
-    - file: knot-unbound-dns.test.ts
-      estimated_seconds: 300
+  tests_dir: e2e

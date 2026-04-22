@@ -69,6 +69,4 @@ hooks:
     timeout: 15000
 
 e2e:
-  tests:
-    - file: greenwave-port-forward.test.ts
-      estimated_seconds: 120
+  tests_dir: e2e

@@ -44,6 +44,4 @@ hooks:
     timeout: 30000
 
 e2e:
-  tests:
-    - file: namecheap-ddns.test.ts
-      estimated_seconds: 120
+  tests_dir: e2e
