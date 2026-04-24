@@ -1,0 +1,17 @@
+[Unit]
+Description=Celilo Module Registry
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/celilo-registry
+EnvironmentFile=/etc/celilo-registry.env
+ExecStart=/opt/celilo-registry/celilo-registry-server
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

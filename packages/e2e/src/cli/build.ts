@@ -110,17 +110,27 @@ function buildDockerImages(pkgDir: string): void {
   const total = dockerfiles.length;
   const buildStart = Date.now();
 
+  // Per-Dockerfile build-context overrides. Default context is the e2e
+  // package root. Dockerfiles that need access to sibling packages (e.g.
+  // Dockerfile.registry COPYs from packages/registry-server) get `..`
+  // (= packages/). Must match the compose-time context in
+  // docker-compose-generator.ts.
+  const contextOverrides: Record<string, string> = {
+    'Dockerfile.registry': '..',
+  };
+
   for (let i = 0; i < total; i++) {
     const file = dockerfiles[i];
     const name = file.replace('Dockerfile.', '');
     const tag = `celilo-e2e/${name}`;
+    const context = contextOverrides[file] ?? '.';
 
     process.stdout.write(`  [${i + 1}/${total}] ${String(name).padEnd(25)} `);
 
     const start = Date.now();
     const result = spawnSync(
       'docker',
-      ['build', '-t', tag, '-f', join(dockerDir, file), '.'],
+      ['build', '-t', tag, '-f', join(dockerDir, file), context],
       { cwd: pkgDir, stdio: 'pipe' },
     );
     const elapsed = Math.round((Date.now() - start) / 1000);

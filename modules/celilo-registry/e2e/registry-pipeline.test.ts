@@ -1,0 +1,215 @@
+/**
+ * E2E test: celilo-registry deploys a Cargo-sparse-protocol registry server.
+ *
+ * Topology: direct-internet (fw-main only, no greenwave)
+ *   fw-main   192.168.0.254   iptables NAT + external routing
+ *   caddy     10.0.10.10      DMZ, reverse-proxies /registry to the registry container
+ *   celilo-registry  10.0.20.50  App zone, runs the registry single-file binary on :3000
+ *
+ * Dependency order: namecheap → iptables → caddy → celilo-registry
+ *
+ * What this verifies:
+ *   - Registry deploys as a real module (binary from packages/registry-server,
+ *     installed via Ansible, running under systemd)
+ *   - Health check (internal fetch + isitup external prober) passes
+ *   - Cargo sparse config is served through Caddy TLS termination
+ *   - Full publish → search → import round-trip against a self-hosted registry
+ *     URL, exercising the CLI's --registry flag (private registry access)
+ */
+
+import { afterAll, describe, expect, test } from 'bun:test';
+import { join } from 'node:path';
+import { network, progress } from '@celilo/e2e';
+import type { NetworkHandle } from '@celilo/e2e/types';
+
+const MODULE_DIR = join(import.meta.dir, '..');
+// homebridge is a real module with no capability requirements. It's NOT
+// imported via the bootstrap stand-in in this test — which is exactly what
+// makes it a good subject for the "publish to private registry then import
+// back" round-trip in stage 3.
+//
+// `celilo module publish <path>` runs INSIDE the management container, so
+// paths must be container-local. The repo is mounted at /celilo by the e2e
+// harness (see docker-compose-generator.ts management volumes).
+const HOMEBRIDGE_MODULE_DIR_IN_CONTAINER = '/celilo/modules/homebridge';
+
+const DOMAIN = 'iamtheinternet.org';
+const PATH_PREFIX = '/registry';
+const REGISTRY_URL = `https://${DOMAIN}${PATH_PREFIX}`;
+const PUBLISH_TOKEN = 'e2e-test-token-abc123';
+const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
+
+describe('celilo-registry deploy', () => {
+  let net: NetworkHandle;
+  let stageError: string | null = null;
+
+  function requireStage(label: string) {
+    if (stageError) throw new Error(`Skipped — prior stage failed (${stageError})`);
+  }
+
+  afterAll(async () => {
+    await net?.stop();
+  });
+
+  // ── Stage 1: deploy ─────────────────────────────────────────────────────────
+
+  test('stage 1: publish module, stand up infra, deploy celilo-registry', async () => {
+    try {
+      net = await network()
+        .topology('direct-internet')
+        .dmz({ caddy: '10.0.10.10' })
+        // Machine name is 'celilo-registry' rather than 'registry' to avoid
+        // collision with SHARED_CONTAINERS in container-manager.ts, which
+        // routes any docker exec against 'registry' to the shared-infra
+        // stand-in (port 80, no target-setup) instead of this LXC.
+        .app({ 'celilo-registry': '10.0.20.50' })
+        .start();
+
+      progress('publishing celilo-registry to e2e registry', 'module published');
+      await net.publishModule(MODULE_DIR);
+
+      progress('adding machines', 'machines added');
+      await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
+      await net.celilo('machine add 10.0.10.10 --ssh-user root');
+      await net.celilo('machine add 10.0.20.50 --ssh-user root');
+
+      progress('importing modules', 'modules imported');
+      await net.celilo('module import public-registry namecheap');
+      await net.celilo('module import public-registry iptables');
+      await net.celilo('module import public-registry caddy');
+      await net.celilo('module import public-registry celilo-registry');
+
+      progress('configuring modules', 'modules configured');
+      await net.celilo(`module secret set namecheap ddns_password test123`);
+      await net.celilo(`module config set namecheap primary_domain ${DOMAIN}`);
+      await net.celilo('module config set iptables nat_ip 192.168.0.253');
+      await net.celilo('module config set caddy hostname www');
+      await net.celilo(`module config set caddy primary_domain ${DOMAIN}`);
+      await net.celilo(`module config set caddy acme_email admin@${DOMAIN}`);
+      await net.configureAcme();
+      await net.celilo(`module config set celilo-registry domain ${DOMAIN}`);
+      await net.celilo(`module config set celilo-registry hostname registry`);
+      await net.celilo(`module config set celilo-registry path_prefix ${PATH_PREFIX}`);
+      await net.celilo(`module secret set celilo-registry publish_tokens ${PUBLISH_TOKEN}`);
+
+      progress('deploying namecheap', 'namecheap deployed');
+      await net.celilo('module deploy namecheap --no-interactive');
+
+      progress('deploying iptables', 'iptables deployed');
+      await net.celilo('module deploy iptables --no-interactive');
+
+      progress('deploying caddy', 'caddy deployed');
+      await net.celilo('module deploy caddy --no-interactive', 180_000);
+
+      progress('deploying celilo-registry', 'celilo-registry deployed');
+      await net.celilo('module deploy celilo-registry --no-interactive', 240_000);
+
+      progress.done('all modules deployed');
+    } catch (err) {
+      stageError = err instanceof Error ? err.message : String(err);
+      throw err;
+    }
+  }, 420_000);
+
+  // ── Stage 2: sparse-protocol API reachable through Caddy ────────────────────
+
+  test('stage 2: config.json returns a valid Cargo sparse registry config', async () => {
+    requireStage('deploy');
+
+    progress('waiting for registry API to respond over HTTPS', 'registry API responding');
+    let configJson = '';
+    await net.waitFor(
+      async () => {
+        const result = await net.exec(
+          'fw-ext',
+          `curl -sf --max-time 5 --cacert ${PEBBLE_CERT} ${REGISTRY_URL}/index/config.json 2>&1`,
+        );
+        if (result.exitCode === 0 && result.stdout.trim().startsWith('{')) {
+          configJson = result.stdout;
+          return true;
+        }
+        return false;
+      },
+      60_000,
+      'registry config.json response',
+    );
+
+    const config = JSON.parse(configJson) as { dl: string; api: string };
+    expect(config.dl).toContain(DOMAIN);
+    expect(config.dl).toContain(PATH_PREFIX);
+    expect(config.api).toContain(DOMAIN);
+    expect(config.api).toContain(PATH_PREFIX);
+
+    progress.done('config.json verified');
+  }, 120_000);
+
+  test('stage 2: search API returns empty index on fresh deployment', async () => {
+    requireStage('deploy');
+
+    progress('querying module search API', 'search API verified');
+    const result = await net.exec(
+      'fw-ext',
+      `curl -sf --max-time 10 --cacert ${PEBBLE_CERT} "${REGISTRY_URL}/api/v1/modules"`,
+    );
+    expect(result.exitCode).toBe(0);
+
+    const body = JSON.parse(result.stdout) as { modules: unknown[]; total: number };
+    expect(Array.isArray(body.modules)).toBe(true);
+    expect(body.total).toBe(0);
+
+    progress.done('search API returns empty index');
+  }, 60_000);
+
+  // ── Stage 3: private-registry CLI round-trip ────────────────────────────────
+  //
+  // Publishes a module via `celilo module publish --registry <url>`, confirms
+  // it shows up in the sparse index, and then imports it back via
+  // `celilo module import public-registry <name> --registry <url>` —
+  // proving the private-registry path end-to-end from the CLI, which is the
+  // scenario users will hit when self-hosting a registry at a non-default URL.
+
+  test('stage 3: publish → search → import round-trip via CLI --registry flag', async () => {
+    requireStage('deploy');
+
+    progress('publishing homebridge module to deployed registry', 'module published');
+    await net.celilo(
+      `module publish ${HOMEBRIDGE_MODULE_DIR_IN_CONTAINER} --token ${PUBLISH_TOKEN} --registry ${REGISTRY_URL} --revision 1`,
+      120_000,
+    );
+
+    progress('verifying sparse index entry for homebridge', 'sparse index populated');
+    // "homebridge" is 10 chars → index path: ho/me/homebridge
+    await net.waitFor(
+      async () => {
+        const result = await net.exec(
+          'fw-ext',
+          `curl -sf --max-time 5 --cacert ${PEBBLE_CERT} "${REGISTRY_URL}/index/ho/me/homebridge"`,
+        );
+        if (result.exitCode !== 0 || !result.stdout.trim()) return false;
+        const firstLine = result.stdout.trim().split('\n')[0];
+        const entry = JSON.parse(firstLine) as { name: string; vers: string; yanked: boolean };
+        return entry.name === 'homebridge' && !entry.yanked;
+      },
+      30_000,
+      'homebridge entry in sparse index',
+    );
+
+    progress('searching via CLI --registry flag', 'CLI search succeeds');
+    const searchResult = await net.celilo(
+      `module search homebridge --registry ${REGISTRY_URL}`,
+    );
+    expect(searchResult.stdout).toContain('homebridge');
+
+    progress('importing from deployed registry via CLI', 'CLI import succeeds');
+    await net.celilo(
+      `module import public-registry homebridge --registry ${REGISTRY_URL}`,
+      60_000,
+    );
+
+    progress('verifying imported module is listed locally', 'module listed');
+    const listResult = await net.celilo('module list');
+    expect(listResult.stdout).toContain('homebridge');
+
+    progress.done('private-registry round-trip verified');
+  }, 240_000);
+});

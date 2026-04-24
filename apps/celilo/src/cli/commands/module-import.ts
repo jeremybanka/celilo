@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { getModuleStoragePath, shortenPath } from '../../config/paths';
 import { getDb } from '../../db/client';
 import { importModule } from '../../module/import';
+import { RegistryClient } from '../../registry/client';
 import { getArg, getFlag } from '../parser';
 import type { CommandResult } from '../types';
 import { generateTypesForImportedModule } from './module-types';
@@ -88,45 +89,33 @@ async function handlePublicRegistryImport(
   name: string,
   flags: Record<string, string | boolean>,
 ): Promise<CommandResult> {
-  const registryUrl = process.env.CELILO_REGISTRY_URL ?? 'https://celilo.computer';
+  const registryUrl = getFlag(flags, 'registry', '');
+  const client = new RegistryClient(registryUrl || undefined);
 
-  // Check registry index
-  let indexData: Record<string, string>;
+  // Look up module in the sparse index
+  let entries: Awaited<ReturnType<typeof client.getIndex>>;
   try {
-    const indexResp = await fetch(`${registryUrl}/index.json`);
-    if (!indexResp.ok) {
-      return {
-        success: false,
-        error: `Registry unreachable at ${registryUrl}: HTTP ${indexResp.status}`,
-      };
-    }
-    indexData = (await indexResp.json()) as Record<string, string>;
+    entries = await client.getIndex(name);
   } catch (err) {
     return {
       success: false,
-      error: `Failed to reach registry at ${registryUrl}: ${err instanceof Error ? err.message : String(err)}`,
+      error: `Failed to reach registry: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
 
-  if (!indexData[name]) {
-    const available = Object.keys(indexData).join(', ') || '(none)';
-    return {
-      success: false,
-      error: `Module '${name}' not found in registry.\nAvailable: ${available}`,
-    };
+  if (entries.length === 0) {
+    return { success: false, error: `Module '${name}' not found in registry` };
   }
 
-  // Download the package
-  const tmpPath = join(tmpdir(), `${name}-${Date.now()}.netapp`);
+  const latest = client.latestVersion(entries);
+  if (!latest) {
+    return { success: false, error: `All versions of '${name}' are yanked` };
+  }
+
+  // Download the .netapp
+  const tmpPath = join(tmpdir(), `${name}-${latest.vers}-${Date.now()}.netapp`);
   try {
-    const pkgResp = await fetch(`${registryUrl}/${name}.netapp`);
-    if (!pkgResp.ok) {
-      return {
-        success: false,
-        error: `Failed to download ${name}.netapp: HTTP ${pkgResp.status}`,
-      };
-    }
-    const pkgData = await pkgResp.arrayBuffer();
+    const pkgData = await client.download(name, latest.vers);
     await Bun.write(tmpPath, pkgData);
   } catch (err) {
     return {
@@ -138,8 +127,6 @@ async function handlePublicRegistryImport(
   try {
     const targetBasePath = getFlag(flags, 'target', getModuleStoragePath());
     const resolvedTargetBasePath = resolve(targetBasePath);
-
-    // Registry-sourced packages use --skip-verify (no signature in registry tarballs)
     const importFlags = { ...flags, 'skip-verify': true };
 
     const db = getDb();
@@ -159,9 +146,10 @@ async function handlePublicRegistryImport(
 
     return {
       success: true,
-      message: `Successfully imported module: ${result.moduleId}\nFiles copied to: ${shortenPath(result.targetPath)}${typesMessage}`,
+      message: `Imported ${result.moduleId}@${latest.vers}\nFiles: ${shortenPath(result.targetPath)}${typesMessage}`,
       data: {
         moduleId: result.moduleId,
+        version: latest.vers,
         targetPath: result.targetPath,
         typesPath: typesPath ?? undefined,
       },
@@ -172,3 +160,5 @@ async function handlePublicRegistryImport(
     } catch {}
   }
 }
+
+export { handlePublicRegistryImport };

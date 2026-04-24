@@ -1,0 +1,6 @@
+---
+- name: Restart celilo-registry
+  ansible.builtin.systemd:
+    name: celilo-registry
+    state: restarted
+    daemon_reload: true

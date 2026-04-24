@@ -98,6 +98,13 @@ export const COMMANDS: CommandDef[] = [
             name: 'public-registry',
             description: 'Import from celilo.computer registry',
             args: [{ name: 'name', description: 'Module name' }],
+            flags: [
+              {
+                name: 'registry',
+                description: 'Registry URL (overrides default celilo.computer)',
+                takesValue: true,
+              },
+            ],
           },
         ],
         flags: [
@@ -286,6 +293,31 @@ export const COMMANDS: CommandDef[] = [
             description: 'Run with visible browser (Playwright hooks)',
             takesValue: false,
           },
+        ],
+      },
+      {
+        name: 'install',
+        description: 'Download and import a module from the registry',
+        args: [{ name: 'name', description: 'Module name' }],
+        flags: [{ name: 'registry', description: 'Registry URL', takesValue: true }],
+      },
+      {
+        name: 'search',
+        description: 'Search the module registry',
+        args: [{ name: 'query', description: 'Search query (optional)' }],
+        flags: [
+          { name: 'registry', description: 'Registry URL', takesValue: true },
+          { name: 'limit', description: 'Max results', takesValue: true },
+        ],
+      },
+      {
+        name: 'publish',
+        description: 'Build and publish a module to the registry',
+        args: [{ name: 'module-dir', description: 'Module directory', completion: 'directories' }],
+        flags: [
+          { name: 'token', description: 'Publish token', takesValue: true },
+          { name: 'registry', description: 'Registry URL', takesValue: true },
+          { name: 'revision', description: 'Package revision number', takesValue: true },
         ],
       },
     ],

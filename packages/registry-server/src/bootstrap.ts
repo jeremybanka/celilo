@@ -1,0 +1,172 @@
+/**
+ * Bootstrap mode — optional behavior for the e2e stand-in registry.
+ *
+ * When BOOTSTRAP_MODULES_DIR is set, the server also serves modules whose
+ * source lives in that directory. Each immediate subdirectory containing a
+ * manifest.yml is treated as a module; its manifest's `id` and `version`
+ * become the sparse index entry. On download, the directory is packaged
+ * into a .netapp tarball on the fly (cached on disk).
+ *
+ * This preserves the existing packages/e2e/docker/Dockerfile.registry
+ * behavior where tests can import any module from the repo without having
+ * to explicitly publish each dependency first.
+ *
+ * In production, BOOTSTRAP_MODULES_DIR is unset and this whole layer is
+ * inert — storage.ts is the only code that touches disk.
+ */
+
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { createHash } from 'node:crypto';
+import type { IndexEntry } from './storage';
+
+export interface BootstrapEntry {
+  name: string;
+  version: string;
+  /** Source directory to package on demand (source mode). */
+  sourceDir?: string;
+  /** Pre-built .netapp to serve directly (upload mode). */
+  netappPath?: string;
+}
+
+/**
+ * Scan a directory for modules. Each subdirectory is a module iff it contains
+ * a manifest.yml. Manifest parsing is line-regex (not full YAML) so we don't
+ * need a YAML dependency at runtime — this matches packages/e2e/src/registry-server.ts.
+ */
+export function scanBootstrapDir(bootstrapDir: string): Map<string, BootstrapEntry> {
+  const entries = new Map<string, BootstrapEntry>();
+  if (!existsSync(bootstrapDir)) return entries;
+
+  for (const entry of readdirSync(bootstrapDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const manifestPath = join(bootstrapDir, entry.name, 'manifest.yml');
+    if (!existsSync(manifestPath)) continue;
+    try {
+      const yaml = readFileSync(manifestPath, 'utf-8');
+      const idMatch = yaml.match(/^id:\s*['"]?([^\s'"#]+)['"]?/m);
+      const versionMatch = yaml.match(/^version:\s*['"]?([^\s'"#]+)['"]?/m);
+      const name = idMatch?.[1]?.trim() ?? entry.name;
+      const version = versionMatch?.[1]?.trim() ?? '0.0.0';
+      entries.set(name, {
+        name,
+        version,
+        sourceDir: join(bootstrapDir, entry.name),
+      });
+    } catch {
+      // skip malformed manifests — matches e2e server behavior
+    }
+  }
+  return entries;
+}
+
+/**
+ * Scan a directory for pre-built .netapp files. Filename (minus suffix) is
+ * the module name. Version defaults to the filename's version suffix or to
+ * 0.0.0+1 — real version data is in the archive's manifest but parsing that
+ * at startup is overkill for the e2e bootstrap use case.
+ *
+ * Used by the shared-infra stand-in: the e2e harness's publishModule helper
+ * copies .netapps into BOOTSTRAP_UPLOADS_DIR with `docker cp`, and the
+ * server picks them up without needing the full HTTP publish protocol.
+ */
+export function scanUploadsDir(uploadsDir: string): Map<string, BootstrapEntry> {
+  const entries = new Map<string, BootstrapEntry>();
+  if (!existsSync(uploadsDir)) return entries;
+
+  for (const file of readdirSync(uploadsDir)) {
+    if (!file.endsWith('.netapp')) continue;
+    const name = file.slice(0, -7);
+    entries.set(name, {
+      name,
+      version: '0.0.0',
+      netappPath: join(uploadsDir, file),
+    });
+  }
+  return entries;
+}
+
+/** Render a bootstrap entry as an IndexEntry suitable for the sparse index. */
+export function bootstrapIndexEntry(entry: BootstrapEntry): IndexEntry {
+  const vers = entry.version.includes('+') ? entry.version : `${entry.version}+1`;
+  return {
+    name: entry.name,
+    vers,
+    deps: [],
+    cksum: 'bootstrap',
+    yanked: false,
+  };
+}
+
+/** Walk a directory, skipping hidden entries and node_modules. */
+function walkDir(dir: string, base = dir): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+    const fullPath = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...walkDir(fullPath, base));
+    } else {
+      results.push(relative(base, fullPath));
+    }
+  }
+  return results;
+}
+
+/**
+ * Package a module directory into a .netapp tarball. Cached by module name
+ * in cacheDir; cache is keyed by name only (assume the source is immutable
+ * for the lifetime of the server — fine for e2e).
+ */
+export async function packageBootstrapModule(
+  entry: BootstrapEntry,
+  cacheDir: string,
+): Promise<string> {
+  // Upload-mode entries are already .netapp files — serve as-is.
+  if (entry.netappPath) return entry.netappPath;
+  const sourceDir = entry.sourceDir;
+  if (!sourceDir) {
+    throw new Error(`bootstrap entry ${entry.name} has neither sourceDir nor netappPath`);
+  }
+  mkdirSync(cacheDir, { recursive: true });
+  const cachePath = join(cacheDir, `${entry.name}.netapp`);
+  if (existsSync(cachePath)) return cachePath;
+
+  const filePaths = walkDir(sourceDir);
+  const fileHashes: Record<string, string> = {};
+  for (const relPath of filePaths) {
+    const data = readFileSync(join(sourceDir, relPath));
+    fileHashes[relPath] = createHash('sha256').update(data).digest('hex');
+  }
+
+  const checksumsJson = JSON.stringify(
+    { version: '1', generated: new Date().toISOString(), files: fileHashes },
+    null,
+    2,
+  );
+
+  // Source dir may be read-only (volume-mounted) — stage in /tmp first.
+  const stagingDir = join('/tmp', `celilo-bootstrap-${entry.name}-${Date.now()}`);
+  mkdirSync(stagingDir, { recursive: true });
+  try {
+    for (const relPath of filePaths) {
+      mkdirSync(dirname(join(stagingDir, relPath)), { recursive: true });
+      writeFileSync(join(stagingDir, relPath), readFileSync(join(sourceDir, relPath)));
+    }
+    writeFileSync(join(stagingDir, 'checksums.json'), checksumsJson);
+
+    const proc = Bun.spawn(['tar', '-czf', cachePath, '-C', stagingDir, '.'], {
+      stderr: 'inherit',
+    });
+    const exitCode = await proc.exited;
+    if (exitCode !== 0) throw new Error(`tar exited with code ${exitCode}`);
+  } finally {
+    try {
+      Bun.spawnSync(['rm', '-rf', stagingDir]);
+    } catch {
+      // best-effort cleanup
+    }
+  }
+
+  return cachePath;
+}

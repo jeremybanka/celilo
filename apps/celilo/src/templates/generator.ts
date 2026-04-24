@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
-import { chmod, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { generateInventory } from '../ansible/inventory';
@@ -209,6 +209,31 @@ export async function readTemplateFiles(
  * @param outputPath - Base output path
  * @param files - Generated files to write
  */
+/**
+ * Copy each `ansible/roles/<role>/files/` directory from the module source
+ * to the generated output, verbatim (preserving binary content + mode bits).
+ *
+ * These hold Ansible role-local static assets — they may be binaries and
+ * don't need template variable resolution, so the standard template
+ * pipeline (which is utf-8) can't handle them.
+ */
+export async function copyAnsibleRoleFilesDirs(
+  modulePath: string,
+  outputPath: string,
+): Promise<void> {
+  const rolesDir = join(modulePath, 'ansible', 'roles');
+  if (!existsSync(rolesDir)) return;
+  const roles = await readdir(rolesDir, { withFileTypes: true });
+  for (const role of roles) {
+    if (!role.isDirectory()) continue;
+    const srcFilesDir = join(rolesDir, role.name, 'files');
+    if (!existsSync(srcFilesDir)) continue;
+    const destFilesDir = join(outputPath, 'ansible', 'roles', role.name, 'files');
+    await mkdir(dirname(destFilesDir), { recursive: true });
+    await cp(srcFilesDir, destFilesDir, { recursive: true, preserveTimestamps: true });
+  }
+}
+
 export async function writeGeneratedFiles(
   outputPath: string,
   files: GeneratedFile[],
@@ -909,6 +934,22 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     return {
       success: false,
       error: 'Failed to write generated files',
+      details: error,
+    };
+  }
+
+  // Execution: Copy Ansible role-local `files/` directories verbatim.
+  // These hold static assets (binaries, certs, scripts, blobs) used by
+  // Ansible's `copy` module. They're outside the template pipeline because
+  // (a) they don't need variable resolution and (b) they may be binary —
+  // utf-8 round-tripping would corrupt them. The template pipeline only
+  // handles .tpl/.j2/.yml/.yaml/.tf files.
+  try {
+    await copyAnsibleRoleFilesDirs(modulePath, outputPath);
+  } catch (error) {
+    return {
+      success: false,
+      error: 'Failed to copy Ansible role files/ directories',
       details: error,
     };
   }

@@ -1,4 +1,4 @@
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -191,19 +191,38 @@ export async function buildModule(options: ModuleBuildOptions): Promise<ModuleBu
     // Run build if manifest declares one
     const manifest = parseYaml(manifestContent);
     if (manifest.build?.command || manifest.build?.script) {
-      const buildCmd = manifest.build.command
-        ? `bash -c ${JSON.stringify(manifest.build.command)}`
-        : manifest.build.script.endsWith('.sh')
-          ? `bash ${manifest.build.script}`
-          : `ansible-playbook ${manifest.build.script}`;
-
       console.log(`Building module (${manifest.build.command ? 'command' : 'script'})...`);
+      // The build runs in a staged copy of the module (buildDir), so
+      // relative paths that reach outside the module (e.g. sibling packages
+      // in a monorepo) don't resolve. Expose the ORIGINAL unstaged source
+      // path so build commands can find siblings via e.g.
+      // `$CELILO_MODULE_SOURCE_DIR/../../packages/...`. celilo-registry
+      // uses this to compile packages/registry-server into a single-file
+      // binary and drop it into the staged ansible files/ dir.
+      //
+      // Use execFileSync (not execSync) so the command string goes straight
+      // to bash without a /bin/sh wrapping pass. Otherwise outer-shell
+      // variable expansion would strip shell-only bash variables like
+      // $STAGE before bash ever sees them.
+      const buildEnv = { ...process.env, CELILO_MODULE_SOURCE_DIR: sourceDir };
       try {
-        execSync(buildCmd, {
-          cwd: buildDir,
-          stdio: 'inherit',
-          timeout: 300_000,
-        });
+        if (manifest.build.command) {
+          execFileSync('bash', ['-c', manifest.build.command], {
+            cwd: buildDir,
+            stdio: 'inherit',
+            timeout: 300_000,
+            env: buildEnv,
+          });
+        } else {
+          const script = manifest.build.script as string;
+          const cmd = script.endsWith('.sh') ? 'bash' : 'ansible-playbook';
+          execFileSync(cmd, [script], {
+            cwd: buildDir,
+            stdio: 'inherit',
+            timeout: 300_000,
+            env: buildEnv,
+          });
+        }
       } catch (buildError) {
         const msg = buildError instanceof Error ? buildError.message : String(buildError);
         return { success: false, error: `Auto-build failed: Build exited with code ${msg}` };

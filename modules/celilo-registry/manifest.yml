@@ -1,0 +1,98 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+celilo_contract: "1.0"
+id: celilo-registry
+name: Celilo Module Registry
+version: 1.0.0
+description: Module registry server implementing the Cargo sparse protocol. Stores .netapp files, serves a sparse index, and exposes a search/download API for the celilo CLI.
+
+requires:
+  capabilities:
+    - name: public_web
+      version: 2.0.0
+    - name: dns_registrar
+      version: 3.0.0
+  machine:
+    cpu: 1
+    memory: 512
+    disk: 20
+    storage: local-lvm
+    zone: app
+
+variables:
+  owns:
+    - name: target_node
+      type: string
+      required: false
+      description: Proxmox node for LXC deployment (auto-derived from container service)
+      source: infrastructure
+
+    - name: lxc_template
+      type: string
+      required: false
+      description: LXC template path (auto-derived from container service)
+      source: infrastructure
+
+    - name: hostname
+      type: string
+      required: false
+      default: registry
+      source: user
+      description: Container hostname
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+
+    - name: domain
+      type: string
+      required: false
+      default: "celilo.computer"
+      source: user
+      description: "Custom domain to serve the registry on (must be managed by dns_registrar)"
+
+    - name: path_prefix
+      type: string
+      required: false
+      default: "/registry"
+      source: user
+      description: "URL path prefix for the registry (e.g. /registry)"
+
+  imports: []
+
+secrets:
+  declares:
+    - name: publish_tokens
+      type: string
+      required: true
+      description: "Newline-separated list of raw publish tokens. Generate with: openssl rand -base64 32"
+      sensitive: true
+
+build:
+  # Compile packages/registry-server into single-file bun binaries — one per
+  # target architecture — and drop them into the Ansible role's files/ dir.
+  # The role picks the matching binary based on `ansible_architecture` at
+  # install time. Shipping both arches (~200MB total) is simpler than
+  # installing bun on every target or doing cross-compilation in Ansible.
+  #
+  # CELILO_MODULE_SOURCE_DIR is set by the celilo packager to the original
+  # (unstaged) module source path, so we can reach sibling packages in the
+  # monorepo. $STAGE captures the staged buildDir so the binaries land
+  # where the packager will include them in the final .netapp.
+  command: >-
+    STAGE="$(pwd)" &&
+    cd "$CELILO_MODULE_SOURCE_DIR/../../packages/registry-server" && bun install &&
+    mkdir -p "$STAGE/ansible/roles/celilo-registry/files" &&
+    bun build --compile --target=bun-linux-x64
+    --outfile="$STAGE/ansible/roles/celilo-registry/files/celilo-registry-server-linux-x86_64"
+    src/index.ts &&
+    bun build --compile --target=bun-linux-arm64
+    --outfile="$STAGE/ansible/roles/celilo-registry/files/celilo-registry-server-linux-aarch64"
+    src/index.ts
+  artifacts:
+    - ansible/roles/celilo-registry/files/celilo-registry-server-linux-x86_64
+    - ansible/roles/celilo-registry/files/celilo-registry-server-linux-aarch64
+
+hooks:
+  on_install:
+    script: ./scripts/setup.ts
+    timeout: 120000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 60000

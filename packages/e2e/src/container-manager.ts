@@ -84,9 +84,17 @@ function run(cmd: string, opts?: ExecSyncOptions): string {
 const COMPOSE_FILE = 'docker-compose.test.yml';
 const SHARED_COMPOSE_FILE = 'docker-compose.shared.yml';
 
-/** Containers that live in the shared infra project, not the per-test project */
+/**
+ * Containers that live in the shared infra project, not the per-test project.
+ *
+ * CAVEAT: these names are matched globally — a per-test target-machine with
+ * any name in this set will be silently routed to the shared-infra container
+ * instead of its own. If you're adding a new e2e test machine, pick a name
+ * NOT in this set (e.g., use 'celilo-registry' for an LXC hosting the
+ * registry module rather than 'registry', which matches the shared stand-in).
+ */
 const SHARED_CONTAINERS = new Set([
-  'root-dns', 'tld-dns', 'namecheap-dns', 'letsencrypt', 'apt-cache', 'registry',
+  'root-dns', 'tld-dns', 'namecheap-dns', 'letsencrypt', 'apt-cache', 'registry', 'isitup',
 ]);
 
 
@@ -311,6 +319,18 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     'DNS convergence',
   );
 
+  // Wait for internal resolver (split-horizon DNS for management container)
+  console.log('[progress:start] waiting for internal resolver | internal resolver ready');
+  await waitFor(
+    async () => {
+      const result = dockerExec(projectName, composeDir, 'dns-int',
+        'dig @127.0.0.1 iamtheinternet.org A +short +timeout=2');
+      return result.exitCode === 0 && result.stdout.trim().length > 0;
+    },
+    30_000,
+    'internal DNS resolver',
+  );
+
   // Optional routing verification
   if (config.verifyRouting) {
     console.log('[progress:start] verifying routing | routing verified');
@@ -337,7 +357,12 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
           'systemctl is-active target-setup 2>/dev/null');
         return result.stdout.trim() === 'active';
       },
-      30_000,
+      // App-zone machines use Dockerfile.target-machine-docker which bakes in
+      // dockerd; systemd boot + dockerd init takes ~25-35s, leaving a tight
+      // margin against a 30s timeout. 60s covers the observed worst case
+      // without slowing down dmz/internal-only tests (which still hit this
+      // in ~2-5s).
+      60_000,
       `${machine.name} target-setup`,
     );
   }
@@ -472,6 +497,10 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
       }
     },
 
+    async configureAcme(): Promise<void> {
+      await handle.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
+    },
+
     async stop(): Promise<void> {
       // Respect --keep / --reuse: don't tear down the network
       if (process.env.CELILO_E2E_KEEP === '1' || process.env.CELILO_E2E_REUSE === '1') {
@@ -563,6 +592,10 @@ export function reconnectNetwork(projectName: string): NetworkHandle {
     },
 
     waitFor,
+
+    async configureAcme(): Promise<void> {
+      await handle.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
+    },
 
     async publishModule(localPath: string): Promise<void> {
       const absPath = resolve(localPath);

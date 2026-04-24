@@ -1,0 +1,337 @@
+/**
+ * Celilo Module Registry Server
+ *
+ * Implements the Cargo sparse registry protocol:
+ *   GET  /index/config.json                              → sparse protocol config
+ *   GET  /index/{path}                                   → sparse index file (NDJSON)
+ *   GET  /api/v1/modules                                 → search modules
+ *   GET  /api/v1/modules/{name}                          → module metadata
+ *   GET  /api/v1/modules/{name}/{ver}/download           → download .netapp
+ *   PUT  /api/v1/modules/new                             → publish (token auth)
+ *   DELETE /api/v1/modules/{name}/{ver}/yank             → yank
+ *   PUT  /api/v1/modules/{name}/{ver}/unyank             → unyank
+ *
+ * All routes can be prefixed with PATH_PREFIX (e.g. "/registry").
+ *
+ * When BOOTSTRAP_MODULES_DIR is set, modules discovered there are exposed
+ * through the same endpoints — see bootstrap.ts. Bootstrap entries are
+ * shadowed by real publishes (same name): the stored package wins so tests
+ * can publish-then-import against a live registry.
+ */
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { TokenAuth } from './auth';
+import {
+  bootstrapIndexEntry,
+  packageBootstrapModule,
+  scanBootstrapDir,
+  scanUploadsDir,
+  type BootstrapEntry,
+} from './bootstrap';
+import { RegistryStorage, type IndexEntry } from './storage';
+
+interface ServerOptions {
+  dataDir: string;
+  port: number;
+  pathPrefix: string;
+  publicUrl: string;
+  /** Scanned for module source dirs (with manifest.yml), packaged on demand. */
+  bootstrapModulesDir?: string;
+  /** Scanned for pre-built .netapp files, served directly. */
+  bootstrapUploadsDir?: string;
+  bootstrapCacheDir?: string;
+  auth: TokenAuth;
+}
+
+export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve> {
+  const { dataDir, port, pathPrefix, publicUrl, auth } = options;
+  const storage = new RegistryStorage(dataDir);
+  const bootstrapCacheDir = options.bootstrapCacheDir ?? join(dataDir, '.bootstrap-cache');
+
+  /**
+   * Rescan every request so .netapps dropped into bootstrapUploadsDir at
+   * runtime (via `docker cp` from the e2e harness) are picked up without
+   * restarting the server. Source dirs are less volatile so we only rescan
+   * them when uploads also get rescanned — the cost is a readdir or two per
+   * request, negligible in the e2e fixture context where this runs.
+   *
+   * In production neither env var is set and this function returns an empty
+   * map without touching the disk.
+   */
+  function resolveBootstrap(): Map<string, BootstrapEntry> {
+    const merged = new Map<string, BootstrapEntry>();
+    if (options.bootstrapModulesDir) {
+      for (const [name, entry] of scanBootstrapDir(options.bootstrapModulesDir)) {
+        merged.set(name, entry);
+      }
+    }
+    if (options.bootstrapUploadsDir) {
+      // Uploads shadow source-dir entries for the same name.
+      for (const [name, entry] of scanUploadsDir(options.bootstrapUploadsDir)) {
+        merged.set(name, entry);
+      }
+    }
+    return merged;
+  }
+
+  const sparseConfig = {
+    dl: `${publicUrl}/api/v1/modules/{name}/{version}/download`,
+    api: publicUrl,
+  };
+
+  function err(detail: string, status = 400): Response {
+    return Response.json({ errors: [{ detail }] }, { status });
+  }
+
+  function notFound(): Response {
+    return err('Not found', 404);
+  }
+
+  function unauthorized(): Response {
+    return err('Unauthorized — provide a valid publish token in the Authorization header', 401);
+  }
+
+  function requireAuth(req: Request): boolean {
+    return auth.verify(req.headers.get('Authorization') ?? '');
+  }
+
+  /**
+   * Resolve a module name to (a) its published entries and (b) whether a
+   * bootstrap fallback exists. Real publishes take precedence — once a name
+   * has any published version, bootstrap for that name is ignored, so tests
+   * that publish namecheap@1.0.0+1 don't keep picking up the repo's source.
+   */
+  function resolveEntries(name: string): IndexEntry[] {
+    const published = storage.readIndex(name);
+    if (published.length > 0) return published;
+    const b = resolveBootstrap().get(name);
+    return b ? [bootstrapIndexEntry(b)] : [];
+  }
+
+  async function serveBootstrapDownload(entry: BootstrapEntry): Promise<Response> {
+    const netappPath = await packageBootstrapModule(entry, bootstrapCacheDir);
+    return new Response(Bun.file(netappPath), {
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${entry.name}.netapp"`,
+      },
+    });
+  }
+
+  async function handlePublish(req: Request): Promise<Response> {
+    const buf = Buffer.from(await req.arrayBuffer());
+    if (buf.length < 8) return err('Request body too short');
+
+    const metaLen = buf.readUInt32LE(0);
+    if (buf.length < 4 + metaLen + 4) return err('Request body truncated (metadata)');
+
+    let meta: Record<string, unknown>;
+    try {
+      meta = JSON.parse(buf.subarray(4, 4 + metaLen).toString('utf-8')) as Record<string, unknown>;
+    } catch {
+      return err('Invalid JSON metadata');
+    }
+
+    const name = String(meta.name ?? '');
+    const vers = String(meta.vers ?? '');
+
+    if (!name || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) {
+      return err('Invalid module name — must be kebab-case lowercase (e.g. my-module)');
+    }
+    if (!vers) return err('vers is required');
+
+    const fileOffset = 4 + metaLen;
+    const fileLen = buf.readUInt32LE(fileOffset);
+    if (buf.length < fileOffset + 4 + fileLen) return err('Request body truncated (file)');
+
+    const fileData = buf.subarray(fileOffset + 4, fileOffset + 4 + fileLen);
+
+    if (storage.packageExists(name, vers)) {
+      return err(`Version ${name}@${vers} already exists — versions are immutable`, 409);
+    }
+
+    const cksum = storage.storePackage(name, vers, fileData);
+    storage.appendIndex({
+      name,
+      vers,
+      deps: [],
+      cksum: `sha256:${cksum}`,
+      yanked: false,
+    });
+
+    console.log(`[registry] published ${name}@${vers} (${fileLen} bytes, sha256:${cksum})`);
+    return Response.json({ ok: true, name, vers });
+  }
+
+  function setYanked(name: string, version: string, yanked: boolean): Response {
+    const entries = storage.readIndex(name);
+    const entry = entries.find((e) => e.vers === version);
+    if (!entry) return notFound();
+    entry.yanked = yanked;
+    storage.updateIndex(name, entries);
+    return Response.json({ ok: true });
+  }
+
+  const server = Bun.serve({
+    port,
+    async fetch(req) {
+      const url = new URL(req.url);
+      const path = url.pathname;
+      const method = req.method;
+
+      // Strip the configured prefix (if any) before matching.
+      if (pathPrefix && !path.startsWith(pathPrefix)) return notFound();
+      const suffix = pathPrefix ? path.slice(pathPrefix.length) : path;
+
+      // Sparse config
+      if (method === 'GET' && suffix === '/index/config.json') {
+        return Response.json(sparseConfig);
+      }
+
+      // Sparse index files — the module name is the last path segment
+      if (method === 'GET' && suffix.startsWith('/index/')) {
+        const name = suffix.slice(suffix.lastIndexOf('/') + 1);
+        const entries = resolveEntries(name);
+        if (entries.length === 0) return notFound();
+        const body = `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`;
+        return new Response(body, {
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        });
+      }
+
+      const apiBase = '/api/v1/modules';
+
+      // Search
+      if (method === 'GET' && suffix === apiBase) {
+        const q = url.searchParams.get('q')?.toLowerCase() ?? '';
+        const perPage = Math.min(Number(url.searchParams.get('per_page') ?? 25), 100);
+
+        const publishedNames = new Set(storage.listModules().map((m) => m.name));
+        const bootstrap = resolveBootstrap();
+        const allNames = new Set([...publishedNames, ...bootstrap.keys()]);
+        const filtered = [...allNames]
+          .filter((n) => !q || n.includes(q))
+          .sort();
+
+        const modules = filtered.slice(0, perPage).map((name) => {
+          const entries = resolveEntries(name);
+          const latest = entries.filter((v) => !v.yanked).at(-1) ?? entries.at(-1);
+          return {
+            name,
+            max_version: latest?.vers ?? '0.0.0',
+            description: bootstrap.has(name) && !publishedNames.has(name) ? `${name} (bootstrap)` : '',
+            total_downloads: 0,
+          };
+        });
+        return Response.json({ modules, total: filtered.length });
+      }
+
+      // Publish
+      if (method === 'PUT' && suffix === `${apiBase}/new`) {
+        if (!requireAuth(req)) return unauthorized();
+        return handlePublish(req);
+      }
+
+      if (suffix.startsWith(`${apiBase}/`)) {
+        const modulePath = suffix.slice(apiBase.length + 1);
+        // URL-decode path segments — module versions use a literal '+' to
+        // separate semver from pkg revision (e.g. 1.0.0+1), and clients
+        // URL-encode that as %2B. Without decoding, storage lookups miss
+        // because they'd use the raw escape string.
+        const parts = modulePath.split('/').map((p) => decodeURIComponent(p));
+
+        // Module metadata
+        if (method === 'GET' && parts.length === 1 && parts[0]) {
+          const name = parts[0];
+          const entries = resolveEntries(name);
+          if (entries.length === 0) return notFound();
+          return Response.json({
+            name,
+            versions: entries.map((v) => ({
+              num: v.vers,
+              yanked: v.yanked,
+              created_at: new Date(0).toISOString(),
+            })),
+          });
+        }
+
+        // Download
+        if (method === 'GET' && parts.length === 3 && parts[2] === 'download') {
+          const [name, version] = parts;
+          const data = storage.readPackage(name, version);
+          if (data) {
+            return new Response(new Uint8Array(data), {
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                'Content-Disposition': `attachment; filename="${name}-${version}.netapp"`,
+              },
+            });
+          }
+          // Bootstrap fallback — published packages take precedence above.
+          const b = resolveBootstrap().get(name);
+          if (b) return serveBootstrapDownload(b);
+          return notFound();
+        }
+
+        // Yank
+        if (method === 'DELETE' && parts.length === 3 && parts[2] === 'yank') {
+          if (!requireAuth(req)) return unauthorized();
+          const [name, version] = parts;
+          return setYanked(name, version, true);
+        }
+
+        // Unyank
+        if (method === 'PUT' && parts.length === 3 && parts[2] === 'unyank') {
+          if (!requireAuth(req)) return unauthorized();
+          const [name, version] = parts;
+          return setYanked(name, version, false);
+        }
+      }
+
+      return notFound();
+    },
+  });
+
+  return server;
+}
+
+/** Env-var entry point used by bin/celilo-registry-server and the Dockerfile. */
+export function startFromEnv(): void {
+  const dataDir = process.env.DATA_DIR ?? '/var/lib/celilo-registry';
+  const port = Number(process.env.PORT ?? 3000);
+  const pathPrefix = (process.env.PATH_PREFIX ?? '').replace(/\/$/, '');
+  const publicUrl =
+    process.env.PUBLIC_URL ??
+    `https://${process.env.DOMAIN ?? 'celilo.computer'}${pathPrefix}`;
+  const bootstrapModulesDir = process.env.BOOTSTRAP_MODULES_DIR || undefined;
+  const bootstrapUploadsDir = process.env.BOOTSTRAP_UPLOADS_DIR || undefined;
+  const bootstrapCacheDir = process.env.BOOTSTRAP_CACHE_DIR || undefined;
+  const auth = TokenAuth.fromEnv();
+
+  const server = startServer({
+    dataDir,
+    port,
+    pathPrefix,
+    publicUrl,
+    bootstrapModulesDir,
+    bootstrapUploadsDir,
+    bootstrapCacheDir,
+    auth,
+  });
+
+  const bootstrapBits = [
+    bootstrapModulesDir ? `modulesDir=${bootstrapModulesDir}` : '',
+    bootstrapUploadsDir ? `uploadsDir=${bootstrapUploadsDir}` : '',
+  ].filter(Boolean).join(', ');
+  console.log(
+    `[registry] listening on :${server.port} (prefix=${pathPrefix || '(none)'}, publicUrl=${publicUrl}${
+      bootstrapBits ? `, bootstrap=[${bootstrapBits}]` : ''
+    }, auth=${auth.hasTokens() ? 'enabled' : 'disabled (publish will always 401)'})`,
+  );
+}
+
+// Invoke when run as an entry point (`bun run src/server.ts`).
+if (import.meta.main) {
+  startFromEnv();
+}

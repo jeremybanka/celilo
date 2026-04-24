@@ -1,0 +1,64 @@
+---
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install base packages
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+    state: present
+
+- name: Create data directory
+  ansible.builtin.file:
+    path: /var/lib/celilo-registry
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Create registry server directory
+  ansible.builtin.file:
+    path: /opt/celilo-registry
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Single-file bun binary — the module build step produces one per arch
+# (linux-x86_64 + linux-aarch64); we copy the matching variant based on
+# the target machine's architecture. No bun runtime or node_modules needed.
+- name: Install registry server binary
+  ansible.builtin.copy:
+    src: "celilo-registry-server-linux-{{ ansible_architecture }}"
+    dest: /opt/celilo-registry/celilo-registry-server
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart celilo-registry
+
+- name: Deploy environment file
+  ansible.builtin.template:
+    src: celilo-registry.env.j2
+    dest: /etc/celilo-registry.env
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart celilo-registry
+
+- name: Deploy systemd service
+  ansible.builtin.template:
+    src: celilo-registry.service.j2
+    dest: /etc/systemd/system/celilo-registry.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart celilo-registry
+
+- name: Enable and start celilo-registry
+  ansible.builtin.systemd:
+    name: celilo-registry
+    enabled: true
+    state: started
+    daemon_reload: true
