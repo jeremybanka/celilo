@@ -10,7 +10,7 @@
 
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DnsInternalCapability } from './dns-internal';
 import { wrapWithLogging } from './logging';
@@ -41,6 +41,9 @@ export interface RegisterRouteRequest {
   targetHost?: string;
   targetPort?: number;
   subdomain?: string;
+  /** Fully-qualified custom domain (e.g. "celilo.computer"). Must be present in
+   *  the dns_registrar's managed_domains list — an error is thrown otherwise. */
+  customDomain?: string;
   websocket?: boolean;
 }
 
@@ -104,6 +107,9 @@ export interface PublishStaticSiteRequest {
   clientConfig?: ClientConfig;
   /** Optional subdomain for the site (uses primary domain if omitted) */
   subdomain?: string;
+  /** Fully-qualified custom domain (e.g. "celilo.computer"). Must be present in
+   *  the dns_registrar's managed_domains list — an error is thrown otherwise. */
+  customDomain?: string;
 }
 
 export interface PublishStaticSiteResult {
@@ -124,6 +130,9 @@ export interface RegisterReverseProxyRequest {
   websocket?: boolean;
   /** Optional subdomain for the proxy (uses primary domain if omitted) */
   subdomain?: string;
+  /** Fully-qualified custom domain (e.g. "celilo.computer"). Must be present in
+   *  the dns_registrar's managed_domains list — an error is thrown otherwise. */
+  customDomain?: string;
 }
 
 export interface RegisterReverseProxyResult {
@@ -149,15 +158,15 @@ export interface PublicWebCapability {
    * Higher-level: register a reverse-proxy route to a backend service.
    * Prefer this over `register_route` for new modules.
    */
-  registerReverseProxy(
-    request: RegisterReverseProxyRequest,
-  ): Promise<RegisterReverseProxyResult>;
+  registerReverseProxy(request: RegisterReverseProxyRequest): Promise<RegisterReverseProxyResult>;
   /** Primitive: register a single route. */
   register_route(request: RegisterRouteRequest): Promise<RegisterRouteResult>;
   /** Primitive: upload static assets for an already-registered route. */
   upload_static_assets(request: UploadStaticAssetsRequest): Promise<UploadStaticAssetsResult>;
   /** Unregister every route owned by THIS module (the one captured at factory time). */
   unregister_routes(): Promise<void>;
+  /** Returns the IP address of the Caddy server (for SSH-based health checks). */
+  getServerIp(): Promise<string>;
 }
 
 interface ValidationResult {
@@ -270,9 +279,9 @@ export interface CaddyfileConfig {
 }
 
 export function generateCaddyfile(routes: WebRoute[], config: CaddyfileConfig): string {
-  // Separate routes into main domain vs subdomain routes
-  const mainRoutes = routes.filter((r) => !r.subdomain);
-  const subdomainRoutes = routes.filter((r) => r.subdomain);
+  const mainRoutes = routes.filter((r) => !r.subdomain && !r.customDomain);
+  const subdomainRoutes = routes.filter((r) => r.subdomain && !r.customDomain);
+  const customDomainRoutes = routes.filter((r) => r.customDomain);
   const sortedMainRoutes = [...mainRoutes].sort((a, b) => b.path.length - a.path.length);
 
   const globalLines = [`    email ${config.email}`];
@@ -287,7 +296,8 @@ export function generateCaddyfile(routes: WebRoute[], config: CaddyfileConfig): 
 
   for (const route of sortedMainRoutes) {
     lines.push('');
-    const block = route.type === 'static' ? generateStaticBlock(route) : generateReverseProxyBlock(route);
+    const block =
+      route.type === 'static' ? generateStaticBlock(route) : generateReverseProxyBlock(route);
     lines.push(...block.map((line) => `    ${line}`));
   }
 
@@ -302,6 +312,28 @@ export function generateCaddyfile(routes: WebRoute[], config: CaddyfileConfig): 
     lines.push('');
     lines.push(`${fqdn} {`);
     lines.push(`    reverse_proxy ${route.targetHost}:${route.targetPort}`);
+    lines.push('}');
+  }
+
+  // Custom-domain site blocks — one block per domain, longest-path-first
+  const byDomain = new Map<string, WebRoute[]>();
+  for (const route of customDomainRoutes) {
+    const domain = route.customDomain as string;
+    const existing = byDomain.get(domain) ?? [];
+    existing.push(route);
+    byDomain.set(domain, existing);
+  }
+
+  for (const [domain, domainRoutes] of byDomain) {
+    const sorted = [...domainRoutes].sort((a, b) => b.path.length - a.path.length);
+    lines.push('');
+    lines.push(`${domain} {`);
+    for (const route of sorted) {
+      lines.push('');
+      const block = generateCustomDomainRouteBlock(route);
+      lines.push(...block.map((line) => `    ${line}`));
+    }
+    lines.push('');
     lines.push('}');
   }
 
@@ -322,6 +354,50 @@ function generateStaticBlock(route: WebRoute): string[] {
     `    root * /srv/www/${route.slug}`,
     '    try_files {path} /index.html',
     '    file_server',
+    '}',
+  ];
+}
+
+function generateCustomDomainRouteBlock(route: WebRoute): string[] {
+  const isRoot = route.path === '/';
+
+  if (route.type === 'static') {
+    if (isRoot) {
+      return [
+        `# ${route.slug} static site`,
+        'handle {',
+        `    root * /srv/www/${route.slug}`,
+        '    try_files {path} /index.html',
+        '    file_server',
+        '}',
+      ];
+    }
+    return [
+      `# ${route.slug} static assets`,
+      `handle_path ${route.path}/* {`,
+      `    root * /srv/www/${route.slug}`,
+      '    try_files {path} /index.html',
+      '    file_server',
+      '}',
+    ];
+  }
+
+  if (isRoot) {
+    return [
+      `# ${route.slug} reverse proxy`,
+      'handle {',
+      `    reverse_proxy ${route.targetHost}:${route.targetPort}`,
+      '}',
+    ];
+  }
+
+  return [
+    `# ${route.slug} reverse proxy`,
+    `handle ${route.path}/* {`,
+    `    reverse_proxy ${route.targetHost}:${route.targetPort}`,
+    '}',
+    `handle ${route.path} {`,
+    `    reverse_proxy ${route.targetHost}:${route.targetPort}`,
     '}',
   ];
 }
@@ -402,9 +478,15 @@ async function regenerateAndDeploy(
     { timeout: 30000 },
   );
 
-  execSync(`ssh -o StrictHostKeyChecking=no root@${caddyIp} "systemctl reload caddy"`, {
-    timeout: 30000,
-  });
+  // Push the new config through Caddy's admin API directly. `systemctl reload
+  // caddy` has been observed to occasionally return 0 without actually
+  // applying the new config (the subprocess adapts but never POSTs to /load,
+  // no error surfaced). Adapting + POSTing inline avoids that class of bug
+  // and makes failures visible — curl returns non-zero if /load rejects.
+  execSync(
+    `ssh -o StrictHostKeyChecking=no root@${caddyIp} "caddy adapt --config /etc/caddy/Caddyfile | curl -sfS -X POST http://127.0.0.1:2019/load -H 'Content-Type: application/json' --data-binary @-"`,
+    { timeout: 30000 },
+  );
 }
 
 // --- Main factory ---
@@ -439,6 +521,12 @@ interface PublicWebCredentials {
    * service through the firewall's DNAT rules.
    */
   firewallNatIp?: string;
+  /**
+   * All domains managed by the dns_registrar (primary + additional).
+   * A customDomain registration is rejected if it isn't in this list —
+   * the A record won't be kept current and TLS will eventually break.
+   */
+  managedDomains?: string[];
 }
 
 export function createPublicWeb({
@@ -448,6 +536,7 @@ export function createPublicWeb({
   routeOps,
   dnsInternal,
   firewallNatIp,
+  managedDomains = [],
 }: PublicWebCredentials): PublicWebCapability {
   const caddyIp = String(config.target_ip || '').split('/')[0];
   // For internal DNS: use the firewall's internal-facing IP so users in the
@@ -463,6 +552,14 @@ export function createPublicWeb({
       const validation = validateRouteRequest(request);
       if (!validation.valid) {
         throw new Error(`Invalid route: ${validation.errors.join(', ')}`);
+      }
+
+      // Custom domain must be managed by the dns_registrar — otherwise the A
+      // record won't be kept current and Caddy's TLS will eventually break.
+      if (request.customDomain && !managedDomains.includes(request.customDomain)) {
+        throw new Error(
+          `Domain "${request.customDomain}" is not managed by the dns_registrar.\nAdd it to the Namecheap module first: celilo module config namecheap`,
+        );
       }
 
       // Path uniqueness — only catches conflicts with OTHER modules.
@@ -488,6 +585,7 @@ export function createPublicWeb({
         targetHost: request.targetHost,
         targetPort: request.targetPort,
         subdomain: request.subdomain,
+        customDomain: request.customDomain,
         websocket: request.websocket,
       });
 
@@ -505,7 +603,9 @@ export function createPublicWeb({
           });
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);
-          logger.warn(`Internal DNS registration for ${request.subdomain}.${primaryDomain} failed (non-fatal): ${msg}`);
+          logger.warn(
+            `Internal DNS registration for ${request.subdomain}.${primaryDomain} failed (non-fatal): ${msg}`,
+          );
         }
       }
 
@@ -576,9 +676,7 @@ export function createPublicWeb({
       // makes this safe — no caller can accidentally unregister another
       // module's routes.
       const ownedRoutes = routeOps.getAllRoutes().filter((r) => r.moduleId === moduleId);
-      const staticSlugs = ownedRoutes
-        .filter((r) => r.type === 'static')
-        .map((r) => r.slug);
+      const staticSlugs = ownedRoutes.filter((r) => r.type === 'static').map((r) => r.slug);
 
       routeOps.deleteRoutesByModule(moduleId);
 
@@ -587,10 +685,9 @@ export function createPublicWeb({
         for (const slug of staticSlugs) {
           const escapedDir = shellEscape(`/srv/www/${slug}`);
           try {
-            execSync(
-              `ssh -o StrictHostKeyChecking=no root@${caddyIp} "rm -rf ${escapedDir}"`,
-              { timeout: 30000 },
-            );
+            execSync(`ssh -o StrictHostKeyChecking=no root@${caddyIp} "rm -rf ${escapedDir}"`, {
+              timeout: 30000,
+            });
           } catch {
             // Best-effort cleanup — keep going
           }
@@ -606,9 +703,7 @@ export function createPublicWeb({
     // same object so the runtime cost is just an extra function call;
     // there is no separate decoration layer.
 
-    async publishStaticSite(
-      request: PublishStaticSiteRequest,
-    ): Promise<PublishStaticSiteResult> {
+    async publishStaticSite(request: PublishStaticSiteRequest): Promise<PublishStaticSiteResult> {
       const validation = validatePublishStaticSiteRequest(request);
       if (!validation.valid) {
         throw new Error(`Invalid publishStaticSite request: ${validation.errors.join(', ')}`);
@@ -633,6 +728,7 @@ export function createPublicWeb({
         type: 'static',
         path: request.path,
         subdomain: request.subdomain,
+        customDomain: request.customDomain,
       });
 
       const uploadResult = await capability.upload_static_assets({
@@ -653,9 +749,7 @@ export function createPublicWeb({
     ): Promise<RegisterReverseProxyResult> {
       const validation = validateRegisterReverseProxyRequest(request);
       if (!validation.valid) {
-        throw new Error(
-          `Invalid registerReverseProxy request: ${validation.errors.join(', ')}`,
-        );
+        throw new Error(`Invalid registerReverseProxy request: ${validation.errors.join(', ')}`);
       }
 
       await capability.register_route({
@@ -665,9 +759,14 @@ export function createPublicWeb({
         targetPort: request.targetPort,
         websocket: request.websocket,
         subdomain: request.subdomain,
+        customDomain: request.customDomain,
       });
 
       return { success: true, path: request.path };
+    },
+
+    async getServerIp(): Promise<string> {
+      return caddyIp;
     },
   };
 

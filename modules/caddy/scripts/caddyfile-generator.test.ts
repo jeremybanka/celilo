@@ -17,6 +17,8 @@ function makeRoute(overrides: Partial<WebRoute> & { slug: string; path: string; 
     path: overrides.path,
     targetHost: overrides.targetHost ?? null,
     targetPort: overrides.targetPort ?? null,
+    subdomain: overrides.subdomain ?? null,
+    customDomain: overrides.customDomain ?? null,
     websocket: overrides.websocket ?? false,
     contentHash: overrides.contentHash ?? null,
     createdAt: new Date(),
@@ -105,5 +107,108 @@ describe('generateCaddyfile', () => {
     const result = generateCaddyfile(routes, defaultConfig);
     expect(result).toContain('/srv/www/app-a');
     expect(result).toContain('/srv/www/app-b');
+  });
+});
+
+describe('generateCaddyfile — custom domain routes', () => {
+  test('static site at root of custom domain uses catch-all handler', () => {
+    const routes = [
+      makeRoute({
+        slug: 'celilo-website',
+        type: 'static',
+        path: '/',
+        customDomain: 'celilo.computer',
+      }),
+    ];
+    const result = generateCaddyfile(routes, defaultConfig);
+    expect(result).toContain('celilo.computer {');
+    expect(result).toContain('handle {');
+    expect(result).toContain('root * /srv/www/celilo-website');
+    expect(result).toContain('file_server');
+    // Primary domain block has no routes — celilo-website is in the celilo.computer block
+    expect(result).toContain('www.iamtheinternet.org {\n\n    # Default handler');
+  });
+
+  test('reverse proxy at non-root path on custom domain', () => {
+    const routes = [
+      makeRoute({
+        slug: 'celilo-registry',
+        type: 'reverse_proxy',
+        path: '/registry/api/v1',
+        targetHost: '10.0.20.5',
+        targetPort: 3000,
+        customDomain: 'celilo.computer',
+      }),
+    ];
+    const result = generateCaddyfile(routes, defaultConfig);
+    expect(result).toContain('celilo.computer {');
+    expect(result).toContain('handle /registry/api/v1/* {');
+    expect(result).toContain('reverse_proxy 10.0.20.5:3000');
+  });
+
+  test('multiple routes on same custom domain share one site block', () => {
+    const routes = [
+      makeRoute({
+        slug: 'celilo-website',
+        type: 'static',
+        path: '/',
+        customDomain: 'celilo.computer',
+      }),
+      makeRoute({
+        id: 2,
+        slug: 'celilo-registry',
+        type: 'reverse_proxy',
+        path: '/registry/api/v1',
+        targetHost: '10.0.20.5',
+        targetPort: 3000,
+        customDomain: 'celilo.computer',
+      }),
+    ];
+    const result = generateCaddyfile(routes, defaultConfig);
+    // Only one celilo.computer site block
+    expect(result.match(/^celilo\.computer \{/gm)?.length).toBe(1);
+    expect(result).toContain('handle /registry/api/v1/* {');
+    expect(result).toContain('handle {');
+    expect(result).toContain('root * /srv/www/celilo-website');
+  });
+
+  test('custom domain routes do not appear in primary domain block', () => {
+    const routes = [
+      makeRoute({ slug: 'lunacycle', type: 'static', path: '/lunacycle' }),
+      makeRoute({
+        id: 2,
+        slug: 'celilo-website',
+        type: 'static',
+        path: '/',
+        customDomain: 'celilo.computer',
+      }),
+    ];
+    const result = generateCaddyfile(routes, defaultConfig);
+    const primaryBlock = result.split('celilo.computer')[0];
+    expect(primaryBlock).toContain('/srv/www/lunacycle');
+    expect(primaryBlock).not.toContain('/srv/www/celilo-website');
+  });
+
+  test('multiple distinct custom domains each get their own site block', () => {
+    const routes = [
+      makeRoute({
+        slug: 'site-a',
+        type: 'static',
+        path: '/',
+        customDomain: 'alpha.example.com',
+      }),
+      makeRoute({
+        id: 2,
+        slug: 'site-b',
+        type: 'static',
+        path: '/',
+        customDomain: 'beta.example.com',
+      }),
+    ];
+    const result = generateCaddyfile(routes, defaultConfig);
+    expect(result).toContain('alpha.example.com {');
+    expect(result).toContain('beta.example.com {');
+    expect(result).toContain('/srv/www/site-a');
+    expect(result).toContain('/srv/www/site-b');
   });
 });

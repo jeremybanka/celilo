@@ -1,0 +1,144 @@
+---
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const { title, description = 'Home lab orchestration — deploy infrastructure the right way.' } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content={description} />
+    <title>{title} — Celilo</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+      :root {
+        --bg: #0f1117;
+        --surface: #181c27;
+        --border: #252b3b;
+        --text: #e2e8f0;
+        --muted: #8892a4;
+        --accent: #6366f1;
+        --accent-light: #818cf8;
+        --green: #34d399;
+        --font-mono: 'Fira Code', 'Cascadia Code', 'JetBrains Mono', ui-monospace, monospace;
+        --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+        --max-w: 72rem;
+      }
+
+      html { font-family: var(--font-sans); background: var(--bg); color: var(--text); line-height: 1.6; }
+
+      body { min-height: 100vh; }
+
+      a { color: var(--accent-light); text-decoration: none; }
+      a:hover { text-decoration: underline; }
+
+      nav {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: rgba(15, 17, 23, 0.9);
+        backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .nav-inner {
+        max-width: var(--max-w);
+        margin: 0 auto;
+        padding: 0 1.5rem;
+        height: 3.5rem;
+        display: flex;
+        align-items: center;
+        gap: 2rem;
+      }
+
+      .nav-logo {
+        font-family: var(--font-mono);
+        font-size: 1.1rem;
+        font-weight: 700;
+        color: var(--accent-light);
+        letter-spacing: -0.02em;
+      }
+
+      .nav-logo:hover { text-decoration: none; color: var(--accent-light); }
+
+      .nav-links {
+        display: flex;
+        gap: 1.5rem;
+        margin-left: auto;
+        list-style: none;
+      }
+
+      .nav-links a {
+        color: var(--muted);
+        font-size: 0.9rem;
+        transition: color 0.15s;
+      }
+
+      .nav-links a:hover, .nav-links a.active { color: var(--text); text-decoration: none; }
+
+      main {
+        max-width: var(--max-w);
+        margin: 0 auto;
+        padding: 4rem 1.5rem;
+      }
+
+      footer {
+        border-top: 1px solid var(--border);
+        padding: 2rem 1.5rem;
+        text-align: center;
+        color: var(--muted);
+        font-size: 0.85rem;
+      }
+
+      h1, h2, h3, h4 { line-height: 1.2; }
+
+      code {
+        font-family: var(--font-mono);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        padding: 0.15em 0.4em;
+        border-radius: 4px;
+        font-size: 0.9em;
+      }
+
+      pre {
+        font-family: var(--font-mono);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 1.25rem 1.5rem;
+        overflow-x: auto;
+        font-size: 0.875rem;
+        line-height: 1.7;
+      }
+
+      pre code { background: none; border: none; padding: 0; font-size: inherit; }
+    </style>
+  </head>
+  <body>
+    <nav>
+      <div class="nav-inner">
+        <a href="/" class="nav-logo">celilo</a>
+        <ul class="nav-links">
+          <li><a href="/docs">docs</a></li>
+          <li><a href="/modules">modules</a></li>
+          <li><a href="/vision">vision</a></li>
+          <li><a href="https://github.com/celilo/celilo" target="_blank" rel="noopener">github</a></li>
+        </ul>
+      </div>
+    </nav>
+    <main>
+      <slot />
+    </main>
+    <footer>
+      <p>Celilo — home lab orchestration. Built with care.</p>
+    </footer>
+  </body>
+</html>

@@ -34,6 +34,25 @@ ip route add 10.0.30.0/24 via 192.168.0.254    # secure via fw-main
 # Fall back to the simulated public resolver if Technitium is not yet up.
 printf 'nameserver 192.168.0.10\nnameserver 100.100.0.1\n' > /etc/resolv.conf
 
+# Fetch Pebble's runtime ACME root CA (Pebble generates a fresh root at each
+# startup, unlike the static /config/pebble/pebble-ca.crt baked in at build
+# time which only signs Pebble's own API endpoint). Without this, management
+# can't verify certs that Caddy obtained from Pebble (iamtheinternet.org,
+# isitup.org, etc.). Mirrors the equivalent block in fw-ext-routes.sh.
+echo "Waiting for Pebble ACME root CA..."
+(
+  for i in $(seq 1 60); do
+    if curl -sk https://100.64.0.100:15000/roots/0 -o /usr/local/share/ca-certificates/pebble-acme-root.crt 2>/dev/null; then
+      if [ -s /usr/local/share/ca-certificates/pebble-acme-root.crt ]; then
+        update-ca-certificates 2>/dev/null
+        echo "Pebble ACME root CA installed"
+        break
+      fi
+    fi
+    sleep 2
+  done
+) &
+
 # Create celilo data directory (Linux default: /var/lib/celilo/)
 mkdir -p /var/lib/celilo/modules
 

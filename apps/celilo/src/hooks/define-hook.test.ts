@@ -70,6 +70,9 @@ const fakePublicWeb: PublicWebCapability = {
   async unregister_routes() {
     return undefined;
   },
+  async getServerIp() {
+    return '10.0.10.10';
+  },
 };
 
 const fakeIdp: IdpCapability = {
@@ -275,6 +278,9 @@ describe('defineCapabilityFunction', () => {
         },
         async unregister_routes() {
           return undefined;
+        },
+        async getServerIp() {
+          return '10.0.10.10';
         },
       }),
     });

@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+celilo_contract: "1.0"
+id: celilo-website
+name: Celilo Website
+version: 1.0.0
+description: Public documentation site for the Celilo project, served as a static Astro site via Caddy on celilo.computer.
+
+requires:
+  capabilities:
+    - name: public_web
+      version: 2.0.0
+    - name: dns_registrar
+      version: 3.0.0
+
+variables:
+  owns:
+    - name: domain
+      type: string
+      required: false
+      default: "celilo.computer"
+      source: user
+      description: "Custom domain this site serves on (must be managed by dns_registrar)"
+
+  imports: []
+
+secrets:
+  declares: []
+
+build:
+  command: "cd site && bun install && bun run build"
+  artifacts:
+    - site/dist/index.html
+
+hooks:
+  on_install:
+    script: ./scripts/publish.ts
+    timeout: 120000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 60000

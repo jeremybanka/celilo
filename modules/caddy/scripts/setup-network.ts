@@ -74,14 +74,33 @@ export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar', 'dns_in
           `DNS registration failed: ${msg}\n\nRecovery: fix the issue above, then run:\n  celilo module run-hook caddy on_install`,
         );
       }
+
+      // Also register apex (@) so the bare domain routes to Caddy alongside www.
+      try {
+        const apexResult = await capabilities.dns_registrar.registerHost({
+          host: '@',
+          ip: publicIp,
+        });
+        if (apexResult.success) {
+          logger.success(`DNS registered: @ → ${apexResult.outputs.registered_ip || publicIp}`);
+        } else {
+          logger.warn(`Apex DNS registration skipped: ${apexResult.error}`);
+        }
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        logger.warn(`Apex DNS registration failed (non-fatal): ${msg}`);
+      }
     } else {
       logger.warn('dns_registrar capability not available — skipping DNS registration');
       logger.warn('Deploy a DNS registrar module first (e.g., namecheap)');
     }
 
-    // Step 3: Register internal split-horizon A record (if Technitium is deployed).
+    // Step 3: Register internal split-horizon A records.
     // Uses natIp (the iptables internal-facing address) so users in the internal
     // zone reach Caddy via DNAT rather than hairpin NAT through the ISP router.
+    // Registers BOTH the hostname FQDN and the apex so a fetch to either
+    // https://hostname.primary_domain or https://primary_domain resolves
+    // internally to Caddy.
     if (capabilities.dns_internal) {
       const primaryDomain = (config as unknown as Record<string, unknown>).primary_domain as string;
       if (primaryDomain) {
@@ -95,6 +114,18 @@ export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar', 'dns_in
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);
           logger.warn(`Internal DNS registration failed (non-fatal): ${msg}`);
+        }
+
+        try {
+          await capabilities.dns_internal.registerRecord({
+            host: primaryDomain,
+            type: 'A',
+            value: natIp,
+          });
+          logger.success(`Internal DNS registered: ${primaryDomain} → ${natIp}`);
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error);
+          logger.warn(`Internal apex DNS registration failed (non-fatal): ${msg}`);
         }
       }
     }

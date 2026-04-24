@@ -10,5 +10,10 @@ org.                    IN NS   tld-dns.lab.
 iamtheinternet          IN NS   ns1.iamtheinternet.org.
 ns1.iamtheinternet.org. IN A    100.64.0.55
 
+; External prober simulator — mimics isitup.org's JSON API.
+; Served directly by tld-dns rather than delegated, since we only need a
+; single A record (no subdomains, no SOA of its own).
+isitup                  IN A    100.64.0.57
+
 ; Note: Let's Encrypt ACME endpoints are handled by unbound local-data
 ; (resolves acme-v02.api.letsencrypt.org → 100.64.0.100 directly)

@@ -1,0 +1,263 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Docs" description="Get started with Celilo — installation, CLI reference, and module authoring guide.">
+  <style>
+    .page-header {
+      padding: 3rem 0 2rem;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 3rem;
+    }
+
+    .page-header h1 {
+      font-size: 2.5rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      margin-bottom: 0.75rem;
+    }
+
+    .page-header p {
+      color: var(--muted);
+      font-size: 1.05rem;
+    }
+
+    .docs-layout {
+      display: grid;
+      grid-template-columns: 14rem 1fr;
+      gap: 3rem;
+      align-items: start;
+    }
+
+    @media (max-width: 680px) {
+      .docs-layout { grid-template-columns: 1fr; }
+    }
+
+    .docs-nav {
+      position: sticky;
+      top: 5rem;
+      list-style: none;
+    }
+
+    .docs-nav li { margin-bottom: 0.25rem; }
+
+    .docs-nav a {
+      display: block;
+      padding: 0.35rem 0.75rem;
+      border-radius: 6px;
+      color: var(--muted);
+      font-size: 0.875rem;
+      transition: all 0.1s;
+    }
+
+    .docs-nav a:hover, .docs-nav a.active {
+      color: var(--text);
+      background: var(--surface);
+      text-decoration: none;
+    }
+
+    .docs-nav .nav-section {
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 0.35rem 0.75rem;
+      margin-top: 1.25rem;
+    }
+
+    .docs-content h2 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin: 2.5rem 0 1rem;
+      padding-top: 2.5rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .docs-content h2:first-child {
+      margin-top: 0;
+      padding-top: 0;
+      border-top: none;
+    }
+
+    .docs-content h3 {
+      font-size: 1.1rem;
+      font-weight: 600;
+      margin: 1.75rem 0 0.75rem;
+    }
+
+    .docs-content p {
+      color: var(--muted);
+      margin-bottom: 1rem;
+      line-height: 1.75;
+    }
+
+    .docs-content ul, .docs-content ol {
+      color: var(--muted);
+      padding-left: 1.5rem;
+      margin-bottom: 1rem;
+      line-height: 1.75;
+    }
+
+    .docs-content li { margin-bottom: 0.25rem; }
+
+    .docs-content pre {
+      margin: 1.25rem 0;
+    }
+
+    .callout {
+      background: rgba(99, 102, 241, 0.08);
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin: 1.25rem 0;
+      font-size: 0.9rem;
+      color: var(--text);
+    }
+
+    .callout strong { color: var(--accent-light); }
+  </style>
+
+  <div class="page-header">
+    <h1>Documentation</h1>
+    <p>Get Celilo running in your home lab in minutes.</p>
+  </div>
+
+  <div class="docs-layout">
+    <nav>
+      <ul class="docs-nav">
+        <li class="nav-section">Getting started</li>
+        <li><a href="#install">Installation</a></li>
+        <li><a href="#concepts">Core concepts</a></li>
+        <li><a href="#first-module">Your first module</a></li>
+        <li class="nav-section">CLI reference</li>
+        <li><a href="#module-commands">Module commands</a></li>
+        <li><a href="#service-commands">Service commands</a></li>
+        <li><a href="#machine-commands">Machine commands</a></li>
+        <li class="nav-section">Modules</li>
+        <li><a href="#authoring">Authoring modules</a></li>
+        <li><a href="#capabilities">Capabilities</a></li>
+      </ul>
+    </nav>
+
+    <article class="docs-content">
+      <h2 id="install">Installation</h2>
+
+      <p>Celilo requires <a href="https://bun.sh" target="_blank" rel="noopener">Bun</a>. Install it first if you haven't already.</p>
+
+      <pre><code># Install Bun
+curl -fsSL https://bun.sh/install | bash
+
+# Install the Celilo CLI
+bun install -g celilo
+
+# Verify
+celilo --version</code></pre>
+
+      <p>After installation, initialise Celilo for your home lab:</p>
+
+      <pre><code>celilo system init</code></pre>
+
+      <p>This walks you through setting up your primary domain, DNS provider, and SSH keys.</p>
+
+      <h2 id="concepts">Core concepts</h2>
+
+      <h3>Modules</h3>
+      <p>
+        A module is a self-contained infrastructure unit — a DNS server, a reverse proxy, an identity
+        provider. Each module declares its capabilities, requirements, and secrets. Celilo handles
+        dependency resolution, provisioning, and wiring.
+      </p>
+
+      <h3>Capabilities</h3>
+      <p>
+        Capabilities are typed interfaces between modules. A module that provides <code>dns_registrar</code>
+        can register DNS records; any module that requires it gets that function injected automatically.
+        No hardcoded hostnames or IPs needed.
+      </p>
+
+      <h3>Machines and services</h3>
+      <p>
+        A <em>machine</em> is an existing host (Raspberry Pi, VPS, bare metal) that Celilo can SSH into.
+        A <em>service</em> is a container host (Proxmox, Digital Ocean) that Celilo can provision new
+        containers on. Modules run on whichever infrastructure is available in their zone.
+      </p>
+
+      <h2 id="first-module">Your first module</h2>
+
+      <p>Install the Caddy reverse proxy — this is usually the first module you want:</p>
+
+      <pre><code># Tell Celilo about your DNS provider first
+celilo module install namecheap
+
+# Then install Caddy — it uses namecheap for DNS registration
+celilo module install caddy</code></pre>
+
+      <div class="callout">
+        <strong>Tip:</strong> Celilo automatically detects that Caddy requires <code>dns_registrar</code>
+        and wires it to your Namecheap module. No configuration needed.
+      </div>
+
+      <p>Once Caddy is installed, other modules can register routes on it:</p>
+
+      <pre><code>celilo module install authentik   # Identity provider at auth.yourdomain.com
+celilo module install homebridge  # HomeKit bridge at home.yourdomain.com</code></pre>
+
+      <h2 id="module-commands">Module commands</h2>
+
+      <pre><code>celilo module list              # List installed modules
+celilo module install &lt;name&gt;   # Install from registry
+celilo module import &lt;path&gt;    # Import local module
+celilo module remove &lt;name&gt;    # Remove a module
+celilo module config &lt;name&gt;    # Edit module configuration
+celilo module health &lt;name&gt;    # Run health check
+celilo module deploy &lt;name&gt;    # Re-run on_install hook</code></pre>
+
+      <h2 id="service-commands">Service commands</h2>
+
+      <pre><code>celilo service list             # List container services (Proxmox, DO...)
+celilo service add              # Add a container service
+celilo service remove &lt;name&gt;</code></pre>
+
+      <h2 id="machine-commands">Machine commands</h2>
+
+      <pre><code>celilo machine list             # List known machines
+celilo machine add              # Add a machine (VPS, Pi, bare metal)
+celilo machine remove &lt;host&gt;</code></pre>
+
+      <h2 id="authoring">Authoring modules</h2>
+
+      <p>
+        A Celilo module is a directory with a <code>manifest.yml</code> and optional
+        TypeScript hook scripts, Terraform templates, and Ansible playbooks.
+      </p>
+
+      <pre><code>my-module/
+├── manifest.yml          # Module declaration
+├── celilo/
+│   └── types.d.ts        # Generated config types
+├── scripts/
+│   ├── package.json
+│   ├── on-install.ts     # Hook scripts (TypeScript)
+│   └── health-check.ts
+├── terraform/            # Terraform templates (.tpl)
+└── ansible/              # Ansible playbooks</code></pre>
+
+      <p>Package your module for distribution:</p>
+
+      <pre><code>celilo module build my-module   # Runs build.command from manifest
+celilo module pack my-module    # Creates my-module-1.0.0+1.netapp</code></pre>
+
+      <h2 id="capabilities">Built-in capabilities</h2>
+
+      <ul>
+        <li><code>public_web</code> — HTTPS reverse proxy and static site hosting (Caddy)</li>
+        <li><code>dns_registrar</code> — DNS A record registration (Namecheap, others)</li>
+        <li><code>dns_internal</code> — Internal DNS resolution (Knot + Unbound)</li>
+        <li><code>firewall</code> — Port forwarding and NAT (Greenwave, iptables)</li>
+        <li><code>idp</code> — OIDC identity provider (Authentik)</li>
+      </ul>
+    </article>
+  </div>
+</Base>

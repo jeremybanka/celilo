@@ -1,0 +1,7 @@
+{
+  "name": "celilo-website-hooks",
+  "private": true,
+  "dependencies": {
+    "@celilo/capabilities": "^0.1.0"
+  }
+}

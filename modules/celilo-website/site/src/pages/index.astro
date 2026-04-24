@@ -1,0 +1,255 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Home" description="Celilo — home lab orchestration. Deploy infrastructure the right way.">
+  <style>
+    .hero {
+      padding: 5rem 0 4rem;
+      text-align: center;
+    }
+
+    .hero-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 1.5rem;
+    }
+
+    .hero h1 {
+      font-size: clamp(2.5rem, 6vw, 4.5rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      margin-bottom: 1.25rem;
+      background: linear-gradient(135deg, #e2e8f0 0%, #818cf8 60%, #6366f1 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .hero-subtitle {
+      font-size: clamp(1rem, 2.5vw, 1.25rem);
+      color: var(--muted);
+      max-width: 40rem;
+      margin: 0 auto 2.5rem;
+      line-height: 1.7;
+    }
+
+    .hero-actions {
+      display: flex;
+      gap: 1rem;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.75rem 1.75rem;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 500;
+      transition: all 0.15s;
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      border: 1px solid transparent;
+    }
+
+    .btn-primary:hover { background: var(--accent-light); text-decoration: none; }
+
+    .btn-secondary {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover { border-color: var(--muted); text-decoration: none; }
+
+    .terminal {
+      max-width: 52rem;
+      margin: 4rem auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .terminal-bar {
+      background: #1e2330;
+      padding: 0.6rem 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .dot { width: 12px; height: 12px; border-radius: 50%; }
+    .dot-red { background: #ff5f57; }
+    .dot-yellow { background: #febc2e; }
+    .dot-green { background: #28c840; }
+
+    .terminal-title {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    .terminal-body {
+      padding: 1.5rem;
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      line-height: 2;
+    }
+
+    .cmd { color: var(--green); }
+    .cmd::before { content: '$ '; color: var(--muted); }
+    .out { color: var(--muted); }
+    .ok { color: var(--green); }
+
+    .features {
+      padding: 4rem 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+      gap: 1.5rem;
+    }
+
+    .feature {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.75rem;
+      transition: border-color 0.15s;
+    }
+
+    .feature:hover { border-color: var(--accent); }
+
+    .feature-icon {
+      font-size: 1.75rem;
+      margin-bottom: 1rem;
+    }
+
+    .feature h3 {
+      font-size: 1.05rem;
+      font-weight: 600;
+      margin-bottom: 0.5rem;
+    }
+
+    .feature p {
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.6;
+    }
+
+    .section-title {
+      font-size: 1.75rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 0.75rem;
+    }
+
+    .section-sub {
+      color: var(--muted);
+      font-size: 0.95rem;
+      margin-bottom: 2.5rem;
+    }
+  </style>
+
+  <section class="hero">
+    <p class="hero-eyebrow">home lab orchestration</p>
+    <h1>Infrastructure, done right.</h1>
+    <p class="hero-subtitle">
+      Celilo takes your home lab from a pile of machines and domain names to a
+      fully-orchestrated, reproducible infrastructure — with one CLI and a library
+      of battle-tested modules.
+    </p>
+    <div class="hero-actions">
+      <a href="/docs" class="btn btn-primary">Get started →</a>
+      <a href="/modules" class="btn btn-secondary">Browse modules</a>
+    </div>
+  </section>
+
+  <div class="terminal">
+    <div class="terminal-bar">
+      <span class="dot dot-red"></span>
+      <span class="dot dot-yellow"></span>
+      <span class="dot dot-green"></span>
+      <span class="terminal-title">celilo — zsh</span>
+    </div>
+    <div class="terminal-body">
+      <p class="cmd">celilo module install caddy</p>
+      <p class="out">✓ Downloading caddy 2.8.4+1 from celilo.computer...</p>
+      <p class="out">→ Running on_install hook</p>
+      <p class="out">  → firewall.exposeService (ports 80, 443)</p>
+      <p class="out">  ✓ firewall.exposeService → 203.0.113.42</p>
+      <p class="out">  → dns_registrar.registerHost (www → 203.0.113.42)</p>
+      <p class="out">  ✓ dns_registrar.registerHost</p>
+      <p class="ok">✓ caddy installed — https://www.example.com</p>
+    </div>
+  </div>
+
+  <section>
+    <h2 class="section-title">Everything you need to run a home lab.</h2>
+    <p class="section-sub">
+      Modules for networking, identity, DNS, web hosting, and more — all wired together automatically.
+    </p>
+    <div class="features">
+      <div class="feature">
+        <div class="feature-icon">🔌</div>
+        <h3>Capability system</h3>
+        <p>
+          Modules declare what they provide and what they need. Celilo wires them
+          together automatically — no YAML templating, no hardcoded IPs.
+        </p>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">📦</div>
+        <h3>Module registry</h3>
+        <p>
+          Install modules with one command. Each module bundles Terraform,
+          Ansible, and TypeScript hooks into a single <code>.netapp</code> file.
+        </p>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🔒</div>
+        <h3>Secrets first</h3>
+        <p>
+          Secrets are encrypted at rest and injected at runtime. Modules never
+          touch plaintext credentials — they receive typed, validated values.
+        </p>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🛡️</div>
+        <h3>Reproducible deploys</h3>
+        <p>
+          Every module generates complete Terraform and Ansible projects.
+          Destroy and rebuild your infrastructure from source at any time.
+        </p>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🌐</div>
+        <h3>Automatic HTTPS</h3>
+        <p>
+          Caddy handles TLS termination. Add a module, get a domain. DNS is
+          updated, certificates are provisioned — all in one step.
+        </p>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🐕</div>
+        <h3>Dogfooded</h3>
+        <p>
+          This website is a Celilo module. The registry that hosts these modules
+          is a Celilo module. We eat our own cooking.
+        </p>
+      </div>
+    </div>
+  </section>
+</Base>

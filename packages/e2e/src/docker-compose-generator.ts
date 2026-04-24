@@ -46,6 +46,7 @@ function baseService(opts: {
   environment?: Record<string, string>;
   tmpfs?: string[];
   privileged?: boolean;
+  dns?: string[];
 }) {
   // Auto-assign an image tag from the Dockerfile name so Docker can
   // skip builds when pre-built images exist.
@@ -214,11 +215,26 @@ export function generateSharedInfraYaml(): string {
     ],
   });
 
+  // Registry stand-in. Context widened to `..` (the `packages/` dir) so the
+  // Dockerfile can COPY from packages/registry-server (single source of truth
+  // shared with the celilo-registry module).
   services.registry = baseService({
-    build: { context: '.', dockerfile: 'docker/Dockerfile.registry' },
+    build: { context: '..', dockerfile: 'e2e/docker/Dockerfile.registry' },
     networks: { 'internet-external': { ipv4_address: '100.64.0.56' } },
     cap_add: ['NET_ADMIN'],
     volumes: ['../../modules:/modules:ro'],
+  });
+
+  // External website prober simulator — mimics isitup.org's /api.json endpoint.
+  // Sits on internet-external so probe requests exercise the real public-facing
+  // path (target domain → DNS → ISP → firewall → Caddy). Uses comcast-resolver
+  // at 100.100.0.1 as DNS so it can recursively resolve the simulated public
+  // zones (e.g. iamtheinternet.org).
+  services.isitup = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.isitup' },
+    networks: { 'internet-external': { ipv4_address: '100.64.0.57' } },
+    cap_add: ['NET_ADMIN'],
+    dns: ['100.100.0.1'],
   });
 
   const compose = { networks, volumes, services };
@@ -274,6 +290,25 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
       DDNS_ENDPOINT: 'http://100.64.0.55:8080/update',
       DEFAULT_GATEWAY: managementDefaultGw,
       CELILO_REGISTRY_URL: 'http://celilo.computer',
+    },
+  });
+
+  // --- Internal split-horizon DNS resolver ---
+  // Resolves the test domain to caddy's internal DMZ IP so management can
+  // reach it via a direct route rather than through the external interface
+  // (hairpin NAT would be needed otherwise). Management already has
+  // nameserver 192.168.0.10 as its primary resolver in /etc/resolv.conf.
+  const caddyIp = config.dmzMachines.find((m) => m.name === 'caddy')?.ip
+    ?? config.dmzMachines[0]?.ip
+    ?? '10.0.10.10';
+  services['dns-int'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.internal-resolver' },
+    networks: { internal: { ipv4_address: '192.168.0.10' } },
+    cap_add: ['NET_ADMIN'],
+    environment: {
+      CADDY_IP: caddyIp,
+      DOMAIN: config.domain ?? 'iamtheinternet.org',
+      DEFAULT_GATEWAY: managementDefaultGw,
     },
   });
 
@@ -395,6 +430,20 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
   const topologyFn = TOPOLOGY_SERVICES[config.topology] || TOPOLOGY_SERVICES.default;
   Object.assign(services, topologyFn());
 
+  const legacyCaddyIp = config.dmzMachines.find((m) => m.name === 'caddy')?.ip
+    ?? config.dmzMachines[0]?.ip
+    ?? '10.0.10.10';
+  services['dns-int'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.internal-resolver' },
+    networks: { internal: { ipv4_address: '192.168.0.10' } },
+    cap_add: ['NET_ADMIN'],
+    environment: {
+      CADDY_IP: legacyCaddyIp,
+      DOMAIN: config.domain ?? 'iamtheinternet.org',
+      DEFAULT_GATEWAY: managementDefaultGw,
+    },
+  });
+
   services['fw-ext'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.router' },
     networks: {
@@ -469,8 +518,11 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     ],
   });
 
+  // Registry stand-in. Context widened to `..` (the `packages/` dir) so the
+  // Dockerfile can COPY from packages/registry-server (single source of truth
+  // shared with the celilo-registry module).
   services.registry = baseService({
-    build: { context: '.', dockerfile: 'docker/Dockerfile.registry' },
+    build: { context: '..', dockerfile: 'e2e/docker/Dockerfile.registry' },
     networks: { 'internet-external': { ipv4_address: '100.64.0.56' } },
     cap_add: ['NET_ADMIN'],
     volumes: ['../../modules:/modules:ro'],

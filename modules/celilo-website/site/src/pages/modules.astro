@@ -1,0 +1,236 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Modules" description="Browse the official Celilo module registry.">
+  <style>
+    .page-header {
+      padding: 3rem 0 2rem;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 3rem;
+    }
+
+    .page-header h1 {
+      font-size: 2.5rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      margin-bottom: 0.75rem;
+    }
+
+    .page-header p {
+      color: var(--muted);
+      font-size: 1.05rem;
+    }
+
+    .search-bar {
+      margin-bottom: 2rem;
+    }
+
+    .search-bar input {
+      width: 100%;
+      max-width: 28rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.625rem 1rem;
+      color: var(--text);
+      font-size: 0.9rem;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    .search-bar input:focus { border-color: var(--accent); }
+    .search-bar input::placeholder { color: var(--muted); }
+
+    #module-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr));
+      gap: 1rem;
+    }
+
+    .module-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      transition: border-color 0.15s;
+    }
+
+    .module-card:hover { border-color: var(--accent); }
+
+    .module-header {
+      display: flex;
+      align-items: baseline;
+      gap: 0.75rem;
+    }
+
+    .module-name {
+      font-family: var(--font-mono);
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--accent-light);
+    }
+
+    .module-version {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 0.1em 0.5em;
+      border-radius: 4px;
+    }
+
+    .module-description {
+      color: var(--muted);
+      font-size: 0.875rem;
+      line-height: 1.6;
+      flex: 1;
+    }
+
+    .module-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.375rem;
+    }
+
+    .tag {
+      font-size: 0.7rem;
+      padding: 0.2em 0.6em;
+      border-radius: 100px;
+      background: rgba(99, 102, 241, 0.12);
+      color: var(--accent-light);
+      font-family: var(--font-mono);
+    }
+
+    .module-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .module-install {
+      font-family: var(--font-mono);
+      font-size: 0.775rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.3rem 0.6rem;
+      cursor: pointer;
+      color: var(--green);
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .module-install:hover { border-color: var(--green); }
+
+    #loading {
+      color: var(--muted);
+      padding: 3rem 0;
+      text-align: center;
+      font-size: 0.9rem;
+    }
+
+    #error {
+      display: none;
+      color: #f87171;
+      padding: 1.5rem;
+      background: rgba(239, 68, 68, 0.08);
+      border: 1px solid rgba(239, 68, 68, 0.25);
+      border-radius: 8px;
+      font-size: 0.875rem;
+    }
+  </style>
+
+  <div class="page-header">
+    <h1>Module registry</h1>
+    <p>Official modules for Celilo. Install any module with <code>celilo module install &lt;name&gt;</code>.</p>
+  </div>
+
+  <div class="search-bar">
+    <input id="search" type="search" placeholder="Search modules..." autocomplete="off" />
+  </div>
+
+  <div id="error"></div>
+  <div id="loading">Loading modules...</div>
+  <div id="module-grid" style="display:none"></div>
+
+  <script>
+    interface ModuleEntry {
+      name: string;
+      vers: string;
+      description?: string;
+      yanked: boolean;
+    }
+
+    interface SearchResult {
+      modules: Array<{
+        name: string;
+        max_version: string;
+        description: string;
+      }>;
+      total: number;
+    }
+
+    const grid = document.getElementById('module-grid') as HTMLElement;
+    const loading = document.getElementById('loading') as HTMLElement;
+    const errorEl = document.getElementById('error') as HTMLElement;
+    const searchEl = document.getElementById('search') as HTMLInputElement;
+
+    async function loadModules(query = '') {
+      try {
+        const params = new URLSearchParams({ per_page: '50' });
+        if (query) params.set('q', query);
+        const res = await fetch(`/registry/api/v1/modules?${params}`);
+        if (!res.ok) throw new Error(`Registry returned ${res.status}`);
+        const data = (await res.json()) as SearchResult;
+        renderModules(data.modules);
+      } catch (err) {
+        errorEl.textContent = `Could not reach registry: ${err instanceof Error ? err.message : String(err)}`;
+        errorEl.style.display = 'block';
+        loading.style.display = 'none';
+      }
+    }
+
+    function renderModules(modules: SearchResult['modules']) {
+      loading.style.display = 'none';
+      grid.style.display = 'grid';
+      grid.innerHTML = modules.length === 0
+        ? '<p style="color:var(--muted);grid-column:1/-1">No modules found.</p>'
+        : modules.map(m => card(m)).join('');
+    }
+
+    function card(m: SearchResult['modules'][0]) {
+      const install = `celilo module install ${m.name}`;
+      return `
+        <div class="module-card">
+          <div class="module-header">
+            <span class="module-name">${m.name}</span>
+            <span class="module-version">${m.max_version}</span>
+          </div>
+          <p class="module-description">${m.description || 'No description.'}</p>
+          <div class="module-footer">
+            <button class="module-install" onclick="navigator.clipboard.writeText('${install}')" title="Copy install command">
+              📋 ${install}
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    let debounce: ReturnType<typeof setTimeout>;
+    searchEl.addEventListener('input', () => {
+      clearTimeout(debounce);
+      debounce = setTimeout(() => loadModules(searchEl.value.trim()), 300);
+    });
+
+    loadModules();
+  </script>
+</Base>
