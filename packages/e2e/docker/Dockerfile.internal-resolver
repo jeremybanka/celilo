@@ -1,0 +1,16 @@
+FROM ubuntu:22.04
+
+RUN apt-get update && apt-get install -y \
+    unbound \
+    iproute2 \
+    iputils-ping \
+    net-tools \
+    dnsutils \
+    procps \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY config/routing/resolver-internal-routes.sh /startup.sh
+RUN chmod +x /startup.sh
+
+EXPOSE 53/tcp 53/udp
+CMD ["/startup.sh"]
