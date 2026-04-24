@@ -85,6 +85,9 @@ export interface WebRoute {
   targetHost: string | null;
   targetPort: number | null;
   subdomain: string | null;
+  /** Fully-qualified custom domain (e.g. "celilo.computer"). When set, this route
+   *  gets its own Caddy site block rather than living under the primary domain. */
+  customDomain: string | null;
   websocket: boolean;
   contentHash: string | null;
   createdAt: Date;
@@ -106,6 +109,7 @@ export interface RouteOps {
     targetHost?: string;
     targetPort?: number;
     subdomain?: string;
+    customDomain?: string;
     websocket?: boolean;
     contentHash?: string;
   }): void;

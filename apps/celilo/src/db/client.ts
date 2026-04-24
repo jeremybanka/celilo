@@ -58,6 +58,7 @@ function needsMigration(sqlite: Database): boolean {
       'ALTER TABLE capabilities ADD zones text',
       'ALTER TABLE machines ADD earmarked_module text',
       'ALTER TABLE web_routes ADD subdomain text',
+      'ALTER TABLE web_routes ADD custom_domain text',
       // Backup system tables (Phase 1)
       `CREATE TABLE IF NOT EXISTS backup_storages (
         id text PRIMARY KEY NOT NULL,

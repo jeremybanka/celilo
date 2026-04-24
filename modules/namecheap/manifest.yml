@@ -8,10 +8,13 @@ description: Manages DNS A records via Namecheap Dynamic DNS API. Simple HTTP-ba
 provides:
   capabilities:
     - name: dns_registrar
-      version: 2.0.0
+      version: 3.0.0
       data:
         provider: namecheap
         primary_domain: $self:primary_domain
+        managed_domains:
+          - $self:primary_domain
+          - $self:additional_domains
         supports:
           - dynamic_dns_a_record
       functions:
@@ -28,6 +31,12 @@ variables:
       description: Primary domain name (e.g., example.com)
       source: user
 
+    - name: additional_domains
+      type: array
+      required: false
+      description: Extra domains to keep updated via Namecheap DDNS (each needs its own password in additional_ddns_passwords)
+      source: user
+
   imports: []
 
 secrets:
@@ -35,7 +44,13 @@ secrets:
     - name: ddns_password
       type: string
       required: true
-      description: Namecheap Dynamic DNS password (from Advanced DNS settings)
+      description: Namecheap Dynamic DNS password for primary_domain
+      sensitive: true
+
+    - name: additional_ddns_passwords
+      type: string
+      required: false
+      description: "JSON object mapping additional domain names to their DDNS passwords: {\"celilo.computer\": \"password\"}"
       sensitive: true
 
 hooks:

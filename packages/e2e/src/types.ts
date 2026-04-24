@@ -82,6 +82,16 @@ export interface NetworkHandle {
   ): Promise<void>;
 
   /**
+   * Set the Caddy ACME CA to the Pebble endpoint so TLS certificates are
+   * issued by the simulated Let's Encrypt rather than the real one.
+   *
+   * Call this after importing the caddy module and before deploying it.
+   * Every e2e test that involves TLS must call this — it is not automatic
+   * so the call site is self-documenting.
+   */
+  configureAcme(): Promise<void>;
+
+  /**
    * Package a local module and upload it to the e2e registry so it can be
    * imported via `celilo module import public-registry <name>`.
    *

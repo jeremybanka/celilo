@@ -34,7 +34,7 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
     await net.celilo('module config set iptables nat_ip 192.168.0.253');
     await net.celilo('module config set caddy hostname www');
     await net.celilo('module config set caddy primary_domain iamtheinternet.org');
-    await net.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
+    await net.configureAcme();
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
 
     // Deploy namecheap (DNS registrar)

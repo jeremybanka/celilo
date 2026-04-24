@@ -15,4 +15,6 @@ export interface NamecheapConfig {
   // Module-owned variables (from variables.owns)
   /** Primary domain name (e.g., example.com) */
   primary_domain: string;
+  /** Extra domains to keep updated via Namecheap DDNS (each needs its own password in additional_ddns_passwords) */
+  additional_domains?: unknown[];
 }

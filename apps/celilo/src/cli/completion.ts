@@ -98,8 +98,11 @@ export async function getCompletions(words: string[], current: number): Promise<
   if (command === 'module' && currentIndex === 1) {
     const subcommands = [
       'import',
+      'install',
       'list',
+      'publish',
       'remove',
+      'search',
       'update',
       'audit',
       'config',

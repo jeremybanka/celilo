@@ -254,6 +254,26 @@ export async function loadCapabilityFunctions(
       }
     }
 
+    // Build the list of all domains managed by dns_registrar so public_web
+    // can reject customDomain registrations for unmanaged domains.
+    const dnsRegistrarProviders = db
+      .select()
+      .from(capabilities)
+      .where(eq(capabilities.capabilityName, 'dns_registrar'))
+      .all();
+    const managedDomains: string[] = [];
+    for (const drp of dnsRegistrarProviders) {
+      const drConfig = await loadModuleConfig(drp.moduleId, db);
+      if (typeof drConfig.primary_domain === 'string' && drConfig.primary_domain) {
+        managedDomains.push(drConfig.primary_domain);
+      }
+      if (Array.isArray(drConfig.additional_domains)) {
+        for (const d of drConfig.additional_domains) {
+          if (typeof d === 'string' && d) managedDomains.push(d);
+        }
+      }
+    }
+
     try {
       result.public_web = createPublicWeb({
         moduleId: consumingModuleId,
@@ -263,6 +283,7 @@ export async function loadCapabilityFunctions(
         routeOps,
         dnsInternal: result.dns_internal as DnsInternalCapability | undefined,
         firewallNatIp,
+        managedDomains,
       });
       debugLog(`public_web: loaded via framework implementation for ${consumingModuleId}`);
     } catch (error) {
@@ -526,6 +547,7 @@ function buildRouteOps(db: DbClient): RouteOps {
           targetHost: route.targetHost ?? null,
           targetPort: route.targetPort ?? null,
           subdomain: route.subdomain ?? null,
+          customDomain: route.customDomain ?? null,
           websocket: route.websocket ?? false,
           contentHash: route.contentHash ?? null,
         })

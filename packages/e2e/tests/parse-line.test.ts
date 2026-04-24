@@ -202,6 +202,22 @@ describe('error lines', () => {
     parseLine('Error: bind: ipv4: Address already in use', sink);
     expect(calls).toHaveLength(0);
   });
+
+  test('camelCase variable names containing "Error:" are NOT matched as errors', () => {
+    // bun prints source context for failing tests; lines like
+    //   let stageError: string | null = null;
+    // should not be mistaken for an "Error:" message.
+    const { sink, calls } = makeSink();
+    parseLine('  let stageError: string | null = null;', sink);
+    expect(calls).toHaveLength(0);
+  });
+
+  test('standalone "Error:" at start of line is matched', () => {
+    const { sink, calls } = makeSink();
+    parseLine('Error: something went wrong', sink);
+    expect(calls[0].method).toBe('subEvent');
+    expect(stripAnsi(calls[0].args[0] as string)).toContain('something went wrong');
+  });
 });
 
 // ─── No-op lines ────────────────────────────────────────────────────

@@ -446,6 +446,80 @@ export async function deployModule(
     if (isConfigOnly) {
       log.success('Config-only module — no infrastructure deployment needed');
 
+      // Run on_install hook for config-only modules (e.g. publishing static files to caddy)
+      if (manifest.hooks?.on_install) {
+        const onInstallDef = manifest.hooks.on_install;
+        log.info('Running on_install hook...');
+        const gauge = new FuelGauge(`${moduleId}: on_install`, {
+          skipAnimation: options.noInteractive,
+        });
+        gauge.start();
+        const hookLogger = createGaugeLogger(gauge, moduleId, 'on_install');
+
+        const { moduleConfigs: pcTable, secrets: secretsTable } = await import('../db/schema');
+        const installConfigs = db
+          .select()
+          .from(pcTable)
+          .where(eq(pcTable.moduleId, moduleId))
+          .all();
+        const installConfigMap: Record<string, unknown> = {};
+        for (const c of installConfigs) {
+          installConfigMap[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
+        }
+
+        const installContext = await buildResolutionContext(moduleId, db);
+        for (const [key, value] of Object.entries(installContext.selfConfig)) {
+          if (
+            !(key in installConfigMap) ||
+            (typeof installConfigMap[key] === 'string' &&
+              (installConfigMap[key] as string).startsWith('$'))
+          ) {
+            installConfigMap[key] = value;
+          }
+        }
+
+        const installSecrets = db
+          .select()
+          .from(secretsTable)
+          .where(eq(secretsTable.moduleId, moduleId))
+          .all();
+        const installMasterKey = await getOrCreateMasterKey();
+        const installSecretMap: Record<string, string> = {};
+        for (const s of installSecrets) {
+          installSecretMap[s.name] = decryptSecret(
+            { encryptedValue: s.encryptedValue, iv: s.iv, authTag: s.authTag },
+            installMasterKey,
+          );
+        }
+
+        const installCapFunctions = await loadCapabilityFunctions(moduleId, db, hookLogger);
+        const installResult = await invokeHook(
+          module.sourcePath,
+          'on_install',
+          manifest.celilo_contract,
+          onInstallDef,
+          {},
+          installConfigMap,
+          installSecretMap,
+          hookLogger,
+          {
+            debug: options.debug,
+            capabilities: installCapFunctions,
+            requiredCapabilities: (manifest.requires?.capabilities ?? []).map((c) => c.name),
+          },
+        );
+
+        if (!installResult.success) {
+          gauge.stop(false);
+          log.error(`on_install hook failed: ${installResult.error}`);
+          log.error('Module remains in DEPLOYING state. Fix the issue and retry:');
+          log.error(`  celilo module run-hook ${moduleId} on_install`);
+          log.error(`  celilo module deploy ${moduleId}`);
+          return { success: false, phases, error: installResult.error };
+        }
+        gauge.stop(true);
+      }
+
       // Transition to INSTALLED
       db.update(modules).set({ state: 'INSTALLED' }).where(eq(modules.id, moduleId)).run();
 

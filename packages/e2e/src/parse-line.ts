@@ -124,13 +124,17 @@ export function parseLine(line: string, display: DisplaySink): void {
     return;
   }
 
-  // Error lines
+  // Error lines. Require the identifier ending in "Error:" to be either
+  // standalone ("Error:") or PascalCase ("CeliloCommandError:") — NOT a
+  // camelCase variable like "stageError:" that bun prints as source context
+  // for failing tests.
+  const errorMatch = line.match(/\b(?:[A-Z]\w*)?Error: (.*)/);
   if (
-    line.includes('Error:') &&
+    errorMatch &&
     !line.includes('bun test') &&
     !line.includes('ipv4: Address already')
   ) {
-    const err = line.replace(/.*Error: /, '').slice(0, 70);
+    const err = errorMatch[1].slice(0, 70);
     display.subEvent(`${red}✗${reset} ${err}`);
   }
 }

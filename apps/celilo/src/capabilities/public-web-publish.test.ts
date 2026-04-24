@@ -56,6 +56,7 @@ function makeRouteOps(): { ops: RouteOps; routes: WebRoute[] } {
         targetHost: route.targetHost ?? null,
         targetPort: route.targetPort ?? null,
         subdomain: route.subdomain ?? null,
+        customDomain: route.customDomain ?? null,
         websocket: route.websocket ?? false,
         contentHash: route.contentHash ?? null,
         createdAt: existing >= 0 ? routes[existing].createdAt : now,

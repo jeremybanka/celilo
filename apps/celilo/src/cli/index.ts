@@ -32,10 +32,12 @@ import { handleModuleConfigGet, handleModuleConfigSet } from './commands/module-
 import { handleModuleDeploy } from './commands/module-deploy';
 import { handleModuleGenerate } from './commands/module-generate';
 import { handleModuleHealth } from './commands/module-health';
-import { handleModuleImport } from './commands/module-import';
+import { handleModuleImport, handlePublicRegistryImport } from './commands/module-import';
 import { handleModuleList } from './commands/module-list';
 import { handleModuleLogs } from './commands/module-logs';
+import { handleModulePublish } from './commands/module-publish';
 import { handleModuleRemove } from './commands/module-remove';
+import { handleModuleSearch } from './commands/module-search';
 import { handleModuleShowConfig, handleModuleShowZone } from './commands/module-show';
 import { handleModuleStatus } from './commands/module-status';
 import { handleModuleTerraformUnlock } from './commands/module-terraform-unlock';
@@ -279,7 +281,27 @@ Subcommands:
 
   update <path> [path...]               Update module code while preserving state (configs, secrets, infra)
 
+Registry:
+  install <name>                       Download and import a module from the registry
+    Options:
+      --registry <url>                 Use a custom registry (default: https://celilo.computer/registry)
+
+  search [query]                       Search the registry for modules
+    Options:
+      --registry <url>                 Use a custom registry
+      --limit <n>                      Max results (default: 25)
+
+  publish <module-dir>                 Build and publish a module to the registry
+    Options:
+      --token <token>                  Publish token (or set CELILO_PUBLISH_TOKEN env var)
+      --registry <url>                 Use a custom registry
+      --revision <n>                   Force package revision number (default: auto)
+
 Examples:
+  celilo module install caddy
+  celilo module install namecheap --registry https://my-registry.example.com/registry
+  celilo module search dns
+  celilo module publish ./modules/caddy --token mytoken
   celilo module import ./modules/homebridge
   celilo module import homebridge.netapp
   celilo module import /abs/path/to/module --target /custom/location
@@ -974,6 +996,21 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleModuleShowConfig(parsed.args);
       case 'show-zone':
         return handleModuleShowZone(parsed.args);
+      case 'search':
+        return handleModuleSearch(parsed.args, parsed.flags);
+      case 'install': {
+        // `celilo module install <name>` — shorthand for `module import public-registry <name>`
+        const name = parsed.args[0] ?? parsed.subcommand;
+        if (!name) {
+          return {
+            success: false,
+            error: 'Module name required\n\nUsage: celilo module install <name> [--registry <url>]',
+          };
+        }
+        return handlePublicRegistryImport(name, parsed.flags);
+      }
+      case 'publish':
+        return handleModulePublish(parsed.args, parsed.flags);
       default:
         return {
           success: false,
