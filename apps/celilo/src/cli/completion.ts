@@ -412,7 +412,7 @@ export async function getCompletions(words: string[], current: number): Promise<
 
   // System subcommands
   if (command === 'system' && currentIndex === 1) {
-    const subcommands = ['init', 'config', 'secret', 'vault-password', 'audit'];
+    const subcommands = ['init', 'config', 'secret', 'vault-password', 'audit', 'update'];
     return filterSuggestions(subcommands, args[1] || '');
   }
 

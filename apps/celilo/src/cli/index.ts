@@ -61,6 +61,7 @@ import { handleSystemConfigGet, handleSystemConfigSet } from './commands/system-
 import { handleSystemInit } from './commands/system-init';
 import { handleSystemSecretGet } from './commands/system-secret-get';
 import { handleSystemSecretSet } from './commands/system-secret-set';
+import { handleSystemUpdate } from './commands/system-update';
 import { handleSystemVaultPassword } from './commands/system-vault-password';
 import { getCompletions } from './completion';
 import { parseArguments, validateFlags } from './parser';
@@ -706,6 +707,9 @@ Subcommands:
 
   audit [--json]                       Report system-wide drift (no mutations)
 
+  update [--module <id>] [--no-backup] [--allow-destructive] [--dry-run] [--json]
+                                       Bring the system to the audit-determined READY state
+
 Description:
   System initialization (init) guides you through first-time setup with interactive
   prompts or applies sensible defaults for testing.
@@ -1349,6 +1353,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     if (parsed.subcommand === 'audit') {
       return handleSystemAudit(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'update') {
+      return handleSystemUpdate(parsed.args, parsed.flags);
     }
 
     return {

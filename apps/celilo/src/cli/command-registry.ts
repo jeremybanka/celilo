@@ -571,6 +571,37 @@ export const COMMANDS: CommandDef[] = [
           },
         ],
       },
+      {
+        name: 'update',
+        description: 'Bring the system to the audit-determined READY state',
+        flags: [
+          {
+            name: 'module',
+            description: 'Restrict the run to a single module',
+            takesValue: true,
+          },
+          {
+            name: 'dry-run',
+            description: 'Print the plan without executing',
+            takesValue: false,
+          },
+          {
+            name: 'no-backup',
+            description: 'Skip pre-update backups (requires explicit acknowledgement)',
+            takesValue: false,
+          },
+          {
+            name: 'allow-destructive',
+            description: 'Allow destructive terraform plans through',
+            takesValue: false,
+          },
+          {
+            name: 'json',
+            description: 'Output a stable JSON schema instead of the human-readable summary',
+            takesValue: false,
+          },
+        ],
+      },
     ],
   },
   {
