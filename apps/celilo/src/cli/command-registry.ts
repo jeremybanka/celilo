@@ -325,6 +325,16 @@ export const COMMANDS: CommandDef[] = [
           { name: 'token', description: 'Publish token', takesValue: true },
           { name: 'registry', description: 'Registry URL', takesValue: true },
           { name: 'revision', description: 'Package revision number', takesValue: true },
+          {
+            name: 'message',
+            description: 'One-line release note stamped into release.json',
+            takesValue: true,
+          },
+          {
+            name: 'allow-dirty',
+            description: 'Bypass the clean-working-tree check (emergency publish)',
+            takesValue: false,
+          },
         ],
       },
     ],

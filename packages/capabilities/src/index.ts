@@ -30,6 +30,19 @@ export type {
 } from './capability-registry';
 export { KNOWN_CAPABILITY_NAMES } from './capability-registry';
 
+// Capability ABI contract versions — loaded into manifests, checked at
+// publish time and audit time. See CELILO_UPDATE D4.
+export {
+  CAPABILITY_CONTRACT_VERSIONS,
+  compareConsumerToProvider,
+  compareProviderToRuntime,
+  parseContractVersion,
+} from './capability-contract';
+export type {
+  CapabilityContractVersion,
+  CompatibilityResult,
+} from './capability-contract';
+
 // Hook contract output types — see HOOK_API_V2 D7 / Phase 7
 export type {
   ContractV1HookOutputs,

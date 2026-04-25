@@ -188,7 +188,12 @@ async function buildAuditDeps() {
       applied: readAppliedMigrations,
       db,
     },
-    capabilityAbi: { modules: deployedModules },
+    capabilityAbi: {
+      modules: deployedModules.map((m) => ({
+        id: m.id,
+        manifest: m.manifestData as ModuleManifest,
+      })),
+    },
     terraformPlan: {
       modules: terraformModules,
       run: realTerraformPlan,

@@ -23,6 +23,12 @@ export interface RegistryVersionInfo {
   latest: string | null;
   /** Optional: count of intermediate releases between installed and latest, for the report. */
   intermediateCount?: number;
+  /**
+   * Optional: release.json `message` from each release between installed
+   * and latest, newest-first. Surfaced in the audit report so the user
+   * sees "what changed" without leaving the terminal.
+   */
+  intermediateMessages?: Array<{ version: string; message: string }>;
 }
 
 /**
@@ -81,11 +87,19 @@ export async function auditModuleVersions(deps: ModuleVersionsAuditDeps): Promis
       info.intermediateCount && info.intermediateCount > 1
         ? ` (${info.intermediateCount} intervening releases)`
         : '';
+
+    // Format release messages as `details` lines if present.
+    const details =
+      info.intermediateMessages && info.intermediateMessages.length > 0
+        ? info.intermediateMessages.map((m) => `  ↳ "${m.message}" (${m.version})`).join('\n')
+        : undefined;
+
     findings.push({
       category: 'module_versions',
       severity: 'drift',
       code: 'module_version_drift',
       message: `${module.id}: ${module.version} → ${info.latest}${tail}`,
+      details,
       remediation: '`celilo system update` will upgrade modules in dependency order',
       subject: module.id,
     });

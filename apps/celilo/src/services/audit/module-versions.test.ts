@@ -43,6 +43,26 @@ describe('auditModuleVersions', () => {
     expect(result[0].message).toContain('3 intervening releases');
   });
 
+  test('renders release.json messages as details when supplied', async () => {
+    const fetcher: ModuleVersionFetcher = async () => ({
+      latest: '1.5.0',
+      intermediateCount: 3,
+      intermediateMessages: [
+        { version: '1.5.0', message: 'Add HTTP/3 support' },
+        { version: '1.4.0', message: 'Fix DNS race' },
+      ],
+    });
+    const result = await auditModuleVersions({
+      installed: [{ id: 'caddy', version: '1.2.0' }],
+      fetcher,
+    });
+
+    expect(result[0].details).toContain('Add HTTP/3 support');
+    expect(result[0].details).toContain('1.5.0');
+    expect(result[0].details).toContain('Fix DNS race');
+    expect(result[0].details).toContain('1.4.0');
+  });
+
   test('module not in registry produces explanatory finding', async () => {
     const fetcher: ModuleVersionFetcher = async () => ({ latest: null });
     const result = await auditModuleVersions({

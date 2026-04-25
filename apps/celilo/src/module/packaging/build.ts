@@ -25,6 +25,14 @@ export interface ModuleBuildOptions {
   sourceDir: string;
   outputPath?: string;
   masterKeyPath?: string;
+  /**
+   * Optional release metadata to stamp into the package as `release.json`.
+   * `celilo module publish` collects this; `celilo module package` runs
+   * without it (no git/CLI context) and ships a package without
+   * release.json — that's fine; audit treats absent metadata as
+   * "unknown release info" rather than as an error.
+   */
+  releaseMetadata?: import('./release-metadata').ReleaseMetadata;
 }
 
 /**
@@ -272,6 +280,15 @@ export async function buildModule(options: ModuleBuildOptions): Promise<ModuleBu
           };
         }
       }
+    }
+
+    // Stamp release metadata into the build dir BEFORE computing
+    // checksums, so the metadata is part of the integrity-verified
+    // payload (a future restore can trust the SHA / version it sees).
+    if (options.releaseMetadata) {
+      const { RELEASE_METADATA_FILENAME } = await import('./release-metadata');
+      const metadataPath = join(buildDir, RELEASE_METADATA_FILENAME);
+      await writeFile(metadataPath, JSON.stringify(options.releaseMetadata, null, 2));
     }
 
     // Compute checksums

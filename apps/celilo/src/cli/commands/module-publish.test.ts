@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IndexEntry } from '../../registry/client';
-import { handleModulePublish } from './module-publish';
+import { handleModulePublish, validateCapabilityVersions } from './module-publish';
 
 const TEST_DIR = `/tmp/test-module-publish-${Date.now()}`;
 
@@ -141,5 +141,95 @@ describe('revision auto-detection algorithm', () => {
     // Revision numbers are global — yanked versions still occupy their slot
     const entries = [entry('1.0.0+1'), entry('1.0.0+2')];
     expect(computeNextRevision(entries, '1.0.0')).toBe(3);
+  });
+});
+
+// ── Strict-publish: capability version validation (CELILO_UPDATE D4) ──────────
+//
+// Manifest-claimed versions for known capabilities must match the framework's
+// runtime registry; mismatches refuse the publish.
+
+describe('validateCapabilityVersions', () => {
+  test('no errors when no capabilities are declared', () => {
+    expect(validateCapabilityVersions({ id: 'x', version: '1.0.0' })).toEqual([]);
+  });
+
+  test('no errors when provides matches the runtime registry exactly', () => {
+    expect(
+      validateCapabilityVersions({
+        id: 'caddy',
+        version: '2.0.0',
+        provides: { capabilities: [{ name: 'public_web', version: '2.0.0' }] },
+      }),
+    ).toEqual([]);
+  });
+
+  test('error when provides[X].version differs from runtime', () => {
+    // The runtime is set to 2.0.0 for public_web; claiming 1.0.0 is a bug.
+    const errors = validateCapabilityVersions({
+      id: 'caddy',
+      version: '1.0.0',
+      provides: { capabilities: [{ name: 'public_web', version: '1.0.0' }] },
+    });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('provides[public_web]');
+    expect(errors[0]).toContain('1.0.0');
+    expect(errors[0]).toContain('2.0.0');
+  });
+
+  test('error when provides[X].version is newer than runtime', () => {
+    const errors = validateCapabilityVersions({
+      id: 'caddy',
+      version: '3.0.0',
+      provides: { capabilities: [{ name: 'public_web', version: '3.0.0' }] },
+    });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('provides[public_web]');
+  });
+
+  test('skips capabilities not in the framework registry (third-party)', () => {
+    expect(
+      validateCapabilityVersions({
+        id: 'odd',
+        version: '1.0.0',
+        provides: { capabilities: [{ name: 'custom_metric', version: '99.0.0' }] },
+      }),
+    ).toEqual([]);
+  });
+
+  test('error when requires[X].version is a higher major than runtime', () => {
+    // Framework can't satisfy a requirement it doesn't know about.
+    const errors = validateCapabilityVersions({
+      id: 'lunacycle',
+      version: '1.0.0',
+      requires: { capabilities: [{ name: 'idp', version: '2.0.0' }] },
+    });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('requires[idp]');
+  });
+
+  test('no error when requires[X].version is at most the runtime version', () => {
+    // dns_registrar runtime is 3.0.0; consumer requiring 3.0.0 is fine.
+    expect(
+      validateCapabilityVersions({
+        id: 'caddy',
+        version: '1.0.0',
+        requires: { capabilities: [{ name: 'dns_registrar', version: '3.0.0' }] },
+      }),
+    ).toEqual([]);
+  });
+
+  test('reports multiple errors at once', () => {
+    const errors = validateCapabilityVersions({
+      id: 'broken',
+      version: '1.0.0',
+      provides: {
+        capabilities: [
+          { name: 'public_web', version: '99.0.0' },
+          { name: 'idp', version: '99.0.0' },
+        ],
+      },
+    });
+    expect(errors).toHaveLength(2);
   });
 });
