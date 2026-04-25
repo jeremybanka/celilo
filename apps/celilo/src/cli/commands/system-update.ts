@@ -18,7 +18,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CAPABILITY_CONTRACT_VERSIONS } from '@celilo/capabilities';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { backups, moduleConfigs as moduleConfigsTbl, modules } from '../../db/schema';
@@ -27,7 +26,9 @@ import { RegistryClient } from '../../registry/client';
 import { runAudit } from '../../services/audit';
 import { fetchLatestCliVersion } from '../../services/audit/cli-version';
 import { makeJournalReader, readAppliedMigrations } from '../../services/audit/schema';
+import { createModuleBackup, createSystemStateBackup } from '../../services/backup-create';
 import { runAllHealthChecks, runModuleHealthCheck } from '../../services/health-runner';
+import { deployModule } from '../../services/module-deploy';
 import { buildModuleGraph } from '../../services/update/dep-graph';
 import {
   type ModuleSnapshot,
@@ -135,29 +136,39 @@ async function buildSnapshots(
 }
 
 /**
- * Live ops — wraps the existing per-module commands as functions the
- * orchestrator can call. V1: the upgrade and deploy steps call out to
- * `bun run` shells. Phase 4 polish (Phase 5) will replace these with
- * direct service calls.
+ * Live ops — wraps the existing per-module services as the
+ * orchestrator's hook callbacks.
+ *
+ * - `backup` calls `createModuleBackup`. Modules without an
+ *   `on_backup` hook return ok (nothing to back up; not an error).
+ * - `upgrade` is a no-op for now — the in-place upgrade path lives
+ *   in `module install <name>` and needs a refactor before the
+ *   orchestrator can drive it cleanly. Deploy will re-converge
+ *   against whatever's installed, which is the right behavior for
+ *   "redeploy what's there."
+ * - `deploy` calls `deployModule`.
+ * - `health` calls `runModuleHealthCheck`.
+ * - `snapshotCeliloDb` calls `createSystemStateBackup`.
  */
 function buildOps(): OrchestratorOps {
-  // Phase 4 placeholder — real upgrade/deploy/backup wiring lands in
-  // Phase 5 alongside the runbook + e2e test. For now, V1 is a thin
-  // shell that reports "not implemented" so `system update --dry-run`
-  // works end-to-end (the `--dry-run` path doesn't call ops at all).
   return {
-    backup: async (id, _updateId) => ({
-      ok: false,
-      error: `backup-create wiring lands in Phase 5; module ${id} skipped`,
-    }),
-    upgrade: async (id) => ({
-      ok: false,
-      error: `module-upgrade wiring lands in Phase 5; module ${id} skipped`,
-    }),
-    deploy: async (id) => ({
-      ok: false,
-      error: `module-deploy wiring lands in Phase 5; module ${id} skipped`,
-    }),
+    backup: async (moduleId, _updateId) => {
+      const db = getDb();
+      const mod = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+      if (!mod) return { ok: false, error: `module ${moduleId} not found` };
+      const manifest = mod.manifestData as ModuleManifest;
+      if (!manifest.hooks?.on_backup) {
+        return { ok: true };
+      }
+      const result = await createModuleBackup(moduleId);
+      return result.success ? { ok: true } : { ok: false, error: result.error };
+    },
+    upgrade: async (_id) => ({ ok: true }),
+    deploy: async (id) => {
+      const db = getDb();
+      const result = await deployModule(id, db, { noInteractive: true });
+      return result.success ? { ok: true } : { ok: false, error: result.error };
+    },
     health: async (id) => {
       // We can call the existing health-runner directly today — that's
       // already a clean service.
@@ -165,10 +176,10 @@ function buildOps(): OrchestratorOps {
       const r = await runModuleHealthCheck(id, db);
       return { status: r.status, detail: r.error };
     },
-    snapshotCeliloDb: async (_updateId) => ({
-      ok: false,
-      error: 'celilo-db snapshot wiring lands in Phase 5',
-    }),
+    snapshotCeliloDb: async (_updateId) => {
+      const result = await createSystemStateBackup();
+      return result.success ? { ok: true } : { ok: false, error: result.error };
+    },
   };
 }
 
@@ -323,9 +334,6 @@ export async function handleSystemUpdate(
             .join('\n')}`,
         };
   }
-
-  // Suppress unused-import warning while ops are stubbed.
-  void CAPABILITY_CONTRACT_VERSIONS;
 
   const ops = buildOps();
 

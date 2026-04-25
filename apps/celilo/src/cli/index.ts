@@ -710,6 +710,10 @@ Subcommands:
   update [--module <id>] [--no-backup] [--allow-destructive] [--dry-run] [--json]
                                        Bring the system to the audit-determined READY state
 
+Runbook:
+  https://celilo.computer/docs/system-update
+  (offline summary in apps/celilo/docs/INDEX.md)
+
 Description:
   System initialization (init) guides you through first-time setup with interactive
   prompts or applies sensible defaults for testing.
