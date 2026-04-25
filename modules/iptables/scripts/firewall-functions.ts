@@ -9,24 +9,41 @@
  *   2. Delegate to upstream with NAT IP
  *   3. On success: create local DNAT + FORWARD rules
  *   4. Return external IP from upstream
+ *
+ * The SSH + shell pipeline is factored through an injectable `Runner`
+ * so unit tests can assert on the iptables command strings without
+ * actually touching a firewall.
  */
 
-import { execSync } from 'node:child_process';
+import { execRunner } from '@celilo/capabilities';
+import type { Runner } from '@celilo/capabilities';
+import {
+  buildDnatArgs,
+  buildForwardArgs,
+  flattenPorts,
+  parseDnatRules,
+  parseExternalInterface,
+  parseInterfaceFromAddrShow,
+  toCheckArgs,
+  toDeleteArgs,
+  type PortOrRange,
+  type Protocol,
+} from './iptables-rules';
 
-interface FirewallConfig {
+export interface FirewallConfig {
   firewallIp: string;
   natIp: string;
   dryRun?: boolean;
 }
 
-interface ExposeServiceOpts {
+export interface ExposeServiceOpts {
   internalIp: string;
-  ports: Array<number | { start: number; end: number }>;
-  protocol?: 'TCP' | 'UDP';
+  ports: PortOrRange[];
+  protocol?: Protocol;
   description: string;
 }
 
-interface ExposeServiceResult {
+export interface ExposeServiceResult {
   externalIp: string;
   natIp: string;
 }
@@ -43,71 +60,89 @@ interface UpstreamFirewall {
   exposeService(opts: ExposeServiceOpts): Promise<ExposeServiceResult>;
 }
 
-function ssh(ip: string, cmd: string, timeoutMs = 10000): string {
-  return execSync(
+function log(msg: string): void {
+  process.stderr.write(`[iptables] ${msg}\n`);
+}
+
+/** Run an arbitrary shell command on the firewall host via SSH. */
+function ssh(run: Runner, ip: string, cmd: string, timeoutMs = 10_000): string {
+  const result = run(
     `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${ip} ${JSON.stringify(cmd)}`,
-    { encoding: 'utf-8', timeout: timeoutMs },
-  ).trim();
+    { timeoutMs },
+  );
+  if (!result.ok) {
+    throw new Error(result.stderr || result.stdout || 'ssh failed');
+  }
+  return result.stdout;
 }
 
-// Internal zone subnets — anything NOT matching these is considered external
-const INTERNAL_SUBNETS = [
-  '192.168.', // internal
-  '10.0.10.', // dmz
-  '10.0.20.', // app
-  '10.0.30.', // secure
-  '127.',     // loopback
-];
+/** Run iptables with the given argument string, returning false on non-zero exit. */
+function iptablesCheck(run: Runner, firewallIp: string, args: string): boolean {
+  const result = run(
+    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${firewallIp} ${JSON.stringify(
+      `iptables ${args} 2>/dev/null`,
+    )}`,
+    { timeoutMs: 10_000 },
+  );
+  return result.ok;
+}
+
+function iptables(run: Runner, firewallIp: string, args: string): void {
+  const result = run(
+    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${firewallIp} ${JSON.stringify(
+      `iptables ${args}`,
+    )}`,
+    { timeoutMs: 10_000 },
+  );
+  if (!result.ok) {
+    throw new Error(result.stderr || result.stdout || `iptables ${args} failed`);
+  }
+}
+
+function detectExternalInterface(
+  run: Runner,
+  firewallIp: string,
+): { name: string; ip: string } | null {
+  const result = run(
+    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${firewallIp} ${JSON.stringify(
+      'ip -o addr show scope global',
+    )}`,
+    { timeoutMs: 10_000 },
+  );
+  if (!result.ok) return null;
+  return parseExternalInterface(result.stdout);
+}
+
+export interface CreateFirewallDeps {
+  run: Runner;
+  config: FirewallConfig;
+  upstreamFirewall?: UpstreamFirewall;
+}
 
 /**
- * Detect if the firewall machine has an external interface (not on any internal zone).
- * Returns the interface name and IP, or null if no external interface found.
- */
-function detectExternalInterface(firewallIp: string): { name: string; ip: string } | null {
-  try {
-    const output = ssh(firewallIp, 'ip -o addr show scope global');
-    for (const line of output.split('\n')) {
-      const match = line.match(/^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)/);
-      if (!match) continue;
-      const [, iface, ip] = match;
-      if (INTERNAL_SUBNETS.some((prefix) => ip.startsWith(prefix))) continue;
-      return { name: iface, ip };
-    }
-  } catch {
-    // SSH failed — no external interface detectable
-  }
-  return null;
-}
-
-function flattenPorts(ports: Array<number | { start: number; end: number }>): number[] {
-  const result: number[] = [];
-  for (const p of ports) {
-    if (typeof p === 'number') {
-      result.push(p);
-    } else {
-      for (let i = p.start; i <= p.end; i++) result.push(i);
-    }
-  }
-  return result;
-}
-
-/**
- * Create a firewall capability interface
- *
- * @param config - Firewall config (IPs, upstream zone)
- * @param upstreamFirewall - Optional upstream firewall capability (for delegation)
+ * Legacy factory signature kept for the capability-loader in
+ * `apps/celilo/src/hooks/capability-loader.ts`, which calls
+ * `createFirewall(config, upstream)` when building the firewall chain.
+ * Tests should prefer `createFirewallWithDeps({ run, config, ... })`.
  */
 export function createFirewall(config: FirewallConfig, upstreamFirewall?: UpstreamFirewall) {
+  return createFirewallWithDeps({ run: execRunner, config, upstreamFirewall });
+}
+
+/**
+ * Create a firewall capability interface with an injectable runner (unit-testable).
+ */
+export function createFirewallWithDeps(deps: CreateFirewallDeps) {
+  const { run, config, upstreamFirewall } = deps;
+
   return {
     async exposeService(opts: ExposeServiceOpts): Promise<ExposeServiceResult> {
       const ports = flattenPorts(opts.ports);
-      const protocol = opts.protocol || 'TCP';
+      const protocol = opts.protocol ?? 'TCP';
 
-      // Step 1: Delegate upstream OR handle directly if we have external access
       let externalIp: string;
 
       if (upstreamFirewall) {
-        // Delegate to upstream firewall with our NAT IP
         const upstreamResult = await upstreamFirewall.exposeService({
           internalIp: config.natIp,
           ports: opts.ports,
@@ -116,9 +151,7 @@ export function createFirewall(config: FirewallConfig, upstreamFirewall?: Upstre
         });
         externalIp = upstreamResult.externalIp;
       } else {
-        // No upstream — check if we have direct external access
-        // Detect external interface (any interface NOT on internal/dmz/app/secure subnets)
-        const externalIface = detectExternalInterface(config.firewallIp);
+        const externalIface = detectExternalInterface(run, config.firewallIp);
         if (!externalIface) {
           throw new Error(
             `Firewall at ${config.firewallIp} has no external interface and no upstream firewall was found. ` +
@@ -127,33 +160,38 @@ export function createFirewall(config: FirewallConfig, upstreamFirewall?: Upstre
         }
 
         externalIp = externalIface.ip;
-        const log = (msg: string) => process.stderr.write(`[iptables] ${msg}\n`);
         log(`Direct external access on ${externalIface.name} (${externalIp})`);
 
-        // Create DNAT rules on the external interface directly
         for (const port of ports) {
-          const dnatRule = `-t nat -A PREROUTING -i ${externalIface.name} -d ${externalIp} -p ${protocol.toLowerCase()} --dport ${port} -j DNAT --to-destination ${opts.internalIp}:${port}`;
-          const forwardRule = `-A FORWARD -d ${opts.internalIp} -p ${protocol.toLowerCase()} --dport ${port} -j ACCEPT`;
+          const dnatArgs = buildDnatArgs({
+            natIp: '',
+            externalIface: externalIface.name,
+            externalIp,
+            protocol,
+            port,
+            destIp: opts.internalIp,
+          });
+          const forwardArgs = buildForwardArgs({
+            protocol,
+            port,
+            destIp: opts.internalIp,
+          });
 
-          try {
-            ssh(config.firewallIp, `iptables ${dnatRule.replace('-A ', '-C ')} 2>/dev/null`);
+          if (iptablesCheck(run, config.firewallIp, toCheckArgs(dnatArgs))) {
             log(`Rule already exists: ext DNAT ${externalIp}:${port} → ${opts.internalIp}:${port}`);
-          } catch {
-            ssh(config.firewallIp, `iptables ${dnatRule}`);
+          } else {
+            iptables(run, config.firewallIp, dnatArgs);
             log(`Added ext DNAT: ${externalIp}:${port} → ${opts.internalIp}:${port}`);
           }
 
-          try {
-            ssh(config.firewallIp, `iptables ${forwardRule.replace('-A ', '-C ')} 2>/dev/null`);
-          } catch {
-            ssh(config.firewallIp, `iptables ${forwardRule}`);
+          if (!iptablesCheck(run, config.firewallIp, toCheckArgs(forwardArgs))) {
+            iptables(run, config.firewallIp, forwardArgs);
             log(`Added FORWARD: allow ${opts.internalIp}:${port}/${protocol}`);
           }
         }
 
-        // Persist rules
         try {
-          ssh(config.firewallIp, 'iptables-save > /etc/iptables/rules.v4');
+          ssh(run, config.firewallIp, 'iptables-save > /etc/iptables/rules.v4');
         } catch {
           log('Warning: could not persist rules (may not survive reboot)');
         }
@@ -161,74 +199,63 @@ export function createFirewall(config: FirewallConfig, upstreamFirewall?: Upstre
         return { externalIp, natIp: config.natIp };
       }
 
-      // Step 2: Ensure NAT IP is assigned to an interface on the firewall
-      // The NAT IP must exist as a secondary address so the kernel accepts traffic for it
-      const log = (msg: string) => process.stderr.write(`[iptables] ${msg}\n`);
-
-      try {
-        // Find which interface has the firewall's management IP
-        const ifaceOutput = ssh(config.firewallIp, `ip -o addr show to ${config.firewallIp}/32`);
-        const ifaceMatch = ifaceOutput.match(/^\d+:\s+(\S+)/);
-        const iface = ifaceMatch?.[1];
-
+      // Upstream delegation path: ensure NAT IP is on an interface of this host.
+      const ifaceResult = run(
+        `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${config.firewallIp} ${JSON.stringify(
+          `ip -o addr show to ${config.firewallIp}/32`,
+        )}`,
+        { timeoutMs: 10_000 },
+      );
+      if (ifaceResult.ok) {
+        const iface = parseInterfaceFromAddrShow(ifaceResult.stdout);
         if (iface) {
-          // Add NAT IP as secondary address (ignore error if already exists)
-          try {
-            ssh(config.firewallIp, `ip addr add ${config.natIp}/32 dev ${iface}`);
-            log(`NAT IP ${config.natIp} added to ${iface}`);
-          } catch {
-            // Already exists — that's fine
-            log(`NAT IP ${config.natIp} already on ${iface}`);
-          }
+          const addResult = run(
+            `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${config.firewallIp} ${JSON.stringify(
+              `ip addr add ${config.natIp}/32 dev ${iface}`,
+            )}`,
+            { timeoutMs: 10_000 },
+          );
+          if (addResult.ok) log(`NAT IP ${config.natIp} added to ${iface}`);
+          else log(`NAT IP ${config.natIp} already on ${iface}`);
         } else {
           log(`Warning: could not find interface for ${config.firewallIp}`);
         }
-      } catch (err) {
-        log(`Warning: could not ensure NAT IP: ${err instanceof Error ? err.message : String(err)}`);
+      } else {
+        log(`Warning: could not ensure NAT IP: ${ifaceResult.stderr || ifaceResult.stdout}`);
       }
 
-      // Step 3: Create local DNAT + FORWARD rules
       for (const port of ports) {
-        const dnatRule =
-          `-t nat -A PREROUTING -d ${config.natIp} -p ${protocol.toLowerCase()} --dport ${port} -j DNAT --to-destination ${opts.internalIp}:${port}`;
-        const forwardRule =
-          `-A FORWARD -d ${opts.internalIp} -p ${protocol.toLowerCase()} --dport ${port} -j ACCEPT`;
+        const dnatArgs = buildDnatArgs({
+          natIp: config.natIp,
+          protocol,
+          port,
+          destIp: opts.internalIp,
+        });
+        const forwardArgs = buildForwardArgs({ protocol, port, destIp: opts.internalIp });
 
         if (config.dryRun) {
           log(`[DRY RUN] Would run on ${config.firewallIp}:`);
-          log(`  iptables ${dnatRule}`);
-          log(`  iptables ${forwardRule}`);
+          log(`  iptables ${dnatArgs}`);
+          log(`  iptables ${forwardArgs}`);
           continue;
         }
 
-        try {
-          // Check if rule already exists before adding (suppress stderr on check)
-          const checkDnat = dnatRule.replace('-A ', '-C ');
-          try {
-            ssh(config.firewallIp, `iptables ${checkDnat} 2>/dev/null`);
-            log(`Rule already exists: DNAT ${config.natIp}:${port} → ${opts.internalIp}:${port}`);
-          } catch {
-            ssh(config.firewallIp, `iptables ${dnatRule}`);
-            log(`Added DNAT: ${config.natIp}:${port} → ${opts.internalIp}:${port}`);
-          }
+        if (iptablesCheck(run, config.firewallIp, toCheckArgs(dnatArgs))) {
+          log(`Rule already exists: DNAT ${config.natIp}:${port} → ${opts.internalIp}:${port}`);
+        } else {
+          iptables(run, config.firewallIp, dnatArgs);
+          log(`Added DNAT: ${config.natIp}:${port} → ${opts.internalIp}:${port}`);
+        }
 
-          const checkForward = forwardRule.replace('-A ', '-C ');
-          try {
-            ssh(config.firewallIp, `iptables ${checkForward} 2>/dev/null`);
-          } catch {
-            ssh(config.firewallIp, `iptables ${forwardRule}`);
-            log(`Added FORWARD: allow ${opts.internalIp}:${port}/${protocol}`);
-          }
-        } catch (error) {
-          const msg = error instanceof Error ? error.message : String(error);
-          throw new Error(`Failed to create iptables rule for port ${port}: ${msg}`);
+        if (!iptablesCheck(run, config.firewallIp, toCheckArgs(forwardArgs))) {
+          iptables(run, config.firewallIp, forwardArgs);
+          log(`Added FORWARD: allow ${opts.internalIp}:${port}/${protocol}`);
         }
       }
 
-      // Step 3: Save rules persistently
       if (!config.dryRun) {
         try {
-          ssh(config.firewallIp, 'iptables-save > /etc/iptables/rules.v4');
+          ssh(run, config.firewallIp, 'iptables-save > /etc/iptables/rules.v4');
           log('Rules saved to /etc/iptables/rules.v4');
         } catch {
           log('Warning: could not persist rules (may not survive reboot)');
@@ -242,22 +269,31 @@ export function createFirewall(config: FirewallConfig, upstreamFirewall?: Upstre
 
     async unexposeService(opts: { internalIp: string; ports: number[] }): Promise<void> {
       for (const port of opts.ports) {
+        const dnatArgs = buildDnatArgs({
+          natIp: config.natIp,
+          protocol: 'TCP',
+          port,
+          destIp: opts.internalIp,
+        });
+        const forwardArgs = buildForwardArgs({
+          protocol: 'TCP',
+          port,
+          destIp: opts.internalIp,
+        });
         try {
-          ssh(
-            config.firewallIp,
-            `iptables -t nat -D PREROUTING -d ${config.natIp} -p tcp --dport ${port} -j DNAT --to-destination ${opts.internalIp}:${port}`,
-          );
-          ssh(
-            config.firewallIp,
-            `iptables -D FORWARD -d ${opts.internalIp} -p tcp --dport ${port} -j ACCEPT`,
-          );
+          iptables(run, config.firewallIp, toDeleteArgs(dnatArgs));
+        } catch {
+          // Rule may not exist — ignore
+        }
+        try {
+          iptables(run, config.firewallIp, toDeleteArgs(forwardArgs));
         } catch {
           // Rule may not exist — ignore
         }
       }
 
       try {
-        ssh(config.firewallIp, 'iptables-save > /etc/iptables/rules.v4');
+        ssh(run, config.firewallIp, 'iptables-save > /etc/iptables/rules.v4');
       } catch {
         // Non-fatal
       }
@@ -265,27 +301,12 @@ export function createFirewall(config: FirewallConfig, upstreamFirewall?: Upstre
 
     async listExposedServices(): Promise<ExposedService[]> {
       try {
-        const natRules = ssh(config.firewallIp, 'iptables -t nat -L PREROUTING -n --line-numbers');
-        const services: ExposedService[] = [];
-
-        // Parse iptables output lines like:
-        // 1    DNAT       tcp  --  0.0.0.0/0    192.168.0.253     tcp dpt:80 to:10.0.10.10:80
-        for (const line of natRules.split('\n')) {
-          const match = line.match(
-            /DNAT\s+(\w+)\s+--\s+\S+\s+(\S+)\s+\w+\s+dpt:(\d+)\s+to:(\S+):(\d+)/,
-          );
-          if (match) {
-            services.push({
-              externalPort: Number.parseInt(match[3]),
-              internalIp: match[4],
-              internalPort: Number.parseInt(match[5]),
-              protocol: match[1].toUpperCase(),
-              description: `DNAT ${match[2]}:${match[3]} → ${match[4]}:${match[5]}`,
-            });
-          }
-        }
-
-        return services;
+        const natRules = ssh(
+          run,
+          config.firewallIp,
+          'iptables -t nat -L PREROUTING -n --line-numbers',
+        );
+        return parseDnatRules(natRules);
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         throw new Error(`Failed to list NAT rules: ${msg}`);
@@ -293,3 +314,4 @@ export function createFirewall(config: FirewallConfig, upstreamFirewall?: Upstre
     },
   };
 }
+

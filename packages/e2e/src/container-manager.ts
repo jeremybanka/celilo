@@ -319,17 +319,26 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     'DNS convergence',
   );
 
-  // Wait for internal resolver (split-horizon DNS for management container)
-  console.log('[progress:start] waiting for internal resolver | internal resolver ready');
-  await waitFor(
-    async () => {
-      const result = dockerExec(projectName, composeDir, 'dns-int',
-        'dig @127.0.0.1 iamtheinternet.org A +short +timeout=2');
-      return result.exitCode === 0 && result.stdout.trim().length > 0;
-    },
-    30_000,
-    'internal DNS resolver',
-  );
+  // Wait for internal resolver (split-horizon DNS for management container).
+  // Skipped when the test specifies its own machine named `dns-int` — that
+  // means the test is replacing the infra resolver with a module under test
+  // (e.g., knot-unbound-internal). The bare target machine has no DNS server
+  // until its module deploys, so this wait would always time out. Management
+  // can still resolve names via the fallback `nameserver 100.100.0.1` in
+  // its resolv.conf during deploy.
+  const dnsIntReplaced = config.internalMachines.some((m) => m.name === 'dns-int');
+  if (!dnsIntReplaced) {
+    console.log('[progress:start] waiting for internal resolver | internal resolver ready');
+    await waitFor(
+      async () => {
+        const result = dockerExec(projectName, composeDir, 'dns-int',
+          'dig @127.0.0.1 iamtheinternet.org A +short +timeout=2');
+        return result.exitCode === 0 && result.stdout.trim().length > 0;
+      },
+      30_000,
+      'internal DNS resolver',
+    );
+  }
 
   // Optional routing verification
   if (config.verifyRouting) {

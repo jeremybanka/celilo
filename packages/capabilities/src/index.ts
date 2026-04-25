@@ -90,6 +90,29 @@ export type {
   CompiledCapabilityFactory,
 } from './define-capability-function';
 
+// Testing helpers — small dependency-injection seams (Runner / Fetcher)
+// and mocks for unit-testing hook scripts without shell/HTTP side effects.
+export {
+  execRunner,
+  createMockRunner,
+  createMockFetcher,
+  createSilentLogger,
+} from './testing';
+export type {
+  Runner,
+  RunResult,
+  RunOptions,
+  Fetcher,
+  MockRunner,
+  MockRunnerCall,
+  MockRunnerResponse,
+  MockFetcher,
+  MockFetchCall,
+  MockFetchResponse,
+  CapturingLogger,
+  LoggerMessage,
+} from './testing';
+
 // Framework-owned capability implementations (kept as named exports so
 // the capability-loader can construct them during hook invocation).
 export {

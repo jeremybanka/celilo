@@ -3,8 +3,11 @@
  *
  * Provides get_public_ip, add_port_forward, and list_port_forwards
  * as capability functions that other modules can call via context.capabilities.isp_router.
+ *
+ * Takes an optional `fetchImpl` so unit tests can run without real network.
  */
 
+import type { Fetcher } from '@celilo/capabilities';
 import {
   type PortForward,
   type RouterPortForward,
@@ -24,15 +27,25 @@ interface RouterCredentials {
   routerPassword: string;
 }
 
+export interface CreateIspRouterDeps extends RouterCredentials {
+  fetchImpl?: Fetcher;
+}
+
 /**
- * Create an ISP router capability interface
+ * Create an ISP router capability interface.
  */
-export function createIspRouter(creds: RouterCredentials) {
-  /**
-   * Execute an operation with automatic login/logout
-   */
-  async function withSession<T>(fn: (session: Awaited<ReturnType<typeof routerLogin>>) => Promise<T>): Promise<T> {
-    const session = await routerLogin(creds.routerIp, creds.routerUsername, creds.routerPassword);
+export function createIspRouter(deps: CreateIspRouterDeps) {
+  const fetchImpl = deps.fetchImpl ?? fetch;
+
+  async function withSession<T>(
+    fn: (session: Awaited<ReturnType<typeof routerLogin>>) => Promise<T>,
+  ): Promise<T> {
+    const session = await routerLogin(
+      deps.routerIp,
+      deps.routerUsername,
+      deps.routerPassword,
+      fetchImpl,
+    );
     try {
       return await fn(session);
     } finally {
@@ -41,19 +54,12 @@ export function createIspRouter(creds: RouterCredentials) {
   }
 
   return {
-    /**
-     * Get the router's WAN public IP address
-     */
     async getPublicIp(): Promise<string> {
       return withSession((session) => getPublicIp(session));
     },
 
-    /**
-     * Add a port forwarding rule
-     */
     async addPortForward(forward: PortForward): Promise<void> {
       return withSession(async (session) => {
-        // Check for conflicts first
         const existing = await listPortForwards(session);
         const conflict = existing.find(
           (r) =>
@@ -63,7 +69,10 @@ export function createIspRouter(creds: RouterCredentials) {
         );
 
         if (conflict) {
-          if (conflict.internalIp === forward.internalIp && conflict.internalPort === forward.internalPort) {
+          if (
+            conflict.internalIp === forward.internalIp &&
+            conflict.internalPort === forward.internalPort
+          ) {
             // Same rule already exists — idempotent
             return;
           }
@@ -74,7 +83,6 @@ export function createIspRouter(creds: RouterCredentials) {
 
         await addPortForward(session, forward);
 
-        // Verify the rule was actually created (router silently rejects some adds)
         const afterAdd = await listPortForwards(session);
         const created = afterAdd.find(
           (r) =>
@@ -93,27 +101,21 @@ export function createIspRouter(creds: RouterCredentials) {
       });
     },
 
-    /**
-     * List current port forwarding rules
-     */
     async listPortForwards(): Promise<RouterPortForward[]> {
       return withSession((session) => listPortForwards(session));
     },
 
-    /**
-     * Get the DNS servers currently configured for DHCP clients
-     */
     async getDhcpDns(): Promise<string[]> {
       return withSession(async (session) => {
         const data = await routerGet(session, 'Device.DHCPv4.Server.Pool.1.');
         const dnsServers = extractParam(data, 'DNSServers');
-        return dnsServers.split(',').map((s) => s.trim()).filter(Boolean);
+        return dnsServers
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
       });
     },
 
-    /**
-     * Set the DNS servers handed out to DHCP clients
-     */
     async setDhcpDns(servers: string[]): Promise<void> {
       return withSession(async (session) => {
         await routerSet(session, 'Device.DHCPv4.Server.Pool.1.', {
@@ -122,9 +124,6 @@ export function createIspRouter(creds: RouterCredentials) {
       });
     },
 
-    /**
-     * Get the search domain currently configured for DHCP clients
-     */
     async getDhcpDomainName(): Promise<string> {
       return withSession(async (session) => {
         const data = await routerGet(session, 'Device.DHCPv4.Server.Pool.1.');
@@ -132,9 +131,6 @@ export function createIspRouter(creds: RouterCredentials) {
       });
     },
 
-    /**
-     * Set the search domain handed out to DHCP clients
-     */
     async setDhcpDomainName(domain: string): Promise<void> {
       return withSession(async (session) => {
         await routerSet(session, 'Device.DHCPv4.Server.Pool.1.', {

@@ -98,12 +98,43 @@ export function bootstrapIndexEntry(entry: BootstrapEntry): IndexEntry {
   };
 }
 
-/** Walk a directory, skipping hidden entries and node_modules. */
+/**
+ * Walk a directory, skipping hidden entries, *.test.ts files, the
+ * module's e2e/ tree (tests + their deps don't ship with the module),
+ * and most of node_modules.
+ *
+ * `node_modules/@celilo/capabilities` is the one exception we let
+ * through — that's the framework SDK the module's hooks were authored
+ * against. Shipping it alongside the module avoids the runtime fetching
+ * a different version from npm at deploy time. Anything else under
+ * node_modules (other `@celilo/*` packages, regular npm deps) gets
+ * skipped. Mirrors the same rule in apps/celilo/src/module/packaging/
+ * build.ts so live-source bootstrap packaging stays in lockstep with
+ * `celilo package`.
+ */
 function walkDir(dir: string, base = dir): string[] {
   const results: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+    if (entry.name.startsWith('.')) continue;
+    if (entry.name.endsWith('.test.ts')) continue;
+
     const fullPath = join(dir, entry.name);
+
+    // Module's e2e/ directory at the root is tests + their devDependencies.
+    // Detected by being a sibling of manifest.yml.
+    if (entry.name === 'e2e' && existsSync(join(dir, 'manifest.yml'))) {
+      continue;
+    }
+
+    if (entry.name === 'node_modules') {
+      // Descend, but only collect files under @celilo/capabilities.
+      const capDir = join(fullPath, '@celilo', 'capabilities');
+      if (existsSync(capDir)) {
+        results.push(...walkDir(capDir, base));
+      }
+      continue;
+    }
+
     if (entry.isDirectory()) {
       results.push(...walkDir(fullPath, base));
     } else {

@@ -29,7 +29,27 @@ import {
   scanUploadsDir,
   type BootstrapEntry,
 } from './bootstrap';
+import { clientIp, createRateLimiter, type RateLimiter } from './rate-limit';
 import { RegistryStorage, type IndexEntry } from './storage';
+import { isValidName, isValidVersion, validateNameAndVersion } from './validation';
+
+/** Max total publish body size. Real modules are a few MB; 100MB is generous. */
+const MAX_PUBLISH_BYTES = 100 * 1024 * 1024;
+
+/** Max JSON metadata blob size inside a publish body. Real metadata is ~hundreds of bytes. */
+const MAX_META_BYTES = 64 * 1024;
+
+/**
+ * RFC 6266-safe Content-Disposition value. Strips everything but
+ * `[A-Za-z0-9_.+-]` for the quoted form (defense-in-depth: even if the
+ * upstream name/version validator is bypassed, the header cannot inject
+ * CRLF or break out of the quoted-string), and includes the original
+ * UTF-8 value via `filename*=UTF-8''...` for compliant clients.
+ */
+function contentDispositionAttachment(filename: string): string {
+  const quotedSafe = filename.replace(/[^A-Za-z0-9_.+\-]/g, '_');
+  return `attachment; filename="${quotedSafe}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}
 
 interface ServerOptions {
   dataDir: string;
@@ -42,12 +62,21 @@ interface ServerOptions {
   bootstrapUploadsDir?: string;
   bootstrapCacheDir?: string;
   auth: TokenAuth;
+  /**
+   * Optional override for the write-endpoint rate limiter; defaults to
+   * 30 events per IP per minute, which is generous for a registry (real
+   * publishes happen on the order of once per feature) but tight enough
+   * to slow a bad actor to a crawl.
+   */
+  rateLimiter?: RateLimiter;
 }
 
 export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve> {
   const { dataDir, port, pathPrefix, publicUrl, auth } = options;
   const storage = new RegistryStorage(dataDir);
   const bootstrapCacheDir = options.bootstrapCacheDir ?? join(dataDir, '.bootstrap-cache');
+  const rateLimiter =
+    options.rateLimiter ?? createRateLimiter({ max: 30, windowMs: 60_000 });
 
   /**
    * Rescan every request so .netapps dropped into bootstrapUploadsDir at
@@ -97,12 +126,36 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
   }
 
   /**
+   * Rate-limit check for write endpoints. Returns a 429 response when
+   * exceeded (with Retry-After), null when allowed.
+   */
+  function rateLimitOrNull(req: Request, srv: { requestIP(r: Request): { address: string } | null }): Response | null {
+    const ip = clientIp(req, srv);
+    const result = rateLimiter.take(ip);
+    if (result.ok) return null;
+    return new Response(
+      JSON.stringify({ errors: [{ detail: 'Too many write requests — try again later' }] }),
+      {
+        status: 429,
+        headers: {
+          'Content-Type': 'application/json',
+          'Retry-After': String(result.retryAfterSec),
+        },
+      },
+    );
+  }
+
+  /**
    * Resolve a module name to (a) its published entries and (b) whether a
    * bootstrap fallback exists. Real publishes take precedence — once a name
    * has any published version, bootstrap for that name is ignored, so tests
    * that publish namecheap@1.0.0+1 don't keep picking up the repo's source.
+   *
+   * Caller MUST have validated `name` first. We also guard here as a cheap
+   * backstop since the function is reachable from several handlers.
    */
   function resolveEntries(name: string): IndexEntry[] {
+    if (!isValidName(name)) return [];
     const published = storage.readIndex(name);
     if (published.length > 0) return published;
     const b = resolveBootstrap().get(name);
@@ -114,16 +167,37 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
     return new Response(Bun.file(netappPath), {
       headers: {
         'Content-Type': 'application/octet-stream',
-        'Content-Disposition': `attachment; filename="${entry.name}.netapp"`,
+        'Content-Disposition': contentDispositionAttachment(`${entry.name}.netapp`),
       },
     });
   }
 
   async function handlePublish(req: Request): Promise<Response> {
+    // Refuse to even buffer oversized publishes. Content-Length can be spoofed
+    // but a hostile client that lies to get past this still has to stream
+    // through Caddy's per-connection read limits; defense-in-depth.
+    const declaredLength = Number(req.headers.get('Content-Length'));
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_PUBLISH_BYTES) {
+      return err(
+        `Publish body too large: ${declaredLength} bytes exceeds ${MAX_PUBLISH_BYTES}`,
+        413,
+      );
+    }
+
     const buf = Buffer.from(await req.arrayBuffer());
+    if (buf.length > MAX_PUBLISH_BYTES) {
+      return err(`Publish body too large: ${buf.length} bytes exceeds ${MAX_PUBLISH_BYTES}`, 413);
+    }
     if (buf.length < 8) return err('Request body too short');
 
     const metaLen = buf.readUInt32LE(0);
+    // Cap the JSON metadata independently of the overall body. A malicious
+    // payload could set metaLen close to MAX_PUBLISH_BYTES to force
+    // multi-MB JSON.parse; the sparse protocol's metadata is always tiny
+    // in practice (a few hundred bytes).
+    if (metaLen > MAX_META_BYTES) {
+      return err(`Metadata too large: ${metaLen} bytes exceeds ${MAX_META_BYTES}`, 413);
+    }
     if (buf.length < 4 + metaLen + 4) return err('Request body truncated (metadata)');
 
     let meta: Record<string, unknown>;
@@ -136,10 +210,8 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
     const name = String(meta.name ?? '');
     const vers = String(meta.vers ?? '');
 
-    if (!name || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) {
-      return err('Invalid module name — must be kebab-case lowercase (e.g. my-module)');
-    }
-    if (!vers) return err('vers is required');
+    const validation = validateNameAndVersion(name, vers);
+    if (!validation.ok) return err(validation.message);
 
     const fileOffset = 4 + metaLen;
     const fileLen = buf.readUInt32LE(fileOffset);
@@ -175,7 +247,7 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
 
   const server = Bun.serve({
     port,
-    async fetch(req) {
+    async fetch(req, srv) {
       const url = new URL(req.url);
       const path = url.pathname;
       const method = req.method;
@@ -189,9 +261,12 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
         return Response.json(sparseConfig);
       }
 
-      // Sparse index files — the module name is the last path segment
+      // Sparse index files — the module name is the last path segment.
+      // Reject anything that isn't a valid module name so the storage layer
+      // can never see a path-traversal string via the index endpoint.
       if (method === 'GET' && suffix.startsWith('/index/')) {
-        const name = suffix.slice(suffix.lastIndexOf('/') + 1);
+        const name = decodeURIComponent(suffix.slice(suffix.lastIndexOf('/') + 1));
+        if (!isValidName(name)) return notFound();
         const entries = resolveEntries(name);
         if (entries.length === 0) return notFound();
         const body = `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`;
@@ -227,8 +302,11 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
         return Response.json({ modules, total: filtered.length });
       }
 
-      // Publish
+      // Publish — rate-limit before even checking auth so a bad-token flood
+      // can't crowd out legitimate traffic on the shared buckets.
       if (method === 'PUT' && suffix === `${apiBase}/new`) {
+        const rl = rateLimitOrNull(req, srv);
+        if (rl) return rl;
         if (!requireAuth(req)) return unauthorized();
         return handlePublish(req);
       }
@@ -244,6 +322,7 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
         // Module metadata
         if (method === 'GET' && parts.length === 1 && parts[0]) {
           const name = parts[0];
+          if (!isValidName(name)) return notFound();
           const entries = resolveEntries(name);
           if (entries.length === 0) return notFound();
           return Response.json({
@@ -259,12 +338,13 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
         // Download
         if (method === 'GET' && parts.length === 3 && parts[2] === 'download') {
           const [name, version] = parts;
+          if (!isValidName(name) || !isValidVersion(version)) return notFound();
           const data = storage.readPackage(name, version);
           if (data) {
             return new Response(new Uint8Array(data), {
               headers: {
                 'Content-Type': 'application/octet-stream',
-                'Content-Disposition': `attachment; filename="${name}-${version}.netapp"`,
+                'Content-Disposition': contentDispositionAttachment(`${name}-${version}.netapp`),
               },
             });
           }
@@ -276,15 +356,21 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
 
         // Yank
         if (method === 'DELETE' && parts.length === 3 && parts[2] === 'yank') {
+          const rl = rateLimitOrNull(req, srv);
+          if (rl) return rl;
           if (!requireAuth(req)) return unauthorized();
           const [name, version] = parts;
+          if (!isValidName(name) || !isValidVersion(version)) return notFound();
           return setYanked(name, version, true);
         }
 
         // Unyank
         if (method === 'PUT' && parts.length === 3 && parts[2] === 'unyank') {
+          const rl = rateLimitOrNull(req, srv);
+          if (rl) return rl;
           if (!requireAuth(req)) return unauthorized();
           const [name, version] = parts;
+          if (!isValidName(name) || !isValidVersion(version)) return notFound();
           return setYanked(name, version, false);
         }
       }

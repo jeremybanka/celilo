@@ -8,7 +8,12 @@
  *   /cgi/cgi_action - Authentication (login/logout)
  *   /cgi/cgi_get    - Read configuration objects
  *   /cgi/cgi_set    - Modify configuration objects
+ *
+ * Every function reads `fetchImpl` from the RouterSession so unit tests
+ * can substitute a mock without monkey-patching globals.
  */
+
+import type { Fetcher } from '@celilo/capabilities';
 
 // Router uses self-signed TLS certificate
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
@@ -16,6 +21,8 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 export interface RouterSession {
   baseUrl: string;
   sessionId: string;
+  /** HTTP client used for every subsequent call on this session. */
+  fetchImpl: Fetcher;
 }
 
 export interface PortForward {
@@ -34,22 +41,23 @@ export interface RouterPortForward extends PortForward {
 }
 
 /**
- * Login to the router and get a session
+ * Login to the router and get a session.
+ *
+ * `fetchImpl` is optional; omit it in production (uses the global fetch)
+ * and inject a mock in tests.
  */
 export async function routerLogin(
   routerIp: string,
   username: string,
   password: string,
+  fetchImpl: Fetcher = fetch,
 ): Promise<RouterSession> {
   const baseUrl = `https://${routerIp}`;
 
-  const response = await fetch(`${baseUrl}/cgi/cgi_action`, {
+  const response = await fetchImpl(`${baseUrl}/cgi/cgi_action`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      username,
-      password,
-    }),
+    body: new URLSearchParams({ username, password }),
   });
 
   if (!response.ok) {
@@ -59,28 +67,23 @@ export async function routerLogin(
     throw new Error(`Router login failed: HTTP ${response.status}`);
   }
 
-  // Session ID comes from Set-Cookie header
   const setCookie = response.headers.get('set-cookie') || '';
   const sessionMatch = setCookie.match(/Session-Id=([^;]+)/);
 
   if (!sessionMatch) {
-    // Try response body as fallback
     const data = (await response.json()) as { SessionId?: string; Result?: string };
     if (data.SessionId) {
-      return { baseUrl, sessionId: data.SessionId };
+      return { baseUrl, sessionId: data.SessionId, fetchImpl };
     }
     throw new Error('Router login failed: no session cookie returned');
   }
 
-  return { baseUrl, sessionId: sessionMatch[1] };
+  return { baseUrl, sessionId: sessionMatch[1], fetchImpl };
 }
 
-/**
- * Logout from the router (always call this, even on error)
- */
 export async function routerLogout(session: RouterSession): Promise<void> {
   try {
-    await fetch(`${session.baseUrl}/cgi/cgi_action`, {
+    await session.fetchImpl(`${session.baseUrl}/cgi/cgi_action`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -93,16 +96,13 @@ export async function routerLogout(session: RouterSession): Promise<void> {
   }
 }
 
-/**
- * Get a configuration object from the router
- */
 export async function routerGet(
   session: RouterSession,
   objectPath: string,
 ): Promise<Record<string, unknown>> {
   const url = `${session.baseUrl}/cgi/cgi_get?Object=${encodeURIComponent(objectPath)}`;
 
-  const response = await fetch(url, {
+  const response = await session.fetchImpl(url, {
     headers: { Cookie: `Session-Id=${session.sessionId}` },
   });
 
@@ -113,20 +113,14 @@ export async function routerGet(
   return (await response.json()) as Record<string, unknown>;
 }
 
-/**
- * Set a configuration object on the router
- */
 export async function routerSet(
   session: RouterSession,
   objectPath: string,
   values: Record<string, string>,
 ): Promise<Record<string, unknown>> {
-  const params = new URLSearchParams({
-    Object: objectPath,
-    ...values,
-  });
+  const params = new URLSearchParams({ Object: objectPath, ...values });
 
-  const response = await fetch(`${session.baseUrl}/cgi/cgi_set`, {
+  const response = await session.fetchImpl(`${session.baseUrl}/cgi/cgi_set`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -142,21 +136,14 @@ export async function routerSet(
   return (await response.json()) as Record<string, unknown>;
 }
 
-/**
- * Add an object (e.g., port forward rule) to the router
- */
 export async function routerAdd(
   session: RouterSession,
   objectPath: string,
   values: Record<string, string>,
 ): Promise<Record<string, unknown>> {
-  const params = new URLSearchParams({
-    Object: objectPath,
-    Operation: 'Add',
-    ...values,
-  });
+  const params = new URLSearchParams({ Object: objectPath, Operation: 'Add', ...values });
 
-  const response = await fetch(`${session.baseUrl}/cgi/cgi_set`, {
+  const response = await session.fetchImpl(`${session.baseUrl}/cgi/cgi_set`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -176,7 +163,6 @@ export async function routerAdd(
  * Get the router's WAN public IP address
  *
  * The WAN interface is Interface.3 (PPPoE) on the GreenWave C4000XG.
- * Response format: { Objects: [{ ObjName, Param: [{ ParamName, ParamValue }] }] }
  */
 export async function getPublicIp(session: RouterSession): Promise<string> {
   const data = await routerGet(session, 'Device.IP.Interface.3.IPv4Address.1.');
@@ -194,7 +180,7 @@ export function extractParam(data: Record<string, unknown>, paramName: string): 
   }>;
 
   if (!objects || objects.length === 0) {
-    throw new Error(`No objects in router response`);
+    throw new Error('No objects in router response');
   }
 
   for (const obj of objects) {
@@ -206,35 +192,28 @@ export function extractParam(data: Record<string, unknown>, paramName: string): 
   throw new Error(`Parameter '${paramName}' not found in router response`);
 }
 
-/**
- * List current port forwarding rules from the router
- *
- * Response format: { Objects: [{ ObjName, Param: [{ ParamName, ParamValue }] }] }
- */
-export async function listPortForwards(session: RouterSession): Promise<RouterPortForward[]> {
-  const data = await routerGet(session, 'Device.NAT.PortMapping.');
-  const rules: RouterPortForward[] = [];
-
+/** Parse the raw Device.NAT.PortMapping response into typed RouterPortForward records. */
+export function parsePortMappings(data: Record<string, unknown>): RouterPortForward[] {
   const objects = data.Objects as Array<{
     ObjName: string;
     Param?: Array<{ ParamName: string; ParamValue: string }>;
   }>;
 
-  if (!objects) return rules;
+  if (!objects) return [];
 
+  const rules: RouterPortForward[] = [];
   for (const obj of objects) {
     if (!obj.Param || !obj.ObjName.startsWith('Device.NAT.PortMapping.')) continue;
 
-    // Convert Param array to a key-value map
     const v: Record<string, string> = {};
-    for (const p of obj.Param) {
-      v[p.ParamName] = p.ParamValue;
-    }
+    for (const p of obj.Param) v[p.ParamName] = p.ParamValue;
 
     rules.push({
       objName: obj.ObjName,
       externalPort: Number.parseInt(v.ExternalPort || '0'),
-      externalPortEnd: v.ExternalPortEndRange ? Number.parseInt(v.ExternalPortEndRange) : undefined,
+      externalPortEnd: v.ExternalPortEndRange
+        ? Number.parseInt(v.ExternalPortEndRange)
+        : undefined,
       internalPort: Number.parseInt(v.InternalPort || '0'),
       internalIp: v.InternalClient || '',
       protocol: (v.Protocol || 'TCP') as 'TCP' | 'UDP' | 'TCP/UDP',
@@ -247,18 +226,20 @@ export async function listPortForwards(session: RouterSession): Promise<RouterPo
   return rules;
 }
 
+export async function listPortForwards(session: RouterSession): Promise<RouterPortForward[]> {
+  const data = await routerGet(session, 'Device.NAT.PortMapping.');
+  return parsePortMappings(data);
+}
+
 /**
- * Add a port forwarding rule to the router
+ * Build the exact body string the router expects for an ADD port-forward
+ * call. The router is order-sensitive: RemoteHost and X_LANTIQ_COM_INTERFACE
+ * must come before the port fields. Description is sanitized to match what
+ * the web UI accepts.
  */
-export async function addPortForward(
-  session: RouterSession,
-  forward: PortForward,
-): Promise<Record<string, unknown>> {
-  // The router requires exact parameter order and headers matching the web UI.
-  // Key: RemoteHost and X_LANTIQ_COM_INTERFACE before ports, no trailing &,
-  // X-Requested-With header, and X_GWS_Via=UI.
+export function buildAddPortForwardBody(forward: PortForward): string {
   const desc = forward.description.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const body = [
+  return [
     'Object=Device.NAT.PortMapping',
     'Operation=Add',
     'AllInterfaces=0',
@@ -273,8 +254,15 @@ export async function addPortForward(
     'X_GWS_Via=UI',
     `Protocol=${forward.protocol}`,
   ].join('&');
+}
 
-  const response = await fetch(`${session.baseUrl}/cgi/cgi_set`, {
+export async function addPortForward(
+  session: RouterSession,
+  forward: PortForward,
+): Promise<Record<string, unknown>> {
+  const body = buildAddPortForwardBody(forward);
+
+  const response = await session.fetchImpl(`${session.baseUrl}/cgi/cgi_set`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -289,39 +277,4 @@ export async function addPortForward(
   }
 
   return (await response.json()) as Record<string, unknown>;
-}
-
-/**
- * Flatten nested router API response into a map of object paths to values
- */
-function flattenRouterResponse(
-  data: Record<string, unknown>,
-  prefix = '',
-): Record<string, Record<string, string>> {
-  const result: Record<string, Record<string, string>> = {};
-
-  for (const [key, value] of Object.entries(data)) {
-    const path = prefix ? `${prefix}.${key}` : key;
-
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      // Check if this looks like a leaf object (has string values)
-      const entries = Object.entries(value as Record<string, unknown>);
-      const isLeaf = entries.some(([, v]) => typeof v === 'string');
-
-      if (isLeaf) {
-        result[path] = {};
-        for (const [k, v] of entries) {
-          if (typeof v === 'string') {
-            result[path][k] = v;
-          }
-        }
-      } else {
-        // Recurse
-        const nested = flattenRouterResponse(value as Record<string, unknown>, path);
-        Object.assign(result, nested);
-      }
-    }
-  }
-
-  return result;
 }

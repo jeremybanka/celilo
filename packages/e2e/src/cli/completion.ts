@@ -10,6 +10,7 @@ import {
   RUN_FLAGS,
   UP_PRESETS,
 } from './command-registry';
+import { findAllTestNames } from './module-discovery';
 
 export function getCompletions(words: string[], current: number): string[] {
   const args = words[0] === 'cele2e' ? words.slice(1) : words;
@@ -26,10 +27,13 @@ export function getCompletions(words: string[], current: number): string[] {
 
   if (command === 'run' && currentIndex >= 1) {
     const used = new Set(args.slice(1));
-    return filterSuggestions(
-      RUN_FLAGS.filter((f) => !used.has(f)),
-      args[currentIndex] || '',
-    );
+    const flags = RUN_FLAGS.filter((f) => !used.has(f));
+    const currentArg = args[currentIndex] || '';
+    if (currentArg.startsWith('--')) {
+      return filterSuggestions(flags, currentArg);
+    }
+    const testNames = findAllTestNames(process.cwd());
+    return filterSuggestions([...testNames, ...flags], currentArg);
   }
 
   if (command === 'up' && currentIndex === 1) {
@@ -87,6 +91,13 @@ export function generateZshCompletion(): string {
 _cele2e() {
   local curcontext="$curcontext" state line
   typeset -A opt_args
+  # Capture the original command line — _arguments mutates words/CURRENT
+  # as it consumes arguments, but our dynamic completer needs the originals.
+  # zsh dynamic scoping makes these visible to nested functions.
+  local -a _cele2e_orig_words
+  local _cele2e_orig_current
+  _cele2e_orig_words=( "\${words[@]}" )
+  _cele2e_orig_current=$CURRENT
 
   _arguments -C \\
     '1: :_cele2e_commands' \\
@@ -101,7 +112,8 @@ _cele2e() {
             '--reuse[Reuse existing network if running]' \\
             '--live[Use live (non-simulated) internet]' \\
             '--published[Use published .netapp packages]' \\
-'*:module path or test pattern:_directories'
+            '--all-modules[Run e2e tests for all modules with e2e/ directories]' \\
+            '*::test name or module path:_cele2e_run_args'
           ;;
         up)
           _arguments '1: :_cele2e_up_presets'
@@ -164,6 +176,18 @@ _cele2e_completion_shells() {
     'bash:Generate bash completion script'
   )
   _describe 'shell' shells
+}
+
+# Dynamic completion for 'cele2e run' positional args — calls the CLI to
+# discover test names from modules under the current directory. Uses the
+# original (un-stripped) words array captured by _cele2e.
+_cele2e_run_args() {
+  local -a completions
+  local IFS=$'\\n'
+  completions=( \${(f)"$(cele2e --get-completions "\${_cele2e_orig_words[@]}" "$((_cele2e_orig_current - 1))" 2>/dev/null)"} )
+  if (( \${#completions[@]} > 0 )); then
+    _describe 'test' completions
+  fi
 }
 
 _cele2e "$@"

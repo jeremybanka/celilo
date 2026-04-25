@@ -17,11 +17,12 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { runBuild } from './build';
 import { runScaffold } from './scaffold';
 import { generateBashCompletion, generateZshCompletion, getCompletions } from './completion';
+import { findAllModules, findModulesWithMatchingTest } from './module-discovery';
 
 const PKG_DIR = resolve(import.meta.dir, '../..');
 const BIN_DIR = join(PKG_DIR, 'bin');
@@ -102,8 +103,9 @@ Options for \`build-infra\`:
   --skip-modules    Skip .netapp packaging (only rebuild Docker images)
 
 Examples:
-  cele2e run                        # run all tests
+  cele2e run                        # in a module: run its tests; outside: run all modules' tests
   cele2e run deploy                 # run tests matching "deploy"
+  cele2e run caddy-direct-internet  # from modules/, finds the matching module automatically
   cele2e run --reuse deploy         # reuse existing network
   cele2e up --full-stack            # interactive full-stack environment
   cele2e shell caddy                # debug running caddy container
@@ -139,9 +141,42 @@ switch (command) {
         E2E_TEST_DIR: stateDir,
         E2E_MODULE_DIR: absModulePath,
       });
-    } else {
-      runScript('e2e-run', args, { E2E_TEST_DIR: stateDir, E2E_TESTS_PATH: detectedTestsPath });
     }
+
+    // If cwd is not a module, walk sibling modules so the user can invoke
+    // `cele2e run` from infra/modules/ (or the repo root) without cd-ing in.
+    const cwdHasManifest = existsSync(join(process.cwd(), 'manifest.yml'));
+    const positionals = args.filter((a) => !a.startsWith('--'));
+
+    if (!cwdHasManifest) {
+      if (positionals.length === 1) {
+        const matches = findModulesWithMatchingTest(process.cwd(), positionals[0]);
+        if (matches.length === 1) {
+          runScript('e2e-run', args, {
+            E2E_TEST_DIR: stateDir,
+            E2E_MODULE_DIR: matches[0].moduleDir,
+          });
+        }
+        if (matches.length > 1) {
+          console.error(`Multiple modules contain tests matching "${positionals[0]}":`);
+          for (const m of matches) {
+            console.error(`  ${basename(m.moduleDir)}: ${m.matchedTests.join(', ')}`);
+          }
+          console.error('\nDisambiguate by running from inside the module directory or passing its path.');
+          process.exit(1);
+        }
+      } else if (positionals.length === 0) {
+        const allModules = findAllModules(process.cwd());
+        if (allModules.length > 0) {
+          runScript('e2e-run', args, {
+            E2E_TEST_DIR: stateDir,
+            E2E_MODULE_DIRS: allModules.join('\n'),
+          });
+        }
+      }
+    }
+
+    runScript('e2e-run', args, { E2E_TEST_DIR: stateDir, E2E_TESTS_PATH: detectedTestsPath });
     break;
   }
 

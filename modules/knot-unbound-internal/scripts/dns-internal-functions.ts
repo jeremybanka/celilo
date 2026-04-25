@@ -4,41 +4,63 @@
  * Uses RFC 2136 DNS UPDATE (nsupdate) with TSIG authentication to add/remove
  * records in the Knot authoritative zone. Knot listens on port 5353; nsupdate
  * is available in the management container via the dnsutils package.
+ *
+ * The shell-facing work is factored through an injectable `Runner` so unit
+ * tests can assert on the exact nsupdate command + stdin that would have
+ * been produced.
  */
 
-import { execSync } from 'node:child_process';
-import { defineCapabilityFunction } from '@celilo/capabilities';
+import { defineCapabilityFunction, execRunner } from '@celilo/capabilities';
+import type {
+  DnsInternalCapability,
+  HookLogger,
+  Runner,
+} from '@celilo/capabilities';
 import type { DnsInternalConfig } from '../celilo/types';
+import {
+  buildAddUpdateLine,
+  buildDeleteUpdateLine,
+  buildNsupdateCommand,
+  buildNsupdateScript,
+  fqdn,
+} from './nsupdate-builder';
 
 interface DnsInternalSecrets {
   tsig_key: string;
   [key: string]: string;
 }
 
-function fqdn(name: string): string {
-  return name.endsWith('.') ? name : `${name}.`;
+export interface CreateKnotDnsInternalDeps {
+  run: Runner;
+  serverIp: string;
+  zone: string;
+  tsigKey: string;
+  logger: HookLogger;
 }
 
-function nsupdate(serverIp: string, zone: string, tsigKey: string, updates: string[]): void {
-  const script = [
-    `server ${serverIp} 5353`,
-    `zone ${fqdn(zone)}`,
-    ...updates,
-    'send',
-    '',
-  ].join('\n');
+export function createKnotDnsInternal(deps: CreateKnotDnsInternalDeps): DnsInternalCapability {
+  const { run, serverIp, zone, tsigKey, logger } = deps;
 
-  try {
-    execSync(`nsupdate -y hmac-sha256:celilo-key:${tsigKey}`, {
-      input: script,
-      encoding: 'utf8',
-      timeout: 10_000,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-  } catch (err) {
-    const e = err as NodeJS.ErrnoException & { stderr?: string; stdout?: string };
-    throw new Error(`nsupdate failed: ${e.stderr || e.stdout || String(err)}`);
-  }
+  const execNsupdate = (updates: string[]): void => {
+    const script = buildNsupdateScript({ serverIp, zone, updates });
+    const cmd = buildNsupdateCommand({ keyName: 'celilo-key', keySecret: tsigKey });
+    const result = run(cmd, { input: script, timeoutMs: 10_000 });
+    if (!result.ok) {
+      throw new Error(`nsupdate failed: ${result.stderr || result.stdout || 'unknown'}`);
+    }
+  };
+
+  return {
+    async registerRecord(request) {
+      logger.info(`Registering ${request.type} ${fqdn(request.host)} → ${request.value}`);
+      execNsupdate([buildAddUpdateLine(request)]);
+    },
+
+    async deleteRecord(request) {
+      logger.info(`Deleting ${request.type} ${fqdn(request.host)}`);
+      execNsupdate([buildDeleteUpdateLine(request)]);
+    },
+  };
 }
 
 export default defineCapabilityFunction<'dns_internal', DnsInternalConfig, DnsInternalSecrets>({
@@ -48,23 +70,12 @@ export default defineCapabilityFunction<'dns_internal', DnsInternalConfig, DnsIn
       (config as unknown as Record<string, unknown>).target_ip ?? '',
     ).split('/')[0];
 
-    const zone = config.primary_zone ?? '';
-    const tsigKey = secrets.tsig_key;
-
-    return {
-      async registerRecord(request): Promise<void> {
-        logger.info(`Registering ${request.type} ${fqdn(request.host)} → ${request.value}`);
-        nsupdate(serverIp, zone, tsigKey, [
-          `update add ${fqdn(request.host)} 300 ${request.type} ${request.value}`,
-        ]);
-      },
-
-      async deleteRecord(request): Promise<void> {
-        logger.info(`Deleting ${request.type} ${fqdn(request.host)}`);
-        nsupdate(serverIp, zone, tsigKey, [
-          `update delete ${fqdn(request.host)} ${request.type} ${request.value}`,
-        ]);
-      },
-    };
+    return createKnotDnsInternal({
+      run: execRunner,
+      serverIp,
+      zone: config.primary_zone ?? '',
+      tsigKey: secrets.tsig_key,
+      logger,
+    });
   },
 });

@@ -6,50 +6,63 @@
  * 2. Reverse proxy route via public_web capability
  * 3. DNS A record via dns_registrar capability
  * 4. Port exposure via firewall capability
- *
- * Migrated to HOOK_API_V2 Phase 8: defineHook with hook: 'on_install'
- * for typed config + framework-managed capability logging.
  */
 
 import { defineHook } from '@celilo/capabilities';
-import type { HookLogger } from '@celilo/capabilities';
+import type {
+  DnsRegistrarCapability,
+  Fetcher,
+  FirewallCapability,
+  HookLogger,
+  PublicWebCapability,
+} from '@celilo/capabilities';
 import type { AuthentikConfig } from '../celilo/types';
 
-async function waitForApi(
-  apiUrl: string,
-  token: string,
-  logger: HookLogger,
-  maxRetries = 60,
-): Promise<void> {
+export interface WaitForApiDeps {
+  fetchImpl: Fetcher;
+  apiUrl: string;
+  token: string;
+  logger: HookLogger;
+  maxRetries?: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export async function waitForApi(deps: WaitForApiDeps): Promise<void> {
+  const maxRetries = deps.maxRetries ?? 60;
+  const sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   for (let i = 0; i < maxRetries; i++) {
     try {
-      const resp = await fetch(`${apiUrl}/api/v3/admin/version/`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const resp = await deps.fetchImpl(`${deps.apiUrl}/api/v3/admin/version/`, {
+        headers: { Authorization: `Bearer ${deps.token}` },
         signal: AbortSignal.timeout(5000),
       });
       if (resp.ok) {
-        logger.success('Authentik API is ready');
+        deps.logger.success('Authentik API is ready');
         return;
       }
     } catch {
       // Not ready yet
     }
-    logger.info(`Waiting for Authentik API... (${i + 1}/${maxRetries})`);
-    await new Promise((r) => setTimeout(r, 5000));
+    deps.logger.info(`Waiting for Authentik API... (${i + 1}/${maxRetries})`);
+    await sleep(5000);
   }
   throw new Error('Authentik API did not become ready within timeout');
 }
 
-async function setupAdminViaApi(
-  apiUrl: string,
-  token: string,
-  adminPassword: string,
-  adminEmail: string,
-  logger: HookLogger,
-): Promise<void> {
-  // Find the akadmin user
+export interface SetupAdminDeps {
+  fetchImpl: Fetcher;
+  apiUrl: string;
+  token: string;
+  adminPassword: string;
+  adminEmail: string;
+  logger: HookLogger;
+}
+
+export async function setupAdminViaApi(deps: SetupAdminDeps): Promise<void> {
+  const { fetchImpl, apiUrl, token, adminPassword, adminEmail, logger } = deps;
+
   logger.info('Looking up akadmin user...');
-  const usersResp = await fetch(`${apiUrl}/api/v3/core/users/?username=akadmin`, {
+  const usersResp = await fetchImpl(`${apiUrl}/api/v3/core/users/?username=akadmin`, {
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
   });
 
@@ -57,7 +70,9 @@ async function setupAdminViaApi(
     throw new Error(`Failed to query users: ${usersResp.status} ${await usersResp.text()}`);
   }
 
-  const usersData = (await usersResp.json()) as { results: Array<{ pk: number; username: string }> };
+  const usersData = (await usersResp.json()) as {
+    results: Array<{ pk: number; username: string }>;
+  };
   if (!usersData.results || usersData.results.length === 0) {
     throw new Error('akadmin user not found — bootstrap token may not have created it');
   }
@@ -65,9 +80,8 @@ async function setupAdminViaApi(
   const adminUser = usersData.results[0];
   logger.info(`Found akadmin user (pk=${adminUser.pk})`);
 
-  // Set admin password
   logger.info('Setting admin password...');
-  const pwResp = await fetch(`${apiUrl}/api/v3/core/users/${adminUser.pk}/set_password/`, {
+  const pwResp = await fetchImpl(`${apiUrl}/api/v3/core/users/${adminUser.pk}/set_password/`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ password: adminPassword }),
@@ -78,10 +92,9 @@ async function setupAdminViaApi(
   }
   logger.success('Admin password set');
 
-  // Update admin email if provided
   if (adminEmail) {
     logger.info(`Setting admin email to ${adminEmail}...`);
-    const emailResp = await fetch(`${apiUrl}/api/v3/core/users/${adminUser.pk}/`, {
+    const emailResp = await fetchImpl(`${apiUrl}/api/v3/core/users/${adminUser.pk}/`, {
       method: 'PATCH',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: adminEmail }),
@@ -95,6 +108,127 @@ async function setupAdminViaApi(
   }
 }
 
+export interface AuthentikSetupAdminDeps {
+  fetchImpl: Fetcher;
+  config: AuthentikConfig;
+  secrets: Record<string, string>;
+  logger: HookLogger;
+  capabilities: {
+    firewall?: FirewallCapability;
+    public_web?: PublicWebCapability;
+    dns_registrar?: DnsRegistrarCapability;
+  };
+  sleep?: (ms: number) => Promise<void>;
+  waitMaxRetries?: number;
+}
+
+export async function authentikSetupAdmin(
+  deps: AuthentikSetupAdminDeps,
+): Promise<{ api_url: string; auth_url: string; public_ip: string }> {
+  const { fetchImpl, config, secrets, logger, capabilities, sleep } = deps;
+
+  const containerIp = String(
+    (config as unknown as Record<string, unknown>).target_ip || '',
+  ).split('/')[0];
+  if (!containerIp) {
+    throw new Error('No container IP found');
+  }
+
+  const apiUrl = `http://${containerIp}:9000`;
+  const bootstrapToken = secrets.authentik_bootstrap_token;
+  const adminPassword = secrets.admin_password;
+  const adminEmail = config.admin_email || '';
+  const hostname = 'auth';
+  const primaryDomain = config.primary_domain || '';
+
+  if (!bootstrapToken) throw new Error('authentik_bootstrap_token secret not found');
+  if (!adminPassword) throw new Error('admin_password secret not found');
+
+  await waitForApi({
+    fetchImpl,
+    apiUrl,
+    token: bootstrapToken,
+    logger,
+    sleep,
+    maxRetries: deps.waitMaxRetries,
+  });
+
+  try {
+    await setupAdminViaApi({
+      fetchImpl,
+      apiUrl,
+      token: bootstrapToken,
+      adminPassword,
+      adminEmail,
+      logger,
+    });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    logger.error(`API-based admin setup failed: ${msg}`);
+    throw new Error(`Admin setup failed: ${msg}.`);
+  }
+
+  let publicIp = '';
+  if (capabilities.firewall) {
+    try {
+      const result = await capabilities.firewall.exposeService({
+        internalIp: containerIp,
+        ports: [9000],
+        protocol: 'TCP',
+        description: 'Authentik identity provider',
+      });
+      publicIp = result.externalIp;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      throw new Error(`Port exposure failed: ${msg}`);
+    }
+  } else {
+    logger.warn('firewall capability not available — skipping port exposure');
+  }
+
+  if (capabilities.public_web) {
+    try {
+      await capabilities.public_web.register_route({
+        type: 'reverse_proxy',
+        path: '/',
+        targetHost: containerIp,
+        targetPort: 9000,
+        subdomain: 'auth',
+      });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      logger.error(`Route registration failed: ${msg}`);
+    }
+  } else {
+    logger.warn('public_web capability not available — skipping reverse proxy setup');
+  }
+
+  if (capabilities.dns_registrar && publicIp) {
+    try {
+      const result = await capabilities.dns_registrar.registerHost({
+        host: hostname,
+        ip: publicIp,
+      });
+      if (result.success) {
+        logger.success(
+          `DNS registered: ${hostname} → ${result.outputs.registered_ip || publicIp}`,
+        );
+      } else {
+        logger.error(`DNS registration failed: ${result.error}`);
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      logger.error(`DNS registration failed: ${msg}`);
+    }
+  } else if (!capabilities.dns_registrar) {
+    logger.warn('dns_registrar capability not available — skipping DNS registration');
+  }
+
+  const authUrl = primaryDomain ? `https://auth.${primaryDomain}` : `http://${containerIp}:9000`;
+
+  return { api_url: apiUrl, auth_url: authUrl, public_ip: publicIp };
+}
+
 export default defineHook<
   AuthentikConfig,
   [],
@@ -104,103 +238,6 @@ export default defineHook<
   hook: 'on_install',
   requires: [],
   optional: ['firewall', 'public_web', 'dns_registrar'],
-  handler: async ({ config, secrets, logger, capabilities }) => {
-    const containerIp = String(
-      (config as unknown as Record<string, unknown>).target_ip || '',
-    ).split('/')[0];
-    if (!containerIp) {
-      throw new Error('No container IP found');
-    }
-
-    const apiUrl = `http://${containerIp}:9000`;
-    const bootstrapToken = secrets.authentik_bootstrap_token;
-    const adminPassword = secrets.admin_password;
-    const adminEmail = config.admin_email || '';
-    const hostname = 'auth';
-    const primaryDomain = config.primary_domain || '';
-
-    if (!bootstrapToken) {
-      throw new Error('authentik_bootstrap_token secret not found');
-    }
-    if (!adminPassword) {
-      throw new Error('admin_password secret not found');
-    }
-
-    // Step 1: Wait for Authentik API
-    await waitForApi(apiUrl, bootstrapToken, logger);
-
-    // Step 2: Set up admin user via API
-    try {
-      await setupAdminViaApi(apiUrl, bootstrapToken, adminPassword, adminEmail, logger);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      logger.error(`API-based admin setup failed: ${msg}`);
-      throw new Error(`Admin setup failed: ${msg}.`);
-    }
-
-    // Step 3: Expose port via firewall
-    let publicIp = '';
-    if (capabilities.firewall) {
-      try {
-        const result = await capabilities.firewall.exposeService({
-          internalIp: containerIp,
-          ports: [9000],
-          protocol: 'TCP',
-          description: 'Authentik identity provider',
-        });
-        publicIp = result.externalIp;
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        throw new Error(`Port exposure failed: ${msg}`);
-      }
-    } else {
-      logger.warn('firewall capability not available — skipping port exposure');
-    }
-
-    // Step 4: Register reverse proxy route via public_web capability
-    if (capabilities.public_web) {
-      try {
-        await capabilities.public_web.register_route({
-          type: 'reverse_proxy',
-          path: '/',
-          targetHost: containerIp,
-          targetPort: 9000,
-          subdomain: 'auth',
-        });
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        logger.error(`Route registration failed: ${msg}`);
-      }
-    } else {
-      logger.warn('public_web capability not available — skipping reverse proxy setup');
-    }
-
-    // Step 5: Register DNS A record
-    if (capabilities.dns_registrar && publicIp) {
-      try {
-        const result = await capabilities.dns_registrar.registerHost({ host: hostname, ip: publicIp });
-        if (result.success) {
-          logger.success(`DNS registered: ${hostname} → ${result.outputs.registered_ip || publicIp}`);
-        } else {
-          logger.error(`DNS registration failed: ${result.error}`);
-        }
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        logger.error(`DNS registration failed: ${msg}`);
-      }
-    } else if (!capabilities.dns_registrar) {
-      logger.warn('dns_registrar capability not available — skipping DNS registration');
-    }
-
-    const authUrl = primaryDomain ? `https://auth.${primaryDomain}` : `http://${containerIp}:9000`;
-
-    // on_install can return a Record<string, string> that the framework
-    // stores as the module's secrets. We capture api_url, auth_url, and
-    // public_ip so other tooling can find the deployed instance.
-    return {
-      api_url: apiUrl,
-      auth_url: authUrl,
-      public_ip: publicIp,
-    };
-  },
+  handler: async ({ config, secrets, logger, capabilities }) =>
+    authentikSetupAdmin({ fetchImpl: fetch, config, secrets, logger, capabilities }),
 });

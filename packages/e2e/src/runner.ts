@@ -29,6 +29,12 @@ const PKG_DIR = resolve(import.meta.dir, '..');
 const testDir = process.env.E2E_TEST_DIR || process.cwd();
 /** Set by `cele2e run <module-path>` to run tests from that module's e2e/ dir */
 const moduleDir = process.env.E2E_MODULE_DIR;
+/** Set by `cele2e run` (no args) when invoked outside a module — runs every discovered module's tests. */
+const moduleDirs = process.env.E2E_MODULE_DIRS
+  ? process.env.E2E_MODULE_DIRS.split('\n').filter(Boolean)
+  : moduleDir
+    ? [moduleDir]
+    : [];
 
 function resolveModuleTestsDir(dir: string): string {
   const manifestPath = join(dir, 'manifest.yml');
@@ -535,33 +541,45 @@ function assertDockerAvailable(): void {
 async function main() {
   assertDockerAvailable();
 
-  if (moduleDir) {
-    if (!existsSync(join(moduleDir, 'manifest.yml'))) {
-      console.error(`${red}Not a celilo module: no manifest.yml found at ${moduleDir}${reset}`);
-      process.exit(1);
-    }
-    if (!existsSync(testsPath)) {
-      console.error(`${red}No tests directory found at ${testsPath}${reset}`);
-      console.error(`${red}Set e2e.tests_dir in manifest.yml to point to your test files.${reset}`);
-      process.exit(1);
-    }
-    // Auto-install e2e/ dependencies if package.json exists but node_modules is missing
-    const e2ePkg = join(testsPath, 'package.json');
-    const e2eNodeModules = join(testsPath, 'node_modules');
-    if (existsSync(e2ePkg) && !existsSync(e2eNodeModules)) {
-      process.stdout.write(`${dim}Installing module e2e dependencies...${reset}\n`);
-      execSync('bun install', { cwd: testsPath, stdio: 'inherit' });
-      process.stdout.write('\n');
-    }
-  } else if (!existsSync(testsPath)) {
-    console.error(`${red}No tests/ directory found at ${testsPath}${reset}`);
-    process.exit(1);
-  }
+  let testFiles: string[] = [];
 
-  let testFiles = readdirSync(testsPath)
-    .filter((f) => f.endsWith('.test.ts'))
-    .sort()
-    .map((f) => resolve(testsPath, f));
+  if (moduleDirs.length > 0) {
+    // One or more modules — collect tests from each module's e2e dir.
+    for (const dir of moduleDirs) {
+      if (!existsSync(join(dir, 'manifest.yml'))) {
+        console.error(`${red}Not a celilo module: no manifest.yml found at ${dir}${reset}`);
+        process.exit(1);
+      }
+      const tp = resolveModuleTestsDir(dir);
+      if (!existsSync(tp)) {
+        console.error(`${red}No tests directory found at ${tp}${reset}`);
+        console.error(`${red}Set e2e.tests_dir in ${join(dir, 'manifest.yml')} to point to your test files.${reset}`);
+        process.exit(1);
+      }
+      // Auto-install e2e/ dependencies if package.json exists but node_modules is missing
+      const e2ePkg = join(tp, 'package.json');
+      const e2eNodeModules = join(tp, 'node_modules');
+      if (existsSync(e2ePkg) && !existsSync(e2eNodeModules)) {
+        process.stdout.write(`${dim}Installing e2e dependencies for ${basename(dir)}...${reset}\n`);
+        execSync('bun install', { cwd: tp, stdio: 'inherit' });
+        process.stdout.write('\n');
+      }
+      const files = readdirSync(tp)
+        .filter((f) => f.endsWith('.test.ts'))
+        .sort()
+        .map((f) => resolve(tp, f));
+      testFiles.push(...files);
+    }
+  } else {
+    if (!existsSync(testsPath)) {
+      console.error(`${red}No tests/ directory found at ${testsPath}${reset}`);
+      process.exit(1);
+    }
+    testFiles = readdirSync(testsPath)
+      .filter((f) => f.endsWith('.test.ts'))
+      .sort()
+      .map((f) => resolve(testsPath, f));
+  }
 
   if (patterns.length > 0) {
     testFiles = testFiles.filter((f) => patterns.some((p) => basename(f, '.test.ts').includes(p)));
@@ -572,12 +590,31 @@ async function main() {
     process.exit(1);
   }
 
+  // --keep keeps a single test network alive after the run; only one network
+  // can live in `.e2e-persistent.json` at a time, so multiple tests would
+  // either fight for that slot or run with no functional --keep at all. Bail
+  // early with a clear message instead of silently doing the wrong thing.
+  if (flagKeep && testFiles.length > 1) {
+    console.error(
+      `${red}--keep matched ${testFiles.length} tests; --keep only works with a single test.${reset}`,
+    );
+    console.error(
+      `${dim}Narrow the pattern (e.g. \`cele2e run ${basename(testFiles[0], '.test.ts')} --keep\`) or drop --keep.${reset}`,
+    );
+    process.exit(1);
+  }
+
   const history = loadTiming();
   const testNames = testFiles.map((f) => basename(f, '.test.ts'));
   const hasHistory = testNames.some((n) => history[n]);
   const suiteExpected = testNames.reduce((sum, n) => sum + (history[n] || 0), 0);
 
-  const moduleLabel = moduleDir ? ` — ${basename(moduleDir)}` : '';
+  const moduleLabel =
+    moduleDirs.length === 1
+      ? ` — ${basename(moduleDirs[0])}`
+      : moduleDirs.length > 1
+        ? ` — ${moduleDirs.length} modules`
+        : '';
   console.log();
   console.log(`${bold}╔══════════════════════════════════════════════════════════════╗${reset}`);
   console.log(`${bold}║  Celilo E2E Tests${moduleLabel.padEnd(44)}║${reset}`);

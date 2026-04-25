@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TokenAuth } from './auth';
+import { createRateLimiter } from './rate-limit';
 import { startServer } from './server';
 
 let dataDir: string;
@@ -103,6 +104,79 @@ describe('PUT /api/v1/modules/new', () => {
     const res2 = await publish('my_module', '1.0.0+1', 'valid-token');
     expect(res2.status).toBe(400);
   });
+
+  test('400 on path-traversal name', async () => {
+    const res = await publish('../etc', '1.0.0+1', 'valid-token');
+    expect(res.status).toBe(400);
+  });
+
+  test('400 on invalid version (freeform string)', async () => {
+    const res = await publish('homebridge', '1.0.0', 'valid-token');
+    expect(res.status).toBe(400);
+  });
+
+  test('400 on path-traversal version', async () => {
+    // Blocks the #1 CRITICAL attack: token-holder with malicious vers trying
+    // to escape the data dir via fs.writeFileSync path normalization.
+    const res = await publish('homebridge', '../../../etc/cron.d/evil', 'valid-token');
+    expect(res.status).toBe(400);
+  });
+
+  test('413 when metadata length exceeds the cap', async () => {
+    // Craft a body that declares a huge metadata length (120KB > 64KB cap).
+    const name = 'homebridge';
+    const vers = '1.0.0+1';
+    const fattenedMeta = JSON.stringify({ name, vers, pad: 'x'.repeat(120_000) });
+    const meta = Buffer.from(fattenedMeta, 'utf-8');
+    const file = Buffer.from('fake netapp bytes');
+    const metaLen = Buffer.alloc(4);
+    metaLen.writeUInt32LE(meta.length, 0);
+    const fileLen = Buffer.alloc(4);
+    fileLen.writeUInt32LE(file.length, 0);
+    const body = Buffer.concat([metaLen, meta, fileLen, file]);
+
+    const res = await fetch(`${baseUrl}/api/v1/modules/new`, {
+      method: 'PUT',
+      headers: { Authorization: 'valid-token' },
+      body,
+    });
+    expect(res.status).toBe(413);
+  });
+
+  // Not exercising the Content-Length header check in a unit test — Bun's
+  // fetch computes its own Content-Length and ignores the caller's override,
+  // so we can't realistically lie about body size from the client side here.
+  // The header-based early rejection still helps against clients that honor
+  // user-supplied headers (curl, Python requests, etc.) and is covered by
+  // manual verification / reading the code.
+});
+
+// ── path-traversal on GET endpoints ──────────────────────────────────────────
+
+describe('GET endpoints reject traversal attempts', () => {
+  // These verify the HIGH-severity fix: `name` / `version` from URL segments
+  // can't reach the storage layer if they aren't valid module identifiers.
+
+  test.each([
+    '/index/..%2F..%2Fetc',
+    '/index/ho/me/..%2Fpasswd',
+    '/api/v1/modules/..%2F..%2Fetc',
+    '/api/v1/modules/..%2F..%2Fetc/1.0.0+1/download',
+    '/api/v1/modules/homebridge/..%2F..%2Fetc/download',
+    '/api/v1/modules/homebridge/1.0.0+1%2F..%2F..%2Fetc/download',
+  ])('404 for %s', async (path) => {
+    const res = await fetch(`${baseUrl}${path}`);
+    expect(res.status).toBe(404);
+  });
+
+  test('DELETE yank with traversal is rejected (401 before 404 is fine)', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/modules/..%2Fetc/1.0.0+1/yank`, {
+      method: 'DELETE',
+      headers: { Authorization: 'valid-token' },
+    });
+    expect([401, 404]).toContain(res.status);
+    expect(res.status).not.toBe(200);
+  });
 });
 
 // ── download ─────────────────────────────────────────────────────────────────
@@ -143,6 +217,49 @@ describe('DELETE /yank, PUT /unyank', () => {
     const indexRes = await fetch(`${baseUrl}/index/ho/me/homebridge`);
     const entry = JSON.parse((await indexRes.text()).trim()) as { yanked: boolean };
     expect(entry.yanked).toBe(true);
+  });
+});
+
+// ── rate limiting ────────────────────────────────────────────────────────────
+
+describe('write endpoints are rate limited', () => {
+  test('429 with Retry-After once the per-IP budget is spent', async () => {
+    const tightDataDir = mkdtempSync(join(tmpdir(), 'celilo-registry-rl-'));
+    const tight = startServer({
+      dataDir: tightDataDir,
+      port: 0,
+      pathPrefix: '',
+      publicUrl: 'https://example.test',
+      auth: new TokenAuth(['tok']),
+      rateLimiter: createRateLimiter({ max: 2, windowMs: 60_000 }),
+    });
+    try {
+      const b = `http://localhost:${tight.port}`;
+      // Send 3 unauthenticated publishes — first two return 401 (past the
+      // rate-limit gate), third trips the limiter → 429. Using 401 here is
+      // fine because the rate-limiter runs BEFORE auth, by design.
+      const mkBody = () => {
+        const meta = Buffer.from(JSON.stringify({ name: 'x', vers: '1.0.0+1' }), 'utf-8');
+        const file = Buffer.from('f');
+        const metaLen = Buffer.alloc(4);
+        metaLen.writeUInt32LE(meta.length, 0);
+        const fileLen = Buffer.alloc(4);
+        fileLen.writeUInt32LE(file.length, 0);
+        return Buffer.concat([metaLen, meta, fileLen, file]);
+      };
+      const call = () => fetch(`${b}/api/v1/modules/new`, { method: 'PUT', body: mkBody() });
+
+      const r1 = await call();
+      expect(r1.status).toBe(401);
+      const r2 = await call();
+      expect(r2.status).toBe(401);
+      const r3 = await call();
+      expect(r3.status).toBe(429);
+      expect(r3.headers.get('Retry-After')).not.toBeNull();
+    } finally {
+      tight.stop();
+      rmSync(tightDataDir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -37,13 +37,17 @@ export interface ModuleBuildResult {
 }
 
 /**
- * Files/directories to exclude from package
+ * Files/directories to exclude from package.
+ *
+ * `node_modules` is handled by `shouldExclude` directly (path-aware) so
+ * the framework's own `@celilo/*` packages can still be bundled — see
+ * the comment on shouldExclude for why.
  */
 const EXCLUDE_PATTERNS = [
   '.git',
-  'node_modules',
   '.DS_Store',
   '*.netapp',
+  '*.test.ts',
   'checksums.json',
   'signature.sig',
 ];
@@ -59,10 +63,38 @@ const EXCLUDE_PATTERNS = [
 const FRAMEWORK_OWNED_PATHS = new Set(['celilo/types.d.ts']);
 
 /**
- * Check if file should be excluded
+ * Check if a path inside the source dir should be excluded from the
+ * package.
+ *
+ * `node_modules` exclusion is path-aware: regular npm dependencies are
+ * skipped (size + bun re-installs them at module-import time), but the
+ * framework's own `@celilo/*` packages stay in. That captures the
+ * capabilities API the module was authored against, so a module's
+ * hooks aren't silently broken by a runtime that ships a different
+ * version of `@celilo/capabilities` than the one on npm.
  */
 function shouldExclude(filePath: string): boolean {
   if (FRAMEWORK_OWNED_PATHS.has(filePath)) return true;
+
+  const segments = filePath.split('/');
+
+  // Module's e2e/ directory at the source root is tests + their deps —
+  // not part of the deployed module.
+  if (segments[0] === 'e2e') return true;
+
+  const nmIdx = segments.indexOf('node_modules');
+  if (nmIdx >= 0) {
+    // `node_modules` itself: descend so we can pick out @celilo/capabilities.
+    // The capabilities scope is the only thing we ship — it's the framework
+    // SDK the module was authored against. Everything else is regular npm
+    // cruft we'd just re-install on the target (or test-only deps inside
+    // packages like `@celilo/e2e` we don't want to drag in).
+    if (nmIdx + 1 >= segments.length) return false; // node_modules dir itself
+    if (segments[nmIdx + 1] !== '@celilo') return true;
+    if (nmIdx + 2 >= segments.length) return false; // node_modules/@celilo dir itself
+    return segments[nmIdx + 2] !== 'capabilities';
+  }
+
   const name = basename(filePath);
   return EXCLUDE_PATTERNS.some((pattern) => {
     if (pattern.startsWith('*')) {

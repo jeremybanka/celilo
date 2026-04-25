@@ -10,41 +10,57 @@
       - ca-certificates
     state: present
 
+# Dedicated system user. The registry serves on an unprivileged port (3000)
+# and all persistent state lives under /var/lib/celilo-registry — there is
+# no reason the binary needs root. A hypothetical RCE in the server is
+# confined to this user's write scope.
+- name: Create celilo-registry system user
+  ansible.builtin.user:
+    name: celilo-registry
+    system: true
+    shell: /usr/sbin/nologin
+    home: /var/lib/celilo-registry
+    create_home: false
+    state: present
+
 - name: Create data directory
   ansible.builtin.file:
     path: /var/lib/celilo-registry
     state: directory
-    owner: root
-    group: root
-    mode: "0755"
+    owner: celilo-registry
+    group: celilo-registry
+    mode: "0750"
 
 - name: Create registry server directory
   ansible.builtin.file:
     path: /opt/celilo-registry
     state: directory
     owner: root
-    group: root
-    mode: "0755"
+    group: celilo-registry
+    mode: "0750"
 
 # Single-file bun binary — the module build step produces one per arch
 # (linux-x86_64 + linux-aarch64); we copy the matching variant based on
 # the target machine's architecture. No bun runtime or node_modules needed.
+# Binary is root-owned and celilo-registry-executable (0750) — the service
+# user can run it but not modify it.
 - name: Install registry server binary
   ansible.builtin.copy:
     src: "celilo-registry-server-linux-{{ ansible_architecture }}"
     dest: /opt/celilo-registry/celilo-registry-server
     owner: root
-    group: root
-    mode: "0755"
+    group: celilo-registry
+    mode: "0750"
   notify: Restart celilo-registry
 
+# Env file holds PUBLISH_TOKENS — readable by the service user only.
 - name: Deploy environment file
   ansible.builtin.template:
     src: celilo-registry.env.j2
     dest: /etc/celilo-registry.env
     owner: root
-    group: root
-    mode: "0600"
+    group: celilo-registry
+    mode: "0640"
   notify: Restart celilo-registry
 
 - name: Deploy systemd service
