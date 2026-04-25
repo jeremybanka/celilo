@@ -104,6 +104,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'remove',
       'search',
       'update',
+      'verify',
       'audit',
       'config',
       'show-config',
@@ -316,6 +317,8 @@ export async function getCompletions(words: string[], current: number): Promise<
       'run-hook',
       'status',
       'terraform-unlock',
+      'verify',
+      'audit', // deprecation alias for `verify`
     ];
     if (moduleCommands.includes(args[1] || '')) {
       const db = getDb();
@@ -409,7 +412,7 @@ export async function getCompletions(words: string[], current: number): Promise<
 
   // System subcommands
   if (command === 'system' && currentIndex === 1) {
-    const subcommands = ['init', 'config', 'secret', 'vault-password'];
+    const subcommands = ['init', 'config', 'secret', 'vault-password', 'audit'];
     return filterSuggestions(subcommands, args[1] || '');
   }
 

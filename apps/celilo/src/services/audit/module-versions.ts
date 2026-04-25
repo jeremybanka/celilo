@@ -1,0 +1,95 @@
+/**
+ * Module version drift check.
+ *
+ * For each installed module, compares the installed version to the
+ * latest non-yanked version in the registry. A newer published version
+ * produces a `drift` finding per module. Network/registry failures
+ * for individual modules are surfaced as findings (severity: drift)
+ * so the user knows their audit may be incomplete, but they don't
+ * block the run.
+ *
+ * `registryFetcher` is injectable so tests don't hit a real registry.
+ */
+
+import { compareSemver } from './cli-version';
+import type { DriftFinding } from './types';
+
+export interface InstalledModule {
+  id: string;
+  version: string;
+}
+
+export interface RegistryVersionInfo {
+  latest: string | null;
+  /** Optional: count of intermediate releases between installed and latest, for the report. */
+  intermediateCount?: number;
+}
+
+/**
+ * Fetches the latest registry version for a module. Returns null in
+ * the `.latest` field if the module isn't in the registry; throws on
+ * a transport error so the caller can decide between "module not
+ * published" and "lookup failed".
+ */
+export type ModuleVersionFetcher = (moduleId: string) => Promise<RegistryVersionInfo>;
+
+export interface ModuleVersionsAuditDeps {
+  installed: InstalledModule[];
+  fetcher: ModuleVersionFetcher;
+}
+
+export async function auditModuleVersions(deps: ModuleVersionsAuditDeps): Promise<DriftFinding[]> {
+  const findings: DriftFinding[] = [];
+
+  // Run lookups in parallel; isolate per-module failures.
+  const results = await Promise.allSettled(
+    deps.installed.map(async (m) => ({ module: m, info: await deps.fetcher(m.id) })),
+  );
+
+  for (let i = 0; i < results.length; i++) {
+    const r = results[i];
+    const installed = deps.installed[i];
+
+    if (r.status === 'rejected') {
+      findings.push({
+        category: 'module_versions',
+        severity: 'drift',
+        code: 'module_version_lookup_failed',
+        message: `${installed.id}: registry lookup failed (${String(r.reason).slice(0, 80)})`,
+        remediation: 'Check network connectivity to the registry; re-run audit',
+        subject: installed.id,
+      });
+      continue;
+    }
+
+    const { module, info } = r.value;
+    if (info.latest === null) {
+      findings.push({
+        category: 'module_versions',
+        severity: 'drift',
+        code: 'module_not_in_registry',
+        message: `${module.id}@${module.version}: not found in registry (private/local-only build?)`,
+        subject: module.id,
+      });
+      continue;
+    }
+
+    const cmp = compareSemver(module.version, info.latest);
+    if (cmp >= 0) continue; // up to date or ahead
+
+    const tail =
+      info.intermediateCount && info.intermediateCount > 1
+        ? ` (${info.intermediateCount} intervening releases)`
+        : '';
+    findings.push({
+      category: 'module_versions',
+      severity: 'drift',
+      code: 'module_version_drift',
+      message: `${module.id}: ${module.version} → ${info.latest}${tail}`,
+      remediation: '`celilo system update` will upgrade modules in dependency order',
+      subject: module.id,
+    });
+  }
+
+  return findings;
+}

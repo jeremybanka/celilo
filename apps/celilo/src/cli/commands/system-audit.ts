@@ -1,0 +1,302 @@
+/**
+ * System audit command — reports drift across the system.
+ *
+ * Usage:
+ *   celilo system audit            # human-readable table
+ *   celilo system audit --json     # machine-readable for scripts
+ *
+ * Read-only. No mutations. Wires the per-category audit checks
+ * (`apps/celilo/src/services/audit/*`) to the live DB / registry /
+ * health-runner / terraform binary, then formats the resulting
+ * `SystemAuditReport` for stdout.
+ *
+ * The actual audit logic lives in services/audit/. This command is a
+ * thin adapter — per Rule 10.5, it's a "thin adapter": parse args,
+ * compose deps, call `runAudit`, format output, return.
+ */
+
+import { execFile } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { eq, isNotNull } from 'drizzle-orm';
+import { getDb } from '../../db/client';
+import { backups, moduleConfigs as moduleConfigsTbl, modules } from '../../db/schema';
+import type { ModuleManifest } from '../../manifest/schema';
+import { RegistryClient } from '../../registry/client';
+import { runAudit } from '../../services/audit';
+import type { DriftFinding, SystemAuditReport } from '../../services/audit';
+import {
+  type LatestCliVersionFetcher,
+  fetchLatestCliVersion,
+} from '../../services/audit/cli-version';
+import type { ModuleVersionFetcher } from '../../services/audit/module-versions';
+import { makeJournalReader, readAppliedMigrations } from '../../services/audit/schema';
+import type { TerraformPlanRunner } from '../../services/audit/terraform-plan';
+import { runAllHealthChecks } from '../../services/health-runner';
+import { hasFlag } from '../parser';
+import type { CommandResult } from '../types';
+
+const execFileAsync = promisify(execFile);
+
+/** Read the running CLI version from the bundled package.json. */
+function readInstalledCliVersion(): string {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    join(here, '..', '..', '..', 'package.json'),
+    join(process.cwd(), 'package.json'),
+  ];
+  for (const path of candidates) {
+    if (existsSync(path)) {
+      try {
+        const pkg = JSON.parse(readFileSync(path, 'utf-8')) as { version?: string };
+        if (pkg.version) return pkg.version;
+      } catch {
+        // try the next candidate
+      }
+    }
+  }
+  return '0.0.0'; // unknown — caller treats as "ahead of latest"
+}
+
+function makeRegistryFetcher(client: RegistryClient): ModuleVersionFetcher {
+  return async (moduleId) => {
+    const entries = await client.getIndex(moduleId);
+    if (entries.length === 0) return { latest: null };
+    const latest = client.latestVersion(entries);
+    if (!latest) return { latest: null };
+    return { latest: latest.vers, intermediateCount: entries.length };
+  };
+}
+
+const realTerraformPlan: TerraformPlanRunner = async (terraformDir) => {
+  try {
+    const result = await execFileAsync(
+      'terraform',
+      ['plan', '-detailed-exitcode', '-no-color', '-input=false'],
+      { cwd: terraformDir, timeout: 120_000 },
+    );
+    return { exitCode: 0, stdout: result.stdout, stderr: result.stderr };
+  } catch (err) {
+    const e = err as { code?: number; stdout?: string; stderr?: string; message?: string };
+    return {
+      // detailed-exitcode: 0 = no diff, 1 = error, 2 = diff
+      exitCode: e.code ?? 1,
+      stdout: e.stdout ?? '',
+      stderr: e.stderr ?? e.message ?? 'terraform plan failed',
+    };
+  }
+};
+
+function findMigrationsFolderSafe(): string | null {
+  // Mirror db/client.ts:findMigrationsFolder, but return null instead
+  // of throwing so the audit gracefully reports "schema check skipped"
+  // rather than crashing.
+  try {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const candidates = [
+      join(here, '..', '..', '..', 'drizzle'),
+      join(process.cwd(), 'drizzle'),
+      join(process.cwd(), 'apps', 'celilo', 'drizzle'),
+    ];
+    for (const c of candidates) {
+      if (existsSync(join(c, 'meta', '_journal.json'))) return c;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build the dependency object for `runAudit` from the live system.
+ */
+async function buildAuditDeps() {
+  const db = getDb();
+
+  const installed = db.select().from(modules).all();
+  const deployedModules = installed.filter((m) => ['INSTALLED', 'VERIFIED'].includes(m.state));
+
+  const registryClient = new RegistryClient();
+
+  // Most recent successful backup per module.
+  // The `backups` table is added via inline ALTER statements in db/client.ts
+  // for upgraded databases; a freshly-initialized DB created from the
+  // drizzle journal alone may not have it yet. Treat absence as "no
+  // backups recorded" rather than crashing the audit.
+  const latestBackupByModule = new Map<string, number>();
+  try {
+    const successfulBackups = db
+      .select()
+      .from(backups)
+      .where(eq(backups.status, 'completed'))
+      .all();
+    for (const b of successfulBackups) {
+      if (!b.moduleId || !b.completedAt) continue;
+      const ts = b.completedAt.getTime();
+      const prev = latestBackupByModule.get(b.moduleId);
+      if (prev === undefined || ts > prev) latestBackupByModule.set(b.moduleId, ts);
+    }
+  } catch {
+    // backups table missing — leave map empty
+  }
+
+  // Build per-module config map for module-configs check.
+  const allConfigs = db
+    .select()
+    .from(moduleConfigsTbl)
+    .where(isNotNull(moduleConfigsTbl.moduleId))
+    .all();
+  const configsByModule = new Map<string, Record<string, unknown>>();
+  for (const c of allConfigs) {
+    const map = configsByModule.get(c.moduleId) ?? {};
+    map[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
+    configsByModule.set(c.moduleId, map);
+  }
+
+  const installedConfigs = deployedModules.map((m) => ({
+    id: m.id,
+    manifest: m.manifestData as ModuleManifest,
+    configs: configsByModule.get(m.id) ?? {},
+  }));
+
+  const installedBackupInfo = deployedModules.map((m) => ({
+    id: m.id,
+    manifest: m.manifestData as ModuleManifest,
+    lastSuccessfulBackupAt: latestBackupByModule.get(m.id) ?? null,
+  }));
+
+  const terraformModules = deployedModules.map((m) => ({
+    id: m.id,
+    terraformDir: existsSync(join(m.sourcePath, 'generated', 'terraform'))
+      ? join(m.sourcePath, 'generated', 'terraform')
+      : null,
+  }));
+
+  const healthResults = await runAllHealthChecks(db);
+
+  const migrationsFolder = findMigrationsFolderSafe();
+
+  return {
+    cliVersion: {
+      installedVersion: readInstalledCliVersion(),
+      fetcher: fetchLatestCliVersion satisfies LatestCliVersionFetcher,
+    },
+    schema: {
+      journal: migrationsFolder ? makeJournalReader(migrationsFolder) : () => null,
+      applied: readAppliedMigrations,
+      db,
+    },
+    capabilityAbi: { modules: deployedModules },
+    terraformPlan: {
+      modules: terraformModules,
+      run: realTerraformPlan,
+    },
+    moduleVersions: {
+      installed: deployedModules.map((m) => ({ id: m.id, version: m.version })),
+      fetcher: makeRegistryFetcher(registryClient),
+    },
+    moduleConfigs: { modules: installedConfigs },
+    health: { results: healthResults },
+    backups: { modules: installedBackupInfo },
+  };
+}
+
+const VERDICT_ICON: Record<string, string> = {
+  READY: '●',
+  DRIFT: '⚠',
+  BLOCKED: '✗',
+};
+
+const SEVERITY_ICON: Record<string, string> = {
+  drift: '⚠',
+  blocked: '✗',
+};
+
+/** Format a `SystemAuditReport` for a human reader. */
+export function formatReport(report: SystemAuditReport): string {
+  const lines: string[] = [];
+  lines.push('');
+  lines.push(
+    `${VERDICT_ICON[report.verdict] ?? '?'} ${report.verdict} (${report.findings.length} finding${report.findings.length === 1 ? '' : 's'})`,
+  );
+  lines.push(`  generated at ${report.generatedAt}`);
+
+  if (report.findings.length === 0) {
+    lines.push('');
+    lines.push('  System is up to date. No drift detected.');
+    return lines.join('\n');
+  }
+
+  // Group findings by severity, then by category.
+  const byCategory = new Map<string, DriftFinding[]>();
+  for (const f of report.findings) {
+    const key = `${f.severity}/${f.category}`;
+    const arr = byCategory.get(key) ?? [];
+    arr.push(f);
+    byCategory.set(key, arr);
+  }
+
+  // Sort: blocked first, then by category name.
+  const keys = [...byCategory.keys()].sort((a, b) => {
+    const aBlocked = a.startsWith('blocked/');
+    const bBlocked = b.startsWith('blocked/');
+    if (aBlocked !== bBlocked) return aBlocked ? -1 : 1;
+    return a.localeCompare(b);
+  });
+
+  for (const key of keys) {
+    const findings = byCategory.get(key) ?? [];
+    const [severity, category] = key.split('/');
+    lines.push('');
+    lines.push(
+      `  ${SEVERITY_ICON[severity]} ${severity.toUpperCase()} • ${category} (${findings.length})`,
+    );
+    for (const f of findings) {
+      lines.push(`    - ${f.message}`);
+      if (f.details) {
+        for (const detail of f.details.split('\n')) {
+          lines.push(`      ${detail}`);
+        }
+      }
+      if (f.remediation) {
+        lines.push(`      → ${f.remediation}`);
+      }
+    }
+  }
+
+  return lines.join('\n');
+}
+
+export async function handleSystemAudit(
+  _args: string[],
+  flags: Record<string, string | boolean>,
+): Promise<CommandResult> {
+  const json = hasFlag(flags, 'json');
+
+  let deps: Awaited<ReturnType<typeof buildAuditDeps>>;
+  try {
+    deps = await buildAuditDeps();
+  } catch (err) {
+    return {
+      success: false,
+      error: `audit failed to gather state: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+
+  const report = await runAudit(deps);
+
+  if (json) {
+    return {
+      success: true,
+      message: JSON.stringify(report, null, 2),
+      rawOutput: true,
+    };
+  }
+
+  return {
+    success: true,
+    message: formatReport(report),
+  };
+}

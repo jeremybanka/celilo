@@ -159,8 +159,15 @@ export const COMMANDS: CommandDef[] = [
         ],
       },
       {
+        name: 'verify',
+        description: 'Verify module integrity (signature + checksums)',
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
+      },
+      {
+        // Deprecation alias for `module verify`. Removed after one
+        // release cycle. See CELILO_UPDATE D11.
         name: 'audit',
-        description: 'Verify module integrity',
+        description: 'DEPRECATED — use `module verify` instead',
         args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
       },
       {
@@ -543,6 +550,17 @@ export const COMMANDS: CommandDef[] = [
         ],
       },
       { name: 'vault-password', description: 'Display Ansible vault password' },
+      {
+        name: 'audit',
+        description: 'Report system-wide drift (no mutations)',
+        flags: [
+          {
+            name: 'json',
+            description: 'Output a stable JSON schema instead of the human-readable table',
+            takesValue: false,
+          },
+        ],
+      },
     ],
   },
   {

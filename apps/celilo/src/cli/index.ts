@@ -43,6 +43,7 @@ import { handleModuleStatus } from './commands/module-status';
 import { handleModuleTerraformUnlock } from './commands/module-terraform-unlock';
 import { handleModuleTypesCheck, handleModuleTypesGenerate } from './commands/module-types';
 import { handleModuleUpgrade } from './commands/module-upgrade';
+import { moduleVerify } from './commands/module-verify';
 import { handlePackage } from './commands/package';
 import { handleSecretList } from './commands/secret-list';
 import { handleSecretSet } from './commands/secret-set';
@@ -55,6 +56,7 @@ import { handleServiceReconfigure } from './commands/service-reconfigure';
 import { handleServiceRemove } from './commands/service-remove';
 import { handleServiceVerify } from './commands/service-verify';
 import { handleStatus } from './commands/status';
+import { handleSystemAudit } from './commands/system-audit';
 import { handleSystemConfigGet, handleSystemConfigSet } from './commands/system-config';
 import { handleSystemInit } from './commands/system-init';
 import { handleSystemSecretGet } from './commands/system-secret-get';
@@ -185,7 +187,7 @@ Examples:
 
 Related Commands:
   celilo module import <package.netapp>    Import a packaged module
-  celilo module audit <module-id>          Verify package integrity
+  celilo module verify <module-id>         Verify package integrity
 `;
 
   return {
@@ -248,7 +250,8 @@ Subcommands:
 
   remove <id>                          Remove a module and all its data
 
-  audit <id>                           Verify module integrity (checksums)
+  verify <id>                          Verify module integrity (signature + checksums)
+                                         (legacy alias: 'audit')
 
   config set <id> <key> <value>        Set module configuration value
   config get <id> [key]                Get module configuration value(s)
@@ -307,7 +310,7 @@ Examples:
   celilo module import /abs/path/to/module --target /custom/location
   celilo module list
   celilo module remove homebridge
-  celilo module audit homebridge
+  celilo module verify homebridge
   celilo module config set homebridge hostname myhost
   celilo module config set homebridge container_ip "192.168.0.110/24"
   celilo module config get homebridge
@@ -701,6 +704,8 @@ Subcommands:
 
   vault-password                       Get Ansible Vault password for decrypting secrets.yml
 
+  audit [--json]                       Report system-wide drift (no mutations)
+
 Description:
   System initialization (init) guides you through first-time setup with interactive
   prompts or applies sensible defaults for testing.
@@ -910,6 +915,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleModuleUpgrade(parsed.args, parsed.flags);
       case 'audit':
         return moduleAudit(parsed.args);
+      case 'verify':
+        return moduleVerify(parsed.args);
       case 'config': {
         // Config requires additional subcommand (set/get)
         const configSubcommand = parsed.args[0];
@@ -1338,6 +1345,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     if (parsed.subcommand === 'vault-password') {
       return handleSystemVaultPassword();
+    }
+
+    if (parsed.subcommand === 'audit') {
+      return handleSystemAudit(parsed.args, parsed.flags);
     }
 
     return {

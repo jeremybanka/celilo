@@ -1,51 +1,21 @@
-import { auditModule } from '../../module/packaging/audit';
-import type { CommandResult } from '../types';
-
 /**
- * Audit module integrity
+ * Deprecation alias: `module audit` → `module verify`.
  *
- * Usage: celilo module audit <module-id>
+ * Per CELILO_UPDATE D11, `audit` is now reserved for system-level
+ * drift detection (`celilo system audit`). The integrity check that
+ * used to live at `module audit` was renamed to `module verify`.
  *
- * Returns a CommandResult so the dispatcher controls process exit
- * behavior. An earlier implementation called `process.exit()` directly,
- * which killed the persistent CLI process used by `CLIContext` in
- * integration tests.
+ * This shim emits a one-line warning to stderr and delegates to
+ * `moduleVerify` so existing scripts and tests don't break overnight.
+ * Remove after one release cycle.
  */
+
+import type { CommandResult } from '../types';
+import { moduleVerify } from './module-verify';
+
 export async function moduleAudit(args: string[]): Promise<CommandResult> {
-  if (args.length === 0) {
-    return {
-      success: false,
-      error: 'Module ID is required\n\nUsage: celilo module audit <module-id>',
-    };
-  }
-
-  const moduleId = args[0];
-
-  const result = await auditModule(moduleId);
-
-  if (result.error) {
-    return { success: false, error: result.error };
-  }
-
-  if (result.success) {
-    return {
-      success: true,
-      message: `Module '${moduleId}' passed integrity check\n  No violations found.`,
-    };
-  }
-
-  // Build a multi-line failure message that includes every violation.
-  const violationLines = result.violations.map((v) => {
-    const icon = v.type === 'missing' ? '⚠' : v.type === 'modified' ? '✗' : '!';
-    return `  ${icon} [${v.type.toUpperCase()}] ${v.message}`;
-  });
-
-  return {
-    success: false,
-    error: [
-      `Module '${moduleId}' failed integrity check`,
-      `  Found ${result.violations.length} violation(s):`,
-      ...violationLines,
-    ].join('\n'),
-  };
+  process.stderr.write(
+    'warning: `celilo module audit` is deprecated; use `celilo module verify` instead.\n',
+  );
+  return moduleVerify(args);
 }
