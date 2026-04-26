@@ -101,11 +101,11 @@ describe('validatePublishStaticSiteRequest', () => {
     expect(result.errors).toEqual([]);
   });
 
-  test('accepts a request with optional clientConfig and subdomain', () => {
+  test('accepts a request with optional clientConfig and hostname', () => {
     const result = validatePublishStaticSiteRequest(
       basePublishRequest({
         clientConfig: { FOO: 'bar' },
-        subdomain: 'app',
+        hostname: 'app.iamtheinternet.org',
       }),
     );
     expect(result.valid).toBe(true);

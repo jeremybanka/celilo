@@ -74,7 +74,12 @@ export type HookName =
   | 'on_restore';
 
 /**
- * A registered web route (matches the web_routes DB table shape)
+ * A registered web route (matches the web_routes DB table shape).
+ *
+ * `hostname` is the FQDN this route serves under — it must be one of
+ * caddy's configured `hostnames`. The Caddyfile generator emits one
+ * site block per hostname; routes within a hostname are ordered by
+ * longest path first.
  */
 export interface WebRoute {
   id: number;
@@ -82,12 +87,10 @@ export interface WebRoute {
   moduleId: string;
   type: 'static' | 'reverse_proxy';
   path: string;
+  /** FQDN this route serves under (e.g. "auth.iamtheinternet.org"). */
+  hostname: string;
   targetHost: string | null;
   targetPort: number | null;
-  subdomain: string | null;
-  /** Fully-qualified custom domain (e.g. "celilo.computer"). When set, this route
-   *  gets its own Caddy site block rather than living under the primary domain. */
-  customDomain: string | null;
   websocket: boolean;
   contentHash: string | null;
   createdAt: Date;
@@ -106,10 +109,9 @@ export interface RouteOps {
     moduleId: string;
     type: 'static' | 'reverse_proxy';
     path: string;
+    hostname: string;
     targetHost?: string;
     targetPort?: number;
-    subdomain?: string;
-    customDomain?: string;
     websocket?: boolean;
     contentHash?: string;
   }): void;

@@ -8,7 +8,7 @@ description: Caddy reverse proxy with automatic HTTPS via HTTP-01 ACME challenge
 requires:
   capabilities:
     - name: dns_registrar
-      version: 2.0.0
+      version: 3.0.0
     - name: firewall
       version: 1.0.0
   machine:
@@ -21,9 +21,10 @@ requires:
 provides:
   capabilities:
     - name: public_web
-      version: 2.0.0
+      version: 3.0.0
       data:
-        hostname: $self:hostname
+        hostnames: $self:hostnames
+        default_hostname: $self:hostnames[0]
         zone: dmz
         https_port: 443
         http_port: 80
@@ -33,6 +34,13 @@ provides:
         - register_route
         - upload_static_assets
         - unregister_routes
+      ensures:
+        - id: managed_hostname
+          description: Add an FQDN to the set Caddy serves. Each hostname must also be managed by some dns_registrar.
+          inputs:
+            - kind: append_to_array
+              target: config.hostnames
+          post: redeploy_self
 
 variables:
   owns:
@@ -48,19 +56,14 @@ variables:
       description: LXC template path (auto-derived from container service, not needed for machine deployments)
       source: infrastructure
 
-    - name: hostname
-      type: string
-      required: false
-      description: Container hostname (canonical hostname for public_web capability)
+    - name: hostnames
+      type: array
+      required: true
+      description: |
+        FQDNs this Caddy instance serves (e.g. ["www.example.com", "celilo.computer"]).
+        The first entry is the canonical default — routes that don't pick a hostname
+        attach to it. Each FQDN must be in some dns_registrar's managed_domains.
       source: user
-      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
-
-    - name: primary_domain
-      type: string
-      required: false
-      description: Primary domain for HTTPS certificates
-      source: capability
-      derive_from: "$capability:dns_registrar.primary_domain"
 
     - name: acme_email
       type: string

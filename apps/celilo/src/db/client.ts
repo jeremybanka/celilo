@@ -57,8 +57,9 @@ function needsMigration(sqlite: Database): boolean {
     const alterStatements = [
       'ALTER TABLE capabilities ADD zones text',
       'ALTER TABLE machines ADD earmarked_module text',
-      'ALTER TABLE web_routes ADD subdomain text',
-      'ALTER TABLE web_routes ADD custom_domain text',
+      // web_routes' subdomain/custom_domain columns were folded into a
+      // single `hostname` field by migration 0004. Don't re-add them
+      // here — the migration drops and recreates the table.
       // Backup system tables (Phase 1)
       `CREATE TABLE IF NOT EXISTS backup_storages (
         id text PRIMARY KEY NOT NULL,

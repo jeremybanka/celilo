@@ -62,7 +62,6 @@ describe('interviewForEnsureInputs', () => {
   test('appends to array config and sets secret object key', async () => {
     const promptedFor: string[] = [];
     const result = await interviewForEnsureInputs('namecheap', ENSURE, 'celilo.computer', testDb, {
-      confirmOverride: async () => true,
       promptOverride: async (msg) => {
         promptedFor.push(msg);
         return 'super-secret-pw';
@@ -106,13 +105,11 @@ describe('interviewForEnsureInputs', () => {
 
   test('idempotent — re-running with same value is a no-op', async () => {
     await interviewForEnsureInputs('namecheap', ENSURE, 'celilo.computer', testDb, {
-      confirmOverride: async () => true,
       promptOverride: async () => 'pw1',
     });
 
     let promptCount = 0;
     const result = await interviewForEnsureInputs('namecheap', ENSURE, 'celilo.computer', testDb, {
-      confirmOverride: async () => true,
       promptOverride: async () => {
         promptCount++;
         return 'should-not-be-used';
@@ -126,12 +123,10 @@ describe('interviewForEnsureInputs', () => {
 
   test('preserves existing entries when adding a second domain', async () => {
     await interviewForEnsureInputs('namecheap', ENSURE, 'first.com', testDb, {
-      confirmOverride: async () => true,
       promptOverride: async () => 'pw1',
     });
 
     await interviewForEnsureInputs('namecheap', ENSURE, 'second.com', testDb, {
-      confirmOverride: async () => true,
       promptOverride: async () => 'pw2',
     });
 
@@ -162,27 +157,21 @@ describe('interviewForEnsureInputs', () => {
     expect(JSON.parse(decoded)).toEqual({ 'first.com': 'pw1', 'second.com': 'pw2' });
   });
 
-  test('declined confirm short-circuits', async () => {
-    const result = await interviewForEnsureInputs('namecheap', ENSURE, 'celilo.computer', testDb, {
-      confirmOverride: async () => false,
-    });
-    expect(result.success).toBe(false);
-    expect(result.declined).toBe(true);
-    expect(result.applied).toEqual([]);
-  });
+  // The "declined confirm short-circuits" test was removed when the
+  // confirm prompt itself was removed — running `module deploy <consumer>`
+  // is the user's consent for the cross-module config its hooks imply.
+  // See config-interview.ts and CADDY_HOSTNAME_LIST.md, Decision 6.
 
-  test('non-interactive mode skips confirm and applies directly', async () => {
-    // In production, non-interactive mode would print a recipe and abort
+  test('non-interactive mode applies directly', async () => {
+    // In production, non-interactive mode prints a recipe and aborts
     // before reaching this function. The function itself supports being
     // called non-interactively for tests / scripted use, applying inputs
-    // without the confirm prompt. promptOverride is still required for
-    // any set_in_object inputs.
+    // directly. promptOverride is still required for set_in_object inputs.
     const result = await interviewForEnsureInputs('namecheap', ENSURE, 'celilo.computer', testDb, {
       noInteractive: true,
       promptOverride: async () => 'pw',
     });
     expect(result.success).toBe(true);
-    expect(result.declined).toBeUndefined();
   });
 });
 

@@ -55,6 +55,7 @@ function makeContext(overrides: Partial<HookContext> = {}): HookContext {
 // Minimal fakes for the capability interfaces — used in both consumer and
 // provider tests below.
 const fakePublicWeb: PublicWebCapability = {
+  defaultHostname: 'www.example.com',
   async publishStaticSite() {
     return { success: true, path: '/test', filesUploaded: 0, contentHash: 'fake' };
   },
@@ -264,6 +265,7 @@ describe('defineCapabilityFunction', () => {
     const factory = defineCapabilityFunction({
       capability: 'public_web',
       handler: () => ({
+        defaultHostname: 'www.example.com',
         async publishStaticSite() {
           return { success: true, path: '/x', filesUploaded: 0, contentHash: 'x' };
         },

@@ -6,7 +6,7 @@
 
 import * as p from '@clack/prompts';
 import { and, eq } from 'drizzle-orm';
-import { log, promptConfirm, promptPassword, promptText } from '../cli/prompts';
+import { log, promptPassword, promptText } from '../cli/prompts';
 import type { DbClient } from '../db/client';
 import { moduleConfigs, modules, secrets } from '../db/schema';
 import type { Ensure } from '../manifest/schema';
@@ -898,18 +898,18 @@ async function writeModuleSecretKey(
 }
 
 export interface EnsureInterviewOptions {
-  /** Skip the confirm prompt — used in non-interactive mode (we error instead). */
+  /**
+   * In non-interactive mode the framework prints the recipe and aborts
+   * before reaching this function — but tests / scripted callers still
+   * use this flag to apply changes without prompting for any text input.
+   */
   noInteractive?: boolean;
   /** Override prompts for testing — return string answers in order. */
   promptOverride?: (prompt: string, hint?: string) => Promise<string>;
-  /** Override confirm for testing. */
-  confirmOverride?: (prompt: string) => Promise<boolean>;
 }
 
 export interface EnsureInterviewResult {
   success: boolean;
-  /** True when the user declined the confirm prompt. */
-  declined?: boolean;
   /** True when every input was already satisfied (idempotent retry). */
   alreadyApplied?: boolean;
   error?: string;
@@ -978,19 +978,12 @@ export async function interviewForEnsureInputs(
   const applied: string[] = [];
   let allNoop = true;
 
-  // Confirm before touching another module's state. Skip in
-  // non-interactive mode — caller already failed loudly with the recipe.
-  if (!options.noInteractive) {
-    const confirmFn =
-      options.confirmOverride ??
-      (async (msg: string) => promptConfirm({ message: msg, initialValue: true }));
-    const confirmed = await confirmFn(
-      `${providerModuleId} doesn't yet manage "${value}". Add it now?`,
-    );
-    if (!confirmed) {
-      return { success: false, declined: true, applied };
-    }
-  }
+  // No confirm prompt: running `module deploy <consumer>` is itself the
+  // user's consent for whatever cross-module config its hooks imply. A
+  // confirm here would be redundant — the user just typed the deploy
+  // command. Prompts that *gather information* (e.g. a DDNS password)
+  // still appear, because the framework genuinely doesn't know the
+  // value. See apps/celilo/designs/CADDY_HOSTNAME_LIST.md, Decision 6.
 
   const masterKey = await getOrCreateMasterKey();
 

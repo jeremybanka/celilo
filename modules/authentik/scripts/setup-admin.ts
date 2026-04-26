@@ -8,7 +8,7 @@
  * 4. Port exposure via firewall capability
  */
 
-import { defineHook } from '@celilo/capabilities';
+import { defineHook, subdomainOf } from '@celilo/capabilities';
 import type {
   DnsRegistrarCapability,
   Fetcher,
@@ -193,7 +193,7 @@ export async function authentikSetupAdmin(
         path: '/',
         targetHost: containerIp,
         targetPort: 9000,
-        subdomain: 'auth',
+        hostname: subdomainOf(capabilities.public_web, 'auth'),
       });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);

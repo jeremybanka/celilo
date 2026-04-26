@@ -53,10 +53,9 @@ function makeRouteOps(): { ops: RouteOps; routes: WebRoute[] } {
         moduleId: route.moduleId,
         type: route.type,
         path: route.path,
+        hostname: route.hostname,
         targetHost: route.targetHost ?? null,
         targetPort: route.targetPort ?? null,
-        subdomain: route.subdomain ?? null,
-        customDomain: route.customDomain ?? null,
         websocket: route.websocket ?? false,
         contentHash: route.contentHash ?? null,
         createdAt: existing >= 0 ? routes[existing].createdAt : now,
@@ -117,6 +116,9 @@ describe('publishStaticSite — clientConfig injection', () => {
       },
       secrets: {},
       routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['www.example.com'],
     });
 
     const result = await cap.publishStaticSite({
@@ -158,6 +160,9 @@ describe('publishStaticSite — clientConfig injection', () => {
       },
       secrets: {},
       routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['www.example.com'],
     });
 
     await cap.publishStaticSite({
@@ -182,6 +187,9 @@ describe('publishStaticSite — clientConfig injection', () => {
       },
       secrets: {},
       routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['www.example.com'],
     });
 
     await cap.publishStaticSite({
@@ -209,6 +217,9 @@ describe('publishStaticSite — clientConfig injection', () => {
       },
       secrets: {},
       routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['www.example.com'],
     });
 
     await expect(
@@ -233,6 +244,9 @@ describe('publishStaticSite — clientConfig injection', () => {
       },
       secrets: {},
       routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['www.example.com'],
     });
 
     await expect(
@@ -269,6 +283,9 @@ describe('registerReverseProxy', () => {
       },
       secrets: {},
       routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['www.example.com'],
     });
 
     const result = await cap.registerReverseProxy({
@@ -302,6 +319,9 @@ describe('registerReverseProxy', () => {
       },
       secrets: {},
       routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['www.example.com'],
     });
 
     await expect(
@@ -345,6 +365,9 @@ describe('auto-logging — end-to-end through createPublicWeb', () => {
       },
       secrets: {},
       routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['www.example.com'],
     });
 
     await cap.register_route({
@@ -376,6 +399,9 @@ describe('auto-logging — end-to-end through createPublicWeb', () => {
       },
       secrets: {},
       routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['www.example.com'],
     });
 
     // Bad path triggers the validator inside register_route, which
@@ -408,6 +434,9 @@ describe('auto-logging — end-to-end through createPublicWeb', () => {
       },
       secrets: {},
       routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['www.example.com'],
     });
 
     await cap.publishStaticSite({ path: '/lunacycle', sourceDir });
@@ -440,6 +469,9 @@ describe('auto-logging — end-to-end through createPublicWeb', () => {
       },
       secrets: {},
       routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['www.example.com'],
     });
 
     await cap.register_route({

@@ -17,10 +17,11 @@ export interface CaddyConfig {
   target_node?: string;
   /** LXC template path (auto-derived from container service, not needed for machine deployments) */
   lxc_template?: string;
-  /** Container hostname (canonical hostname for public_web capability) */
-  hostname?: string;
-  /** Primary domain for HTTPS certificates */
-  primary_domain?: string;
+  /** FQDNs this Caddy instance serves (e.g. ["www.example.com", "celilo.computer"]).
+The first entry is the canonical default — routes that don't pick a hostname
+attach to it. Each FQDN must be in some dns_registrar's managed_domains.
+ */
+  hostnames: unknown[];
   /** Email address for Let's Encrypt notifications and ACME contact */
   acme_email: string;
   /** Custom ACME CA directory URL (e.g., for Pebble test server) */

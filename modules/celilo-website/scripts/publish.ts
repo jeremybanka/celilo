@@ -29,7 +29,7 @@ export async function websitePublish(deps: WebsitePublishDeps): Promise<void> {
   const result = await capabilities.public_web.publishStaticSite({
     path: '/',
     sourceDir: distDir,
-    customDomain: domain,
+    hostname: domain,
   });
 
   if (!result.success) {

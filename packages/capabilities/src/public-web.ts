@@ -39,12 +39,16 @@ export function deriveSlugFromPath(moduleId: string, path: string): string {
 export interface RegisterRouteRequest {
   type: 'static' | 'reverse_proxy';
   path: string;
+  /**
+   * FQDN to serve this route under (e.g. "auth.iamtheinternet.org" or
+   * "celilo.computer"). Must be one of caddy's configured hostnames —
+   * a hostname caddy doesn't yet serve triggers the cross-module
+   * ensure interview against caddy. Defaults to caddy's first
+   * configured hostname when omitted.
+   */
+  hostname?: string;
   targetHost?: string;
   targetPort?: number;
-  subdomain?: string;
-  /** Fully-qualified custom domain (e.g. "celilo.computer"). Must be present in
-   *  the dns_registrar's managed_domains list — an error is thrown otherwise. */
-  customDomain?: string;
   websocket?: boolean;
 }
 
@@ -106,11 +110,12 @@ export interface PublishStaticSiteRequest {
    * if you want to write your own file before calling.
    */
   clientConfig?: ClientConfig;
-  /** Optional subdomain for the site (uses primary domain if omitted) */
-  subdomain?: string;
-  /** Fully-qualified custom domain (e.g. "celilo.computer"). Must be present in
-   *  the dns_registrar's managed_domains list — an error is thrown otherwise. */
-  customDomain?: string;
+  /**
+   * FQDN to serve this site under (e.g. "celilo.computer"). Must be
+   * one of caddy's configured hostnames; defaults to the first one
+   * when omitted.
+   */
+  hostname?: string;
 }
 
 export interface PublishStaticSiteResult {
@@ -129,11 +134,12 @@ export interface RegisterReverseProxyRequest {
   targetPort: number;
   /** Pass true if the backend speaks WebSockets on this path */
   websocket?: boolean;
-  /** Optional subdomain for the proxy (uses primary domain if omitted) */
-  subdomain?: string;
-  /** Fully-qualified custom domain (e.g. "celilo.computer"). Must be present in
-   *  the dns_registrar's managed_domains list — an error is thrown otherwise. */
-  customDomain?: string;
+  /**
+   * FQDN to serve this proxy under (e.g. "auth.iamtheinternet.org").
+   * Must be one of caddy's configured hostnames; defaults to the
+   * first one when omitted.
+   */
+  hostname?: string;
 }
 
 export interface RegisterReverseProxyResult {
@@ -149,6 +155,12 @@ export interface RegisterReverseProxyResult {
  * than redeclaring it locally.
  */
 export interface PublicWebCapability {
+  /**
+   * The first entry of caddy's configured hostnames — the canonical
+   * default. Helpers like `subdomainOf` use this to construct
+   * sibling FQDNs (e.g. `auth.<parent of defaultHostname>`).
+   */
+  readonly defaultHostname: string;
   /**
    * Higher-level: register a static site route + inject optional
    * `config.js` + upload assets, all in one call. Prefer this over
@@ -272,41 +284,47 @@ export function generateClientConfigJs(config: ClientConfig): string {
 
 // --- Caddyfile generation ---
 
-/**
- * Bucket key used to decide whether two routes target the same Caddy
- * site block. The Caddyfile generator emits a separate site block per
- * customDomain and per subdomain (under the primary), and the implicit
- * primary host shares one block for routes that set neither — so two
- * routes only collide on path when they fall into the same bucket.
- *
- * Returns:
- *   - the customDomain string when set (e.g. "celilo.computer")
- *   - "<sub:auth>" for a subdomain-scoped route
- *   - "" for a route on the implicit primary host
- *
- * Internal helper — kept private to public-web.ts.
- */
-function routeHostKey(parts: {
-  customDomain?: string | null;
-  subdomain?: string | null;
-}): string {
-  if (parts.customDomain) return parts.customDomain;
-  if (parts.subdomain) return `<sub:${parts.subdomain}>`;
-  return '';
-}
-
 export interface CaddyfileConfig {
-  hostname: string;
-  primaryDomain: string;
+  /**
+   * FQDNs this Caddy instance serves, in order. The first entry is the
+   * canonical default — routes whose `hostname` is missing or null
+   * attach to it. Each FQDN gets its own site block in the Caddyfile,
+   * with its own TLS certificate.
+   */
+  hostnames: string[];
   email: string;
   acmeCa?: string;
 }
 
+/**
+ * Render the full Caddyfile from the route table and caddy's hostname
+ * list. One site block per hostname, longest-path-first within each
+ * block. Hostnames with no routes still get a site block with a
+ * "Caddy is running" default handler so health checks reaching the
+ * raw FQDN don't 404.
+ */
 export function generateCaddyfile(routes: WebRoute[], config: CaddyfileConfig): string {
-  const mainRoutes = routes.filter((r) => !r.subdomain && !r.customDomain);
-  const subdomainRoutes = routes.filter((r) => r.subdomain && !r.customDomain);
-  const customDomainRoutes = routes.filter((r) => r.customDomain);
-  const sortedMainRoutes = [...mainRoutes].sort((a, b) => b.path.length - a.path.length);
+  if (config.hostnames.length === 0) {
+    throw new Error('Caddyfile generation requires at least one hostname');
+  }
+  const defaultHostname = config.hostnames[0];
+
+  const routesByHostname = new Map<string, WebRoute[]>();
+  for (const hostname of config.hostnames) {
+    routesByHostname.set(hostname, []);
+  }
+  for (const route of routes) {
+    const host = route.hostname || defaultHostname;
+    const existing = routesByHostname.get(host);
+    if (existing) {
+      existing.push(route);
+    } else {
+      // Route's hostname isn't in the configured list. The capability
+      // rejects this at register time; surfacing it here too keeps the
+      // generator honest if a stale row sneaks through.
+      routesByHostname.set(host, [route]);
+    }
+  }
 
   const globalLines = [`    email ${config.email}`];
   if (config.acmeCa) {
@@ -315,53 +333,14 @@ export function generateCaddyfile(routes: WebRoute[], config: CaddyfileConfig): 
 
   const lines = ['{', ...globalLines, '}', ''];
 
-  // Main domain site block
-  lines.push(`${config.hostname}.${config.primaryDomain} {`);
-
-  for (const route of sortedMainRoutes) {
+  for (const hostname of config.hostnames) {
+    const hostRoutes = (routesByHostname.get(hostname) ?? []).slice().sort(
+      (a, b) => b.path.length - a.path.length,
+    );
+    lines.push(...generateHostnameBlock(hostname, hostRoutes));
     lines.push('');
-    const block =
-      route.type === 'static' ? generateStaticBlock(route) : generateReverseProxyBlock(route);
-    lines.push(...block.map((line) => `    ${line}`));
   }
 
-  lines.push('');
-  lines.push('    # Default handler');
-  lines.push('    respond "Caddy reverse proxy is running"');
-  lines.push('}');
-
-  // Subdomain site blocks (each gets its own TLS certificate)
-  for (const route of subdomainRoutes) {
-    const fqdn = `${route.subdomain}.${config.primaryDomain}`;
-    lines.push('');
-    lines.push(`${fqdn} {`);
-    lines.push(`    reverse_proxy ${route.targetHost}:${route.targetPort}`);
-    lines.push('}');
-  }
-
-  // Custom-domain site blocks — one block per domain, longest-path-first
-  const byDomain = new Map<string, WebRoute[]>();
-  for (const route of customDomainRoutes) {
-    const domain = route.customDomain as string;
-    const existing = byDomain.get(domain) ?? [];
-    existing.push(route);
-    byDomain.set(domain, existing);
-  }
-
-  for (const [domain, domainRoutes] of byDomain) {
-    const sorted = [...domainRoutes].sort((a, b) => b.path.length - a.path.length);
-    lines.push('');
-    lines.push(`${domain} {`);
-    for (const route of sorted) {
-      lines.push('');
-      const block = generateCustomDomainRouteBlock(route);
-      lines.push(...block.map((line) => `    ${line}`));
-    }
-    lines.push('');
-    lines.push('}');
-  }
-
-  lines.push('');
   lines.push('# Admin API (localhost only)');
   lines.push(':2019 {');
   lines.push('    bind 127.0.0.1');
@@ -371,7 +350,48 @@ export function generateCaddyfile(routes: WebRoute[], config: CaddyfileConfig): 
   return lines.join('\n');
 }
 
+/**
+ * Emit one Caddy site block for a hostname plus its routes. Empty
+ * hostname (no routes) gets a default handler so the FQDN still
+ * responds — useful for health probes and for catching misrouted
+ * requests during development.
+ */
+function generateHostnameBlock(hostname: string, routes: WebRoute[]): string[] {
+  const lines = [`${hostname} {`];
+
+  for (const route of routes) {
+    lines.push('');
+    const block =
+      route.type === 'static' ? generateStaticBlock(route) : generateReverseProxyBlock(route);
+    lines.push(...block.map((line) => `    ${line}`));
+  }
+
+  if (routes.length === 0) {
+    lines.push('');
+    lines.push('    # Default handler');
+    lines.push('    respond "Caddy reverse proxy is running"');
+  }
+
+  lines.push('}');
+  return lines;
+}
+
+/**
+ * Static site/asset block. Handles both root ("/" — e.g. a static site
+ * that owns the entire hostname) and subpath ("/admin" — e.g. one
+ * static asset bundle among several on the same hostname).
+ */
 function generateStaticBlock(route: WebRoute): string[] {
+  if (route.path === '/') {
+    return [
+      `# ${route.slug} static site`,
+      'handle {',
+      `    root * /srv/www/${route.slug}`,
+      '    try_files {path} /index.html',
+      '    file_server',
+      '}',
+    ];
+  }
   return [
     `# ${route.slug} static assets`,
     `handle_path ${route.path}/* {`,
@@ -382,31 +402,14 @@ function generateStaticBlock(route: WebRoute): string[] {
   ];
 }
 
-function generateCustomDomainRouteBlock(route: WebRoute): string[] {
-  const isRoot = route.path === '/';
-
-  if (route.type === 'static') {
-    if (isRoot) {
-      return [
-        `# ${route.slug} static site`,
-        'handle {',
-        `    root * /srv/www/${route.slug}`,
-        '    try_files {path} /index.html',
-        '    file_server',
-        '}',
-      ];
-    }
-    return [
-      `# ${route.slug} static assets`,
-      `handle_path ${route.path}/* {`,
-      `    root * /srv/www/${route.slug}`,
-      '    try_files {path} /index.html',
-      '    file_server',
-      '}',
-    ];
-  }
-
-  if (isRoot) {
+/**
+ * Reverse-proxy block. At root ("/") we just forward — backend sees
+ * the request unmodified. At subpaths we strip the module's prefix
+ * (e.g. `/lunacycle/api` → `/api`) so the backend doesn't have to
+ * know about its mount point.
+ */
+function generateReverseProxyBlock(route: WebRoute): string[] {
+  if (route.path === '/') {
     return [
       `# ${route.slug} reverse proxy`,
       'handle {',
@@ -415,18 +418,6 @@ function generateCustomDomainRouteBlock(route: WebRoute): string[] {
     ];
   }
 
-  return [
-    `# ${route.slug} reverse proxy`,
-    `handle ${route.path}/* {`,
-    `    reverse_proxy ${route.targetHost}:${route.targetPort}`,
-    '}',
-    `handle ${route.path} {`,
-    `    reverse_proxy ${route.targetHost}:${route.targetPort}`,
-    '}',
-  ];
-}
-
-function generateReverseProxyBlock(route: WebRoute): string[] {
   const lastSlash = route.path.lastIndexOf('/');
   const backendPrefix = lastSlash > 0 ? route.path.slice(lastSlash) : route.path;
   const stripPrefix = lastSlash > 0 ? route.path.slice(0, lastSlash) : '';
@@ -533,9 +524,9 @@ interface PublicWebCredentials {
   secrets: Record<string, string>;
   routeOps: RouteOps;
   /**
-   * Optional split-horizon DNS capability. When present, subdomain route
-   * registrations also create an A record so internal machines resolve
-   * the subdomain without hairpin NAT.
+   * Optional split-horizon DNS capability. When present, registering a
+   * route also creates an A record for that hostname in the internal
+   * zone so internal-zone clients resolve it without hairpin NAT.
    */
   dnsInternal?: DnsInternalCapability;
   /**
@@ -546,18 +537,33 @@ interface PublicWebCredentials {
    */
   firewallNatIp?: string;
   /**
-   * All domains managed by the dns_registrar (primary + additional).
-   * A customDomain registration is rejected if it isn't in this list —
-   * the A record won't be kept current and TLS will eventually break.
+   * FQDNs caddy is configured to serve. A `register_route` whose
+   * hostname isn't in this list throws `MissingProviderInputError`
+   * targeting caddy's `managed_hostname` ensure block — the framework
+   * runs the cross-module interview against caddy to extend its config.
+   * The first entry is the default for routes that omit `hostname`.
    */
-  managedDomains?: string[];
+  hostnames: string[];
   /**
-   * Module ID of the dns_registrar provider. When present and a
-   * customDomain registration is rejected, the capability throws a
-   * MissingProviderInputError targeting this module so the framework
-   * can run the cross-module ensure interview against it. When absent
-   * (no registrar deployed yet, or multiple registrars where we'd
-   * rather not pick), the capability falls back to a generic Error.
+   * Module ID of the caddy / public_web provider. Used as the target
+   * of `MissingProviderInputError` when a route names a hostname caddy
+   * doesn't yet serve. Required — the capability has no fallback.
+   */
+  caddyModuleId: string;
+  /**
+   * All domains managed by some dns_registrar (primary + additional).
+   * Every hostname in `hostnames` must appear here too — otherwise the
+   * A record won't be kept current and TLS will eventually break. Caddy
+   * validates this at register time and throws a structured error
+   * targeting the registrar when a hostname isn't covered.
+   */
+  dnsManagedDomains?: string[];
+  /**
+   * Module ID of the dns_registrar provider. When a hostname isn't in
+   * `dnsManagedDomains`, the capability throws
+   * `MissingProviderInputError` targeting this module. When absent
+   * (no registrar deployed yet), the capability falls back to a
+   * plain Error.
    */
   dnsRegistrarModuleId?: string;
 }
@@ -569,70 +575,79 @@ export function createPublicWeb({
   routeOps,
   dnsInternal,
   firewallNatIp,
-  managedDomains = [],
+  hostnames,
+  caddyModuleId,
+  dnsManagedDomains = [],
   dnsRegistrarModuleId,
 }: PublicWebCredentials): PublicWebCapability {
+  if (hostnames.length === 0) {
+    throw new Error('public_web requires at least one configured hostname');
+  }
+  const defaultHostname = hostnames[0];
+
   const caddyIp = String(config.target_ip || '').split('/')[0];
   // For internal DNS: use the firewall's internal-facing IP so users in the
   // internal zone reach the service via DNAT, not Caddy's unreachable DMZ IP.
   const internalDnsIp = firewallNatIp || caddyIp;
-  const hostname = String(config.hostname || '');
-  const primaryDomain = String(config.primary_domain || '');
   const email = String(config.acme_email || config.email || '');
   const acmeCa = String(config.acme_ca || '') || undefined;
 
   const capability: PublicWebCapability = {
+    defaultHostname,
     async register_route(request: RegisterRouteRequest): Promise<RegisterRouteResult> {
       const validation = validateRouteRequest(request);
       if (!validation.valid) {
         throw new Error(`Invalid route: ${validation.errors.join(', ')}`);
       }
 
-      // Custom domain must be managed by the dns_registrar — otherwise the A
-      // record won't be kept current and Caddy's TLS will eventually break.
-      // When we know the registrar's module id, throw a structured error so
-      // the framework can run the cross-module ensure interview. When we
-      // don't (no registrar deployed yet), fall back to a plain Error —
-      // there's nothing to interview against.
-      if (request.customDomain && !managedDomains.includes(request.customDomain)) {
+      const requestHostname = request.hostname || defaultHostname;
+
+      // Caddy must be configured to serve this hostname — otherwise the
+      // generated Caddyfile won't have a site block for it and TLS
+      // won't be issued. Throw a structured error so the framework can
+      // extend caddy's `hostnames` list via the cross-module interview.
+      if (!hostnames.includes(requestHostname)) {
+        throw new MissingProviderInputError({
+          providerModuleId: caddyModuleId,
+          ensureId: 'managed_hostname',
+          value: requestHostname,
+          humanContext: `register_route hostname="${requestHostname}"`,
+        });
+      }
+
+      // The hostname must also resolve in DNS — otherwise the cert
+      // will never validate and clients won't reach Caddy. Some
+      // dns_registrar must claim this hostname in its managed_domains.
+      // When we know the registrar, throw a structured error so the
+      // framework runs that registrar's `managed_domain` ensure.
+      if (!dnsManagedDomains.includes(requestHostname)) {
         if (dnsRegistrarModuleId) {
           throw new MissingProviderInputError({
             providerModuleId: dnsRegistrarModuleId,
             ensureId: 'managed_domain',
-            value: request.customDomain,
-            humanContext: `register_route customDomain="${request.customDomain}"`,
+            value: requestHostname,
+            humanContext: `register_route hostname="${requestHostname}"`,
           });
         }
         throw new Error(
-          `Domain "${request.customDomain}" is not managed by any dns_registrar.\n` +
-            `No dns_registrar module is deployed. Deploy one (e.g. namecheap) first.`,
+          `Hostname "${requestHostname}" is not managed by any dns_registrar.\n` +
+            `Deploy a dns_registrar module (e.g. namecheap) first.`,
         );
       }
 
-      // Path uniqueness is scoped to the *host* the route serves. Two
-      // modules can both own "/" as long as they're on different
-      // hostnames — `auth.example.com/` (authentik) and `celilo.computer/`
-      // (celilo-website) don't collide. The host bucket is:
-      //   - customDomain when set (own Caddy site block)
-      //   - else subdomain ("" → apex of primary_domain)
-      // Same-module re-registration of the same (host, path) is an
-      // upsert — we just update the existing row.
-      const requestHostKey = routeHostKey({
-        customDomain: request.customDomain,
-        subdomain: request.subdomain,
-      });
+      // Path uniqueness is scoped to (hostname, path). Two modules can
+      // both own "/" as long as they're on different hostnames. Same
+      // module re-registering the same (hostname, path) is an upsert.
       const existingRoutes = routeOps.getAllRoutes();
-      const conflict = existingRoutes.find((r) => {
-        if (r.moduleId === moduleId) return false;
-        if (r.path !== request.path) return false;
-        return (
-          routeHostKey({ customDomain: r.customDomain, subdomain: r.subdomain }) ===
-          requestHostKey
-        );
-      });
+      const conflict = existingRoutes.find(
+        (r) =>
+          r.moduleId !== moduleId &&
+          r.path === request.path &&
+          r.hostname === requestHostname,
+      );
       if (conflict) {
         throw new Error(
-          `Path "${request.path}" on host "${requestHostKey || '<apex>'}" ` +
+          `Path "${request.path}" on hostname "${requestHostname}" ` +
             `is already registered by module "${conflict.moduleId}"`,
         );
       }
@@ -644,29 +659,31 @@ export function createPublicWeb({
         moduleId,
         type: request.type,
         path: request.path,
+        hostname: requestHostname,
         targetHost: request.targetHost,
         targetPort: request.targetPort,
-        subdomain: request.subdomain,
-        customDomain: request.customDomain,
         websocket: request.websocket,
       });
 
-      await regenerateAndDeploy(caddyIp, { hostname, primaryDomain, email, acmeCa }, routeOps);
+      await regenerateAndDeploy(caddyIp, { hostnames, email, acmeCa }, routeOps);
 
-      // Register subdomain A record in internal DNS when available (split-horizon).
-      // Uses the firewall NAT IP (not Caddy's DMZ IP) so internal-zone users can
-      // reach the service via the iptables DNAT rules.
-      if (request.subdomain && dnsInternal && primaryDomain && internalDnsIp) {
+      // Register A record in internal DNS when available (split-horizon).
+      // Uses the firewall NAT IP (not Caddy's DMZ IP) so internal-zone
+      // users can reach the service via the iptables DNAT rules.
+      // We register every hostname — the consumer's `register_route`
+      // invocation is the trigger, but each hostname needs to resolve
+      // internally regardless of which route prompted us.
+      if (dnsInternal && internalDnsIp && requestHostname !== defaultHostname) {
         try {
           await dnsInternal.registerRecord({
-            host: `${request.subdomain}.${primaryDomain}`,
+            host: requestHostname,
             type: 'A',
             value: internalDnsIp,
           });
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);
           logger.warn(
-            `Internal DNS registration for ${request.subdomain}.${primaryDomain} failed (non-fatal): ${msg}`,
+            `Internal DNS registration for ${requestHostname} failed (non-fatal): ${msg}`,
           );
         }
       }
@@ -724,6 +741,7 @@ export function createPublicWeb({
         moduleId: route.moduleId,
         type: route.type,
         path: route.path,
+        hostname: route.hostname,
         targetHost: route.targetHost ?? undefined,
         targetPort: route.targetPort ?? undefined,
         websocket: route.websocket,
@@ -756,7 +774,7 @@ export function createPublicWeb({
         }
       }
 
-      await regenerateAndDeploy(caddyIp, { hostname, primaryDomain, email, acmeCa }, routeOps);
+      await regenerateAndDeploy(caddyIp, { hostnames, email, acmeCa }, routeOps);
     },
 
     // --- Higher-level operations (HOOK_API_V2 D4) ---
@@ -789,8 +807,7 @@ export function createPublicWeb({
       await capability.register_route({
         type: 'static',
         path: request.path,
-        subdomain: request.subdomain,
-        customDomain: request.customDomain,
+        hostname: request.hostname,
       });
 
       const uploadResult = await capability.upload_static_assets({
@@ -820,8 +837,7 @@ export function createPublicWeb({
         targetHost: request.targetHost,
         targetPort: request.targetPort,
         websocket: request.websocket,
-        subdomain: request.subdomain,
-        customDomain: request.customDomain,
+        hostname: request.hostname,
       });
 
       return { success: true, path: request.path };

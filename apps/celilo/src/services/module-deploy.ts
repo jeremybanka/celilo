@@ -197,9 +197,6 @@ async function invokeHookWithEnsureRetry(
 
     const interviewResult = await interviewForEnsureInputs(m.providerModuleId, ensure, m.value, db);
 
-    if (interviewResult.declined) {
-      return { ...result, error: 'User declined the cross-module config update.' };
-    }
     if (!interviewResult.success) {
       return {
         ...result,

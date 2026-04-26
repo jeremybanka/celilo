@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { integer, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
+import { integer, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 /**
  * Module lifecycle states
@@ -326,23 +326,31 @@ export const moduleInfrastructure = sqliteTable('module_infrastructure', {
  * Routes are registered during on_install hooks and removed during on_uninstall.
  * The public_web provider (Caddy) uses these to generate its configuration.
  */
-export const webRoutes = sqliteTable('web_routes', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  slug: text('slug').notNull(),
-  moduleId: text('module_id')
-    .notNull()
-    .references(() => modules.id, { onDelete: 'cascade' }),
-  type: text('type').$type<'static' | 'reverse_proxy'>().notNull(),
-  path: text('path').notNull().unique(),
-  targetHost: text('target_host'),
-  targetPort: integer('target_port'),
-  subdomain: text('subdomain'),
-  customDomain: text('custom_domain'),
-  websocket: integer('websocket', { mode: 'boolean' }).notNull().default(false),
-  contentHash: text('content_hash'),
-  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
-  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
-});
+export const webRoutes = sqliteTable(
+  'web_routes',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    slug: text('slug').notNull(),
+    moduleId: text('module_id')
+      .notNull()
+      .references(() => modules.id, { onDelete: 'cascade' }),
+    type: text('type').$type<'static' | 'reverse_proxy'>().notNull(),
+    path: text('path').notNull(),
+    /** FQDN this route serves under — must be in caddy's hostnames list. */
+    hostname: text('hostname').notNull(),
+    targetHost: text('target_host'),
+    targetPort: integer('target_port'),
+    websocket: integer('websocket', { mode: 'boolean' }).notNull().default(false),
+    contentHash: text('content_hash'),
+    createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+    updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  },
+  (table) => ({
+    // Path uniqueness is scoped to hostname — two modules can both own
+    // "/" as long as they're on different hostnames.
+    hostnamePathUnique: uniqueIndex('web_routes_hostname_path_idx').on(table.hostname, table.path),
+  }),
+);
 
 /**
  * Backup storage providers - destinations for backup archives

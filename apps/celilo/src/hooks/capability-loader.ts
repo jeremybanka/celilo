@@ -254,16 +254,29 @@ export async function loadCapabilityFunctions(
       }
     }
 
-    // Build the list of all domains managed by dns_registrar so public_web
-    // can reject customDomain registrations for unmanaged domains. Also
-    // capture the registrar's module id — when we reject a domain, the
-    // framework needs it to run the cross-module ensure interview.
+    // Caddy's configured hostnames — public_web rejects routes for any
+    // hostname not in this list, throwing a structured error that runs
+    // caddy's `managed_hostname` ensure interview. Empty list means
+    // caddy isn't configured yet — also a structured error path
+    // (caller will see it on the first register_route).
+    const caddyHostnames: string[] = [];
+    if (Array.isArray(providerConfig.hostnames)) {
+      for (const h of providerConfig.hostnames) {
+        if (typeof h === 'string' && h) caddyHostnames.push(h);
+      }
+    }
+
+    // Domains managed by some dns_registrar (primary + additional).
+    // Each entry in caddy's hostnames must also be in this list — else
+    // DNS won't resolve and TLS will eventually break. The registrar's
+    // module id drives the second ensure interview when a hostname
+    // isn't covered.
     const dnsRegistrarProviders = db
       .select()
       .from(capabilities)
       .where(eq(capabilities.capabilityName, 'dns_registrar'))
       .all();
-    const managedDomains: string[] = [];
+    const dnsManagedDomains: string[] = [];
     let dnsRegistrarModuleId: string | undefined;
     for (const drp of dnsRegistrarProviders) {
       // First registrar wins — multi-registrar setups can't be auto-extended
@@ -271,11 +284,11 @@ export async function loadCapabilityFunctions(
       if (!dnsRegistrarModuleId) dnsRegistrarModuleId = drp.moduleId;
       const drConfig = await loadModuleConfig(drp.moduleId, db);
       if (typeof drConfig.primary_domain === 'string' && drConfig.primary_domain) {
-        managedDomains.push(drConfig.primary_domain);
+        dnsManagedDomains.push(drConfig.primary_domain);
       }
       if (Array.isArray(drConfig.additional_domains)) {
         for (const d of drConfig.additional_domains) {
-          if (typeof d === 'string' && d) managedDomains.push(d);
+          if (typeof d === 'string' && d) dnsManagedDomains.push(d);
         }
       }
     }
@@ -289,7 +302,9 @@ export async function loadCapabilityFunctions(
         routeOps,
         dnsInternal: result.dns_internal as DnsInternalCapability | undefined,
         firewallNatIp,
-        managedDomains,
+        hostnames: caddyHostnames,
+        caddyModuleId: provider.moduleId,
+        dnsManagedDomains,
         dnsRegistrarModuleId,
       });
       debugLog(`public_web: loaded via framework implementation for ${consumingModuleId}`);
@@ -541,9 +556,17 @@ function buildRouteOps(db: DbClient): RouteOps {
       return db.select().from(webRoutes).all();
     },
     upsertRoute(route) {
-      // Delete existing route for this path + module, then insert
+      // Path uniqueness is scoped to (hostname, path). Same module +
+      // same (hostname, path) is treated as an upsert, so delete first
+      // to keep the operation atomic in the eyes of the unique index.
       db.delete(webRoutes)
-        .where(and(eq(webRoutes.path, route.path), eq(webRoutes.moduleId, route.moduleId)))
+        .where(
+          and(
+            eq(webRoutes.hostname, route.hostname),
+            eq(webRoutes.path, route.path),
+            eq(webRoutes.moduleId, route.moduleId),
+          ),
+        )
         .run();
       db.insert(webRoutes)
         .values({
@@ -551,10 +574,9 @@ function buildRouteOps(db: DbClient): RouteOps {
           moduleId: route.moduleId,
           type: route.type,
           path: route.path,
+          hostname: route.hostname,
           targetHost: route.targetHost ?? null,
           targetPort: route.targetPort ?? null,
-          subdomain: route.subdomain ?? null,
-          customDomain: route.customDomain ?? null,
           websocket: route.websocket ?? false,
           contentHash: route.contentHash ?? null,
         })
