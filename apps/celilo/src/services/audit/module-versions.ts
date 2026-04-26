@@ -39,6 +39,23 @@ export interface RegistryVersionInfo {
  */
 export type ModuleVersionFetcher = (moduleId: string) => Promise<RegistryVersionInfo>;
 
+/**
+ * Bucket-key for a rejection reason: a short string that identifies
+ * the class of failure. Used to detect "every module failed for the
+ * same reason" (e.g. registry unreachable) so we can collapse to one
+ * aggregate finding instead of N noisy ones.
+ */
+function errorBucketKey(reason: unknown): string {
+  if (reason instanceof Error) {
+    if (reason.name === 'TimeoutError') return 'timeout';
+    if (reason.message.includes('ENOTFOUND') || reason.message.includes('EAI_AGAIN')) return 'dns';
+    if (reason.message.includes('ECONNREFUSED')) return 'connection-refused';
+    if (reason.message.includes('fetch failed')) return 'fetch-failed';
+    return reason.name;
+  }
+  return String(reason).slice(0, 40);
+}
+
 export interface ModuleVersionsAuditDeps {
   installed: InstalledModule[];
   fetcher: ModuleVersionFetcher;
@@ -51,6 +68,31 @@ export async function auditModuleVersions(deps: ModuleVersionsAuditDeps): Promis
   const results = await Promise.allSettled(
     deps.installed.map(async (m) => ({ module: m, info: await deps.fetcher(m.id) })),
   );
+
+  // If every lookup failed with the same error class (e.g. the
+  // registry is unreachable), emit ONE aggregate finding instead of
+  // N identical per-module findings — that's the user-facing signal,
+  // not "module X is broken".
+  const rejected = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
+  if (rejected.length > 0 && rejected.length === results.length) {
+    const errorBuckets = new Map<string, number>();
+    for (const r of rejected) {
+      const key = errorBucketKey(r.reason);
+      errorBuckets.set(key, (errorBuckets.get(key) ?? 0) + 1);
+    }
+    if (errorBuckets.size === 1) {
+      const [reason] = errorBuckets.keys();
+      findings.push({
+        category: 'module_versions',
+        severity: 'drift',
+        code: 'registry_unreachable',
+        message: `Registry unreachable — ${rejected.length} module${rejected.length === 1 ? '' : 's'} unchecked (${reason})`,
+        remediation: 'Check network connectivity to the registry; re-run audit',
+        subject: 'system',
+      });
+      return findings;
+    }
+  }
 
   for (let i = 0; i < results.length; i++) {
     const r = results[i];

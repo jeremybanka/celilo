@@ -3,35 +3,48 @@ import type { ModuleManifest } from '../../manifest/schema';
 import { type InstalledModuleBackupInfo, auditBackups } from './backups';
 
 const NOW = new Date('2026-04-25T00:00:00Z').getTime();
-const ONE_DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const ONE_DAY = 24 * HOUR;
+
+type Schedule = 'hourly' | 'daily' | 'weekly' | 'monthly' | 'manual';
 
 function makeModule(
   id: string,
-  hasBackupHook: boolean,
-  lastSuccessfulBackupAt: number | null,
+  opts: {
+    hasBackupHook: boolean;
+    lastSuccessfulBackupAt: number | null;
+    schedule?: Schedule;
+  },
 ): InstalledModuleBackupInfo {
   const manifest = {
     id,
     name: id,
     version: '1.0.0',
     celilo_contract: '1.0',
-    hooks: hasBackupHook ? { on_backup: { script: './backup.ts' } } : {},
+    hooks: opts.hasBackupHook ? { on_backup: { script: './backup.ts' } } : {},
+    backup: opts.schedule ? { schedule: opts.schedule } : undefined,
   } as unknown as ModuleManifest;
-  return { id, manifest, lastSuccessfulBackupAt };
+  return { id, manifest, lastSuccessfulBackupAt: opts.lastSuccessfulBackupAt };
 }
 
 describe('auditBackups', () => {
   test('skips modules without an on_backup hook', async () => {
     const result = await auditBackups({
-      modules: [makeModule('caddy', false, null)],
+      modules: [makeModule('caddy', { hasBackupHook: false, lastSuccessfulBackupAt: null })],
       now: () => NOW,
     });
     expect(result).toEqual([]);
   });
 
-  test('reports missing backup for module with hook but no record', async () => {
+  test('reports missing backup regardless of schedule (still want at least one)', async () => {
     const result = await auditBackups({
-      modules: [makeModule('lunacycle', true, null)],
+      modules: [
+        makeModule('lunacycle', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: null,
+          schedule: 'manual',
+        }),
+      ],
       now: () => NOW,
     });
 
@@ -42,34 +55,151 @@ describe('auditBackups', () => {
       code: 'backup_missing',
       subject: 'lunacycle',
     });
+    expect(result[0].message).toContain('manual');
   });
 
-  test('no finding when backup is younger than threshold', async () => {
+  test('manual schedule: never flags stale (user-driven cadence)', async () => {
     const result = await auditBackups({
-      modules: [makeModule('lunacycle', true, NOW - 3 * ONE_DAY)],
+      modules: [
+        makeModule('lunacycle', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: NOW - 365 * ONE_DAY, // 1 year old
+          schedule: 'manual',
+        }),
+      ],
       now: () => NOW,
     });
     expect(result).toEqual([]);
   });
 
-  test('drift when backup is older than default 7-day threshold', async () => {
+  test('no schedule declared → treated as manual (no stale flag)', async () => {
     const result = await auditBackups({
-      modules: [makeModule('lunacycle', true, NOW - 10 * ONE_DAY)],
+      modules: [
+        makeModule('lunacycle', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: NOW - 365 * ONE_DAY,
+        }),
+      ],
       now: () => NOW,
     });
-
-    expect(result).toHaveLength(1);
-    expect(result[0].code).toBe('backup_stale');
-    expect(result[0].message).toContain('10d');
+    expect(result).toEqual([]);
   });
 
-  test('honors custom staleAfterMs', async () => {
+  test('daily schedule: 26h-old is stale', async () => {
     const result = await auditBackups({
-      modules: [makeModule('lunacycle', true, NOW - 2 * ONE_DAY)],
-      staleAfterMs: ONE_DAY, // 1 day
+      modules: [
+        makeModule('authentik', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: NOW - 26 * HOUR,
+          schedule: 'daily',
+        }),
+      ],
       now: () => NOW,
     });
+    expect(result).toHaveLength(1);
+    expect(result[0].code).toBe('backup_stale');
+    expect(result[0].message).toContain('daily');
+  });
 
+  test('daily schedule: 24h-old is fresh (within grace)', async () => {
+    const result = await auditBackups({
+      modules: [
+        makeModule('authentik', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: NOW - 24 * HOUR,
+          schedule: 'daily',
+        }),
+      ],
+      now: () => NOW,
+    });
+    expect(result).toEqual([]);
+  });
+
+  test('hourly schedule: 3h-old is stale', async () => {
+    const result = await auditBackups({
+      modules: [
+        makeModule('chat', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: NOW - 3 * HOUR,
+          schedule: 'hourly',
+        }),
+      ],
+      now: () => NOW,
+    });
+    expect(result).toHaveLength(1);
+    expect(result[0].code).toBe('backup_stale');
+  });
+
+  test('weekly schedule: 5d-old is fresh', async () => {
+    const result = await auditBackups({
+      modules: [
+        makeModule('archive', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: NOW - 5 * ONE_DAY,
+          schedule: 'weekly',
+        }),
+      ],
+      now: () => NOW,
+    });
+    expect(result).toEqual([]);
+  });
+
+  test('weekly schedule: 10d-old is stale', async () => {
+    const result = await auditBackups({
+      modules: [
+        makeModule('archive', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: NOW - 10 * ONE_DAY,
+          schedule: 'weekly',
+        }),
+      ],
+      now: () => NOW,
+    });
+    expect(result).toHaveLength(1);
+    expect(result[0].code).toBe('backup_stale');
+  });
+
+  test('monthly schedule: 30d-old is fresh', async () => {
+    const result = await auditBackups({
+      modules: [
+        makeModule('cold-store', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: NOW - 30 * ONE_DAY,
+          schedule: 'monthly',
+        }),
+      ],
+      now: () => NOW,
+    });
+    expect(result).toEqual([]);
+  });
+
+  test('monthly schedule: 35d-old is stale', async () => {
+    const result = await auditBackups({
+      modules: [
+        makeModule('cold-store', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: NOW - 35 * ONE_DAY,
+          schedule: 'monthly',
+        }),
+      ],
+      now: () => NOW,
+    });
+    expect(result).toHaveLength(1);
+    expect(result[0].code).toBe('backup_stale');
+  });
+
+  test('staleAfterMs override forces threshold for every module', async () => {
+    const result = await auditBackups({
+      modules: [
+        makeModule('lunacycle', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: NOW - 2 * ONE_DAY,
+          schedule: 'monthly', // would normally be fresh
+        }),
+      ],
+      staleAfterMs: ONE_DAY,
+      now: () => NOW,
+    });
     expect(result).toHaveLength(1);
     expect(result[0].code).toBe('backup_stale');
   });
@@ -77,10 +207,22 @@ describe('auditBackups', () => {
   test('mixed report across multiple modules', async () => {
     const result = await auditBackups({
       modules: [
-        makeModule('caddy', false, null), // skipped
-        makeModule('lunacycle', true, NOW - 3 * ONE_DAY), // fresh
-        makeModule('authentik', true, null), // missing
-        makeModule('homebridge', true, NOW - 30 * ONE_DAY), // stale
+        makeModule('caddy', { hasBackupHook: false, lastSuccessfulBackupAt: null }), // skipped
+        makeModule('lunacycle', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: NOW - 3 * HOUR,
+          schedule: 'daily',
+        }), // fresh
+        makeModule('authentik', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: null,
+          schedule: 'daily',
+        }), // missing
+        makeModule('homebridge', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: NOW - 30 * ONE_DAY,
+          schedule: 'weekly',
+        }), // stale
       ],
       now: () => NOW,
     });

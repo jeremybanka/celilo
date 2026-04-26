@@ -46,10 +46,14 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1024.0",
-    "@clack/prompts": "^1.1.0",
     "@celilo/capabilities": "^0.1.2",
+    "@clack/prompts": "^1.1.0",
     "ajv": "^8.18.0",
     "drizzle-orm": "^0.36.4",
+    "ink": "^7.0.1",
+    "ink-spinner": "^5.0.0",
+    "ink-text-input": "^6.0.0",
+    "react": "^19.2.5",
     "tar": "^7.5.10",
     "xxhash-wasm": "^1.1.0",
     "yaml": "^2.8.2",
@@ -58,7 +62,9 @@
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
     "@types/bun": "^1.1.14",
+    "@types/react": "^19.2.14",
     "drizzle-kit": "^0.30.0",
+    "ink-testing-library": "^4.0.0",
     "typescript": "^5.9.3",
     "zod-to-json-schema": "^3.25.2"
   }

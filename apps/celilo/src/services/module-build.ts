@@ -90,21 +90,18 @@ async function executeBuildCommand(
   useNix: boolean,
 ): Promise<{ success: boolean; output: string; error?: string }> {
   const { executeBuildWithProgress } = await import('./build-stream');
+  const { shellEscape } = await import('../utils/shell');
 
-  let command: string;
-  let args: string[];
-
-  if (useNix) {
-    command = 'nix';
-    args = ['develop', '--command', 'bash', '-c', commandStr];
-  } else {
-    command = 'bash';
-    args = ['-c', commandStr];
-  }
+  // build-stream passes through `shell: true`, so spawn re-wraps everything in
+  // `/bin/sh -c`. If we sent ['bash', '-c', commandStr] as command+args, sh
+  // would re-parse the join — `&&` outside the inner quotes splits the chain
+  // and `bun install` runs in modulePath instead of the cd'd subdir. Pass the
+  // full command as one string so sh -c gets a single, unsplit shell command.
+  const command = useNix ? `nix develop --command bash -c ${shellEscape(commandStr)}` : commandStr;
 
   const result = await executeBuildWithProgress({
     command,
-    args,
+    args: [],
     cwd: modulePath,
   });
 

@@ -26,6 +26,8 @@ const emptyDeps = {
   moduleConfigs: { modules: [] },
   health: { results: [] },
   backups: { modules: [] },
+  undeployedModules: { modules: [] },
+  unconfiguredModules: { modules: [] },
 };
 
 describe('runAudit', () => {

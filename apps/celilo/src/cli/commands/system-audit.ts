@@ -35,6 +35,7 @@ import type { ModuleVersionFetcher } from '../../services/audit/module-versions'
 import { makeJournalReader, readAppliedMigrations } from '../../services/audit/schema';
 import type { TerraformPlanRunner } from '../../services/audit/terraform-plan';
 import { runAllHealthChecks } from '../../services/health-runner';
+import { buildTerraformEnvForModule } from '../../services/terraform-env';
 import { hasFlag } from '../parser';
 import type { CommandResult } from '../types';
 
@@ -70,12 +71,21 @@ function makeRegistryFetcher(client: RegistryClient): ModuleVersionFetcher {
   };
 }
 
-const realTerraformPlan: TerraformPlanRunner = async (terraformDir) => {
+const realTerraformPlan: TerraformPlanRunner = async (terraformDir, envVars) => {
   try {
     const result = await execFileAsync(
       'terraform',
       ['plan', '-detailed-exitcode', '-no-color', '-input=false'],
-      { cwd: terraformDir, timeout: 120_000 },
+      {
+        cwd: terraformDir,
+        timeout: 120_000,
+        // Inherit current env, then layer module-specific TF_VAR_*
+        // credentials so terraform sees the same world `module deploy`
+        // would. Without this, modules with provider creds (Proxmox,
+        // DigitalOcean) fail immediately with "no value for required
+        // variable" — a false positive, not real drift.
+        env: { ...process.env, ...envVars },
+      },
     );
     return { exitCode: 0, stdout: result.stdout, stderr: result.stderr };
   } catch (err) {
@@ -111,8 +121,13 @@ function findMigrationsFolderSafe(): string | null {
 
 /**
  * Build the dependency object for `runAudit` from the live system.
+ *
+ * `onProgress` (when supplied) suppresses stdout-bound progress
+ * indicators (FuelGauge) inside the audit subroutines and routes
+ * progress messages to the caller instead — used by the TUI so
+ * audit progress appears inside the alt-screen render.
  */
-async function buildAuditDeps() {
+async function buildAuditDeps(onProgress?: (msg: string) => void) {
   const db = getDb();
 
   const installed = db.select().from(modules).all();
@@ -167,14 +182,32 @@ async function buildAuditDeps() {
     lastSuccessfulBackupAt: latestBackupByModule.get(m.id) ?? null,
   }));
 
+  // Compose per-module TF_VAR_* env vars in parallel — each call hits
+  // the secret store / DB so they're not free, but they're all
+  // independent. Empty record for machine-bound modules.
+  const terraformEnvByModule = new Map<string, Record<string, string>>();
+  await Promise.all(
+    deployedModules.map(async (m) => {
+      try {
+        terraformEnvByModule.set(m.id, await buildTerraformEnvForModule(m.id, db));
+      } catch {
+        // Credential lookup failed — leave empty; terraform plan will
+        // surface the genuine "missing var" error and the user can
+        // fix the underlying credential.
+        terraformEnvByModule.set(m.id, {});
+      }
+    }),
+  );
+
   const terraformModules = deployedModules.map((m) => ({
     id: m.id,
     terraformDir: existsSync(join(m.sourcePath, 'generated', 'terraform'))
       ? join(m.sourcePath, 'generated', 'terraform')
       : null,
+    envVars: terraformEnvByModule.get(m.id) ?? {},
   }));
 
-  const healthResults = await runAllHealthChecks(db);
+  const healthResults = await runAllHealthChecks(db, { onProgress });
 
   const migrationsFolder = findMigrationsFolderSafe();
 
@@ -205,6 +238,18 @@ async function buildAuditDeps() {
     moduleConfigs: { modules: installedConfigs },
     health: { results: healthResults },
     backups: { modules: installedBackupInfo },
+    undeployedModules: {
+      modules: installed.map((m) => ({ id: m.id, state: m.state })),
+    },
+    unconfiguredModules: {
+      modules: installed.map((m) => ({
+        id: m.id,
+        state: m.state,
+        configCount: configsByModule.get(m.id)
+          ? Object.keys(configsByModule.get(m.id) ?? {}).length
+          : 0,
+      })),
+    },
   };
 }
 
@@ -279,6 +324,36 @@ export async function handleSystemAudit(
   flags: Record<string, string | boolean>,
 ): Promise<CommandResult> {
   const json = hasFlag(flags, 'json');
+  const tui = hasFlag(flags, 'tui');
+
+  if (tui) {
+    // Defer the audit to inside the TUI so progress messages render
+    // in the alt-screen rather than leaking to the user's scrollback.
+    const themeRaw = String(flags.theme ?? '').toLowerCase();
+    const theme = themeRaw === 'light' ? 'light' : themeRaw === 'dark' ? 'dark' : undefined;
+    const { renderAuditTui } = await import('../tui/audit-tui');
+    try {
+      await renderAuditTui(
+        async (onProgress) => {
+          // Bracket the two long phases so the user sees something
+          // before health checks begin emitting per-module messages,
+          // and so the spinner caption keeps changing during the
+          // parallel-audit phase (which doesn't emit its own).
+          onProgress('Reading system state…');
+          const deps = await buildAuditDeps(onProgress);
+          onProgress('Analyzing drift across categories…');
+          return runAudit(deps);
+        },
+        { theme },
+      );
+      return { success: true, message: '' };
+    } catch (err) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
 
   let deps: Awaited<ReturnType<typeof buildAuditDeps>>;
   try {

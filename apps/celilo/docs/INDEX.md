@@ -79,20 +79,12 @@ update`) or rebuild the module against the new SDK and republish.
 `CAPABILITY_CONTRACT_VERSIONS` in `packages/capabilities/src/capability-contract.ts`
 is the source of truth.
 
-**Q. How do I keep the runbook offline?**
-This file is the offline summary. Bookmark it for plane mode.
-
 ### Troubleshooting
 
 **Schema migrations fail on update.** `system audit` checks pending
 migrations as part of `schema` drift. If a migration is failing on
 your DB, `bun run drizzle-kit migrate` from `apps/celilo/` will print
 the error directly.
-
-**`system update` re-runs forever in a loop.** Double-check
-`module audit` is no longer aliased to `module verify` upstream — the
-deprecated `module audit` returns drift for unrelated reasons. Use
-`module verify` for signature/integrity checks.
 
 **Backups storage is full.** Pre-update backups live in their own
 retention pool tagged with the `update_id`. They are pruned by

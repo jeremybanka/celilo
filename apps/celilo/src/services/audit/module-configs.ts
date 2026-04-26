@@ -2,18 +2,19 @@
  * Module config drift check.
  *
  * For each installed module, walks `manifest.variables.owns` looking
- * for variables that should have a value set but don't. The check
+ * for variables that *must* have a value but don't. The check
  * ignores `source != 'user'` variables — those are auto-derived from
  * infrastructure / capability data and aren't supposed to be set by
  * the user.
  *
- * Severity rules (per CELILO_UPDATE D6):
+ * Severity rules:
  * - `required: true` AND no current value AND no `default:` → BLOCKED
  *   (the user has to set it; `system update` would otherwise fail at
- *   deploy time anyway)
- * - `required: false` (or has a `default:`) AND no current value →
- *   DRIFT (informational; default applies)
- * - has a current value → no finding
+ *   deploy time anyway).
+ * - All other unset cases → no finding. An optional variable with a
+ *   default is by definition fine when unset (the default applies);
+ *   a required variable with a default is also fine (the default
+ *   resolves the value). Either case as drift would just be noise.
  */
 
 import type { ModuleManifest, VariableDeclare } from '../../manifest/schema';
@@ -56,23 +57,13 @@ function ownVariableFindings(
         message: `${moduleId}: required config "${variable.name}" is not set`,
         details: variable.description,
         remediation: `celilo module config set ${moduleId} ${variable.name} <value>`,
+        actionable: true,
         subject: moduleId,
       },
     ];
   }
 
-  // Optional or has a default — informational.
-  return [
-    {
-      category: 'module_configs',
-      severity: 'drift',
-      code: 'module_config_unset',
-      message: `${moduleId}: config "${variable.name}" is unset${hasDefault ? ` (default: ${JSON.stringify(variable.default)})` : ''}`,
-      details: variable.description,
-      remediation: `celilo module config set ${moduleId} ${variable.name} <value>`,
-      subject: moduleId,
-    },
-  ];
+  return [];
 }
 
 export async function auditModuleConfigs(deps: ModuleConfigsAuditDeps): Promise<DriftFinding[]> {

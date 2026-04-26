@@ -569,6 +569,16 @@ export const COMMANDS: CommandDef[] = [
             description: 'Output a stable JSON schema instead of the human-readable table',
             takesValue: false,
           },
+          {
+            name: 'tui',
+            description: 'Interactive five-pane TUI for drilling into findings',
+            takesValue: false,
+          },
+          {
+            name: 'theme',
+            description: 'TUI color theme (dark|light); defaults to dark',
+            takesValue: true,
+          },
         ],
       },
       {

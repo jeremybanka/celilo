@@ -20,6 +20,14 @@ export interface TerraformPlanModule {
   id: string;
   /** Path to the module's generated terraform dir, or null if not yet generated. */
   terraformDir: string | null;
+  /**
+   * Provider credentials to inject as `TF_VAR_*` env vars. Empty
+   * for machine-pool deployments; populated from container-service
+   * credentials for Proxmox/DigitalOcean modules. Mirrors what
+   * `module deploy` injects so the audit's plan check sees the same
+   * world the deployer would.
+   */
+  envVars?: Record<string, string>;
 }
 
 export interface TerraformPlanRunResult {
@@ -28,7 +36,10 @@ export interface TerraformPlanRunResult {
   stderr: string;
 }
 
-export type TerraformPlanRunner = (terraformDir: string) => Promise<TerraformPlanRunResult>;
+export type TerraformPlanRunner = (
+  terraformDir: string,
+  envVars?: Record<string, string>,
+) => Promise<TerraformPlanRunResult>;
 
 export interface TerraformPlanAuditDeps {
   modules: TerraformPlanModule[];
@@ -77,7 +88,7 @@ export async function auditTerraformPlan(deps: TerraformPlanAuditDeps): Promise<
   for (const m of deps.modules) {
     if (m.terraformDir === null) continue;
 
-    const result = await deps.run(m.terraformDir);
+    const result = await deps.run(m.terraformDir, m.envVars);
 
     // Exit code 0 = no changes; 2 = changes pending; anything else = error
     if (result.exitCode !== 0 && result.exitCode !== 2) {

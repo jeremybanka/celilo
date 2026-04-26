@@ -59,8 +59,10 @@ describe('auditCapabilityAbi', () => {
       severity: 'blocked',
       code: 'capability_abi_provider_mismatch',
       subject: 'caddy',
+      actionable: false,
     });
-    expect(result[0].remediation).toContain('Rebuild caddy');
+    expect(result[0].details).toContain('cd modules/caddy');
+    expect(result[0].details).toContain('Application Binary Interface');
   });
 
   test('blocked when a provider claims a major-version newer than runtime', async () => {
@@ -70,7 +72,8 @@ describe('auditCapabilityAbi', () => {
     });
 
     expect(result).toHaveLength(1);
-    expect(result[0].remediation).toContain('Update the framework');
+    expect(result[0].actionable).toBe(false);
+    expect(result[0].details).toContain('Upgrade celilo');
   });
 
   test('skips capabilities not in the runtime registry (third-party)', async () => {
@@ -111,7 +114,8 @@ describe('auditCapabilityAbi', () => {
 
     const finding = result.find((f) => f.subject === 'lunacycle');
     expect(finding).toBeDefined();
-    expect(finding?.remediation).toContain('Upgrade namecheap');
+    expect(finding?.actionable).toBe(false);
+    expect(finding?.details).toContain('Upgrade namecheap');
   });
 
   test('no consumer finding when no provider is installed (deploy preflight handles it)', async () => {

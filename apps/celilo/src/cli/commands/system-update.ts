@@ -302,6 +302,16 @@ export async function handleSystemUpdate(
         lastSuccessfulBackupAt: latestBackupByModule.get(m.id) ?? null,
       })),
     },
+    undeployedModules: {
+      modules: installed.map((m) => ({ id: m.id, state: m.state })),
+    },
+    unconfiguredModules: {
+      modules: installed.map((m) => ({
+        id: m.id,
+        state: m.state,
+        configCount: Object.keys(configsByModule.get(m.id) ?? {}).length,
+      })),
+    },
   };
 
   if (dryRun) {

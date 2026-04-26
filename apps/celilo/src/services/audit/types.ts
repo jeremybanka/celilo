@@ -21,7 +21,9 @@ export type DriftCategory =
   | 'module_versions'
   | 'module_configs'
   | 'health'
-  | 'backups';
+  | 'backups'
+  | 'undeployed_modules'
+  | 'unconfigured_modules';
 
 export type DriftSeverity = 'drift' | 'blocked';
 
@@ -36,9 +38,18 @@ export type AuditVerdict = 'READY' | 'DRIFT' | 'BLOCKED';
  *   intended for `--json` consumers
  * - `message`: short, human-readable description
  * - `details`: optional multi-line elaboration (e.g. release messages
- *   between two versions)
- * - `remediation`: suggested next action ("run `celilo system update`",
- *   "set config.X via `celilo module config set`", etc.)
+ *   between two versions, or step-by-step guidance for non-actionable
+ *   findings)
+ * - `remediation`: suggested next action — either a runnable
+ *   `celilo …` command (when `actionable: true`) or human-facing
+ *   guidance prose (when `actionable: false`)
+ * - `actionable`: when `true`, `remediation` is a runnable
+ *   `celilo …` command and the TUI surfaces a one-keypress
+ *   "Remediate" modal. When `false`, `remediation` is descriptive
+ *   guidance and the modal is suppressed (the user has to do code
+ *   work, edit a config file, or run something outside celilo).
+ *   Default is `false` — conservative, since a non-runnable
+ *   remediation surfaced as runnable would crash on submit.
  * - `subject`: the entity the finding is about — usually a module ID,
  *   capability name, or `'system'`. Lets the UI group findings.
  */
@@ -49,6 +60,7 @@ export interface DriftFinding {
   message: string;
   details?: string;
   remediation?: string;
+  actionable?: boolean;
   subject: string;
 }
 

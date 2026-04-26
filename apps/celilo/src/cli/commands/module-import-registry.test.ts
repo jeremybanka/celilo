@@ -12,6 +12,9 @@
 
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { Mock } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { IndexEntry } from '../../registry/client';
 import { RegistryClient } from '../../registry/client';
 import { handlePublicRegistryImport } from './module-import';
@@ -25,8 +28,12 @@ function entry(vers: string, yanked = false): IndexEntry {
 
 let getIndexSpy: Mock<(name: string) => Promise<IndexEntry[]>>;
 let downloadSpy: Mock<(name: string, vers: string) => Promise<ArrayBuffer>>;
+let tempDir: string;
 
 beforeEach(() => {
+  tempDir = mkdtempSync(join(tmpdir(), 'celilo-import-test-'));
+  process.env.CELILO_DB_PATH = join(tempDir, 'test.db');
+  process.env.CELILO_DATA_DIR = tempDir;
   getIndexSpy = spyOn(RegistryClient.prototype, 'getIndex').mockResolvedValue([]);
   downloadSpy = spyOn(RegistryClient.prototype, 'download').mockResolvedValue(new ArrayBuffer(0));
 });
@@ -34,6 +41,9 @@ beforeEach(() => {
 afterEach(() => {
   getIndexSpy.mockRestore();
   downloadSpy.mockRestore();
+  rmSync(tempDir, { recursive: true, force: true });
+  process.env.CELILO_DB_PATH = undefined;
+  process.env.CELILO_DATA_DIR = undefined;
 });
 
 describe('handlePublicRegistryImport — registry lookup', () => {

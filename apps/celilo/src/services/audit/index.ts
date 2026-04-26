@@ -19,6 +19,11 @@ import { type ModuleVersionsAuditDeps, auditModuleVersions } from './module-vers
 import { type SchemaAuditDeps, auditSchema } from './schema';
 import { type TerraformPlanAuditDeps, auditTerraformPlan } from './terraform-plan';
 import { type DriftFinding, type SystemAuditReport, computeVerdict } from './types';
+import {
+  type UnconfiguredModulesAuditDeps,
+  auditUnconfiguredModules,
+} from './unconfigured-modules';
+import { type UndeployedModulesAuditDeps, auditUndeployedModules } from './undeployed-modules';
 
 export interface AuditDeps {
   cliVersion: CliVersionAuditDeps;
@@ -29,6 +34,8 @@ export interface AuditDeps {
   moduleConfigs: ModuleConfigsAuditDeps;
   health: HealthAuditDeps;
   backups: BackupsAuditDeps;
+  undeployedModules: UndeployedModulesAuditDeps;
+  unconfiguredModules: UnconfiguredModulesAuditDeps;
   /** Defaults to `Date.now()`-based ISO string. */
   now?: () => Date;
 }
@@ -44,6 +51,8 @@ export async function runAudit(deps: AuditDeps): Promise<SystemAuditReport> {
     auditModuleConfigs(deps.moduleConfigs),
     auditHealth(deps.health),
     auditBackups(deps.backups),
+    auditUndeployedModules(deps.undeployedModules),
+    auditUnconfiguredModules(deps.unconfiguredModules),
   ]);
 
   const findings: DriftFinding[] = groups.flat();

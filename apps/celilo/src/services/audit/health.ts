@@ -34,6 +34,7 @@ export async function auditHealth(deps: HealthAuditDeps): Promise<DriftFinding[]
       message: `${r.moduleId}: ${r.status}${r.error ? ` — ${r.error}` : ''}`,
       details: failingChecks || undefined,
       remediation: `celilo module health ${r.moduleId} --debug`,
+      actionable: true,
       subject: r.moduleId,
     });
   }

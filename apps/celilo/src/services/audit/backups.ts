@@ -1,12 +1,16 @@
 /**
  * Backup freshness drift check.
  *
- * For each installed module that declares an `on_backup` hook, looks
- * for a successful backup within the configured age threshold (default
- * 7 days). Modules without an `on_backup` hook are skipped — there's
- * nothing to back up. Modules with a hook but no recent backup get a
- * `drift` finding (informational; `system update` will create one
- * before mutating).
+ * For each installed module that declares an `on_backup` hook,
+ * decides whether the most recent successful backup is too old based
+ * on the module's declared `manifest.backup.schedule`. Each schedule
+ * tier has a threshold with a small grace window so a slightly-late
+ * scheduled run doesn't flag drift on every audit.
+ *
+ * Modules without an `on_backup` hook are skipped — there's nothing
+ * to back up. Modules whose schedule is `manual` (or unset) skip the
+ * staleness check (the user decides cadence) but still get a
+ * `backup_missing` finding if no backup has ever been recorded.
  *
  * Time is injected so tests can pin "now" deterministically.
  */
@@ -23,29 +27,67 @@ export interface InstalledModuleBackupInfo {
 
 export interface BackupsAuditDeps {
   modules: InstalledModuleBackupInfo[];
-  /** Age threshold in milliseconds. Default: 7 days. */
+  /**
+   * Test-only override: forces this threshold for every module,
+   * ignoring `manifest.backup.schedule`. Production code never sets
+   * this — schedule-based thresholds are the right behavior.
+   */
   staleAfterMs?: number;
   /** Defaults to `Date.now()`. */
   now?: () => number;
 }
 
-const DEFAULT_STALE_MS = 7 * 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+
+/**
+ * Schedule → stale threshold. Each tier gets a grace window so a
+ * legitimately-just-late run doesn't trip the audit:
+ *
+ * - hourly  → 2h   (1h cadence + 1h grace)
+ * - daily   → 25h  (24h + 1h grace)
+ * - weekly  → 8d   (7d + 1d grace)
+ * - monthly → 32d  (~30d + 2d grace)
+ * - manual  → null (no staleness check; user-driven cadence)
+ *
+ * `undefined` (no `backup:` block in manifest) is treated as
+ * `manual` — author opted out of declaring a cadence.
+ */
+const SCHEDULE_THRESHOLDS = {
+  hourly: 2 * HOUR,
+  daily: 25 * HOUR,
+  weekly: 8 * DAY,
+  monthly: 32 * DAY,
+  manual: null,
+} as const;
+
+type ScheduleKey = keyof typeof SCHEDULE_THRESHOLDS;
 
 function moduleHasBackupHook(manifest: ModuleManifest): boolean {
   return Boolean(manifest.hooks?.on_backup);
 }
 
+function scheduleFor(manifest: ModuleManifest): ScheduleKey {
+  const s = manifest.backup?.schedule;
+  if (s === 'hourly' || s === 'daily' || s === 'weekly' || s === 'monthly') return s;
+  return 'manual';
+}
+
+function thresholdFor(manifest: ModuleManifest, override: number | undefined): number | null {
+  if (override !== undefined) return override;
+  return SCHEDULE_THRESHOLDS[scheduleFor(manifest)];
+}
+
 function formatAge(ms: number): string {
-  const days = Math.floor(ms / (24 * 60 * 60 * 1000));
+  const days = Math.floor(ms / DAY);
   if (days >= 1) return `${days}d`;
-  const hours = Math.floor(ms / (60 * 60 * 1000));
+  const hours = Math.floor(ms / HOUR);
   if (hours >= 1) return `${hours}h`;
   const mins = Math.floor(ms / (60 * 1000));
   return `${mins}m`;
 }
 
 export async function auditBackups(deps: BackupsAuditDeps): Promise<DriftFinding[]> {
-  const staleAfterMs = deps.staleAfterMs ?? DEFAULT_STALE_MS;
   const now = (deps.now ?? Date.now)();
   const findings: DriftFinding[] = [];
 
@@ -57,21 +99,26 @@ export async function auditBackups(deps: BackupsAuditDeps): Promise<DriftFinding
         category: 'backups',
         severity: 'drift',
         code: 'backup_missing',
-        message: `${m.id}: no successful backup recorded`,
-        remediation: `celilo backup create --module ${m.id}`,
+        message: `${m.id}: no successful backup recorded (schedule: ${scheduleFor(m.manifest)})`,
+        remediation: `celilo backup create ${m.id} --force`,
+        actionable: true,
         subject: m.id,
       });
       continue;
     }
 
+    const threshold = thresholdFor(m.manifest, deps.staleAfterMs);
+    if (threshold === null) continue; // manual cadence — staleness is user-defined
+
     const age = now - m.lastSuccessfulBackupAt;
-    if (age > staleAfterMs) {
+    if (age > threshold) {
       findings.push({
         category: 'backups',
         severity: 'drift',
         code: 'backup_stale',
-        message: `${m.id}: last successful backup is ${formatAge(age)} old (threshold: ${formatAge(staleAfterMs)})`,
-        remediation: `celilo backup create --module ${m.id}`,
+        message: `${m.id}: last successful backup is ${formatAge(age)} old (schedule: ${scheduleFor(m.manifest)}, threshold: ${formatAge(threshold)})`,
+        remediation: `celilo backup create ${m.id} --force`,
+        actionable: true,
         subject: m.id,
       });
     }

@@ -81,17 +81,50 @@ export async function auditCapabilityAbi(deps: CapabilityAbiAuditDeps): Promise<
       const result = compareProviderToRuntime(p.version, runtimeVersion);
       if (result.compatible) continue;
 
-      const remediation =
-        result.reason === 'major_mismatch_higher'
-          ? `Update the framework: ${p.name}@${p.version} expects a newer @celilo/capabilities than is installed`
-          : `Rebuild ${m.id} against @celilo/capabilities (provides ${p.name}@${p.version}; runtime requires ${runtimeVersion})`;
+      const isFrameworkBehind = result.reason === 'major_mismatch_higher';
+      const details = isFrameworkBehind
+        ? [
+            'ABI = Application Binary Interface — the contract between',
+            'the celilo framework and a module for a given capability',
+            '(method names, argument shapes, return values).',
+            '',
+            `${m.id} expects ${p.name}@${p.version} but the running`,
+            `framework only ships ${p.name}@${runtimeVersion}.`,
+            '',
+            'To fix:',
+            '  1. Upgrade celilo:  bun update -g @celilo/cli',
+            '     (or `git pull && bun install` in this repo)',
+            '  2. Re-run system audit',
+            '',
+            'This is a code-level mismatch — there is no single CLI',
+            'command that can resolve it.',
+          ].join('\n')
+        : [
+            'ABI = Application Binary Interface — the contract between',
+            'the celilo framework and a module for a given capability',
+            '(method names, argument shapes, return values).',
+            '',
+            `${m.id} was built against ${p.name}@${p.version} but the`,
+            `framework now expects ${p.name}@${runtimeVersion}.`,
+            '',
+            'To fix:',
+            `  1. cd modules/${m.id}`,
+            '  2. Update the @celilo/capabilities dep to match the runtime',
+            '  3. bun run build',
+            '  4. Republish (or reinstall locally with `module import`)',
+            '  5. Re-run system audit',
+            '',
+            'This is a code-level mismatch — there is no single CLI',
+            'command that can resolve it.',
+          ].join('\n');
 
       findings.push({
         category: 'capability_abi',
         severity: 'blocked',
         code: 'capability_abi_provider_mismatch',
         message: `${m.id} provides ${p.name}@${p.version} but framework runtime expects ${runtimeVersion}`,
-        remediation,
+        details,
+        actionable: false,
         subject: m.id,
       });
     }
@@ -114,17 +147,54 @@ export async function auditCapabilityAbi(deps: CapabilityAbiAuditDeps): Promise<
       const result = compareConsumerToProvider(need.version, provider.version);
       if (result.compatible) continue;
 
-      const remediation =
-        result.reason === 'caller_minor_too_old'
-          ? `Upgrade ${provider.moduleId} (provides ${need.name}@${provider.version}; ${m.id} requires ${need.version})`
-          : `Rebuild ${m.id} against the new ${need.name} contract (currently requires ${need.version}; ${provider.moduleId} provides ${provider.version})`;
+      const providerTooOld = result.reason === 'caller_minor_too_old';
+      const details = providerTooOld
+        ? [
+            'ABI = Application Binary Interface — the contract between',
+            'modules for a given capability (method names, argument',
+            'shapes, return values).',
+            '',
+            `${m.id} requires ${need.name}@${need.version} but the`,
+            `installed provider ${provider.moduleId} only offers`,
+            `${provider.version}.`,
+            '',
+            'To fix:',
+            `  1. Upgrade ${provider.moduleId} to a version that provides`,
+            `     ${need.name}@${need.version} or newer (compatible major)`,
+            '  2. Re-run system audit',
+            '',
+            'This is a code-level mismatch — there is no single CLI',
+            'command that can resolve it.',
+          ].join('\n')
+        : [
+            'ABI = Application Binary Interface — the contract between',
+            'modules for a given capability (method names, argument',
+            'shapes, return values).',
+            '',
+            `${m.id} was built against ${need.name}@${need.version} but`,
+            `${provider.moduleId} now provides ${provider.version} on a`,
+            'different major. The interface has changed in an',
+            'incompatible way.',
+            '',
+            'To fix:',
+            `  1. cd modules/${m.id}`,
+            `  2. Update its requires entry for ${need.name} to match`,
+            `     ${provider.moduleId}'s major (${provider.version})`,
+            '  3. Adjust the module code if the interface changed',
+            '  4. bun run build && republish',
+            '  5. Re-run system audit',
+            '',
+            'This is a code-level mismatch — there is no single CLI',
+            'command that can resolve it.',
+          ].join('\n');
 
       findings.push({
         category: 'capability_abi',
         severity: 'blocked',
         code: 'capability_abi_consumer_mismatch',
         message: `${m.id} requires ${need.name}@${need.version} but ${provider.moduleId} provides ${provider.version}`,
-        remediation,
+        details,
+        actionable: false,
         subject: m.id,
       });
     }

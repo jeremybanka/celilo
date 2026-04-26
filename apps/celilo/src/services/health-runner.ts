@@ -11,7 +11,7 @@ import type { DbClient } from '../db/client';
 import { moduleInfrastructure, modules } from '../db/schema';
 import { loadCapabilityFunctions } from '../hooks/capability-loader';
 import { invokeHook } from '../hooks/executor';
-import { createConsoleLogger, createGaugeLogger } from '../hooks/logger';
+import { createCapturingLogger, createConsoleLogger, createGaugeLogger } from '../hooks/logger';
 import type { HookResult } from '../hooks/types';
 import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
@@ -34,11 +34,19 @@ export interface HealthCheckResult {
 
 /**
  * Run health checks for a single module
+ *
+ * `onProgress` (when supplied) replaces the FuelGauge animation. Used
+ * by the audit TUI to stream progress messages into its own UI rather
+ * than letting them leak to stdout before the alt-screen takes over.
  */
 export async function runModuleHealthCheck(
   moduleId: string,
   db: DbClient,
-  options: { debug?: boolean; noInteractive?: boolean } = {},
+  options: {
+    debug?: boolean;
+    noInteractive?: boolean;
+    onProgress?: (msg: string) => void;
+  } = {},
 ): Promise<HealthCheckResult> {
   const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
   if (!module) {
@@ -104,6 +112,25 @@ export async function runModuleHealthCheck(
       logger,
       { debug: true, capabilities: capabilityFunctions, requiredCapabilities },
     );
+  } else if (options.onProgress) {
+    // TUI mode: emit a progress message instead of drawing FuelGauge
+    // (which writes to stdout and would corrupt the alt-screen render).
+    // Use a capturing logger to absorb hook-level log lines that would
+    // otherwise leak to stdout via createConsoleLogger.
+    options.onProgress(`Checking ${moduleId}`);
+    const { logger } = createCapturingLogger();
+    const capabilityFunctions = await loadCapabilityFunctions(moduleId, db, logger);
+    hookResult = await invokeHook(
+      module.sourcePath,
+      'health_check',
+      manifest.celilo_contract,
+      hookDef,
+      {},
+      configMap,
+      secretMap,
+      logger,
+      { debug: false, capabilities: capabilityFunctions, requiredCapabilities },
+    );
   } else {
     const gauge = new FuelGauge(`Checking ${moduleId}`, {
       skipAnimation: options.noInteractive,
@@ -162,23 +189,83 @@ export async function runModuleHealthCheck(
 }
 
 /**
- * Run health checks for all deployed modules
+ * Cap on concurrent health checks. Picked small on purpose — the
+ * waits are SSH-bound, but each invocation also spins up a hook
+ * subprocess locally, and an unbounded fan-out can swamp a low-spec
+ * machine or a slow link. Four lets us overlap most network waits
+ * without thrashing.
+ */
+const HEALTH_CHECK_CONCURRENCY = 4;
+
+/**
+ * Run `worker` over `items`, with at most `cap` in flight at a time.
+ * Results land in input order. `worker` errors are wrapped by the
+ * caller — this helper does not catch them itself.
+ */
+async function mapConcurrent<T, R>(
+  items: T[],
+  cap: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  async function pump(): Promise<void> {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      results[idx] = await worker(items[idx]);
+    }
+  }
+  const workers = Array.from({ length: Math.min(cap, items.length) }, pump);
+  await Promise.all(workers);
+  return results;
+}
+
+/**
+ * Run health checks for all deployed modules.
+ *
+ * Parallelizes per-module checks with a small concurrency cap so SSH
+ * waits overlap. Per-module failures are converted into `error`
+ * results so one bad module doesn't prevent siblings from being
+ * audited.
  */
 export async function runAllHealthChecks(
   db: DbClient,
-  options: { debug?: boolean } = {},
+  options: { debug?: boolean; onProgress?: (msg: string) => void } = {},
 ): Promise<HealthCheckResult[]> {
-  const allModules = db.select().from(modules).all();
-  const results: HealthCheckResult[] = [];
+  const eligible = db
+    .select()
+    .from(modules)
+    .all()
+    .filter((m) => ['INSTALLED', 'VERIFIED'].includes(m.state));
 
-  for (const module of allModules) {
-    // Only check modules that have been deployed
-    if (!['INSTALLED', 'VERIFIED'].includes(module.state)) {
-      continue;
+  // Wrap onProgress with a "done N/M" counter so the TUI surfaces
+  // overall progress instead of flickering between the latest of
+  // four concurrent in-flight checks.
+  const total = eligible.length;
+  let done = 0;
+  const wrappedOnProgress = options.onProgress
+    ? (msg: string) => {
+        options.onProgress?.(`${msg} (${done}/${total} done)`);
+      }
+    : undefined;
+  const childOptions = { ...options, onProgress: wrappedOnProgress };
+
+  return mapConcurrent(eligible, HEALTH_CHECK_CONCURRENCY, async (module) => {
+    try {
+      const result = await runModuleHealthCheck(module.id, db, childOptions);
+      done++;
+      // Emit one final "N/M done" tick after each module completes,
+      // so progress moves even when no new check is starting.
+      wrappedOnProgress?.(`Checked ${module.id}`);
+      return result;
+    } catch (err) {
+      done++;
+      return {
+        moduleId: module.id,
+        status: 'error',
+        checks: [],
+        error: err instanceof Error ? err.message : String(err),
+      };
     }
-    const result = await runModuleHealthCheck(module.id, db, options);
-    results.push(result);
-  }
-
-  return results;
+  });
 }

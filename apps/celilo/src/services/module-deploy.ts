@@ -23,7 +23,7 @@ import {
   interviewForMissingConfig,
   interviewForMissingSecrets,
 } from './config-interview';
-import { getContainerService, getServiceCredentials } from './container-service';
+import { getContainerService } from './container-service';
 import { executeAnsible } from './deploy-ansible';
 import { planDeployment } from './deploy-planner';
 import { waitForSSH } from './deploy-ssh';
@@ -32,6 +32,7 @@ import { validateAndPrepareDeployment } from './deploy-validation';
 import { resolveInfrastructureVariables } from './infrastructure-variable-resolver';
 import { findMachineForModule } from './machine-pool';
 import { deleteTemporarySshKey, writeTemporarySshKey } from './ssh-key-manager';
+import { buildTerraformEnvForService } from './terraform-env';
 
 export interface DeployResult {
   success: boolean;
@@ -558,8 +559,9 @@ export async function deployModule(
 
     let terraformOutputs: Record<string, unknown> | null = null;
     if (plan.needsTerraform) {
-      // Convert service credentials to TF_VAR_* environment variables
-      const terraformEnvVars: Record<string, string> = {};
+      // Compose TF_VAR_* env vars from the bound container service's
+      // credentials. (Empty for machine-pool deployments.)
+      let terraformEnvVars: Record<string, string> = {};
       if (plan.infrastructure?.type === 'container_service' && plan.infrastructure.serviceId) {
         const service = await getContainerService(plan.infrastructure.serviceId);
         if (!service) {
@@ -569,17 +571,7 @@ export async function deployModule(
             phases,
           };
         }
-
-        const credentials = await getServiceCredentials(plan.infrastructure.serviceId);
-
-        // Convert credentials to Terraform environment variables based on provider
-        if (service.providerName === 'digitalocean' && 'api_token' in credentials) {
-          terraformEnvVars.TF_VAR_digitalocean_token = credentials.api_token;
-        } else if (service.providerName === 'proxmox' && 'api_url' in credentials) {
-          terraformEnvVars.TF_VAR_proxmox_api_url = credentials.api_url;
-          terraformEnvVars.TF_VAR_proxmox_token_id = credentials.api_token_id;
-          terraformEnvVars.TF_VAR_proxmox_token_secret = credentials.api_token_secret;
-        }
+        terraformEnvVars = await buildTerraformEnvForService(plan.infrastructure.serviceId);
       }
 
       const terraformResult = await executeTerraform(generatedPath, phases, terraformEnvVars, {

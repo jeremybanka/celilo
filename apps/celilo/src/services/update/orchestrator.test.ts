@@ -76,6 +76,8 @@ const cleanAudit: AuditDeps = {
   moduleConfigs: { modules: [] },
   health: { results: [] },
   backups: { modules: [] },
+  undeployedModules: { modules: [] },
+  unconfiguredModules: { modules: [] },
 };
 
 describe('consumerSkipReason', () => {
