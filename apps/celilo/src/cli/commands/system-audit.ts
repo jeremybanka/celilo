@@ -21,20 +21,37 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { eq, isNotNull } from 'drizzle-orm';
+import { testDigitalOceanConnection } from '../../api-clients/digitalocean';
+import { testProxmoxConnection } from '../../api-clients/proxmox';
 import { getDb } from '../../db/client';
-import { backups, moduleConfigs as moduleConfigsTbl, modules } from '../../db/schema';
+import {
+  backups,
+  capabilitySecrets,
+  moduleConfigs as moduleConfigsTbl,
+  modules,
+  secrets,
+  systemSecrets,
+} from '../../db/schema';
 import type { ModuleManifest } from '../../manifest/schema';
 import { RegistryClient } from '../../registry/client';
+import { decryptSecret } from '../../secrets/encryption';
+import { getOrCreateMasterKey } from '../../secrets/master-key';
 import { runAudit } from '../../services/audit';
 import type { DriftFinding, SystemAuditReport } from '../../services/audit';
 import {
   type LatestCliVersionFetcher,
   fetchLatestCliVersion,
 } from '../../services/audit/cli-version';
+import type { MachineReachableResult } from '../../services/audit/machines-reachable';
 import type { ModuleVersionFetcher } from '../../services/audit/module-versions';
 import { makeJournalReader, readAppliedMigrations } from '../../services/audit/schema';
+import type { SecretCheckResult } from '../../services/audit/secrets-decryptable';
+import type { ServiceCredentialsResult } from '../../services/audit/services-credentials';
+import type { ServiceReachableResult } from '../../services/audit/services-reachable';
 import type { TerraformPlanRunner } from '../../services/audit/terraform-plan';
+import { getServiceCredentials, listContainerServices } from '../../services/container-service';
 import { runAllHealthChecks } from '../../services/health-runner';
+import { listMachines } from '../../services/machine-pool';
 import { buildTerraformEnvForModule } from '../../services/terraform-env';
 import { hasFlag } from '../parser';
 import type { CommandResult } from '../types';
@@ -209,6 +226,167 @@ async function buildAuditDeps(onProgress?: (msg: string) => void) {
 
   const healthResults = await runAllHealthChecks(db, { onProgress });
 
+  // Services-credentials: try decrypting each container service's
+  // credential envelope. Failures (missing master key, wrong
+  // provider shape, corrupt envelope) become BLOCKED audit findings.
+  const allServices = await listContainerServices();
+  const serviceCredResults: ServiceCredentialsResult[] = await Promise.all(
+    allServices.map(async (s) => {
+      try {
+        await getServiceCredentials(s.id);
+        return {
+          serviceId: s.serviceId,
+          name: s.name,
+          providerName: s.providerName,
+          error: null,
+        };
+      } catch (err) {
+        return {
+          serviceId: s.serviceId,
+          name: s.name,
+          providerName: s.providerName,
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    }),
+  );
+
+  // Secrets-decryptable: try decrypting every encrypted secret in
+  // the DB (modules / system / capabilities). One bad master key
+  // makes every entry fail; the audit collapses that case into a
+  // single "master key mismatch" finding.
+  const secretResults: SecretCheckResult[] = [];
+  try {
+    const masterKey = await getOrCreateMasterKey();
+    const tryDecrypt = (env: { encryptedValue: string; iv: string; authTag: string }):
+      | string
+      | null => {
+      try {
+        decryptSecret(env, masterKey);
+        return null;
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err);
+      }
+    };
+    for (const s of db.select().from(secrets).all()) {
+      secretResults.push({
+        scope: 'module',
+        subject: s.moduleId,
+        name: s.name,
+        error: tryDecrypt(s),
+      });
+    }
+    for (const s of db.select().from(systemSecrets).all()) {
+      secretResults.push({
+        scope: 'system',
+        subject: 'system',
+        name: s.key,
+        error: tryDecrypt(s),
+      });
+    }
+    for (const s of db.select().from(capabilitySecrets).all()) {
+      // Capability secrets can be metadata-only (encrypted fields
+      // null) — skip those, they have nothing to decrypt.
+      if (!s.encryptedValue || !s.iv || !s.authTag) continue;
+      secretResults.push({
+        scope: 'capability',
+        subject: `capability:${s.capabilityId}`,
+        name: s.name,
+        error: tryDecrypt({
+          encryptedValue: s.encryptedValue,
+          iv: s.iv,
+          authTag: s.authTag,
+        }),
+      });
+    }
+  } catch (err) {
+    // Master key unavailable — surface as a single system-level finding.
+    secretResults.push({
+      scope: 'system',
+      subject: 'system',
+      name: '<master-key>',
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Services-reachable: ping each container service's API in parallel
+  // (Proxmox /version, DigitalOcean /v2/account). Reuses the same
+  // probes the `service add` wizard runs. Services with bad
+  // credentials get reachable=true here so we don't double-report —
+  // the credentials audit already flagged them.
+  const serviceReachableResults: ServiceReachableResult[] = await Promise.all(
+    allServices.map(async (s): Promise<ServiceReachableResult> => {
+      try {
+        const creds = await getServiceCredentials(s.id);
+        let probe: { success: boolean; message?: string };
+        if (s.providerName === 'proxmox' && 'api_url' in creds) {
+          probe = await testProxmoxConnection(creds);
+        } else if (s.providerName === 'digitalocean' && 'api_token' in creds) {
+          probe = await testDigitalOceanConnection(creds);
+        } else {
+          return {
+            serviceId: s.serviceId,
+            name: s.name,
+            providerName: s.providerName,
+            reachable: true,
+          };
+        }
+        return {
+          serviceId: s.serviceId,
+          name: s.name,
+          providerName: s.providerName,
+          reachable: probe.success,
+          message: probe.success ? undefined : (probe.message ?? 'unreachable'),
+        };
+      } catch {
+        return {
+          serviceId: s.serviceId,
+          name: s.name,
+          providerName: s.providerName,
+          reachable: true,
+        };
+      }
+    }),
+  );
+
+  // Machines-reachable: SSH probe each pool machine in parallel.
+  // BatchMode=yes prevents password prompt hangs; ConnectTimeout=5
+  // bounds wait on unresponsive hosts. The audit's collapse logic
+  // turns "all unreachable" into a single host/network finding.
+  const allMachines = await listMachines();
+  const machineReachableResults: MachineReachableResult[] = await Promise.all(
+    allMachines.map(async (m): Promise<MachineReachableResult> => {
+      try {
+        await execFileAsync(
+          'ssh',
+          [
+            '-o',
+            'BatchMode=yes',
+            '-o',
+            'ConnectTimeout=5',
+            '-o',
+            'StrictHostKeyChecking=no',
+            '-o',
+            'UserKnownHostsFile=/dev/null',
+            `${m.sshUser}@${m.ipAddress}`,
+            'true',
+          ],
+          { timeout: 8000 },
+        );
+        return { id: m.id, hostname: m.hostname, ipAddress: m.ipAddress, reachable: true };
+      } catch (err) {
+        const e = err as { stderr?: string; message?: string };
+        return {
+          id: m.id,
+          hostname: m.hostname,
+          ipAddress: m.ipAddress,
+          reachable: false,
+          message: (e.stderr || e.message || 'unknown error').slice(0, 200),
+        };
+      }
+    }),
+  );
+
   const migrationsFolder = findMigrationsFolderSafe();
 
   return {
@@ -250,6 +428,10 @@ async function buildAuditDeps(onProgress?: (msg: string) => void) {
           : 0,
       })),
     },
+    servicesCredentials: { results: serviceCredResults },
+    secretsDecryptable: { results: secretResults },
+    servicesReachable: { results: serviceReachableResults },
+    machinesReachable: { results: machineReachableResults },
   };
 }
 

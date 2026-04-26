@@ -87,7 +87,8 @@ export async function auditModuleVersions(deps: ModuleVersionsAuditDeps): Promis
         severity: 'drift',
         code: 'registry_unreachable',
         message: `Registry unreachable — ${rejected.length} module${rejected.length === 1 ? '' : 's'} unchecked (${reason})`,
-        remediation: 'Check network connectivity to the registry; re-run audit',
+        remediation: 'Check network connectivity to the registry, then press R to re-audit.',
+        actionable: false,
         subject: 'system',
       });
       return findings;
@@ -104,7 +105,8 @@ export async function auditModuleVersions(deps: ModuleVersionsAuditDeps): Promis
         severity: 'drift',
         code: 'module_version_lookup_failed',
         message: `${installed.id}: registry lookup failed (${String(r.reason).slice(0, 80)})`,
-        remediation: 'Check network connectivity to the registry; re-run audit',
+        remediation: 'Check network connectivity to the registry, then press R to re-audit.',
+        actionable: false,
         subject: installed.id,
       });
       continue;
@@ -142,7 +144,8 @@ export async function auditModuleVersions(deps: ModuleVersionsAuditDeps): Promis
       code: 'module_version_drift',
       message: `${module.id}: ${module.version} → ${info.latest}${tail}`,
       details,
-      remediation: '`celilo system update` will upgrade modules in dependency order',
+      remediation: 'celilo system update',
+      actionable: true,
       subject: module.id,
     });
   }

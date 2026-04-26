@@ -312,6 +312,14 @@ export async function handleSystemUpdate(
         configCount: Object.keys(configsByModule.get(m.id) ?? {}).length,
       })),
     },
+    // The update flow doesn't run these checks itself — pass empty
+    // results so the typed AuditDeps shape is satisfied. The full
+    // audit (with credential + secret decryption checks) runs in
+    // `system audit`; pre-update we just consume what we have.
+    servicesCredentials: { results: [] },
+    secretsDecryptable: { results: [] },
+    servicesReachable: { results: [] },
+    machinesReachable: { results: [] },
   };
 
   if (dryRun) {

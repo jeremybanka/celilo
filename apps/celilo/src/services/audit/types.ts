@@ -23,7 +23,11 @@ export type DriftCategory =
   | 'health'
   | 'backups'
   | 'undeployed_modules'
-  | 'unconfigured_modules';
+  | 'unconfigured_modules'
+  | 'services_credentials'
+  | 'secrets_decryptable'
+  | 'services_reachable'
+  | 'machines_reachable';
 
 export type DriftSeverity = 'drift' | 'blocked';
 

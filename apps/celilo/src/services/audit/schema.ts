@@ -103,7 +103,12 @@ export async function auditSchema(deps: SchemaAuditDeps): Promise<DriftFinding[]
       code: 'schema_pending_migrations',
       message: `${pendingCount} pending DB migration${pendingCount === 1 ? '' : 's'}`,
       details: pendingEntries.map((e) => `  • ${e.tag}`).join('\n'),
-      remediation: 'Run `bun run apps/celilo/src/db/migrate.ts` (or restart celilo to auto-apply)',
+      remediation: [
+        'Migrations apply automatically when celilo starts.',
+        'Restart any long-running celilo process, or run',
+        'bun run apps/celilo/src/db/migrate.ts directly.',
+      ].join('\n'),
+      actionable: false,
       subject: 'system',
     },
   ];

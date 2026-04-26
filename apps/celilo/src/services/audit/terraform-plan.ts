@@ -98,7 +98,14 @@ export async function auditTerraformPlan(deps: TerraformPlanAuditDeps): Promise<
         code: 'terraform_plan_failed',
         message: `${m.id}: terraform plan failed (exit ${result.exitCode})`,
         details: (result.stderr || result.stdout).slice(0, 500),
-        remediation: `cd ${m.terraformDir} && terraform plan`,
+        remediation: [
+          'Inspect the error above, then re-run terraform plan in',
+          m.terraformDir,
+          'to debug. Common causes: missing provider credentials,',
+          'broken state, expired tokens.',
+        ].join('\n'),
+        // Investigatory; no single celilo command resolves it.
+        actionable: false,
         subject: m.id,
       });
       continue;
@@ -116,8 +123,17 @@ export async function auditTerraformPlan(deps: TerraformPlanAuditDeps): Promise<
         severity: 'blocked',
         code: 'terraform_plan_destructive',
         message: `${m.id}: terraform plan would destroy ${summary.destroy} resource${summary.destroy === 1 ? '' : 's'} (+${summary.add} ~${summary.change})`,
-        remediation:
-          'Inspect the plan, decide whether the destruction is intended, and re-run `system update --allow-destructive` if so',
+        remediation: [
+          'Review the plan carefully. If the destruction is intended,',
+          'run:',
+          '  celilo system update --allow-destructive',
+          'Otherwise investigate why the plan wants to destroy',
+          'resources before proceeding.',
+        ].join('\n'),
+        // The opt-in flag and review step make this a deliberately
+        // non-one-click finding — surfacing the modal would let users
+        // accidentally fire a destructive update.
+        actionable: false,
         subject: m.id,
       });
     } else {
@@ -126,7 +142,8 @@ export async function auditTerraformPlan(deps: TerraformPlanAuditDeps): Promise<
         severity: 'drift',
         code: 'terraform_plan_pending',
         message: `${m.id}: terraform plan has +${summary.add} ~${summary.change} changes pending`,
-        remediation: '`celilo system update` (or `celilo module deploy <id>`) will apply',
+        remediation: `celilo module deploy ${m.id}`,
+        actionable: true,
         subject: m.id,
       });
     }

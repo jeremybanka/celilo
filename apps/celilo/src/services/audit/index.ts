@@ -14,9 +14,16 @@ import { type BackupsAuditDeps, auditBackups } from './backups';
 import { type CapabilityAbiAuditDeps, auditCapabilityAbi } from './capability-abi';
 import { type CliVersionAuditDeps, auditCliVersion } from './cli-version';
 import { type HealthAuditDeps, auditHealth } from './health';
+import { type MachinesReachableAuditDeps, auditMachinesReachable } from './machines-reachable';
 import { type ModuleConfigsAuditDeps, auditModuleConfigs } from './module-configs';
 import { type ModuleVersionsAuditDeps, auditModuleVersions } from './module-versions';
 import { type SchemaAuditDeps, auditSchema } from './schema';
+import { type SecretsDecryptableAuditDeps, auditSecretsDecryptable } from './secrets-decryptable';
+import {
+  type ServicesCredentialsAuditDeps,
+  auditServicesCredentials,
+} from './services-credentials';
+import { type ServicesReachableAuditDeps, auditServicesReachable } from './services-reachable';
 import { type TerraformPlanAuditDeps, auditTerraformPlan } from './terraform-plan';
 import { type DriftFinding, type SystemAuditReport, computeVerdict } from './types';
 import {
@@ -36,6 +43,10 @@ export interface AuditDeps {
   backups: BackupsAuditDeps;
   undeployedModules: UndeployedModulesAuditDeps;
   unconfiguredModules: UnconfiguredModulesAuditDeps;
+  servicesCredentials: ServicesCredentialsAuditDeps;
+  secretsDecryptable: SecretsDecryptableAuditDeps;
+  servicesReachable: ServicesReachableAuditDeps;
+  machinesReachable: MachinesReachableAuditDeps;
   /** Defaults to `Date.now()`-based ISO string. */
   now?: () => Date;
 }
@@ -53,6 +64,10 @@ export async function runAudit(deps: AuditDeps): Promise<SystemAuditReport> {
     auditBackups(deps.backups),
     auditUndeployedModules(deps.undeployedModules),
     auditUnconfiguredModules(deps.unconfiguredModules),
+    auditServicesCredentials(deps.servicesCredentials),
+    auditSecretsDecryptable(deps.secretsDecryptable),
+    auditServicesReachable(deps.servicesReachable),
+    auditMachinesReachable(deps.machinesReachable),
   ]);
 
   const findings: DriftFinding[] = groups.flat();

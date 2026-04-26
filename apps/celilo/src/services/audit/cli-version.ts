@@ -79,7 +79,8 @@ export async function auditCliVersion(deps: CliVersionAuditDeps): Promise<DriftF
       severity: 'drift',
       code: 'cli_version_drift',
       message: `@celilo/cli ${deps.installedVersion} → ${latest} available`,
-      remediation: '`celilo system update` will self-update the CLI before module work',
+      remediation: 'celilo system update',
+      actionable: true,
       subject: 'system',
     },
   ];

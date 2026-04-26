@@ -28,6 +28,10 @@ const emptyDeps = {
   backups: { modules: [] },
   undeployedModules: { modules: [] },
   unconfiguredModules: { modules: [] },
+  servicesCredentials: { results: [] },
+  secretsDecryptable: { results: [] },
+  servicesReachable: { results: [] },
+  machinesReachable: { results: [] },
 };
 
 describe('runAudit', () => {
