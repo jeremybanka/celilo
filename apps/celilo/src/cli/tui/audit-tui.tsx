@@ -1,5 +1,6 @@
 import { Box, Text, useApp, useInput, useStdout } from 'ink';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { AuditCategoryEvent } from '../../services/audit';
 import type { SystemAuditReport } from '../../services/audit/types';
 import {
   type ModalState,
@@ -16,6 +17,7 @@ import {
 } from './clipboard';
 import { KeyBar } from './keybar';
 import { handleKey } from './keymap';
+import { AnalyzingModal } from './modals/analyzing';
 import { CelebrationModal } from './modals/celebration';
 import { ReauditPromptModal } from './modals/reaudit-prompt';
 import { RemediateModal } from './modals/remediate';
@@ -36,10 +38,22 @@ import { type Theme, type ThemeName, getTheme } from './theme';
 export type AuditProgress = (message: string) => void;
 
 /**
- * The audit runner: takes a progress callback and returns the report.
- * Called from inside the TUI so its progress flows into pane 1.
+ * Callback for per-category lifecycle events (start / end). Drives
+ * the analyzing modal's fuel-gauges. Optional — the runner can omit
+ * it for headless/text use.
  */
-export type AuditRunner = (onProgress: AuditProgress) => Promise<SystemAuditReport>;
+export type AuditCategoryProgress = (event: AuditCategoryEvent) => void;
+
+/**
+ * The audit runner: takes a progress callback (free-form messages)
+ * and an optional category callback (lifecycle events), and returns
+ * the report. Called from inside the TUI so its progress flows into
+ * pane 1 and the analyzing modal.
+ */
+export type AuditRunner = (
+  onProgress: AuditProgress,
+  onCategory?: AuditCategoryProgress,
+) => Promise<SystemAuditReport>;
 
 interface Props {
   /** A finished report (no progress) or a runner the TUI invokes itself. */
@@ -102,8 +116,28 @@ export function AuditTui({ source, theme: themeName }: Props) {
   const runAudit = useCallback(() => {
     const run = runnerRef.current;
     if (!run) return;
+    // Reset the per-category fuel-gauges and pop the analyzing
+    // modal up front. The modal auto-dismisses (via the reducer)
+    // when every category-end event has fired.
+    dispatch({ type: 'reset-category-progress' });
+    dispatch({ type: 'open-analyzing' });
     dispatch({ type: 'set-auditing', auditing: true });
-    run((message) => dispatch({ type: 'progress', message }))
+
+    const onCategory: AuditCategoryProgress = (event) => {
+      if (event.phase === 'start') {
+        dispatch({ type: 'category-start', category: event.category });
+        return;
+      }
+      const findings = event.findings ?? [];
+      const verdict: 'clean' | 'drift' | 'blocked' = findings.some((f) => f.severity === 'blocked')
+        ? 'blocked'
+        : findings.length > 0
+          ? 'drift'
+          : 'clean';
+      dispatch({ type: 'category-end', category: event.category, verdict });
+    };
+
+    run((message) => dispatch({ type: 'progress', message }), onCategory)
       .then((report) => {
         dispatch({ type: 'set-report', report });
         dispatch({ type: 'set-auditing', auditing: false });
@@ -119,6 +153,9 @@ export function AuditTui({ source, theme: themeName }: Props) {
           message: `audit failed: ${err instanceof Error ? err.message : String(err)}`,
         });
         dispatch({ type: 'set-auditing', auditing: false });
+        // Audit failed mid-flight — close the analyzing modal so
+        // the user isn't stuck staring at half-filled fuel-gauges.
+        dispatch({ type: 'close-modal' });
       });
   }, [dispatch]);
 
@@ -174,6 +211,12 @@ export function AuditTui({ source, theme: themeName }: Props) {
         dispatch({ type: 'close-modal' });
         return;
       }
+      return;
+    }
+    if (state.modal?.kind === 'analyzing') {
+      // Modal is non-interactive — only quit shortcuts work. The
+      // modal auto-dismisses when the audit finishes.
+      if (input === 'q' || (key.ctrl && input === 'c')) exit();
       return;
     }
     const result = handleKey(input, key, state.focusedPane);
@@ -400,13 +443,18 @@ export function AuditTui({ source, theme: themeName }: Props) {
           )}
           {state.modal.kind === 'reaudit-prompt' && <ReauditPromptModal theme={theme} />}
           {state.modal.kind === 'celebration' && <CelebrationModal theme={theme} />}
+          {state.modal.kind === 'analyzing' && (
+            <AnalyzingModal progress={state.categoryProgress} theme={theme} />
+          )}
         </ModalOverlay>
       )}
     </Box>
   );
 }
 
-function modalKind(m: ModalState): 'remediate' | 'reaudit-prompt' | 'celebration' | null {
+function modalKind(
+  m: ModalState,
+): 'remediate' | 'reaudit-prompt' | 'celebration' | 'analyzing' | null {
   if (!m) return null;
   return m.kind;
 }

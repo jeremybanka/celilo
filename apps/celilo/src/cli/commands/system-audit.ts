@@ -516,7 +516,7 @@ export async function handleSystemAudit(
     const { renderAuditTui } = await import('../tui/audit-tui');
     try {
       await renderAuditTui(
-        async (onProgress) => {
+        async (onProgress, onCategory) => {
           // Bracket the two long phases so the user sees something
           // before health checks begin emitting per-module messages,
           // and so the spinner caption keeps changing during the
@@ -524,7 +524,7 @@ export async function handleSystemAudit(
           onProgress('Reading system state…');
           const deps = await buildAuditDeps(onProgress);
           onProgress('Analyzing drift across categories…');
-          return runAudit(deps);
+          return runAudit(deps, onCategory);
         },
         { theme },
       );

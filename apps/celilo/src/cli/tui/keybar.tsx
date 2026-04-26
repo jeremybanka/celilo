@@ -3,7 +3,7 @@ import type { PaneId } from './audit-state';
 
 interface Props {
   focused: PaneId;
-  modal: 'remediate' | 'reaudit-prompt' | 'celebration' | null;
+  modal: 'remediate' | 'reaudit-prompt' | 'celebration' | 'analyzing' | null;
   /** Transient confirmation that takes over the left side when set. */
   flashMessage?: string | null;
   /**
@@ -36,6 +36,8 @@ export function KeyBar({ focused, modal, flashMessage, findingActionable = false
     left = 'Yes: Y/<enter>  ·  No: n/<esc>';
   } else if (modal === 'celebration') {
     left = 'Re-audit: R  ·  Quit: q  ·  Dismiss: <esc>';
+  } else if (modal === 'analyzing') {
+    left = 'Analyzing system… (q to quit)';
   } else if (focused === 'findings') {
     left = findingsBar(findingActionable);
   } else if (focused === 'detail') {

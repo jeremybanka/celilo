@@ -25,7 +25,12 @@ import {
 } from './services-credentials';
 import { type ServicesReachableAuditDeps, auditServicesReachable } from './services-reachable';
 import { type TerraformPlanAuditDeps, auditTerraformPlan } from './terraform-plan';
-import { type DriftFinding, type SystemAuditReport, computeVerdict } from './types';
+import {
+  type DriftCategory,
+  type DriftFinding,
+  type SystemAuditReport,
+  computeVerdict,
+} from './types';
 import {
   type UnconfiguredModulesAuditDeps,
   auditUnconfiguredModules,
@@ -51,23 +56,51 @@ export interface AuditDeps {
   now?: () => Date;
 }
 
-export async function runAudit(deps: AuditDeps): Promise<SystemAuditReport> {
+/**
+ * Per-category lifecycle event emitted by `runAudit`. Lets a UI
+ * (the audit TUI) display per-category fuel-gauges instead of one
+ * opaque spinner. `start` fires when the category's promise enters
+ * the parallel pool; `end` fires when its promise resolves.
+ */
+export interface AuditCategoryEvent {
+  category: DriftCategory;
+  phase: 'start' | 'end';
+  /** Findings array — present on `phase: 'end'` only. */
+  findings?: DriftFinding[];
+}
+
+export async function runAudit(
+  deps: AuditDeps,
+  onProgress?: (event: AuditCategoryEvent) => void,
+): Promise<SystemAuditReport> {
+  // Wrap each category's promise so the caller sees per-category
+  // start/end events. `start` fires synchronously when this function
+  // schedules the category; in practice all 14 fire roughly at once
+  // since Promise.all spawns them in parallel.
+  const wrap = (category: DriftCategory, p: Promise<DriftFinding[]>): Promise<DriftFinding[]> => {
+    onProgress?.({ category, phase: 'start' });
+    return p.then((findings) => {
+      onProgress?.({ category, phase: 'end', findings });
+      return findings;
+    });
+  };
+
   // Run all categories in parallel; each returns its own array.
   const groups = await Promise.all([
-    auditCliVersion(deps.cliVersion),
-    auditSchema(deps.schema),
-    auditCapabilityAbi(deps.capabilityAbi),
-    auditTerraformPlan(deps.terraformPlan),
-    auditModuleVersions(deps.moduleVersions),
-    auditModuleConfigs(deps.moduleConfigs),
-    auditHealth(deps.health),
-    auditBackups(deps.backups),
-    auditUndeployedModules(deps.undeployedModules),
-    auditUnconfiguredModules(deps.unconfiguredModules),
-    auditServicesCredentials(deps.servicesCredentials),
-    auditSecretsDecryptable(deps.secretsDecryptable),
-    auditServicesReachable(deps.servicesReachable),
-    auditMachinesReachable(deps.machinesReachable),
+    wrap('cli_version', auditCliVersion(deps.cliVersion)),
+    wrap('schema', auditSchema(deps.schema)),
+    wrap('capability_abi', auditCapabilityAbi(deps.capabilityAbi)),
+    wrap('terraform_plan', auditTerraformPlan(deps.terraformPlan)),
+    wrap('module_versions', auditModuleVersions(deps.moduleVersions)),
+    wrap('module_configs', auditModuleConfigs(deps.moduleConfigs)),
+    wrap('health', auditHealth(deps.health)),
+    wrap('backups', auditBackups(deps.backups)),
+    wrap('undeployed_modules', auditUndeployedModules(deps.undeployedModules)),
+    wrap('unconfigured_modules', auditUnconfiguredModules(deps.unconfiguredModules)),
+    wrap('services_credentials', auditServicesCredentials(deps.servicesCredentials)),
+    wrap('secrets_decryptable', auditSecretsDecryptable(deps.secretsDecryptable)),
+    wrap('services_reachable', auditServicesReachable(deps.servicesReachable)),
+    wrap('machines_reachable', auditMachinesReachable(deps.machinesReachable)),
   ]);
 
   const findings: DriftFinding[] = groups.flat();

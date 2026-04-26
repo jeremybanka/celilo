@@ -50,7 +50,57 @@ export type ModalState =
   | null
   | { kind: 'remediate'; findingId: string; command: string }
   | { kind: 'reaudit-prompt' }
-  | { kind: 'celebration' };
+  | { kind: 'celebration' }
+  | { kind: 'analyzing' };
+
+/**
+ * Per-category progress state — drives the analyzing modal's
+ * fuel-gauges. `done` carries the verdict so the row can show the
+ * right icon (✓ clean / ▲ drift / × blocked).
+ */
+export type CategoryStatus =
+  | 'pending'
+  | 'running'
+  | { kind: 'done'; verdict: 'clean' | 'drift' | 'blocked' };
+
+/**
+ * The full set of categories the audit emits — used to seed the
+ * progress map and order the rows in the analyzing modal. Mirrors
+ * the order in `runAudit`'s wrap calls.
+ */
+export const ALL_CATEGORIES: readonly DriftCategory[] = [
+  'cli_version',
+  'schema',
+  'capability_abi',
+  'terraform_plan',
+  'module_versions',
+  'module_configs',
+  'health',
+  'backups',
+  'undeployed_modules',
+  'unconfigured_modules',
+  'services_credentials',
+  'secrets_decryptable',
+  'services_reachable',
+  'machines_reachable',
+];
+
+export const CATEGORY_LABELS: Record<DriftCategory, string> = {
+  cli_version: 'CLI version',
+  schema: 'Schema migrations',
+  capability_abi: 'Capability ABI',
+  terraform_plan: 'Terraform plans',
+  module_versions: 'Module versions',
+  module_configs: 'Module configs',
+  health: 'Module health',
+  backups: 'Backups',
+  undeployed_modules: 'Undeployed modules',
+  unconfigured_modules: 'Unconfigured modules',
+  services_credentials: 'Service credentials',
+  secrets_decryptable: 'Secrets',
+  services_reachable: 'Service reachability',
+  machines_reachable: 'Machine reachability',
+};
 
 /** Total lines we keep across the command log before evicting oldest. */
 export const COMMAND_LOG_MAX_LINES = 1000;
@@ -77,6 +127,12 @@ export interface AuditTuiState {
   flashMessage: string | null;
   /** Active theme. Toggled in-session via `t`; defaults from CLI flag. */
   theme: ThemeName;
+  /**
+   * Per-category audit progress. Populated by `category-start` /
+   * `category-end` actions emitted by the audit runner. Drives the
+   * analyzing modal's fuel-gauges and auto-dismiss.
+   */
+  categoryProgress: Record<DriftCategory, CategoryStatus>;
 }
 
 /** Stable per-finding identifier used for selection and React keys. */
@@ -99,6 +155,7 @@ export type AuditTuiAction =
   | { type: 'set-modal-command'; command: string }
   | { type: 'open-reaudit-prompt' }
   | { type: 'open-celebration' }
+  | { type: 'open-analyzing' }
   | { type: 'close-modal' }
   // Command log lifecycle
   | { type: 'log-start'; startedAt: number; cmd: string }
@@ -107,7 +164,11 @@ export type AuditTuiAction =
   | { type: 'flash'; message: string | null }
   | { type: 'toggle-theme' }
   | { type: 'select-category'; index: number }
-  | { type: 'select-finding'; index: number };
+  | { type: 'select-finding'; index: number }
+  // Per-category audit-progress lifecycle.
+  | { type: 'category-start'; category: DriftCategory }
+  | { type: 'category-end'; category: DriftCategory; verdict: 'clean' | 'drift' | 'blocked' }
+  | { type: 'reset-category-progress' };
 
 const PANE_ORDER: PaneId[] = ['summary', 'categories', 'findings', 'detail', 'log'];
 
@@ -154,6 +215,12 @@ export function selectedFinding(state: AuditTuiState): DriftFinding | null {
   return list.find((f) => findingId(f) === state.selectedFindingId) ?? null;
 }
 
+function initialCategoryProgress(): Record<DriftCategory, CategoryStatus> {
+  const out: Partial<Record<DriftCategory, CategoryStatus>> = {};
+  for (const c of ALL_CATEGORIES) out[c] = 'pending';
+  return out as Record<DriftCategory, CategoryStatus>;
+}
+
 export function initState(
   report: SystemAuditReport,
   theme: ThemeName = 'dark',
@@ -161,7 +228,8 @@ export function initState(
    * Whether an audit run is about to start. When true, the summary
    * pane shows the spinner + "starting…" from frame zero, instead of
    * briefly flashing the empty-report's "0 blocked, 0 drift" between
-   * mount and the first audit dispatch.
+   * mount and the first audit dispatch. Also opens the analyzing
+   * modal so the user sees the per-category fuel-gauges immediately.
    */
   auditing = false,
 ): AuditTuiState {
@@ -178,9 +246,10 @@ export function initState(
     auditing,
     progressMessage: null,
     commandLog: [],
-    modal: null,
+    modal: auditing ? { kind: 'analyzing' } : null,
     flashMessage: null,
     theme,
+    categoryProgress: initialCategoryProgress(),
   };
 }
 
@@ -321,6 +390,10 @@ export function reducer(state: AuditTuiState, action: AuditTuiAction): AuditTuiS
         selectedCategory: newCategory,
         selectedFindingId: newFindingId,
         progressMessage: null,
+        // Defensive: close the analyzing modal if any category-end
+        // events were dropped. By the time set-report fires, all
+        // categories have completed by definition.
+        modal: state.modal?.kind === 'analyzing' ? null : state.modal,
       };
     }
     case 'set-auditing':
@@ -343,6 +416,8 @@ export function reducer(state: AuditTuiState, action: AuditTuiAction): AuditTuiS
       return { ...state, modal: { kind: 'reaudit-prompt' } };
     case 'open-celebration':
       return { ...state, modal: { kind: 'celebration' } };
+    case 'open-analyzing':
+      return { ...state, modal: { kind: 'analyzing' } };
     case 'close-modal':
       return { ...state, modal: null };
     case 'log-start': {
@@ -392,6 +467,33 @@ export function reducer(state: AuditTuiState, action: AuditTuiAction): AuditTuiS
       if (!target) return state;
       return { ...state, selectedFindingId: findingId(target) };
     }
+    case 'category-start': {
+      return {
+        ...state,
+        categoryProgress: { ...state.categoryProgress, [action.category]: 'running' },
+      };
+    }
+    case 'category-end': {
+      const next = {
+        ...state.categoryProgress,
+        [action.category]: { kind: 'done' as const, verdict: action.verdict },
+      };
+      // Auto-dismiss the analyzing modal once every category has
+      // finished — the user shouldn't have to press anything to
+      // transition from "we're working" to "here are the results."
+      const allDone = ALL_CATEGORIES.every((c) => {
+        const s = next[c];
+        return typeof s === 'object' && s.kind === 'done';
+      });
+      const modalCleared = allDone && state.modal?.kind === 'analyzing' ? null : state.modal;
+      return {
+        ...state,
+        categoryProgress: next,
+        modal: modalCleared,
+      };
+    }
+    case 'reset-category-progress':
+      return { ...state, categoryProgress: initialCategoryProgress() };
   }
 }
 
