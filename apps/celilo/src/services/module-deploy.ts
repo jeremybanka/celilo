@@ -14,14 +14,18 @@ import { capabilities, machines, modules } from '../db/schema';
 import { loadCapabilityFunctions } from '../hooks/capability-loader';
 import { invokeHook } from '../hooks/executor';
 import { createGaugeLogger } from '../hooks/logger';
+import type { HookDefinition, HookLogger, HookResult } from '../hooks/types';
 import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { buildResolutionContext } from '../variables/context';
 import {
   autoDeriveMachineConfig,
+  findEnsureOnProvider,
+  interviewForEnsureInputs,
   interviewForMissingConfig,
   interviewForMissingSecrets,
+  renderEnsureRecipe,
 } from './config-interview';
 import { getContainerService } from './container-service';
 import { executeAnsible } from './deploy-ansible';
@@ -86,6 +90,143 @@ async function updateMachineAssignment(
 export interface DeployOptions {
   noInteractive?: boolean;
   debug?: boolean;
+}
+
+/**
+ * Per-attempt context the caller builds for `invokeHookWithEnsureRetry`.
+ * Recreated for each retry so the gauge animation and the logger that
+ * pipes into it stay paired — and so the interview prompts get a clean
+ * terminal between attempts (no animation collision).
+ */
+interface HookAttempt {
+  gauge: FuelGauge;
+  logger: HookLogger;
+  invokeOptions: Parameters<typeof invokeHook>[8];
+}
+
+/**
+ * Run a hook, and if it fails because a capability call discovered that a
+ * provider module is missing config, run the cross-module ensure interview
+ * against the provider, optionally redeploy it, and retry the hook.
+ *
+ * The factory is called once per attempt: the helper owns the gauge
+ * lifecycle so it can `stopSilent()` before running the interview (clean
+ * prompts) and create a fresh gauge for the retry.
+ *
+ * Loop guard: each (provider, ensure, value) triple is only allowed to
+ * trigger an interview once per call — a second hit means the post-action
+ * didn't actually pick up the change, and we abort with a circular-ensure
+ * error rather than spinning forever.
+ *
+ * See `apps/celilo/designs/CROSS_MODULE_CONFIG_INTERVIEW.md`.
+ */
+async function invokeHookWithEnsureRetry(
+  modulePath: string,
+  hookName: string,
+  contractVersion: string,
+  hookDef: HookDefinition,
+  inputs: Record<string, unknown>,
+  config: Record<string, unknown>,
+  hookSecrets: Record<string, string>,
+  buildAttempt: () => Promise<HookAttempt>,
+  db: DbClient,
+  deployOptions: DeployOptions,
+): Promise<HookResult> {
+  const seen = new Set<string>();
+  let attempt = await buildAttempt();
+
+  while (true) {
+    const result = await invokeHook(
+      modulePath,
+      hookName,
+      contractVersion,
+      hookDef,
+      inputs,
+      config,
+      hookSecrets,
+      attempt.logger,
+      attempt.invokeOptions,
+    );
+
+    if (result.success) {
+      attempt.gauge.stop(true);
+      return result;
+    }
+
+    if (!result.missingProviderInput) {
+      attempt.gauge.stop(false);
+      return result;
+    }
+
+    const m = result.missingProviderInput;
+    const key = `${m.providerModuleId}|${m.ensureId}|${m.value}`;
+    if (seen.has(key)) {
+      attempt.gauge.stop(false);
+      return {
+        ...result,
+        error: `Circular ensure: ${m.providerModuleId} still didn't satisfy "${m.ensureId}" for "${m.value}" after the interview ran. Check that the post action (e.g. redeploy_self) actually applies the change.`,
+      };
+    }
+    seen.add(key);
+
+    const ensure = findEnsureOnProvider(m.providerModuleId, m.ensureId, db);
+    if (!ensure) {
+      attempt.gauge.stop(false);
+      return {
+        ...result,
+        error:
+          `Module "${m.providerModuleId}" doesn't declare an "ensure" block ` +
+          `for "${m.ensureId}". Original hook error: ${result.error}`,
+      };
+    }
+
+    if (deployOptions.noInteractive) {
+      attempt.gauge.stop(false);
+      log.error(renderEnsureRecipe(m.providerModuleId, ensure, m.value));
+      return result;
+    }
+
+    // Step the gauge out of the way so prompts render on a clean line.
+    attempt.gauge.stopSilent();
+
+    log.info('');
+    log.info(
+      `${m.providerModuleId} doesn't yet provide ` +
+        `${m.ensureId} for "${m.value}" — running cross-module setup.`,
+    );
+
+    const interviewResult = await interviewForEnsureInputs(m.providerModuleId, ensure, m.value, db);
+
+    if (interviewResult.declined) {
+      return { ...result, error: 'User declined the cross-module config update.' };
+    }
+    if (!interviewResult.success) {
+      return {
+        ...result,
+        error: `Cross-module interview failed: ${interviewResult.error ?? 'unknown'}`,
+      };
+    }
+
+    for (const line of interviewResult.applied) {
+      log.info(`  ✓ ${line}`);
+    }
+
+    if (ensure.post === 'redeploy_self') {
+      log.info('');
+      log.info(`Redeploying ${m.providerModuleId} to apply changes...`);
+      const redeploy = await deployModule(m.providerModuleId, db, deployOptions);
+      if (!redeploy.success) {
+        return {
+          ...result,
+          error: `Failed to redeploy ${m.providerModuleId}: ${redeploy.error ?? 'unknown'}`,
+        };
+      }
+    }
+
+    // Build a fresh attempt for the retry — new gauge, new logger, new
+    // capability bindings (capabilities close over the logger).
+    attempt = await buildAttempt();
+  }
 }
 
 /**
@@ -451,11 +592,6 @@ export async function deployModule(
       if (manifest.hooks?.on_install) {
         const onInstallDef = manifest.hooks.on_install;
         log.info('Running on_install hook...');
-        const gauge = new FuelGauge(`${moduleId}: on_install`, {
-          skipAnimation: options.noInteractive,
-        });
-        gauge.start();
-        const hookLogger = createGaugeLogger(gauge, moduleId, 'on_install');
 
         const { moduleConfigs: pcTable, secrets: secretsTable } = await import('../db/schema');
         const installConfigs = db
@@ -493,8 +629,7 @@ export async function deployModule(
           );
         }
 
-        const installCapFunctions = await loadCapabilityFunctions(moduleId, db, hookLogger);
-        const installResult = await invokeHook(
+        const installResult = await invokeHookWithEnsureRetry(
           module.sourcePath,
           'on_install',
           manifest.celilo_contract,
@@ -502,23 +637,34 @@ export async function deployModule(
           {},
           installConfigMap,
           installSecretMap,
-          hookLogger,
-          {
-            debug: options.debug,
-            capabilities: installCapFunctions,
-            requiredCapabilities: (manifest.requires?.capabilities ?? []).map((c) => c.name),
+          async () => {
+            const gauge = new FuelGauge(`${moduleId}: on_install`, {
+              skipAnimation: options.noInteractive,
+            });
+            gauge.start();
+            const logger = createGaugeLogger(gauge, moduleId, 'on_install');
+            const capFns = await loadCapabilityFunctions(moduleId, db, logger);
+            return {
+              gauge,
+              logger,
+              invokeOptions: {
+                debug: options.debug,
+                capabilities: capFns,
+                requiredCapabilities: (manifest.requires?.capabilities ?? []).map((c) => c.name),
+              },
+            };
           },
+          db,
+          options,
         );
 
         if (!installResult.success) {
-          gauge.stop(false);
           log.error(`on_install hook failed: ${installResult.error}`);
           log.error('Module remains in DEPLOYING state. Fix the issue and retry:');
           log.error(`  celilo module run-hook ${moduleId} on_install`);
           log.error(`  celilo module deploy ${moduleId}`);
           return { success: false, phases, error: installResult.error };
         }
-        gauge.stop(true);
       }
 
       // Transition to INSTALLED
@@ -853,11 +999,6 @@ export async function deployModule(
       if (manifest.hooks?.on_install) {
         const onInstallDef = manifest.hooks.on_install;
         log.info('Running on_install hook...');
-        const gauge = new FuelGauge(`${moduleId}: on_install`, {
-          skipAnimation: options.noInteractive,
-        });
-        gauge.start();
-        const hookLogger = createGaugeLogger(gauge, moduleId, 'on_install');
 
         const { moduleConfigs: pcTable, secrets: secretsTable } = await import('../db/schema');
         const installConfigs = db
@@ -909,8 +1050,7 @@ export async function deployModule(
           );
         }
 
-        const installCapFunctions = await loadCapabilityFunctions(moduleId, db, hookLogger);
-        const installResult = await invokeHook(
+        const installResult = await invokeHookWithEnsureRetry(
           module.sourcePath,
           'on_install',
           manifest.celilo_contract,
@@ -918,16 +1058,28 @@ export async function deployModule(
           {},
           installConfigMap,
           installSecretMap,
-          hookLogger,
-          {
-            debug: options.debug,
-            capabilities: installCapFunctions,
-            requiredCapabilities: manifest.requires.capabilities.map((c) => c.name),
+          async () => {
+            const gauge = new FuelGauge(`${moduleId}: on_install`, {
+              skipAnimation: options.noInteractive,
+            });
+            gauge.start();
+            const logger = createGaugeLogger(gauge, moduleId, 'on_install');
+            const capFns = await loadCapabilityFunctions(moduleId, db, logger);
+            return {
+              gauge,
+              logger,
+              invokeOptions: {
+                debug: options.debug,
+                capabilities: capFns,
+                requiredCapabilities: manifest.requires.capabilities.map((c) => c.name),
+              },
+            };
           },
+          db,
+          options,
         );
 
         if (!installResult.success) {
-          gauge.stop(false);
           log.error(`on_install hook failed: ${installResult.error}`);
           log.error('Module remains in DEPLOYED state. Fix the issue and retry:');
           log.error(`  celilo module run-hook ${moduleId} on_install`);
@@ -938,7 +1090,6 @@ export async function deployModule(
             error: installResult.error,
           };
         }
-        gauge.stop(true);
       }
 
       // Transition to INSTALLED

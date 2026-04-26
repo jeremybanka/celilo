@@ -39,8 +39,9 @@ function listTestNames(testsPath: string): string[] {
 function isModule(dir: string): { manifestPath: string; testsPath: string } | null {
   const manifestPath = join(dir, 'manifest.yml');
   if (!existsSync(manifestPath)) return null;
-  const testsDir = readManifestTestsDir(manifestPath);
-  if (!testsDir) return null;
+  // Match the runner's resolution: prefer e2e.tests_dir from the manifest,
+  // fall back to a conventional e2e/ directory at the module root.
+  const testsDir = readManifestTestsDir(manifestPath) ?? 'e2e';
   return { manifestPath, testsPath: resolve(dir, testsDir) };
 }
 

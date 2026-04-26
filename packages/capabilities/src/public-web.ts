@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DnsInternalCapability } from './dns-internal';
+import { MissingProviderInputError } from './errors';
 import { wrapWithLogging } from './logging';
 import type { HookLogger, RouteOps, WebRoute } from './types';
 import { shellEscape } from './utils';
@@ -271,6 +272,29 @@ export function generateClientConfigJs(config: ClientConfig): string {
 
 // --- Caddyfile generation ---
 
+/**
+ * Bucket key used to decide whether two routes target the same Caddy
+ * site block. The Caddyfile generator emits a separate site block per
+ * customDomain and per subdomain (under the primary), and the implicit
+ * primary host shares one block for routes that set neither — so two
+ * routes only collide on path when they fall into the same bucket.
+ *
+ * Returns:
+ *   - the customDomain string when set (e.g. "celilo.computer")
+ *   - "<sub:auth>" for a subdomain-scoped route
+ *   - "" for a route on the implicit primary host
+ *
+ * Internal helper — kept private to public-web.ts.
+ */
+function routeHostKey(parts: {
+  customDomain?: string | null;
+  subdomain?: string | null;
+}): string {
+  if (parts.customDomain) return parts.customDomain;
+  if (parts.subdomain) return `<sub:${parts.subdomain}>`;
+  return '';
+}
+
 export interface CaddyfileConfig {
   hostname: string;
   primaryDomain: string;
@@ -527,6 +551,15 @@ interface PublicWebCredentials {
    * the A record won't be kept current and TLS will eventually break.
    */
   managedDomains?: string[];
+  /**
+   * Module ID of the dns_registrar provider. When present and a
+   * customDomain registration is rejected, the capability throws a
+   * MissingProviderInputError targeting this module so the framework
+   * can run the cross-module ensure interview against it. When absent
+   * (no registrar deployed yet, or multiple registrars where we'd
+   * rather not pick), the capability falls back to a generic Error.
+   */
+  dnsRegistrarModuleId?: string;
 }
 
 export function createPublicWeb({
@@ -537,6 +570,7 @@ export function createPublicWeb({
   dnsInternal,
   firewallNatIp,
   managedDomains = [],
+  dnsRegistrarModuleId,
 }: PublicWebCredentials): PublicWebCapability {
   const caddyIp = String(config.target_ip || '').split('/')[0];
   // For internal DNS: use the firewall's internal-facing IP so users in the
@@ -556,22 +590,50 @@ export function createPublicWeb({
 
       // Custom domain must be managed by the dns_registrar — otherwise the A
       // record won't be kept current and Caddy's TLS will eventually break.
+      // When we know the registrar's module id, throw a structured error so
+      // the framework can run the cross-module ensure interview. When we
+      // don't (no registrar deployed yet), fall back to a plain Error —
+      // there's nothing to interview against.
       if (request.customDomain && !managedDomains.includes(request.customDomain)) {
+        if (dnsRegistrarModuleId) {
+          throw new MissingProviderInputError({
+            providerModuleId: dnsRegistrarModuleId,
+            ensureId: 'managed_domain',
+            value: request.customDomain,
+            humanContext: `register_route customDomain="${request.customDomain}"`,
+          });
+        }
         throw new Error(
-          `Domain "${request.customDomain}" is not managed by the dns_registrar.\nAdd it to the Namecheap module first: celilo module config namecheap`,
+          `Domain "${request.customDomain}" is not managed by any dns_registrar.\n` +
+            `No dns_registrar module is deployed. Deploy one (e.g. namecheap) first.`,
         );
       }
 
-      // Path uniqueness — only catches conflicts with OTHER modules.
-      // Same-module re-registration of the same path is treated as an
-      // upsert (we just update the existing row).
+      // Path uniqueness is scoped to the *host* the route serves. Two
+      // modules can both own "/" as long as they're on different
+      // hostnames — `auth.example.com/` (authentik) and `celilo.computer/`
+      // (celilo-website) don't collide. The host bucket is:
+      //   - customDomain when set (own Caddy site block)
+      //   - else subdomain ("" → apex of primary_domain)
+      // Same-module re-registration of the same (host, path) is an
+      // upsert — we just update the existing row.
+      const requestHostKey = routeHostKey({
+        customDomain: request.customDomain,
+        subdomain: request.subdomain,
+      });
       const existingRoutes = routeOps.getAllRoutes();
-      const conflict = existingRoutes.find(
-        (r) => r.path === request.path && r.moduleId !== moduleId,
-      );
+      const conflict = existingRoutes.find((r) => {
+        if (r.moduleId === moduleId) return false;
+        if (r.path !== request.path) return false;
+        return (
+          routeHostKey({ customDomain: r.customDomain, subdomain: r.subdomain }) ===
+          requestHostKey
+        );
+      });
       if (conflict) {
         throw new Error(
-          `Path "${request.path}" is already registered by module "${conflict.moduleId}"`,
+          `Path "${request.path}" on host "${requestHostKey || '<apex>'}" ` +
+            `is already registered by module "${conflict.moduleId}"`,
         );
       }
 

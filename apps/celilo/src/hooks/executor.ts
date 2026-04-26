@@ -12,7 +12,7 @@
 
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { isCompiledHook } from '@celilo/capabilities';
+import { isCompiledHook, isMissingProviderInputError } from '@celilo/capabilities';
 import {
   type ContractHookSignature,
   resolveContract,
@@ -456,6 +456,27 @@ export async function invokeHook(
     const screenshotPath = findRecentScreenshot(screenshotDir, startTime);
     if (screenshotPath) {
       logger.info(`Screenshot saved: ${screenshotPath}`);
+    }
+
+    // Recognise the cross-module structured error so the orchestrator can
+    // run the ensure interview and retry the hook. The check goes through
+    // a duck-typed guard because @celilo/capabilities can be loaded from
+    // either the workspace package or a module's bundled copy, and
+    // `instanceof` fails across those identity boundaries.
+    if (isMissingProviderInputError(error)) {
+      return {
+        success: false,
+        outputs: {},
+        error: message,
+        screenshotPath,
+        duration: Date.now() - startTime,
+        missingProviderInput: {
+          providerModuleId: error.providerModuleId,
+          ensureId: error.ensureId,
+          value: error.value,
+          humanContext: error.humanContext,
+        },
+      };
     }
 
     return {

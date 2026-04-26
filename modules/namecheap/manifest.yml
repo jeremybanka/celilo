@@ -19,6 +19,18 @@ provides:
           - dynamic_dns_a_record
       functions:
         - register_host
+      ensures:
+        - id: managed_domain
+          description: Add a domain to the set this Namecheap account keeps updated via Dynamic DNS.
+          inputs:
+            - kind: append_to_array
+              target: config.additional_domains
+            - kind: set_in_object
+              target: secret.additional_ddns_passwords
+              key: "{{value}}"
+              prompt: "Namecheap DDNS password for {{value}}"
+              hint: "From Namecheap → Domain → Advanced DNS → Dynamic DNS panel"
+          post: redeploy_self
 
 requires:
   capabilities: []

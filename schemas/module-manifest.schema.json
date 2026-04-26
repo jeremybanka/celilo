@@ -173,6 +173,87 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "ensures": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[a-z][a-z0-9_]*$"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "inputs": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "append_to_array"
+                              },
+                              "target": {
+                                "type": "string",
+                                "pattern": "^(config|secret)\\.[A-Za-z_][A-Za-z0-9_]*$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "target"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "set_in_object"
+                              },
+                              "target": {
+                                "type": "string",
+                                "pattern": "^(config|secret)\\.[A-Za-z_][A-Za-z0-9_]*$"
+                              },
+                              "key": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "prompt": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "hint": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "target",
+                              "key",
+                              "prompt"
+                            ]
+                          }
+                        ]
+                      },
+                      "minItems": 1
+                    },
+                    "post": {
+                      "type": "string",
+                      "enum": [
+                        "redeploy_self"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "inputs"
+                  ]
+                }
               }
             },
             "required": [
@@ -538,7 +619,9 @@
           "minLength": 1
         }
       },
-      "required": ["tests_dir"]
+      "required": [
+        "tests_dir"
+      ]
     }
   },
   "required": [

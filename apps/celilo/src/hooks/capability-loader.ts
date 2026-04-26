@@ -255,14 +255,20 @@ export async function loadCapabilityFunctions(
     }
 
     // Build the list of all domains managed by dns_registrar so public_web
-    // can reject customDomain registrations for unmanaged domains.
+    // can reject customDomain registrations for unmanaged domains. Also
+    // capture the registrar's module id — when we reject a domain, the
+    // framework needs it to run the cross-module ensure interview.
     const dnsRegistrarProviders = db
       .select()
       .from(capabilities)
       .where(eq(capabilities.capabilityName, 'dns_registrar'))
       .all();
     const managedDomains: string[] = [];
+    let dnsRegistrarModuleId: string | undefined;
     for (const drp of dnsRegistrarProviders) {
+      // First registrar wins — multi-registrar setups can't be auto-extended
+      // since we'd have to pick which one to add the new domain to.
+      if (!dnsRegistrarModuleId) dnsRegistrarModuleId = drp.moduleId;
       const drConfig = await loadModuleConfig(drp.moduleId, db);
       if (typeof drConfig.primary_domain === 'string' && drConfig.primary_domain) {
         managedDomains.push(drConfig.primary_domain);
@@ -284,6 +290,7 @@ export async function loadCapabilityFunctions(
         dnsInternal: result.dns_internal as DnsInternalCapability | undefined,
         firewallNatIp,
         managedDomains,
+        dnsRegistrarModuleId,
       });
       debugLog(`public_web: loaded via framework implementation for ${consumingModuleId}`);
     } catch (error) {

@@ -54,6 +54,19 @@ export interface HookContext {
 }
 
 /**
+ * Surfaced by `invokeHook` when a capability call inside the hook threw
+ * a `MissingProviderInputError`. Callers (notably `module-deploy.ts`)
+ * use this to drive the cross-module ensure interview and retry the
+ * hook. See `apps/celilo/designs/CROSS_MODULE_CONFIG_INTERVIEW.md`.
+ */
+export interface MissingProviderInputDetails {
+  providerModuleId: string;
+  ensureId: string;
+  value: string;
+  humanContext?: string;
+}
+
+/**
  * Result returned from hook execution
  */
 export interface HookResult {
@@ -64,6 +77,12 @@ export interface HookResult {
   screenshotPath?: string;
   /** Duration in milliseconds */
   duration: number;
+  /**
+   * Set when the hook failed because a capability call needs the
+   * framework to extend another module's config. Mutually exclusive
+   * with `success: true`.
+   */
+  missingProviderInput?: MissingProviderInputDetails;
 }
 
 /**

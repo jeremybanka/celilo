@@ -128,6 +128,69 @@ export const CapabilitySecretSchema = z.object({
 });
 
 /**
+ * Ensure-input declaration.
+ *
+ * Each `inputs` entry tells the framework how to apply one piece of the
+ * cross-module update. The `target:` prefix (`config.*` vs `secret.*`)
+ * disambiguates whether the framework should write to the module's
+ * config or its secrets — secret targets get the same masking and
+ * storage path as a regular `secrets:` declaration.
+ *
+ * Templates: `{{value}}` is replaced with the consumer-supplied value.
+ *
+ * Kinds:
+ * - `append_to_array`: read current config array, append `value` if not
+ *   already present, write back. Idempotent.
+ * - `set_in_object`: prompt for a string, set it under `key` (a template,
+ *   typically `"{{value}}"`) on a JSON-object config or secret.
+ */
+export const EnsureInputSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('append_to_array'),
+    /** `config.<name>` or `secret.<name>` — pointer to the array to append to. */
+    target: z.string().regex(/^(config|secret)\.[A-Za-z_][A-Za-z0-9_]*$/),
+  }),
+  z.object({
+    kind: z.literal('set_in_object'),
+    /** `config.<name>` or `secret.<name>` — pointer to a JSON-object value. */
+    target: z.string().regex(/^(config|secret)\.[A-Za-z_][A-Za-z0-9_]*$/),
+    /** Template for the object key. Typically `"{{value}}"`. */
+    key: z.string().min(1),
+    /** Prompt shown to the user when collecting the per-key value. */
+    prompt: z.string().min(1),
+    /** Optional supplemental hint shown under the prompt. */
+    hint: z.string().optional(),
+  }),
+]);
+
+export type EnsureInput = z.infer<typeof EnsureInputSchema>;
+
+/**
+ * Post-action vocabulary — what the framework should do after applying
+ * `inputs`. Phase 3 only handles `redeploy_self`. Future modules may
+ * want `restart_service`, `run_hook`, etc.; add when needed.
+ */
+export const EnsurePostSchema = z.enum(['redeploy_self']);
+
+/**
+ * Ensure block — declares how the framework can "ensure" a value is
+ * covered by this provider's config. Consumers reference these by `id`
+ * via `MissingProviderInputError(ensureId, value)`. See
+ * `apps/celilo/designs/CROSS_MODULE_CONFIG_INTERVIEW.md`.
+ */
+export const EnsureSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .regex(/^[a-z][a-z0-9_]*$/, 'Ensure id must be snake_case'),
+  description: z.string().optional(),
+  inputs: z.array(EnsureInputSchema).min(1),
+  post: EnsurePostSchema.optional(),
+});
+
+export type Ensure = z.infer<typeof EnsureSchema>;
+
+/**
  * Capability provider
  * Module provides this capability to other modules
  */
@@ -139,6 +202,13 @@ export const CapabilityProviderSchema = z.object({
   functions: z.array(z.string()).optional(),
   /** Zones this capability applies to. Null/undefined = zone-agnostic. */
   zones: z.array(z.string()).optional(),
+  /**
+   * Cross-module ensure points. When a consumer's capability call detects
+   * a value isn't covered by this provider's config, the framework looks
+   * up an ensure here by id and runs the matching interview against this
+   * module's config/secrets.
+   */
+  ensures: z.array(EnsureSchema).optional(),
 });
 
 /**

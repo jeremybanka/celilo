@@ -6,10 +6,11 @@
 
 import * as p from '@clack/prompts';
 import { and, eq } from 'drizzle-orm';
-import { log, promptPassword, promptText } from '../cli/prompts';
+import { log, promptConfirm, promptPassword, promptText } from '../cli/prompts';
 import type { DbClient } from '../db/client';
-import { moduleConfigs, secrets } from '../db/schema';
-import { encryptSecret } from '../secrets/encryption';
+import { moduleConfigs, modules, secrets } from '../db/schema';
+import type { Ensure } from '../manifest/schema';
+import { decryptSecret, encryptSecret } from '../secrets/encryption';
 import { deriveSecret, generateSecret } from '../secrets/generators';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import type { Machine } from '../types/infrastructure';
@@ -765,4 +766,341 @@ export async function interviewForMissingSecrets(
     success: true,
     configured,
   };
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Cross-module "ensure" interview
+//
+// When a hook's capability call detects that a value isn't covered by a
+// provider module's config, the framework runs this interview against
+// the provider's `ensures` block to extend its config in place. See
+// `apps/celilo/designs/CROSS_MODULE_CONFIG_INTERVIEW.md`.
+// ─────────────────────────────────────────────────────────────────────────
+
+interface EnsureTargetParts {
+  /** Always one of "config" | "secret" — derived from `target:` prefix. */
+  scope: 'config' | 'secret';
+  /** Variable / secret name on the provider module. */
+  name: string;
+}
+
+function parseEnsureTarget(target: string): EnsureTargetParts {
+  const [scope, name] = target.split('.', 2);
+  if ((scope !== 'config' && scope !== 'secret') || !name) {
+    throw new Error(
+      `Invalid ensure target: "${target}" (expected "config.<name>" or "secret.<name>")`,
+    );
+  }
+  return { scope, name };
+}
+
+function renderEnsureTemplate(template: string, value: string): string {
+  return template.replace(/\{\{\s*value\s*\}\}/g, value);
+}
+
+async function readModuleConfigKey(moduleId: string, key: string, db: DbClient): Promise<unknown> {
+  const row = db
+    .select()
+    .from(moduleConfigs)
+    .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, key)))
+    .get();
+  if (!row) return undefined;
+  if (row.valueJson) {
+    try {
+      return JSON.parse(row.valueJson);
+    } catch {
+      return row.value;
+    }
+  }
+  return row.value;
+}
+
+async function writeModuleConfigKey(
+  moduleId: string,
+  key: string,
+  value: unknown,
+  db: DbClient,
+): Promise<void> {
+  const valueJson = JSON.stringify(value);
+  const stringValue = typeof value === 'string' ? value : valueJson;
+  await db
+    .insert(moduleConfigs)
+    .values({
+      moduleId,
+      key,
+      value: stringValue,
+      valueJson,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: [moduleConfigs.moduleId, moduleConfigs.key],
+      set: { value: stringValue, valueJson, updatedAt: new Date() },
+    })
+    .run();
+}
+
+async function readModuleSecretKey(
+  moduleId: string,
+  name: string,
+  db: DbClient,
+  masterKey: Buffer,
+): Promise<string | undefined> {
+  const row = db
+    .select()
+    .from(secrets)
+    .where(and(eq(secrets.moduleId, moduleId), eq(secrets.name, name)))
+    .get();
+  if (!row) return undefined;
+  return decryptSecret(
+    { encryptedValue: row.encryptedValue, iv: row.iv, authTag: row.authTag },
+    masterKey,
+  );
+}
+
+async function writeModuleSecretKey(
+  moduleId: string,
+  name: string,
+  plaintext: string,
+  db: DbClient,
+  masterKey: Buffer,
+): Promise<void> {
+  const encrypted = encryptSecret(plaintext, masterKey);
+  // No unique index on (module_id, name) for secrets; manual upsert.
+  const existing = db
+    .select()
+    .from(secrets)
+    .where(and(eq(secrets.moduleId, moduleId), eq(secrets.name, name)))
+    .get();
+  if (existing) {
+    await db
+      .update(secrets)
+      .set({
+        encryptedValue: encrypted.encryptedValue,
+        iv: encrypted.iv,
+        authTag: encrypted.authTag,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(secrets.moduleId, moduleId), eq(secrets.name, name)))
+      .run();
+  } else {
+    await db
+      .insert(secrets)
+      .values({
+        moduleId,
+        name,
+        encryptedValue: encrypted.encryptedValue,
+        iv: encrypted.iv,
+        authTag: encrypted.authTag,
+      })
+      .run();
+  }
+}
+
+export interface EnsureInterviewOptions {
+  /** Skip the confirm prompt — used in non-interactive mode (we error instead). */
+  noInteractive?: boolean;
+  /** Override prompts for testing — return string answers in order. */
+  promptOverride?: (prompt: string, hint?: string) => Promise<string>;
+  /** Override confirm for testing. */
+  confirmOverride?: (prompt: string) => Promise<boolean>;
+}
+
+export interface EnsureInterviewResult {
+  success: boolean;
+  /** True when the user declined the confirm prompt. */
+  declined?: boolean;
+  /** True when every input was already satisfied (idempotent retry). */
+  alreadyApplied?: boolean;
+  error?: string;
+  /** Human-readable lines describing what changed (for the deploy log). */
+  applied: string[];
+}
+
+/**
+ * Render the CLI recipe shown in `--no-interactive` mode. Generated
+ * from the manifest's `ensures` block so it stays correct as modules
+ * evolve.
+ */
+export function renderEnsureRecipe(
+  providerModuleId: string,
+  ensure: Ensure,
+  value: string,
+): string {
+  const lines: string[] = [
+    `Provider module "${providerModuleId}" doesn't yet ensure "${ensure.id}" for "${value}".`,
+    'Resolve before re-running:',
+    '',
+  ];
+  for (const input of ensure.inputs) {
+    const { scope, name } = parseEnsureTarget(input.target);
+    if (input.kind === 'append_to_array') {
+      lines.push(
+        `  # append "${value}" to ${scope}.${name}:`,
+        `  celilo module config get ${providerModuleId} ${name}   # read existing array`,
+        `  celilo module config set ${providerModuleId} ${name} '<existing + "${value}">'`,
+      );
+    } else {
+      const renderedKey = renderEnsureTemplate(input.key, value);
+      const renderedPrompt = renderEnsureTemplate(input.prompt, value);
+      const cmd = scope === 'secret' ? 'secret' : 'config';
+      lines.push(
+        `  # ${renderedPrompt}:`,
+        `  celilo module ${cmd} set ${providerModuleId} ${name} '<JSON object with "${renderedKey}":"<value>">'`,
+      );
+    }
+    lines.push('');
+  }
+  if (ensure.post === 'redeploy_self') {
+    lines.push(`  celilo module deploy ${providerModuleId}`);
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Apply one `ensures` block to the provider module's config + secrets.
+ *
+ * - `append_to_array`: idempotent — re-running with an already-present
+ *   value is a no-op.
+ * - `set_in_object`: prompts only when the key isn't already set on the
+ *   target object. Re-running with the same value is a no-op.
+ *
+ * Returns success even when every input was already satisfied — the
+ * caller (module-deploy) decides whether to retry the hook regardless.
+ */
+export async function interviewForEnsureInputs(
+  providerModuleId: string,
+  ensure: Ensure,
+  value: string,
+  db: DbClient,
+  options: EnsureInterviewOptions = {},
+): Promise<EnsureInterviewResult> {
+  const applied: string[] = [];
+  let allNoop = true;
+
+  // Confirm before touching another module's state. Skip in
+  // non-interactive mode — caller already failed loudly with the recipe.
+  if (!options.noInteractive) {
+    const confirmFn =
+      options.confirmOverride ??
+      (async (msg: string) => promptConfirm({ message: msg, initialValue: true }));
+    const confirmed = await confirmFn(
+      `${providerModuleId} doesn't yet manage "${value}". Add it now?`,
+    );
+    if (!confirmed) {
+      return { success: false, declined: true, applied };
+    }
+  }
+
+  const masterKey = await getOrCreateMasterKey();
+
+  for (const input of ensure.inputs) {
+    const { scope, name } = parseEnsureTarget(input.target);
+
+    if (input.kind === 'append_to_array') {
+      if (scope !== 'config') {
+        return {
+          success: false,
+          applied,
+          error: `append_to_array only supports config targets (got ${input.target})`,
+        };
+      }
+      const current = await readModuleConfigKey(providerModuleId, name, db);
+      const arr = Array.isArray(current) ? [...current] : [];
+      if (arr.includes(value)) {
+        applied.push(`${input.target} already contains "${value}" — skipped`);
+        continue;
+      }
+      arr.push(value);
+      await writeModuleConfigKey(providerModuleId, name, arr, db);
+      applied.push(`${input.target} ← appended "${value}"`);
+      allNoop = false;
+      continue;
+    }
+
+    // input.kind === 'set_in_object'
+    const objectKey = renderEnsureTemplate(input.key, value);
+    const promptMsg = renderEnsureTemplate(input.prompt, value);
+
+    if (scope === 'config') {
+      const current = await readModuleConfigKey(providerModuleId, name, db);
+      const obj =
+        current && typeof current === 'object' && !Array.isArray(current)
+          ? { ...(current as Record<string, unknown>) }
+          : {};
+      if (objectKey in obj) {
+        applied.push(`${input.target}["${objectKey}"] already set — skipped`);
+        continue;
+      }
+      const promptFn =
+        options.promptOverride ??
+        (async () => promptText({ message: promptMsg, placeholder: input.hint }));
+      const userValue = await promptFn(promptMsg, input.hint);
+      obj[objectKey] = userValue;
+      await writeModuleConfigKey(providerModuleId, name, obj, db);
+      applied.push(`${input.target}["${objectKey}"] set`);
+      allNoop = false;
+      continue;
+    }
+
+    // Secret object: stored as a JSON-encoded string secret. Round-trip
+    // through parse/serialize so other keys are preserved.
+    const currentRaw = await readModuleSecretKey(providerModuleId, name, db, masterKey);
+    let obj: Record<string, unknown> = {};
+    if (currentRaw) {
+      try {
+        const parsed = JSON.parse(currentRaw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          obj = parsed as Record<string, unknown>;
+        }
+      } catch {
+        // Existing secret isn't a JSON object — overwrite (the schema
+        // declares this secret as an object, so any other shape is stale).
+      }
+    }
+    if (objectKey in obj) {
+      applied.push(`${input.target}["${objectKey}"] already set — skipped`);
+      continue;
+    }
+    const promptFn =
+      options.promptOverride ??
+      // promptPassword doesn't take a placeholder, so fold the hint
+      // into the message — the user only sees the message before typing.
+      (async () =>
+        promptPassword({
+          message: input.hint ? `${promptMsg}\n  ${input.hint}` : promptMsg,
+        }));
+    const userValue = await promptFn(promptMsg, input.hint);
+    obj[objectKey] = userValue;
+    await writeModuleSecretKey(providerModuleId, name, JSON.stringify(obj), db, masterKey);
+    applied.push(`${input.target}["${objectKey}"] set`);
+    allNoop = false;
+  }
+
+  return { success: true, alreadyApplied: allNoop, applied };
+}
+
+/**
+ * Look up an `ensures` block on a provider module's manifest by id.
+ * Returns null when the module doesn't exist or doesn't declare a
+ * matching ensure — callers should treat that as a hard failure since
+ * the consumer's capability call asked for something the provider
+ * doesn't know how to satisfy.
+ */
+export function findEnsureOnProvider(
+  providerModuleId: string,
+  ensureId: string,
+  db: DbClient,
+): Ensure | null {
+  const row = db.select().from(modules).where(eq(modules.id, providerModuleId)).get();
+  if (!row?.manifestData) return null;
+  const manifest = row.manifestData as {
+    provides?: { capabilities?: Array<{ ensures?: Ensure[] }> };
+  };
+  for (const cap of manifest.provides?.capabilities ?? []) {
+    for (const ensure of cap.ensures ?? []) {
+      if (ensure.id === ensureId) return ensure;
+    }
+  }
+  return null;
 }

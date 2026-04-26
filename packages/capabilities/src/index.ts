@@ -21,6 +21,14 @@ export type {
 export { shellEscape, shellEscapeArray } from './utils';
 export { wrapWithLogging } from './logging';
 
+// Structured errors capability implementations throw to signal that
+// another module's config is missing a value the consumer needs.
+export {
+  MissingProviderInputError,
+  isMissingProviderInputError,
+} from './errors';
+export type { MissingProviderInputErrorOptions } from './errors';
+
 // Capability registry
 export type {
   CapabilityRegistry,

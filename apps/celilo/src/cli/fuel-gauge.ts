@@ -191,6 +191,20 @@ export class FuelGauge {
   }
 
   /**
+   * Tear down the animation without printing a success or failure stamp.
+   * Used when the gauge needs to step out of the way temporarily — e.g.
+   * for the cross-module ensure interview, where the next prompt would
+   * otherwise collide with the running animation. Pair with a fresh
+   * FuelGauge for any subsequent work.
+   */
+  stopSilent(): void {
+    if (!this.running) return;
+    this.running = false;
+    if (this.skipAnimation) return;
+    this.cleanup();
+  }
+
+  /**
    * Clean up resources (keyboard listener, animation, cursor)
    */
   private cleanup(): void {
