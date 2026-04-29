@@ -432,6 +432,10 @@ export async function parseTerraformOutputs(
     cwd: terraformDir,
     title: 'Reading Terraform outputs',
     env: { TF_IN_AUTOMATION: '1' },
+    // The raw JSON is for parsing into a Record, not for display.
+    // Suppress every line from the gauge/display while still capturing
+    // result.output for JSON.parse below.
+    filterOutput: () => null,
   });
 
   if (!result.success) {

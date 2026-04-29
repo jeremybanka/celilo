@@ -7,7 +7,7 @@
 import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { log } from '../cli/prompts';
+import { getActiveDisplay, log } from '../cli/prompts';
 import { getVaultPassword } from '../secrets/vault';
 import { shellEscape } from '../utils/shell';
 import { executeBuildWithProgress } from './build-stream';
@@ -29,8 +29,15 @@ const ANSI_ESCAPE = /\x1b\[[0-9;]*m/g;
  * Emit structured progress markers to stdout for each Ansible play/task.
  * Uses console.log (same channel as log.info) so the e2e runner sees them
  * in real-time. The runner matches [ansible:play] / [ansible:task] patterns.
+ *
+ * When an active ProgressDisplay is handling the output, skip emission
+ * entirely: parseAnsibleLine is already routing the same play/task lines
+ * through display.subEvent (which emits [progress:sub] markers for
+ * cele2e or renders directly for an interactive terminal). Emitting
+ * both would duplicate every task on the user's screen.
  */
 function emitAnsibleProgress(rawChunk: string): void {
+  if (getActiveDisplay()) return;
   // In non-TTY mode (e.g. inside a Docker exec) write to stdout, which is
   // line-buffered by stdbuf. stderr may arrive batched or out-of-order through
   // docker exec -T, so stdout gives the e2e runner reliable real-time delivery.
