@@ -59,6 +59,41 @@ function emitAnsibleProgress(rawChunk: string): void {
   }
 }
 
+/**
+ * Reformat an Ansible PLAY RECAP host line into a compact summary.
+ *
+ * Input  (raw, ~100 columns):
+ *   www                        : ok=11   changed=2    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+ *
+ * Output (compact, ~40 columns, ✓ on success / ✗ on any failure or
+ * unreachable host, zero-value fields dropped):
+ *   ✓ www  ok=11 changed=2
+ */
+function formatAnsibleRecap(stripped: string): string {
+  const match = stripped.match(/^(\S+)\s*:\s*(.+)$/);
+  if (!match) return `    ${stripped}`;
+  const host = match[1];
+  const stats = match[2];
+
+  const counts: Record<string, number> = {};
+  for (const m of stats.matchAll(/(\w+)=(\d+)/g)) {
+    counts[m[1]] = Number.parseInt(m[2], 10);
+  }
+
+  const failures = (counts.failed ?? 0) + (counts.unreachable ?? 0);
+  const icon = failures > 0 ? '✗' : '✓';
+
+  // Order matters: ok / changed first (good news), then anything bad.
+  // Skipped is dropped — it's noise from `when:` clauses.
+  const fieldOrder = ['ok', 'changed', 'failed', 'unreachable', 'rescued', 'ignored'];
+  const parts: string[] = [];
+  for (const f of fieldOrder) {
+    if (counts[f]) parts.push(`${f}=${counts[f]}`);
+  }
+
+  return `  ${icon} ${host}  ${parts.join(' ')}`;
+}
+
 function parseAnsibleLine(line: string): string | null {
   const stripped = line.replace(ANSI_ESCAPE, '').trim();
 
@@ -82,8 +117,12 @@ function parseAnsibleLine(line: string): string | null {
   if (/^changed:/.test(stripped)) return '    changed';
   if (/^failed:/.test(stripped)) return '    FAILED';
   if (/^fatal:/.test(stripped)) return `    FATAL: ${stripped.slice(7)}`;
-  if (/^PLAY RECAP/.test(stripped)) return '  recap:';
-  if (/^\w[\w.-]+ *:/.test(stripped) && stripped.includes('ok=')) return `    ${stripped}`;
+  // The "PLAY RECAP" header is redundant — the per-host summary line
+  // that follows already names the host and the counts.
+  if (/^PLAY RECAP/.test(stripped)) return null;
+  if (/^\w[\w.-]+ *:/.test(stripped) && stripped.includes('ok=')) {
+    return formatAnsibleRecap(stripped);
+  }
 
   // Suppress decorative separator lines (all * or = chars)
   if (/^[*=\s]+$/.test(stripped)) return null;

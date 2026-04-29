@@ -60,9 +60,13 @@ export interface RemoteExec {
 
 export const defaultRemoteExec: RemoteExec = {
   installCaddyfile(host, caddyfile) {
+    // stdio:'pipe' captures stderr so any caddy/ssh chatter is held
+    // until the process completes. On a non-zero exit, execSync throws
+    // with the stderr included in the error — better diagnostics than
+    // letting it dribble into the user's terminal.
     execSync(
       `ssh -o StrictHostKeyChecking=no root@${host} "cat > /etc/caddy/Caddyfile" <<'CADDYFILE_EOF'\n${caddyfile}\nCADDYFILE_EOF`,
-      { timeout: 30_000 },
+      { timeout: 30_000, stdio: 'pipe' },
     );
   },
   reloadCaddy(host) {
@@ -74,11 +78,16 @@ export const defaultRemoteExec: RemoteExec = {
     // dropped from both Caddyfile.j2 and generateCaddyfile, the admin
     // endpoint owns localhost:2019 cleanly and `caddy reload` reliably
     // reaches it.)
+    //
+    // stdio:'pipe' suppresses caddy's own JSON log output ("using
+    // config from file", "adapted config to JSON", "Caddyfile input
+    // is not formatted") that would otherwise leak into the parent
+    // terminal during deploy.
     execSync(
       `ssh -o StrictHostKeyChecking=no root@${host} ${shellEscape(
         'caddy reload --config /etc/caddy/Caddyfile --force',
       )}`,
-      { timeout: 30_000 },
+      { timeout: 30_000, stdio: 'pipe' },
     );
   },
   certExists(host, hostname) {
