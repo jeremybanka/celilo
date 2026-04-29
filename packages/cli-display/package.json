@@ -1,9 +1,27 @@
 {
   "name": "@celilo/cli-display",
   "version": "0.1.0",
+  "description": "Shared progress-display primitive for Celilo CLI tools. Renders a flat append-only stream with a time gutter and a single status-glyph vocabulary, or emits structured [progress:start|done|fail|sub] markers for downstream parsers.",
   "type": "module",
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "files": [
+    "src/",
+    "README.md"
+  ],
+  "keywords": [
+    "celilo",
+    "cli",
+    "progress",
+    "terminal",
+    "display"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/psbanka/infra",
+    "directory": "packages/cli-display"
   }
 }
