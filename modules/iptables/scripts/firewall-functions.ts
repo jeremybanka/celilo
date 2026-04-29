@@ -15,7 +15,7 @@
  * actually touching a firewall.
  */
 
-import { execRunner } from '@celilo/capabilities';
+import { execRunner, getActiveDisplay } from '@celilo/capabilities';
 import type { Runner } from '@celilo/capabilities';
 import {
   buildDnatArgs,
@@ -61,6 +61,16 @@ interface UpstreamFirewall {
 }
 
 function log(msg: string): void {
+  // Hooks run in-process inside the celilo CLI, so writing directly to
+  // process.stderr would leak raw lines into the user's terminal between
+  // the display's prefixed output. When a ProgressDisplay is active,
+  // route through it so iptables status lines appear as dim sub-events
+  // under the running step.
+  const display = getActiveDisplay();
+  if (display) {
+    display.subEvent(`\x1b[2m[iptables]\x1b[0m ${msg}`);
+    return;
+  }
   process.stderr.write(`[iptables] ${msg}\n`);
 }
 

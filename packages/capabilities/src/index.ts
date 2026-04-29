@@ -27,6 +27,14 @@ export {
 } from './utils';
 export { wrapWithLogging } from './logging';
 
+// Re-export the active-display singleton from @celilo/cli-display so
+// module code (capability functions, hook scripts) can route output
+// through the parent celilo's ProgressDisplay. Hooks run in-process
+// via dynamic import; without this hand-off, any direct write to
+// stdout/stderr from module code leaks raw to the user's terminal.
+export { getActiveDisplay, setActiveDisplay } from '@celilo/cli-display';
+export type { ProgressDisplay } from '@celilo/cli-display';
+
 // Structured errors capability implementations throw to signal that
 // another module's config is missing a value the consumer needs.
 export {

@@ -269,9 +269,9 @@ export async function buildModuleFromSource(moduleId: string, db: DbClient): Pro
   const environment: 'nix' | 'system' = useNix ? 'nix' : 'system';
 
   if (useNix) {
-    console.log('ℹ Entering Nix environment (flake.nix detected)...');
+    log.info('Entering Nix environment (flake.nix detected)...');
   } else if (nixDetected && !nixAvailable) {
-    console.log('⚠️  flake.nix detected but nix command not available - using system Ansible');
+    log.warn('flake.nix detected but nix command not available - using system Ansible');
   }
 
   try {

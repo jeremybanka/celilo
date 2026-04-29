@@ -3,23 +3,14 @@
  * Beautiful interactive prompts using @clack/prompts
  */
 
-import type { ProgressDisplay } from '@celilo/cli-display';
+import { getActiveDisplay, setActiveDisplay } from '@celilo/cli-display';
 import * as p from '@clack/prompts';
 
-let activeDisplay: ProgressDisplay | null = null;
-
-/**
- * When set, log.* calls route through the ProgressDisplay instead of @clack/prompts.
- * Callers (e.g. module deploy) set this for the duration of a long-running operation
- * so all the sub-services they call emit through one coherent display.
- */
-export function setActiveDisplay(display: ProgressDisplay | null): void {
-  activeDisplay = display;
-}
-
-export function getActiveDisplay(): ProgressDisplay | null {
-  return activeDisplay;
-}
+// Re-export so existing imports from `../cli/prompts` keep working.
+// The singleton itself lives in @celilo/cli-display so module code
+// running in-process (capability functions, hook scripts) can reach
+// it via @celilo/capabilities's re-export.
+export { getActiveDisplay, setActiveDisplay };
 
 /**
  * Interactive prompt wrapper with celilo branding
@@ -130,23 +121,28 @@ export function showNote(message: string, title?: string): void {
  */
 export const log = {
   success: (message: string) => {
-    if (activeDisplay) return activeDisplay.subEvent(`\x1b[32m✓\x1b[0m ${message}`);
+    const d = getActiveDisplay();
+    if (d) return d.subEvent(`\x1b[32m✓\x1b[0m ${message}`);
     p.log.success(message);
   },
   error: (message: string) => {
-    if (activeDisplay) return activeDisplay.subEvent(`\x1b[31m✗\x1b[0m ${message}`);
+    const d = getActiveDisplay();
+    if (d) return d.subEvent(`\x1b[31m✗\x1b[0m ${message}`);
     p.log.error(message);
   },
   warn: (message: string) => {
-    if (activeDisplay) return activeDisplay.subEvent(`\x1b[33m⚠\x1b[0m ${message}`);
+    const d = getActiveDisplay();
+    if (d) return d.subEvent(`\x1b[33m⚠\x1b[0m ${message}`);
     p.log.warn(message);
   },
   info: (message: string) => {
-    if (activeDisplay) return activeDisplay.instantEvent(message);
+    const d = getActiveDisplay();
+    if (d) return d.instantEvent(message);
     p.log.info(message);
   },
   message: (message: string) => {
-    if (activeDisplay) return activeDisplay.subEvent(message);
+    const d = getActiveDisplay();
+    if (d) return d.subEvent(message);
     p.log.message(message);
   },
 };

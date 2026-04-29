@@ -874,8 +874,11 @@ export function createPublicWeb({
         for (const slug of staticSlugs) {
           const escapedDir = shellEscape(`/srv/www/${slug}`);
           try {
+            // stdio:'pipe' captures stderr so any ssh chatter doesn't
+            // leak into the deploy output during static-site cleanup.
             execSync(`ssh -o StrictHostKeyChecking=no root@${caddyIp} "rm -rf ${escapedDir}"`, {
               timeout: 30000,
+              stdio: 'pipe',
             });
           } catch {
             // Best-effort cleanup — keep going

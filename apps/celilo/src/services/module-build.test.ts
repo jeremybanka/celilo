@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { eq } from 'drizzle-orm';
+import { log } from '../cli/prompts';
 import { type DbClient, createDbClient } from '../db/client';
 import { moduleBuilds, modules } from '../db/schema';
 import { buildModuleFromSource, getModuleBuildStatus, verifyArtifactsExist } from './module-build';
@@ -131,21 +132,25 @@ describe('Module Build Service', () => {
         })
         .run();
 
-      // Mock console.log to capture output
-      const consoleLogSpy = spyOn(console, 'log').mockImplementation(() => {});
+      // Mock log.info / log.warn to capture output (module-build.ts now
+      // routes through these instead of console.log so output flows through
+      // the active ProgressDisplay during a real deploy).
+      const logInfoSpy = spyOn(log, 'info').mockImplementation(() => {});
+      const logWarnSpy = spyOn(log, 'warn').mockImplementation(() => {});
 
       const _result = await buildModuleFromSource('nix-module', db);
 
       // Verify Nix detection or fallback message was logged
-      // If nix is available: "ℹ Entering Nix environment"
-      // If nix not available: "⚠️  flake.nix detected but nix command not available"
-      const logCalls = consoleLogSpy.mock.calls.map((call) => call[0]);
-      const hasNixMessage = logCalls.some(
+      // If nix is available: "Entering Nix environment"
+      // If nix not available: "flake.nix detected but nix command not available"
+      const calls = [...logInfoSpy.mock.calls, ...logWarnSpy.mock.calls].map((c) => c[0]);
+      const hasNixMessage = calls.some(
         (msg) => msg.includes('Nix environment') || msg.includes('flake.nix detected'),
       );
       expect(hasNixMessage).toBe(true);
 
-      consoleLogSpy.mockRestore();
+      logInfoSpy.mockRestore();
+      logWarnSpy.mockRestore();
 
       // Build result depends on whether Nix is installed
       // We're just testing that detection happens (message logged)

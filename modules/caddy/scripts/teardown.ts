@@ -37,12 +37,14 @@ export interface RemoteExec {
 }
 
 export const defaultRemoteExec: RemoteExec = {
+  // stdio:'pipe' on both calls so ssh's "Warning: Permanently added ..."
+  // and any systemctl chatter don't leak into the teardown output.
   stopCaddy(host) {
     execSync(
       `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${host} ${shellEscape(
         'systemctl stop caddy 2>/dev/null; systemctl disable caddy 2>/dev/null; true',
       )}`,
-      { timeout: 15_000 },
+      { timeout: 15_000, stdio: 'pipe' },
     );
   },
   cleanCaddyState(host) {
@@ -50,7 +52,7 @@ export const defaultRemoteExec: RemoteExec = {
       `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${host} ${shellEscape(
         'rm -rf /etc/caddy/Caddyfile /var/lib/caddy/.local/share/caddy/certificates 2>/dev/null; true',
       )}`,
-      { timeout: 15_000 },
+      { timeout: 15_000, stdio: 'pipe' },
     );
   },
 };
