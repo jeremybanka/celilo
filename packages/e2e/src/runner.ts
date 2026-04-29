@@ -368,9 +368,9 @@ async function runTest(
 
       const signalFile = join(PKG_DIR, `.debug-resume-${proc.pid}`);
       const border = '═'.repeat(56);
-      process.stdout.write(`\n${bold}\x1b[33m╔${border}╗${reset}\n`);
-      process.stdout.write(`${bold}\x1b[33m║  DEBUG: test paused                                    ║${reset}\n`);
-      process.stdout.write(`${bold}\x1b[33m╠${border}╣${reset}\n`);
+      process.stdout.write(`\n${bold}\x1b[33m╔${border}${reset}\n`);
+      process.stdout.write(`${bold}\x1b[33m║  DEBUG: test paused${reset}\n`);
+      process.stdout.write(`${bold}\x1b[33m╠${border}${reset}\n`);
       process.stdout.write(`${bold}\x1b[33m║${reset}  Project:   ${bold}${project}${reset}\n`);
       process.stdout.write(`${bold}\x1b[33m║${reset}  Container: ${bold}${container}${reset}\n`);
       process.stdout.write(`${bold}\x1b[33m║${reset}\n`);
@@ -381,7 +381,7 @@ async function runTest(
 
       if (interactive) {
         process.stdout.write(`${bold}\x1b[33m║${reset}  ${dim}Or get a shell: type 'exit' to resume the test.${reset}\n`);
-        process.stdout.write(`${bold}\x1b[33m╚${border}╝${reset}\n\n`);
+        process.stdout.write(`${bold}\x1b[33m╚${border}${reset}\n\n`);
 
         spawnSync('docker', [
           'compose', '-f', 'docker-compose.test.yml', '-p', project,
@@ -392,7 +392,7 @@ async function runTest(
         });
       } else {
         process.stdout.write(`${bold}\x1b[33m║${reset}  ${dim}Resume: touch ${signalFile}${reset}\n`);
-        process.stdout.write(`${bold}\x1b[33m╚${border}╝${reset}\n\n`);
+        process.stdout.write(`${bold}\x1b[33m╚${border}${reset}\n\n`);
 
         // Non-interactive: just wait for the signal file (no shell)
         // The caller creates the file when they're done investigating.
@@ -616,14 +616,14 @@ async function main() {
         ? ` — ${moduleDirs.length} modules`
         : '';
   console.log();
-  console.log(`${bold}╔══════════════════════════════════════════════════════════════╗${reset}`);
-  console.log(`${bold}║  Celilo E2E Tests${moduleLabel.padEnd(44)}║${reset}`);
+  console.log(`${bold}╔══════════════════════════════════════════════════════════════${reset}`);
+  console.log(`${bold}║  Celilo E2E Tests${moduleLabel}${reset}`);
   if (hasHistory) {
-    console.log(`${bold}║  ${testFiles.length} test(s) — expected ~${formatDuration(suiteExpected).padEnd(30)}║${reset}`);
+    console.log(`${bold}║  ${testFiles.length} test(s) — expected ~${formatDuration(suiteExpected)}${reset}`);
   } else {
-    console.log(`${bold}║  ${testFiles.length} test(s) — first run, no timing history             ║${reset}`);
+    console.log(`${bold}║  ${testFiles.length} test(s) — first run, no timing history${reset}`);
   }
-  console.log(`${bold}╚══════════════════════════════════════════════════════════════╝${reset}`);
+  console.log(`${bold}╚══════════════════════════════════════════════════════════════${reset}`);
   console.log();
 
   const suiteStart = Date.now();
@@ -732,11 +732,11 @@ async function main() {
   const suiteDuration = Math.floor((Date.now() - suiteStart) / 1000);
 
   console.log();
-  console.log(`${bold}╔══════════════════════════════════════════════════════════════╗${reset}`);
+  console.log(`${bold}╔══════════════════════════════════════════════════════════════${reset}`);
   console.log(
-    `${bold}║  Results: ${green}${passed} passed${reset}${bold}, ${red}${failed} failed${reset}${bold} — ${formatDuration(suiteDuration)} total${' '.repeat(20)}║${reset}`,
+    `${bold}║  Results: ${green}${passed} passed${reset}${bold}, ${red}${failed} failed${reset}${bold} — ${formatDuration(suiteDuration)} total${reset}`,
   );
-  console.log(`${bold}╠══════════════════════════════════════════════════════════════╣${reset}`);
+  console.log(`${bold}╠══════════════════════════════════════════════════════════════${reset}`);
 
   for (const r of results) {
     const icon = r.status === 'pass' ? '✓' : '✗';
@@ -747,7 +747,7 @@ async function main() {
     }
   }
 
-  console.log(`${bold}╚══════════════════════════════════════════════════════════════╝${reset}`);
+  console.log(`${bold}╚══════════════════════════════════════════════════════════════${reset}`);
   console.log();
   console.log(`${dim}Full logs: ${resultsDir}${reset}`);
 
