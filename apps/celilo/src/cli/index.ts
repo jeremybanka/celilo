@@ -109,6 +109,17 @@ function checkFlags(
 }
 
 /**
+ * Display CLI version. Reads the npm package version from this
+ * package's manifest at runtime — single source of truth, so
+ * `bun publish` bumping the version automatically updates what
+ * `celilo --version` reports.
+ */
+function displayVersion(): CommandResult {
+  const pkg = require('../../package.json') as { version: string };
+  return { success: true, message: `celilo ${pkg.version}` };
+}
+
+/**
  * Display general help message
  */
 function displayHelp(): CommandResult {
@@ -800,6 +811,17 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       // Silent failure for completion errors
       return { success: true, message: '' };
     }
+  }
+
+  // Handle --version / -v / `version` (top-level only — subcommands
+  // like `celilo module --version` aren't supported here; they'd
+  // reach the per-command help anyway).
+  if (
+    parsed.flags.version ||
+    parsed.flags.v ||
+    (parsed.command === 'version' && !parsed.subcommand)
+  ) {
+    return displayVersion();
   }
 
   // Handle general help (only if no specific command, or command is 'help')

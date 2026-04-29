@@ -45,6 +45,17 @@ export function parseArguments(argv: string[]): ParsedCommand {
     };
   }
 
+  // Handle --version or -v as first argument. Without this, the
+  // top-level loop in index.ts would never see the flag — `--version`
+  // would land as the command name (`Unknown command: --version`).
+  if (firstArg === '--version' || firstArg === '-v') {
+    return {
+      command: 'version',
+      args: [],
+      flags: { version: true },
+    };
+  }
+
   // Handle --get-completions as special flag (for shell completion)
   if (firstArg === '--get-completions') {
     return {
