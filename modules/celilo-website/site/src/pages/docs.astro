@@ -124,6 +124,30 @@ import Base from '../layouts/Base.astro';
       margin: 1.25rem 0;
     }
 
+    /* Pull a code block tight against the paragraph that introduces
+       it ("…run this command:" → <pre>). The default 1rem + 1.25rem
+       spacing made the prose and the example read as separate
+       sections; this drops it to ~0.6rem so they land as one unit.
+       Also handles lists ending with "…run:" and inline-code groups. */
+    .docs-content p + pre,
+    .docs-content ul + pre,
+    .docs-content ol + pre {
+      margin-top: -0.25rem;
+    }
+
+    .docs-content p:has(+ pre),
+    .docs-content ul:has(+ pre),
+    .docs-content ol:has(+ pre) {
+      margin-bottom: 0.6rem;
+    }
+
+    /* Two consecutive code blocks (e.g., paired install + verify
+       commands) sit even closer so they read as one example with two
+       lines. */
+    .docs-content pre + pre {
+      margin-top: 0.4rem;
+    }
+
     .callout {
       background: rgba(99, 102, 241, 0.08);
       border: 1px solid rgba(99, 102, 241, 0.3);
@@ -185,7 +209,7 @@ bun --version</code></pre>
 
       <p>Install the Celilo CLI and verify it:</p>
 
-      <pre><code>bun install -g celilo
+      <pre><code>bun install -g @celilo/cli
 celilo --version</code></pre>
 
       <p>Then initialise your home lab. This is interactive — Celilo asks for your network
