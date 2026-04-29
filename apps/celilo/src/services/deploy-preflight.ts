@@ -86,20 +86,23 @@ export async function runPreflight(
 
   const manifest = module.manifestData as ModuleManifest;
 
-  // 2. Required capabilities have providers, and the provider's version
-  //    is compatible with what this module declares it requires.
-  //    The audit (`celilo system audit`) catches the same drift after
-  //    deploy, but operators expect deploy itself to refuse mismatched
-  //    versions loudly rather than silently building Ansible against an
-  //    interface the provider can't fulfil.
+  // 2. Required capabilities have providers, and at least one
+  //    provider's version is compatible. Multi-provider scenarios
+  //    (e.g., zone-scoped dns_registrar with separate internal +
+  //    external providers) pass when ANY installed provider matches
+  //    the consumer's required major — that's what the runtime
+  //    zone-aware lookup actually picks. The audit catches the same
+  //    drift after deploy; this surface refuses up front so the
+  //    operator gets an actionable error instead of a silent
+  //    template-generation against an ABI the provider can't fulfil.
   if (manifest.requires?.capabilities) {
     for (const cap of manifest.requires.capabilities) {
-      const provider = db
+      const providers = db
         .select()
         .from(capabilities)
         .where(eq(capabilities.capabilityName, cap.name))
-        .get();
-      if (!provider) {
+        .all();
+      if (providers.length === 0) {
         errors.push({
           category: 'missing-capability',
           message: `Required capability '${cap.name}' has no provider installed`,
@@ -107,19 +110,34 @@ export async function runPreflight(
         });
         continue;
       }
-      const result = compareConsumerToProvider(cap.version, provider.version);
-      if (!result.compatible) {
-        errors.push({
-          category: 'capability-version-mismatch',
-          message:
-            `Module '${moduleId}' requires ${cap.name}@${cap.version} but ` +
-            `provider '${provider.moduleId}' offers ${cap.name}@${provider.version}`,
-          suggestion:
-            result.reason === 'caller_minor_too_old'
-              ? `Upgrade provider '${provider.moduleId}' to a version that provides ${cap.name}@${cap.version} or newer`
-              : `The interface major version differs. Update '${moduleId}' to require ${cap.name}@${provider.version} (matching the provider's major), or rebuild '${provider.moduleId}' against ${cap.name}@${cap.version}.`,
-        });
+      let exampleMismatch: {
+        provider: (typeof providers)[number];
+        reason: string;
+      } | null = null;
+      let anyCompatible = false;
+      for (const p of providers) {
+        const result = compareConsumerToProvider(cap.version, p.version);
+        if (result.compatible) {
+          anyCompatible = true;
+          break;
+        }
+        if (!exampleMismatch) {
+          exampleMismatch = { provider: p, reason: result.reason };
+        }
       }
+      if (anyCompatible || !exampleMismatch) continue;
+
+      const { provider: example, reason } = exampleMismatch;
+      errors.push({
+        category: 'capability-version-mismatch',
+        message:
+          `Module '${moduleId}' requires ${cap.name}@${cap.version} but ` +
+          `provider '${example.moduleId}' offers ${cap.name}@${example.version}`,
+        suggestion:
+          reason === 'caller_minor_too_old'
+            ? `Upgrade provider '${example.moduleId}' to a version that provides ${cap.name}@${cap.version} or newer`
+            : `The interface major version differs. Update '${moduleId}' to require ${cap.name}@${example.version} (matching the provider's major), or rebuild '${example.moduleId}' against ${cap.name}@${cap.version}.`,
+      });
     }
   }
 

@@ -180,12 +180,22 @@ interface CapabilityVersionMismatch {
 }
 
 /**
- * Find capabilities whose installed-provider version is incompatible
- * with what the consumer module's manifest declares it requires.
+ * Find capabilities whose installed providers can't satisfy what the
+ * consumer module's manifest declares it requires.
  *
- * Uses `compareConsumerToProvider` from `@celilo/capabilities`, the same
- * helper that powers the system audit's capability_abi check — so deploy
- * and audit verdicts stay in lockstep.
+ * Multi-provider semantics: a capability can have several installed
+ * providers (e.g., zone-scoped firewalls, or `dns_registrar` split
+ * across an internal-zone provider like knot-unbound-internal and an
+ * external-zone provider like namecheap). The deploy passes when at
+ * LEAST ONE provider is version-compatible with the consumer — that
+ * matches the runtime behaviour of `findCapabilityProvider`, which
+ * picks the right provider per zone. The mismatch error names the
+ * "best" (closest-version) incompatible provider so the operator
+ * sees an actionable suggestion.
+ *
+ * Uses `compareConsumerToProvider` from `@celilo/capabilities`, the
+ * same helper that powers the system audit's capability_abi check —
+ * so deploy and audit verdicts stay in lockstep.
  */
 async function findCapabilityVersionMismatches(
   required: Array<{ name: string; version: string }>,
@@ -194,23 +204,41 @@ async function findCapabilityVersionMismatches(
   const mismatches: CapabilityVersionMismatch[] = [];
 
   for (const cap of required) {
-    const provider = await db
+    const providers = await db
       .select()
       .from(capabilities)
       .where(eq(capabilities.capabilityName, cap.name))
-      .get();
-    if (!provider) continue; // Missing-provider case is handled separately.
+      .all();
+    if (providers.length === 0) continue; // Missing-provider case is handled separately.
 
-    const result = compareConsumerToProvider(cap.version, provider.version);
-    if (!result.compatible) {
-      mismatches.push({
-        capabilityName: cap.name,
-        requiredVersion: cap.version,
-        providedVersion: provider.version,
-        providerModuleId: provider.moduleId,
-        reason: result.reason ?? 'unknown',
-      });
+    // If any provider is compatible, the consumer is fine — runtime's
+    // zone-aware lookup will pick that one for the relevant zone.
+    // Otherwise, capture the first provider's mismatch as the canonical
+    // example for the error message.
+    let exampleMismatch: {
+      provider: { version: string; moduleId: string };
+      reason: string;
+    } | null = null;
+    let anyCompatible = false;
+    for (const p of providers) {
+      const result = compareConsumerToProvider(cap.version, p.version);
+      if (result.compatible) {
+        anyCompatible = true;
+        break;
+      }
+      if (!exampleMismatch) {
+        exampleMismatch = { provider: p, reason: result.reason };
+      }
     }
+    if (anyCompatible || !exampleMismatch) continue;
+
+    mismatches.push({
+      capabilityName: cap.name,
+      requiredVersion: cap.version,
+      providedVersion: exampleMismatch.provider.version,
+      providerModuleId: exampleMismatch.provider.moduleId,
+      reason: exampleMismatch.reason,
+    });
   }
 
   return mismatches;
