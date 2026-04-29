@@ -102,8 +102,8 @@ import Base from '../layouts/Base.astro';
       font-size: 0.7rem;
       padding: 0.2em 0.6em;
       border-radius: 100px;
-      background: rgba(99, 102, 241, 0.12);
-      color: var(--accent-light);
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+      color: var(--accent);
       font-family: var(--font-mono);
     }
 
@@ -140,10 +140,13 @@ import Base from '../layouts/Base.astro';
 
     #error {
       display: none;
-      color: #f87171;
+      /* Red works in both themes — error states want to be jarring.
+         The light/dark distinction comes from the surrounding bg, not
+         the error color itself. */
+      color: #dc2626;
       padding: 1.5rem;
-      background: rgba(239, 68, 68, 0.08);
-      border: 1px solid rgba(239, 68, 68, 0.25);
+      background: color-mix(in srgb, #dc2626 8%, transparent);
+      border: 1px solid color-mix(in srgb, #dc2626 25%, transparent);
       border-radius: 8px;
       font-size: 0.875rem;
     }

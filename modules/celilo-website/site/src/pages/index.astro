@@ -23,7 +23,7 @@ import Base from '../layouts/Base.astro';
       font-weight: 800;
       letter-spacing: -0.03em;
       margin-bottom: 1.25rem;
-      background: linear-gradient(135deg, #e2e8f0 0%, #818cf8 60%, #6366f1 100%);
+      background: linear-gradient(135deg, var(--text) 0%, var(--accent-light) 60%, var(--accent) 100%);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
       background-clip: text;
@@ -82,7 +82,7 @@ import Base from '../layouts/Base.astro';
     }
 
     .terminal-bar {
-      background: #1e2330;
+      background: color-mix(in srgb, var(--surface) 85%, var(--text) 5%);
       padding: 0.6rem 1rem;
       display: flex;
       align-items: center;

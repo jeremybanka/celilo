@@ -15,29 +15,83 @@ const { title, description = 'Home lab orchestration — deploy infrastructure t
     <meta name="description" content={description} />
     <title>{title} — Celilo</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script is:inline>
+      // Resolve theme BEFORE first paint to avoid the flash of wrong
+      // theme. Order: explicit user choice (localStorage) → system
+      // preference (prefers-color-scheme) → fallback dark. The
+      // resolved value lands on <html data-theme="...">; CSS variables
+      // below pick the matching palette.
+      (function () {
+        try {
+          const stored = localStorage.getItem('celilo-theme');
+          const sys =
+            window.matchMedia &&
+            window.matchMedia('(prefers-color-scheme: light)').matches
+              ? 'light'
+              : 'dark';
+          const theme = stored === 'light' || stored === 'dark' ? stored : sys;
+          document.documentElement.setAttribute('data-theme', theme);
+        } catch (_e) {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      })();
+    </script>
     <style>
       *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-      :root {
+      /* Dark palette is the default — applies whenever data-theme isn't
+         "light", so SSR / no-JS / first-paint all stay coherent. */
+      :root, [data-theme='dark'] {
         --bg: #0a0a13;
+        --bg-rgb: 10, 10, 19;
         --surface: #181c27;
         --border: #252b3b;
         --text: #e2e8f0;
         --muted: #8892a4;
         --accent: #6366f1;
         --accent-light: #818cf8;
+        --link: #a5b4fc;
         --green: #34d399;
+        --bg-image: url('/celilo-bg.svg');
         --font-mono: 'Fira Code', 'Cascadia Code', 'JetBrains Mono', ui-monospace, monospace;
         --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
         --max-w: 72rem;
       }
 
-      html { font-family: var(--font-sans); background: var(--bg); color: var(--text); line-height: 1.6; }
+      [data-theme='light'] {
+        --bg: #f8fafc;
+        --bg-rgb: 248, 250, 252;
+        --surface: #ffffff;
+        --border: #e2e8f0;
+        --text: #0f172a;
+        --muted: #475569;
+        --accent: #4f46e5;
+        --accent-light: #6366f1;
+        --link: #4338ca;
+        --green: #047857;
+        /* The tiled SVG draws indigo strokes at low opacity — it's
+           designed for dark mode and disappears on a light background.
+           Drop it in light mode for a clean solid surface. */
+        --bg-image: none;
+      }
+
+      html {
+        font-family: var(--font-sans);
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.6;
+        color-scheme: dark;
+      }
+
+      [data-theme='light'] html,
+      html[data-theme='light'] {
+        color-scheme: light;
+      }
 
       body {
         min-height: 100vh;
         background-color: var(--bg);
-        background-image: url('/celilo-bg.svg');
+        background-image: var(--bg-image);
         background-repeat: repeat;
       }
 
@@ -48,7 +102,7 @@ const { title, description = 'Home lab orchestration — deploy infrastructure t
         position: sticky;
         top: 0;
         z-index: 10;
-        background: rgba(10, 10, 19, 0.85);
+        background: rgba(var(--bg-rgb), 0.85);
         backdrop-filter: blur(12px);
         border-bottom: 1px solid var(--border);
       }
@@ -100,6 +154,39 @@ const { title, description = 'Home lab orchestration — deploy infrastructure t
         stroke-linecap: round;
         stroke-linejoin: round;
       }
+
+      .theme-toggle {
+        background: transparent;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        color: var(--muted);
+        cursor: pointer;
+        padding: 0.35rem;
+        margin-left: 0.5rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: color 0.15s, border-color 0.15s;
+      }
+
+      .theme-toggle:hover { color: var(--text); border-color: var(--text); }
+
+      .theme-toggle svg {
+        width: 1.05rem;
+        height: 1.05rem;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      /* Show only the icon that matches the OPPOSITE of the current
+         theme — clicking it switches to that mode. */
+      [data-theme='dark'] .theme-toggle .icon-sun { display: inline; }
+      [data-theme='dark'] .theme-toggle .icon-moon { display: none; }
+      [data-theme='light'] .theme-toggle .icon-sun { display: none; }
+      [data-theme='light'] .theme-toggle .icon-moon { display: inline; }
 
       main {
         max-width: var(--max-w);
@@ -185,9 +272,48 @@ const { title, description = 'Home lab orchestration — deploy infrastructure t
               github
             </a>
           </li>
+          <li>
+            <button
+              type="button"
+              class="theme-toggle"
+              id="theme-toggle"
+              aria-label="Toggle light/dark theme"
+              title="Toggle theme"
+            >
+              <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+              </svg>
+              <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            </button>
+          </li>
         </ul>
       </div>
     </nav>
+    <script is:inline>
+      // Click handler for the toggle. Reads the current data-theme,
+      // flips it, persists to localStorage, applies to <html>. The
+      // resolution script in <head> already set the initial value
+      // (system-aware) before paint, so this only runs on user
+      // interaction.
+      (function () {
+        const btn = document.getElementById('theme-toggle');
+        if (!btn) return;
+        btn.addEventListener('click', function () {
+          const current = document.documentElement.getAttribute('data-theme');
+          const next = current === 'light' ? 'dark' : 'light';
+          document.documentElement.setAttribute('data-theme', next);
+          try {
+            localStorage.setItem('celilo-theme', next);
+          } catch (_e) {
+            // localStorage unavailable (private mode) — toggle still
+            // works for the session, just doesn't persist.
+          }
+        });
+      })();
+    </script>
     <main>
       <slot />
     </main>
