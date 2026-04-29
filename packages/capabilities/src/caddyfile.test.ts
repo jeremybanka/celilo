@@ -135,6 +135,40 @@ describe('generateCaddyfile', () => {
     expect(out).not.toContain('handle_path //*');
   });
 
+  test('static-site try_files probes directory index before SPA fallback', () => {
+    // Regression guard: an Astro multi-page site (`format: 'directory'`)
+    // produces `/docs/index.html`, `/modules/index.html`, etc. The
+    // earlier-shipped fallback `try_files {path} /index.html` skipped
+    // the directory-index probe, so `/docs` rendered the home page.
+    // The fixed order tries the exact path, then `{path}/index.html`,
+    // and only falls back to `/index.html` for SPA routes.
+    const routes = [
+      makeRoute({ path: '/', hostname: 'celilo.computer', slug: 'website', type: 'static' }),
+    ];
+    const out = generateCaddyfile(routes, {
+      hostnames: ['celilo.computer'],
+      email: 'admin@example.com',
+    });
+    expect(out).toContain('try_files {path} {path}/index.html /index.html');
+  });
+
+  test('static-site subpath also probes directory index', () => {
+    const routes = [
+      makeRoute({
+        path: '/admin',
+        hostname: 'celilo.computer',
+        slug: 'admin-site',
+        type: 'static',
+      }),
+    ];
+    const out = generateCaddyfile(routes, {
+      hostnames: ['celilo.computer'],
+      email: 'admin@example.com',
+    });
+    expect(out).toContain('handle_path /admin/*');
+    expect(out).toContain('try_files {path} {path}/index.html /index.html');
+  });
+
   test('reverse-proxy nested subpath strips the prefix before forwarding', () => {
     // Prefix-strip kicks in when path has two or more segments
     // (e.g. /lunacycle/api → backend sees /api). Single-segment

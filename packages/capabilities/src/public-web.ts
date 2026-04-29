@@ -461,12 +461,22 @@ function generateHostnameBlock(hostname: string, routes: WebRoute[]): string[] {
  * static asset bundle among several on the same hostname).
  */
 function generateStaticBlock(route: WebRoute): string[] {
+  // try_files order matters:
+  //   1. {path}                — exact-file match (CSS, JS, image, etc.)
+  //   2. {path}/index.html    — directory-with-index match (Astro's
+  //                              `format: 'directory'` produces
+  //                              `/docs/index.html` for a `/docs` route)
+  //   3. /index.html           — SPA fallback (React/Vue/etc. that
+  //                              hand off routing to client-side JS)
+  // The earlier-shipped pattern was `{path} /index.html`, which
+  // skipped step 2 and made every multi-page Astro route render the
+  // root page (e.g., `celilo.computer/docs` served the homepage).
   if (route.path === '/') {
     return [
       `# ${route.slug} static site`,
       'handle {',
       `    root * /srv/www/${route.slug}`,
-      '    try_files {path} /index.html',
+      '    try_files {path} {path}/index.html /index.html',
       '    file_server',
       '}',
     ];
@@ -475,7 +485,7 @@ function generateStaticBlock(route: WebRoute): string[] {
     `# ${route.slug} static assets`,
     `handle_path ${route.path}/* {`,
     `    root * /srv/www/${route.slug}`,
-    '    try_files {path} /index.html',
+    '    try_files {path} {path}/index.html /index.html',
     '    file_server',
     '}',
   ];
