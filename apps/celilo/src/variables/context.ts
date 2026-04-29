@@ -15,6 +15,7 @@ import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { applyDeclarativeDerivations } from './declarative-derivation';
+import { applyIndex, parsePath } from './parser';
 import type { ResolutionContext } from './types';
 
 /**
@@ -203,19 +204,24 @@ function autoDeriveInventoryVariables(
 }
 
 /**
- * Recursively resolve "$self:key" strings in a capability data object using
- * the provider module's actual config values. Non-string values and strings
- * that don't start with "$self:" are returned unchanged.
+ * Recursively resolve "$self:key" strings in a capability data object
+ * using the provider module's actual config values. Supports the
+ * optional `[N]` array-index suffix (e.g. `$self:domains[0]`) so a
+ * provider can declare computed aliases — `primary_domain:
+ * $self:domains[0]` — without the framework storing the alias as a
+ * separate value. Non-string values and strings that don't start
+ * with "$self:" are returned unchanged.
  */
 function resolveSelfRefsInObject(
   obj: Record<string, unknown>,
-  providerConfig: Record<string, string>,
+  providerConfig: Record<string, unknown>,
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(obj)) {
     if (typeof value === 'string' && value.startsWith('$self:')) {
-      const selfKey = value.slice(6);
-      result[key] = providerConfig[selfKey] ?? value;
+      const { name, index } = parsePath(value.slice(6));
+      const resolved = applyIndex(providerConfig[name], index);
+      result[key] = resolved !== undefined ? resolved : value;
     } else if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
       result[key] = resolveSelfRefsInObject(value as Record<string, unknown>, providerConfig);
     } else {
@@ -453,7 +459,7 @@ export async function buildResolutionContext(
       .from(moduleConfigs)
       .where(eq(moduleConfigs.moduleId, row.moduleId))
       .all();
-    const providerConfigMap: Record<string, string> = {};
+    const providerConfigMap: Record<string, unknown> = {};
     for (const c of providerConfigs) {
       providerConfigMap[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
     }

@@ -506,7 +506,14 @@ export async function handleSystemAudit(
   flags: Record<string, string | boolean>,
 ): Promise<CommandResult> {
   const json = hasFlag(flags, 'json');
-  const tui = hasFlag(flags, 'tui');
+  const explicitTui = hasFlag(flags, 'tui');
+  const noTui = hasFlag(flags, 'no-tui');
+
+  // Default to the TUI when stdout is an interactive terminal AND
+  // the user hasn't asked for a non-interactive output mode. JSON
+  // and --no-tui both opt out; piped/redirected stdout falls back
+  // to the static text report so the audit stays scriptable.
+  const tui = !json && !noTui && (explicitTui || Boolean(process.stdout.isTTY));
 
   if (tui) {
     // Defer the audit to inside the TUI so progress messages render

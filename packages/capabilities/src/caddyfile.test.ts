@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { generateCaddyfile } from './public-web';
+import { generateCaddyfile, isHostnameInAnyDomain } from './public-web';
 import type { WebRoute } from './types';
 
 function makeRoute(partial: Partial<WebRoute> & Pick<WebRoute, 'path' | 'hostname'>): WebRoute {
@@ -100,13 +100,21 @@ describe('generateCaddyfile', () => {
     expect(out).toContain('# website static site');
   });
 
-  test('admin API block always present', () => {
+  test('does NOT emit a `:2019` server block', () => {
+    // Caddy's admin endpoint listens on localhost:2019 by default and
+    // only accepts localhost-origin requests. Adding a `:2019 { ... }`
+    // server block creates a second listener on the same port via
+    // SO_REUSEPORT, racing with the admin handler — POSTs to /load
+    // start landing on the empty server and silently no-op'ing reloads
+    // (caused our long e2e ACME-timeout chase). The default admin
+    // endpoint is what we want; emitting an explicit server block on
+    // 2019 is actively harmful.
     const out = generateCaddyfile([], {
       hostnames: ['www.example.com'],
       email: 'admin@example.com',
     });
-    expect(out).toContain(':2019 {');
-    expect(out).toContain('bind 127.0.0.1');
+    expect(out).not.toContain(':2019 {');
+    expect(out).not.toContain('bind 127.0.0.1');
   });
 
   test('throws on empty hostnames list', () => {
@@ -153,5 +161,38 @@ describe('generateCaddyfile', () => {
     expect(out).toContain('handle /lunacycle/*');
     expect(out).toContain('handle /lunacycle {');
     expect(out).not.toContain('rewrite *');
+  });
+});
+
+describe('isHostnameInAnyDomain', () => {
+  test('apex match', () => {
+    expect(isHostnameInAnyDomain('iamtheinternet.org', ['iamtheinternet.org'])).toBe(true);
+  });
+
+  test('subdomain under a managed zone', () => {
+    expect(isHostnameInAnyDomain('www.iamtheinternet.org', ['iamtheinternet.org'])).toBe(true);
+  });
+
+  test('deep subdomain under a managed zone', () => {
+    expect(isHostnameInAnyDomain('a.b.iamtheinternet.org', ['iamtheinternet.org'])).toBe(true);
+  });
+
+  test('different zone is not managed', () => {
+    expect(isHostnameInAnyDomain('celilo.computer', ['iamtheinternet.org'])).toBe(false);
+  });
+
+  test('does not match by partial label (.org vs eorg)', () => {
+    // "anothereorg" should not match zone "eorg" — only label-aligned suffixes count.
+    expect(isHostnameInAnyDomain('anothereorg', ['eorg'])).toBe(false);
+  });
+
+  test('matches against any zone in the list', () => {
+    expect(
+      isHostnameInAnyDomain('foo.celilo.computer', ['iamtheinternet.org', 'celilo.computer']),
+    ).toBe(true);
+  });
+
+  test('empty zones list returns false', () => {
+    expect(isHostnameInAnyDomain('iamtheinternet.org', [])).toBe(false);
   });
 });

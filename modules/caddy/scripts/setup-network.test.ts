@@ -8,12 +8,28 @@ import type {
   FirewallCapability,
   HookResult,
 } from '@celilo/capabilities';
+import type { RemoteExec } from './setup-network';
 import { caddySetupNetwork } from './setup-network';
 import type { CaddyConfig } from '../celilo/types';
 
+const noopRemote: RemoteExec = {
+  installCaddyfile: () => {},
+  reloadCaddy: () => {},
+  certExists: () => true, // Pretend ACME finishes immediately.
+};
+
+function setup<T extends Record<string, unknown>>(extra: T = {} as T) {
+  return {
+    remoteExec: noopRemote,
+    pollIntervalMs: 0,
+    acmeTimeoutMs: 0,
+    ...extra,
+  };
+}
+
 const baseConfig = {
-  hostname: 'www',
-  primary_domain: 'iamtheinternet.org',
+  hostname: 'caddy-lxc',
+  hostnames: ['www.iamtheinternet.org', 'iamtheinternet.org'],
   acme_email: 'admin@iamtheinternet.org',
   acme_ca: '',
   target_ip: '10.0.20.5',
@@ -37,15 +53,15 @@ function makeFirewall(result: ExposeServiceResult): FirewallCapability & {
 }
 
 function makeDnsRegistrar(
-  responses: Record<string, HookResult>,
+  responses: Record<string, HookResult> = {},
 ): DnsRegistrarCapability & { calls: string[] } {
   const calls: string[] = [];
   return {
     calls,
-    async registerHost({ host }) {
-      calls.push(host);
+    async registerHost({ fqdn }) {
+      calls.push(fqdn);
       return (
-        responses[host] ?? {
+        responses[fqdn] ?? {
           success: true,
           outputs: { registered_ip: 'auto' },
           duration: 0,
@@ -55,16 +71,16 @@ function makeDnsRegistrar(
   };
 }
 
-function makeDnsInternal(opts: { failPrimary?: boolean; failApex?: boolean } = {}): DnsInternalCapability & {
+function makeDnsInternal(opts: { failHosts?: string[] } = {}): DnsInternalCapability & {
   calls: Array<{ host: string; type: string; value: string }>;
 } {
   const calls: Array<{ host: string; type: string; value: string }> = [];
+  const failSet = new Set(opts.failHosts ?? []);
   return {
     calls,
     async registerRecord(req) {
       calls.push({ host: req.host, type: req.type, value: req.value });
-      if (opts.failPrimary && req.host.startsWith('www.')) throw new Error('primary failed');
-      if (opts.failApex && !req.host.startsWith('www.')) throw new Error('apex failed');
+      if (failSet.has(req.host)) throw new Error(`${req.host} failed`);
     },
     async deleteRecord() {},
   };
@@ -92,11 +108,20 @@ describe('caddySetupNetwork', () => {
     ).rejects.toThrow(/no container IP found/);
   });
 
+  test('throws when hostnames is empty', async () => {
+    const firewall = makeFirewall({ externalIp: '1.2.3.4', natIp: '10.0.0.1' });
+    const config = { ...baseConfig, hostnames: [] } as unknown as CaddyConfig;
+
+    await expect(
+      caddySetupNetwork({ config, logger, capabilities: { firewall } }),
+    ).rejects.toThrow(/hostnames is empty/);
+  });
+
   test('strips CIDR from target_ip when exposing service', async () => {
     const firewall = makeFirewall({ externalIp: '1.2.3.4', natIp: '10.0.0.1' });
     const config = { ...baseConfig, target_ip: '10.0.20.5/24' } as unknown as CaddyConfig;
 
-    await caddySetupNetwork({ config, logger, capabilities: { firewall } });
+    await caddySetupNetwork({ config, logger, capabilities: { firewall }, ...setup() });
 
     expect(firewall.exposeCalls).toHaveLength(1);
     expect(firewall.exposeCalls[0].internalIp).toBe('10.0.20.5');
@@ -111,6 +136,7 @@ describe('caddySetupNetwork', () => {
       config: baseConfig,
       logger,
       capabilities: { firewall },
+      ...setup(),
     });
 
     expect(result).toEqual({ public_ip: '203.0.113.7' });
@@ -132,23 +158,32 @@ describe('caddySetupNetwork', () => {
     ).rejects.toThrow(/Port exposure failed: port busy/);
   });
 
-  test('registers both hostname and apex via dns_registrar when available', async () => {
+  test('calls dns_registrar.registerHost once per configured hostname', async () => {
     const firewall = makeFirewall({ externalIp: '203.0.113.7', natIp: '10.0.0.1' });
-    const dns_registrar = makeDnsRegistrar({});
+    const dns_registrar = makeDnsRegistrar();
+    const config = {
+      ...baseConfig,
+      hostnames: ['www.iamtheinternet.org', 'celilo.computer', 'auth.iamtheinternet.org'],
+    } as unknown as CaddyConfig;
 
     await caddySetupNetwork({
-      config: baseConfig,
+      config,
       logger,
       capabilities: { firewall, dns_registrar },
+      ...setup(),
     });
 
-    expect(dns_registrar.calls).toEqual(['www', '@']);
+    expect(dns_registrar.calls).toEqual([
+      'www.iamtheinternet.org',
+      'celilo.computer',
+      'auth.iamtheinternet.org',
+    ]);
   });
 
-  test('hard-fails when primary dns_registrar registration fails', async () => {
+  test('hard-fails when any hostname registration fails', async () => {
     const firewall = makeFirewall({ externalIp: '203.0.113.7', natIp: '10.0.0.1' });
     const dns_registrar = makeDnsRegistrar({
-      www: { success: false, outputs: {}, error: 'quota', duration: 0 },
+      'iamtheinternet.org': { success: false, outputs: {}, error: 'quota', duration: 0 },
     });
 
     await expect(
@@ -156,26 +191,9 @@ describe('caddySetupNetwork', () => {
         config: baseConfig,
         logger,
         capabilities: { firewall, dns_registrar },
+        ...setup(),
       }),
-    ).rejects.toThrow(/DNS registration failed: quota/);
-  });
-
-  test('apex dns_registrar failure is non-fatal', async () => {
-    const firewall = makeFirewall({ externalIp: '203.0.113.7', natIp: '10.0.0.1' });
-    const dns_registrar = makeDnsRegistrar({
-      '@': { success: false, outputs: {}, error: 'apex denied', duration: 0 },
-    });
-
-    const result = await caddySetupNetwork({
-      config: baseConfig,
-      logger,
-      capabilities: { firewall, dns_registrar },
-    });
-
-    expect(result.public_ip).toBe('203.0.113.7');
-    expect(logger.messages.some((m) => m.level === 'warn' && m.message.includes('Apex DNS'))).toBe(
-      true,
-    );
+    ).rejects.toThrow(/DNS registration failed for iamtheinternet\.org: quota/);
   });
 
   test('warns and skips DNS registration when dns_registrar missing', async () => {
@@ -185,12 +203,15 @@ describe('caddySetupNetwork', () => {
       config: baseConfig,
       logger,
       capabilities: { firewall },
+      ...setup(),
     });
 
-    expect(logger.messages.some((m) => m.message.includes('dns_registrar capability not available'))).toBe(true);
+    expect(
+      logger.messages.some((m) => m.message.includes('dns_registrar capability not available')),
+    ).toBe(true);
   });
 
-  test('registers internal A records for both hostname and apex when dns_internal present', async () => {
+  test('registers an internal A record for every configured hostname when dns_internal present', async () => {
     const firewall = makeFirewall({ externalIp: '203.0.113.7', natIp: '10.0.10.5' });
     const dns_internal = makeDnsInternal();
 
@@ -198,6 +219,7 @@ describe('caddySetupNetwork', () => {
       config: baseConfig,
       logger,
       capabilities: { firewall, dns_internal },
+      ...setup(),
     });
 
     expect(dns_internal.calls).toEqual([
@@ -208,12 +230,15 @@ describe('caddySetupNetwork', () => {
 
   test('internal DNS failures are non-fatal and logged as warnings', async () => {
     const firewall = makeFirewall({ externalIp: '203.0.113.7', natIp: '10.0.10.5' });
-    const dns_internal = makeDnsInternal({ failPrimary: true, failApex: true });
+    const dns_internal = makeDnsInternal({
+      failHosts: ['www.iamtheinternet.org', 'iamtheinternet.org'],
+    });
 
     const result = await caddySetupNetwork({
       config: baseConfig,
       logger,
       capabilities: { firewall, dns_internal },
+      ...setup(),
     });
 
     expect(result.public_ip).toBe('203.0.113.7');
@@ -221,17 +246,30 @@ describe('caddySetupNetwork', () => {
     expect(warns.length).toBeGreaterThanOrEqual(2);
   });
 
-  test('skips internal DNS when primary_domain missing', async () => {
-    const firewall = makeFirewall({ externalIp: '203.0.113.7', natIp: '10.0.10.5' });
-    const dns_internal = makeDnsInternal();
-    const config = { ...baseConfig, primary_domain: '' } as unknown as CaddyConfig;
+  test('re-throws MissingProviderInputError unchanged for the framework to catch', async () => {
+    const firewall = makeFirewall({ externalIp: '203.0.113.7', natIp: '10.0.0.1' });
+    class FakeMpie extends Error {
+      providerModuleId = 'namecheap';
+      ensureId = 'managed_domain';
+      value = 'celilo.computer';
+      constructor() {
+        super('missing managed_domain');
+        this.name = 'MissingProviderInputError';
+      }
+    }
+    const dns_registrar: DnsRegistrarCapability = {
+      async registerHost() {
+        throw new FakeMpie();
+      },
+    };
 
-    await caddySetupNetwork({
-      config,
-      logger,
-      capabilities: { firewall, dns_internal },
-    });
-
-    expect(dns_internal.calls).toEqual([]);
+    await expect(
+      caddySetupNetwork({
+        config: baseConfig,
+        logger,
+        capabilities: { firewall, dns_registrar },
+        ...setup(),
+      }),
+    ).rejects.toBeInstanceOf(FakeMpie);
   });
 });

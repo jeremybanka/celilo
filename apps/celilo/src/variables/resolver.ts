@@ -1,4 +1,4 @@
-import { parseVariables } from './parser';
+import { applyIndex, parsePath, parseVariables } from './parser';
 import type {
   ResolutionContext,
   ResolveResult,
@@ -173,8 +173,11 @@ export async function resolveVariable(
 
       // Check if value contains unresolved $self: variable (lazy resolution)
       if (typeof value === 'string' && value.startsWith('$self:')) {
-        // Get provider module's config to resolve the variable
-        const selfVarPath = value.substring(6); // Remove "$self:" prefix
+        // Get provider module's config to resolve the variable.
+        // The path can be a plain key ("primary_domain") or include
+        // an array index ("domains[0]") — see parsePath/applyIndex
+        // and the syntax note in the multi-domain DDNS design doc.
+        const { name, index } = parsePath(value.substring(6));
 
         // Get provider module ID
         const providerQuery = db.$client.prepare(
@@ -193,23 +196,38 @@ export async function resolveVariable(
           };
         }
 
-        // Get provider module's config value
+        // Fetch both `value` and `value_json` so we can index into
+        // arrays when the path contained `[N]`.
         const configQuery = db.$client.prepare(
-          'SELECT value FROM module_configs WHERE module_id = ? AND key = ?',
+          'SELECT value, value_json FROM module_configs WHERE module_id = ? AND key = ?',
         );
-        const configResult = configQuery.get(providerResult.id, selfVarPath) as
-          | { value: string }
+        const configResult = configQuery.get(providerResult.id, name) as
+          | { value: string; value_json: string | null }
           | undefined;
 
         if (!configResult) {
           return {
             success: false,
             variable: variable.raw,
-            error: `Provider module '${providerResult.id}' has not configured '${selfVarPath}' (required by capability '${capabilityName}')`,
+            error: `Provider module '${providerResult.id}' has not configured '${name}' (required by capability '${capabilityName}')`,
           };
         }
 
-        return { success: true, value: configResult.value };
+        const rawValue: unknown = configResult.value_json
+          ? JSON.parse(configResult.value_json)
+          : configResult.value;
+        const indexed = applyIndex(rawValue, index);
+        if (indexed === undefined) {
+          return {
+            success: false,
+            variable: variable.raw,
+            error:
+              index === undefined
+                ? `Provider module '${providerResult.id}' has not configured '${name}'`
+                : `'$self:${name}[${index}]' is out of bounds or '${name}' is not an array on '${providerResult.id}'`,
+          };
+        }
+        return { success: true, value: typeof indexed === 'string' ? indexed : String(indexed) };
       }
 
       // Convert value to string

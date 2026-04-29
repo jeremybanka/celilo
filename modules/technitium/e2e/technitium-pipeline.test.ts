@@ -50,8 +50,10 @@ describe('technitium DNS pipeline', () => {
     await net.celilo('module import public-registry technitium');
 
     progress('configuring modules', 'modules configured');
-    await net.celilo('module config set namecheap primary_domain iamtheinternet.org');
-    await net.celilo('module secret set namecheap ddns_password test123');
+    await net.celilo(`module config set namecheap domains '["iamtheinternet.org"]'`);
+    await net.celilo(
+      `module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123"}'`,
+    );
     await net.celilo('module config set greenwave router_ip 192.168.0.1');
     await net.celilo('module secret set greenwave router_username admin');
     await net.celilo('module secret set greenwave router_password admin');

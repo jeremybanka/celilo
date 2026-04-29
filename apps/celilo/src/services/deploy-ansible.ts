@@ -119,7 +119,11 @@ export async function executeAnsible(
       // PYTHONUNBUFFERED=1: forces Python (Ansible) to flush stdout immediately
       // instead of buffering when writing to a pipe — makes progress stream in
       // real-time rather than appearing in one burst at the end.
-      env: { PYTHONUNBUFFERED: '1' },
+      // ANSIBLE_SSH_PIPELINING: enables SSH pipelining for performance without ControlMaster
+      env: {
+        PYTHONUNBUFFERED: '1',
+        ANSIBLE_SSH_PIPELINING: 'True',
+      },
       title: 'Deploying software',
       noInteractive: options?.noInteractive,
       filterOutput: parseAnsibleLine,

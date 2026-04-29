@@ -56,8 +56,8 @@ describe('Deploy capability state enforcement', () => {
     (await cli.run('module import ../../modules/caddy')).expectSuccess();
 
     // Configure caddy fully so missing-vars isn't the reason for failure
-    (await cli.run('module config set caddy hostname www')).expectSuccess();
-    (await cli.run('module config set caddy primary_domain example.com')).expectSuccess();
+    (await cli.run('module config set caddy hostname caddy')).expectSuccess();
+    (await cli.run('module config set caddy hostnames \'["www.example.com"]\'')).expectSuccess();
     (await cli.run('module config set caddy acme_email admin@example.com')).expectSuccess();
     (await cli.run('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir')).expectSuccess();
 
@@ -76,8 +76,8 @@ describe('Deploy capability state enforcement', () => {
     (await cli.run('module import ../../modules/iptables')).expectSuccess();
     (await cli.run('module import ../../modules/caddy')).expectSuccess();
 
-    (await cli.run('module config set caddy hostname www')).expectSuccess();
-    (await cli.run('module config set caddy primary_domain example.com')).expectSuccess();
+    (await cli.run('module config set caddy hostname caddy')).expectSuccess();
+    (await cli.run('module config set caddy hostnames \'["www.example.com"]\'')).expectSuccess();
     (await cli.run('module config set caddy acme_email admin@example.com')).expectSuccess();
     (await cli.run('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir')).expectSuccess();
 

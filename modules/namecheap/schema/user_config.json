@@ -3,13 +3,17 @@
   "type": "object",
   "title": "Namecheap Dynamic DNS Configuration",
   "description": "Configuration for Namecheap Dynamic DNS integration",
-  "required": [],
+  "required": ["domains"],
   "properties": {
-    "primary_domain": {
-      "type": "string",
-      "title": "Primary Domain",
-      "description": "Primary domain name (e.g., example.com). Derived from system config if not set.",
-      "pattern": "^[a-z0-9]+([-\\.][a-z0-9]+)*\\.[a-z]{2,}$"
+    "domains": {
+      "type": "array",
+      "title": "Managed Domains",
+      "description": "Every domain this Namecheap account manages. The first entry is the canonical default.",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+([-\\.][a-z0-9]+)*\\.[a-z]{2,}$"
+      }
     }
   }
 }

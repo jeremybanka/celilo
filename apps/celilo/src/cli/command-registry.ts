@@ -67,6 +67,32 @@ export const COMMANDS: CommandDef[] = [
     description: 'Show system and module status',
   },
   {
+    name: 'audit',
+    description: 'Top-level alias for `system audit`',
+    flags: [
+      {
+        name: 'json',
+        description: 'Output a stable JSON schema instead of the human-readable table',
+        takesValue: false,
+      },
+      {
+        name: 'tui',
+        description: 'Force the interactive TUI (default when stdout is a terminal)',
+        takesValue: false,
+      },
+      {
+        name: 'no-tui',
+        description: 'Force the static text report even when stdout is a terminal',
+        takesValue: false,
+      },
+      {
+        name: 'theme',
+        description: 'TUI color theme (dark|light); defaults to dark',
+        takesValue: true,
+      },
+    ],
+  },
+  {
     name: 'capability',
     description: 'View registered module capabilities',
     subcommands: [
@@ -571,7 +597,12 @@ export const COMMANDS: CommandDef[] = [
           },
           {
             name: 'tui',
-            description: 'Interactive five-pane TUI for drilling into findings',
+            description: 'Force the interactive TUI (default when stdout is a terminal)',
+            takesValue: false,
+          },
+          {
+            name: 'no-tui',
+            description: 'Force the static text report even when stdout is a terminal',
             takesValue: false,
           },
           {

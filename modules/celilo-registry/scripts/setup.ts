@@ -37,7 +37,7 @@ export async function registrySetup(deps: RegistrySetupDeps): Promise<void> {
     path: pathPrefix,
     targetHost: containerIp,
     targetPort: registryPort,
-    customDomain: domain,
+    hostname: domain,
   });
 
   logger.success(`Registry route registered at https://${domain}${pathPrefix}`);

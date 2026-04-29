@@ -348,7 +348,7 @@ describe('defineCapabilityFunction', () => {
       logger: makeLogger(),
     });
 
-    const result = await methods.registerHost({ host: 'www', ip: '1.2.3.4' });
+    const result = await methods.registerHost({ fqdn: 'www.example.com', ip: '1.2.3.4' });
     expect(result.success).toBe(true);
     expect(result.outputs.registered_ip).toBe('1.2.3.4');
   });

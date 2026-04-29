@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { hasVariables, isValidVariableFormat, parseVariables } from './parser';
+import {
+  applyIndex,
+  hasVariables,
+  isValidVariableFormat,
+  parsePath,
+  parseVariables,
+} from './parser';
 
 describe('parseVariables', () => {
   test('should parse self variables', () => {
@@ -227,5 +233,54 @@ describe('isValidVariableFormat', () => {
     expect(isValidVariableFormat('$self:path with spaces')).toBe(false); // spaces not allowed
     expect(isValidVariableFormat('${self:test')).toBe(false); // missing closing brace
     expect(isValidVariableFormat('$self:test}')).toBe(false); // mismatched brace
+  });
+
+  test('should accept [N] array-index suffix on $self:', () => {
+    expect(isValidVariableFormat('$self:domains[0]')).toBe(true);
+    expect(isValidVariableFormat('$self:domains[42]')).toBe(true);
+    expect(isValidVariableFormat('${self:domains[0]}')).toBe(true);
+  });
+
+  test('should reject malformed [N] indexes', () => {
+    expect(isValidVariableFormat('$self:domains[]')).toBe(false);
+    expect(isValidVariableFormat('$self:domains[a]')).toBe(false);
+    expect(isValidVariableFormat('$self:domains[-1]')).toBe(false);
+    expect(isValidVariableFormat('$self:domains[0')).toBe(false);
+  });
+});
+
+describe('parsePath', () => {
+  test('returns name without index when no brackets', () => {
+    expect(parsePath('domains')).toEqual({ name: 'domains' });
+    expect(parsePath('a.b.c')).toEqual({ name: 'a.b.c' });
+  });
+
+  test('separates trailing [N] into index field', () => {
+    expect(parsePath('domains[0]')).toEqual({ name: 'domains', index: 0 });
+    expect(parsePath('domains[7]')).toEqual({ name: 'domains', index: 7 });
+    expect(parsePath('a.b.c[2]')).toEqual({ name: 'a.b.c', index: 2 });
+  });
+});
+
+describe('applyIndex', () => {
+  test('returns the value unchanged when index is undefined', () => {
+    expect(applyIndex('hello', undefined)).toBe('hello');
+    expect(applyIndex(['a', 'b'], undefined)).toEqual(['a', 'b']);
+  });
+
+  test('drills into array at the given index', () => {
+    expect(applyIndex(['a', 'b', 'c'], 0)).toBe('a');
+    expect(applyIndex(['a', 'b', 'c'], 2)).toBe('c');
+  });
+
+  test('returns undefined for out-of-bounds indexes', () => {
+    expect(applyIndex(['a'], 5)).toBeUndefined();
+    expect(applyIndex([], 0)).toBeUndefined();
+  });
+
+  test('returns undefined when applying an index to a non-array', () => {
+    expect(applyIndex('not an array', 0)).toBeUndefined();
+    expect(applyIndex(42, 0)).toBeUndefined();
+    expect(applyIndex(null, 0)).toBeUndefined();
   });
 });

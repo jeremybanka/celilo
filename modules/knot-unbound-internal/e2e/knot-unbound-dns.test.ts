@@ -50,8 +50,10 @@ describe('knot + unbound internal DNS', () => {
       await net.celilo('module import public-registry knot-unbound-internal');
 
       progress('configuring namecheap', 'namecheap configured');
-      await net.celilo(`module config set namecheap primary_domain ${DOMAIN}`);
-      await net.celilo('module secret set namecheap ddns_password test123');
+      await net.celilo(`module config set namecheap domains '["${DOMAIN}"]'`);
+      await net.celilo(
+        `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
+      );
 
       progress('deploying namecheap (registers dns_registrar capability)', 'namecheap deployed');
       await net.celilo('module deploy namecheap --no-interactive');

@@ -175,11 +175,10 @@ describe('Command Completion Coverage', () => {
 
       const missingFromHelp = registryCommands.filter((cmd) => !helpCommands.includes(cmd));
 
-      if (missingFromHelp.length > 0) {
-        expect.fail(
-          `Commands in registry but missing from --help output: ${missingFromHelp.join(', ')}\nAdd these to the help text in index.ts or remove from command-registry.ts`,
-        );
-      }
+      expect(
+        missingFromHelp,
+        `Commands in registry but missing from --help output: ${missingFromHelp.join(', ')}\nAdd these to the help text in index.ts or remove from command-registry.ts`,
+      ).toEqual([]);
     });
 
     test('all commands in help output appear in registry', async () => {

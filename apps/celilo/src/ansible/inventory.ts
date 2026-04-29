@@ -66,7 +66,11 @@ export function generateHostsIni(hosts: InventoryHost[]): string {
   // Add [all:vars] section with common variables
   lines.push('[all:vars]');
   lines.push('ansible_python_interpreter=/usr/bin/python3');
-  lines.push('ansible_ssh_common_args=-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null');
+  // Disable ControlMaster to avoid Python format string issues with ControlPath
+  // ControlPath uses %h, %p, %r placeholders which trigger Python's % formatter
+  lines.push(
+    'ansible_ssh_common_args=-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ControlMaster=no',
+  );
   lines.push('');
 
   return lines.join('\n');

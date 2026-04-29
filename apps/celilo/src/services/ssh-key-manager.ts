@@ -5,15 +5,16 @@
  */
 
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { getDataDir } from '../config/paths';
 import { getMachineSshKey } from './machine-pool';
 
 /**
  * Get the temporary SSH keys directory
+ * Uses OS temp directory to avoid EROFS issues with read-only data mounts
  */
 function getTempKeysDir(): string {
-  return join(getDataDir(), 'tmp', 'ansible-keys');
+  return join(tmpdir(), 'celilo-ansible-keys');
 }
 
 /**

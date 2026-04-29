@@ -2,31 +2,29 @@
 celilo_contract: "1.0"
 id: namecheap
 name: Namecheap Dynamic DNS
-version: 2.0.0
+version: 3.0.0
 description: Manages DNS A records via Namecheap Dynamic DNS API. Simple HTTP-based updates — no browser automation or IP whitelisting required.
 
 provides:
   capabilities:
     - name: dns_registrar
-      version: 3.0.0
+      version: 4.0.0
       data:
         provider: namecheap
-        primary_domain: $self:primary_domain
-        managed_domains:
-          - $self:primary_domain
-          - $self:additional_domains
+        domains: $self:domains
+        primary_domain: $self:domains[0]
         supports:
           - dynamic_dns_a_record
       functions:
         - register_host
       ensures:
         - id: managed_domain
-          description: Add a domain to the set this Namecheap account keeps updated via Dynamic DNS.
+          description: Add a domain to the set this Namecheap account manages.
           inputs:
             - kind: append_to_array
-              target: config.additional_domains
+              target: config.domains
             - kind: set_in_object
-              target: secret.additional_ddns_passwords
+              target: secret.ddns_passwords
               key: "{{value}}"
               prompt: "Namecheap DDNS password for {{value}}"
               hint: "From Namecheap → Domain → Advanced DNS → Dynamic DNS panel"
@@ -37,32 +35,27 @@ requires:
 
 variables:
   owns:
-    - name: primary_domain
-      type: string
-      required: true
-      description: Primary domain name (e.g., example.com)
-      source: user
-
-    - name: additional_domains
+    - name: domains
       type: array
-      required: false
-      description: Extra domains to keep updated via Namecheap DDNS (each needs its own password in additional_ddns_passwords)
+      required: true
+      description: |
+        Every domain this Namecheap account manages. The first entry is the
+        canonical default (used by consumers that need a single domain — for
+        ACME contact info, default registrations, etc.). Add more via
+        `celilo module config set` or the cross-module ensure interview.
       source: user
 
   imports: []
 
 secrets:
   declares:
-    - name: ddns_password
+    - name: ddns_passwords
       type: string
       required: true
-      description: Namecheap Dynamic DNS password for primary_domain
-      sensitive: true
-
-    - name: additional_ddns_passwords
-      type: string
-      required: false
-      description: "JSON object mapping additional domain names to their DDNS passwords: {\"celilo.computer\": \"password\"}"
+      description: |
+        JSON object mapping each managed domain to its Namecheap Dynamic DNS
+        password (from Advanced DNS → Dynamic DNS panel).
+        Example: {"example.net":"abc...","celilo.computer":"def..."}
       sensitive: true
 
 hooks:

@@ -4,43 +4,47 @@
  * Shape of the DNS registrar capability. Modules that require
  * `dns_registrar` consume this interface via
  * `context.capabilities.dns_registrar`; modules that provide it (e.g.
- * namecheap) implement the methods via a capability factory registered in
- * `apps/celilo/src/hooks/capability-loader.ts`.
- *
- * Note: the current runtime shape is historically awkward. The namecheap
- * module's `scripts/register-host.ts` is a hook-style script (takes a
- * HookContext-like object, returns HookResult), and the capability-loader
- * wraps it into a `{ registerHost }` callable on the fly. This interface
- * documents the CURRENT wrapped shape. Phase 8 of HOOK_API_V2 migrates
- * namecheap to `defineCapabilityFunction`, at which point the interface
- * may be revisited to match whatever shape makes sense then.
+ * namecheap) implement the methods via a capability factory registered
+ * in `apps/celilo/src/hooks/capability-loader.ts`.
  */
 
 import type { HookResult } from './types';
 
 export interface RegisterHostRequest {
-  /** Subdomain to register (e.g. "www", "@" for apex) */
-  host: string;
   /**
-   * IP address to set. If omitted, the underlying provider uses the source
-   * IP of the DDNS request (Namecheap-style auto-detection).
+   * Fully-qualified domain name to point at `ip`. The capability
+   * resolves the parent domain by longest-suffix match against its
+   * `domains`; everything to the left becomes the host label sent to
+   * the underlying DDNS API.
+   *
+   * Examples (with domains = ["example.net", "celilo.computer"]):
+   *   "www.example.net"     → domain=example.net,    host=www
+   *   "example.net"         → domain=example.net,    host=@
+   *   "celilo.computer"       → domain=celilo.computer,  host=@
+   *   "static.celilo.computer"→ domain=celilo.computer,  host=static
+   *
+   * An FQDN that doesn't match any managed domain throws
+   * `MissingProviderInputError(<registrar>, "managed_domain", <fqdn>)`,
+   * triggering the cross-module ensure interview to add the domain.
+   * See apps/celilo/designs/DNS_REGISTRAR_MULTI_DOMAIN.md.
+   */
+  fqdn: string;
+  /**
+   * IP address to set. If omitted, the underlying provider uses the
+   * source IP of the DDNS request (Namecheap-style auto-detection).
    */
   ip?: string;
 }
 
 /**
- * Public interface exposed by the `dns_registrar` capability to consuming
- * modules.
+ * Public interface exposed by the `dns_registrar` capability to
+ * consuming modules.
  */
 export interface DnsRegistrarCapability {
   /**
-   * Register or update an A record for the given host under the module's
-   * configured primary domain.
-   *
-   * The current implementation returns the raw `HookResult` shape because
-   * namecheap's `register-host.ts` is a hook script wrapped by the
-   * capability-loader. A future refactor will change this to return a
-   * richer, typed result.
+   * Register or update an A record for the given FQDN. Domain is
+   * resolved from the registrar's `domains` list — callers don't
+   * pass it explicitly. See `RegisterHostRequest` for examples.
    */
   registerHost(request: RegisterHostRequest): Promise<HookResult>;
 }

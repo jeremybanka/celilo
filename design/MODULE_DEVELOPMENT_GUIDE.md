@@ -2776,6 +2776,28 @@ Before submitting your module:
 - [ ] Ansible playbook is idempotent (safe to re-run)
 - [ ] Manual testing in dev Celilo instance successful
 
+### N ≥ 2 Coverage Checklist (array / object / map fields)
+
+A test that only ever uses N=1 will pass even when the multi-element path is
+broken. Anywhere the framework's public API admits "more than one of X,"
+make sure you exercise it with at least two meaningfully different values.
+
+For each field in your manifest whose type is `array`, `object`, or `map`:
+
+- [ ] At least one e2e or integration test exercises it with **N ≥ 2**.
+- [ ] The N values are **meaningfully different** (different domains,
+      different ports, different zones — not just two copies of the same
+      kind of thing).
+- [ ] The test asserts behavior that would be **wrong if only the first
+      element worked** (e.g. probes the second hostname, not just the first).
+- [ ] Add a row to `packages/e2e/COVERAGE.md` describing what's covered
+      and what's deferred.
+
+This rule applies equally to capability `data` blocks and `provides /
+requires` shapes that admit multiple values. The bug fixed by
+`dns_registrar` 4.0.0 escaped the e2e suite for exactly this reason
+— see `apps/celilo/designs/DNS_REGISTRAR_MULTI_DOMAIN.md`.
+
 ## Best Practices
 
 ### DO

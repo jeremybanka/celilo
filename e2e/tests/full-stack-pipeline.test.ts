@@ -101,14 +101,18 @@ describe('full stack pipeline', () => {
     await net.celilo('module import /celilo/modules/authentik');
 
     progress('configuring modules', 'modules configured');
-    await net.celilo('module secret set namecheap ddns_password test123');
-    await net.celilo('module config set namecheap primary_domain iamtheinternet.org');
+    await net.celilo(`module config set namecheap domains '["iamtheinternet.org"]'`);
+    await net.celilo(
+      `module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123"}'`,
+    );
     await net.celilo('module config set greenwave router_ip 192.168.0.1');
     await net.celilo('module secret set greenwave router_username admin');
     await net.celilo('module secret set greenwave router_password admin');
     await net.celilo('module config set iptables nat_ip 192.168.0.253');
     await net.celilo('module config set caddy hostname www');
-    await net.celilo('module config set caddy primary_domain iamtheinternet.org');
+    await net.celilo(
+      `module config set caddy hostnames '["www.iamtheinternet.org","auth.iamtheinternet.org"]'`,
+    );
     await net.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
     await net.celilo('module secret set authentik admin_password TestAdmin123!');

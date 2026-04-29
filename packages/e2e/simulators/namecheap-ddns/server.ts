@@ -11,8 +11,37 @@
 import { updateZone } from './zone-updater';
 import type { DdnsRecord } from './types';
 
-const VALID_PASSWORD = process.env.DDNS_PASSWORD || 'test123';
+// Real Namecheap DDNS uses a separate password per domain. The simulator
+// supports two modes:
+//   1. DDNS_PASSWORDS (JSON object mapping domain→password). Per-domain
+//      lookup; password must match the entry for the requested domain.
+//   2. DDNS_PASSWORD (single string fallback). Accepted for any domain.
+//      Default `test123` keeps single-domain tests working unchanged.
+// Mode 1 wins when set; the cross-domain e2e test exercises it via
+// docker-compose env to verify per-domain password routing.
+const PASSWORD_MAP: Record<string, string> = (() => {
+  const raw = process.env.DDNS_PASSWORDS;
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const out: Record<string, string> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === 'string') out[k] = v;
+      }
+      return out;
+    }
+  } catch {
+    console.warn(`[ddns] Failed to parse DDNS_PASSWORDS env var: ${raw}`);
+  }
+  return {};
+})();
+const FALLBACK_PASSWORD = process.env.DDNS_PASSWORD || 'test123';
 const PORT = Number(process.env.DDNS_PORT) || 8080;
+
+function expectedPasswordFor(domain: string): string {
+  return PASSWORD_MAP[domain] ?? FALLBACK_PASSWORD;
+}
 
 // Track registered records for debugging
 const records: Map<string, DdnsRecord> = new Map();
@@ -66,7 +95,7 @@ const server = Bun.serve({
         return xmlResponse(1, '', ['Missing required parameters: host, domain']);
       }
 
-      if (password !== VALID_PASSWORD) {
+      if (password !== expectedPasswordFor(domain)) {
         return xmlResponse(1, ip, ['Passwords do not match']);
       }
 

@@ -17,6 +17,11 @@ export interface CaddyConfig {
   target_node?: string;
   /** LXC template path (auto-derived from container service, not needed for machine deployments) */
   lxc_template?: string;
+  /** Linux hostname for the Caddy LXC container (used by Terraform).
+Distinct from the public web FQDNs in `hostnames` — this is just
+the kernel-level hostname Proxmox sets on the container.
+ */
+  hostname: string;
   /** FQDNs this Caddy instance serves (e.g. ["www.example.com", "celilo.computer"]).
 The first entry is the canonical default — routes that don't pick a hostname
 attach to it. Each FQDN must be in some dns_registrar's managed_domains.

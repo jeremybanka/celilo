@@ -102,6 +102,57 @@ function needsMigration(sqlite: Database): boolean {
       }
     }
 
+    // web_routes hostname migration (CADDY_HOSTNAME_LIST design).
+    // Drizzle's auto-migrate path (`migrate()`) only runs for fresh
+    // databases — for existing celilo installs we apply the schema
+    // change here. Phase 0 + no production users = destructive
+    // rebuild; modules repopulate routes on their next deploy.
+    try {
+      const cols = sqlite.query("SELECT name FROM pragma_table_info('web_routes')").all() as Array<{
+        name: string;
+      }>;
+      const hasHostname = cols.some((c) => c.name === 'hostname');
+      const hasOldColumns = cols.some((c) => c.name === 'subdomain' || c.name === 'custom_domain');
+      if (!hasHostname && cols.length > 0) {
+        // Old shape detected (or missing hostname) — drop and recreate.
+        // Wrap in a transaction so the table is never half-migrated.
+        sqlite.exec('BEGIN');
+        try {
+          sqlite.exec('DROP TABLE web_routes');
+          sqlite.exec(`CREATE TABLE web_routes (
+            id integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+            slug text NOT NULL,
+            module_id text NOT NULL,
+            type text NOT NULL,
+            path text NOT NULL,
+            hostname text NOT NULL,
+            target_host text,
+            target_port integer,
+            websocket integer DEFAULT false NOT NULL,
+            content_hash text,
+            created_at integer DEFAULT (unixepoch()) NOT NULL,
+            updated_at integer DEFAULT (unixepoch()) NOT NULL,
+            FOREIGN KEY (module_id) REFERENCES modules(id) ON UPDATE no action ON DELETE cascade
+          )`);
+          sqlite.exec(
+            'CREATE UNIQUE INDEX web_routes_hostname_path_idx ON web_routes (hostname, path)',
+          );
+          sqlite.exec('COMMIT');
+          if (hasOldColumns) {
+            console.log(
+              'web_routes migrated to hostname-based schema. Modules will repopulate their routes on next deploy.',
+            );
+          }
+        } catch (err) {
+          sqlite.exec('ROLLBACK');
+          throw err;
+        }
+      }
+    } catch (err) {
+      console.error('Failed to migrate web_routes schema:', err);
+      throw err;
+    }
+
     return false; // Schema is up to date
   } catch {
     return true;

@@ -1,9 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import { createMockFetcher, createSilentLogger } from '@celilo/capabilities';
+import {
+  createMockFetcher,
+  createSilentLogger,
+  isMissingProviderInputError,
+} from '@celilo/capabilities';
 import {
   buildDdnsUpdateUrl,
   createNamecheapRegistrar,
+  parseDdnsPasswords,
   parseDdnsResponse,
+  splitFqdn,
 } from './register-host';
 
 describe('parseDdnsResponse', () => {
@@ -57,23 +63,87 @@ describe('buildDdnsUpdateUrl', () => {
   });
 });
 
+describe('splitFqdn', () => {
+  const domains = ['iamtheinternet.org', 'celilo.computer'];
+
+  test('apex FQDN becomes host=@', () => {
+    expect(splitFqdn('iamtheinternet.org', domains)).toEqual({
+      host: '@',
+      domain: 'iamtheinternet.org',
+    });
+  });
+
+  test('sub-domain strips the parent', () => {
+    expect(splitFqdn('www.iamtheinternet.org', domains)).toEqual({
+      host: 'www',
+      domain: 'iamtheinternet.org',
+    });
+  });
+
+  test('multi-label sub-domain keeps internal labels intact', () => {
+    expect(splitFqdn('a.b.iamtheinternet.org', domains)).toEqual({
+      host: 'a.b',
+      domain: 'iamtheinternet.org',
+    });
+  });
+
+  test('FQDN under second-listed domain resolves correctly', () => {
+    expect(splitFqdn('www.celilo.computer', domains)).toEqual({
+      host: 'www',
+      domain: 'celilo.computer',
+    });
+  });
+
+  test('returns null when FQDN does not match any domain', () => {
+    expect(splitFqdn('nope.example.com', domains)).toBeNull();
+  });
+});
+
+describe('parseDdnsPasswords', () => {
+  test('parses a domain → password JSON map', () => {
+    expect(parseDdnsPasswords('{"a.com":"x","b.org":"y"}')).toEqual({
+      'a.com': 'x',
+      'b.org': 'y',
+    });
+  });
+
+  test('returns empty map for empty / undefined input', () => {
+    expect(parseDdnsPasswords(undefined)).toEqual({});
+    expect(parseDdnsPasswords('')).toEqual({});
+  });
+
+  test('returns empty map for malformed JSON', () => {
+    expect(parseDdnsPasswords('not-json')).toEqual({});
+  });
+
+  test('drops non-string values', () => {
+    expect(parseDdnsPasswords('{"a":"x","b":42,"c":null}')).toEqual({ a: 'x' });
+  });
+});
+
 describe('createNamecheapRegistrar.registerHost', () => {
-  test('fails fast when host/domain/password is missing', async () => {
+  const TWO_DOMAINS = ['iamtheinternet.org', 'celilo.computer'];
+  const PASSWORDS = {
+    'iamtheinternet.org': 'pw1',
+    'celilo.computer': 'pw2',
+  };
+
+  test('fails fast when fqdn is missing', async () => {
     const { fetch } = createMockFetcher([]);
     const cap = createNamecheapRegistrar({
       fetchImpl: fetch,
       endpoint: 'https://ddns.test/update',
-      domain: 'iamtheinternet.org',
-      password: '',
+      domains: TWO_DOMAINS,
+      passwords: PASSWORDS,
       logger: createSilentLogger(),
     });
 
-    const result = await cap.registerHost({ host: 'www' });
+    const result = await cap.registerHost({ fqdn: '' });
     expect(result.success).toBe(false);
-    expect(result.error).toContain('password=[missing]');
+    expect(result.error).toContain('fqdn');
   });
 
-  test('success returns registered_ip from Namecheap response', async () => {
+  test('FQDN under domains[0] uses the matching password', async () => {
     const { fetch, calls } = createMockFetcher([
       {
         match: 'ddns.test/update',
@@ -83,16 +153,105 @@ describe('createNamecheapRegistrar.registerHost', () => {
     const cap = createNamecheapRegistrar({
       fetchImpl: fetch,
       endpoint: 'https://ddns.test/update',
-      domain: 'iamtheinternet.org',
-      password: 'pw',
+      domains: TWO_DOMAINS,
+      passwords: PASSWORDS,
       logger: createSilentLogger(),
     });
 
-    const result = await cap.registerHost({ host: 'www', ip: '203.0.113.7' });
+    const result = await cap.registerHost({ fqdn: 'www.iamtheinternet.org', ip: '203.0.113.7' });
     expect(result.success).toBe(true);
     expect(result.outputs.registered_ip).toBe('203.0.113.7');
     expect(calls[0].url).toContain('host=www');
+    expect(calls[0].url).toContain('domain=iamtheinternet.org');
+    expect(calls[0].url).toContain('password=pw1');
     expect(calls[0].url).toContain('ip=203.0.113.7');
+  });
+
+  test('FQDN under domains[1] uses the per-domain password', async () => {
+    const { fetch, calls } = createMockFetcher([
+      {
+        match: 'ddns.test/update',
+        body: '<response><ErrCount>0</ErrCount><IP>198.51.100.9</IP></response>',
+      },
+    ]);
+    const cap = createNamecheapRegistrar({
+      fetchImpl: fetch,
+      endpoint: 'https://ddns.test/update',
+      domains: TWO_DOMAINS,
+      passwords: PASSWORDS,
+      logger: createSilentLogger(),
+    });
+
+    const result = await cap.registerHost({ fqdn: 'www.celilo.computer' });
+    expect(result.success).toBe(true);
+    expect(calls[0].url).toContain('domain=celilo.computer');
+    expect(calls[0].url).toContain('password=pw2');
+  });
+
+  test('apex FQDN sends host=@', async () => {
+    const { fetch, calls } = createMockFetcher([
+      {
+        match: 'ddns.test/update',
+        body: '<response><ErrCount>0</ErrCount><IP>203.0.113.7</IP></response>',
+      },
+    ]);
+    const cap = createNamecheapRegistrar({
+      fetchImpl: fetch,
+      endpoint: 'https://ddns.test/update',
+      domains: TWO_DOMAINS,
+      passwords: PASSWORDS,
+      logger: createSilentLogger(),
+    });
+
+    const result = await cap.registerHost({ fqdn: 'celilo.computer' });
+    expect(result.success).toBe(true);
+    // URL.searchParams encodes "@" as "%40".
+    expect(calls[0].url).toContain('host=%40');
+    expect(calls[0].url).toContain('domain=celilo.computer');
+  });
+
+  test('FQDN matching no domain throws MissingProviderInputError with the FQDN', async () => {
+    const { fetch } = createMockFetcher([]);
+    const cap = createNamecheapRegistrar({
+      fetchImpl: fetch,
+      endpoint: 'https://ddns.test/update',
+      domains: TWO_DOMAINS,
+      passwords: PASSWORDS,
+      logger: createSilentLogger(),
+    });
+
+    try {
+      await cap.registerHost({ fqdn: 'rogue.example.net' });
+      throw new Error('expected throw');
+    } catch (err) {
+      expect(isMissingProviderInputError(err)).toBe(true);
+      const e = err as { providerModuleId: string; ensureId: string; value: string };
+      expect(e.providerModuleId).toBe('namecheap');
+      expect(e.ensureId).toBe('managed_domain');
+      expect(e.value).toBe('rogue.example.net');
+    }
+  });
+
+  test('domain in list but missing password throws MissingProviderInputError with the domain', async () => {
+    const { fetch } = createMockFetcher([]);
+    const cap = createNamecheapRegistrar({
+      fetchImpl: fetch,
+      endpoint: 'https://ddns.test/update',
+      domains: TWO_DOMAINS,
+      passwords: { 'iamtheinternet.org': 'pw1' }, // celilo.computer password missing
+      logger: createSilentLogger(),
+    });
+
+    try {
+      await cap.registerHost({ fqdn: 'www.celilo.computer' });
+      throw new Error('expected throw');
+    } catch (err) {
+      expect(isMissingProviderInputError(err)).toBe(true);
+      const e = err as { providerModuleId: string; ensureId: string; value: string };
+      expect(e.providerModuleId).toBe('namecheap');
+      expect(e.ensureId).toBe('managed_domain');
+      expect(e.value).toBe('celilo.computer');
+    }
   });
 
   test('surfaces remediation hint when A record not found', async () => {
@@ -105,12 +264,12 @@ describe('createNamecheapRegistrar.registerHost', () => {
     const cap = createNamecheapRegistrar({
       fetchImpl: fetch,
       endpoint: 'https://ddns.test/update',
-      domain: 'iamtheinternet.org',
-      password: 'pw',
+      domains: TWO_DOMAINS,
+      passwords: PASSWORDS,
       logger: createSilentLogger(),
     });
 
-    const result = await cap.registerHost({ host: 'www' });
+    const result = await cap.registerHost({ fqdn: 'www.iamtheinternet.org' });
     expect(result.success).toBe(false);
     expect(result.error).toContain('Dynamic DNS');
     expect(result.error).toContain('Advanced DNS');
@@ -127,12 +286,12 @@ describe('createNamecheapRegistrar.registerHost', () => {
     const cap = createNamecheapRegistrar({
       fetchImpl: fetch,
       endpoint: 'https://ddns.test/update',
-      domain: 'iamtheinternet.org',
-      password: 'pw',
+      domains: TWO_DOMAINS,
+      passwords: PASSWORDS,
       logger: createSilentLogger(),
     });
 
-    const result = await cap.registerHost({ host: 'api' });
+    const result = await cap.registerHost({ fqdn: 'api.iamtheinternet.org' });
     expect(result.success).toBe(true);
     expect(calls[0].url).not.toContain('ip=');
   });

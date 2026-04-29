@@ -1,8 +1,8 @@
 /**
  * Namecheap Dynamic DNS Health Check
  *
- * Validates that the Dynamic DNS password works by attempting
- * a no-op query against the Namecheap DDNS endpoint.
+ * Validates that each managed domain has a working DDNS password by
+ * attempting a no-op query against the Namecheap DDNS endpoint.
  */
 
 import { defineHook } from '@celilo/capabilities';
@@ -12,14 +12,13 @@ import type {
   HookLogger,
 } from '@celilo/capabilities';
 import type { NamecheapConfig } from '../celilo/types';
-import { buildDdnsUpdateUrl, parseDdnsResponse } from './register-host';
+import { buildDdnsUpdateUrl, parseDdnsPasswords, parseDdnsResponse } from './register-host';
 
 const DDNS_ENDPOINT =
   process.env.DDNS_ENDPOINT || 'https://dynamicdns.park-your-domain.com/update';
 
 interface NamecheapSecrets {
-  ddns_password: string;
-  additional_ddns_passwords?: string;
+  ddns_passwords: string;
   [key: string]: string | undefined;
 }
 
@@ -57,17 +56,20 @@ export async function namecheapHealthCheck(
   deps: NamecheapHealthDeps,
 ): Promise<HealthCheckOutput> {
   const { fetchImpl, endpoint, config, secrets, logger } = deps;
-  const primaryDomain = config.primary_domain;
-  const primaryPassword = secrets.ddns_password;
 
-  if (!primaryDomain || !primaryPassword) {
+  const domains = ((config.domains ?? []) as unknown[]).filter(
+    (d): d is string => typeof d === 'string',
+  );
+  const passwords = parseDdnsPasswords(secrets.ddns_passwords);
+
+  if (domains.length === 0) {
     return {
       status: 'unhealthy',
       checks: [
         {
           name: 'config',
           status: 'fail',
-          message: `Missing required config: domain=${primaryDomain ? '[set]' : '[missing]'}, password=${primaryPassword ? '[set]' : '[missing]'}`,
+          message: 'Missing required config: domains is empty',
         },
       ],
     };
@@ -75,35 +77,13 @@ export async function namecheapHealthCheck(
 
   const checks: Array<{ name: string; status: 'pass' | 'fail'; message: string }> = [];
 
-  const primaryResult = await checkDomain(
-    fetchImpl,
-    endpoint,
-    primaryDomain,
-    primaryPassword,
-    logger,
-  );
-  checks.push({
-    name: `ddns_${primaryDomain}`,
-    status: primaryResult.pass ? 'pass' : 'fail',
-    message: primaryResult.message,
-  });
-  if (primaryResult.pass) logger.success(primaryResult.message);
-
-  const additionalDomains = (config.additional_domains ?? []).filter(
-    (d): d is string => typeof d === 'string',
-  );
-  const additionalPasswordsRaw = secrets.additional_ddns_passwords;
-  const additionalPasswords: Record<string, string> = additionalPasswordsRaw
-    ? JSON.parse(additionalPasswordsRaw)
-    : {};
-
-  for (const domain of additionalDomains) {
-    const password = additionalPasswords[domain];
+  for (const domain of domains) {
+    const password = passwords[domain];
     if (!password) {
       checks.push({
         name: `ddns_${domain}`,
         status: 'fail',
-        message: `No DDNS password configured for additional domain "${domain}"`,
+        message: `No DDNS password configured for "${domain}" (add to ddns_passwords secret)`,
       });
       continue;
     }

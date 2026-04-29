@@ -120,6 +120,7 @@ Usage:
 
 Commands:
   status                   Show system and module status
+  audit                    Top-level alias for 'system audit'
   capability               View registered module capabilities
   package                  Create distributable .netapp packages from module source
   module                   Manage modules (import, list, configure, build, generate)
@@ -817,6 +818,11 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
   // Handle status command
   if (parsed.command === 'status') {
     return handleStatus();
+  }
+
+  // Top-level alias: `celilo audit` → `celilo system audit`
+  if (parsed.command === 'audit') {
+    return handleSystemAudit(parsed.args, parsed.flags);
   }
 
   // Route commands

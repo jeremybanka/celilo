@@ -29,11 +29,13 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
 
     // Configure — no greenwave secrets needed
     progress('configuring modules', 'modules configured');
-    await net.celilo('module secret set namecheap ddns_password test123');
-    await net.celilo('module config set namecheap primary_domain iamtheinternet.org');
+    await net.celilo(`module config set namecheap domains '["iamtheinternet.org"]'`);
+    await net.celilo(
+      `module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123"}'`,
+    );
     await net.celilo('module config set iptables nat_ip 192.168.0.253');
     await net.celilo('module config set caddy hostname www');
-    await net.celilo('module config set caddy primary_domain iamtheinternet.org');
+    await net.celilo(`module config set caddy hostnames '["www.iamtheinternet.org"]'`);
     await net.configureAcme();
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
 

@@ -13,8 +13,10 @@
  */
 export interface NamecheapConfig {
   // Module-owned variables (from variables.owns)
-  /** Primary domain name (e.g., example.com) */
-  primary_domain: string;
-  /** Extra domains to keep updated via Namecheap DDNS (each needs its own password in additional_ddns_passwords) */
-  additional_domains?: unknown[];
+  /** Every domain this Namecheap account manages. The first entry is the
+canonical default (used by consumers that need a single domain — for
+ACME contact info, default registrations, etc.). Add more via
+`celilo module config set` or the cross-module ensure interview.
+ */
+  domains: unknown[];
 }

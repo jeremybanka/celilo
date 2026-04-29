@@ -75,13 +75,14 @@ describe('generateHostsIni', () => {
   });
 
   test('includes SSH private key file path when provided', () => {
+    const keyPath = '/tmp/celilo-ansible-keys/machine-machine-1.key';
     const hosts: InventoryHost[] = [
       {
         hostname: 'machine-host',
         ansibleHost: '192.168.1.100',
         ansibleUser: 'ubuntu',
         groups: ['machines'],
-        ansibleSshPrivateKeyFile: '/var/lib/celilo/tmp/ansible-keys/machine-machine-1.key',
+        ansibleSshPrivateKeyFile: keyPath,
       },
     ];
 
@@ -89,7 +90,7 @@ describe('generateHostsIni', () => {
 
     expect(result).toContain('[machines]');
     expect(result).toContain(
-      'machine-host ansible_host=192.168.1.100 ansible_user=ubuntu ansible_ssh_private_key_file=/var/lib/celilo/tmp/ansible-keys/machine-machine-1.key',
+      `machine-host ansible_host=192.168.1.100 ansible_user=ubuntu ansible_ssh_private_key_file=${keyPath}`,
     );
   });
 });

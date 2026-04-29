@@ -41,6 +41,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'ipam',
       'completion',
       'status',
+      'audit',
       'version',
     ];
     return filterSuggestions(commands, args[0] || '');

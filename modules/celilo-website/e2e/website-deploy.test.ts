@@ -58,11 +58,16 @@ describe('celilo-website deploy', () => {
       await net.celilo('module import public-registry celilo-website');
 
       progress('configuring modules', 'modules configured');
-      await net.celilo(`module secret set namecheap ddns_password test123`);
-      await net.celilo(`module config set namecheap primary_domain ${DOMAIN}`);
+      await net.celilo(`module config set namecheap domains '["${DOMAIN}"]'`);
+      await net.celilo(
+        `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
+      );
       await net.celilo('module config set iptables nat_ip 192.168.0.253');
       await net.celilo('module config set caddy hostname www');
-      await net.celilo(`module config set caddy primary_domain ${DOMAIN}`);
+      // Include both www. and apex — the website registers a route on the
+      // apex, and `--no-interactive` skips the cross-module ensure interview
+      // that would otherwise extend caddy.hostnames in-flight.
+      await net.celilo(`module config set caddy hostnames '["www.${DOMAIN}","${DOMAIN}"]'`);
       await net.celilo(`module config set caddy acme_email admin@${DOMAIN}`);
       await net.configureAcme();
       await net.celilo(`module config set celilo-website domain ${DOMAIN}`);

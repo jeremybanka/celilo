@@ -58,7 +58,7 @@ describe('websitePublish', () => {
     expect(public_web.calls[0]).toEqual({
       path: '/',
       sourceDir: '/tmp/fake-dist',
-      customDomain: 'celilo.computer',
+      hostname: 'celilo.computer',
     });
   });
 
@@ -72,7 +72,7 @@ describe('websitePublish', () => {
       distDir: '/tmp/fake-dist',
     });
 
-    expect(public_web.calls[0].customDomain).toBe('celilo.computer');
+    expect(public_web.calls[0].hostname).toBe('celilo.computer');
   });
 
   test('throws when publishStaticSite returns success=false', async () => {

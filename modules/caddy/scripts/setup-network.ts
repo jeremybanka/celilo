@@ -3,7 +3,9 @@
  *
  * Runs after Caddy is deployed. Sets up:
  * 1. Port exposure via firewall capability (handles full chain to internet)
- * 2. DNS A record via dns_registrar capability
+ * 2. DNS A records via dns_registrar capability — one per configured hostname
+ * 3. Internal DNS records via dns_internal capability (best-effort)
+ * 4. Replaces the bootstrap Caddyfile with one covering every hostname
  *
  * Migrated to HOOK_API_V2 Phase 8: defineHook with hook: 'on_install'
  * + framework-managed capability logging.
@@ -12,7 +14,8 @@
  * mock capabilities directly.
  */
 
-import { defineHook } from '@celilo/capabilities';
+import { execSync } from 'node:child_process';
+import { defineHook, generateCaddyfile, shellEscape } from '@celilo/capabilities';
 import type {
   DnsInternalCapability,
   DnsRegistrarCapability,
@@ -22,6 +25,67 @@ import type {
 } from '@celilo/capabilities';
 import type { CaddyConfig } from '../celilo/types';
 
+/**
+ * Check whether Caddy has obtained an ACME cert for `hostname` on the
+ * remote caddy host. Caddy stores issued certs at
+ * `/var/lib/caddy/.local/share/caddy/certificates/<issuer>/<hostname>/<hostname>.crt`.
+ * Returns true if at least one matching `.crt` file exists.
+ *
+ * Defensive: SSH non-zero exit (e.g. empty glob) is treated as
+ * "no cert yet" rather than a hard failure.
+ */
+function certExistsForHostname(caddyIp: string, hostname: string): boolean {
+  try {
+    const remoteCmd = `ls /var/lib/caddy/.local/share/caddy/certificates/*/${hostname}/${hostname}.crt 2>/dev/null | head -1`;
+    const out = execSync(
+      `ssh -o StrictHostKeyChecking=no root@${caddyIp} ${shellEscape(remoteCmd)}`,
+      { timeout: 5_000, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] },
+    );
+    return out.toString().trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Single seam for everything that touches the remote caddy host: shipping
+ * the Caddyfile, hot-reloading it, and probing for ACME-issued certs.
+ * Default implementation shells out via SSH; tests override with a stub.
+ */
+export interface RemoteExec {
+  installCaddyfile: (host: string, caddyfile: string) => void;
+  reloadCaddy: (host: string) => void;
+  certExists: (host: string, hostname: string) => boolean;
+}
+
+export const defaultRemoteExec: RemoteExec = {
+  installCaddyfile(host, caddyfile) {
+    execSync(
+      `ssh -o StrictHostKeyChecking=no root@${host} "cat > /etc/caddy/Caddyfile" <<'CADDYFILE_EOF'\n${caddyfile}\nCADDYFILE_EOF`,
+      { timeout: 30_000 },
+    );
+  },
+  reloadCaddy(host) {
+    // Use `caddy reload` over SSH. (We tried `systemctl reload caddy`,
+    // but with the bootstrap Caddyfile's `:2019 { bind 127.0.0.1 }`
+    // block creating a SO_REUSEPORT race against the admin endpoint,
+    // POSTs to /load were landing on an empty server-block listener and
+    // silently no-op'ing — same bug, different layer. With that block
+    // dropped from both Caddyfile.j2 and generateCaddyfile, the admin
+    // endpoint owns localhost:2019 cleanly and `caddy reload` reliably
+    // reaches it.)
+    execSync(
+      `ssh -o StrictHostKeyChecking=no root@${host} ${shellEscape(
+        'caddy reload --config /etc/caddy/Caddyfile --force',
+      )}`,
+      { timeout: 30_000 },
+    );
+  },
+  certExists(host, hostname) {
+    return certExistsForHostname(host, hostname);
+  },
+};
+
 export interface CaddySetupNetworkDeps {
   config: CaddyConfig;
   logger: HookLogger;
@@ -30,12 +94,31 @@ export interface CaddySetupNetworkDeps {
     dns_registrar?: DnsRegistrarCapability;
     dns_internal?: DnsInternalCapability;
   };
+  /** Seam for SSH/cert-probe side effects. Defaults to real shell-outs. */
+  remoteExec?: RemoteExec;
+  /**
+   * Sleep used between ACME poll iterations. Defaults to 3000ms; tests
+   * pass `0` to keep the wait loop fast.
+   */
+  pollIntervalMs?: number;
+  /**
+   * Total time we wait for ACME certs to land. Defaults to 90s; tests
+   * pass `0` to skip the loop entirely.
+   */
+  acmeTimeoutMs?: number;
 }
 
 export async function caddySetupNetwork(
   deps: CaddySetupNetworkDeps,
 ): Promise<SecretCapturingHookOutput> {
-  const { config, logger, capabilities } = deps;
+  const {
+    config,
+    logger,
+    capabilities,
+    remoteExec = defaultRemoteExec,
+    pollIntervalMs = 3_000,
+    acmeTimeoutMs = 90_000,
+  } = deps;
 
   if (!capabilities.firewall) {
     throw new Error(
@@ -51,7 +134,16 @@ export async function caddySetupNetwork(
     throw new Error('no container IP found in module config — cannot expose service');
   }
 
-  const hostname = config.hostname || 'www';
+  const hostnames = Array.isArray(config.hostnames)
+    ? (config.hostnames as unknown[]).filter(
+        (h): h is string => typeof h === 'string' && h.length > 0,
+      )
+    : [];
+  if (hostnames.length === 0) {
+    throw new Error(
+      'caddy.hostnames is empty — every Caddy instance must serve at least one FQDN',
+    );
+  }
 
   let publicIp: string;
   let natIp: string;
@@ -70,40 +162,30 @@ export async function caddySetupNetwork(
   }
 
   if (capabilities.dns_registrar) {
-    try {
-      const result = await capabilities.dns_registrar.registerHost({
-        host: hostname,
-        ip: publicIp,
-      });
-      if (result.success) {
-        logger.success(
-          `DNS registered: ${hostname} → ${result.outputs.registered_ip || publicIp}`,
-        );
-      } else {
+    for (const fqdn of hostnames) {
+      try {
+        const result = await capabilities.dns_registrar.registerHost({ fqdn, ip: publicIp });
+        if (result.success) {
+          logger.success(
+            `DNS registered: ${fqdn} → ${result.outputs.registered_ip || publicIp}`,
+          );
+        } else {
+          throw new Error(
+            `DNS registration failed for ${fqdn}: ${result.error}\n\nRecovery: fix the issue above, then run:\n  celilo module run-hook caddy on_install`,
+          );
+        }
+      } catch (error) {
+        // Re-throw MissingProviderInputError unchanged — the framework
+        // catches it to run the cross-module ensure interview. Wrapping
+        // it would mask the structured fields the executor inspects.
+        if (error instanceof Error && error.name === 'MissingProviderInputError') {
+          throw error;
+        }
+        const msg = error instanceof Error ? error.message : String(error);
         throw new Error(
-          `DNS registration failed: ${result.error}\n\nRecovery: fix the issue above, then run:\n  celilo module run-hook caddy on_install`,
+          `DNS registration failed for ${fqdn}: ${msg}\n\nRecovery: fix the issue above, then run:\n  celilo module run-hook caddy on_install`,
         );
       }
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      throw new Error(
-        `DNS registration failed: ${msg}\n\nRecovery: fix the issue above, then run:\n  celilo module run-hook caddy on_install`,
-      );
-    }
-
-    try {
-      const apexResult = await capabilities.dns_registrar.registerHost({
-        host: '@',
-        ip: publicIp,
-      });
-      if (apexResult.success) {
-        logger.success(`DNS registered: @ → ${apexResult.outputs.registered_ip || publicIp}`);
-      } else {
-        logger.warn(`Apex DNS registration skipped: ${apexResult.error}`);
-      }
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      logger.warn(`Apex DNS registration failed (non-fatal): ${msg}`);
     }
   } else {
     logger.warn('dns_registrar capability not available — skipping DNS registration');
@@ -111,31 +193,83 @@ export async function caddySetupNetwork(
   }
 
   if (capabilities.dns_internal) {
-    const primaryDomain = (config as unknown as Record<string, unknown>).primary_domain as string;
-    if (primaryDomain) {
+    for (const fqdn of hostnames) {
       try {
         await capabilities.dns_internal.registerRecord({
-          host: `${hostname}.${primaryDomain}`,
+          host: fqdn,
           type: 'A',
           value: natIp,
         });
-        logger.success(`Internal DNS registered: ${hostname}.${primaryDomain} → ${natIp}`);
+        logger.success(`Internal DNS registered: ${fqdn} → ${natIp}`);
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
-        logger.warn(`Internal DNS registration failed (non-fatal): ${msg}`);
+        logger.warn(`Internal DNS registration failed for ${fqdn} (non-fatal): ${msg}`);
       }
+    }
+  }
 
-      try {
-        await capabilities.dns_internal.registerRecord({
-          host: primaryDomain,
-          type: 'A',
-          value: natIp,
-        });
-        logger.success(`Internal DNS registered: ${primaryDomain} → ${natIp}`);
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        logger.warn(`Internal apex DNS registration failed (non-fatal): ${msg}`);
+  // DNAT (firewall.exposeService) and DDNS (dns_registrar.registerHost) are
+  // in place. Replace the minimal bootstrap Caddyfile with one that lists
+  // every configured hostname. Caddy reloads via the admin API and starts
+  // ACME with the public path fully wired up — no boot-time race against
+  // the deploy timeout.
+  const acmeEmail = String(looseConfig.acme_email ?? '');
+  const acmeCa = String(looseConfig.acme_ca ?? '');
+  const caddyfile = generateCaddyfile([], {
+    hostnames,
+    email: acmeEmail,
+    acmeCa: acmeCa || undefined,
+  });
+  try {
+    logger.info('Loading real Caddyfile (post DNAT+DDNS)');
+    remoteExec.installCaddyfile(containerIp, caddyfile);
+    remoteExec.reloadCaddy(containerIp);
+    logger.success(`Caddyfile loaded with ${hostnames.length} hostname(s)`);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Failed to load Caddyfile: ${msg}\n\nDNAT and DDNS are in place but Caddy didn't accept the new config. Check /etc/caddy/Caddyfile on ${containerIp} for syntax errors.`,
+    );
+  }
+
+  // Wait for ACME to finish so the next hook (or health_check) sees a
+  // ready cert. Without this, register_route from a downstream module
+  // returns before the cert is obtained, and the consumer's health
+  // check times out trying to TLS-handshake against a cert-less site.
+  // We poll Caddy's data directory for `<hostname>/<hostname>.crt`
+  // files — Caddy writes these once an ACME issue completes. Budget
+  // is 90s per hostname; real Let's Encrypt with a cached account
+  // typically takes 5-30s, so this is comfortable headroom.
+  if (acmeTimeoutMs > 0) {
+    logger.info(`Waiting for ACME certs (${hostnames.length} hostname(s))`);
+    const certStart = Date.now();
+    const certDeadline = certStart + acmeTimeoutMs;
+    const stillPending = new Set(hostnames);
+    let pollIteration = 0;
+    while (stillPending.size > 0 && Date.now() < certDeadline) {
+      pollIteration++;
+      for (const h of [...stillPending]) {
+        if (remoteExec.certExists(containerIp, h)) {
+          stillPending.delete(h);
+          logger.success(`Cert ready: ${h}`);
+        }
       }
+      if (stillPending.size > 0) {
+        // Heartbeat log on every poll — without this the hook's 30s
+        // idle-timeout kills us before ACME has a chance to finish.
+        const elapsed = Math.floor((Date.now() - certStart) / 1000);
+        logger.info(
+          `ACME pending after ${elapsed}s (poll ${pollIteration}): waiting on ${[...stillPending].join(', ')}`,
+        );
+        if (pollIntervalMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+        }
+      }
+    }
+    if (stillPending.size > 0) {
+      logger.warn(
+        `ACME timed out for: ${[...stillPending].join(', ')}. Caddy will keep retrying in the background, but downstream health checks may fail until a cert is obtained.`,
+      );
     }
   }
 

@@ -25,14 +25,16 @@ describe('caddy custom hostname', () => {
     await net.celilo('module import public-registry caddy');
 
     progress('configuring modules', 'modules configured');
-    await net.celilo('module secret set namecheap ddns_password test123');
-    await net.celilo('module config set namecheap primary_domain iamtheinternet.org');
+    await net.celilo(`module config set namecheap domains '["iamtheinternet.org"]'`);
+    await net.celilo(
+      `module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123"}'`,
+    );
     await net.celilo('module config set greenwave router_ip 192.168.0.1');
     await net.celilo('module secret set greenwave router_username admin');
     await net.celilo('module secret set greenwave router_password admin');
     await net.celilo('module config set iptables nat_ip 192.168.0.253');
     await net.celilo('module config set caddy hostname deathstar');
-    await net.celilo('module config set caddy primary_domain iamtheinternet.org');
+    await net.celilo(`module config set caddy hostnames '["deathstar.iamtheinternet.org"]'`);
     await net.configureAcme();
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
 

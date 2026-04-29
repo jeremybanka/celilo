@@ -39,10 +39,13 @@ function makeFirewall(
   };
 }
 
-function makePublicWeb(): PublicWebCapability & { calls: RegisterRouteRequest[] } {
+function makePublicWeb(
+  defaultHostname = 'www.iamtheinternet.org',
+): PublicWebCapability & { calls: RegisterRouteRequest[] } {
   const calls: RegisterRouteRequest[] = [];
   return {
     calls,
+    defaultHostname,
     async register_route(req) {
       calls.push(req);
       return { success: true };
@@ -60,7 +63,7 @@ function makePublicWeb(): PublicWebCapability & { calls: RegisterRouteRequest[] 
     async getServerIp() {
       return '10.0.0.1';
     },
-  };
+  } as unknown as PublicWebCapability & { calls: RegisterRouteRequest[] };
 }
 
 function makeDnsRegistrar(
@@ -299,12 +302,12 @@ describe('authentikSetupAdmin', () => {
         path: '/',
         targetHost: '10.0.20.5',
         targetPort: 9000,
-        subdomain: 'auth',
+        hostname: 'auth.iamtheinternet.org',
       },
     ]);
   });
 
-  test('registers DNS with the firewall-provided public IP', async () => {
+  test('registers DNS with the firewall-provided public IP and the auth FQDN', async () => {
     const { fetch } = createMockFetcher(baseFetches);
     const dns = makeDnsRegistrar();
 
@@ -315,21 +318,21 @@ describe('authentikSetupAdmin', () => {
       logger: createSilentLogger(),
       capabilities: {
         firewall: makeFirewall({ externalIp: '198.51.100.9', natIp: 'n' }),
+        public_web: makePublicWeb('www.iamtheinternet.org'),
         dns_registrar: dns,
       },
       ...fastWait,
     });
 
-    expect(dns.calls).toEqual([{ host: 'auth', ip: '198.51.100.9' }]);
+    expect(dns.calls).toEqual([{ fqdn: 'auth.iamtheinternet.org', ip: '198.51.100.9' }]);
   });
 
-  test('falls back to http:// auth_url when primary_domain missing', async () => {
+  test('falls back to http:// auth_url when public_web missing', async () => {
     const { fetch } = createMockFetcher(baseFetches);
-    const config = { ...baseConfig, primary_domain: '' } as unknown as AuthentikConfig;
 
     const result = await authentikSetupAdmin({
       fetchImpl: fetch,
-      config,
+      config: baseConfig,
       secrets: baseSecrets,
       logger: createSilentLogger(),
       capabilities: {

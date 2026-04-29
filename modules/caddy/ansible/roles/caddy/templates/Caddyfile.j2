@@ -6,16 +6,27 @@
 {% endif %}
 }
 
-# Main site
-{{ hostname }}.{{ primary_domain }} {
-	# Automatic HTTPS via Let's Encrypt with HTTP-01 challenge (Caddy default)
-
-	# Reverse proxy configuration
-	# Add your backend services here
-	respond "Caddy reverse proxy is running"
+# Bootstrap Caddyfile — deliberately minimal.
+#
+# Caddy's `on_install` hook (caddy.scripts/setup-network.ts)
+# overwrites this file *after* DNAT and DDNS are in place, then
+# reloads via the admin API. Until then we don't list any TLS site
+# blocks, because Caddy would auto-acquire certs immediately at
+# startup — and at that point on_install hasn't run yet, so DNAT to
+# this container doesn't exist on the firewall. The ACME challenges
+# would all fail (Pebble reaches the public IP but it's not yet
+# DNAT'd anywhere), and Caddy's exponential backoff would burn
+# through the deploy timeout.
+#
+# A :80 catch-all gives a sane response if anything reaches the box
+# during the brief boot-to-on-install window.
+:80 {
+	respond "Caddy starting up — waiting for on_install to register routes"
 }
 
-# Admin API (localhost only)
-:2019 {
-	bind 127.0.0.1
-}
+# Note: NO `:2019 { bind 127.0.0.1 }` server block here. Caddy's admin
+# endpoint already listens on localhost:2019 by default and only accepts
+# localhost-origin requests; adding a server block on the same port
+# creates a second listener via SO_REUSEPORT, and admin-API POSTs (from
+# `caddy reload` / `systemctl reload caddy` / curl /load) start losing
+# their requests to the empty server, silently no-op'ing reloads.

@@ -101,7 +101,7 @@ describe('ssh-key-manager', () => {
 
       const keyPath = await writeTemporarySshKey(machine.id);
 
-      expect(keyPath).toContain('tmp/ansible-keys');
+      expect(keyPath).toContain('celilo-ansible-keys');
       expect(keyPath).toContain(`machine-${machine.id}.key`);
     });
   });

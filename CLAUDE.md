@@ -306,6 +306,75 @@ try {
   - Use `cele2e run <test-name> --keep` when troubleshooting failures — keeps containers running so you can `cele2e shell management` and inspect logs (e.g. `cat /var/lib/celilo/modules/<id>/generated/deploy.log`)
   - See `e2e/README.md` for detailed documentation
 
+**⚠️ CRITICAL: E2E Tests Simulate REAL Internet — Inviolable Rules**
+
+The e2e suite is a faithful simulation of real-world internet
+connectivity, not a convenience harness. Tests run inside a Docker
+topology that mirrors a typical home-lab deployment: an authoritative
+public DNS server (`namecheap-dns`), a recursive resolver
+(`comcast-resolver`), an ISP-side firewall (`fw-ext`), a customer-side
+firewall (`fw-main`/`iptables`), private LAN networks (DMZ, app,
+secure, internal), and an ACME server (`pebble`/`letsencrypt`) that
+issues real-flow certificates. The whole point of this rig is to catch
+bugs that only show up against the real internet's constraints — DNS
+caching, firewall traversal, NAT, ACME validation, etc.
+
+**These rules are inviolable. Breaking any of them turns the suite
+into a placebo.**
+
+1. **No RFC 1918 leaks past the public boundary.** Public DNS
+   (`namecheap-dns`, `comcast-resolver`, `tld-dns`, `root-dns`) MUST
+   NEVER serve A records pointing at private addresses
+   (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`). All public
+   names resolve to the customer firewall's external IP
+   (`100.100.0.100` in the typical topology); the firewall DNATs
+   inbound to the right internal host. If a test's public DNS lookup
+   returns an internal IP, that's a simulation bug — fix the
+   simulation, not the symptom.
+2. **Don't "fix" timing/connectivity bugs by collapsing the topology.**
+   If a service can't reach another service "because the firewall isn't
+   ready yet" or "because DNAT isn't installed yet", the bug is in the
+   deployment ordering, not the topology. Adding a route, opening a
+   port, exposing a private IP, or removing a firewall hop to make a
+   test pass undermines what the test is checking. Fix the deployment.
+3. **Public IPs only on `internet-external`/`isp-external` networks.**
+   These networks model the public internet. Any container on them
+   that holds a private IP is a model violation. The firewall
+   containers (`fw-ext`, `fw-main`) bridge between public and private —
+   they're the only place those address spaces meet, and traffic
+   between them only flows via NAT, DNAT, or explicit forwarding rules
+   you'd see on a real router.
+4. **ACME challenges go through the public path.** Pebble (the ACME
+   server) lives on the public side and validates challenges by
+   resolving the FQDN through `comcast-resolver` and connecting to the
+   resulting IP. That IP MUST be the firewall's public address. A
+   challenge that "works" because Pebble can dial a private container
+   IP is a simulation-leak bug, not a real success.
+5. **DDNS updates from `dns_registrar` modify *public* DNS.** Modules
+   call `dns_registrar.registerHost({host, ip})` to update what the
+   internet sees for their FQDN. The `ip` argument must be the
+   firewall's external IP (returned from `firewall.exposeService`),
+   never the internal target IP. The simulator's namecheap-dns reflects
+   exactly what the real Namecheap DDNS API would.
+
+**Common temptations to resist:**
+- Pointing a public A record at an internal IP "just for the test
+  scenario" — see Rule 1.
+- Adding a route on `fw-ext` so external traffic can reach internal
+  IPs directly — see Rule 2.
+- Setting a public DNS record to `0.0.0.0` so the test "skips" cert
+  acquisition — that's a sentinel hack that masks real bugs. Either
+  Caddy must succeed at obtaining the cert, or the deployment ordering
+  needs to change.
+- Increasing test timeouts to wait for ACME backoff — Rule keeps test
+  budgets at 5 minutes. If the deploy can't complete in time, the
+  ordering is wrong; don't paper over it with longer waits.
+
+**When a test fails because of a connectivity/timing issue:** the
+correct response is to fix the deployment so the prerequisite (DNS
+record, DNAT rule, firewall opening) is in place *before* the
+dependent step needs it. Not to relax the simulation.
+
 **⚠️ CRITICAL: `cele2e build-infra` must be re-run after ANY of these changes:**
 
 The user CANNOT pick up these changes without rebuilding. Always tell the user explicitly:

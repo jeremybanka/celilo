@@ -138,8 +138,6 @@ export async function authentikSetupAdmin(
   const bootstrapToken = secrets.authentik_bootstrap_token;
   const adminPassword = secrets.admin_password;
   const adminEmail = config.admin_email || '';
-  const hostname = 'auth';
-  const primaryDomain = config.primary_domain || '';
 
   if (!bootstrapToken) throw new Error('authentik_bootstrap_token secret not found');
   if (!adminPassword) throw new Error('admin_password secret not found');
@@ -203,20 +201,30 @@ export async function authentikSetupAdmin(
     logger.warn('public_web capability not available — skipping reverse proxy setup');
   }
 
-  if (capabilities.dns_registrar && publicIp) {
+  const authFqdn = capabilities.public_web
+    ? subdomainOf(capabilities.public_web, 'auth')
+    : '';
+
+  if (capabilities.dns_registrar && publicIp && authFqdn) {
     try {
       const result = await capabilities.dns_registrar.registerHost({
-        host: hostname,
+        fqdn: authFqdn,
         ip: publicIp,
       });
       if (result.success) {
         logger.success(
-          `DNS registered: ${hostname} → ${result.outputs.registered_ip || publicIp}`,
+          `DNS registered: ${authFqdn} → ${result.outputs.registered_ip || publicIp}`,
         );
       } else {
         logger.error(`DNS registration failed: ${result.error}`);
       }
     } catch (error) {
+      // MissingProviderInputError must propagate so the framework can
+      // run the cross-module ensure interview to add the missing
+      // domain or password.
+      if (error instanceof Error && error.name === 'MissingProviderInputError') {
+        throw error;
+      }
       const msg = error instanceof Error ? error.message : String(error);
       logger.error(`DNS registration failed: ${msg}`);
     }
@@ -224,7 +232,7 @@ export async function authentikSetupAdmin(
     logger.warn('dns_registrar capability not available — skipping DNS registration');
   }
 
-  const authUrl = primaryDomain ? `https://auth.${primaryDomain}` : `http://${containerIp}:9000`;
+  const authUrl = authFqdn ? `https://${authFqdn}` : `http://${containerIp}:9000`;
 
   return { api_url: apiUrl, auth_url: authUrl, public_ip: publicIp };
 }

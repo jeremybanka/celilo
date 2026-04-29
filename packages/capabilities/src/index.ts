@@ -18,7 +18,13 @@ export type {
 } from './types';
 
 // Utilities
-export { shellEscape, shellEscapeArray, subdomainOf } from './utils';
+export {
+  isHostnameInAnyDomain,
+  resolveDomain,
+  shellEscape,
+  shellEscapeArray,
+  subdomainOf,
+} from './utils';
 export { wrapWithLogging } from './logging';
 
 // Structured errors capability implementations throw to signal that

@@ -132,7 +132,10 @@ it('deploys caddy without greenwave when fw-main has direct internet', async () 
   await net.celilo('module import /celilo/modules/caddy');
 
   // No greenwave secrets needed
-  await net.celilo('module secret set namecheap ddns_password test123');
+  await net.celilo(`module config set namecheap domains '["iamtheinternet.org"]'`);
+  await net.celilo(
+    `module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123"}'`,
+  );
   await net.celilo('module config set iptables nat_ip 192.168.0.253');
   await net.celilo('module config set caddy hostname www');
   await net.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');

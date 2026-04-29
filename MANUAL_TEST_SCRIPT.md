@@ -26,7 +26,8 @@
   c machine add 10.0.20.20 --ssh-user root --earmark authentik
 
   # Pre-configure secrets and non-derivable config
-  c module secret set namecheap ddns_password test123
+  c module config set namecheap domains '["iamtheinternet.org"]'
+  c module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123"}'
   c module config set greenwave router_ip 192.168.0.1
   c module secret set greenwave router_username admin
   c module secret set greenwave router_password admin

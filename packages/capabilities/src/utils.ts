@@ -69,3 +69,41 @@ export function subdomainOf(
   const base = parts.length >= 3 ? parts.slice(1).join('.') : fqdn;
   return `${label}.${base}`;
 }
+
+/**
+ * Resolve which domain (from a list) an FQDN belongs to, by
+ * longest-suffix match. Returns the matched domain, or `null` if
+ * the FQDN is not at or under any domain in the list.
+ *
+ * Used by:
+ *   - dns_registrar implementations to find which DDNS zone a
+ *     hostname maps to (and which password to use for it).
+ *   - public_web's pre-route validation (via `isHostnameInAnyDomain`)
+ *     to ensure every registered route is in a zone the registrar
+ *     manages — otherwise the cert won't validate.
+ *
+ * Longest-suffix preference matters when domains overlap, e.g.
+ * managing both `example.com` and `sub.example.com`: the FQDN
+ * `foo.sub.example.com` should match `sub.example.com` (more
+ * specific), not `example.com`.
+ *
+ * Pure function. No I/O.
+ */
+export function resolveDomain(fqdn: string, domains: string[]): string | null {
+  let best: string | null = null;
+  for (const domain of domains) {
+    if (fqdn === domain || fqdn.endsWith(`.${domain}`)) {
+      if (best === null || domain.length > best.length) best = domain;
+    }
+  }
+  return best;
+}
+
+/**
+ * Whether `hostname` is at or under any of the given `domains`.
+ * Thin wrapper over {@link resolveDomain} — keeps a boolean-returning
+ * form for call sites that only care whether a match exists.
+ */
+export function isHostnameInAnyDomain(hostname: string, domains: string[]): boolean {
+  return resolveDomain(hostname, domains) !== null;
+}

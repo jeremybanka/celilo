@@ -6,14 +6,14 @@ import type { NamecheapConfig } from '../celilo/types';
 const endpoint = 'https://ddns.test/update';
 
 describe('namecheapHealthCheck', () => {
-  test('returns unhealthy when primary domain/password missing', async () => {
+  test('returns unhealthy when domains list is empty', async () => {
     const { fetch } = createMockFetcher([]);
 
     const result = await namecheapHealthCheck({
       fetchImpl: fetch,
       endpoint,
-      config: { primary_domain: '' } as unknown as NamecheapConfig,
-      secrets: { ddns_password: '' },
+      config: { domains: [] } as unknown as NamecheapConfig,
+      secrets: { ddns_passwords: '' },
       logger: createSilentLogger(),
     });
 
@@ -21,7 +21,7 @@ describe('namecheapHealthCheck', () => {
     expect(result.checks[0].name).toBe('config');
   });
 
-  test('healthy when primary DDNS password works', async () => {
+  test('healthy when single domain DDNS password works', async () => {
     const { fetch } = createMockFetcher([
       {
         match: 'ddns.test/update',
@@ -32,8 +32,8 @@ describe('namecheapHealthCheck', () => {
     const result = await namecheapHealthCheck({
       fetchImpl: fetch,
       endpoint,
-      config: { primary_domain: 'iamtheinternet.org' } as unknown as NamecheapConfig,
-      secrets: { ddns_password: 'pw' },
+      config: { domains: ['iamtheinternet.org'] } as unknown as NamecheapConfig,
+      secrets: { ddns_passwords: JSON.stringify({ 'iamtheinternet.org': 'pw' }) },
       logger: createSilentLogger(),
     });
 
@@ -41,7 +41,7 @@ describe('namecheapHealthCheck', () => {
     expect(result.checks).toHaveLength(1);
   });
 
-  test('unhealthy when primary password rejected', async () => {
+  test('unhealthy when password is rejected', async () => {
     const { fetch } = createMockFetcher([
       {
         match: 'ddns.test/update',
@@ -52,8 +52,8 @@ describe('namecheapHealthCheck', () => {
     const result = await namecheapHealthCheck({
       fetchImpl: fetch,
       endpoint,
-      config: { primary_domain: 'iamtheinternet.org' } as unknown as NamecheapConfig,
-      secrets: { ddns_password: 'bad' },
+      config: { domains: ['iamtheinternet.org'] } as unknown as NamecheapConfig,
+      secrets: { ddns_passwords: JSON.stringify({ 'iamtheinternet.org': 'bad' }) },
       logger: createSilentLogger(),
     });
 
@@ -62,7 +62,7 @@ describe('namecheapHealthCheck', () => {
     expect(result.checks[0].message).toContain('Passwords do not match');
   });
 
-  test('fails additional-domain check when password is missing from map', async () => {
+  test('fails per-domain check when password is missing from map', async () => {
     const { fetch } = createMockFetcher([
       {
         match: 'ddns.test/update',
@@ -74,10 +74,9 @@ describe('namecheapHealthCheck', () => {
       fetchImpl: fetch,
       endpoint,
       config: {
-        primary_domain: 'iamtheinternet.org',
-        additional_domains: ['other.com'],
+        domains: ['iamtheinternet.org', 'other.com'],
       } as unknown as NamecheapConfig,
-      secrets: { ddns_password: 'pw', additional_ddns_passwords: JSON.stringify({}) },
+      secrets: { ddns_passwords: JSON.stringify({ 'iamtheinternet.org': 'pw' }) },
       logger: createSilentLogger(),
     });
 
@@ -87,7 +86,7 @@ describe('namecheapHealthCheck', () => {
     expect(addl?.message).toContain('No DDNS password configured');
   });
 
-  test('healthy when both primary and additional domains validate', async () => {
+  test('healthy when every listed domain validates', async () => {
     const { fetch } = createMockFetcher([
       {
         match: 'ddns.test/update',
@@ -99,12 +98,13 @@ describe('namecheapHealthCheck', () => {
       fetchImpl: fetch,
       endpoint,
       config: {
-        primary_domain: 'iamtheinternet.org',
-        additional_domains: ['other.com'],
+        domains: ['iamtheinternet.org', 'other.com'],
       } as unknown as NamecheapConfig,
       secrets: {
-        ddns_password: 'pw',
-        additional_ddns_passwords: JSON.stringify({ 'other.com': 'pw2' }),
+        ddns_passwords: JSON.stringify({
+          'iamtheinternet.org': 'pw',
+          'other.com': 'pw2',
+        }),
       },
       logger: createSilentLogger(),
     });

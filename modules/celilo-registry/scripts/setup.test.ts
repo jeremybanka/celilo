@@ -79,7 +79,7 @@ describe('registrySetup', () => {
         path: '/registry',
         targetHost: '10.0.20.5',
         targetPort: 3000,
-        customDomain: 'celilo.computer',
+        hostname: 'celilo.computer',
       },
     ]);
   });
@@ -97,6 +97,6 @@ describe('registrySetup', () => {
       capabilities: { public_web },
     });
 
-    expect(public_web.reverseProxyCalls[0].customDomain).toBe('celilo.computer');
+    expect(public_web.reverseProxyCalls[0].hostname).toBe('celilo.computer');
   });
 });

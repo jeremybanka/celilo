@@ -8,18 +8,38 @@ config loaded, internal sanity). It cannot tell you whether a
 module's *dependencies* are reachable from the module's
 perspective.
 
+So does the current `celilo audit` do module `health_check` validation?
+
 Concrete failure modes that pass per-module health but break the
 system:
 
 - `caddy` is up and serving a route, but the upstream `homebridge`
   it points at refuses connections. `caddy health` is green;
   routes 404.
+
+<--COMMENT
+So I think some aspect of this design document is trying to solve the problem of looking at a service like a circuit: does electricity flow through the circuit end-to-end? A module can only provide one part of that circuit, and providers have to provide other parts of that circuit. That's good. The problem with some of the thinking in this proposal is that it's possible for a given module to run tests "itself" from some of the machines that host the services it provides, but in general it is not. The machines don't have the credentials to do much on their own. They rely on orchestration being done by the management server and they rely on interaction from users with proper credentials. Having said that, I think a lot of this proposal is good and useful: is the configuration that was set up using providers originally still working and healthy?
+-->
+
+<--COMMENT
+it's up to homebridge module to check itself; though this is a bad example because it doesn't use caddy and is not exposed to the internet. Regardless, remember that the "homebridge" module still runs on the celilo management server. That module, when run, may have the effect of standing up another server and installing code on it, but that's not where the homebridge module runs. The homebridge module, working on the management server, can leverage all kinds of external systems to probe the health of the homebridge server if we want it to.
+-->
+
 - `lunacycle` is up and the `dns_registrar` capability provider
   (`namecheap`) is up, but the network path between them is
   partitioned. Both health checks pass; emails fail to send.
+
+<--COMMENT
+lunacycle doesn't send emails; it's a web app, but I take your point. Lunacycle can use isitup.com to determine if the network path is partitioned.
+-->
+
 - `dns-internal` is configured, but its TSIG key drifted vs. the
   `firewall` capability's expectation. Neither provider notices;
   records silently don't update.
+
+<--COMMENT
+I'm not sure why dns-internal is doing TSIG with the firewall? I don't understand this use-case
+-->
 
 We want to surface "consumer X cannot reach provider Y" as a
 distinct signal in the audit, on top of the per-module checks.
@@ -31,6 +51,13 @@ A **capability-driven probe contract**. Each capability defines a
 the probe at audit time to verify that whatever their module
 expects to *do* with that capability still works end-to-end.
 
+<--COMMENT
+So like:
+- namecheap: does the address I registered still work?
+- caddy: does the content I told you to set up still work (this makes less sense)
+- authentik: does the oidc client I told you to register still work?
+-->
+
 The audit gains a `cross_module_health` category that:
 
 1. For each installed consumer module's `requires.capabilities`,
@@ -41,6 +68,10 @@ The audit gains a `cross_module_health` category that:
 
 `probe()` is fast, idempotent, and read-only. Anything heavy goes
 in `health_check`, not here.
+
+<--COMMENT
+Nice. I'm just not super clear on what `probe()` actually does. If a module offers a bunch of potential services, what exactly is being tested? How does the provider know what services were called by a given upstream module? How is a simple probe() call going to know this?
+-->
 
 ## Design Decisions
 
@@ -64,6 +95,7 @@ export interface PublicWebCapability {
   probe(): Promise<ProbeResult>;
 }
 
+
 export interface ProbeResult {
   reachable: boolean;
   /** Round-trip latency in ms when reachable. */
@@ -75,10 +107,18 @@ export interface ProbeResult {
 }
 ```
 
+<--COMMENT
+Okay, so let's take a concrete example, the dns_registrar has a `registerHost` function. The caddy module depends on this. The caddy module is going to run the probe command on namecheap, is that right? How does the namecheap module know what it needs to test in this example?
+-->
+
 ### D2. The audit calls probes from the celilo host
 
 The first cut runs probes from the celilo host's perspective, not
 each consumer module's host. Reasoning:
+
+<--COMMENT
+"celilo host" is more properly termed the "celilo management server"
+-->
 
 - We already have credential + capability resolution logic on the
   celilo host. Re-implementing it inside each consumer for the
@@ -90,6 +130,10 @@ each consumer module's host. Reasoning:
   runtime via the existing hook system if the celilo-host
   perspective proves insufficient.
 
+<--COMMENT
+All configuration is done by the celilo management server. individual "consumer module's host"s do not have permission to make these requests
+-->
+
 The cost: the audit can miss "the celilo host can reach X but
 caddy can't" cases (asymmetric network partitions, per-zone
 firewalls). We accept this for V1 and document it.
@@ -98,12 +142,20 @@ firewalls). We accept this for V1 and document it.
 the more correct (and more expensive) "run probe from each
 consumer" path from the start? -->
 
+<--COMMENT
+This is actually not more correct and should be abandoned as a design concept
+-->
+
 ### D3. Probe failures are `drift`, not `blocked`
 
 A failed probe means "consumer-provider edge is broken right now."
 That's drift in the operational sense — the system isn't behaving
 as configured, but `system update` can't fix it (it's a runtime
 issue, not a configuration issue). The user has to investigate.
+
+<--COMMENT
+Please define "drift" and distinguish from "blocked". I guess I'm not clear on this terminology.
+-->
 
 `actionable: false` — there's no single celilo command to "fix"
 network partitions. The remediation field carries diagnostic
@@ -130,6 +182,9 @@ keyed on the provider — same pattern as `module_versions`'s
 <!-- COMMENT: confirm the collapse rule. Alternative: one finding
 per consumer always, never collapse. The collapse keeps noise
 down but masks "8 things depend on this." -->
+
+<!-- COMMENT: This sounds like a good ideal. Perhaps difficult to execute in practice.
+-->
 
 ### D5. Optional capabilities are probed too, but with `severity: drift` not warning
 
@@ -185,6 +240,10 @@ the rest of the capability. Standard probes:
 right granularity. Some capabilities might want multiple probes
 (e.g. public_web could probe both HTTP and HTTPS). Open to making
 probe return an array of named sub-probes. -->
+
+<!--COMMENT
+Yes, this is my primary point. It seems naive to think that there could be a single probe for a provider, as providers can possibly deliver a number of different configuration services.
+-->
 
 ## Implementation Plan
 
