@@ -261,7 +261,7 @@ export async function deployModule(
             error:
               'Cannot deploy: e2e test containers are running.\n' +
               'Live and e2e environments are mutually exclusive.\n' +
-              'Stop e2e tests first: cd e2e && ./bin/e2e-down',
+              'Stop e2e tests first: cele2e down',
             phases,
           };
         }

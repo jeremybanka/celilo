@@ -689,7 +689,7 @@ async function main() {
       );
       console.log(`${dim}  Persistent network: ${result.projectName}${reset}`);
       console.log(`${dim}  Reuse: ${basename(process.argv[1])} --reuse${reset}`);
-      console.log(`${dim}  Tear down: e2e-down${reset}`);
+      console.log(`${dim}  Tear down: cele2e down${reset}`);
     }
 
     if (result.status === 'pass') {

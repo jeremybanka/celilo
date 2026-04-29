@@ -328,7 +328,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
       throw new Error(
         `\nCannot start e2e tests: ${heavy.length} live container(s) are running:\n${names}\n\n` +
           'Live and e2e environments are mutually exclusive.\n' +
-          'Stop live containers first: ./bin/e2e-down --all\n',
+          'Stop live containers first: cele2e down --all\n',
       );
     }
   } catch (e) {
