@@ -7,6 +7,10 @@ design/PBANKA_NOTES_DO_NOT_TOUCH.md
 .venv/*
 .proxmox-api.env
 .claude/*
+**/.claude/
+
+# Claude session debug artifacts
+claude-*.sh
 
 # Direnv
 .direnv/
@@ -78,3 +82,6 @@ e2e/docker-image-cache/
 
 # Debug/resume files
 packages/e2e/.debug-resume-*
+.e2e-persistent.json
+results/
+.e2e-timing.json
