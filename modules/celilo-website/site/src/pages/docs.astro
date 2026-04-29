@@ -127,39 +127,283 @@ import Base from '../layouts/Base.astro';
   <div class="docs-layout">
     <nav>
       <ul class="docs-nav">
-        <li class="nav-section">Getting started</li>
-        <li><a href="#install">Installation</a></li>
+        <li class="nav-section">Get started</li>
+        <li><a href="#install">1. Install Celilo</a></li>
+        <li><a href="#proxmox">2. Add a Proxmox service</a></li>
+        <li><a href="#namecheap">3. Set up Namecheap</a></li>
+        <li><a href="#iptables">4. Add a router & iptables</a></li>
+        <li><a href="#caddy-authentik">5. Deploy Caddy & Authentik</a></li>
+        <li><a href="#web-app">6. Write a web app</a></li>
+        <li class="nav-section">Reference</li>
         <li><a href="#concepts">Core concepts</a></li>
-        <li><a href="#first-module">Your first module</a></li>
-        <li class="nav-section">CLI reference</li>
         <li><a href="#module-commands">Module commands</a></li>
         <li><a href="#service-commands">Service commands</a></li>
         <li><a href="#machine-commands">Machine commands</a></li>
-        <li class="nav-section">Modules</li>
         <li><a href="#authoring">Authoring modules</a></li>
         <li><a href="#capabilities">Capabilities</a></li>
       </ul>
     </nav>
 
     <article class="docs-content">
-      <h2 id="install">Installation</h2>
+      <p>
+        This walkthrough takes you from a fresh laptop to a working home-lab stack with
+        Proxmox containers, automatic DNS, HTTPS, and single sign-on — and shows you how to
+        plug your own web app into it. Plan for about an hour the first time through.
+      </p>
 
-      <p>Celilo requires <a href="https://bun.sh" target="_blank" rel="noopener">Bun</a>. Install it first if you haven't already.</p>
+      <div class="callout">
+        <strong>Before you start, you'll need:</strong> a Proxmox host on your LAN with API
+        access, a Namecheap-registered domain with Dynamic DNS enabled, and a small Linux
+        box (Raspberry Pi, mini-PC, or VM) to act as your edge router. SSH access to all of
+        them.
+      </div>
 
-      <pre><code># Install Bun
-curl -fsSL https://bun.sh/install | bash
+      <h2 id="install">1. Install Celilo</h2>
 
-# Install the Celilo CLI
-bun install -g celilo
+      <p>Celilo runs on <a href="https://bun.sh" target="_blank" rel="noopener">Bun</a>. Install Bun first if you don't already have it:</p>
 
-# Verify
+      <pre><code>curl -fsSL https://bun.sh/install | bash
+bun --version</code></pre>
+
+      <p>Install the Celilo CLI and verify it:</p>
+
+      <pre><code>bun install -g celilo
 celilo --version</code></pre>
 
-      <p>After installation, initialise Celilo for your home lab:</p>
+      <p>Then initialise your home lab. This is interactive — Celilo asks for your network
+      subnets (DMZ, app, secure, internal), DNS resolvers, and an SSH public key it can use
+      to reach machines:</p>
 
       <pre><code>celilo system init</code></pre>
 
-      <p>This walks you through setting up your primary domain, DNS provider, and SSH keys.</p>
+      <p>If you'd rather take all the defaults and edit them later, pass
+      <code>--accept-defaults</code>. You can also override specific values inline:</p>
+
+      <pre><code>celilo system init --accept-defaults
+celilo system init network.dmz.subnet=10.0.10.0/24</code></pre>
+
+      <h2 id="proxmox">2. Add a Proxmox service</h2>
+
+      <p>
+        A <em>service</em> is a container host that Celilo can provision new LXC containers
+        on. Most modules in this guide will land on Proxmox.
+      </p>
+
+      <p>Before running the next command, create an API token in the Proxmox UI
+      (<em>Datacenter → Permissions → API Tokens</em>) and copy the secret somewhere safe —
+      Proxmox only shows it once.</p>
+
+      <pre><code>celilo service add proxmox</code></pre>
+
+      <p>You'll be prompted for:</p>
+
+      <ul>
+        <li>A human-readable name (e.g. <code>Proxmox Home Lab</code>)</li>
+        <li>Which zones this service can host containers in (multi-select: dmz, app, secure, internal)</li>
+        <li>Proxmox IP, API port (default <code>8006</code>), token ID (default <code>root@pam!celilo</code>) and the token secret you just created</li>
+        <li>Default target node (default <code>pve</code>) and storage (default <code>local-lvm</code>)</li>
+        <li>An Ubuntu LTS version for the container template (24.04 / 22.04 / 20.04)</li>
+      </ul>
+
+      <p>Celilo tests the API connection at the end and offers to download the chosen Ubuntu
+      template into Proxmox so it's ready when modules need it.</p>
+
+      <h2 id="namecheap">3. Set up the Namecheap registrar</h2>
+
+      <p>The <code>namecheap</code> module provides the <code>dns_registrar</code> capability —
+      every other module that needs a public DNS record (Caddy, Authentik, your web app)
+      will reach for it automatically.</p>
+
+      <p>First, in the Namecheap UI, enable Dynamic DNS for each domain you want Celilo to
+      manage and copy the DDNS password it generates (<em>Domain List → Advanced DNS →
+      Dynamic DNS</em>).</p>
+
+      <pre><code>celilo module install namecheap
+celilo module generate namecheap</code></pre>
+
+      <p><code>module generate</code> prompts for any required config or secrets it doesn't
+      already have:</p>
+
+      <ul>
+        <li><code>domains</code> — the list of domains you'll manage. The first one is treated as primary.</li>
+        <li><code>ddns_passwords</code> — a JSON object mapping each domain to its DDNS password.</li>
+      </ul>
+
+      <p>You can also set values non-interactively:</p>
+
+      <pre><code>celilo module config set namecheap domains '["example.com"]'
+celilo module config set namecheap ddns_passwords '&#123;"example.com":"&lt;your-ddns-password&gt;"&#125;'</code></pre>
+
+      <p>Then deploy:</p>
+
+      <pre><code>celilo module deploy namecheap</code></pre>
+
+      <h2 id="iptables">4. Add an edge router and install iptables</h2>
+
+      <p>The <code>iptables</code> module turns a small Linux box into your home-lab router and
+      provides the <code>firewall</code> capability — port forwarding, NAT, and DNAT for every
+      service you expose. Unlike Caddy or Authentik (which Celilo provisions as new Proxmox
+      containers), iptables runs on an <em>existing</em> machine, because that machine
+      <em>is</em> the network boundary.</p>
+
+      <p>Register the router as a machine. Replace the IP with whatever your router box uses:</p>
+
+      <pre><code>celilo machine add 192.168.1.1 --ssh-user root --earmark iptables</code></pre>
+
+      <p>Celilo SSHes in, auto-detects hostname, OS, CPU, memory, network interfaces, and
+      figures out which zone each interface belongs to based on your subnet config. The
+      <code>--earmark iptables</code> flag reserves this machine for the iptables module so
+      no other module tries to land on it.</p>
+
+      <p>Then install and deploy:</p>
+
+      <pre><code>celilo module install iptables
+celilo module generate iptables
+celilo module deploy iptables</code></pre>
+
+      <p>You'll be asked which zones this firewall services (typically all of dmz, app,
+      secure, internal). The NAT IP and per-zone IPs are derived automatically from the
+      machine you just added.</p>
+
+      <div class="callout">
+        <strong>Why a real machine?</strong> Caddy and Authentik are <em>workloads</em> — Celilo
+        builds them fresh each time. The firewall is <em>infrastructure</em> — it has to exist
+        before anything can route through it, so you bring your own.
+      </div>
+
+      <h2 id="caddy-authentik">5. Deploy Caddy and Authentik</h2>
+
+      <p>Now the foundations are in place: Proxmox can spawn containers, Namecheap can
+      publish DNS, and iptables can forward traffic. Caddy and Authentik just need a few
+      app-specific values and they'll land on their own.</p>
+
+      <h3>Caddy — HTTPS reverse proxy</h3>
+
+      <pre><code>celilo module install caddy
+celilo module generate caddy
+celilo module deploy caddy</code></pre>
+
+      <p>You'll be asked for:</p>
+
+      <ul>
+        <li><code>hostnames</code> — FQDNs Caddy should serve (e.g. <code>["www.example.com"]</code>). The first is canonical.</li>
+        <li><code>acme_email</code> — contact email Let's Encrypt uses for cert notifications.</li>
+      </ul>
+
+      <p>That's it. Celilo provisions an LXC container on Proxmox in the dmz zone, calls
+      <code>firewall.exposeService</code> on the iptables module to open ports 80/443 and
+      DNAT them inbound, calls <code>dns_registrar.registerHost</code> on namecheap to point
+      each hostname at your public IP, and lets Caddy fetch real Let's Encrypt certs over
+      the resulting public path.</p>
+
+      <h3>Authentik — single sign-on</h3>
+
+      <pre><code>celilo module install authentik
+celilo module generate authentik
+celilo module deploy authentik</code></pre>
+
+      <p>The only thing Authentik insists on is <code>admin_email</code>. Database password,
+      bootstrap token, and signing key are auto-generated and stored encrypted; the
+      hostname (<code>auth.&lt;your-primary-domain&gt;</code>), ACME cert, and DNS record
+      come from Caddy and Namecheap automatically.</p>
+
+      <p>When the deploy finishes, log into <code>https://auth.your-domain.com</code> with
+      the admin email and the password Celilo printed during generation.</p>
+
+      <h2 id="web-app">6. Write a web app that uses these capabilities</h2>
+
+      <p>There's no scaffolder yet — the simplest path is to copy an existing module
+      directory and edit it. <code>modules/celilo-website</code> is a good reference: it's a
+      static Astro site that uses <code>public_web</code> for hosting and
+      <code>dns_registrar</code> for its hostname.</p>
+
+      <p>The minimum manifest for an app that wants HTTPS, DNS, and SSO looks like this:</p>
+
+      <pre><code># my-app/manifest.yml
+celilo_contract: "1.0"
+id: my-app
+name: My App
+version: 1.0.0
+description: "A web app behind Caddy and Authentik"
+
+requires:
+  capabilities:
+    - name: public_web         # Caddy gives me HTTPS + a route
+      version: 3.0.0
+    - name: dns_registrar      # Namecheap gives me a public hostname
+      version: 4.0.0
+    - name: idp                # Authentik gives me OIDC sign-in
+      version: 1.0.0
+
+variables:
+  owns:
+    - name: subdomain
+      type: string
+      required: true
+      description: "Subdomain to serve on (e.g. 'app' for app.example.com)"
+      source: user
+  imports: []
+
+secrets:
+  declares: []
+
+hooks:
+  on_install:
+    script: ./scripts/on-install.ts
+    timeout: 120000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 60000</code></pre>
+
+      <p>The <code>on_install</code> hook is where you wire the capabilities together. Each
+      capability arrives as a typed function on <code>ctx.capabilities</code>:</p>
+
+      <pre><code>// my-app/scripts/on-install.ts
+import type &#123; HookContext &#125; from '@celilo/capabilities';
+
+export default async function onInstall(ctx: HookContext) &#123;
+  const fqdn = `$&#123;ctx.config.subdomain&#125;.$&#123;ctx.capabilities.dns_registrar.primary_domain&#125;`;
+
+  // 1. Open a public DNS record pointing at our firewall's external IP
+  const &#123; ip &#125; = await ctx.capabilities.firewall.exposeService(&#123;
+    internal_host: ctx.machine.hostname,
+    internal_port: 8080,
+    public_port: 443,
+  &#125;);
+  await ctx.capabilities.dns_registrar.registerHost(&#123; host: fqdn, ip &#125;);
+
+  // 2. Register an OIDC client with Authentik
+  const oidc = await ctx.capabilities.idp.createOidcClient(&#123;
+    name: 'my-app',
+    redirect_uris: [`https://$&#123;fqdn&#125;/auth/callback`],
+  &#125;);
+
+  // 3. Tell Caddy to reverse-proxy https://&lt;fqdn&gt; to my container
+  await ctx.capabilities.public_web.registerRoute(&#123;
+    hostname: fqdn,
+    upstream: `http://$&#123;ctx.machine.hostname&#125;:8080`,
+  &#125;);
+
+  // oidc.client_id and oidc.client_secret are now available to your app
+&#125;</code></pre>
+
+      <p>Build, import, and deploy your module:</p>
+
+      <pre><code>celilo module pack ./my-app          # creates my-app-1.0.0+1.netapp
+celilo module import file ./my-app-1.0.0+1.netapp
+celilo module generate my-app
+celilo module deploy my-app</code></pre>
+
+      <p>When the deploy finishes you'll have a public URL with HTTPS, a DNS record that
+      survives IP changes, and an OIDC integration with Authentik — none of which you had
+      to configure by hand.</p>
+
+      <div class="callout">
+        <strong>What's next?</strong> Read the <a href="/modules">module catalogue</a> for
+        the full list of capabilities you can compose, or jump to
+        <a href="#authoring">Authoring modules</a> below for hooks, secrets, and Terraform
+        templates.
+      </div>
 
       <h2 id="concepts">Core concepts</h2>
 
@@ -183,26 +427,6 @@ celilo --version</code></pre>
         A <em>service</em> is a container host (Proxmox, Digital Ocean) that Celilo can provision new
         containers on. Modules run on whichever infrastructure is available in their zone.
       </p>
-
-      <h2 id="first-module">Your first module</h2>
-
-      <p>Install the Caddy reverse proxy — this is usually the first module you want:</p>
-
-      <pre><code># Tell Celilo about your DNS provider first
-celilo module install namecheap
-
-# Then install Caddy — it uses namecheap for DNS registration
-celilo module install caddy</code></pre>
-
-      <div class="callout">
-        <strong>Tip:</strong> Celilo automatically detects that Caddy requires <code>dns_registrar</code>
-        and wires it to your Namecheap module. No configuration needed.
-      </div>
-
-      <p>Once Caddy is installed, other modules can register routes on it:</p>
-
-      <pre><code>celilo module install authentik   # Identity provider at auth.yourdomain.com
-celilo module install homebridge  # HomeKit bridge at home.yourdomain.com</code></pre>
 
       <h2 id="module-commands">Module commands</h2>
 
