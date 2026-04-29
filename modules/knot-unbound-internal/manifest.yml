@@ -8,7 +8,7 @@ description: Internal split-horizon DNS using Knot (authoritative) and Unbound (
 requires:
   capabilities:
     - name: dns_registrar
-      version: 2.0.0
+      version: 4.0.0
   machine:
     cpu: 1
     memory: 256
