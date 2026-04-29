@@ -5,10 +5,11 @@
  */
 
 import { join } from 'node:path';
+import { ProgressDisplay } from '@celilo/cli-display';
 import { and, eq } from 'drizzle-orm';
 import { generateInventory } from '../ansible/inventory';
 import { FuelGauge } from '../cli/fuel-gauge';
-import { log } from '../cli/prompts';
+import { log, setActiveDisplay } from '../cli/prompts';
 import type { DbClient } from '../db/client';
 import { capabilities, machines, modules } from '../db/schema';
 import { loadCapabilityFunctions } from '../hooks/capability-loader';
@@ -241,6 +242,11 @@ export async function deployModule(
   options: DeployOptions = {},
 ): Promise<DeployResult> {
   const phases: DeployResult['phases'] = {};
+
+  const display = new ProgressDisplay({
+    mode: options.noInteractive ? 'protocol' : 'auto',
+  });
+  setActiveDisplay(display);
 
   try {
     // Check for e2e test containers — live and e2e environments are mutually exclusive.
@@ -1159,5 +1165,8 @@ export async function deployModule(
       error: error instanceof Error ? error.message : 'Unknown error',
       phases,
     };
+  } finally {
+    display.flush();
+    setActiveDisplay(null);
   }
 }

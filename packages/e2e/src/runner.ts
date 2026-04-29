@@ -21,6 +21,7 @@ import { spawn, spawnSync, execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { ProgressDisplay } from '@celilo/cli-display';
 import { parseLine } from './parse-line';
 
 // ─── Config ──────────────────────────────────────────────────────────
@@ -71,10 +72,6 @@ const red = '\x1b[31m';
 const cyan = '\x1b[36m';
 const reset = '\x1b[0m';
 
-// Terminal control for interactive mode
-const CLEAR_LINE = '\x1b[2K\r';
-const MOVE_UP = '\x1b[A';
-
 const interactive = process.stdout.isTTY && !process.argv.includes('--no-interactive') && !flagVerbose;
 
 // ─── Timing ──────────────────────────────────────────────────────────
@@ -96,153 +93,6 @@ function saveTiming(history: TimingHistory): void {
 function formatDuration(secs: number): string {
   if (secs >= 60) return `${Math.floor(secs / 60)}m${Math.abs(secs) % 60}s`;
   return `${secs}s`;
-}
-
-/** Format countdown: positive = remaining, negative = over estimate */
-function formatCountdown(elapsedSecs: number, expectedSecs: number | undefined): string {
-  if (!expectedSecs) return `${dim}${String(elapsedSecs).padStart(4)}s${reset}`;
-  const remaining = expectedSecs - elapsedSecs;
-  if (remaining >= 0) {
-    return `${dim}${String(remaining).padStart(4)}s${reset}`;
-  }
-  return `${red}${String(remaining).padStart(4)}s${reset}`;
-}
-
-// ─── Progress Display ────────────────────────────────────────────────
-
-interface PendingStep {
-  doingMsg: string;
-  doneMsg: string;
-  startTime: number;
-}
-
-class ProgressDisplay {
-  private pending: PendingStep | null = null;
-  private testStart = 0;
-  private expectedDuration: number | undefined;
-  /** Number of sub-event lines printed below the current "… doing" line */
-  private subEventCount = 0;
-  /** Set when bun reports a test failure — pending steps should show as ✗, not ✔ */
-  private testFailing = false;
-
-  reset(testStart: number, expectedDuration: number | undefined) {
-    this.pending = null;
-    this.testStart = testStart;
-    this.expectedDuration = expectedDuration;
-    this.subEventCount = 0;
-    this.testFailing = false;
-  }
-
-  markTestFailing() {
-    this.testFailing = true;
-  }
-
-  private time(): string {
-    const elapsed = Math.floor((Date.now() - this.testStart) / 1000);
-    return formatCountdown(elapsed, this.expectedDuration);
-  }
-
-  /**
-   * In interactive mode: erase the "… doing" line and all sub-event
-   * lines below it, then print the "✔ done" line in their place.
-   * In non-interactive mode: just append the done line.
-   */
-  private finalizePending() {
-    if (!this.pending) return;
-    if (interactive) {
-      // Erase sub-event lines + the pending "…" line
-      const linesToErase = this.subEventCount + 1;
-      for (let i = 0; i < linesToErase; i++) {
-        process.stdout.write(`${MOVE_UP}${CLEAR_LINE}`);
-      }
-    }
-    process.stdout.write(`  ${this.time()}  ${green}✔${reset} ${this.pending.doneMsg}\n`);
-    this.pending = null;
-    this.subEventCount = 0;
-  }
-
-  private finalizeFailed(message: string) {
-    if (interactive && this.pending) {
-      const linesToErase = this.subEventCount + 1;
-      for (let i = 0; i < linesToErase; i++) {
-        process.stdout.write(`${MOVE_UP}${CLEAR_LINE}`);
-      }
-    }
-    process.stdout.write(`  ${this.time()}  ${red}✗${reset} ${message}\n`);
-    this.pending = null;
-    this.subEventCount = 0;
-  }
-
-  startStep(doingMsg: string, doneMsg: string) {
-    if (this.pending && this.testFailing) {
-      this.finalizeFailed(this.pending.doingMsg);
-    } else {
-      this.finalizePending();
-    }
-    this.pending = { doingMsg, doneMsg, startTime: Date.now() };
-    this.subEventCount = 0;
-    process.stdout.write(`  ${this.time()}  ${dim}…${reset} ${doingMsg}\n`);
-  }
-
-  doneStep(overrideMessage?: string) {
-    if (this.pending && overrideMessage) {
-      this.pending.doneMsg = overrideMessage;
-    }
-    this.finalizePending();
-  }
-
-  failStep(message: string) {
-    this.finalizeFailed(message);
-  }
-
-  instantEvent(message: string) {
-    this.finalizePending();
-    process.stdout.write(`  ${this.time()}  ${message}\n`);
-  }
-
-  /**
-   * Show a sub-event under the current "… doing" step.
-   * Interactive: replaces the "… doing" line with the sub-event,
-   * then reprints "… doing" below it — so the pending line is always last.
-   * Non-interactive: just appends indented.
-   */
-  subEvent(message: string) {
-    if (interactive && this.pending) {
-      // Replace the "… doing" line with this sub-event (permanent)
-      process.stdout.write(`${MOVE_UP}${CLEAR_LINE}`);
-      process.stdout.write(`  ${this.time()}    ${message}\n`);
-      // Reprint the "… doing" line as the new bottom line
-      process.stdout.write(`  ${this.time()}  ${dim}…${reset} ${this.pending.doingMsg}\n`);
-      this.subEventCount++;
-    } else {
-      process.stdout.write(`  ${this.time()}    ${message}\n`);
-      if (this.pending) this.subEventCount++;
-    }
-  }
-
-  /** Finalize pending on success */
-  flush() {
-    this.finalizePending();
-  }
-
-  /** Abandon pending step on failure (erase the … line in interactive mode) */
-  abandon() {
-    if (!this.pending) return;
-    if (interactive) {
-      const linesToErase = this.subEventCount + 1;
-      for (let i = 0; i < linesToErase; i++) {
-        process.stdout.write(`${MOVE_UP}${CLEAR_LINE}`);
-      }
-    }
-    this.pending = null;
-    this.subEventCount = 0;
-  }
-
-  /** Like abandon() but marks the step as failed so the user can see where it broke */
-  abandonFailed() {
-    if (!this.pending) return;
-    this.finalizeFailed(this.pending.doingMsg);
-  }
 }
 
 // ─── Error Extraction ────────────────────────────────────────────────
@@ -631,7 +481,10 @@ async function main() {
   const resultsDir = join(testDir, 'results', timestamp);
   mkdirSync(resultsDir, { recursive: true });
 
-  const display = new ProgressDisplay();
+  const display = new ProgressDisplay({
+    mode: 'render',
+    out: { write: process.stdout.write.bind(process.stdout), isTTY: interactive },
+  });
   let passed = 0;
   let failed = 0;
   const results: TestResult[] = [];

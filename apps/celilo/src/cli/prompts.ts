@@ -3,7 +3,23 @@
  * Beautiful interactive prompts using @clack/prompts
  */
 
+import type { ProgressDisplay } from '@celilo/cli-display';
 import * as p from '@clack/prompts';
+
+let activeDisplay: ProgressDisplay | null = null;
+
+/**
+ * When set, log.* calls route through the ProgressDisplay instead of @clack/prompts.
+ * Callers (e.g. module deploy) set this for the duration of a long-running operation
+ * so all the sub-services they call emit through one coherent display.
+ */
+export function setActiveDisplay(display: ProgressDisplay | null): void {
+  activeDisplay = display;
+}
+
+export function getActiveDisplay(): ProgressDisplay | null {
+  return activeDisplay;
+}
 
 /**
  * Interactive prompt wrapper with celilo branding
@@ -113,9 +129,24 @@ export function showNote(message: string, title?: string): void {
  * Show log messages
  */
 export const log = {
-  success: (message: string) => p.log.success(message),
-  error: (message: string) => p.log.error(message),
-  warn: (message: string) => p.log.warn(message),
-  info: (message: string) => p.log.info(message),
-  message: (message: string) => p.log.message(message),
+  success: (message: string) => {
+    if (activeDisplay) return activeDisplay.subEvent(`\x1b[32m✓\x1b[0m ${message}`);
+    p.log.success(message);
+  },
+  error: (message: string) => {
+    if (activeDisplay) return activeDisplay.subEvent(`\x1b[31m✗\x1b[0m ${message}`);
+    p.log.error(message);
+  },
+  warn: (message: string) => {
+    if (activeDisplay) return activeDisplay.subEvent(`\x1b[33m⚠\x1b[0m ${message}`);
+    p.log.warn(message);
+  },
+  info: (message: string) => {
+    if (activeDisplay) return activeDisplay.instantEvent(message);
+    p.log.info(message);
+  },
+  message: (message: string) => {
+    if (activeDisplay) return activeDisplay.subEvent(message);
+    p.log.message(message);
+  },
 };

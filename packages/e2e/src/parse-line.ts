@@ -42,6 +42,13 @@ export function parseLine(line: string, display: DisplaySink): void {
     return;
   }
 
+  // Protocol: [progress:sub] message (sub-event under the current step)
+  const subMatch = line.match(/\[progress:sub\] (.*)/);
+  if (subMatch) {
+    display.subEvent(subMatch[1]);
+    return;
+  }
+
   // Legacy: [progress] message (treat as instant event)
   const legacyMatch = line.match(/\[progress\] (.*)/);
   if (legacyMatch) {
