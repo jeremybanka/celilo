@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  celilo-bg.svg — tileable 240×240 background pattern.
+
+  Vertical streams of falling water in the geometric vocabulary of a Greek
+  meander. Each stream starts and ends at the same x, so the tile repeats
+  seamlessly in both axes.
+
+  Usage (CSS):
+    body {
+      background-color: #0a0a13;
+      background-image: url("celilo-bg.svg");
+      background-repeat: repeat;
+    }
+
+  To tune the visibility, edit the stroke-opacity values below (currently
+  0.08 / 0.10) or change the stroke color to taste.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">
+  <g fill="none" stroke="#6366f1" stroke-width="1"
+     stroke-linecap="butt" stroke-linejoin="miter">
+
+    <!-- Stream A (x=40): big staircase cascade near top, single hook near bottom -->
+    <path stroke-opacity="0.10"
+      d="M 40,0 V 30 H 55 V 45 H 70 V 60 H 55 V 75 H 40 V 175 H 25 V 195 H 40 V 240"/>
+
+    <!-- Stream B (x=100): small step near top, three-tier cascade in middle -->
+    <path stroke-opacity="0.08"
+      d="M 100,0 V 60 H 85 V 80 H 100 V 130 H 115 V 145 H 130 V 160 H 115 V 175 H 100 V 240"/>
+
+    <!-- Stream C (x=160): three small hooks distributed top-to-bottom -->
+    <path stroke-opacity="0.10"
+      d="M 160,0 V 20 H 175 V 35 H 160 V 110 H 145 V 130 H 160 V 200 H 175 V 220 H 160 V 240"/>
+
+    <!-- Stream D (x=220): single deep cascade in the upper-middle -->
+    <path stroke-opacity="0.08"
+      d="M 220,0 V 85 H 205 V 100 H 190 V 115 H 220 V 240"/>
+  </g>
+</svg>
