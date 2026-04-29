@@ -107,6 +107,17 @@ export class ProgressDisplay {
   }
 
   instantEvent(message: string): void {
+    if (message.includes('\n')) {
+      // First line emits as the instantEvent itself; remaining lines
+      // become indented sub-events under it.
+      const [first, ...rest] = message.split('\n');
+      this.instantEvent(first);
+      for (const line of rest) {
+        if (line.length > 0) this.subEvent(line);
+      }
+      return;
+    }
+
     if (this.resolvedMode === 'protocol') {
       this.write(`[progress] ${message}\n`);
       return;
@@ -116,6 +127,17 @@ export class ProgressDisplay {
   }
 
   subEvent(message: string): void {
+    // A multiline message (e.g. `log.success` called with embedded \n)
+    // would otherwise emit only the first line with a time gutter and
+    // dump the remainder raw, breaking column alignment. Split and
+    // recurse so every line gets its own prefix.
+    if (message.includes('\n')) {
+      for (const line of message.split('\n')) {
+        if (line.length > 0) this.subEvent(line);
+      }
+      return;
+    }
+
     if (this.resolvedMode === 'protocol') {
       this.write(`[progress:sub] ${message}\n`);
       return;
