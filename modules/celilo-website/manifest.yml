@@ -10,7 +10,7 @@ requires:
     - name: public_web
       version: 3.0.0
     - name: dns_registrar
-      version: 3.0.0
+      version: 4.0.0
 
 variables:
   owns:

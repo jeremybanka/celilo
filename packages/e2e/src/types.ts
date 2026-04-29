@@ -31,6 +31,12 @@ export interface NetworkConfig {
    * If not set, auto-detected by walking up from the package directory.
    */
   celiloRoot?: string;
+  /**
+   * Skip DNS zone scrubbing before the test starts. Useful for --keep
+   * debugging where you want to inspect the exact DNS state left by a
+   * previous test. Default: false (scrub runs).
+   */
+  skipDnsScrub?: boolean;
 }
 
 export interface ExecResult {

@@ -21,6 +21,7 @@
  * - Modify any state
  */
 
+import { compareConsumerToProvider } from '@celilo/capabilities';
 import { eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import { getDb } from '../db/client';
@@ -39,6 +40,7 @@ export interface PreflightError {
   category:
     | 'missing-config'
     | 'missing-capability'
+    | 'capability-version-mismatch'
     | 'unresolved-template'
     | 'no-infrastructure'
     | 'missing-secret';
@@ -84,7 +86,12 @@ export async function runPreflight(
 
   const manifest = module.manifestData as ModuleManifest;
 
-  // 2. Required capabilities have providers?
+  // 2. Required capabilities have providers, and the provider's version
+  //    is compatible with what this module declares it requires.
+  //    The audit (`celilo system audit`) catches the same drift after
+  //    deploy, but operators expect deploy itself to refuse mismatched
+  //    versions loudly rather than silently building Ansible against an
+  //    interface the provider can't fulfil.
   if (manifest.requires?.capabilities) {
     for (const cap of manifest.requires.capabilities) {
       const provider = db
@@ -97,6 +104,20 @@ export async function runPreflight(
           category: 'missing-capability',
           message: `Required capability '${cap.name}' has no provider installed`,
           suggestion: `Deploy a module that provides '${cap.name}' first`,
+        });
+        continue;
+      }
+      const result = compareConsumerToProvider(cap.version, provider.version);
+      if (!result.compatible) {
+        errors.push({
+          category: 'capability-version-mismatch',
+          message:
+            `Module '${moduleId}' requires ${cap.name}@${cap.version} but ` +
+            `provider '${provider.moduleId}' offers ${cap.name}@${provider.version}`,
+          suggestion:
+            result.reason === 'caller_minor_too_old'
+              ? `Upgrade provider '${provider.moduleId}' to a version that provides ${cap.name}@${cap.version} or newer`
+              : `The interface major version differs. Update '${moduleId}' to require ${cap.name}@${provider.version} (matching the provider's major), or rebuild '${provider.moduleId}' against ${cap.name}@${cap.version}.`,
         });
       }
     }
@@ -264,6 +285,8 @@ function errorIcon(category: PreflightError['category']): string {
       return '✗';
     case 'missing-capability':
       return '◯';
+    case 'capability-version-mismatch':
+      return '⚠';
     case 'unresolved-template':
       return '⟲';
     case 'no-infrastructure':

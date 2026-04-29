@@ -20,17 +20,10 @@ import {
 import type { DnsInternalCapability, HookLogger, RouteOps } from '@celilo/capabilities';
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
-import {
-  capabilities,
-  machines,
-  moduleConfigs,
-  moduleInfrastructure,
-  modules,
-  secrets,
-  webRoutes,
-} from '../db/schema';
+import { capabilities, modules, secrets, webRoutes } from '../db/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
+import { loadHookConfigMap } from './load-hook-config';
 
 /**
  * Mapping of capability names to their function module entry points.
@@ -283,12 +276,23 @@ export async function loadCapabilityFunctions(
       // since we'd have to pick which one to add the new domain to.
       if (!dnsRegistrarModuleId) dnsRegistrarModuleId = drp.moduleId;
       const drConfig = await loadModuleConfig(drp.moduleId, db);
-      if (typeof drConfig.primary_domain === 'string' && drConfig.primary_domain) {
-        dnsManagedDomains.push(drConfig.primary_domain);
-      }
-      if (Array.isArray(drConfig.additional_domains)) {
-        for (const d of drConfig.additional_domains) {
+      // dns_registrar 4.0.0+ exposes a single `domains` array (the
+      // primary_domain/additional_domains split was collapsed — see
+      // apps/celilo/designs/DNS_REGISTRAR_MULTI_DOMAIN.md). Older
+      // registrars that haven't been migrated still use the split shape;
+      // we keep that fallback so a stale config can still be read.
+      if (Array.isArray(drConfig.domains)) {
+        for (const d of drConfig.domains) {
           if (typeof d === 'string' && d) dnsManagedDomains.push(d);
+        }
+      } else {
+        if (typeof drConfig.primary_domain === 'string' && drConfig.primary_domain) {
+          dnsManagedDomains.push(drConfig.primary_domain);
+        }
+        if (Array.isArray(drConfig.additional_domains)) {
+          for (const d of drConfig.additional_domains) {
+            if (typeof d === 'string' && d) dnsManagedDomains.push(d);
+          }
         }
       }
     }
@@ -360,33 +364,15 @@ function buildCapabilityInterface(
 /**
  * Load all config values for a module.
  *
- * Injects `target_ip` from the deployment machine when the module was deployed
- * to an existing machine (IPAM writes `target_ip` to moduleConfigs for
- * container deploys, but machine deploys skip that path).
+ * Thin wrapper around `loadHookConfigMap` — kept private here so
+ * existing callers in this file don't need an import-path churn. The
+ * shared helper handles the `target_ip` / `ip.primary` machine-IP
+ * fallback for machine deploys (IPAM writes those keys to
+ * `module_configs` for container deploys, but machine deploys skip
+ * that write).
  */
 async function loadModuleConfig(moduleId: string, db: DbClient): Promise<Record<string, unknown>> {
-  const configs = db.select().from(moduleConfigs).where(eq(moduleConfigs.moduleId, moduleId)).all();
-
-  const result: Record<string, unknown> = {};
-  for (const c of configs) {
-    result[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
-  }
-
-  if (!result.target_ip) {
-    const infra = db
-      .select()
-      .from(moduleInfrastructure)
-      .where(eq(moduleInfrastructure.moduleId, moduleId))
-      .get();
-    if (infra?.machineId) {
-      const machine = db.select().from(machines).where(eq(machines.id, infra.machineId)).get();
-      if (machine) {
-        result.target_ip = machine.ipAddress;
-      }
-    }
-  }
-
-  return result;
+  return loadHookConfigMap(moduleId, db);
 }
 
 /**

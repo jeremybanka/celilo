@@ -1,0 +1,18 @@
+celilo_contract: "1.0"
+id: abi-mismatch-test
+name: ABI Mismatch Test Module
+version: 1.0.0
+description: Fixture for the capability ABI mismatch integration test. Declares it requires dns_registrar 5.0.0 — a future major that no provider in the suite ships — so deploy must refuse with a version-mismatch error.
+
+requires:
+  capabilities:
+    - name: dns_registrar
+      version: 5.0.0
+
+variables:
+  owns: []
+
+secrets:
+  declares: []
+
+hooks: {}

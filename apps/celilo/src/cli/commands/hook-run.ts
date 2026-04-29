@@ -10,14 +10,11 @@
 import { eq } from 'drizzle-orm';
 import { FuelGauge } from '../../cli/fuel-gauge';
 import { getDb } from '../../db/client';
-import { moduleConfigs, modules, secrets } from '../../db/schema';
-import { loadCapabilityFunctions } from '../../hooks/capability-loader';
-import { invokeHook } from '../../hooks/executor';
-import { createConsoleLogger } from '../../hooks/logger';
-import { createGaugeLogger } from '../../hooks/logger';
+import { modules } from '../../db/schema';
+import { createConsoleLogger, createGaugeLogger } from '../../hooks/logger';
+import { runNamedHook } from '../../hooks/run-named-hook';
+import type { HookName } from '../../hooks/types';
 import type { ModuleManifest } from '../../manifest/schema';
-import { decryptSecret } from '../../secrets/encryption';
-import { getOrCreateMasterKey } from '../../secrets/master-key';
 import { getArg, hasFlag, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
 
@@ -52,19 +49,15 @@ export async function handleHookRun(
   const debug = hasFlag(flags, 'debug');
   const db = getDb();
 
-  // Look up module
+  // Surface "module not found" / "hook not in manifest" with the same
+  // error messages we used to produce inline. The runNamedHook helper
+  // returns a structured result we can format here.
   const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
   if (!module) {
-    return {
-      success: false,
-      error: `Module not found: ${moduleId}`,
-    };
+    return { success: false, error: `Module not found: ${moduleId}` };
   }
-
-  // Find hook definition in manifest
   const manifest = module.manifestData as ModuleManifest;
-  const hookDef = manifest.hooks?.[hookName as keyof typeof manifest.hooks];
-  if (!hookDef) {
+  if (!manifest.hooks?.[hookName as keyof typeof manifest.hooks]) {
     const available = Object.keys(manifest.hooks || {});
     return {
       success: false,
@@ -82,48 +75,12 @@ export async function handleHookRun(
     }
   }
 
-  // Build config map from DB
-  const configRecords = db
-    .select()
-    .from(moduleConfigs)
-    .where(eq(moduleConfigs.moduleId, moduleId))
-    .all();
-  const configMap: Record<string, unknown> = {};
-  for (const c of configRecords) {
-    configMap[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
-  }
-
-  // Build secrets map from DB
-  const secretRecords = db.select().from(secrets).where(eq(secrets.moduleId, moduleId)).all();
-  const masterKey = await getOrCreateMasterKey();
-  const secretMap: Record<string, string> = {};
-  for (const s of secretRecords) {
-    secretMap[s.name] = decryptSecret(
-      { encryptedValue: s.encryptedValue, iv: s.iv, authTag: s.authTag },
-      masterKey,
-    );
-  }
-
-  const requiredCapabilities = manifest.requires.capabilities.map((c) => c.name);
-
-  // Run the hook — use console logger in debug mode, FuelGauge otherwise.
-  // The logger is constructed BEFORE loadCapabilityFunctions so the
-  // auto-logging wrapper (HOOK_API_V2 D6) can capture it for every
-  // capability call.
   if (debug) {
     const logger = createConsoleLogger(moduleId, hookName);
-    const capabilityFunctions = await loadCapabilityFunctions(moduleId, db, logger);
-    const result = await invokeHook(
-      module.sourcePath,
-      hookName,
-      manifest.celilo_contract,
-      hookDef,
+    const result = await runNamedHook(moduleId, hookName as HookName, db, logger, {
+      debug: true,
       inputs,
-      configMap,
-      secretMap,
-      logger,
-      { debug, capabilities: capabilityFunctions, requiredCapabilities },
-    );
+    });
 
     if (!result.success) {
       let errorMsg = result.error || 'Hook execution failed';
@@ -144,19 +101,11 @@ export async function handleHookRun(
   const gauge = new FuelGauge(`Running hook: ${hookName}`);
   gauge.start();
   const logger = createGaugeLogger(gauge, moduleId, hookName);
-  const capabilityFunctions = await loadCapabilityFunctions(moduleId, db, logger);
 
-  const result = await invokeHook(
-    module.sourcePath,
-    hookName,
-    manifest.celilo_contract,
-    hookDef,
+  const result = await runNamedHook(moduleId, hookName as HookName, db, logger, {
+    debug: false,
     inputs,
-    configMap,
-    secretMap,
-    logger,
-    { debug: false, capabilities: capabilityFunctions, requiredCapabilities },
-  );
+  });
 
   if (!result.success) {
     gauge.stop(false);

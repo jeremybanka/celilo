@@ -196,8 +196,11 @@ describe('createFirewallWithDeps.listExposedServices', () => {
 });
 
 describe('createFirewallWithDeps.unexposeService', () => {
-  test('issues -D for both DNAT and FORWARD', async () => {
+  test('issues -D for both DNAT and FORWARD (upstream-delegation shape)', async () => {
     const { run, calls } = createMockRunner([
+      // detectExternalInterface — return no external iface so we only
+      // try the upstream-delegation shape.
+      { match: 'ip -o addr show scope global', result: { ok: true, stdout: '', stderr: '' } },
       { match: '-D PREROUTING', result: { ok: true, stdout: '', stderr: '' } },
       { match: '-D FORWARD', result: { ok: true, stdout: '', stderr: '' } },
       { match: 'iptables-save', result: { ok: true, stdout: '', stderr: '' } },
@@ -210,5 +213,46 @@ describe('createFirewallWithDeps.unexposeService', () => {
     expect(delPre?.cmd).toContain('--dport 443');
     const delFw = calls.find((c) => c.cmd.includes('-D FORWARD'));
     expect(delFw?.cmd).toContain('--dport 443');
+  });
+
+  test('also tries the direct-external rule shape when an external iface is detected', async () => {
+    // Reproduces the bug fixed by E2E_TEST_UPDATES.md T1c forensics:
+    // exposeService in direct-external mode installs DNAT keyed on
+    // (externalIface, externalIp), but the old unexposeService only
+    // tried the upstream-delegation shape (keyed on natIp). Result:
+    // the direct-external rule was orphaned forever after every
+    // uninstall.
+    const { run, calls } = createMockRunner([
+      {
+        match: 'ip -o addr show scope global',
+        result: {
+          ok: true,
+          stdout: '3: eth3    inet 100.100.0.100/24 brd 100.100.0.255 scope global eth3',
+          stderr: '',
+        },
+      },
+      { match: '-D PREROUTING', result: { ok: true, stdout: '', stderr: '' } },
+      { match: '-D FORWARD', result: { ok: true, stdout: '', stderr: '' } },
+      { match: 'iptables-save', result: { ok: true, stdout: '', stderr: '' } },
+    ]);
+    const fw = createFirewallWithDeps({ run, config: baseConfig });
+
+    await fw.unexposeService({ internalIp: '10.0.10.10', ports: [443] });
+
+    // Two PREROUTING deletes: one direct-external shape, one upstream.
+    const preDeletes = calls.filter((c) => c.cmd.includes('-D PREROUTING'));
+    expect(preDeletes.length).toBe(2);
+    // Direct-external rule references the iface and external IP.
+    const directDelete = preDeletes.find(
+      (c) => c.cmd.includes('-i eth3') && c.cmd.includes('-d 100.100.0.100'),
+    );
+    expect(directDelete).toBeDefined();
+    expect(directDelete?.cmd).toContain('--dport 443');
+    // Upstream-delegation rule references natIp.
+    const upstreamDelete = preDeletes.find(
+      (c) => !c.cmd.includes('-i eth3') && c.cmd.includes(`-d ${baseConfig.natIp}`),
+    );
+    expect(upstreamDelete).toBeDefined();
+    expect(upstreamDelete?.cmd).toContain('--dport 443');
   });
 });

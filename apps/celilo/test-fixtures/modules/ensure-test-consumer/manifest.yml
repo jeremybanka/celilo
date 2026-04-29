@@ -1,0 +1,21 @@
+celilo_contract: "1.0"
+id: ensure-test-consumer
+name: Ensure Test Consumer
+version: 1.0.0
+description: Minimal consumer fixture for the cross-module ensure interview integration test. Its on_install hook throws MissingProviderInputError on the first run (forcing the framework to interview the provider) and succeeds on the retry.
+
+requires:
+  capabilities:
+    - name: dns_registrar
+      version: 4.0.0
+
+variables:
+  owns: []
+
+secrets:
+  declares: []
+
+hooks:
+  on_install:
+    script: ./scripts/install.ts
+    timeout: 10000

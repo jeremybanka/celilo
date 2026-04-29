@@ -12,3 +12,5 @@ com.        IN NS   tld-dns.lab.
 tld-dns.lab.    IN A    100.64.0.54
 
 org.        IN NS   tld-dns.lab.
+
+net.        IN NS   tld-dns.lab.

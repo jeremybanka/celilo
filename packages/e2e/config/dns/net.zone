@@ -1,0 +1,11 @@
+$ORIGIN net.
+$TTL 86400
+
+@ IN SOA tld-dns.lab. admin.lab. (
+    2024010101 1800 900 604800 86400
+)
+
+net.                    IN NS   tld-dns.lab.
+
+lunacycle               IN NS   ns1.example.net.
+ns1.example.net.      IN A    100.64.0.55

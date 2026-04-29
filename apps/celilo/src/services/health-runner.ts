@@ -8,15 +8,15 @@
 import { eq } from 'drizzle-orm';
 import { FuelGauge } from '../cli/fuel-gauge';
 import type { DbClient } from '../db/client';
-import { moduleInfrastructure, modules } from '../db/schema';
+import { modules } from '../db/schema';
 import { loadCapabilityFunctions } from '../hooks/capability-loader';
 import { invokeHook } from '../hooks/executor';
+import { loadHookConfigMap } from '../hooks/load-hook-config';
 import { createCapturingLogger, createConsoleLogger, createGaugeLogger } from '../hooks/logger';
 import type { HookResult } from '../hooks/types';
 import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
-import { getMachine } from './machine-pool';
 
 export interface HealthCheckItem {
   name: string;
@@ -60,14 +60,13 @@ export async function runModuleHealthCheck(
     return { moduleId, status: 'no-checks', checks: [] };
   }
 
-  // Build config and secrets for hook context
-  const { moduleConfigs, secrets } = await import('../db/schema');
-  const configs = db.select().from(moduleConfigs).where(eq(moduleConfigs.moduleId, moduleId)).all();
-  const configMap: Record<string, unknown> = {};
-  for (const c of configs) {
-    configMap[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
-  }
+  // Build config + secrets for hook context. The config map shape
+  // (including the machine-IP fallback for machine deploys) lives in
+  // a single helper so health_check, on_install/on_uninstall via
+  // run-named-hook, and capability-loader all see the same thing.
+  const configMap = await loadHookConfigMap(moduleId, db);
 
+  const { secrets } = await import('../db/schema');
   const secretRecords = db.select().from(secrets).where(eq(secrets.moduleId, moduleId)).all();
   const masterKey = await getOrCreateMasterKey();
   const secretMap: Record<string, string> = {};
@@ -76,20 +75,6 @@ export async function runModuleHealthCheck(
       { encryptedValue: s.encryptedValue, iv: s.iv, authTag: s.authTag },
       masterKey,
     );
-  }
-
-  // Inject machine IP for machine-based deployments
-  const infraRecord = db
-    .select()
-    .from(moduleInfrastructure)
-    .where(eq(moduleInfrastructure.moduleId, moduleId))
-    .get();
-  if (infraRecord?.machineId) {
-    const machine = await getMachine(infraRecord.machineId);
-    if (machine) {
-      configMap['ip.primary'] = machine.ipAddress;
-      configMap.target_ip = machine.ipAddress;
-    }
   }
 
   const requiredCapabilities = manifest.requires.capabilities.map((c) => c.name);

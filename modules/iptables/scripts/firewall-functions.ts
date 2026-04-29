@@ -268,23 +268,57 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
     },
 
     async unexposeService(opts: { internalIp: string; ports: number[] }): Promise<void> {
+      // exposeService takes one of two paths depending on whether an
+      // upstream firewall is wired up:
+      //   - direct-external: rule keyed on (externalIface, externalIp)
+      //   - upstream-delegation: rule keyed on natIp
+      // The two installed rules have different match clauses, so the
+      // delete must match the shape that exposeService used. We don't
+      // know which path was taken without probing — so try BOTH. The
+      // wrong shape silently no-ops (caught below); the right one
+      // removes the rule. Was a real bug: prior code only tried the
+      // upstream shape, leaving direct-external DNAT rules orphaned
+      // forever after every uninstall.
+      const externalIface = detectExternalInterface(run, config.firewallIp);
+
       for (const port of opts.ports) {
-        const dnatArgs = buildDnatArgs({
+        // Direct-external shape (only meaningful if we found an
+        // external iface; no harm trying anyway).
+        if (externalIface) {
+          const directDnatArgs = buildDnatArgs({
+            natIp: '',
+            externalIface: externalIface.name,
+            externalIp: externalIface.ip,
+            protocol: 'TCP',
+            port,
+            destIp: opts.internalIp,
+          });
+          try {
+            iptables(run, config.firewallIp, toDeleteArgs(directDnatArgs));
+          } catch {
+            // Rule may not exist — ignore
+          }
+        }
+
+        // Upstream-delegation shape.
+        const upstreamDnatArgs = buildDnatArgs({
           natIp: config.natIp,
           protocol: 'TCP',
           port,
           destIp: opts.internalIp,
         });
+        try {
+          iptables(run, config.firewallIp, toDeleteArgs(upstreamDnatArgs));
+        } catch {
+          // Rule may not exist — ignore
+        }
+
+        // FORWARD rule has the same shape on both paths.
         const forwardArgs = buildForwardArgs({
           protocol: 'TCP',
           port,
           destIp: opts.internalIp,
         });
-        try {
-          iptables(run, config.firewallIp, toDeleteArgs(dnatArgs));
-        } catch {
-          // Rule may not exist — ignore
-        }
         try {
           iptables(run, config.firewallIp, toDeleteArgs(forwardArgs));
         } catch {

@@ -1,4 +1,5 @@
 import { stringify } from 'yaml';
+import { SIMULATOR_IPS } from './simulator-ips';
 import type { MachineSpec, NetworkConfig, TopologyPreset } from './types';
 import { ZONE_GATEWAYS } from './types';
 
@@ -163,7 +164,7 @@ export function generateSharedInfraYaml(): string {
 
   services['root-dns'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.authoritative-dns' },
-    networks: { 'internet-external': { ipv4_address: '100.64.0.53' } },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.ROOT_DNS } },
     cap_add: ['NET_ADMIN'],
     volumes: [
       './config/dns/knot-root.conf:/config/knot.conf:ro',
@@ -173,22 +174,31 @@ export function generateSharedInfraYaml(): string {
 
   services['tld-dns'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.authoritative-dns' },
-    networks: { 'internet-external': { ipv4_address: '100.64.0.54' } },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.TLD_DNS } },
     cap_add: ['NET_ADMIN'],
     volumes: [
       './config/dns/knot-tld.conf:/config/knot.conf:ro',
       './config/dns/com.zone:/config/com.zone:ro',
       './config/dns/org.zone:/config/org.zone:ro',
+      './config/dns/net.zone:/config/net.zone:ro',
     ],
   });
 
   services['namecheap-dns'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.namecheap-dns' },
-    networks: { 'internet-external': { ipv4_address: '100.64.0.55' } },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.NAMECHEAP_DNS } },
     cap_add: ['NET_ADMIN'],
+    // Per-domain DDNS passwords for the cross-domain test. Fallback
+    // `test123` still applies to any domain not listed.
+    environment: {
+      DDNS_PASSWORDS:
+        '{"iamtheinternet.org":"test123","celilo.computer":"test456","example.net":"test789"}',
+    },
     volumes: [
       './config/dns/knot-namecheap.conf:/config/knot.conf:ro',
       './config/dns/iamtheinternet.org.zone:/config/iamtheinternet.org.zone',
+      './config/dns/celilo.computer.zone:/config/celilo.computer.zone',
+      './config/dns/example.net.zone:/config/example.net.zone',
       './config/dns/park-your-domain.com.zone:/config/park-your-domain.com.zone',
     ],
   });
@@ -205,7 +215,7 @@ export function generateSharedInfraYaml(): string {
 
   services.letsencrypt = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.pebble' },
-    networks: { 'internet-external': { ipv4_address: '100.64.0.100' } },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.PEBBLE } },
     cap_add: ['NET_ADMIN'],
     command: '-config /config/pebble-config.json -dnsserver 100.100.0.1:53',
     volumes: [
@@ -220,7 +230,7 @@ export function generateSharedInfraYaml(): string {
   // shared with the celilo-registry module).
   services.registry = baseService({
     build: { context: '..', dockerfile: 'e2e/docker/Dockerfile.registry' },
-    networks: { 'internet-external': { ipv4_address: '100.64.0.56' } },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.REGISTRY } },
     cap_add: ['NET_ADMIN'],
     volumes: ['../../modules:/modules:ro'],
   });
@@ -232,7 +242,7 @@ export function generateSharedInfraYaml(): string {
   // zones (e.g. iamtheinternet.org).
   services.isitup = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.isitup' },
-    networks: { 'internet-external': { ipv4_address: '100.64.0.57' } },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.ISITUP } },
     cap_add: ['NET_ADMIN'],
     dns: ['100.100.0.1'],
   });
@@ -275,7 +285,8 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   const services: Record<string, unknown> = {};
 
   // --- Management (always present) ---
-  const managementDefaultGw = config.topology === 'direct-internet' ? '192.168.0.254' : '192.168.0.1';
+  const managementDefaultGw =
+    config.topology === 'direct-internet' ? '192.168.0.254' : '192.168.0.1';
 
   services.management = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.management' },
@@ -287,9 +298,9 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
       ...(config.managementVolumes ?? []),
     ],
     environment: {
-      DDNS_ENDPOINT: 'http://100.64.0.55:8080/update',
+      DDNS_ENDPOINT: `http://${SIMULATOR_IPS.NAMECHEAP_DNS}:8080/update`,
       DEFAULT_GATEWAY: managementDefaultGw,
-      CELILO_REGISTRY_URL: 'http://celilo.computer',
+      CELILO_REGISTRY_URL: 'http://e2e-registry.lab',
     },
   });
 
@@ -298,9 +309,10 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   // reach it via a direct route rather than through the external interface
   // (hairpin NAT would be needed otherwise). Management already has
   // nameserver 192.168.0.10 as its primary resolver in /etc/resolv.conf.
-  const caddyIp = config.dmzMachines.find((m) => m.name === 'caddy')?.ip
-    ?? config.dmzMachines[0]?.ip
-    ?? '10.0.10.10';
+  const caddyIp =
+    config.dmzMachines.find((m) => m.name === 'caddy')?.ip ??
+    config.dmzMachines[0]?.ip ??
+    '10.0.10.10';
   services['dns-int'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.internal-resolver' },
     networks: { internal: { ipv4_address: '192.168.0.10' } },
@@ -350,8 +362,11 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
     const gateway = ZONE_GATEWAYS[machine.zone];
 
     const needsDocker = machine.zone === 'app' || machine.docker === true;
-    const dockerfile = machine.dockerfile
-      || (needsDocker ? 'docker/Dockerfile.target-machine-docker' : 'docker/Dockerfile.target-machine');
+    const dockerfile =
+      machine.dockerfile ||
+      (needsDocker
+        ? 'docker/Dockerfile.target-machine-docker'
+        : 'docker/Dockerfile.target-machine');
 
     const machineVolumes = ['ssh-keys:/ssh-keys:ro'];
 
@@ -409,7 +424,8 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
 
   const services: Record<string, unknown> = {};
 
-  const managementDefaultGw = config.topology === 'direct-internet' ? '192.168.0.254' : '192.168.0.1';
+  const managementDefaultGw =
+    config.topology === 'direct-internet' ? '192.168.0.254' : '192.168.0.1';
 
   services.management = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.management' },
@@ -421,18 +437,19 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
       ...(config.managementVolumes ?? []),
     ],
     environment: {
-      DDNS_ENDPOINT: 'http://100.64.0.55:8080/update',
+      DDNS_ENDPOINT: `http://${SIMULATOR_IPS.NAMECHEAP_DNS}:8080/update`,
       DEFAULT_GATEWAY: managementDefaultGw,
-      CELILO_REGISTRY_URL: 'http://celilo.computer',
+      CELILO_REGISTRY_URL: 'http://e2e-registry.lab',
     },
   });
 
   const topologyFn = TOPOLOGY_SERVICES[config.topology] || TOPOLOGY_SERVICES.default;
   Object.assign(services, topologyFn());
 
-  const legacyCaddyIp = config.dmzMachines.find((m) => m.name === 'caddy')?.ip
-    ?? config.dmzMachines[0]?.ip
-    ?? '10.0.10.10';
+  const legacyCaddyIp =
+    config.dmzMachines.find((m) => m.name === 'caddy')?.ip ??
+    config.dmzMachines[0]?.ip ??
+    '10.0.10.10';
   services['dns-int'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.internal-resolver' },
     networks: { internal: { ipv4_address: '192.168.0.10' } },
@@ -466,7 +483,7 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
 
   services['root-dns'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.authoritative-dns' },
-    networks: { 'internet-external': { ipv4_address: '100.64.0.53' } },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.ROOT_DNS } },
     cap_add: ['NET_ADMIN'],
     volumes: [
       './config/dns/knot-root.conf:/config/knot.conf:ro',
@@ -476,22 +493,31 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
 
   services['tld-dns'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.authoritative-dns' },
-    networks: { 'internet-external': { ipv4_address: '100.64.0.54' } },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.TLD_DNS } },
     cap_add: ['NET_ADMIN'],
     volumes: [
       './config/dns/knot-tld.conf:/config/knot.conf:ro',
       './config/dns/com.zone:/config/com.zone:ro',
       './config/dns/org.zone:/config/org.zone:ro',
+      './config/dns/net.zone:/config/net.zone:ro',
     ],
   });
 
   services['namecheap-dns'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.namecheap-dns' },
-    networks: { 'internet-external': { ipv4_address: '100.64.0.55' } },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.NAMECHEAP_DNS } },
     cap_add: ['NET_ADMIN'],
+    // Per-domain DDNS passwords for the cross-domain test. Fallback
+    // `test123` still applies to any domain not listed.
+    environment: {
+      DDNS_PASSWORDS:
+        '{"iamtheinternet.org":"test123","celilo.computer":"test456","example.net":"test789"}',
+    },
     volumes: [
       './config/dns/knot-namecheap.conf:/config/knot.conf:ro',
       './config/dns/iamtheinternet.org.zone:/config/iamtheinternet.org.zone',
+      './config/dns/celilo.computer.zone:/config/celilo.computer.zone',
+      './config/dns/example.net.zone:/config/example.net.zone',
       './config/dns/park-your-domain.com.zone:/config/park-your-domain.com.zone',
     ],
   });
@@ -508,7 +534,7 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
 
   services.letsencrypt = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.pebble' },
-    networks: { 'internet-external': { ipv4_address: '100.64.0.100' } },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.PEBBLE } },
     cap_add: ['NET_ADMIN'],
     command: '-config /config/pebble-config.json -dnsserver 100.100.0.1:53',
     volumes: [
@@ -523,7 +549,7 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
   // shared with the celilo-registry module).
   services.registry = baseService({
     build: { context: '..', dockerfile: 'e2e/docker/Dockerfile.registry' },
-    networks: { 'internet-external': { ipv4_address: '100.64.0.56' } },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.REGISTRY } },
     cap_add: ['NET_ADMIN'],
     volumes: ['../../modules:/modules:ro'],
   });
@@ -540,8 +566,11 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     const gateway = ZONE_GATEWAYS[machine.zone];
 
     const needsDocker = machine.zone === 'app' || machine.docker === true;
-    const dockerfile = machine.dockerfile
-      || (needsDocker ? 'docker/Dockerfile.target-machine-docker' : 'docker/Dockerfile.target-machine');
+    const dockerfile =
+      machine.dockerfile ||
+      (needsDocker
+        ? 'docker/Dockerfile.target-machine-docker'
+        : 'docker/Dockerfile.target-machine');
 
     const machineVolumes = ['ssh-keys:/ssh-keys:ro'];
 
@@ -572,5 +601,10 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
 }
 
 export function getAllMachines(config: NetworkConfig): MachineSpec[] {
-  return [...config.dmzMachines, ...config.appMachines, ...config.secureMachines, ...config.internalMachines];
+  return [
+    ...config.dmzMachines,
+    ...config.appMachines,
+    ...config.secureMachines,
+    ...config.internalMachines,
+  ];
 }

@@ -1,0 +1,46 @@
+celilo_contract: "1.0"
+id: ensure-test-provider
+name: Ensure Test Provider
+version: 1.0.0
+description: Minimal provider fixture for the cross-module ensure interview integration test. Mirrors namecheap's `managed_domain` ensures block in shape, without any infrastructure or hook scripts — so a redeploy_self runs in milliseconds.
+
+provides:
+  capabilities:
+    - name: dns_registrar
+      version: 4.0.0
+      data:
+        provider: ensure-test-provider
+        domains: $self:domains
+      ensures:
+        - id: managed_domain
+          description: Add a domain this provider manages.
+          inputs:
+            - kind: append_to_array
+              target: config.domains
+            - kind: set_in_object
+              target: secret.ddns_passwords
+              key: "{{value}}"
+              prompt: "DDNS password for {{value}}"
+              hint: "From the registrar's DDNS panel"
+          post: redeploy_self
+
+requires:
+  capabilities: []
+
+variables:
+  owns:
+    - name: domains
+      type: array
+      required: true
+      description: Domains this fixture provider manages.
+      source: user
+
+secrets:
+  declares:
+    - name: ddns_passwords
+      type: string
+      required: true
+      description: JSON object mapping domain to DDNS password.
+      sensitive: true
+
+hooks: {}

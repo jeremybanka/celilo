@@ -1,0 +1,19 @@
+celilo_contract: "1.0"
+id: teardown-test
+name: Teardown Test Module
+version: 1.0.0
+description: Minimal module that side-effects in its on_uninstall hook so tests can verify `module remove` actually invokes the hook.
+
+requires:
+  capabilities: []
+
+variables:
+  owns: []
+
+secrets:
+  declares: []
+
+hooks:
+  on_uninstall:
+    script: ./scripts/teardown.ts
+    timeout: 10000

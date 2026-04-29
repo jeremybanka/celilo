@@ -16,7 +16,7 @@ import type { DnsInternalCapability } from './dns-internal';
 import { MissingProviderInputError } from './errors';
 import { wrapWithLogging } from './logging';
 import type { HookLogger, RouteOps, WebRoute } from './types';
-import { shellEscape } from './utils';
+import { isHostnameInAnyDomain, resolveDomain, shellEscape } from './utils';
 
 // --- Route validation ---
 
@@ -35,6 +35,11 @@ export function deriveSlugFromPath(moduleId: string, path: string): string {
   if (!path || path === '/') return moduleId;
   return path.replace(/^\//, '').replace(/\//g, '-');
 }
+
+// `isHostnameInAnyDomain` lives in `./utils.ts` now alongside the
+// shared `resolveDomain` helper. We re-export to keep existing
+// import paths working.
+export { isHostnameInAnyDomain, resolveDomain };
 
 export interface RegisterRouteRequest {
   type: 'static' | 'reverse_proxy';
@@ -209,9 +214,65 @@ function validatePortNumber(port: number | undefined | null): string[] {
   return [];
 }
 
+/**
+ * Reject unknown properties on capability requests. TypeScript's
+ * excess-property check fires only at the literal-object boundary, so
+ * once a request crosses any indirection (helper builder, spread, cross-
+ * package call) typo'd keys like `customDomain` slip through structural
+ * typing and get silently ignored at runtime — leading to subtle bugs
+ * (a route landing on the wrong hostname, etc.). Validators run on
+ * every public-web request, so this is the natural place to enforce
+ * "no extras". Returns an error list so it composes with the existing
+ * field-by-field checks.
+ */
+function rejectUnknownKeys(
+  request: Record<string, unknown>,
+  allowed: readonly string[],
+  contextLabel: string,
+): string[] {
+  const allowedSet = new Set<string>(allowed);
+  const unknownKeys = Object.keys(request).filter((k) => !allowedSet.has(k));
+  if (unknownKeys.length === 0) return [];
+  return [
+    `${contextLabel} has unknown ${unknownKeys.length === 1 ? 'field' : 'fields'}: ` +
+      `${unknownKeys.join(', ')}. Valid fields: ${[...allowed].sort().join(', ')}.`,
+  ];
+}
+
+const REGISTER_ROUTE_REQUEST_FIELDS = [
+  'type',
+  'path',
+  'hostname',
+  'targetHost',
+  'targetPort',
+  'websocket',
+] as const;
+
+const PUBLISH_STATIC_SITE_REQUEST_FIELDS = [
+  'path',
+  'sourceDir',
+  'clientConfig',
+  'hostname',
+] as const;
+
+const REGISTER_REVERSE_PROXY_REQUEST_FIELDS = [
+  'path',
+  'targetHost',
+  'targetPort',
+  'websocket',
+  'hostname',
+] as const;
+
 function validateRouteRequest(request: RegisterRouteRequest): ValidationResult {
   const errors: string[] = [];
 
+  errors.push(
+    ...rejectUnknownKeys(
+      request as unknown as Record<string, unknown>,
+      REGISTER_ROUTE_REQUEST_FIELDS,
+      'register_route',
+    ),
+  );
   errors.push(...validatePathString(request.path));
 
   if (request.type === 'reverse_proxy') {
@@ -235,6 +296,13 @@ export function validatePublishStaticSiteRequest(
 ): ValidationResult {
   const errors: string[] = [];
 
+  errors.push(
+    ...rejectUnknownKeys(
+      request as unknown as Record<string, unknown>,
+      PUBLISH_STATIC_SITE_REQUEST_FIELDS,
+      'publishStaticSite',
+    ),
+  );
   errors.push(...validatePathString(request.path));
   if (!request.sourceDir) errors.push('sourceDir is required');
 
@@ -250,6 +318,13 @@ export function validateRegisterReverseProxyRequest(
 ): ValidationResult {
   const errors: string[] = [];
 
+  errors.push(
+    ...rejectUnknownKeys(
+      request as unknown as Record<string, unknown>,
+      REGISTER_REVERSE_PROXY_REQUEST_FIELDS,
+      'registerReverseProxy',
+    ),
+  );
   errors.push(...validatePathString(request.path));
 
   if (!request.targetHost) errors.push('targetHost is required');
@@ -341,11 +416,15 @@ export function generateCaddyfile(routes: WebRoute[], config: CaddyfileConfig): 
     lines.push('');
   }
 
-  lines.push('# Admin API (localhost only)');
-  lines.push(':2019 {');
-  lines.push('    bind 127.0.0.1');
-  lines.push('}');
-  lines.push('');
+  // Note: we deliberately do NOT emit a `:2019 { bind 127.0.0.1 }` block
+  // here. Caddy's admin endpoint already listens on `localhost:2019` by
+  // default and only accepts localhost-origin requests. Adding an empty
+  // `:2019` server block creates a *second* TCP listener on 127.0.0.1:2019
+  // via SO_REUSEPORT — admin API POSTs (e.g. from `caddy reload` /
+  // `systemctl reload caddy`) then race between the admin handler and the
+  // empty server, and "lost" connections silently no-op the reload while
+  // exit codes still report success. Caused the long ACME-timeout chase
+  // in the e2e suite.
 
   return lines.join('\n');
 }
@@ -617,10 +696,13 @@ export function createPublicWeb({
 
       // The hostname must also resolve in DNS — otherwise the cert
       // will never validate and clients won't reach Caddy. Some
-      // dns_registrar must claim this hostname in its managed_domains.
+      // dns_registrar must claim a zone that contains this hostname
+      // (the registrar's managed_domains list holds *zones*; any host
+      // at or under a zone is implicitly managed since DNS records
+      // for it can be created with the zone's credentials).
       // When we know the registrar, throw a structured error so the
       // framework runs that registrar's `managed_domain` ensure.
-      if (!dnsManagedDomains.includes(requestHostname)) {
+      if (!isHostnameInAnyDomain(requestHostname, dnsManagedDomains)) {
         if (dnsRegistrarModuleId) {
           throw new MissingProviderInputError({
             providerModuleId: dnsRegistrarModuleId,
@@ -630,7 +712,7 @@ export function createPublicWeb({
           });
         }
         throw new Error(
-          `Hostname "${requestHostname}" is not managed by any dns_registrar.\n` +
+          `Hostname "${requestHostname}" is not in any zone managed by a dns_registrar.\n` +
             `Deploy a dns_registrar module (e.g. namecheap) first.`,
         );
       }
@@ -757,6 +839,16 @@ export function createPublicWeb({
       // module's routes.
       const ownedRoutes = routeOps.getAllRoutes().filter((r) => r.moduleId === moduleId);
       const staticSlugs = ownedRoutes.filter((r) => r.type === 'static').map((r) => r.slug);
+
+      // No routes belonging to this module → nothing to clean up. Skip
+      // the SSH'd Caddyfile regeneration so we don't hang for ~30s
+      // trying to reach a caddy host that may not even exist (matters
+      // for `module remove` against a module that was imported but
+      // never deployed — its on_uninstall calls unregister_routes
+      // unconditionally).
+      if (ownedRoutes.length === 0) {
+        return;
+      }
 
       routeOps.deleteRoutesByModule(moduleId);
 

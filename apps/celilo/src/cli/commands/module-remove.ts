@@ -8,8 +8,11 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq, ne } from 'drizzle-orm';
+import { FuelGauge } from '../../cli/fuel-gauge';
 import { getDb } from '../../db/client';
 import { capabilities as capabilitiesTable, moduleInfrastructure, modules } from '../../db/schema';
+import { createGaugeLogger } from '../../hooks/logger';
+import { runNamedHook } from '../../hooks/run-named-hook';
 import { deallocateForModule } from '../../ipam/auto-allocator';
 import { ModuleManifestSchema } from '../../manifest/schema';
 import { executeBuildWithProgress } from '../../services/build-stream';
@@ -88,6 +91,53 @@ export async function handleModuleRemove(
         success: false,
         error: `Cannot remove '${moduleId}': the following installed modules depend on its capabilities: ${dependents.join(', ')}`,
       };
+    }
+  }
+
+  // Run on_uninstall hook (if defined) BEFORE terraform destroy. Hooks
+  // typically need the module's runtime to still be up so they can talk
+  // to remote services — e.g. caddy's teardown SSHes the caddy host to
+  // unexpose its ports + clear the Caddyfile, which can't happen after
+  // terraform has destroyed the LXC. Failures here are best-effort: we
+  // log the error and continue with removal so an operator can still
+  // unstick a half-broken module. Use --force to skip the confirmation
+  // prompt on hook failure.
+  const manifestForHook = module.manifestData as { hooks?: { on_uninstall?: unknown } } | undefined;
+  if (manifestForHook?.hooks?.on_uninstall) {
+    // Match build-stream's TTY detection: in non-TTY contexts (tests,
+    // pipes, --no-interactive flow) skipAnimation prevents the gauge's
+    // setInterval/raw-stdin handlers from blocking process exit.
+    const isInteractive = process.stdout.isTTY && process.stdin.isTTY;
+    const gauge = new FuelGauge(`${moduleId}: on_uninstall`, {
+      skipAnimation: !isInteractive,
+    });
+    gauge.start();
+    const logger = createGaugeLogger(gauge, moduleId, 'on_uninstall');
+    const hookResult = await runNamedHook(moduleId, 'on_uninstall', db, logger, {});
+    if (hookResult.success) {
+      gauge.stop(true);
+    } else {
+      gauge.stop(false);
+      log.warn(`on_uninstall failed: ${hookResult.error ?? 'unknown error'}`);
+      if (force) {
+        log.info('--force set, continuing removal despite hook failure');
+      } else if (!isInteractive) {
+        // Non-TTY (tests, scripts, piped input). Don't try to prompt —
+        // @clack/prompts hangs on stdin in that context. Default
+        // behaviour: continue with removal so a hook crash doesn't
+        // wedge automation. Operators who want strict failure can
+        // re-run `celilo module run-hook <id> on_uninstall` manually.
+        log.warn('Non-interactive context detected; continuing removal despite hook failure');
+      } else {
+        const proceed = await promptConfirm({
+          message:
+            'on_uninstall hook failed. Continue removing the module anyway? ' +
+            '(some external state may not be cleaned up)',
+        });
+        if (!proceed) {
+          return { success: false, error: 'Removal cancelled after on_uninstall failure' };
+        }
+      }
     }
   }
 

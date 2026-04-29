@@ -1,0 +1,21 @@
+celilo_contract: "1.0"
+id: redeploy-test
+name: Redeploy Test
+version: 1.0.0
+description: Minimal config-only fixture for T4 (idempotent re-deploy) and T5 (mid-life config delta). One templated artifact that interpolates a single hostname variable, so the test can verify generation produced the right contents on each deploy.
+
+requires:
+  capabilities: []
+
+variables:
+  owns:
+    - name: hostname
+      type: string
+      required: true
+      description: Hostname value the template interpolates.
+      source: user
+
+secrets:
+  declares: []
+
+hooks: {}

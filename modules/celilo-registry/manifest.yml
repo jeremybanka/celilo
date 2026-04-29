@@ -8,9 +8,9 @@ description: Module registry server implementing the Cargo sparse protocol. Stor
 requires:
   capabilities:
     - name: public_web
-      version: 2.0.0
-    - name: dns_registrar
       version: 3.0.0
+    - name: dns_registrar
+      version: 4.0.0
   machine:
     cpu: 1
     memory: 512

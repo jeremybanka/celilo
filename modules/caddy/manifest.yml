@@ -8,7 +8,7 @@ description: Caddy reverse proxy with automatic HTTPS via HTTP-01 ACME challenge
 requires:
   capabilities:
     - name: dns_registrar
-      version: 3.0.0
+      version: 4.0.0
     - name: firewall
       version: 1.0.0
   machine:
@@ -24,7 +24,6 @@ provides:
       version: 3.0.0
       data:
         hostnames: $self:hostnames
-        default_hostname: $self:hostnames[0]
         zone: dmz
         https_port: 443
         http_port: 80
@@ -55,6 +54,17 @@ variables:
       required: false
       description: LXC template path (auto-derived from container service, not needed for machine deployments)
       source: infrastructure
+
+    - name: hostname
+      type: string
+      required: false
+      default: caddy
+      description: |
+        Linux hostname for the Caddy LXC container (used by Terraform).
+        Distinct from the public web FQDNs in `hostnames` — this is just
+        the kernel-level hostname Proxmox sets on the container.
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
 
     - name: hostnames
       type: array
@@ -89,6 +99,9 @@ hooks:
     timeout: 120000
   health_check:
     script: ./scripts/health-check.ts
+    timeout: 30000
+  on_uninstall:
+    script: ./scripts/teardown.ts
     timeout: 30000
 
 ansible:

@@ -158,14 +158,14 @@ describe('validateCapabilityVersions', () => {
     expect(
       validateCapabilityVersions({
         id: 'caddy',
-        version: '2.0.0',
-        provides: { capabilities: [{ name: 'public_web', version: '2.0.0' }] },
+        version: '3.0.0',
+        provides: { capabilities: [{ name: 'public_web', version: '3.0.0' }] },
       }),
     ).toEqual([]);
   });
 
   test('error when provides[X].version differs from runtime', () => {
-    // The runtime is set to 2.0.0 for public_web; claiming 1.0.0 is a bug.
+    // The runtime is set to 3.0.0 for public_web; claiming 1.0.0 is a bug.
     const errors = validateCapabilityVersions({
       id: 'caddy',
       version: '1.0.0',
@@ -174,14 +174,14 @@ describe('validateCapabilityVersions', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('provides[public_web]');
     expect(errors[0]).toContain('1.0.0');
-    expect(errors[0]).toContain('2.0.0');
+    expect(errors[0]).toContain('3.0.0');
   });
 
   test('error when provides[X].version is newer than runtime', () => {
     const errors = validateCapabilityVersions({
       id: 'caddy',
-      version: '3.0.0',
-      provides: { capabilities: [{ name: 'public_web', version: '3.0.0' }] },
+      version: '4.0.0',
+      provides: { capabilities: [{ name: 'public_web', version: '4.0.0' }] },
     });
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('provides[public_web]');
@@ -209,12 +209,12 @@ describe('validateCapabilityVersions', () => {
   });
 
   test('no error when requires[X].version is at most the runtime version', () => {
-    // dns_registrar runtime is 3.0.0; consumer requiring 3.0.0 is fine.
+    // dns_registrar runtime is 4.0.0; consumer requiring 4.0.0 is fine.
     expect(
       validateCapabilityVersions({
         id: 'caddy',
         version: '1.0.0',
-        requires: { capabilities: [{ name: 'dns_registrar', version: '3.0.0' }] },
+        requires: { capabilities: [{ name: 'dns_registrar', version: '4.0.0' }] },
       }),
     ).toEqual([]);
   });

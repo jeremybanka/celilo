@@ -4,6 +4,7 @@
  * Validates module readiness and auto-prepares (generate/build) if needed
  */
 
+import { compareConsumerToProvider } from '@celilo/capabilities';
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import { capabilities, moduleConfigs, modules, secrets } from '../db/schema';
@@ -66,6 +67,22 @@ export async function validateAndPrepareDeployment(
       return {
         success: false,
         error: `Missing required capabilities: ${capList}\nDeploy provider modules first.\n\nSuggested order:\n${getSuggestedDeploymentOrder(missingCapabilities, moduleId)}`,
+      };
+    }
+
+    // Provider exists — verify the provider's claimed capability version is
+    // compatible with what this module declares it requires. Catches the
+    // class of break where a capability had a major bump (e.g. dns_registrar
+    // 4.0.0 → 5.0.0) and the consumer was rebuilt against the new major but
+    // the provider on this system still ships the old one (or vice-versa).
+    const versionMismatches = await findCapabilityVersionMismatches(
+      manifest.requires.capabilities,
+      db,
+    );
+    if (versionMismatches.length > 0) {
+      return {
+        success: false,
+        error: formatVersionMismatchError(moduleId, versionMismatches),
       };
     }
   }
@@ -152,6 +169,85 @@ async function findMissingCapabilities(
   }
 
   return missing;
+}
+
+interface CapabilityVersionMismatch {
+  capabilityName: string;
+  requiredVersion: string;
+  providedVersion: string;
+  providerModuleId: string;
+  reason: string;
+}
+
+/**
+ * Find capabilities whose installed-provider version is incompatible
+ * with what the consumer module's manifest declares it requires.
+ *
+ * Uses `compareConsumerToProvider` from `@celilo/capabilities`, the same
+ * helper that powers the system audit's capability_abi check — so deploy
+ * and audit verdicts stay in lockstep.
+ */
+async function findCapabilityVersionMismatches(
+  required: Array<{ name: string; version: string }>,
+  db: DbClient,
+): Promise<CapabilityVersionMismatch[]> {
+  const mismatches: CapabilityVersionMismatch[] = [];
+
+  for (const cap of required) {
+    const provider = await db
+      .select()
+      .from(capabilities)
+      .where(eq(capabilities.capabilityName, cap.name))
+      .get();
+    if (!provider) continue; // Missing-provider case is handled separately.
+
+    const result = compareConsumerToProvider(cap.version, provider.version);
+    if (!result.compatible) {
+      mismatches.push({
+        capabilityName: cap.name,
+        requiredVersion: cap.version,
+        providedVersion: provider.version,
+        providerModuleId: provider.moduleId,
+        reason: result.reason ?? 'unknown',
+      });
+    }
+  }
+
+  return mismatches;
+}
+
+/**
+ * Format a version-mismatch error message for the deploy refusal.
+ *
+ * The message names the consumer, the requirement, the actual provider
+ * version, and an actionable next step — so an operator can resolve the
+ * break without reading the source of `compareConsumerToProvider`.
+ */
+function formatVersionMismatchError(
+  consumerModuleId: string,
+  mismatches: CapabilityVersionMismatch[],
+): string {
+  const lines: string[] = [`Capability version mismatch: cannot deploy '${consumerModuleId}'.`, ''];
+  for (const m of mismatches) {
+    lines.push(
+      `  ${m.capabilityName}: requires ${m.requiredVersion}, but ` +
+        `'${m.providerModuleId}' provides ${m.providedVersion}`,
+    );
+    if (m.reason === 'caller_minor_too_old') {
+      lines.push(
+        `    Fix: upgrade '${m.providerModuleId}' to a version that provides ` +
+          `${m.capabilityName}@${m.requiredVersion} or newer.`,
+      );
+    } else {
+      lines.push(
+        `    Fix: the major version differs. Either update '${consumerModuleId}' ` +
+          `to require ${m.capabilityName}@${m.providedVersion} (matching the ` +
+          `installed provider's major), or rebuild '${m.providerModuleId}' ` +
+          `against ${m.capabilityName}@${m.requiredVersion}.`,
+      );
+    }
+  }
+  return lines.join('\n');
 }
 
 /**
