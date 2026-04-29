@@ -63,9 +63,12 @@ export async function handleModuleDeploy(
     };
   }
 
+  // Success message is emitted by deployModule via the active ProgressDisplay,
+  // so we return an empty message to avoid the top-level clack outro printing
+  // a duplicate line in a different style.
   return {
     success: true,
-    message: `✓ Module '${moduleId}' deployed successfully`,
+    message: '',
     data: result.phases,
   };
 }

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, relative } from 'node:path';
 import { create as tarCreate } from 'tar';
 import { parse as parseYaml } from 'yaml';
+import { log } from '../../cli/prompts';
 import { validateModuleDirectory } from '../import';
 import { computeFileChecksum } from './checksum';
 import { signChecksums } from './signature';
@@ -231,7 +232,7 @@ export async function buildModule(options: ModuleBuildOptions): Promise<ModuleBu
     // Run build if manifest declares one
     const manifest = parseYaml(manifestContent);
     if (manifest.build?.command || manifest.build?.script) {
-      console.log(`Building module (${manifest.build.command ? 'command' : 'script'})...`);
+      log.info(`Building module (${manifest.build.command ? 'command' : 'script'})...`);
       // The build runs in a staged copy of the module (buildDir), so
       // relative paths that reach outside the module (e.g. sibling packages
       // in a monorepo) don't resolve. Expose the ORIGINAL unstaged source

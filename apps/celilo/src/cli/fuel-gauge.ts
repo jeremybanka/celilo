@@ -11,6 +11,7 @@
 
 import { stdout } from 'node:process';
 import * as p from '@clack/prompts';
+import { getActiveDisplay } from './prompts';
 
 /**
  * ANSI color codes for terminal output
@@ -70,6 +71,16 @@ export class FuelGauge {
     if (this.skipAnimation) {
       // Test mode: just track state
       this.running = true;
+      return;
+    }
+
+    // When a ProgressDisplay is active (e.g. inside `module deploy`),
+    // delegate to it instead of running the cursor-redraw animation —
+    // the two would otherwise stomp on each other's output.
+    const display = getActiveDisplay();
+    if (display) {
+      this.running = true;
+      display.startStep(this.title, this.title);
       return;
     }
 
@@ -142,6 +153,12 @@ export class FuelGauge {
       this.outputLines.shift();
     }
 
+    const display = getActiveDisplay();
+    if (display) {
+      if (cleaned.trim()) display.subEvent(cleaned);
+      return;
+    }
+
     this.hasNewOutput = true;
     this.lastOutputTime = Date.now();
   }
@@ -169,6 +186,21 @@ export class FuelGauge {
     this.running = false;
 
     if (this.skipAnimation) {
+      return;
+    }
+
+    const display = getActiveDisplay();
+    if (display) {
+      if (success) {
+        display.doneStep();
+      } else {
+        display.failStep(this.title);
+        // Surface the last few output lines so the user can see what broke.
+        const errorLines = this.outputLines.slice(-this.errorDisplayLines);
+        for (const line of errorLines) {
+          if (line.trim()) display.subEvent(line);
+        }
+      }
       return;
     }
 
@@ -201,6 +233,11 @@ export class FuelGauge {
     if (!this.running) return;
     this.running = false;
     if (this.skipAnimation) return;
+    const display = getActiveDisplay();
+    if (display) {
+      display.abandon();
+      return;
+    }
     this.cleanup();
   }
 

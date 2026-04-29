@@ -1148,6 +1148,7 @@ export async function deployModule(
         );
       }
 
+      display.instantEvent(`\x1b[32m✓\x1b[0m Module '${moduleId}' deployed successfully`);
       return {
         success: true,
         phases,

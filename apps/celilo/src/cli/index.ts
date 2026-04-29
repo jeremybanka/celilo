@@ -1633,6 +1633,12 @@ export async function main(): Promise<void> {
         process.exit(0);
       }
 
+      // Empty message → command already emitted its own output (e.g. via
+      // ProgressDisplay) and doesn't want a clack outro on top.
+      if (!result.message) {
+        process.exit(0);
+      }
+
       // Handle multi-line messages: split on section boundaries (\n\n) so
       // lines within a section are logged together (avoiding clack's per-call spacing).
       const sections = result.message.split('\n\n');

@@ -10,6 +10,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
+import { log } from '../cli/prompts';
 import type { DbClient } from '../db/client';
 import { type BuildStatus, moduleBuilds, modules } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
@@ -305,7 +306,7 @@ export async function buildModuleFromSource(moduleId: string, db: DbClient): Pro
 
     // Verify artifacts
     if (artifacts && artifacts.length > 0) {
-      console.log('Verifying build artifacts...');
+      log.message('Verifying build artifacts...');
       const verification = verifyBuildArtifacts(artifacts, modulePath);
       const allExist = verification.every((v) => v.exists);
 
@@ -334,7 +335,7 @@ export async function buildModuleFromSource(moduleId: string, db: DbClient): Pro
       // Display artifact info
       for (const result of verification) {
         const sizeStr = result.size ? ` (${formatBytes(result.size)})` : '';
-        console.log(`✓ Artifact verified: ${result.path}${sizeStr}`);
+        log.success(`Artifact verified: ${result.path}${sizeStr}`);
       }
 
       // Record successful build
