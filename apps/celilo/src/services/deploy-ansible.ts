@@ -67,9 +67,12 @@ function parseAnsibleLine(line: string): string | null {
     const name = stripped.replace(/^RUNNING HANDLER \[/, '').replace(/\].*$/, '');
     return `  ↺ handler: ${name}`;
   }
-  if (/^ok:/.test(stripped)) return '    ok';
+  // `ok:` and `skipping:` are pure noise — every successful task emits one
+  // and the cele2e runner already drops them. Keep `changed`/`failed`/`fatal`
+  // because they're the lines a user actually wants to see scrolling by.
+  if (/^ok:/.test(stripped)) return null;
+  if (/^skipping:/.test(stripped)) return null;
   if (/^changed:/.test(stripped)) return '    changed';
-  if (/^skipping:/.test(stripped)) return '    skipped';
   if (/^failed:/.test(stripped)) return '    FAILED';
   if (/^fatal:/.test(stripped)) return `    FATAL: ${stripped.slice(7)}`;
   if (/^PLAY RECAP/.test(stripped)) return '  recap:';

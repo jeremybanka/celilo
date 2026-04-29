@@ -142,15 +142,15 @@ export class ProgressDisplay {
       this.write(`[progress:sub] ${message}\n`);
       return;
     }
-    if (this.interactive && this.pending) {
-      this.write(`${MOVE_UP}${CLEAR_LINE}`);
-      this.write(`  ${this.time()}    ${message}\n`);
-      this.write(`  ${this.time()}  ${dim}…${reset} ${this.pending.doingMsg}\n`);
-      this.subEventCount++;
-    } else {
-      this.write(`  ${this.time()}    ${message}\n`);
-      if (this.pending) this.subEventCount++;
-    }
+    // Always append. We used to MOVE_UP+CLEAR_LINE the pending "… doing"
+    // line on every sub-event so it stayed at the bottom, but that
+    // produced a repeating "… Deploying software" pattern in any
+    // terminal that captured the byte stream verbatim (scroll-back,
+    // tee, recordings) and made the output unpleasant to scan. The
+    // pending "…" now stays where startStep put it; sub-events flow
+    // below it; finalizePending prints "✔ done" as a new line.
+    this.write(`  ${this.time()}    ${message}\n`);
+    if (this.pending) this.subEventCount++;
   }
 
   flush(): void {
@@ -166,14 +166,9 @@ export class ProgressDisplay {
 
   abandon(): void {
     if (!this.pending) return;
-    if (this.resolvedMode === 'protocol') {
-      this.pending = null;
-      return;
-    }
-    if (this.interactive) {
-      const linesToErase = this.subEventCount + 1;
-      for (let i = 0; i < linesToErase; i++) this.write(`${MOVE_UP}${CLEAR_LINE}`);
-    }
+    // Just clear the pending state — the "…" line and any sub-events
+    // stay in scroll-back. Caller is responsible for any follow-up
+    // output (e.g. the cross-module ensure interview) being readable.
     this.pending = null;
     this.subEventCount = 0;
   }
@@ -190,20 +185,16 @@ export class ProgressDisplay {
 
   private finalizePending(): void {
     if (!this.pending) return;
-    if (this.interactive) {
-      const linesToErase = this.subEventCount + 1;
-      for (let i = 0; i < linesToErase; i++) this.write(`${MOVE_UP}${CLEAR_LINE}`);
-    }
+    // Just append "✔ done" — let the sub-events stay visible. We used
+    // to MOVE_UP+CLEAR_LINE every sub-event so we could overwrite the
+    // pending "…" line with "✔" in place, but that erased the user's
+    // task list on completion (and also broke scroll-back recordings).
     this.write(`  ${this.time()}  ${green}✔${reset} ${this.pending.doneMsg}\n`);
     this.pending = null;
     this.subEventCount = 0;
   }
 
   private finalizeFailed(message: string): void {
-    if (this.interactive && this.pending) {
-      const linesToErase = this.subEventCount + 1;
-      for (let i = 0; i < linesToErase; i++) this.write(`${MOVE_UP}${CLEAR_LINE}`);
-    }
     this.write(`  ${this.time()}  ${red}✗${reset} ${message}\n`);
     this.pending = null;
     this.subEventCount = 0;
