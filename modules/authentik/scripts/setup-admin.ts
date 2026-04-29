@@ -194,6 +194,14 @@ export async function authentikSetupAdmin(
         hostname: subdomainOf(capabilities.public_web, 'auth'),
       });
     } catch (error) {
+      // MissingProviderInputError must propagate so the framework can
+      // run caddy's `managed_hostname` ensure interview to add the
+      // auth.<domain> FQDN to caddy's hostnames list. Swallowing it
+      // here leaves caddy without a site block (and thus no cert) for
+      // the auth subdomain — clients then hit a TLS internal_error.
+      if (error instanceof Error && error.name === 'MissingProviderInputError') {
+        throw error;
+      }
       const msg = error instanceof Error ? error.message : String(error);
       logger.error(`Route registration failed: ${msg}`);
     }

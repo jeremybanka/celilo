@@ -26,17 +26,35 @@ import type {
 import type { CaddyConfig } from '../celilo/types';
 
 /**
+ * Build the remote shell command that probes for an ACME cert on the
+ * caddy host. Caddy writes ACME-issued certs to
+ * `~caddy/.local/share/caddy/certificates/<issuer>/<hostname>/<hostname>.crt`
+ * — the actual filesystem location depends on the caddy user's home
+ * directory, which differs between distros (Debian's apt package puts
+ * it at /var/lib/caddy, recent Ubuntu builds at /home/caddy). Tilde
+ * expansion (`~caddy`) lets the remote bash resolve whichever applies
+ * without us hardcoding either path.
+ *
+ * Pure function — unit-tested separately so a regression on the path
+ * shape (e.g. switching back to a hardcoded /var/lib/caddy) shows up
+ * as a failing assertion rather than a silent ACME-timeout in
+ * production.
+ */
+export function buildCertExistsCommand(hostname: string): string {
+  return `ls ~caddy/.local/share/caddy/certificates/*/${hostname}/${hostname}.crt 2>/dev/null | head -1`;
+}
+
+/**
  * Check whether Caddy has obtained an ACME cert for `hostname` on the
- * remote caddy host. Caddy stores issued certs at
- * `/var/lib/caddy/.local/share/caddy/certificates/<issuer>/<hostname>/<hostname>.crt`.
- * Returns true if at least one matching `.crt` file exists.
+ * remote caddy host. Returns true if at least one matching `.crt`
+ * file exists.
  *
  * Defensive: SSH non-zero exit (e.g. empty glob) is treated as
  * "no cert yet" rather than a hard failure.
  */
 function certExistsForHostname(caddyIp: string, hostname: string): boolean {
   try {
-    const remoteCmd = `ls /var/lib/caddy/.local/share/caddy/certificates/*/${hostname}/${hostname}.crt 2>/dev/null | head -1`;
+    const remoteCmd = buildCertExistsCommand(hostname);
     const out = execSync(
       `ssh -o StrictHostKeyChecking=no root@${caddyIp} ${shellEscape(remoteCmd)}`,
       { timeout: 5_000, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] },
@@ -276,8 +294,16 @@ export async function caddySetupNetwork(
       }
     }
     if (stillPending.size > 0) {
-      logger.warn(
-        `ACME timed out for: ${[...stillPending].join(', ')}. Caddy will keep retrying in the background, but downstream health checks may fail until a cert is obtained.`,
+      // The whole point of this wait is to ensure downstream consumers
+      // see ready certs. Treating a timeout as a warning means caddy
+      // reports VERIFIED while https://<host>/ returns a TLS internal
+      // error — exactly the symptom that motivated this wait loop in
+      // the first place. Fail loudly so the deploy doesn't claim
+      // success it can't back up.
+      throw new Error(
+        `ACME timed out after ${Math.floor(acmeTimeoutMs / 1000)}s for: ${[...stillPending].join(', ')}. ` +
+          `Caddy is still retrying in the background — re-run the deploy in a few minutes once certs are obtained, ` +
+          `or check caddy's journal for the ACME failure mode (rate limit, HTTP-01 challenge unreachable, etc.).`,
       );
     }
   }

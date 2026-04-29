@@ -9,7 +9,7 @@ import type {
   HookResult,
 } from '@celilo/capabilities';
 import type { RemoteExec } from './setup-network';
-import { caddySetupNetwork } from './setup-network';
+import { buildCertExistsCommand, caddySetupNetwork } from './setup-network';
 import type { CaddyConfig } from '../celilo/types';
 
 const noopRemote: RemoteExec = {
@@ -85,6 +85,28 @@ function makeDnsInternal(opts: { failHosts?: string[] } = {}): DnsInternalCapabi
     async deleteRecord() {},
   };
 }
+
+describe('buildCertExistsCommand', () => {
+  test('uses ~caddy so the path works across distros', () => {
+    // Caddy's apt package puts the data dir at $HOME/.local/share/caddy/.
+    // $HOME resolves to /var/lib/caddy on some Debian setups and
+    // /home/caddy on recent Ubuntu builds. Hardcoding either side
+    // produces the silent ACME-timeout we hit in production: the
+    // poll never finds the cert because it's at the other path,
+    // and (until the timeout-as-error fix) the deploy reported
+    // VERIFIED with broken TLS. ~caddy lets the remote shell
+    // resolve the right home dir.
+    const cmd = buildCertExistsCommand('auth.example.net');
+    expect(cmd).toContain('~caddy/.local/share/caddy/certificates/');
+    expect(cmd).not.toContain('/var/lib/caddy/');
+    expect(cmd).not.toContain('/home/caddy/');
+  });
+
+  test('matches per-hostname directory and filename', () => {
+    const cmd = buildCertExistsCommand('foo.example.com');
+    expect(cmd).toContain('/foo.example.com/foo.example.com.crt');
+  });
+});
 
 describe('caddySetupNetwork', () => {
   let logger: ReturnType<typeof createSilentLogger>;
@@ -244,6 +266,30 @@ describe('caddySetupNetwork', () => {
     expect(result.public_ip).toBe('203.0.113.7');
     const warns = logger.messages.filter((m) => m.level === 'warn');
     expect(warns.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test('throws when ACME polling times out without acquiring all certs', async () => {
+    // The wait loop's purpose is to guarantee downstream consumers see
+    // ready certs. Reporting a warning and continuing was a silent
+    // failure: caddy would land in VERIFIED while https://<host>/
+    // returned a TLS internal_error. Timeout must throw.
+    const firewall = makeFirewall({ externalIp: '203.0.113.7', natIp: '10.0.0.1' });
+    const remoteExec: RemoteExec = {
+      installCaddyfile: () => {},
+      reloadCaddy: () => {},
+      certExists: (_host, hostname) => hostname === 'www.iamtheinternet.org',
+    };
+
+    await expect(
+      caddySetupNetwork({
+        config: baseConfig,
+        logger,
+        capabilities: { firewall },
+        remoteExec,
+        pollIntervalMs: 0,
+        acmeTimeoutMs: 1, // sub-millisecond budget — first poll then timeout
+      }),
+    ).rejects.toThrow(/ACME timed out .* iamtheinternet\.org/);
   });
 
   test('re-throws MissingProviderInputError unchanged for the framework to catch', async () => {

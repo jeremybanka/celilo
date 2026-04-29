@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { createMockFetcher, createSilentLogger } from '@celilo/capabilities';
+import {
+  MissingProviderInputError,
+  createMockFetcher,
+  createSilentLogger,
+} from '@celilo/capabilities';
 import type {
   DnsRegistrarCapability,
   FirewallCapability,
@@ -325,6 +329,40 @@ describe('authentikSetupAdmin', () => {
     });
 
     expect(dns.calls).toEqual([{ fqdn: 'auth.iamtheinternet.org', ip: '198.51.100.9' }]);
+  });
+
+  test('propagates MissingProviderInputError from register_route', async () => {
+    // When auth.<domain> isn't yet in caddy's hostnames list, register_route
+    // throws MissingProviderInputError so the framework can run caddy's
+    // managed_hostname ensure interview. Swallowing this error leaves
+    // caddy without a site block (and cert) for the auth subdomain.
+    const { fetch } = createMockFetcher(baseFetches);
+    const ensureError = new MissingProviderInputError({
+      providerModuleId: 'caddy',
+      ensureId: 'managed_hostname',
+      value: 'auth.iamtheinternet.org',
+      humanContext: 'register_route hostname="auth.iamtheinternet.org"',
+    });
+    const public_web = {
+      ...makePublicWeb(),
+      async register_route() {
+        throw ensureError;
+      },
+    } as unknown as PublicWebCapability;
+
+    await expect(
+      authentikSetupAdmin({
+        fetchImpl: fetch,
+        config: baseConfig,
+        secrets: baseSecrets,
+        logger: createSilentLogger(),
+        capabilities: {
+          firewall: makeFirewall(),
+          public_web,
+        },
+        ...fastWait,
+      }),
+    ).rejects.toBe(ensureError);
   });
 
   test('falls back to http:// auth_url when public_web missing', async () => {
