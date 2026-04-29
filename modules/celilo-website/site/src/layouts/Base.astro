@@ -70,7 +70,7 @@ const { title, description = 'Home lab orchestration — deploy infrastructure t
 
       .nav-links {
         display: flex;
-        gap: 1.5rem;
+        gap: 1.25rem;
         margin-left: auto;
         list-style: none;
       }
@@ -79,15 +79,31 @@ const { title, description = 'Home lab orchestration — deploy infrastructure t
         color: var(--muted);
         font-size: 0.9rem;
         transition: color 0.15s;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
       }
 
       .nav-links a:hover, .nav-links a.active { color: var(--text); text-decoration: none; }
 
+      .nav-links svg {
+        width: 1rem;
+        height: 1rem;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
       main {
         max-width: var(--max-w);
         margin: 0 auto;
-        padding: 4rem 1.5rem;
+        padding: 1.5rem 1.5rem 4rem;
       }
+
+      /* Home page keeps the generous hero padding via its own .hero rule;
+         only inner pages with a `.page-header` use the trimmed padding above. */
 
       footer {
         border-top: 1px solid var(--border);
@@ -127,10 +143,43 @@ const { title, description = 'Home lab orchestration — deploy infrastructure t
       <div class="nav-inner">
         <a href="/" class="nav-logo">celilo</a>
         <ul class="nav-links">
-          <li><a href="/docs">docs</a></li>
-          <li><a href="/modules">modules</a></li>
-          <li><a href="/vision">vision</a></li>
-          <li><a href="https://github.com/celilo/celilo" target="_blank" rel="noopener">github</a></li>
+          <li>
+            <a href="/docs">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 5a2 2 0 0 1 2-2h11v18H6a2 2 0 0 1-2-2V5z" />
+                <path d="M9 7h6M9 11h6M9 15h4" />
+              </svg>
+              docs
+            </a>
+          </li>
+          <li>
+            <a href="/modules">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1" />
+                <rect x="14" y="3" width="7" height="7" rx="1" />
+                <rect x="3" y="14" width="7" height="7" rx="1" />
+                <rect x="14" y="14" width="7" height="7" rx="1" />
+              </svg>
+              modules
+            </a>
+          </li>
+          <li>
+            <a href="/vision">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              vision
+            </a>
+          </li>
+          <li>
+            <a href="https://github.com/celilo/celilo" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21" />
+              </svg>
+              github
+            </a>
+          </li>
         </ul>
       </div>
     </nav>

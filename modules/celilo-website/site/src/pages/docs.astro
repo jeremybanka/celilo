@@ -5,9 +5,9 @@ import Base from '../layouts/Base.astro';
 <Base title="Docs" description="Get started with Celilo — installation, CLI reference, and module authoring guide.">
   <style>
     .page-header {
-      padding: 3rem 0 2rem;
+      padding: 1.5rem 0 1.5rem;
       border-bottom: 1px solid var(--border);
-      margin-bottom: 3rem;
+      margin-bottom: 2rem;
     }
 
     .page-header h1 {
@@ -24,7 +24,7 @@ import Base from '../layouts/Base.astro';
 
     .docs-layout {
       display: grid;
-      grid-template-columns: 14rem 1fr;
+      grid-template-columns: 16rem 1fr;
       gap: 3rem;
       align-items: start;
     }
@@ -39,14 +39,16 @@ import Base from '../layouts/Base.astro';
       list-style: none;
     }
 
-    .docs-nav li { margin-bottom: 0.25rem; }
+    .docs-nav li { margin-bottom: 0.15rem; }
 
     .docs-nav a {
       display: block;
-      padding: 0.35rem 0.75rem;
+      padding: 0.45rem 0.85rem;
       border-radius: 6px;
       color: var(--muted);
-      font-size: 0.875rem;
+      font-size: 1rem;
+      line-height: 1.4;
+      text-decoration: none;
       transition: all 0.1s;
     }
 
@@ -57,13 +59,29 @@ import Base from '../layouts/Base.astro';
     }
 
     .docs-nav .nav-section {
-      font-size: 0.7rem;
+      font-size: 0.75rem;
       font-weight: 600;
       letter-spacing: 0.1em;
       text-transform: uppercase;
       color: var(--muted);
-      padding: 0.35rem 0.75rem;
-      margin-top: 1.25rem;
+      padding: 0.35rem 0.85rem;
+      margin-top: 1.5rem;
+    }
+
+    /* Inline links inside the prose — give them obvious affordance.
+       The global `a` color (--accent-light, #818cf8) is too low-contrast
+       against the muted paragraph text, so links look like body copy.
+       A brighter color + persistent underline makes them legible. */
+    .docs-content a {
+      color: #a5b4fc;
+      text-decoration: underline;
+      text-decoration-color: rgba(165, 180, 252, 0.45);
+      text-underline-offset: 2px;
+      transition: text-decoration-color 0.1s;
+    }
+
+    .docs-content a:hover {
+      text-decoration-color: #a5b4fc;
     }
 
     .docs-content h2 {
