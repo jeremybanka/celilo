@@ -579,7 +579,7 @@ async function regenerateAndDeploy(
 
   execSync(
     `ssh -o StrictHostKeyChecking=no root@${caddyIp} "cat > /etc/caddy/Caddyfile" <<'CADDYFILE_EOF'\n${caddyfileContent}\nCADDYFILE_EOF`,
-    { timeout: 30000 },
+    { timeout: 30000, stdio: 'pipe' },
   );
 
   // Push the new config through Caddy's admin API directly. `systemctl reload
@@ -587,9 +587,12 @@ async function regenerateAndDeploy(
   // applying the new config (the subprocess adapts but never POSTs to /load,
   // no error surfaced). Adapting + POSTing inline avoids that class of bug
   // and makes failures visible — curl returns non-zero if /load rejects.
+  // stdio:'pipe' captures stderr so caddy's "Caddyfile input is not
+  // formatted" advisory doesn't leak into the parent terminal; on a
+  // non-zero exit, execSync throws with the captured stderr in the error.
   execSync(
     `ssh -o StrictHostKeyChecking=no root@${caddyIp} "caddy adapt --config /etc/caddy/Caddyfile | curl -sfS -X POST http://127.0.0.1:2019/load -H 'Content-Type: application/json' --data-binary @-"`,
-    { timeout: 30000 },
+    { timeout: 30000, stdio: 'pipe' },
   );
 }
 
@@ -809,20 +812,24 @@ export function createPublicWeb({
         request.sourceDir.endsWith('/') ? request.sourceDir : `${request.sourceDir}/`,
       );
 
-      // Create dest, clear old content, upload new content via tar over SSH
+      // Create dest, clear old content, upload new content via tar over SSH.
+      // stdio:'pipe' captures stderr so macOS tar's "Ignoring unknown extended
+      // header keyword 'LIBARCHIVE.xattr.com.apple.provenance'" warnings don't
+      // leak into the parent terminal. On non-zero exit, execSync throws with
+      // the captured stderr in the error.
       execSync(
         `ssh -o StrictHostKeyChecking=no root@${caddyIp} "rm -rf ${escapedDest} && mkdir -p ${escapedDest}"`,
-        { timeout: 30000 },
+        { timeout: 30000, stdio: 'pipe' },
       );
 
       execSync(
         `tar -cf - -C ${escapedSource} . | ssh -o StrictHostKeyChecking=no root@${caddyIp} "tar -xf - -C ${escapedDest}"`,
-        { timeout: 120000 },
+        { timeout: 120000, stdio: 'pipe' },
       );
 
       execSync(
         `ssh -o StrictHostKeyChecking=no root@${caddyIp} "chown -R caddy:caddy ${escapedDest}"`,
-        { timeout: 30000 },
+        { timeout: 30000, stdio: 'pipe' },
       );
 
       const { filesCount, hash } = hashDirectory(request.sourceDir);
