@@ -6,7 +6,14 @@
  */
 
 import type { FuelGauge } from '../cli/fuel-gauge';
+import { getActiveDisplay } from '../cli/prompts';
 import type { HookLogger } from './types';
+
+const DIM = '\x1b[2m';
+const RESET = '\x1b[0m';
+const GREEN = '\x1b[32m';
+const YELLOW = '\x1b[33m';
+const RED = '\x1b[31m';
 
 /**
  * Create a hook logger that outputs to a FuelGauge progress indicator
@@ -24,7 +31,30 @@ export function createGaugeLogger(
   const prefix = `[${moduleId}:${hookName}]`;
   const nonInteractive = !process.stdout.isTTY;
 
-  function emit(line: string) {
+  // When a ProgressDisplay is active, the running step header
+  // (e.g. "… celilo-website: on_install") already names the hook,
+  // so the per-line "[moduleId:hookName]" prefix becomes noise.
+  // Dim the message and skip the stdout double-write — display
+  // owns the output channel and forwards via gauge.addOutput →
+  // display.subEvent. When no display is active, fall back to
+  // the prefixed gauge output.
+  function emit(level: 'info' | 'warn' | 'error' | 'success', message: string) {
+    if (getActiveDisplay()) {
+      const icon =
+        level === 'warn'
+          ? `${YELLOW}⚠${RESET} `
+          : level === 'error'
+            ? `${RED}✗${RESET} `
+            : level === 'success'
+              ? `${GREEN}✓${RESET} `
+              : '';
+      gauge.addOutput(`${icon}${DIM}${message}${RESET}`);
+      return;
+    }
+
+    const icon =
+      level === 'warn' ? '⚠ ' : level === 'error' ? '✗ ' : level === 'success' ? '✓ ' : '';
+    const line = `${prefix} ${icon}${message}`;
     gauge.addOutput(line);
     if (nonInteractive) {
       process.stdout.write(`${line}\n`);
@@ -32,18 +62,10 @@ export function createGaugeLogger(
   }
 
   return {
-    info(message: string) {
-      emit(`${prefix} ${message}`);
-    },
-    warn(message: string) {
-      emit(`${prefix} ⚠ ${message}`);
-    },
-    error(message: string) {
-      emit(`${prefix} ✗ ${message}`);
-    },
-    success(message: string) {
-      emit(`${prefix} ✓ ${message}`);
-    },
+    info: (message: string) => emit('info', message),
+    warn: (message: string) => emit('warn', message),
+    error: (message: string) => emit('error', message),
+    success: (message: string) => emit('success', message),
   };
 }
 

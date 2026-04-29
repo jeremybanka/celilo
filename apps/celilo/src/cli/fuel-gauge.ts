@@ -155,7 +155,10 @@ export class FuelGauge {
 
     const display = getActiveDisplay();
     if (display) {
-      if (cleaned.trim()) display.subEvent(cleaned);
+      // Pass the original line (ANSI preserved) so colour/dim codes from
+      // the hook logger render in the display. Skip blank lines that the
+      // child process may emit between output chunks.
+      if (line.trim()) display.subEvent(line);
       return;
     }
 
