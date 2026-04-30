@@ -5,7 +5,17 @@ export type DisplayMode = 'render' | 'protocol' | 'auto';
 export interface DisplayWriter {
   write(s: string): void;
   isTTY?: boolean;
+  rows?: number;
 }
+
+// 8-dot Braille rotation: each frame has 7 of 8 dots in a 2×4 rectangle filled,
+// with the gap walking around the perimeter. Reads as a clear spinning ring of
+// dots in any monospace font that has the Unicode Braille block.
+const SPINNER_FRAMES = ['⣾', '⣽', '⣻', '⢿', '⡿', '⣟', '⣯', '⣷'];
+const SPINNER_TICK_MS = 100;
+// Visible-column where the spinner glyph sits on the pending line:
+// "  " (2) + " 217s" (5, padStart(4)+s) + "  " (2) = 9 columns precede it.
+const SPINNER_COLUMN = 10;
 
 export interface ProgressDisplayOptions {
   mode?: DisplayMode;
@@ -37,6 +47,8 @@ export class ProgressDisplay {
   private expectedDuration: number | undefined;
   private subEventCount = 0;
   private testFailing = false;
+  private spinnerInterval: ReturnType<typeof setInterval> | null = null;
+  private spinnerFrame = 0;
 
   constructor(opts: ProgressDisplayOptions = {}) {
     this.out = opts.out ?? process.stdout;
@@ -48,6 +60,7 @@ export class ProgressDisplay {
   }
 
   reset(testStart: number, expectedDuration?: number): void {
+    this.stopSpinner();
     this.pending = null;
     this.testStart = testStart;
     this.expectedDuration = expectedDuration;
@@ -82,7 +95,9 @@ export class ProgressDisplay {
     }
     this.pending = { doingMsg, doneMsg, startTime: Date.now() };
     this.subEventCount = 0;
-    this.write(`  ${this.time()}  ${dim}…${reset} ${doingMsg}\n`);
+    this.spinnerFrame = 0;
+    this.write(`  ${this.time()}  ${dim}${SPINNER_FRAMES[0]}${reset} ${doingMsg}\n`);
+    this.startSpinner();
   }
 
   doneStep(overrideMessage?: string): void {
@@ -149,14 +164,20 @@ export class ProgressDisplay {
     // tee, recordings) and made the output unpleasant to scan. The
     // pending "…" now stays where startStep put it; sub-events flow
     // below it; finalizePending prints "✔ done" as a new line.
-    this.write(`  ${this.time()}    ${message}\n`);
+    //
+    // When no pending step is active, fall back to top-level indent so
+    // orphan sub-events don't render as visibly-nested with no header
+    // to nest under. (finalizePending only erases sub-events while a
+    // pending step exists, so without this the orphans pile up.)
+    const indent = this.pending ? '    ' : '  ';
+    this.write(`  ${this.time()}${indent}${message}\n`);
     if (this.pending) this.subEventCount++;
   }
 
   flush(): void {
     if (this.resolvedMode === 'protocol') {
       if (this.pending) {
-        this.write(`[progress:done]\n`);
+        this.write('[progress:done]\n');
         this.pending = null;
       }
       return;
@@ -166,6 +187,7 @@ export class ProgressDisplay {
 
   abandon(): void {
     if (!this.pending) return;
+    this.stopSpinner();
     if (this.resolvedMode === 'protocol') {
       this.pending = null;
       return;
@@ -209,6 +231,7 @@ export class ProgressDisplay {
    */
   private finalizePending(): void {
     if (!this.pending) return;
+    this.stopSpinner();
     if (this.interactive) {
       const linesToErase = this.subEventCount + 1;
       for (let i = 0; i < linesToErase; i++) this.write(`${MOVE_UP}${CLEAR_LINE}`);
@@ -223,8 +246,60 @@ export class ProgressDisplay {
     // best context for diagnosing what broke. Just append "✗ msg"
     // after them. (doneStep/finalizePending still collapses on
     // success because successful sub-events are noise.)
+    this.stopSpinner();
     this.write(`  ${this.time()}  ${red}✗${reset} ${message}\n`);
     this.pending = null;
     this.subEventCount = 0;
+  }
+
+  private startSpinner(): void {
+    if (!this.interactive) return;
+    this.stopSpinner();
+    const id = setInterval(() => this.tickSpinner(), SPINNER_TICK_MS);
+    // unref() so the timer never blocks process exit. Bun and Node both
+    // support it; guard for any exotic timer implementation just in case.
+    const maybeUnref = (id as unknown as { unref?: () => void }).unref;
+    if (typeof maybeUnref === 'function') {
+      maybeUnref.call(id);
+    }
+    this.spinnerInterval = id;
+  }
+
+  private stopSpinner(): void {
+    if (this.spinnerInterval) {
+      clearInterval(this.spinnerInterval);
+      this.spinnerInterval = null;
+    }
+  }
+
+  /**
+   * Redraw the spinner glyph at column 10 of the pending line, then
+   * restore the cursor to its previous position. Uses DECSC/DECRC
+   * (ESC 7 / ESC 8) save/restore, supported by macOS Terminal, iTerm2,
+   * Alacritty, and modern xterms. We never throw out of the timer
+   * callback — a write error or off-screen spinner just stops the
+   * animation cleanly.
+   */
+  private tickSpinner(): void {
+    if (!this.pending || !this.interactive) {
+      this.stopSpinner();
+      return;
+    }
+    this.spinnerFrame = (this.spinnerFrame + 1) % SPINNER_FRAMES.length;
+    const linesUp = this.subEventCount + 1;
+    // If the pending line has scrolled off the visible viewport, our
+    // MOVE_UP would land on the wrong row and corrupt other output.
+    // Skip drawing this frame; the next finalize will collapse cleanly.
+    const rows = this.out.rows;
+    if (rows && linesUp >= rows) return;
+
+    try {
+      const glyph = SPINNER_FRAMES[this.spinnerFrame];
+      this.write(`\x1b7\x1b[${linesUp}A\x1b[${SPINNER_COLUMN}G${dim}${glyph}${reset}\x1b8`);
+    } catch {
+      // Stream closed or otherwise unwritable — stop animating so we
+      // don't keep throwing.
+      this.stopSpinner();
+    }
   }
 }
