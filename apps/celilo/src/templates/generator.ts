@@ -491,9 +491,6 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       }
     }
   } else {
-    // Module doesn't require infrastructure provisioning (e.g., VPS-based modules)
-    // Skip infrastructure selection
-    log.info('Skipping infrastructure selection (no requires.machine specified)');
     infrastructureSelection = undefined;
   }
 

@@ -103,7 +103,7 @@ export async function autoDeriveMachineConfig(
     const derived = resolveMachineDerivation(variable.derive_from, machine);
     if (derived === null) continue;
 
-    log.info(`✓ ${variable.name} = ${derived} (auto-derived from ${machine.hostname})`);
+    log.success(`${variable.name} = ${derived} (auto-derived from ${machine.hostname})`);
 
     await db
       .insert(moduleConfigs)
@@ -132,7 +132,7 @@ export async function autoDeriveMachineConfig(
         }
 
         if (followUpValue !== null) {
-          log.info(`✓ ${followUpKey} = ${followUpValue} (auto-derived from ${machine.hostname})`);
+          log.success(`${followUpKey} = ${followUpValue} (auto-derived from ${machine.hostname})`);
           await db
             .insert(moduleConfigs)
             .values({
@@ -534,7 +534,7 @@ export async function interviewForMissingSecrets(
 ): Promise<InterviewResult> {
   const configured: string[] = [];
 
-  log.info(`Module '${moduleId}' requires secrets. Configuring:`);
+  log.message(`Module '${moduleId}' requires secrets. Configuring:`);
 
   const masterKey = await getOrCreateMasterKey();
 
@@ -635,7 +635,7 @@ export async function interviewForMissingSecrets(
           deriveMethod: metadata.deriveMethod,
         });
 
-        log.info(`🔗 Derived ${variable.name} from ${metadata.deriveFrom}`);
+        log.message(`Derived ${variable.name} from ${metadata.deriveFrom}`);
       } else if (source === 'generated') {
         // Auto-generate without prompting
         // Manifest generate field takes priority over schema metadata
@@ -644,7 +644,7 @@ export async function interviewForMissingSecrets(
 
         value = generateSecret({ format, length });
 
-        log.info(`🔑 Auto-generated ${format} secret: ${variable.name}`);
+        log.message(`Auto-generated ${format} secret: ${variable.name}`);
       } else if (source === 'user_provided') {
         // Always prompt, required
         // Check if we're in interactive mode
@@ -667,7 +667,7 @@ export async function interviewForMissingSecrets(
           },
         });
 
-        log.info(`✓ Saved ${variable.name}`);
+        log.success(`Saved ${variable.name}`);
       } else if (source === 'user_password') {
         // Password the user must remember — prompt twice to confirm
         if (!process.stdin.isTTY) {
@@ -706,7 +706,7 @@ export async function interviewForMissingSecrets(
           };
         }
 
-        log.info(`✓ Saved ${variable.name}`);
+        log.success(`Saved ${variable.name}`);
       } else if (source === 'generated_optional') {
         // Prompt with auto-generate option
         const message = variable.description
@@ -725,11 +725,11 @@ export async function interviewForMissingSecrets(
 
           value = generateSecret({ format, length });
 
-          log.info(`🔑 Auto-generated ${format} secret: ${variable.name}`);
+          log.message(`Auto-generated ${format} secret: ${variable.name}`);
         } else {
           // Use user-provided value
           value = userValue;
-          log.info(`✓ Saved ${variable.name}`);
+          log.success(`Saved ${variable.name}`);
         }
       } else {
         return {

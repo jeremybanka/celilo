@@ -122,7 +122,7 @@ export function showNote(message: string, title?: string): void {
 export const log = {
   success: (message: string) => {
     const d = getActiveDisplay();
-    if (d) return d.subEvent(`\x1b[32m✓\x1b[0m ${message}`);
+    if (d) return d.subEvent(`\x1b[32m✔\x1b[0m ${message}`);
     p.log.success(message);
   },
   error: (message: string) => {

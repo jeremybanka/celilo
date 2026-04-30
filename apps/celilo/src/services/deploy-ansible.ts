@@ -152,7 +152,7 @@ export async function executeAnsible(
   await writeFile(passwordPath, vaultPassword, { mode: 0o600 });
 
   const logPath = join(generatedPath, 'deploy.log');
-  log.info('Deploying software...');
+  log.message('Configuring host (ansible-playbook)');
 
   try {
     const result = await executeBuildWithProgress({

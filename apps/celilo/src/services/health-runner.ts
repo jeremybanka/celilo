@@ -117,7 +117,7 @@ export async function runModuleHealthCheck(
       { debug: false, capabilities: capabilityFunctions, requiredCapabilities },
     );
   } else {
-    const gauge = new FuelGauge(`Checking ${moduleId}`, {
+    const gauge = new FuelGauge('Testing app', {
       skipAnimation: options.noInteractive,
     });
     gauge.start();
