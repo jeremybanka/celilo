@@ -57,19 +57,26 @@ variables:
       pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
       default: authentik
 
-    - name: primary_domain
+    - name: domain
       type: string
-      required: false
-      description: Primary domain for HTTPS access (derived from dns_registrar)
-      source: capability
-      derive_from: "$capability:dns_registrar.primary_domain"
+      required: true
+      description: |
+        Domain Authentik registers `auth.<domain>` on. Must be a domain
+        managed by your dns_registrar provider. This is the canonical
+        OIDC issuer URL — every consuming module (lunacycle, etc.)
+        validates tokens against `https://auth.<domain>`, so changing
+        it after deploys exist will break those integrations until
+        they redeploy. Set explicitly: auto-deriving from
+        $capability:dns_registrar.primary_domain silently committed
+        the household primary domain to Authentik on every install.
+      source: user
 
     - name: auth_url
       type: string
       required: false
-      description: OIDC issuer URL — derived from primary_domain
+      description: OIDC issuer URL — derived from `domain`
       source: capability
-      derive_from: "https://auth.$capability:dns_registrar.primary_domain"
+      derive_from: "https://auth.$self:domain"
 
     - name: admin_email
       type: string

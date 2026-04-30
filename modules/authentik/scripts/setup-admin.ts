@@ -8,7 +8,7 @@
  * 4. Port exposure via firewall capability
  */
 
-import { defineHook, subdomainOf } from '@celilo/capabilities';
+import { defineHook } from '@celilo/capabilities';
 import type {
   DnsRegistrarCapability,
   Fetcher,
@@ -184,6 +184,14 @@ export async function authentikSetupAdmin(
     logger.warn('firewall capability not available — skipping port exposure');
   }
 
+  // `domain` is required (manifest.yml: source: user, required: true) —
+  // the framework rejects the deploy if it's missing. We previously
+  // pulled this from public_web's defaultHostname via subdomainOf(),
+  // which silently picked whichever caddy hostname happened to be
+  // first. Reading config.domain directly removes that fragile
+  // ordering dependency and keeps the OIDC issuer URL stable.
+  const authFqdn = `auth.${config.domain}`;
+
   if (capabilities.public_web) {
     try {
       await capabilities.public_web.register_route({
@@ -191,7 +199,7 @@ export async function authentikSetupAdmin(
         path: '/',
         targetHost: containerIp,
         targetPort: 9000,
-        hostname: subdomainOf(capabilities.public_web, 'auth'),
+        hostname: authFqdn,
       });
     } catch (error) {
       // MissingProviderInputError must propagate so the framework can
@@ -208,10 +216,6 @@ export async function authentikSetupAdmin(
   } else {
     logger.warn('public_web capability not available — skipping reverse proxy setup');
   }
-
-  const authFqdn = capabilities.public_web
-    ? subdomainOf(capabilities.public_web, 'auth')
-    : '';
 
   if (capabilities.dns_registrar && publicIp && authFqdn) {
     try {

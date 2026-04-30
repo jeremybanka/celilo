@@ -19,9 +19,17 @@ export interface AuthentikConfig {
   lxc_template?: string;
   /** Container hostname */
   hostname: string;
-  /** Primary domain for HTTPS access (derived from dns_registrar) */
-  primary_domain?: string;
-  /** OIDC issuer URL — derived from primary_domain */
+  /** Domain Authentik registers `auth.<domain>` on. Must be a domain
+managed by your dns_registrar provider. This is the canonical
+OIDC issuer URL — every consuming module (lunacycle, etc.)
+validates tokens against `https://auth.<domain>`, so changing
+it after deploys exist will break those integrations until
+they redeploy. Set explicitly: auto-deriving from
+$capability:dns_registrar.primary_domain silently committed
+the household primary domain to Authentik on every install.
+ */
+  domain: string;
+  /** OIDC issuer URL — derived from `domain` */
   auth_url?: string;
   /** Email address for the akadmin administrator account */
   admin_email: string;

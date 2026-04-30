@@ -22,7 +22,7 @@ const baseConfig = {
   hostname: 'authentik',
   admin_email: 'admin@x.org',
   authentik_version: '2024.6',
-  primary_domain: 'iamtheinternet.org',
+  domain: 'iamtheinternet.org',
   target_ip: '10.0.20.5',
 } as unknown as AuthentikConfig;
 
@@ -365,7 +365,14 @@ describe('authentikSetupAdmin', () => {
     ).rejects.toBe(ensureError);
   });
 
-  test('falls back to http:// auth_url when public_web missing', async () => {
+  test('returns https://auth.<domain> auth_url even when public_web missing', async () => {
+    // Pre-rename, this test asserted a fallback to http://<ip>:9000 — that
+    // existed because the authFqdn was derived from public_web's
+    // defaultHostname (and was empty when public_web wasn't available).
+    // Now `domain` is a required user-set field, so the auth_url is
+    // always https://auth.<domain> regardless of which capabilities are
+    // wired. Without public_web, the route just won't register — but
+    // the URL the module advertises stays stable.
     const { fetch } = createMockFetcher(baseFetches);
 
     const result = await authentikSetupAdmin({
@@ -379,6 +386,6 @@ describe('authentikSetupAdmin', () => {
       ...fastWait,
     });
 
-    expect(result.auth_url).toBe('http://10.0.20.5:9000');
+    expect(result.auth_url).toBe('https://auth.iamtheinternet.org');
   });
 });
