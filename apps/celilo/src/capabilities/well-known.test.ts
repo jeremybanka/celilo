@@ -182,7 +182,7 @@ describe('Well-Known Capabilities Registry', () => {
 
       expect(schema).toEqual({
         provider: 'namecheap',
-        primary_domain: '$self:primary_domain',
+        domains: '$self:domains',
         supports: ['dynamic_dns_a_record'],
       });
     });

@@ -58,8 +58,16 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
     required_zone: 'dmz',
     zone_enforced: false,
     data_schema: {
+      // The capability contract no longer carries a `primary_domain`
+      // convenience field. Consumers that want a default index into
+      // `domains[]` themselves; consumers that need to commit to a
+      // specific domain (lunacycle, authentik, knot-unbound-internal,
+      // technitium, etc.) declare an explicit user-set `domain`
+      // variable in their own manifest. The implicit primary-domain
+      // hand-off too easily gave a module the household's first
+      // registered domain without anyone deciding to.
       provider: 'namecheap',
-      primary_domain: '$self:primary_domain',
+      domains: '$self:domains',
       supports: ['dynamic_dns_a_record'],
     },
   },
@@ -91,9 +99,9 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
    * Note: `oidc.issuer_url` is no longer derived here. Per the firm rule in
    * design/TECHNICAL_DESIGN_MANIFEST_V2.md D9, well-known capability data
    * templates must not cross-reference other capabilities. The IDP-providing
-   * module derives `auth_url` (or whatever it calls the issuer URL) in its
-   * own manifest from `$capability:dns_registrar.primary_domain` and exposes
-   * it through `provides.capabilities[].data`.
+   * module declares an explicit user-set `domain` field in its own manifest,
+   * derives `auth_url` from `$self:domain`, and exposes it through
+   * `provides.capabilities[].data`.
    */
   auth: {
     canonical_hostname: 'auth',
