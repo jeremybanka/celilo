@@ -37,6 +37,31 @@ const { title, description = 'Home lab orchestration — deploy infrastructure t
       })();
     </script>
     <style>
+      /* Theia — local self-hosted monospace, three weights. font-display:
+         swap renders the fallback first and swaps when Theia loads, so
+         the page never flashes blank text waiting on the .otf. */
+      @font-face {
+        font-family: 'Theia';
+        font-style: normal;
+        font-weight: 300;
+        font-display: swap;
+        src: url('/fonts/theia-300.otf') format('opentype');
+      }
+      @font-face {
+        font-family: 'Theia';
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url('/fonts/theia-400.otf') format('opentype');
+      }
+      @font-face {
+        font-family: 'Theia';
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url('/fonts/theia-500.otf') format('opentype');
+      }
+
       *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
       /* Dark palette is the default — applies whenever data-theme isn't
@@ -52,8 +77,14 @@ const { title, description = 'Home lab orchestration — deploy infrastructure t
         --accent-light: #818cf8;
         --link: #a5b4fc;
         --green: #34d399;
-        --bg-image: url('/celilo-bg.svg');
-        --font-mono: 'Fira Code', 'Cascadia Code', 'JetBrains Mono', ui-monospace, monospace;
+        /* Background pattern (the inline <svg class="bg-pattern"> in
+           <body>). Strokes use currentColor and pick up these vars,
+           so you can tweak intensity/color here without touching the
+           SVG itself. 0.10–0.25 opacity is usually the sweet spot on
+           the dark palette. */
+        --bg-pattern-color: #a5b4fc;
+        --bg-pattern-opacity: 0.2;
+        --font-mono: 'Theia', 'Fira Code', 'Cascadia Code', 'JetBrains Mono', ui-monospace, monospace;
         --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
         --max-w: 72rem;
       }
@@ -69,10 +100,11 @@ const { title, description = 'Home lab orchestration — deploy infrastructure t
         --accent-light: #6366f1;
         --link: #4338ca;
         --green: #047857;
-        /* The tiled SVG draws indigo strokes at low opacity — it's
-           designed for dark mode and disappears on a light background.
-           Drop it in light mode for a clean solid surface. */
-        --bg-image: none;
+        /* Pattern was designed for the dark palette — hide it on light
+           by setting opacity to 0. Set --bg-pattern-opacity to a small
+           value (e.g. 0.06) if you want it back. */
+        --bg-pattern-color: #4f46e5;
+        --bg-pattern-opacity: 0;
       }
 
       html {
@@ -90,9 +122,32 @@ const { title, description = 'Home lab orchestration — deploy infrastructure t
 
       body {
         min-height: 100vh;
-        background-color: var(--bg);
-        background-image: var(--bg-image);
-        background-repeat: repeat;
+        /* `position: relative; z-index: 0` is the load-bearing pair —
+           together they make body establish its own stacking context,
+           so body::before's `z-index: -1` lives *inside* body and
+           renders above body's background but below body's content.
+           Without an explicit z-index here, the pseudo-element falls
+           into html's stacking context and disappears behind the
+           canvas. Also: no background-color on body — html provides
+           the page color, leaving the pseudo-element visible. */
+        position: relative;
+        z-index: 0;
+      }
+
+      /* The pattern lives on a real <svg class="bg-pattern"> element
+         placed at the top of <body>. Inlining it (instead of using
+         mask-image: url(/celilo-bg.svg)) avoids a class of mask-mode
+         / luminance vs alpha bugs that affect stroke-only SVGs in
+         Chromium and lets us tint the strokes via `currentColor`. */
+      .bg-pattern {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: -1;
+        pointer-events: none;
+        color: var(--bg-pattern-color);
+        opacity: var(--bg-pattern-opacity);
       }
 
       a { color: var(--accent-light); text-decoration: none; }
@@ -231,6 +286,55 @@ const { title, description = 'Home lab orchestration — deploy infrastructure t
     </style>
   </head>
   <body>
+    <!--
+      Background pattern — vertical streams of falling water drawn in
+      the geometric vocabulary of a Greek meander. The <pattern>
+      tile (240×240) repeats seamlessly across the viewport. Strokes
+      use `currentColor` so the .bg-pattern CSS rule above can tint
+      them via `color: var(--bg-pattern-color)` without rebuilding
+      the SVG. To change the streams themselves, edit the four <path>
+      elements below.
+    -->
+    <svg class="bg-pattern" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <pattern id="celilo-streams" width="240" height="240" patternUnits="userSpaceOnUse">
+          <!-- Streams flow downward — the patternTransform shifts the
+               pattern origin by one full tile (240px) over `dur`, then
+               loops seamlessly. Edit `dur` for speed; delete this
+               <animateTransform> to freeze the flow. -->
+          <animateTransform
+            attributeName="patternTransform"
+            type="translate"
+            from="0 0"
+            to="0 240"
+            dur="30s"
+            repeatCount="indefinite"/>
+          <g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="butt" stroke-linejoin="miter">
+            <!-- Stroke color cycle — driven by SMIL inside the SVG
+                 (not CSS `color`) because Chromium doesn't reliably
+                 repaint strokes that resolve via currentColor when
+                 the parent's CSS `color` is animated. Edit the
+                 `values` list to pick your palette; semicolons
+                 separate stops, last value should match first to
+                 close the loop seamlessly. -->
+            <animate
+              attributeName="stroke"
+              values="#818cf8;#f472b6;#4ade80;#22d3ee;#818cf8"
+              dur="10s"
+              repeatCount="indefinite"/>
+            <!-- Stream A (x=40): big staircase cascade near top, single hook near bottom -->
+            <path d="M 40,0 V 30 H 55 V 45 H 70 V 60 H 55 V 75 H 40 V 175 H 25 V 195 H 40 V 240"/>
+            <!-- Stream B (x=100): small step near top, three-tier cascade in middle -->
+            <path d="M 100,0 V 60 H 85 V 80 H 100 V 130 H 115 V 145 H 130 V 160 H 115 V 175 H 100 V 240"/>
+            <!-- Stream C (x=160): three small hooks distributed top-to-bottom -->
+            <path d="M 160,0 V 20 H 175 V 35 H 160 V 110 H 145 V 130 H 160 V 200 H 175 V 220 H 160 V 240"/>
+            <!-- Stream D (x=220): single deep cascade in the upper-middle -->
+            <path d="M 220,0 V 85 H 205 V 100 H 190 V 115 H 220 V 240"/>
+          </g>
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#celilo-streams)"/>
+    </svg>
     <nav>
       <div class="nav-inner">
         <a href="/" class="nav-logo">celilo</a>
