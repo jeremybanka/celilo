@@ -166,9 +166,19 @@ export class ProgressDisplay {
 
   abandon(): void {
     if (!this.pending) return;
-    // Just clear the pending state — the "…" line and any sub-events
-    // stay in scroll-back. Caller is responsible for any follow-up
-    // output (e.g. the cross-module ensure interview) being readable.
+    if (this.resolvedMode === 'protocol') {
+      this.pending = null;
+      return;
+    }
+    // In interactive mode, erase the "…" line and any sub-events so the
+    // caller (e.g. cross-module ensure interview) gets a clean canvas
+    // for whatever it needs to render next. Non-interactive: leave the
+    // sub-events visible — they're useful context if this is being
+    // captured to a log.
+    if (this.interactive) {
+      const linesToErase = this.subEventCount + 1;
+      for (let i = 0; i < linesToErase; i++) this.write(`${MOVE_UP}${CLEAR_LINE}`);
+    }
     this.pending = null;
     this.subEventCount = 0;
   }
@@ -183,18 +193,36 @@ export class ProgressDisplay {
     this.finalizeFailed(this.pending.doingMsg);
   }
 
+  /**
+   * Collapse the pending step on completion. In interactive mode, erase
+   * every sub-event we appended since startStep AND the "…" line, then
+   * print "✔ done" in the line where "…" used to be. The user sees a
+   * single "✔ doneMsg" replacing the whole pending block — the cele2e
+   * collapse-on-success effect.
+   *
+   * In non-interactive render mode (e.g. CI logs, pipes), just append
+   * "✔ done" at the end so the sub-events stay visible.
+   *
+   * Note: subEvent itself does NOT use cursor magic — only finalize-on-
+   * done. That keeps the output clean during the step (no per-event
+   * flicker) and only collapses once at the end.
+   */
   private finalizePending(): void {
     if (!this.pending) return;
-    // Just append "✔ done" — let the sub-events stay visible. We used
-    // to MOVE_UP+CLEAR_LINE every sub-event so we could overwrite the
-    // pending "…" line with "✔" in place, but that erased the user's
-    // task list on completion (and also broke scroll-back recordings).
+    if (this.interactive) {
+      const linesToErase = this.subEventCount + 1;
+      for (let i = 0; i < linesToErase; i++) this.write(`${MOVE_UP}${CLEAR_LINE}`);
+    }
     this.write(`  ${this.time()}  ${green}✔${reset} ${this.pending.doneMsg}\n`);
     this.pending = null;
     this.subEventCount = 0;
   }
 
   private finalizeFailed(message: string): void {
+    if (this.interactive && this.pending) {
+      const linesToErase = this.subEventCount + 1;
+      for (let i = 0; i < linesToErase; i++) this.write(`${MOVE_UP}${CLEAR_LINE}`);
+    }
     this.write(`  ${this.time()}  ${red}✗${reset} ${message}\n`);
     this.pending = null;
     this.subEventCount = 0;
