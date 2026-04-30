@@ -7,3 +7,12 @@ docker-image-cache/
 netapps/*.netapp
 results/
 .e2e-timing.json
+
+# Live DNS zones for the test domains. Bind-mounted into namecheap-dns
+# and rewritten every test run: scrubDnsZones() copies from
+# config/dns/templates/ at start, then modules mutate them as they
+# register hostnames during the test. Templates are the source of
+# truth — these are runtime state and produce constant working-tree
+# noise if tracked.
+config/dns/iamtheinternet.org.zone
+config/dns/example.net.zone
