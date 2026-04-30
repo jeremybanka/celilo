@@ -188,11 +188,15 @@ export function runBuild(options: BuildOptions): void {
   mkdirSync(netappsDir, { recursive: true });
 
   if (!skipModules) {
-    // Explicit dirs take precedence; fall back to auto-discovering all modules.
+    // Explicit dirs take precedence; fall back to auto-discovering all
+    // modules. Try CWD first so a globally-installed cele2e finds the
+    // user's monorepo (the package's own dir is in
+    // ~/.bun/install/global/... and won't have a `modules/` sibling).
+    // Fall back to the package dir for the in-monorepo dev case.
     const dirs = moduleDirs.length > 0
       ? moduleDirs
       : (() => {
-          const root = findMonorepoRoot(pkgDir);
+          const root = findMonorepoRoot(process.cwd()) ?? findMonorepoRoot(pkgDir);
           return root ? discoverModuleDirs(root) : [];
         })();
 
