@@ -27,8 +27,16 @@ export interface KnotUnboundInternalConfig {
   vlan?: number;
   /** Container hostname */
   hostname: string;
-  /** DNS zone served authoritatively (derived from dns_registrar capability) */
-  primary_zone?: string;
+  /** DNS zone this internal resolver is authoritative for. The
+module serves a primary zone for `<domain>` and answers
+recursive queries for everything else via `upstream_dns`. Set
+explicitly: auto-deriving from
+$capability:dns_registrar.primary_domain silently committed
+the household primary domain to be the internal split-horizon
+zone, which most home labs want to think about deliberately
+(especially when they manage multiple registered domains).
+ */
+  domain: string;
   /** Upstream DNS forwarder for external resolution */
   upstream_dns: string;
 }

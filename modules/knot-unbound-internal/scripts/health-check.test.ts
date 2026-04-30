@@ -4,7 +4,7 @@ import { knotHealthCheck } from './health-check';
 import type { DnsInternalConfig } from '../celilo/types';
 
 const baseConfig = {
-  primary_zone: 'example.org',
+  domain: 'example.org',
   target_ip: '10.0.10.5',
 } as unknown as DnsInternalConfig;
 

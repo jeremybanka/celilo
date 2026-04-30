@@ -73,7 +73,7 @@ export default defineCapabilityFunction<'dns_internal', DnsInternalConfig, DnsIn
     return createKnotDnsInternal({
       run: execRunner,
       serverIp,
-      zone: config.primary_zone ?? '',
+      zone: config.domain ?? '',
       tsigKey: secrets.tsig_key,
       logger,
     });

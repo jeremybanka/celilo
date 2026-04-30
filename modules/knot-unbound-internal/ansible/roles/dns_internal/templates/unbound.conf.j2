@@ -8,10 +8,10 @@ server:
   hide-identity: yes
   hide-version: yes
   do-not-query-localhost: no
-  local-zone: "{{ primary_zone }}." nodefault
+  local-zone: "{{ domain }}." nodefault
 
 stub-zone:
-  name: "{{ primary_zone }}."
+  name: "{{ domain }}."
   stub-addr: 127.0.0.1@5353
   stub-prime: no
 

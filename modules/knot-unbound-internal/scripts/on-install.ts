@@ -38,9 +38,9 @@ export async function knotOnInstall(deps: KnotOnInstallDeps): Promise<void> {
   await dhcp.setDnsServers([containerIp]);
   logger.success(`DHCP DNS updated: ${(await dhcp.getDnsServers()).join(', ')}`);
 
-  const primaryZone = config.primary_zone;
-  if (primaryZone) {
-    await dhcp.setDomainName(primaryZone);
+  const domain = config.domain;
+  if (domain) {
+    await dhcp.setDomainName(domain);
     logger.success(`DHCP search domain: ${await dhcp.getDomainName()}`);
   }
 }

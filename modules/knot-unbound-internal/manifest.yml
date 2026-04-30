@@ -32,7 +32,7 @@ provides:
         dns:
           port: 53
           knot_port: 5353
-          primary_zone: $self:primary_zone
+          domain: $self:domain
       functions:
         - register_record
         - delete_record
@@ -88,12 +88,19 @@ variables:
       pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
       default: "dns-int"
 
-    - name: primary_zone
+    - name: domain
       type: string
-      required: false
-      description: DNS zone served authoritatively (derived from dns_registrar capability)
-      source: capability
-      derive_from: "$capability:dns_registrar.primary_domain"
+      required: true
+      description: |
+        DNS zone this internal resolver is authoritative for. The
+        module serves a primary zone for `<domain>` and answers
+        recursive queries for everything else via `upstream_dns`. Set
+        explicitly: auto-deriving from
+        $capability:dns_registrar.primary_domain silently committed
+        the household primary domain to be the internal split-horizon
+        zone, which most home labs want to think about deliberately
+        (especially when they manage multiple registered domains).
+      source: user
 
     - name: upstream_dns
       type: string

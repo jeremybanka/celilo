@@ -33,7 +33,7 @@
 - name: Deploy initial zone file
   ansible.builtin.template:
     src: zone.j2
-    dest: /var/lib/knot/zones/{{ primary_zone }}.zone
+    dest: /var/lib/knot/zones/{{ domain }}.zone
     owner: knot
     group: knot
     mode: "0640"
@@ -70,7 +70,7 @@
 
 - name: Wait for Knot to accept queries on port 5353
   ansible.builtin.command:
-    cmd: kdig @127.0.0.1 -p 5353 {{ primary_zone }}. SOA
+    cmd: kdig @127.0.0.1 -p 5353 {{ domain }}. SOA
   register: knot_check
   retries: 10
   delay: 2
@@ -79,7 +79,7 @@
 
 - name: Wait for Unbound to accept queries on port 53
   ansible.builtin.command:
-    cmd: kdig @127.0.0.1 {{ primary_zone }}. SOA
+    cmd: kdig @127.0.0.1 {{ domain }}. SOA
   register: unbound_check
   retries: 10
   delay: 2

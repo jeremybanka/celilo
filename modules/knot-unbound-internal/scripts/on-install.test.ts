@@ -5,7 +5,7 @@ import { knotOnInstall } from './on-install';
 import type { DnsInternalConfig } from '../celilo/types';
 
 const baseConfig = {
-  primary_zone: 'example.org',
+  domain: 'example.org',
   target_ip: '10.0.10.5',
 } as unknown as DnsInternalConfig;
 
@@ -72,7 +72,7 @@ describe('knotOnInstall', () => {
     expect(dhcp.setCalls[0]).toBe('setDns:10.0.10.5');
   });
 
-  test('calls setDnsServers then setDomainName with primary_zone', async () => {
+  test('calls setDnsServers then setDomainName with domain', async () => {
     const dhcp = makeDhcp();
 
     await knotOnInstall({
@@ -84,9 +84,9 @@ describe('knotOnInstall', () => {
     expect(dhcp.setCalls).toEqual(['setDns:10.0.10.5', 'setDomain:example.org']);
   });
 
-  test('skips setDomainName when primary_zone missing', async () => {
+  test('skips setDomainName when domain missing', async () => {
     const dhcp = makeDhcp();
-    const config = { ...baseConfig, primary_zone: '' } as unknown as DnsInternalConfig;
+    const config = { ...baseConfig, domain: '' } as unknown as DnsInternalConfig;
 
     await knotOnInstall({
       config,

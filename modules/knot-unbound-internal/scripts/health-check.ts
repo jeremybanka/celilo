@@ -27,7 +27,7 @@ export async function knotHealthCheck(deps: KnotHealthDeps): Promise<void> {
     throw new Error('No target_ip configured');
   }
 
-  const zone = config.primary_zone ?? '';
+  const zone = config.domain ?? '';
 
   logger.info(`Checking Knot DNS at ${serverIp}:5353 for zone ${zone}`);
   const knotResult = run(`dig @${serverIp} -p 5353 ${zone}. SOA +short +time=3`, {

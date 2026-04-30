@@ -5,7 +5,7 @@
     state: restarted
 
 - name: Reload knot zone
-  ansible.builtin.command: knotc zone-reload {{ primary_zone }}.
+  ansible.builtin.command: knotc zone-reload {{ domain }}.
   changed_when: true
 
 - name: Restart unbound
