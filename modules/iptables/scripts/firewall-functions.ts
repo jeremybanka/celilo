@@ -15,8 +15,8 @@
  * actually touching a firewall.
  */
 
-import { execRunner, getActiveDisplay } from '@celilo/capabilities';
-import type { Runner } from '@celilo/capabilities';
+import { execRunner } from '@celilo/capabilities';
+import type { HookLogger, Runner } from '@celilo/capabilities';
 import {
   buildDnatArgs,
   buildForwardArgs,
@@ -60,18 +60,23 @@ interface UpstreamFirewall {
   exposeService(opts: ExposeServiceOpts): Promise<ExposeServiceResult>;
 }
 
-function log(msg: string): void {
-  // Hooks run in-process inside the celilo CLI, so writing directly to
-  // process.stderr would leak raw lines into the user's terminal between
-  // the display's prefixed output. When a ProgressDisplay is active,
-  // route through it so iptables status lines appear as dim sub-events
-  // under the running step.
-  const display = getActiveDisplay();
-  if (display) {
-    display.subEvent(`\x1b[2m[iptables]\x1b[0m ${msg}`);
-    return;
+/**
+ * Build the per-call log function for a firewall instance. When the
+ * framework passed a HookLogger to the factory (capability-loader does
+ * this since 0.1.9), route status lines through it so they flow
+ * through the parent celilo's ProgressDisplay alongside the hook's own
+ * output. Otherwise fall back to stderr — same behaviour as before
+ * the logger was threaded through.
+ */
+function makeLog(logger?: HookLogger): (msg: string) => void {
+  if (logger) {
+    return (msg) => {
+      logger.info(`[iptables] ${msg}`);
+    };
   }
-  process.stderr.write(`[iptables] ${msg}\n`);
+  return (msg) => {
+    process.stderr.write(`[iptables] ${msg}\n`);
+  };
 }
 
 /** Run an arbitrary shell command on the firewall host via SSH. */
@@ -127,23 +132,39 @@ export interface CreateFirewallDeps {
   run: Runner;
   config: FirewallConfig;
   upstreamFirewall?: UpstreamFirewall;
+  /**
+   * Optional HookLogger from the framework. When supplied, internal
+   * iptables status lines route through it (and therefore through the
+   * parent celilo's ProgressDisplay). Omitted in unit tests and from
+   * older versions of the capability-loader, which lets the factory
+   * fall back to stderr.
+   */
+  logger?: HookLogger;
 }
 
 /**
  * Legacy factory signature kept for the capability-loader in
  * `apps/celilo/src/hooks/capability-loader.ts`, which calls
- * `createFirewall(config, upstream)` when building the firewall chain.
+ * `createFirewall(config, upstream, logger)` when building the
+ * firewall chain. The `logger` argument is the third positional so
+ * older capability-loader builds (which only pass two args) keep
+ * working — the factory falls back to stderr in that case.
  * Tests should prefer `createFirewallWithDeps({ run, config, ... })`.
  */
-export function createFirewall(config: FirewallConfig, upstreamFirewall?: UpstreamFirewall) {
-  return createFirewallWithDeps({ run: execRunner, config, upstreamFirewall });
+export function createFirewall(
+  config: FirewallConfig,
+  upstreamFirewall?: UpstreamFirewall,
+  logger?: HookLogger,
+) {
+  return createFirewallWithDeps({ run: execRunner, config, upstreamFirewall, logger });
 }
 
 /**
  * Create a firewall capability interface with an injectable runner (unit-testable).
  */
 export function createFirewallWithDeps(deps: CreateFirewallDeps) {
-  const { run, config, upstreamFirewall } = deps;
+  const { run, config, upstreamFirewall, logger } = deps;
+  const log = makeLog(logger);
 
   return {
     async exposeService(opts: ExposeServiceOpts): Promise<ExposeServiceResult> {

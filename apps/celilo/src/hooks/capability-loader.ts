@@ -519,7 +519,12 @@ async function buildFirewallChain(
 
     // Apply rules by default. Set CELILO_FIREWALL_DRY_RUN=1 to preview without applying.
     const dryRun = process.env.CELILO_FIREWALL_DRY_RUN === '1';
-    const downstreamFirewall = provFactory({ firewallIp, natIp, dryRun }, currentUpstream);
+    // Third arg (logger) lets iptables route its internal status lines
+    // ("[iptables] Rule already exists…", etc.) through the parent
+    // celilo's ProgressDisplay instead of dumping to stderr. Older
+    // iptables modules ignore it — the factory's signature is
+    // backward-compatible.
+    const downstreamFirewall = provFactory({ firewallIp, natIp, dryRun }, currentUpstream, logger);
 
     debugLog(`firewall chain: wired ${provider.moduleId} → ${hasExternal.moduleId}`);
     // Wrap each downstream layer with auto-logging.

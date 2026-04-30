@@ -1,6 +1,6 @@
 {
   "name": "@celilo/capabilities",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "type": "module",
   "main": "./src/index.ts",
   "exports": {
@@ -9,7 +9,6 @@
     "./utils": "./src/utils.ts"
   },
   "dependencies": {
-    "@celilo/cli-display": "workspace:*",
     "drizzle-orm": "^0.40.1"
   }
 }
