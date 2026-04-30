@@ -158,16 +158,22 @@ describe('celilo CLI signals', () => {
 // ─── Hook log output ────────────────────────────────────────────────
 
 describe('hook log output', () => {
-  test('[moduleId:hookName] is shown as hook: message', () => {
+  test('[moduleId:hookName] is shown as hook: message when verbose', () => {
     const { sink, calls } = makeSink();
-    parseLine('[caddy:on_install] Registering route /api', sink);
+    parseLine('[caddy:on_install] Registering route /api', sink, { verbose: true });
     expect(calls[0].method).toBe('subEvent');
     expect(stripAnsi(calls[0].args[0] as string)).toBe('hook: Registering route /api');
   });
 
-  test('[module-with-dashes:hook_name] matches correctly', () => {
+  test('[moduleId:hookName] is suppressed by default', () => {
     const { sink, calls } = makeSink();
-    parseLine('[lunacycle-web:on_update] Uploading assets', sink);
+    parseLine('[caddy:on_install] Registering route /api', sink);
+    expect(calls).toHaveLength(0);
+  });
+
+  test('[module-with-dashes:hook_name] matches correctly when verbose', () => {
+    const { sink, calls } = makeSink();
+    parseLine('[lunacycle-web:on_update] Uploading assets', sink, { verbose: true });
     expect(calls[0].method).toBe('subEvent');
     expect(stripAnsi(calls[0].args[0] as string)).toBe('hook: Uploading assets');
   });

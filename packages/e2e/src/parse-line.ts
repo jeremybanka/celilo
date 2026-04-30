@@ -19,7 +19,23 @@ export interface DisplaySink {
   subEvent(message: string): void;
 }
 
-export function parseLine(line: string, display: DisplaySink): void {
+export interface ParseLineOptions {
+  /**
+   * Show hook log lines that were emitted via the `[moduleId:hookName] msg`
+   * fallback (i.e. the in-Docker celilo had no display attached). When
+   * false (the default for `cele2e run` without `--verbose`), these
+   * lines are dropped — they're a chatty per-line stream meant for
+   * debugging, and they bypass the `[progress:sub]` protocol so they
+   * don't get collapsed under their parent step.
+   */
+  verbose?: boolean;
+}
+
+export function parseLine(
+  line: string,
+  display: DisplaySink,
+  options: ParseLineOptions = {},
+): void {
   // Protocol: [progress:start] doing | done
   const startMatch = line.match(/\[progress:start\] (.*?) \| (.*)/);
   if (startMatch) {
@@ -124,10 +140,15 @@ export function parseLine(line: string, display: DisplaySink): void {
     return;
   }
 
-  // Hook log output: "[moduleId:hookName] message"
+  // Hook log output: "[moduleId:hookName] message". This fallback fires
+  // when the inner celilo had no display attached, so the lines bypass
+  // the [progress:sub] collapse path. Hide unless --verbose so they
+  // don't pile up as orphan sub-events under unrelated steps.
   const hookLogMatch = line.match(/^\[[\w-]+:[\w_-]+\] (.*)/);
   if (hookLogMatch) {
-    display.subEvent(`${dim}hook:${reset} ${hookLogMatch[1]}`);
+    if (options.verbose) {
+      display.subEvent(`${dim}hook:${reset} ${hookLogMatch[1]}`);
+    }
     return;
   }
 

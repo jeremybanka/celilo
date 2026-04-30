@@ -282,7 +282,7 @@ async function runTest(
           display.markTestFailing();
         }
 
-        parseLine(trimmed, display);
+        parseLine(trimmed, display, { verbose: flagVerbose });
       }
     }
 
