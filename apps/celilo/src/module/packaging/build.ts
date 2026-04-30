@@ -82,6 +82,8 @@ const FRAMEWORK_OWNED_PATHS = new Set(['celilo/types.d.ts']);
  * hooks aren't silently broken by a runtime that ships a different
  * version of `@celilo/capabilities` than the one on npm.
  */
+const BUNDLED_CELILO_PACKAGES = new Set(['capabilities', 'cli-display']);
+
 function shouldExclude(filePath: string): boolean {
   if (FRAMEWORK_OWNED_PATHS.has(filePath)) return true;
 
@@ -93,15 +95,18 @@ function shouldExclude(filePath: string): boolean {
 
   const nmIdx = segments.indexOf('node_modules');
   if (nmIdx >= 0) {
-    // `node_modules` itself: descend so we can pick out @celilo/capabilities.
-    // The capabilities scope is the only thing we ship — it's the framework
-    // SDK the module was authored against. Everything else is regular npm
-    // cruft we'd just re-install on the target (or test-only deps inside
-    // packages like `@celilo/e2e` we don't want to drag in).
+    // `node_modules` itself: descend so we can pick out @celilo/* SDK
+    // packages. capabilities is the public surface the module was
+    // authored against; cli-display is its transitive dep (the
+    // ProgressDisplay singleton that capability functions reach for to
+    // route output through the parent celilo's display). Everything
+    // else is regular npm cruft we'd just re-install on the target
+    // (or test-only deps inside packages like `@celilo/e2e` we don't
+    // want to drag in).
     if (nmIdx + 1 >= segments.length) return false; // node_modules dir itself
     if (segments[nmIdx + 1] !== '@celilo') return true;
     if (nmIdx + 2 >= segments.length) return false; // node_modules/@celilo dir itself
-    return segments[nmIdx + 2] !== 'capabilities';
+    return !BUNDLED_CELILO_PACKAGES.has(segments[nmIdx + 2]);
   }
 
   const name = basename(filePath);
