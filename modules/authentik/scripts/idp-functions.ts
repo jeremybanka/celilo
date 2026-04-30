@@ -288,6 +288,63 @@ export function createAuthentikIdp(deps: CreateAuthentikIdpDeps): IdpCapability 
 
       return { user_id: user.pk, created: true };
     },
+
+    async create_token(request) {
+      const { username, identifier, description } = request;
+
+      // Find the user by username so we can mint a token for their pk.
+      const userResp = (await authentikApiJson(
+        `/api/v3/core/users/?username=${encodeURIComponent(username)}`,
+      )) as { results: Array<{ pk: number }> };
+      if (userResp.results.length === 0) {
+        throw new Error(
+          `Cannot create token: user '${username}' not found. Call create_user first.`,
+        );
+      }
+      const userId = userResp.results[0].pk;
+
+      // Idempotency: if a token with this identifier already exists,
+      // return it as-is. Authentik's `key` field on a token is the
+      // bearer string; `view_key` only exposes it on the original
+      // creation response, so we have to mint fresh if missing AND
+      // re-fetch via `view_key` if the row exists. There's a quirk
+      // here — authentik's list endpoint redacts `key` for security,
+      // so the only way to read an existing token's bearer string is
+      // the dedicated `view_key` action.
+      const existing = (await authentikApiJson(
+        `/api/v3/core/tokens/?identifier=${encodeURIComponent(identifier)}`,
+      )) as { results: Array<{ pk: string }> };
+
+      if (existing.results.length > 0) {
+        const existingPk = existing.results[0].pk;
+        const view = (await authentikApiJson(
+          `/api/v3/core/tokens/${existingPk}/view_key/`,
+        )) as { key: string };
+        return { token: view.key, created: false };
+      }
+
+      // Mint a new token. `intent: 'api'` produces a long-lived bearer
+      // token suitable for service-account use (validates against
+      // authentik's API and the SPA's tRPC backend via the user's
+      // groups claim). `expiring: false` keeps it indefinite — the
+      // operator rotates by deleting the token and re-running deploy.
+      const created = (await authentikApiJson('/api/v3/core/tokens/', {
+        method: 'POST',
+        body: JSON.stringify({
+          identifier,
+          user: userId,
+          intent: 'api',
+          description: description ?? `Service-account token for ${username}`,
+          expiring: false,
+        }),
+      })) as { pk: string };
+
+      const view = (await authentikApiJson(
+        `/api/v3/core/tokens/${created.pk}/view_key/`,
+      )) as { key: string };
+
+      return { token: view.key, created: true };
+    },
   };
 }
 

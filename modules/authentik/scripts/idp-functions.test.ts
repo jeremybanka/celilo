@@ -256,3 +256,72 @@ describe('createAuthentikIdp.create_user', () => {
     ).rejects.toThrow(/Failed to add user to group admins: 500/);
   });
 });
+
+describe('createAuthentikIdp.create_token', () => {
+  test('mints a new token when none with the identifier exists', async () => {
+    const { fetch, calls } = createMockFetcher([
+      // 1. Resolve username -> pk
+      results('/api/v3/core/users/?username=smoketest_bot', [{ pk: 77 }], true),
+      // 2. Token list by identifier — empty, so we create
+      emptyResults('/api/v3/core/tokens/?identifier=lunacycle-smoketest', true),
+      // 3. POST creates the token. `once: true` and matching the trailing
+      // slash specifically avoids the substring also matching `view_key`.
+      { match: 'http://authentik:9000/api/v3/core/tokens/', body: { pk: 'tok-pk-1' }, once: true },
+      // 4. view_key returns the actual bearer string
+      { match: '/api/v3/core/tokens/tok-pk-1/view_key/', body: { key: 'BEARER-KEY-AAA' } },
+    ]);
+    const idp = createAuthentikIdp({ fetchImpl: fetch, apiUrl, token });
+
+    const result = await idp.create_token({
+      username: 'smoketest_bot',
+      identifier: 'lunacycle-smoketest',
+      description: 'Production smoke test',
+    });
+
+    expect(result).toEqual({ token: 'BEARER-KEY-AAA', created: true });
+
+    // POST body carries the user pk and intent: 'api'
+    const postCalls = calls.filter(
+      (c) => c.init?.method === 'POST' && c.url.endsWith('/api/v3/core/tokens/'),
+    );
+    expect(postCalls).toHaveLength(1);
+    const body = JSON.parse(postCalls[0].init?.body as string);
+    expect(body).toMatchObject({
+      identifier: 'lunacycle-smoketest',
+      user: 77,
+      intent: 'api',
+      expiring: false,
+    });
+  });
+
+  test('returns existing token via view_key when identifier already exists', async () => {
+    const { fetch, calls } = createMockFetcher([
+      results('/api/v3/core/users/?username=smoketest_bot', [{ pk: 77 }], true),
+      results('/api/v3/core/tokens/?identifier=lunacycle-smoketest', [{ pk: 'existing-pk' }], true),
+      success('/api/v3/core/tokens/existing-pk/view_key/', { key: 'BEARER-KEY-EXISTING' }),
+    ]);
+    const idp = createAuthentikIdp({ fetchImpl: fetch, apiUrl, token });
+
+    const result = await idp.create_token({
+      username: 'smoketest_bot',
+      identifier: 'lunacycle-smoketest',
+    });
+
+    expect(result).toEqual({ token: 'BEARER-KEY-EXISTING', created: false });
+    // No POST to /tokens/ — we re-used the existing one
+    expect(calls.some((c) => c.init?.method === 'POST' && c.url.endsWith('/tokens/'))).toBe(
+      false,
+    );
+  });
+
+  test('throws if the user does not exist', async () => {
+    const { fetch } = createMockFetcher([
+      emptyResults('/api/v3/core/users/?username=ghost', true),
+    ]);
+    const idp = createAuthentikIdp({ fetchImpl: fetch, apiUrl, token });
+
+    await expect(
+      idp.create_token({ username: 'ghost', identifier: 'whatever' }),
+    ).rejects.toThrow(/user 'ghost' not found/);
+  });
+});

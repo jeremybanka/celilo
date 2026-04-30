@@ -23,7 +23,7 @@ requires:
 provides:
   capabilities:
     - name: idp
-      version: 1.0.0
+      version: 1.1.0
       data:
         # issuer_url is derived from the dns_registrar capability — the
         # well-known auth capability template no longer reaches across
@@ -34,6 +34,8 @@ provides:
       functions:
         - create_oidc_client
         - revoke_oidc_client
+        - create_user
+        - create_token
 
 variables:
   owns:

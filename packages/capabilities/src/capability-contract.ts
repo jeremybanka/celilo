@@ -41,7 +41,7 @@ export const CAPABILITY_CONTRACT_VERSIONS = {
   // module manifest. Bumping requires updating consumers + providers
   // in the same PR (strict-publish will reject mismatched manifests).
   public_web: '3.0.0',
-  idp: '1.0.0',
+  idp: '1.1.0',
   dns_registrar: '4.0.0',
   firewall: '1.0.0',
   dhcp_server: '1.0.0',

@@ -91,6 +91,9 @@ const fakeIdp: IdpCapability = {
   async create_user() {
     return { user_id: 1, created: true };
   },
+  async create_token() {
+    return { token: 'fake-token', created: true };
+  },
 };
 
 describe('defineHook', () => {
@@ -253,6 +256,9 @@ describe('defineCapabilityFunction', () => {
         async create_user() {
           return { user_id: 1, created: true };
         },
+        async create_token() {
+          return { token: 'fake-token', created: true };
+        },
       }),
     });
 
@@ -312,6 +318,9 @@ describe('defineCapabilityFunction', () => {
           },
           async create_user(_request: CreateUserRequest): Promise<CreateUserResult> {
             return { user_id: 1, created: true };
+          },
+          async create_token(): Promise<{ token: string; created: boolean }> {
+            return { token: 'tok', created: true };
           },
         };
       },
@@ -442,6 +451,9 @@ void defineCapabilityFunction({
     },
     async create_user() {
       return { user_id: 1, created: true };
+    },
+    async create_token() {
+      return { token: 'x', created: true };
     },
   }),
 });

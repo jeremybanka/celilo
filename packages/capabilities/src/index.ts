@@ -79,6 +79,8 @@ export type {
   RevokeOidcClientRequest,
   CreateUserRequest,
   CreateUserResult,
+  CreateTokenRequest,
+  CreateTokenResult,
 } from './idp';
 export type { DnsRegistrarCapability, RegisterHostRequest } from './dns-registrar';
 export type {

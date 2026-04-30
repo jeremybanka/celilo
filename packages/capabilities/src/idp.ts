@@ -44,6 +44,27 @@ export interface CreateUserResult {
   created: boolean;
 }
 
+export interface CreateTokenRequest {
+  /** Username of the user the token is issued to. Must already exist. */
+  username: string;
+  /**
+   * Stable identifier for the token, used as the API-side primary key.
+   * Pass a deterministic string (e.g. `<module-id>-smoketest`) so the
+   * call is idempotent — repeated invocations with the same identifier
+   * return the existing token rather than minting a new one each deploy.
+   */
+  identifier: string;
+  /** Human-readable description shown in authentik's UI. */
+  description?: string;
+}
+
+export interface CreateTokenResult {
+  /** The bearer token string. Treat as a secret. */
+  token: string;
+  /** True if a new token was minted; false if an existing token was returned. */
+  created: boolean;
+}
+
 /**
  * Public interface exposed by the `idp` capability to consuming modules.
  */
@@ -59,4 +80,18 @@ export interface IdpCapability {
    * them to any missing groups and returns `{ created: false }`.
    */
   create_user(request: CreateUserRequest): Promise<CreateUserResult>;
+
+  /**
+   * Mint a long-lived bearer token for an existing user. Idempotent on
+   * the `identifier` field: repeated calls with the same identifier
+   * return the existing token rather than minting a new one (so a hook
+   * that re-runs across deploys can read the same token back from
+   * celilo's secret store rather than churning fresh ones each time).
+   *
+   * Use case: automation accounts that need a stable token to
+   * authenticate against the deployed app's API. The consuming module
+   * stores the returned `token` as a hook output, and celilo persists
+   * it as an encrypted secret reachable by future hook invocations.
+   */
+  create_token(request: CreateTokenRequest): Promise<CreateTokenResult>;
 }
