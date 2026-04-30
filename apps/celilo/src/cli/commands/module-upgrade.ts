@@ -22,6 +22,16 @@ import { cleanupTempDir, extractPackage } from '../../module/packaging/extract';
 import { log } from '../prompts';
 import type { CommandResult } from '../types';
 
+type UpgradeOutcome =
+  | { status: 'success'; moduleId: string }
+  | { status: 'failed'; moduleId: string; error: string }
+  // `skipped` means the path expanded from a glob but isn't an
+  // upgradable target — either no manifest at all (probably a non-
+  // module sibling like `modules/archive/`) or a real module that
+  // isn't installed in this celilo. Treated as a soft pass so
+  // `celilo module update modules/*` does what users expect.
+  | { status: 'skipped'; moduleId: string; reason: string };
+
 /**
  * Upgrade a single module from a source path
  */
@@ -29,11 +39,15 @@ async function upgradeOne(
   sourcePath: string,
   db: ReturnType<typeof getDb>,
   flags: Record<string, string | boolean> = {},
-): Promise<{ moduleId: string; success: boolean; error?: string }> {
+): Promise<UpgradeOutcome> {
   const originalCwd = process.env.CELILO_ORIGINAL_CWD || process.cwd();
   const importPath = resolve(originalCwd, sourcePath);
   if (!existsSync(importPath)) {
-    return { moduleId: sourcePath, success: false, error: `Source path not found: ${importPath}` };
+    return {
+      status: 'failed',
+      moduleId: sourcePath,
+      error: `Source path not found: ${importPath}`,
+    };
   }
 
   // Handle .netapp packages: extract to temp dir
@@ -44,8 +58,8 @@ async function upgradeOne(
     const extractResult = await extractPackage(importPath);
     if (!extractResult.success || !extractResult.tempDir) {
       return {
+        status: 'failed',
         moduleId: sourcePath,
-        success: false,
         error: extractResult.error || 'Failed to extract package',
       };
     }
@@ -59,8 +73,8 @@ async function upgradeOne(
       if (!verifyResult.success) {
         await cleanupTempDir(tempDir);
         return {
+          status: 'failed',
           moduleId: sourcePath,
-          success: false,
           error: verifyResult.error || 'Package verification failed',
         };
       }
@@ -72,10 +86,13 @@ async function upgradeOne(
   const manifestPath = join(actualPath, 'manifest.yml');
   if (!existsSync(manifestPath)) {
     if (tempDir) await cleanupTempDir(tempDir);
+    // No manifest means the path isn't a module directory at all —
+    // a likely outcome of `module update modules/*` matching a
+    // non-module sibling. Skip silently rather than fail the batch.
     return {
+      status: 'skipped',
       moduleId: sourcePath,
-      success: false,
-      error: `No manifest.yml found at ${actualPath}`,
+      reason: 'not a module directory (no manifest.yml)',
     };
   }
 
@@ -87,17 +104,22 @@ async function upgradeOne(
   } catch (err) {
     if (tempDir) await cleanupTempDir(tempDir);
     const msg = err instanceof Error ? err.message : String(err);
-    return { moduleId: sourcePath, success: false, error: `Invalid manifest: ${msg}` };
+    return { status: 'failed', moduleId: sourcePath, error: `Invalid manifest: ${msg}` };
   }
 
   const moduleId = newManifest.id;
 
   const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
   if (!module) {
+    if (tempDir) await cleanupTempDir(tempDir);
+    // Module isn't installed in this celilo. Don't fail the batch —
+    // `module update modules/*` should keep going for everything
+    // that IS installed. Caller surfaces the skip count so the user
+    // sees what was passed over.
     return {
+      status: 'skipped',
       moduleId,
-      success: false,
-      error: `Module '${moduleId}' is not installed. Use 'celilo module import ${sourcePath}' first.`,
+      reason: `not installed (run 'celilo module import ${sourcePath}' to add)`,
     };
   }
 
@@ -141,7 +163,7 @@ async function upgradeOne(
   }
 
   log.success(`Upgraded ${moduleId} (v${oldManifest.version} → v${newManifest.version})`);
-  return { moduleId, success: true };
+  return { status: 'success', moduleId };
 }
 
 /**
@@ -162,31 +184,60 @@ export async function handleModuleUpgrade(
   }
 
   const db = getDb();
-  const results: Array<{ moduleId: string; success: boolean; error?: string }> = [];
+  const results: UpgradeOutcome[] = [];
 
   for (const path of args) {
     const result = await upgradeOne(path, db, flags);
     results.push(result);
   }
 
-  const succeeded = results.filter((r) => r.success);
-  const failed = results.filter((r) => !r.success);
+  const succeeded = results.filter(
+    (r): r is Extract<UpgradeOutcome, { status: 'success' }> => r.status === 'success',
+  );
+  const failed = results.filter(
+    (r): r is Extract<UpgradeOutcome, { status: 'failed' }> => r.status === 'failed',
+  );
+  const skipped = results.filter(
+    (r): r is Extract<UpgradeOutcome, { status: 'skipped' }> => r.status === 'skipped',
+  );
+
+  // Skips that fall under a wildcard expansion (e.g. modules/* picking
+  // up `modules/archive/`) shouldn't even be mentioned — they're not
+  // signal. Skips for "module not installed" ARE signal because the
+  // user explicitly named the path; surface those.
+  const meaningfulSkips = skipped.filter((r) => !r.reason.startsWith('not a module directory'));
 
   if (failed.length > 0) {
     const errors = failed.map((r) => `  ${r.moduleId}: ${r.error}`).join('\n');
+    const parts: string[] = [];
     if (succeeded.length > 0) {
-      const names = succeeded.map((r) => r.moduleId).join(', ');
-      return {
-        success: false,
-        error: `Upgraded ${succeeded.length} module(s): ${names}\n\nFailed ${failed.length}:\n${errors}`,
-      };
+      parts.push(
+        `Upgraded ${succeeded.length} module(s): ${succeeded.map((r) => r.moduleId).join(', ')}`,
+      );
     }
-    return { success: false, error: `Upgrade failed:\n${errors}` };
+    if (meaningfulSkips.length > 0) {
+      const skipLines = meaningfulSkips.map((r) => `  ${r.moduleId}: ${r.reason}`).join('\n');
+      parts.push(`Skipped ${meaningfulSkips.length}:\n${skipLines}`);
+    }
+    parts.push(`Failed ${failed.length}:\n${errors}`);
+    return { success: false, error: parts.join('\n\n') };
   }
 
-  const names = succeeded.map((r) => r.moduleId).join(', ');
-  return {
-    success: true,
-    message: `Successfully updated ${succeeded.length} module(s): ${names}`,
-  };
+  const lines: string[] = [];
+  if (succeeded.length > 0) {
+    lines.push(
+      `Updated ${succeeded.length} module(s): ${succeeded.map((r) => r.moduleId).join(', ')}`,
+    );
+  }
+  if (meaningfulSkips.length > 0) {
+    const skipLines = meaningfulSkips.map((r) => `  ${r.moduleId}: ${r.reason}`).join('\n');
+    lines.push(`Skipped ${meaningfulSkips.length}:\n${skipLines}`);
+  }
+  if (lines.length === 0) {
+    // Every arg was a non-module sibling — odd but not a failure.
+    lines.push(
+      `No modules to update (${results.length} path(s) skipped — none had a manifest.yml)`,
+    );
+  }
+  return { success: true, message: lines.join('\n\n') };
 }
