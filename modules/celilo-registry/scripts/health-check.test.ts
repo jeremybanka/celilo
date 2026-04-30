@@ -42,7 +42,7 @@ describe('evaluateIsitup', () => {
     expect(check.status).toBe('pass');
   });
 
-  test('warn when response_code 4xx', () => {
+  test('fail when response_code 4xx', () => {
     const check = evaluateIsitup(
       {
         domain: 'x.com',
@@ -54,10 +54,10 @@ describe('evaluateIsitup', () => {
       },
       'x.com',
     );
-    expect(check.status).toBe('warn');
+    expect(check.status).toBe('fail');
   });
 
-  test('warn when status_code != 1', () => {
+  test('fail when status_code != 1', () => {
     const check = evaluateIsitup(
       {
         domain: 'x.com',
@@ -69,7 +69,7 @@ describe('evaluateIsitup', () => {
       },
       'x.com',
     );
-    expect(check.status).toBe('warn');
+    expect(check.status).toBe('fail');
   });
 });
 

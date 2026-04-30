@@ -20,7 +20,7 @@ describe('evaluateIsitup', () => {
     ).toBe('pass');
   });
 
-  test('warn on 5xx', () => {
+  test('fail on 5xx', () => {
     expect(
       evaluateIsitup(
         {
@@ -33,7 +33,7 @@ describe('evaluateIsitup', () => {
         },
         'x.com',
       ).status,
-    ).toBe('warn');
+    ).toBe('fail');
   });
 });
 

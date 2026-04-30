@@ -119,7 +119,7 @@ export function evaluateIsitup(body: IsitupResponse, domain: string): HealthChec
     body.status_code === 1 && body.response_code >= 200 && body.response_code < 400;
   return {
     name: 'external_reachability',
-    status: isUp ? 'pass' : 'warn',
+    status: isUp ? 'pass' : 'fail',
     message: isUp
       ? `isitup.org confirms ${domain} is up (${body.response_code}, ${body.response_time.toFixed(2)}s)`
       : `isitup.org reports ${domain} unreachable (status_code=${body.status_code}, response_code=${body.response_code})`,
