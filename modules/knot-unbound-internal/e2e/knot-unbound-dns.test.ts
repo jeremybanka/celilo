@@ -61,8 +61,13 @@ describe('knot + unbound internal DNS', () => {
       progress('configuring knot-unbound-internal', 'knot configured');
       await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`);
       await net.celilo('module config set knot-unbound-internal upstream_dns 100.100.0.1');
+      // `domain` is required (manifest.yml: source: user, required: true)
+      // since commit cea7aec renamed it from primary_zone — no more
+      // auto-derivation from $capability:dns_registrar.primary_domain.
+      // The user must commit a specific zone to this resolver explicitly.
+      await net.celilo(`module config set knot-unbound-internal domain ${DOMAIN}`);
 
-      // Diagnostic: show resolved config before deploy (domain should be derived from namecheap)
+      // Diagnostic: show resolved config before deploy
       const configOut = await net.celilo('module show-config knot-unbound-internal', { check: false });
       console.log('[knot-unbound config pre-deploy]', configOut.stdout);
 
