@@ -283,6 +283,12 @@ export const COMMANDS: CommandDef[] = [
             description: 'Run pre-flight validation only (no deployment)',
             takesValue: false,
           },
+          {
+            name: 'verbose',
+            description:
+              'Keep all sub-events visible (no collapse-on-success); useful for debugging slow steps',
+            takesValue: false,
+          },
         ],
       },
       {

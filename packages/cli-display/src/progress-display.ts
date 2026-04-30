@@ -219,10 +219,10 @@ export class ProgressDisplay {
   }
 
   private finalizeFailed(message: string): void {
-    if (this.interactive && this.pending) {
-      const linesToErase = this.subEventCount + 1;
-      for (let i = 0; i < linesToErase; i++) this.write(`${MOVE_UP}${CLEAR_LINE}`);
-    }
+    // On failure, keep the sub-events visible — they're the user's
+    // best context for diagnosing what broke. Just append "✗ msg"
+    // after them. (doneStep/finalizePending still collapses on
+    // success because successful sub-events are noise.)
     this.write(`  ${this.time()}  ${red}✗${reset} ${message}\n`);
     this.pending = null;
     this.subEventCount = 0;

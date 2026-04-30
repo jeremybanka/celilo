@@ -91,6 +91,14 @@ async function updateMachineAssignment(
 export interface DeployOptions {
   noInteractive?: boolean;
   debug?: boolean;
+  /**
+   * Keep all sub-events visible during the deploy. With this off (the
+   * default), the ProgressDisplay collapses each "… doing" block into
+   * a single "✔ done" line on completion. Verbose mode disables that
+   * collapse so the user can see every line that flowed through —
+   * useful for debugging slow or hanging steps.
+   */
+  verbose?: boolean;
 }
 
 /**
@@ -243,8 +251,19 @@ export async function deployModule(
 ): Promise<DeployResult> {
   const phases: DeployResult['phases'] = {};
 
+  // --no-interactive emits structured [progress:*] markers (for cele2e
+  // to parse). --verbose forces render mode but with isTTY=false, which
+  // disables cursor magic — every sub-event stays visible after each
+  // step completes (no collapse-on-success). When neither is set, mode
+  // is 'auto' and the display picks based on the real stdout's isTTY.
+  // --no-interactive wins if both are set (protocol output is what
+  // cele2e expects regardless of verbosity).
+  const displayMode = options.noInteractive ? 'protocol' : options.verbose ? 'render' : 'auto';
   const display = new ProgressDisplay({
-    mode: options.noInteractive ? 'protocol' : 'auto',
+    mode: displayMode,
+    out: options.verbose
+      ? { write: process.stdout.write.bind(process.stdout), isTTY: false }
+      : undefined,
   });
   setActiveDisplay(display);
 

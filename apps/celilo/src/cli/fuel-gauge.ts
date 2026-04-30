@@ -197,12 +197,10 @@ export class FuelGauge {
       if (success) {
         display.doneStep();
       } else {
+        // failStep no longer collapses sub-events, so the lines we'd
+        // re-print as "last output" are already visible above the
+        // "✗ msg" line. Just call failStep and let them stand.
         display.failStep(this.title);
-        // Surface the last few output lines so the user can see what broke.
-        const errorLines = this.outputLines.slice(-this.errorDisplayLines);
-        for (const line of errorLines) {
-          if (line.trim()) display.subEvent(line);
-        }
       }
       return;
     }

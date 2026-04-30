@@ -14,7 +14,7 @@ import type { CommandResult } from '../types';
  * Handle module deploy command
  *
  * Usage:
- *   celilo module deploy <module-id> [--no-interactive] [--debug] [--preflight]
+ *   celilo module deploy <module-id> [--no-interactive] [--debug] [--preflight] [--verbose]
  *
  * @param args - Command arguments
  * @param flags - Command flags
@@ -52,8 +52,9 @@ export async function handleModuleDeploy(
 
   const noInteractive = hasFlag(flags, 'no-interactive');
   const debug = hasFlag(flags, 'debug');
+  const verbose = hasFlag(flags, 'verbose');
 
-  const result = await deployModule(moduleId, db, { noInteractive, debug });
+  const result = await deployModule(moduleId, db, { noInteractive, debug, verbose });
 
   if (!result.success) {
     return {
