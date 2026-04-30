@@ -7,6 +7,15 @@
  * - Output validation
  * - Structured logging
  *
+ * **Execution model:** hook scripts run *in-process* on the celilo CLI host.
+ * `runScript` dynamically `import()`s the hook module and awaits its default
+ * export. They do NOT execute on the target machine. A hook that needs to
+ * touch the target initiates SSH outbound itself (see e.g.
+ * modules/lunacycle/celilo/scripts/health-check.ts's `ssh()` helper). This
+ * means hook scripts can freely use npm packages, make HTTP calls, read
+ * local files, etc. — and conversely, anything they depend on (chromium,
+ * system binaries, credentials) must be available on the celilo CLI host.
+ *
  * Execution function (Rule 10.1) - performs side effects (script execution)
  */
 

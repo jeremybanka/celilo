@@ -1049,6 +1049,19 @@ once in the [Celilo contract version](#celilo-contract-version) the
 manifest declares (e.g. `celilo_contract: "1.0"`), so all modules
 implementing a given hook share the same canonical signature.
 
+**Where hooks run.** Hook scripts execute **in-process on the host running
+the `celilo` CLI** — the executor dynamically `import()`s the script
+module and `await`s the exported handler. They do *not* run on the target
+machine. Anything the hook needs to do *on* the target machine — install
+packages, restart services, write files — must be initiated by the script
+itself, typically via SSH (the `run` runner from `@celilo/capabilities`
+wraps this; see existing hooks like `modules/lunacycle/celilo/scripts/health-check.ts`
+for the pattern). This is why hook scripts can freely import npm packages,
+make HTTP calls to external APIs, and read files on the operator's machine
+— it's all just node/bun running locally. It also means anything the hook
+process needs (chromium, system binaries, credentials) must be available on
+the celilo CLI host, not the target.
+
 **Canonical hooks in contract v1.0** (defined in `apps/celilo/src/manifest/contracts/v1.ts`):
 
 | Hook | When it fires | Required inputs | Required outputs | Example use |
