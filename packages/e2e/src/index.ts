@@ -38,6 +38,11 @@ export type {
   MachineSpec,
   Zone,
   TopologyPreset,
+  ProxyOptions,
+  SocksProxyHandle,
+  BrowserOptions,
+  BrowserHandle,
+  BrowserLauncher,
 } from './types';
 export { CeliloCommandError, ZONE_GATEWAYS, ZONE_SUBNETS } from './types';
 

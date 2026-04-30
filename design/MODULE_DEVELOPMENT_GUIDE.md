@@ -20,7 +20,7 @@ Covers:
 ## Related Documents
 - [Module Lifecycle](./TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - How modules are installed
 - [UI/Frontend Architecture](./TECHNICAL_DESIGN_UI_FRONTEND.md) - UI integration details
-- [E2E Test Environment](../e2e/README.md) - End-to-end testing setup
+- [E2E Test Environment](../packages/e2e/README.md) - End-to-end testing setup
 
 ## Module Categories
 
@@ -2531,7 +2531,8 @@ Celilo uses a **three-tier testing strategy**: unit tests, fast integration test
 - Real SSH, DNS, ACME, and iptables interactions via Docker containers
 - Validates the complete lifecycle: import, configure, deploy, health check
 - Run before releases; required when changing modules, deploy flow, or capability system
-- See [E2E Test Environment](../e2e/README.md) for setup and the `NetworkHandle` API
+- See [E2E Test Environment](../packages/e2e/README.md) for setup and the `NetworkHandle` API
+- Need to drive a real browser against the deployed app? See [Browser-driven tests](../packages/e2e/README.md#browser-driven-tests) — `net.browser()` routes a host-side Playwright browser into the simulated network via SOCKS5; consumers bring their own playwright (no celilo dep)
 
 **For complete testing strategy, see**: [TESTING_STRATEGY.md](./TESTING_STRATEGY.md)
 

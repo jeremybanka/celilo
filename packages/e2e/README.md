@@ -272,7 +272,47 @@ describe('my deployment test', () => {
 | `exec(container, cmd, timeout?)` | Execute a command in any container |
 | `dig(name)` | Resolve a DNS name from management |
 | `waitFor(check, timeout, label)` | Poll until a condition is true |
+| `socksProxy(opts?)` | Spawn a SOCKS5 proxy attached to the test network ([details](#browser-driven-tests)) |
+| `browser(opts)` | Launch a host-side browser routed into the network ([details](#browser-driven-tests)) |
 | `stop()` | Tear down the entire network |
+
+### Browser-driven tests
+
+`net.browser()` returns a Playwright `Browser` whose traffic enters the simulated network through a containerized SOCKS5 proxy, so a host-side browser sees the deployed app exactly as a real user would (DNS, TLS, ingress firewall, all in the loop).
+
+**Bring your own playwright.** `@celilo/e2e` has zero playwright dependency — the consuming module imports its own `chromium` (or `firefox`/`webkit`) and passes it in. This keeps version alignment between the playwright runtime and the cached browser binaries entirely under the consumer's control.
+
+```typescript
+import { chromium } from 'playwright-core';
+// or: import { chromium } from '@playwright/test';
+
+const handle = await net.browser({ vantage: 'isp-external', chromium });
+const browser = handle.browser as import('playwright-core').Browser;
+
+const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
+const page = await ctx.newPage();
+await page.goto('https://www.iamtheinternet.org/');
+// ... assertions ...
+
+await handle.close();  // tears down browser + proxy
+```
+
+**Vantage** controls which simulated zone the proxy attaches to:
+
+- `'isp-external'` (default) — residential-user view via comcast-resolver. Exercises the full public ingress path (DNS publication, fw-ext DNAT, ACME, Caddy host routing).
+- `'internal'` — operator-on-LAN view. Uses the internal split-horizon resolver to reach caddy directly via the internal NAT IP. Useful for debugging.
+
+For manual operator sessions (no browser, just SOCKS), use `net.socksProxy(opts)` directly. The published port is logged so you can configure Firefox/Chrome to use `socks5://127.0.0.1:<port>` with remote DNS.
+
+**Consumer-side setup.** Each consuming module is responsible for:
+
+1. **Picking a playwright version.** If your module already uses `@playwright/test`, add `playwright-core` as a devDependency at the same major.minor — both should track the same chromium build, otherwise the playwright runtime asks for a chromium build the cache doesn't have.
+2. **Installing the chromium binary.** Once per host (or after a playwright bump):
+   ```bash
+   bunx playwright install chromium
+   ```
+
+The proxy container itself is built from `docker/Dockerfile.socks-proxy` in this package — eagerly by `e2e-build`, or lazily on first `net.browser()` call. No setup needed for that piece.
 
 ### Fixtures
 

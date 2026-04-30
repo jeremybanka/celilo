@@ -57,6 +57,74 @@ export class CeliloCommandError extends Error {
   }
 }
 
+/**
+ * Options for socksProxy() and browser(). Both accept the same vantage
+ * choice — "where on the simulated network does the host-side traffic
+ * enter from?". See SocksProxyOptions in socks-proxy.ts for the full
+ * description of each vantage.
+ */
+export interface ProxyOptions {
+  vantage?: 'isp-external' | 'internal';
+}
+
+export interface SocksProxyHandle {
+  /** URL the host can use to reach the proxy, e.g. 'socks5://127.0.0.1:54321' */
+  hostUrl: string;
+  /** The published host port */
+  hostPort: number;
+  /** Container name (deterministic per project + vantage) */
+  containerName: string;
+  /** Tear down the proxy. Idempotent. */
+  stop(): Promise<void>;
+}
+
+/**
+ * Minimal shape of Playwright's `BrowserType` (the thing you import as
+ * `chromium`/`firefox`/`webkit`). Declared structurally so @celilo/e2e
+ * never imports playwright-core itself — the consumer brings their own
+ * version, controlling the chromium binary alignment.
+ */
+export interface BrowserLauncher {
+  launch(options: { proxy: { server: string } }): Promise<unknown>;
+}
+
+/**
+ * Options for browser(). The consumer must pass their own `chromium`
+ * (or `firefox`/`webkit`) launcher from playwright/playwright-core.
+ * @celilo/e2e has no playwright dep — this inversion of control means
+ * each consuming module pins the playwright version they want, and
+ * cached browser builds align naturally.
+ *
+ * Example:
+ *   import { chromium } from 'playwright-core';
+ *   const browser = await net.browser({ vantage: 'isp-external', chromium });
+ */
+export interface BrowserOptions extends ProxyOptions {
+  /** Playwright BrowserType — typically `chromium` from `'playwright-core'`. */
+  chromium: BrowserLauncher;
+}
+
+/**
+ * Browser handle returned by NetworkHandle.browser(). Wraps a Playwright
+ * Browser plus the SOCKS proxy it routes through. Calling close() tears
+ * down both — and net.stop() will close any unclosed browsers.
+ *
+ * The underlying `browser` is typed loosely (`unknown`) so @celilo/e2e
+ * stays free of playwright deps. Cast at the call site:
+ *
+ *   import type { Browser } from 'playwright-core';
+ *   const handle = await net.browser({ vantage, chromium });
+ *   const browser = handle.browser as Browser;
+ */
+export interface BrowserHandle {
+  /** The underlying Playwright Browser. Cast to `Browser` from your playwright import. */
+  browser: unknown;
+  /** The proxy this browser routes through (exposed for diagnostics) */
+  proxy: SocksProxyHandle;
+  /** Close the browser and tear down the proxy. Idempotent. */
+  close(): Promise<void>;
+}
+
 export interface NetworkHandle {
   /**
    * Run a celilo CLI command on the management machine.
@@ -104,6 +172,35 @@ export interface NetworkHandle {
    * @param localPath - Absolute or relative path to the module source directory
    */
   publishModule(localPath: string): Promise<void>;
+
+  /**
+   * Spawn a SOCKS5 proxy attached to the test network. The proxy
+   * resolves DNS *inside* the simulated environment, so HTTPS hostnames
+   * like `iamtheinternet.org` work transparently. Use this for manual
+   * operator sessions (configure Firefox to use the returned hostUrl).
+   *
+   * For automated browser-driven tests, prefer browser() — it creates
+   * and owns its own proxy implicitly.
+   *
+   * Idempotent per-project per-vantage: calling twice returns the same
+   * container.
+   */
+  socksProxy(options?: ProxyOptions): Promise<SocksProxyHandle>;
+
+  /**
+   * Launch a Playwright browser inside the simulated network.
+   * Internally creates a SOCKS proxy and routes browser traffic through
+   * it. The consumer must pass their own `chromium` launcher (from
+   * `playwright-core` or `@playwright/test`) — @celilo/e2e has no
+   * playwright dep. Cast the returned `browser` field to `Browser` from
+   * the same playwright import.
+   *
+   * Trust boundary: the published proxy port is bound to 127.0.0.1, and
+   * authentication happens at the app layer (bearer token). The test
+   * should typically `newContext({ ignoreHTTPSErrors: true })` so
+   * Caddy's Pebble-signed cert is accepted.
+   */
+  browser(options: BrowserOptions): Promise<BrowserHandle>;
 
   /** Tear down the entire network */
   stop(): Promise<void>;

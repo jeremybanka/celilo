@@ -2,10 +2,20 @@ import { type ExecSyncOptions, execSync, spawn } from 'node:child_process';
 import { copyFileSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { startBrowser } from './browser';
 import { SHARED_PROJECT_NAME, generateTestComposeYaml } from './docker-compose-generator';
 import { ensureSharedInfra } from './shared-infra';
 import { SIMULATOR_IPS } from './simulator-ips';
-import type { ExecResult, NetworkConfig, NetworkHandle } from './types';
+import { startSocksProxy } from './socks-proxy';
+import type {
+  BrowserHandle,
+  BrowserOptions,
+  ExecResult,
+  NetworkConfig,
+  NetworkHandle,
+  ProxyOptions,
+  SocksProxyHandle,
+} from './types';
 import { CeliloCommandError } from './types';
 
 /** Package root — where docker/, config/, simulators/ live */
@@ -84,11 +94,13 @@ process.on('beforeExit', () => {
 });
 
 function run(cmd: string, opts?: ExecSyncOptions): string {
+  // Encoding is pinned last so TS narrows the return to `string` even if
+  // a caller passes an opts object that could in principle override it.
   return execSync(cmd, {
     timeout: COMPOSE_TIMEOUT,
-    encoding: 'utf-8',
     stdio: ['pipe', 'pipe', 'pipe'],
     ...opts,
+    encoding: 'utf-8',
   }).trim();
 }
 
@@ -547,6 +559,12 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   // Emit project name so the runner can persist it if --keep is set
   console.log(`[e2e:project] ${projectName}`);
 
+  // Track host-side resources spawned via the handle (SOCKS proxies,
+  // Playwright browsers). stop() tears these down before the docker
+  // network itself.
+  const activeProxies: SocksProxyHandle[] = [];
+  const activeBrowsers: BrowserHandle[] = [];
+
   const handle: NetworkHandle = {
     projectName,
 
@@ -574,6 +592,21 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
 
     exec(container: string, cmd: string, timeoutMs = 60_000): Promise<ExecResult> {
       return Promise.resolve(dockerExec(projectName, composeDir, container, cmd, timeoutMs));
+    },
+
+    async socksProxy(options: ProxyOptions = {}): Promise<SocksProxyHandle> {
+      const proxy = await startSocksProxy(projectName, options);
+      activeProxies.push(proxy);
+      return proxy;
+    },
+
+    async browser(options: BrowserOptions): Promise<BrowserHandle> {
+      const handle = await startBrowser(projectName, options);
+      activeBrowsers.push(handle);
+      // browser owns its proxy lifecycle; track it here too so stop()
+      // doesn't try to stop it twice (idempotent stop() handles this)
+      activeProxies.push(handle.proxy);
+      return handle;
     },
 
     async dig(name: string): Promise<string> {
@@ -658,6 +691,20 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     },
 
     async stop(): Promise<void> {
+      // Tear down browsers/proxies first — they're host-side resources.
+      // Each handle's stop() respects CELILO_E2E_KEEP/REUSE itself, so
+      // we don't gate this branch on those env vars.
+      for (const browser of activeBrowsers) {
+        try {
+          await browser.close();
+        } catch {}
+      }
+      for (const proxy of activeProxies) {
+        try {
+          await proxy.stop();
+        } catch {}
+      }
+
       // Respect --keep / --reuse: don't tear down the network
       if (process.env.CELILO_E2E_KEEP === '1' || process.env.CELILO_E2E_REUSE === '1') {
         console.log(`[progress:done] network kept alive (project: ${projectName})`);
@@ -711,7 +758,11 @@ export function reconnectNetwork(projectName: string): NetworkHandle {
   console.log(`[progress:done] reconnected to existing network (${projectName})`);
   console.log(`[e2e:project] ${projectName}`);
 
-  return {
+  // Track host-side resources spawned via the handle (mirrors startNetwork).
+  const activeProxies: SocksProxyHandle[] = [];
+  const activeBrowsers: BrowserHandle[] = [];
+
+  const handle: NetworkHandle = {
     projectName,
 
     async celilo(
@@ -738,6 +789,19 @@ export function reconnectNetwork(projectName: string): NetworkHandle {
 
     exec(container: string, cmd: string, timeoutMs = 60_000): Promise<ExecResult> {
       return Promise.resolve(dockerExec(projectName, composeDir, container, cmd, timeoutMs));
+    },
+
+    async socksProxy(options: ProxyOptions = {}): Promise<SocksProxyHandle> {
+      const proxy = await startSocksProxy(projectName, options);
+      activeProxies.push(proxy);
+      return proxy;
+    },
+
+    async browser(options: BrowserOptions): Promise<BrowserHandle> {
+      const browserHandle = await startBrowser(projectName, options);
+      activeBrowsers.push(browserHandle);
+      activeProxies.push(browserHandle.proxy);
+      return browserHandle;
     },
 
     async dig(name: string): Promise<string> {
@@ -813,6 +877,17 @@ export function reconnectNetwork(projectName: string): NetworkHandle {
     },
 
     async stop(): Promise<void> {
+      for (const browser of activeBrowsers) {
+        try {
+          await browser.close();
+        } catch {}
+      }
+      for (const proxy of activeProxies) {
+        try {
+          await proxy.stop();
+        } catch {}
+      }
+
       // Respect --keep / --reuse: don't tear down
       if (process.env.CELILO_E2E_KEEP === '1' || process.env.CELILO_E2E_REUSE === '1') {
         console.log(`[progress:done] network kept alive (project: ${projectName})`);
@@ -828,4 +903,6 @@ export function reconnectNetwork(projectName: string): NetworkHandle {
       activeProjects.delete(projectName);
     },
   };
+
+  return handle;
 }
