@@ -940,11 +940,13 @@ describe('applyDeclarativeDerivations', () => {
     });
   });
 
-  describe('$self: directly in derive_from', () => {
-    // $self: in derive_from is a manifest authoring error — substituteVariables
-    // does not handle $self:, so it passes through all resolution passes unchanged.
-    // The hasUnresolved check must prevent it from poisoning selfConfig.
-    test('does not set selfConfig when derive_from contains $self: directly', () => {
+  describe('$self: in derive_from', () => {
+    // $self: is the canonical reference syntax in capability data blocks
+    // (e.g. authentik's `data.auth_url: $self:auth_url`), so it must
+    // resolve in derive_from too — otherwise capability-sourced variables
+    // that derive from another self variable can't be persisted.
+    // Equivalent to the {var} syntax; reads from selfConfig.
+    test('resolves $self: against selfConfig like {var}', () => {
       const manifest: ModuleManifest = {
         celilo_contract: '1.0',
         id: 'test-module',
@@ -959,7 +961,7 @@ describe('applyDeclarativeDerivations', () => {
               type: 'string',
               required: false,
               source: 'user',
-              derive_from: '$self:hostname', // Wrong syntax — $self: is not supported in derive_from
+              derive_from: '$self:hostname',
             },
           ],
           imports: [],
@@ -977,8 +979,91 @@ describe('applyDeclarativeDerivations', () => {
 
       applyDeclarativeDerivations(manifest, context);
 
-      // $self: passes through unresolved; must not poison selfConfig
-      expect(context.selfConfig.hostname_copy).toBeUndefined();
+      expect(context.selfConfig.hostname_copy).toBe('my-host');
+    });
+
+    test('resolves $self: inside string interpolation (authentik auth_url shape)', () => {
+      // Mirrors the authentik manifest pattern that motivated the fix:
+      // auth_url derives from "https://auth.$self:domain" where domain
+      // is another self-owned variable set by the user.
+      const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        id: 'authentik',
+        name: 'Authentik',
+        version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: {
+          owns: [
+            {
+              name: 'domain',
+              type: 'string',
+              required: true,
+              source: 'user',
+            },
+            {
+              name: 'auth_url',
+              type: 'string',
+              required: false,
+              source: 'capability',
+              derive_from: 'https://auth.$self:domain',
+            },
+          ],
+          imports: [],
+        },
+      };
+
+      const context: ResolutionContext = {
+        moduleId: 'authentik',
+        selfConfig: { domain: 'iamtheinternet.org' },
+        systemConfig: {},
+        systemSecrets: {},
+        secrets: {},
+        capabilities: {},
+      };
+
+      applyDeclarativeDerivations(manifest, context);
+
+      expect(context.selfConfig.auth_url).toBe('https://auth.iamtheinternet.org');
+    });
+
+    test('throws when $self: references an undeclared variable', () => {
+      const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        id: 'test',
+        name: 'Test',
+        version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: {
+          owns: [
+            {
+              name: 'derived',
+              type: 'string',
+              required: false,
+              source: 'user',
+              derive_from: '$self:nonexistent',
+            },
+          ],
+          imports: [],
+        },
+      };
+
+      const context: ResolutionContext = {
+        moduleId: 'test',
+        selfConfig: {},
+        systemConfig: {},
+        systemSecrets: {},
+        secrets: {},
+        capabilities: {},
+      };
+
+      // Optional variable + missing dep → derivation fails silently per
+      // applyDeclarativeDerivations' optional-variable rule. The error
+      // is thrown from substituteVariables but caught by the optional
+      // branch in applyDeclarativeDerivations, leaving selfConfig clean.
+      applyDeclarativeDerivations(manifest, context);
+      expect(context.selfConfig.derived).toBeUndefined();
     });
   });
 

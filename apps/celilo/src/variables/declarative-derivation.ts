@@ -65,6 +65,21 @@ function substituteVariables(
     return value;
   });
 
+  // Replace $self:key patterns (both $self:key and ${self:key} forms).
+  // Same lookup target as the {var} syntax below — both read selfConfig —
+  // but $self: is the form that appears in user-authored manifests and
+  // capability data blocks, so it must resolve here too. Without this,
+  // a `derive_from: "https://auth.$self:domain"` stays literally
+  // unresolved and the defensive guard in applyDeclarativeDerivations
+  // refuses to store it, breaking downstream capability consumers.
+  result = result.replace(/\$\{?self:([a-zA-Z0-9_]+)\}?/g, (_match, key) => {
+    const value = context.selfConfig[key];
+    if (value === undefined) {
+      throw new Error(`Missing self variable: ${key} (required by variable '${variableName}')`);
+    }
+    return value;
+  });
+
   // Replace {variable_name} patterns
   result = result.replace(/\{([a-zA-Z0-9_]+)\}/g, (_match, varName) => {
     const value = context.selfConfig[varName];

@@ -285,9 +285,13 @@ export function validateZoneRequirements(manifest: ModuleManifest): ValidationEr
  *
  * Rules:
  * - `source: capability` → `derive_from` must only reference `$capability:`
- *   tokens (and may also include `{var}` placeholders).
+ *   tokens (and may also include `{var}` and `$self:` placeholders).
  * - `source: system` → `derive_from` must only reference `$system:` tokens
- *   (and `{var}` placeholders).
+ *   (and `{var}` and `$self:` placeholders).
+ * - `$self:` references are allowed under *any* source. They point at
+ *   another variable owned by the same manifest, so they don't introduce
+ *   a cross-context mismatch — that's the bug class this validator was
+ *   built to catch.
  * - Other sources (`user`, `infrastructure`, `terraform`) — `derive_from` is
  *   optional and unconstrained; we don't check the prefix.
  */
@@ -306,7 +310,9 @@ export function validateDeriveFromSources(manifest: ModuleManifest): ValidationE
     if (!expected) continue;
 
     const tokens = [...variable.derive_from.matchAll(tokenPattern)].map((m) => m[1]);
-    const offending = tokens.filter((t) => t !== expected);
+    // `self` is always allowed: it references another variable in this
+    // same manifest, which is the same context as the declared source.
+    const offending = tokens.filter((t) => t !== expected && t !== 'self');
     if (offending.length > 0) {
       const unique = Array.from(new Set(offending)).join(', ');
       errors.push({

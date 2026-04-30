@@ -993,6 +993,74 @@ describe('validateDeriveFromSources', () => {
     const result = validateDeriveFromSources(manifest);
     expect(result).toBeNull();
   });
+
+  test('should accept $self: references regardless of source', () => {
+    // $self: points at another variable in this same manifest, so it
+    // doesn't introduce the cross-context mismatch the validator exists
+    // to catch (e.g. authentik's auth_url derives from $self:domain).
+    const manifest = {
+      celilo_contract: '1.0' as const,
+      id: 'authentik',
+      name: 'Authentik',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      provides: { capabilities: [] },
+      variables: {
+        owns: [
+          {
+            name: 'domain',
+            type: 'string' as const,
+            required: true,
+            source: 'user' as const,
+          },
+          {
+            name: 'auth_url',
+            type: 'string' as const,
+            required: false,
+            source: 'capability' as const,
+            derive_from: 'https://auth.$self:domain',
+          },
+        ],
+        imports: [],
+      },
+    };
+
+    const result = validateDeriveFromSources(manifest);
+    expect(result).toBeNull();
+  });
+
+  test('should still reject mixed $self: and $system: when source is capability', () => {
+    // Self-refs are exempt, but other foreign sources still trigger the
+    // mismatch error. This guards against accidentally green-lighting
+    // "$self:foo and $system:bar" combos.
+    const manifest = {
+      celilo_contract: '1.0' as const,
+      id: 'test',
+      name: 'Test',
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      provides: { capabilities: [] },
+      variables: {
+        owns: [
+          {
+            name: 'mixed',
+            type: 'string' as const,
+            required: false,
+            source: 'capability' as const,
+            derive_from: '$self:domain/$system:primary_domain',
+          },
+        ],
+        imports: [],
+      },
+    };
+
+    const result = validateDeriveFromSources(manifest);
+    expect(result).not.toBeNull();
+    if (result) {
+      expect(result.errors[0]?.message).toContain('$system:');
+      expect(result.errors[0]?.message).not.toContain('$self:');
+    }
+  });
 });
 
 describe('validateHookContract', () => {
