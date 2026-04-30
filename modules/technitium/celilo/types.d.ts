@@ -27,8 +27,14 @@ export interface TechnitiumConfig {
   vlan?: number;
   /** Container hostname */
   hostname: string;
-  /** DNS zone Technitium is authoritative for (defaults to system primary_domain) */
-  primary_zone?: string;
+  /** DNS zone Technitium is authoritative for. Set explicitly:
+previously defaulted to $system:primary_domain, which silently
+committed the household primary domain. Most home labs want
+to think about which zone resolves internally — especially
+when they manage multiple registered domains and only one of
+them should be served by the internal resolver.
+ */
+  domain: string;
   /** Upstream DNS forwarder for external resolution */
   upstream_dns: string;
 }

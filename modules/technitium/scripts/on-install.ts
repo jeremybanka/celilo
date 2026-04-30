@@ -46,10 +46,10 @@ export async function technitiumOnInstall(deps: TechnitiumOnInstallDeps): Promis
   const currentServers = await dhcp.getDnsServers();
   logger.success(`DHCP DNS servers updated: ${currentServers.join(', ')}`);
 
-  const primaryZone = config.primary_zone;
-  if (primaryZone) {
-    logger.info(`Setting DHCP search domain to ${primaryZone}...`);
-    await dhcp.setDomainName(primaryZone);
+  const domain = config.domain;
+  if (domain) {
+    logger.info(`Setting DHCP search domain to ${domain}...`);
+    await dhcp.setDomainName(domain);
     const currentDomain = await dhcp.getDomainName();
     logger.success(`DHCP search domain updated: ${currentDomain}`);
   }

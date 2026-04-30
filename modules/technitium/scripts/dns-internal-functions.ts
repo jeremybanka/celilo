@@ -152,7 +152,7 @@ export default defineCapabilityFunction<'dns_internal', TechnitiumConfig, Techni
       fetchImpl: fetch,
       baseUrl,
       adminPassword: secrets.admin_password,
-      defaultZone: config.primary_zone,
+      defaultZone: config.domain,
       logger,
     });
   },

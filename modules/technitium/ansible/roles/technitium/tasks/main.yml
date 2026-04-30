@@ -117,7 +117,7 @@
 
 - name: Set DNS server domain name
   ansible.builtin.uri:
-    url: "http://127.0.0.1:5380/api/settings/set?token={{ technitium_session_token }}&dnsServerDomain={{ hostname }}.{{ primary_zone }}"
+    url: "http://127.0.0.1:5380/api/settings/set?token={{ technitium_session_token }}&dnsServerDomain={{ hostname }}.{{ domain }}"
     method: GET
     return_content: true
     status_code: [200]
@@ -131,7 +131,7 @@
 
 - name: Create primary internal zone
   ansible.builtin.uri:
-    url: "http://127.0.0.1:5380/api/zones/create?token={{ technitium_session_token }}&zone={{ primary_zone | urlencode }}&type=Primary"
+    url: "http://127.0.0.1:5380/api/zones/create?token={{ technitium_session_token }}&zone={{ domain | urlencode }}&type=Primary"
     method: GET
     return_content: true
     status_code: [200]
@@ -144,7 +144,7 @@
 
 - name: Register DNS server's own A record in the primary zone
   ansible.builtin.uri:
-    url: "http://127.0.0.1:5380/api/zones/records/add?token={{ technitium_session_token }}&domain={{ hostname }}.{{ primary_zone }}&type=A&ipAddress={{ target_ip | regex_replace('/.*', '') }}&overwrite=true"
+    url: "http://127.0.0.1:5380/api/zones/records/add?token={{ technitium_session_token }}&domain={{ hostname }}.{{ domain }}&type=A&ipAddress={{ target_ip | regex_replace('/.*', '') }}&overwrite=true"
     method: GET
     return_content: true
     status_code: [200]

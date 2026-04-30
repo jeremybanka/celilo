@@ -29,7 +29,7 @@ Internal DNS resolver and authoritative server for split-horizon DNS using [Tech
 
 | Variable | Source | Description |
 |----------|--------|-------------|
-| `primary_zone` | system config | DNS zone (from `primary_domain` -- enables split-horizon) |
+| `domain` | system config | DNS zone (from `primary_domain` -- enables split-horizon) |
 | `vmid` | IPAM | Proxmox VM ID |
 | `container_ip` | IPAM | Container IP from internal zone subnet |
 | `target_node` | infrastructure | Proxmox node |
@@ -54,7 +54,7 @@ This module provides the `dns_internal` capability (v1.0.0).
 - `api.port` - Web API port (5380)
 - `api.protocol` - API protocol (http)
 - `dns.port` - DNS port (53)
-- `dns.primary_zone` - Internal zone name
+- `dns.domain` - Internal zone name
 
 **Functions:**
 - `register_record` - Register DNS records programmatically

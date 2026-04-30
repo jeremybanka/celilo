@@ -5,7 +5,7 @@ import type { TechnitiumConfig } from '../celilo/types';
 
 const baseConfig = {
   hostname: 'dns',
-  primary_zone: 'example.org',
+  domain: 'example.org',
   upstream_dns: '1.1.1.1',
   target_ip: '10.0.10.5',
 } as unknown as TechnitiumConfig;

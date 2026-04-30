@@ -63,7 +63,7 @@ describe('technitium DNS pipeline', () => {
     await net.celilo('module config set technitium target_ip 192.168.0.53/24');
     await net.celilo('module config set technitium vmid 9999');
     await net.celilo('module config set technitium hostname dns-int');
-    await net.celilo('module config set technitium primary_zone iamtheinternet.org');
+    await net.celilo('module config set technitium domain iamtheinternet.org');
     await net.celilo('module config set technitium gateway 192.168.0.254');
     await net.celilo('module config set technitium vlan 0');
     await net.celilo('module secret set technitium admin_password technitium-admin-pass');

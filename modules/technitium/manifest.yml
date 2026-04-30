@@ -32,7 +32,7 @@ provides:
           protocol: http
         dns:
           port: 53
-          primary_zone: $self:primary_zone
+          domain: $self:domain
       functions:
         - register_record
       secrets:
@@ -89,12 +89,17 @@ variables:
       pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
       default: "dns-int"
 
-    - name: primary_zone
+    - name: domain
       type: string
-      required: false
-      description: DNS zone Technitium is authoritative for (defaults to system primary_domain)
-      source: system
-      derive_from: "$system:primary_domain"
+      required: true
+      description: |
+        DNS zone Technitium is authoritative for. Set explicitly:
+        previously defaulted to $system:primary_domain, which silently
+        committed the household primary domain. Most home labs want
+        to think about which zone resolves internally — especially
+        when they manage multiple registered domains and only one of
+        them should be served by the internal resolver.
+      source: user
 
     - name: upstream_dns
       type: string

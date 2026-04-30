@@ -6,7 +6,7 @@ import type { TechnitiumConfig } from '../celilo/types';
 
 const baseConfig = {
   hostname: 'dns',
-  primary_zone: 'example.org',
+  domain: 'example.org',
   upstream_dns: '1.1.1.1',
   target_ip: '10.0.10.5',
 } as unknown as TechnitiumConfig;
@@ -85,7 +85,7 @@ describe('technitiumOnInstall', () => {
     );
   });
 
-  test('sets search domain to primary_zone', async () => {
+  test('sets search domain to domain', async () => {
     const dhcp = makeDhcp();
 
     await technitiumOnInstall({
@@ -97,9 +97,9 @@ describe('technitiumOnInstall', () => {
     expect(dhcp.setCalls).toEqual(['setDns:10.0.10.5', 'setDomain:example.org']);
   });
 
-  test('skips setDomainName when primary_zone missing', async () => {
+  test('skips setDomainName when domain missing', async () => {
     const dhcp = makeDhcp();
-    const config = { ...baseConfig, primary_zone: '' } as unknown as TechnitiumConfig;
+    const config = { ...baseConfig, domain: '' } as unknown as TechnitiumConfig;
 
     await technitiumOnInstall({
       config,
