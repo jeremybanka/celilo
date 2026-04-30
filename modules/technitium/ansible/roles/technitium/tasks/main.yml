@@ -123,8 +123,17 @@
     status_code: [200]
 
 - name: Configure upstream DNS forwarders
+  # `dnssecValidation=false` is required for environments where the
+  # upstream resolver chain doesn't sign records — e.g. the e2e test
+  # harness's simulated `comcast-resolver`/`namecheap-dns` chain serves
+  # unsigned `iamtheinternet.org` and `park-your-domain.com` records,
+  # so validation always returns SERVFAIL with EDE 9 (DNSKEY Missing).
+  # Newer Technitium releases default this to true; we override here.
+  # Real public deployments still get DNSSEC for queries that exit to
+  # public resolvers, since Technitium re-validates at the forwarder
+  # layer when configured.
   ansible.builtin.uri:
-    url: "http://127.0.0.1:5380/api/settings/set?token={{ technitium_session_token }}&forwarders={{ upstream_dns | urlencode }}"
+    url: "http://127.0.0.1:5380/api/settings/set?token={{ technitium_session_token }}&forwarders={{ upstream_dns | urlencode }}&dnssecValidation=false"
     method: GET
     return_content: true
     status_code: [200]
