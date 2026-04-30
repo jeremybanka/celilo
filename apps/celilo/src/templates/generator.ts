@@ -522,12 +522,12 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       if (!allocation) {
         // First generation - allocate VMID and IP
         allocation = await allocateForModule(moduleId, zone, db, db.$client);
-        log.info(
+        log.success(
           `Allocated VMID ${allocation.vmid} and IP ${allocation.containerIp} for ${moduleId}`,
         );
       } else {
         // Reuse existing allocation
-        log.info(
+        log.success(
           `Using existing allocation: VMID ${allocation.vmid}, IP ${allocation.containerIp}`,
         );
       }
@@ -612,7 +612,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
           .run();
       }
 
-      log.info(
+      log.success(
         `Infrastructure properties resolved from service: target_node=${providerConfig.default_target_node}`,
       );
     }

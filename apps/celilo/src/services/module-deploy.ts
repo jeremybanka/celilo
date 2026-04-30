@@ -468,11 +468,9 @@ export async function deployModule(
       }
     }
 
-    log.success('Validation passed:');
-    log.message('  Templates generated');
-    if (validation.autoBuilt) {
-      log.message('  Module built');
-    }
+    log.success(
+      validation.autoBuilt ? 'Templates generated and module built' : 'Templates generated',
+    );
 
     // Run validate_config hook if defined (e.g., credential validation via Playwright)
     if (manifest.hooks?.validate_config) {
@@ -612,7 +610,7 @@ export async function deployModule(
       // Run on_install hook for config-only modules (e.g. publishing static files to caddy)
       if (manifest.hooks?.on_install) {
         const onInstallDef = manifest.hooks.on_install;
-        log.message('Running on_install hook');
+        log.success('Running on_install hook');
 
         const { moduleConfigs: pcTable, secrets: secretsTable } = await import('../db/schema');
         const installConfigs = db
@@ -1008,15 +1006,16 @@ export async function deployModule(
         plan.infrastructure?.type === 'container_service' &&
         plan.infrastructure.serviceId
       ) {
-        // TODO: Extract Terraform outputs and update module_infrastructure.containerMetadata
-        // This will be implemented when we add Terraform output parsing
-        log.warn('Container service metadata update not yet implemented');
+        // TODO: extract Terraform outputs and persist them on
+        // module_infrastructure.containerMetadata. Until that lands,
+        // the deploy still succeeds — we just don't track which
+        // container ID/IP got assigned per module in the DB.
       }
 
       // Run on_install hook (post-deploy actions like port forwarding, DNS registration)
       if (manifest.hooks?.on_install) {
         const onInstallDef = manifest.hooks.on_install;
-        log.message('Running on_install hook');
+        log.success('Running on_install hook');
 
         const { moduleConfigs: pcTable, secrets: secretsTable } = await import('../db/schema');
         const installConfigs = db
