@@ -6,13 +6,27 @@
  */
 
 /**
- * Logger interface provided to hook scripts
+ * Logger interface provided to hook scripts.
+ *
+ * The four leaf methods (info/warn/error/success) cover ordinary log
+ * lines. The optional step methods (beginStep/endStep/failStep) let a
+ * caller mark a logical span — e.g. an auto-wrapped capability call —
+ * so the display can nest sub-events visually under it. When the
+ * concrete logger doesn't implement them (e.g. the capturing logger
+ * used by audit/TUI), wrapWithLogging falls back to plain info-style
+ * `→`/`✓` markers.
  */
 export interface HookLogger {
   info(message: string): void;
   warn(message: string): void;
   error(message: string): void;
   success(message: string): void;
+  /** Begin a logical span. Subsequent log calls nest under it visually. */
+  beginStep?(name: string): void;
+  /** End the current span (success). */
+  endStep?(name: string): void;
+  /** End the current span (failure) with an error message. */
+  failStep?(name: string, error: string): void;
 }
 
 /**

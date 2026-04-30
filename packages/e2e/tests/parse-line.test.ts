@@ -8,6 +8,7 @@ function makeSink() {
   const calls: Array<{ method: string; args: unknown[] }> = [];
   const sink: DisplaySink = {
     startStep: (...args) => calls.push({ method: 'startStep', args }),
+    pushStep: (...args) => calls.push({ method: 'pushStep', args }),
     doneStep: (...args) => calls.push({ method: 'doneStep', args }),
     failStep: (...args) => calls.push({ method: 'failStep', args }),
     instantEvent: (...args) => calls.push({ method: 'instantEvent', args }),
@@ -16,9 +17,12 @@ function makeSink() {
   return { sink, calls };
 }
 
-// Strip ANSI codes so assertions aren't brittle
+// Strip ANSI codes so assertions aren't brittle. Built from String.fromCharCode
+// so the test file source doesn't contain a literal control character (biome's
+// noControlCharactersInRegex would otherwise flag the inline regex).
+const ANSI_PATTERN = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
 function stripAnsi(s: string): string {
-  return s.replace(/\x1b\[[0-9;]*m/g, '');
+  return s.replace(ANSI_PATTERN, '');
 }
 
 // ─── Progress protocol ──────────────────────────────────────────────
@@ -29,6 +33,16 @@ describe('progress protocol', () => {
     parseLine('[progress:start] deploying caddy | caddy deployed', sink);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toEqual({ method: 'startStep', args: ['deploying caddy', 'caddy deployed'] });
+  });
+
+  test('[progress:push] calls pushStep with doing and done', () => {
+    const { sink, calls } = makeSink();
+    parseLine('[progress:push] dns_internal.registerRecord | done', sink);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toEqual({
+      method: 'pushStep',
+      args: ['dns_internal.registerRecord', 'done'],
+    });
   });
 
   test('[progress:done] calls doneStep with no message', () => {
@@ -145,7 +159,10 @@ describe('celilo CLI signals', () => {
   test('Terraform skipped shows subEvent', () => {
     const { sink, calls } = makeSink();
     parseLine('Terraform skipped (existing machine)', sink);
-    expect(calls[0]).toEqual({ method: 'subEvent', args: ['terraform skipped (existing machine)'] });
+    expect(calls[0]).toEqual({
+      method: 'subEvent',
+      args: ['terraform skipped (existing machine)'],
+    });
   });
 
   test('RETRYING shows retries left', () => {

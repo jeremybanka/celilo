@@ -13,6 +13,7 @@ const reset = '\x1b[0m';
 
 export interface DisplaySink {
   startStep(doing: string, done: string): void;
+  pushStep(doing: string, done: string): void;
   doneStep(override?: string): void;
   failStep(message: string): void;
   instantEvent(message: string): void;
@@ -40,6 +41,13 @@ export function parseLine(
   const startMatch = line.match(/\[progress:start\] (.*?) \| (.*)/);
   if (startMatch) {
     display.startStep(startMatch[1], startMatch[2]);
+    return;
+  }
+
+  // Protocol: [progress:push] doing | done — nested step under current top
+  const pushMatch = line.match(/\[progress:push\] (.*?) \| (.*)/);
+  if (pushMatch) {
+    display.pushStep(pushMatch[1], pushMatch[2]);
     return;
   }
 
@@ -157,11 +165,7 @@ export function parseLine(
   // camelCase variable like "stageError:" that bun prints as source context
   // for failing tests.
   const errorMatch = line.match(/\b(?:[A-Z]\w*)?Error: (.*)/);
-  if (
-    errorMatch &&
-    !line.includes('bun test') &&
-    !line.includes('ipv4: Address already')
-  ) {
+  if (errorMatch && !line.includes('bun test') && !line.includes('ipv4: Address already')) {
     const err = errorMatch[1].slice(0, 70);
     display.subEvent(`${red}✗${reset} ${err}`);
   }

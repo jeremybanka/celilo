@@ -13,9 +13,11 @@ export interface DisplayWriter {
 // dots in any monospace font that has the Unicode Braille block.
 const SPINNER_FRAMES = ['⣾', '⣽', '⣻', '⢿', '⡿', '⣟', '⣯', '⣷'];
 const SPINNER_TICK_MS = 100;
-// Visible-column where the spinner glyph sits on the pending line:
+// Visible-column where a depth-0 spinner glyph sits on the pending line:
 // "  " (2) + " 217s" (5, padStart(4)+s) + "  " (2) = 9 columns precede it.
-const SPINNER_COLUMN = 10;
+// Nested steps add 2 columns of indent per depth level.
+const SPINNER_COLUMN_BASE = 10;
+const INDENT_PER_LEVEL = 2;
 
 export interface ProgressDisplayOptions {
   mode?: DisplayMode;
@@ -28,6 +30,10 @@ interface PendingStep {
   doingMsg: string;
   doneMsg: string;
   startTime: number;
+  /** Sub-events written under this step since it became pending. */
+  subEventCount: number;
+  /** Stack depth at the time this step was pushed (0 = outermost). */
+  depth: number;
 }
 
 function formatCountdown(elapsedSecs: number, expectedSecs: number | undefined): string {
@@ -42,10 +48,14 @@ export class ProgressDisplay {
   private readonly resolvedMode: 'render' | 'protocol';
   private readonly interactive: boolean;
 
-  private pending: PendingStep | null = null;
+  /**
+   * Stack of currently-pending steps, outermost first. The top of the
+   * stack is the deepest pending step (where the spinner ticks and where
+   * subEvent lines nest under).
+   */
+  private pendingStack: PendingStep[] = [];
   private testStart: number;
   private expectedDuration: number | undefined;
-  private subEventCount = 0;
   private testFailing = false;
   private spinnerInterval: ReturnType<typeof setInterval> | null = null;
   private spinnerFrame = 0;
@@ -61,15 +71,23 @@ export class ProgressDisplay {
 
   reset(testStart: number, expectedDuration?: number): void {
     this.stopSpinner();
-    this.pending = null;
+    this.pendingStack = [];
     this.testStart = testStart;
     this.expectedDuration = expectedDuration;
-    this.subEventCount = 0;
     this.testFailing = false;
   }
 
   markTestFailing(): void {
     this.testFailing = true;
+  }
+
+  /** Read access for callers that need to know whether anything is pending. */
+  get hasPending(): boolean {
+    return this.pendingStack.length > 0;
+  }
+
+  private get top(): PendingStep | null {
+    return this.pendingStack[this.pendingStack.length - 1] ?? null;
   }
 
   private time(): string {
@@ -81,41 +99,110 @@ export class ProgressDisplay {
     this.out.write(s);
   }
 
+  /** Indent string for a sub-event written under a step at the given depth. */
+  private subEventIndent(depth: number): string {
+    // Header at depth N is at column 10 + N*2; sub-events sit two columns
+    // further right than that (under the message text, not the glyph).
+    return `  ${'  '.repeat(depth)}`;
+  }
+
+  /** Indent string for a step header (or done line) at the given depth. */
+  private headerIndent(depth: number): string {
+    return '  '.repeat(depth);
+  }
+
+  /**
+   * Begin a new step. If a step is already pending, that step is
+   * finalized first (peer transition — the current top is "done"
+   * before the new one begins). Use pushStep() instead when the new
+   * step is logically nested *inside* the current one.
+   */
   startStep(doingMsg: string, doneMsg: string): void {
     if (this.resolvedMode === 'protocol') {
-      this.pending = { doingMsg, doneMsg, startTime: Date.now() };
+      this.pendingStack.push({
+        doingMsg,
+        doneMsg,
+        startTime: Date.now(),
+        subEventCount: 0,
+        depth: this.pendingStack.length,
+      });
       this.write(`[progress:start] ${doingMsg} | ${doneMsg}\n`);
       return;
     }
 
-    if (this.pending && this.testFailing) {
-      this.finalizeFailed(this.pending.doingMsg);
-    } else {
-      this.finalizePending();
+    if (this.top) {
+      if (this.testFailing) {
+        this.finalizeFailed(this.top.doingMsg);
+      } else {
+        this.finalizeTopStep();
+      }
     }
-    this.pending = { doingMsg, doneMsg, startTime: Date.now() };
-    this.subEventCount = 0;
+    this.pushStepInternal(doingMsg, doneMsg);
+  }
+
+  /**
+   * Push a new step *inside* the current pending step. Used for
+   * structurally-nested work (e.g. capability calls inside a hook). The
+   * parent step stays pending; doneStep() / failStep() pop the child
+   * back off, leaving the parent in place.
+   */
+  pushStep(doingMsg: string, doneMsg: string): void {
+    if (this.resolvedMode === 'protocol') {
+      this.pendingStack.push({
+        doingMsg,
+        doneMsg,
+        startTime: Date.now(),
+        subEventCount: 0,
+        depth: this.pendingStack.length,
+      });
+      this.write(`[progress:push] ${doingMsg} | ${doneMsg}\n`);
+      return;
+    }
+    this.pushStepInternal(doingMsg, doneMsg);
+  }
+
+  /** Render-mode helper: write a header line and push a new step. */
+  private pushStepInternal(doingMsg: string, doneMsg: string): void {
+    // Stop the spinner on the old top — the new top will get one.
+    this.stopSpinner();
+
+    const depth = this.pendingStack.length;
+    const newStep: PendingStep = {
+      doingMsg,
+      doneMsg,
+      startTime: Date.now(),
+      subEventCount: 0,
+      depth,
+    };
+    this.pendingStack.push(newStep);
+
+    // The header line we're about to write counts as a sub-event of the
+    // parent (it'll be erased when the parent finalizes).
+    if (depth > 0) {
+      this.pendingStack[depth - 1].subEventCount++;
+    }
+
     this.spinnerFrame = 0;
-    this.write(`  ${this.time()}  ${dim}${SPINNER_FRAMES[0]}${reset} ${doingMsg}\n`);
+    const indent = this.headerIndent(depth);
+    this.write(`  ${this.time()}  ${indent}${dim}${SPINNER_FRAMES[0]}${reset} ${doingMsg}\n`);
     this.startSpinner();
   }
 
+  /** Pop the top pending step (success). Optionally override its done msg. */
   doneStep(overrideMessage?: string): void {
     if (this.resolvedMode === 'protocol') {
       this.write(`[progress:done]${overrideMessage ? ` ${overrideMessage}` : ''}\n`);
-      this.pending = null;
+      this.pendingStack.pop();
       return;
     }
-    if (this.pending && overrideMessage) {
-      this.pending.doneMsg = overrideMessage;
-    }
-    this.finalizePending();
+    this.finalizeTopStep(overrideMessage);
   }
 
+  /** Pop the top pending step (failure) and write a ✗ line. */
   failStep(message: string): void {
     if (this.resolvedMode === 'protocol') {
       this.write(`[progress:fail] ${message}\n`);
-      this.pending = null;
+      this.pendingStack.pop();
       return;
     }
     this.finalizeFailed(message);
@@ -137,7 +224,10 @@ export class ProgressDisplay {
       this.write(`[progress] ${message}\n`);
       return;
     }
-    this.finalizePending();
+    // Flush every pending step before writing a top-level instant event,
+    // so the event lands at column 0 (no nested indent under a step that's
+    // about to be replaced anyway).
+    while (this.top) this.finalizeTopStep();
     this.write(`  ${this.time()}  ${message}\n`);
   }
 
@@ -157,103 +247,107 @@ export class ProgressDisplay {
       this.write(`[progress:sub] ${message}\n`);
       return;
     }
-    // Always append. We used to MOVE_UP+CLEAR_LINE the pending "… doing"
-    // line on every sub-event so it stayed at the bottom, but that
-    // produced a repeating "… Deploying software" pattern in any
-    // terminal that captured the byte stream verbatim (scroll-back,
-    // tee, recordings) and made the output unpleasant to scan. The
-    // pending "…" now stays where startStep put it; sub-events flow
-    // below it; finalizePending prints "✔ done" as a new line.
-    //
-    // When no pending step is active, fall back to top-level indent so
-    // orphan sub-events don't render as visibly-nested with no header
-    // to nest under. (finalizePending only erases sub-events while a
-    // pending step exists, so without this the orphans pile up.)
-    const indent = this.pending ? '    ' : '  ';
+    // Sub-events nest under whatever step is currently on top of the
+    // stack. With no pending step, fall back to top-level indent so
+    // orphan sub-events don't render visibly nested under nothing.
+    const depth = this.pendingStack.length;
+    const indent = this.subEventIndent(depth);
     this.write(`  ${this.time()}${indent}${message}\n`);
-    if (this.pending) this.subEventCount++;
+    if (this.top) this.top.subEventCount++;
   }
 
   flush(): void {
     if (this.resolvedMode === 'protocol') {
-      if (this.pending) {
+      while (this.pendingStack.length > 0) {
         this.write('[progress:done]\n');
-        this.pending = null;
+        this.pendingStack.pop();
       }
       return;
     }
-    this.finalizePending();
-  }
-
-  abandon(): void {
-    if (!this.pending) return;
-    this.stopSpinner();
-    if (this.resolvedMode === 'protocol') {
-      this.pending = null;
-      return;
-    }
-    // In interactive mode, erase the "…" line and any sub-events so the
-    // caller (e.g. cross-module ensure interview) gets a clean canvas
-    // for whatever it needs to render next. Non-interactive: leave the
-    // sub-events visible — they're useful context if this is being
-    // captured to a log.
-    if (this.interactive) {
-      const linesToErase = this.subEventCount + 1;
-      for (let i = 0; i < linesToErase; i++) this.write(`${MOVE_UP}${CLEAR_LINE}`);
-    }
-    this.pending = null;
-    this.subEventCount = 0;
-  }
-
-  abandonFailed(): void {
-    if (!this.pending) return;
-    if (this.resolvedMode === 'protocol') {
-      this.write(`[progress:fail] ${this.pending.doingMsg}\n`);
-      this.pending = null;
-      return;
-    }
-    this.finalizeFailed(this.pending.doingMsg);
+    while (this.top) this.finalizeTopStep();
   }
 
   /**
-   * Collapse the pending step on completion. In interactive mode, erase
-   * every sub-event we appended since startStep AND the "…" line, then
-   * print "✔ done" in the line where "…" used to be. The user sees a
-   * single "✔ doneMsg" replacing the whole pending block — the cele2e
-   * collapse-on-success effect.
-   *
-   * In non-interactive render mode (e.g. CI logs, pipes), just append
-   * "✔ done" at the end so the sub-events stay visible.
-   *
-   * Note: subEvent itself does NOT use cursor magic — only finalize-on-
-   * done. That keeps the output clean during the step (no per-event
-   * flicker) and only collapses once at the end.
+   * Drop the top pending step without printing a done/fail line. Used
+   * when the caller (e.g. cross-module ensure interview) needs a clean
+   * canvas for whatever it renders next.
    */
-  private finalizePending(): void {
-    if (!this.pending) return;
+  abandon(): void {
+    if (!this.top) return;
     this.stopSpinner();
+    if (this.resolvedMode === 'protocol') {
+      this.pendingStack.pop();
+      return;
+    }
     if (this.interactive) {
-      const linesToErase = this.subEventCount + 1;
+      const top = this.top;
+      const linesToErase = top.subEventCount + 1;
       for (let i = 0; i < linesToErase; i++) this.write(`${MOVE_UP}${CLEAR_LINE}`);
     }
-    this.write(`  ${this.time()}  ${green}✔${reset} ${this.pending.doneMsg}\n`);
-    this.pending = null;
-    this.subEventCount = 0;
+    this.pendingStack.pop();
+    // The header we just erased had counted as a sub-event of the
+    // parent — undo that increment so finalizing the parent later
+    // erases the right number of lines.
+    const parent = this.top;
+    if (parent && parent.subEventCount > 0) parent.subEventCount--;
+    this.startSpinner();
+  }
+
+  abandonFailed(): void {
+    if (!this.top) return;
+    if (this.resolvedMode === 'protocol') {
+      this.write(`[progress:fail] ${this.top.doingMsg}\n`);
+      this.pendingStack.pop();
+      return;
+    }
+    this.finalizeFailed(this.top.doingMsg);
+  }
+
+  /**
+   * Pop the top step and replace its sub-events + header line with a
+   * single "✔ doneMsg" line at the same depth. In interactive mode this
+   * uses MOVE_UP+CLEAR_LINE to physically collapse; in non-interactive
+   * render mode we just append the done line so the sub-events remain
+   * visible in scrollback.
+   */
+  private finalizeTopStep(overrideMessage?: string): void {
+    const top = this.top;
+    if (!top) return;
+    this.stopSpinner();
+
+    if (overrideMessage) top.doneMsg = overrideMessage;
+
+    if (this.interactive) {
+      const linesToErase = top.subEventCount + 1;
+      for (let i = 0; i < linesToErase; i++) this.write(`${MOVE_UP}${CLEAR_LINE}`);
+    }
+
+    const indent = this.headerIndent(top.depth);
+    this.write(`  ${this.time()}  ${indent}${green}✔${reset} ${top.doneMsg}\n`);
+    this.pendingStack.pop();
+
+    // The new line we wrote replaces the old header in the parent's
+    // visible-line count. The parent's subEventCount was incremented
+    // when we pushed this child; that count remains accurate (one
+    // header → one done line, both count as parent sub-events).
+    this.startSpinner();
   }
 
   private finalizeFailed(message: string): void {
-    // On failure, keep the sub-events visible — they're the user's
-    // best context for diagnosing what broke. Just append "✗ msg"
-    // after them. (doneStep/finalizePending still collapses on
-    // success because successful sub-events are noise.)
+    // On failure, keep the sub-events visible — they're the user's best
+    // context for diagnosing what broke. Append "✗ msg" after them and
+    // pop the step.
+    const top = this.top;
+    if (!top) return;
     this.stopSpinner();
-    this.write(`  ${this.time()}  ${red}✗${reset} ${message}\n`);
-    this.pending = null;
-    this.subEventCount = 0;
+    const indent = this.headerIndent(top.depth);
+    this.write(`  ${this.time()}  ${indent}${red}✗${reset} ${message}\n`);
+    this.pendingStack.pop();
+    this.startSpinner();
   }
 
   private startSpinner(): void {
-    if (!this.interactive) return;
+    if (!this.interactive || !this.top) return;
     this.stopSpinner();
     const id = setInterval(() => this.tickSpinner(), SPINNER_TICK_MS);
     // unref() so the timer never blocks process exit. Bun and Node both
@@ -273,21 +367,21 @@ export class ProgressDisplay {
   }
 
   /**
-   * Redraw the spinner glyph at column 10 of the pending line, then
-   * restore the cursor to its previous position. Uses DECSC/DECRC
-   * (ESC 7 / ESC 8) save/restore, supported by macOS Terminal, iTerm2,
-   * Alacritty, and modern xterms. We never throw out of the timer
-   * callback — a write error or off-screen spinner just stops the
-   * animation cleanly.
+   * Redraw the spinner glyph at the top step's header, then restore the
+   * cursor to its previous position. Uses DECSC/DECRC (ESC 7 / ESC 8)
+   * save/restore, supported by macOS Terminal, iTerm2, Alacritty, and
+   * modern xterms. We never throw out of the timer callback — a write
+   * error or off-screen spinner just stops the animation cleanly.
    */
   private tickSpinner(): void {
-    if (!this.pending || !this.interactive) {
+    const top = this.top;
+    if (!top || !this.interactive) {
       this.stopSpinner();
       return;
     }
     this.spinnerFrame = (this.spinnerFrame + 1) % SPINNER_FRAMES.length;
-    const linesUp = this.subEventCount + 1;
-    // If the pending line has scrolled off the visible viewport, our
+    const linesUp = top.subEventCount + 1;
+    // If the top header has scrolled off the visible viewport, our
     // MOVE_UP would land on the wrong row and corrupt other output.
     // Skip drawing this frame; the next finalize will collapse cleanly.
     const rows = this.out.rows;
@@ -295,7 +389,8 @@ export class ProgressDisplay {
 
     try {
       const glyph = SPINNER_FRAMES[this.spinnerFrame];
-      this.write(`\x1b7\x1b[${linesUp}A\x1b[${SPINNER_COLUMN}G${dim}${glyph}${reset}\x1b8`);
+      const col = SPINNER_COLUMN_BASE + top.depth * INDENT_PER_LEVEL;
+      this.write(`\x1b7\x1b[${linesUp}A\x1b[${col}G${dim}${glyph}${reset}\x1b8`);
     } catch {
       // Stream closed or otherwise unwritable — stop animating so we
       // don't keep throwing.

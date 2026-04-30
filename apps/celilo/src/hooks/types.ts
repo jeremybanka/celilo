@@ -24,13 +24,24 @@ export interface HookDefinition {
 }
 
 /**
- * Logger interface provided to hook scripts
+ * Logger interface provided to hook scripts.
+ *
+ * Mirrors `HookLogger` in `@celilo/capabilities/types` — kept in sync so
+ * concrete loggers we build here (createGaugeLogger, createConsoleLogger,
+ * createCapturingLogger) satisfy both the in-process consumers and the
+ * cross-package contract used by `wrapWithLogging`.
  */
 export interface HookLogger {
   info(message: string): void;
   warn(message: string): void;
   error(message: string): void;
   success(message: string): void;
+  /** Begin a logical span. Subsequent log calls nest under it visually. */
+  beginStep?(name: string): void;
+  /** End the current span (success). */
+  endStep?(name: string): void;
+  /** End the current span (failure) with an error message. */
+  failStep?(name: string, error: string): void;
 }
 
 /**

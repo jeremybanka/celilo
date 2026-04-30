@@ -71,14 +71,33 @@ export function wrapWithLogging<T extends object>(
     const original = value as (...args: unknown[]) => unknown;
 
     wrapped[key] = async function (this: unknown, ...args: unknown[]): Promise<unknown> {
-      logger.info(`→ ${capabilityName}.${methodName}`);
+      const stepName = `${capabilityName}.${methodName}`;
+      // Prefer the step-aware logger methods when available — they map
+      // to display.pushStep/doneStep so inner log lines (anything the
+      // wrapped method emits via `logger.info` etc.) nest visually
+      // under this call. Fall back to flat info-style markers when the
+      // logger doesn't implement steps (e.g. the capturing logger used
+      // by audit code paths).
+      if (logger.beginStep) {
+        logger.beginStep(stepName);
+      } else {
+        logger.info(`→ ${stepName}`);
+      }
       try {
         const result = await original.apply(this, args);
-        logger.info(`✓ ${capabilityName}.${methodName}`);
+        if (logger.endStep) {
+          logger.endStep(stepName);
+        } else {
+          logger.info(`✓ ${stepName}`);
+        }
         return result;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        logger.error(`✗ ${capabilityName}.${methodName}: ${message}`);
+        if (logger.failStep) {
+          logger.failStep(stepName, message);
+        } else {
+          logger.error(`✗ ${stepName}: ${message}`);
+        }
         throw error;
       }
     };

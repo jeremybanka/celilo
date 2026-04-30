@@ -66,6 +66,44 @@ export function createGaugeLogger(
     warn: (message: string) => emit('warn', message),
     error: (message: string) => emit('error', message),
     success: (message: string) => emit('success', message),
+    beginStep: (name: string) => {
+      const display = getActiveDisplay();
+      if (display) {
+        // pushStep nests under the FuelGauge step that wraps the hook,
+        // so inner log calls (logger.info within the capability impl)
+        // are sub-events of this nested step.
+        display.pushStep(`→ ${name}`, `✓ ${name}`);
+      } else {
+        // Without a display, fall back to a plain info-style marker so
+        // the line still appears in raw log output.
+        gauge.addOutput(`${prefix} → ${name}`);
+        if (nonInteractive) {
+          process.stdout.write(`${prefix} → ${name}\n`);
+        }
+      }
+    },
+    endStep: (_name: string) => {
+      const display = getActiveDisplay();
+      if (display) {
+        display.doneStep();
+      } else {
+        gauge.addOutput(`${prefix} ✓ ${_name}`);
+        if (nonInteractive) {
+          process.stdout.write(`${prefix} ✓ ${_name}\n`);
+        }
+      }
+    },
+    failStep: (name: string, error: string) => {
+      const display = getActiveDisplay();
+      if (display) {
+        display.failStep(`${name}: ${error}`);
+      } else {
+        gauge.addOutput(`${prefix} ✗ ${name}: ${error}`);
+        if (nonInteractive) {
+          process.stdout.write(`${prefix} ✗ ${name}: ${error}\n`);
+        }
+      }
+    },
   };
 }
 
