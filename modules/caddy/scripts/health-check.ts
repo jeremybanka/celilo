@@ -31,9 +31,15 @@ export async function caddyHealthCheck(deps: CaddyHealthDeps): Promise<HealthChe
   const containerIp = String(
     looseConfig.target_ip || looseConfig['ip.primary'] || '',
   ).split('/')[0];
-  const primaryDomain = config.primary_domain || '';
-  const hostname = config.hostname || 'www';
-  const fqdn = primaryDomain ? `${hostname}.${primaryDomain}` : '';
+  // The first entry of `hostnames` is caddy's canonical FQDN (per
+  // manifest.yml: "The first entry is the canonical default — routes
+  // that don't pick a hostname go on it"). Pre-cleanup this field
+  // tried to construct an FQDN from `${config.hostname}.${config.primary_domain}`,
+  // but caddy's manifest never declared primary_domain, so the
+  // expression was always empty and the http/dns checks silently
+  // skipped. Reading hostnames[0] gives the actual served name.
+  const hostnames = Array.isArray(config.hostnames) ? config.hostnames : [];
+  const fqdn = typeof hostnames[0] === 'string' ? hostnames[0] : '';
 
   if (!containerIp) {
     return {

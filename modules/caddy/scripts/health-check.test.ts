@@ -5,7 +5,7 @@ import type { CaddyConfig } from '../celilo/types';
 
 const baseConfig = {
   hostname: 'www',
-  primary_domain: 'iamtheinternet.org',
+  hostnames: ['www.iamtheinternet.org'],
   acme_email: 'admin@iamtheinternet.org',
   acme_ca: '',
   target_ip: '10.0.20.5',
@@ -101,12 +101,12 @@ describe('caddyHealthCheck', () => {
     expect(dns?.message).toContain('propagation pending');
   });
 
-  test('skips HTTP and DNS checks when primary_domain missing', async () => {
+  test('skips HTTP and DNS checks when hostnames empty', async () => {
     const { run } = createMockRunner([
       { match: 'systemctl is-active caddy', result: { ok: true, stdout: 'active', stderr: '' } },
     ]);
     const logger = createSilentLogger();
-    const config = { ...baseConfig, primary_domain: '' } as unknown as CaddyConfig;
+    const config = { ...baseConfig, hostnames: [] } as unknown as CaddyConfig;
 
     const result = await caddyHealthCheck({ run, config, logger });
 
