@@ -200,14 +200,19 @@ function bareVersion(spec: string): string {
   return spec.replace(/^[\s^~=><]+/, '').trim();
 }
 
-/** Re-apply the operator that was on the old spec, defaulting to caret. */
+/**
+ * Re-apply the same operator that was on the old spec. An exact pin
+ * (`"0.1.9"`) stays exact (`"0.1.10"`). A caret pin (`"^0.1.9"`) stays
+ * caret (`"^0.1.10"`). Don't widen exact pins to caret silently —
+ * that masks a deliberate operator choice.
+ */
 function withOperator(oldSpec: string, newVersion: string): string {
   // Workspace specs are rewritten by the publisher, not by consumers.
   if (oldSpec.startsWith('workspace:')) return oldSpec;
   // file:/git: protocol specs are deliberate local pins; leave alone.
   if (/^[a-z]+:/.test(oldSpec) && !oldSpec.startsWith('npm:')) return oldSpec;
   const m = oldSpec.match(/^(\^|~|>=|<=|=|>|<)?/);
-  const op = m?.[1] ?? '^';
+  const op = m?.[1] ?? '';
   return `${op}${newVersion}`;
 }
 
@@ -304,6 +309,63 @@ function runBumpPhase(published: PublishResult['published']): void {
   }
 }
 
+// ─── Phase 3: Update bun's global install ──────────────────────────
+
+/**
+ * If the user has any of the just-published packages installed
+ * globally (`bun install -g`), update them too. Bun's global install
+ * lives at `~/.bun/install/global/package.json`; running
+ * `bun update -g <name>` re-resolves and re-installs.
+ *
+ * Handled separately from the per-project bump because the global
+ * install isn't a workspace member — it's bun-managed state — and we
+ * want bun itself to drive the update so its global lockfile stays
+ * coherent.
+ */
+function runGlobalUpdatePhase(published: PublishResult['published']): void {
+  if (published.length === 0) return;
+
+  const globalPkgPath = join(
+    process.env.HOME ?? '',
+    '.bun', 'install', 'global', 'package.json',
+  );
+  if (!existsSync(globalPkgPath)) {
+    console.log('\nNo bun global install found — skipping global update pass.');
+    return;
+  }
+
+  let globalPkg: PackageJson;
+  try {
+    globalPkg = JSON.parse(readFileSync(globalPkgPath, 'utf-8'));
+  } catch (err) {
+    // The global package.json has had duplicate-key issues in the wild.
+    // Surface but don't fail — the user can fix it manually and re-run.
+    console.log(`\nCould not parse ${globalPkgPath}: ${err instanceof Error ? err.message : String(err)}`);
+    console.log('Skipping global update pass — fix the file and re-run if needed.');
+    return;
+  }
+
+  const installedGlobally = new Set(Object.keys(globalPkg.dependencies ?? {}));
+  const toUpdate = published.filter((p) => installedGlobally.has(p.name));
+  if (toUpdate.length === 0) {
+    console.log('\nNo just-published packages are globally installed — skipping global update.');
+    return;
+  }
+
+  console.log('\n──────────────────────────────────────────────');
+  console.log(' Updating bun global install');
+  console.log('──────────────────────────────────────────────');
+  for (const { name, version } of toUpdate) {
+    console.log(`→ bun update -g ${name}  (target: ${version})`);
+    const r = spawnSync('bun', ['update', '-g', name], { stdio: 'inherit' });
+    if (r.status !== 0) {
+      console.log(`✗ bun update -g ${name} failed (exit ${r.status}). Fix manually and re-run if needed.`);
+    } else {
+      console.log(`✓ ${name} updated globally`);
+    }
+  }
+}
+
 // ─── Main ───────────────────────────────────────────────────────────
 
 const result = await runPublishPhase();
@@ -324,3 +386,4 @@ if (!result.published.length && !result.skipped.length) {
 }
 
 runBumpPhase(result.published);
+runGlobalUpdatePhase(result.published);
