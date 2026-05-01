@@ -260,15 +260,42 @@ function bumpFile(
   return { changed: true, updates };
 }
 
-function runBumpPhase(published: PublishResult['published']): void {
-  if (published.length === 0) {
-    console.log('\nNo new publishes — skipping dep-bump pass.');
+/**
+ * Look up the npm-latest version of every package we manage. Runs
+ * regardless of whether anything was published this session — the
+ * goal is to drag consumers up to current head, not just to apply
+ * the deltas from this run. If a publish DID happen, npm-latest is
+ * the version we just published; if not, it's whatever's already on
+ * the registry, and the bump pass is a no-op for already-current
+ * consumers.
+ */
+function fetchLatestVersions(): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const pkg of PACKAGES) {
+    const { name } = readPkg(pkg);
+    if (!name) continue;
+    const r = spawnSync('npm', ['view', name, 'version'], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      encoding: 'utf-8',
+    });
+    if (r.status !== 0) {
+      console.log(`  (skipping ${name} — npm view returned ${r.status})`);
+      continue;
+    }
+    const version = r.stdout.trim();
+    if (version) out.set(name, version);
+  }
+  return out;
+}
+
+function runBumpPhase(): void {
+  const latestMap = fetchLatestVersions();
+  if (latestMap.size === 0) {
+    console.log('\nCould not resolve any package versions from npm — skipping bump pass.');
     return;
   }
 
-  const publishedMap = new Map(published.map((p) => [p.name, p.version]));
   const externalPaths = readExternalProjectPaths();
-
   const roots = [
     join(REPO_ROOT, 'modules'),
     join(REPO_ROOT, 'apps'),
@@ -277,17 +304,17 @@ function runBumpPhase(published: PublishResult['published']): void {
   ].filter((p) => existsSync(p));
 
   console.log('\n──────────────────────────────────────────────');
-  console.log(' Bumping consumer pins');
+  console.log(' Bumping consumer pins to current npm-latest');
   console.log('──────────────────────────────────────────────');
-  console.log(`Published: ${[...publishedMap.entries()].map(([n, v]) => `${n}@${v}`).join(', ')}`);
-  console.log(`Searching:`);
+  console.log(`Latest: ${[...latestMap.entries()].map(([n, v]) => `${n}@${v}`).join(', ')}`);
+  console.log('Searching:');
   for (const r of roots) console.log(`  ${r}`);
   console.log();
 
   let changedCount = 0;
   for (const root of roots) {
     for (const pkgPath of findPackageJsons(root)) {
-      const { changed, updates } = bumpFile(pkgPath, publishedMap);
+      const { changed, updates } = bumpFile(pkgPath, latestMap);
       if (changed) {
         const display = relative(REPO_ROOT, pkgPath);
         // For files outside the repo, relative() returns a `../...` —
@@ -301,7 +328,7 @@ function runBumpPhase(published: PublishResult['published']): void {
   }
 
   if (changedCount === 0) {
-    console.log('No consumer pins needed updating.');
+    console.log('All consumer pins already at npm-latest. Nothing to do.');
   } else {
     console.log(`\nUpdated ${changedCount} package.json file(s).`);
     console.log('Review with `git diff` (and in external project paths) before committing.');
@@ -312,19 +339,18 @@ function runBumpPhase(published: PublishResult['published']): void {
 // ─── Phase 3: Update bun's global install ──────────────────────────
 
 /**
- * If the user has any of the just-published packages installed
- * globally (`bun install -g`), update them too. Bun's global install
- * lives at `~/.bun/install/global/package.json`; running
- * `bun update -g <name>` re-resolves and re-installs.
+ * If the user has any of our managed packages installed globally
+ * (`bun install -g`), refresh them. Bun's global install lives at
+ * `~/.bun/install/global/package.json`; running `bun update -g <name>`
+ * re-resolves and reinstalls to npm-latest.
  *
- * Handled separately from the per-project bump because the global
- * install isn't a workspace member — it's bun-managed state — and we
- * want bun itself to drive the update so its global lockfile stays
- * coherent.
+ * Runs every invocation (not just when something was published this
+ * session): the global install is the one most prone to drifting,
+ * since `bun update -g` is a separate ritual nobody remembers. Letting
+ * `bun update -g` figure out whether anything actually changed is
+ * cheap.
  */
-function runGlobalUpdatePhase(published: PublishResult['published']): void {
-  if (published.length === 0) return;
-
+function runGlobalUpdatePhase(): void {
   const globalPkgPath = join(
     process.env.HOME ?? '',
     '.bun', 'install', 'global', 'package.json',
@@ -345,18 +371,24 @@ function runGlobalUpdatePhase(published: PublishResult['published']): void {
     return;
   }
 
-  const installedGlobally = new Set(Object.keys(globalPkg.dependencies ?? {}));
-  const toUpdate = published.filter((p) => installedGlobally.has(p.name));
+  // Find the intersection of "what's installed globally" and "packages
+  // we manage". We only auto-update our own packages — the global
+  // install might have unrelated deps the operator wants left alone.
+  const ourNames = new Set(
+    PACKAGES.map((p) => readPkg(p).name).filter((n): n is string => !!n),
+  );
+  const toUpdate = Object.keys(globalPkg.dependencies ?? {})
+    .filter((n) => ourNames.has(n));
   if (toUpdate.length === 0) {
-    console.log('\nNo just-published packages are globally installed — skipping global update.');
+    console.log('\nNo managed packages installed globally — skipping global update.');
     return;
   }
 
   console.log('\n──────────────────────────────────────────────');
   console.log(' Updating bun global install');
   console.log('──────────────────────────────────────────────');
-  for (const { name, version } of toUpdate) {
-    console.log(`→ bun update -g ${name}  (target: ${version})`);
+  for (const name of toUpdate) {
+    console.log(`→ bun update -g ${name}`);
     const r = spawnSync('bun', ['update', '-g', name], { stdio: 'inherit' });
     if (r.status !== 0) {
       console.log(`✗ bun update -g ${name} failed (exit ${r.status}). Fix manually and re-run if needed.`);
@@ -385,5 +417,5 @@ if (!result.published.length && !result.skipped.length) {
   console.log('Nothing to do.');
 }
 
-runBumpPhase(result.published);
-runGlobalUpdatePhase(result.published);
+runBumpPhase();
+runGlobalUpdatePhase();
