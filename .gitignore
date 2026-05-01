@@ -4,6 +4,7 @@ docs/archive
 plans/archive
 design/PBANKA_NOTES_DO_NOT_TOUCH.md
 
+.env
 .venv/*
 .proxmox-api.env
 .claude/*
