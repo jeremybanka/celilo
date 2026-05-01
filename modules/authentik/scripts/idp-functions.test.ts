@@ -267,8 +267,12 @@ describe('createAuthentikIdp.create_token', () => {
       // 3. POST creates the token. `once: true` and matching the trailing
       // slash specifically avoids the substring also matching `view_key`.
       { match: 'http://authentik:9000/api/v3/core/tokens/', body: { pk: 'tok-pk-1' }, once: true },
-      // 4. view_key returns the actual bearer string
-      { match: '/api/v3/core/tokens/tok-pk-1/view_key/', body: { key: 'BEARER-KEY-AAA' } },
+      // 4. view_key returns the actual bearer string. Note: keyed by
+      // `identifier`, not `pk` — see comment in idp-functions.ts.
+      {
+        match: '/api/v3/core/tokens/lunacycle-smoketest/view_key/',
+        body: { key: 'BEARER-KEY-AAA' },
+      },
     ]);
     const idp = createAuthentikIdp({ fetchImpl: fetch, apiUrl, token });
 
@@ -297,8 +301,14 @@ describe('createAuthentikIdp.create_token', () => {
   test('returns existing token via view_key when identifier already exists', async () => {
     const { fetch, calls } = createMockFetcher([
       results('/api/v3/core/users/?username=smoketest_bot', [{ pk: 77 }], true),
-      results('/api/v3/core/tokens/?identifier=lunacycle-smoketest', [{ pk: 'existing-pk' }], true),
-      success('/api/v3/core/tokens/existing-pk/view_key/', { key: 'BEARER-KEY-EXISTING' }),
+      results(
+        '/api/v3/core/tokens/?identifier=lunacycle-smoketest',
+        [{ identifier: 'lunacycle-smoketest' }],
+        true,
+      ),
+      success('/api/v3/core/tokens/lunacycle-smoketest/view_key/', {
+        key: 'BEARER-KEY-EXISTING',
+      }),
     ]);
     const idp = createAuthentikIdp({ fetchImpl: fetch, apiUrl, token });
 

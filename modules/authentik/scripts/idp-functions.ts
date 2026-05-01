@@ -311,14 +311,18 @@ export function createAuthentikIdp(deps: CreateAuthentikIdpDeps): IdpCapability 
       // here — authentik's list endpoint redacts `key` for security,
       // so the only way to read an existing token's bearer string is
       // the dedicated `view_key` action.
+      //
+      // Also: `view_key` is keyed by `identifier`, NOT `pk`. The list
+      // and detail endpoints use `pk` (UUID), but action endpoints
+      // like `/view_key/`, `/set_key/` route by identifier. Passing
+      // a UUID-shaped pk to `/view_key/` returns 404.
       const existing = (await authentikApiJson(
         `/api/v3/core/tokens/?identifier=${encodeURIComponent(identifier)}`,
-      )) as { results: Array<{ pk: string }> };
+      )) as { results: Array<{ identifier: string }> };
 
       if (existing.results.length > 0) {
-        const existingPk = existing.results[0].pk;
         const view = (await authentikApiJson(
-          `/api/v3/core/tokens/${existingPk}/view_key/`,
+          `/api/v3/core/tokens/${encodeURIComponent(identifier)}/view_key/`,
         )) as { key: string };
         return { token: view.key, created: false };
       }
@@ -328,7 +332,7 @@ export function createAuthentikIdp(deps: CreateAuthentikIdpDeps): IdpCapability 
       // authentik's API and the SPA's tRPC backend via the user's
       // groups claim). `expiring: false` keeps it indefinite — the
       // operator rotates by deleting the token and re-running deploy.
-      const created = (await authentikApiJson('/api/v3/core/tokens/', {
+      await authentikApiJson('/api/v3/core/tokens/', {
         method: 'POST',
         body: JSON.stringify({
           identifier,
@@ -337,10 +341,10 @@ export function createAuthentikIdp(deps: CreateAuthentikIdpDeps): IdpCapability 
           description: description ?? `Service-account token for ${username}`,
           expiring: false,
         }),
-      })) as { pk: string };
+      });
 
       const view = (await authentikApiJson(
-        `/api/v3/core/tokens/${created.pk}/view_key/`,
+        `/api/v3/core/tokens/${encodeURIComponent(identifier)}/view_key/`,
       )) as { key: string };
 
       return { token: view.key, created: true };
