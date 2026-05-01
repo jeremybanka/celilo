@@ -3,6 +3,7 @@
   "private": true,
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
-    "test": "bun run --filter '@celilo/cli' test && bun run --filter '@celilo/registry-server' test"
+    "test": "bun run --filter '@celilo/cli' test && bun run --filter '@celilo/registry-server' test",
+    "publish": "bun scripts/publish.ts"
   }
 }
