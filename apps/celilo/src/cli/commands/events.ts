@@ -259,6 +259,41 @@ export async function handleEventsRepair(): Promise<CommandResult> {
 }
 
 /**
+ * `celilo events respond` — start a terminal-responder against the
+ * bus and block. Exact same code path as the in-deploy responder, but
+ * spawned from a separate shell so an operator can answer config /
+ * secret / ensure prompts for a deploy running elsewhere.
+ *
+ * Use case: deploy is running in shell A under cele2e or in CI; this
+ * shell B answers the prompts. The deploy doesn't know or care which
+ * responder won — just that someone replied.
+ *
+ * Blocks on SIGINT/SIGTERM. The first reply still wins, so if the
+ * deploy ALSO has its own terminal-responder, both this and that one
+ * race for each event; whoever types first answers it.
+ */
+export async function handleEventsRespond(): Promise<CommandResult> {
+  const { startTerminalResponder } = await import('../../services/terminal-responder');
+  const handle = startTerminalResponder();
+  console.error(
+    `[celilo events respond] terminal responder running (pid ${process.pid}). Ctrl-C to stop.`,
+  );
+
+  let stopping = false;
+  const stop = (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    console.error(`[celilo events respond] received ${signal}, stopping...`);
+    handle.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', () => stop('SIGINT'));
+  process.on('SIGTERM', () => stop('SIGTERM'));
+  await new Promise(() => {}); // hold open
+  return { success: true, message: '' }; // unreachable
+}
+
+/**
  * `celilo events install-daemon` — write a systemd user unit (Linux)
  * or launchd plist (macOS) that runs the dispatcher under supervision.
  * Writes the file but doesn't touch supervisor state — the operator

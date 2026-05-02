@@ -183,6 +183,10 @@ export const COMMANDS: CommandDef[] = [
         description: 'Acknowledge halt-on-recovery (alias for repair)',
       },
       {
+        name: 'respond',
+        description: 'Answer config/secret/ensure prompts for a deploy running in another shell',
+      },
+      {
         name: 'install-daemon',
         description: 'Write a systemd/launchd user unit for the dispatcher',
         flags: [

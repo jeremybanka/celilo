@@ -19,6 +19,7 @@ import {
   handleEventsListPending,
   handleEventsListSubscribers,
   handleEventsRepair,
+  handleEventsRespond,
   handleEventsRun,
   handleEventsShowDaemon,
   handleEventsStatus,
@@ -246,6 +247,7 @@ Subcommands:
   fail <event_id> --error MSG  Mark a running delivery failed
   repair                       Crash-recovery sweep without starting the dispatcher
   resume                       Alias for repair (acknowledges halt-on-recovery)
+  respond                      Run the terminal responder; answer deploy prompts from another shell
   install-daemon               Write a systemd/launchd user unit for the dispatcher
   uninstall-daemon             Remove the installed supervisor unit
   show-daemon                  Print the currently installed unit file
@@ -1007,6 +1009,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       case 'repair':
       case 'resume':
         return handleEventsRepair();
+      case 'respond':
+        return handleEventsRespond();
       case 'install-daemon':
         return handleEventsInstallDaemon(parsed.args, parsed.flags);
       case 'uninstall-daemon':

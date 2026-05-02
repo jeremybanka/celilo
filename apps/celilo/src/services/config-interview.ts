@@ -1,10 +1,3 @@
-/**
- * Interactive Configuration Interview Service
- *
- * Prompts users for missing required configuration during deployment
- */
-
-import * as p from '@clack/prompts';
 import { and, eq } from 'drizzle-orm';
 import { log, promptPassword, promptText } from '../cli/prompts';
 import type { DbClient } from '../db/client';
@@ -243,34 +236,25 @@ export async function interviewForMissingConfig(
                   });
                 configured.push(followUpKey);
               } else {
-                // Can't derive - prompt for this follow-up
+                // Can't derive — bus-mediated prompt (responder
+                // races terminal vs `events respond` etc.)
                 const option = variable.options?.find((o) => o.value === selectedVal);
                 const followUpPrompt = variable.per_selection.prompt
                   .replace('{value}', selectedVal)
                   .replace('{label}', option?.label || selectedVal)
                   .replace('{hint}', option?.hint || '');
-
-                const userValue = await promptText({
-                  message: followUpPrompt,
-                  validate: (val) => {
-                    if (!val || val.trim() === '') return 'This field is required';
-                  },
-                });
-
-                await db
-                  .insert(moduleConfigs)
-                  .values({
-                    moduleId,
-                    key: followUpKey,
-                    value: userValue,
-                    valueJson: null,
-                    createdAt: new Date(),
-                    updatedAt: new Date(),
-                  })
-                  .onConflictDoUpdate({
-                    target: [moduleConfigs.moduleId, moduleConfigs.key],
-                    set: { value: userValue, updatedAt: new Date() },
-                  });
+                const followUpPayload: ConfigRequiredPayload = {
+                  module: moduleId,
+                  key: followUpKey,
+                  type: (variable.per_selection.type as ConfigRequiredPayload['type']) ?? 'string',
+                  required: true,
+                  description: followUpPrompt,
+                };
+                const followUpReply = await busInterview<ConfigReply>(
+                  EVENT_TYPES.configRequired(moduleId, followUpKey),
+                  followUpPayload,
+                );
+                await writeModuleConfigKey(moduleId, followUpKey, followUpReply.value, db);
                 configured.push(followUpKey);
               }
             }
@@ -331,54 +315,29 @@ export async function interviewForMissingConfig(
 
         configured.push(`${variable.name} (secret)`);
       } else if (variable.options && variable.options.length > 0) {
-        // Multi-select prompt for variables with options
-        const message = variable.description
-          ? `${variable.name} - ${variable.description}:`
-          : `${variable.name}:`;
-
-        const selected = await p.multiselect({
-          message,
-          options: variable.options.map((opt) => ({
-            value: opt.value,
-            label: opt.label,
-            hint: opt.hint,
-          })),
+        // Multi-select via bus. The terminal-responder (or any other
+        // responder) sees the options[] in the payload and presents a
+        // multiselect prompt; the reply value is the selected
+        // string[]. Same race + first-reply-wins semantics as the
+        // simple-text path.
+        const payload: ConfigRequiredPayload = {
+          module: moduleId,
+          key: variable.name,
+          type: 'array',
           required: true,
-        });
-
-        if (p.isCancel(selected)) {
-          return {
-            success: false,
-            configured,
-            error: `Configuration cancelled for ${variable.name}`,
-          };
-        }
-
-        const selectedValues = selected as string[];
-        value = selectedValues.join(',');
-
-        // Store config
-        await db
-          .insert(moduleConfigs)
-          .values({
-            moduleId,
-            key: variable.name,
-            value,
-            valueJson: null,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          })
-          .onConflictDoUpdate({
-            target: [moduleConfigs.moduleId, moduleConfigs.key],
-            set: {
-              value,
-              updatedAt: new Date(),
-            },
-          });
-
+          description: variable.description,
+          options: variable.options,
+        };
+        const reply = await busInterview<ConfigReply>(
+          EVENT_TYPES.configRequired(moduleId, variable.name),
+          payload,
+        );
+        const selectedValues = reply.value as string[];
+        await writeModuleConfigKey(moduleId, variable.name, selectedValues, db);
         configured.push(variable.name);
 
-        // Handle per_selection follow-up prompts
+        // Handle per_selection follow-up prompts. One bus event per
+        // selected option; each races independently.
         if (variable.per_selection) {
           for (const selectedVal of selectedValues) {
             const option = variable.options?.find((o) => o.value === selectedVal);
@@ -388,7 +347,8 @@ export async function interviewForMissingConfig(
               .replace('{label}', option?.label || selectedVal)
               .replace('{hint}', option?.hint || '');
 
-            // Check if already configured
+            // Skip if this follow-up was already answered (e.g., a
+            // previous deploy attempt).
             const existingFollowUp = db
               .select()
               .from(moduleConfigs)
@@ -396,27 +356,19 @@ export async function interviewForMissingConfig(
               .get();
 
             if (!existingFollowUp || !existingFollowUp.value) {
-              const followUpValue = await promptText({
-                message: followUpPrompt,
-                validate: (val) => {
-                  if (!val || val.trim() === '') return 'This field is required';
-                },
-              });
+              const followUpPayload: ConfigRequiredPayload = {
+                module: moduleId,
+                key: followUpKey,
+                type: (variable.per_selection.type as ConfigRequiredPayload['type']) ?? 'string',
+                required: true,
+                description: followUpPrompt,
+              };
+              const followUpReply = await busInterview<ConfigReply>(
+                EVENT_TYPES.configRequired(moduleId, followUpKey),
+                followUpPayload,
+              );
 
-              await db
-                .insert(moduleConfigs)
-                .values({
-                  moduleId,
-                  key: followUpKey,
-                  value: followUpValue,
-                  valueJson: null,
-                  createdAt: new Date(),
-                  updatedAt: new Date(),
-                })
-                .onConflictDoUpdate({
-                  target: [moduleConfigs.moduleId, moduleConfigs.key],
-                  set: { value: followUpValue, updatedAt: new Date() },
-                });
+              await writeModuleConfigKey(moduleId, followUpKey, followUpReply.value, db);
 
               configured.push(followUpKey);
             }

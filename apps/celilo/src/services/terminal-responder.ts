@@ -19,6 +19,7 @@
 import { hostname } from 'node:os';
 import { type Bus, openBus } from '@celilo/event-bus';
 import { defineEvents } from '@celilo/event-bus';
+import * as p from '@clack/prompts';
 import { log, promptText } from '../cli/prompts';
 import { getEventBusPath } from '../config/paths';
 import type { ConfigRequiredPayload } from './bus-interview';
@@ -81,34 +82,55 @@ export function startTerminalResponder(): TerminalResponderHandle {
       ? `${payload.module}.${payload.key} — ${payload.description}:`
       : `${payload.module}.${payload.key}:`;
 
-    // Hint shown next to the prompt. For non-string types, tell the
-    // user what shape we're expecting so they don't get a coercion
-    // failure mid-deploy.
-    const typeHint = describeTypeHint(payload.type);
+    let coerced: unknown;
 
-    const value = await promptText({
-      message: typeHint ? `${message}  (${typeHint})` : message,
-      validate: (val) => {
-        if (payload.required && (!val || val.trim() === '')) {
-          return 'This field is required';
-        }
-        if (payload.pattern && val) {
-          const re = new RegExp(payload.pattern);
-          if (!re.test(val)) return `Value must match: ${payload.pattern}`;
-        }
-        // Type-shape validation runs HERE, at submit time, so clack
-        // re-prompts on bad input rather than letting a malformed
-        // value through that fails post-submit.
-        try {
-          coerceValue(val, payload.type);
-        } catch (err) {
-          return err instanceof Error ? err.message : String(err);
-        }
-      },
-    });
-
-    // Already validated above; coerce can't throw here.
-    const coerced = coerceValue(value, payload.type);
+    if (payload.options && payload.options.length > 0) {
+      // Multi-select prompt for vars with options[] declared in the
+      // manifest. clack's multiselect returns an array of selected
+      // values directly — no JSON-typing to coerce.
+      const selected = await p.multiselect({
+        message,
+        options: payload.options.map((opt) => ({
+          value: opt.value,
+          label: opt.label,
+          hint: opt.hint,
+        })),
+        required: payload.required,
+      });
+      if (p.isCancel(selected)) {
+        // User pressed Ctrl+C. Don't emit a reply — let other
+        // responders race, or let the deploy hang until someone else
+        // answers (matches the design's "no timeout, observable via
+        // celilo events list-pending" semantics).
+        log.warn(
+          `Terminal responder: cancelled prompt for ${payload.module}.${payload.key}; no reply emitted`,
+        );
+        return;
+      }
+      coerced = selected as unknown[];
+    } else {
+      // Free-text prompt with type-shape validation at submit-time.
+      const typeHint = describeTypeHint(payload.type);
+      const value = await promptText({
+        message: typeHint ? `${message}  (${typeHint})` : message,
+        validate: (val) => {
+          if (payload.required && (!val || val.trim() === '')) {
+            return 'This field is required';
+          }
+          if (payload.pattern && val) {
+            const re = new RegExp(payload.pattern);
+            if (!re.test(val)) return `Value must match: ${payload.pattern}`;
+          }
+          try {
+            coerceValue(val, payload.type);
+          } catch (err) {
+            return err instanceof Error ? err.message : String(err);
+          }
+        },
+      });
+      // Already validated above; coerce can't throw here.
+      coerced = coerceValue(value, payload.type);
+    }
 
     bus.emitRaw(
       `${event.type}.reply`,
