@@ -22,6 +22,13 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { basename, join, resolve } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { ProgressDisplay } from '@celilo/cli-display';
+import {
+  emitRunCompleted,
+  emitRunFailed,
+  emitRunStarted,
+  emitTestCompleted,
+  emitTestStarted,
+} from './bus-events';
 import { parseLine } from './parse-line';
 
 // ─── Config ──────────────────────────────────────────────────────────
@@ -481,6 +488,22 @@ async function main() {
   const resultsDir = join(testDir, 'results', timestamp);
   mkdirSync(resultsDir, { recursive: true });
 
+  // runId scopes every event in this suite invocation. Read from env to
+  // let callers (CI, the Claude tool wrapper) inject a known id and
+  // subscribe to it before launching cele2e; otherwise generate one and
+  // print it so the operator can correlate.
+  const runId = process.env.CELE2E_RUN_ID || crypto.randomUUID();
+  if (!process.env.CELE2E_RUN_ID) {
+    console.log(`${dim}runId: ${runId}${reset}`);
+  }
+  emitRunStarted({
+    runId,
+    scenario: testFiles.length > 1 ? 'multi-test' : 'single-test',
+    testNames,
+    moduleDirs,
+    startedAt: suiteStart,
+  });
+
   const display = new ProgressDisplay({
     mode: 'render',
     out: { write: process.stdout.write.bind(process.stdout), isTTY: interactive },
@@ -496,6 +519,11 @@ async function main() {
     console.log(`\n${red}Interrupted. Stopping shared infrastructure...${reset}`);
     stopSharedInfra();
     saveTiming(history);
+    emitRunFailed({
+      runId,
+      durationMs: Date.now() - suiteStart,
+      error: 'Interrupted by SIGINT',
+    });
     process.exit(130);
   });
 
@@ -522,7 +550,16 @@ async function main() {
     }
     console.log(header);
 
+    emitTestStarted({ runId, name, expectedDurationS: expected });
     const result = await runTest(file, name, expected, logDir, display);
+    emitTestCompleted({
+      runId,
+      name,
+      status: result.status === 'pass' ? 'pass' : result.status === 'suspicious' ? 'suspicious' : 'fail',
+      durationMs: result.duration * 1000,
+      error: result.error,
+      logDir,
+    });
     results.push(result);
     // Only save meaningful durations — crashes (<10s) and debug sessions
     // would poison future ETAs
@@ -616,10 +653,31 @@ async function main() {
   if (!content.includes('.e2e-timing.json')) adds.push('.e2e-timing.json');
   if (adds.length) writeFileSync(gitignore, content.trimEnd() + '\n' + adds.join('\n') + '\n');
 
+  emitRunCompleted({
+    runId,
+    total: testFiles.length,
+    passed,
+    failed,
+    durationMs: suiteDuration * 1000,
+    resultsDir,
+  });
+
   process.exit(failed > 0 ? 1 : 0);
 }
 
+// Ambient runId so the top-level catch can emit run-failed even when
+// main() throws before it allocates one. main() may overwrite this with
+// a caller-supplied CELE2E_RUN_ID to keep the value consistent.
+const ambientRunId = process.env.CELE2E_RUN_ID || crypto.randomUUID();
+const ambientStart = Date.now();
+process.env.CELE2E_RUN_ID = ambientRunId;
+
 main().catch((err) => {
+  emitRunFailed({
+    runId: ambientRunId,
+    durationMs: Date.now() - ambientStart,
+    error: err instanceof Error ? err.message : String(err),
+  });
   console.error(err);
   process.exit(1);
 });
