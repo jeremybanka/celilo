@@ -10,6 +10,7 @@
 import { execSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, mkdirSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { ensureRegistryServerBundle } from '../registry-bundle';
 
 /** Walk up from pkgDir to find the monorepo root (contains a `modules/` dir). */
 function findMonorepoRoot(pkgDir: string): string | null {
@@ -92,6 +93,11 @@ function packageNetapp(moduleDir: string, netappsDir: string): void {
 }
 
 function buildDockerImages(pkgDir: string): void {
+  // Refresh the bundled registry-server source before docker build —
+  // Dockerfile.registry copies from <pkgDir>/registry-server, which is
+  // .gitignored and recreated from the canonical source each build.
+  ensureRegistryServerBundle(pkgDir);
+
   const dockerDir = join(pkgDir, 'docker');
   if (!existsSync(dockerDir)) {
     console.error(`${red}Docker directory not found: ${dockerDir}${reset}`);
@@ -111,13 +117,13 @@ function buildDockerImages(pkgDir: string): void {
   const buildStart = Date.now();
 
   // Per-Dockerfile build-context overrides. Default context is the e2e
-  // package root. Dockerfiles that need access to sibling packages (e.g.
-  // Dockerfile.registry COPYs from packages/registry-server) get `..`
-  // (= packages/). Must match the compose-time context in
-  // docker-compose-generator.ts.
-  const contextOverrides: Record<string, string> = {
-    'Dockerfile.registry': '..',
-  };
+  // package root. Dockerfile.registry uses the same default — the
+  // registry-server source is bundled inside the package (see
+  // ensureRegistryServerBundle above) so Dockerfile.registry's
+  // `COPY registry-server/...` resolves to <pkgDir>/registry-server/
+  // both in the monorepo (regenerated from sibling) and when
+  // npm-installed (shipped in tarball via the package's `files:` list).
+  const contextOverrides: Record<string, string> = {};
 
   for (let i = 0; i < total; i++) {
     const file = dockerfiles[i];

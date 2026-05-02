@@ -13,6 +13,7 @@ import { execSync } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { generateSharedInfraYaml, SHARED_PROJECT_NAME, SHARED_NETWORKS } from './docker-compose-generator';
+import { ensureRegistryServerBundle } from './registry-bundle';
 
 const SHARED_COMPOSE_FILE = 'docker-compose.shared.yml';
 const COMPOSE_TIMEOUT = 120_000;
@@ -105,6 +106,11 @@ export async function ensureSharedInfra(): Promise<void> {
       try { run(`docker network rm ${net}`, { timeout: 5_000 }); } catch {}
     }
   } catch {}
+
+  // Refresh the bundled registry-server source so Dockerfile.registry's
+  // COPY resolves whether we're in the monorepo (regenerated from the
+  // sibling) or installed from npm (already bundled in the tarball).
+  ensureRegistryServerBundle(e2eDir);
 
   // Generate and write compose file
   const yaml = generateSharedInfraYaml();

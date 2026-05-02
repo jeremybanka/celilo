@@ -7,6 +7,10 @@ docker-image-cache/
 netapps/*.netapp
 results/
 .e2e-timing.json
+# Build-time bundle of packages/registry-server. Regenerated on every
+# `cele2e build-infra` and on every shared-infra startup; published to
+# npm via the `files:` allowlist so npm-installed cele2e is self-contained.
+registry-server/
 
 # Live DNS zones for the test domains. Bind-mounted into namecheap-dns
 # and rewritten every test run: scrubDnsZones() copies from

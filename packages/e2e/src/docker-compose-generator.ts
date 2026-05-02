@@ -225,11 +225,12 @@ export function generateSharedInfraYaml(): string {
     ],
   });
 
-  // Registry stand-in. Context widened to `..` (the `packages/` dir) so the
-  // Dockerfile can COPY from packages/registry-server (single source of truth
-  // shared with the celilo-registry module).
+  // Registry stand-in. Build context is the @celilo/e2e package root —
+  // Dockerfile.registry COPYs from `registry-server/` which lives inside
+  // the package (bundled at build time from packages/registry-server,
+  // shipped in the npm tarball). See packages/e2e/src/registry-bundle.ts.
   services.registry = baseService({
-    build: { context: '..', dockerfile: 'e2e/docker/Dockerfile.registry' },
+    build: { context: '.', dockerfile: 'docker/Dockerfile.registry' },
     networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.REGISTRY } },
     cap_add: ['NET_ADMIN'],
     volumes: ['../../modules:/modules:ro'],
@@ -544,11 +545,12 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     ],
   });
 
-  // Registry stand-in. Context widened to `..` (the `packages/` dir) so the
-  // Dockerfile can COPY from packages/registry-server (single source of truth
-  // shared with the celilo-registry module).
+  // Registry stand-in. Build context is the @celilo/e2e package root —
+  // Dockerfile.registry COPYs from `registry-server/` which lives inside
+  // the package (bundled at build time from packages/registry-server,
+  // shipped in the npm tarball). See packages/e2e/src/registry-bundle.ts.
   services.registry = baseService({
-    build: { context: '..', dockerfile: 'e2e/docker/Dockerfile.registry' },
+    build: { context: '.', dockerfile: 'docker/Dockerfile.registry' },
     networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.REGISTRY } },
     cap_add: ['NET_ADMIN'],
     volumes: ['../../modules:/modules:ro'],

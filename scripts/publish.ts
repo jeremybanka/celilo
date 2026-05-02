@@ -215,6 +215,18 @@ async function runPublishPhase(): Promise<PublishResult> {
     console.log(` ${name}@${version}  (${pkg})`);
     console.log('──────────────────────────────────────────────\n');
 
+    // Per-package pre-publish hook. @celilo/e2e ships a registry-server
+    // bundle inside its tarball so Dockerfile.registry's COPY resolves
+    // when cele2e is npm-installed (no monorepo siblings reachable).
+    // Refresh the bundle from the canonical source before bun publish.
+    if (pkg === 'packages/e2e') {
+      const { ensureRegistryServerBundle } = await import(
+        '../packages/e2e/src/registry-bundle.ts'
+      );
+      ensureRegistryServerBundle(join(REPO_ROOT, 'packages/e2e'));
+      console.log('Refreshed packages/e2e/registry-server/ bundle from packages/registry-server.\n');
+    }
+
     spawnSync('bun', ['publish', '--dry-run', '--access', 'public'], {
       cwd: pkg, stdio: 'inherit',
     });
