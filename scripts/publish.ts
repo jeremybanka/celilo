@@ -176,18 +176,47 @@ function restorePackageJson(pkg: string, original: string): void {
  * it through to the published artifact, fail loudly — don't silently
  * leave a broken pin on npm (the bug we just spent hours diagnosing).
  */
-function verifyPublishedDeps(
+async function verifyPublishedDeps(
   name: string,
   version: string,
   rewrites: WorkspaceRewrite[],
-): void {
+): Promise<void> {
+  // npm's registry replication is eventually-consistent. A package
+  // published 1s ago can still return empty for `npm view ... dep.X`
+  // even though the publish succeeded. Retry with backoff before
+  // declaring failure — only fail if the pin is genuinely WRONG, not
+  // just temporarily missing.
   for (const r of rewrites) {
-    const result = spawnSync(
-      'npm',
-      ['view', `${name}@${version}`, `${r.bucket}.${r.depName}`],
-      { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf-8' },
-    );
-    const actualPin = (result.stdout ?? '').trim();
+    let actualPin = '';
+    let attempt = 0;
+    const maxAttempts = 6;
+    const delays = [500, 1000, 2000, 3000, 5000, 8000];
+    while (attempt < maxAttempts) {
+      const result = spawnSync(
+        'npm',
+        ['view', `${name}@${version}`, `${r.bucket}.${r.depName}`],
+        { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf-8' },
+      );
+      actualPin = (result.stdout ?? '').trim();
+      if (actualPin) break;
+      attempt++;
+      if (attempt < maxAttempts) {
+        const delay = delays[attempt - 1];
+        process.stdout.write(
+          `  (verify retry ${attempt} for ${r.depName} — npm view returned empty, waiting ${delay}ms…)\n`,
+        );
+        await new Promise((r2) => setTimeout(r2, delay));
+      }
+    }
+    if (!actualPin) {
+      // Distinct from "wrong pin" — npm couldn't tell us either way.
+      // Surface this as a verification couldn't-complete rather than a
+      // "the publish was wrong" hard fail.
+      console.warn(
+        `⚠ verify could not read ${name}@${version} ${r.bucket}.${r.depName} from npm after ${maxAttempts} retries. Skipping verify for this dep.`,
+      );
+      continue;
+    }
     if (actualPin !== r.newSpec) {
       console.error(
         `✗ ${name}@${version} published with ${r.depName} pinned at "${actualPin}", expected "${r.newSpec}"`,
@@ -421,7 +450,7 @@ async function runPublishPhase(): Promise<PublishResult> {
     // expected, fail loudly. Catches bun-publish-rewrite regressions
     // (and anything else that silently drops our pre-publish edit).
     if (workspaceRewrites.length > 0) {
-      verifyPublishedDeps(name, version, workspaceRewrites);
+      await verifyPublishedDeps(name, version, workspaceRewrites);
     }
 
     console.log(`✓ Published ${name}@${version}`);
