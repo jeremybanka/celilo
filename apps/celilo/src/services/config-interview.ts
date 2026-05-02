@@ -442,29 +442,13 @@ export async function interviewForMissingConfig(
           payload,
         );
 
-        // The reply.value is typed per payload.type; the terminal-
-        // responder coerces strings to numbers/bools/json-as-array etc.
-        // For storage, we still need a string + an optional valueJson
-        // for non-scalar types. Match what `module config set` does.
-        value = typeof reply.value === 'string' ? reply.value : JSON.stringify(reply.value);
-
-        await db
-          .insert(moduleConfigs)
-          .values({
-            moduleId,
-            key: variable.name,
-            value,
-            valueJson: null,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          })
-          .onConflictDoUpdate({
-            target: [moduleConfigs.moduleId, moduleConfigs.key],
-            set: {
-              value,
-              updatedAt: new Date(),
-            },
-          });
+        // Persist via writeModuleConfigKey so the (string value,
+        // typed valueJson) pair is set correctly. Downstream readers
+        // (validate_config hooks, capability resolvers) deserialize
+        // typed values from valueJson — earlier I was only writing
+        // value with valueJson:null, which broke `array`/`object`
+        // typed configs that consumers expected to be JSON-parsed.
+        await writeModuleConfigKey(moduleId, variable.name, reply.value, db);
 
         configured.push(variable.name);
       }
