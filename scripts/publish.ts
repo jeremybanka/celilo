@@ -58,6 +58,78 @@ function isPublished(name: string, version: string): boolean {
   return r.status === 0;
 }
 
+/**
+ * Find the most recent commit touching any of the given pathspecs. Used
+ * by the stale-version check to compare "last src change" vs "last
+ * package.json change."
+ */
+function lastCommitTouching(pathspec: string[]): string | null {
+  const r = spawnSync('git', ['log', '-1', '--format=%H', '--', ...pathspec], {
+    cwd: REPO_ROOT,
+    stdio: ['ignore', 'pipe', 'ignore'],
+    encoding: 'utf-8',
+  });
+  if (r.status !== 0) return null;
+  const sha = r.stdout.trim();
+  return sha || null;
+}
+
+function isAncestor(maybeAncestor: string, descendant: string): boolean {
+  const r = spawnSync(
+    'git',
+    ['merge-base', '--is-ancestor', maybeAncestor, descendant],
+    { cwd: REPO_ROOT, stdio: 'ignore' },
+  );
+  return r.status === 0;
+}
+
+interface StalenessIssue {
+  name: string;
+  pkg: string;
+  version: string;
+  lastSrcCommit: string;
+  lastPkgJsonCommit: string;
+}
+
+/**
+ * Detect "I bumped source but forgot to bump the version." If a package's
+ * current version is already on npm AND there are commits touching the
+ * package's source after the last commit that touched its package.json,
+ * the publish would silently skip — which is exactly how a feature add
+ * never makes it to npm.
+ *
+ * Heuristic: compare the SHA of the latest commit touching <pkg>/* (minus
+ * package.json + node_modules) with the SHA of the latest commit touching
+ * <pkg>/package.json. If the src commit is a descendant of the
+ * package.json commit, source has moved past the last version bump.
+ *
+ * False positives: a commit that bumps a dependency in package.json
+ * (without changing the "version" field) resets staleness even though the
+ * version is still stale relative to the last bump. Acceptable for v1 —
+ * the common case (forget-to-bump after a feature commit) is caught.
+ */
+function checkStaleVersion(pkg: string): StalenessIssue | null {
+  const { name, version } = readPkg(pkg);
+  if (!name || !version) return null;
+  if (!isPublished(name, version)) return null; // not yet on npm; nothing stale
+  const lastPkgJson = lastCommitTouching([`${pkg}/package.json`]);
+  const lastSrc = lastCommitTouching([
+    pkg,
+    `:(exclude)${pkg}/package.json`,
+    `:(exclude)${pkg}/node_modules`,
+  ]);
+  if (!lastPkgJson || !lastSrc) return null;
+  if (lastSrc === lastPkgJson) return null; // same commit changed both
+  if (!isAncestor(lastPkgJson, lastSrc)) return null; // package.json moved last
+  return {
+    name,
+    pkg,
+    version,
+    lastSrcCommit: lastSrc,
+    lastPkgJsonCommit: lastPkgJson,
+  };
+}
+
 function prompt(question: string): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   return new Promise((res) => rl.question(question, (a) => { rl.close(); res(a); }));
@@ -82,6 +154,33 @@ async function runPublishPhase(): Promise<PublishResult> {
   if (dirty) {
     console.error('Working tree has uncommitted changes. Commit or stash first.\n');
     console.error(execSync('git status --short', { encoding: 'utf-8' }));
+    process.exit(1);
+  }
+
+  // Stale-version safeguard: if any package's source has moved past its
+  // last package.json change AND the current version is already on npm,
+  // the publish would silently skip — meaning a feature add never makes
+  // it out. Catch that early and require an explicit version bump (or
+  // --allow-stale to override).
+  const allowStale = process.argv.includes('--allow-stale');
+  const stale: StalenessIssue[] = [];
+  for (const pkg of PACKAGES) {
+    const issue = checkStaleVersion(pkg);
+    if (issue) stale.push(issue);
+  }
+  if (stale.length > 0 && !allowStale) {
+    console.error('\n✗ Stale-version drift detected:\n');
+    for (const i of stale) {
+      console.error(
+        `  ${i.name}@${i.version} is on npm, but commits touching ${i.pkg} landed`,
+      );
+      console.error(`  after the last ${i.pkg}/package.json change.`);
+      console.error(`    src commit:        ${i.lastSrcCommit.slice(0, 12)}`);
+      console.error(`    package.json commit: ${i.lastPkgJsonCommit.slice(0, 12)}`);
+      console.error(`    fix: bump ${i.pkg}/package.json#version, commit, re-run.`);
+      console.error();
+    }
+    console.error('Pass --allow-stale to publish anyway (the prior version stays on npm).');
     process.exit(1);
   }
 
@@ -130,6 +229,18 @@ async function runPublishPhase(): Promise<PublishResult> {
       cwd: pkg, stdio: 'inherit',
     });
     if (r.status !== 0) {
+      // npm view can be transiently stale (cache, replication delay) so
+      // isPublished above might have returned false for a version that
+      // actually exists. Recheck once before declaring failure — if the
+      // version IS on npm, treat as "already published" and continue
+      // rather than wedging the whole publish run.
+      if (isPublished(name, version)) {
+        console.log(
+          `\n→ ${name}@${version} reports already-published on recheck (initial isPublished hit a stale npm view). Skipping.`,
+        );
+        skipped.push(`${name}@${version} (already published — detected on retry)`);
+        continue;
+      }
       console.error(`✗ Publish failed for ${name}@${version}`);
       process.exit(r.status ?? 1);
     }
