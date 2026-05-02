@@ -12,7 +12,19 @@
  * of the real match set. JS-side `matchPattern` does the exact check.
  * Storing both keeps emit() fast (LIKE is indexable) without giving up
  * single-segment semantics.
+ *
+ * `_` and `%` in literal segments are escaped with `\` so they're
+ * treated as literal characters rather than SQL LIKE wildcards. The
+ * companion query in bus.ts must include `ESCAPE '\'` for this to
+ * take effect — see {@link LIKE_ESCAPE}.
  */
+
+/**
+ * SQL ESCAPE-clause character. Both this module and the LIKE query
+ * in bus.ts must agree on it; export it so callers can construct
+ * compatible queries without re-deriving the choice.
+ */
+export const LIKE_ESCAPE = '\\';
 
 export interface CompiledPattern {
   pattern: string;
@@ -66,14 +78,11 @@ export function matchPattern(compiled: CompiledPattern, type: string): boolean {
 }
 
 function escapeForLike(literal: string): string {
-  // Bun's sqlite uses default LIKE semantics: % and _ are wildcards.
-  // We don't currently use ESCAPE, so disallow these in literal segments.
-  if (literal.includes('%') || literal.includes('_')) {
-    throw new Error(
-      `event-bus: literal segment "${literal}" contains '%' or '_'; not supported in v1`,
-    );
-  }
-  return literal;
+  // Bun's sqlite uses default LIKE semantics: `%` matches zero+ chars,
+  // `_` matches exactly one. We use `\` as the ESCAPE character, so
+  // also escape `\` itself. The companion query in bus.ts must use
+  // `ESCAPE '\'` for SQLite to honor these escapes.
+  return literal.replace(/[\\_%]/g, '\\$&');
 }
 
 function escapeForRegex(literal: string): string {

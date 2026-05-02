@@ -8,6 +8,11 @@ const events = defineEvents({
   'deploy.completed.lunacycle': z.object({ version: z.string() }),
   'deploy.completed.authentik': z.object({ version: z.string() }),
   'deploy.failed.lunacycle': z.object({ reason: z.string() }),
+  // Used by the snake_case-segment test to confirm `_` is escaped
+  // in the LIKE pre-filter rather than treated as a wildcard.
+  'secret.required.lunacycle.admin_password': z.object({}),
+  'secret.required.lunacycle.adminXpassword': z.object({}),
+  'secret.required.lunacycle.session_token': z.object({}),
 });
 
 describe('subscribe + materialize', () => {
@@ -68,6 +73,24 @@ describe('subscribe + materialize', () => {
     bus.emit('deploy.failed.lunacycle', { reason: 'oops' });
     const pending = bus.pendingDeliveries();
     expect(pending).toHaveLength(2);
+  });
+
+  it('matches snake_case literal segments via SQL LIKE ESCAPE', () => {
+    // `_` is a SQL LIKE wildcard ("any single char"). The pattern
+    // compiler escapes `_` and the materializeDeliveries query uses
+    // `ESCAPE '\'` so the literal underscore is honored, not treated
+    // as a wildcard. Without the escape, the third event would also
+    // match (matching 'admin?password' for any single char).
+    bus.subscribe({
+      name: 'admin-pw',
+      pattern: 'secret.required.lunacycle.admin_password',
+      handler: 'echo',
+    });
+    bus.emit('secret.required.lunacycle.admin_password', {});
+    bus.emit('secret.required.lunacycle.adminXpassword', {}); // would match without escape
+    bus.emit('secret.required.lunacycle.session_token', {});
+    const pending = bus.pendingDeliveries();
+    expect(pending).toHaveLength(1);
   });
 
   it('unsubscribe deletes the subscriber and its deliveries', () => {

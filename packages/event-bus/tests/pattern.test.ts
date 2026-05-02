@@ -49,8 +49,23 @@ describe('pattern', () => {
     expect(() => compilePattern('')).toThrow();
   });
 
-  it('rejects literal segments containing % or _', () => {
-    expect(() => compilePattern('a.foo%bar.c')).toThrow();
-    expect(() => compilePattern('a.foo_bar.c')).toThrow();
+  it('escapes `_` and `%` in literal segments for SQL LIKE', () => {
+    // snake_case event names are common (e.g. secret.required.<m>.admin_password).
+    // Compiler must escape rather than reject.
+    expect(compilePattern('secret.required.lunacycle.admin_password').likePattern).toBe(
+      'secret.required.lunacycle.admin\\_password',
+    );
+    expect(compilePattern('a.foo%bar.c').likePattern).toBe('a.foo\\%bar.c');
+    // `\` in literal segments also needs escaping since we use `\` as ESCAPE.
+    expect(compilePattern('a.b\\c.d').likePattern).toBe('a.b\\\\c.d');
+  });
+
+  it('regex match still rejects accidental wildcard expansion of `_`', () => {
+    // Without proper escaping, SQLite would treat `_` as "any single char"
+    // and a row of type "secret.required.lunacycle.adminXpassword" could
+    // match. The JS-side regex is the correctness guarantee.
+    const p = compilePattern('secret.required.lunacycle.admin_password');
+    expect(matchPattern(p, 'secret.required.lunacycle.admin_password')).toBe(true);
+    expect(matchPattern(p, 'secret.required.lunacycle.adminXpassword')).toBe(false);
   });
 });

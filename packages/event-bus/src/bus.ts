@@ -185,7 +185,10 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
         { id: number; pattern: string; like_pattern: string; segment_count: number },
         [string]
       >(
-        `SELECT id, pattern, like_pattern, segment_count FROM subscribers WHERE ? LIKE like_pattern`,
+        // ESCAPE '\' lets compiled patterns include `\_` and `\%` so
+        // literal segments containing `_` or `%` (e.g. snake_case
+        // event names) match correctly. See pattern.ts.
+        `SELECT id, pattern, like_pattern, segment_count FROM subscribers WHERE ? LIKE like_pattern ESCAPE '\\'`,
       )
       .all(type);
 
