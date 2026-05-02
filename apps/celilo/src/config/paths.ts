@@ -93,6 +93,25 @@ export function getDbPath(): string {
 }
 
 /**
+ * Get the SQLite event-bus database file path.
+ *
+ * Priority:
+ * 1. CELILO_EVENT_BUS_PATH environment variable (explicit override)
+ * 2. <data-dir>/events.db (platform-specific)
+ *
+ * Kept separate from the main celilo.db so the bus library remains
+ * standalone — the bus owns its own schema and migrations.
+ *
+ * @returns Absolute path to event-bus database
+ */
+export function getEventBusPath(): string {
+  if (process.env.CELILO_EVENT_BUS_PATH) {
+    return process.env.CELILO_EVENT_BUS_PATH;
+  }
+  return join(getDataDir(), 'events.db');
+}
+
+/**
  * Shorten a path by replacing the celilo data directory with $CELILO_DATA
  * For display purposes in CLI output.
  *

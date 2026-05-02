@@ -599,6 +599,21 @@ export async function importModule(options: ModuleImportOptions): Promise<Module
       }
     }
 
+    // Execution: Register event-bus subscriptions declared in the manifest.
+    // Best-effort: a bus problem shouldn't wedge an import — the operator
+    // can re-run the import after fixing the bus, and bus.subscribe is
+    // idempotent.
+    try {
+      const { registerModuleSubscriptions } = await import('../services/module-subscriptions');
+      registerModuleSubscriptions(manifest, targetPath);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      log.warn(`Failed to register event-bus subscriptions: ${msg}`);
+      log.warn(
+        'Module imported, but reactive flows on the event bus will not fire until this is fixed.',
+      );
+    }
+
     // Execution: Store integrity data
     // For .netapp packages: store checksums + signature
     // For directory imports: calculate and store checksums (no signature)

@@ -261,6 +261,32 @@ export const AnsibleCollectionSchema = z.object({
 });
 
 /**
+ * Event-bus subscription declaration in a module manifest.
+ *
+ * Each entry becomes a row in the bus's `subscribers` table when the
+ * module is imported, and is removed when the module is removed.
+ *
+ * Substitutions resolved at subscribe time:
+ *   - `$self` in `pattern` → the module's id
+ *   - `${MODULE_PATH}` in `handler` → the module's installed path
+ */
+export const ModuleSubscriptionSchema = z.object({
+  name: z
+    .string()
+    .min(1)
+    .regex(
+      /^[a-z][a-z0-9_-]*$/,
+      'Subscription name must be kebab/snake_case (lowercase, alphanumeric, dash/underscore)',
+    ),
+  pattern: z.string().min(1),
+  handler: z.string().min(1),
+  max_attempts: z.number().int().positive().optional(),
+  timeout_ms: z.number().int().positive().optional(),
+});
+
+export type ModuleSubscription = z.infer<typeof ModuleSubscriptionSchema>;
+
+/**
  * Module manifest schema (v2 shape).
  *
  * Every module must declare which Celilo contract version it complies
@@ -424,6 +450,14 @@ export const ModuleManifestSchema = z
         tests_dir: z.string().min(1),
       })
       .optional(),
+
+    /**
+     * Event-bus subscriptions this module wants registered. See
+     * `infra/design/SQLITE_EVENT_BUS.md`. Truly optional so existing
+     * test fixtures and manifests don't need a churn-pass; readers
+     * use `manifest.subscriptions ?? []`.
+     */
+    subscriptions: z.array(ModuleSubscriptionSchema).optional(),
   })
   .strict();
 

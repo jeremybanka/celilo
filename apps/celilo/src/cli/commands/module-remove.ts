@@ -232,6 +232,20 @@ export async function handleModuleRemove(
   // Deallocate IPAM resources (if any)
   await deallocateForModule(moduleId, db);
 
+  // Tear down any event-bus subscriptions the module owned. Cascade-safe:
+  // best-effort, never blocks removal — a stuck bus is no reason to
+  // strand a module in a half-removed state.
+  try {
+    const { unregisterModuleSubscriptions } = await import('../../services/module-subscriptions');
+    const result = unregisterModuleSubscriptions(moduleId);
+    if (result.unregistered > 0) {
+      log.info(`Unregistered ${result.unregistered} event-bus subscription(s) for ${moduleId}`);
+    }
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    log.warn(`Failed to unregister event-bus subscriptions: ${msg}`);
+  }
+
   // Delete module (cascade will remove configs, secrets, capabilities, infrastructure records)
   db.delete(modules).where(eq(modules.id, moduleId)).run();
 

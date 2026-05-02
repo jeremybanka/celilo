@@ -1246,3 +1246,78 @@ secrets:
     expect(result.success).toBe(false);
   });
 });
+
+describe('subscriptions field', () => {
+  test('manifests without subscriptions still validate', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: test
+name: Test
+version: 1.0.0
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.subscriptions).toBeUndefined();
+    }
+  });
+
+  test('parses a valid subscriptions block', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: test
+name: Test
+version: 1.0.0
+
+subscriptions:
+  - name: smoke-after-deploy
+    pattern: deploy.completed.$self
+    handler: bun \${MODULE_PATH}/celilo/scripts/smoke.ts
+    timeout_ms: 120000
+  - name: cert-rotated
+    pattern: cert.rotated
+    handler: echo
+    max_attempts: 5
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.subscriptions).toHaveLength(2);
+      expect(result.data.subscriptions?.[0].name).toBe('smoke-after-deploy');
+      expect(result.data.subscriptions?.[0].timeout_ms).toBe(120000);
+      expect(result.data.subscriptions?.[1].max_attempts).toBe(5);
+    }
+  });
+
+  test('rejects subscription names with invalid characters', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: test
+name: Test
+version: 1.0.0
+
+subscriptions:
+  - name: SmokeAfterDeploy
+    pattern: deploy.$self
+    handler: echo
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(false);
+  });
+
+  test('requires pattern and handler to be non-empty', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: test
+name: Test
+version: 1.0.0
+
+subscriptions:
+  - name: smoke
+    pattern: ""
+    handler: echo
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(false);
+  });
+});
