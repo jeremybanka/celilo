@@ -55,12 +55,17 @@ export interface ConfigReply {
 /**
  * Payload for `secret.required.<module>.<key>`. The reply NEVER
  * carries the secret value — the responder calls
- * `celilo module secret set <module> <key> <value>` out-of-band to
- * write the value into the encrypted store, then replies with
- * `{ acknowledged: true }`.
+ * `celilo module secret set <module> <key> <value>` out-of-band (or
+ * uses the in-process equivalent) to write the value into the
+ * encrypted store, then replies with `{ acknowledged: true }`.
  *
  * Only fires for secrets WITHOUT a `generate:` block in the manifest
  * (auto-generated secrets bypass the interview entirely).
+ *
+ * `style` extends the design's payload so the responder knows whether
+ * to single-prompt, double-confirm, or treat empty as auto-generate.
+ * `generate` carries the format/length the responder needs for the
+ * `generated_optional` fallback when the user submits an empty value.
  */
 export interface SecretRequiredPayload {
   module: string;
@@ -68,6 +73,8 @@ export interface SecretRequiredPayload {
   type: 'string' | 'integer' | 'number';
   required: boolean;
   description?: string;
+  style?: 'user_provided' | 'user_password' | 'generated_optional';
+  generate?: { format: string; length: number };
 }
 
 export interface SecretAck {
@@ -86,12 +93,25 @@ export interface EnsureRequiredPayload {
   ensureId: string;
   triggerValue: string;
   description?: string;
+  /**
+   * Only inputs that genuinely need user input are sent. The deploy
+   * applies `append_to_array` inputs deterministically before/after
+   * the bus interview (the value being appended is the trigger value
+   * — known up-front — so no responder is needed).
+   */
   inputs: Array<{
     target: string;
-    kind: 'append_to_array' | 'set_in_object';
+    kind: 'set_in_object';
     prompt: string;
     hint?: string;
     type: string;
+    /**
+     * Rendered key inside the object/secret the user-provided value
+     * will be stored under. The deploy renders this from `input.key`
+     * plus the trigger value before emitting, so the responder doesn't
+     * need template-rendering knowledge.
+     */
+    objectKey: string;
   }>;
 }
 

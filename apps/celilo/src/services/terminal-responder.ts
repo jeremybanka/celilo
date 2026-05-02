@@ -1,7 +1,8 @@
 /**
  * Terminal-responder: when a deploy runs on a TTY, this subscribes
- * to `config.required.*` events and prompts the operator via clack
- * for each one, replying on the bus with the user's input.
+ * to `config.required.*`, `secret.required.*`, and `ensure.required.*`
+ * events and prompts the operator via clack for each one, replying
+ * on the bus.
  *
  * Just one of several responder shapes — the bus query/reply path is
  * a race, and the terminal is one racer. Other racers (Claude
@@ -14,15 +15,31 @@
  * deploy already moved on. The user sees their prompt close and the
  * deploy continues with the winning value (logged by the deploy in
  * its normal output). Race-during-typing detection is a follow-up.
+ *
+ * Secret + ensure values never cross the bus. The responder writes
+ * them directly to the encrypted store via the same helpers the
+ * deploy uses, then replies with `{ acknowledged: true }`. Other
+ * responder shapes (Claude subagent, separate-shell `events respond`)
+ * achieve the same out-of-band injection by shelling out to
+ * `celilo module secret set`; the in-process terminal-responder takes
+ * the shorter path of calling the helpers directly.
  */
 
 import { hostname } from 'node:os';
 import { type Bus, openBus } from '@celilo/event-bus';
 import { defineEvents } from '@celilo/event-bus';
 import * as p from '@clack/prompts';
-import { log, promptText } from '../cli/prompts';
+import { log, promptPassword, promptText } from '../cli/prompts';
 import { getEventBusPath } from '../config/paths';
-import type { ConfigRequiredPayload } from './bus-interview';
+import { getDb } from '../db/client';
+import { generateSecret } from '../secrets/generators';
+import { getOrCreateMasterKey } from '../secrets/master-key';
+import type {
+  ConfigRequiredPayload,
+  EnsureRequiredPayload,
+  SecretRequiredPayload,
+} from './bus-interview';
+import { readModuleSecretKey, writeModuleSecretKey } from './config-interview';
 
 const NO_SCHEMAS = defineEvents({});
 
@@ -42,8 +59,9 @@ export interface TerminalResponderHandle {
 }
 
 /**
- * Register a transient subscription on `config.required.*` events.
- * For each event, prompt the operator via clack and reply on the bus.
+ * Register transient subscriptions on the three interview event
+ * families. For each event, prompt the operator via clack, optionally
+ * inject the secret value out-of-band, and reply on the bus.
  *
  * Returns a handle the caller can close() when the deploy completes.
  */
@@ -52,7 +70,9 @@ export function startTerminalResponder(): TerminalResponderHandle {
   const me = responderId();
 
   // Track which queries we've already started a prompt for, so a
-  // re-fire (e.g. validation re-emit) doesn't double-prompt.
+  // re-fire (e.g. validation re-emit) doesn't double-prompt. Shared
+  // across the three watches by event id (ids are globally unique
+  // within the events table).
   const handled = new Set<number>();
 
   // Pattern matches exactly `config.required.<module>.<key>` (4 dot
@@ -61,16 +81,12 @@ export function startTerminalResponder(): TerminalResponderHandle {
   // we'd recursively try to prompt for our own reply event. The
   // explicit replyFor === null check below is defense in depth in
   // case any responder ever emits a reply with the same shape.
-  const watch = bus.watch('config.required.*.*', async (event) => {
-    // Reply events carry replyFor; queries don't. Skip anything that
-    // looks like a reply, even if it accidentally matches the pattern.
+  const configWatch = bus.watch('config.required.*.*', async (event) => {
     if (event.replyFor !== null) return;
     if (handled.has(event.id)) return;
     handled.add(event.id);
 
     const payload = event.payload as ConfigRequiredPayload;
-    // Defensive: if the payload is malformed (no module/key), don't
-    // render a "undefined.undefined:" prompt — log and skip.
     if (!payload || typeof payload.module !== 'string' || typeof payload.key !== 'string') {
       log.warn(
         `Terminal responder skipped malformed event ${event.type} (id ${event.id}): missing module/key`,
@@ -98,10 +114,6 @@ export function startTerminalResponder(): TerminalResponderHandle {
         required: payload.required,
       });
       if (p.isCancel(selected)) {
-        // User pressed Ctrl+C. Don't emit a reply — let other
-        // responders race, or let the deploy hang until someone else
-        // answers (matches the design's "no timeout, observable via
-        // celilo events list-pending" semantics).
         log.warn(
           `Terminal responder: cancelled prompt for ${payload.module}.${payload.key}; no reply emitted`,
         );
@@ -128,7 +140,6 @@ export function startTerminalResponder(): TerminalResponderHandle {
           }
         },
       });
-      // Already validated above; coerce can't throw here.
       coerced = coerceValue(value, payload.type);
     }
 
@@ -142,12 +153,206 @@ export function startTerminalResponder(): TerminalResponderHandle {
     );
   });
 
+  const secretWatch = bus.watch('secret.required.*.*', async (event) => {
+    if (event.replyFor !== null) return;
+    if (handled.has(event.id)) return;
+    handled.add(event.id);
+
+    const payload = event.payload as SecretRequiredPayload;
+    if (!payload || typeof payload.module !== 'string' || typeof payload.key !== 'string') {
+      log.warn(
+        `Terminal responder skipped malformed event ${event.type} (id ${event.id}): missing module/key`,
+      );
+      return;
+    }
+
+    const value = await promptForSecret(payload);
+    if (value === undefined) {
+      // User cancelled; don't reply.
+      log.warn(
+        `Terminal responder: cancelled prompt for ${payload.module}.${payload.key}; no reply emitted`,
+      );
+      return;
+    }
+
+    try {
+      const db = getDb();
+      const masterKey = await getOrCreateMasterKey();
+      await writeModuleSecretKey(payload.module, payload.key, value, db, masterKey);
+    } catch (err) {
+      log.error(
+        `Terminal responder failed to write secret ${payload.module}.${payload.key}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      return;
+    }
+
+    bus.emitRaw(
+      `${event.type}.reply`,
+      { acknowledged: true },
+      {
+        replyFor: event.id,
+        emittedBy: me,
+      },
+    );
+  });
+
+  const ensureWatch = bus.watch('ensure.required.*.*', async (event) => {
+    if (event.replyFor !== null) return;
+    if (handled.has(event.id)) return;
+    handled.add(event.id);
+
+    const payload = event.payload as EnsureRequiredPayload;
+    if (!payload || typeof payload.provider !== 'string' || !Array.isArray(payload.inputs)) {
+      log.warn(`Terminal responder skipped malformed ensure event ${event.type} (id ${event.id})`);
+      return;
+    }
+
+    const values: Record<string, unknown> = {};
+    let acknowledged = false;
+    let cancelled = false;
+
+    let masterKey: Buffer | null = null;
+
+    for (const input of payload.inputs) {
+      const message = input.hint ? `${input.prompt}\n  ${input.hint}` : input.prompt;
+      const userValue = await promptText({ message });
+      if (userValue === undefined || userValue.trim() === '') {
+        // Treat empty/cancel as cancellation; don't reply with a
+        // half-filled values object.
+        cancelled = true;
+        break;
+      }
+
+      if (input.target.startsWith('config.')) {
+        // The deploy applies the read-merge-write on the config side
+        // using the value we hand back here. Keyed by full target;
+        // the deploy already knows objectKey from the input payload
+        // it sent us, so we don't echo it.
+        values[input.target] = userValue;
+        continue;
+      }
+
+      // Secret target: read-merge-write the secret in-process so the
+      // value never crosses the bus. The deploy will re-read after
+      // the ack, so it sees the merged object.
+      const name = input.target.slice('secret.'.length);
+      const db = getDb();
+      if (!masterKey) masterKey = await getOrCreateMasterKey();
+
+      let obj: Record<string, unknown> = {};
+      const currentRaw = await readModuleSecretKey(payload.provider, name, db, masterKey);
+      if (currentRaw) {
+        try {
+          const parsed = JSON.parse(currentRaw);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            obj = parsed as Record<string, unknown>;
+          }
+        } catch {
+          // Existing secret isn't a JSON object — overwrite (the
+          // schema declares this secret as an object, so any other
+          // shape is stale).
+        }
+      }
+      obj[input.objectKey] = userValue;
+      try {
+        await writeModuleSecretKey(payload.provider, name, JSON.stringify(obj), db, masterKey);
+        acknowledged = true;
+      } catch (err) {
+        log.error(
+          `Terminal responder failed to write secret ${payload.provider}.${name}: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+        cancelled = true;
+        break;
+      }
+    }
+
+    if (cancelled) {
+      log.warn(
+        `Terminal responder: cancelled ensure ${payload.provider}.${payload.ensureId}; no reply emitted`,
+      );
+      return;
+    }
+
+    bus.emitRaw(`${event.type}.reply`, acknowledged ? { values, acknowledged: true } : { values }, {
+      replyFor: event.id,
+      emittedBy: me,
+    });
+  });
+
   return {
     close() {
-      watch.close();
+      configWatch.close();
+      secretWatch.close();
+      ensureWatch.close();
       bus.close();
     },
   };
+}
+
+/**
+ * Prompt the operator for a secret value, handling all three
+ * `style` variants. Returns the value to store, or `undefined` if
+ * the user cancelled.
+ *
+ * For `user_password`: re-prompts on mismatch (loop until match or
+ * cancel) — a much friendlier UX than the old "fail and re-run
+ * deploy" behavior.
+ *
+ * For `generated_optional`: empty input falls back to
+ * `generateSecret(payload.generate)` so the operator can hit Enter
+ * to skip and let the deploy auto-generate.
+ */
+async function promptForSecret(payload: SecretRequiredPayload): Promise<string | undefined> {
+  const message = payload.description
+    ? `${payload.module}.${payload.key} — ${payload.description}:`
+    : `${payload.module}.${payload.key}:`;
+  const style = payload.style ?? 'user_provided';
+
+  if (style === 'user_password') {
+    while (true) {
+      const value = await promptPassword({
+        message,
+        validate: (val) => (!val || val.trim() === '' ? 'This field is required' : undefined),
+      });
+      if (value === undefined) return undefined;
+      const confirm = await promptPassword({
+        message: `Confirm ${payload.module}.${payload.key}:`,
+        validate: (val) => (!val || val.trim() === '' ? 'This field is required' : undefined),
+      });
+      if (confirm === undefined) return undefined;
+      if (value === confirm) return value;
+      log.error('Passwords do not match. Try again.');
+    }
+  }
+
+  if (style === 'generated_optional') {
+    const optMessage = `${message} (Enter = auto-generate)`;
+    const value = await promptPassword({
+      message: optMessage,
+      validate: () => undefined,
+    });
+    if (value === undefined) return undefined;
+    if (value.trim() === '') {
+      const format = payload.generate?.format ?? 'base64';
+      const length = payload.generate?.length ?? 32;
+      const generated = generateSecret({ format, length });
+      log.message(`Auto-generated ${format} secret: ${payload.module}.${payload.key}`);
+      return generated;
+    }
+    return value;
+  }
+
+  // Default: user_provided — single prompt, required.
+  const value = await promptPassword({
+    message,
+    validate: (val) =>
+      payload.required && (!val || val.trim() === '') ? 'This field is required' : undefined,
+  });
+  return value;
 }
 
 /**

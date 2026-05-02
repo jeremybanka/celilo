@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm';
-import { log, promptPassword, promptText } from '../cli/prompts';
+import { log, promptPassword } from '../cli/prompts';
 import type { DbClient } from '../db/client';
 import { moduleConfigs, modules, secrets } from '../db/schema';
 import type { Ensure } from '../manifest/schema';
@@ -11,6 +11,10 @@ import {
   type ConfigReply,
   type ConfigRequiredPayload,
   EVENT_TYPES,
+  type EnsureReply,
+  type EnsureRequiredPayload,
+  type SecretAck,
+  type SecretRequiredPayload,
   busInterview,
 } from './bus-interview';
 import { getSecretMetadata, loadSecretsSchema } from './secret-schema-loader';
@@ -542,7 +546,9 @@ export async function interviewForMissingSecrets(
       // If no metadata, default to user_provided (safe default)
       const source = hasManifestGenerate ? 'generated' : metadata?.source || 'user_provided';
 
-      let value: string;
+      // Whether we need to encrypt + insert here, or whether the
+      // bus responder already wrote the value out-of-band.
+      let value: string | null = null;
 
       // Handle derived secrets first
       if (metadata?.deriveFrom) {
@@ -597,92 +603,41 @@ export async function interviewForMissingSecrets(
         value = generateSecret({ format, length });
 
         log.message(`Auto-generated ${format} secret: ${variable.name}`);
-      } else if (source === 'user_provided') {
-        // Always prompt, required
-        // Check if we're in interactive mode
-        if (!process.stdin.isTTY) {
-          // Non-interactive: skip this secret and continue processing others
-          // The caller will handle the remaining user-provided secrets
-          continue;
-        }
-
-        const message = variable.description
-          ? `${variable.name} - ${variable.description}:`
-          : `${variable.name}:`;
-
-        value = await promptPassword({
-          message,
-          validate: (val) => {
-            if (!val || val.trim() === '') {
-              return 'This field is required';
-            }
-          },
-        });
-
+      } else if (
+        source === 'user_provided' ||
+        source === 'user_password' ||
+        source === 'generated_optional'
+      ) {
+        // Bus-mediated interview. The responder (terminal-responder
+        // when running on a TTY, Claude subagent, or `events respond`
+        // from another shell) prompts the user, writes the secret
+        // value into the encrypted store out-of-band, then replies
+        // with `{ acknowledged: true }`. The value never crosses the
+        // bus. See INTERACTIVE_DEPLOYS_VIA_BUS.md.
+        const payload: SecretRequiredPayload = {
+          module: moduleId,
+          key: variable.name,
+          // The bus payload narrows to scalar types. Secrets in the
+          // wider system can be objects, but those are written via
+          // the cross-module ensure flow, not this interview.
+          type: 'string',
+          required: true,
+          description: variable.description,
+          style: source,
+          generate:
+            source === 'generated_optional'
+              ? {
+                  format: metadata?.format || 'base64',
+                  length: metadata?.length || 32,
+                }
+              : undefined,
+        };
+        await busInterview<SecretAck>(EVENT_TYPES.secretRequired(moduleId, variable.name), payload);
         log.success(`Saved ${variable.name}`);
-      } else if (source === 'user_password') {
-        // Password the user must remember — prompt twice to confirm
-        if (!process.stdin.isTTY) {
-          continue;
-        }
-
-        const message = variable.description
-          ? `${variable.name} - ${variable.description}:`
-          : `${variable.name}:`;
-
-        value = await promptPassword({
-          message,
-          validate: (val) => {
-            if (!val || val.trim() === '') {
-              return 'This field is required';
-            }
-          },
-        });
-
-        const confirmation = await promptPassword({
-          message: `Confirm ${variable.name}:`,
-          validate: (val) => {
-            if (!val || val.trim() === '') {
-              return 'This field is required';
-            }
-          },
-        });
-
-        if (value !== confirmation) {
-          log.error('Passwords do not match. Please try again.');
-          // Re-prompt by decrementing — but we're in a for-of loop, so just return error
-          return {
-            success: false,
-            configured,
-            error: `Passwords do not match for ${variable.name}. Re-run deploy to try again.`,
-          };
-        }
-
-        log.success(`Saved ${variable.name}`);
-      } else if (source === 'generated_optional') {
-        // Prompt with auto-generate option
-        const message = variable.description
-          ? `${variable.name} - ${variable.description} (Press Enter to auto-generate):`
-          : `${variable.name} (Press Enter to auto-generate):`;
-
-        const userValue = await promptPassword({
-          message,
-          validate: () => undefined, // Allow empty
-        });
-
-        if (!userValue || userValue.trim() === '') {
-          // Auto-generate
-          const format = metadata?.format || 'base64';
-          const length = metadata?.length || 32;
-
-          value = generateSecret({ format, length });
-
-          log.message(`Auto-generated ${format} secret: ${variable.name}`);
-        } else {
-          // Use user-provided value
-          value = userValue;
-          log.success(`Saved ${variable.name}`);
-        }
+        configured.push(`${variable.name} (secret)`);
+        // Responder already wrote to the encrypted store; skip the
+        // encrypt+insert below.
+        continue;
       } else {
         return {
           success: false,
@@ -691,7 +646,15 @@ export async function interviewForMissingSecrets(
         };
       }
 
-      // Encrypt and store secret
+      // Encrypt and store secret (deriveFrom + generated paths only;
+      // bus-mediated paths above already wrote and `continue`d).
+      if (value === null) {
+        return {
+          success: false,
+          configured,
+          error: `Internal error: ${variable.name} branch left value unset`,
+        };
+      }
       const encrypted = encryptSecret(value, masterKey);
       await db
         .insert(secrets)
@@ -750,7 +713,11 @@ function renderEnsureTemplate(template: string, value: string): string {
   return template.replace(/\{\{\s*value\s*\}\}/g, value);
 }
 
-async function readModuleConfigKey(moduleId: string, key: string, db: DbClient): Promise<unknown> {
+export async function readModuleConfigKey(
+  moduleId: string,
+  key: string,
+  db: DbClient,
+): Promise<unknown> {
   const row = db
     .select()
     .from(moduleConfigs)
@@ -767,7 +734,7 @@ async function readModuleConfigKey(moduleId: string, key: string, db: DbClient):
   return row.value;
 }
 
-async function writeModuleConfigKey(
+export async function writeModuleConfigKey(
   moduleId: string,
   key: string,
   value: unknown,
@@ -792,7 +759,7 @@ async function writeModuleConfigKey(
     .run();
 }
 
-async function readModuleSecretKey(
+export async function readModuleSecretKey(
   moduleId: string,
   name: string,
   db: DbClient,
@@ -810,7 +777,7 @@ async function readModuleSecretKey(
   );
 }
 
-async function writeModuleSecretKey(
+export async function writeModuleSecretKey(
   moduleId: string,
   name: string,
   plaintext: string,
@@ -939,31 +906,46 @@ export async function interviewForEnsureInputs(
 
   const masterKey = await getOrCreateMasterKey();
 
+  // 1. Apply append_to_array inputs deterministically. The trigger
+  //    value is known up-front, so no responder is needed.
   for (const input of ensure.inputs) {
+    if (input.kind !== 'append_to_array') continue;
     const { scope, name } = parseEnsureTarget(input.target);
-
-    if (input.kind === 'append_to_array') {
-      if (scope !== 'config') {
-        return {
-          success: false,
-          applied,
-          error: `append_to_array only supports config targets (got ${input.target})`,
-        };
-      }
-      const current = await readModuleConfigKey(providerModuleId, name, db);
-      const arr = Array.isArray(current) ? [...current] : [];
-      if (arr.includes(value)) {
-        applied.push(`${input.target} already contains "${value}" — skipped`);
-        continue;
-      }
-      arr.push(value);
-      await writeModuleConfigKey(providerModuleId, name, arr, db);
-      applied.push(`${input.target} ← appended "${value}"`);
-      allNoop = false;
+    if (scope !== 'config') {
+      return {
+        success: false,
+        applied,
+        error: `append_to_array only supports config targets (got ${input.target})`,
+      };
+    }
+    const current = await readModuleConfigKey(providerModuleId, name, db);
+    const arr = Array.isArray(current) ? [...current] : [];
+    if (arr.includes(value)) {
+      applied.push(`${input.target} already contains "${value}" — skipped`);
       continue;
     }
+    arr.push(value);
+    await writeModuleConfigKey(providerModuleId, name, arr, db);
+    applied.push(`${input.target} ← appended "${value}"`);
+    allNoop = false;
+  }
 
-    // input.kind === 'set_in_object'
+  // 2. Collect set_in_object inputs that aren't already populated.
+  //    These are the ones that genuinely need user input.
+  interface PendingInput {
+    target: string;
+    name: string;
+    scope: 'config' | 'secret';
+    objectKey: string;
+    prompt: string;
+    hint?: string;
+    type: string;
+  }
+  const pending: PendingInput[] = [];
+
+  for (const input of ensure.inputs) {
+    if (input.kind !== 'set_in_object') continue;
+    const { scope, name } = parseEnsureTarget(input.target);
     const objectKey = renderEnsureTemplate(input.key, value);
     const promptMsg = renderEnsureTemplate(input.prompt, value);
 
@@ -971,58 +953,148 @@ export async function interviewForEnsureInputs(
       const current = await readModuleConfigKey(providerModuleId, name, db);
       const obj =
         current && typeof current === 'object' && !Array.isArray(current)
-          ? { ...(current as Record<string, unknown>) }
+          ? (current as Record<string, unknown>)
           : {};
       if (objectKey in obj) {
         applied.push(`${input.target}["${objectKey}"] already set — skipped`);
         continue;
       }
-      const promptFn =
-        options.promptOverride ??
-        (async () => promptText({ message: promptMsg, placeholder: input.hint }));
-      const userValue = await promptFn(promptMsg, input.hint);
-      obj[objectKey] = userValue;
-      await writeModuleConfigKey(providerModuleId, name, obj, db);
-      applied.push(`${input.target}["${objectKey}"] set`);
+    } else {
+      const currentRaw = await readModuleSecretKey(providerModuleId, name, db, masterKey);
+      let obj: Record<string, unknown> = {};
+      if (currentRaw) {
+        try {
+          const parsed = JSON.parse(currentRaw);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            obj = parsed as Record<string, unknown>;
+          }
+        } catch {
+          // Existing secret isn't a JSON object — overwrite later.
+        }
+      }
+      if (objectKey in obj) {
+        applied.push(`${input.target}["${objectKey}"] already set — skipped`);
+        continue;
+      }
+    }
+
+    pending.push({
+      target: input.target,
+      name,
+      scope,
+      objectKey,
+      prompt: promptMsg,
+      hint: input.hint,
+      // EnsureInputSchema doesn't carry a type — set_in_object is
+      // always a string today. Carry 'string' through to the bus
+      // payload's type field for future-proofing.
+      type: 'string',
+    });
+  }
+
+  if (pending.length === 0) {
+    return { success: true, alreadyApplied: allNoop, applied };
+  }
+
+  // 3. Test escape hatch: if a promptOverride is provided, run the
+  //    legacy direct-prompt path. Lets existing unit tests keep their
+  //    inline prompt stubs without setting up a bus responder.
+  if (options.promptOverride) {
+    for (const input of pending) {
+      const userValue = await options.promptOverride(input.prompt, input.hint);
+      await applyEnsureInput(input, userValue, providerModuleId, db, masterKey);
+      applied.push(`${input.target}["${input.objectKey}"] set`);
+      allNoop = false;
+    }
+    return { success: true, alreadyApplied: allNoop, applied };
+  }
+
+  // 4. Bus-mediated interview. One event for the whole ensure; the
+  //    responder prompts the user, sets secret-target values
+  //    out-of-band, replies with config-target values plus an
+  //    `acknowledged: true` flag when secrets were touched.
+  const payload: EnsureRequiredPayload = {
+    consumer: providerModuleId,
+    provider: providerModuleId,
+    ensureId: ensure.id,
+    triggerValue: value,
+    description: ensure.description,
+    inputs: pending.map((i) => ({
+      target: i.target,
+      kind: 'set_in_object',
+      prompt: i.prompt,
+      hint: i.hint,
+      type: i.type,
+      objectKey: i.objectKey,
+    })),
+  };
+  const reply = await busInterview<EnsureReply>(
+    EVENT_TYPES.ensureRequired(providerModuleId, ensure.id),
+    payload,
+  );
+
+  // 5. Apply reply values for config targets. Secret targets aren't
+  //    in `values` — the responder wrote them out-of-band; we record
+  //    them as applied since the encrypted store is already updated.
+  const replyValues = reply.values ?? {};
+  for (const input of pending) {
+    if (input.scope === 'secret') {
+      applied.push(`${input.target}["${input.objectKey}"] set`);
       allNoop = false;
       continue;
     }
-
-    // Secret object: stored as a JSON-encoded string secret. Round-trip
-    // through parse/serialize so other keys are preserved.
-    const currentRaw = await readModuleSecretKey(providerModuleId, name, db, masterKey);
-    let obj: Record<string, unknown> = {};
-    if (currentRaw) {
-      try {
-        const parsed = JSON.parse(currentRaw);
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          obj = parsed as Record<string, unknown>;
-        }
-      } catch {
-        // Existing secret isn't a JSON object — overwrite (the schema
-        // declares this secret as an object, so any other shape is stale).
-      }
+    const userValue = replyValues[input.target];
+    if (userValue === undefined) {
+      return {
+        success: false,
+        applied,
+        error: `Responder reply missing value for ${input.target}`,
+      };
     }
-    if (objectKey in obj) {
-      applied.push(`${input.target}["${objectKey}"] already set — skipped`);
-      continue;
-    }
-    const promptFn =
-      options.promptOverride ??
-      // promptPassword doesn't take a placeholder, so fold the hint
-      // into the message — the user only sees the message before typing.
-      (async () =>
-        promptPassword({
-          message: input.hint ? `${promptMsg}\n  ${input.hint}` : promptMsg,
-        }));
-    const userValue = await promptFn(promptMsg, input.hint);
-    obj[objectKey] = userValue;
-    await writeModuleSecretKey(providerModuleId, name, JSON.stringify(obj), db, masterKey);
-    applied.push(`${input.target}["${objectKey}"] set`);
+    await applyEnsureInput(input, userValue, providerModuleId, db, masterKey);
+    applied.push(`${input.target}["${input.objectKey}"] set`);
     allNoop = false;
   }
 
   return { success: true, alreadyApplied: allNoop, applied };
+}
+
+/**
+ * Read-merge-write one set_in_object input. Used by both the
+ * promptOverride test path and the bus-mediated config-target path
+ * after the responder reply is in hand.
+ */
+async function applyEnsureInput(
+  input: { target: string; name: string; scope: 'config' | 'secret'; objectKey: string },
+  userValue: unknown,
+  providerModuleId: string,
+  db: DbClient,
+  masterKey: Buffer,
+): Promise<void> {
+  if (input.scope === 'config') {
+    const current = await readModuleConfigKey(providerModuleId, input.name, db);
+    const obj =
+      current && typeof current === 'object' && !Array.isArray(current)
+        ? { ...(current as Record<string, unknown>) }
+        : {};
+    obj[input.objectKey] = userValue;
+    await writeModuleConfigKey(providerModuleId, input.name, obj, db);
+    return;
+  }
+  const currentRaw = await readModuleSecretKey(providerModuleId, input.name, db, masterKey);
+  let obj: Record<string, unknown> = {};
+  if (currentRaw) {
+    try {
+      const parsed = JSON.parse(currentRaw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        obj = parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Existing secret isn't a JSON object — overwrite.
+    }
+  }
+  obj[input.objectKey] = userValue;
+  await writeModuleSecretKey(providerModuleId, input.name, JSON.stringify(obj), db, masterKey);
 }
 
 /**
