@@ -135,7 +135,19 @@ function prompt(question: string): Promise<string> {
   return new Promise((res) => rl.question(question, (a) => { rl.close(); res(a); }));
 }
 
+/**
+ * `-y` / `--yes` auto-confirms every prompt. Useful for CI and for
+ * `bun run publish -y` after the operator has already eyeballed the
+ * plan once. Doesn't bypass the dirty-tree check or the stale-version
+ * safeguard — those are real gates, not just confirmations.
+ */
+const autoYes = process.argv.includes('-y') || process.argv.includes('--yes');
+
 async function confirm(question: string): Promise<boolean> {
+  if (autoYes) {
+    process.stdout.write(`${question}y  (auto-confirmed via -y)\n`);
+    return true;
+  }
   const reply = await prompt(question);
   return /^[Yy]$/.test(reply.trim());
 }
