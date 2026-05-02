@@ -92,6 +92,118 @@ interface StalenessIssue {
 }
 
 /**
+ * Map of workspace package name → current local version. Built once at
+ * the top of runPublishPhase and passed to the workspace:^ rewriter so
+ * we don't re-read every sibling package.json per publish.
+ */
+type WorkspaceVersionMap = Map<string, string>;
+
+function buildWorkspaceVersionMap(): WorkspaceVersionMap {
+  const m = new Map<string, string>();
+  for (const pkg of PACKAGES) {
+    const { name, version } = readPkg(pkg);
+    if (name && version) m.set(name, version);
+  }
+  return m;
+}
+
+/**
+ * Bun's publish-time rewrite of `workspace:^` is unreliable — empirically,
+ * it's been baking in `^0.1.0` regardless of the actual current version
+ * of the dep. We rewrite explicitly here:
+ *   workspace:^   → ^<current-workspace-version>
+ *   workspace:~   → ~<current-workspace-version>
+ *   workspace:*   → * (passes through; means "any version")
+ *   workspace:X.Y.Z → X.Y.Z (explicit; passes through)
+ *
+ * Returns the original package.json content so the caller can restore
+ * after `bun publish` runs. We don't want to commit the rewritten form
+ * — `workspace:^` in source is more readable for dev.
+ */
+interface WorkspaceRewrite {
+  depName: string;
+  bucket: string;
+  oldSpec: string;
+  newSpec: string;
+}
+
+function rewriteWorkspaceDeps(
+  pkg: string,
+  versions: WorkspaceVersionMap,
+): { original: string; rewrites: WorkspaceRewrite[] } {
+  const path = join(REPO_ROOT, pkg, 'package.json');
+  const original = readFileSync(path, 'utf-8');
+  const parsed = JSON.parse(original) as PackageJson;
+  const rewrites: WorkspaceRewrite[] = [];
+  const buckets: Array<keyof PackageJson> = [
+    'dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies',
+  ];
+  for (const bucket of buckets) {
+    const deps = parsed[bucket] as Record<string, string> | undefined;
+    if (!deps) continue;
+    for (const [name, oldSpec] of Object.entries(deps)) {
+      if (!oldSpec.startsWith('workspace:')) continue;
+      const wsRange = oldSpec.slice('workspace:'.length);
+      const targetVersion = versions.get(name);
+      if (!targetVersion) {
+        // Workspace dep not in our PACKAGES list (or not registered).
+        // Leave it alone and let `bun publish` fail loudly.
+        continue;
+      }
+      let newSpec: string;
+      if (wsRange === '*' || wsRange === '') newSpec = '*';
+      else if (wsRange === '^') newSpec = `^${targetVersion}`;
+      else if (wsRange === '~') newSpec = `~${targetVersion}`;
+      else newSpec = wsRange; // explicit version after `workspace:` — pass through
+      deps[name] = newSpec;
+      rewrites.push({ depName: name, bucket: String(bucket), oldSpec, newSpec });
+    }
+  }
+  if (rewrites.length > 0) {
+    const trailingNl = original.endsWith('\n') ? '\n' : '';
+    writeFileSync(path, JSON.stringify(parsed, null, 2) + trailingNl);
+  }
+  return { original, rewrites };
+}
+
+function restorePackageJson(pkg: string, original: string): void {
+  writeFileSync(join(REPO_ROOT, pkg, 'package.json'), original);
+}
+
+/**
+ * After `bun publish` succeeds, ask npm what dep versions the freshly-
+ * published package.json contains. If any rewrite we made didn't make
+ * it through to the published artifact, fail loudly — don't silently
+ * leave a broken pin on npm (the bug we just spent hours diagnosing).
+ */
+function verifyPublishedDeps(
+  name: string,
+  version: string,
+  rewrites: WorkspaceRewrite[],
+): void {
+  for (const r of rewrites) {
+    const result = spawnSync(
+      'npm',
+      ['view', `${name}@${version}`, `${r.bucket}.${r.depName}`],
+      { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf-8' },
+    );
+    const actualPin = (result.stdout ?? '').trim();
+    if (actualPin !== r.newSpec) {
+      console.error(
+        `✗ ${name}@${version} published with ${r.depName} pinned at "${actualPin}", expected "${r.newSpec}"`,
+      );
+      console.error(
+        `  The pre-publish workspace:^ rewrite either failed silently or\n` +
+          `  bun stripped our edit. Inspect the published artifact and the\n` +
+          `  source package.json. The package is on npm with the wrong pin —\n` +
+          `  consumers will get a stale dep until you republish.`,
+      );
+      process.exit(1);
+    }
+  }
+}
+
+/**
  * Detect "I bumped source but forgot to bump the version." If a package's
  * current version is already on npm AND there are commits touching the
  * package's source after the last commit that touched its package.json,
@@ -210,6 +322,11 @@ async function runPublishPhase(): Promise<PublishResult> {
 
   const published: PublishResult['published'] = [];
   const skipped: string[] = [];
+  // Snapshot ALL workspace package versions up front so each per-pkg
+  // workspace:^ rewrite uses the same version map the operator just
+  // confirmed in the plan. Earlier publishes in the loop don't shift
+  // the map underfoot.
+  const workspaceVersions = buildWorkspaceVersionMap();
 
   for (const pkg of PACKAGES) {
     const { name, version } = readPkg(pkg);
@@ -239,20 +356,50 @@ async function runPublishPhase(): Promise<PublishResult> {
       console.log('Refreshed packages/e2e/registry-server/ bundle from packages/registry-server.\n');
     }
 
-    spawnSync('bun', ['publish', '--dry-run', '--access', 'public'], {
-      cwd: pkg, stdio: 'inherit',
-    });
-
-    if (!(await confirm(`\nPublish ${name}@${version} for real? [y/N] `))) {
-      console.log('Skipped.');
-      skipped.push(`${name}@${version} (manual skip)`);
-      continue;
+    // Rewrite `workspace:^` deps to explicit `^X.Y.Z` BEFORE bun publish
+    // sees the file. bun publish's own rewrite has been unreliable
+    // (real bug: cli@0.3.0/0.3.1/0.3.2 all published with
+    // `event-bus: ^0.1.0` regardless of event-bus's actual version).
+    // We do it ourselves and verify after.
+    const { original: pkgJsonOriginal, rewrites: workspaceRewrites } =
+      rewriteWorkspaceDeps(pkg, workspaceVersions);
+    if (workspaceRewrites.length > 0) {
+      console.log('Rewrote workspace:^ deps to explicit versions:');
+      for (const r of workspaceRewrites) {
+        console.log(`  ${r.bucket}.${r.depName}: ${r.oldSpec} → ${r.newSpec}`);
+      }
+      console.log();
     }
 
-    const r = spawnSync('bun', ['publish', '--access', 'public'], {
-      cwd: pkg, stdio: 'inherit',
-    });
-    if (r.status !== 0) {
+    let publishStatus: number | null = null;
+    let publishError: unknown = null;
+    try {
+      spawnSync('bun', ['publish', '--dry-run', '--access', 'public'], {
+        cwd: pkg, stdio: 'inherit',
+      });
+
+      if (!(await confirm(`\nPublish ${name}@${version} for real? [y/N] `))) {
+        console.log('Skipped.');
+        skipped.push(`${name}@${version} (manual skip)`);
+        // Restore happens in finally regardless.
+        continue;
+      }
+
+      const r = spawnSync('bun', ['publish', '--access', 'public'], {
+        cwd: pkg, stdio: 'inherit',
+      });
+      publishStatus = r.status;
+    } catch (err) {
+      publishError = err;
+    } finally {
+      // ALWAYS restore the source package.json so workspace:^ stays in
+      // git. Even on publish failure or operator skip.
+      restorePackageJson(pkg, pkgJsonOriginal);
+    }
+
+    if (publishError) throw publishError;
+
+    if (publishStatus !== 0) {
       // npm view can be transiently stale (cache, replication delay) so
       // isPublished above might have returned false for a version that
       // actually exists. Recheck once before declaring failure — if the
@@ -266,8 +413,17 @@ async function runPublishPhase(): Promise<PublishResult> {
         continue;
       }
       console.error(`✗ Publish failed for ${name}@${version}`);
-      process.exit(r.status ?? 1);
+      process.exit(publishStatus ?? 1);
     }
+
+    // Post-publish verify: ask npm what's actually on the published
+    // package.json. If any workspace dep didn't get rewritten as
+    // expected, fail loudly. Catches bun-publish-rewrite regressions
+    // (and anything else that silently drops our pre-publish edit).
+    if (workspaceRewrites.length > 0) {
+      verifyPublishedDeps(name, version, workspaceRewrites);
+    }
+
     console.log(`✓ Published ${name}@${version}`);
     published.push({ name, version });
   }
