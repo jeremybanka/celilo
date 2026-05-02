@@ -297,14 +297,19 @@ try {
 - Completion tests: `bun run test:completion` (from apps/celilo directory) - validates tab completion coverage
 - Before committing: Always run `bun test && bun run test:integration` (see Rule 7.4 and Rule 9.4)
 - Before major releases: Run `bun run test:integration-slow` for full coverage
-- E2E tests: `cele2e run <test-name>` (requires Docker, ~5 min)
+- E2E tests: drive via the wrapper at `infra/scripts/cele2e-run.sh <test-name>` (requires Docker, ~5 min). **Full operator guide in `infra/docs/RUNNING_CELE2E_TESTS.md` — read that before running anything.**
   - **ASK THE USER before running e2e tests.** They spin up Docker infrastructure, take several minutes, and can disrupt the user's environment. Never run them autonomously.
   - Must pass before committing changes to: modules, e2e infrastructure, deploy flow, capability system, or Ansible generation
   - Do NOT need to run on every commit (slow, requires Docker)
   - Test timeouts must stay at 5 minutes (300_000ms) or less per test. Do NOT increase global timeouts.
-  - **ALWAYS use `cele2e run` — never `bun test` directly** for e2e tests. `cele2e run` handles network lifecycle correctly.
-  - Use `cele2e run <test-name> --keep` when troubleshooting failures — keeps containers running so you can `cele2e shell management` and inspect logs (e.g. `cat /var/lib/celilo/modules/<id>/generated/deploy.log`)
-  - See `e2e/README.md` for detailed documentation
+  - **NEVER invoke `cele2e run`, `cele2e-wait`, or the (disabled) `cele2e-runner` subagent directly** from Claude's `Bash` or `Agent` tools. All three OOM the Claude harness at task completion (process swells to 20–43 GB) — confirmed reproducible. Always use the wrapper script, which detaches cele2e via `nohup … & disown` so Claude's Bash tool returns sub-second with no long-running task to reap.
+  - Pre-flight: `~/.claude/scripts/claude-oom-cleanup.sh` (idempotent recovery from any prior orphan).
+  - Fire: `infra/scripts/cele2e-run.sh <test-name> [--keep]` — prints RUNID/LOG/marker. **IMMEDIATELY tell the user the LOG path** so they can `tail -f` from another terminal; the test is detached so the user has no other view of it.
+  - Watch: use the `Monitor` tool to poll the LOG for the `Full logs:` sentinel; auto-exit when found.
+  - Read result: `celilo events tail --limit 5 | grep -A 8 "e2e.run.completed.<runid>"` for structured payload (total/passed/failed/durationMs).
+  - For diagnostics, run with `--keep` to keep the network up. **Do not run any other cele2e command while a `--keep`'d network matters** — start-of-run cleanup wipes all `celilo-e2e-*` containers regardless of `--keep` state.
+  - Failure investigation: `tail -30 /tmp/cele2e-<runid>.log` (never `cat`); the `Full logs:` line points at `infra/results/<timestamp>/` for the rich logs.
+  - See `infra/docs/RUNNING_CELE2E_TESTS.md` and `infra/packages/e2e/README.md` for detailed documentation.
 
 **⚠️ CRITICAL: E2E Tests Simulate REAL Internet — Inviolable Rules**
 

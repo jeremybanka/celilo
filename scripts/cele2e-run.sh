@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+#
+# cele2e-run.sh — the ONLY safe way for Claude to run a cele2e e2e test.
+#
+# Why this script exists (read the gory details before touching it):
+#
+# Three out of three other invocation shapes OOM the Claude harness
+# (process swells to 20–43 GB) at *bash-task completion*, regardless
+# of test outcome:
+#
+#   - `Bash` tool foreground:   `cele2e run <name>` → claude waits for
+#                                completion → harness OOMs at reap.
+#   - `Bash` tool background:   same with `run_in_background: true`
+#                                → harness OOMs when notified of done.
+#   - `Agent` subagent:          dispatch cele2e-runner subagent →
+#                                harness OOMs in the subagent's
+#                                completion-event handling.
+#
+# We don't have a clean repro for the harness bug, but we DO have a
+# pattern that doesn't trigger it: kick the test off as a fully
+# detached process with `nohup … & disown`, then have Claude poll a
+# small log file via the Monitor tool until a sentinel marker appears.
+# Each Claude → bash round-trip is sub-second; the harness never has
+# a long-running task to reap.
+#
+# Bonus problems this works around:
+#   - `cele2e-wait`'s orphan-watchdog fires on intentional detach,
+#     killing the wait wrapper before it can emit its JSON. We dodge
+#     by skipping cele2e-wait entirely; we read the bus directly.
+#   - Lunacycle's local node_modules/.bin shadows the global cele2e
+#     binary. We force PATH=$HOME/.bun/bin:$PATH so the published
+#     cele2e wins.
+#   - macOS has no `setsid`. nohup + disown is sufficient on Darwin.
+#
+# Usage:
+#   ~/.claude/scripts/cele2e-run.sh <test-name>
+#
+# Output: a few lines of key=value, suitable for `eval` or for Claude
+# to parse into a Monitor invocation.
+#
+# Reading the result, after the log file contains "Full logs:":
+#   - exit code:    cat /tmp/cele2e-$RUNID.exit
+#   - structured:   celilo events tail --limit 5 | grep -A 8 \
+#                     "e2e.run.completed.$RUNID"
+#
+# Cleanup script if anything goes wrong (orphan accumulation):
+#   ~/.claude/scripts/claude-oom-cleanup.sh
+
+set -u
+
+if [ $# -lt 1 ]; then
+  echo "Usage: $0 <test-name>" >&2
+  echo "  e.g. $0 iptables-deploy" >&2
+  exit 2
+fi
+
+TEST_NAME="$1"
+shift
+# Remaining args (--keep, --reuse, --published, etc.) get forwarded
+# to cele2e run unmodified. Simple flags only; if you need quoted
+# values containing spaces, invoke the underlying pattern directly.
+EXTRA_ARGS="$*"
+RUNID=$(uuidgen | tr 'A-Z' 'a-z')
+LOG="/tmp/cele2e-$RUNID.log"
+EXIT_FILE="/tmp/cele2e-$RUNID.exit"
+INFRA_DIR="${CELILO_INFRA_DIR:-$HOME/hobby/infra}"
+
+# Persist the runid for the next invocation to read (matches the
+# convention claude-oom-cleanup.sh and Monitor scripts use).
+echo "$RUNID" > /tmp/celilo-current-runid.txt
+
+if [ ! -d "$INFRA_DIR" ]; then
+  echo "ERROR: infra dir not found at $INFRA_DIR" >&2
+  echo "  Override with CELILO_INFRA_DIR=<path> $0 $TEST_NAME" >&2
+  exit 3
+fi
+
+# nohup + disown detaches from the calling shell; PATH override ensures
+# the global cele2e binary wins over any local node_modules/.bin.
+# bash -c wrapper captures cele2e's exit code into $EXIT_FILE so the
+# poller can distinguish pass/fail without re-reading the full log.
+cd "$INFRA_DIR" && CELE2E_RUN_ID="$RUNID" PATH="$HOME/.bun/bin:$PATH" \
+  nohup bash -c "cele2e run '$TEST_NAME' $EXTRA_ARGS > '$LOG' 2>&1; echo \$? > '$EXIT_FILE'" \
+  </dev/null >/dev/null 2>&1 & disown
+
+# Tiny sleep to let the spawn settle so we can confirm it actually
+# started (vs a fork failure that'd otherwise be silent).
+sleep 1
+
+if ! pgrep -f "cele2e run $TEST_NAME" >/dev/null 2>&1; then
+  echo "ERROR: cele2e child failed to spawn" >&2
+  echo "  Check the log if it was created: $LOG" >&2
+  exit 4
+fi
+
+# Output for the caller to parse. Stable key=value lines.
+echo "RUNID=$RUNID"
+echo "TEST=$TEST_NAME"
+echo "LOG=$LOG"
+echo "EXIT_FILE=$EXIT_FILE"
+echo "WAIT_FOR_MARKER=Full logs:"
+echo "RESULT_EVENT_TYPE=e2e.run.completed.$RUNID"
