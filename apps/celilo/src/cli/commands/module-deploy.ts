@@ -58,8 +58,9 @@ export async function handleModuleDeploy(
 
   const debug = hasFlag(flags, 'debug');
   const verbose = hasFlag(flags, 'verbose');
+  const stopAfterInterview = hasFlag(flags, 'stop-after-interview');
 
-  const result = await deployModule(moduleId, db, { debug, verbose });
+  const result = await deployModule(moduleId, db, { debug, verbose, stopAfterInterview });
 
   if (!result.success) {
     return {

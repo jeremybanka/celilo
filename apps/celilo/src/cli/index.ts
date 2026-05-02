@@ -342,6 +342,7 @@ Subcommands:
       --debug                            Run hooks with visible browser (Playwright)
       --preflight                        Run pre-flight validation only (no deployment)
       --verbose                          Keep all sub-events visible (no collapse-on-success)
+      --stop-after-interview             Exit after config+secrets interview (no infra/hooks)
 
   health [module-id]                    Run health checks (transitions to VERIFIED on success)
     Options:

@@ -426,6 +426,12 @@ export const COMMANDS: CommandDef[] = [
               'Keep all sub-events visible (no collapse-on-success); useful for debugging slow steps',
             takesValue: false,
           },
+          {
+            name: 'stop-after-interview',
+            description:
+              'Exit cleanly after the initial config + secrets interview (no terraform/ansible/hooks). Manual validation of the bus-mediated interview path.',
+            takesValue: false,
+          },
         ],
       },
       {

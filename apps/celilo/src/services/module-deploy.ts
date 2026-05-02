@@ -97,6 +97,17 @@ export interface DeployOptions {
    * useful for debugging slow or hanging steps.
    */
   verbose?: boolean;
+  /**
+   * Exit cleanly after the initial config + secrets interview phase
+   * — before any infrastructure code generation, terraform, ansible,
+   * or hook execution. Manual validation tool: lets an operator
+   * exercise the bus-mediated interview (config.required / secret.required
+   * events fire, responders answer, values land in the encrypted store)
+   * without actually deploying anything to a machine. The cross-module
+   * `ensure` interview (which fires from hooks) is NOT exercised in
+   * this mode — that requires a real hook run.
+   */
+  stopAfterInterview?: boolean;
 }
 
 /**
@@ -494,6 +505,21 @@ async function deployModuleImpl(
         }
         log.success(`Configured ${configResult.configured.length} variable(s)`);
       }
+    }
+
+    // --stop-after-interview: bail before any infrastructure work.
+    // The bus-mediated interview has fired and any responders have
+    // answered; the operator can inspect the encrypted store and
+    // module config to confirm what landed without spinning up
+    // terraform / ansible / actual hooks. Cross-module `ensure`
+    // events fire later from hook execution, so they're NOT
+    // exercised here — that requires a real run.
+    if (options.stopAfterInterview) {
+      log.info('--stop-after-interview: exiting before infrastructure phase.');
+      return {
+        success: true,
+        phases: { ...phases, validation: true },
+      };
     }
 
     // If validation returned early (missing variables were present), generation
