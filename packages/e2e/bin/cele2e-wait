@@ -20,8 +20,8 @@
  * emitting (orphaned), 3 bus is unconfigured.
  */
 
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, openSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import { homedir, platform, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { waitForRunCompletion, type WaitResult } from '../src/wait-for-run';
@@ -92,6 +92,126 @@ function done(payload: object, code: number): never {
   process.exit(code);
 }
 
+/**
+ * Look up a process's parent PID. Returns null if the process is gone
+ * or we can't read its metadata. Used by the orphan-watchdog to walk
+ * the ancestor chain at startup.
+ */
+function getParentPid(pid: number): number | null {
+  if (platform() === 'linux') {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf-8');
+      // Format: "PID (comm) state PPID ..."
+      // `comm` may contain spaces and parens, so parse from the last `)`
+      // before splitting on space.
+      const lastParen = stat.lastIndexOf(')');
+      if (lastParen < 0) return null;
+      const fields = stat.slice(lastParen + 2).split(/\s+/);
+      const ppid = Number(fields[1]);
+      return Number.isFinite(ppid) ? ppid : null;
+    } catch {
+      return null;
+    }
+  }
+  // macOS / BSD — spawn `ps` once per ancestor at startup. Cheap as a
+  // one-shot; we don't call this on the watchdog hot path (we capture
+  // the chain once and only ping kill(pid, 0) afterwards).
+  try {
+    const out = spawnSync('ps', ['-o', 'ppid=', '-p', String(pid)], {
+      encoding: 'utf-8',
+    });
+    if (out.status !== 0) return null;
+    const ppid = Number(out.stdout.trim());
+    return Number.isFinite(ppid) && ppid > 0 ? ppid : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Capture the chain of ancestors at startup, from immediate parent
+ * up to (but not including) PID 1. Returns an empty array if we're
+ * already at the top of the process tree.
+ *
+ * Call once at startup; the watchdog re-checks `kill(pid, 0)` for each
+ * captured PID periodically — far cheaper than walking the tree every
+ * tick.
+ */
+function captureAncestorChain(): number[] {
+  const chain: number[] = [];
+  let pid: number | null = process.ppid;
+  for (let depth = 0; depth < 32 && pid && pid !== 1; depth++) {
+    chain.push(pid);
+    pid = getParentPid(pid);
+  }
+  return chain;
+}
+
+/**
+ * Check whether every PID in `chain` still exists. We don't care about
+ * permissions — `kill(pid, 0)` is a cheap "does this process exist"
+ * syscall. If any ancestor has died we treat ourselves as orphaned and
+ * the watchdog fires.
+ */
+function ancestorsAlive(chain: number[]): boolean {
+  for (const pid of chain) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      // ESRCH (no such process) or similar — ancestor is gone.
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Start a 5-second poll watchdog that exits the wait if any ancestor
+ * process dies. Prevents the well-known failure mode where Claude
+ * Code's harness dies mid-wait, this process gets reparented to init,
+ * its stdout buffer accumulates polling output, and a future Claude
+ * harness OOMs reading from the stale pipe on resume.
+ *
+ * Returns a teardown fn the normal-exit path can call so we don't keep
+ * the interval alive past `done()`.
+ */
+function startOrphanWatchdog(
+  args: ParsedArgs,
+  child: ReturnType<typeof spawn>,
+): () => void {
+  const chain = captureAncestorChain();
+  if (chain.length === 0) {
+    // Already orphaned at startup, or running directly under init —
+    // either way, the watchdog has nothing useful to check.
+    return () => {};
+  }
+  const interval = setInterval(() => {
+    if (!ancestorsAlive(chain)) {
+      // Ancestor died → kill cele2e child, emit structured result,
+      // exit. Code 130 by convention (SIGINT-style cancellation).
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        /* best-effort */
+      }
+      done(
+        {
+          runId: args.runId,
+          status: 'orphaned',
+          reason: 'parent-died',
+          error:
+            'cele2e-wait parent process tree died (likely Claude harness OOM); exited to avoid orphan accumulation',
+          logPath: args.logPath,
+        },
+        130,
+      );
+    }
+  }, 5000);
+  // Don't keep the process alive just because of this interval.
+  interval.unref();
+  return () => clearInterval(interval);
+}
+
 const args = parseArgs(process.argv.slice(2));
 
 if (!args.busPath) {
@@ -115,6 +235,12 @@ const child = spawn('cele2e', ['run', ...args.cele2eArgs], {
   stdio: ['ignore', fd, fd],
   detached: false,
 });
+
+// Orphan watchdog: if the parent process tree dies (typically: the
+// Claude harness OOMs and gets killed), exit cleanly instead of
+// continuing to poll forever. The polling output otherwise accumulates
+// in a stale pipe and OOMs the next Claude session that resumes.
+const stopWatchdog = startOrphanWatchdog(args, child);
 
 let childExit: { code: number | null; signal: NodeJS.Signals | null } | null = null;
 child.once('exit', (code, signal) => {
@@ -147,6 +273,8 @@ const result: WaitResult = await waitForRunCompletion({
     };
   },
 });
+
+stopWatchdog();
 
 if (result.status === 'completed') {
   done({ ...result, logPath: args.logPath }, result.failed > 0 ? 1 : 0);
