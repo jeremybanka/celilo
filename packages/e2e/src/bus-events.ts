@@ -13,7 +13,7 @@
  *
  *   bus.watch(`e2e.run.completed.${runId}`, ...)
  *
- * Bus connection is best-effort: if no `CELILO_EVENT_BUS_PATH` is set
+ * Bus connection is best-effort: if no `EVENT_BUS_DB` is set
  * (the bus DB path) emits become no-ops. cele2e still runs end-to-end
  * without the bus, just without observability hooks.
  */
@@ -130,7 +130,8 @@ export function emitTestCompleted(p: TestCompletedPayload): void {
 
 /**
  * Resolve the bus database path. Priority:
- *   1. CELILO_EVENT_BUS_PATH env (set by celilo or the operator)
+ *   1. EVENT_BUS_DB env (the bus library's native name — set by celilo,
+ *      the events daemon, or the operator)
  *   2. <celilo data dir>/events.db (matching celilo's default), if the
  *      directory already exists
  *   3. null — no bus, emits become no-ops
@@ -139,8 +140,8 @@ export function emitTestCompleted(p: TestCompletedPayload): void {
  * if the bus is already provisioned by celilo or by the operator.
  */
 export function resolveBusPath(): string | null {
-  if (process.env.CELILO_EVENT_BUS_PATH) {
-    return process.env.CELILO_EVENT_BUS_PATH;
+  if (process.env.EVENT_BUS_DB) {
+    return process.env.EVENT_BUS_DB;
   }
   // Mirror celilo's getDataDir() defaults without taking a celilo dep.
   const platform = process.platform;

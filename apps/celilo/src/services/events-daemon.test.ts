@@ -23,7 +23,7 @@ describe('renderSystemdUnit', () => {
     expect(out).toContain(
       'ExecStart=/usr/local/bin/celilo events run --poll-ms 1000 --concurrency 4',
     );
-    expect(out).toContain('Environment=CELILO_EVENT_BUS_PATH=/var/lib/celilo/events.db');
+    expect(out).toContain('Environment=EVENT_BUS_DB=/var/lib/celilo/events.db');
     expect(out).toContain('Restart=on-failure');
     expect(out).toContain('WantedBy=default.target');
   });
@@ -141,9 +141,9 @@ describe('installDaemon / uninstallDaemon roundtrip', () => {
       pollMs: 500,
     });
     const written = readFileSync(second.unitPath, 'utf-8');
-    expect(written).toContain('CELILO_EVENT_BUS_PATH=/db2');
+    expect(written).toContain('EVENT_BUS_DB=/db2');
     expect(written).toContain('--poll-ms 500');
-    expect(written).not.toContain('CELILO_EVENT_BUS_PATH=/db1');
+    expect(written).not.toContain('EVENT_BUS_DB=/db1');
   });
 
   it('uninstall on a missing unit reports not-removed', () => {

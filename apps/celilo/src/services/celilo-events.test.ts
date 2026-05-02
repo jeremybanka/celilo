@@ -17,10 +17,10 @@ describe('celilo lifecycle events', () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'celilo-events-test-'));
     dbPath = join(dir, 'events.db');
-    process.env.CELILO_EVENT_BUS_PATH = dbPath;
+    process.env.EVENT_BUS_DB = dbPath;
   });
   afterEach(() => {
-    process.env.CELILO_EVENT_BUS_PATH = undefined;
+    process.env.EVENT_BUS_DB = undefined;
     try {
       rmSync(dir, { recursive: true, force: true });
     } catch {
@@ -92,7 +92,7 @@ describe('celilo lifecycle events', () => {
   });
 
   it('does not throw when the bus path is unwritable', () => {
-    process.env.CELILO_EVENT_BUS_PATH = '/proc/no/such/place/events.db';
+    process.env.EVENT_BUS_DB = '/proc/no/such/place/events.db';
     expect(() => emitDeployStarted({ module: 'x', startedAt: 0 })).not.toThrow();
   });
 });

@@ -78,10 +78,10 @@ describe('register / unregister roundtrip', () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'modsubs-test-'));
     dbPath = join(dir, 'events.db');
-    process.env.CELILO_EVENT_BUS_PATH = dbPath;
+    process.env.EVENT_BUS_DB = dbPath;
   });
   afterEach(() => {
-    process.env.CELILO_EVENT_BUS_PATH = undefined;
+    process.env.EVENT_BUS_DB = undefined;
     try {
       rmSync(dir, { recursive: true, force: true });
     } catch {

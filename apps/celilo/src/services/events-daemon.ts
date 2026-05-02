@@ -119,7 +119,7 @@ Type=simple
 ExecStart=${input.celiloPath} events run --poll-ms ${input.pollMs} --concurrency ${input.concurrency}
 Restart=on-failure
 RestartSec=10s
-Environment=CELILO_EVENT_BUS_PATH=${input.busDbPath}
+Environment=EVENT_BUS_DB=${input.busDbPath}
 # stdout/stderr are captured by journalctl --user -u celilo-events.service.
 StandardOutput=journal
 StandardError=journal
@@ -151,7 +151,7 @@ export function renderLaunchdPlist(input: UnitInputs): string {
   </array>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>CELILO_EVENT_BUS_PATH</key>
+    <key>EVENT_BUS_DB</key>
     <string>${input.busDbPath}</string>
   </dict>
   <key>RunAtLoad</key>

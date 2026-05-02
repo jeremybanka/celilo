@@ -19,10 +19,10 @@ describe('cele2e bus-events', () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'cele2e-bus-test-'));
     dbPath = join(dir, 'events.db');
-    process.env.CELILO_EVENT_BUS_PATH = dbPath;
+    process.env.EVENT_BUS_DB = dbPath;
   });
   afterEach(() => {
-    delete process.env.CELILO_EVENT_BUS_PATH;
+    delete process.env.EVENT_BUS_DB;
     try {
       rmSync(dir, { recursive: true, force: true });
     } catch {
@@ -123,7 +123,7 @@ describe('cele2e bus-events', () => {
   });
 
   it('does not throw when the bus path is unwritable', () => {
-    process.env.CELILO_EVENT_BUS_PATH = '/proc/no/such/place/events.db';
+    process.env.EVENT_BUS_DB = '/proc/no/such/place/events.db';
     expect(() =>
       emitRunStarted({
         runId: 'x',
@@ -136,14 +136,14 @@ describe('cele2e bus-events', () => {
   });
 
   it('resolveBusPath returns null when no env is set and no celilo data dir exists', () => {
-    delete process.env.CELILO_EVENT_BUS_PATH;
+    delete process.env.EVENT_BUS_DB;
     process.env.CELILO_DATA_DIR = join(dir, 'no-such-dir-celilo-data');
     expect(resolveBusPath()).toBeNull();
     delete process.env.CELILO_DATA_DIR;
   });
 
-  it('resolveBusPath uses CELILO_EVENT_BUS_PATH unconditionally', () => {
-    process.env.CELILO_EVENT_BUS_PATH = '/tmp/cele2e-bus-resolve-test.db';
+  it('resolveBusPath uses EVENT_BUS_DB unconditionally', () => {
+    process.env.EVENT_BUS_DB = '/tmp/cele2e-bus-resolve-test.db';
     expect(resolveBusPath()).toBe('/tmp/cele2e-bus-resolve-test.db');
   });
 });
