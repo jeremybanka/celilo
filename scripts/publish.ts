@@ -28,6 +28,7 @@ import { createInterface } from 'node:readline';
 const PACKAGES = [
   'packages/cli-display',
   'packages/capabilities',
+  'packages/event-bus',
   'apps/celilo',
   'packages/e2e',
 ] as const;

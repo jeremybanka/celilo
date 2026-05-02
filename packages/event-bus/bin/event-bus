@@ -1,0 +1,434 @@
+#!/usr/bin/env bun
+/**
+ * event-bus — CLI for unlinked handlers and operators.
+ *
+ * Most subcommands read EVENT_BUS_DB from env (or --db). Subcommands
+ * are intentionally JSON-out by default so bash + jq pipelines stay
+ * tidy.
+ *
+ * Usage:
+ *   event-bus get <event_id>
+ *   event-bus ack <event_id> [--subscriber <id>]
+ *   event-bus fail <event_id> --error <msg> [--subscriber <id>] [--no-retry]
+ *   event-bus emit <type> [<payload-json>] [--dedup-key <k>]
+ *   event-bus query <type> <payload-json> [--timeout 5000] [--expect first|all]
+ *   event-bus reply <query-event-id> <reply-payload-json>
+ *   event-bus subscribe --name <n> --pattern <p> --handler <cmd> [--max-attempts N] [--timeout-ms N]
+ *   event-bus unsubscribe --name <n>
+ *   event-bus list-subscribers
+ *   event-bus list-pending [--subscriber <n>]
+ *   event-bus tail [--type <t>] [--limit N]
+ *   event-bus drain [--concurrency N]
+ *   event-bus run [--poll-ms N] [--concurrency N] [--halt-on-recovery]
+ *   event-bus status
+ */
+
+import { defineEvents } from '../src/registry';
+import { openBus, type Bus } from '../src/bus';
+import { drainOnce, runDispatcher } from '../src/dispatcher';
+
+// Empty registry: CLI has no schemas, so emitRaw / direct DB access is the rule.
+// Validation is the caller's responsibility (or the linked handler's).
+const NO_SCHEMAS = defineEvents({});
+
+const argv = process.argv.slice(2);
+if (argv.length === 0) {
+  printUsage();
+  process.exit(2);
+}
+
+// Pull --db <path> out of argv before subcommand dispatch.
+const flags = parseFlags(argv);
+
+async function main() {
+  const cmd = flags.positional[0];
+  const rest = flags.positional.slice(1);
+
+  switch (cmd) {
+    case 'get':
+      return cmdGet(rest);
+    case 'ack':
+      return cmdAck(rest, flags);
+    case 'fail':
+      return cmdFail(rest, flags);
+    case 'emit':
+      return cmdEmit(rest, flags);
+    case 'query':
+      return cmdQuery(rest, flags);
+    case 'reply':
+      return cmdReply(rest, flags);
+    case 'subscribe':
+      return cmdSubscribe(flags);
+    case 'unsubscribe':
+      return cmdUnsubscribe(flags);
+    case 'list-subscribers':
+      return cmdListSubscribers();
+    case 'list-pending':
+      return cmdListPending(flags);
+    case 'tail':
+      return cmdTail(flags);
+    case 'drain':
+      return cmdDrain(flags);
+    case 'run':
+      return cmdRun(flags);
+    case 'status':
+      return cmdStatus();
+    case 'help':
+    case '--help':
+    case '-h':
+      printUsage();
+      return;
+    default:
+      console.error(`event-bus: unknown command "${cmd}"`);
+      printUsage();
+      process.exit(2);
+  }
+}
+
+function openCliBus(): Bus {
+  const dbPath = (flags.named.db as string | undefined) ?? process.env.EVENT_BUS_DB;
+  if (!dbPath) {
+    console.error('event-bus: set EVENT_BUS_DB env or pass --db <path>');
+    process.exit(2);
+  }
+  return openBus({ dbPath, events: NO_SCHEMAS });
+}
+
+function cmdGet(rest: string[]) {
+  const id = requireNumber(rest[0], 'event_id');
+  const bus = openCliBus();
+  try {
+    const event = bus.getEvent(id);
+    if (!event) {
+      console.error(`event-bus: event ${id} not found`);
+      process.exit(1);
+    }
+    console.log(JSON.stringify(event));
+  } finally {
+    bus.close();
+  }
+}
+
+function cmdAck(rest: string[], f: ParsedFlags) {
+  const eventId = requireNumber(rest[0], 'event_id');
+  const bus = openCliBus();
+  try {
+    const subscriberId = resolveSubscriberId(bus, eventId, f);
+    bus.markSucceeded({ eventId, subscriberId });
+    console.log(JSON.stringify({ ok: true, eventId, subscriberId }));
+  } finally {
+    bus.close();
+  }
+}
+
+function cmdFail(rest: string[], f: ParsedFlags) {
+  const eventId = requireNumber(rest[0], 'event_id');
+  const bus = openCliBus();
+  try {
+    const subscriberId = resolveSubscriberId(bus, eventId, f);
+    const errorMsg = (f.named.error as string | undefined) ?? 'handler failed';
+    const noRetry = f.named['no-retry'] === true;
+    if (noRetry) {
+      bus.markFailed({ eventId, subscriberId }, new Error(errorMsg), { abandoned: true });
+    } else {
+      bus.markFailed({ eventId, subscriberId }, new Error(errorMsg));
+    }
+    console.log(JSON.stringify({ ok: true, eventId, subscriberId }));
+  } finally {
+    bus.close();
+  }
+}
+
+function cmdEmit(rest: string[], f: ParsedFlags) {
+  const type = rest[0];
+  if (!type) {
+    console.error('event-bus emit: <type> is required');
+    process.exit(2);
+  }
+  const payload = parseOptionalJson(rest[1]);
+  const bus = openCliBus();
+  try {
+    const event = bus.emitRaw(type, payload, {
+      dedupKey: f.named['dedup-key'] as string | undefined,
+      emittedBy: f.named['emitted-by'] as string | undefined,
+    });
+    console.log(JSON.stringify(event));
+  } finally {
+    bus.close();
+  }
+}
+
+async function cmdQuery(rest: string[], f: ParsedFlags) {
+  const type = rest[0];
+  const payload = parseOptionalJson(rest[1]);
+  if (!type) {
+    console.error('event-bus query: <type> is required');
+    process.exit(2);
+  }
+  const timeout = Number(f.named.timeout ?? 5000);
+  const expectStr = (f.named.expect as string | undefined) ?? 'first';
+  const expect = expectStr === 'all' ? 'all' : 'first';
+  const bus = openCliBus();
+  try {
+    const replies = await bus.query(type as never, payload as never, {
+      timeoutMs: timeout,
+      expect,
+    });
+    console.log(JSON.stringify(replies));
+  } finally {
+    bus.close();
+  }
+}
+
+function cmdReply(rest: string[], _f: ParsedFlags) {
+  const queryId = requireNumber(rest[0], 'query_event_id');
+  const payload = parseOptionalJson(rest[1]);
+  const bus = openCliBus();
+  try {
+    const queryEvent = bus.getEvent(queryId);
+    if (!queryEvent) {
+      console.error(`event-bus reply: query event ${queryId} not found`);
+      process.exit(1);
+    }
+    const replyEvent = bus.emitRaw(`${queryEvent.type}.reply`, payload, {
+      replyFor: queryId,
+    });
+    console.log(JSON.stringify(replyEvent));
+  } finally {
+    bus.close();
+  }
+}
+
+function cmdSubscribe(f: ParsedFlags) {
+  const name = requireString(f.named.name as string | undefined, '--name');
+  const pattern = requireString(f.named.pattern as string | undefined, '--pattern');
+  const handler = requireString(f.named.handler as string | undefined, '--handler');
+  const bus = openCliBus();
+  try {
+    const sub = bus.subscribe({
+      name,
+      pattern,
+      handler,
+      maxAttempts: f.named['max-attempts']
+        ? Number(f.named['max-attempts'])
+        : undefined,
+      timeoutMs: f.named['timeout-ms']
+        ? Number(f.named['timeout-ms'])
+        : undefined,
+      registeredBy: f.named['registered-by'] as string | undefined,
+    });
+    console.log(JSON.stringify(sub));
+  } finally {
+    bus.close();
+  }
+}
+
+function cmdUnsubscribe(f: ParsedFlags) {
+  const name = requireString(f.named.name as string | undefined, '--name');
+  const bus = openCliBus();
+  try {
+    bus.unsubscribe(name);
+    console.log(JSON.stringify({ ok: true, name }));
+  } finally {
+    bus.close();
+  }
+}
+
+function cmdListSubscribers() {
+  const bus = openCliBus();
+  try {
+    const rows = bus.db
+      .query<{ name: string; pattern: string; handler: string }, []>(
+        'SELECT name, pattern, handler FROM subscribers ORDER BY name',
+      )
+      .all();
+    console.log(JSON.stringify(rows));
+  } finally {
+    bus.close();
+  }
+}
+
+function cmdListPending(f: ParsedFlags) {
+  const bus = openCliBus();
+  try {
+    const rows = bus.pendingDeliveries({
+      subscriber: f.named.subscriber as string | undefined,
+      limit: f.named.limit ? Number(f.named.limit) : undefined,
+    });
+    console.log(JSON.stringify(rows));
+  } finally {
+    bus.close();
+  }
+}
+
+function cmdTail(f: ParsedFlags) {
+  const bus = openCliBus();
+  try {
+    const events = bus.recentEvents({
+      type: f.named.type as string | undefined,
+      limit: f.named.limit ? Number(f.named.limit) : undefined,
+    });
+    console.log(JSON.stringify(events));
+  } finally {
+    bus.close();
+  }
+}
+
+async function cmdDrain(f: ParsedFlags) {
+  const bus = openCliBus();
+  try {
+    const result = await drainOnce(bus, {
+      concurrency: f.named.concurrency ? Number(f.named.concurrency) : undefined,
+    });
+    console.log(JSON.stringify(result));
+  } finally {
+    bus.close();
+  }
+}
+
+async function cmdRun(f: ParsedFlags) {
+  const bus = openCliBus();
+  const handle = runDispatcher(bus, {
+    pollIntervalMs: f.named['poll-ms'] ? Number(f.named['poll-ms']) : undefined,
+    concurrency: f.named.concurrency ? Number(f.named.concurrency) : undefined,
+    haltOnRecovery: f.named['halt-on-recovery'] === true,
+  });
+  console.error(`[event-bus] dispatcher running (pid ${process.pid}). Ctrl-C to stop.`);
+  process.on('SIGINT', async () => {
+    console.error('[event-bus] stopping dispatcher...');
+    await handle.stop();
+    bus.close();
+    process.exit(0);
+  });
+  process.on('SIGTERM', async () => {
+    await handle.stop();
+    bus.close();
+    process.exit(0);
+  });
+  // Hold the process alive.
+  await new Promise(() => {});
+}
+
+function cmdStatus() {
+  const bus = openCliBus();
+  try {
+    console.log(JSON.stringify(bus.health()));
+  } finally {
+    bus.close();
+  }
+}
+
+// --- helpers --------------------------------------------------------
+
+function resolveSubscriberId(bus: Bus, eventId: number, f: ParsedFlags): number {
+  if (f.named.subscriber) {
+    return Number(f.named.subscriber);
+  }
+  if (process.env.SUBSCRIBER_ID) {
+    return Number(process.env.SUBSCRIBER_ID);
+  }
+  const row = bus.db
+    .query<{ subscriber_id: number }, [number]>(
+      `SELECT subscriber_id FROM deliveries
+        WHERE event_id = ? AND status = 'running'
+        ORDER BY started_at DESC LIMIT 1`,
+    )
+    .get(eventId);
+  if (!row) {
+    console.error(
+      `event-bus: no running delivery for event ${eventId} — pass --subscriber <id> or run via dispatcher`,
+    );
+    process.exit(2);
+  }
+  return row.subscriber_id;
+}
+
+function requireNumber(value: string | undefined, label: string): number {
+  if (value === undefined) {
+    console.error(`event-bus: ${label} is required`);
+    process.exit(2);
+  }
+  const n = Number(value);
+  if (!Number.isFinite(n)) {
+    console.error(`event-bus: ${label} must be a number, got "${value}"`);
+    process.exit(2);
+  }
+  return n;
+}
+
+function requireString(value: string | undefined, label: string): string {
+  if (value === undefined || value === '') {
+    console.error(`event-bus: ${label} is required`);
+    process.exit(2);
+  }
+  return value;
+}
+
+function parseOptionalJson(raw: string | undefined): unknown {
+  if (raw === undefined) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    console.error(`event-bus: invalid JSON payload: ${(err as Error).message}`);
+    process.exit(2);
+  }
+}
+
+interface ParsedFlags {
+  positional: string[];
+  named: Record<string, string | boolean>;
+}
+
+function parseFlags(args: string[]): ParsedFlags {
+  const positional: string[] = [];
+  const named: Record<string, string | boolean> = {};
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg.startsWith('--')) {
+      const key = arg.slice(2);
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith('--')) {
+        named[key] = true;
+      } else {
+        named[key] = next;
+        i++;
+      }
+    } else {
+      positional.push(arg);
+    }
+  }
+  return { positional, named };
+}
+
+function printUsage() {
+  console.log(
+    `event-bus — SQLite event bus CLI
+
+Subcommands:
+  get <event_id>                              Print an event as JSON.
+  ack <event_id>                              Mark a delivery succeeded.
+  fail <event_id> --error <msg>               Mark a delivery failed.
+  emit <type> [<payload-json>]                Emit an event.
+  query <type> <payload-json>                 Emit a query, await replies.
+  reply <query_event_id> <payload-json>       Emit a reply to a query.
+  subscribe --name --pattern --handler        Register a persistent subscriber.
+  unsubscribe --name                          Remove a persistent subscriber.
+  list-subscribers                            List subscribers as JSON.
+  list-pending [--subscriber <name>]          List pending deliveries.
+  tail [--type <t>] [--limit N]               Recent events.
+  drain [--concurrency N]                     Process pending deliveries once.
+  run [--poll-ms N] [--concurrency N]         Run the long-running dispatcher.
+  status                                      Print bus.health() as JSON.
+
+Common flags:
+  --db <path>           Database path. Defaults to EVENT_BUS_DB env.
+  --subscriber <id>     For ack/fail when not invoked by the dispatcher.
+
+Run \`event-bus help\` to see this message.`,
+  );
+}
+
+main().catch((err) => {
+  console.error('event-bus:', err);
+  process.exit(1);
+});

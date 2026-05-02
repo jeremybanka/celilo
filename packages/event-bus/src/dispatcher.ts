@@ -1,0 +1,435 @@
+import type { Bus } from './bus';
+import { BUS_VERSION } from './bus';
+import { retentionSweep } from './sweeper';
+import type { DispatcherOptions } from './types';
+
+interface ClaimRow {
+  event_id: number;
+  subscriber_id: number;
+  attempts: number;
+  type: string;
+  payload: string | null;
+  subscriber_name: string;
+  handler: string;
+  max_attempts: number;
+  timeout_ms: number;
+}
+
+const DEFAULT_DISPATCHER: Required<DispatcherOptions> = {
+  pollIntervalMs: 1000,
+  concurrency: 4,
+  staleHandlerMultiplier: 2,
+  haltOnRecovery: false,
+};
+
+/**
+ * Drain all currently-claimable pending deliveries until the queue is
+ * empty. Useful as a one-shot from cron. Does NOT write a heartbeat —
+ * heartbeats are a runDispatcher concern.
+ */
+export async function drainOnce(
+  bus: Bus,
+  opts?: { concurrency?: number },
+): Promise<{ processed: number }> {
+  const concurrency = opts?.concurrency ?? DEFAULT_DISPATCHER.concurrency;
+  let processed = 0;
+  while (true) {
+    const claims = claimPending(bus, concurrency);
+    if (claims.length === 0) return { processed };
+    await Promise.all(claims.map((c) => runOne(bus, c)));
+    processed += claims.length;
+  }
+}
+
+/**
+ * Long-running dispatcher loop. Writes a heartbeat each tick, claims
+ * up to `concurrency` pending deliveries, processes them concurrently,
+ * sleeps `pollIntervalMs`. Returns a stop function.
+ *
+ * On startup, runs the crash-recovery sweep (see crashRecovery below).
+ */
+export function runDispatcher(
+  bus: Bus,
+  opts?: DispatcherOptions,
+): { stop: () => Promise<void> } {
+  const cfg = { ...DEFAULT_DISPATCHER, ...(opts ?? {}) };
+
+  const recovery = crashRecovery(bus, cfg);
+  if (recovery.recovered && cfg.haltOnRecovery) {
+    throw new Error(
+      `event-bus: dispatcher recovered from crash (${recovery.stuckCount} stuck deliveries reset). ` +
+        `haltOnRecovery is true — refusing to start. Run \`event-bus resume\` to acknowledge.`,
+    );
+  }
+
+  let stopping = false;
+  let activeLoop: Promise<void> | null = null;
+  bus.dispatcherRunning = true;
+  bus.dispatcherStop = () => {
+    stopping = true;
+  };
+
+  // Run retention infrequently — every Nth idle tick — so it doesn't
+  // dominate the loop on a busy bus. 1 sweep per ~5 minutes by default.
+  const RETENTION_TICK_INTERVAL = Math.max(
+    1,
+    Math.floor((5 * 60 * 1000) / cfg.pollIntervalMs),
+  );
+  let tick = 0;
+
+  const loop = (async () => {
+    while (!stopping) {
+      try {
+        writeHeartbeat(bus);
+        const claims = claimPending(bus, cfg.concurrency);
+        if (claims.length > 0) {
+          await Promise.all(claims.map((c) => runOne(bus, c)));
+        } else {
+          await sleep(cfg.pollIntervalMs);
+        }
+        sweepStaleRunning(bus, cfg.staleHandlerMultiplier);
+        tick = (tick + 1) % RETENTION_TICK_INTERVAL;
+        if (tick === 0) {
+          try {
+            retentionSweep(bus);
+          } catch (err) {
+            console.error(`[event-bus dispatcher] retention sweep failed:`, err);
+          }
+        }
+      } catch (err) {
+        console.error(`[event-bus dispatcher] loop error:`, err);
+        await sleep(cfg.pollIntervalMs);
+      }
+    }
+    bus.dispatcherRunning = false;
+  })();
+  activeLoop = loop;
+
+  return {
+    async stop() {
+      stopping = true;
+      if (activeLoop) await activeLoop;
+    },
+  };
+}
+
+function writeHeartbeat(bus: Bus): void {
+  const now = Date.now();
+  bus.db.run(
+    `INSERT INTO dispatcher_heartbeat (dispatcher_id, last_heartbeat, started_at, pid, version)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(dispatcher_id) DO UPDATE SET last_heartbeat = excluded.last_heartbeat, pid = excluded.pid`,
+    [bus.dispatcherId, now, now, process.pid, BUS_VERSION],
+  );
+}
+
+/**
+ * Claim up to `n` pending deliveries atomically. Uses BEGIN IMMEDIATE
+ * + UPDATE ... RETURNING so a single dispatcher can pull a batch
+ * without racing the next tick. (Multi-dispatcher would need per-row
+ * leases; that's v2.)
+ *
+ * Returns rows joined with their subscriber + event so the caller has
+ * everything needed to spawn the handler without follow-up queries.
+ */
+function claimPending(bus: Bus, n: number): ClaimRow[] {
+  const now = Date.now();
+  // bun:sqlite supports transactions via .transaction(); using IMMEDIATE
+  // gates writers without blocking readers.
+  const txn = bus.db.transaction(() => {
+    const candidates = bus.db
+      .query<{ event_id: number; subscriber_id: number }, [number, number]>(
+        `SELECT event_id, subscriber_id
+           FROM deliveries
+          WHERE status = 'pending' AND next_attempt_at <= ?
+          ORDER BY next_attempt_at ASC
+          LIMIT ?`,
+      )
+      .all(now, n);
+    if (candidates.length === 0) return [] as ClaimRow[];
+
+    const claimed: ClaimRow[] = [];
+    for (const c of candidates) {
+      const updated = bus.db.run(
+        `UPDATE deliveries
+           SET status = 'running', started_at = ?, attempts = attempts + 1
+         WHERE event_id = ? AND subscriber_id = ? AND status = 'pending'`,
+        [now, c.event_id, c.subscriber_id],
+      );
+      if (updated.changes === 0) continue;
+      const row = bus.db
+        .query<ClaimRow, [number, number]>(
+          `SELECT d.event_id, d.subscriber_id, d.attempts,
+                  e.type, e.payload,
+                  s.name AS subscriber_name, s.handler, s.max_attempts, s.timeout_ms
+             FROM deliveries d
+             JOIN events e ON e.id = d.event_id
+             JOIN subscribers s ON s.id = d.subscriber_id
+            WHERE d.event_id = ? AND d.subscriber_id = ?`,
+        )
+        .get(c.event_id, c.subscriber_id);
+      if (row) claimed.push(row);
+    }
+    return claimed;
+  });
+  return txn();
+}
+
+async function runOne(bus: Bus, claim: ClaimRow): Promise<void> {
+  const id = { eventId: claim.event_id, subscriberId: claim.subscriber_id };
+  const log = (msg: string) =>
+    console.log(`[event-bus delivery=${claim.event_id}/${claim.subscriber_id}] ${msg}`);
+
+  // Prefer in-process onEvent callback if registered for this subscriber.
+  const inProcess = bus.onEventHandlers.get(claim.subscriber_name);
+  if (inProcess) {
+    try {
+      const event = bus.getEvent(claim.event_id);
+      if (!event) throw new Error('event vanished before handler ran');
+      await withTimeout(
+        Promise.resolve().then(() => inProcess.callback(event)),
+        claim.timeout_ms,
+      );
+      bus.markSucceeded(id);
+      return;
+    } catch (err) {
+      handleFailure(bus, id, claim, err, log);
+      return;
+    }
+  }
+
+  // Subprocess path. Pass EVENT_ID and EVENT_TYPE via env.
+  // EVENT_BUS_DB lets the linked handler (or CLI) reopen the same db.
+  const proc = Bun.spawn({
+    cmd: parseCommand(claim.handler).concat([String(claim.event_id)]),
+    env: {
+      ...process.env,
+      EVENT_ID: String(claim.event_id),
+      EVENT_TYPE: claim.type,
+      SUBSCRIBER_ID: String(claim.subscriber_id),
+      EVENT_BUS_DB: dbPathOf(bus),
+    },
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+
+  let timedOut = false;
+  const killer = setTimeout(() => {
+    timedOut = true;
+    try {
+      proc.kill();
+    } catch {
+      /* ignore */
+    }
+  }, claim.timeout_ms);
+
+  let exitCode: number | null = null;
+  let stderr = '';
+  try {
+    exitCode = await proc.exited;
+    stderr = await new Response(proc.stderr).text();
+  } catch (err) {
+    stderr = String(err);
+  } finally {
+    clearTimeout(killer);
+  }
+
+  // Re-read delivery state. If the handler wrote ack/fail explicitly
+  // (linked via markSucceeded/markFailed, or unlinked via the CLI),
+  // that's authoritative. Otherwise, use exit code.
+  const post = bus.getDelivery(claim.event_id, claim.subscriber_id);
+  if (post && post.status === 'succeeded') return;
+  if (post && (post.status === 'failed' || post.status === 'abandoned')) {
+    return;
+  }
+
+  if (timedOut) {
+    handleFailure(
+      bus,
+      id,
+      claim,
+      new Error(`handler timed out after ${claim.timeout_ms}ms`),
+      log,
+      stderr,
+    );
+    return;
+  }
+  if (exitCode === 0) {
+    bus.markSucceeded(id);
+    return;
+  }
+  handleFailure(
+    bus,
+    id,
+    claim,
+    new Error(`handler exited with code ${exitCode}`),
+    log,
+    stderr,
+  );
+}
+
+function handleFailure(
+  bus: Bus,
+  id: { eventId: number; subscriberId: number },
+  claim: ClaimRow,
+  err: unknown,
+  log: (msg: string) => void,
+  stderrTail?: string,
+): void {
+  const message = stderrTail
+    ? `${(err as Error).message}\n--- stderr (last 1000 chars) ---\n${stderrTail.slice(-1000)}`
+    : (err as Error).message;
+  const errorPayload = { message, stack: (err as Error).stack };
+
+  if (claim.attempts >= claim.max_attempts) {
+    log(`abandoned after ${claim.attempts} attempts: ${message}`);
+    bus.markFailed(id, errorPayload, { abandoned: true });
+    return;
+  }
+  const backoff = backoffMs(claim.attempts);
+  const retryAfter = Date.now() + backoff;
+  log(`failed (attempt ${claim.attempts}/${claim.max_attempts}); retrying in ${backoff}ms`);
+  bus.markFailed(id, errorPayload, { retryAfter });
+}
+
+/**
+ * Exponential backoff with a cap. attempt=1 → 1s, attempt=2 → 2s,
+ * attempt=3 → 4s, capped at 5 minutes.
+ */
+function backoffMs(attempt: number): number {
+  const base = 1000 * 2 ** Math.max(0, attempt - 1);
+  return Math.min(base, 5 * 60 * 1000);
+}
+
+/**
+ * Reset deliveries that have been in `running` longer than
+ * `timeout_ms × multiplier`. Their dispatcher presumably crashed.
+ *
+ * This runs every tick of runDispatcher; it's also the recovery
+ * mechanism on startup after a previous-process crash.
+ */
+function sweepStaleRunning(bus: Bus, multiplier: number): number {
+  const now = Date.now();
+  const result = bus.db.run(
+    `UPDATE deliveries
+       SET status = 'pending', next_attempt_at = ?, started_at = NULL,
+           last_error = COALESCE(last_error, 'sweep-reset (likely dispatcher crash)')
+     WHERE status = 'running'
+       AND started_at IS NOT NULL
+       AND started_at < (
+         SELECT (? - (s.timeout_ms * ?))
+           FROM subscribers s WHERE s.id = deliveries.subscriber_id
+       )`,
+    [now, now, multiplier],
+  );
+  return result.changes;
+}
+
+export interface RecoveryResult {
+  recovered: boolean;
+  stuckCount: number;
+  lastHeartbeatAgeMs: number | null;
+}
+
+/**
+ * Run the crash-recovery sweep without starting the dispatcher loop.
+ * Useful from tests, from `event-bus repair`, and from celilo's
+ * emergency / startup paths. runDispatcher calls this internally on
+ * startup.
+ */
+export function recoverFromCrash(
+  bus: Bus,
+  opts?: { staleHandlerMultiplier?: number; pollIntervalMs?: number },
+): RecoveryResult {
+  return crashRecovery(bus, {
+    ...DEFAULT_DISPATCHER,
+    staleHandlerMultiplier:
+      opts?.staleHandlerMultiplier ?? DEFAULT_DISPATCHER.staleHandlerMultiplier,
+    pollIntervalMs: opts?.pollIntervalMs ?? DEFAULT_DISPATCHER.pollIntervalMs,
+  });
+}
+
+function crashRecovery(bus: Bus, cfg: Required<DispatcherOptions>): RecoveryResult {
+  const now = Date.now();
+  const hb = bus.db
+    .query<{ last_heartbeat: number; pid: number }, []>(
+      'SELECT last_heartbeat, pid FROM dispatcher_heartbeat ORDER BY last_heartbeat DESC LIMIT 1',
+    )
+    .get();
+
+  // No prior dispatcher → fresh start, nothing to recover.
+  if (!hb) return { recovered: false, stuckCount: 0, lastHeartbeatAgeMs: null };
+
+  const age = now - hb.last_heartbeat;
+  // Heartbeat too fresh to be a crash. If pid differs, log a warning —
+  // could mean another dispatcher is running. (Single-dispatcher v1
+  // doesn't try to negotiate; we trust the operator.)
+  if (age < cfg.pollIntervalMs * 3) {
+    if (hb.pid !== process.pid) {
+      console.warn(
+        `[event-bus] another dispatcher (pid ${hb.pid}) appears active. Continuing — ensure only one dispatcher per bus.`,
+      );
+    }
+    return { recovered: false, stuckCount: 0, lastHeartbeatAgeMs: age };
+  }
+
+  // Stale heartbeat. Reset stuck running rows.
+  const stuckCount = sweepStaleRunning(bus, cfg.staleHandlerMultiplier);
+  if (stuckCount > 0) {
+    console.warn(
+      `[event-bus] crash recovery: heartbeat ${age}ms old, reset ${stuckCount} stuck running deliveries.`,
+    );
+  } else {
+    console.log(
+      `[event-bus] heartbeat ${age}ms old (likely a clean shutdown), no stuck deliveries.`,
+    );
+  }
+  // Best-effort emit of recovery notice. If schema doesn't have this
+  // event registered, fall through silently — internal events bypass
+  // schema validation.
+  try {
+    bus.emitRaw('_internal.dispatcher.recovered_from_crash', {
+      stuck_count: stuckCount,
+      last_heartbeat_age_ms: age,
+      prior_pid: hb.pid,
+    });
+  } catch {
+    /* no-op */
+  }
+  return { recovered: true, stuckCount, lastHeartbeatAgeMs: age };
+}
+
+function parseCommand(handler: string): string[] {
+  // Naive shell-like split. Good enough for v1 — handlers are
+  // typically `bun /path/to/handler.ts` with no embedded quoting.
+  // If a handler legitimately needs quoted args, document a
+  // structured `handler` shape later (e.g. JSON array).
+  return handler.trim().split(/\s+/);
+}
+
+function dbPathOf(bus: Bus): string {
+  // bun:sqlite Database has a .filename property; cast through
+  // because the type isn't fully exposed.
+  return (bus.db as unknown as { filename: string }).filename;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms);
+    p.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
