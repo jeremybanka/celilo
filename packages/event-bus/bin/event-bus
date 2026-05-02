@@ -41,6 +41,14 @@ if (argv.length === 0) {
 const flags = parseFlags(argv);
 
 async function main() {
+  // --help / -h as flags route to printUsage with a 0 exit. Without this
+  // shortcut, parseFlags strips them into `flags.named` and the switch
+  // below sees `cmd === undefined` → "unknown command 'undefined'" + exit 2.
+  if (flags.named.help === true || flags.named.h === true) {
+    printUsage();
+    return;
+  }
+
   const cmd = flags.positional[0];
   const rest = flags.positional.slice(1);
 
@@ -86,9 +94,17 @@ async function main() {
 }
 
 function openCliBus(): Bus {
-  const dbPath = (flags.named.db as string | undefined) ?? process.env.EVENT_BUS_DB;
+  // EVENT_BUS_DB is the bus library's native env name. CELILO_EVENT_BUS_PATH
+  // is celilo + cele2e's name for the same thing. Accept both so tooling
+  // downstream of celilo doesn't have to translate.
+  const dbPath =
+    (flags.named.db as string | undefined) ??
+    process.env.EVENT_BUS_DB ??
+    process.env.CELILO_EVENT_BUS_PATH;
   if (!dbPath) {
-    console.error('event-bus: set EVENT_BUS_DB env or pass --db <path>');
+    console.error(
+      'event-bus: set EVENT_BUS_DB or CELILO_EVENT_BUS_PATH env, or pass --db <path>',
+    );
     process.exit(2);
   }
   return openBus({ dbPath, events: NO_SCHEMAS });
