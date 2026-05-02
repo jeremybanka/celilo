@@ -93,6 +93,120 @@ export const COMMANDS: CommandDef[] = [
     ],
   },
   {
+    name: 'events',
+    description: 'SQLite event-bus operations (status, tail, run dispatcher, etc.)',
+    subcommands: [
+      { name: 'status', description: 'Print bus health as JSON' },
+      {
+        name: 'tail',
+        description: 'Recent events as JSON',
+        flags: [
+          { name: 'type', description: 'Filter by event type', takesValue: true },
+          { name: 'limit', description: 'Max events to return', takesValue: true },
+        ],
+      },
+      { name: 'list-subscribers', description: 'List persistent bus subscribers' },
+      {
+        name: 'list-pending',
+        description: 'List pending deliveries',
+        flags: [
+          {
+            name: 'subscriber',
+            description: 'Restrict to a subscriber by name',
+            takesValue: true,
+          },
+          { name: 'limit', description: 'Max rows to return', takesValue: true },
+        ],
+      },
+      {
+        name: 'drain',
+        description: 'Process pending deliveries once and return',
+        flags: [{ name: 'concurrency', description: 'Max parallel handlers', takesValue: true }],
+      },
+      {
+        name: 'run',
+        description: 'Run the long-running dispatcher in the foreground',
+        flags: [
+          { name: 'poll-ms', description: 'Polling interval in ms', takesValue: true },
+          { name: 'concurrency', description: 'Max parallel handlers', takesValue: true },
+          {
+            name: 'halt-on-recovery',
+            description: 'Refuse to start if a prior crash is detected',
+            takesValue: false,
+          },
+        ],
+      },
+      {
+        name: 'emit',
+        description: 'Emit an event (operator/test path; bypasses schema)',
+        args: [
+          { name: 'type', description: 'Event type' },
+          { name: 'payload', description: 'Payload as JSON (optional)' },
+        ],
+        flags: [
+          { name: 'dedup-key', description: 'Idempotency key', takesValue: true },
+          { name: 'emitted-by', description: 'Audit tag', takesValue: true },
+        ],
+      },
+      {
+        name: 'ack',
+        description: 'Mark a running delivery succeeded',
+        args: [{ name: 'event_id', description: 'Event id from `tail`' }],
+        flags: [
+          {
+            name: 'subscriber',
+            description: 'Subscriber id (auto-detected when running under the dispatcher)',
+            takesValue: true,
+          },
+        ],
+      },
+      {
+        name: 'fail',
+        description: 'Mark a running delivery failed',
+        args: [{ name: 'event_id', description: 'Event id from `tail`' }],
+        flags: [
+          { name: 'error', description: 'Failure message', takesValue: true },
+          {
+            name: 'no-retry',
+            description: 'Abandon immediately instead of retrying',
+            takesValue: false,
+          },
+          { name: 'subscriber', description: 'Subscriber id', takesValue: true },
+        ],
+      },
+      {
+        name: 'repair',
+        description: 'Run the crash-recovery sweep without starting the dispatcher',
+      },
+      {
+        name: 'resume',
+        description: 'Acknowledge halt-on-recovery (alias for repair)',
+      },
+      {
+        name: 'install-daemon',
+        description: 'Write a systemd/launchd user unit for the dispatcher',
+        flags: [
+          {
+            name: 'celilo-path',
+            description: 'Override the celilo binary path (default: Bun.which("celilo"))',
+            takesValue: true,
+            valueHint: '_files',
+          },
+          { name: 'poll-ms', description: 'Polling interval in ms', takesValue: true },
+          { name: 'concurrency', description: 'Max parallel handlers', takesValue: true },
+        ],
+      },
+      {
+        name: 'uninstall-daemon',
+        description: 'Remove the installed supervisor unit',
+      },
+      {
+        name: 'show-daemon',
+        description: 'Print the currently installed unit file',
+      },
+    ],
+  },
+  {
     name: 'capability',
     description: 'View registered module capabilities',
     subcommands: [

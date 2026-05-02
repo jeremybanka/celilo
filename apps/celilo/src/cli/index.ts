@@ -10,6 +10,21 @@ import { COMMANDS, type CommandDef } from './command-registry';
 import { handleCapabilityInfo } from './commands/capability-info';
 import { handleCapabilityList } from './commands/capability-list';
 import { handleCompletion } from './commands/completion';
+import {
+  handleEventsAck,
+  handleEventsDrain,
+  handleEventsEmit,
+  handleEventsFail,
+  handleEventsInstallDaemon,
+  handleEventsListPending,
+  handleEventsListSubscribers,
+  handleEventsRepair,
+  handleEventsRun,
+  handleEventsShowDaemon,
+  handleEventsStatus,
+  handleEventsTail,
+  handleEventsUninstallDaemon,
+} from './commands/events';
 import { handleHookRun } from './commands/hook-run';
 import {
   handleIpamIpListReservations,
@@ -212,6 +227,45 @@ Related Commands:
 /**
  * Display capability command help
  */
+function displayEventsHelp(): CommandResult {
+  const helpText = `
+Celilo - SQLite Event Bus
+
+Usage:
+  celilo events <subcommand> [args...]
+
+Subcommands:
+  status                       Print bus health as JSON
+  tail [--type T] [--limit N]  Recent events as JSON
+  list-subscribers             List persistent bus subscribers
+  list-pending [--subscriber]  List pending deliveries
+  drain [--concurrency N]      Process pending deliveries once and return
+  run [--poll-ms N]            Run the long-running dispatcher (foreground)
+  emit <type> [<payload>]      Emit an event (operator/test path)
+  ack <event_id>               Mark a running delivery succeeded
+  fail <event_id> --error MSG  Mark a running delivery failed
+  repair                       Crash-recovery sweep without starting the dispatcher
+  resume                       Alias for repair (acknowledges halt-on-recovery)
+  install-daemon               Write a systemd/launchd user unit for the dispatcher
+  uninstall-daemon             Remove the installed supervisor unit
+  show-daemon                  Print the currently installed unit file
+
+Description:
+  The event bus is a SQLite-backed pub/sub layer for celilo modules.
+  Modules declare \`subscriptions:\` in their manifests; \`celilo module deploy\`
+  emits lifecycle events that subscribers react to.
+
+  See infra/design/SQLITE_EVENT_BUS.md for the full design.
+
+Examples:
+  celilo events run                                      # foreground dispatcher
+  celilo events status                                   # is anything stuck?
+  celilo events tail --type deploy.completed.lunacycle   # filter by type
+  celilo events emit deploy.completed.lunacycle '{}'     # operator-fired event
+`;
+  return { success: true, message: helpText.trim() };
+}
+
 function displayCapabilityHelp(): CommandResult {
   const helpText = `
 Celilo - Capability Management
@@ -916,6 +970,55 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       success: false,
       error: `Unknown capability subcommand: ${parsed.subcommand}\n\nRun "celilo capability --help" for usage`,
     };
+  }
+
+  if (parsed.command === 'events') {
+    if (parsed.flags.help || parsed.flags.h) {
+      return displayEventsHelp();
+    }
+    if (!parsed.subcommand) {
+      return {
+        success: false,
+        error: 'Events subcommand required\n\nRun "celilo events --help" for usage',
+      };
+    }
+    const evFlagError = checkFlags('events', parsed.subcommand, parsed.flags, parsed.args);
+    if (evFlagError) return evFlagError;
+
+    switch (parsed.subcommand) {
+      case 'status':
+        return handleEventsStatus();
+      case 'tail':
+        return handleEventsTail(parsed.args, parsed.flags);
+      case 'list-subscribers':
+        return handleEventsListSubscribers();
+      case 'list-pending':
+        return handleEventsListPending(parsed.args, parsed.flags);
+      case 'drain':
+        return handleEventsDrain(parsed.args, parsed.flags);
+      case 'run':
+        return handleEventsRun(parsed.args, parsed.flags);
+      case 'emit':
+        return handleEventsEmit(parsed.args, parsed.flags);
+      case 'ack':
+        return handleEventsAck(parsed.args, parsed.flags);
+      case 'fail':
+        return handleEventsFail(parsed.args, parsed.flags);
+      case 'repair':
+      case 'resume':
+        return handleEventsRepair();
+      case 'install-daemon':
+        return handleEventsInstallDaemon(parsed.args, parsed.flags);
+      case 'uninstall-daemon':
+        return handleEventsUninstallDaemon();
+      case 'show-daemon':
+        return handleEventsShowDaemon();
+      default:
+        return {
+          success: false,
+          error: `Unknown events subcommand: ${parsed.subcommand}\n\nRun "celilo events --help" for usage`,
+        };
+    }
   }
 
   if (parsed.command === 'module') {
