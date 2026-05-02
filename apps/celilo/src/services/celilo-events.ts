@@ -1,0 +1,104 @@
+/**
+ * Celilo's own lifecycle events. Emitted on every `module deploy`
+ * (started / completed / failed) so subscribers can react — production
+ * smoke tests, alerting, dashboards, etc.
+ *
+ * The event types are dot-segmented with the module id as the last
+ * segment: `deploy.started.lunacycle`, `deploy.completed.lunacycle`.
+ * This lets subscribers target one module (`deploy.completed.lunacycle`)
+ * or fan out (`deploy.completed.*`).
+ *
+ * Bus errors are best-effort: a sick bus shouldn't break a deploy. Each
+ * helper opens-emits-closes; per-event overhead is a few ms.
+ */
+
+import { defineEvents, openBus } from '@celilo/event-bus';
+import { z } from 'zod';
+import { getEventBusPath } from '../config/paths';
+
+const NO_SCHEMAS = defineEvents({});
+
+export interface DeployStartedPayload {
+  module: string;
+  startedAt: number;
+}
+
+export interface DeployCompletedPayload {
+  module: string;
+  startedAt: number;
+  durationMs: number;
+}
+
+export interface DeployFailedPayload {
+  module: string;
+  startedAt: number;
+  durationMs: number;
+  error: string;
+}
+
+export interface HealthCheckFailedPayload {
+  module: string;
+  reason: string;
+}
+
+const DeployStartedSchema = z.object({
+  module: z.string().min(1),
+  startedAt: z.number().int().nonnegative(),
+});
+
+const DeployCompletedSchema = z.object({
+  module: z.string().min(1),
+  startedAt: z.number().int().nonnegative(),
+  durationMs: z.number().int().nonnegative(),
+});
+
+const DeployFailedSchema = z.object({
+  module: z.string().min(1),
+  startedAt: z.number().int().nonnegative(),
+  durationMs: z.number().int().nonnegative(),
+  error: z.string(),
+});
+
+const HealthCheckFailedSchema = z.object({
+  module: z.string().min(1),
+  reason: z.string(),
+});
+
+export function emitDeployStarted(payload: DeployStartedPayload): void {
+  DeployStartedSchema.parse(payload);
+  emitBest(`deploy.started.${payload.module}`, payload);
+}
+
+export function emitDeployCompleted(payload: DeployCompletedPayload): void {
+  DeployCompletedSchema.parse(payload);
+  emitBest(`deploy.completed.${payload.module}`, payload);
+}
+
+export function emitDeployFailed(payload: DeployFailedPayload): void {
+  DeployFailedSchema.parse(payload);
+  emitBest(`deploy.failed.${payload.module}`, payload);
+}
+
+export function emitHealthCheckFailed(payload: HealthCheckFailedPayload): void {
+  HealthCheckFailedSchema.parse(payload);
+  emitBest(`health-check.failed.${payload.module}`, payload);
+}
+
+/**
+ * Open the bus, emit, close. Errors are caught and logged so a
+ * misbehaving bus never wedges the caller. The empty-registry mode
+ * skips bus-side payload validation; we validate above with our own
+ * schemas before calling.
+ */
+function emitBest(type: string, payload: unknown): void {
+  let bus: ReturnType<typeof openBus> | undefined;
+  try {
+    bus = openBus({ dbPath: getEventBusPath(), events: NO_SCHEMAS });
+    bus.emitRaw(type, payload);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn(`[celilo] failed to emit ${type}: ${msg}`);
+  } finally {
+    bus?.close();
+  }
+}

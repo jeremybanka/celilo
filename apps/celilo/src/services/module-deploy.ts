@@ -244,7 +244,58 @@ async function invokeHookWithEnsureRetry(
  * @param options - Deployment options
  * @returns Deployment result with phase tracking
  */
+/**
+ * Public entry point. Wraps the core deploy work with event-bus
+ * lifecycle emits (`deploy.started.<id>`, `deploy.completed.<id>`,
+ * `deploy.failed.<id>`) so subscribers — production smoke tests,
+ * alerting, etc. — can react. Bus emit failures are best-effort and
+ * never affect the deploy outcome.
+ */
 export async function deployModule(
+  moduleId: string,
+  db: DbClient,
+  options: DeployOptions = {},
+): Promise<DeployResult> {
+  const startedAt = Date.now();
+  const { emitDeployCompleted, emitDeployFailed, emitDeployStarted, emitHealthCheckFailed } =
+    await import('./celilo-events');
+
+  emitDeployStarted({ module: moduleId, startedAt });
+
+  let result: DeployResult;
+  try {
+    result = await deployModuleImpl(moduleId, db, options);
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    emitDeployFailed({
+      module: moduleId,
+      startedAt,
+      durationMs: Date.now() - startedAt,
+      error,
+    });
+    throw err;
+  }
+
+  const durationMs = Date.now() - startedAt;
+  if (result.success) {
+    emitDeployCompleted({ module: moduleId, startedAt, durationMs });
+  } else {
+    emitDeployFailed({
+      module: moduleId,
+      startedAt,
+      durationMs,
+      error: result.error ?? 'unknown error',
+    });
+    // Health-check failures are a sub-class worth surfacing on their own
+    // channel so subscribers can target them without parsing error strings.
+    if (result.error?.toLowerCase().includes('health check')) {
+      emitHealthCheckFailed({ module: moduleId, reason: result.error });
+    }
+  }
+  return result;
+}
+
+async function deployModuleImpl(
   moduleId: string,
   db: DbClient,
   options: DeployOptions = {},
