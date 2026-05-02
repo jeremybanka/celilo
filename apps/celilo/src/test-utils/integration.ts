@@ -12,6 +12,12 @@ export interface IntegrationTestContext {
   dbPath: string;
   /** Path to test data directory */
   dataDir: string;
+  /**
+   * Path to the bus event sqlite db. Tests that need to attach a
+   * bus responder fixture can pass this to `startBusResponderFixture`
+   * so the responder shares the bus with the celilo CLI subprocess.
+   */
+  busDbPath: string;
   /** CLI command prefix with environment variables */
   cli: string;
   /** Cleanup function (closes DB and removes temp directories) */
@@ -56,6 +62,11 @@ export async function setupIntegrationTest(): Promise<IntegrationTestContext> {
   // Setup isolated data directory (use mkdtemp to avoid timestamp collisions in parallel tests)
   const dataDir = await mkdtemp(join(tmpdir(), 'celilo-test-'));
 
+  // The celilo CLI's getEventBusPath() falls back to <dataDir>/events.db
+  // when EVENT_BUS_DB isn't set. Tests that attach a responder need
+  // the same path so subprocess + responder share the bus DB.
+  const busDbPath = join(dataDir, 'events.db');
+
   // CLI with isolated environment
   const cli = `CELILO_DB_PATH="${dbPath}" CELILO_DATA_DIR="${dataDir}" bun run src/cli/index.ts`;
 
@@ -75,6 +86,7 @@ export async function setupIntegrationTest(): Promise<IntegrationTestContext> {
   return {
     dbPath,
     dataDir,
+    busDbPath,
     cli,
     cleanup,
   };

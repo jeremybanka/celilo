@@ -1,106 +1,86 @@
 /**
- * Integration test for deploy validation and interactive config
+ * Integration test: bus-mediated config interview drives a deploy
+ * through the CLI subprocess.
+ *
+ * Pre-stage 4 this file tested the `--no-interactive` abort-on-missing-
+ * config behavior. With the bus path that abort doesn't exist; the
+ * deploy fires `config.required.*` / `secret.required.*` events when
+ * something's missing and waits for a responder to answer. The
+ * Layer 1 unit tests (bus-secret-flow / bus-ensure-flow) cover the
+ * interview functions directly. What this test adds is end-to-end
+ * proof that the wiring through `module deploy` in a real subprocess
+ * (CLIContext / runCli) actually emits and consumes those events.
  */
 
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { getDb } from '../../src/db/client';
-import { containerServices } from '../../src/db/schema';
-import { encryptSecret } from '../../src/secrets/encryption';
-import { getOrCreateMasterKey } from '../../src/secrets/master-key';
-import { runCli } from '../../src/test-utils/cli';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { startBusResponderFixture } from '../../src/test-utils/bus-responder';
+import { CLIContext } from '../../src/test-utils/cli-context';
 import {
   type IntegrationTestContext,
   setupIntegrationTest,
 } from '../../src/test-utils/integration';
 
-describe('Deploy Validation Integration', () => {
+describe('bus-mediated deploy interview (via CLI subprocess)', () => {
   let ctx: IntegrationTestContext;
+  let cli: CLIContext;
 
-  beforeAll(async () => {
+  // ensure-test-provider has one required user var (`domains`) and
+  // one required secret (`ddns_passwords`). It declares no hooks
+  // (`hooks: {}`) so the deploy completes after the interview phase
+  // — no machine/terraform required.
+  const providerPath = './test-fixtures/modules/ensure-test-provider';
+  const providerId = 'ensure-test-provider';
+
+  beforeEach(async () => {
     ctx = await setupIntegrationTest();
-
-    // Set up test infrastructure for 'app' zone (homebridge uses this)
-    const originalDbPath = process.env.CELILO_DB_PATH;
-    process.env.CELILO_DB_PATH = ctx.dbPath;
-
-    try {
-      const db = getDb();
-      const masterKey = await getOrCreateMasterKey();
-      const encrypted = encryptSecret(JSON.stringify({ api_url: 'https://test' }), masterKey);
-
-      await db.insert(containerServices).values({
-        id: 'test-proxmox',
-        serviceId: 'test-proxmox',
-        name: 'Test Proxmox',
-        providerName: 'proxmox',
-        zones: ['app'],
-        apiCredentialsEncrypted: JSON.stringify(encrypted),
-        providerConfig: {
-          default_target_node: 'pve',
-          storage: 'local-lvm',
-        },
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-    } finally {
-      if (originalDbPath) {
-        process.env.CELILO_DB_PATH = originalDbPath;
-      } else {
-        process.env.CELILO_DB_PATH = undefined;
-      }
-    }
+    cli = await CLIContext.create('src/cli/index.ts', {
+      CELILO_DB_PATH: ctx.dbPath,
+      CELILO_DATA_DIR: ctx.dataDir,
+    });
   });
 
-  afterAll(async () => {
+  afterEach(async () => {
+    await cli.dispose();
     await ctx.cleanup();
   });
 
-  // Pre-stage 4 the deploy aborted with a "Missing required
-  // configuration" error when --no-interactive was set. With the
-  // bus-mediated interview, missing config produces
-  // `config.required.*` events instead and the deploy waits for a
-  // responder. Without one, the test would hang.
-  //
-  // TODO: rewrite using a programmatic bus responder fixture that
-  // declines (or replies with an error) for missing-config events,
-  // then assert the deploy fails with the expected error path.
-  test.skip('should detect missing required variables before deploy', async () => {
-    const importResult = runCli(ctx.cli, 'module import ../../modules/homebridge');
-    expect(importResult).toContain('Successfully imported module');
+  test('deploy emits config.required + secret.required for missing values; responder satisfies; deploy proceeds', async () => {
+    (await cli.run(`module import ${providerPath}`)).expectSuccess();
 
-    expect(() => {
-      runCli(ctx.cli, 'module deploy homebridge');
-    }).toThrow();
-  });
+    // Don't pre-stage `domains` or `ddns_passwords` — the deploy
+    // should detect them missing and fire bus events.
+    const responder = startBusResponderFixture({
+      busDbPath: ctx.busDbPath,
+      celiloDbPath: ctx.dbPath,
+      dataDir: ctx.dataDir,
+      config: {
+        [`${providerId}.domains`]: ['example.com'],
+      },
+      secrets: {
+        [`${providerId}.ddns_passwords`]: '{"example.com":"pw"}',
+      },
+    });
 
-  test('should allow deployment after configuring required variables', async () => {
-    // Import module (or use existing one from previous test)
     try {
-      runCli(ctx.cli, 'module import ../../modules/homebridge');
-    } catch (error) {
-      // Module may already exist from previous test, that's OK
-      if (!(error as Error).message.includes('already exists')) {
-        throw error;
-      }
-    }
+      const result = await cli.run(`module deploy ${providerId}`, {
+        timeout: 30_000,
+      });
+      expect(result.exitCode).toBe(0);
 
-    // Configure required variables for homebridge
-    // Note: vmid, target_ip, gateway, vlan are auto-allocated in Phase 0 Part 4
-    runCli(ctx.cli, 'module config set homebridge target_node pve');
-    runCli(ctx.cli, 'module config set homebridge hostname homebridge-test');
-    runCli(ctx.cli, 'module config set homebridge bridge_name "Test Bridge"');
-    runCli(ctx.cli, 'module config set homebridge bridge_username "CC:22:3D:E3:CE:30"');
-    runCli(ctx.cli, 'module config set homebridge bridge_pin "031-45-154"');
+      // Responder fielded both kinds of event the deploy fires for
+      // missing values. This is the end-to-end proof that the bus
+      // wiring works through a real CLI subprocess.
+      expect(responder.seenConfigKeys()).toEqual([`${providerId}.domains`]);
+      expect(responder.seenSecretKeys()).toEqual([`${providerId}.ddns_passwords`]);
 
-    // This should pass validation and attempt generation
-    // (Will likely fail at generation due to missing Terraform/Ansible, but validation passes)
-    try {
-      runCli(ctx.cli, 'module deploy homebridge');
-    } catch (error) {
-      const message = (error as Error).message;
-      // Should not complain about missing config - may fail at generation but that's OK
-      expect(message).not.toContain('Missing required configuration');
-      expect(message).not.toContain('Missing required variables');
+      // The secret payload never carried the value — out-of-band
+      // injection is the design's privacy guarantee.
+      const secretPayload = responder.seenSecretPayloads()[0];
+      expect(JSON.stringify(secretPayload)).not.toContain('pw');
+      expect(secretPayload.style).toBe('user_provided');
+    } finally {
+      responder.close();
     }
-  });
+  }, 60_000);
+
 });

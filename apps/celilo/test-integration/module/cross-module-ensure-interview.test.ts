@@ -1,12 +1,10 @@
 /**
- * Integration test: cross-module ensure interview machinery.
+ * Integration test: cross-module ensure interview machinery via the bus.
  *
  * Regression guard for T2 in packages/e2e/E2E_TEST_UPDATES.md. The
- * cross-module config interview (commit 18797b8) is the headline
- * workflow when a hook calls a capability that needs a value the
- * provider hasn't been configured for. Other tests exercise it only
- * by absence — `--no-interactive` always succeeds because we
- * pre-populate everything.
+ * cross-module config interview is the headline workflow when a
+ * hook calls a capability that needs a value the provider hasn't
+ * been configured for.
  *
  * Setup:
  *  - `ensure-test-provider`: minimal fixture mirroring namecheap's
@@ -17,21 +15,16 @@
  *    throws `MissingProviderInputError` on first invocation, then
  *    succeeds on the retry (signaled by a marker file).
  *
- * Why these tests cover the interactive path "by proxy":
- *   `CLIContext` drives the celilo CLI through pipes, not a PTY, and
- *   `@clack/prompts.promptPassword` requires a real TTY — it hangs
- *   indefinitely against piped stdin. A full `module deploy <consumer>`
- *   that lets the framework prompt for the password is therefore
- *   un-runnable from here. The two tests below cover the same
- *   machinery from both ends:
- *     1) non-interactive: framework recognises the gap, prints the
- *        recipe, exits non-zero. Proves the error type-guard, ensure
- *        lookup, and recipe renderer all wire up end-to-end.
- *     2) round-trip: simulate an operator following the recipe
- *        (config + secret writes) and retry. Proves the marker file
- *        path → first call throws → state changes → second call
- *        succeeds, which is exactly what the interactive interview
- *        does internally (just without the prompt).
+ * Stage 4 model (bus-mediated): the deploy emits an
+ * `ensure.required.<provider>.<id>` event when the hook surfaces
+ * MissingProviderInputError. A responder (here, our test fixture)
+ * answers — config-target values arrive in `reply.values`; secret-
+ * target values are written to the encrypted store out-of-band and
+ * the reply carries `acknowledged: true`. The deploy applies
+ * config-target values, runs the provider's `post: redeploy_self`,
+ * then retries the consumer's hook. Marker file proves the first
+ * call ran (forcing the error), second call sees the marker and
+ * short-circuits to success.
  */
 
 import { Database } from 'bun:sqlite';
@@ -39,6 +32,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { startBusResponderFixture } from '../../src/test-utils/bus-responder';
 import { CLIContext } from '../../src/test-utils/cli-context';
 import {
   type IntegrationTestContext,
@@ -121,81 +115,63 @@ describe('cross-module ensure interview (T2)', () => {
     seedProviderAsInstalled();
   }
 
-  // Both tests below assumed the pre-stage-4 `--no-interactive` flow
-  // where a missing-provider-input would abort the deploy and print
-  // a recipe. With stage 4 (bus-mediated interview), the deploy
-  // instead emits an `ensure.required` event and waits for a
-  // responder. Without one (which is this test's setup), the deploy
-  // hangs forever — the test would time out for the wrong reason.
-  //
-  // TODO: rewrite using a programmatic bus responder fixture
-  // (`net.busResponder({...})` per the design doc's stage 4 plan).
-  // The bus-ensure-flow Layer 1 tests cover the interview function
-  // directly; what these tests still need to prove is the e2e wiring
-  // through the CLI subprocess.
-  test.skip('non-interactive deploy prints actionable recipe and refuses', async () => {
+  test('round-trip: bus responder fields ensure.required, deploy retries hook, succeeds', async () => {
     await importAndConfigureProvider();
     (await cli.run(`module import ${consumerPath}`)).expectSuccess();
 
-    const result = await cli.run(`module deploy ${consumerId}`, {
-      timeout: 30_000,
+    const responder = startBusResponderFixture({
+      busDbPath: ctx.busDbPath,
+      celiloDbPath: ctx.dbPath,
+      dataDir: ctx.dataDir,
+      ensures: {
+        [`${providerId}.managed_domain`]: {
+          // ensure-test-provider's managed_domain has only one
+          // set_in_object input (the secret). The append_to_array
+          // input applies deterministically — never reaches the bus.
+          secretValues: { 'secret.ddns_passwords': ddnsPassword },
+        },
+      },
     });
-    expect(result.exitCode).not.toBe(0);
 
-    const out = result.stdout + result.stderr;
-    expect(out).toContain(providerId);
-    expect(out).toContain('managed_domain');
-    expect(out).toContain('example.net');
-    expect(existsSync(markerPath)).toBe(true);
-  }, 60_000);
+    try {
+      const deploy = await cli.run(`module deploy ${consumerId}`, {
+        timeout: 60_000,
+      });
+      // The full bus-mediated round-trip should complete: hook fires,
+      // throws MissingProviderInputError, deploy emits ensure event,
+      // responder fields it (writes secret out-of-band), deploy
+      // applies append_to_array deterministic, redeploys provider,
+      // retries hook (marker present → succeeds).
+      expect(deploy.exitCode).toBe(0);
 
-  test.skip('round-trip: follow the recipe, retry, hook succeeds', async () => {
-    await importAndConfigureProvider();
-    (await cli.run(`module import ${consumerPath}`)).expectSuccess();
+      // Responder saw exactly the ensure event the deploy fires.
+      expect(responder.seenEnsureKeys()).toEqual([`${providerId}.managed_domain`]);
+      const payload = responder.seenEnsurePayloads()[0];
+      expect(payload.provider).toBe(providerId);
+      expect(payload.ensureId).toBe('managed_domain');
+      expect(payload.triggerValue).toBe(valueToEnsure);
+      // Only set_in_object inputs reach the bus; append_to_array is
+      // off-bus (deterministic, applied by the deploy directly).
+      expect(payload.inputs.map((i) => i.target)).toEqual(['secret.ddns_passwords']);
+      // The bus payload must NEVER carry the secret value.
+      expect(JSON.stringify(payload)).not.toContain(ddnsPassword);
 
-    const firstAttempt = await cli.run(`module deploy ${consumerId}`, {
-      timeout: 30_000,
-    });
-    expect(firstAttempt.exitCode).not.toBe(0);
-    expect(existsSync(markerPath)).toBe(true);
+      // Marker proves the hook's first invocation actually ran.
+      expect(existsSync(markerPath)).toBe(true);
+      expect(readFileSync(markerPath, 'utf-8')).toContain('first call');
 
-    // Operator follows the recipe (the same actions the interview
-    // would take internally): append the new domain and add a secret
-    // entry for it. Use the CLI to ensure the writes go through the
-    // same code paths the interview would hit.
-    (
-      await cli.run(
-        `module config set ${providerId} domains '["iamtheinternet.org","example.net"]'`,
-      )
-    ).expectSuccess();
-    (
-      await cli.run(
-        `module secret set ${providerId} ddns_passwords '{"iamtheinternet.org":"existing-pw","example.net":"${ddnsPassword}"}'`,
-      )
-    ).expectSuccess();
+      // Provider state reflects the bus-driven changes: domain
+      // appended deterministically, secret merged out-of-band.
+      const domains = readProviderDomainsFromDb(ctx.dbPath, providerId);
+      expect(domains).toEqual(['iamtheinternet.org', valueToEnsure]);
 
-    // Re-run the consumer's hook. The marker file from the first call
-    // still exists, so the hook's second invocation short-circuits to
-    // success — the same shape the interview's retry uses (rebuild
-    // the attempt, invoke the hook again).
-    const retry = await cli.run(`module run-hook ${consumerId} on_install`, {
-      timeout: 30_000,
-    });
-    expect(retry.exitCode).toBe(0);
-
-    // Marker contents prove the FIRST call's write is what we're
-    // seeing — the hook saw the marker on the second call and
-    // skipped re-writing it.
-    expect(readFileSync(markerPath, 'utf-8')).toContain('first call');
-
-    // Provider state reflects the recipe-driven changes.
-    const domains = readProviderDomainsFromDb(ctx.dbPath, providerId);
-    expect(domains).toEqual(['iamtheinternet.org', 'example.net']);
-
-    const passwords = await readProviderDdnsPasswordsFromDb(ctx.dbPath, ctx.dataDir, providerId);
-    expect(Object.keys(passwords).sort()).toEqual(['iamtheinternet.org', 'example.net']);
-    expect(passwords['example.net']).toBe(ddnsPassword);
-    expect(passwords['iamtheinternet.org']).toBe('existing-pw');
+      const passwords = await readProviderDdnsPasswordsFromDb(ctx.dbPath, ctx.dataDir, providerId);
+      expect(Object.keys(passwords).sort()).toEqual(['iamtheinternet.org', valueToEnsure]);
+      expect(passwords[valueToEnsure]).toBe(ddnsPassword);
+      expect(passwords['iamtheinternet.org']).toBe('existing-pw');
+    } finally {
+      responder.close();
+    }
   }, 90_000);
 });
 

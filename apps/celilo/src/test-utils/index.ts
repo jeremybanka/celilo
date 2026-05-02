@@ -21,6 +21,13 @@ export { runCli, runCliExpectingFailure } from './cli';
 // Integration test setup
 export { setupIntegrationTest, type IntegrationTestContext } from './integration';
 
+// Bus responder fixture for stage-4+ tests
+export {
+  startBusResponderFixture,
+  type BusResponderFixture,
+  type BusResponderFixtureOptions,
+} from './bus-responder';
+
 // Database utilities
 export {
   setupTestDatabase,
