@@ -24,6 +24,25 @@ import { parseJsonWithValidation } from '../validation/schemas';
 import { cleanupTempDir, extractPackage, verifyPackageIntegrity } from './packaging/extract';
 
 /**
+ * Phase-timing helper for `celilo module import`. Set CELILO_IMPORT_DEBUG=1
+ * to get a phase-by-phase breakdown to stderr — useful when an import is
+ * inexplicably slow (e.g. a Docker bind-mount fsync amplification, a stale
+ * lockfile triggering a fresh bun install, etc.).
+ *
+ * Zero overhead when disabled: the wrapper just calls the inner fn.
+ */
+async function timedPhase<T>(label: string, fn: () => Promise<T> | T): Promise<T> {
+  if (!process.env.CELILO_IMPORT_DEBUG) return await fn();
+  const start = Date.now();
+  try {
+    return await fn();
+  } finally {
+    const ms = Date.now() - start;
+    process.stderr.write(`[import-timing] ${label.padEnd(36)} ${ms}ms\n`);
+  }
+}
+
+/**
  * Module import options
  */
 export interface ModuleImportOptions {
@@ -547,7 +566,7 @@ export async function importModule(options: ModuleImportOptions): Promise<Module
 
     // Execution: Copy files
     try {
-      await copyModuleFiles(actualSourcePath, targetPath);
+      await timedPhase('copyModuleFiles', () => copyModuleFiles(actualSourcePath, targetPath));
     } catch (error) {
       if (tempDir) await cleanupTempDir(tempDir);
       return {
@@ -563,7 +582,9 @@ export async function importModule(options: ModuleImportOptions): Promise<Module
     // If no package.json exists but hook scripts do, auto-generate one with
     // just the framework dep — smooths migration for existing modules.
     try {
-      await installScriptDependencies(targetPath, manifest);
+      await timedPhase('installScriptDependencies', () =>
+        installScriptDependencies(targetPath, manifest),
+      );
     } catch (error) {
       // Non-fatal: the module is importable without deps, but hooks
       // will fail at runtime. Warn and continue.
@@ -574,7 +595,7 @@ export async function importModule(options: ModuleImportOptions): Promise<Module
 
     // Execution: Insert to database
     try {
-      await insertModuleToDb(manifest, targetPath, db);
+      await timedPhase('insertModuleToDb', () => insertModuleToDb(manifest, targetPath, db));
     } catch (error) {
       if (tempDir) await cleanupTempDir(tempDir);
       return {
@@ -586,8 +607,10 @@ export async function importModule(options: ModuleImportOptions): Promise<Module
 
     // Execution: Register capabilities if module provides them
     if (manifest.provides?.capabilities && manifest.provides.capabilities.length > 0) {
-      const { registerModuleCapabilities } = await import('../capabilities/registration');
-      const capResult = await registerModuleCapabilities(manifest.id, manifest, db.$client, flags);
+      const capResult = await timedPhase('registerModuleCapabilities', async () => {
+        const { registerModuleCapabilities } = await import('../capabilities/registration');
+        return registerModuleCapabilities(manifest.id, manifest, db.$client, flags);
+      });
 
       if (!capResult.success) {
         if (tempDir) await cleanupTempDir(tempDir);
@@ -604,8 +627,10 @@ export async function importModule(options: ModuleImportOptions): Promise<Module
     // can re-run the import after fixing the bus, and bus.subscribe is
     // idempotent.
     try {
-      const { registerModuleSubscriptions } = await import('../services/module-subscriptions');
-      registerModuleSubscriptions(manifest, targetPath);
+      await timedPhase('registerModuleSubscriptions', async () => {
+        const { registerModuleSubscriptions } = await import('../services/module-subscriptions');
+        registerModuleSubscriptions(manifest, targetPath);
+      });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       log.warn(`Failed to register event-bus subscriptions: ${msg}`);
