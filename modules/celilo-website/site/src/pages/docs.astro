@@ -203,34 +203,41 @@ import Base from '../layouts/Base.astro';
 
       <h2 id="install">1. Install Celilo</h2>
 
-      <p>Celilo runs on <a href="https://bun.sh" target="_blank" rel="noopener">Bun</a>. Install Bun first if you don't already have it:</p>
+      <p>One command installs everything — <a href="https://bun.sh" target="_blank" rel="noopener">Bun</a>
+      (the runtime Celilo runs on), the Celilo CLI, the event-bus daemon, and the e2e harness:</p>
 
-      <pre><code>curl -fsSL https://bun.sh/install | bash
-bun --version</code></pre>
+      <pre><code>curl -fsSL https://celilo.computer/install.sh | bash</code></pre>
 
-      <p>Install the Celilo CLI:</p>
+      <p>The script is idempotent and walks you through the interactive bits at the end. It will:</p>
 
-      <pre><code>bun install -g @celilo/cli</code></pre>
+      <ol>
+        <li>Install Bun if it's not already present.</li>
+        <li>Install <code>@celilo/cli</code>, <code>@celilo/event-bus</code>, and
+            <code>@celilo/e2e</code> as global Bun packages.</li>
+        <li>Print the line to add to your shell rc (<code>~/.zshrc</code> for zsh,
+            <code>~/.bashrc</code> for bash) so <code>celilo</code> stays on your
+            <code>$PATH</code> in new shells.</li>
+        <li>Run <code>celilo system init</code> — interactive; asks for your network
+            subnets (DMZ, app, secure, internal), DNS resolvers, and an SSH public key
+            Celilo can use to reach machines.</li>
+        <li>Run <code>celilo events install-daemon</code> — installs the small background
+            service that streams deploy progress and other live events.</li>
+      </ol>
 
-      <p>Bun installs global binaries under <code>~/.bun/bin</code>. If that's not already on
-      your <code>$PATH</code>, the install will print a one-line warning telling you to add it.
-      Add this to your shell rc file (<code>~/.zshrc</code> for zsh, <code>~/.bashrc</code> for
-      bash) so it persists across sessions:</p>
+      <p>Read the script before piping it to your shell if you'd like —
+      <a href="/install.sh">view the source</a>.</p>
 
-      <pre><code>export PATH="$HOME/.bun/bin:$PATH"</code></pre>
+      <p>If you want the packages but not the interactive setup (e.g. for CI), pass flags
+      through:</p>
 
-      <p>Reload your shell (<code>exec $SHELL</code>) or open a new terminal, then verify:</p>
+      <pre><code>curl -fsSL https://celilo.computer/install.sh | bash -s -- --skip-init --skip-daemon</code></pre>
+
+      <p>Then verify:</p>
 
       <pre><code>celilo --version</code></pre>
 
-      <p>Then initialise your home lab. This is interactive — Celilo asks for your network
-      subnets (DMZ, app, secure, internal), DNS resolvers, and an SSH public key it can use
-      to reach machines:</p>
-
-      <pre><code>celilo system init</code></pre>
-
-      <p>If you'd rather take all the defaults and edit them later, pass
-      <code>--accept-defaults</code>. You can also override specific values inline:</p>
+      <p>You can re-run <code>system init</code> any time. To take all defaults, or override
+      specific values inline:</p>
 
       <pre><code>celilo system init --accept-defaults
 celilo system init network.dmz.subnet=10.0.10.0/24</code></pre>
