@@ -82,7 +82,7 @@ describe('deploy refuses on capability version mismatch', () => {
 
     (await cli.run(`module import ${fixturePath}`)).expectSuccess();
 
-    const result = await cli.run(`module deploy ${moduleId} --no-interactive`);
+    const result = await cli.run(`module deploy ${moduleId}`);
     expect(result.exitCode).not.toBe(0);
 
     const output = result.stdout + result.stderr;
@@ -149,7 +149,7 @@ describe('deploy refuses on capability version mismatch', () => {
 
     (await cli.run(`module import ${fixturePath}`)).expectSuccess();
 
-    const refused = await cli.run(`module deploy ${moduleId} --no-interactive`);
+    const refused = await cli.run(`module deploy ${moduleId}`);
     expect(refused.exitCode).not.toBe(0);
     expect(refused.stdout + refused.stderr).toContain('dns_registrar');
   }, 60_000);
@@ -175,7 +175,7 @@ describe('deploy refuses on capability version mismatch', () => {
 
     (await cli.run(`module import ${fixturePath}`)).expectSuccess();
 
-    const result = await cli.run(`module deploy ${moduleId} --no-interactive`);
+    const result = await cli.run(`module deploy ${moduleId}`);
     const output = result.stdout + result.stderr;
     // The version-mismatch path must NOT fire — there's a compatible
     // provider in the table. Deploy may still fail downstream

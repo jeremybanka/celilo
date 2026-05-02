@@ -340,7 +340,8 @@ Subcommands:
   deploy <module-id>                   Deploy module to infrastructure (auto-generates/builds if needed)
     Options:
       --debug                            Run hooks with visible browser (Playwright)
-      --no-interactive                   Fail instead of prompting for missing config
+      --preflight                        Run pre-flight validation only (no deployment)
+      --verbose                          Keep all sub-events visible (no collapse-on-success)
 
   health [module-id]                    Run health checks (transitions to VERIFIED on success)
     Options:

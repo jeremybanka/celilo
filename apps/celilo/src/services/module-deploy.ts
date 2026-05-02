@@ -26,7 +26,6 @@ import {
   interviewForEnsureInputs,
   interviewForMissingConfig,
   interviewForMissingSecrets,
-  renderEnsureRecipe,
 } from './config-interview';
 import { getContainerService } from './container-service';
 import { executeAnsible } from './deploy-ansible';
@@ -89,7 +88,6 @@ async function updateMachineAssignment(
 }
 
 export interface DeployOptions {
-  noInteractive?: boolean;
   debug?: boolean;
   /**
    * Keep all sub-events visible during the deploy. With this off (the
@@ -187,12 +185,6 @@ async function invokeHookWithEnsureRetry(
           `Module "${m.providerModuleId}" doesn't declare an "ensure" block ` +
           `for "${m.ensureId}". Original hook error: ${result.error}`,
       };
-    }
-
-    if (deployOptions.noInteractive) {
-      attempt.gauge.stop(false);
-      log.error(renderEnsureRecipe(m.providerModuleId, ensure, m.value));
-      return result;
     }
 
     // Step the gauge out of the way so prompts render on a clean line.
@@ -302,14 +294,15 @@ async function deployModuleImpl(
 ): Promise<DeployResult> {
   const phases: DeployResult['phases'] = {};
 
-  // --no-interactive emits structured [progress:*] markers (for cele2e
-  // to parse). --verbose forces render mode but with isTTY=false, which
-  // disables cursor magic — every sub-event stays visible after each
-  // step completes (no collapse-on-success). When neither is set, mode
-  // is 'auto' and the display picks based on the real stdout's isTTY.
-  // --no-interactive wins if both are set (protocol output is what
-  // cele2e expects regardless of verbosity).
-  const displayMode = options.noInteractive ? 'protocol' : options.verbose ? 'render' : 'auto';
+  // When stdout isn't a TTY (cele2e subprocess, CI), emit structured
+  // [progress:*] markers that cele2e parses. --verbose forces render
+  // mode but with isTTY=false, which disables cursor magic — every
+  // sub-event stays visible after each step completes (no collapse-
+  // on-success). On a TTY without --verbose, mode is 'auto' and the
+  // ProgressDisplay picks animated gauges. Non-TTY wins if both are
+  // set (protocol output is what cele2e expects regardless).
+  const nonTTY = !process.stdout.isTTY;
+  const displayMode = nonTTY ? 'protocol' : options.verbose ? 'render' : 'auto';
   const display = new ProgressDisplay({
     mode: displayMode,
     out: options.verbose
@@ -319,15 +312,14 @@ async function deployModuleImpl(
   setActiveDisplay(display);
 
   // Terminal-responder: when running on a TTY, this subscribes to
-  // `config.required.*` events and prompts via clack so the operator
-  // can answer the deploy's interview without `--no-interactive`'s
-  // brittle "everything must be pre-staged" flow. Other responders
-  // (Claude subagent, `celilo events respond`) compete; first reply
-  // wins. See infra/design/INTERACTIVE_DEPLOYS_VIA_BUS.md.
-  const terminalResponder =
-    !options.noInteractive && process.stdin.isTTY
-      ? (await import('./terminal-responder')).startTerminalResponder()
-      : null;
+  // `config.required.*` / `secret.required.*` / `ensure.required.*`
+  // events and prompts via clack. Other responder shapes (Claude
+  // subagent, `celilo events respond` from another shell, autoresponder
+  // daemon) compete on the bus; first reply wins. See
+  // infra/design/INTERACTIVE_DEPLOYS_VIA_BUS.md.
+  const terminalResponder = process.stdin.isTTY
+    ? (await import('./terminal-responder')).startTerminalResponder()
+    : null;
 
   try {
     // Check for e2e test containers — live and e2e environments are mutually exclusive.
@@ -440,18 +432,12 @@ async function deployModuleImpl(
         }
       }
 
-      if (remainingMissing.length > 0 && options.noInteractive) {
-        // Non-interactive mode: fail with error for remaining missing variables
-        const varList = remainingMissing.map((v) => `  - ${v.name} (${v.source})`).join('\n');
-        return {
-          success: false,
-          error: `Missing required configuration:\n${varList}\n\nConfigure with: celilo module config set ${moduleId} <variable> <value>\nOr run without --no-interactive to be prompted.`,
-          phases,
-        };
-      }
-
-      // Interactive mode: prompt for remaining missing config
-      // Separate secrets from regular config
+      // Bus-mediated interview: any remaining missing config produces
+      // `config.required.*` / `secret.required.*` events. A responder
+      // (terminal, Claude subagent, `events respond`) answers; the
+      // deploy waits indefinitely if none does. Operators see stuck
+      // queries via `celilo events list-pending`.
+      // Separate secrets from regular config.
       const secrets = remainingMissing.filter((v) => v.source === 'secret');
       const regularConfig = remainingMissing.filter((v) => v.source !== 'secret');
 
@@ -538,7 +524,7 @@ async function deployModuleImpl(
     if (manifest.hooks?.validate_config) {
       const hookDef = manifest.hooks.validate_config;
       const gauge = new FuelGauge('Validating configuration', {
-        skipAnimation: options.noInteractive,
+        skipAnimation: !process.stdout.isTTY,
       });
       gauge.start();
       const hookLogger = createGaugeLogger(gauge, moduleId, 'validate_config');
@@ -720,7 +706,7 @@ async function deployModuleImpl(
           installSecretMap,
           async () => {
             const gauge = new FuelGauge(`${moduleId}: on_install`, {
-              skipAnimation: options.noInteractive,
+              skipAnimation: !process.stdout.isTTY,
             });
             gauge.start();
             const logger = createGaugeLogger(gauge, moduleId, 'on_install');
@@ -756,7 +742,7 @@ async function deployModuleImpl(
         const { runModuleHealthCheck } = await import('./health-runner');
         const healthResult = await runModuleHealthCheck(moduleId, db, {
           debug: options.debug,
-          noInteractive: options.noInteractive,
+          noInteractive: !process.stdout.isTTY,
         });
         if (healthResult.status === 'error') {
           return { success: false, phases, error: `Health check failed: ${healthResult.error}` };
@@ -800,7 +786,7 @@ async function deployModuleImpl(
       }
 
       const terraformResult = await executeTerraform(generatedPath, phases, terraformEnvVars, {
-        noInteractive: options.noInteractive,
+        noInteractive: !process.stdout.isTTY,
       });
 
       if (!terraformResult.success) {
@@ -917,7 +903,7 @@ async function deployModuleImpl(
         );
 
         const gauge = new FuelGauge(`${capRecord.moduleId}: container_created`, {
-          skipAnimation: options.noInteractive,
+          skipAnimation: !process.stdout.isTTY,
         });
         gauge.start();
         const hookLogger = createGaugeLogger(gauge, capRecord.moduleId, 'container_created');
@@ -1050,7 +1036,7 @@ async function deployModuleImpl(
 
     try {
       const ansibleResult = await executeAnsible(generatedPath, {
-        noInteractive: options.noInteractive,
+        noInteractive: !process.stdout.isTTY,
       });
       phases.ansible = ansibleResult.success;
       if (!ansibleResult.success) {
@@ -1139,7 +1125,7 @@ async function deployModuleImpl(
           installSecretMap,
           async () => {
             const gauge = new FuelGauge(`${moduleId}: on_install`, {
-              skipAnimation: options.noInteractive,
+              skipAnimation: !process.stdout.isTTY,
             });
             gauge.start();
             const logger = createGaugeLogger(gauge, moduleId, 'on_install');
@@ -1179,7 +1165,7 @@ async function deployModuleImpl(
         const { runModuleHealthCheck } = await import('./health-runner');
         const healthResult = await runModuleHealthCheck(moduleId, db, {
           debug: options.debug,
-          noInteractive: options.noInteractive,
+          noInteractive: !process.stdout.isTTY,
         });
 
         if (healthResult.status === 'error') {

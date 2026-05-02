@@ -166,7 +166,11 @@ function buildOps(): OrchestratorOps {
     upgrade: async (_id) => ({ ok: true }),
     deploy: async (id) => {
       const db = getDb();
-      const result = await deployModule(id, db, { noInteractive: true });
+      // The deploy interview runs through the bus; if config is
+      // missing the deploy hangs waiting for a responder. system-update
+      // runs against pre-staged modules — config gaps surface via
+      // `celilo events list-pending` and are an operator concern.
+      const result = await deployModule(id, db, {});
       return result.success ? { ok: true } : { ok: false, error: result.error };
     },
     health: async (id) => {

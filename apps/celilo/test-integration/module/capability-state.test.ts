@@ -59,14 +59,18 @@ describe('Deploy capability state enforcement', () => {
     (await cli.run('module config set caddy hostname caddy')).expectSuccess();
     (await cli.run('module config set caddy hostnames \'["www.example.com"]\'')).expectSuccess();
     (await cli.run('module config set caddy acme_email admin@example.com')).expectSuccess();
-    (await cli.run('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir')).expectSuccess();
+    (
+      await cli.run('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir')
+    ).expectSuccess();
 
     // Deploy should fail because dns_registrar (namecheap) and firewall (greenwave/iptables)
     // are CONFIGURED not INSTALLED/VERIFIED.
-    const result = await cli.run('module deploy caddy --no-interactive');
+    const result = await cli.run('module deploy caddy');
     expect(result.exitCode).not.toBe(0);
     const output = result.stdout + result.stderr;
-    expect(output).toMatch(/Missing required capabilities|dns_registrar|Deploy provider modules first/i);
+    expect(output).toMatch(
+      /Missing required capabilities|dns_registrar|Deploy provider modules first/i,
+    );
   }, 60000);
 
   test('blocks deploy when firewall provider is only imported (CONFIGURED)', async () => {
@@ -79,9 +83,11 @@ describe('Deploy capability state enforcement', () => {
     (await cli.run('module config set caddy hostname caddy')).expectSuccess();
     (await cli.run('module config set caddy hostnames \'["www.example.com"]\'')).expectSuccess();
     (await cli.run('module config set caddy acme_email admin@example.com')).expectSuccess();
-    (await cli.run('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir')).expectSuccess();
+    (
+      await cli.run('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir')
+    ).expectSuccess();
 
-    const result = await cli.run('module deploy caddy --no-interactive');
+    const result = await cli.run('module deploy caddy');
     expect(result.exitCode).not.toBe(0);
     const output = result.stdout + result.stderr;
     expect(output).toMatch(/Missing required capabilities|firewall|Deploy provider modules first/i);

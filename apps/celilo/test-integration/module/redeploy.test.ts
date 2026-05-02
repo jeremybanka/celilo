@@ -115,10 +115,10 @@ describe('deploy idempotency + mid-life config delta', () => {
     (await cli.run(`module import ${fixturePath}`)).expectSuccess();
     (await cli.run(`module config set ${moduleId} hostname host-a`)).expectSuccess();
 
-    (await cli.run(`module deploy ${moduleId} --no-interactive`)).expectSuccess();
+    (await cli.run(`module deploy ${moduleId}`)).expectSuccess();
     const before = captureRedeploySensitiveState();
 
-    (await cli.run(`module deploy ${moduleId} --no-interactive`)).expectSuccess();
+    (await cli.run(`module deploy ${moduleId}`)).expectSuccess();
     const after = captureRedeploySensitiveState();
 
     expect(after).toEqual(before);
@@ -134,7 +134,7 @@ describe('deploy idempotency + mid-life config delta', () => {
   test('T5: changing config between deploys regenerates artifacts with the new value', async () => {
     (await cli.run(`module import ${fixturePath}`)).expectSuccess();
     (await cli.run(`module config set ${moduleId} hostname host-a`)).expectSuccess();
-    (await cli.run(`module deploy ${moduleId} --no-interactive`)).expectSuccess();
+    (await cli.run(`module deploy ${moduleId}`)).expectSuccess();
 
     expect(readGeneratedTemplate()).toContain('hostname=host-a');
     expect(readGeneratedTemplate()).not.toContain('hostname=host-b');
@@ -143,7 +143,7 @@ describe('deploy idempotency + mid-life config delta', () => {
     // detect the delta and re-run template generation — otherwise
     // the deployed artifact would silently keep the old value.
     (await cli.run(`module config set ${moduleId} hostname host-b`)).expectSuccess();
-    (await cli.run(`module deploy ${moduleId} --no-interactive`)).expectSuccess();
+    (await cli.run(`module deploy ${moduleId}`)).expectSuccess();
 
     expect(readGeneratedTemplate()).toContain('hostname=host-b');
     // Critically: the OLD value must be gone, not appended. A naive

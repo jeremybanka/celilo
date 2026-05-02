@@ -16,7 +16,7 @@
  *     .app({ myapp: '10.0.20.10' })
  *     .start();
  *
- *   await net.celilo('module deploy myapp --no-interactive');
+ *   await net.celilo('module deploy myapp');
  *   // ... assertions ...
  *   await net.stop();
  */

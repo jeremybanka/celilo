@@ -105,8 +105,8 @@ export async function handleModuleRemove(
   const manifestForHook = module.manifestData as { hooks?: { on_uninstall?: unknown } } | undefined;
   if (manifestForHook?.hooks?.on_uninstall) {
     // Match build-stream's TTY detection: in non-TTY contexts (tests,
-    // pipes, --no-interactive flow) skipAnimation prevents the gauge's
-    // setInterval/raw-stdin handlers from blocking process exit.
+    // pipes, CI) skipAnimation prevents the gauge's setInterval and
+    // raw-stdin handlers from blocking process exit.
     const isInteractive = process.stdout.isTTY && process.stdin.isTTY;
     const gauge = new FuelGauge(`${moduleId}: on_uninstall`, {
       skipAnimation: !isInteractive,

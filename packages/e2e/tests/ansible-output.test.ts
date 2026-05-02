@@ -75,7 +75,7 @@ describe('ansible output streaming', () => {
     }) as typeof process.stdout.write;
 
     try {
-      await net.celilo('module deploy test-ansible-output --no-interactive', 90_000);
+      await net.celilo('module deploy test-ansible-output', 90_000);
     } finally {
       (process.stdout as NodeJS.WriteStream).write = originalWrite as typeof process.stdout.write;
     }

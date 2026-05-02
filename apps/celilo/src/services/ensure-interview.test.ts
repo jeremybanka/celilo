@@ -162,13 +162,11 @@ describe('interviewForEnsureInputs', () => {
   // is the user's consent for the cross-module config its hooks imply.
   // See config-interview.ts and CADDY_HOSTNAME_LIST.md, Decision 6.
 
-  test('non-interactive mode applies directly', async () => {
-    // In production, non-interactive mode prints a recipe and aborts
-    // before reaching this function. The function itself supports being
-    // called non-interactively for tests / scripted use, applying inputs
-    // directly. promptOverride is still required for set_in_object inputs.
+  test('promptOverride applies inputs directly without bus or terminal', async () => {
+    // promptOverride is the test escape hatch — bypasses the bus path
+    // so unit tests don't need to set up a responder. See bus-ensure-
+    // flow.test.ts for the full bus-mediated flow.
     const result = await interviewForEnsureInputs('namecheap', ENSURE, 'celilo.computer', testDb, {
-      noInteractive: true,
       promptOverride: async () => 'pw',
     });
     expect(result.success).toBe(true);

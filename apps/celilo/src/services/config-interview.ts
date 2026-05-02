@@ -817,12 +817,6 @@ export async function writeModuleSecretKey(
 }
 
 export interface EnsureInterviewOptions {
-  /**
-   * In non-interactive mode the framework prints the recipe and aborts
-   * before reaching this function — but tests / scripted callers still
-   * use this flag to apply changes without prompting for any text input.
-   */
-  noInteractive?: boolean;
   /** Override prompts for testing — return string answers in order. */
   promptOverride?: (prompt: string, hint?: string) => Promise<string>;
 }
@@ -837,9 +831,14 @@ export interface EnsureInterviewResult {
 }
 
 /**
- * Render the CLI recipe shown in `--no-interactive` mode. Generated
- * from the manifest's `ensures` block so it stays correct as modules
- * evolve.
+ * Render the CLI recipe operators see in `events list-pending` when
+ * an ensure interview is waiting for a responder. Generated from the
+ * manifest's `ensures` block so it stays correct as modules evolve.
+ *
+ * Pre-stage 4 this was the abort-message body for `--no-interactive`
+ * deploys; now it's a diagnostic for stuck queries (the bus path
+ * waits indefinitely, but the recipe tells the operator exactly
+ * which CLI commands they could run by hand to satisfy the ensure).
  */
 export function renderEnsureRecipe(
   providerModuleId: string,
