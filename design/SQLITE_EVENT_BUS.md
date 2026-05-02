@@ -14,11 +14,19 @@ What's wanted:
 
 The library is intentionally *not celilo-specific*. The pattern (SQLite-backed pub/sub, handler-as-subprocess) is broadly useful for any single-host system. We publish it as `@celilo/event-bus` and celilo consumes it like any other dep.
 
+## Topology
+
+Single host. The whole homelab runs on one server today, and this design assumes that. Concretely:
+
+- **The bus is a sqlite file on disk.** No broker process, no listening port, no service to deploy. By celilo convention the file lives at `<celilo data dir>/events.db`, kept separate from the celilo system db (`celilo.db`) so the library has its own schema + migrations and stays standalone — you can drop `@celilo/event-bus` into any single-host project and add a few tables to a new sqlite file without disturbing your app's existing storage.
+- **The dispatcher is one daemon process** (or a cron tick of `bus.drainOnce()`). It's the only thing that mutates `deliveries.status` or spawns handler subprocesses. There is no "broker node" to assign to a zone — there's a sqlite file, plus one daemon that's allowed to claim work from it. Multiple emitters and watchers can attach to the same db file concurrently because sqlite handles the locking; only delivery dispatch is serialized.
+- **Anything on the host can attach** by opening that file path: the celilo CLI, deploy hooks, AI subagents, autoresponder daemons, ad-hoc scripts. They all see the same events table and use the same `events emit / events get / events ack` CLI surface.
+
+For multi-host distribution this design isn't the answer — reach for a real broker (NATS, RabbitMQ). The whole point of the SQLite-backed approach is to skip operating one.
+
 ## Approach
 
 A SQLite database with four tables: `events`, `subscribers`, `deliveries`, `dispatcher_heartbeat`. A small TypeScript library that exposes `emit`, `subscribe`, `watch`, `query`, and `dispatch` as primitives. A dispatcher loop (run as a daemon OR as a cron tick) drains pending deliveries by spawning the subscriber's handler command — or, for in-process subscribers, calling a registered callback. Handlers ack via the bus itself (linked handlers) or via a CLI / exit code (unlinked handlers).
-
-The library is single-host. Multi-host distribution is out of scope for v1 — for that you reach for a real broker (NATS, RabbitMQ). The whole point of the SQLite-backed approach is to skip operating a broker.
 
 ### The three roles
 
@@ -29,6 +37,34 @@ The doc previously conflated "long-running module" with "subscriber that needs a
 - **Handler.** What runs when a delivery fires. Default shape is a subprocess (`bun /path/handler.ts <event_id>`). With the in-process subscribe API, it's a callback in a process that's already running.
 
 The caddy log monitor is an emitter daemon: long-running, but only because *it tails logs*. It doesn't need the bus's subscribe API at all — it just emits. Subscriber-as-daemon (a process that wants callbacks instead of subprocess fan-out) is a separate, optional thing that's also supported.
+
+A subscriber row looks the same regardless of whether the handler runs as a subprocess or in-process. The `handler` column is a shell command in the subprocess case; for in-process subscribers the column is a *symbolic* handler name (e.g. `inproc:lunacycle.smoke`) that a running process registers a callback against via `bus.onEvent(name, fn)`. The dispatcher prefers an in-process callback when one is registered for the row's name and falls back to spawning the shell command when not.
+
+```sql
+-- Subprocess subscriber (the default shape)
+INSERT INTO subscribers (name, pattern, handler, max_attempts, timeout_ms, registered_at, registered_by) VALUES (
+  'lunacycle.smoke-after-deploy',
+  'deploy.completed.lunacycle',
+  'bun /opt/celilo/modules/lunacycle/scripts/smoke-handler.ts',
+  3,
+  120000,
+  unixepoch() * 1000,
+  'celilo:install:lunacycle@1.4.0'
+);
+
+-- In-process subscriber (same row shape; symbolic handler)
+INSERT INTO subscribers (name, pattern, handler, max_attempts, timeout_ms, registered_at, registered_by) VALUES (
+  'caddy.cert-rotation',
+  'cert.rotated',
+  'inproc:caddy.cert-rotation',
+  1,
+  30000,
+  unixepoch() * 1000,
+  'caddy-daemon:pid=8421'
+);
+```
+
+When the caddy daemon starts up it calls `bus.onEvent('caddy.cert-rotation', async (event) => { ... })`; that registers an in-memory callback table keyed by row name. The dispatcher consults that table before spawning. If the daemon dies, the row stays — re-registering on next startup just rebinds the callback. There's no "subscribe" / "unsubscribe" dance for the lifetime of an in-process listener; the row outlives the process intentionally so that durable subscriptions don't drop on a restart.
 
 ### Schema
 
@@ -82,6 +118,41 @@ CREATE TABLE dispatcher_heartbeat (
 ```
 
 `deliveries` is the work queue. `events` is the immutable log. `subscribers` is the rules table. `dispatcher_heartbeat` lets us detect crashes loudly. Four small tables, no fancy joins.
+
+**SQL choice.** The bus library uses bun's built-in sqlite driver directly (`db.run(sql, params)`, `db.prepare(sql)`, `db.query<...>(...)`) rather than an ORM. Reasons: the queries are short, parameter-bound, and don't need composition; an ORM would add a peer dependency that every consumer of the bus inherits; and the SQL is the documentation — readers can match what they see in the schema to the queries that touch it. Consumers of the bus (like celilo, which uses drizzle for its own tables) can layer drizzle, kysely, or raw queries over the events/subscribers/deliveries tables themselves — the bus owns the *write* path; reads from those tables for diagnostics or analytics are fair game from any ORM. If a consumer wants typed reads, the bus's `recentEvents` / `pendingDeliveries` / `failedDeliveries` helpers return parsed objects shaped per `src/types.ts`.
+
+A typical query the dispatcher runs to claim work:
+
+```ts
+// Claim up to N pending deliveries whose backoff has expired, atomic.
+this.db.run(`
+  UPDATE deliveries
+     SET status = 'running',
+         started_at = ?,
+         attempts = attempts + 1
+   WHERE rowid IN (
+     SELECT rowid FROM deliveries
+      WHERE status = 'pending'
+        AND next_attempt_at <= ?
+      ORDER BY next_attempt_at ASC
+      LIMIT ?
+   )
+`, [now, now, concurrency]);
+```
+
+Pre-filtering subscribers for a freshly-emitted event uses a single SQL `LIKE` against the pre-compiled like-pattern (with `ESCAPE '\'` so snake_case event names containing `_` don't accidentally match — see "Pattern matching" below):
+
+```ts
+this.db
+  .query<SubscriberRow, [string]>(
+    `SELECT id, pattern, like_pattern, segment_count
+       FROM subscribers
+      WHERE ? LIKE like_pattern ESCAPE '\\'`,
+  )
+  .all(event.type);
+// Then a JS-side regex match enforces single-segment glob semantics
+// (LIKE's % is greedy; the bus's * is one segment).
+```
 
 ### Event registry — typed event names and payloads
 
@@ -264,10 +335,12 @@ Glob with `*` segments, matching on dot-delimited type strings:
 
 - `deploy.completed.*` matches `deploy.completed.lunacycle`, `deploy.completed.authentik`
 - `*.failed` matches `deploy.failed`, `health-check.failed`
-- `**` for "any number of segments" if needed (probably not v1)
+- `**` for "any number of segments" if needed
 - Exact match (no `*`) is just an exact-match comparison
 
-Implementation: compile pattern to a SQL `LIKE` expression at subscribe time and store both. Indexable on `events.type`.
+Implementation: compile pattern to a SQL `LIKE` expression at subscribe time and store both. Indexable on `events.type`. The pattern compiler also produces a JS regex that's the authoritative match (the SQL `LIKE` is a *superset* — a pre-filter — and the regex is the precise check).
+
+**Snake_case escape.** `_` is a SQL `LIKE` wildcard ("any single char"), and module + ensure names use snake_case by manifest convention (`secret.required.lunacycle.admin_password`, `ensure.required.namecheap.managed_domain`). The compiler escapes `_`, `%`, and `\` in literal segments using `\` as the ESCAPE character; the dispatcher's lookup query appends `ESCAPE '\'` so SQLite treats those characters as literal. Without this, a subscriber on `secret.required.lunacycle.admin_password` would also match `secret.required.lunacycle.adminXpassword`. The SQL pre-filter would over-match; the JS regex would catch it on the second pass; you'd just pay an extra row of false-positive work per emit. Escaping is cleaner.
 
 ### Delivery semantics — the two crash races
 
@@ -400,36 +473,103 @@ subscriptions:
 
 `$self` substitutes the module id. The deploy handler is itself a subscriber; the CLI's `celilo deploy <module>` is "emit the request, watch for completion."
 
-## Claude as a bus consumer
+## AI tooling as a first-class bus participant
 
-Claude's recurring failure mode isn't subprocesses crashing — it's *streaming subprocess output destroying context and RAM*. `cele2e run deploy` emits 50 MB of ANSI-decorated progress that has to be ignored by background-run + tail-only patterns. The pattern works (per the e2e iteration memory) but it's fragile and human-discipline-dependent.
+This was originally a "Claude tool wrapper for cele2e" footnote. After actually building the bus and using it, it deserves more space — *AI agents as bus participants* turn out to be one of the bus's biggest payoffs, not just a nice-to-have.
 
-A bus-aware celilo / cele2e changes the shape:
+There are two distinct shapes for AI involvement, both of which we now use:
+
+### Shape 1 — AI as a tool wrapper (output → events)
+
+The original concern: streaming subprocess output destroys an agent's context and RAM. `cele2e run deploy` emits megabytes of ANSI-decorated progress that have to be ignored by background-run + tail-only patterns. The pattern works but is fragile and discipline-dependent.
+
+Fix: bus-aware celilo / cele2e emit *lifecycle events* and write streaming output to a log file. The AI's tool wrapper (one per long-running operation) does:
+
+1. Spawn the operation with `--run-id <id>`; output goes to a log file, not stdout.
+2. `bus.query('<op>.completed.<id>', ..., { timeoutMs: 0 })` blocks until the completion event lands.
+3. Return a small structured payload — typically `{ status, passed, failed, duration_ms }` — not megabytes of ANSI.
+4. If the agent needs the log, it asks explicitly via `cele2e log <runId>` — opt-in, not default.
+
+This generalizes to any long-running celilo operation (`module deploy`, `module status`, `e2e run`). The agent side is a small wrapper script per tool (~50 lines); the heavy lift was getting cele2e + celilo to emit lifecycle events.
+
+### Shape 2 — AI as a *responder* (input → events)
+
+This shape didn't exist when the doc was first written and turns out to matter just as much as Shape 1.
+
+Operator flows often need an agent to *answer questions the system asks*, not just *summarize work the system does*. Concrete example: `celilo module deploy lunacycle` discovers the manifest needs a `domain` it doesn't have. Pre-bus, the deploy prompted at the terminal via clack — which works for a human at a TTY but is unreachable for an automation context. The escape hatch was a `--no-interactive` flag that turned prompts into hard failures, with the operator expected to pre-stage every value before running.
+
+That's two unrelated UX modes ("human at terminal" / "fail fast in automation") and no clean way for a third party — an AI assistant, an admin UI, an autoresponder daemon — to participate.
+
+Bus-mediated interview replaces both. When a deploy hits a missing value, it emits a *query* event and waits for any responder to reply:
+
+- `config.required.<module>.<key>` — non-secret variable, payload describes the type/options/description.
+- `secret.required.<module>.<key>` — secret value request. The reply NEVER carries the value; the responder writes it to the encrypted store out-of-band via `celilo module secret set` and replies `{ acknowledged: true }`. (See "Out-of-band secret injection" below.)
+- `ensure.required.<provider>.<ensure-id>` — cross-module config flow (e.g. namecheap needs a new domain + DDNS password before caddy can use it).
+
+Multiple responders compete for each query — the deploy doesn't pick a "preferred" responder; whichever reply lands first wins. Configured responders today:
+
+| Responder | When | How it gets values |
+|-----------|------|---------------------|
+| **Built-in terminal-responder** | Runs inside `module deploy` whenever `process.stdin.isTTY` | Prompts via `@clack/prompts`. The same UX as before. |
+| **`celilo events respond` CLI** | Operator runs it from a second shell (or in tmux next to the deploy) | Same clack prompts, just decoupled from the deploy process. |
+| **Bus-responder test fixture** | Integration tests that drive a CLI subprocess | Pre-baked config/secret/ensure values map; replies programmatically. Lets tests replace `--no-interactive` with a real bus round-trip. |
+| **`celilo-config-responder` AI subagent** | Operator is doing setup *with* an AI assistant | Reads the conversation context (what the user said the values should be, what they already typed), watches the bus, replies on the agent's behalf. |
+
+The deploy waits indefinitely if no one replies. There's no fallback timeout — the design is that an unanswered query is observable via `celilo events list-pending`, and the operator fixes the responder setup, not the timeout value. Different responders have wildly different latencies (terminal: minutes; AI agent: seconds; autoresponder: ms); a timeout that's right for one is wrong for another.
+
+### How an AI agent registers as a listener — the official recipe
+
+Operators are likely to do setup with AI assistance, so this needs a documented entry point rather than living in tribal knowledge. There are two registration shapes depending on how durable you want the listener to be.
+
+**Transient (one-deploy) listener** — what the `celilo-config-responder` subagent uses. The agent runs as a normal subprocess of the AI harness (Claude Code, Codex, whatever); it doesn't go through `bus.subscribe` at all. Instead it calls `bus.watch(pattern, callback)` against the bus db file directly:
 
 ```ts
-// Inside cele2e
-const runId = crypto.randomUUID();
-await bus.emit('e2e.run.started', { runId, scenario: 'deploy' });
-// ... actually run the test, output to a log file, NOT to stdout ...
-await bus.emit('e2e.run.completed', { runId, passed: 47, failed: 0, duration_ms: 312_000 });
+// Inside the AI agent's tool — typically a one-shot script the
+// agent invokes to "watch the bus for the next deploy and answer
+// from these values."
+import { openBus } from '@celilo/event-bus';
+
+const bus = openBus({ dbPath: process.env.EVENT_BUS_DB });
+
+bus.watch('config.required.*.*', async (event) => {
+  if (event.replyFor !== null) return; // skip reply events
+  const { module, key } = event.payload;
+  const value = lookupFromConversationContext(module, key);
+  if (value === undefined) return; // let another responder win
+  bus.emitRaw(`${event.type}.reply`, { value }, {
+    replyFor: event.id,
+    emittedBy: 'claude:celilo-config-responder',
+  });
+});
+
+// ... similar bus.watch for secret.required.*.* and ensure.required.*.*
 ```
 
-Claude's tool isn't `Bash` running `cele2e run deploy`. It's a `cele2e_run` tool that:
+`bus.watch` is in-memory + cross-process polling; no row written to the `subscribers` table. When the agent's subprocess exits, the watch closes cleanly and there's nothing to garbage-collect. `emittedBy` should identify the agent so the operator can correlate which responder won which race in `celilo events tail`.
 
-1. Calls `cele2e run deploy --run-id <id>` (no streaming output to stdout).
-2. Opens `bus.watch('e2e.run.completed.<id>')`.
-3. Returns when the completion event arrives. The result is a small structured payload, not 50 MB of ANSI.
-4. If Claude needs the streaming log, it asks for it explicitly via `bus.getEventLog(runId)` (or `cele2e log <runId>`) — opt-in, not default.
+For the secret-required path, the agent must NOT include the value in the reply — it calls `celilo module secret set <module> <key> <value>` (or its programmatic equivalent) to write to the encrypted store, then replies `{ acknowledged: true }`. The bus log is persistent; storing decrypted secrets in event payloads would defeat the existing encryption story.
 
-This generalizes: any long-running celilo operation Claude might invoke (`module deploy`, `module status`, `e2e run`) should emit lifecycle events. Claude tools wait on the bus for completion. Claude only ever sees structured event payloads unless it asks for the log.
+**Durable listener** — for an autoresponder daemon or a long-lived AI assistant that should always be ready to answer. Same as any other persistent subscriber: write a row to the `subscribers` table via `bus.subscribe()`, registered with a name like `claude:home-assistant-responder`. The dispatcher fires on each match. Can be subprocess-shaped (handler is a CLI command that wraps the agent) or in-process (the agent process registers a callback via `bus.onEvent(name, fn)`).
 
-This is **not** a bus design change — the surface above already supports it. It's a `cele2e` and `celilo` integration plus a Claude-specific tool layer. Treat as a follow-on after the bus is shipped:
+### Out-of-band secret injection
 
-1. Ship the bus.
-2. Port `cele2e` and `celilo` to emit lifecycle events (most of this is the celilo adoption above).
-3. Write a small Claude tool wrapper that uses `bus.watch` instead of streamed stdout.
+Secrets don't cross the bus — period. The interaction is:
 
-The Claude-tool wrapper is small (~few hundred LOC). The lift is in steps 1–2.
+1. **Deploy emits** `secret.required.<m>.<k>` with type/required/description but no value field.
+2. **Responder receives** the event and decides it can answer.
+3. **Responder injects** the value via `celilo module secret set <m> <k> <value>` against the encrypted store. (Programmatic responders inside the deploy process can call the underlying helpers directly; subprocess responders shell out.)
+4. **Responder replies** with `{ acknowledged: true }` — no value field.
+5. **Deploy resumes**, re-reads the secret from the store, continues.
+
+Same pattern for `ensure.required` events with secret-target inputs: the responder does the read-merge-write of the JSON-encoded secret object out-of-band; the reply's `values` map only carries non-secret targets and adds `acknowledged: true` to indicate that secrets were touched.
+
+This trades one extra round-trip for keeping secret values out of every event log, retention sweep, debug dump, and cross-host export. The privacy guarantee is checked in the test layer: the bus-responder test fixture asserts `JSON.stringify(payload).not.toContain(secretValue)` after every `secret.required` interaction.
+
+### Why this matters more than it first looked
+
+Before bus-mediated interview, an AI assistant helping with celilo setup had to drive the celilo CLI's TUI directly — trying to detect which prompt was active, type the right value into stdin, recover from terminal control sequences. AI agents are *bad* at TUI driving (no reliable screen-scrape, no consistent input replay, brittle to ANSI). With bus-mediated interview, the agent doesn't drive the TUI at all; it's a peer of the CLI's terminal-responder, racing for the same query events through a structured event stream.
+
+The agent gets a clean API (`bus.watch` + `bus.emitRaw(reply)`) and the user gets to interleave human typing with AI assistance — first responder wins, no mode switch.
 
 ## Files to create
 
@@ -477,12 +617,36 @@ Celilo integration (separate, in the infra repo):
 8. Operator smoke test in celilo: declare a `subscriptions:` block in a test module, deploy, emit a matching event manually via the CLI, verify the handler ran.
 9. Bootstrap test: with the bus DB removed, `celilo deploy event-bus` works (in-process bootstrap path).
 
+## Status (what's built, what isn't)
+
+This doc started as a forward-looking design. Substantial portions are now implemented; recording the delta so reviewers know which paragraphs are aspirational vs shipped:
+
+**Shipped:**
+- The library — `@celilo/event-bus` v0.1.4. `emit`, `subscribe`, `watch`, `onEvent`, `query`, `drainOnce`, `runDispatcher`, `health`. Typed registry via `defineEvents`. Pattern compiler with snake_case-aware ESCAPE handling.
+- The schema — all four tables, all the indexes, heartbeat + recovery sweep + retention.
+- The two crash races — both detected, both have tests.
+- Subprocess + in-process subscriber dispatch — same `subscribers` row shape, dispatcher prefers in-process callback when registered.
+- Query/reply with cross-process polling (sqlite has no LISTEN/NOTIFY).
+- The bus-mediated *interactive deploy interview* — the third event family (`config.required.*`, `secret.required.*`, `ensure.required.*`) for replacing terminal prompts with bus-driven Q&A. Includes the built-in terminal-responder, `celilo events respond` CLI, the bus-responder integration-test fixture, and the AI-agent registration recipe.
+- Out-of-band secret injection (4-step flow). Privacy guarantee asserted in tests.
+- Celilo integration — `celilo events {status,tail,list-pending,drain,run,emit,ack,fail,respond,...}`. Smoke checks ported to `deploy.completed.lunacycle` subscribers. `--no-interactive` flag dropped (the bus-mediated interview replaces both its modes).
+
+**Not yet built (as of this writing):**
+- Manifest `subscriptions:` block — the per-module declarative subscribe/unsubscribe at `module install`/`module remove`. Today's subscribers are wired up programmatically.
+- `bus.subscribeQuery` / `defineQueryHandler` — query/reply works via raw `bus.query` + `bus.emitRaw`, but the typed wrappers haven't landed yet.
+- Multi-host. Single-host is the explicit v1 scope; if we ever need multi-host this whole design changes.
+
+**Surprises worth flagging for future readers:**
+- *No timeouts on the deploy-interview path.* The original draft suggested a fallback-after-N-seconds for query/reply; in practice we removed it for the interview events because terminal-responders run minutes, autoresponders run ms, and any timeout that's right for one is wrong for the other. A deploy that hangs is observable via `celilo events list-pending`; that's the right semantics when no responder exists.
+- *Watch dedup is per-watch.* Both the in-process `fireWatches` path and the cross-process polling path can deliver the same event id; each `WatchEntry` owns a `seenIds` set to dedupe. Without this, a single emit-and-poll cycle could fire the same handler twice.
+- *AI-agent participation is the headline payoff.* The doc started with this as a small wrapper-tool concept; in practice the responder pattern (Shape 2 above) is where the bus pays for itself — it lets AI assistants help with operator setup without driving a TUI.
+
 ## Recommendation
 
 Build the bus as `@celilo/event-bus` in `infra/packages/event-bus/`. Surface is what's described above: emit, persistent-subscribe + transient-watch + linked-onEvent, defineHandler/defineQueryHandler, query/reply, typed event registry, heartbeat-driven health, default concurrency 4, retention sweep.
 
 Wire it into celilo with the hybrid model: bus is primary, ~5 in-process bootstrap commands. Migrate one module's hooks at a time; lunacycle's production smoke (from `lunacycle/designs/PRODUCTION_SMOKE_TEST.md`) is the natural first consumer — instead of a deploy-gating health_check hook, it becomes a `deploy.completed.lunacycle` subscriber.
 
-Once celilo is bus-driven, port `cele2e` to emit lifecycle events. Then write the small Claude tool wrapper that uses `bus.watch` for long-running operations — this addresses the streaming-output-eats-RAM pattern without requiring discipline on the agent's part.
+Once celilo is bus-driven, port `cele2e` to emit lifecycle events and add the bus-mediated interactive interview surface (`config.required.*`, `secret.required.*`, `ensure.required.*`) so AI agents and the terminal can both answer queries through the same protocol. Document the agent-as-listener registration recipe under `~/.claude/agents/celilo-config-responder.md` (or equivalent for other harnesses) so operators doing setup with an AI assistant have a documented entry point rather than tribal knowledge.
 
 If the bus pulls its weight after a few months, lift it to its own repo and rename. Until then, monorepo proximity makes iteration cheap.

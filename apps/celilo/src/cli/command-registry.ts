@@ -185,6 +185,30 @@ export const COMMANDS: CommandDef[] = [
       {
         name: 'respond',
         description: 'Answer config/secret/ensure prompts for a deploy running in another shell',
+        flags: [
+          {
+            name: 'values',
+            description:
+              'JSON file with config/secrets/ensures map; switches to non-interactive mode',
+            takesValue: true,
+            valueHint: '_files',
+          },
+          {
+            name: 'idle-timeout',
+            description: 'Exit when bus is quiet for this duration (e.g. 30s, 2m)',
+            takesValue: true,
+          },
+          {
+            name: 'max-duration',
+            description: 'Hard ceiling on responder runtime (e.g. 10m)',
+            takesValue: true,
+          },
+          {
+            name: 'emittedBy',
+            description: 'Identifier for the emittedBy audit field on replies',
+            takesValue: true,
+          },
+        ],
       },
       {
         name: 'install-daemon',

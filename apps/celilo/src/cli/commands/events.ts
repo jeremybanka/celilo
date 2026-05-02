@@ -259,20 +259,50 @@ export async function handleEventsRepair(): Promise<CommandResult> {
 }
 
 /**
- * `celilo events respond` — start a terminal-responder against the
- * bus and block. Exact same code path as the in-deploy responder, but
- * spawned from a separate shell so an operator can answer config /
- * secret / ensure prompts for a deploy running elsewhere.
+ * `celilo events respond` — start a responder against the bus and
+ * block. Two modes:
  *
- * Use case: deploy is running in shell A under cele2e or in CI; this
- * shell B answers the prompts. The deploy doesn't know or care which
- * responder won — just that someone replied.
+ *   - **Interactive (default).** Same code path as the in-deploy
+ *     terminal-responder, but spawned from a separate shell so an
+ *     operator can answer config / secret / ensure prompts for a
+ *     deploy running elsewhere. Blocks on SIGINT/SIGTERM. Use case:
+ *     deploy in shell A; this shell B types the answers.
  *
- * Blocks on SIGINT/SIGTERM. The first reply still wins, so if the
- * deploy ALSO has its own terminal-responder, both this and that one
- * race for each event; whoever types first answers it.
+ *   - **Non-interactive (`--values <file>`).** Reads a JSON values
+ *     map from the given file and replies programmatically. Used by
+ *     the `celilo-config-responder` AI subagent and any other
+ *     scripted operator that wants to drive a deploy without typing.
+ *     Exits when the bus has been quiet for `--idle-timeout` (default
+ *     30s) or after `--max-duration` (default 10m), whichever comes
+ *     first. Outputs a final JSON summary on stdout.
+ *
+ * The first reply still wins, so multiple responders racing on the
+ * same query is fine — whoever answers first wins; the rest log a
+ * "stale-reply" event that's audit-only.
+ *
+ * Values-file shape:
+ * ```json
+ * {
+ *   "config":  { "module.key": "value", ... },
+ *   "secrets": { "module.key": "value", ... },
+ *   "ensures": {
+ *     "provider.ensureId": {
+ *       "configValues": { "config.target": "value" },
+ *       "secretValues": { "secret.target": "value" }
+ *     }
+ *   }
+ * }
+ * ```
  */
-export async function handleEventsRespond(): Promise<CommandResult> {
+export async function handleEventsRespond(
+  _args: string[],
+  flags: Record<string, string | boolean>,
+): Promise<CommandResult> {
+  const valuesPath = typeof flags.values === 'string' ? flags.values : undefined;
+  if (valuesPath) {
+    return runProgrammaticResponder(valuesPath, flags);
+  }
+
   const { startTerminalResponder } = await import('../../services/terminal-responder');
   const handle = startTerminalResponder();
   console.error(
@@ -291,6 +321,122 @@ export async function handleEventsRespond(): Promise<CommandResult> {
   process.on('SIGTERM', () => stop('SIGTERM'));
   await new Promise(() => {}); // hold open
   return { success: true, message: '' }; // unreachable
+}
+
+/**
+ * Read values JSON, start a programmatic responder, and exit when
+ * the bus is quiet for `--idle-timeout` or after `--max-duration`.
+ * Returns a CommandResult with the summary so the JSON-result CLI
+ * envelope wraps it.
+ */
+async function runProgrammaticResponder(
+  valuesPath: string,
+  flags: Record<string, string | boolean>,
+): Promise<CommandResult> {
+  const { readFileSync } = await import('node:fs');
+  const { startProgrammaticResponder } = await import('../../services/programmatic-responder');
+  const { getDb } = await import('../../db/client');
+  const { getEventBusPath } = await import('../../config/paths');
+
+  let values: import('../../services/programmatic-responder').ResponderValues;
+  try {
+    values = JSON.parse(readFileSync(valuesPath, 'utf-8'));
+  } catch (err) {
+    return {
+      success: false,
+      error: `Failed to read --values file ${valuesPath}: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+
+  const idleTimeoutMs = parseDurationMs(flags['idle-timeout'], 30_000);
+  const maxDurationMs = parseDurationMs(flags['max-duration'], 600_000);
+
+  const db = getDb();
+  const startedAt = Date.now();
+  const handle = startProgrammaticResponder({
+    busDbPath: getEventBusPath(),
+    db,
+    values,
+    onMissing: 'skip',
+    emittedBy: typeof flags.emittedBy === 'string' ? flags.emittedBy : 'cli:respond',
+  });
+
+  console.error(
+    `[celilo events respond] programmatic responder running (pid ${process.pid}, idle ${idleTimeoutMs}ms, max ${maxDurationMs}ms).`,
+  );
+
+  let stopping = false;
+  let stopReason: 'idle' | 'max-duration' | 'signal' = 'idle';
+  const buildSummary = (): { success: true; message: string; data: unknown } => {
+    if (!stopping) {
+      stopping = true;
+      handle.close();
+    }
+    const summary = {
+      exitReason: stopReason,
+      durationMs: Date.now() - startedAt,
+      answered: handle.answered(),
+      missed: handle.missed(),
+    };
+    return { success: true, message: JSON.stringify(summary, null, 2), data: summary };
+  };
+
+  process.on('SIGINT', () => {
+    stopReason = 'signal';
+    const r = buildSummary();
+    console.error(r.message);
+    process.exit(0);
+  });
+  process.on('SIGTERM', () => {
+    stopReason = 'signal';
+    const r = buildSummary();
+    console.error(r.message);
+    process.exit(0);
+  });
+
+  // Poll for idle/max-duration. Each tick: if (now - lastActivity) > idle and
+  // we've seen at least one event, exit. If now - start > max-duration,
+  // exit regardless.
+  const pollMs = 500;
+  while (true) {
+    await new Promise((r) => setTimeout(r, pollMs));
+    const now = Date.now();
+    if (now - startedAt > maxDurationMs) {
+      stopReason = 'max-duration';
+      break;
+    }
+    if (handle.eventCount() > 0 && now - handle.lastActivityAt() > idleTimeoutMs) {
+      stopReason = 'idle';
+      break;
+    }
+  }
+
+  return buildSummary();
+}
+
+/**
+ * Parse a duration flag value. Accepts plain milliseconds (e.g.
+ * `30000`), or suffixed values (`30s`, `5m`, `1h`). Falls back to
+ * the default if the flag isn't a string.
+ */
+function parseDurationMs(flag: string | boolean | undefined, defaultMs: number): number {
+  if (typeof flag !== 'string') return defaultMs;
+  const m = flag.match(/^(\d+)(ms|s|m|h)?$/);
+  if (!m) return defaultMs;
+  const n = Number(m[1]);
+  const unit = m[2] ?? 'ms';
+  switch (unit) {
+    case 'ms':
+      return n;
+    case 's':
+      return n * 1000;
+    case 'm':
+      return n * 60_000;
+    case 'h':
+      return n * 3_600_000;
+    default:
+      return defaultMs;
+  }
 }
 
 /**

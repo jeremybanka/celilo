@@ -82,5 +82,4 @@ describe('bus-mediated deploy interview (via CLI subprocess)', () => {
       responder.close();
     }
   }, 60_000);
-
 });

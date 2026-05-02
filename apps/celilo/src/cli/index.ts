@@ -1011,7 +1011,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       case 'resume':
         return handleEventsRepair();
       case 'respond':
-        return handleEventsRespond();
+        return handleEventsRespond(parsed.args, parsed.flags);
       case 'install-daemon':
         return handleEventsInstallDaemon(parsed.args, parsed.flags);
       case 'uninstall-daemon':
