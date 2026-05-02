@@ -72,7 +72,19 @@ export interface SubscribeOptions {
 }
 
 export interface QueryOptions {
+  /**
+   * Hard timeout in ms. 0 = wait forever. Default 5_000.
+   * "Wait forever" is what the celilo interview flow wants — there's
+   * no meaningful timeout for "operator hasn't typed yet."
+   */
   timeoutMs?: number;
+  /**
+   * Polling interval for cross-process replies, in ms. Default 250.
+   * The bus only fires in-process watches synchronously; cross-process
+   * replies (a responder running in a separate process replying via
+   * bus.reply) are only visible by polling the events table.
+   */
+  pollIntervalMs?: number;
   expect?: 'first' | 'all' | { count: number };
   emittedBy?: string;
 }

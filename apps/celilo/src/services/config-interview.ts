@@ -14,6 +14,12 @@ import { decryptSecret, encryptSecret } from '../secrets/encryption';
 import { deriveSecret, generateSecret } from '../secrets/generators';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import type { Machine } from '../types/infrastructure';
+import {
+  type ConfigReply,
+  type ConfigRequiredPayload,
+  EVENT_TYPES,
+  busInterview,
+} from './bus-interview';
 import { getSecretMetadata, loadSecretsSchema } from './secret-schema-loader';
 
 export interface MissingVariable {
@@ -417,21 +423,31 @@ export async function interviewForMissingConfig(
           }
         }
       } else {
-        // Prompt for regular config (visible input)
-        const message = variable.description
-          ? `${variable.name} - ${variable.description}:`
-          : `${variable.name}:`;
+        // Bus-mediated prompt: emit a query event, await the reply
+        // from any responder. The terminal-responder (started by
+        // module-deploy when stdin.isTTY) is one racer; the Claude
+        // subagent and `celilo events respond` from another shell are
+        // others. First reply wins. No timeout — the deploy hangs
+        // until someone answers; misconfigured environments are
+        // observable via `celilo events list-pending`.
+        const payload: ConfigRequiredPayload = {
+          module: moduleId,
+          key: variable.name,
+          type: (variable.type as ConfigRequiredPayload['type']) ?? 'string',
+          required: true,
+          description: variable.description,
+        };
+        const reply = await busInterview<ConfigReply>(
+          EVENT_TYPES.configRequired(moduleId, variable.name),
+          payload,
+        );
 
-        value = await promptText({
-          message,
-          validate: (val) => {
-            if (!val || val.trim() === '') {
-              return 'This field is required';
-            }
-          },
-        });
+        // The reply.value is typed per payload.type; the terminal-
+        // responder coerces strings to numbers/bools/json-as-array etc.
+        // For storage, we still need a string + an optional valueJson
+        // for non-scalar types. Match what `module config set` does.
+        value = typeof reply.value === 'string' ? reply.value : JSON.stringify(reply.value);
 
-        // Store config
         await db
           .insert(moduleConfigs)
           .values({

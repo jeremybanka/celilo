@@ -81,4 +81,39 @@ describe('query / reply', () => {
     expect(replies).toHaveLength(0);
     expect(Date.now() - start).toBeGreaterThanOrEqual(90);
   });
+
+  it('sees replies that another process wrote (polling)', async () => {
+    // Cross-process simulation: open a separate Bus instance against the
+    // same DB. The first instance's bus.query won't get an in-process
+    // watch fired (the reply is emitted from the other instance). The
+    // polling path is the only way it can see the reply — if this test
+    // fails, the cross-process query/reply contract is broken and the
+    // celilo interview flow wouldn't work either.
+    const queryPromise = bus.query(
+      'domain.handler',
+      { domain: 'cross.example' },
+      { timeoutMs: 5_000, pollIntervalMs: 50 },
+    );
+    // Give the query a tick to emit + register watch + start polling.
+    await new Promise((r) => setTimeout(r, 100));
+
+    const otherBus = openBus({
+      dbPath: (bus.db as unknown as { filename: string }).filename,
+      events,
+    });
+    try {
+      const queryEvent = otherBus.recentEvents({
+        type: 'domain.handler',
+        limit: 1,
+      })[0];
+      expect(queryEvent).toBeDefined();
+      otherBus.reply(queryEvent as never, { module: 'cross-responder' } as never);
+    } finally {
+      otherBus.close();
+    }
+
+    const replies = await queryPromise;
+    expect(replies).toHaveLength(1);
+    expect((replies[0].payload as { module: string }).module).toBe('cross-responder');
+  });
 });

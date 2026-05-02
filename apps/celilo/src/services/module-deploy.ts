@@ -318,6 +318,17 @@ async function deployModuleImpl(
   });
   setActiveDisplay(display);
 
+  // Terminal-responder: when running on a TTY, this subscribes to
+  // `config.required.*` events and prompts via clack so the operator
+  // can answer the deploy's interview without `--no-interactive`'s
+  // brittle "everything must be pre-staged" flow. Other responders
+  // (Claude subagent, `celilo events respond`) compete; first reply
+  // wins. See infra/design/INTERACTIVE_DEPLOYS_VIA_BUS.md.
+  const terminalResponder =
+    !options.noInteractive && process.stdin.isTTY
+      ? (await import('./terminal-responder')).startTerminalResponder()
+      : null;
+
   try {
     // Check for e2e test containers — live and e2e environments are mutually exclusive.
     // Skip when using a test database (integration tests use os.tmpdir() paths).
@@ -1228,5 +1239,6 @@ async function deployModuleImpl(
   } finally {
     display.flush();
     setActiveDisplay(null);
+    terminalResponder?.close();
   }
 }

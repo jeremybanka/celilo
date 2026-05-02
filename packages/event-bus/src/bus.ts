@@ -36,6 +36,10 @@ interface WatchEntry {
   id: number;
   compiled: CompiledPattern;
   callback: (event: BusEvent) => void | Promise<void>;
+  /** Event ids this watch has already fired its callback for. */
+  seenIds: Set<number>;
+  /** High-water mark used by the poll path to limit each scan. */
+  lastPolledId: number;
 }
 
 interface OnEventEntry {
@@ -62,8 +66,17 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
   readonly retention: Required<RetentionOptions>;
   readonly dispatcherId: string;
 
-  /** Transient in-process watchers, fired synchronously after every emit. */
+  /**
+   * Transient watchers. Each watch has BOTH an in-process callback
+   * (fired synchronously by fireWatches when an emit happens in this
+   * Bus instance) AND a per-watch polling loop (catches emits from
+   * OTHER Bus instances against the same DB — SQLite has no
+   * cross-process LISTEN/NOTIFY). Per-watch `seenIds` deduplicates
+   * the two paths so no event fires its callback twice.
+   */
   readonly watches = new Map<number, WatchEntry>();
+  /** Active poll intervals keyed by watch id — bus.close() clears them. */
+  private watchIntervals = new Map<number, ReturnType<typeof setInterval>>();
   private nextWatchId = 1;
 
   /** In-process callbacks registered against persistent subscriber rows. */
@@ -268,17 +281,68 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     });
   }
 
-  // --- watches (transient in-process) ---------------------------------
+  // --- watches (transient, in-process + cross-process via polling) ---
 
   watch(
     pattern: string,
     callback: (event: BusEvent) => void | Promise<void>,
+    opts?: { pollIntervalMs?: number },
   ): { close: () => void } {
     const id = this.nextWatchId++;
-    this.watches.set(id, { id, compiled: compilePattern(pattern), callback });
+    const compiled = compilePattern(pattern);
+
+    // Seed the poll high-water mark to the current max event id so we
+    // don't replay history when a watch starts. The watch only sees
+    // events emitted AFTER it was registered.
+    const seedRow = this.db
+      .query<{ id: number | null }, []>('SELECT MAX(id) AS id FROM events')
+      .get();
+    const lastPolledId = seedRow?.id ?? 0;
+
+    const entry: WatchEntry = {
+      id,
+      compiled,
+      callback,
+      seenIds: new Set<number>(),
+      lastPolledId,
+    };
+    this.watches.set(id, entry);
+
+    // Cross-process polling: SQLite has no LISTEN/NOTIFY across
+    // processes, so a watch in process A can't see events emitted by
+    // a Bus in process B without scanning the events table.
+    // Default 250ms — interactive responders feel snappy without
+    // burning CPU for idle watches. fireWatches handles the
+    // in-process case synchronously; both paths share entry.seenIds
+    // so no event fires twice.
+    const pollIntervalMs = opts?.pollIntervalMs ?? 250;
+    const poll = setInterval(() => {
+      const rows = this.db
+        .query<EventRow, [number]>(
+          'SELECT * FROM events WHERE id > ? ORDER BY id ASC LIMIT 100',
+        )
+        .all(entry.lastPolledId);
+      for (const row of rows) {
+        entry.lastPolledId = Math.max(entry.lastPolledId, row.id);
+        if (entry.seenIds.has(row.id)) continue;
+        if (!matchPattern(entry.compiled, row.type)) continue;
+        entry.seenIds.add(row.id);
+        const event = rowToEvent(row);
+        Promise.resolve()
+          .then(() => entry.callback(event))
+          .catch((err) => {
+            console.error(`event-bus: watch handler threw on ${event.type}:`, err);
+          });
+      }
+    }, pollIntervalMs);
+    this.watchIntervals.set(id, poll);
+
     return {
       close: () => {
         this.watches.delete(id);
+        const interval = this.watchIntervals.get(id);
+        if (interval) clearInterval(interval);
+        this.watchIntervals.delete(id);
       },
     };
   }
@@ -286,15 +350,20 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
   private fireWatches(event: BusEvent): void {
     if (this.watches.size === 0) return;
     for (const w of this.watches.values()) {
-      if (matchPattern(w.compiled, event.type)) {
-        // Fire-and-forget: watch handlers run async and shouldn't block emit.
-        // Errors in watch handlers must not poison the emitter.
-        Promise.resolve()
-          .then(() => w.callback(event))
-          .catch((err) => {
-            console.error(`event-bus: watch handler threw on ${event.type}:`, err);
-          });
-      }
+      if (w.seenIds.has(event.id)) continue;
+      if (!matchPattern(w.compiled, event.type)) continue;
+      w.seenIds.add(event.id);
+      // Track the in-process emit so the poll's high-water mark stays
+      // ahead — otherwise the poll would re-discover this event next
+      // tick and seenIds would block the second fire (correct), but
+      // the lastPolledId wouldn't advance and the poll's LIMIT 100
+      // window would clog with already-seen events. Cheap correctness.
+      if (event.id > w.lastPolledId) w.lastPolledId = event.id;
+      Promise.resolve()
+        .then(() => w.callback(event))
+        .catch((err) => {
+          console.error(`event-bus: watch handler threw on ${event.type}:`, err);
+        });
     }
   }
 
@@ -307,9 +376,11 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
   ): Promise<BusEvent<string, ReplyOf<R, T>>[]> {
     const replyTo = crypto.randomUUID();
     const timeoutMs = opts?.timeoutMs ?? 5_000;
+    const pollIntervalMs = opts?.pollIntervalMs ?? 250;
     const expect = opts?.expect ?? 'first';
 
     const replies: BusEvent[] = [];
+    const seenReplyIds = new Set<number>();
     let resolve!: (value: BusEvent[]) => void;
     const done = new Promise<BusEvent[]>((r) => {
       resolve = r;
@@ -322,10 +393,18 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
           ? Infinity
           : expect.count;
 
-    const watch = this.watch(`**`, (event) => {
-      if (event.replyFor !== queryEventId) return;
+    const recordReply = (event: BusEvent): void => {
+      if (seenReplyIds.has(event.id)) return;
+      seenReplyIds.add(event.id);
       replies.push(event);
       if (replies.length >= expectedCount) resolve(replies);
+    };
+
+    // Fast path: in-process watch fires synchronously when a responder
+    // running in this same Bus instance calls bus.reply.
+    const watch = this.watch(`**`, (event) => {
+      if (event.replyFor !== queryEventId) return;
+      recordReply(event);
     });
 
     const queryEvent = this.emitRaw(type, payload, {
@@ -334,9 +413,33 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     });
     const queryEventId = queryEvent.id;
 
-    const timer = setTimeout(() => resolve(replies), timeoutMs);
+    // Cross-process path: a responder in a different process emits
+    // bus.reply, which writes to the same SQLite DB. Polling the
+    // events table is the only way for this Bus instance to see it
+    // (SQLite has no LISTEN/NOTIFY equivalent across processes).
+    const poll = setInterval(() => {
+      const rows = this.db
+        .query<EventRow, [number]>(
+          'SELECT * FROM events WHERE reply_for = ? ORDER BY id ASC',
+        )
+        .all(queryEventId);
+      for (const row of rows) {
+        if (seenReplyIds.has(row.id)) continue;
+        recordReply(rowToEvent(row));
+      }
+    }, pollIntervalMs);
+
+    // timeoutMs of 0 means "wait forever" — the celilo interview flow
+    // wants this so deploys block until a responder answers, with no
+    // arbitrary deadline.
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => resolve(replies), timeoutMs);
+    }
+
     const result = await done;
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
+    clearInterval(poll);
     watch.close();
     return result as BusEvent<string, ReplyOf<R, T>>[];
   }
@@ -531,6 +634,13 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
       this.dispatcherStop();
       this.dispatcherStop = null;
     }
+    // Clear every watch's polling interval before closing the DB —
+    // otherwise the next tick's poll fires SELECT against a closed
+    // bun:sqlite Database and throws "disk I/O error" (rare but real).
+    for (const interval of this.watchIntervals.values()) {
+      clearInterval(interval);
+    }
+    this.watchIntervals.clear();
     this.watches.clear();
     this.onEventHandlers.clear();
     this.db.close();
