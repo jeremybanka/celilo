@@ -143,30 +143,28 @@ describe('bus-mediated interviewForMissingSecrets', () => {
   test('user_provided: emits secret.required, responder writes, value lands in store', async () => {
     // No schema file → defaults to user_provided per
     // interviewForMissingSecrets's `metadata?.source || 'user_provided'`.
-    // (Note: secret name has no underscore because event-bus's LIKE-
-    // based pattern compiler rejects underscores in literal segments.
-    // Wildcard `*` matches whole segments, which is what we use to
-    // dodge that limitation in tests with multi-secret names.)
+    // Use a snake_case secret name to also exercise the pattern
+    // compiler's LIKE escape — pre-0.1.4 this would have thrown.
     const { seen, close } = startTestResponder(
       bus,
-      'secret.required.testmod.apikey',
+      'secret.required.testmod.api_key',
       { value: 'sk-12345' },
       testDb,
     );
 
     const result = await interviewForMissingSecrets(
       'testmod',
-      [{ name: 'apikey', source: 'secret', description: 'API key for upstream' }],
+      [{ name: 'api_key', source: 'secret', description: 'API key for upstream' }],
       testDb,
     );
 
     expect(result.success).toBe(true);
-    expect(result.configured).toContain('apikey (secret)');
+    expect(result.configured).toContain('api_key (secret)');
 
     expect(seen.length).toBe(1);
-    expect(seen[0].type).toBe('secret.required.testmod.apikey');
+    expect(seen[0].type).toBe('secret.required.testmod.api_key');
     expect(seen[0].payload.module).toBe('testmod');
-    expect(seen[0].payload.key).toBe('apikey');
+    expect(seen[0].payload.key).toBe('api_key');
     expect(seen[0].payload.style).toBe('user_provided');
     expect(seen[0].payload.description).toBe('API key for upstream');
 
@@ -174,7 +172,7 @@ describe('bus-mediated interviewForMissingSecrets', () => {
     expect(seen[0].payload).not.toHaveProperty('value');
 
     const masterKey = await getOrCreateMasterKey();
-    const stored = await readModuleSecretKey('testmod', 'apikey', testDb, masterKey);
+    const stored = await readModuleSecretKey('testmod', 'api_key', testDb, masterKey);
     expect(stored).toBe('sk-12345');
 
     close();
@@ -182,19 +180,19 @@ describe('bus-mediated interviewForMissingSecrets', () => {
 
   test('user_password: payload carries style:user_password', async () => {
     writeSecretsSchema(tempDir, {
-      adminpw: { source: 'user_password', description: 'Admin login' },
+      admin_password: { source: 'user_password', description: 'Admin login' },
     });
 
     const { seen, close } = startTestResponder(
       bus,
-      'secret.required.testmod.adminpw',
+      'secret.required.testmod.admin_password',
       { value: 'hunter2' },
       testDb,
     );
 
     const result = await interviewForMissingSecrets(
       'testmod',
-      [{ name: 'adminpw', source: 'secret' }],
+      [{ name: 'admin_password', source: 'secret' }],
       testDb,
     );
 
@@ -203,7 +201,7 @@ describe('bus-mediated interviewForMissingSecrets', () => {
     expect(seen[0].payload.style).toBe('user_password');
 
     const masterKey = await getOrCreateMasterKey();
-    const stored = await readModuleSecretKey('testmod', 'adminpw', testDb, masterKey);
+    const stored = await readModuleSecretKey('testmod', 'admin_password', testDb, masterKey);
     expect(stored).toBe('hunter2');
 
     close();
@@ -211,19 +209,19 @@ describe('bus-mediated interviewForMissingSecrets', () => {
 
   test('generated_optional: payload carries generate hints + style', async () => {
     writeSecretsSchema(tempDir, {
-      sessionkey: { source: 'generated_optional', format: 'hex', length: 16 },
+      session_key: { source: 'generated_optional', format: 'hex', length: 16 },
     });
 
     const { seen, close } = startTestResponder(
       bus,
-      'secret.required.testmod.sessionkey',
+      'secret.required.testmod.session_key',
       { value: 'user-typed-it' },
       testDb,
     );
 
     const result = await interviewForMissingSecrets(
       'testmod',
-      [{ name: 'sessionkey', source: 'secret' }],
+      [{ name: 'session_key', source: 'secret' }],
       testDb,
     );
 
@@ -232,7 +230,7 @@ describe('bus-mediated interviewForMissingSecrets', () => {
     expect(seen[0].payload.generate).toEqual({ format: 'hex', length: 16 });
 
     const masterKey = await getOrCreateMasterKey();
-    const stored = await readModuleSecretKey('testmod', 'sessionkey', testDb, masterKey);
+    const stored = await readModuleSecretKey('testmod', 'session_key', testDb, masterKey);
     expect(stored).toBe('user-typed-it');
 
     close();
@@ -240,26 +238,26 @@ describe('bus-mediated interviewForMissingSecrets', () => {
 
   test('generated_optional + responder auto-generates: secret in store has the generated shape', async () => {
     writeSecretsSchema(tempDir, {
-      sessionkey: { source: 'generated_optional', format: 'hex', length: 16 },
+      session_key: { source: 'generated_optional', format: 'hex', length: 16 },
     });
 
     const { close } = startTestResponder(
       bus,
-      'secret.required.testmod.sessionkey',
+      'secret.required.testmod.session_key',
       { value: '', autoGenerate: true },
       testDb,
     );
 
     const result = await interviewForMissingSecrets(
       'testmod',
-      [{ name: 'sessionkey', source: 'secret' }],
+      [{ name: 'session_key', source: 'secret' }],
       testDb,
     );
 
     expect(result.success).toBe(true);
 
     const masterKey = await getOrCreateMasterKey();
-    const stored = await readModuleSecretKey('testmod', 'sessionkey', testDb, masterKey);
+    const stored = await readModuleSecretKey('testmod', 'session_key', testDb, masterKey);
     // hex format with 16 bytes → 32 hex chars.
     expect(stored).toMatch(/^[0-9a-f]{32}$/);
 
@@ -268,12 +266,10 @@ describe('bus-mediated interviewForMissingSecrets', () => {
 
   test('source=generated bypasses the bus (no event fired, no responder needed)', async () => {
     writeSecretsSchema(tempDir, {
-      autotoken: { source: 'generated', format: 'base64', length: 32 },
+      auto_token: { source: 'generated', format: 'base64', length: 32 },
     });
 
-    // bus.watch with `secret.required.testmod.*` so any user-input
-    // path would fire and fail the assertion. Wildcard works around
-    // the LIKE-pattern underscore restriction.
+    // Wildcard catches any spurious user-input bus event.
     const fired: string[] = [];
     const handle = bus.watch('secret.required.testmod.*', (event) => {
       if (event.replyFor !== null) return;
@@ -282,16 +278,15 @@ describe('bus-mediated interviewForMissingSecrets', () => {
 
     const result = await interviewForMissingSecrets(
       'testmod',
-      [{ name: 'autotoken', source: 'secret' }],
+      [{ name: 'auto_token', source: 'secret' }],
       testDb,
     );
 
     expect(result.success).toBe(true);
     expect(fired).toEqual([]);
 
-    // Auto-generated secret landed via the legacy non-bus path.
     const masterKey = await getOrCreateMasterKey();
-    const stored = await readModuleSecretKey('testmod', 'autotoken', testDb, masterKey);
+    const stored = await readModuleSecretKey('testmod', 'auto_token', testDb, masterKey);
     expect(stored).toBeTruthy();
     expect(stored?.length).toBeGreaterThan(0);
 
@@ -303,7 +298,7 @@ describe('bus-mediated interviewForMissingSecrets', () => {
       // Schema says user_provided, but the missing-variable carries an
       // explicit `generate` block. The latter wins per the
       // `hasManifestGenerate` priority in interviewForMissingSecrets.
-      overridesecret: { source: 'user_provided' },
+      override_secret: { source: 'user_provided' },
     });
 
     const fired: string[] = [];
@@ -316,7 +311,7 @@ describe('bus-mediated interviewForMissingSecrets', () => {
       'testmod',
       [
         {
-          name: 'overridesecret',
+          name: 'override_secret',
           source: 'secret',
           generate: { method: 'random', length: 16, encoding: 'hex' },
         },

@@ -163,7 +163,7 @@ describe('bus-mediated interviewForEnsureInputs', () => {
   test('mixed inputs: array applied deterministic, config + secret routed through bus', async () => {
     const { seen, close } = startEnsureResponder(
       bus,
-      'ensure.required.namecheap.*',
+      'ensure.required.namecheap.managed_domain',
       {
         configValues: { 'config.zone_ids': 'zone-abc-123' },
         secretValues: { 'secret.ddns_passwords': 'super-secret-pw' },
@@ -237,7 +237,7 @@ describe('bus-mediated interviewForEnsureInputs', () => {
     {
       const { close } = startEnsureResponder(
         bus,
-        'ensure.required.namecheap.*',
+        'ensure.required.namecheap.managed_domain',
         {
           configValues: { 'config.zone_ids': 'z1' },
           secretValues: { 'secret.ddns_passwords': 'pw1' },
@@ -251,7 +251,7 @@ describe('bus-mediated interviewForEnsureInputs', () => {
 
     // Second run: nothing should fire on the bus.
     const fired: string[] = [];
-    const handle = bus.watch('ensure.required.namecheap.*', (event) => {
+    const handle = bus.watch('ensure.required.namecheap.managed_domain', (event) => {
       if (event.replyFor !== null) return;
       fired.push(event.type);
     });
@@ -269,7 +269,7 @@ describe('bus-mediated interviewForEnsureInputs', () => {
     {
       const { close } = startEnsureResponder(
         bus,
-        'ensure.required.namecheap.*',
+        'ensure.required.namecheap.managed_domain',
         {
           configValues: { 'config.zone_ids': 'z1' },
           secretValues: { 'secret.ddns_passwords': 'pw1' },
@@ -283,7 +283,7 @@ describe('bus-mediated interviewForEnsureInputs', () => {
     {
       const { close } = startEnsureResponder(
         bus,
-        'ensure.required.namecheap.*',
+        'ensure.required.namecheap.managed_domain',
         {
           configValues: { 'config.zone_ids': 'z2' },
           secretValues: { 'secret.ddns_passwords': 'pw2' },
@@ -335,6 +335,8 @@ describe('bus-mediated interviewForEnsureInputs', () => {
       inputs: [{ kind: 'append_to_array', target: 'config.allowed_hosts' }],
     };
 
+    // Wildcard catches any ensure event (this test's `arrayOnly`
+    // ensure id is `simple_append`, not `managed_domain`).
     const fired: string[] = [];
     const handle = bus.watch('ensure.required.namecheap.*', (event) => {
       if (event.replyFor !== null) return;
@@ -361,7 +363,7 @@ describe('bus-mediated interviewForEnsureInputs', () => {
     // unit tests don't have to set up a responder. Verify it still
     // works.
     const fired: string[] = [];
-    const handle = bus.watch('ensure.required.namecheap.*', (event) => {
+    const handle = bus.watch('ensure.required.namecheap.managed_domain', (event) => {
       if (event.replyFor !== null) return;
       fired.push(event.type);
     });
