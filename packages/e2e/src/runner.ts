@@ -504,8 +504,16 @@ async function main() {
     startedAt: suiteStart,
   });
 
+  // 'auto' resolves to 'render' when isTTY is true (operator at a
+  // terminal sees animated spinners) and 'protocol' when isTTY is
+  // false (CI / cele2e-run.sh wrapper / any redirected stdout gets
+  // ASCII `[progress:*]` markers — grep-friendly, no braille noise).
+  // Prior to this change the mode was hardcoded 'render', so non-TTY
+  // callers got `⣾ phase started` / `✔ phase done` lines per phase
+  // (e.g. ~29 braille codepoints in a typical test log) — cosmetic
+  // but actively unhelpful for log scanning and tooling.
   const display = new ProgressDisplay({
-    mode: 'render',
+    mode: 'auto',
     out: { write: process.stdout.write.bind(process.stdout), isTTY: interactive },
   });
   let passed = 0;
