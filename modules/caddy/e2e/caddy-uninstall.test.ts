@@ -64,13 +64,13 @@ describe('caddy uninstall round-trip', () => {
       await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
 
       progress('deploying namecheap', 'namecheap deployed');
-      await net.celilo('module deploy namecheap --no-interactive');
+      await net.celilo('module deploy namecheap');
 
       progress('deploying iptables', 'iptables deployed');
       await net.celilo('module deploy iptables');
 
       progress('deploying caddy', 'caddy deployed');
-      await net.celilo('module deploy caddy --no-interactive', 180_000);
+      await net.celilo('module deploy caddy', 180_000);
 
       progress('verifying HTTPS from internet', 'HTTPS verified');
       await net.waitFor(
@@ -175,7 +175,7 @@ describe('caddy uninstall round-trip', () => {
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
 
     progress('redeploying caddy', 'caddy redeployed');
-    await net.celilo('module deploy caddy --no-interactive', 180_000);
+    await net.celilo('module deploy caddy', 180_000);
 
     progress('verifying HTTPS again', 'HTTPS verified after redeploy');
     await net.waitFor(

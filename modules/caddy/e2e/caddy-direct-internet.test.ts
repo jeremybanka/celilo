@@ -41,7 +41,7 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
 
     // Deploy namecheap (DNS registrar)
     progress('deploying namecheap', 'namecheap deployed');
-    await net.celilo('module deploy namecheap --no-interactive');
+    await net.celilo('module deploy namecheap');
 
     // Deploy iptables — should detect external interface and NOT require upstream
     progress('deploying iptables', 'iptables deployed');
@@ -49,7 +49,7 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
 
     // Deploy caddy
     progress('deploying caddy', 'caddy deployed');
-    await net.celilo('module deploy caddy --no-interactive', 180_000);
+    await net.celilo('module deploy caddy', 180_000);
 
     // Verify: fw-main has DNAT rules on its external interface
     progress('verifying DNAT rules on fw-main', 'DNAT rules verified');

@@ -56,7 +56,7 @@ describe('knot + unbound internal DNS', () => {
       );
 
       progress('deploying namecheap (registers dns_registrar capability)', 'namecheap deployed');
-      await net.celilo('module deploy namecheap --no-interactive');
+      await net.celilo('module deploy namecheap');
 
       progress('configuring knot-unbound-internal', 'knot configured');
       await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`);
@@ -72,7 +72,7 @@ describe('knot + unbound internal DNS', () => {
       console.log('[knot-unbound config pre-deploy]', configOut.stdout);
 
       progress('deploying knot-unbound-internal', 'knot-unbound-internal deployed');
-      await net.celilo('module deploy knot-unbound-internal --no-interactive', 120_000);
+      await net.celilo('module deploy knot-unbound-internal', 120_000);
 
       progress.done('knot-unbound-internal deployed');
     } catch (err) {

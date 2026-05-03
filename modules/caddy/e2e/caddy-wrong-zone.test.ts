@@ -45,13 +45,13 @@ describe('caddy wrong zone', () => {
 
     // Deploy prerequisites
     progress('deploying prerequisites', 'prerequisites deployed');
-    await net.celilo('module deploy namecheap --no-interactive');
-    await net.celilo('module deploy greenwave --no-interactive');
+    await net.celilo('module deploy namecheap');
+    await net.celilo('module deploy greenwave');
     await net.celilo('module deploy iptables');
 
     // Deploy caddy — should fail because no machine available in dmz zone
     progress('attempting caddy deploy (expect failure)', 'caddy deploy rejected');
-    const caddy = await net.celilo('module deploy caddy --no-interactive', { check: false });
+    const caddy = await net.celilo('module deploy caddy', { check: false });
     expect(caddy.exitCode).not.toBe(0);
 
     // Error should mention the zone mismatch

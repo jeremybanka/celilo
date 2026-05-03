@@ -80,10 +80,10 @@ describe('caddy multi-hostname deploy', () => {
     await net.configureAcme();
 
     progress('deploying namecheap', 'namecheap deployed');
-    await net.celilo('module deploy namecheap --no-interactive');
+    await net.celilo('module deploy namecheap');
 
     progress('deploying iptables', 'iptables deployed');
-    await net.celilo('module deploy iptables --no-interactive');
+    await net.celilo('module deploy iptables');
 
     // Caddy's on_install waits for ACME certs on every hostname and
     // throws if any are still pending at the end of the budget. A
@@ -94,7 +94,7 @@ describe('caddy multi-hostname deploy', () => {
     // warn-on-timeout behavior — succeed with no certs. Both modes
     // are caught here.
     progress('deploying caddy with two hostnames', 'caddy deployed');
-    await net.celilo('module deploy caddy --no-interactive', 240_000);
+    await net.celilo('module deploy caddy', 240_000);
 
     // Verify the cert files actually landed where the poll looked.
     // This is belt-and-suspenders: if the deploy succeeded but the

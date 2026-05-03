@@ -96,16 +96,16 @@ describe('celilo-website cross-domain deploy', () => {
       await net.celilo(`module config set celilo-website domain ${SITE_DOMAIN}`);
 
       progress('deploying namecheap', 'namecheap deployed');
-      await net.celilo('module deploy namecheap --no-interactive');
+      await net.celilo('module deploy namecheap');
 
       progress('deploying iptables', 'iptables deployed');
-      await net.celilo('module deploy iptables --no-interactive');
+      await net.celilo('module deploy iptables');
 
       progress('deploying caddy', 'caddy deployed');
-      await net.celilo('module deploy caddy --no-interactive', 180_000);
+      await net.celilo('module deploy caddy', 180_000);
 
       progress('deploying celilo-website', 'celilo-website deployed');
-      await net.celilo('module deploy celilo-website --no-interactive', 120_000);
+      await net.celilo('module deploy celilo-website', 120_000);
 
       progress.done('all modules deployed');
     } catch (err) {

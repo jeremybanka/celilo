@@ -65,24 +65,24 @@ describe('celilo-website deploy', () => {
       await net.celilo('module config set iptables nat_ip 192.168.0.253');
       await net.celilo('module config set caddy hostname www');
       // Include both www. and apex — the website registers a route on the
-      // apex, and `--no-interactive` skips the cross-module ensure interview
-      // that would otherwise extend caddy.hostnames in-flight.
+      // apex, and we pre-stage caddy.hostnames here so the cross-module
+      // ensure interview doesn't fire and try to extend it in-flight.
       await net.celilo(`module config set caddy hostnames '["www.${DOMAIN}","${DOMAIN}"]'`);
       await net.celilo(`module config set caddy acme_email admin@${DOMAIN}`);
       await net.configureAcme();
       await net.celilo(`module config set celilo-website domain ${DOMAIN}`);
 
       progress('deploying namecheap', 'namecheap deployed');
-      await net.celilo('module deploy namecheap --no-interactive');
+      await net.celilo('module deploy namecheap');
 
       progress('deploying iptables', 'iptables deployed');
-      await net.celilo('module deploy iptables --no-interactive');
+      await net.celilo('module deploy iptables');
 
       progress('deploying caddy', 'caddy deployed');
-      await net.celilo('module deploy caddy --no-interactive', 180_000);
+      await net.celilo('module deploy caddy', 180_000);
 
       progress('deploying celilo-website', 'celilo-website deployed');
-      await net.celilo('module deploy celilo-website --no-interactive', 120_000);
+      await net.celilo('module deploy celilo-website', 120_000);
 
       progress.done('all modules deployed');
     } catch (err) {

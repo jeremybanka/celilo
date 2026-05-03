@@ -39,16 +39,16 @@ describe('caddy custom hostname', () => {
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
 
     progress('deploying namecheap', 'namecheap deployed');
-    await net.celilo('module deploy namecheap --no-interactive');
+    await net.celilo('module deploy namecheap');
 
     progress('deploying greenwave', 'greenwave deployed');
-    await net.celilo('module deploy greenwave --no-interactive');
+    await net.celilo('module deploy greenwave');
 
     progress('deploying iptables', 'iptables deployed');
     await net.celilo('module deploy iptables');
 
     progress('deploying caddy', 'caddy deployed');
-    await net.celilo('module deploy caddy --no-interactive', 180_000);
+    await net.celilo('module deploy caddy', 180_000);
 
     progress('verifying DNS for deathstar.iamtheinternet.org', 'DNS resolves');
     await net.waitFor(

@@ -78,10 +78,10 @@ describe('technitium DNS pipeline', () => {
       requireStage('network');
 
       progress('deploying namecheap', 'namecheap deployed');
-      await net.celilo('module deploy namecheap --no-interactive');
+      await net.celilo('module deploy namecheap');
 
       progress('deploying greenwave', 'greenwave deployed');
-      await net.celilo('module deploy greenwave --no-interactive');
+      await net.celilo('module deploy greenwave');
 
       progress('deploying iptables', 'iptables deployed');
       await net.celilo('module deploy iptables');
@@ -109,7 +109,7 @@ describe('technitium DNS pipeline', () => {
       requireStage('infrastructure');
 
       progress('deploying technitium', 'technitium deployed');
-      await net.celilo('module deploy technitium --no-interactive', 180_000);
+      await net.celilo('module deploy technitium', 180_000);
 
       // Verify service is running
       progress('verifying technitium service', 'technitium service active');

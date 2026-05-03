@@ -84,12 +84,17 @@ cd "$INFRA_DIR" && CELE2E_RUN_ID="$RUNID" PATH="$HOME/.bun/bin:$PATH" \
   </dev/null >/dev/null 2>&1 & disown
 
 # Tiny sleep to let the spawn settle so we can confirm it actually
-# started (vs a fork failure that'd otherwise be silent).
+# started (vs a fork failure that'd otherwise be silent). We check
+# for the log file, not for a process name — the spawned process is
+# `bash -c cele2e run '<name>' > $LOG 2>&1`, which `pgrep -f` can't
+# reliably match through the shell quoting. The log file is the most
+# direct evidence the redirect happened, which means the bash spawn
+# itself succeeded.
 sleep 1
 
-if ! pgrep -f "cele2e run $TEST_NAME" >/dev/null 2>&1; then
-  echo "ERROR: cele2e child failed to spawn" >&2
-  echo "  Check the log if it was created: $LOG" >&2
+if [ ! -f "$LOG" ]; then
+  echo "ERROR: log file not created — cele2e likely failed to spawn" >&2
+  echo "  Expected: $LOG" >&2
   exit 4
 fi
 
