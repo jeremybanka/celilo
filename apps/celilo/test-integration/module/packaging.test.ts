@@ -224,8 +224,9 @@ describe('Module Packaging and Integrity', () => {
       expect(combined).toContain('backdoor.sh');
     });
 
-    test('audit passes for directory import with checksums', async () => {
-      // Remove and re-import from directory
+    test('audit passes for directory import with signed checksums', async () => {
+      // Directory imports route through the packager internally, so they end
+      // up with the same signed checksums + signature as a real .netapp.
       (await cli.run(`module remove ${moduleId}`)).expectSuccess();
       (await cli.run(`module import ${modulePath}`)).expectSuccess();
 
@@ -235,8 +236,6 @@ describe('Module Packaging and Integrity', () => {
       expect(auditCombined).toContain('passed integrity check');
       expect(auditCombined).toContain('No violations found');
 
-      // Verify integrity data was stored (checksums but no signature for
-      // directory imports, which don't carry a signed checksums.json).
       const db = new Database(ctx.dbPath);
       try {
         const integrity = db
@@ -247,7 +246,8 @@ describe('Module Packaging and Integrity', () => {
         if (integrity) {
           const checksums = JSON.parse(integrity.checksums);
           expect(Object.keys(checksums).length).toBeGreaterThan(0);
-          expect(integrity.signature).toBeNull();
+          expect(integrity.signature).not.toBeNull();
+          expect(integrity.signature?.length).toBeGreaterThan(0);
         }
       } finally {
         db.close();

@@ -52,15 +52,6 @@ describe('Module Generation', () => {
     await ctx.cleanup();
   });
 
-  describe('file generation', () => {
-    test('fails when build not complete', async () => {
-      // artifact-test declares build artifacts, so generation requires build first
-      const result = await cli.run(`module generate ${moduleId}`);
-      expect(result.exitCode).not.toBe(0);
-      expect(result.stderr).toContain('requires build step before generation');
-    });
-  });
-
   describe('generation requirements', () => {
     test('requires module to be configured', async () => {
       // Import unconfigured module

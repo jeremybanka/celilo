@@ -426,113 +426,102 @@ async function installScriptDependencies(
   });
 }
 
-/**
- * Run a directory-imported module's manifest build into the install target.
- *
- * Mirrors the build invocation in `packaging/build.ts` (which runs at
- * `module publish` time) but writes artifacts directly into the imported
- * module's installed directory. This is the only chance to set
- * CELILO_MODULE_SOURCE_DIR to the original source path: after the import
- * returns, the original source location is no longer tracked.
- *
- * Returns the resolved artifact paths on success so the caller can record
- * a synthetic successful build entry once the module row exists in the
- * database (the FK on module_builds requires it).
- */
-async function runDirectoryImportBuild(
-  manifest: ModuleManifest,
-  originalSourceDir: string,
-  installDir: string,
-): Promise<{ success: boolean; error?: string; artifactPaths?: string[] }> {
-  const command = manifest.build?.command;
-  if (!command) return { success: true, artifactPaths: [] };
-
-  log.info('Building module artifacts...');
-
-  const { execFileSync } = await import('node:child_process');
-  try {
-    execFileSync('bash', ['-c', command], {
-      cwd: installDir,
-      stdio: 'inherit',
-      timeout: 300_000,
-      env: { ...process.env, CELILO_MODULE_SOURCE_DIR: originalSourceDir },
-    });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return { success: false, error: `Build failed: ${msg}` };
-  }
-
-  const declared = manifest.build?.artifacts ?? [];
-  const resolved = declared.map((rel) => join(installDir, rel));
-  const missing = resolved.filter((p) => !existsSync(p));
-  if (missing.length > 0) {
-    return {
-      success: false,
-      error: `Build succeeded but declared artifacts are missing:\n${missing.map((p) => `  - ${p}`).join('\n')}`,
-    };
-  }
-
-  return { success: true, artifactPaths: resolved };
-}
-
 export async function importModule(options: ModuleImportOptions): Promise<ModuleImportResult> {
   const { sourcePath, targetBasePath = getDefaultTargetBase(), db = getDb(), flags = {} } = options;
 
-  let actualSourcePath = sourcePath;
+  // Directory imports route through the packager: build a temporary .netapp
+  // and re-enter through the package path. This makes the .netapp pipeline
+  // the single import path — no second flow that drifts. The packager is
+  // also the only place a manifest build runs, with CELILO_MODULE_SOURCE_DIR
+  // pointing at the unstaged source so sibling-package paths in a monorepo
+  // resolve (e.g. celilo-registry's `cd $CELILO_MODULE_SOURCE_DIR/../../packages/registry-server`).
+  // After this point the module is detached from the source tree, so a
+  // deploy-time rebuild can't work — bake the artifacts in here, once.
+  if (!sourcePath.endsWith('.netapp')) {
+    const dirError = validateModuleDirectory(sourcePath);
+    if (dirError) return { success: false, error: dirError };
+
+    const manifestResult = await readModuleManifest(sourcePath);
+    if (!manifestResult.success) return { success: false, error: manifestResult.error };
+
+    if (moduleExists(manifestResult.manifest.id, db)) {
+      return {
+        success: false,
+        error: `Module '${manifestResult.manifest.id}' already exists. Use update or remove it first.`,
+      };
+    }
+
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const tempPkgDir = mkdtempSync(join(tmpdir(), 'celilo-import-pkg-'));
+    const tempPkgPath = join(tempPkgDir, `${manifestResult.manifest.id}.netapp`);
+
+    try {
+      const { buildModule } = await import('./packaging/build');
+      const buildResult = await buildModule({ sourceDir: sourcePath, outputPath: tempPkgPath });
+      if (!buildResult.success) {
+        return {
+          success: false,
+          error: buildResult.error || 'Failed to package module for import',
+        };
+      }
+      return await importModule({ ...options, sourcePath: tempPkgPath });
+    } finally {
+      rmSync(tempPkgDir, { recursive: true, force: true });
+    }
+  }
+
   let tempDir: string | null = null;
   let checksums: Record<string, string> | null = null;
   let signature: string | null = null;
 
   try {
-    // Check if source is a .netapp package
-    if (sourcePath.endsWith('.netapp')) {
-      // Extract and verify package
-      const extractResult = await extractPackage(sourcePath);
-      if (!extractResult.success || !extractResult.tempDir) {
-        return { success: false, error: extractResult.error || 'Failed to extract package' };
-      }
-
-      tempDir = extractResult.tempDir;
-
-      // Verify package integrity (unless --skip-verify)
-      const skipVerify = flags['skip-verify'] === true;
-      if (skipVerify) {
-        log.warn('Skipping package signature verification (--skip-verify)');
-      } else {
-        const verifyResult = await verifyPackageIntegrity(tempDir);
-        if (!verifyResult.success) {
-          await cleanupTempDir(tempDir);
-          return {
-            success: false,
-            error: verifyResult.error || 'Package integrity verification failed',
-          };
-        }
-      }
-
-      // Read checksums and signature for database storage (both optional with --skip-verify)
-      try {
-        const checksumsJson = await readFile(join(tempDir, 'checksums.json'), 'utf-8');
-        const ChecksumsFileSchema = z.object({
-          files: z.record(z.string(), z.string()),
-        });
-        const checksumsData = parseJsonWithValidation(
-          checksumsJson,
-          ChecksumsFileSchema,
-          'package checksums.json',
-        );
-        checksums = checksumsData.files;
-      } catch (err) {
-        if (!skipVerify) throw err;
-      }
-      try {
-        signature = await readFile(join(tempDir, 'signature.sig'), 'utf-8');
-      } catch (err) {
-        if (!skipVerify) throw err;
-      }
-
-      // Use extracted directory as source
-      actualSourcePath = tempDir;
+    // sourcePath always ends with .netapp at this point — directory inputs
+    // were re-routed through the packager above and recursed back in here.
+    const extractResult = await extractPackage(sourcePath);
+    if (!extractResult.success || !extractResult.tempDir) {
+      return { success: false, error: extractResult.error || 'Failed to extract package' };
     }
+
+    tempDir = extractResult.tempDir;
+
+    // Verify package integrity (unless --skip-verify)
+    const skipVerify = flags['skip-verify'] === true;
+    if (skipVerify) {
+      log.warn('Skipping package signature verification (--skip-verify)');
+    } else {
+      const verifyResult = await verifyPackageIntegrity(tempDir);
+      if (!verifyResult.success) {
+        await cleanupTempDir(tempDir);
+        return {
+          success: false,
+          error: verifyResult.error || 'Package integrity verification failed',
+        };
+      }
+    }
+
+    // Read checksums and signature for database storage (both optional with --skip-verify)
+    try {
+      const checksumsJson = await readFile(join(tempDir, 'checksums.json'), 'utf-8');
+      const ChecksumsFileSchema = z.object({
+        files: z.record(z.string(), z.string()),
+      });
+      const checksumsData = parseJsonWithValidation(
+        checksumsJson,
+        ChecksumsFileSchema,
+        'package checksums.json',
+      );
+      checksums = checksumsData.files;
+    } catch (err) {
+      if (!skipVerify) throw err;
+    }
+    try {
+      signature = await readFile(join(tempDir, 'signature.sig'), 'utf-8');
+    } catch (err) {
+      if (!skipVerify) throw err;
+    }
+
+    const actualSourcePath = tempDir;
 
     // Policy: Validate directory structure
     const dirError = validateModuleDirectory(actualSourcePath);
@@ -625,29 +614,6 @@ export async function importModule(options: ModuleImportOptions): Promise<Module
       };
     }
 
-    // Execution: Run manifest build for directory imports.
-    // .netapp packages already carry pre-built artifacts (the `module
-    // publish` flow ran the build into the staged tree before tar). For
-    // directory imports there's no such pre-build, so we run it here while
-    // we still have the original source path — that's the only time
-    // CELILO_MODULE_SOURCE_DIR can resolve sibling-package paths in the
-    // monorepo (e.g. celilo-registry's manifest does
-    // `cd "$CELILO_MODULE_SOURCE_DIR/../../packages/registry-server"`).
-    // After this point the module lives in Library/Application Support
-    // and that path is gone.
-    let directoryImportArtifactPaths: string[] = [];
-    if (!sourcePath.endsWith('.netapp') && manifest.build?.command) {
-      const buildResult = await runDirectoryImportBuild(manifest, actualSourcePath, targetPath);
-      if (!buildResult.success) {
-        if (tempDir) await cleanupTempDir(tempDir);
-        return {
-          success: false,
-          error: buildResult.error || 'Module build failed during import',
-        };
-      }
-      directoryImportArtifactPaths = buildResult.artifactPaths ?? [];
-    }
-
     // Execution: Install hook script dependencies (NPM_PACKAGE_RESOLUTION Option B).
     // If the module's scripts/ directory has a package.json, run `bun install`
     // so the hook scripts can resolve their npm imports (e.g. @celilo/capabilities).
@@ -711,29 +677,14 @@ export async function importModule(options: ModuleImportOptions): Promise<Module
       );
     }
 
-    // Execution: Store integrity data
-    // For .netapp packages: store checksums + signature
-    // For directory imports: calculate and store checksums (no signature)
+    // Execution: Store integrity data from the package's checksums + signature.
+    // Directory imports go through the packager too (see top of importModule),
+    // so by the time we reach this point we always have these.
     try {
-      let finalChecksums: Record<string, string>;
-      let finalSignature: string | null = null;
-
-      if (checksums && signature) {
-        // From .netapp package - already verified
-        finalChecksums = checksums;
-        finalSignature = signature.trim();
-      } else {
-        // From directory - calculate checksums now
-        const { computeChecksums } = await import('./packaging/build');
-        const checksumsData = await computeChecksums(targetPath);
-        finalChecksums = checksumsData.files;
-        // No signature for directory imports
-      }
-
       const integrityData: NewModuleIntegrity = {
         moduleId: manifest.id,
-        checksums: finalChecksums,
-        signature: finalSignature,
+        checksums: checksums ?? {},
+        signature: signature?.trim() ?? null,
       };
       db.insert(moduleIntegrity).values(integrityData).run();
     } catch (error) {
@@ -742,36 +693,26 @@ export async function importModule(options: ModuleImportOptions): Promise<Module
     }
 
     // Record a successful build entry so deploy-time validation sees the
-    // artifacts in place and skips rebuild. For .netapp packages the
-    // artifacts came pre-built; for directory imports they were just
-    // produced by runDirectoryImportBuild above. Either way we want
-    // module_builds populated to avoid a deploy-time rebuild attempt
-    // (which can't work for celilo-registry — the original source path
-    // with sibling packages is gone after import returns).
-    let recordedArtifactPaths: string[] = [];
-    let buildLogLabel = '';
-    if (sourcePath.endsWith('.netapp') && manifest.build?.artifacts) {
-      const { existsSync: fileExists } = await import('node:fs');
-      recordedArtifactPaths = manifest.build.artifacts
+    // artifacts in place and skips rebuild. The packager runs the manifest
+    // build into the staged tree before tar, so any declared artifacts are
+    // already on disk under targetPath at this point.
+    if (manifest.build?.artifacts) {
+      const recordedArtifactPaths = manifest.build.artifacts
         .map((a: string) => join(targetPath, a))
-        .filter((p: string) => fileExists(p));
-      buildLogLabel = 'Pre-built artifacts from .netapp package';
-    } else if (directoryImportArtifactPaths.length > 0) {
-      recordedArtifactPaths = directoryImportArtifactPaths;
-      buildLogLabel = 'Built during directory import';
-    }
+        .filter((p: string) => existsSync(p));
 
-    if (recordedArtifactPaths.length > 0) {
-      const { moduleBuilds } = await import('../db/schema');
-      db.insert(moduleBuilds)
-        .values({
-          moduleId: manifest.id,
-          version: manifest.version,
-          artifacts: recordedArtifactPaths,
-          status: 'success',
-          buildLog: buildLogLabel,
-        })
-        .run();
+      if (recordedArtifactPaths.length > 0) {
+        const { moduleBuilds } = await import('../db/schema');
+        db.insert(moduleBuilds)
+          .values({
+            moduleId: manifest.id,
+            version: manifest.version,
+            artifacts: recordedArtifactPaths,
+            status: 'success',
+            buildLog: 'Pre-built artifacts from .netapp package',
+          })
+          .run();
+      }
     }
 
     // Update dependency cache
