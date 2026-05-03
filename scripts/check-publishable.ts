@@ -93,13 +93,38 @@ function resolveSpec(
  * Ask npm whether a specific version of a package exists. We use
  * `npm view <name>@<version> version` rather than fetching the full
  * versions list, so we get a fast, network-cached check.
+ *
+ * Retries with backoff. npm's registry is eventually-consistent — a
+ * package published <5s ago can return empty from `npm view` because
+ * the replica we hit hasn't caught up yet, even though the publish
+ * succeeded. publish.ts mid-run is the canonical case: cli-display
+ * was just published, then celilo's pre-publish check fires
+ * immediately and would false-positive without these retries. Pattern
+ * matches verifyPublishedDeps in scripts/publish.ts (same npm
+ * replication problem, same fix).
  */
-function isVersionPublished(name: string, version: string): boolean {
+function isVersionPublishedOnce(name: string, version: string): boolean {
   const r = spawnSync('npm', ['view', `${name}@${version}`, 'version'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     encoding: 'utf-8',
   });
   return r.status === 0 && (r.stdout ?? '').trim().length > 0;
+}
+
+const NPM_VIEW_BACKOFF_MS = [0, 500, 1000, 2000, 3000, 5000, 8000];
+
+async function isVersionPublished(name: string, version: string): Promise<boolean> {
+  for (let attempt = 0; attempt < NPM_VIEW_BACKOFF_MS.length; attempt++) {
+    const delay = NPM_VIEW_BACKOFF_MS[attempt];
+    if (delay > 0) {
+      process.stdout.write(
+        `  (retry ${attempt} for ${name}@${version} — npm view didn't find it, waiting ${delay}ms…)\n`,
+      );
+      await new Promise((r) => setTimeout(r, delay));
+    }
+    if (isVersionPublishedOnce(name, version)) return true;
+  }
+  return false;
 }
 
 interface MissingDep {
@@ -121,7 +146,10 @@ function bareVersion(spec: string): string {
  * entry, resolve the workspace spec and check npm. Returns the list of
  * deps whose target version isn't on npm.
  */
-function checkPackage(pkgDir: string, workspaceVersions: Map<string, string>): MissingDep[] {
+async function checkPackage(
+  pkgDir: string,
+  workspaceVersions: Map<string, string>,
+): Promise<MissingDep[]> {
   const pkgPath = join(pkgDir, 'package.json');
   if (!existsSync(pkgPath)) {
     console.error(`error: no package.json at ${pkgPath}`);
@@ -153,7 +181,7 @@ function checkPackage(pkgDir: string, workspaceVersions: Map<string, string>): M
       if (resolved === '*') continue;
       const expected = bareVersion(resolved);
       if (!expected) continue;
-      if (!isVersionPublished(depName, expected)) {
+      if (!(await isVersionPublished(depName, expected))) {
         missing.push({
           bucket: String(bucket),
           depName,
@@ -211,7 +239,7 @@ async function main(): Promise<void> {
       process.exit(2);
     }
     const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8')) as PackageJson;
-    const missing = checkPackage(target, workspaceVersions);
+    const missing = await checkPackage(target, workspaceVersions);
     if (missing.length > 0) {
       reportMissing(pkg.name, target, missing);
       totalMissing += missing.length;
