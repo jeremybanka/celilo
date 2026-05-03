@@ -88,12 +88,21 @@ fi
 # spinner frames anyway as of @celilo/e2e@0.7.6 — this flag is the
 # reliable workaround. The flag is NOT forwarded to celilo subcommands.
 #
-# E2E_TESTS_PATH override: cele2e's detectTestDir() defaults to
-# `<cwd>/tests/`, so when invoked from infra/ it looks in
-# `infra/tests/` (doesn't exist). Top-level tests live at
-# `infra/e2e/tests/`. Setting the env explicitly fixes the lookup
-# without affecting module-test discovery (which uses E2E_MODULE_DIR
-# and ignores E2E_TESTS_PATH). Workaround for a real cele2e CLI bug.
+# E2E_TEST_DIR override: cele2e's CLI dispatcher (cli/index.ts) calls
+# `detectTestDir()` which reads E2E_TEST_DIR first thing — when set,
+# it returns `{ stateDir: $E2E_TEST_DIR, testsPath: $E2E_TEST_DIR/tests }`
+# directly. Without it, the dispatcher falls back to `<cwd>/tests`,
+# which lands at `infra/tests/` (doesn't exist) when invoked from
+# infra/. Top-level tests live at `infra/e2e/tests/`, so we set
+# E2E_TEST_DIR=$INFRA_DIR/e2e to get the right lookup.
+#
+# Important: setting E2E_TESTS_PATH directly DOESN'T work because the
+# dispatcher overrides it with its own detectedTestsPath value before
+# invoking the inner runner. E2E_TEST_DIR is the actual hook.
+#
+# This doesn't affect module-test discovery — when a positional matches
+# a module's test (e.g. caddy-direct-internet), the dispatcher sets
+# E2E_MODULE_DIR and the runner ignores E2E_TESTS_PATH.
 #
 # Sentinel: the bash wrapper appends `=== EXIT <rc> ===` to the log
 # after cele2e returns, so a fast-fail (cele2e bails before writing
@@ -104,7 +113,7 @@ fi
 cd "$INFRA_DIR" && \
   CELE2E_RUN_ID="$RUNID" \
   PATH="$HOME/.bun/bin:$PATH" \
-  E2E_TESTS_PATH="$INFRA_DIR/e2e/tests" \
+  E2E_TEST_DIR="$INFRA_DIR/e2e" \
   nohup bash -c "cele2e run '$TEST_NAME' --no-interactive $EXTRA_ARGS > '$LOG' 2>&1; rc=\$?; echo \"\$rc\" > '$EXIT_FILE'; echo \"=== EXIT \$rc ===\" >> '$LOG'" \
   </dev/null >/dev/null 2>&1 & disown
 
