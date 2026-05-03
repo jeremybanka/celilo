@@ -67,6 +67,18 @@ export const COMMANDS: CommandDef[] = [
     description: 'Show system and module status',
   },
   {
+    name: 'doctor',
+    description: 'Diagnose @celilo/* version drift between the running CLI and the workspace',
+    flags: [
+      {
+        name: 'fix',
+        description:
+          'Repair drift by `bun link`-ing each drifted @celilo/* package from the workspace',
+        takesValue: false,
+      },
+    ],
+  },
+  {
     name: 'audit',
     description: 'Top-level alias for `system audit`',
     flags: [

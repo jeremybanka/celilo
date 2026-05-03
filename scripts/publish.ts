@@ -400,6 +400,21 @@ async function runPublishPhase(): Promise<PublishResult> {
       console.log();
     }
 
+    // Belt-and-suspenders: refuse to publish if any @celilo/* dep
+    // (after workspace-rewrite) doesn't exist on npm. We publish in dep
+    // order, so this should be a no-op — but it catches operator typos
+    // and any external `bun publish` invocation that bypasses the
+    // ordered loop.
+    const checkResult = spawnSync('bun', [join(REPO_ROOT, 'scripts/check-publishable.ts'), pkg], {
+      cwd: REPO_ROOT,
+      stdio: 'inherit',
+    });
+    if (checkResult.status !== 0) {
+      restorePackageJson(pkg, pkgJsonOriginal);
+      console.error(`✗ Refusing to publish ${name}@${version} — see check-publishable output above.`);
+      process.exit(1);
+    }
+
     let publishStatus: number | null = null;
     let publishError: unknown = null;
     try {

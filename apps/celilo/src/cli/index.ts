@@ -10,6 +10,7 @@ import { COMMANDS, type CommandDef } from './command-registry';
 import { handleCapabilityInfo } from './commands/capability-info';
 import { handleCapabilityList } from './commands/capability-list';
 import { handleCompletion } from './commands/completion';
+import { handleDoctor } from './commands/doctor';
 import {
   handleEventsAck,
   handleEventsDrain,
@@ -147,6 +148,7 @@ Usage:
 
 Commands:
   status                   Show system and module status
+  doctor                   Diagnose @celilo/* version drift between the running CLI and the workspace
   audit                    Top-level alias for 'system audit'
   events                   SQLite event-bus operations (status, tail, run dispatcher, etc.)
   capability               View registered module capabilities
@@ -899,6 +901,11 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
   // Handle status command
   if (parsed.command === 'status') {
     return handleStatus();
+  }
+
+  // Handle doctor command
+  if (parsed.command === 'doctor') {
+    return handleDoctor(parsed.args, parsed.flags);
   }
 
   // Top-level alias: `celilo audit` → `celilo system audit`

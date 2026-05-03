@@ -32,6 +32,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'backup',
       'capability',
       'completion',
+      'doctor',
       'events',
       'help',
       'hook',
