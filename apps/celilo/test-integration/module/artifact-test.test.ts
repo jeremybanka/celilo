@@ -64,9 +64,7 @@ describe('Artifact Test Module', () => {
 
     test('sets and retrieves module config', async () => {
       (await cli.run(`module config set ${moduleId} hostname test-host`)).expectSuccess();
-      (
-        await cli.run(`module config set ${moduleId} target_ip "10.0.10.100/24"`)
-      ).expectSuccess();
+      (await cli.run(`module config set ${moduleId} target_ip "10.0.10.100/24"`)).expectSuccess();
 
       const result = await cli.run(`module config get ${moduleId}`);
 
@@ -76,9 +74,7 @@ describe('Artifact Test Module', () => {
 
     test('sets all required configuration', async () => {
       (await cli.run(`module config set ${moduleId} hostname test-host`)).expectSuccess();
-      (
-        await cli.run(`module config set ${moduleId} target_ip "10.0.10.100/24"`)
-      ).expectSuccess();
+      (await cli.run(`module config set ${moduleId} target_ip "10.0.10.100/24"`)).expectSuccess();
 
       const result = await cli.run(`module config get ${moduleId}`);
 

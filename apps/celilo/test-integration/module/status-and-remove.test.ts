@@ -156,7 +156,9 @@ describe('Module Status and Remove Commands', () => {
       process.env.CELILO_DB_PATH = ctx.dbPath;
       const { getDb } = await import('../../src/db/client');
       const { eq } = await import('drizzle-orm');
-      const { modules: modulesTable, capabilities: capsTable } = await import('../../src/db/schema');
+      const { modules: modulesTable, capabilities: capsTable } = await import(
+        '../../src/db/schema'
+      );
       const db = getDb();
 
       // Import both modules
@@ -164,14 +166,21 @@ describe('Module Status and Remove Commands', () => {
       (await cli.run('module import ./test-fixtures/modules/homebridge')).expectSuccess();
 
       // Manually register artifact-test as providing a capability
-      db.insert(capsTable).values({ moduleId: moduleId, capabilityName: 'dns_internal', version: '1.0.0', data: {} }).run();
+      db.insert(capsTable)
+        .values({ moduleId: moduleId, capabilityName: 'dns_internal', version: '1.0.0', data: {} })
+        .run();
 
       // Manually update homebridge's manifest to require that capability
       const hb = db.select().from(modulesTable).where(eq(modulesTable.id, 'homebridge')).get();
       if (hb) {
         const manifest = hb.manifestData as Record<string, unknown>;
         db.update(modulesTable)
-          .set({ manifestData: { ...manifest, requires: { capabilities: [{ name: 'dns_internal', version: '1.0.0' }] } } })
+          .set({
+            manifestData: {
+              ...manifest,
+              requires: { capabilities: [{ name: 'dns_internal', version: '1.0.0' }] },
+            },
+          })
           .where(eq(modulesTable.id, 'homebridge'))
           .run();
       }
@@ -186,18 +195,27 @@ describe('Module Status and Remove Commands', () => {
       process.env.CELILO_DB_PATH = ctx.dbPath;
       const { getDb } = await import('../../src/db/client');
       const { eq } = await import('drizzle-orm');
-      const { modules: modulesTable, capabilities: capsTable } = await import('../../src/db/schema');
+      const { modules: modulesTable, capabilities: capsTable } = await import(
+        '../../src/db/schema'
+      );
       const db = getDb();
 
       (await cli.run(`module import ${modulePath}`)).expectSuccess();
       (await cli.run('module import ./test-fixtures/modules/homebridge')).expectSuccess();
 
-      db.insert(capsTable).values({ moduleId: moduleId, capabilityName: 'dns_internal', version: '1.0.0', data: {} }).run();
+      db.insert(capsTable)
+        .values({ moduleId: moduleId, capabilityName: 'dns_internal', version: '1.0.0', data: {} })
+        .run();
       const hb = db.select().from(modulesTable).where(eq(modulesTable.id, 'homebridge')).get();
       if (hb) {
         const manifest = hb.manifestData as Record<string, unknown>;
         db.update(modulesTable)
-          .set({ manifestData: { ...manifest, requires: { capabilities: [{ name: 'dns_internal', version: '1.0.0' }] } } })
+          .set({
+            manifestData: {
+              ...manifest,
+              requires: { capabilities: [{ name: 'dns_internal', version: '1.0.0' }] },
+            },
+          })
           .where(eq(modulesTable.id, 'homebridge'))
           .run();
       }

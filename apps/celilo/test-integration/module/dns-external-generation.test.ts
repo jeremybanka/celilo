@@ -25,6 +25,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { encryptSecret } from '../../src/secrets/encryption';
 import { getOrCreateMasterKey } from '../../src/secrets/master-key';
+import { startBusResponderFixture } from '../../src/test-utils/bus-responder';
 import { CLIContext } from '../../src/test-utils/cli-context';
 import {
   type IntegrationTestContext,
@@ -106,21 +107,15 @@ describe('DNS External Module - Full Generation Workflow', () => {
       (
         await cli.run(`module config set ${moduleId} vps_hostname dns-ext.example.net`)
       ).expectSuccess();
-      (
-        await cli.run(`module config set ${moduleId} primary_domain example.net`)
-      ).expectSuccess();
-      (
-        await cli.run(`module config set ${moduleId} tsig_key_name ddns_lunacycle`)
-      ).expectSuccess();
+      (await cli.run(`module config set ${moduleId} primary_domain example.net`)).expectSuccess();
+      (await cli.run(`module config set ${moduleId} tsig_key_name ddns_lunacycle`)).expectSuccess();
       (
         await cli.run(`module config set ${moduleId} home_tunnel_ip "10.255.254.1/30"`)
       ).expectSuccess();
       (
         await cli.run(`module config set ${moduleId} vps_tunnel_ip "10.255.254.2/30"`)
       ).expectSuccess();
-      (
-        await cli.run(`module config set ${moduleId} tunnel_listen_port 51821`)
-      ).expectSuccess();
+      (await cli.run(`module config set ${moduleId} tunnel_listen_port 51821`)).expectSuccess();
       (
         await cli.run(
           `module config set ${moduleId} home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`,
@@ -188,9 +183,9 @@ describe('DNS External Module - Full Generation Workflow', () => {
       expect(existsSync(join(generatedDir, 'ansible/inventory/group_vars/all.yml'))).toBe(true);
 
       // Secrets file at the post-restructure path
-      expect(
-        existsSync(join(generatedDir, 'ansible/inventory/group_vars/all/secrets.yml')),
-      ).toBe(true);
+      expect(existsSync(join(generatedDir, 'ansible/inventory/group_vars/all/secrets.yml'))).toBe(
+        true,
+      );
     });
 
     test('ansible inventory contains correct structure', () => {
@@ -312,21 +307,15 @@ describe('DNS External Module - Full Generation Workflow', () => {
       (
         await cli.run(`module config set ${moduleId} vps_hostname dns-ext.example.net`)
       ).expectSuccess();
-      (
-        await cli.run(`module config set ${moduleId} primary_domain example.net`)
-      ).expectSuccess();
-      (
-        await cli.run(`module config set ${moduleId} tsig_key_name ddns_lunacycle`)
-      ).expectSuccess();
+      (await cli.run(`module config set ${moduleId} primary_domain example.net`)).expectSuccess();
+      (await cli.run(`module config set ${moduleId} tsig_key_name ddns_lunacycle`)).expectSuccess();
       (
         await cli.run(`module config set ${moduleId} home_tunnel_ip "10.255.254.1/30"`)
       ).expectSuccess();
       (
         await cli.run(`module config set ${moduleId} vps_tunnel_ip "10.255.254.2/30"`)
       ).expectSuccess();
-      (
-        await cli.run(`module config set ${moduleId} tunnel_listen_port 51821`)
-      ).expectSuccess();
+      (await cli.run(`module config set ${moduleId} tunnel_listen_port 51821`)).expectSuccess();
       (
         await cli.run(
           `module config set ${moduleId} home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`,
@@ -368,9 +357,9 @@ describe('DNS External Module - Full Generation Workflow', () => {
       // Files should still exist after the second pass
       const generatedDir = join(ctx.dataDir, 'modules', moduleId, 'generated');
       expect(existsSync(join(generatedDir, 'ansible/playbook.yml'))).toBe(true);
-      expect(
-        existsSync(join(generatedDir, 'ansible/inventory/group_vars/all/secrets.yml')),
-      ).toBe(true);
+      expect(existsSync(join(generatedDir, 'ansible/inventory/group_vars/all/secrets.yml'))).toBe(
+        true,
+      );
     });
   });
 
@@ -395,6 +384,13 @@ describe('DNS External Module - Full Generation Workflow', () => {
       await ctx.cleanup();
     });
 
+    // module generate fires a bus event for any missing user_provided
+    // secret (here: wireguard_home_public_key). With no responder the
+    // CLI subprocess hangs forever waiting on busInterview, so each
+    // validation test attaches a programmatic responder for the duration
+    // of the run. The responder also lets us assert which keys actually
+    // got requested — a regression on that signal would mean a missing
+    // value silently passed through.
     test('fails if required config missing', async () => {
       (await cli.run(`module import ${modulePath}`)).expectSuccess();
       await setCapabilitySecret(
@@ -407,8 +403,25 @@ describe('DNS External Module - Full Generation Workflow', () => {
       // Only set hostname, deliberately omit vps_ip
       (await cli.run(`module config set ${moduleId} hostname dns-ext`)).expectSuccess();
 
-      const result = await cli.run(`module generate ${moduleId}`);
-      expect(result.exitCode).not.toBe(0);
+      const responder = startBusResponderFixture({
+        busDbPath: ctx.busDbPath,
+        celiloDbPath: ctx.dbPath,
+        dataDir: ctx.dataDir,
+        secrets: {
+          [`${moduleId}.wireguard_home_public_key`]: 'jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6=',
+        },
+      });
+
+      try {
+        const result = await cli.run(`module generate ${moduleId}`);
+        expect(result.exitCode).not.toBe(0);
+        // Confirm the responder fielded the secret request — otherwise
+        // the test would be passing for the wrong reason (e.g. generate
+        // erroring before secrets are checked).
+        expect(responder.seenSecretKeys()).toContain(`${moduleId}.wireguard_home_public_key`);
+      } finally {
+        responder.close();
+      }
 
       // Cleanup so the next test starts fresh
       (await cli.run(`module remove ${moduleId}`)).expectSuccess();
@@ -416,15 +429,28 @@ describe('DNS External Module - Full Generation Workflow', () => {
 
     test('fails if capability secret missing', async () => {
       (await cli.run(`module import ${modulePath}`)).expectSuccess();
-      // Deliberately do NOT call setCapabilitySecret here
+      // Deliberately do NOT call setCapabilitySecret here.
 
       (await cli.run(`module config set ${moduleId} hostname dns-ext`)).expectSuccess();
       (await cli.run(`module config set ${moduleId} vps_ip 192.0.2.20`)).expectSuccess();
 
-      const result = await cli.run(`module generate ${moduleId}`);
-      expect(result.exitCode).not.toBe(0);
-      const combined = `${result.stdout}\n${result.stderr}`;
-      expect(combined).toMatch(/Missing required capability secrets/i);
+      const responder = startBusResponderFixture({
+        busDbPath: ctx.busDbPath,
+        celiloDbPath: ctx.dbPath,
+        dataDir: ctx.dataDir,
+        secrets: {
+          [`${moduleId}.wireguard_home_public_key`]: 'jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6=',
+        },
+      });
+
+      try {
+        const result = await cli.run(`module generate ${moduleId}`);
+        expect(result.exitCode).not.toBe(0);
+        const combined = `${result.stdout}\n${result.stderr}`;
+        expect(combined).toMatch(/Missing required capability secrets/i);
+      } finally {
+        responder.close();
+      }
     }, 30000);
   });
 });

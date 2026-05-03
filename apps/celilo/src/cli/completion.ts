@@ -28,20 +28,21 @@ export async function getCompletions(words: string[], current: number): Promise<
   // currentIndex === 0 means we're completing the first word (the command)
   if (currentIndex === 0) {
     const commands = [
+      'audit',
       'backup',
       'capability',
+      'completion',
+      'events',
       'help',
       'hook',
-      'package',
-      'module',
-      'service',
-      'storage',
-      'machine',
-      'system',
       'ipam',
-      'completion',
+      'machine',
+      'module',
+      'package',
+      'service',
       'status',
-      'audit',
+      'storage',
+      'system',
       'version',
     ];
     return filterSuggestions(commands, args[0] || '');
@@ -64,6 +65,28 @@ export async function getCompletions(words: string[], current: number): Promise<
       .all();
     const capabilityNames = capabilityRows.map((c) => c.name);
     return filterSuggestions(capabilityNames, args[2] || '');
+  }
+
+  // Events subcommands — keep this list in sync with command-registry.ts.
+  if (command === 'events' && currentIndex === 1) {
+    const subcommands = [
+      'status',
+      'tail',
+      'list-subscribers',
+      'list-pending',
+      'drain',
+      'run',
+      'emit',
+      'ack',
+      'fail',
+      'repair',
+      'resume',
+      'respond',
+      'install-daemon',
+      'uninstall-daemon',
+      'show-daemon',
+    ];
+    return filterSuggestions(subcommands, args[1] || '');
   }
 
   // Hook subcommands

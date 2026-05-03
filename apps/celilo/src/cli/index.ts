@@ -148,6 +148,7 @@ Usage:
 Commands:
   status                   Show system and module status
   audit                    Top-level alias for 'system audit'
+  events                   SQLite event-bus operations (status, tail, run dispatcher, etc.)
   capability               View registered module capabilities
   package                  Create distributable .netapp packages from module source
   module                   Manage modules (import, list, configure, build, generate)

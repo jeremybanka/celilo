@@ -196,12 +196,7 @@ describe('Completion Position Correctness', () => {
       });
 
       // After providing the service ID, there should be no more completions
-      await harness.expectNoCompletions([
-        'celilo',
-        'service',
-        'verify',
-        'boundary-test-service',
-      ]);
+      await harness.expectNoCompletions(['celilo', 'service', 'verify', 'boundary-test-service']);
     });
 
     test('no completions for service list (takes no args)', async () => {
