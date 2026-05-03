@@ -1,0 +1,675 @@
+---
+import Base from '../../layouts/Base.astro';
+---
+
+<Base title="Network setup" description="Wire up your home lab for Celilo: VLANs, switch config, firewall, Proxmox bridges.">
+  <style>
+    .breadcrumb {
+      padding: 1rem 0 0;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    .breadcrumb a {
+      color: var(--muted);
+      text-decoration: none;
+      transition: color 0.1s;
+    }
+
+    .breadcrumb a:hover {
+      color: var(--text);
+    }
+
+    .page-header {
+      padding: 0.75rem 0 1.5rem;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 2rem;
+    }
+
+    .page-header h1 {
+      font-size: 2.5rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      margin-bottom: 0.75rem;
+    }
+
+    .page-header p {
+      color: var(--muted);
+      font-size: 1.05rem;
+    }
+
+    .docs-layout {
+      display: grid;
+      grid-template-columns: 16rem 1fr;
+      gap: 3rem;
+      align-items: start;
+    }
+
+    @media (max-width: 680px) {
+      .docs-layout { grid-template-columns: 1fr; }
+    }
+
+    .docs-nav {
+      position: sticky;
+      top: 5rem;
+      list-style: none;
+    }
+
+    .docs-nav li { margin-bottom: 0.15rem; }
+
+    .docs-nav a {
+      display: block;
+      padding: 0.45rem 0.85rem;
+      border-radius: 6px;
+      color: var(--muted);
+      font-size: 1rem;
+      line-height: 1.4;
+      text-decoration: none;
+      transition: all 0.1s;
+    }
+
+    .docs-nav a:hover, .docs-nav a.active {
+      color: var(--text);
+      background: var(--surface);
+      text-decoration: none;
+    }
+
+    .docs-nav .nav-section {
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 0.35rem 0.85rem;
+      margin-top: 1.5rem;
+    }
+
+    .docs-content a {
+      color: var(--link);
+      text-decoration: underline;
+      text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent);
+      text-underline-offset: 2px;
+      transition: text-decoration-color 0.1s;
+    }
+
+    .docs-content a:hover {
+      text-decoration-color: var(--link);
+    }
+
+    .docs-content h2 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin: 2.5rem 0 1rem;
+      padding-top: 2.5rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .docs-content h2:first-child {
+      margin-top: 0;
+      padding-top: 0;
+      border-top: none;
+    }
+
+    .docs-content h3 {
+      font-size: 1.1rem;
+      font-weight: 600;
+      margin: 1.75rem 0 0.75rem;
+    }
+
+    .docs-content p {
+      color: var(--muted);
+      margin-bottom: 1rem;
+      line-height: 1.75;
+    }
+
+    .docs-content ul, .docs-content ol {
+      color: var(--muted);
+      padding-left: 1.5rem;
+      margin-bottom: 1rem;
+      line-height: 1.75;
+    }
+
+    .docs-content li { margin-bottom: 0.25rem; }
+
+    .docs-content pre { margin: 1.25rem 0; }
+
+    .docs-content p + pre,
+    .docs-content ul + pre,
+    .docs-content ol + pre { margin-top: -0.25rem; }
+
+    .docs-content p:has(+ pre),
+    .docs-content ul:has(+ pre),
+    .docs-content ol:has(+ pre) { margin-bottom: 0.6rem; }
+
+    .docs-content pre + pre { margin-top: 0.4rem; }
+
+    .callout {
+      background: color-mix(in srgb, var(--accent) 8%, transparent);
+      border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin: 1.25rem 0;
+      font-size: 0.9rem;
+      color: var(--text);
+    }
+
+    .callout strong { color: var(--accent); }
+
+    /* Diagram figures: SVGs are exported on a white-ish canvas; give
+       them a light backplate so they read on the dark theme without
+       baking a different color into the source files. */
+    .diagram {
+      margin: 1.5rem 0 0.5rem;
+      padding: 1rem;
+      background: #f7f4e4;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      text-align: center;
+    }
+
+    .diagram img {
+      max-width: 100%;
+      height: auto;
+      display: block;
+      margin: 0 auto;
+    }
+
+    .diagram figcaption {
+      margin-top: 0.5rem;
+      font-size: 0.85rem;
+      color: #555;
+      font-style: italic;
+    }
+
+    .docs-content table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0 1.5rem;
+      font-size: 0.95rem;
+    }
+
+    .docs-content th, .docs-content td {
+      text-align: left;
+      padding: 0.55rem 0.85rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .docs-content th {
+      color: var(--text);
+      font-weight: 600;
+      background: var(--surface);
+    }
+
+    .docs-content td { color: var(--muted); }
+
+    .docs-content td code { font-size: 0.9em; }
+  </style>
+
+  <nav class="breadcrumb" aria-label="Breadcrumb">
+    <a href="/docs">Docs</a> <span aria-hidden="true">/</span> <span>Network setup</span>
+  </nav>
+
+  <div class="page-header">
+    <h1>Network setup</h1>
+    <p>Wire up your home lab so zones mean something. VLANs, switch, firewall, Proxmox bridges.</p>
+  </div>
+
+  <div class="docs-layout">
+    <nav>
+      <ul class="docs-nav">
+        <li class="nav-section">On this page</li>
+        <li><a href="#why-vlans">Why VLANs</a></li>
+        <li><a href="#topology">Reference topology</a></li>
+        <li><a href="#physical">Physical layout</a></li>
+        <li><a href="#recommended">Recommended: managed switch</a></li>
+        <li><a href="#minimal">Minimal: no switch</a></li>
+        <li><a href="#per-nic">Per-zone NICs</a></li>
+        <li><a href="#ingress">Perimeter ingress</a></li>
+        <li><a href="#wireless">Wireless</a></li>
+        <li><a href="#telling-celilo">Telling Celilo</a></li>
+      </ul>
+    </nav>
+
+    <article class="docs-content">
+      <p>
+        Celilo's <a href="/docs#zones">zones</a> describe what's allowed to talk to what.
+        The firewall enforces those rules — but the firewall can only enforce them if
+        traffic between zones is forced to go <em>through</em> it. Without that, zones are
+        honor-system: a container in <code>app</code> that knows the gateway IP for
+        <code>secure</code> can ARP for the database directly, the switch happily floods
+        the frame, and your "isolation" is a sticker on the box.
+      </p>
+
+      <p>
+        802.1q VLAN tagging is what makes zones real. This page walks through how to
+        wire your home lab so Celilo's policy actually has teeth.
+      </p>
+
+      <h2 id="why-vlans">Why VLANs</h2>
+
+      <p>
+        Most home networks live on a single broadcast domain — one subnet, one switch,
+        every device's ARP requests reach every other device. That's fine for a flat
+        network, but it makes every "zone" the same zone. Anything talking to anything,
+        with the firewall as a polite suggestion.
+      </p>
+
+      <p>
+        802.1q tags every Ethernet frame with the VLAN it belongs to. The switch refuses
+        to forward frames between tags, so each zone is its own broadcast domain. A host
+        on the <code>app</code> VLAN can send packets toward an IP on the
+        <code>secure</code> VLAN, but those packets only get there if a router decides
+        to route them — and the only router with interfaces in both VLANs is your
+        firewall machine. That's where Celilo's policy lives.
+      </p>
+
+      <p>The practical upshot:</p>
+
+      <ul>
+        <li>Compromising a workload in <code>app</code> doesn't get you L2 access to
+          <code>secure</code>; you have to defeat the firewall, not just guess an IP.</li>
+        <li>You can put non-Celilo devices on a zone (a NAS in <code>secure</code>, an
+          IoT camera in <code>internal</code>) and they get the same policy enforcement
+          as Celilo-managed containers.</li>
+        <li>Adding a zone is a switch-config change plus a firewall-config change, not
+          re-cabling.</li>
+      </ul>
+
+      <h2 id="topology">Reference topology</h2>
+
+      <p>Here's how the zones, hosts, and capabilities fit together at the logical level:</p>
+
+      <figure class="diagram">
+        <img src="/diagrams/zone-topology.svg" alt="Celilo zone topology: external cloud connects through a perimeter firewall to internal (VLAN 192), where the celilo orchestrator lives; the iptables firewall connects internal to dmz (VLAN 10, hosting caddy with the public_web capability), app (VLAN 20, hosting authentik with the idp capability), and secure (VLAN 30, hosting postgres)." />
+      </figure>
+
+      <p>The five zones, with the example modules placed on each:</p>
+
+      <ul>
+        <li><code>external</code> — the public internet. Untagged, lives upstream of the firewall. The cloud at the top of the diagram.</li>
+        <li><code>internal</code> — VLAN 192 by default. Where you, the operator, and (today) the Celilo orchestrator live.</li>
+        <li><code>dmz</code> — VLAN 10 by default. Public-facing workloads. Caddy lives here, terminating HTTPS.</li>
+        <li><code>app</code> — VLAN 20 by default. Internal services. Authentik (the identity provider) lives here, as do most application servers.</li>
+        <li><code>secure</code> — VLAN 30 by default. Sensitive data. Postgres lives here.</li>
+      </ul>
+
+      <p>Two firewalls do different jobs:</p>
+
+      <ul>
+        <li>The <strong>perimeter firewall</strong> (labeled <code>perimeter-fw</code> in the diagram) is the only thing facing the public internet. It does NAT for outbound traffic, DNAT for inbound traffic on ports 80/443, and provides the <code>firewall</code> capability that public-facing modules (Caddy, anything wanting <code>exposeService</code>) call into. In your setup it can be a port-forward on your ISP router, a Cloudflare tunnel, or a VPS — see <a href="#ingress">Perimeter ingress</a>.</li>
+        <li><strong><code>iptables</code></strong> sits between zones. It's the inter-zone gateway: every packet from <code>app</code> to <code>secure</code>, or from <code>dmz</code> to <code>app</code>, passes through it and gets policy applied. Also provides the <code>firewall</code> capability — modules don't have to know which firewall is which; they ask for <code>firewall</code> and Celilo wires them to whichever provider serves their zone.</li>
+      </ul>
+
+      <p>
+        The capability labels on the diagram (<code>firewall</code>, <code>idp</code>,
+        <code>public_web</code>) are how modules find each other. Caddy declares it
+        provides <code>public_web</code>; your web app's manifest declares it
+        <em>requires</em> <code>public_web</code>; Celilo wires the call without anyone
+        hardcoding hostnames or IPs. Same for <code>idp</code> (Authentik) and
+        <code>firewall</code> (whichever module provides the perimeter or inter-zone
+        firewall in your setup).
+      </p>
+
+      <h2 id="physical">Physical layout</h2>
+
+      <p>
+        That's the logical view. Here's what the actual wiring looks like in a typical
+        deployment:
+      </p>
+
+      <figure class="diagram">
+        <img src="/diagrams/physical.svg" alt="Physical layout: ISP router with wifi hosts laptops, TVs, phones, IoT devices on a flat untrusted network. The firewall machine sits behind the ISP router with a single trunk port to a managed switch. The switch fans out: an access port to the management box and trunk ports to each of several Proxmox hosts." />
+      </figure>
+
+      <p>Five kinds of physical things:</p>
+
+      <ul>
+        <li><strong>ISP router with wifi.</strong> Stays as you have it. This is where untrusted endpoints (laptops, phones, smart TVs, IoT) live. It's not <em>part</em> of the Celilo network; it's the public side of the firewall.</li>
+        <li><strong>Firewall machine.</strong> A small Linux box (Raspberry Pi, mini-PC, repurposed thin client) with two interfaces: one to the ISP router (untrusted, public side), one to the managed switch (trusted, trunk port carrying every VLAN). Runs the <code>iptables</code> module to provide inter-zone firewalling. If you choose to also run a perimeter firewall locally (option A in <a href="#ingress">Perimeter ingress</a>), the same box can do both jobs — or you can split them onto separate hosts.</li>
+        <li><strong>Managed switch.</strong> Any switch that supports 802.1q. Trunk port to the firewall, trunk port to each Proxmox host, access port to anything else (mgmt box, NAS, wired endpoints).</li>
+        <li><strong>Proxmox hosts.</strong> One or more. Each connects to the switch over a single trunk port; <code>vmbr0</code> is configured VLAN-aware, and containers attach with a <code>tag=N</code> matching their zone.</li>
+        <li><strong>Mgmt box.</strong> Whatever machine you run <code>celilo</code> from. Usually on an access port carrying the <code>internal</code> VLAN untagged.</li>
+      </ul>
+
+      <h2 id="recommended">Recommended: managed switch with 802.1q</h2>
+
+      <p>This is the layout above. Three things to configure:</p>
+
+      <h3>Pick your numbers</h3>
+
+      <p>Celilo ships with these defaults, which match the diagrams above:</p>
+
+      <table>
+        <thead>
+          <tr><th>Zone</th><th>VLAN</th><th>Default subnet</th><th>Notes</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>dmz</code></td><td>10</td><td><code>10.0.10.0/24</code></td><td>Public-facing workloads (Caddy)</td></tr>
+          <tr><td><code>app</code></td><td>20</td><td><code>10.0.20.0/24</code></td><td>Internal services (Authentik, internal APIs)</td></tr>
+          <tr><td><code>secure</code></td><td>30</td><td><code>10.0.30.0/24</code></td><td>Databases, secret stores</td></tr>
+          <tr><td><code>internal</code></td><td>192</td><td><code>192.168.1.0/24</code></td><td>Operator LAN, mgmt</td></tr>
+          <tr><td><code>external</code></td><td>—</td><td>—</td><td>Off-LAN; lives on the public side of the firewall</td></tr>
+        </tbody>
+      </table>
+
+      <p>If you have to use different VLAN numbers (existing network, conflicts with a vendor default), you can override them later — see <a href="#telling-celilo">Telling Celilo about it</a>.</p>
+
+      <h3>Switch configuration</h3>
+
+      <p>Vendor specifics vary; the shape is the same:</p>
+
+      <ul>
+        <li>Create VLANs 10, 20, 30, 192 in the switch's admin UI.</li>
+        <li>The port to the firewall machine: <strong>tagged trunk</strong> — all four VLANs tagged. (Some vendors call this "general" or "hybrid"; the point is the firewall sees the tag.)</li>
+        <li>Each port to a Proxmox host: <strong>tagged trunk</strong> — same four VLANs tagged.</li>
+        <li>Port to the mgmt box: <strong>access port, untagged on VLAN 192</strong>.</li>
+        <li>Ports for wired endpoints (printers, NAS, anything not running zone-aware software): <strong>access port</strong>, untagged on whichever VLAN that device should live on.</li>
+      </ul>
+
+      <p>
+        For step-by-step admin-UI walkthroughs, the vendor's docs are the source of
+        truth — UniFi, MikroTik, TP-Link/Omada, Cisco, and Netgear all have working
+        guides. The Celilo side doesn't care which switch you use, only that the tags
+        match the numbers above.
+      </p>
+
+      <div class="callout">
+        <strong>Hardware suggestion:</strong> the
+        <a href="https://www.sodola-network.com/products/sodola-9-port-2-5g-smart-web-ethernet-switch-1-10g-sfp-slot-8-x-2-5g-base-t-ports-static-aggregation-qos-vlan-igmp-supported-metal-fanless-managed-multi-gigabit-switch-mtwg" target="_blank" rel="noopener">Sodola 9-port 2.5G smart switch</a>
+        (8× 2.5G + 1× 10G SFP+, fanless, ~$100) is a known-working option that's been
+        used in real Celilo deployments. If that link rots, search for "Sodola 9-port
+        2.5G smart managed switch" — same shape, plenty of stock.
+      </div>
+
+      <h3>Firewall machine</h3>
+
+      <p>
+        Celilo's <code>iptables</code> module configures the firewall rules for you.
+        What you have to set up <em>before</em> running Celilo is the VLAN sub-interfaces
+        themselves, so the kernel has somewhere to apply rules. On Debian/Ubuntu,
+        <code>/etc/network/interfaces</code> looks like:
+      </p>
+
+      <pre><code>auto eth0
+iface eth0 inet manual
+    # Trunk to the switch — no IP on the trunk itself
+
+auto eth0.10
+iface eth0.10 inet static
+    address 10.0.10.1/24
+
+auto eth0.20
+iface eth0.20 inet static
+    address 10.0.20.1/24
+
+auto eth0.30
+iface eth0.30 inet static
+    address 10.0.30.1/24
+
+auto eth0.192
+iface eth0.192 inet static
+    address 192.168.1.1/24
+
+# eth1 is the public side facing the ISP router
+auto eth1
+iface eth1 inet dhcp</code></pre>
+
+      <p>
+        Each <code>eth0.N</code> sub-interface is the gateway for its zone — that's the
+        IP Celilo's auto-derived <code>gateway</code> field will produce when a module
+        asks for one. Restart networking, confirm <code>ip -br addr</code> shows the
+        sub-interfaces up, then <code>celilo machine add</code> the firewall and run
+        <code>module deploy iptables</code> to lay down the rules.
+      </p>
+
+      <h3>Proxmox host</h3>
+
+      <p>
+        Each Proxmox host needs a single VLAN-aware bridge. <code>/etc/network/interfaces</code>:
+      </p>
+
+      <pre><code>auto vmbr0
+iface vmbr0 inet static
+    address 192.168.1.10/24
+    gateway 192.168.1.1
+    bridge-ports eno1
+    bridge-stp off
+    bridge-fd 0
+    bridge-vlan-aware yes
+    bridge-vids 2-4094</code></pre>
+
+      <p>
+        Two important bits: <code>bridge-vlan-aware yes</code> tells the bridge to
+        respect 802.1q tags, and <code>bridge-vids 2-4094</code> permits the full tag
+        range on the bridge (Proxmox restricts it by default). The Proxmox host itself
+        is reachable on the untagged segment of the bridge — most setups put that on
+        <code>internal</code> so you can SSH in from your mgmt box.
+      </p>
+
+      <p>
+        Once the bridge is up, container creation is hands-off. Celilo's Terraform
+        templates emit a <code>network</code> block with <code>tag = $self:vlan</code>,
+        and Celilo auto-derives <code>vlan</code> from the zone the module requested
+        — see <a href="#telling-celilo">Telling Celilo about it</a>.
+      </p>
+
+      <h2 id="minimal">Minimal: firewall ↔ Proxmox direct, no switch</h2>
+
+      <p>
+        If you don't have a managed switch (yet), you can still get zone enforcement.
+        The trick is to skip the switch entirely and run a trunk straight from the
+        firewall to the Proxmox host. Two viable shapes:
+      </p>
+
+      <h3>Shape A: single cable, sub-interfaces on both ends</h3>
+
+      <p>
+        One Ethernet cable from the firewall's "trusted" NIC to a Proxmox NIC. Both
+        ends speak 802.1q. Configuration is identical to the recommended setup above —
+        <code>eth0.10/20/30/192</code> on the firewall, VLAN-aware <code>vmbr0</code>
+        on Proxmox — you just don't have a switch in between.
+      </p>
+
+      <p>
+        What you give up: there's nowhere to plug a non-Proxmox device into a specific
+        zone. Want a NAS in <code>secure</code>? It has to be a Proxmox container, or
+        you have to add a switch.
+      </p>
+
+      <h3>Shape B: multi-NIC firewall, untagged per-zone subnets</h3>
+
+      <p>
+        If your firewall machine has several NICs, you can give each zone its own
+        untagged NIC and crossover-cable each one to a Proxmox NIC. No 802.1q anywhere.
+        Simpler to debug, but it requires Proxmox bridges per zone (<code>vmbr10</code>,
+        <code>vmbr20</code>, etc.) and the same NIC-port-shortage problem as
+        <a href="#per-nic">per-zone NICs</a> below.
+      </p>
+
+      <div class="callout">
+        <strong>Status:</strong> Shape A is what most no-switch home labs end up with;
+        Celilo doesn't need anything different from the recommended setup. Shape B
+        works in principle but is less tested. If you're standing one of these up,
+        let us know how it goes — the doc page wants a real wiring photo.
+      </div>
+
+      <h2 id="per-nic">Per-zone NICs (no VLANs)</h2>
+
+      <p>
+        Each zone gets its own physical NIC on the firewall and on each Proxmox host.
+        Cleanest L2 isolation, no tagging to misconfigure — but you run out of NIC
+        ports fast. Five zones means five NICs per Proxmox host, and most home-lab
+        boxes ship with one or two onboard.
+      </p>
+
+      <p>
+        Worth knowing exists; in practice 802.1q is what most home labs use because
+        it makes "add another zone" a config change rather than a hardware change.
+        Vendor docs (Proxmox networking, Linux bridge) cover the per-NIC setup.
+      </p>
+
+      <h2 id="ingress">Perimeter ingress</h2>
+
+      <p>
+        The diagrams show a Linux box at the perimeter doing public NAT and inbound
+        DNAT for ports 80/443. That's one option, but it's not the only one. Three
+        patterns work today; pick whichever fits your ISP situation and tolerance for
+        outsourced trust:
+      </p>
+
+      <h3>A. Port-forwarding on your ISP router</h3>
+
+      <p>
+        The simplest setup. Configure port-forward rules in your ISP router's admin
+        UI to send TCP 80/443 to your DMZ host (typically the Caddy container — its
+        IP is what <code>module deploy caddy</code> prints on success). No extra
+        hardware, no public IP beyond what the ISP gives you. Most consumer routers
+        support this.
+      </p>
+
+      <p>
+        Recommended starting point. A planned <code>isp-router</code> Celilo module
+        will give you a checklist of port-forward rules to enter manually and confirm
+        when done; until then, do it by hand once and forget about it.
+      </p>
+
+      <h3>B. Cloudflare tunnel</h3>
+
+      <p>
+        No port-forward, no public IP needed.
+        <a href="https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/" target="_blank" rel="noopener">Cloudflare Tunnel</a>
+        runs a daemon inside your network that dials out to Cloudflare's edge;
+        Cloudflare proxies inbound HTTPS through that tunnel back to your DMZ. Works
+        behind CG-NAT, works on residential connections that block inbound traffic.
+      </p>
+
+      <p>
+        Trade-offs: HTTPS terminates at Cloudflare (you trust them with TLS for the
+        domains you tunnel), and you're tied to their pricing/policy. Not yet wrapped
+        in a Celilo module; configure it manually, then point the tunnel's local
+        endpoint at Caddy.
+      </p>
+
+      <h3>C. VPS + WireGuard</h3>
+
+      <p>
+        Rent a small public-IP VPS (Digital Ocean, Hetzner, Vultr — $4–$6/month),
+        run a WireGuard tunnel between it and a host on your <code>dmz</code>, and
+        forward inbound 80/443 on the VPS through the tunnel into your network.
+        The VPS becomes your "public IP" for ingress purposes; TLS can terminate
+        either at the VPS or at home, your call.
+      </p>
+
+      <p>
+        Most flexible, most setup. Useful if you're behind CG-NAT, want a static
+        public IP, or want geographically-distant ingress. Not yet wrapped as a
+        Celilo module either; manual today.
+      </p>
+
+      <div class="callout">
+        <strong>Today:</strong> none of A/B/C is automated by Celilo end-to-end. You
+        configure them manually, then Celilo's <code>firewall</code> capability
+        operates inside the perimeter (DMZ container ↔ app ↔ secure). The
+        <code>perimeter-fw</code> box in the topology diagram is a stand-in for
+        whichever of these you choose.
+      </div>
+
+      <h2 id="wireless">Wireless</h2>
+
+      <p>
+        Wifi isn't part of the Celilo zone model. Connect to your ISP router's wifi
+        the way you always have — that's where laptops, phones, and IoT devices
+        live, and it's how you reach the orchestrator on <code>internal</code>.
+        Celilo's protected zones (<code>dmz</code>, <code>app</code>,
+        <code>secure</code>) are wired-only by design; there's no reason to want
+        clients on them over wifi.
+      </p>
+
+      <h2 id="telling-celilo">Telling Celilo about it</h2>
+
+      <p>Two pieces of state Celilo cares about: <strong>subnets</strong> and <strong>VLAN tags</strong>.</p>
+
+      <h3>Subnets</h3>
+
+      <p>
+        <code>celilo system init</code> prompts for each zone's subnet during initial
+        setup. Defaults match the table above. You can also set them non-interactively:
+      </p>
+
+      <pre><code>celilo system config set network.dmz.subnet 10.0.10.0/24
+celilo system config set network.app.subnet 10.0.20.0/24
+celilo system config set network.secure.subnet 10.0.30.0/24
+celilo system config set network.internal.subnet 192.168.1.0/24</code></pre>
+
+      <p>
+        Gateway IPs aren't prompted for. When you <code>celilo machine add</code> the
+        firewall machine, Celilo SSHes in and inspects its interfaces; the IP it
+        finds on each VLAN sub-interface (<code>eth0.10</code>, <code>eth0.20</code>,
+        and so on) becomes the canonical gateway for that zone.
+      </p>
+
+      <h3>VLAN tags</h3>
+
+      <p>
+        Celilo ships with VLAN tag defaults that match the diagrams above (<code>dmz=10</code>,
+        <code>app=20</code>, <code>secure=30</code>, <code>internal=192</code>). If your
+        switch uses different numbers — for example, a vendor default that conflicts —
+        override them:
+      </p>
+
+      <pre><code>celilo system config set network.dmz.vlan 110
+celilo system config set network.app.vlan 120
+celilo system config set network.secure.vlan 130
+celilo system config set network.internal.vlan 1</code></pre>
+
+      <p>
+        Whatever numbers you choose here have to match the tags on your switch and the
+        sub-interface names on the firewall (<code>eth0.110</code> instead of
+        <code>eth0.10</code>, etc.). They're the canonical record; modules pick up these
+        values automatically.
+      </p>
+
+      <h3>What modules see</h3>
+
+      <p>
+        When a module requests an LXC container or a machine in a zone (e.g.
+        <code>requires.machine.zone: app</code> in its manifest), Celilo auto-injects
+        the matching <code>vlan</code>, <code>gateway</code>, <code>subnet</code>, and
+        <code>bridge</code> values into that module's <code>$self:</code> namespace.
+        The module's Terraform template
+        then drops them straight into the Proxmox container spec:
+      </p>
+
+      <pre><code>resource "proxmox_lxc" "my_app" &#123;
+  network &#123;
+    name   = "eth0"
+    bridge = "$self:bridge"     # → vmbr0
+    tag    = $self:vlan         # → 20 (for the 'app' zone)
+    ip     = "$self:target_ip"
+    gw     = "$self:gateway"    # → 10.0.20.1
+  &#125;
+&#125;</code></pre>
+
+      <p>
+        You don't set per-module VLAN tags by hand. Declaring the zone is enough.
+        See <code>apps/celilo/src/variables/context.ts</code> for the auto-derivation
+        logic if you want to dig in.
+      </p>
+
+      <div class="callout">
+        <strong>Known limitation:</strong> <code>celilo system init</code> prompts for
+        subnets but not VLAN tags. The defaults are usually right, but if you need
+        custom numbers you have to set them with <code>system config set</code>
+        afterwards. Promoting VLAN tag prompts into the interactive init flow is a
+        likely improvement.
+      </div>
+
+      <p>
+        Once your network is wired and Celilo knows the numbers, you're done with this
+        page. Head back to <a href="/docs#proxmox">step 2 of the main walkthrough</a>
+        to add your Proxmox service.
+      </p>
+    </article>
+  </div>
+</Base>

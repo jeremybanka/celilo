@@ -4,25 +4,26 @@
 # Usage:
 #   curl -fsSL https://celilo.computer/install.sh | bash
 #   curl -fsSL https://celilo.computer/install.sh | bash -s -- --yes
-#   curl -fsSL https://celilo.computer/install.sh | bash -s -- --skip-init --skip-daemon
+#   curl -fsSL https://celilo.computer/install.sh | bash -s -- --skip-init
 #
 # What it does:
 #   1. Installs Bun (https://bun.sh) if it's missing
 #   2. Installs @celilo/cli, @celilo/event-bus, @celilo/e2e as global Bun packages
 #   3. Points out the line to add to your shell rc so $PATH stays right
-#   4. Runs `celilo system init`            (interactive — skip with --skip-init)
-#   5. Runs `celilo events install-daemon`  (interactive — skip with --skip-daemon)
+#   4. Runs `celilo system init`  (interactive — skip with --skip-init)
+#
+# It does NOT install the event-bus daemon. That's a system service you can
+# add later with `celilo events install-daemon` once you've decided you want
+# live deploy progress streamed somewhere persistent.
 
 set -euo pipefail
 
 # ---------- options ----------
 SKIP_INIT=0
-SKIP_DAEMON=0
 ASSUME_YES=0
 for arg in "$@"; do
   case "$arg" in
     --skip-init)   SKIP_INIT=1 ;;
-    --skip-daemon) SKIP_DAEMON=1 ;;
     -y|--yes)      ASSUME_YES=1 ;;
     -h|--help)
       cat <<'EOF'
@@ -34,7 +35,6 @@ Usage:
 
 Options:
   --skip-init     Skip 'celilo system init'
-  --skip-daemon   Skip 'celilo events install-daemon'
   -y, --yes       Assume yes to confirmation prompts
   -h, --help      Show this help
 EOF
@@ -157,30 +157,14 @@ else
   warn "Skipped. Run it manually when ready:  celilo system init"
 fi
 
-# ---------- 5. celilo events install-daemon ----------
-echo
-if [ "$SKIP_DAEMON" = "1" ]; then
-  info "Skipping 'celilo events install-daemon' (--skip-daemon)."
-elif [ "$HAS_TTY" != "1" ] && [ "$ASSUME_YES" != "1" ]; then
-  warn "No terminal detected — skipping 'celilo events install-daemon'. Run it manually:"
-  warn "  celilo events install-daemon"
-elif confirm "Install the Celilo event-bus daemon now?"; then
-  info "Installing the Celilo event-bus daemon…"
-  if [ "$HAS_TTY" = "1" ]; then
-    celilo events install-daemon </dev/tty
-  else
-    celilo events install-daemon
-  fi
-else
-  warn "Skipped. Run it manually when ready:  celilo events install-daemon"
-fi
-
 # ---------- summary ----------
 echo
 ok "Celilo is installed."
 echo
 echo "Next steps:"
 echo "  • Open a new terminal (or run 'exec \$SHELL') so PATH picks up Bun."
-echo "  • celilo --version          # confirm install"
-echo "  • celilo service add        # add Proxmox or another container host"
-echo "  • https://celilo.computer/docs   # full walkthrough"
+echo "  • celilo --version             # confirm install"
+echo "  • celilo service add           # add Proxmox or another infrastructure provider"
+echo "  • celilo events install-daemon # optional: stream deploy progress through a"
+echo "                                 # persistent system service"
+echo "  • https://celilo.computer/docs # full walkthrough"

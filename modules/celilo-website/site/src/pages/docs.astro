@@ -195,16 +195,22 @@ import Base from '../layouts/Base.astro';
       </p>
 
       <div class="callout">
-        <strong>Before you start, you'll need:</strong> a Proxmox host on your LAN with API
-        access, a Namecheap-registered domain with Dynamic DNS enabled, and a small Linux
-        box (Raspberry Pi, mini-PC, or VM) to act as your edge router. SSH access to all of
-        them.
+        <strong>Before you start, you'll need:</strong>
+        a <a href="https://pve.proxmox.com/wiki/Install_Proxmox_VE" target="_blank" rel="noopener">Proxmox host</a>
+        on your LAN with an
+        <a href="https://pve.proxmox.com/wiki/User_Management#pveum_tokens" target="_blank" rel="noopener">API token</a>;
+        a Namecheap-registered domain with
+        <a href="https://www.namecheap.com/support/knowledgebase/article.aspx/29/11/how-do-i-enable-dynamic-dns-for-a-domain/" target="_blank" rel="noopener">Dynamic DNS enabled</a>;
+        a small Linux box (Raspberry Pi, mini-PC, or VM) to act as your
+        <a href="/docs/network">edge router</a>; and
+        <a href="https://www.ssh.com/academy/ssh/keygen" target="_blank" rel="noopener">SSH access</a>
+        to all of them.
       </div>
 
       <h2 id="install">1. Install Celilo</h2>
 
-      <p>One command installs everything — <a href="https://bun.sh" target="_blank" rel="noopener">Bun</a>
-      (the runtime Celilo runs on), the Celilo CLI, the event-bus daemon, and the e2e harness:</p>
+      <p>One command installs <a href="https://bun.sh" target="_blank" rel="noopener">Bun</a>
+      (the runtime Celilo runs on), the Celilo CLI, and the e2e test harness:</p>
 
       <pre><code>curl -fsSL https://celilo.computer/install.sh | bash</code></pre>
 
@@ -220,17 +226,20 @@ import Base from '../layouts/Base.astro';
         <li>Run <code>celilo system init</code> — interactive; asks for your network
             subnets (DMZ, app, secure, internal), DNS resolvers, and an SSH public key
             Celilo can use to reach machines.</li>
-        <li>Run <code>celilo events install-daemon</code> — installs the small background
-            service that streams deploy progress and other live events.</li>
       </ol>
+
+      <p>The script does <em>not</em> install the event-bus daemon as a system service.
+      Once you've decided you like Celilo and want deploy progress streamed somewhere
+      persistent, you can add it with <code>celilo events install-daemon</code> — but
+      first-time tire-kickers don't need a system service running.</p>
 
       <p>Read the script before piping it to your shell if you'd like —
       <a href="/install.sh">view the source</a>.</p>
 
-      <p>If you want the packages but not the interactive setup (e.g. for CI), pass flags
-      through:</p>
+      <p>If you want the packages but not the interactive <code>system init</code>
+      (e.g. for CI), pass <code>--skip-init</code>:</p>
 
-      <pre><code>curl -fsSL https://celilo.computer/install.sh | bash -s -- --skip-init --skip-daemon</code></pre>
+      <pre><code>curl -fsSL https://celilo.computer/install.sh | bash -s -- --skip-init</code></pre>
 
       <p>Then verify:</p>
 
@@ -245,8 +254,12 @@ celilo system init network.dmz.subnet=10.0.10.0/24</code></pre>
       <h2 id="proxmox">2. Add a Proxmox service</h2>
 
       <p>
-        A <em>service</em> is a container host that Celilo can provision new LXC containers
-        on. Most modules in this guide will land on Proxmox.
+        A <em>service</em> is an infrastructure provider Celilo can provision new compute
+        on — Proxmox creates LXC containers; a Digital Ocean account would create droplets;
+        another adapter could provision VMs on bare-metal libvirt or anything else with an
+        API. Modules declare what they need (CPU, memory, disk, zone) and the service
+        provides something that meets those requirements. Proxmox is the path this
+        walkthrough takes; the abstraction is open for extension.
       </p>
 
       <p>Before running the next command, create an API token in the Proxmox UI
