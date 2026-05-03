@@ -221,11 +221,22 @@ export async function handleModuleRemove(
     log.success('Infrastructure destroyed');
   }
 
-  // Remove DNS record (if dns_internal is available)
+  // Remove DNS record (if dns_internal is available). Wrapped in a
+  // FuelGauge with a gauge logger so the dns_internal capability calls
+  // inside (`deleteRecord`, etc.) nest as sub-events rather than
+  // leaking to scrollback as unindented top-level lines via
+  // cli/prompts.log.instantEvent (which pops every pending step).
+  const dnsGauge = new FuelGauge(`Removing ${moduleId} from DNS`, {
+    skipAnimation: !process.stdout.isTTY,
+  });
+  dnsGauge.start();
   try {
+    const dnsLogger = createGaugeLogger(dnsGauge, moduleId, 'auto_deregister_dns');
     const { autoDeregisterDns } = await import('../../services/dns-auto-register');
-    await autoDeregisterDns(moduleId, db, log);
+    await autoDeregisterDns(moduleId, db, dnsLogger);
+    dnsGauge.stop(true);
   } catch {
+    dnsGauge.stop(false);
     // Non-fatal -- continue with removal
   }
 
