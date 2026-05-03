@@ -1234,12 +1234,23 @@ async function deployModuleImpl(
         }
       }
 
-      // Auto-register module hostname in internal DNS (if available)
+      // Auto-register module hostname in internal DNS (if available).
+      // Wrapped in a FuelGauge with a gauge logger so the capability calls
+      // inside (`dns_internal.registerRecord`, etc.) nest as sub-events
+      // under a single step rather than leaking to scrollback as
+      // unindented top-level lines via cli/prompts.log.instantEvent.
       let dnsRegistered = true;
+      const dnsGauge = new FuelGauge(`Registering ${moduleId} in DNS`, {
+        skipAnimation: !process.stdout.isTTY,
+      });
+      dnsGauge.start();
       try {
+        const dnsLogger = createGaugeLogger(dnsGauge, moduleId, 'auto_register_dns');
         const { autoRegisterDns } = await import('./dns-auto-register');
-        await autoRegisterDns(moduleId, db, log);
+        await autoRegisterDns(moduleId, db, dnsLogger);
+        dnsGauge.stop(true);
       } catch (error) {
+        dnsGauge.stop(false);
         const msg = error instanceof Error ? error.message : String(error);
         log.warn(`DNS auto-registration failed: ${msg}`);
         dnsRegistered = false;

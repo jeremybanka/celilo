@@ -72,7 +72,12 @@ export function createGaugeLogger(
         // pushStep nests under the FuelGauge step that wraps the hook,
         // so inner log calls (logger.info within the capability impl)
         // are sub-events of this nested step.
-        display.pushStep(`→ ${name}`, `✓ ${name}`);
+        //
+        // No `→`/`✓` glyph in the message — the display's spinner
+        // (in-progress) and green ✔ (done) already convey the state.
+        // Sticking a literal `✓` into the doneMsg produced a double-
+        // checkmark line on completion (`✔ ✓ name`).
+        display.pushStep(name, name);
       } else {
         // Without a display, fall back to a plain info-style marker so
         // the line still appears in raw log output.
