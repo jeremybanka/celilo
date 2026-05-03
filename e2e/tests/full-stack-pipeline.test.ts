@@ -118,6 +118,7 @@ describe('full stack pipeline', () => {
     await net.celilo('module secret set authentik admin_password TestAdmin123!');
     await net.celilo('module config set authentik hostname authentik');
     await net.celilo('module config set authentik admin_email admin@iamtheinternet.org');
+    await net.celilo('module config set authentik domain iamtheinternet.org');
     progress.done('network ready, modules imported and configured');
   }, 120_000);
 
@@ -127,10 +128,10 @@ describe('full stack pipeline', () => {
       requireStage('network');
 
       progress('deploying namecheap', 'namecheap deployed');
-      await net.celilo('module deploy namecheap --no-interactive');
+      await net.celilo('module deploy namecheap');
 
       progress('deploying greenwave', 'greenwave deployed');
-      await net.celilo('module deploy greenwave --no-interactive');
+      await net.celilo('module deploy greenwave');
 
       progress('deploying iptables', 'iptables deployed');
       await net.celilo('module deploy iptables');
@@ -151,7 +152,7 @@ describe('full stack pipeline', () => {
       requireStage('infrastructure');
 
       progress('deploying caddy', 'caddy deployed');
-      await net.celilo('module deploy caddy --no-interactive', 180_000);
+      await net.celilo('module deploy caddy', 180_000);
 
       // Verify DNS resolves
       progress('verifying DNS resolution', 'DNS resolves');
@@ -200,7 +201,7 @@ describe('full stack pipeline', () => {
       requireStage('caddy');
 
       progress('deploying authentik', 'authentik deployed');
-      const authentikDeploy = await net.celilo('module deploy authentik --no-interactive', 300_000);
+      const authentikDeploy = await net.celilo('module deploy authentik', 300_000);
 
       // Verify Docker containers running
       progress('verifying containers', 'containers running');

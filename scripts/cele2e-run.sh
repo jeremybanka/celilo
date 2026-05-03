@@ -75,6 +75,24 @@ if [ ! -d "$INFRA_DIR" ]; then
   exit 3
 fi
 
+# Pre-flight cleanup: every test run starts clean. The cleanup script
+# is idempotent and safe to run when nothing's stuck. The cost (~1-2s)
+# is negligible vs the cost of a leaked-orphan-induced fork-storm
+# OOM. This handles the common case of "previous test timed out and
+# left containers behind" without requiring the operator to remember.
+# Skippable via CELE2E_SKIP_CLEANUP=1 if you really need to chain
+# back-to-back tests without intermediate cleanup (e.g. --keep flow).
+if [ "${CELE2E_SKIP_CLEANUP:-0}" != "1" ]; then
+  CLEANUP="$INFRA_DIR/scripts/oom-cleanup.sh"
+  [ ! -x "$CLEANUP" ] && CLEANUP="$HOME/.claude/scripts/claude-oom-cleanup.sh"
+  if [ -x "$CLEANUP" ]; then
+    "$CLEANUP" >&2 2>&1 | sed 's/^/[cleanup] /' >&2 || true
+    echo >&2
+  else
+    echo "WARNING: cleanup script not found, skipping pre-flight" >&2
+  fi
+fi
+
 # nohup + disown detaches from the calling shell; PATH override ensures
 # the global cele2e binary wins over any local node_modules/.bin.
 # bash -c wrapper captures cele2e's exit code into $EXIT_FILE so the

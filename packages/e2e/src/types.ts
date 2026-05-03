@@ -202,11 +202,78 @@ export interface NetworkHandle {
    */
   browser(options: BrowserOptions): Promise<BrowserHandle>;
 
+  /**
+   * Start a programmatic bus responder inside the management container
+   * that auto-answers `config.required.*`, `secret.required.*`, and
+   * `ensure.required.*` events from a values map. Run BEFORE any
+   * `module deploy` that might have un-staged required config —
+   * otherwise the deploy fires bus events looking for a responder and
+   * hangs until its timeout (typically 5min).
+   *
+   * Stage 4 of the interactive-deploys-via-bus design removed the
+   * `--no-interactive` flag that previously aborted on missing config.
+   * Now missing config emits bus events expecting a responder. Tests
+   * have two ways to satisfy this:
+   *   (a) pre-stage every required value via `module config set` /
+   *       `module secret set` before each deploy (verbose but
+   *       explicit);
+   *   (b) call `respondWith({...})` once per network with all the
+   *       values for the whole test, then proceed (this method).
+   *
+   * The responder runs detached inside the management container.
+   * It's torn down automatically when `stop()` removes the container.
+   * Idempotent — calling twice replaces the prior values map.
+   *
+   * Values format mirrors `infra/services/programmatic-responder.ts`:
+   * ```
+   * {
+   *   config:  { '<module>.<key>': <value>, ... },
+   *   secrets: { '<module>.<key>': '<string>', ... },
+   *   ensures: {
+   *     '<provider>.<ensureId>': {
+   *       configValues: { 'config.<target>': <value> },
+   *       secretValues: { 'secret.<target>': '<string>' },
+   *     }
+   *   }
+   * }
+   * ```
+   */
+  respondWith(values: ResponderValues): Promise<void>;
+
   /** Tear down the entire network */
   stop(): Promise<void>;
 
   /** The docker-compose project name (for debugging) */
   projectName: string;
+}
+
+/**
+ * Values map for the in-container bus responder. Keyed by
+ * `<module>.<key>` for config + secret events, and
+ * `<provider>.<ensureId>` for ensure events.
+ */
+export interface ResponderValues {
+  /**
+   * Plain config values, replied back as-is in the bus reply payload.
+   */
+  config?: Record<string, unknown>;
+  /**
+   * Secret values. The responder writes these to the encrypted store
+   * out-of-band (never on the bus); the reply is `{ acknowledged: true }`.
+   */
+  secrets?: Record<string, string>;
+  /**
+   * Cross-module ensure inputs. For each `set_in_object` input in the
+   * payload, the responder either replies with the value (config
+   * targets) or writes the secret out-of-band.
+   */
+  ensures?: Record<
+    string,
+    {
+      configValues?: Record<string, unknown>;
+      secretValues?: Record<string, string>;
+    }
+  >;
 }
 
 export const ZONE_GATEWAYS: Record<Zone, string> = {

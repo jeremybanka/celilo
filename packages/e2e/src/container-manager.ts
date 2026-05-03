@@ -594,6 +594,56 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
       return Promise.resolve(dockerExec(projectName, composeDir, container, cmd, timeoutMs));
     },
 
+    async respondWith(values): Promise<void> {
+      // Write the values JSON inside the management container at a
+      // stable path, then start a detached `celilo events respond
+      // --values <path>` process. The responder polls the in-container
+      // bus and answers config/secret/ensure events as the deploy
+      // emits them. The responder dies with the container at network
+      // teardown, so no explicit cleanup hook is needed.
+      //
+      // Long timeouts: the responder's --idle-timeout has to outlast
+      // any quiet stretch between deploys (a long `module deploy`
+      // might not emit interview events for several minutes if it's
+      // building images). 1h idle / 2h max-duration covers any single
+      // test comfortably without leaking. The container goes away at
+      // network stop regardless.
+      const valuesJson = JSON.stringify(values).replace(/'/g, "'\\''");
+      const valuesPath = '/tmp/cele2e-responder-values.json';
+      const writeCmd = `printf '%s' '${valuesJson}' > ${valuesPath}`;
+      const writeResult = dockerExec(projectName, composeDir, 'management', writeCmd, 10_000);
+      if (writeResult.exitCode !== 0) {
+        throw new Error(
+          `respondWith: failed to write values file inside management container: ${writeResult.stderr}`,
+        );
+      }
+      // Kill any prior responder (idempotent: replaces prior values map).
+      dockerExec(
+        projectName,
+        composeDir,
+        'management',
+        'pkill -f "celilo events respond" 2>/dev/null || true',
+        5_000,
+      );
+      // Spawn detached. nohup + & + disown cleanly survives the
+      // dockerExec session ending.
+      const spawnCmd =
+        `nohup celilo events respond --values ${valuesPath} ` +
+        '--idle-timeout 1h --max-duration 2h ' +
+        '--emittedBy cele2e-responder ' +
+        '> /tmp/cele2e-responder.log 2>&1 < /dev/null & disown';
+      const spawnResult = dockerExec(projectName, composeDir, 'management', spawnCmd, 5_000);
+      if (spawnResult.exitCode !== 0) {
+        throw new Error(
+          `respondWith: failed to spawn responder inside management container: ${spawnResult.stderr}`,
+        );
+      }
+      // Brief settle so the responder has registered its watches
+      // before any deploy fires events. Without this, a fast deploy
+      // could emit before the responder polls.
+      await new Promise((r) => setTimeout(r, 500));
+    },
+
     async socksProxy(options: ProxyOptions = {}): Promise<SocksProxyHandle> {
       const proxy = await startSocksProxy(projectName, options);
       activeProxies.push(proxy);
@@ -789,6 +839,56 @@ export function reconnectNetwork(projectName: string): NetworkHandle {
 
     exec(container: string, cmd: string, timeoutMs = 60_000): Promise<ExecResult> {
       return Promise.resolve(dockerExec(projectName, composeDir, container, cmd, timeoutMs));
+    },
+
+    async respondWith(values): Promise<void> {
+      // Write the values JSON inside the management container at a
+      // stable path, then start a detached `celilo events respond
+      // --values <path>` process. The responder polls the in-container
+      // bus and answers config/secret/ensure events as the deploy
+      // emits them. The responder dies with the container at network
+      // teardown, so no explicit cleanup hook is needed.
+      //
+      // Long timeouts: the responder's --idle-timeout has to outlast
+      // any quiet stretch between deploys (a long `module deploy`
+      // might not emit interview events for several minutes if it's
+      // building images). 1h idle / 2h max-duration covers any single
+      // test comfortably without leaking. The container goes away at
+      // network stop regardless.
+      const valuesJson = JSON.stringify(values).replace(/'/g, "'\\''");
+      const valuesPath = '/tmp/cele2e-responder-values.json';
+      const writeCmd = `printf '%s' '${valuesJson}' > ${valuesPath}`;
+      const writeResult = dockerExec(projectName, composeDir, 'management', writeCmd, 10_000);
+      if (writeResult.exitCode !== 0) {
+        throw new Error(
+          `respondWith: failed to write values file inside management container: ${writeResult.stderr}`,
+        );
+      }
+      // Kill any prior responder (idempotent: replaces prior values map).
+      dockerExec(
+        projectName,
+        composeDir,
+        'management',
+        'pkill -f "celilo events respond" 2>/dev/null || true',
+        5_000,
+      );
+      // Spawn detached. nohup + & + disown cleanly survives the
+      // dockerExec session ending.
+      const spawnCmd =
+        `nohup celilo events respond --values ${valuesPath} ` +
+        '--idle-timeout 1h --max-duration 2h ' +
+        '--emittedBy cele2e-responder ' +
+        '> /tmp/cele2e-responder.log 2>&1 < /dev/null & disown';
+      const spawnResult = dockerExec(projectName, composeDir, 'management', spawnCmd, 5_000);
+      if (spawnResult.exitCode !== 0) {
+        throw new Error(
+          `respondWith: failed to spawn responder inside management container: ${spawnResult.stderr}`,
+        );
+      }
+      // Brief settle so the responder has registered its watches
+      // before any deploy fires events. Without this, a fast deploy
+      // could emit before the responder polls.
+      await new Promise((r) => setTimeout(r, 500));
     },
 
     async socksProxy(options: ProxyOptions = {}): Promise<SocksProxyHandle> {
