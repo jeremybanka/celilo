@@ -782,6 +782,11 @@ async function deployModuleImpl(
         }
       }
 
+      // Mirror the infrastructure-path success message at the end of
+      // a successful deploy. Without this, config-only deploys end
+      // abruptly with whatever the last hook line was — operator sees
+      // no clear "this finished cleanly" signal.
+      log.success(`Module '${moduleId}' deployed successfully`);
       return {
         success: true,
         phases: {

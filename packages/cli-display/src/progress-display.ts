@@ -6,6 +6,14 @@ export interface DisplayWriter {
   write(s: string): void;
   isTTY?: boolean;
   rows?: number;
+  /**
+   * Terminal column width. Used to truncate long sub-event messages so
+   * they don't wrap to a second visual row — wrapping breaks the
+   * MOVE_UP+CLEAR_LINE collapse-on-finalize logic, which counts
+   * logical lines, not visual rows. `process.stdout.columns` is the
+   * usual provider on Node/Bun.
+   */
+  columns?: number;
 }
 
 // 8-dot Braille rotation: each frame has 7 of 8 dots in a 2×4 rectangle filled,
@@ -97,6 +105,43 @@ export class ProgressDisplay {
 
   private write(s: string): void {
     this.out.write(s);
+  }
+
+  /**
+   * Truncate a message so its rendered prefix + body fits within the
+   * terminal's column width. Wrapping breaks the MOVE_UP+CLEAR_LINE
+   * collapse-on-finalize logic — that counts *logical* lines emitted,
+   * but a wrapped logical line takes 2+ *visual* rows on screen, so
+   * MOVE_UP undershoots and the residue stays visible. Truncating
+   * before write keeps everything on a single visual row.
+   *
+   * No-op when:
+   *   - The writer has no `columns` (e.g. piped output, or older
+   *     custom writer that didn't pass it through).
+   *   - The message already fits.
+   *
+   * The truncation strips ANSI color escapes from the length count
+   * (they don't take visible columns) and appends a single-char
+   * ellipsis when something was cut, so the truncation is visible.
+   *
+   * `prefixCols` is the visible-column width of whatever the caller
+   * is about to write before this message (time gutter + indent).
+   */
+  private fitToWidth(message: string, prefixCols: number): string {
+    const cols = this.out.columns;
+    if (!cols || cols <= 0) return message;
+    const visibleLen = message.replace(/\x1b\[[0-9;]*m/g, '').length;
+    if (prefixCols + visibleLen <= cols) return message;
+    // Reserve 1 col for the ellipsis. Avoid <= 0 budget on extremely
+    // narrow terminals — still emit at least 1 visible char.
+    const budget = Math.max(1, cols - prefixCols - 1);
+    // Naive char-slice — we'd lose ANSI sequences mid-stream and risk
+    // emitting a stray fragment. The messages cli-display receives
+    // for sub-events are typically plain text (logger output); if
+    // colored content shows up here in the future this becomes a TODO
+    // to walk ANSI-aware. For now, strip escapes from the truncation.
+    const stripped = message.replace(/\x1b\[[0-9;]*m/g, '');
+    return `${stripped.slice(0, budget)}…`;
   }
 
   /** Indent string for a sub-event written under a step at the given depth. */
@@ -228,7 +273,9 @@ export class ProgressDisplay {
     // so the event lands at column 0 (no nested indent under a step that's
     // about to be replaced anyway).
     while (this.top) this.finalizeTopStep();
-    this.write(`  ${this.time()}  ${message}\n`);
+    // Prefix layout: 2 leading spaces + time gutter (5: "  Xs " padded) + 2 separator = 9.
+    const fit = this.fitToWidth(message, 9);
+    this.write(`  ${this.time()}  ${fit}\n`);
   }
 
   subEvent(message: string): void {
@@ -252,7 +299,10 @@ export class ProgressDisplay {
     // orphan sub-events don't render visibly nested under nothing.
     const depth = this.pendingStack.length;
     const indent = this.subEventIndent(depth);
-    this.write(`  ${this.time()}${indent}${message}\n`);
+    // Prefix: 2 leading + time gutter (5) + indent (2 + 2*depth) = 9 + 2*depth.
+    const prefixCols = 9 + 2 * depth;
+    const fit = this.fitToWidth(message, prefixCols);
+    this.write(`  ${this.time()}${indent}${fit}\n`);
     if (this.top) this.top.subEventCount++;
   }
 
