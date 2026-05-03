@@ -276,6 +276,20 @@ export function startProgrammaticResponder(
     answered.push({ type: event.type, key: lookupKey });
   });
 
+  // Liveness probe: a non-interactive caller (e.g. `module generate`
+  // with no TTY) emits `responder.probe` to detect whether any
+  // responder is listening before calling busInterview (which waits
+  // forever). We reply with our kind so the caller's probe completes
+  // and the deploy/generate proceeds.
+  const probeWatch = bus.watch('responder.probe', async (event) => {
+    if (event.replyFor !== null) return;
+    bus.emitRaw(
+      `${event.type}.reply`,
+      { kind: 'programmatic', emittedBy: me },
+      { replyFor: event.id, emittedBy: me },
+    );
+  });
+
   return {
     lastActivityAt: () => lastActivityAt,
     eventCount: () => answered.length + missed.length,
@@ -288,6 +302,7 @@ export function startProgrammaticResponder(
       configWatch.close();
       secretWatch.close();
       ensureWatch.close();
+      probeWatch.close();
       bus.close();
     },
   };

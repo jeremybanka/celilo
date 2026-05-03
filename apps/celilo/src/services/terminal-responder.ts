@@ -283,11 +283,24 @@ export function startTerminalResponder(): TerminalResponderHandle {
     });
   });
 
+  // Liveness probe: lets a non-interactive caller in another shell
+  // (e.g. `module generate`) detect that a terminal-responder is
+  // running here and that calling busInterview is safe.
+  const probeWatch = bus.watch('responder.probe', async (event) => {
+    if (event.replyFor !== null) return;
+    bus.emitRaw(
+      `${event.type}.reply`,
+      { kind: 'terminal', emittedBy: me },
+      { replyFor: event.id, emittedBy: me },
+    );
+  });
+
   return {
     close() {
       configWatch.close();
       secretWatch.close();
       ensureWatch.close();
+      probeWatch.close();
       bus.close();
     },
   };

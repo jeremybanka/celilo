@@ -133,7 +133,43 @@ export async function handleModuleGenerate(
   const moduleSecretsMissing = await validateModuleSecrets(moduleId, db);
 
   if (moduleSecretsMissing.length > 0) {
-    // Always try to interview for missing secrets
+    // interviewForMissingSecrets fires `secret.required.*` bus events for
+    // user_provided secrets and waits forever for a responder. In a
+    // non-interactive context (no TTY, no piped responder), that's a
+    // silent hang. Probe the bus first; if nothing answers, fail fast
+    // with an actionable error instead of stalling indefinitely.
+    //
+    // Auto-generated secrets (manifest `generate:` field or schema
+    // source: 'generated') don't go through the bus, so missing-but-
+    // auto-generatable doesn't need a responder. Filter those out
+    // before deciding whether to probe.
+    if (!process.stdin.isTTY) {
+      const { getSecretMetadata } = await import('../../services/secret-schema-loader');
+      const promptable: typeof moduleSecretsMissing = [];
+      for (const s of moduleSecretsMissing) {
+        if (s.generate) continue; // manifest-declared auto-generate
+        const meta = await getSecretMetadata(moduleId, s.name, db);
+        if (meta?.source === 'generated') continue; // schema-declared auto-generate
+        promptable.push(s);
+      }
+
+      if (promptable.length > 0) {
+        const { probeForResponder } = await import('../../services/responder-probe');
+        const { getEventBusPath } = await import('../../config/paths');
+        const responderAvailable = await probeForResponder(getEventBusPath());
+        if (!responderAvailable) {
+          const names = promptable.map((s) => s.name).join(', ');
+          const setCommands = promptable
+            .map((s) => `       celilo module secret set ${moduleId} ${s.name} <value>`)
+            .join('\n');
+          return {
+            success: false,
+            error: `Missing required secret(s): ${names}\n\nNo responder is running and stdin isn't a TTY, so module generate can't prompt for them. Either:\n  1. Run interactively (in a terminal)\n  2. Pre-set the secrets:\n${setCommands}\n  3. Run a responder in another shell:\n       celilo events respond --values values.json`,
+          };
+        }
+      }
+    }
+
     // Auto-generated secrets work in non-interactive mode
     const result = await interviewForMissingSecrets(moduleId, moduleSecretsMissing, db);
     if (!result.success) {

@@ -451,6 +451,103 @@ describe('DNS External Module - Full Generation Workflow', () => {
       } finally {
         responder.close();
       }
+
+      (await cli.run(`module remove ${moduleId}`)).expectSuccess();
+    }, 30000);
+
+    // Positive-path coverage of the responder pathway for `module
+    // generate`: we leave the user_provided wireguard secret unset
+    // (the only secret that actually requires a responder), attach a
+    // responder fixture to supply it, and verify generation succeeds
+    // end-to-end. The auto-generated secrets fill themselves in
+    // without involving the bus.
+    test('responder-supplied secret unblocks successful generation', async () => {
+      (await cli.run(`module import ${modulePath}`)).expectSuccess();
+      await setCapabilitySecret(
+        ctx,
+        'dns_external',
+        'tsig',
+        'dGVzdC10c2lnLWtleS1mb3ItZG5zLWV4dGVybmFsCg==',
+      );
+
+      // Set every required user config so generation gets past the
+      // config-validation check.
+      (await cli.run(`module config set ${moduleId} hostname dns-ext`)).expectSuccess();
+      (await cli.run(`module config set ${moduleId} vps_ip 192.0.2.20`)).expectSuccess();
+      (
+        await cli.run(`module config set ${moduleId} vps_hostname dns-ext.example.net`)
+      ).expectSuccess();
+      (await cli.run(`module config set ${moduleId} primary_domain example.net`)).expectSuccess();
+      (await cli.run(`module config set ${moduleId} tsig_key_name ddns_lunacycle`)).expectSuccess();
+      (
+        await cli.run(`module config set ${moduleId} home_tunnel_ip "10.255.254.1/30"`)
+      ).expectSuccess();
+      (
+        await cli.run(`module config set ${moduleId} vps_tunnel_ip "10.255.254.2/30"`)
+      ).expectSuccess();
+      (await cli.run(`module config set ${moduleId} tunnel_listen_port 51821`)).expectSuccess();
+      (
+        await cli.run(
+          `module config set ${moduleId} home_networks "10.0.10.0/24,10.0.20.0/24,10.0.30.0/24"`,
+        )
+      ).expectSuccess();
+      (
+        await cli.run(
+          `module config set ${moduleId} zone_records '[{"name":"@","type":"A","value":"192.0.2.20"}]'`,
+        )
+      ).expectSuccess();
+
+      const responder = startBusResponderFixture({
+        busDbPath: ctx.busDbPath,
+        celiloDbPath: ctx.dbPath,
+        dataDir: ctx.dataDir,
+        secrets: {
+          [`${moduleId}.wireguard_home_public_key`]: 'jF9xE8HqKSfF5dqR6S9L6L5V7R8S9L0K1M2N3O4P5Q6=',
+        },
+      });
+
+      try {
+        const result = await cli.run(`module generate ${moduleId}`);
+        result.expectSuccess();
+        // The responder must have actually fielded the secret request
+        // — if it didn't, the test could be passing because of a
+        // future change that pre-fills the secret some other way.
+        expect(responder.seenSecretKeys()).toContain(`${moduleId}.wireguard_home_public_key`);
+      } finally {
+        responder.close();
+      }
+
+      (await cli.run(`module remove ${moduleId}`)).expectSuccess();
+    }, 30000);
+
+    // Lock in the fail-fast behaviour: with no responder running and
+    // stdin not a TTY (the test subprocess), module generate must
+    // refuse to call busInterview rather than hang. The error message
+    // must name the missing secret + suggest at least one of the
+    // documented escape hatches (interactive, secret set, events
+    // respond) so a user reading it knows how to recover.
+    test('fails fast when missing secret has no responder available', async () => {
+      (await cli.run(`module import ${modulePath}`)).expectSuccess();
+      await setCapabilitySecret(
+        ctx,
+        'dns_external',
+        'tsig',
+        'dGVzdC10c2lnLWtleS1mb3ItZG5zLWV4dGVybmFsCg==',
+      );
+
+      // Configure everything except the user_provided secret. No
+      // responder fixture this time.
+      (await cli.run(`module config set ${moduleId} hostname dns-ext`)).expectSuccess();
+      (await cli.run(`module config set ${moduleId} vps_ip 192.0.2.20`)).expectSuccess();
+
+      const result = await cli.run(`module generate ${moduleId}`);
+      expect(result.exitCode).not.toBe(0);
+      const combined = `${result.stdout}\n${result.stderr}`;
+      expect(combined).toMatch(/wireguard_home_public_key/);
+      expect(combined).toMatch(/No responder is running/);
+      expect(combined).toMatch(/celilo events respond/);
+
+      (await cli.run(`module remove ${moduleId}`)).expectSuccess();
     }, 30000);
   });
 });
