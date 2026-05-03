@@ -105,3 +105,9 @@ echo "LOG=$LOG"
 echo "EXIT_FILE=$EXIT_FILE"
 echo "WAIT_FOR_MARKER=Full logs:"
 echo "RESULT_EVENT_TYPE=e2e.run.completed.$RUNID"
+# Human-readable tail prompt — Claude MUST surface this line to the
+# operator on the very first response after firing. Without it, the
+# operator has no view of the running test (it's detached). The
+# arrow + bold-ish prefix is intentional: hard to miss in a transcript.
+echo
+echo "▶ TAIL WITH:  tail -f $LOG"

@@ -304,7 +304,7 @@ try {
   - Test timeouts must stay at 5 minutes (300_000ms) or less per test. Do NOT increase global timeouts.
   - **NEVER invoke `cele2e run`, `cele2e-wait`, or the (disabled) `cele2e-runner` subagent directly** from Claude's `Bash` or `Agent` tools. All three OOM the Claude harness at task completion (process swells to 20–43 GB) — confirmed reproducible. Always use the wrapper script, which detaches cele2e via `nohup … & disown` so Claude's Bash tool returns sub-second with no long-running task to reap.
   - Pre-flight: `~/.claude/scripts/claude-oom-cleanup.sh` (idempotent recovery from any prior orphan).
-  - Fire: `infra/scripts/cele2e-run.sh <test-name> [--keep]` — prints RUNID/LOG/marker. **IMMEDIATELY tell the user the LOG path** so they can `tail -f` from another terminal; the test is detached so the user has no other view of it.
+  - Fire: `infra/scripts/cele2e-run.sh <test-name> [--keep]` — prints RUNID/LOG/marker plus a `▶ TAIL WITH:  tail -f /tmp/cele2e-<runid>.log` line. **Your VERY FIRST response sentence after firing MUST include that `tail -f` command** — surface it on its own line, copy-pasteable. The test runs detached; the operator has zero view of progress otherwise. Don't bury the tail command behind a "Monitor armed" status update.
   - Watch: use the `Monitor` tool to poll the LOG for the `Full logs:` sentinel; auto-exit when found.
   - Read result: `celilo events tail --limit 5 | grep -A 8 "e2e.run.completed.<runid>"` for structured payload (total/passed/failed/durationMs).
   - For diagnostics, run with `--keep` to keep the network up. **Do not run any other cele2e command while a `--keep`'d network matters** — start-of-run cleanup wipes all `celilo-e2e-*` containers regardless of `--keep` state.
