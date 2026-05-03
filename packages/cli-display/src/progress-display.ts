@@ -42,6 +42,21 @@ interface PendingStep {
   subEventCount: number;
   /** Stack depth at the time this step was pushed (0 = outermost). */
   depth: number;
+  /**
+   * Buffered sub-event lines (already-formatted, ending in `\n`) that
+   * we'd write to scrollback if this step fails. On success they're
+   * dropped — the user only sees the ✔ line, no noise from the body
+   * of the step. Interactive mode only; non-interactive emits sub-
+   * events directly so this stays empty.
+   */
+  subEventBuffer: string[];
+  /**
+   * Most recent sub-event message (raw, no formatting) — shown in the
+   * footer alongside the in-progress header so the user has live
+   * visibility into what the step is doing right now. Cleared between
+   * sub-events as new ones arrive.
+   */
+  latestSubEvent: string | null;
 }
 
 function formatCountdown(elapsedSecs: number, expectedSecs: number | undefined): string {
@@ -175,7 +190,20 @@ export class ProgressDisplay {
     const glyph = SPINNER_FRAMES[this.spinnerFrame];
     const prefixCols = 9 + 2 * top.depth;
     const fit = this.fitToWidth(top.doingMsg, prefixCols);
-    return `  ${this.time()}  ${indent}${dim}${glyph}${reset} ${fit}`;
+    const head = `  ${this.time()}  ${indent}${dim}${glyph}${reset} ${fit}`;
+    if (!top.latestSubEvent) return head;
+    // Append the latest sub-event inline as a dim suffix so the user
+    // gets a "what's happening right now" peek without it ending up in
+    // scrollback. Truncate so the combined head + suffix fits the
+    // terminal width.
+    const headVisibleLen = head.replace(/\x1b\[[0-9;]*m/g, '').length;
+    const cols = this.out.columns ?? 0;
+    if (cols <= 0) return head;
+    const suffixBudget = cols - headVisibleLen - 4; // 4: " — " + 1 ellipsis slack
+    if (suffixBudget < 8) return head;
+    const sub = top.latestSubEvent.replace(/\x1b\[[0-9;]*m/g, '');
+    const trimmed = sub.length <= suffixBudget ? sub : `${sub.slice(0, suffixBudget - 1)}…`;
+    return `${head}  ${dim}— ${trimmed}${reset}`;
   }
 
   /**
@@ -255,6 +283,8 @@ export class ProgressDisplay {
         startTime: Date.now(),
         subEventCount: 0,
         depth: this.pendingStack.length,
+        subEventBuffer: [],
+        latestSubEvent: null,
       });
       this.write(`[progress:start] ${doingMsg} | ${doneMsg}\n`);
       return;
@@ -284,6 +314,8 @@ export class ProgressDisplay {
         startTime: Date.now(),
         subEventCount: 0,
         depth: this.pendingStack.length,
+        subEventBuffer: [],
+        latestSubEvent: null,
       });
       this.write(`[progress:push] ${doingMsg} | ${doneMsg}\n`);
       return;
@@ -303,6 +335,8 @@ export class ProgressDisplay {
       startTime: Date.now(),
       subEventCount: 0,
       depth,
+      subEventBuffer: [],
+      latestSubEvent: null,
     };
     this.pendingStack.push(newStep);
 
@@ -384,8 +418,25 @@ export class ProgressDisplay {
     // Prefix: 2 leading + time gutter (5) + indent (2 + 2*depth) = 9 + 2*depth.
     const prefixCols = 9 + 2 * depth;
     const fit = this.fitToWidth(message, prefixCols);
-    this.writeAboveFooter(`  ${this.time()}${indent}${fit}\n`);
-    if (this.top) this.top.subEventCount++;
+    const formatted = `  ${this.time()}${indent}${fit}\n`;
+    const top = this.top;
+    if (this.interactive && top) {
+      // Buffer instead of writing to scrollback. On success the buffer
+      // is dropped (clean ✔ line, no noise). On failure it gets flushed
+      // so the operator sees the diagnostic context that led up to the
+      // failure. Footer carries the live "what's happening" peek via
+      // latestSubEvent.
+      top.subEventBuffer.push(formatted);
+      top.latestSubEvent = message;
+      top.subEventCount++;
+      this.clearFooter();
+      this.drawFooter();
+      return;
+    }
+    // Non-interactive (piped output, protocol mode already returned
+    // above) or orphan sub-event with no pending step: emit directly.
+    this.writeAboveFooter(formatted);
+    if (top) top.subEventCount++;
   }
 
   flush(): void {
@@ -473,9 +524,11 @@ export class ProgressDisplay {
   }
 
   private finalizeFailed(message: string): void {
-    // On failure, keep sub-events visible (they're the user's best
-    // diagnostic context). Append a "✗ msg" line above the footer and
-    // pop the step. Same ordering constraint as finalizeTopStep.
+    // On failure, flush buffered sub-events into scrollback so the
+    // operator sees the diagnostic context that led up to the failure,
+    // then append a "✗ msg" line and pop. Same ordering constraint as
+    // finalizeTopStep — pop happens between writing the fail line and
+    // redrawing the footer.
     const top = this.top;
     if (!top) return;
     this.stopSpinner();
@@ -483,6 +536,7 @@ export class ProgressDisplay {
     const failLine = `  ${this.time()}  ${indent}${red}✗${reset} ${message}\n`;
     if (this.interactive) {
       this.clearFooter();
+      for (const line of top.subEventBuffer) this.write(line);
       this.write(failLine);
       this.pendingStack.pop();
       this.drawFooter();
