@@ -35,6 +35,7 @@ import { executeTerraform, parseTerraformOutputs } from './deploy-terraform';
 import { validateAndPrepareDeployment } from './deploy-validation';
 import { resolveInfrastructureVariables } from './infrastructure-variable-resolver';
 import { findMachineForModule } from './machine-pool';
+import { checkProxmoxReachable, formatProxmoxUnreachableError } from './proxmox-preflight';
 import { deleteTemporarySshKey, writeTemporarySshKey } from './ssh-key-manager';
 import { buildTerraformEnvForService } from './terraform-env';
 
@@ -814,6 +815,20 @@ async function deployModuleImpl(
           };
         }
         terraformEnvVars = await buildTerraformEnvForService(plan.infrastructure.serviceId);
+
+        // Fail fast if the proxmox API host is unreachable (e.g. VPN
+        // down). The terraform provider would otherwise stall on a
+        // SYN_SENT connect for ~60s with no visible feedback.
+        if (service.providerName === 'proxmox' && terraformEnvVars.TF_VAR_proxmox_api_url) {
+          const probe = await checkProxmoxReachable(terraformEnvVars.TF_VAR_proxmox_api_url);
+          if (!probe.reachable) {
+            return {
+              success: false,
+              error: formatProxmoxUnreachableError(probe),
+              phases,
+            };
+          }
+        }
       }
 
       const terraformResult = await executeTerraform(generatedPath, phases, terraformEnvVars, {
