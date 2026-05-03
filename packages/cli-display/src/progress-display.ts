@@ -1,4 +1,4 @@
-import { CLEAR_LINE, MOVE_UP, dim, green, red, reset } from './colors';
+import { dim, green, red, reset } from './colors';
 
 export type DisplayMode = 'render' | 'protocol' | 'auto';
 
@@ -67,6 +67,23 @@ export class ProgressDisplay {
   private testFailing = false;
   private spinnerInterval: ReturnType<typeof setInterval> | null = null;
   private spinnerFrame = 0;
+  /**
+   * Footer-row state. In interactive mode, the in-progress header for
+   * the deepest pending step is rendered as a "footer" — written
+   * without a trailing `\n`, kept on the current cursor row, rewritten
+   * via `\r` on each spinner tick, and cleared+redrawn when something
+   * else needs to write to scrollback.
+   *
+   * This is what keeps in-progress headers OUT of scrollback. Plain
+   * `MOVE_UP+CLEAR_LINE` collapse-on-finalize doesn't help on
+   * terminals that capture the byte stream into scrollback regardless
+   * of cursor escapes (Ghostty, iTerm in some configs, etc.) — once
+   * the in-progress line has been emitted with `\n`, it lives in
+   * history. The footer-row pattern just never emits the `\n`.
+   *
+   * `null` when no step is pending.
+   */
+  private currentFooter: string | null = null;
 
   constructor(opts: ProgressDisplayOptions = {}) {
     this.out = opts.out ?? process.stdout;
@@ -79,6 +96,7 @@ export class ProgressDisplay {
 
   reset(testStart: number, expectedDuration?: number): void {
     this.stopSpinner();
+    this.clearFooter();
     this.pendingStack = [];
     this.testStart = testStart;
     this.expectedDuration = expectedDuration;
@@ -144,6 +162,73 @@ export class ProgressDisplay {
     return `${stripped.slice(0, budget)}…`;
   }
 
+  /**
+   * Compute the footer text for the deepest pending step. Returns null
+   * when nothing's pending. Always called fresh from this.top so the
+   * time gutter and spinner glyph reflect "right now".
+   */
+  private renderFooter(): string | null {
+    if (!this.interactive) return null;
+    const top = this.top;
+    if (!top) return null;
+    const indent = this.headerIndent(top.depth);
+    const glyph = SPINNER_FRAMES[this.spinnerFrame];
+    const prefixCols = 9 + 2 * top.depth;
+    const fit = this.fitToWidth(top.doingMsg, prefixCols);
+    return `  ${this.time()}  ${indent}${dim}${glyph}${reset} ${fit}`;
+  }
+
+  /**
+   * Clear whatever footer is currently on the cursor's row and leave
+   * the cursor at column 0. Caller can immediately write a new line
+   * with `\n` (which will scroll the cleared footer position out and
+   * leave the cursor at the next row, ready for a fresh footer).
+   */
+  private clearFooter(): void {
+    if (this.currentFooter !== null) {
+      try {
+        this.write('\r\x1b[2K');
+      } catch {
+        /* stream closed, ignore */
+      }
+      this.currentFooter = null;
+    }
+  }
+
+  /**
+   * Write a fresh footer at the cursor's current position. No `\n` —
+   * cursor ends at the end of the footer text, on the same row.
+   * Subsequent calls overwrite via `\r`.
+   */
+  private drawFooter(): void {
+    const footer = this.renderFooter();
+    if (footer === null) return;
+    try {
+      this.write(footer);
+      this.currentFooter = footer;
+    } catch {
+      /* stream closed, ignore */
+    }
+  }
+
+  /**
+   * Wrap a "write a normal line that should appear in scrollback" so
+   * the footer is cleared first, the new line is emitted (with its
+   * own `\n`), then the footer is redrawn at the new bottom-row
+   * position. In non-interactive mode this is just `write(line)`.
+   *
+   * `line` MUST end in `\n`. Caller is responsible for that.
+   */
+  private writeAboveFooter(line: string): void {
+    if (this.interactive) {
+      this.clearFooter();
+      this.write(line);
+      this.drawFooter();
+    } else {
+      this.write(line);
+    }
+  }
+
   /** Indent string for a sub-event written under a step at the given depth. */
   private subEventIndent(depth: number): string {
     // Header at depth N is at column 10 + N*2; sub-events sit two columns
@@ -206,7 +291,7 @@ export class ProgressDisplay {
     this.pushStepInternal(doingMsg, doneMsg);
   }
 
-  /** Render-mode helper: write a header line and push a new step. */
+  /** Render-mode helper: push a new step and reflect it in the footer. */
   private pushStepInternal(doingMsg: string, doneMsg: string): void {
     // Stop the spinner on the old top — the new top will get one.
     this.stopSpinner();
@@ -221,15 +306,12 @@ export class ProgressDisplay {
     };
     this.pendingStack.push(newStep);
 
-    // The header line we're about to write counts as a sub-event of the
-    // parent (it'll be erased when the parent finalizes).
-    if (depth > 0) {
-      this.pendingStack[depth - 1].subEventCount++;
-    }
-
     this.spinnerFrame = 0;
-    const indent = this.headerIndent(depth);
-    this.write(`  ${this.time()}  ${indent}${dim}${SPINNER_FRAMES[0]}${reset} ${doingMsg}\n`);
+    // Footer-row pattern: clear whatever footer was there for the
+    // previous top, draw the new top's footer in its place. No `\n`
+    // means scrollback never sees this in-progress header.
+    this.clearFooter();
+    this.drawFooter();
     this.startSpinner();
   }
 
@@ -275,7 +357,7 @@ export class ProgressDisplay {
     while (this.top) this.finalizeTopStep();
     // Prefix layout: 2 leading spaces + time gutter (5: "  Xs " padded) + 2 separator = 9.
     const fit = this.fitToWidth(message, 9);
-    this.write(`  ${this.time()}  ${fit}\n`);
+    this.writeAboveFooter(`  ${this.time()}  ${fit}\n`);
   }
 
   subEvent(message: string): void {
@@ -302,7 +384,7 @@ export class ProgressDisplay {
     // Prefix: 2 leading + time gutter (5) + indent (2 + 2*depth) = 9 + 2*depth.
     const prefixCols = 9 + 2 * depth;
     const fit = this.fitToWidth(message, prefixCols);
-    this.write(`  ${this.time()}${indent}${fit}\n`);
+    this.writeAboveFooter(`  ${this.time()}${indent}${fit}\n`);
     if (this.top) this.top.subEventCount++;
   }
 
@@ -315,6 +397,15 @@ export class ProgressDisplay {
       return;
     }
     while (this.top) this.finalizeTopStep();
+    // After all pending steps are finalized, the footer should already
+    // be null (no top → no footer rendered). Clear defensively in case
+    // a stray footer is hanging around, then ensure the cursor lands
+    // on a clean line so the calling shell's prompt doesn't clobber
+    // anything we wrote.
+    if (this.currentFooter !== null) {
+      this.clearFooter();
+      this.write('\n');
+    }
   }
 
   /**
@@ -329,17 +420,12 @@ export class ProgressDisplay {
       this.pendingStack.pop();
       return;
     }
-    if (this.interactive) {
-      const top = this.top;
-      const linesToErase = top.subEventCount + 1;
-      for (let i = 0; i < linesToErase; i++) this.write(`${MOVE_UP}${CLEAR_LINE}`);
-    }
+    // Footer-row pattern: the in-progress header was never written to
+    // scrollback (only the footer carried it). Clear the footer, pop
+    // the step, redraw the footer for whatever the new top is.
+    this.clearFooter();
     this.pendingStack.pop();
-    // The header we just erased had counted as a sub-event of the
-    // parent — undo that increment so finalizing the parent later
-    // erases the right number of lines.
-    const parent = this.top;
-    if (parent && parent.subEventCount > 0) parent.subEventCount--;
+    this.drawFooter();
     this.startSpinner();
   }
 
@@ -354,11 +440,15 @@ export class ProgressDisplay {
   }
 
   /**
-   * Pop the top step and replace its sub-events + header line with a
-   * single "✔ doneMsg" line at the same depth. In interactive mode this
-   * uses MOVE_UP+CLEAR_LINE to physically collapse; in non-interactive
-   * render mode we just append the done line so the sub-events remain
-   * visible in scrollback.
+   * Pop the top step and emit its "✔ doneMsg" line. With the footer-row
+   * pattern, the in-progress header was never written to scrollback —
+   * it lived only in `currentFooter`. We clear the footer, write the
+   * done line, pop the step (so `this.top` reflects the new top, if
+   * any), then redraw the footer for that new top.
+   *
+   * Ordering matters: pop must happen between the line write and the
+   * footer redraw, otherwise we'd redraw the footer with the just-
+   * finalized step's text.
    */
   private finalizeTopStep(overrideMessage?: string): void {
     const top = this.top;
@@ -367,32 +457,39 @@ export class ProgressDisplay {
 
     if (overrideMessage) top.doneMsg = overrideMessage;
 
+    const indent = this.headerIndent(top.depth);
+    const doneLine = `  ${this.time()}  ${indent}${green}✔${reset} ${top.doneMsg}\n`;
     if (this.interactive) {
-      const linesToErase = top.subEventCount + 1;
-      for (let i = 0; i < linesToErase; i++) this.write(`${MOVE_UP}${CLEAR_LINE}`);
+      this.clearFooter();
+      this.write(doneLine);
+      this.pendingStack.pop();
+      this.drawFooter();
+    } else {
+      this.write(doneLine);
+      this.pendingStack.pop();
     }
 
-    const indent = this.headerIndent(top.depth);
-    this.write(`  ${this.time()}  ${indent}${green}✔${reset} ${top.doneMsg}\n`);
-    this.pendingStack.pop();
-
-    // The new line we wrote replaces the old header in the parent's
-    // visible-line count. The parent's subEventCount was incremented
-    // when we pushed this child; that count remains accurate (one
-    // header → one done line, both count as parent sub-events).
     this.startSpinner();
   }
 
   private finalizeFailed(message: string): void {
-    // On failure, keep the sub-events visible — they're the user's best
-    // context for diagnosing what broke. Append "✗ msg" after them and
-    // pop the step.
+    // On failure, keep sub-events visible (they're the user's best
+    // diagnostic context). Append a "✗ msg" line above the footer and
+    // pop the step. Same ordering constraint as finalizeTopStep.
     const top = this.top;
     if (!top) return;
     this.stopSpinner();
     const indent = this.headerIndent(top.depth);
-    this.write(`  ${this.time()}  ${indent}${red}✗${reset} ${message}\n`);
-    this.pendingStack.pop();
+    const failLine = `  ${this.time()}  ${indent}${red}✗${reset} ${message}\n`;
+    if (this.interactive) {
+      this.clearFooter();
+      this.write(failLine);
+      this.pendingStack.pop();
+      this.drawFooter();
+    } else {
+      this.write(failLine);
+      this.pendingStack.pop();
+    }
     this.startSpinner();
   }
 
@@ -430,20 +527,15 @@ export class ProgressDisplay {
       return;
     }
     this.spinnerFrame = (this.spinnerFrame + 1) % SPINNER_FRAMES.length;
-    const linesUp = top.subEventCount + 1;
-    // If the top header has scrolled off the visible viewport, our
-    // MOVE_UP would land on the wrong row and corrupt other output.
-    // Skip drawing this frame; the next finalize will collapse cleanly.
-    const rows = this.out.rows;
-    if (rows && linesUp >= rows) return;
-
+    // Footer-row pattern: the in-progress header lives ON THE CURRENT
+    // ROW (no `\n`). Redraw it in place via `\r` + clear + write,
+    // updating the spinner glyph and the time gutter (which has
+    // ticked forward). No need for cursor save/restore or MOVE_UP —
+    // we're already on the footer row.
     try {
-      const glyph = SPINNER_FRAMES[this.spinnerFrame];
-      const col = SPINNER_COLUMN_BASE + top.depth * INDENT_PER_LEVEL;
-      this.write(`\x1b7\x1b[${linesUp}A\x1b[${col}G${dim}${glyph}${reset}\x1b8`);
+      this.clearFooter();
+      this.drawFooter();
     } catch {
-      // Stream closed or otherwise unwritable — stop animating so we
-      // don't keep throwing.
       this.stopSpinner();
     }
   }
