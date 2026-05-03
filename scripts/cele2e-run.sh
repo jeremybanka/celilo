@@ -87,8 +87,25 @@ fi
 # non-TTY automatically (stdout is a file), but the auto-detect leaks
 # spinner frames anyway as of @celilo/e2e@0.7.6 — this flag is the
 # reliable workaround. The flag is NOT forwarded to celilo subcommands.
-cd "$INFRA_DIR" && CELE2E_RUN_ID="$RUNID" PATH="$HOME/.bun/bin:$PATH" \
-  nohup bash -c "cele2e run '$TEST_NAME' --no-interactive $EXTRA_ARGS > '$LOG' 2>&1; echo \$? > '$EXIT_FILE'" \
+#
+# E2E_TESTS_PATH override: cele2e's detectTestDir() defaults to
+# `<cwd>/tests/`, so when invoked from infra/ it looks in
+# `infra/tests/` (doesn't exist). Top-level tests live at
+# `infra/e2e/tests/`. Setting the env explicitly fixes the lookup
+# without affecting module-test discovery (which uses E2E_MODULE_DIR
+# and ignores E2E_TESTS_PATH). Workaround for a real cele2e CLI bug.
+#
+# Sentinel: the bash wrapper appends `=== EXIT <rc> ===` to the log
+# after cele2e returns, so a fast-fail (cele2e bails before writing
+# its own `Full logs:` line) still produces a definitive marker the
+# Monitor can break on. Without this, fast-fails hang the poller
+# until its 10min timeout. The marker is the canonical "test is
+# done, read the result" signal.
+cd "$INFRA_DIR" && \
+  CELE2E_RUN_ID="$RUNID" \
+  PATH="$HOME/.bun/bin:$PATH" \
+  E2E_TESTS_PATH="$INFRA_DIR/e2e/tests" \
+  nohup bash -c "cele2e run '$TEST_NAME' --no-interactive $EXTRA_ARGS > '$LOG' 2>&1; rc=\$?; echo \"\$rc\" > '$EXIT_FILE'; echo \"=== EXIT \$rc ===\" >> '$LOG'" \
   </dev/null >/dev/null 2>&1 & disown
 
 # Tiny sleep to let the spawn settle so we can confirm it actually
@@ -111,7 +128,7 @@ echo "RUNID=$RUNID"
 echo "TEST=$TEST_NAME"
 echo "LOG=$LOG"
 echo "EXIT_FILE=$EXIT_FILE"
-echo "WAIT_FOR_MARKER=Full logs:"
+echo "WAIT_FOR_MARKER==== EXIT"
 echo "RESULT_EVENT_TYPE=e2e.run.completed.$RUNID"
 # Human-readable tail prompt — Claude MUST surface this line to the
 # operator on the very first response after firing. Without it, the
