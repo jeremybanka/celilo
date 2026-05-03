@@ -65,6 +65,31 @@ LOG="/tmp/cele2e-$RUNID.log"
 EXIT_FILE="/tmp/cele2e-$RUNID.exit"
 INFRA_DIR="${CELILO_INFRA_DIR:-$HOME/hobby/infra}"
 
+# Working directory — cele2e's discovery starts here. Two cases:
+#
+#   1. Default ($CELE2E_FROM unset): use $INFRA_DIR. Tests live at
+#      $INFRA_DIR/e2e/tests/ or in $INFRA_DIR/modules/<m>/e2e/tests/.
+#      Cele2e's CLI dispatcher walks both. Set E2E_TEST_DIR so the
+#      top-level e2e/tests/ resolves correctly (cele2e's default
+#      `<cwd>/tests` doesn't match our layout — see runner.ts).
+#
+#   2. Per-module ($CELE2E_FROM=/path/to/module): cd into that
+#      module's directory. cele2e auto-detects via the presence of
+#      manifest.yml and runs the module's e2e/tests/ directly. We
+#      DON'T set E2E_TEST_DIR in this case — cele2e's module-mode
+#      resolution (resolveModuleTestsDir) finds <module>/e2e on
+#      its own.
+#
+# Examples:
+#   ~/.claude/scripts/cele2e-run.sh smoke
+#       → infra/e2e/tests/smoke.test.ts
+#   ~/.claude/scripts/cele2e-run.sh caddy-direct-internet
+#       → infra/modules/caddy/e2e/tests/caddy-direct-internet.test.ts
+#       (auto-discovered via cele2e's module-walk)
+#   CELE2E_FROM=~/hobby/lunacycle ~/.claude/scripts/cele2e-run.sh deploy
+#       → ~/hobby/lunacycle/e2e/tests/deploy.test.ts
+WORK_DIR="${CELE2E_FROM:-$INFRA_DIR}"
+
 # Persist the runid for the next invocation to read (matches the
 # convention claude-oom-cleanup.sh and Monitor scripts use).
 echo "$RUNID" > /tmp/celilo-current-runid.txt
@@ -72,6 +97,11 @@ echo "$RUNID" > /tmp/celilo-current-runid.txt
 if [ ! -d "$INFRA_DIR" ]; then
   echo "ERROR: infra dir not found at $INFRA_DIR" >&2
   echo "  Override with CELILO_INFRA_DIR=<path> $0 $TEST_NAME" >&2
+  exit 3
+fi
+if [ ! -d "$WORK_DIR" ]; then
+  echo "ERROR: work dir not found at $WORK_DIR" >&2
+  echo "  Set CELE2E_FROM=<path> to point at a celilo module or infra root" >&2
   exit 3
 fi
 
@@ -128,10 +158,20 @@ fi
 # Monitor can break on. Without this, fast-fails hang the poller
 # until its 10min timeout. The marker is the canonical "test is
 # done, read the result" signal.
-cd "$INFRA_DIR" && \
-  CELE2E_RUN_ID="$RUNID" \
-  PATH="$HOME/.bun/bin:$PATH" \
-  E2E_TEST_DIR="$INFRA_DIR/e2e" \
+# If WORK_DIR is a module (manifest.yml present), let cele2e's module-
+# mode auto-detection do its job — DON'T set E2E_TEST_DIR (that would
+# misroute the lookup). For the infra-root case, the override is what
+# makes infra/e2e/tests/ findable.
+if [ -f "$WORK_DIR/manifest.yml" ]; then
+  E2E_TEST_DIR_ARG=""
+else
+  E2E_TEST_DIR_ARG="E2E_TEST_DIR=$INFRA_DIR/e2e"
+fi
+
+cd "$WORK_DIR" && \
+  env CELE2E_RUN_ID="$RUNID" \
+      PATH="$HOME/.bun/bin:$PATH" \
+      $E2E_TEST_DIR_ARG \
   nohup bash -c "cele2e run '$TEST_NAME' --no-interactive $EXTRA_ARGS > '$LOG' 2>&1; rc=\$?; echo \"\$rc\" > '$EXIT_FILE'; echo \"=== EXIT \$rc ===\" >> '$LOG'" \
   </dev/null >/dev/null 2>&1 & disown
 
@@ -153,6 +193,7 @@ fi
 # Output for the caller to parse. Stable key=value lines.
 echo "RUNID=$RUNID"
 echo "TEST=$TEST_NAME"
+echo "WORK_DIR=$WORK_DIR"
 echo "LOG=$LOG"
 echo "EXIT_FILE=$EXIT_FILE"
 echo "WAIT_FOR_MARKER==== EXIT"
