@@ -104,6 +104,11 @@ async function executeBuildCommand(
     command,
     args: [],
     cwd: modulePath,
+    // Match packaging/build.ts so deploy-time builds work the same as
+    // package-time builds. celilo-registry's manifest.build.command uses
+    // $CELILO_MODULE_SOURCE_DIR to find sibling packages in the monorepo;
+    // without this, that cd resolves to "/" and the build silently fails.
+    env: { CELILO_MODULE_SOURCE_DIR: modulePath },
   });
 
   return { success: result.success, output: result.output, error: result.error };
@@ -143,6 +148,7 @@ async function executeBuildScript(
     command,
     args,
     cwd: modulePath,
+    env: { CELILO_MODULE_SOURCE_DIR: modulePath },
   });
 
   return { success: result.success, output: result.output, error: result.error };

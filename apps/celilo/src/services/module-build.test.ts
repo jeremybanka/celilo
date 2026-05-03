@@ -207,6 +207,44 @@ describe('Module Build Service', () => {
       expect(buildRecord?.status).toBe('success');
       expect(buildRecord?.environment).toBe('system'); // No flake.nix
     }, 10000); // 10 second timeout for ansible execution
+
+    // Regression: a build.command that references $CELILO_MODULE_SOURCE_DIR
+    // (the variable celilo-registry's manifest uses to find sibling packages
+    // in the monorepo) must work the same at deploy time as at packaging
+    // time. Before the fix, executeBuildCommand didn't set the env var, so
+    // any module that imported from a local directory and relied on it
+    // would silently fail before producing artifacts.
+    test('build.command receives CELILO_MODULE_SOURCE_DIR pointing at modulePath', async () => {
+      await mkdir(TEST_MODULE_DIR, { recursive: true });
+
+      db.insert(modules)
+        .values({
+          id: 'env-test',
+          name: 'Env Test',
+          version: '1.0.0',
+          sourcePath: TEST_MODULE_DIR,
+          manifestData: {
+            id: 'env-test',
+            name: 'Env Test',
+            version: '1.0.0',
+            build: {
+              // Write the env var's value to a file. The build runs with
+              // cwd=modulePath, so a bare relative `built.marker` always
+              // lands there — but we want to prove the env var itself was
+              // set, so we fail explicitly if it's empty.
+              command:
+                'test -n "$CELILO_MODULE_SOURCE_DIR" && echo "$CELILO_MODULE_SOURCE_DIR" > built.marker',
+              artifacts: ['built.marker'],
+            },
+          },
+        })
+        .run();
+
+      const result = await buildModuleFromSource('env-test', db);
+
+      expect(result.success).toBe(true);
+      expect(existsSync(`${TEST_MODULE_DIR}/built.marker`)).toBe(true);
+    }, 10000);
   });
 
   describe('getModuleBuildStatus', () => {

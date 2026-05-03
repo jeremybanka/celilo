@@ -4,6 +4,8 @@
  * Validates module readiness and auto-prepares (generate/build) if needed
  */
 
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { compareConsumerToProvider } from '@celilo/capabilities';
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
@@ -123,10 +125,22 @@ export async function validateAndPrepareDeployment(
   // Auto-build if required and not built
   if (manifest.build) {
     const buildStatus = await getModuleBuildStatus(moduleId, db);
+    // Cross-check the manifest's declared artifacts against the actual
+    // filesystem in addition to whatever's in the build record. A "success"
+    // record with an empty artifact list (e.g. from a build that exited 0
+    // but produced nothing, or a synthetic record from a partial .netapp
+    // import) would otherwise pass `verifyArtifactsExist([])` trivially and
+    // let the deploy run on without binaries — exactly how Ansible ends up
+    // failing on a missing `src:` file.
+    const declaredArtifacts = manifest.build.artifacts ?? [];
+    const declaredArtifactsOk = declaredArtifacts.every((rel) =>
+      existsSync(join(module.sourcePath, rel)),
+    );
     const needsBuild =
       !buildStatus ||
       buildStatus.status !== 'success' ||
-      !verifyArtifactsExist(buildStatus.artifacts);
+      !verifyArtifactsExist(buildStatus.artifacts) ||
+      (declaredArtifacts.length > 0 && !declaredArtifactsOk);
 
     if (needsBuild) {
       const buildResult = await buildModuleFromSource(moduleId, db);
