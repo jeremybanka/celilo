@@ -79,8 +79,16 @@ fi
 # the global cele2e binary wins over any local node_modules/.bin.
 # bash -c wrapper captures cele2e's exit code into $EXIT_FILE so the
 # poller can distinguish pass/fail without re-reading the full log.
+# --no-interactive here is CELE2E's flag, not celilo's (which was
+# removed in stage 4). Cele2e's flag suppresses its TTY animations
+# (braille spinners) and emits `[progress:*]` markers instead. Always
+# pass it because the wrapper always detaches → always non-TTY →
+# spinner frames are pure noise in the log file. Cele2e SHOULD detect
+# non-TTY automatically (stdout is a file), but the auto-detect leaks
+# spinner frames anyway as of @celilo/e2e@0.7.6 — this flag is the
+# reliable workaround. The flag is NOT forwarded to celilo subcommands.
 cd "$INFRA_DIR" && CELE2E_RUN_ID="$RUNID" PATH="$HOME/.bun/bin:$PATH" \
-  nohup bash -c "cele2e run '$TEST_NAME' $EXTRA_ARGS > '$LOG' 2>&1; echo \$? > '$EXIT_FILE'" \
+  nohup bash -c "cele2e run '$TEST_NAME' --no-interactive $EXTRA_ARGS > '$LOG' 2>&1; echo \$? > '$EXIT_FILE'" \
   </dev/null >/dev/null 2>&1 & disown
 
 # Tiny sleep to let the spawn settle so we can confirm it actually
