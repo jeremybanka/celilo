@@ -3,39 +3,32 @@
 #
 # Usage:
 #   curl -fsSL https://celilo.computer/install.sh | bash
-#   curl -fsSL https://celilo.computer/install.sh | bash -s -- --yes
-#   curl -fsSL https://celilo.computer/install.sh | bash -s -- --skip-init
 #
-# What it does:
+# What it does (non-interactive — safe to run from CI / cloud-init):
 #   1. Installs Bun (https://bun.sh) if it's missing
 #   2. Installs @celilo/cli, @celilo/event-bus, @celilo/e2e as global Bun packages
-#   3. Points out the line to add to your shell rc so $PATH stays right
-#   4. Runs `celilo system init`  (interactive — skip with --skip-init)
+#   3. Prints next steps (PATH, `celilo system init`, optional event-bus daemon)
 #
-# It does NOT install the event-bus daemon. That's a system service you can
-# add later with `celilo events install-daemon` once you've decided you want
-# live deploy progress streamed somewhere persistent.
+# It does NOT run `celilo system init` (interactive — needs you at the keyboard).
+# It does NOT install the event-bus daemon. Both are listed in the next-steps
+# block at the end so you can run them when you're ready.
 
 set -euo pipefail
 
 # ---------- options ----------
-SKIP_INIT=0
-ASSUME_YES=0
 for arg in "$@"; do
   case "$arg" in
-    --skip-init)   SKIP_INIT=1 ;;
-    -y|--yes)      ASSUME_YES=1 ;;
     -h|--help)
       cat <<'EOF'
 Celilo installer — https://celilo.computer
 
 Usage:
   curl -fsSL https://celilo.computer/install.sh | bash
-  curl -fsSL https://celilo.computer/install.sh | bash -s -- [options]
+
+The installer is non-interactive. It installs Bun, the Celilo CLI, the event
+bus library, and the e2e harness, then prints next steps.
 
 Options:
-  --skip-init     Skip 'celilo system init'
-  -y, --yes       Assume yes to confirmation prompts
   -h, --help      Show this help
 EOF
       exit 0
@@ -57,45 +50,39 @@ ok()   { printf '%s[celilo]%s %s\n' "$GREEN" "$RESET" "$*"; }
 warn() { printf '%s[celilo]%s %s\n' "$YELLOW" "$RESET" "$*"; }
 fail() { printf '%s[celilo]%s %s\n' "$RED"   "$RESET" "$*" >&2; exit 1; }
 
-# ---------- tty detection ----------
-# When this script is piped from curl, bash's stdin is the script itself,
-# not the user's terminal. Read prompts from /dev/tty when available so
-# the interactive `celilo` commands at the end still work.
-HAS_TTY=0
-if : </dev/tty >/dev/null 2>&1; then
-  HAS_TTY=1
-fi
-
-confirm() {
-  local prompt="$1"
-  if [ "$ASSUME_YES" = "1" ]; then return 0; fi
-  if [ "$HAS_TTY" != "1" ]; then return 1; fi
-  local reply=""
-  printf '%s[celilo]%s %s [Y/n] ' "$BLUE" "$RESET" "$prompt" >&2
-  read -r reply </dev/tty || reply=""
-  case "$reply" in
-    ""|y|Y|yes|YES|Yes) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
 # ---------- preflight ----------
 case "$(uname -s)" in
   Darwin|Linux) ;;
   *) fail "Unsupported OS: $(uname -s). Celilo runs on macOS and Linux." ;;
 esac
 
-for cmd in curl unzip; do
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    fail "Missing required command: $cmd. Install it and re-run."
-  fi
-done
+if ! command -v curl >/dev/null 2>&1; then
+  fail "Missing required command: curl. Install it and re-run."
+fi
 
 # ---------- 1. Bun ----------
 export BUN_INSTALL="${BUN_INSTALL:-$HOME/.bun}"
 export PATH="$BUN_INSTALL/bin:$PATH"
 
 if ! command -v bun >/dev/null 2>&1; then
+  # Bun's installer ships its release as a .zip, so we need unzip — but only
+  # when Bun is actually missing. If Bun is already installed, no unzip needed.
+  if ! command -v unzip >/dev/null 2>&1; then
+    case "$(uname -s)" in
+      Linux)
+        if   command -v apt-get >/dev/null 2>&1; then hint="sudo apt-get install unzip"
+        elif command -v dnf     >/dev/null 2>&1; then hint="sudo dnf install unzip"
+        elif command -v yum     >/dev/null 2>&1; then hint="sudo yum install unzip"
+        elif command -v pacman  >/dev/null 2>&1; then hint="sudo pacman -S unzip"
+        elif command -v apk     >/dev/null 2>&1; then hint="sudo apk add unzip"
+        else hint="install 'unzip' via your package manager"
+        fi
+        ;;
+      Darwin) hint="brew install unzip  (or use macOS's bundled unzip from /usr/bin)" ;;
+      *)      hint="install 'unzip' via your package manager" ;;
+    esac
+    fail "Missing 'unzip' (needed to install Bun). Try: $hint"
+  fi
   info "Bun not found — installing from https://bun.sh"
   curl -fsSL https://bun.sh/install | bash
   if ! command -v bun >/dev/null 2>&1; then
@@ -129,42 +116,34 @@ case "${SHELL:-}" in
 esac
 
 PATH_LINE='export PATH="$HOME/.bun/bin:$PATH"'
+PATH_NEEDS_RC=0
 if [ -n "$RC_FILE" ] && [ -f "$RC_FILE" ] && grep -qs '\.bun/bin' "$RC_FILE"; then
-  : # already set up by Bun's installer
-elif [ -n "$RC_FILE" ]; then
-  warn "Add this line to $RC_FILE so 'celilo' is on your PATH in new shells:"
-  printf '      %s\n' "$PATH_LINE"
+  : # already set up by Bun's installer — nothing to do
 else
-  warn "Add this line to your shell init so 'celilo' is on your PATH:"
-  printf '      %s\n' "$PATH_LINE"
+  PATH_NEEDS_RC=1
 fi
 
-# ---------- 4. celilo system init ----------
-echo
-if [ "$SKIP_INIT" = "1" ]; then
-  info "Skipping 'celilo system init' (--skip-init)."
-elif [ "$HAS_TTY" != "1" ] && [ "$ASSUME_YES" != "1" ]; then
-  warn "No terminal detected — skipping 'celilo system init'. Run it manually:"
-  warn "  celilo system init"
-elif confirm "Run 'celilo system init' now? (sets up the Celilo database & network config)"; then
-  info "Running 'celilo system init'…"
-  if [ "$HAS_TTY" = "1" ]; then
-    celilo system init </dev/tty
-  else
-    celilo system init --accept-defaults
-  fi
-else
-  warn "Skipped. Run it manually when ready:  celilo system init"
-fi
-
-# ---------- summary ----------
+# ---------- 4. summary / next steps ----------
 echo
 ok "Celilo is installed."
 echo
 echo "Next steps:"
-echo "  • Open a new terminal (or run 'exec \$SHELL') so PATH picks up Bun."
-echo "  • celilo --version             # confirm install"
-echo "  • celilo service add           # add Proxmox or another infrastructure provider"
-echo "  • celilo events install-daemon # optional: stream deploy progress through a"
-echo "                                 # persistent system service"
-echo "  • https://celilo.computer/docs # full walkthrough"
+STEP=1
+if [ "$PATH_NEEDS_RC" = "1" ]; then
+  RC_TARGET="${RC_FILE:-your shell rc}"
+  printf "  %d. Add Bun to your PATH so 'celilo' works in new shells:\n" "$STEP"
+  printf "       echo %s >> %s\n" "'$PATH_LINE'" "$RC_TARGET"
+  printf "       exec \$SHELL\n"
+  STEP=$((STEP + 1))
+fi
+printf '  %d. Initialize the Celilo database and network config (interactive):\n' "$STEP"
+printf '       celilo system init\n'
+STEP=$((STEP + 1))
+printf '  %d. (Optional) Install the event-bus daemon to stream deploy progress\n' "$STEP"
+printf '     through a persistent system service:\n'
+printf '       celilo events install-daemon\n'
+STEP=$((STEP + 1))
+printf '  %d. Add an infrastructure provider (Proxmox, Digital Ocean, ...):\n' "$STEP"
+printf '       celilo service add\n'
+STEP=$((STEP + 1))
+printf '  %d. Full walkthrough: https://celilo.computer/docs\n' "$STEP"
