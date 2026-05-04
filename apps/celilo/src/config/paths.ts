@@ -4,37 +4,21 @@ import { join } from 'node:path';
 /**
  * Get the module storage path based on environment and platform
  *
- * Priority:
- * 1. CELILO_DATA_DIR environment variable (explicit override)
- * 2. ENVIRONMENT=dev uses ./celilo-data/modules/ (for testing)
- * 3. Platform defaults:
- *    - macOS: ~/Library/Application Support/celilo/modules/
- *    - Linux: /var/lib/celilo/modules/
- *
  * @returns Absolute path to module storage directory
  */
 export function getModuleStoragePath(): string {
-  // Explicit override
-  if (process.env.CELILO_DATA_DIR) {
-    return join(process.env.CELILO_DATA_DIR, 'modules');
-  }
-
-  // Development mode
-  if (process.env.ENVIRONMENT === 'dev') {
-    return join(process.cwd(), 'celilo-data', 'modules');
-  }
-
-  // Platform defaults
-  if (platform() === 'darwin') {
-    return join(homedir(), 'Library', 'Application Support', 'celilo', 'modules');
-  }
-
-  // Linux/other
-  return '/var/lib/celilo/modules';
+  return join(getDataDir(), 'modules');
 }
 
 /**
  * Get the base data directory for Celilo
+ *
+ * Priority:
+ * 1. CELILO_DATA_DIR environment variable (explicit override)
+ * 2. ENVIRONMENT=dev uses ./celilo-data/ (for testing)
+ * 3. Platform defaults — always user-scoped so the CLI works without root:
+ *    - macOS: ~/Library/Application Support/celilo/
+ *    - Linux: $XDG_DATA_HOME/celilo/ (defaults to ~/.local/share/celilo/)
  *
  * @returns Absolute path to base data directory
  */
@@ -49,13 +33,15 @@ export function getDataDir(): string {
     return join(process.cwd(), 'celilo-data');
   }
 
-  // Platform defaults
+  // macOS
   if (platform() === 'darwin') {
     return join(homedir(), 'Library', 'Application Support', 'celilo');
   }
 
-  // Linux/other
-  return '/var/lib/celilo';
+  // Linux/other — XDG Base Directory spec, user-scoped (no sudo needed).
+  // System-wide installs can opt in via CELILO_DATA_DIR=/var/lib/celilo.
+  const xdgDataHome = process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share');
+  return join(xdgDataHome, 'celilo');
 }
 
 /**

@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
@@ -165,6 +165,13 @@ function needsMigration(sqlite: Database): boolean {
 export function createDbClient(config?: Partial<DatabaseConfig>) {
   const dbPath = config?.path ?? getDbPath();
   const readonly = config?.readonly ?? false;
+
+  // bun:sqlite's `create: true` makes the file but not the parent directory.
+  // First-run after a fresh install hits this — without recursive mkdir we
+  // get SQLITE_CANTOPEN before init can write its config.
+  if (!readonly) {
+    mkdirSync(dirname(dbPath), { recursive: true });
+  }
 
   const sqlite = new Database(dbPath, {
     readonly,
