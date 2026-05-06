@@ -20,8 +20,8 @@
  */
 
 import { execSync, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from 'node:fs';
-import { join, resolve, dirname, relative } from 'node:path';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 
 // Publish in dependency order: leaves first, then consumers.
@@ -75,11 +75,10 @@ function lastCommitTouching(pathspec: string[]): string | null {
 }
 
 function isAncestor(maybeAncestor: string, descendant: string): boolean {
-  const r = spawnSync(
-    'git',
-    ['merge-base', '--is-ancestor', maybeAncestor, descendant],
-    { cwd: REPO_ROOT, stdio: 'ignore' },
-  );
+  const r = spawnSync('git', ['merge-base', '--is-ancestor', maybeAncestor, descendant], {
+    cwd: REPO_ROOT,
+    stdio: 'ignore',
+  });
   return r.status === 0;
 }
 
@@ -136,7 +135,10 @@ function rewriteWorkspaceDeps(
   const parsed = JSON.parse(original) as PackageJson;
   const rewrites: WorkspaceRewrite[] = [];
   const buckets: Array<keyof PackageJson> = [
-    'dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies',
+    'dependencies',
+    'devDependencies',
+    'peerDependencies',
+    'optionalDependencies',
   ];
   for (const bucket of buckets) {
     const deps = parsed[bucket] as Record<string, string> | undefined;
@@ -192,11 +194,10 @@ async function verifyPublishedDeps(
     const maxAttempts = 6;
     const delays = [500, 1000, 2000, 3000, 5000, 8000];
     while (attempt < maxAttempts) {
-      const result = spawnSync(
-        'npm',
-        ['view', `${name}@${version}`, `${r.bucket}.${r.depName}`],
-        { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf-8' },
-      );
+      const result = spawnSync('npm', ['view', `${name}@${version}`, `${r.bucket}.${r.depName}`], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        encoding: 'utf-8',
+      });
       actualPin = (result.stdout ?? '').trim();
       if (actualPin) break;
       attempt++;
@@ -222,10 +223,10 @@ async function verifyPublishedDeps(
         `✗ ${name}@${version} published with ${r.depName} pinned at "${actualPin}", expected "${r.newSpec}"`,
       );
       console.error(
-        `  The pre-publish workspace:^ rewrite either failed silently or\n` +
-          `  bun stripped our edit. Inspect the published artifact and the\n` +
-          `  source package.json. The package is on npm with the wrong pin —\n` +
-          `  consumers will get a stale dep until you republish.`,
+        '  The pre-publish workspace:^ rewrite either failed silently or\n' +
+          '  bun stripped our edit. Inspect the published artifact and the\n' +
+          '  source package.json. The package is on npm with the wrong pin —\n' +
+          '  consumers will get a stale dep until you republish.',
       );
       process.exit(1);
     }
@@ -273,7 +274,12 @@ function checkStaleVersion(pkg: string): StalenessIssue | null {
 
 function prompt(question: string): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((res) => rl.question(question, (a) => { rl.close(); res(a); }));
+  return new Promise((res) =>
+    rl.question(question, (a) => {
+      rl.close();
+      res(a);
+    }),
+  );
 }
 
 /**
@@ -324,9 +330,7 @@ async function runPublishPhase(): Promise<PublishResult> {
   if (stale.length > 0 && !allowStale) {
     console.error('\n✗ Stale-version drift detected:\n');
     for (const i of stale) {
-      console.error(
-        `  ${i.name}@${i.version} is on npm, but commits touching ${i.pkg} landed`,
-      );
+      console.error(`  ${i.name}@${i.version} is on npm, but commits touching ${i.pkg} landed`);
       console.error(`  after the last ${i.pkg}/package.json change.`);
       console.error(`    src commit:        ${i.lastSrcCommit.slice(0, 12)}`);
       console.error(`    package.json commit: ${i.lastPkgJsonCommit.slice(0, 12)}`);
@@ -378,11 +382,11 @@ async function runPublishPhase(): Promise<PublishResult> {
     // when cele2e is npm-installed (no monorepo siblings reachable).
     // Refresh the bundle from the canonical source before bun publish.
     if (pkg === 'packages/e2e') {
-      const { ensureRegistryServerBundle } = await import(
-        '../packages/e2e/src/registry-bundle.ts'
-      );
+      const { ensureRegistryServerBundle } = await import('../packages/e2e/src/registry-bundle.ts');
       ensureRegistryServerBundle(join(REPO_ROOT, 'packages/e2e'));
-      console.log('Refreshed packages/e2e/registry-server/ bundle from packages/registry-server.\n');
+      console.log(
+        'Refreshed packages/e2e/registry-server/ bundle from packages/registry-server.\n',
+      );
     }
 
     // Rewrite `workspace:^` deps to explicit `^X.Y.Z` BEFORE bun publish
@@ -390,8 +394,10 @@ async function runPublishPhase(): Promise<PublishResult> {
     // (real bug: cli@0.3.0/0.3.1/0.3.2 all published with
     // `event-bus: ^0.1.0` regardless of event-bus's actual version).
     // We do it ourselves and verify after.
-    const { original: pkgJsonOriginal, rewrites: workspaceRewrites } =
-      rewriteWorkspaceDeps(pkg, workspaceVersions);
+    const { original: pkgJsonOriginal, rewrites: workspaceRewrites } = rewriteWorkspaceDeps(
+      pkg,
+      workspaceVersions,
+    );
     if (workspaceRewrites.length > 0) {
       console.log('Rewrote workspace:^ deps to explicit versions:');
       for (const r of workspaceRewrites) {
@@ -411,7 +417,9 @@ async function runPublishPhase(): Promise<PublishResult> {
     });
     if (checkResult.status !== 0) {
       restorePackageJson(pkg, pkgJsonOriginal);
-      console.error(`✗ Refusing to publish ${name}@${version} — see check-publishable output above.`);
+      console.error(
+        `✗ Refusing to publish ${name}@${version} — see check-publishable output above.`,
+      );
       process.exit(1);
     }
 
@@ -419,7 +427,8 @@ async function runPublishPhase(): Promise<PublishResult> {
     let publishError: unknown = null;
     try {
       spawnSync('bun', ['publish', '--dry-run', '--access', 'public'], {
-        cwd: pkg, stdio: 'inherit',
+        cwd: pkg,
+        stdio: 'inherit',
       });
 
       if (!(await confirm(`\nPublish ${name}@${version} for real? [y/N] `))) {
@@ -430,7 +439,8 @@ async function runPublishPhase(): Promise<PublishResult> {
       }
 
       const r = spawnSync('bun', ['publish', '--access', 'public'], {
-        cwd: pkg, stdio: 'inherit',
+        cwd: pkg,
+        stdio: 'inherit',
       });
       publishStatus = r.status;
     } catch (err) {
@@ -514,7 +524,7 @@ function findPackageJsons(root: string): string[] {
     for (const name of entries) {
       if (SKIP_DIRS.has(name)) continue;
       const full = join(dir, name);
-      let st;
+      let st: ReturnType<typeof statSync>;
       try {
         st = statSync(full);
       } catch {
@@ -565,7 +575,10 @@ function bumpFile(
   const pkg = JSON.parse(original) as PackageJson;
   const updates: string[] = [];
   const buckets: Array<keyof PackageJson> = [
-    'dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies',
+    'dependencies',
+    'devDependencies',
+    'peerDependencies',
+    'optionalDependencies',
   ];
 
   for (const bucket of buckets) {
@@ -672,6 +685,71 @@ function runBumpPhase(): void {
   }
 }
 
+// ─── Phase 4: Publish modules to the celilo registry ────────────────
+
+/**
+ * Glob the modules/ tree and publish each via `celilo module publish`.
+ *
+ * Token resolution is delegated to `module publish` itself — flag → env var
+ * → celilo-registry module's `publish_tokens` secret. We invoke the local
+ * source of the CLI (not the bun-global install) so the script always uses
+ * the just-built code from this repo.
+ *
+ * If the registry is unreachable or the publish errors, this phase crashes
+ * the whole run by design (per ops convention — we expected to publish, a
+ * silent skip would mask drift). Operator can re-run after fixing the
+ * registry.
+ *
+ * `--allow-stale` is forwarded through when set on the parent script —
+ * intended for the first-run recovery case where modules drifted past
+ * their manifest.yml commits before the stale-check existed.
+ */
+function runModulePublishPhase(): void {
+  const modulesRoot = join(REPO_ROOT, 'modules');
+  if (!existsSync(modulesRoot)) {
+    console.log('\nNo modules/ directory at repo root — skipping module-publish phase.');
+    return;
+  }
+
+  // List every dir under modules/ that has a manifest.yml. Exclude `archive/`
+  // explicitly (operator-confirmed: it's not a publishable module).
+  const moduleDirs: string[] = [];
+  for (const name of readdirSync(modulesRoot)) {
+    if (name === 'archive') continue;
+    const dir = join(modulesRoot, name);
+    let st: ReturnType<typeof statSync>;
+    try {
+      st = statSync(dir);
+    } catch {
+      continue;
+    }
+    if (!st.isDirectory()) continue;
+    if (!existsSync(join(dir, 'manifest.yml'))) continue;
+    moduleDirs.push(dir);
+  }
+
+  if (moduleDirs.length === 0) {
+    console.log('\nNo modules with manifest.yml found — skipping module-publish phase.');
+    return;
+  }
+
+  console.log('\n──────────────────────────────────────────────');
+  console.log(' Publishing modules to celilo registry');
+  console.log('──────────────────────────────────────────────');
+  for (const d of moduleDirs) console.log(`  ${relative(REPO_ROOT, d)}`);
+  console.log();
+
+  const cliEntry = join(REPO_ROOT, 'apps', 'celilo', 'src', 'cli', 'index.ts');
+  const args = ['run', cliEntry, 'module', 'publish', ...moduleDirs];
+  if (process.argv.includes('--allow-stale')) args.push('--allow-stale');
+
+  const r = spawnSync('bun', args, { cwd: REPO_ROOT, stdio: 'inherit' });
+  if (r.status !== 0) {
+    console.error(`\n✗ Module publish failed (exit ${r.status}). Aborting.`);
+    process.exit(r.status ?? 1);
+  }
+}
+
 // ─── Phase 3: Update bun's global install ──────────────────────────
 
 /**
@@ -687,10 +765,7 @@ function runBumpPhase(): void {
  * cheap.
  */
 function runGlobalUpdatePhase(): void {
-  const globalPkgPath = join(
-    process.env.HOME ?? '',
-    '.bun', 'install', 'global', 'package.json',
-  );
+  const globalPkgPath = join(process.env.HOME ?? '', '.bun', 'install', 'global', 'package.json');
   if (!existsSync(globalPkgPath)) {
     console.log('\nNo bun global install found — skipping global update pass.');
     return;
@@ -702,7 +777,9 @@ function runGlobalUpdatePhase(): void {
   } catch (err) {
     // The global package.json has had duplicate-key issues in the wild.
     // Surface but don't fail — the user can fix it manually and re-run.
-    console.log(`\nCould not parse ${globalPkgPath}: ${err instanceof Error ? err.message : String(err)}`);
+    console.log(
+      `\nCould not parse ${globalPkgPath}: ${err instanceof Error ? err.message : String(err)}`,
+    );
     console.log('Skipping global update pass — fix the file and re-run if needed.');
     return;
   }
@@ -710,11 +787,8 @@ function runGlobalUpdatePhase(): void {
   // Find the intersection of "what's installed globally" and "packages
   // we manage". We only auto-update our own packages — the global
   // install might have unrelated deps the operator wants left alone.
-  const ourNames = new Set(
-    PACKAGES.map((p) => readPkg(p).name).filter((n): n is string => !!n),
-  );
-  const toUpdate = Object.keys(globalPkg.dependencies ?? {})
-    .filter((n) => ourNames.has(n));
+  const ourNames = new Set(PACKAGES.map((p) => readPkg(p).name).filter((n): n is string => !!n));
+  const toUpdate = Object.keys(globalPkg.dependencies ?? {}).filter((n) => ourNames.has(n));
   if (toUpdate.length === 0) {
     console.log('\nNo managed packages installed globally — skipping global update.');
     return;
@@ -727,7 +801,9 @@ function runGlobalUpdatePhase(): void {
     console.log(`→ bun update -g ${name}`);
     const r = spawnSync('bun', ['update', '-g', name], { stdio: 'inherit' });
     if (r.status !== 0) {
-      console.log(`✗ bun update -g ${name} failed (exit ${r.status}). Fix manually and re-run if needed.`);
+      console.log(
+        `✗ bun update -g ${name} failed (exit ${r.status}). Fix manually and re-run if needed.`,
+      );
     } else {
       console.log(`✓ ${name} updated globally`);
     }
@@ -755,3 +831,4 @@ if (!result.published.length && !result.skipped.length) {
 
 runBumpPhase();
 runGlobalUpdatePhase();
+runModulePublishPhase();

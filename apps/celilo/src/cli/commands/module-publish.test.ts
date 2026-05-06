@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IndexEntry } from '../../registry/client';
-import { handleModulePublish, validateCapabilityVersions } from './module-publish';
+import { handleModulePublish, resolveToken, validateCapabilityVersions } from './module-publish';
 
 const TEST_DIR = `/tmp/test-module-publish-${Date.now()}`;
 
@@ -37,14 +37,25 @@ describe('handleModulePublish — validation', () => {
   });
 
   test('missing token returns error', async () => {
+    // Isolate from the operator's real Celilo DB — otherwise the secret-store
+    // fallback in resolveToken() may read a real publish token and the test
+    // will skip the validation path it's trying to exercise.
     const origToken = process.env.CELILO_PUBLISH_TOKEN;
+    const origDbPath = process.env.CELILO_DB_PATH;
+    const origDataDir = process.env.CELILO_DATA_DIR;
     process.env.CELILO_PUBLISH_TOKEN = undefined;
+    process.env.CELILO_DB_PATH = `/tmp/test-celilo-no-token-${Date.now()}.db`;
+    process.env.CELILO_DATA_DIR = `/tmp/test-celilo-data-${Date.now()}`;
     try {
       const result = await handleModulePublish([TEST_DIR], {});
       expect(result.success).toBe(false);
       if (!result.success) expect(result.error).toContain('Publish token required');
     } finally {
       if (origToken !== undefined) process.env.CELILO_PUBLISH_TOKEN = origToken;
+      if (origDbPath !== undefined) process.env.CELILO_DB_PATH = origDbPath;
+      else process.env.CELILO_DB_PATH = undefined;
+      if (origDataDir !== undefined) process.env.CELILO_DATA_DIR = origDataDir;
+      else process.env.CELILO_DATA_DIR = undefined;
     }
   });
 
@@ -231,5 +242,77 @@ describe('validateCapabilityVersions', () => {
       },
     });
     expect(errors).toHaveLength(2);
+  });
+});
+
+// ── Token resolution: --token → env → secret store ────────────────────────────
+
+describe('resolveToken — precedence', () => {
+  test('--token flag wins over env var and secret store', async () => {
+    const origEnv = process.env.CELILO_PUBLISH_TOKEN;
+    const origDbPath = process.env.CELILO_DB_PATH;
+    process.env.CELILO_PUBLISH_TOKEN = 'env-token';
+    process.env.CELILO_DB_PATH = `/tmp/test-celilo-resolve-${Date.now()}.db`;
+    try {
+      const t = await resolveToken('flag-token');
+      expect(t).toBe('flag-token');
+    } finally {
+      if (origEnv !== undefined) process.env.CELILO_PUBLISH_TOKEN = origEnv;
+      else process.env.CELILO_PUBLISH_TOKEN = undefined;
+      if (origDbPath !== undefined) process.env.CELILO_DB_PATH = origDbPath;
+      else process.env.CELILO_DB_PATH = undefined;
+    }
+  });
+
+  test('env var used when --token flag is empty', async () => {
+    const origEnv = process.env.CELILO_PUBLISH_TOKEN;
+    const origDbPath = process.env.CELILO_DB_PATH;
+    process.env.CELILO_PUBLISH_TOKEN = 'env-token';
+    process.env.CELILO_DB_PATH = `/tmp/test-celilo-resolve-${Date.now()}.db`;
+    try {
+      const t = await resolveToken('');
+      expect(t).toBe('env-token');
+    } finally {
+      if (origEnv !== undefined) process.env.CELILO_PUBLISH_TOKEN = origEnv;
+      else process.env.CELILO_PUBLISH_TOKEN = undefined;
+      if (origDbPath !== undefined) process.env.CELILO_DB_PATH = origDbPath;
+      else process.env.CELILO_DB_PATH = undefined;
+    }
+  });
+
+  test('returns empty string when no source has a token', async () => {
+    // All three sources empty: secret-store fallback hits an isolated empty
+    // DB and returns null gracefully.
+    const origEnv = process.env.CELILO_PUBLISH_TOKEN;
+    const origDbPath = process.env.CELILO_DB_PATH;
+    const origDataDir = process.env.CELILO_DATA_DIR;
+    process.env.CELILO_PUBLISH_TOKEN = undefined;
+    process.env.CELILO_DB_PATH = `/tmp/test-celilo-resolve-empty-${Date.now()}.db`;
+    process.env.CELILO_DATA_DIR = `/tmp/test-celilo-data-empty-${Date.now()}`;
+    try {
+      const t = await resolveToken('');
+      expect(t).toBe('');
+    } finally {
+      if (origEnv !== undefined) process.env.CELILO_PUBLISH_TOKEN = origEnv;
+      if (origDbPath !== undefined) process.env.CELILO_DB_PATH = origDbPath;
+      else process.env.CELILO_DB_PATH = undefined;
+      if (origDataDir !== undefined) process.env.CELILO_DATA_DIR = origDataDir;
+      else process.env.CELILO_DATA_DIR = undefined;
+    }
+  });
+});
+
+// ── Multi-module argument handling ────────────────────────────────────────────
+
+describe('handleModulePublish — multi-module', () => {
+  test('--revision combined with multiple module dirs is rejected', async () => {
+    const result = await handleModulePublish(['./a', './b'], {
+      token: 'tok',
+      revision: '1',
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error).toContain('--revision cannot be combined with multiple module dirs');
+    }
   });
 });

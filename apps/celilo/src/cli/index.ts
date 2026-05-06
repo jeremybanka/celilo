@@ -368,17 +368,21 @@ Registry:
       --registry <url>                 Use a custom registry
       --limit <n>                      Max results (default: 25)
 
-  publish <module-dir>                 Build and publish a module to the registry
+  publish <module-dir>...              Build and publish one or more modules to the registry
     Options:
-      --token <token>                  Publish token (or set CELILO_PUBLISH_TOKEN env var)
+      --token <token>                  Publish token. Falls back to CELILO_PUBLISH_TOKEN env var, then celilo-registry's publish_tokens secret.
       --registry <url>                 Use a custom registry
-      --revision <n>                   Force package revision number (default: auto)
+      --revision <n>                   Force package revision number (default: auto). Not allowed with multiple module dirs.
+      --message <text>                 Release note recorded in the .netapp's release.json
+      --allow-dirty                    Permit publishing from a dirty git tree
+      --allow-stale                    Skip the manifest-vs-src stale-check. Use sparingly.
 
 Examples:
   celilo module install caddy
   celilo module install namecheap --registry https://my-registry.example.com/registry
   celilo module search dns
   celilo module publish ./modules/caddy --token mytoken
+  celilo module publish ./modules/*                # publish every module in a dir
   celilo module import ./modules/homebridge
   celilo module import homebridge.netapp
   celilo module import /abs/path/to/module --target /custom/location
