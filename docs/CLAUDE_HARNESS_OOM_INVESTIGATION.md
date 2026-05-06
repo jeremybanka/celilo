@@ -360,8 +360,16 @@ streaming output buffers would hold non-trivial RSS.
 - Run `lsof -p <claude-pid>` periodically across a session and watch
   for unbounded growth in fds.
 
-**Status:** OPEN — operator can run these checks the next time the
-harness is mid-run-but-not-yet-crashed.
+**Status:** CONFIRMED 2026-05-06 (see investigation log). `Monitor`
+tool's `tail -f | grep` subprocesses survive `TaskStop`, accumulating
+indefinitely. The defensive measure of swapping `Monitor` for `Bash
+run_in_background + until-grep` (defensive plan #1) is justified —
+that path uses a body that exits cleanly when the condition fires,
+so reap-on-exit happens naturally. Open question: do other tools
+have the same leak (e.g. `Bash` foreground commands that spawn
+backgrounded children)? If you spot orphans in
+`infra/scripts/ps-claude-watch.sh` output that don't trace back to a
+`Monitor` task, that's a new failure mode.
 
 ---
 
@@ -387,6 +395,18 @@ session N — claude doesn't know its own session number, so use
 "Claude / <date> / <one-line topic>").
 
 ### _(future entries go here — newest at top)_
+
+### 2026-05-06 — direct evidence for Hypothesis E (process reap leak)
+- During cleanup before a different test run today, `ps aux | grep -E "cele2e|celilo-e2e"` showed THREE orphaned `tail -f` processes:
+  - PID 71082 → `tail -f /tmp/cele2e-f9748a37-d994-474f-bfcc-5d3c2b43ddd1.log`
+  - PID 57961 → `tail -f /tmp/cele2e-28366f83-7d13-4b81-97a3-bd425c9b9fd0.log`
+  - PID 38440 → `tail -f /tmp/cele2e-e95d1189-423a-4275-b90c-dc81f8e301ab.log`
+- All three RUNIDs were from earlier in the same session — runs where Claude used the `Monitor` tool to watch the log, then `TaskStop`'d the monitor task on the EXIT event.
+- `TaskStop` returned success in every case (verified by inspecting prior tool output).
+- The underlying `tail -f` processes survived. They were still in `S` state, holding open file descriptors to files in `/tmp`, hours after the harness considered the task done.
+- **Confirms Hypothesis E (uncleaned tool-call processes) for the `Monitor` tool path.** The harness's `TaskStop` updates its registry but does not reap subprocess descendants. Across many test cycles, this would accumulate hundreds of zombie-equivalent processes — exactly what the fork-bomb symptom suggests.
+- Status of E: **CONFIRMED** for `Monitor`. Unknown whether `Bash run_in_background` has the same issue — it should NOT, since the `until grep -q` body exits cleanly when the marker arrives. But operator should keep `infra/scripts/ps-claude-watch.sh` running in the background of long sessions to catch any future repeat.
+- _Claude / 2026-05-06 / E confirmed via orphaned tail -f after TaskStop_
 
 ### 2026-05-06 — `claude --resume <id>` is a clean deterministic trigger for the SAME ~10 MB/s leak
 - **CORRECTION on initial framing.** First read by Claude was that
