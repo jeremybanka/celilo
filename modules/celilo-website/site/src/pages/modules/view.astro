@@ -33,6 +33,26 @@ import Base from '../../layouts/Base.astro';
       font-size: 1.05rem;
     }
 
+    .stats {
+      display: flex;
+      gap: 1.5rem;
+      margin-top: 0.75rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .stats span {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .stats strong {
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-weight: 600;
+    }
+
     .install-block {
       margin: 1.5rem 0 2rem;
     }
@@ -155,6 +175,10 @@ import Base from '../../layouts/Base.astro';
       <div class="breadcrumb"><a href="/modules">← all modules</a></div>
       <h1 id="m-name"></h1>
       <p class="summary" id="m-description"></p>
+      <div class="stats">
+        <span>⬇ <strong id="m-downloads"></strong> downloads</span>
+        <span>📦 <strong id="m-version-count"></strong> versions</span>
+      </div>
     </div>
 
     <div class="install-block">
@@ -179,6 +203,7 @@ import Base from '../../layouts/Base.astro';
     interface ModuleDetail {
       name: string;
       description: string;
+      total_downloads: number;
       versions: ModuleVersion[];
     }
 
@@ -228,6 +253,10 @@ import Base from '../../layouts/Base.astro';
       (document.getElementById('m-name') as HTMLElement).textContent = m.name;
       (document.getElementById('m-description') as HTMLElement).textContent =
         m.description || 'No description.';
+      (document.getElementById('m-downloads') as HTMLElement).textContent =
+        (m.total_downloads ?? 0).toLocaleString();
+      (document.getElementById('m-version-count') as HTMLElement).textContent =
+        m.versions.length.toString();
 
       const installCmd = `celilo module install ${m.name}`;
       (document.getElementById('m-install') as HTMLElement).textContent = installCmd;

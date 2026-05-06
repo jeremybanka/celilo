@@ -305,15 +305,19 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
       if (method === 'GET' && suffix === apiBase) {
         const q = url.searchParams.get('q')?.toLowerCase() ?? '';
         const perPage = Math.min(Number(url.searchParams.get('per_page') ?? 25), 100);
+        // Sort options: 'name' (default, alphabetical) or 'downloads'
+        // (most-downloaded first, ties broken alphabetically). Anything
+        // unrecognized falls back to 'name'.
+        const sort = url.searchParams.get('sort') === 'downloads' ? 'downloads' : 'name';
 
         const publishedNames = new Set(storage.listModules().map((m) => m.name));
         const bootstrap = resolveBootstrap();
         const allNames = new Set([...publishedNames, ...bootstrap.keys()]);
-        const filtered = [...allNames]
-          .filter((n) => !q || n.includes(q))
-          .sort();
+        const filtered = [...allNames].filter((n) => !q || n.includes(q));
 
-        const modules = filtered.slice(0, perPage).map((name) => {
+        // Build the per-module records first so sorting can read the
+        // download counts. Empty input → empty output, no work done.
+        const records = filtered.map((name) => {
           const entries = resolveEntries(name);
           const latest = entries.filter((v) => !v.yanked).at(-1) ?? entries.at(-1);
           // Description preference order:
@@ -333,10 +337,25 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
             name,
             max_version: latest?.vers ?? '0.0.0',
             description,
-            total_downloads: 0,
+            total_downloads: storage.getDownloads(name),
           };
         });
-        return Response.json({ modules, total: filtered.length });
+
+        if (sort === 'downloads') {
+          records.sort((a, b) => {
+            if (b.total_downloads !== a.total_downloads) {
+              return b.total_downloads - a.total_downloads;
+            }
+            return a.name.localeCompare(b.name);
+          });
+        } else {
+          records.sort((a, b) => a.name.localeCompare(b.name));
+        }
+
+        return Response.json({
+          modules: records.slice(0, perPage),
+          total: records.length,
+        });
       }
 
       // Publish — rate-limit before even checking auth so a bad-token flood
@@ -375,6 +394,7 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
           return Response.json({
             name,
             description,
+            total_downloads: storage.getDownloads(name),
             versions: entries.map((v) => ({
               num: v.vers,
               yanked: v.yanked,
@@ -389,6 +409,11 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
           if (!isValidName(name) || !isValidVersion(version)) return notFound();
           const data = storage.readPackage(name, version);
           if (data) {
+            // Bump the per-module counter on every successful download.
+            // Liberal counting: no User-Agent filter, no de-duplication.
+            // CI/crawler traffic inflates the number but the simplicity
+            // is worth it — see REGISTRY_BROWSE_UI.md (Phase 3).
+            storage.incrementDownloads(name);
             return new Response(new Uint8Array(data), {
               headers: {
                 'Content-Type': 'application/octet-stream',
@@ -398,7 +423,10 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
           }
           // Bootstrap fallback — published packages take precedence above.
           const b = resolveBootstrap().get(name);
-          if (b) return serveBootstrapDownload(b);
+          if (b) {
+            storage.incrementDownloads(name);
+            return serveBootstrapDownload(b);
+          }
           return notFound();
         }
 

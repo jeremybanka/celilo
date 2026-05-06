@@ -105,30 +105,32 @@ Other current API limitations are deferred to Phase 3:
 - `total_downloads` is hardcoded `0`.
 - No publisher info surfaced.
 
-### D4. Phase 3: track real download counts, expose publisher
+### D4. Phase 3: track real download counts (publisher deferred)
 
-Two narrow server changes after the browse UI ships:
+One narrow server change after the browse UI ships:
 
 1. Increment a per-module download counter on every successful
    `GET /api/v1/modules/{name}/{ver}/download`. Persist in the
-   existing storage layer (sqlite or filesystem, whichever the
-   registry already uses). Expose via the search endpoint's
-   `total_downloads` field instead of the hardcoded 0. Count
-   liberally — every successful tarball GET, no User-Agent
-   filtering. Document the caveat that crawler/CI traffic
-   inflates the number.
+   existing storage layer (separate file per module, single
+   integer body — atomic-ish; a lost increment under contention
+   is acceptable for a low-traffic registry). Expose via the
+   search endpoint's `total_downloads` field instead of the
+   hardcoded 0. Count liberally — every successful tarball GET,
+   no User-Agent filtering. Document the caveat that crawler/CI
+   traffic inflates the number.
 
-2. Surface the publisher identity in the per-module metadata.
-   Auth tokens already have an associated name/owner; the publish
-   path stores it. The detail endpoint just hasn't been returning
-   it. One field added to the response. v1 displays whatever
-   string the auth token's `name` field holds, plain text, no
-   link. Richer publisher modeling (display name, URL, GitHub
-   linkage) is deferred until we have a proper login system —
-   see D5.
+The list page also gains a sort control: alphabetical (default)
+vs. most-downloaded.
 
-Both are additive — Phase 2 UI continues to work without them,
-Phase 3 just shows richer data once they land.
+**Publisher field deferred to D5.** An earlier draft of this doc
+said "auth tokens already have an associated name/owner" — that
+was incorrect. The `TokenAuth` class is a flat set of hashed
+tokens with no identity model. Adding name → token mapping is
+possible (env var format change) but it's not *real* identity —
+just a self-declared label per token. The honest path is to wait
+for the Authentik integration in D5, where logged-in users
+publish on behalf of themselves and the registry has actual
+identity to show. Until then: no publisher field.
 
 ### D5. Deferred: ratings + identity model
 

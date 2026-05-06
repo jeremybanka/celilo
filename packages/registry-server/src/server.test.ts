@@ -214,6 +214,55 @@ describe('GET /api/v1/modules (search)', () => {
     const found = body.modules.find((m) => m.name === 'homebridge');
     expect(found?.description).toBe('');
   });
+
+  test('total_downloads reflects actual download count, sort=downloads orders by it', async () => {
+    // Publish two modules, hit one's download endpoint several times.
+    // The search response should show those counts and sort=downloads
+    // should put the more-downloaded one first.
+    expect((await publish('alpha', '1.0.0+1', 'valid-token')).status).toBe(200);
+    expect((await publish('bravo', '1.0.0+1', 'valid-token')).status).toBe(200);
+
+    for (let i = 0; i < 3; i++) {
+      const r = await fetch(`${baseUrl}/api/v1/modules/alpha/1.0.0+1/download`);
+      expect(r.status).toBe(200);
+    }
+    const r = await fetch(`${baseUrl}/api/v1/modules/bravo/1.0.0+1/download`);
+    expect(r.status).toBe(200);
+
+    // Default sort: alphabetical; counts reflect downloads.
+    const def = (await fetch(`${baseUrl}/api/v1/modules`).then((r) => r.json())) as {
+      modules: Array<{ name: string; total_downloads: number }>;
+    };
+    const alpha = def.modules.find((m) => m.name === 'alpha');
+    const bravo = def.modules.find((m) => m.name === 'bravo');
+    expect(alpha?.total_downloads).toBe(3);
+    expect(bravo?.total_downloads).toBe(1);
+
+    // sort=downloads: alpha (3) before bravo (1).
+    const byDl = (await fetch(`${baseUrl}/api/v1/modules?sort=downloads`).then((r) =>
+      r.json(),
+    )) as { modules: Array<{ name: string }> };
+    const idxAlpha = byDl.modules.findIndex((m) => m.name === 'alpha');
+    const idxBravo = byDl.modules.findIndex((m) => m.name === 'bravo');
+    expect(idxAlpha).toBeGreaterThanOrEqual(0);
+    expect(idxBravo).toBeGreaterThanOrEqual(0);
+    expect(idxAlpha).toBeLessThan(idxBravo);
+  });
+});
+
+// ── per-module metadata download count ───────────────────────────────────────
+
+describe('GET /api/v1/modules/{name} (metadata) — total_downloads', () => {
+  test('returns the same count as the search endpoint', async () => {
+    expect((await publish('homebridge', '1.0.0+1', 'valid-token')).status).toBe(200);
+    await fetch(`${baseUrl}/api/v1/modules/homebridge/1.0.0+1/download`);
+    await fetch(`${baseUrl}/api/v1/modules/homebridge/1.0.0+1/download`);
+
+    const meta = (await fetch(`${baseUrl}/api/v1/modules/homebridge`).then((r) =>
+      r.json(),
+    )) as { name: string; total_downloads: number };
+    expect(meta.total_downloads).toBe(2);
+  });
 });
 
 // ── path-traversal on GET endpoints ──────────────────────────────────────────

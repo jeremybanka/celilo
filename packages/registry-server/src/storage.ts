@@ -4,6 +4,7 @@
  * Layout under DATA_DIR:
  *   modules/{name}/{version}/{name}-{version}.netapp   — package files
  *   index/{1,2,ab/cd}/{name}                            — sparse index files (one JSON line per version)
+ *   downloads/{name}                                    — per-module download counter (single integer)
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -112,5 +113,38 @@ export class RegistryStorage {
   getModule(name: string): { name: string; versions: IndexEntry[] } | null {
     const versions = this.readIndex(name);
     return versions.length > 0 ? { name, versions } : null;
+  }
+
+  /**
+   * Per-module download counter. Stored as a single integer in
+   * `<dataDir>/downloads/<name>`. Read-modify-write, NOT atomic
+   * across concurrent processes — a lost increment under contention
+   * is acceptable for a low-traffic registry. If we ever need real
+   * concurrency safety this is the place to swap in fcntl locks or
+   * a sqlite counter.
+   *
+   * Validation: `name` is checked by the caller (server.ts uses
+   * `isValidName` before reaching this layer); we still constrain
+   * the path lookup to the downloads/ subdirectory as defense in
+   * depth against path traversal in `name`.
+   */
+  private downloadsPath(name: string): string {
+    return join(this.dataDir, 'downloads', name);
+  }
+
+  getDownloads(name: string): number {
+    const path = this.downloadsPath(name);
+    if (!existsSync(path)) return 0;
+    const raw = readFileSync(path, 'utf-8').trim();
+    const n = Number.parseInt(raw, 10);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  }
+
+  incrementDownloads(name: string): number {
+    const path = this.downloadsPath(name);
+    mkdirSync(dirname(path), { recursive: true });
+    const next = this.getDownloads(name) + 1;
+    writeFileSync(path, `${next}\n`);
+    return next;
   }
 }

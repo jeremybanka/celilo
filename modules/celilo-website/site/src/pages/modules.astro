@@ -24,11 +24,14 @@ import Base from '../layouts/Base.astro';
 
     .search-bar {
       margin-bottom: 2rem;
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      align-items: center;
     }
 
-    .search-bar input {
-      width: 100%;
-      max-width: 28rem;
+    .search-bar input,
+    .search-bar select {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -40,8 +43,15 @@ import Base from '../layouts/Base.astro';
       transition: border-color 0.15s;
     }
 
-    .search-bar input:focus { border-color: var(--accent); }
+    .search-bar input { flex: 1; min-width: 14rem; max-width: 28rem; }
+    .search-bar select { padding-right: 2rem; cursor: pointer; }
+    .search-bar input:focus,
+    .search-bar select:focus { border-color: var(--accent); }
     .search-bar input::placeholder { color: var(--muted); }
+    .search-bar label {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
 
     #module-grid {
       display: grid;
@@ -120,6 +130,15 @@ import Base from '../layouts/Base.astro';
       color: var(--muted);
     }
 
+    .download-count {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+    }
+
     .module-install {
       font-family: var(--font-mono);
       font-size: 0.775rem;
@@ -164,6 +183,11 @@ import Base from '../layouts/Base.astro';
 
   <div class="search-bar">
     <input id="search" type="search" placeholder="Search modules..." autocomplete="off" />
+    <label for="sort">Sort:</label>
+    <select id="sort">
+      <option value="name">Alphabetical</option>
+      <option value="downloads">Most downloaded</option>
+    </select>
   </div>
 
   <div id="error"></div>
@@ -183,6 +207,7 @@ import Base from '../layouts/Base.astro';
         name: string;
         max_version: string;
         description: string;
+        total_downloads: number;
       }>;
       total: number;
     }
@@ -191,11 +216,13 @@ import Base from '../layouts/Base.astro';
     const loading = document.getElementById('loading') as HTMLElement;
     const errorEl = document.getElementById('error') as HTMLElement;
     const searchEl = document.getElementById('search') as HTMLInputElement;
+    const sortEl = document.getElementById('sort') as HTMLSelectElement;
 
     async function loadModules(query = '') {
       try {
         const params = new URLSearchParams({ per_page: '50' });
         if (query) params.set('q', query);
+        if (sortEl.value === 'downloads') params.set('sort', 'downloads');
         const res = await fetch(`/registry/api/v1/modules?${params}`);
         if (!res.ok) throw new Error(`Registry returned ${res.status}`);
         const data = (await res.json()) as SearchResult;
@@ -229,6 +256,8 @@ import Base from '../layouts/Base.astro';
       // manifest description. The install command is constructed from
       // a validated module name (kebab-case only, per the registry's
       // isValidName check), so it's safe to interpolate raw.
+      const dl = m.total_downloads;
+      const dlLabel = dl === 1 ? '1 download' : `${dl.toLocaleString()} downloads`;
       return `
         <div class="module-card">
           <div class="module-header">
@@ -240,7 +269,10 @@ import Base from '../layouts/Base.astro';
             <button class="module-install" onclick="navigator.clipboard.writeText('${install}')" title="Copy install command">
               📋 ${install}
             </button>
-            <a href="${detailUrl}" style="color:var(--muted);font-size:0.8rem;">details →</a>
+            <span class="download-count" title="Total downloads">⬇ ${dlLabel}</span>
+          </div>
+          <div style="text-align:right;margin-top:-0.25rem;">
+            <a href="${detailUrl}" style="color:var(--muted);font-size:0.75rem;">details →</a>
           </div>
         </div>
       `;
@@ -250,6 +282,10 @@ import Base from '../layouts/Base.astro';
     searchEl.addEventListener('input', () => {
       clearTimeout(debounce);
       debounce = setTimeout(() => loadModules(searchEl.value.trim()), 300);
+    });
+
+    sortEl.addEventListener('change', () => {
+      loadModules(searchEl.value.trim());
     });
 
     loadModules();
