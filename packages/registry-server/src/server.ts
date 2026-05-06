@@ -210,6 +210,12 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
 
     const name = String(meta.name ?? '');
     const vers = String(meta.vers ?? '');
+    // Description is optional, comes from the publishing client (the
+    // celilo CLI reads manifest.yml#description and includes it). When
+    // not provided we leave it undefined; the search endpoint falls
+    // back to bootstrap data or empty.
+    const description =
+      typeof meta.description === 'string' ? meta.description : undefined;
 
     const validation = validateNameAndVersion(name, vers);
     if (!validation.ok) return err(validation.message);
@@ -231,6 +237,7 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
       deps: [],
       cksum: `sha256:${cksum}`,
       yanked: false,
+      description,
     });
 
     console.log(`[registry] published ${name}@${vers} (${fileLen} bytes, sha256:${cksum})`);
@@ -309,10 +316,23 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
         const modules = filtered.slice(0, perPage).map((name) => {
           const entries = resolveEntries(name);
           const latest = entries.filter((v) => !v.yanked).at(-1) ?? entries.at(-1);
+          // Description preference order:
+          //   1. Latest published version's stored description (best —
+          //      reflects the captured-at-publish-time manifest).
+          //   2. Bootstrap entry's manifest description (when serving
+          //      a module from a source directory the registry hasn't
+          //      formally received via publish).
+          //   3. Empty string (older publishes that pre-date the
+          //      description capture and haven't been republished).
+          const bootstrapEntry = bootstrap.get(name);
+          const description =
+            latest?.description ??
+            bootstrapEntry?.description ??
+            '';
           return {
             name,
             max_version: latest?.vers ?? '0.0.0',
-            description: bootstrap.has(name) && !publishedNames.has(name) ? `${name} (bootstrap)` : '',
+            description,
             total_downloads: 0,
           };
         });
@@ -342,8 +362,19 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
           if (!isValidName(name)) return notFound();
           const entries = resolveEntries(name);
           if (entries.length === 0) return notFound();
+          // Description: latest non-yanked version's stored description,
+          // falling back to the bootstrap entry's manifest description
+          // for source-mode modules. Same precedence as the search
+          // endpoint — see notes there.
+          const latest = entries.filter((v) => !v.yanked).at(-1) ?? entries.at(-1);
+          const bootstrapEntry = resolveBootstrap().get(name);
+          const description =
+            latest?.description ??
+            bootstrapEntry?.description ??
+            '';
           return Response.json({
             name,
+            description,
             versions: entries.map((v) => ({
               num: v.vers,
               yanked: v.yanked,

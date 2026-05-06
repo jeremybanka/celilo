@@ -175,6 +175,47 @@ describe('PUT /api/v1/modules/new', () => {
   // manual verification / reading the code.
 });
 
+// ── search ───────────────────────────────────────────────────────────────────
+
+describe('GET /api/v1/modules (search)', () => {
+  test('returns published modules with their captured description', async () => {
+    // Phase 2 step 0 — description from manifest is round-tripped through
+    // the publish payload into storage, then surfaced in the search response.
+    const pub = await publish(
+      'homebridge',
+      '1.0.0+1',
+      'valid-token',
+      'Apple HomeKit bridge for non-HomeKit devices',
+    );
+    expect(pub.status).toBe(200);
+
+    const res = await fetch(`${baseUrl}/api/v1/modules`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      modules: Array<{ name: string; max_version: string; description: string }>;
+      total: number;
+    };
+    const found = body.modules.find((m) => m.name === 'homebridge');
+    expect(found).toBeTruthy();
+    expect(found?.max_version).toBe('1.0.0+1');
+    expect(found?.description).toBe('Apple HomeKit bridge for non-HomeKit devices');
+  });
+
+  test('returns empty description for publishes that omit it', async () => {
+    // Backwards-compat — pre-Phase-2 publishes don't include description
+    // and must still round-trip cleanly with description: ''.
+    const pub = await publish('homebridge', '1.0.0+1', 'valid-token');
+    expect(pub.status).toBe(200);
+
+    const res = await fetch(`${baseUrl}/api/v1/modules`);
+    const body = (await res.json()) as {
+      modules: Array<{ name: string; description: string }>;
+    };
+    const found = body.modules.find((m) => m.name === 'homebridge');
+    expect(found?.description).toBe('');
+  });
+});
+
 // ── path-traversal on GET endpoints ──────────────────────────────────────────
 
 describe('GET endpoints reject traversal attempts', () => {
@@ -312,8 +353,16 @@ describe('path prefix routing', () => {
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
-async function publish(name: string, vers: string, token: string): Promise<Response> {
-  const meta = Buffer.from(JSON.stringify({ name, vers }), 'utf-8');
+async function publish(
+  name: string,
+  vers: string,
+  token: string,
+  description?: string,
+): Promise<Response> {
+  const meta = Buffer.from(
+    JSON.stringify({ name, vers, ...(description ? { description } : {}) }),
+    'utf-8',
+  );
   const file = Buffer.from('fake netapp bytes');
   const metaLen = Buffer.alloc(4);
   metaLen.writeUInt32LE(meta.length, 0);

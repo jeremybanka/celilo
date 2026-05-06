@@ -27,6 +27,12 @@ export interface BootstrapEntry {
   sourceDir?: string;
   /** Pre-built .netapp to serve directly (upload mode). */
   netappPath?: string;
+  /**
+   * Manifest's `description` field, when present. Used by the search
+   * endpoint to populate the module-list payload — see
+   * apps/celilo/designs/REGISTRY_BROWSE_UI.md (Phase 2 step 0).
+   */
+  description?: string;
 }
 
 /**
@@ -46,12 +52,19 @@ export function scanBootstrapDir(bootstrapDir: string): Map<string, BootstrapEnt
       const yaml = readFileSync(manifestPath, 'utf-8');
       const idMatch = yaml.match(/^id:\s*['"]?([^\s'"#]+)['"]?/m);
       const versionMatch = yaml.match(/^version:\s*['"]?([^\s'"#]+)['"]?/m);
+      // Description is the rest-of-line up to (but not including) the
+      // newline. The manifest schema allows multi-line scalars, but
+      // existing modules use the single-line form so the line-regex is
+      // sufficient. We strip surrounding quotes if present.
+      const descriptionMatch = yaml.match(/^description:\s*(.+?)\s*$/m);
       const name = idMatch?.[1]?.trim() ?? entry.name;
       const version = versionMatch?.[1]?.trim() ?? '0.0.0';
+      const description = descriptionMatch?.[1]?.trim().replace(/^['"]|['"]$/g, '');
       entries.set(name, {
         name,
         version,
         sourceDir: join(bootstrapDir, entry.name),
+        description,
       });
     } catch {
       // skip malformed manifests — matches e2e server behavior

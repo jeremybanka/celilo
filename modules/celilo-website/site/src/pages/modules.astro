@@ -73,6 +73,11 @@ import Base from '../layouts/Base.astro';
       font-size: 1rem;
       font-weight: 600;
       color: var(--accent-light);
+      text-decoration: none;
+    }
+
+    .module-name:hover {
+      text-decoration: underline;
     }
 
     .module-version {
@@ -210,19 +215,32 @@ import Base from '../layouts/Base.astro';
         : modules.map(m => card(m)).join('');
     }
 
+    function escapeHtml(s: string): string {
+      const div = document.createElement('div');
+      div.textContent = s;
+      return div.innerHTML;
+    }
+
     function card(m: SearchResult['modules'][0]) {
       const install = `celilo module install ${m.name}`;
+      const detailUrl = `/modules/view?name=${encodeURIComponent(m.name)}`;
+      // Module name and description come from the registry — escape to
+      // prevent injection if a future publisher includes HTML in their
+      // manifest description. The install command is constructed from
+      // a validated module name (kebab-case only, per the registry's
+      // isValidName check), so it's safe to interpolate raw.
       return `
         <div class="module-card">
           <div class="module-header">
-            <span class="module-name">${m.name}</span>
-            <span class="module-version">${m.max_version}</span>
+            <a href="${detailUrl}" class="module-name">${escapeHtml(m.name)}</a>
+            <span class="module-version">${escapeHtml(m.max_version)}</span>
           </div>
-          <p class="module-description">${m.description || 'No description.'}</p>
+          <p class="module-description">${escapeHtml(m.description || 'No description.')}</p>
           <div class="module-footer">
             <button class="module-install" onclick="navigator.clipboard.writeText('${install}')" title="Copy install command">
               📋 ${install}
             </button>
+            <a href="${detailUrl}" style="color:var(--muted);font-size:0.8rem;">details →</a>
           </div>
         </div>
       `;

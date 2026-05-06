@@ -1,0 +1,263 @@
+---
+import Base from '../../layouts/Base.astro';
+---
+
+<Base title="Module" description="Per-module detail in the Celilo registry.">
+  <style>
+    .page-header {
+      padding: 1.5rem 0 1.5rem;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 2rem;
+    }
+
+    .page-header .breadcrumb {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 0.5rem;
+    }
+
+    .page-header .breadcrumb a { color: var(--muted); }
+    .page-header .breadcrumb a:hover { color: var(--text); }
+
+    .page-header h1 {
+      font-family: var(--font-mono);
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--accent-light);
+      margin-bottom: 0.5rem;
+    }
+
+    .page-header .summary {
+      color: var(--muted);
+      font-size: 1.05rem;
+    }
+
+    .install-block {
+      margin: 1.5rem 0 2rem;
+    }
+
+    .install-label {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 0.5rem;
+    }
+
+    .install-pre {
+      font-family: var(--font-mono);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.75rem 1rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      font-size: 0.9rem;
+      color: var(--green);
+      overflow-x: auto;
+    }
+
+    .install-pre button {
+      flex-shrink: 0;
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--muted);
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 0.75rem;
+      padding: 0.25rem 0.6rem;
+    }
+
+    .install-pre button:hover { color: var(--text); border-color: var(--text); }
+
+    h2 {
+      font-size: 1.15rem;
+      font-weight: 600;
+      margin-bottom: 0.75rem;
+      color: var(--text);
+    }
+
+    .versions {
+      list-style: none;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      overflow: hidden;
+    }
+
+    .versions li {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.5rem 1rem;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.85rem;
+    }
+
+    .versions li:last-child { border-bottom: none; }
+
+    .version-num {
+      font-family: var(--font-mono);
+      color: var(--accent-light);
+    }
+
+    .version-num.latest::after {
+      content: 'latest';
+      font-family: var(--font-sans);
+      font-size: 0.65rem;
+      color: var(--green);
+      background: color-mix(in srgb, var(--green) 12%, transparent);
+      border: 1px solid color-mix(in srgb, var(--green) 30%, transparent);
+      padding: 0.1em 0.5em;
+      border-radius: 100px;
+      margin-left: 0.6rem;
+      font-weight: 500;
+    }
+
+    .version-num.yanked {
+      color: var(--muted);
+      text-decoration: line-through;
+    }
+
+    .yanked-tag {
+      font-size: 0.7rem;
+      color: #dc2626;
+      font-family: var(--font-sans);
+    }
+
+    #loading {
+      color: var(--muted);
+      padding: 3rem 0;
+      text-align: center;
+      font-size: 0.9rem;
+    }
+
+    #error {
+      display: none;
+      color: #dc2626;
+      padding: 1.5rem;
+      background: color-mix(in srgb, #dc2626 8%, transparent);
+      border: 1px solid color-mix(in srgb, #dc2626 25%, transparent);
+      border-radius: 8px;
+      font-size: 0.875rem;
+    }
+
+    #content { display: none; }
+  </style>
+
+  <div id="error"></div>
+  <div id="loading">Loading module...</div>
+
+  <div id="content">
+    <div class="page-header">
+      <div class="breadcrumb"><a href="/modules">← all modules</a></div>
+      <h1 id="m-name"></h1>
+      <p class="summary" id="m-description"></p>
+    </div>
+
+    <div class="install-block">
+      <div class="install-label">Install</div>
+      <div class="install-pre">
+        <code id="m-install"></code>
+        <button id="m-copy" type="button">Copy</button>
+      </div>
+    </div>
+
+    <h2>Versions</h2>
+    <ul class="versions" id="m-versions"></ul>
+  </div>
+
+  <script>
+    interface ModuleVersion {
+      num: string;
+      yanked: boolean;
+      created_at: string;
+    }
+
+    interface ModuleDetail {
+      name: string;
+      description: string;
+      versions: ModuleVersion[];
+    }
+
+    const loading = document.getElementById('loading') as HTMLElement;
+    const errorEl = document.getElementById('error') as HTMLElement;
+    const content = document.getElementById('content') as HTMLElement;
+
+    function showError(msg: string) {
+      errorEl.textContent = msg;
+      errorEl.style.display = 'block';
+      loading.style.display = 'none';
+    }
+
+    function escapeHtml(s: string): string {
+      const div = document.createElement('div');
+      div.textContent = s;
+      return div.innerHTML;
+    }
+
+    async function loadModule() {
+      const name = new URLSearchParams(window.location.search).get('name');
+      if (!name) {
+        showError('No module name in URL. Try /modules/view?name=<module>.');
+        return;
+      }
+
+      try {
+        const res = await fetch(`/registry/api/v1/modules/${encodeURIComponent(name)}`);
+        if (res.status === 404) {
+          showError(`Module "${name}" not found in the registry.`);
+          return;
+        }
+        if (!res.ok) {
+          showError(`Registry returned ${res.status}.`);
+          return;
+        }
+        const data = (await res.json()) as ModuleDetail;
+        render(data);
+      } catch (err) {
+        showError(`Could not reach registry: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    function render(m: ModuleDetail) {
+      document.title = `${m.name} — Celilo`;
+
+      (document.getElementById('m-name') as HTMLElement).textContent = m.name;
+      (document.getElementById('m-description') as HTMLElement).textContent =
+        m.description || 'No description.';
+
+      const installCmd = `celilo module install ${m.name}`;
+      (document.getElementById('m-install') as HTMLElement).textContent = installCmd;
+      const copyBtn = document.getElementById('m-copy') as HTMLButtonElement;
+      copyBtn.addEventListener('click', () => {
+        navigator.clipboard.writeText(installCmd);
+        copyBtn.textContent = 'Copied!';
+        setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1200);
+      });
+
+      // Versions are in chronological order (oldest first); we display
+      // newest first since that's what the operator usually wants.
+      const versions = [...m.versions].reverse();
+      const latestNonYanked = versions.find((v) => !v.yanked);
+      const versionsEl = document.getElementById('m-versions') as HTMLElement;
+      versionsEl.innerHTML = versions
+        .map((v) => {
+          const isLatest = v === latestNonYanked;
+          const cls = ['version-num'];
+          if (isLatest) cls.push('latest');
+          if (v.yanked) cls.push('yanked');
+          const yankedTag = v.yanked ? '<span class="yanked-tag">yanked</span>' : '<span></span>';
+          return `<li><span class="${cls.join(' ')}">${escapeHtml(v.num)}</span>${yankedTag}</li>`;
+        })
+        .join('');
+
+      loading.style.display = 'none';
+      content.style.display = 'block';
+    }
+
+    loadModule();
+  </script>
+</Base>

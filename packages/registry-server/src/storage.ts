@@ -16,6 +16,14 @@ export interface IndexEntry {
   deps: string[];
   cksum: string;
   yanked: boolean;
+  /**
+   * One-line summary from the module's `manifest.yml#description`,
+   * captured at publish time. Optional because pre-Phase-2 published
+   * modules have no description recorded and need a republish to
+   * backfill — see apps/celilo/designs/REGISTRY_BROWSE_UI.md (Phase 2
+   * step 0). Old index files without this field still parse cleanly.
+   */
+  description?: string;
 }
 
 export interface ModuleVersion {

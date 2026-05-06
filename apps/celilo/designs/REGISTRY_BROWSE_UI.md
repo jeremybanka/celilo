@@ -207,15 +207,21 @@ URL a workable next step.
    "Refresh" button that hits `/registry/api/v1/modules?q=...` for
    live results when the build-time data is stale. Vanilla JS;
    keep it < 100 lines.
-3. **`modules/celilo-website/site/src/pages/modules/[name].astro`** —
-   per-module detail page. Generated for each module at build time
-   from `/registry/api/v1/modules/{name}`. Shows:
-   - Name, latest version, description (when populated).
-   - Versions list with publish dates.
-   - Install command: `celilo module install <name>`.
-   - Capabilities provided / required (read from the manifest if
-     the registry exposes it; otherwise omit).
-   - Source link (if metadata has a repo URL).
+3. **`modules/celilo-website/site/src/pages/modules/view.astro`** —
+   per-module detail page at `/modules/view?name=<module>`. Reads
+   the module name from the query string, fetches
+   `/registry/api/v1/modules/{name}` client-side, renders. The
+   query-string approach (rather than a dynamic `/modules/[name]/`
+   route with `getStaticPaths`) keeps the page fully static — no
+   build-time data dependency on a running registry, which matters
+   because the celilo-website's `bun run build` runs at module-
+   package time, before any registry is up. Shows:
+   - Name, description (when populated).
+   - Install command with copy-to-clipboard.
+   - Versions list (newest first; latest non-yanked tagged; yanked
+     ones struck through).
+   - (v3) Capabilities, source link, publisher — once those land
+     in the metadata response.
 4. **Style**: reuse the existing site primitives — same nav, footer,
    theme toggle, typography.
 

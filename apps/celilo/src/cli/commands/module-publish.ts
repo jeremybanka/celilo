@@ -66,6 +66,7 @@ interface ManifestCapabilityClaim {
 interface ManifestForPublish {
   id: string;
   version: string;
+  description?: string;
   provides?: { capabilities?: ManifestCapabilityClaim[] };
   requires?: { capabilities?: ManifestCapabilityClaim[] };
 }
@@ -378,7 +379,13 @@ export async function publishOneModule(
   const client = new RegistryClient(opts.registryUrl || undefined);
   try {
     console.log(`Publishing ${name}@${version} to ${client.baseUrl}...`);
-    await client.publish({ name, version, netappPath: buildResult.packagePath, token: opts.token });
+    await client.publish({
+      name,
+      version,
+      netappPath: buildResult.packagePath,
+      token: opts.token,
+      description: manifest.description?.trim() || undefined,
+    });
   } catch (err) {
     return {
       moduleDir,

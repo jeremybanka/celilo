@@ -115,11 +115,24 @@ export class RegistryClient {
     version: string;
     netappPath: string;
     token: string;
+    /**
+     * One-line description from the module's manifest.yml. Optional
+     * (server tolerates absence) but recommended — it's what shows
+     * up in the registry's browse UI per
+     * apps/celilo/designs/REGISTRY_BROWSE_UI.md (Phase 2 step 0).
+     */
+    description?: string;
   }): Promise<{ ok: boolean; name: string; vers: string }> {
     const fileData = await readFile(opts.netappPath);
     const cksum = `sha256:${createHash('sha256').update(fileData).digest('hex')}`;
 
-    const meta = JSON.stringify({ name: opts.name, vers: opts.version, deps: [], cksum });
+    const meta = JSON.stringify({
+      name: opts.name,
+      vers: opts.version,
+      deps: [],
+      cksum,
+      ...(opts.description ? { description: opts.description } : {}),
+    });
     const metaBuf = Buffer.from(meta, 'utf-8');
 
     const body = Buffer.allocUnsafe(4 + metaBuf.length + 4 + fileData.length);
