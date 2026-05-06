@@ -1137,13 +1137,31 @@ async function deployModuleImpl(
           }
         }
 
-        // Inject target IP into hook config — works for both machine and container deploys
+        // Persist target_ip to moduleConfigs (not just inject into the
+        // in-memory hook context). Later hooks like on_backup build
+        // their context from the DB only, so without this they'd see
+        // no target_ip and fail with "No container IP configured".
+        // Mirrors proxmox-state-recovery.ts for the machine-deployed
+        // case.
         if (machineId) {
           const { getMachine } = await import('./machine-pool');
           const deployMachine = await getMachine(machineId);
           if (deployMachine) {
             installConfigMap['ip.primary'] = deployMachine.ipAddress;
             installConfigMap.target_ip = deployMachine.ipAddress;
+
+            await db
+              .insert(pcTable)
+              .values({
+                moduleId,
+                key: 'target_ip',
+                value: deployMachine.ipAddress,
+              })
+              .onConflictDoUpdate({
+                target: [pcTable.moduleId, pcTable.key],
+                set: { value: deployMachine.ipAddress },
+              })
+              .run();
           }
         }
 
