@@ -31,15 +31,45 @@ let sharedInfraRunning = false;
 
 /**
  * Check if the shared infrastructure is already running and healthy.
+ *
+ * "Healthy" means BOTH:
+ *   - At least one celilo-e2e-shared container is running (per
+ *     `docker compose ps -q`).
+ *   - All expected shared networks exist (a previous aggressive
+ *     `docker network prune` or `docker network rm` can remove
+ *     networks while leaving containers nominally "up" — those
+ *     containers retain the in-kernel network state but compose
+ *     can't attach NEW containers to a missing network. Confirmed
+ *     bitten 2026-05-06: shared containers were all running but
+ *     `celilo-e2e-shared_real-internet` had been pruned, and the
+ *     per-test stack failed with "network … declared as external,
+ *     but could not be found" when starting apt-cache-dependent
+ *     services).
+ *
+ * Source of truth is Docker, never the module-local
+ * `sharedInfraRunning` flag in isolation — each test file runs in a
+ * fresh bun process so that flag is always `false` at startup. The
+ * flag exists only as a within-process cache for redundant calls.
  */
 export function isSharedInfraRunning(): boolean {
-  if (!sharedInfraRunning) return false;
   try {
     const containers = run(
       `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} ps -q`,
       { cwd: getE2eDir() },
     );
-    return containers.trim().length > 0;
+    if (containers.trim().length === 0) {
+      sharedInfraRunning = false;
+      return false;
+    }
+    const networks = run('docker network ls --format "{{.Name}}"');
+    const networkLines = networks.split('\n');
+    const haveAll = Object.values(SHARED_NETWORKS).every((n) => networkLines.includes(n));
+    if (!haveAll) {
+      sharedInfraRunning = false;
+      return false;
+    }
+    sharedInfraRunning = true;
+    return true;
   } catch {
     sharedInfraRunning = false;
     return false;

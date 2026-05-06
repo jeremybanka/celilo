@@ -69,10 +69,20 @@ fi
 WANT_BUILD=0
 TEST_NAME=""
 EXTRA_ARGS=""
+WANT_KEEP=0
 for arg in "$@"; do
   case "$arg" in
     --build|--with-build)
       WANT_BUILD=1
+      ;;
+    --keep)
+      # Forward --keep to cele2e AND skip the wrapper's post-run
+      # cleanup. Without this branch, the cleanup would `cele2e down
+      # --all` between the test ending and the EXIT marker write,
+      # tearing down the network the operator wanted preserved for
+      # diagnostics.
+      WANT_KEEP=1
+      EXTRA_ARGS="$EXTRA_ARGS $arg"
       ;;
     *)
       if [ -z "$TEST_NAME" ] && [ "${arg:0:1}" != "-" ]; then
@@ -267,7 +277,7 @@ cd "$WORK_DIR" && \
   env CELE2E_RUN_ID="$RUNID" \
       PATH="$HOME/.bun/bin:$PATH" \
       $E2E_TEST_DIR_ARG \
-  nohup bash -c "cele2e run '$TEST_NAME' --no-interactive $EXTRA_ARGS > '$LOG' 2>&1; rc=\$?; echo \"\$rc\" > '$EXIT_FILE'; '$POST_CLEANUP' >>'$LOG' 2>&1 || true; echo \"=== EXIT \$rc ===\" >> '$LOG'; if [ \"\$rc\" = \"0\" ]; then status='passed'; verb='passed'; else status=\"failed (exit \$rc)\"; verb='failed'; fi; if [ -n '$NOTIFIER_BIN' ]; then '$NOTIFIER_BIN' -title \"cele2e: $TEST_NAME\" -message \"\$status — runid $RUNID_SHORT\" -sound Glass >/dev/null 2>&1; else osascript -e \"display notification \\\"\$status — runid $RUNID_SHORT\\\" with title \\\"cele2e: $TEST_NAME\\\" sound name \\\"Glass\\\"\" >/dev/null 2>&1; fi; say \"cele2e $TEST_NAME \$verb\" >/dev/null 2>&1 &" \
+  nohup bash -c "cele2e run '$TEST_NAME' --no-interactive $EXTRA_ARGS > '$LOG' 2>&1; rc=\$?; echo \"\$rc\" > '$EXIT_FILE'; if [ \"$WANT_KEEP\" != \"1\" ]; then '$POST_CLEANUP' >>'$LOG' 2>&1 || true; fi; echo \"=== EXIT \$rc ===\" >> '$LOG'; if [ \"\$rc\" = \"0\" ]; then status='passed'; verb='passed'; else status=\"failed (exit \$rc)\"; verb='failed'; fi; if [ -n '$NOTIFIER_BIN' ]; then '$NOTIFIER_BIN' -title \"cele2e: $TEST_NAME\" -message \"\$status — runid $RUNID_SHORT\" -sound Glass >/dev/null 2>&1; else osascript -e \"display notification \\\"\$status — runid $RUNID_SHORT\\\" with title \\\"cele2e: $TEST_NAME\\\" sound name \\\"Glass\\\"\" >/dev/null 2>&1; fi; say \"cele2e $TEST_NAME \$verb\" >/dev/null 2>&1 &" \
   </dev/null >/dev/null 2>&1 & disown
 
 # Tiny sleep to let the spawn settle so we can confirm it actually

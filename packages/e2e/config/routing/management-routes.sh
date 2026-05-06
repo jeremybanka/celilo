@@ -39,19 +39,28 @@ printf 'nameserver 192.168.0.10\nnameserver 100.100.0.1\n' > /etc/resolv.conf
 # time which only signs Pebble's own API endpoint). Without this, management
 # can't verify certs that Caddy obtained from Pebble (iamtheinternet.org,
 # isitup.org, etc.). Mirrors the equivalent block in fw-ext-routes.sh.
+# NOTE: this fetch is *foreground* (no `&`) — used to be backgrounded,
+# which caused a race where fast deploys (config-only modules like
+# celilo-website) reached health_check before update-ca-certificates
+# had refreshed /etc/ssl/certs/ca-certificates.crt with the current
+# Pebble runtime root. bun's fetch() then failed with "unable to get
+# local issuer certificate" against any HTTPS endpoint Pebble had
+# signed. Confirmed bitten 2026-05-06: caddy tests passed (slow
+# deploys outran the race), website-deploy / website-deploy-cross-
+# domain / registry-pipeline failed. Worst case here is ~2 min if
+# Pebble is unreachable; in practice the loop exits in ~1s because
+# Pebble (shared infra) is up before management (per-test) starts.
 echo "Waiting for Pebble ACME root CA..."
-(
-  for i in $(seq 1 60); do
-    if curl -sk https://100.64.0.100:15000/roots/0 -o /usr/local/share/ca-certificates/pebble-acme-root.crt 2>/dev/null; then
-      if [ -s /usr/local/share/ca-certificates/pebble-acme-root.crt ]; then
-        update-ca-certificates 2>/dev/null
-        echo "Pebble ACME root CA installed"
-        break
-      fi
+for i in $(seq 1 60); do
+  if curl -sk https://100.64.0.100:15000/roots/0 -o /usr/local/share/ca-certificates/pebble-acme-root.crt 2>/dev/null; then
+    if [ -s /usr/local/share/ca-certificates/pebble-acme-root.crt ]; then
+      update-ca-certificates 2>/dev/null
+      echo "Pebble ACME root CA installed"
+      break
     fi
-    sleep 2
-  done
-) &
+  fi
+  sleep 2
+done
 
 # Create celilo data directory (Linux default: /var/lib/celilo/)
 mkdir -p /var/lib/celilo/modules
