@@ -312,14 +312,27 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   const managementDefaultGw =
     config.topology === 'direct-internet' ? '192.168.0.254' : '192.168.0.1';
 
-  // For the install-sh test, swap the default management image (which bakes
-  // in @celilo/cli@0.1.5) for the vanilla variant — bun + unzip, no celilo.
-  // Image tag is produced by `cele2e build-infra` when it runs the
-  // management Dockerfile with `--build-arg MANAGEMENT_VARIANT=vanilla`.
+  // Pick the management image based on variant. Both branches use
+  // `image:` (not `build:`) so docker compose uses the existing tag —
+  // critical, because `cele2e build-infra` runs install.sh and
+  // `docker commit`s the result onto :latest (Phase 2 bake step). If
+  // we used `build: { Dockerfile.management }` here, every test's
+  // streamingBuild would rebuild from the Dockerfile and OVERWRITE
+  // the bake commit, destroying the post-install.sh image. Confirmed
+  // bitten on 2026-05-06: caddy-custom-hostname test failed with
+  // `celilo: command not found` because the compose rebuild had
+  // wiped install.sh's output.
+  //
+  //   :vanilla — bun + unzip + bunfig, no celilo. Used by the
+  //              install-sh regression test.
+  //   :latest  — vanilla + post-install.sh (the bake step's
+  //              docker commit), used by every other test.
+  //
+  // build-infra produces both tags; tests just reference them.
   const managementImage =
     config.managementVariant === 'vanilla'
       ? { image: 'celilo-e2e/management:vanilla' as string }
-      : { build: { context: '.', dockerfile: 'docker/Dockerfile.management' } };
+      : { image: 'celilo-e2e/management:latest' as string };
 
   services.management = baseService({
     ...managementImage,

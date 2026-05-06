@@ -249,23 +249,25 @@ fi
 POST_CLEANUP="$INFRA_DIR/scripts/oom-cleanup.sh"
 [ ! -x "$POST_CLEANUP" ] && POST_CLEANUP="$HOME/.claude/scripts/claude-oom-cleanup.sh"
 
-# Notification dispatch: prefer `terminal-notifier` when available
-# (real macOS notification — its own bundle id, its own permission, no
-# Script Editor piggybacking, banners are sticky-ish and reliable from
-# detached background processes). Fall back to `osascript` otherwise.
-# Both run backgrounded so they can't block the EXIT marker write.
-# Audio via `say` runs always — it carries through speakers regardless
-# of where the visual lands.
-NOTIFIER=""
+# Notification dispatch: resolve `terminal-notifier` to an ABSOLUTE
+# path here in the wrapper (where PATH is reliable from the operator's
+# shell), then call it without backgrounding inside bash -c. Earlier
+# version backgrounded the notifier with `&` inside the bash -c chain
+# — when bash -c exited, the orphaned notifier process sometimes lost
+# its NSUserNotificationCenter context and the banner never displayed.
+# Calling it foreground (briefly — ~50ms) is harmless and reliable.
+# Falls back to osascript if terminal-notifier isn't installed.
+NOTIFIER_BIN=""
 if command -v terminal-notifier >/dev/null 2>&1; then
-  NOTIFIER="terminal-notifier"
+  NOTIFIER_BIN=$(command -v terminal-notifier)
 fi
+RUNID_SHORT="${RUNID:0:8}"
 
 cd "$WORK_DIR" && \
   env CELE2E_RUN_ID="$RUNID" \
       PATH="$HOME/.bun/bin:$PATH" \
       $E2E_TEST_DIR_ARG \
-  nohup bash -c "cele2e run '$TEST_NAME' --no-interactive $EXTRA_ARGS > '$LOG' 2>&1; rc=\$?; echo \"\$rc\" > '$EXIT_FILE'; '$POST_CLEANUP' >>'$LOG' 2>&1 || true; echo \"=== EXIT \$rc ===\" >> '$LOG'; if [ \"\$rc\" = \"0\" ]; then status='passed'; else status=\"failed (exit \$rc)\"; fi; if [ -n '$NOTIFIER' ]; then terminal-notifier -title \"cele2e: $TEST_NAME\" -message \"\$status — runid \$(echo '$RUNID' | cut -c1-8)\" -sound Glass >/dev/null 2>&1 &  else osascript -e \"display notification \\\"\$status — runid \$(echo '$RUNID' | cut -c1-8)\\\" with title \\\"cele2e: $TEST_NAME\\\" sound name \\\"Glass\\\"\" >/dev/null 2>&1 &  fi" \
+  nohup bash -c "cele2e run '$TEST_NAME' --no-interactive $EXTRA_ARGS > '$LOG' 2>&1; rc=\$?; echo \"\$rc\" > '$EXIT_FILE'; '$POST_CLEANUP' >>'$LOG' 2>&1 || true; echo \"=== EXIT \$rc ===\" >> '$LOG'; if [ \"\$rc\" = \"0\" ]; then status='passed'; verb='passed'; else status=\"failed (exit \$rc)\"; verb='failed'; fi; if [ -n '$NOTIFIER_BIN' ]; then '$NOTIFIER_BIN' -title \"cele2e: $TEST_NAME\" -message \"\$status — runid $RUNID_SHORT\" -sound Glass >/dev/null 2>&1; else osascript -e \"display notification \\\"\$status — runid $RUNID_SHORT\\\" with title \\\"cele2e: $TEST_NAME\\\" sound name \\\"Glass\\\"\" >/dev/null 2>&1; fi; say \"cele2e $TEST_NAME \$verb\" >/dev/null 2>&1 &" \
   </dev/null >/dev/null 2>&1 & disown
 
 # Tiny sleep to let the spawn settle so we can confirm it actually
