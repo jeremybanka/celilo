@@ -22,6 +22,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TokenAuth } from './auth';
+import { landingResponse } from './landing';
 import {
   bootstrapIndexEntry,
   packageBootstrapModule,
@@ -255,6 +256,22 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
       // Strip the configured prefix (if any) before matching.
       if (pathPrefix && !path.startsWith(pathPrefix)) return notFound();
       const suffix = pathPrefix ? path.slice(pathPrefix.length) : path;
+
+      // Polite redirect for the bare registry root: serve a 301 →
+      // /modules/ on the celilo.computer site, with a minimal HTML
+      // body for clients that don't follow redirects (curl without
+      // -L, bots, bare HTTP libraries). Matches three forms so it
+      // works whether PATH_PREFIX is set or empty:
+      //   - suffix=''        → request was exactly the prefix, no slash
+      //   - suffix='/'       → request was prefix + '/', or just '/'
+      //   - suffix='/index.html'
+      // See apps/celilo/designs/REGISTRY_BROWSE_UI.md (decision D2).
+      if (
+        method === 'GET' &&
+        (suffix === '' || suffix === '/' || suffix === '/index.html')
+      ) {
+        return landingResponse(publicUrl);
+      }
 
       // Sparse config
       if (method === 'GET' && suffix === '/index/config.json') {

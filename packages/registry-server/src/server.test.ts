@@ -28,6 +28,30 @@ afterEach(() => {
   rmSync(dataDir, { recursive: true, force: true });
 });
 
+// ── landing-page polite-301 ──────────────────────────────────────────────────
+// See apps/celilo/designs/REGISTRY_BROWSE_UI.md (decision D2). The bare
+// registry root redirects to /modules/ on the same origin (the celilo.computer
+// site), with a minimal HTML body for clients that don't follow redirects.
+
+describe('GET / (landing page)', () => {
+  test('returns 301 with Location → /modules/ and HTML body', async () => {
+    const res = await fetch(`${baseUrl}/`, { redirect: 'manual' });
+    expect(res.status).toBe(301);
+    expect(res.headers.get('location')).toBe('https://example.test/modules/');
+    expect(res.headers.get('content-type')).toMatch(/text\/html/);
+    const body = await res.text();
+    expect(body).toContain('Celilo Module Registry');
+    expect(body).toContain('https://example.test/modules/');
+    expect(body).toContain('curl -fsSL https://example.test/install.sh | bash');
+  });
+
+  test('/index.html behaves the same as /', async () => {
+    const res = await fetch(`${baseUrl}/index.html`, { redirect: 'manual' });
+    expect(res.status).toBe(301);
+    expect(res.headers.get('location')).toBe('https://example.test/modules/');
+  });
+});
+
 // ── sparse index config ──────────────────────────────────────────────────────
 
 describe('GET /index/config.json', () => {
