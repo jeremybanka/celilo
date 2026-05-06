@@ -63,10 +63,37 @@ describe('install.sh end-to-end', () => {
     //   2. bun installer (skipped — bun is in the base image)
     //   3. bun add -g @celilo/cli @celilo/event-bus @celilo/e2e
     //   4. PATH advisory
+    // Wait for the management container's Pebble CA fetch to complete
+    // before running install.sh. The fetch is backgrounded by
+    // management-routes.sh; if we race it, curl fails on TLS and
+    // (without pipefail) the curl-pipe-bash exits 0 silently — install
+    // "succeeds" in 0s without doing anything. Poll a real HTTPS GET.
+    progress('waiting for pebble CA + celilo.computer', 'celilo.computer reachable');
+    let caReady = false;
+    for (let i = 0; i < 30; i++) {
+      const probe = await net.exec(
+        'management',
+        'curl -fsSL --max-time 3 https://celilo.computer/install.sh -o /dev/null 2>&1',
+      );
+      if (probe.exitCode === 0) {
+        caReady = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    if (!caReady) {
+      throw new Error(
+        'Timed out (30s) waiting for celilo.computer to serve install.sh over HTTPS — Pebble CA fetch likely stalled or website-sim is down',
+      );
+    }
+
     progress('running install.sh', 'install.sh succeeded');
+    // pipefail makes curl-fail propagate as a non-zero exit. Without
+    // it, curl failures masquerade as install success because bash
+    // exits 0 on empty stdin.
     const install = await net.exec(
       'management',
-      'curl -fsSL https://celilo.computer/install.sh | bash 2>&1',
+      'set -o pipefail; curl -fsSL https://celilo.computer/install.sh | bash 2>&1',
       180_000,
     );
     if (install.exitCode !== 0) {

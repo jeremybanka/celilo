@@ -58,17 +58,37 @@
 set -u
 
 if [ $# -lt 1 ]; then
-  echo "Usage: $0 <test-name>" >&2
+  echo "Usage: $0 [--build] <test-name> [test-flags...]" >&2
   echo "  e.g. $0 iptables-deploy" >&2
+  echo "       $0 --build install-sh    # rebuild infra first, then run" >&2
   exit 2
 fi
 
-TEST_NAME="$1"
-shift
-# Remaining args (--keep, --reuse, --published, etc.) get forwarded
-# to cele2e run unmodified. Simple flags only; if you need quoted
-# values containing spaces, invoke the underlying pattern directly.
-EXTRA_ARGS="$*"
+# Parse our own flags out before anything else; everything we don't
+# recognize is forwarded as cele2e's own --keep / --reuse / etc.
+WANT_BUILD=0
+TEST_NAME=""
+EXTRA_ARGS=""
+for arg in "$@"; do
+  case "$arg" in
+    --build|--with-build)
+      WANT_BUILD=1
+      ;;
+    *)
+      if [ -z "$TEST_NAME" ] && [ "${arg:0:1}" != "-" ]; then
+        TEST_NAME="$arg"
+      else
+        EXTRA_ARGS="$EXTRA_ARGS $arg"
+      fi
+      ;;
+  esac
+done
+
+if [ -z "$TEST_NAME" ]; then
+  echo "Usage: $0 [--build] <test-name> [test-flags...]" >&2
+  echo "  e.g. $0 --build install-sh" >&2
+  exit 2
+fi
 RUNID=$(uuidgen | tr 'A-Z' 'a-z')
 LOG="/tmp/cele2e-$RUNID.log"
 EXIT_FILE="/tmp/cele2e-$RUNID.exit"
@@ -130,6 +150,44 @@ if [ "${CELE2E_SKIP_CLEANUP:-0}" != "1" ]; then
   else
     echo "WARNING: cleanup script not found, skipping pre-flight" >&2
   fi
+fi
+
+# Optional build-infra step. When --build is passed, run the workspace
+# `./cele2e build-infra` foreground and capture every line to a fixed
+# log path so post-mortem (Claude side: `cat /tmp/cele2e-build-infra.log`)
+# never requires the operator to copy-paste their scrollback. Build-infra
+# itself is fast-moving (image builds + bake step), so foreground is
+# fine — the operator wants to see it tick. Only the test fire detaches.
+#
+# On build-infra failure: write the exit marker, surface the log path,
+# bail without firing the test. The operator can say "test done" or
+# "build done" and Claude reads the log directly.
+BUILD_LOG="/tmp/cele2e-build-infra.log"
+BUILD_EXIT_FILE="/tmp/cele2e-build-infra.exit"
+if [ "$WANT_BUILD" = "1" ]; then
+  CELE2E_WRAPPER="$INFRA_DIR/cele2e"
+  if [ ! -x "$CELE2E_WRAPPER" ]; then
+    echo "ERROR: workspace cele2e wrapper not found at $CELE2E_WRAPPER" >&2
+    echo "  --build requires the workspace dispatcher; install at infra root or drop the flag" >&2
+    exit 5
+  fi
+  echo "▶ build-infra (foreground; output also at $BUILD_LOG)" >&2
+  echo >&2
+  set +e
+  "$CELE2E_WRAPPER" build-infra 2>&1 | tee "$BUILD_LOG"
+  rc=${PIPESTATUS[0]}
+  set -e
+  echo "$rc" > "$BUILD_EXIT_FILE"
+  echo "=== BUILD-INFRA EXIT $rc ===" >> "$BUILD_LOG"
+  if [ "$rc" -ne 0 ]; then
+    echo >&2
+    echo "ERROR: build-infra failed (exit $rc). Log at $BUILD_LOG" >&2
+    echo "  Test fire skipped. Re-run after fixing the build." >&2
+    exit "$rc"
+  fi
+  echo >&2
+  echo "▶ build-infra ok; firing test detached…" >&2
+  echo >&2
 fi
 
 # nohup + disown detaches from the calling shell; PATH override ensures
@@ -233,6 +291,9 @@ echo "LOG=$LOG"
 echo "EXIT_FILE=$EXIT_FILE"
 echo "WAIT_FOR_MARKER==== EXIT"
 echo "RESULT_EVENT_TYPE=e2e.run.completed.$RUNID"
+if [ "$WANT_BUILD" = "1" ]; then
+  echo "BUILD_LOG=$BUILD_LOG"
+fi
 # Human-readable tail prompt — Claude MUST surface this line to the
 # operator on the very first response after firing. Without it, the
 # operator has no view of the running test (it's detached). The

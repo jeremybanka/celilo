@@ -16,8 +16,18 @@
  */
 
 import { execSync } from 'node:child_process';
+import { join } from 'node:path';
 import { ensureSharedInfra } from '../src/shared-infra';
 import { network } from '../src/network-builder';
+
+// Absolute paths relative to this script — important because cwd at
+// invocation time can be either the monorepo root (./cele2e wrapper)
+// or the package root (./cele2e build-infra after the wrapper cd's
+// into packages/e2e). Hardcoding a relative path was a real bug
+// (`packages/e2e/packages/e2e/...` doubling when cwd was already the
+// package dir) and showed up as a silent bake failure.
+const PACKAGE_ROOT = join(import.meta.dir, '..');
+const COMPOSE_FILE = join(PACKAGE_ROOT, 'docker-compose.test.yml');
 
 function run(cmd: string): string {
   return execSync(cmd, { stdio: 'pipe', encoding: 'utf-8' });
@@ -45,12 +55,47 @@ async function main(): Promise<void> {
 
   let containerId = '';
   try {
+    // Step 2.5: wait for the management container's Pebble CA fetch to
+    // complete. management-routes.sh kicks off the Pebble runtime-root
+    // download in the background; if install.sh runs before that
+    // finishes, curl fails on TLS and (without pipefail) the
+    // curl-pipe-bash exits 0 silently — install.sh "ran" in 0s and
+    // no celilo gets installed. We poll an actual HTTPS GET to
+    // celilo.computer to confirm the cert chain is verifiable from
+    // inside the container.
+    process.stdout.write('  pebble CA ready .......... ');
+    const tCa = Date.now();
+    let caReady = false;
+    for (let i = 0; i < 30; i++) {
+      const probe = await net.exec(
+        'management',
+        'curl -fsSL --max-time 3 https://celilo.computer/install.sh -o /dev/null 2>&1',
+        5_000,
+      );
+      if (probe.exitCode === 0) {
+        caReady = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    if (!caReady) {
+      throw new Error(
+        'Timed out (30s) waiting for celilo.computer to serve install.sh ' +
+          'over HTTPS — Pebble CA fetch likely stalled or website-sim is down.',
+      );
+    }
+    console.log(`✔ ${Math.round((Date.now() - tCa) / 1000)}s`);
+
     // Step 3: run install.sh inside the vanilla management container.
+    // install.sh is non-interactive by default (post commit 1d5f2c1) —
+    // no flags needed. `set -o pipefail` is critical: without it, a
+    // curl failure (TLS, network, etc.) returns bash's empty-stdin
+    // exit (0) and we silently "succeed" without installing anything.
     process.stdout.write('  install.sh ............. ');
     const t2 = Date.now();
     const result = await net.exec(
       'management',
-      'curl -fsSL https://celilo.computer/install.sh | bash -s -- --skip-init -y 2>&1',
+      'set -o pipefail; curl -fsSL https://celilo.computer/install.sh | bash 2>&1',
       180_000,
     );
     if (result.exitCode !== 0) {
@@ -62,13 +107,32 @@ async function main(): Promise<void> {
     }
     console.log(`✔ ${Math.round((Date.now() - t2) / 1000)}s`);
 
-    // Step 4: install the source-mount shim so the dev loop (mount
+    // Step 4: verify celilo --version actually works after install. This
+    // is the difference between "we observed install.sh exit 0" and "we
+    // confirmed install.sh produced a working celilo." Using bash -lc so
+    // /root/.bashrc's PATH munging takes effect, mirroring the real-user
+    // experience after install.
+    process.stdout.write('  verify celilo --version  ');
+    const t3 = Date.now();
+    const verify = await net.exec('management', 'bash -lc "celilo --version" 2>&1');
+    if (verify.exitCode !== 0) {
+      console.log(`✗ exit ${verify.exitCode}`);
+      console.error('--- celilo --version output ---');
+      console.error(verify.stdout);
+      console.error(verify.stderr);
+      throw new Error('celilo --version failed after install.sh — install is broken');
+    }
+    console.log(`✔ ${Math.round((Date.now() - t3) / 1000)}s`);
+
+    // Step 5: install the source-mount shim so the dev loop (mount
     // /celilo into a running test) keeps working — same shim the old
     // Dockerfile.management baked in. Done at runtime here so install.sh
     // owns the canonical celilo path; the shim is purely a dev
-    // convenience layered on top.
+    // convenience layered on top. The shim sits at /usr/local/bin/celilo
+    // so non-login shells (i.e. plain `docker exec bash -c "celilo …"`,
+    // which is what `net.celilo()` does) find it on default PATH.
     process.stdout.write('  source-mount shim ...... ');
-    const t3 = Date.now();
+    const t4 = Date.now();
     const shim = [
       '#!/bin/bash',
       'if [ -d /celilo/apps/celilo ]; then',
@@ -84,19 +148,19 @@ async function main(): Promise<void> {
     if (shimResult.exitCode !== 0) {
       throw new Error(`Shim install failed: ${shimResult.stderr}`);
     }
-    console.log(`✔ ${Math.round((Date.now() - t3) / 1000)}s`);
+    console.log(`✔ ${Math.round((Date.now() - t4) / 1000)}s`);
 
-    // Step 5: docker commit the baked container onto the :latest tag.
+    // Step 6: docker commit the baked container onto the :latest tag.
     process.stdout.write('  docker commit .......... ');
-    const t4 = Date.now();
+    const t5 = Date.now();
     containerId = run(
-      `docker compose -f packages/e2e/docker-compose.test.yml -p ${net.projectName} ps -q management`,
+      `docker compose -f ${COMPOSE_FILE} -p ${net.projectName} ps -q management`,
     ).trim();
     if (!containerId) {
       throw new Error('Could not resolve management container id');
     }
     run(`docker commit ${containerId} celilo-e2e/management:latest`);
-    console.log(`✔ ${Math.round((Date.now() - t4) / 1000)}s`);
+    console.log(`✔ ${Math.round((Date.now() - t5) / 1000)}s`);
   } finally {
     process.stdout.write('  tearing down ........... ');
     const t5 = Date.now();

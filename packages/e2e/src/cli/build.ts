@@ -7,7 +7,15 @@
  *      docker build time, so they must be on disk first.
  *   2. Package each specified module directory as a .netapp file
  *   3. Build all Docker images from the @celilo/e2e docker/ directory
- *   4. Optionally save images to tarball (--save)
+ *   4. Tag celilo-e2e/management as :vanilla — preserves the unbaked
+ *      starting point for the install-sh regression test.
+ *   5. Bake celilo into celilo-e2e/management:latest by running install.sh
+ *      against the simulated celilo.computer / npm registry, then
+ *      `docker commit`. The default management image every test uses is
+ *      thus the actual install.sh outcome — drift in install.sh, the
+ *      website static dist, or any @celilo/* workspace package fails
+ *      build-infra loudly with the script's own output.
+ *   6. Optionally save images to tarball (--save)
  */
 
 import { execSync, spawnSync } from 'node:child_process';
@@ -240,6 +248,67 @@ function buildDockerImages(pkgDir: string): void {
   console.log(`\n${green}All ${total} images built in ${totalElapsed}s${reset}`);
 }
 
+/**
+ * Tag the just-built management image as `:vanilla` before the bake step
+ * rewrites `:latest`. The `:vanilla` tag stays addressable so the
+ * install-sh regression test (e2e/tests/install-sh.test.ts) can still
+ * exercise an unbaked starting point.
+ */
+function tagVanillaManagement(): void {
+  process.stdout.write(`  ${'management:vanilla (tag)'.padEnd(28)} `);
+  const result = spawnSync(
+    'docker',
+    ['tag', 'celilo-e2e/management', 'celilo-e2e/management:vanilla'],
+    { stdio: 'pipe' },
+  );
+  if (result.status !== 0) {
+    console.log(`${red}✗${reset}`);
+    console.error(result.stderr?.toString());
+    process.exit(1);
+  }
+  console.log(`${green}✔${reset}`);
+}
+
+/**
+ * Run the install.sh-via-vanilla-management bake step, producing the
+ * post-install-sh `celilo-e2e/management:latest` image. Delegates to the
+ * `bin/e2e-bake-management` orchestrator (which uses the @celilo/e2e
+ * `network()` builder to spin up shared infra + minimal per-test stack,
+ * runs install.sh inside vanilla management, verifies celilo --version,
+ * installs the source-mount shim, and `docker commit`s).
+ *
+ * Failure here means install.sh is broken — by design, this fails
+ * build-infra so the operator can't accidentally proceed with a
+ * non-functional default management image.
+ */
+function bakeManagement(pkgDir: string): void {
+  const bakeScript = join(pkgDir, 'bin', 'e2e-bake-management');
+  if (!existsSync(bakeScript)) {
+    console.error(
+      `${red}Bake script missing: ${bakeScript}${reset}\n` +
+        `${dim}This is required to produce celilo-e2e/management:latest.${reset}`,
+    );
+    process.exit(1);
+  }
+
+  console.log(`${bold}Baking celilo into management:latest via install.sh...${reset}\n`);
+  const start = Date.now();
+  const result = spawnSync('bun', ['run', bakeScript], { stdio: 'inherit' });
+  const elapsed = Math.round((Date.now() - start) / 1000);
+
+  if (result.status !== 0) {
+    console.error(`\n${red}Bake step failed after ${elapsed}s${reset}`);
+    console.error(
+      `${dim}Likely causes: install.sh regressed, npm-registry-sim doesn't have ` +
+        `the expected @celilo/* tarballs, or celilo-website-sim isn't serving install.sh. ` +
+        `Run \`cele2e run install-sh\` for a focused reproducer with cleaner output.${reset}`,
+    );
+    process.exit(1);
+  }
+
+  console.log(`\n${green}Baked in ${elapsed}s${reset}\n`);
+}
+
 function saveImages(pkgDir: string): void {
   const cacheDir = join(pkgDir, '.docker-cache');
   mkdirSync(cacheDir, { recursive: true });
@@ -309,6 +378,19 @@ export function runBuild(options: BuildOptions): void {
 
   console.log(`${bold}Building E2E Docker images...${reset}\n`);
   buildDockerImages(pkgDir);
+
+  // After docker build, the management image at celilo-e2e/management
+  // is vanilla (bun + unzip + bunfig, no celilo). Tag it as :vanilla
+  // before bake rewrites :latest, so the install-sh regression test
+  // still has an unbaked starting point.
+  tagVanillaManagement();
+  console.log('');
+
+  // Bake celilo into :latest by running install.sh through the
+  // simulated celilo.computer / npm registry. This is what makes the
+  // default management image every test uses an actual product of
+  // install.sh, rather than a parallel `bun add -g` pinning.
+  bakeManagement(pkgDir);
 
   if (save) {
     saveImages(pkgDir);
