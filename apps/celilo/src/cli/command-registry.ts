@@ -506,8 +506,14 @@ export const COMMANDS: CommandDef[] = [
       },
       {
         name: 'publish',
-        description: 'Build and publish a module to the registry',
-        args: [{ name: 'module-dir', description: 'Module directory', completion: 'directories' }],
+        description: 'Build and publish one or more modules to the registry',
+        args: [
+          {
+            name: 'module-dir...',
+            description: 'One or more module directories (shell-glob ./modules/* works)',
+            completion: 'directories',
+          },
+        ],
         flags: [
           { name: 'token', description: 'Publish token', takesValue: true },
           { name: 'registry', description: 'Registry URL', takesValue: true },
@@ -520,6 +526,11 @@ export const COMMANDS: CommandDef[] = [
           {
             name: 'allow-dirty',
             description: 'Bypass the clean-working-tree check (emergency publish)',
+            takesValue: false,
+          },
+          {
+            name: 'allow-stale',
+            description: 'Skip the manifest-vs-src stale-check (use sparingly)',
             takesValue: false,
           },
         ],
