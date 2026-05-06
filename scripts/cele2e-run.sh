@@ -17,11 +17,20 @@
 #                                completion-event handling.
 #
 # We don't have a clean repro for the harness bug, but we DO have a
-# pattern that doesn't trigger it: kick the test off as a fully
+# pattern that reduces its frequency: kick the test off as a fully
 # detached process with `nohup … & disown`, then have Claude poll a
-# small log file via the Monitor tool until a sentinel marker appears.
-# Each Claude → bash round-trip is sub-second; the harness never has
-# a long-running task to reap.
+# small log file via a one-shot `Bash` task with `run_in_background:
+# true` running an `until grep -q "=== EXIT" $LOG; do sleep 1; done`
+# loop. The loop exits cleanly when the marker arrives — no
+# `TaskStop` needed, no long-running watcher process to leak.
+#
+# We previously used the `Monitor` tool (continuous `tail -f | grep`)
+# for this, but `tail -f` never exits on its own and the harness
+# tracks it as a live task until `TaskStop`. Whether `TaskStop`
+# actually reaps the underlying process tree is unverified — see
+# `infra/docs/CLAUDE_HARNESS_OOM_INVESTIGATION.md` for the open
+# investigation. The `until-grep + run_in_background` shape avoids
+# the question entirely.
 #
 # Bonus problems this works around:
 #   - `cele2e-wait`'s orphan-watchdog fires on intentional detach,
@@ -36,7 +45,7 @@
 #   ~/.claude/scripts/cele2e-run.sh <test-name>
 #
 # Output: a few lines of key=value, suitable for `eval` or for Claude
-# to parse into a Monitor invocation.
+# to parse into a `Bash run_in_background` invocation.
 #
 # Reading the result, after the log file contains "Full logs:":
 #   - exit code:    cat /tmp/cele2e-$RUNID.exit
@@ -153,11 +162,20 @@ fi
 # E2E_MODULE_DIR and the runner ignores E2E_TESTS_PATH.
 #
 # Sentinel: the bash wrapper appends `=== EXIT <rc> ===` to the log
-# after cele2e returns, so a fast-fail (cele2e bails before writing
-# its own `Full logs:` line) still produces a definitive marker the
-# Monitor can break on. Without this, fast-fails hang the poller
-# until its 10min timeout. The marker is the canonical "test is
-# done, read the result" signal.
+# after cele2e returns AND post-run cleanup completes, so a fast-fail
+# (cele2e bails before writing its own `Full logs:` line) still produces
+# a definitive marker the Monitor can break on. Without this, fast-fails
+# hang the poller until its 10min timeout. The marker is the canonical
+# "test is done, docker is stopped, read the result" signal.
+#
+# Post-run cleanup (the `oom-cleanup.sh` invocation between cele2e exit
+# and the EXIT marker) is what makes Claude's post-test handling safe:
+# even if cele2e crashed mid-startup with containers half-up, dockerd
+# is quiesced before the operator's harness sees the event. Closes the
+# OOM exposure window from "however long Claude takes to react" to
+# "wrapper-bounded ~2-5s." Don't remove this — the entire safety
+# argument for this wrapper rests on docker being down at EXIT time.
+#
 # If WORK_DIR is a module (manifest.yml present), let cele2e's module-
 # mode auto-detection do its job — DON'T set E2E_TEST_DIR (that would
 # misroute the lookup). For the infra-root case, the override is what
@@ -168,11 +186,28 @@ else
   E2E_TEST_DIR_ARG="E2E_TEST_DIR=$INFRA_DIR/e2e"
 fi
 
+# Resolve the cleanup script path the same way pre-flight does, so the
+# post-run cleanup uses whichever variant is locally installed.
+POST_CLEANUP="$INFRA_DIR/scripts/oom-cleanup.sh"
+[ ! -x "$POST_CLEANUP" ] && POST_CLEANUP="$HOME/.claude/scripts/claude-oom-cleanup.sh"
+
+# Notification dispatch: prefer `terminal-notifier` when available
+# (real macOS notification — its own bundle id, its own permission, no
+# Script Editor piggybacking, banners are sticky-ish and reliable from
+# detached background processes). Fall back to `osascript` otherwise.
+# Both run backgrounded so they can't block the EXIT marker write.
+# Audio via `say` runs always — it carries through speakers regardless
+# of where the visual lands.
+NOTIFIER=""
+if command -v terminal-notifier >/dev/null 2>&1; then
+  NOTIFIER="terminal-notifier"
+fi
+
 cd "$WORK_DIR" && \
   env CELE2E_RUN_ID="$RUNID" \
       PATH="$HOME/.bun/bin:$PATH" \
       $E2E_TEST_DIR_ARG \
-  nohup bash -c "cele2e run '$TEST_NAME' --no-interactive $EXTRA_ARGS > '$LOG' 2>&1; rc=\$?; echo \"\$rc\" > '$EXIT_FILE'; echo \"=== EXIT \$rc ===\" >> '$LOG'" \
+  nohup bash -c "cele2e run '$TEST_NAME' --no-interactive $EXTRA_ARGS > '$LOG' 2>&1; rc=\$?; echo \"\$rc\" > '$EXIT_FILE'; '$POST_CLEANUP' >>'$LOG' 2>&1 || true; echo \"=== EXIT \$rc ===\" >> '$LOG'; if [ \"\$rc\" = \"0\" ]; then status='passed'; else status=\"failed (exit \$rc)\"; fi; if [ -n '$NOTIFIER' ]; then terminal-notifier -title \"cele2e: $TEST_NAME\" -message \"\$status — runid \$(echo '$RUNID' | cut -c1-8)\" -sound Glass >/dev/null 2>&1 &  else osascript -e \"display notification \\\"\$status — runid \$(echo '$RUNID' | cut -c1-8)\\\" with title \\\"cele2e: $TEST_NAME\\\" sound name \\\"Glass\\\"\" >/dev/null 2>&1 &  fi" \
   </dev/null >/dev/null 2>&1 & disown
 
 # Tiny sleep to let the spawn settle so we can confirm it actually

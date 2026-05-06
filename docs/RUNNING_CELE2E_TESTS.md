@@ -142,3 +142,17 @@ Running ANY other cele2e command afterwards will wipe the kept network, so finis
 - The cleanup script lives at `~/.claude/scripts/claude-oom-cleanup.sh` (harness-specific, not in this repo).
 - The bus events `e2e.run.{started,completed,failed}.<runId>` are emitted by `cele2e run` itself — no custom integration required.
 - The orphan-watchdog inside `cele2e-wait` was added in `@celilo/e2e@0.7.6` to protect the unintentional-orphan case (still useful for non-Claude callers).
+
+## Management image is baked from install.sh
+
+`cele2e build-infra` produces `celilo-e2e/management:latest` by running the published `install.sh` (from `modules/celilo-website/site/public/install.sh`) inside a vanilla Bun container, against simulated `celilo.computer` and a hand-rolled npm-compat registry that serves the `@celilo/*` workspace packages. If install.sh regresses, build-infra fails loudly with the script's own output.
+
+Side effect: the install.sh path has continuous coverage via every test run, *and* the standalone regression test at `packages/e2e/tests/install-sh.test.ts`.
+
+When build-infra fails at the bake step:
+
+1. Run `cele2e run install-sh` — the focused regression test exercises the same path with cleaner failure output.
+2. Inspect `modules/celilo-website/site/public/install.sh` for whatever changed.
+3. If a workspace package fails to `bun pm pack` (missing files, broken `exports`, unresolved workspace dep), fix the source and rebuild — the pack step in `e2e-build` is the same `bun pm pack` real publishing uses, so a fix here also unblocks `npm publish`.
+
+`celilo-e2e/management:vanilla` (the un-baked starting point) is preserved on the host so the install-sh test can reproduce the bake from scratch.

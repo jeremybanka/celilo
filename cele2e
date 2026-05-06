@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+#
+# cele2e workspace wrapper.
+#
+# Runs the workspace's @celilo/e2e CLI directly from packages/e2e/, so dev
+# iteration always uses the local source — even when a globally-installed
+# `cele2e` exists in PATH. Mirrors the `infra/celilo` wrapper.
+#
+# Usage:
+#   ./cele2e <command> [args...]   # from infra/ root
+#
+
+set -e
+
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+PKG_DIR="$SCRIPT_DIR/packages/e2e"
+CLI_SCRIPT="$PKG_DIR/src/cli/index.ts"
+
+if ! command -v bun &> /dev/null; then
+    echo "Error: bun is not installed or not in PATH" >&2
+    echo "Install from: https://bun.sh" >&2
+    exit 1
+fi
+
+if [ ! -f "$CLI_SCRIPT" ]; then
+    echo "Error: cele2e CLI not found at $CLI_SCRIPT" >&2
+    exit 1
+fi
+
+# Run from the e2e package dir so the CLI's PKG_DIR resolution lands on
+# the workspace, not on whatever cwd the user happens to be in.
+cd "$PKG_DIR"
+exec bun run "$CLI_SCRIPT" "$@"
