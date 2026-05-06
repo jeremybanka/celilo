@@ -47,6 +47,9 @@ $(printf "${SPLIT_HORIZON_BLOCK}")
     local-data: "acme-v02.api.letsencrypt.org. IN A 100.64.0.100"
     local-data: "acme-staging-v02.api.letsencrypt.org. IN A 100.64.0.100"
     local-data: "e2e-registry.lab. IN A 100.64.0.56"
+    # npm-compat registry simulator — serves @celilo/* tarballs to the
+    # `bun add -g` step inside install.sh. See SIMULATOR_IPS.NPM_REGISTRY.
+    local-data: "npm-registry.lab. IN A 100.64.0.59"
 
 forward-zone:
     name: "."

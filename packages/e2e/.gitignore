@@ -20,3 +20,9 @@ registry-server/
 # noise if tracked.
 config/dns/iamtheinternet.org.zone
 config/dns/example.net.zone
+
+# Staging directories for the install-sh-verification simulators —
+# rebuilt on every `cele2e build-infra`. Source of truth lives at
+# modules/celilo-website/site/ and the @celilo/* workspace packages.
+.celilo-website-cache/
+.npm-registry-cache/

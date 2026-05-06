@@ -1,5 +1,19 @@
 FROM oven/bun:latest
 
+# This Dockerfile produces a *vanilla* management image — bun + unzip +
+# bunfig, no celilo. `cele2e build-infra` runs install.sh inside a
+# container started from this image and `docker commit`s the result onto
+# the `celilo-e2e/management:latest` tag, so every downstream test boots
+# a management container that was itself provisioned by install.sh.
+#
+# The vanilla tag survives the bake — the install-sh regression test
+# (packages/e2e/tests/install-sh.test.ts) uses it to exercise install.sh
+# end-to-end on every run.
+#
+# Source-mount dev loop (mount /celilo into a running container to use
+# workspace source instead of the baked celilo) is provided by the
+# shim that the bake step writes — see bin/e2e-bake-management.
+
 RUN apt-get update && apt-get install -y \
     openssh-client \
     ansible \
@@ -8,6 +22,7 @@ RUN apt-get update && apt-get install -y \
     net-tools \
     dnsutils \
     curl \
+    unzip \
     procps \
     zsh \
     && rm -rf /var/lib/apt/lists/*
@@ -24,14 +39,11 @@ RUN update-ca-certificates
 # Point apt at the simulated apt cache proxy (for runtime apt usage)
 RUN echo 'Acquire::http::Proxy "http://100.64.0.2:3142";' > /etc/apt/apt.conf.d/00proxy
 
-# Install celilo CLI from npm. bun installs the bin to /usr/local/bin/celilo
-# on the oven/bun base image. We rename it so our shim can fall back to it.
-RUN bun add -g @celilo/cli@0.1.5 \
-    && mv /usr/local/bin/celilo /usr/local/bin/celilo-npm
-
-# Shim: prefer /celilo source when mounted (dev loop), fall back to npm install.
-RUN printf '#!/bin/bash\nif [ -d /celilo/apps/celilo ]; then\n  exec bun run /celilo/apps/celilo/src/cli/index.ts "$@"\nfi\nexec /usr/local/bin/celilo-npm "$@"\n' > /usr/local/bin/celilo \
-    && chmod +x /usr/local/bin/celilo
+# Bun scope override: route `@celilo/*` to the simulated npm registry
+# (npm-registry-sim at npm-registry.lab) so install.sh's `bun add -g
+# @celilo/cli` step works without reaching real npmjs.org. Other scopes
+# fall through to Bun's normal resolution.
+RUN printf '[install.scopes]\n"@celilo" = "http://npm-registry.lab"\n' > /root/.bunfig.toml
 
 # Standard modules pre-packaged as .netapp files — built by e2e-build.
 # Tests import from /netapps/<module>.netapp instead of the monorepo mount.

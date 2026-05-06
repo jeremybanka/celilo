@@ -1,0 +1,115 @@
+#!/usr/bin/env bun
+/**
+ * Bake celilo into the management image by running install.sh against the
+ * simulated celilo.computer + npm registry, then `docker commit` the
+ * result onto the `celilo-e2e/management:latest` tag.
+ *
+ * Run as the last step of `cele2e build-infra`. After this:
+ *   - celilo-e2e/management:vanilla — bun + unzip + bunfig (no celilo)
+ *   - celilo-e2e/management:latest  — vanilla + celilo, provisioned via
+ *                                     install.sh exactly the way users do
+ *
+ * If install.sh regresses, this step fails build-infra loudly with the
+ * script's own output. Tests cannot mask the failure by accident — the
+ * default management image they all use literally cannot be produced
+ * without install.sh succeeding.
+ */
+
+import { execSync } from 'node:child_process';
+import { ensureSharedInfra } from '../src/shared-infra';
+import { network } from '../src/network-builder';
+
+function run(cmd: string): string {
+  return execSync(cmd, { stdio: 'pipe', encoding: 'utf-8' });
+}
+
+async function main(): Promise<void> {
+  console.log('▸ Baking celilo into management:latest via install.sh');
+  console.log('');
+
+  // Step 1: shared infra (DNS, Pebble, simulators).
+  process.stdout.write('  shared-infra ........... ');
+  const t0 = Date.now();
+  await ensureSharedInfra();
+  console.log(`✔ ${Math.round((Date.now() - t0) / 1000)}s`);
+
+  // Step 2: per-test stack with vanilla management. Default topology so
+  // celilo.computer resolution exercises fw-isp + fw-ext.
+  process.stdout.write('  per-test stack ......... ');
+  const t1 = Date.now();
+  const net = await network()
+    .topology('default')
+    .managementVariant('vanilla')
+    .start();
+  console.log(`✔ ${Math.round((Date.now() - t1) / 1000)}s  (${net.projectName})`);
+
+  let containerId = '';
+  try {
+    // Step 3: run install.sh inside the vanilla management container.
+    process.stdout.write('  install.sh ............. ');
+    const t2 = Date.now();
+    const result = await net.exec(
+      'management',
+      'curl -fsSL https://celilo.computer/install.sh | bash -s -- --skip-init -y 2>&1',
+      180_000,
+    );
+    if (result.exitCode !== 0) {
+      console.log(`✗ exit ${result.exitCode}`);
+      console.error('--- install.sh output (tail) ---');
+      console.error(result.stdout.slice(-3000));
+      console.error(result.stderr.slice(-2000));
+      throw new Error('install.sh failed inside the bake container');
+    }
+    console.log(`✔ ${Math.round((Date.now() - t2) / 1000)}s`);
+
+    // Step 4: install the source-mount shim so the dev loop (mount
+    // /celilo into a running test) keeps working — same shim the old
+    // Dockerfile.management baked in. Done at runtime here so install.sh
+    // owns the canonical celilo path; the shim is purely a dev
+    // convenience layered on top.
+    process.stdout.write('  source-mount shim ...... ');
+    const t3 = Date.now();
+    const shim = [
+      '#!/bin/bash',
+      'if [ -d /celilo/apps/celilo ]; then',
+      '  exec bun run /celilo/apps/celilo/src/cli/index.ts "$@"',
+      'fi',
+      'exec /root/.bun/bin/celilo "$@"',
+    ].join('\n');
+    const shimBase64 = Buffer.from(shim).toString('base64');
+    const shimResult = await net.exec(
+      'management',
+      `echo ${shimBase64} | base64 -d > /usr/local/bin/celilo && chmod +x /usr/local/bin/celilo`,
+    );
+    if (shimResult.exitCode !== 0) {
+      throw new Error(`Shim install failed: ${shimResult.stderr}`);
+    }
+    console.log(`✔ ${Math.round((Date.now() - t3) / 1000)}s`);
+
+    // Step 5: docker commit the baked container onto the :latest tag.
+    process.stdout.write('  docker commit .......... ');
+    const t4 = Date.now();
+    containerId = run(
+      `docker compose -f packages/e2e/docker-compose.test.yml -p ${net.projectName} ps -q management`,
+    ).trim();
+    if (!containerId) {
+      throw new Error('Could not resolve management container id');
+    }
+    run(`docker commit ${containerId} celilo-e2e/management:latest`);
+    console.log(`✔ ${Math.round((Date.now() - t4) / 1000)}s`);
+  } finally {
+    process.stdout.write('  tearing down ........... ');
+    const t5 = Date.now();
+    await net.stop();
+    console.log(`✔ ${Math.round((Date.now() - t5) / 1000)}s`);
+  }
+
+  console.log('');
+  console.log('✓ celilo-e2e/management:latest baked from install.sh');
+}
+
+main().catch((err) => {
+  console.error('');
+  console.error(err);
+  process.exit(1);
+});

@@ -27,6 +27,10 @@ export const SIMULATOR_IPS = {
   REGISTRY: '100.64.0.56',
   /** External-website prober simulator (mimics isitup.org). */
   ISITUP: '100.64.0.57',
+  /** celilo.computer static site simulator — serves install.sh and the docs. */
+  WEBSITE: '100.64.0.58',
+  /** npm-compat registry simulator — serves @celilo/* tarballs to install.sh. */
+  NPM_REGISTRY: '100.64.0.59',
   /** Pebble ACME server (replaces production Let's Encrypt). */
   PEBBLE: '100.64.0.100',
 } as const;

@@ -5,12 +5,15 @@ $TTL 300
     2024020117 300 60 604800 300
 )
 
-; Public DNS — RFC 1918 addresses NEVER appear here. The whole point of
-; the e2e simulation is to model real internet connectivity, where
-; private IPs are unreachable from outside. All public-facing names
-; resolve to the firewall's external IP (100.100.0.100), which DNATs
-; inbound to the right internal host.
+; Public DNS — RFC 1918 addresses NEVER appear here.
+;
+; celilo.computer is a *public* site (the project's docs and install.sh),
+; not a customer-deployed one. The honest simulation puts it at a public
+; IP on internet-external (100.64.0.58 — the celilo-website-sim) rather
+; than at the customer firewall's external IP. Real users curling
+; install.sh hit the public host directly; no customer-side DNAT is
+; involved. See SIMULATOR_IPS.WEBSITE in src/simulator-ips.ts.
 @       IN NS   ns1.celilo.computer.
 ns1     IN A    100.64.0.55
-@    IN A    100.100.0.100
-www     IN A    100.100.0.100
+@       IN A    100.64.0.58
+www     IN A    100.64.0.58

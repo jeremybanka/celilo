@@ -16,6 +16,12 @@
 set -euo pipefail
 
 # ---------- options ----------
+# Lenient by design: this is the user's first contact with Celilo, and a
+# hard-exit on a stale flag (e.g. someone copy-pastes an old curl-pipe from
+# the docs that still has --skip-init) is a worse first impression than
+# warning and continuing. We only recognize -h/--help; anything else gets
+# a soft warning. If we add behavior-changing flags later, document the
+# tradeoff at that time.
 for arg in "$@"; do
   case "$arg" in
     -h|--help)
@@ -33,7 +39,7 @@ Options:
 EOF
       exit 0
       ;;
-    *) printf 'Unknown option: %s\n' "$arg" >&2; exit 1 ;;
+    *) printf 'warning: ignoring unknown option: %s\n' "$arg" >&2 ;;
   esac
 done
 

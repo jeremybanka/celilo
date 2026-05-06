@@ -2,13 +2,16 @@
  * cele2e build — build Docker images and package .netapp modules.
  *
  * Steps:
- *   1. Package each specified module directory as a .netapp file
- *   2. Build all Docker images from the @celilo/e2e docker/ directory
- *   3. Optionally save images to tarball (--save)
+ *   1. Stage simulator inputs (website-sim static dist; npm-registry-sim
+ *      @celilo/* tarballs). These COPY into the simulator images at
+ *      docker build time, so they must be on disk first.
+ *   2. Package each specified module directory as a .netapp file
+ *   3. Build all Docker images from the @celilo/e2e docker/ directory
+ *   4. Optionally save images to tarball (--save)
  */
 
 import { execSync, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, mkdirSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { ensureRegistryServerBundle } from '../registry-bundle';
 
@@ -43,6 +46,89 @@ interface BuildOptions {
   moduleDirs: string[];
   save: boolean;
   skipModules: boolean;
+}
+
+/**
+ * Stage two build-time inputs that the celilo-website-sim and
+ * npm-registry-sim images COPY at docker-build time:
+ *
+ *   .celilo-website-cache/   ← modules/celilo-website/site/dist/
+ *   .npm-registry-cache/     ← bun pm pack of each @celilo/* workspace pkg
+ *
+ * Both are .gitignored — they're build outputs, not source. Without
+ * this step, Dockerfile.celilo-website-sim and Dockerfile.npm-registry-sim
+ * fail at COPY (or worse, ship stale tarballs that don't match the
+ * current workspace versions, which is what the version-mismatch
+ * regression on 2026-05-06 caught).
+ *
+ * Pure no-op when the workspace doesn't have either cache target —
+ * keeps build-infra working in npm-installed @celilo/e2e, where these
+ * staging dirs aren't relevant.
+ */
+function stageSimulatorInputs(pkgDir: string): void {
+  const repoRoot = findMonorepoRoot(pkgDir);
+  if (!repoRoot) return;
+
+  const websiteSrc = join(repoRoot, 'modules', 'celilo-website', 'site');
+  const websiteCache = join(pkgDir, '.celilo-website-cache');
+  const npmCache = join(pkgDir, '.npm-registry-cache');
+  const packScript = join(pkgDir, 'scripts', 'pack-celilo-packages.ts');
+
+  // Skip silently if neither dir exists — we're in an npm-installed
+  // @celilo/e2e (no `modules/` source) or in a partial checkout.
+  if (!existsSync(websiteSrc) && !existsSync(packScript)) return;
+
+  console.log(`${bold}Staging simulator inputs...${reset}\n`);
+
+  // (a) Build the celilo-website static site and stage its dist/.
+  if (existsSync(websiteSrc)) {
+    process.stdout.write(`  ${'celilo-website (build)'.padEnd(28)} `);
+    const t0 = Date.now();
+    let result = spawnSync('bun', ['install'], { cwd: websiteSrc, stdio: 'pipe' });
+    if (result.status !== 0) {
+      console.log(`${red}✗${reset}`);
+      console.error(result.stderr?.toString());
+      process.exit(1);
+    }
+    result = spawnSync('bun', ['run', 'build'], { cwd: websiteSrc, stdio: 'pipe' });
+    if (result.status !== 0) {
+      console.log(`${red}✗${reset}`);
+      console.error(result.stderr?.toString());
+      process.exit(1);
+    }
+    console.log(`${green}✔${reset}  ${dim}${Math.round((Date.now() - t0) / 1000)}s${reset}`);
+
+    process.stdout.write(`  ${'celilo-website (stage)'.padEnd(28)} `);
+    rmSync(websiteCache, { recursive: true, force: true });
+    mkdirSync(websiteCache, { recursive: true });
+    cpSync(join(websiteSrc, 'dist'), websiteCache, { recursive: true });
+    console.log(`${green}✔${reset}`);
+  }
+
+  // (b) Pack the @celilo/* workspace packages so they ship in
+  // npm-registry-sim. Tarball versions match current workspace
+  // package.json — re-runs every build-infra to stay fresh.
+  if (existsSync(packScript)) {
+    process.stdout.write(`  ${'npm-registry (pack)'.padEnd(28)} `);
+    const t0 = Date.now();
+    const result = spawnSync('bun', ['run', packScript], {
+      cwd: repoRoot,
+      stdio: 'pipe',
+    });
+    if (result.status !== 0) {
+      console.log(`${red}✗${reset}`);
+      console.error(result.stderr?.toString());
+      process.exit(1);
+    }
+    const tarballCount = existsSync(npmCache)
+      ? readdirSync(npmCache).filter((f) => f.endsWith('.tgz')).length
+      : 0;
+    console.log(
+      `${green}✔${reset}  ${dim}${Math.round((Date.now() - t0) / 1000)}s, ${tarballCount} tarball(s)${reset}`,
+    );
+  }
+
+  console.log('');
 }
 
 function packageNetapp(moduleDir: string, netappsDir: string): void {
@@ -192,6 +278,12 @@ export function runBuild(options: BuildOptions): void {
   const { pkgDir, moduleDirs, save, skipModules } = options;
   const netappsDir = join(pkgDir, 'netapps');
   mkdirSync(netappsDir, { recursive: true });
+
+  // Stage simulator inputs first — Dockerfiles for celilo-website-sim
+  // and npm-registry-sim COPY from the staged dirs at docker-build time,
+  // so they have to exist (and reflect current workspace state) before
+  // buildDockerImages() runs.
+  stageSimulatorInputs(pkgDir);
 
   if (!skipModules) {
     // Explicit dirs take precedence; fall back to auto-discovering all

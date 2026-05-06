@@ -132,6 +132,17 @@ export class NetworkBuilder {
     return this;
   }
 
+  /**
+   * Use the vanilla management image — bun + unzip, no celilo. The test
+   * is responsible for installing celilo at runtime (typically by running
+   * install.sh inside the container). The image must already exist locally
+   * as `celilo-e2e/management:vanilla`; built by `cele2e build-infra`.
+   */
+  managementVariant(variant: 'default' | 'vanilla'): this {
+    this.config.managementVariant = variant;
+    return this;
+  }
+
   async start(): Promise<NetworkHandle> {
     // Pre-flight: ensure mounted module directories have deps installed.
     // Without this, `module import` tries to `bun install` inside Docker

@@ -1,0 +1,26 @@
+FROM oven/bun:1
+
+WORKDIR /app
+
+# Install the e2e npm-compat registry server.
+# Source mirrors packages/registry-server/'s shape but is a separate program:
+# this one serves npm packuments + .tgz, the other serves the Cargo sparse
+# protocol for Celilo modules.
+COPY npm-registry-server/package.json ./package.json
+COPY npm-registry-server/tsconfig.json ./tsconfig.json
+COPY npm-registry-server/src ./src
+
+RUN bun install --production
+
+# Tarballs staged by `pack-celilo-packages.ts` at e2e-build time. These are
+# the @celilo/* workspace packages that install.sh asks bun to fetch:
+#   @celilo/cli, @celilo/event-bus, @celilo/e2e (named in install.sh)
+#   @celilo/capabilities, @celilo/cli-display (transitive deps)
+COPY .npm-registry-cache /var/lib/npm
+
+ENV PACKUMENT_DIR=/var/lib/npm \
+    PORT=80 \
+    REGISTRY_URL=http://npm-registry.lab
+
+EXPOSE 80
+CMD ["bun", "run", "src/server.ts"]

@@ -37,6 +37,14 @@ export interface NetworkConfig {
    * previous test. Default: false (scrub runs).
    */
   skipDnsScrub?: boolean;
+  /**
+   * Which management container variant to start. Default ('default')
+   * uses the image baked with @celilo/cli + the source-mount shim.
+   * 'vanilla' uses an image with bun/unzip but no celilo binary — the
+   * caller is expected to install celilo at runtime, e.g. by running
+   * install.sh inside the container. See packages/e2e/tests/install-sh.test.ts.
+   */
+  managementVariant?: 'default' | 'vanilla';
 }
 
 export interface ExecResult {

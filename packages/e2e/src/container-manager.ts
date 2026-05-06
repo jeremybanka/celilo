@@ -537,22 +537,27 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     );
   }
 
-  // Initialize celilo
-  console.log('[progress:start] initializing celilo | celilo initialized');
-  const initResult = dockerExec(
-    projectName,
-    composeDir,
-    'management',
-    `celilo system init --accept-defaults \
-      network.dmz.subnet=10.0.10.0/24 \
-      network.app.subnet=10.0.20.0/24 \
-      network.secure.subnet=10.0.30.0/24 \
-      network.internal.subnet=192.168.0.0/24 \
-      dns.primary=100.100.0.1 \
-      dns.fallback=1.0.0.1,8.8.8.8`,
-  );
-  if (initResult.exitCode !== 0) {
-    throw new Error(`Celilo init failed: ${initResult.stderr}`);
+  // Initialize celilo. Skipped for the vanilla management variant —
+  // there's no celilo binary baked into that image; the caller is
+  // responsible for installing it (typically by running install.sh)
+  // and then calling `celilo system init` themselves.
+  if (config.managementVariant !== 'vanilla') {
+    console.log('[progress:start] initializing celilo | celilo initialized');
+    const initResult = dockerExec(
+      projectName,
+      composeDir,
+      'management',
+      `celilo system init --accept-defaults \
+        network.dmz.subnet=10.0.10.0/24 \
+        network.app.subnet=10.0.20.0/24 \
+        network.secure.subnet=10.0.30.0/24 \
+        network.internal.subnet=192.168.0.0/24 \
+        dns.primary=100.100.0.1 \
+        dns.fallback=1.0.0.1,8.8.8.8`,
+    );
+    if (initResult.exitCode !== 0) {
+      throw new Error(`Celilo init failed: ${initResult.stderr}`);
+    }
   }
 
   console.log('[progress:done] network ready');

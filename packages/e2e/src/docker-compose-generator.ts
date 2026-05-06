@@ -248,6 +248,29 @@ export function generateSharedInfraYaml(): string {
     dns: ['100.100.0.1'],
   });
 
+  // celilo.computer static site simulator — serves install.sh and the docs
+  // over HTTPS with a Pebble-issued cert. Exists so the e2e harness can
+  // exercise `curl -fsSL https://celilo.computer/install.sh | bash` end-to-end
+  // without reaching the real internet. Static content is staged into the
+  // image at build time from modules/celilo-website/site/dist/.
+  services['celilo-website'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.celilo-website-sim' },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.WEBSITE } },
+    cap_add: ['NET_ADMIN'],
+    dns: ['100.100.0.1'],
+  });
+
+  // npm-compat registry simulator — serves @celilo/* tarballs to install.sh's
+  // `bun add -g` step. Tarballs are staged at build time by
+  // packages/e2e/scripts/pack-celilo-packages.ts (cli, capabilities,
+  // cli-display, e2e, event-bus). Reachable at http://npm-registry.lab from
+  // any container that uses the internal resolver.
+  services['npm-registry'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.npm-registry-sim' },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.NPM_REGISTRY } },
+    cap_add: ['NET_ADMIN'],
+  });
+
   const compose = { networks, volumes, services };
   return stringify(compose, { lineWidth: 120 });
 }
@@ -289,8 +312,17 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   const managementDefaultGw =
     config.topology === 'direct-internet' ? '192.168.0.254' : '192.168.0.1';
 
+  // For the install-sh test, swap the default management image (which bakes
+  // in @celilo/cli@0.1.5) for the vanilla variant — bun + unzip, no celilo.
+  // Image tag is produced by `cele2e build-infra` when it runs the
+  // management Dockerfile with `--build-arg MANAGEMENT_VARIANT=vanilla`.
+  const managementImage =
+    config.managementVariant === 'vanilla'
+      ? { image: 'celilo-e2e/management:vanilla' as string }
+      : { build: { context: '.', dockerfile: 'docker/Dockerfile.management' } };
+
   services.management = baseService({
-    build: { context: '.', dockerfile: 'docker/Dockerfile.management' },
+    ...managementImage,
     networks: { internal: { ipv4_address: '192.168.0.100' } },
     cap_add: ['NET_ADMIN'],
     volumes: [
