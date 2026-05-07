@@ -417,8 +417,10 @@ async function installScriptDependencies(
     return;
   }
 
-  // Run bun install in the scripts directory
-  log.info('Installing script dependencies...');
+  // Run bun install in the scripts directory. The bun-install can take a
+  // few seconds on a cold cache, so we surface a status line — silent
+  // pauses look like hangs.
+  log.info('Installing dependencies for module hook scripts...');
   execSync('bun install', {
     cwd: scriptsDir,
     timeout: 120_000,

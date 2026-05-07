@@ -141,17 +141,17 @@ async function handlePublicRegistryImport(
       return { success: false, error: result.error, details: result.details };
     }
 
-    const typesPath = await generateTypesForImportedModule(result.targetPath);
-    const typesMessage = typesPath ? `\nGenerated types: ${shortenPath(typesPath)}` : '';
-
+    // Type-generation is a developer-mode aid for module AUTHORS editing
+    // hook scripts in the source tree. Registry installs are black-box
+    // dependencies — the operator isn't editing them — so skipping the
+    // type-gen pass saves the work and keeps the install output clean.
     return {
       success: true,
-      message: `Imported ${result.moduleId}@${latest.vers}\nFiles: ${shortenPath(result.targetPath)}${typesMessage}`,
+      message: `Imported ${result.moduleId}@${latest.vers}\nFiles: ${shortenPath(result.targetPath)}`,
       data: {
         moduleId: result.moduleId,
         version: latest.vers,
         targetPath: result.targetPath,
-        typesPath: typesPath ?? undefined,
       },
     };
   } finally {
