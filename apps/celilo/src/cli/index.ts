@@ -45,6 +45,7 @@ import { handleMachineRemove } from './commands/machine-remove';
 import { handleMachineStatus } from './commands/machine-status';
 import { moduleAudit } from './commands/module-audit';
 import { handleModuleBuild } from './commands/module-build';
+import { handleModuleCheck } from './commands/module-check';
 import { handleModuleConfigGet, handleModuleConfigSet } from './commands/module-config';
 import { handleModuleDeploy } from './commands/module-deploy';
 import { handleModuleGenerate } from './commands/module-generate';
@@ -376,6 +377,12 @@ Registry:
       --message <text>                 Release note recorded in the .netapp's release.json
       --allow-dirty                    Permit publishing from a dirty git tree
       --allow-stale                    Skip the manifest-vs-src stale-check. Use sparingly.
+
+  check [path]                         Check a module for drift against the framework (default: .)
+    Options:
+      --no-build                       Skip the TypeScript build check
+      --json                           Emit a structured Check[] payload (CI-friendly)
+      --strict                         Treat warnings as failures
 
 Examples:
   celilo module install caddy
@@ -1175,6 +1182,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       }
       case 'publish':
         return handleModulePublish(parsed.args, parsed.flags);
+      case 'check':
+        return handleModuleCheck(parsed.args, parsed.flags);
       default:
         return {
           success: false,
