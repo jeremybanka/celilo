@@ -35,7 +35,6 @@
  * timestamp / CLI version / optional --message.
  */
 
-import { spawnSync } from 'node:child_process';
 import { rm } from 'node:fs/promises';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -54,6 +53,7 @@ import {
   type ManifestForCapabilityCheck,
   validateCapabilityVersions,
 } from '../../services/module-validator/capability-versions';
+import { checkModuleStale } from '../../services/module-validator/git-hygiene';
 import { getFlag, hasFlag } from '../parser';
 import type { CommandResult } from '../types';
 
@@ -61,65 +61,6 @@ interface ManifestForPublish extends ManifestForCapabilityCheck {
   id: string;
   version: string;
   description?: string;
-}
-
-/**
- * Look up the SHA of the last commit touching the given pathspecs. Returns
- * null on any git failure (no repo, never-committed file, etc.) — callers
- * treat that as "can't determine, skip the check."
- */
-function lastCommitTouching(pathspec: string[]): string | null {
-  const r = spawnSync('git', ['log', '-1', '--format=%H', '--', ...pathspec], {
-    stdio: ['ignore', 'pipe', 'ignore'],
-    encoding: 'utf-8',
-  });
-  if (r.status !== 0) return null;
-  const sha = r.stdout.trim();
-  return sha || null;
-}
-
-function isAncestor(maybeAncestor: string, descendant: string): boolean {
-  const r = spawnSync('git', ['merge-base', '--is-ancestor', maybeAncestor, descendant], {
-    stdio: 'ignore',
-  });
-  return r.status === 0;
-}
-
-export interface StalenessIssue {
-  moduleDir: string;
-  lastSrcCommit: string;
-  lastManifestCommit: string;
-}
-
-/**
- * Detect "I edited module src but forgot to bump (or touch) manifest.yml."
- *
- * Returns null when the manifest is the most recently-touched file in the
- * dir (or when neither side has any commit history — e.g. brand-new module
- * not yet committed). Returns a StalenessIssue when src has commits AFTER
- * the last manifest.yml change — the operator must bump the manifest
- * (semver change → reset +N to 1) or just touch it (release-only change →
- * auto-bump +N), then re-publish.
- *
- * Exported for testing.
- */
-export function checkModuleStale(moduleDir: string): StalenessIssue | null {
-  const manifestPath = join(moduleDir, 'manifest.yml');
-  const lastManifest = lastCommitTouching([manifestPath]);
-  // Excluding manifest.yml from the "src" pathspec is the whole point — we
-  // want to know if anything ELSE in the dir moved past it. node_modules and
-  // common build outputs are gitignored already, but be explicit defensively.
-  const lastSrc = lastCommitTouching([
-    moduleDir,
-    `:(exclude)${manifestPath}`,
-    `:(exclude)${moduleDir}/node_modules`,
-    `:(exclude)${moduleDir}/dist`,
-  ]);
-  if (!lastManifest || !lastSrc) return null;
-  if (lastSrc === lastManifest) return null; // same commit changed both
-  if (!isAncestor(lastManifest, lastSrc)) return null; // manifest moved last
-
-  return { moduleDir, lastSrcCommit: lastSrc, lastManifestCommit: lastManifest };
 }
 
 /**

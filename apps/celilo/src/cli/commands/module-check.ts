@@ -70,6 +70,7 @@ function formatTextReport(modulePath: string, checks: Check[]): string {
     'contract_version',
     'capability',
     'workspace_dep',
+    'git_hygiene',
     'typescript_build',
   ];
   for (const category of order) {
@@ -104,6 +105,8 @@ function formatCategoryHeader(category: Check['category']): string {
       return 'Capability versions:';
     case 'workspace_dep':
       return 'Workspace deps (@celilo/*):';
+    case 'git_hygiene':
+      return 'Publish readiness (git):';
     case 'typescript_build':
       return 'TypeScript build:';
   }

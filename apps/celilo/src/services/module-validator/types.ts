@@ -13,7 +13,8 @@ export type CheckCategory =
   | 'workspace_dep'
   | 'manifest_schema'
   | 'contract_version'
-  | 'typescript_build';
+  | 'typescript_build'
+  | 'git_hygiene';
 
 export interface Check {
   category: CheckCategory;

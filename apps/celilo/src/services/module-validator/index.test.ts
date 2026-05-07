@@ -21,7 +21,11 @@ describe('runChecks (orchestrator)', () => {
       fetchNpmMetadata: async () => null,
     });
 
-    const fails = checks.filter((c) => c.status === 'fail');
+    // git_hygiene is environment-dependent — the in-tree caddy module's
+    // git state varies during dev. Stale-version drift, dirty-tree, etc.
+    // are real publish gates but not what this test is asserting (which
+    // is "the orchestrator wires every checker up cleanly").
+    const fails = checks.filter((c) => c.status === 'fail' && c.category !== 'git_hygiene');
     expect(fails).toEqual([]);
 
     // Must include checks from every category we expect to fire.
@@ -30,6 +34,7 @@ describe('runChecks (orchestrator)', () => {
     expect(categories.has('contract_version')).toBe(true);
     expect(categories.has('capability')).toBe(true);
     expect(categories.has('workspace_dep')).toBe(true);
+    expect(categories.has('git_hygiene')).toBe(true);
     expect(categories.has('typescript_build')).toBe(true);
   });
 
