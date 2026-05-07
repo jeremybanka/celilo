@@ -40,11 +40,6 @@ import { rm } from 'node:fs/promises';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import {
-  CAPABILITY_CONTRACT_VERSIONS,
-  type KnownCapabilityName,
-  compareProviderToRuntime,
-} from '@celilo/capabilities';
 import { parse as parseYaml } from 'yaml';
 import { buildModule } from '../../module/packaging/build';
 import {
@@ -55,64 +50,17 @@ import {
 } from '../../module/packaging/release-metadata';
 import { RegistryClient } from '../../registry/client';
 import { CrossModuleDataManager } from '../../services/cross-module-data-manager';
+import {
+  type ManifestForCapabilityCheck,
+  validateCapabilityVersions,
+} from '../../services/module-validator/capability-versions';
 import { getFlag, hasFlag } from '../parser';
 import type { CommandResult } from '../types';
 
-interface ManifestCapabilityClaim {
-  name: string;
-  version: string;
-}
-
-interface ManifestForPublish {
+interface ManifestForPublish extends ManifestForCapabilityCheck {
   id: string;
   version: string;
   description?: string;
-  provides?: { capabilities?: ManifestCapabilityClaim[] };
-  requires?: { capabilities?: ManifestCapabilityClaim[] };
-}
-
-function isKnownCapability(name: string): name is KnownCapabilityName {
-  return name in CAPABILITY_CONTRACT_VERSIONS;
-}
-
-/**
- * Strict-publish: every `provides[X].version` must match the framework's
- * runtime registry; every `requires[X].version` must be at most the
- * framework's runtime version (consumers can require older minors of
- * still-supported majors).
- *
- * Exported for testing.
- */
-export function validateCapabilityVersions(manifest: ManifestForPublish): string[] {
-  const errors: string[] = [];
-
-  for (const p of manifest.provides?.capabilities ?? []) {
-    if (!isKnownCapability(p.name)) continue;
-    const runtime = CAPABILITY_CONTRACT_VERSIONS[p.name];
-    const r = compareProviderToRuntime(p.version, runtime);
-    if (!r.compatible) {
-      errors.push(
-        `provides[${p.name}].version is ${p.version} but framework registry is ${runtime} ` +
-          `(${r.reason}). Update the manifest, then retry.`,
-      );
-    }
-  }
-
-  for (const need of manifest.requires?.capabilities ?? []) {
-    if (!isKnownCapability(need.name)) continue;
-    const runtime = CAPABILITY_CONTRACT_VERSIONS[need.name];
-    // Treat the runtime as the de-facto provider for publish-time validation:
-    // if a consumer's manifest claims it requires a contract newer than the
-    // framework even has registered, no in-tree provider can satisfy it.
-    const r = compareProviderToRuntime(need.version, runtime);
-    if (!r.compatible && r.reason === 'major_mismatch_higher') {
-      errors.push(
-        `requires[${need.name}].version is ${need.version} but framework registry is ${runtime}. Bump the framework before publishing, or lower the manifest version.`,
-      );
-    }
-  }
-
-  return errors;
 }
 
 /**
