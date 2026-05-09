@@ -325,6 +325,13 @@ async function promptForSecret(payload: SecretRequiredPayload): Promise<string |
     : `${payload.module}.${payload.key}:`;
   const style = payload.style ?? 'user_provided';
 
+  // string-map: Record<string, string> gathered via add-loop, stored as
+  // JSON. Bypasses the style switch — string-map secrets are always
+  // collected key-by-key, never as a single masked input.
+  if (payload.type === 'string-map') {
+    return promptForStringMap(payload);
+  }
+
   if (style === 'user_password') {
     while (true) {
       const value = await promptPassword({
@@ -366,6 +373,74 @@ async function promptForSecret(payload: SecretRequiredPayload): Promise<string |
       payload.required && (!val || val.trim() === '') ? 'This field is required' : undefined,
   });
   return value;
+}
+
+/**
+ * Add-loop UX for `type: string-map` secrets. Collects key/value pairs
+ * one at a time (key via `promptText`, value via `promptPassword` since
+ * we're inside the secret responder), then JSON-stringifies the result
+ * for storage. The operator never has to type braces, quotes, or commas.
+ *
+ * Empty key terminates the loop. If `payload.required` and zero entries
+ * have been collected, we re-ask rather than ack-ing with an empty map —
+ * the alternative would be a successful "ack" that fails downstream
+ * validation, which is worse UX.
+ */
+async function promptForStringMap(payload: SecretRequiredPayload): Promise<string | undefined> {
+  const keyLabel = payload.key_label ?? 'key';
+  const valueLabel = payload.value_label ?? 'value';
+  const header = payload.description
+    ? `${payload.module}.${payload.key} — ${payload.description}`
+    : `${payload.module}.${payload.key}`;
+  log.message(header);
+  log.message(
+    `Add ${keyLabel.toLowerCase()} → ${valueLabel.toLowerCase()} entries one at a time. Press Enter on an empty ${keyLabel.toLowerCase()} when done.`,
+  );
+
+  const collected: Record<string, string> = {};
+
+  while (true) {
+    const count = Object.keys(collected).length;
+    const keyMessage = count === 0 ? `${keyLabel}:` : `${keyLabel} (or Enter to finish):`;
+
+    const key = await promptText({
+      message: keyMessage,
+      validate: () => undefined, // empty = finish
+    });
+    if (key === undefined) {
+      // User cancelled (Ctrl-C). Return undefined so the responder
+      // doesn't ack — the deploy stays paused.
+      return undefined;
+    }
+    const trimmedKey = key.trim();
+    if (trimmedKey === '') {
+      if (count === 0 && payload.required) {
+        log.error(
+          `At least one ${keyLabel.toLowerCase()} is required. Add an entry or Ctrl-C to cancel.`,
+        );
+        continue;
+      }
+      break;
+    }
+
+    if (collected[trimmedKey] !== undefined) {
+      log.warn(`${keyLabel} '${trimmedKey}' was already entered — overwriting previous value.`);
+    }
+
+    const value = await promptPassword({
+      message: `${valueLabel} for '${trimmedKey}':`,
+      validate: (val) => (!val || val.trim() === '' ? 'Required' : undefined),
+    });
+    if (value === undefined) {
+      // User cancelled mid-entry; abort the whole interview.
+      return undefined;
+    }
+
+    collected[trimmedKey] = value;
+    log.success(`Added ${trimmedKey}`);
+  }
+
+  return JSON.stringify(collected);
 }
 
 /**

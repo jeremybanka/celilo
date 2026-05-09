@@ -421,9 +421,11 @@
                 "enum": [
                   "string",
                   "integer",
-                  "number"
+                  "number",
+                  "string-map"
                 ],
-                "default": "string"
+                "default": "string",
+                "description": "Scalar types are stored as-is. 'string-map' = Record<string,string> gathered via add-loop and stored as JSON-stringified text."
               },
               "required": {
                 "type": "boolean",
@@ -435,6 +437,14 @@
               "sensitive": {
                 "type": "boolean",
                 "default": true
+              },
+              "key_label": {
+                "type": "string",
+                "description": "For type=string-map only. Label for the key field in the add-loop prompt (e.g. 'Domain'). Defaults to 'key'."
+              },
+              "value_label": {
+                "type": "string",
+                "description": "For type=string-map only. Label for the value field in the add-loop prompt (e.g. 'Password'). Defaults to 'value'."
               },
               "generate": {
                 "type": "object",

@@ -57,13 +57,15 @@ variables:
 secrets:
   declares:
     - name: ddns_passwords
-      type: string
+      type: string-map
       required: true
       description: |
-        JSON object mapping each managed domain to its Namecheap Dynamic DNS
-        password (from Advanced DNS → Dynamic DNS panel).
-        Example: {"example.net":"abc...","celilo.computer":"def..."}
+        Namecheap Dynamic DNS password per managed domain (one entry per
+        domain — find each in Advanced DNS → Dynamic DNS panel on
+        namecheap.com).
       sensitive: true
+      key_label: Domain
+      value_label: Password
 
 hooks:
   validate_config:

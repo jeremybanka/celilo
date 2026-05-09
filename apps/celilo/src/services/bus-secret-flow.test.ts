@@ -324,4 +324,98 @@ describe('bus-mediated interviewForMissingSecrets', () => {
 
     handle.close();
   });
+
+  // string-map secrets: the responder collects key/value pairs via an
+  // add-loop and JSON-stringifies the result before writing. The bus
+  // payload signals the type so the responder picks the right UX.
+  test('string-map: payload carries type=string-map + labels; stored value is JSON-stringified record', async () => {
+    const { seen, close } = startTestResponder(
+      bus,
+      'secret.required.testmod.ddns_passwords',
+      { value: JSON.stringify({ 'example.net': 'pw1', 'celilo.computer': 'pw2' }) },
+      testDb,
+    );
+
+    const result = await interviewForMissingSecrets(
+      'testmod',
+      [
+        {
+          name: 'ddns_passwords',
+          source: 'secret',
+          type: 'string-map',
+          description: 'Namecheap Dynamic DNS password per managed domain',
+          key_label: 'Domain',
+          value_label: 'Password',
+        },
+      ],
+      testDb,
+    );
+
+    expect(result.success).toBe(true);
+    expect(seen.length).toBe(1);
+    expect(seen[0].payload.type).toBe('string-map');
+    expect(seen[0].payload.key_label).toBe('Domain');
+    expect(seen[0].payload.value_label).toBe('Password');
+
+    // Bus must NOT carry the secret value, even for string-map.
+    expect(seen[0].payload).not.toHaveProperty('value');
+
+    const masterKey = await getOrCreateMasterKey();
+    const stored = await readModuleSecretKey('testmod', 'ddns_passwords', testDb, masterKey);
+    expect(stored).toBe(JSON.stringify({ 'example.net': 'pw1', 'celilo.computer': 'pw2' }));
+
+    close();
+  });
+
+  test('string-map: enrichment from manifest.yml makes its way to the bus payload', async () => {
+    // Drop a manifest.yml in tempDir (the module's sourcePath) declaring
+    // the secret as string-map with custom labels. validateModuleSecrets
+    // reads the manifest and threads the metadata through to the bus.
+    writeSecretsSchema(tempDir, {
+      ddns_passwords: { source: 'user_provided' },
+    });
+    writeFileSync(
+      join(tempDir, 'manifest.yml'),
+      `
+celilo_contract: "1.0"
+id: testmod
+name: Test Module
+version: 1.0.0
+secrets:
+  declares:
+    - name: ddns_passwords
+      type: string-map
+      required: true
+      description: Per-domain DDNS password
+      sensitive: true
+      key_label: Domain
+      value_label: Password
+`,
+    );
+
+    const { seen, close } = startTestResponder(
+      bus,
+      'secret.required.testmod.ddns_passwords',
+      { value: JSON.stringify({ 'a.test': 'pw' }) },
+      testDb,
+    );
+
+    const { interviewForMissingSecrets, validateModuleSecrets } = await import(
+      './config-interview'
+    );
+    const missing = await validateModuleSecrets('testmod', testDb);
+    expect(missing).toHaveLength(1);
+    expect(missing[0].name).toBe('ddns_passwords');
+    expect(missing[0].type).toBe('string-map');
+    expect(missing[0].key_label).toBe('Domain');
+    expect(missing[0].value_label).toBe('Password');
+
+    const result = await interviewForMissingSecrets('testmod', missing, testDb);
+    expect(result.success).toBe(true);
+    expect(seen[0].payload.type).toBe('string-map');
+    expect(seen[0].payload.key_label).toBe('Domain');
+    expect(seen[0].payload.value_label).toBe('Password');
+
+    close();
+  });
 });

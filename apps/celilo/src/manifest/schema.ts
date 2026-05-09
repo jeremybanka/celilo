@@ -95,7 +95,10 @@ export const SecretGenerateSchema = z.object({
 
 export const SecretDeclareSchema = z.object({
   name: z.string().min(1),
-  type: z.enum(['string', 'integer', 'number']).default('string'),
+  // `string-map` is `Record<string, string>` (e.g. domain → password). It's
+  // stored as JSON.stringify'd text on disk, but the interview uses an
+  // add-loop UX so the operator never has to type JSON braces.
+  type: z.enum(['string', 'integer', 'number', 'string-map']).default('string'),
   required: z.boolean().default(false),
   description: z.string().optional(),
   sensitive: z.boolean().default(true), // Don't log in CLI output
@@ -104,6 +107,11 @@ export const SecretDeclareSchema = z.object({
   minimum: z.number().optional(),
   maximum: z.number().optional(),
   pattern: z.string().optional(),
+  // For `type: string-map` only: human-readable labels shown in the
+  // add-loop prompt. Defaults are 'key' / 'value' which are usually too
+  // generic; namecheap wants 'Domain' / 'Password'.
+  key_label: z.string().optional(),
+  value_label: z.string().optional(),
 });
 
 /**

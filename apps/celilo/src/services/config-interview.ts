@@ -19,11 +19,54 @@ import {
 } from './bus-interview';
 import { getSecretMetadata, loadSecretsSchema } from './secret-schema-loader';
 
+/**
+ * Pull the manifest's `secrets.declares[]` entries keyed by name. Best-
+ * effort — returns an empty Map on any read/parse failure so the caller
+ * can fall back to JSON-schema-only interview behavior.
+ */
+async function loadManifestSecretDeclares(
+  moduleId: string,
+  db: DbClient,
+): Promise<
+  Map<string, { type?: string; description?: string; key_label?: string; value_label?: string }>
+> {
+  const out = new Map<
+    string,
+    { type?: string; description?: string; key_label?: string; value_label?: string }
+  >();
+  const moduleRow = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+  if (!moduleRow?.sourcePath) return out;
+
+  try {
+    const { readFile } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const { parse: parseYaml } = await import('yaml');
+    const yamlContent = await readFile(join(moduleRow.sourcePath, 'manifest.yml'), 'utf-8');
+    const parsed = parseYaml(yamlContent) as { secrets?: { declares?: unknown[] } } | undefined;
+    const declares = parsed?.secrets?.declares;
+    if (!Array.isArray(declares)) return out;
+    for (const d of declares) {
+      if (typeof d !== 'object' || d === null) continue;
+      const decl = d as Record<string, unknown>;
+      if (typeof decl.name !== 'string') continue;
+      out.set(decl.name, {
+        type: typeof decl.type === 'string' ? decl.type : undefined,
+        description: typeof decl.description === 'string' ? decl.description : undefined,
+        key_label: typeof decl.key_label === 'string' ? decl.key_label : undefined,
+        value_label: typeof decl.value_label === 'string' ? decl.value_label : undefined,
+      });
+    }
+  } catch {
+    // Manifest unreadable / malformed — fall back to schema-only.
+  }
+  return out;
+}
+
 export interface MissingVariable {
   name: string;
   source: 'user' | 'secret' | 'capability' | 'system';
   description?: string;
-  /** Variable type from manifest (string, array, etc.) */
+  /** Variable type from manifest (string, array, string-map, etc.) */
   type?: string;
   /** Derivation source (e.g., "$machine:ipAddress") */
   derive_from?: string;
@@ -42,6 +85,9 @@ export interface MissingVariable {
     length: number;
     encoding: string;
   };
+  /** For `type: string-map` only — labels shown in the add-loop prompt. */
+  key_label?: string;
+  value_label?: string;
 }
 
 export interface InterviewResult {
@@ -445,6 +491,12 @@ export async function validateModuleSecrets(
     return [];
   }
 
+  // Best-effort: load manifest declarations so we can enrich each missing
+  // secret with `type` (e.g. 'string-map'), `key_label`, `value_label`.
+  // The JSON schema knows shape; the manifest knows interview UX. If the
+  // manifest can't be read, we degrade to plain prompts.
+  const manifestDeclares = await loadManifestSecretDeclares(moduleId, db);
+
   // Check each declared secret
   for (const [secretName, propertySchema] of Object.entries(schema.properties)) {
     // Check if secret exists in database
@@ -455,10 +507,14 @@ export async function validateModuleSecrets(
       .get();
 
     if (!existing) {
+      const declare = manifestDeclares.get(secretName);
       missingSecrets.push({
         name: secretName,
         source: 'secret',
-        description: propertySchema.description || propertySchema.title,
+        description: declare?.description || propertySchema.description || propertySchema.title,
+        type: declare?.type,
+        key_label: declare?.key_label,
+        value_label: declare?.value_label,
       });
     }
   }
@@ -614,13 +670,15 @@ export async function interviewForMissingSecrets(
         // value into the encrypted store out-of-band, then replies
         // with `{ acknowledged: true }`. The value never crosses the
         // bus. See INTERACTIVE_DEPLOYS_VIA_BUS.md.
+        // The bus payload accepts scalar types and `string-map`
+        // (Record<string, string>, gathered via add-loop, stored as JSON).
+        // Cross-module ensure flows write composite shapes via a separate
+        // path, but the interview-driven `string-map` lands here.
+        const declaredType = (variable.type as SecretRequiredPayload['type']) ?? 'string';
         const payload: SecretRequiredPayload = {
           module: moduleId,
           key: variable.name,
-          // The bus payload narrows to scalar types. Secrets in the
-          // wider system can be objects, but those are written via
-          // the cross-module ensure flow, not this interview.
-          type: 'string',
+          type: declaredType === 'string-map' ? 'string-map' : 'string',
           required: true,
           description: variable.description,
           style: source,
@@ -631,6 +689,8 @@ export async function interviewForMissingSecrets(
                   length: metadata?.length || 32,
                 }
               : undefined,
+          key_label: variable.key_label,
+          value_label: variable.value_label,
         };
         await busInterview<SecretAck>(EVENT_TYPES.secretRequired(moduleId, variable.name), payload);
         log.success(`Saved ${variable.name}`);

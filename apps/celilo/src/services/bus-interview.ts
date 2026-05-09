@@ -70,11 +70,23 @@ export interface ConfigReply {
 export interface SecretRequiredPayload {
   module: string;
   key: string;
-  type: 'string' | 'integer' | 'number';
+  /**
+   * `string-map` = Record<string, string>; the responder runs an
+   * add-loop and serializes to JSON before storing, so the operator
+   * never types braces or commas. See terminal-responder.ts for the UX.
+   */
+  type: 'string' | 'integer' | 'number' | 'string-map';
   required: boolean;
   description?: string;
   style?: 'user_provided' | 'user_password' | 'generated_optional';
   generate?: { format: string; length: number };
+  /**
+   * For `type: string-map` only — labels shown in the add-loop prompt.
+   * Defaults to 'key' / 'value' when absent. namecheap uses
+   * 'Domain' / 'Password'.
+   */
+  key_label?: string;
+  value_label?: string;
 }
 
 export interface SecretAck {
