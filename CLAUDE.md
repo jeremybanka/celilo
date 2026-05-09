@@ -599,6 +599,51 @@ This project is in early development with:
 
 ---
 
+## Publishing Protocol
+
+`bun run publish` (driver: `scripts/publish.ts`) ships @celilo/* workspace packages to npm and modules to the celilo registry. Two preflight gates apply:
+
+1. **Workspace stale-version**: a package source change since the last `package.json` bump while the current version is on npm — would cause `bun publish` to silently no-op.
+2. **Module stale-manifest**: source files in a module changed after the last `manifest.yml` commit — the registry would publish stale code under an unchanged version.
+
+### Recommended flow
+
+```bash
+# 1. Survey the state. No side effects, exits 1 if anything would block.
+bun run publish --dry-run
+
+# 2a. If only modules drifted (release-only — no real semver change),
+#     auto-touch all drifted manifests with today's date. Doesn't commit.
+bun run publish --release-touch
+git diff modules/             # review
+git commit -am "modules: release-touch <reason>"
+
+# 2b. If a workspace package drifted, bump its version manually:
+#     edit apps/celilo/package.json (or packages/<x>/package.json),
+#     commit, then re-run --dry-run to confirm clean.
+
+# 3. Publish.
+bun run publish
+```
+
+### Flag reference
+
+| flag | effect |
+|------|--------|
+| `--dry-run` / `-n` | Run preflight, print all issues at once, exit 0 if clean / 1 otherwise. No publishing, no file edits. |
+| `--release-touch` | Append `# released: YYYY-MM-DD` marker to every drifted module manifest. Refuses on dirty tree or workspace stale-version. Doesn't commit or publish. |
+| `--allow-stale` | Bypass both stale checks. Use when intentional (e.g. republishing the same version after fixing dependent pins). |
+| `-y` / `--yes` | Auto-confirm publish prompts. Doesn't bypass safeguards. |
+
+### When you (Claude) are driving the publish
+
+- Always run `bun run publish --dry-run` first and report the full preflight to the user before any action.
+- For module drift, prefer `--release-touch` over manually editing manifests (it's idempotent and dated). Never auto-commit the touch — operator reviews `git diff` and commits explicitly so the release event is documented.
+- For workspace drift, ask before bumping. Patch-vs-minor-vs-major is a judgment call you don't make alone.
+- Per `feedback_publish_via_stash.md`: clean the tree with `git worktree add /tmp/infra-publish-$(date +%s) HEAD` if needed, **never** `git stash` (has lost in-flight work twice).
+
+---
+
 **Path Conventions:**
 
 **⚠️ CRITICAL: Shell Command Path Handling**
