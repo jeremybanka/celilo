@@ -15,9 +15,9 @@ serves it, and `--skip-verify` is a flag rather than the only path.
 What's missing is the trust model and key-distribution story that
 would let verification actually mean something.
 
-This doc explores how to do that **right** — chain-of-custody from
-the module author to the destination machine — and lays out the
-trade-offs of each major design choice so we can pick deliberately.
+This doc lays out the chain-of-custody from module author to
+destination machine, the architectural choices we made to get there,
+and the concrete Phase 1 scope.
 
 ## What we're protecting against
 
@@ -35,11 +35,14 @@ Threat model, in rough priority order:
    client verifies the publisher's signature, a compromised registry
    can't substitute bytes the publisher didn't sign.
 
-3. **Spoofed publishes.** Someone steals a publish token (or the
-   token escapes via a leaked CI log, mis-scoped secret, etc.). They
-   can push to the registry — but they shouldn't be able to push
-   bytes the legitimate publisher would have signed. (This requires
-   author-signing, not registry-signing, to defend against.)
+3. **Spoofed publishes.** Someone steals an API token (or it escapes
+   via a leaked CI log, mis-scoped secret, etc.). They can push to
+   the registry — but they shouldn't be able to push bytes the
+   legitimate publisher would have signed. (This requires
+   author-signing, not registry-signing, to defend against. It also
+   requires *token revocation* — the ability to invalidate a stolen
+   token immediately without rotating the author's signing key —
+   which we get for free by issuing tokens via authentik.)
 
 4. **Confused-deputy via accidental upload.** Author-A accidentally
    pushes a build of Author-B's module. Without signing, the registry
@@ -59,29 +62,31 @@ What we're **not** trying to defend against (yet):
 
 | Actor              | What they have                                       |
 | ------------------ | ---------------------------------------------------- |
-| **Module author**  | Private signing key (kept on dev machine / CI)       |
-|                    | Publish token (HTTP credential, separate from key)   |
-| **Registry**       | Author pubkeys registered per module-name            |
-|                    | (Optionally) registry's own signing key              |
-| **Client (CLI)**   | Trust root: registry's pubkey, or a fingerprint, or  |
-|                    | a list of allowed author pubkeys per module          |
+| **Authentik**      | Source of truth for user identity (OIDC IdP)         |
+| **celilo-website** | Authenticated portal (OIDC-protected). Issues API    |
+|                    | tokens tied to authentik users. UI for rotating /    |
+|                    | revoking tokens, registering pubkeys.                |
+| **Module author**  | Authentik account; API token (issued by website);    |
+|                    | private signing key (kept on dev machine / CI)       |
+| **Registry**       | Author pubkeys per authentik-user, with history;     |
+|                    | registry's own signing key. Trusts authentik to      |
+|                    | introspect API tokens (RFC 7662).                    |
+| **Client (CLI)**   | Trust root: registry's pubkey, baked into the CLI.   |
 
-**Critical separation**: the publish token is for *authorization* (who
-can push), not *authenticity* (who created the bytes). They live in
-different layers and shouldn't be conflated. Today we have one
-(token) without the other (signing); we need both.
+**Critical separation**: the API token answers "who is this and are
+they allowed to push?" (authorization + identity). The signing key
+answers "did this user actually produce these bytes?" (authenticity).
+They live in different layers and are independently rotatable —
+losing the token doesn't compromise signed artifacts; losing the key
+doesn't grant unbounded publish rights.
 
-## Question 1: Where do author private keys come from?
+## Decision 1: Author keys are author-generated, never registry-issued
 
-The user's question: "Should we be handing out private keys to authors
-to sign their packages and the registry stores the public key?"
-
-**Strong opinion: no, the registry should never see private keys.**
-Authors generate their own keypair locally; the registry only ever
-sees pubkeys.
+The registry never sees private keys. Authors generate their own
+keypair locally; the registry only ever sees pubkeys.
 
 Why:
-- If the registry hands out private keys, anyone with admin on the
+- If the registry handed out private keys, anyone with admin on the
   registry (or anyone who exfiltrates the registry's DB) impersonates
   every author. The whole point of signing collapses.
 - Authors lose the ability to rotate their own keys without the
@@ -91,327 +96,321 @@ Why:
   registry's job) with "I am the author" (the author's job). These
   should be distinct.
 
-**The flow instead:**
-1. Author runs `celilo author init` (or similar) which generates a
-   fresh Ed25519 keypair, stores the private key in the OS keychain
-   (or `~/.config/celilo/author.key` with mode 0600 fallback), and
-   prints the pubkey.
-2. Author registers the pubkey with the registry the first time they
-   publish — either by uploading it during `module publish`, or via
-   a one-time `celilo registry register-author --pubkey <hex>`
-   command. The registry stores `(author-id, pubkey)` and from then
-   on accepts signatures only from that key for that author's modules.
-3. Subsequent publishes sign locally and attach the signature to
-   the upload.
+**The flow:**
+1. Author logs into `celilo.computer` portal (OIDC via authentik),
+   generates an API token tied to their authentik identity.
+2. Author runs `celilo author init` locally:
+   - Generates a fresh Ed25519 keypair.
+   - Stores private key at `~/.config/celilo/author.key` (mode 0600).
+   - Prompts for the API token from step 1, stores it (or accepts
+     `--token <t>`).
+   - Uploads pubkey to the registry over an authenticated session
+     (registry validates token via authentik introspection, records
+     `(authentik-user, pubkey, status=active, valid-from=<now>)`).
+3. Subsequent `celilo module publish` signs locally and attaches the
+   signature to the upload.
 
-## Question 2: Should the registry counter-sign?
-
-The user's question: "When celilo receives the package, should it ALSO
-sign it so that it has proven that it has taken custody of the
-module?"
-
-This is the most interesting design question. There are three
-positions:
-
-### Option A: Author-signed only
-
-The author signs; the registry stores the author's signature and the
-package; the client verifies the *author's* signature against the
-*author's* pubkey.
-
-**Pros:**
-- True end-to-end. The registry is just a CDN — even a fully-malicious
-  registry can't substitute bytes that the author hasn't signed.
-- Simplest threat model: "did this come from the author?" No
-  ambiguity.
-- The registry's compromise is *contained* — attackers can drop
-  packages but can't forge new ones.
-
-**Cons:**
-- Client needs the author's pubkey for every author whose modules
-  it installs. That's a key-distribution problem of its own.
-- TOFU on first install is the natural answer ("trust whoever was
-  registered first") but TOFU has its own pitfalls (blind first-use,
-  no recovery from bad first use).
-- Multi-author modules and key rotation get complex fast.
-
-### Option B: Registry counter-signed only
-
-The registry signs every package on intake (verifying the author's
-signature first, but not preserving it). The client verifies only the
-registry's signature.
-
-**Pros:**
-- Client only needs *one* trust root: the registry's pubkey. Trivial
-  to ship in the CLI.
-- Key rotation is the registry operator's problem, which they can
-  handle without coordinating with every module author.
-- Hides author keys from the client entirely — the registry vouches
-  for who's who.
-
-**Cons:**
-- Registry compromise = full break. An attacker who controls the
-  registry's key can sign anything.
-- Less interesting threat model: we're really just signing the
-  TLS-delivered artifact a second time, redundant if you trust TLS.
-- Loses the property that a registry-resident attacker can't
-  substitute artifacts.
-
-### Option C: Both signatures, defense in depth
+## Decision 2: Both author + registry signatures, strict verification
 
 The author signs. The registry verifies the author's signature on
 intake (refuses bad signatures, refuses author keys not registered
-for that module name). The registry then *also* signs and stores both
-signatures alongside the artifact. The client verifies both.
+for that authentik-user). The registry then *also* signs and stores
+both signatures alongside the artifact. The client verifies both.
 
-**Pros:**
-- Get both properties: end-to-end author identity AND a single trust
-  root that's easy to ship.
-- Registry-side compromise loses the registry-sig property but the
-  author-sig property still holds — partial degradation rather than
-  total break.
-- Bootstrapping is easy: client trusts the registry pubkey out of
-  the box; author-sig verification is layered on once author keys are
-  registered.
+Considered alternatives:
+- **Author-only**: clean end-to-end but gives the client the hard
+  problem of distributing every author's pubkey. We dodge that by
+  having the registry vouch for authors as part of its second
+  signature.
+- **Registry-only**: simpler client (one trust root) but a registry
+  compromise = full break with nothing to fall back on. Defeats the
+  defense-in-depth point of signing in the first place.
+- **Both**: gets us E2E author identity AND a single trust root the
+  client ships with. Registry compromise loses the registry-sig
+  property but the author-sig property still holds — partial
+  degradation rather than total break.
 
-**Cons:**
-- More moving parts. Two signature files per artifact, two
-  verifications per install, two key-rotation schedules.
-- More attack surface: any single broken-signature path can refuse
-  legitimate packages.
-- Author UX: they need a key, even though most authors won't think
-  about it — needs good bootstrap UX.
+**Verification mode: strict from day one.** Both signatures must
+verify or the install fails. This means every author must have a
+registered pubkey before they can publish, but since the registry
+*requires* an authentik-issued token to accept any publish, the
+"register a pubkey" step naturally happens during `celilo author
+init` before the first `module publish`. There is no chicken-and-egg
+to soften.
 
-**Recommendation: Option C**, but rolled out in two phases — start
-with B (registry-only counter-signing, ship trust root in CLI), add
-author-signing as Phase 2 once the registry knows how to track
-per-author pubkeys. This gets us 90% of the benefit immediately with
-1-week of work, and the harder threat model lands as a Phase-2
-upgrade without breaking already-signed packages.
+## Decision 3: Registry pubkey is hardcoded in the CLI
 
-## Question 3: How does the client get the registry's pubkey?
+Two options were realistic:
 
-The user's question: "When the module is downloaded, does the celilo
-client ship with the public key of the celilo server so that it can
-easily verify the signature?"
+1. **Hardcoded** — `REGISTRY_PUBKEY = '<hex-bytes>'` in CLI source.
+   Trivially simple. Trust is rooted in whoever you trust to publish
+   `@celilo/cli` to npm. No bootstrap problem.
+2. **Fetched from a well-known URL** — flexible rotation, but TOFU on
+   first fetch. Trust depends on TLS, which is the thing we said we
+   didn't want to depend on alone.
 
-Three options here too:
+**Phase 1: hardcoded.** Future direction is option 2 once we have
+appetite for a rotation flow that doesn't require shipping a CLI
+release for every key change.
 
-### Option 1: Bake the pubkey into the CLI source
+The downside (rotation requires a CLI release) is real but
+manageable: registry-key rotation is rare, the CLI ships from npm
+quickly, and operators already routinely run `bun update -g
+@celilo/cli`. The hardcoded approach also means a leaked registry
+key is a "ship a patch release within hours" emergency rather than a
+"hope everyone's caching layer flushes" emergency.
 
-Hardcoded constant: `REGISTRY_PUBKEY = '<hex-bytes>'`.
+## Decision 4: Algorithm is Ed25519
 
-**Pros:**
-- Trivially simple. Trust is rooted in whoever you trust to publish
-  `@celilo/cli` to npm (i.e., the npm registry's auth + your trust in
-  the publisher).
-- No bootstrap problem — the trust root is present the moment the
-  CLI is installed.
+Considered ECDSA-P256 as an alternative. Both are 128-bit security
+level under classical attacks, both break equally under quantum
+attack (Shor's algorithm). True post-quantum future-proofing requires
+a different family entirely (ML-DSA / SLH-DSA / hybrid schemes) —
+not a curve swap.
 
-**Cons:**
-- Rotating the registry's key requires a CLI release, which means
-  every operator has to `bun update -g @celilo/cli` before they can
-  install new modules. This is a hard coupling.
-- A leaked registry key means urgent CLI rotation. Bad day for
-  everyone.
+Ed25519 wins on:
+- Speed: 5–10× faster sign, ~3× faster verify on most hardware.
+- Key size: 32-byte pubkey vs. 64-byte for P256.
+- Ecosystem: signify, age, ssh-keygen, sigstore, openssl, libsodium —
+  all default to Ed25519 now.
+- Simplicity: deterministic signatures, no nonce-reuse foot-guns.
 
-### Option 2: Fetch from a well-known URL
+P256 wins on:
+- Older FIPS approval (FIPS 186-4); Ed25519 is FIPS-approved as of
+  FIPS 186-5 (2023).
+- Slightly more legacy compatibility (npm uses ECDSA-P256 for its
+  registry signatures).
 
-Client fetches `https://celilo.computer/.well-known/celilo-pubkey`
-on first run, caches locally. TLS bootstraps trust.
+For a homelab tool that doesn't need FIPS, Ed25519 is strictly
+better. PQC is a future migration regardless of which classical
+curve we pick now.
 
-**Pros:**
-- Rotation is trivial — operator publishes a new key at the URL.
-- No CLI release coupling.
+## Decision 5: Author keys have history; tokens are revocable
 
-**Cons:**
-- TOFU on first fetch. If an attacker controls celilo.computer at
-  the moment of bootstrap, they win — and "first fetch" might be
-  every fresh install.
-- Trust depends on TLS, which is the thing we said we didn't want
-  to depend on alone.
+Author keys are stored as a versioned history per authentik-user,
+not atomically replaced.
 
-### Option 3: Pinned fingerprint, fetched key
+Schema concept (one row per pubkey, multiple rows per user):
 
-Hardcoded *fingerprint* (e.g., 32-byte SHA-256 of the pubkey) in the
-CLI; the actual pubkey is fetched from the well-known URL on
-first run, then verified against the pinned fingerprint.
+| field         | meaning                                              |
+| ------------- | ---------------------------------------------------- |
+| `user_id`     | authentik user this key belongs to                   |
+| `pubkey`      | the Ed25519 public key                               |
+| `status`      | `active` \| `rotated-out` \| `revoked`               |
+| `valid_from`  | when this key was registered                         |
+| `valid_until` | NULL while active; set when rotated or revoked       |
+| `notes`       | optional reason ("rotated via portal 2026-04-12")    |
 
-**Pros:**
-- Rotation works (publish new key at URL, but fingerprint pin
-  still anchors trust to the CLI release).
-- Ship a fingerprint, not 32 bytes of pubkey — same threat model as
-  Option 1 but allows out-of-band publication of the actual key.
-- Good story for hardware-key cases: pubkey in the CLI is a fingerprint
-  of the offline-stored signing key, the actual key material lives
-  somewhere else.
+- `celilo author rotate` adds a new `active` row, marks the previous
+  active row as `rotated-out` with `valid_until = now`. Old artifacts
+  signed with the rotated-out key still verify (the verifier accepts
+  any non-revoked historical key). New publishes must use the active
+  key.
+- `celilo author revoke <key-fingerprint>` (or via the portal) marks
+  the row as `revoked`, which makes the verifier refuse old artifacts
+  signed with that key. For compromise scenarios, not graceful
+  rotation.
 
-**Cons:**
-- More moving parts. Fingerprint mismatch is a confusing error mode.
-- Doesn't solve key rotation by itself — ANY rotation still requires
-  a CLI release with the new fingerprint, same as Option 1. The win
-  is just being able to *change* the on-the-wire pubkey format
-  without changing the CLI; the trust root is unchanged.
+API tokens are tracked separately in the celilo-website + authentik
+auth layer. Authentik supports token revocation natively via its
+admin API; the registry's introspection call (RFC 7662) returns
+`active: false` for revoked tokens, blocking publish attempts
+immediately. **Token revocation never affects already-signed
+artifacts** — it only blocks new publishes — which is exactly what we
+want. A leaked token is a "revoke the token in the portal, mint a
+new one" recovery, not a "rotate every signing key" emergency.
 
-**Recommendation: Option 1** for now. Simplest, least confusing, and
-the trust we're rooted in (you publishing to npm) is the same trust
-operators already have when they `bun add -g @celilo/cli`. We can
-upgrade to Option 3 later if we want to support multiple registries
-or hardware keys.
+## The full publish flow, end to end
 
-## Question 4: Do we verify both signatures?
+1. Author logs into `celilo.computer` (OIDC via authentik), generates
+   an API token in the portal. Token is bound to their authentik
+   user identity.
+2. On their dev box, author runs `celilo author init`:
+   - Generates Ed25519 keypair, stores private key at
+     `~/.config/celilo/author.key` (mode 0600).
+   - Prompts for the API token (or accepts `--token <t>` /
+     `CELILO_PUBLISH_TOKEN` env var).
+   - Uploads pubkey to the registry. Registry calls authentik
+     introspection on the token, gets back `active: true, sub:
+     <user>`, records `(user, pubkey, status=active)`.
+3. Author runs `celilo module publish ./modules/mything`:
+   - Builds the `.netapp` (existing flow).
+   - Signs the tarball bytes with the author's private key →
+     `signature.author.sig`.
+   - Uploads `.netapp` + author signature + API token.
+4. Registry intake:
+   - Calls authentik introspection. Token must be `active`. Sub claim
+     identifies the authentik-user.
+   - Looks up the active pubkey for that user. Verifies
+     `signature.author.sig` against it. Refuses on mismatch.
+   - Verifies the author has publish rights for `mything` (the
+     module-name → owner mapping is also stored registry-side).
+   - Signs the `.netapp` bytes with the registry's private key →
+     `signature.registry.sig`. Stores `.netapp` + both signatures.
+5. Publish returns success.
 
-If we go with Option C above (both author and registry sigs), the
-client has two signatures to verify. Three modes:
+## The full install flow, end to end
 
-1. **Strict**: both must verify. Maximum security; hardest to
-   roll out (failed author lookups break installs).
-2. **Registry required, author best-effort**: registry sig must
-   verify; author sig verified if present, warned if missing,
-   refused if wrong. This is what most package ecosystems land on.
-3. **Author required, registry advisory**: opposite. Less common.
-
-**Recommendation: mode 2.** The registry's job is to refuse bad
-publishes; once it has, the registry sig is your trust handle. The
-author sig is a defense-in-depth check that's nice when present but
-shouldn't be a hard fail in the early days when not every module
-author has a registered pubkey.
-
-## Question 5: What about the publish token?
-
-Tokens still exist; their job changes slightly. Today the token
-authorizes "you may publish." With signing layered in, the token's
-job is the same, but the registry now ALSO checks: "the signature on
-the upload matches a pubkey registered for this module's owner."
-
-Concretely on `module publish`:
-1. Client signs the `.netapp` with the author's private key.
-2. Client uploads the `.netapp` + the signature + the publish token.
-3. Registry verifies the token (existing behavior).
-4. Registry verifies the signature against the author's registered
-   pubkey for this module name.
-5. If both pass, registry stores the artifact, stamps its own
-   signature on it, and returns success.
-
-Token loss is now less catastrophic — an attacker with the token
-can only push *signed-by-the-real-author's-key* artifacts, which
-they don't have. Unless they steal both, in which case we're back
-to the same problem signing was supposed to fix; signing isn't a
-substitute for token hygiene, it just contains the blast radius.
-
-## Question 6: Key rotation and revocation
-
-Out of scope for the initial design — but the model should at least
-not paint us into a corner.
-
-- Author key rotation: `celilo author rotate` generates a new key,
-  uploads the new pubkey to the registry, registry replaces the
-  current pubkey for that author atomically. Old artifacts remain
-  signed by the old key, which the registry kept on file (maybe
-  marked "rotated-out: <date>") so historic verification still
-  works.
-- Registry key rotation: harder. Easiest case: registry serves
-  *both* the old and new sigs for a transition window; clients
-  accept either; old CLI versions verify against the old key; new
-  CLI versions accept either. Eventually drop the old key.
-- Compromise / revocation: we'd need a registry endpoint that
-  publishes "these author keys are revoked" — a CRL-style
-  mechanism. Defer to the rotation design later.
+1. Operator runs `celilo module install caddy`.
+2. CLI fetches the index entry, downloads `.netapp` +
+   `signature.author.sig` + `signature.registry.sig`.
+3. CLI verifies `signature.registry.sig` against the
+   hardcoded-in-CLI registry pubkey. Refuses on mismatch.
+4. CLI fetches the author's active pubkey from the registry's
+   `/authors/<user>/keys?status=active` endpoint. Verifies
+   `signature.author.sig` against it. Refuses on mismatch (or on a
+   `revoked` historical key match — important for compromise
+   recovery).
+5. CLI extracts and installs the module. No `--skip-verify` involved.
 
 ## Concrete first-iteration scope
 
-Phase 1 (target: 1-2 weeks, no breaking changes for existing modules):
+Phase 1 (target: 3–5 weeks, depends on authentik deployment first):
 
-1. Author keypair generation: `celilo author init` writes
-   `~/.config/celilo/author.key` (Ed25519, mode 0600), prints the
-   public key.
-2. Sign on publish: `module publish` signs the `.netapp` with the
-   author key before upload.
-3. Registry intake: registry verifies the signature against the
-   author's registered pubkey (auto-registered on first publish for
-   that name; subsequent publishes must match). Registry rejects
-   mismatches.
-4. Registry counter-sign: registry signs every accepted artifact
-   with its own key, stores both signatures.
-5. CLI ships with the registry's pubkey hardcoded.
-6. `module install` verifies the registry signature; warns if
-   author signature is present but author pubkey isn't pinned;
-   refuses on registry-sig mismatch. Drop `--skip-verify` from the
-   install path.
+**Prerequisite:** authentik must be deployed before celilo-registry's
+Phase 1 ships. The deployment chain is Caddy → DNS → iptables →
+authentik → celilo-registry. The OIDC client for celilo-website +
+celilo-registry is provisioned automatically during their `on_install`
+hooks via `capabilities.idp.create_oidc_client(...)` — see the
+lunacycle module's `setup-web.ts` for the canonical pattern.
+
+**celilo-website** gains an authenticated portal section:
+- `/portal` (or similar) protected by OIDC. Authentik users with the
+  appropriate group (e.g., `celilo-authors`) can access.
+- Mint API token: stable identifier per user, displayed once on
+  creation, stored hashed server-side.
+- List / revoke API tokens.
+- (Stretch) Register / list / rotate author pubkeys.
+
+**Registry server** gains:
+- Authentik client config: introspection endpoint, client credentials.
+  Provisioned via `capabilities.idp.create_oidc_client(...)` during
+  the registry's deploy hook (introspection-only, machine-to-machine).
+- Author table (versioned key history) + module-owner table.
+- `POST /authors/keys` — register new pubkey for the authenticated
+  user. Validates token via introspection. Adds row.
+- `GET /authors/<user>/keys?status=active` — pubkey lookup for
+  client-side verification.
+- `POST /authors/keys/rotate` — atomic add-new-active +
+  mark-old-rotated-out.
+- `POST /authors/keys/<id>/revoke` — mark as revoked.
+- Updated publish endpoint: introspect token → look up author pubkey
+  → verify signature → counter-sign → store.
+
+**`@celilo/cli`** gains:
+- `celilo author init` — generate keypair, register pubkey.
+- `celilo author rotate` — generate new keypair, register, mark old.
+- `celilo author revoke <key-id>` — mark a key revoked.
+- `module publish` signs before upload (uses the existing token
+  resolution chain — flag → env var → secret store — but the
+  semantics of the token shift from "raw shared secret" to
+  "authentik-issued JWT/opaque token").
+- `module install` verifies both signatures, fails strict on either
+  mismatch. Drops the `'skip-verify': true` hardcode.
+- Hardcoded registry pubkey (separate `registry-pubkey.ts` file
+  imported as a constant; rotating means a patch release).
 
 Phase 2 (deferred, when there's appetite):
 
-- Multiple authors per module
-- Author-pubkey pinning per module ("strict" mode)
-- Key rotation flows
-- Revocation (CRL)
-- Hardware-key support (YubiKey, etc.)
+- Pubkey distribution change: from hardcoded to fetched-from-URL with
+  rotation flow.
+- Hardware-key support (YubiKey, etc.) for author signing.
+- Multi-author / co-maintainer modules.
+- Reproducible builds → registry verifies the source matches the
+  artifact, not just the signature.
+- PQC migration (ML-DSA hybrid signatures) when the ecosystem
+  catches up.
 
-## Open questions
+## Open questions (still TBD)
 
-<!-- Inline comments welcome — comment by editing this file and
-     adding `<!-- COMMENT ... -->` blocks. -->
+These are technical details for the implementer to settle during
+Phase 1 — none are blocking the design.
 
-1. **Algorithm**: Ed25519 is my default (small, fast, modern, ~99% of
-   ecosystems use it). Worth confirming we don't need ECDSA-P256 for
-   FIPS reasons or hardware-key compatibility?
+1. **Where does the registry's signing key live in Phase 1?**
+   Encrypted at rest with the registry's master key, stored on disk —
+   same threat model as the existing `publish_tokens` secret. HSM /
+   cloud KMS is overkill for now.
 
-2. **Where does the registry's signing key live?** On the
-   celilo-registry container's disk (encrypted at rest)? In a HSM /
-   cloud KMS? For Phase 1 I'd lean toward "encrypted with the
-   registry's master key, stored on disk" — same threat model as the
-   publish_tokens secret that's already there.
+2. **What does the `.netapp` signature cover?** The whole tarball
+   bytes — simplest to verify, doesn't require unpacking before the
+   verification can start.
 
-3. **What does the .netapp signature cover?** The whole tarball?
-   The contents pre-tarball? I'd lean toward the tarball bytes —
-   simplest to verify, doesn't require unpacking.
+3. **Multiple signatures in one artifact.** Separate
+   `signature.author.sig` and `signature.registry.sig` files inside
+   the `.netapp` archive. Easier to add more later (a third "build
+   provenance" signature, a notary, etc.) without changing the
+   serialization format.
 
-4. **Multiple signatures in one artifact**: do we ship a separate
-   `signature.author.sig` and `signature.registry.sig`, or one
-   manifest file containing both? I'd lean separate files, easier to
-   add more later.
+4. **Trust on first publish.** First publish for a module name
+   auto-registers the authentik-user as the owner of that name (TOFU
+   at the registry level). For a private homelab registry this is
+   fine. A future public registry might want a manual approval step
+   for new module names.
 
-5. **Trust on first publish**: on the very first publish for a name,
-   the registry has no pubkey to verify against — it just records
-   whatever the author sent. Is this OK (TOFU at the registry
-   level), or do we want a manual approval step for new modules?
-   Manual approval feels right for a public registry; auto-TOFU is
-   probably fine for a private one.
+5. **Token <-> user binding details.** RFC 7662 introspection returns
+   `sub` (subject), but we should also record the token's `jti`
+   (JWT ID) per publish so we can correlate which token signed which
+   artifact for forensics. Optional enhancement.
 
 ## Critical files (for the implementer)
 
 When this design is approved, these are the files that'll need
 touches:
 
-**New:**
-- `apps/celilo/src/secrets/author-key.ts` — generate / read / use
-  the author keypair
+**New (CLI):**
+- `apps/celilo/src/secrets/author-key.ts` — generate / read / use the
+  author keypair (Ed25519, mode-0600, OS keychain optional later).
 - `apps/celilo/src/cli/commands/author-init.ts` — `celilo author
-  init` command
+  init` command.
+- `apps/celilo/src/cli/commands/author-rotate.ts` — `celilo author
+  rotate` command.
+- `apps/celilo/src/cli/commands/author-revoke.ts` — `celilo author
+  revoke <key-id>` command.
 - `apps/celilo/src/registry/signing.ts` — sign / verify primitives
-  shared between client and server
+  shared between client and server (Ed25519 wrapper).
+- `apps/celilo/src/registry/registry-pubkey.ts` — hardcoded registry
+  pubkey constant. Rotating means a patch release.
+
+**New (registry server):**
+- `packages/registry-server/src/authors.ts` — author + key tables,
+  registration / rotation / revocation endpoints.
+- `packages/registry-server/src/authentik.ts` — RFC 7662
+  introspection wrapper with caching.
+
+**New (celilo-website):**
+- `modules/celilo-website/site/src/pages/portal/*` — OIDC-protected
+  portal pages (login, mint token, list/revoke tokens, manage keys).
+- The website's deploy hook gains a `capabilities.idp.create_oidc_client(...)`
+  call (cf. `lunacycle/celilo/scripts/setup-web.ts:132`).
 
 **Modified:**
 - `apps/celilo/src/cli/commands/module-publish.ts` — sign before
-  upload
+  upload.
 - `apps/celilo/src/cli/commands/module-import.ts` — drop
-  `skip-verify: true` hardcode; verify registry signature
+  `skip-verify: true` hardcode; verify both signatures strictly.
 - `apps/celilo/src/registry/client.ts` — pass signature on publish,
-  fetch signature on download
-- `packages/registry-server/src/server.ts` — verify on intake,
-  counter-sign, store both signatures, serve them
+  fetch both signatures on download.
+- `packages/registry-server/src/server.ts` — verify token via
+  authentik introspection, verify author signature on intake,
+  counter-sign, store both signatures, serve them.
 - `packages/registry-server/src/storage.ts` — schema for stored
-  signatures + author pubkeys
-- `apps/celilo/package.json` — pin the registry pubkey somewhere
-  (likely a separate file imported as a constant; rotating means a
-  patch release)
+  signatures + author pubkeys (with history) + token-issuance audit.
+- `modules/celilo-registry/manifest.yml` — add `idp` capability
+  requirement.
+- `modules/celilo-registry/scripts/setup.ts` — provision OIDC
+  introspection credentials via `capabilities.idp.create_oidc_client`
+  in the deploy hook.
 
 ## Reference / prior art
 
 - npm signing: <https://docs.npmjs.com/about-registry-signatures>
-  (uses ECDSA-P256, package-level signing, single-key model)
-- crates.io: doesn't sign currently, uses TLS only (cautionary tale)
+  (uses ECDSA-P256, package-level signing, single-key model).
+- crates.io: doesn't sign currently, uses TLS only (cautionary tale).
 - sigstore: more complex but the right end-state for an open
-  ecosystem
+  ecosystem.
 - Sigsum / The Update Framework (TUF): more rigorous but a lot of
-  scaffolding
+  scaffolding.
+- **Lunacycle's authentik integration** (`lunacycle/celilo/scripts/setup-web.ts:132`):
+  the canonical pattern for creating an OIDC client + service-account
+  token via the `idp` capability during a deploy hook. celilo-registry
+  and celilo-website's portal will follow the same shape.
