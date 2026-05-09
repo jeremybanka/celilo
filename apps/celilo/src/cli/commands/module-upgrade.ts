@@ -108,7 +108,7 @@ export function classifyVersionChange(installed: string, latest: string): Versio
  * the standard upgradeOne path against it. Cleans the temp file in a
  * finally block so a mid-flight failure doesn't leak a tar.zst on disk.
  */
-async function fetchAndUpgrade(
+export async function fetchAndUpgrade(
   client: RegistryClient,
   moduleId: string,
   version: string,
