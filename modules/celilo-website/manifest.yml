@@ -38,4 +38,4 @@ hooks:
   health_check:
     script: ./scripts/health-check.ts
     timeout: 60000
-# released: 2026-05-09
+# released: 2026-05-09T19:51:43Z
