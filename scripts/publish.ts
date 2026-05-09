@@ -445,14 +445,20 @@ function printPreflightReport(report: PreflightReport): boolean {
 }
 
 /**
- * Append (or refresh) a `# released: YYYY-MM-DD` trailing comment on the
- * given manifest.yml. Idempotent — replaces any existing release marker.
+ * Append (or refresh) a `# released: <ISO timestamp>` trailing comment on
+ * the given manifest.yml. Always produces a fresh diff (timestamps are
+ * unique per second), so the resulting commit always advances past any
+ * source commit on the same day — this is the property the drift check
+ * relies on (the date-only form did not satisfy this for same-day
+ * back-to-back releases).
  *
  * Doesn't change manifest.yml#version. Auto-revision on the publish side
  * picks the next +N, so this is the right move for release-only bumps.
  */
 function touchManifestRelease(manifestPath: string): void {
-  const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD (UTC)
+  // ISO 8601 to seconds — small enough for humans to read, unique enough
+  // that two touches a few seconds apart produce different content.
+  const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
   const original = readFileSync(manifestPath, 'utf-8');
   const lines = original.split('\n');
   const cleaned: string[] = [];
@@ -464,7 +470,7 @@ function touchManifestRelease(manifestPath: string): void {
   while (cleaned.length > 0 && cleaned[cleaned.length - 1].trim() === '') {
     cleaned.pop();
   }
-  cleaned.push(`# released: ${today}`);
+  cleaned.push(`# released: ${now}`);
   cleaned.push(''); // single trailing newline
   writeFileSync(manifestPath, cleaned.join('\n'));
 }
