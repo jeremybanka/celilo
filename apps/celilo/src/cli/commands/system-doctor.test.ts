@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { compareVersions } from './doctor';
+import { compareVersions } from './system-doctor';
 
 describe('compareVersions', () => {
   test('detects ascending major/minor/patch', () => {

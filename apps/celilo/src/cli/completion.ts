@@ -32,7 +32,6 @@ export async function getCompletions(words: string[], current: number): Promise<
       'backup',
       'capability',
       'completion',
-      'doctor',
       'events',
       'help',
       'hook',
@@ -438,7 +437,7 @@ export async function getCompletions(words: string[], current: number): Promise<
 
   // System subcommands
   if (command === 'system' && currentIndex === 1) {
-    const subcommands = ['init', 'config', 'secret', 'vault-password', 'audit', 'update'];
+    const subcommands = ['init', 'config', 'secret', 'vault-password', 'audit', 'update', 'doctor'];
     return filterSuggestions(subcommands, args[1] || '');
   }
 

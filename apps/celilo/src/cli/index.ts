@@ -10,7 +10,6 @@ import { COMMANDS, type CommandDef } from './command-registry';
 import { handleCapabilityInfo } from './commands/capability-info';
 import { handleCapabilityList } from './commands/capability-list';
 import { handleCompletion } from './commands/completion';
-import { handleDoctor } from './commands/doctor';
 import {
   handleEventsAck,
   handleEventsDrain,
@@ -76,6 +75,7 @@ import { handleServiceVerify } from './commands/service-verify';
 import { handleStatus } from './commands/status';
 import { handleSystemAudit } from './commands/system-audit';
 import { handleSystemConfigGet, handleSystemConfigSet } from './commands/system-config';
+import { handleSystemDoctor } from './commands/system-doctor';
 import { handleSystemInit } from './commands/system-init';
 import { handleSystemSecretGet } from './commands/system-secret-get';
 import { handleSystemSecretSet } from './commands/system-secret-set';
@@ -149,7 +149,6 @@ Usage:
 
 Commands:
   status                   Show system and module status
-  doctor                   Diagnose @celilo/* version drift between the running CLI and the workspace
   audit                    Top-level alias for 'system audit'
   events                   SQLite event-bus operations (status, tail, run dispatcher, etc.)
   capability               View registered module capabilities
@@ -794,6 +793,8 @@ Subcommands:
   update [--module <id>] [--no-backup] [--allow-destructive] [--dry-run] [--json]
                                        Bring the system to the audit-determined READY state
 
+  doctor [--fix]                       Diagnose system prerequisites and @celilo/* version drift
+
 Runbook:
   https://celilo.computer/docs/system-update
   (offline summary in apps/celilo/docs/INDEX.md)
@@ -912,11 +913,6 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
   // Handle status command
   if (parsed.command === 'status') {
     return handleStatus();
-  }
-
-  // Handle doctor command
-  if (parsed.command === 'doctor') {
-    return handleDoctor(parsed.args, parsed.flags);
   }
 
   // Top-level alias: `celilo audit` → `celilo system audit`
@@ -1519,6 +1515,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     if (parsed.subcommand === 'update') {
       return handleSystemUpdate(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'doctor') {
+      return handleSystemDoctor(parsed.args, parsed.flags);
     }
 
     return {

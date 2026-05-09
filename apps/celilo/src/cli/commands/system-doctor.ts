@@ -1,19 +1,32 @@
 /**
- * `celilo doctor` — diagnose @celilo/* version drift between the running CLI
- * and the surrounding workspace (if any).
+ * `celilo system doctor` — diagnose system-level health for celilo:
+ *   1. System prerequisites (ansible, terraform, ssh, etc.) present
+ *      and at supported versions.
+ *   2. @celilo/* version drift between the running CLI and the
+ *      surrounding workspace (if any).
  *
- * Catches the canonical "I edited the workspace but my global celilo is
- * still running an older published version" failure mode.
+ * The canonical failures this catches:
+ *   - "I just installed celilo on a fresh box but module install is
+ *     erroring with a child-process exit 127." → prereq section.
+ *   - "I edited the workspace but my global celilo is still running
+ *     an older published version." → drift section.
  *
- * Resolution strategy:
- *   - The running CLI's package.json comes from a relative import — that
- *     anchors us to whatever copy of `@celilo/cli` is actually executing
- *     (workspace TS source or globally-installed node_modules tree).
+ * Renamed from top-level `celilo doctor` (Phase 0; no alias kept) to
+ * fit alongside `system init`, `system audit`, `system config`. See
+ * apps/celilo/designs/PREREQ_DETECTION.md.
+ *
+ * Drift resolution strategy:
+ *   - The running CLI's package.json comes from a relative import —
+ *     that anchors us to whatever copy of `@celilo/cli` is actually
+ *     executing (workspace TS source or globally-installed
+ *     node_modules tree).
  *   - For each `@celilo/*` dependency, we ask the runtime where it
- *     resolves the package's `package.json` and read the version there.
- *   - If we can find a workspace root by walking up from `process.cwd()`,
- *     we read each `packages/*\/package.json` and flag anything where the
- *     loaded version is older than the workspace.
+ *     resolves the package's `package.json` and read the version
+ *     there.
+ *   - If we can find a workspace root by walking up from
+ *     `process.cwd()`, we read each `packages/*\/package.json` and
+ *     flag anything where the loaded version is older than the
+ *     workspace.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -21,6 +34,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import cliPkg from '../../../package.json' with { type: 'json' };
+import { checkAllPrerequisites, failingPrerequisites } from '../../system/prereqs';
 import type { CommandResult } from '../types';
 
 interface CeliloPkgInfo {
@@ -247,7 +261,42 @@ function applyFix(drifted: DriftedDep[], cliRoot: string): string[] {
   return lines;
 }
 
-export async function handleDoctor(
+/**
+ * Render the system-prerequisites block: every tool from the
+ * PREREQUISITES table with its detection result, formatted into the
+ * doctor's output column-aligned style.
+ */
+function renderPrereqSection(): { lines: string[]; failingCount: number } {
+  const checks = checkAllPrerequisites();
+  const lines: string[] = [];
+
+  lines.push('System prerequisites');
+  // Right-pad column for alignment. Take the longest tool name +1
+  // for spacing.
+  const nameCol = Math.max(...checks.map((c) => c.name.length), 12);
+
+  for (const c of checks) {
+    if (c.present && c.meetsMinimum) {
+      const version = c.version ? c.version : `${ANSI.dim}(version unknown)${ANSI.reset}`;
+      lines.push(`  ${ANSI.green}✔${ANSI.reset} ${c.name.padEnd(nameCol)}  ${version}`);
+    } else if (c.present && !c.meetsMinimum) {
+      // Present but below minimum (or version-parse failed with a minimum).
+      const detail = c.version ? `${c.version} — below minimum required` : 'version unreadable';
+      lines.push(`  ${ANSI.yellow}⚠${ANSI.reset} ${c.name.padEnd(nameCol)}  ${detail}`);
+      lines.push(`    ${ANSI.dim}install: ${c.installHint}${ANSI.reset}`);
+    } else {
+      // Missing entirely.
+      lines.push(
+        `  ${ANSI.red}✗${ANSI.reset} ${c.name.padEnd(nameCol)}  ${ANSI.dim}not installed${ANSI.reset}`,
+      );
+      lines.push(`    ${ANSI.dim}install: ${c.installHint}${ANSI.reset}`);
+    }
+  }
+
+  return { lines, failingCount: failingPrerequisites(checks).length };
+}
+
+export async function handleSystemDoctor(
   _args: string[],
   flags: Record<string, string | boolean>,
 ): Promise<CommandResult> {
@@ -259,6 +308,12 @@ export async function handleDoctor(
   const cliRoot = resolve(dirname(new URL(import.meta.url).pathname), '../../..');
   lines.push(`${cliName} ${cliVersion}`);
   lines.push(`${ANSI.dim}running from ${cliRoot}${ANSI.reset}`);
+  lines.push('');
+
+  // System prerequisites first — they're the most common reason a
+  // fresh management box can't run modules.
+  const prereqResult = renderPrereqSection();
+  lines.push(...prereqResult.lines);
   lines.push('');
 
   const workspaceRoot = findWorkspaceRoot(process.cwd());
@@ -347,8 +402,17 @@ export async function handleDoctor(
     lines.push(...applyFix(drifted, cliRoot));
     lines.push('');
     lines.push(
-      `${ANSI.dim}Re-run \`celilo doctor\` to verify; \`bun unlink\` from each workspace dir reverses.${ANSI.reset}`,
+      `${ANSI.dim}Re-run \`celilo system doctor\` to verify; \`bun unlink\` from each workspace dir reverses.${ANSI.reset}`,
     );
+    // Note: --fix only addresses drift, not missing prereqs. If prereqs
+    // failed, surface that even on a successful --fix run.
+    if (prereqResult.failingCount > 0) {
+      return {
+        success: false,
+        error: `${prereqResult.failingCount} system prerequisite(s) missing or below minimum — install before running celilo`,
+        details: lines.join('\n'),
+      };
+    }
     return {
       success: true,
       message: lines.join('\n'),
@@ -360,23 +424,34 @@ export async function handleDoctor(
     lines.push(`${ANSI.dim}--fix: nothing to repair.${ANSI.reset}`);
   }
 
-  if (driftCount > 0 || unresolvedCount > 0) {
+  if (driftCount > 0 || unresolvedCount > 0 || prereqResult.failingCount > 0) {
     const summary: string[] = [];
+    if (prereqResult.failingCount > 0) {
+      summary.push(`${prereqResult.failingCount} prerequisite(s) missing/below-minimum`);
+    }
     if (driftCount > 0) summary.push(`${driftCount} package(s) behind workspace`);
     if (unresolvedCount > 0) summary.push(`${unresolvedCount} unresolved`);
     if (drifted.length > 0) {
       lines.push(
-        `${ANSI.dim}Run \`celilo doctor --fix\` to bun-link drifted packages from the workspace.${ANSI.reset}`,
+        `${ANSI.dim}Run \`celilo system doctor --fix\` to bun-link drifted packages from the workspace.${ANSI.reset}`,
       );
     }
+    // Distinguish prereq-only from drift-only from both — the
+    // operator's next move is different.
+    const errorPrefix =
+      driftCount === 0 && unresolvedCount === 0
+        ? 'System prerequisites missing'
+        : prereqResult.failingCount === 0
+          ? 'Drift detected'
+          : 'Issues detected';
     return {
       success: false,
-      error: `Drift detected: ${summary.join(', ')}`,
+      error: `${errorPrefix}: ${summary.join(', ')}`,
       details: lines.join('\n'),
     };
   }
 
-  lines.push(`${ANSI.green}OK${ANSI.reset} — no drift detected`);
+  lines.push(`${ANSI.green}OK${ANSI.reset} — no issues detected`);
   return {
     success: true,
     message: lines.join('\n'),

@@ -67,18 +67,6 @@ export const COMMANDS: CommandDef[] = [
     description: 'Show system and module status',
   },
   {
-    name: 'doctor',
-    description: 'Diagnose @celilo/* version drift between the running CLI and the workspace',
-    flags: [
-      {
-        name: 'fix',
-        description:
-          'Repair drift by `bun link`-ing each drifted @celilo/* package from the workspace',
-        takesValue: false,
-      },
-    ],
-  },
-  {
     name: 'audit',
     description: 'Top-level alias for `system audit`',
     flags: [
@@ -811,6 +799,18 @@ export const COMMANDS: CommandDef[] = [
           {
             name: 'json',
             description: 'Output a stable JSON schema instead of the human-readable summary',
+            takesValue: false,
+          },
+        ],
+      },
+      {
+        name: 'doctor',
+        description: 'Diagnose system prerequisites and @celilo/* version drift',
+        flags: [
+          {
+            name: 'fix',
+            description:
+              'Repair drift by `bun link`-ing each drifted @celilo/* package from the workspace',
             takesValue: false,
           },
         ],
