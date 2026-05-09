@@ -16,13 +16,26 @@
  * are left alone (they're rewritten at publish time, not at consumer
  * install time).
  *
- * Usage: bun scripts/publish.ts        # via `bun run publish` per package.json
+ * Usage:
+ *   bun run publish                    # publish (preflight first)
+ *   bun run publish --dry-run          # preflight report only, no changes
+ *   bun run publish --release-touch    # auto-fix module stale-drift, no publish
+ *   bun run publish --allow-stale      # skip stale-version safeguards
+ *   bun run publish -y / --yes         # auto-confirm prompts
+ *
+ * Preflight (run automatically at the top of every publish, plus alone via
+ * --dry-run) catches the three classes of issue that used to require
+ * round-trip-and-retry: dirty working tree, workspace package version
+ * stale relative to source commits, and module manifest stale relative
+ * to module source commits. All issues are collected and printed at once
+ * so the operator can fix everything in one pass.
  */
 
 import { execSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { checkModuleStale } from '../apps/celilo/src/services/module-validator/git-hygiene';
 
 // Publish in dependency order: leaves first, then consumers.
 const PACKAGES = [
@@ -299,37 +312,102 @@ async function confirm(question: string): Promise<boolean> {
   return /^[Yy]$/.test(reply.trim());
 }
 
-// ─── Phase 1: Publish ──────────────────────────────────────────────
+// ─── Preflight ─────────────────────────────────────────────────────
 
-interface PublishResult {
-  published: Array<{ name: string; version: string }>;
-  skipped: string[];
+interface ModuleStaleIssue {
+  moduleDir: string;
+  lastSrcCommit: string;
+  lastManifestCommit: string;
 }
 
-async function runPublishPhase(): Promise<PublishResult> {
-  // Refuse to publish from a dirty tree — the bumps we apply afterward
-  // become impossible to review or revert if mixed with unrelated work.
-  const dirty = execSync('git status --porcelain', { encoding: 'utf-8' }).trim();
-  if (dirty) {
-    console.error('Working tree has uncommitted changes. Commit or stash first.\n');
-    console.error(execSync('git status --short', { encoding: 'utf-8' }));
-    process.exit(1);
-  }
+interface PreflightReport {
+  dirty: boolean;
+  dirtyOutput: string;
+  workspaceStale: StalenessIssue[];
+  moduleStale: ModuleStaleIssue[];
+}
 
-  // Stale-version safeguard: if any package's source has moved past its
-  // last package.json change AND the current version is already on npm,
-  // the publish would silently skip — meaning a feature add never makes
-  // it out. Catch that early and require an explicit version bump (or
-  // --allow-stale to override).
-  const allowStale = process.argv.includes('--allow-stale');
-  const stale: StalenessIssue[] = [];
+/**
+ * List every publishable module under modules/ (matches the set
+ * runModulePublishPhase walks). Excludes archive/ (operator-confirmed:
+ * not publishable) and any dir lacking a manifest.yml.
+ */
+function listModuleDirs(): string[] {
+  const modulesRoot = join(REPO_ROOT, 'modules');
+  if (!existsSync(modulesRoot)) return [];
+  const out: string[] = [];
+  for (const name of readdirSync(modulesRoot)) {
+    if (name === 'archive') continue;
+    const dir = join(modulesRoot, name);
+    let st: ReturnType<typeof statSync>;
+    try {
+      st = statSync(dir);
+    } catch {
+      continue;
+    }
+    if (!st.isDirectory()) continue;
+    if (!existsSync(join(dir, 'manifest.yml'))) continue;
+    out.push(dir);
+  }
+  return out;
+}
+
+/**
+ * Run every precondition that can fail a publish, accumulating all
+ * issues into a single report. Used both by --dry-run (report-only) and
+ * by the normal publish flow (where it's the gate before any side
+ * effects run).
+ *
+ * Replaces the old "abort-on-first-failure per phase" pattern that made
+ * fresh releases require N round-trips when N modules drifted.
+ */
+function runPreflight(): PreflightReport {
+  const dirtyOutput = execSync('git status --porcelain', { encoding: 'utf-8' }).trim();
+
+  const workspaceStale: StalenessIssue[] = [];
   for (const pkg of PACKAGES) {
     const issue = checkStaleVersion(pkg);
-    if (issue) stale.push(issue);
+    if (issue) workspaceStale.push(issue);
   }
-  if (stale.length > 0 && !allowStale) {
-    console.error('\n✗ Stale-version drift detected:\n');
-    for (const i of stale) {
+
+  const moduleStale: ModuleStaleIssue[] = [];
+  for (const dir of listModuleDirs()) {
+    const issue = checkModuleStale(dir);
+    if (issue) {
+      moduleStale.push({
+        moduleDir: issue.moduleDir,
+        lastSrcCommit: issue.lastSrcCommit,
+        lastManifestCommit: issue.lastManifestCommit,
+      });
+    }
+  }
+
+  return {
+    dirty: dirtyOutput.length > 0,
+    dirtyOutput,
+    workspaceStale,
+    moduleStale,
+  };
+}
+
+/**
+ * Print a human-readable preflight report. Returns true if any issue is
+ * blocking (i.e. publish would fail without --allow-stale).
+ */
+function printPreflightReport(report: PreflightReport): boolean {
+  let anyIssue = false;
+
+  if (report.dirty) {
+    anyIssue = true;
+    console.error('\n✗ Working tree has uncommitted changes:\n');
+    console.error(execSync('git status --short', { encoding: 'utf-8' }));
+    console.error('  fix: commit or stash, then re-run.');
+  }
+
+  if (report.workspaceStale.length > 0) {
+    anyIssue = true;
+    console.error('\n✗ Stale-version drift on workspace packages:\n');
+    for (const i of report.workspaceStale) {
       console.error(`  ${i.name}@${i.version} is on npm, but commits touching ${i.pkg} landed`);
       console.error(`  after the last ${i.pkg}/package.json change.`);
       console.error(`    src commit:        ${i.lastSrcCommit.slice(0, 12)}`);
@@ -337,8 +415,100 @@ async function runPublishPhase(): Promise<PublishResult> {
       console.error(`    fix: bump ${i.pkg}/package.json#version, commit, re-run.`);
       console.error();
     }
-    console.error('Pass --allow-stale to publish anyway (the prior version stays on npm).');
+  }
+
+  if (report.moduleStale.length > 0) {
+    anyIssue = true;
+    console.error('\n✗ Stale-manifest drift on celilo modules:\n');
+    for (const i of report.moduleStale) {
+      const rel = relative(REPO_ROOT, i.moduleDir);
+      console.error(`  ${rel}: src committed after manifest.yml`);
+      console.error(`    src commit:          ${i.lastSrcCommit.slice(0, 12)}`);
+      console.error(`    manifest.yml commit: ${i.lastManifestCommit.slice(0, 12)}`);
+    }
+    console.error(
+      '    fix: bump manifest.yml#version (semver change), or run\n' +
+        '         `bun run publish --release-touch` to auto-touch all drifted\n' +
+        '         manifests with today\'s date (release-only — auto-revision\n' +
+        '         picks the next +N).',
+    );
+    console.error();
+  }
+
+  if (!anyIssue) {
+    console.log('✓ Preflight clean: no dirty tree, no stale workspace versions, no stale modules.');
+  } else {
+    console.error('Pass --allow-stale to publish anyway (the prior versions stay on npm).');
+  }
+
+  return anyIssue;
+}
+
+/**
+ * Append (or refresh) a `# released: YYYY-MM-DD` trailing comment on the
+ * given manifest.yml. Idempotent — replaces any existing release marker.
+ *
+ * Doesn't change manifest.yml#version. Auto-revision on the publish side
+ * picks the next +N, so this is the right move for release-only bumps.
+ */
+function touchManifestRelease(manifestPath: string): void {
+  const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD (UTC)
+  const original = readFileSync(manifestPath, 'utf-8');
+  const lines = original.split('\n');
+  const cleaned: string[] = [];
+  for (const line of lines) {
+    if (line.match(/^#\s*released:/)) continue; // strip prior marker
+    cleaned.push(line);
+  }
+  // Drop trailing blank lines so the marker sits flush with content.
+  while (cleaned.length > 0 && cleaned[cleaned.length - 1].trim() === '') {
+    cleaned.pop();
+  }
+  cleaned.push(`# released: ${today}`);
+  cleaned.push(''); // single trailing newline
+  writeFileSync(manifestPath, cleaned.join('\n'));
+}
+
+/**
+ * Apply --release-touch: rewrite every drifted manifest.yml with today's
+ * release marker. Doesn't commit — operator reviews `git diff` and
+ * commits explicitly so the touch lands as a documented release event,
+ * not as a silent script side-effect.
+ */
+function applyReleaseTouch(issues: ModuleStaleIssue[]): void {
+  if (issues.length === 0) {
+    console.log('No module drift to touch — nothing to do.');
+    return;
+  }
+  console.log(`\nTouching ${issues.length} drifted manifest(s):`);
+  for (const i of issues) {
+    const manifestPath = join(i.moduleDir, 'manifest.yml');
+    touchManifestRelease(manifestPath);
+    console.log(`  ✎ ${relative(REPO_ROOT, manifestPath)}`);
+  }
+  console.log(
+    '\nReview with `git diff modules/`, commit, then re-run `bun run publish`.',
+  );
+}
+
+// ─── Phase 1: Publish ──────────────────────────────────────────────
+
+interface PublishResult {
+  published: Array<{ name: string; version: string }>;
+  skipped: string[];
+}
+
+async function runPublishPhase(allowStale: boolean): Promise<PublishResult> {
+  const report = runPreflight();
+  const blocking =
+    report.dirty || report.workspaceStale.length > 0 || report.moduleStale.length > 0;
+  if (blocking && !allowStale) {
+    printPreflightReport(report);
     process.exit(1);
+  }
+  if (blocking && allowStale) {
+    console.warn('\n⚠ Preflight issues detected; publishing anyway (--allow-stale):');
+    printPreflightReport(report);
   }
 
   console.log('Publish plan (in this order):\n');
@@ -812,7 +982,46 @@ function runGlobalUpdatePhase(): void {
 
 // ─── Main ───────────────────────────────────────────────────────────
 
-const result = await runPublishPhase();
+const allowStale = process.argv.includes('--allow-stale');
+const dryRun = process.argv.includes('--dry-run') || process.argv.includes('-n');
+const releaseTouch = process.argv.includes('--release-touch');
+
+if (dryRun) {
+  // Report-only mode: no side effects, no publishing. Exits non-zero if
+  // any issue is blocking (so CI can gate on it).
+  const report = runPreflight();
+  const anyIssue = printPreflightReport(report);
+  process.exit(anyIssue ? 1 : 0);
+}
+
+if (releaseTouch) {
+  // Auto-fix the release-only-drift case (the manifest.yml hasn't changed
+  // even though source files have). Doesn't proceed to publish — operator
+  // reviews `git diff`, commits, then re-runs.
+  const report = runPreflight();
+  if (report.dirty) {
+    console.error(
+      '✗ Working tree is dirty — refusing to touch manifests on top of uncommitted work.',
+    );
+    console.error('  Commit or stash first, then re-run --release-touch.\n');
+    console.error(execSync('git status --short', { encoding: 'utf-8' }));
+    process.exit(1);
+  }
+  if (report.workspaceStale.length > 0) {
+    console.error('✗ Workspace package(s) need real version bumps — these can\'t be release-touched:');
+    for (const i of report.workspaceStale) {
+      console.error(`    ${i.name}@${i.version}  (bump ${i.pkg}/package.json)`);
+    }
+    console.error(
+      '\n  Bump those manually, commit, then re-run --release-touch (or just `bun run publish`).',
+    );
+    process.exit(1);
+  }
+  applyReleaseTouch(report.moduleStale);
+  process.exit(0);
+}
+
+const result = await runPublishPhase(allowStale);
 
 console.log('\n──────────────────────────────────────────────');
 console.log(' Publish summary');
