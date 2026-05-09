@@ -357,7 +357,10 @@ Subcommands:
     Options:
       --debug                            Run with visible browser (Playwright hooks)
 
-  update <path> [path...]               Update module code while preserving state (configs, secrets, infra)
+  update                                Sweep registry: auto-apply non-breaking updates, prompt for breaking
+  update <path> [path...]               Update module(s) from local path(s) (preserves config/secrets/infra)
+    Options:
+      --registry <url>                  Use a custom registry (sweep mode only)
 
 Registry:
   search [query]                       Search the registry for modules

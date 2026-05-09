@@ -303,11 +303,12 @@ export const COMMANDS: CommandDef[] = [
       },
       {
         name: 'update',
-        description: 'Update module code while preserving state',
+        description:
+          'Update modules. No args = sweep registry (auto-apply non-breaking, prompt for breaking). With args = update from local path(s).',
         args: [
           {
             name: 'path',
-            description: 'Path to updated module source',
+            description: 'Path to updated module source (omit to sweep registry)',
             completion: 'directories',
             variadic: true,
           },
