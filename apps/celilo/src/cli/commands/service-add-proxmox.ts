@@ -7,10 +7,6 @@ import * as p from '@clack/prompts';
 import {
   buildProxmoxApiUrl,
   buildTemplatePath,
-  buildTemplateUrl,
-  checkTaskStatus,
-  downloadTemplate,
-  extractTemplateFilename,
   listAvailableTemplates,
   listNodeStorage,
 } from '../../api-clients/proxmox';
@@ -20,10 +16,13 @@ import {
   testConnection as testServiceConnection,
   updateVerificationStatus,
 } from '../../services/container-service';
-import { FuelGauge } from '../fuel-gauge';
 import { celiloIntro, celiloOutro, promptPassword, promptText } from '../prompts';
 import type { CommandResult } from '../types';
 import { validateRequired } from '../validators';
+import {
+  runApplianceDownload,
+  selectUbuntuApplianceFromCatalog,
+} from './proxmox-template-selection';
 
 /**
  * Handle service add proxmox command
@@ -123,35 +122,19 @@ export async function handleServiceAddProxmox(
       validate: validateRequired('Storage'),
     });
 
-    const ubuntuVersion = await p.select({
-      message: 'Ubuntu LTS version for default template:',
-      options: [
-        { value: '24.04', label: 'Ubuntu 24.04 LTS (Noble Numbat)' },
-        { value: '22.04', label: 'Ubuntu 22.04 LTS (Jammy Jellyfish)', hint: 'Recommended' },
-        { value: '20.04', label: 'Ubuntu 20.04 LTS (Focal Fossa)' },
-      ],
-      initialValue: '22.04',
-    });
-
-    if (p.isCancel(ubuntuVersion)) {
-      p.cancel('Operation cancelled');
-      return { success: false, error: 'Cancelled by user' };
-    }
-
-    // Find storage that supports vztmpl content
+    // Find storage that supports vztmpl content. We do this BEFORE prompting
+    // for a template so the user only ever sees one storage in subsequent
+    // messages, and so the saved volid uses the right storage.
+    const credentials = {
+      api_url: apiUrl,
+      api_token_id: apiTokenId,
+      api_token_secret: apiTokenSecret,
+    };
     console.log('\nFinding storage for templates...');
-    const storageListResult = await listNodeStorage(
-      {
-        api_url: apiUrl,
-        api_token_id: apiTokenId,
-        api_token_secret: apiTokenSecret,
-      },
-      targetNode,
-    );
+    const storageListResult = await listNodeStorage(credentials, targetNode);
 
-    let templateStorage = 'local'; // Default fallback
+    let templateStorage = 'local';
     if (storageListResult.success) {
-      // Find first active storage that supports 'vztmpl' content
       const vztmplStorage = storageListResult.data.find(
         (s) => s.active && s.enabled && s.content.includes('vztmpl'),
       );
@@ -163,37 +146,34 @@ export async function handleServiceAddProxmox(
       }
     }
 
-    // Build template path
-    const lxcTemplate = buildTemplatePath(templateStorage, ubuntuVersion as string);
-    const templateFilename = extractTemplateFilename(lxcTemplate);
+    // Pick a template from Proxmox's live catalog (replaces the old hardcoded
+    // version select that built `-1`-revision URLs by hand).
+    const selectionResult = await selectUbuntuApplianceFromCatalog(credentials, targetNode);
+    if (selectionResult.kind === 'cancelled') {
+      p.cancel('Operation cancelled');
+      return { success: false, error: 'Cancelled by user' };
+    }
+    if (selectionResult.kind === 'error') {
+      return { success: false, error: selectionResult.message };
+    }
+    const templateFilename = selectionResult.choice.template;
+    const lxcTemplate = buildTemplatePath(templateStorage, templateFilename);
 
-    // Check if template exists
+    // Check if the template is already cached in the chosen storage.
     console.log(`\nChecking if template '${templateFilename}' exists...`);
-    const templatesResult = await listAvailableTemplates(
-      {
-        api_url: apiUrl,
-        api_token_id: apiTokenId,
-        api_token_secret: apiTokenSecret,
-      },
-      targetNode,
-      templateStorage,
-    );
+    const templatesResult = await listAvailableTemplates(credentials, targetNode, templateStorage);
 
     let templateExists = false;
     if (templatesResult.success) {
       templateExists = templatesResult.data.some((t) => t.volid.includes(templateFilename));
     }
 
-    // Save the service FIRST so credentials aren't lost if template download fails
+    // Save the service FIRST so credentials aren't lost if the download fails.
     const service = await addContainerService({
       name,
       providerName: 'proxmox',
       zones: zones as unknown as NetworkZone[],
-      apiCredentials: {
-        api_url: apiUrl,
-        api_token_id: apiTokenId,
-        api_token_secret: apiTokenSecret,
-      },
+      apiCredentials: credentials,
       providerConfig: {
         default_target_node: targetNode,
         lxc_template: lxcTemplate,
@@ -203,7 +183,6 @@ export async function handleServiceAddProxmox(
 
     console.log(`✓ Service '${service.serviceId}' saved\n`);
 
-    // Now attempt template download (service is already saved)
     let templateReady = templateExists;
 
     if (!templateExists) {
@@ -220,88 +199,31 @@ export async function handleServiceAddProxmox(
       }
 
       if (shouldDownload) {
-        const templateUrl = buildTemplateUrl(ubuntuVersion as string);
-
-        const downloadResult = await downloadTemplate(
-          {
-            api_url: apiUrl,
-            api_token_id: apiTokenId,
-            api_token_secret: apiTokenSecret,
-          },
+        const downloadOutcome = await runApplianceDownload({
+          credentials,
           targetNode,
           templateStorage,
-          templateUrl,
-        );
-
-        if (!downloadResult.success) {
-          console.log(`\n✗ Failed to start download: ${downloadResult.message}`);
-        } else {
-          // Wait for download to complete with fuel-gauge progress
-          const upid = downloadResult.data;
-          const gauge = new FuelGauge(`Downloading ${templateFilename}`);
-          gauge.start();
-
-          let downloadComplete = false;
-          let attempts = 0;
-          const maxAttempts = 60;
-
-          while (!downloadComplete && attempts < maxAttempts) {
-            await new Promise((resolve) => setTimeout(resolve, 5000));
-
-            const statusResult = await checkTaskStatus(
-              {
-                api_url: apiUrl,
-                api_token_id: apiTokenId,
-                api_token_secret: apiTokenSecret,
-              },
-              targetNode,
-              upid,
-            );
-
-            if (statusResult.success) {
-              if (statusResult.data.status === 'stopped') {
-                if (statusResult.data.exitstatus === 'OK') {
-                  downloadComplete = true;
-                  templateReady = true;
-                  gauge.stop(true);
-                } else {
-                  gauge.stop(false);
-                  console.log(`\n✗ Template download failed: ${statusResult.data.exitstatus}`);
-                  break;
-                }
-              } else {
-                gauge.addOutput(`Status: ${statusResult.data.status} (${attempts * 5}s elapsed)`);
-              }
-            } else {
-              gauge.addOutput(`Waiting for status... (${attempts * 5}s elapsed)`);
-            }
-
-            attempts++;
-          }
-
-          if (!downloadComplete && !templateReady) {
-            gauge.stop(false);
-            console.log('\n✗ Template download timed out after 5 minutes');
-          }
-        }
-
-        if (!templateReady) {
-          console.log(
-            '\nTemplate is not available. The service has been saved but needs a template.\n',
-          );
-          console.log('Next steps:');
-          console.log(
-            `  1. Try a different version: celilo service reconfigure ${service.serviceId}`,
-          );
-          console.log(
-            `  2. Download manually: ssh root@${ipAddress} pveam download ${templateStorage} ${templateFilename}`,
-          );
-          console.log(`  3. Then verify: celilo service verify ${service.serviceId}`);
-        }
+          templateFilename,
+        });
+        templateReady = downloadOutcome.ready;
       } else {
         console.log(
           '\nTemplate not downloaded. Service saved but will need a template before deployment.',
         );
+      }
+
+      if (!templateReady) {
+        console.log(
+          '\nTemplate is not available. The service has been saved but needs a template.\n',
+        );
+        console.log('Next steps:');
+        console.log(
+          `  1. Try a different version: celilo service reconfigure ${service.serviceId}`,
+        );
+        console.log(
+          `  2. Download manually: ssh root@${ipAddress} pveam download ${templateStorage} ${templateFilename}`,
+        );
+        console.log(`  3. Then verify: celilo service verify ${service.serviceId}`);
       }
     } else {
       console.log(`✓ Template '${templateFilename}' found`);

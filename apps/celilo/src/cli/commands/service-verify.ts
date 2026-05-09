@@ -4,21 +4,16 @@
  */
 
 import * as p from '@clack/prompts';
-import {
-  buildTemplateUrl,
-  checkTaskStatus,
-  downloadTemplate,
-  extractTemplateFilename,
-} from '../../api-clients/proxmox';
+import { extractTemplateFilename } from '../../api-clients/proxmox';
 import {
   type ProxmoxCredentials,
   getContainerServiceByServiceId,
   getServiceCredentials,
   verifyContainerService,
 } from '../../services/container-service';
-import { FuelGauge } from '../fuel-gauge';
 import { celiloIntro, celiloOutro } from '../prompts';
 import type { CommandResult } from '../types';
+import { runApplianceDownload } from './proxmox-template-selection';
 
 /**
  * Handle service verify command
@@ -108,7 +103,6 @@ export async function handleServiceVerify(
 
       if (shouldDownload) {
         try {
-          // Get credentials and config
           const credentials = (await getServiceCredentials(service.id)) as ProxmoxCredentials;
           const providerConfig = service.providerConfig as {
             default_target_node: string;
@@ -116,86 +110,33 @@ export async function handleServiceVerify(
             storage: string;
           };
 
-          // Extract template info
           const templateFilename = extractTemplateFilename(providerConfig.lxc_template);
-          const templateParts = providerConfig.lxc_template.split(':');
-          const templateStorage = templateParts[0] || 'local';
+          const templateStorage = providerConfig.lxc_template.split(':')[0] || 'local';
 
-          // Detect Ubuntu version from template filename
-          const versionMatch = templateFilename.match(/ubuntu-(\d+\.\d+)-/);
-          if (!versionMatch) {
-            return {
-              success: false,
-              error: 'Cannot auto-download: unrecognized template format',
-            };
-          }
-          const ubuntuVersion = versionMatch[1];
-
-          const templateUrl = buildTemplateUrl(ubuntuVersion);
-
-          const downloadResult = await downloadTemplate(
+          // The saved volid was the canonical filename when the service was
+          // created; if Proxmox refreshed the revision since then, this download
+          // will fail with `started-failed` and the user can `service reconfigure`
+          // to pick a fresh filename from the catalog.
+          const outcome = await runApplianceDownload({
             credentials,
-            providerConfig.default_target_node,
+            targetNode: providerConfig.default_target_node,
             templateStorage,
-            templateUrl,
-          );
+            templateFilename,
+          });
 
-          if (!downloadResult.success) {
+          if (!outcome.ready) {
+            const detail =
+              outcome.reason === 'task-failed'
+                ? `pveam download exited with status: ${outcome.exitStatus ?? 'unknown'}\n\nThis usually means the saved template revision is no longer available on Proxmox's mirror.`
+                : outcome.reason === 'started-failed'
+                  ? `Proxmox rejected the download request: ${outcome.startError ?? 'unknown error'}\n\nThis usually means the saved template name does not match Proxmox's current catalog.`
+                  : 'Template download did not complete in time. The Proxmox host may have slow internet or connectivity issues.';
             return {
               success: false,
-              error: `Failed to download template: ${downloadResult.message}`,
+              error: `${detail}\n\nTroubleshooting:\n  1. Pick a fresh template version: celilo service reconfigure ${service.serviceId}\n  2. SSH into your Proxmox host and run: pveam update && pveam download ${templateStorage} ${templateFilename}\n  3. Check DNS and firewall settings on the Proxmox host`,
             };
           }
 
-          // Wait for download to complete with fuel-gauge progress
-          const upid = downloadResult.data;
-          const gauge = new FuelGauge(`Downloading ${templateFilename}`);
-          gauge.start();
-
-          let downloadComplete = false;
-          let attempts = 0;
-          const maxAttempts = 60; // 5 minutes
-
-          while (!downloadComplete && attempts < maxAttempts) {
-            await new Promise((resolve) => setTimeout(resolve, 5000));
-
-            const statusResult = await checkTaskStatus(
-              credentials,
-              providerConfig.default_target_node,
-              upid,
-            );
-
-            if (statusResult.success) {
-              if (statusResult.data.status === 'stopped') {
-                if (statusResult.data.exitstatus === 'OK') {
-                  downloadComplete = true;
-                  gauge.stop(true);
-                } else {
-                  gauge.stop(false);
-                  return {
-                    success: false,
-                    error: `Template download failed: ${statusResult.data.exitstatus}\n\nThis usually means the Proxmox host cannot reach download.proxmox.com.\n\nTroubleshooting:\n  1. SSH into your Proxmox host and test: curl -I https://download.proxmox.com\n  2. Try downloading manually: pveam download ${templateStorage} ${templateFilename}\n  3. Choose a different Ubuntu version: celilo service reconfigure ${service.serviceId}\n  4. Check DNS and firewall settings on the Proxmox host`,
-                  };
-                }
-              } else {
-                gauge.addOutput(`Status: ${statusResult.data.status} (${attempts * 5}s elapsed)`);
-              }
-            } else {
-              gauge.addOutput(`Waiting for status... (${attempts * 5}s elapsed)`);
-            }
-
-            attempts++;
-          }
-
-          if (!downloadComplete) {
-            gauge.stop(false);
-            return {
-              success: false,
-              error: `Template download timed out after 5 minutes.\n\nThe Proxmox host may have slow internet or connectivity issues.\nTry downloading manually: ssh root@<proxmox-host> pveam download ${templateStorage} ${templateFilename}`,
-            };
-          }
-
-          // Retry verification
           console.log('\nRetrying verification...');
           const retryResult = await verifyContainerService(service.id);
 

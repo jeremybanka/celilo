@@ -501,40 +501,29 @@ export async function listAvailableTemplates(
 }
 
 /**
- * Download an LXC template from Proxmox repository
- * Returns task ID (UPID) for tracking download progress
+ * Make an authenticated POST request to the Proxmox API.
+ * Shares connection/auth handling with makeProxmoxRequest; the only differences
+ * are the verb and the form-encoded body.
  */
-export async function downloadTemplate(
+async function makeProxmoxPost<T>(
   credentials: ProxmoxCredentials,
-  nodeName: string,
-  storageName: string,
-  templateUrl: string,
-): Promise<ProxmoxResult<string>> {
+  path: string,
+  params: Record<string, string>,
+): Promise<ProxmoxResult<T>> {
   return new Promise((resolve) => {
     try {
       const { api_url, api_token_id, api_token_secret } = credentials;
       const authHeader = `PVEAPIToken=${api_token_id}=${api_token_secret}`;
-      const fullUrl = `${api_url}/nodes/${nodeName}/storage/${storageName}/download-url`;
+      const fullUrl = `${api_url}${path}`;
       const url = new URL(fullUrl);
+      const postData = new URLSearchParams(params).toString();
 
       if (process.env.DEBUG) {
-        console.log(`[Proxmox] Download template: ${fullUrl}`);
-        console.log(`[Proxmox] Template URL: ${templateUrl}`);
-        console.log(`[Proxmox] Storage: ${storageName}`);
+        console.log(`[Proxmox] POST: ${fullUrl}`);
+        console.log(`[Proxmox] Body: ${postData}`);
       }
 
-      const agent = new https.Agent({
-        rejectUnauthorized: false,
-      });
-
-      // POST request with form data
-      // Note: Proxmox requires 'filename' parameter for download-url endpoint
-      const filename = templateUrl.split('/').pop() || 'template.tar.zst';
-      const postData = new URLSearchParams({
-        url: templateUrl,
-        content: 'vztmpl',
-        filename: filename,
-      }).toString();
+      const agent = new https.Agent({ rejectUnauthorized: false });
 
       const req = https.request(
         {
@@ -551,33 +540,31 @@ export async function downloadTemplate(
         },
         (res) => {
           let body = '';
-
           res.on('data', (chunk) => {
             body += chunk;
           });
-
           res.on('end', () => {
             const statusCode = res.statusCode || 0;
 
             if (statusCode < 200 || statusCode >= 300) {
-              if (process.env.DEBUG || statusCode === 400) {
-                console.error(`[Proxmox] Download failed: ${body}`);
+              if (process.env.DEBUG || statusCode >= 400) {
+                console.error(`[Proxmox] POST ${path} failed (${statusCode}): ${body}`);
               }
               resolve({
                 success: false,
-                message: `Download request failed with status ${statusCode}: ${body}`,
+                message: `Request failed with status ${statusCode}: ${body}`,
                 details: { status: statusCode, response: body },
               });
               return;
             }
 
             try {
-              const data = JSON.parse(body) as ProxmoxApiResponse<string>;
+              const data = JSON.parse(body) as ProxmoxApiResponse<T>;
               resolve({ success: true, data: data.data });
             } catch (error) {
               resolve({
                 success: false,
-                message: 'Failed to parse download response',
+                message: 'Failed to parse response',
                 details: { error: String(error), body },
               });
             }
@@ -588,7 +575,7 @@ export async function downloadTemplate(
       req.on('error', (error) => {
         resolve({
           success: false,
-          message: `Download request failed: ${error.message}`,
+          message: `Request failed: ${error.message}`,
           details: { error: String(error) },
         });
       });
@@ -598,10 +585,64 @@ export async function downloadTemplate(
     } catch (error) {
       resolve({
         success: false,
-        message: `Download failed: ${error instanceof Error ? error.message : String(error)}`,
+        message: `Request failed: ${error instanceof Error ? error.message : String(error)}`,
         details: { error: String(error) },
       });
     }
+  });
+}
+
+/**
+ * Entry from Proxmox's appliance catalog (`pveam available`). The `template`
+ * field is the canonical filename (revision included) that should be passed to
+ * downloadAppliance; constructing it ourselves is a known foot-gun because
+ * Proxmox refreshes revisions over time.
+ */
+export interface ProxmoxAppliance {
+  /** Full canonical filename, e.g. "ubuntu-24.04-standard_24.04-2_amd64.tar.zst" */
+  template: string;
+  /** Package family, e.g. "ubuntu-24.04-standard" */
+  package: string;
+  /** Version including revision, e.g. "24.04-2" */
+  version: string;
+  /** Template type, typically "lxc" */
+  type?: string;
+  /** Operating system, e.g. "ubuntu" */
+  os?: string;
+  /** Section, e.g. "system" — what `pveam available --section system` filters on */
+  section?: string;
+  /** Display headline */
+  headline?: string;
+}
+
+/**
+ * List the LXC templates Proxmox knows are downloadable from its mirror.
+ * Wraps `GET /nodes/{node}/aplinfo` — the same data source `pveam available`
+ * uses. Use this rather than building URLs against download.proxmox.com so
+ * that revision bumps (e.g. ubuntu-24.04 -1 → -2) are picked up automatically.
+ */
+export async function listAvailableAppliances(
+  credentials: ProxmoxCredentials,
+  nodeName: string,
+): Promise<ProxmoxResult<ProxmoxAppliance[]>> {
+  return makeProxmoxRequest(credentials, `/nodes/${nodeName}/aplinfo`);
+}
+
+/**
+ * Start a download of an appliance template from Proxmox's mirror.
+ * `templateName` must be the exact `template` field from listAvailableAppliances
+ * (the same string `pveam download <storage> <template>` accepts).
+ * Returns a UPID for status polling via checkTaskStatus.
+ */
+export async function downloadAppliance(
+  credentials: ProxmoxCredentials,
+  nodeName: string,
+  storageName: string,
+  templateName: string,
+): Promise<ProxmoxResult<string>> {
+  return makeProxmoxPost<string>(credentials, `/nodes/${nodeName}/aplinfo`, {
+    storage: storageName,
+    template: templateName,
   });
 }
 
@@ -620,15 +661,6 @@ export async function checkTaskStatus(
 }
 
 /**
- * Build template URL for downloading from Proxmox repository
- */
-export function buildTemplateUrl(ubuntuVersion: string): string {
-  // Proxmox mirrors Ubuntu cloud images
-  // Format: http://download.proxmox.com/images/system/ubuntu-{version}-standard_{version}-1_amd64.tar.zst
-  return `http://download.proxmox.com/images/system/ubuntu-${ubuntuVersion}-standard_${ubuntuVersion}-1_amd64.tar.zst`;
-}
-
-/**
  * Extract template filename from full template path
  * Format: "local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst" -> "ubuntu-22.04-standard_22.04-1_amd64.tar.zst"
  */
@@ -639,11 +671,11 @@ export function extractTemplateFilename(templatePath: string): string {
 }
 
 /**
- * Build full template path from components
+ * Build full template path (volid) from a storage name and the canonical
+ * template filename returned by listAvailableAppliances.
  */
-export function buildTemplatePath(storageName: string, ubuntuVersion: string): string {
-  const filename = `ubuntu-${ubuntuVersion}-standard_${ubuntuVersion}-1_amd64.tar.zst`;
-  return `${storageName}:vztmpl/${filename}`;
+export function buildTemplatePath(storageName: string, templateFilename: string): string {
+  return `${storageName}:vztmpl/${templateFilename}`;
 }
 
 /**

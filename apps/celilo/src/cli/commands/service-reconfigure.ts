@@ -5,29 +5,24 @@
 
 import * as p from '@clack/prompts';
 import {
+  type ProxmoxCredentials,
   buildTemplatePath,
-  buildTemplateUrl,
-  checkTaskStatus,
-  downloadTemplate,
   extractTemplateFilename,
   listAvailableTemplates,
   listNodeStorage,
 } from '../../api-clients/proxmox';
 import {
-  getContainerServiceByName,
+  getContainerServiceByServiceId,
   getServiceCredentials,
   updateServiceProviderConfig,
 } from '../../services/container-service';
-import { FuelGauge } from '../fuel-gauge';
 import { celiloIntro, celiloOutro, promptText } from '../prompts';
 import type { CommandResult } from '../types';
 import { validateRequired } from '../validators';
-
-interface ProxmoxCredentials {
-  api_url: string;
-  api_token_id: string;
-  api_token_secret: string;
-}
+import {
+  runApplianceDownload,
+  selectUbuntuApplianceFromCatalog,
+} from './proxmox-template-selection';
 
 interface ProxmoxProviderConfig {
   default_target_node: string;
@@ -48,7 +43,7 @@ export async function handleServiceReconfigure(
   }
 
   try {
-    const service = await getContainerServiceByName(serviceId);
+    const service = await getContainerServiceByServiceId(serviceId);
     if (!service) {
       return { success: false, error: `Service '${serviceId}' not found` };
     }
@@ -87,27 +82,8 @@ export async function handleServiceReconfigure(
       validate: validateRequired('Storage'),
     });
 
-    // Detect current Ubuntu version from template filename
-    const currentTemplateFile = extractTemplateFilename(currentConfig.lxc_template);
-    const versionMatch = currentTemplateFile.match(/ubuntu-(\d+\.\d+)-/);
-    const currentVersion = versionMatch?.[1] || '22.04';
-
-    const ubuntuVersion = await p.select({
-      message: 'Ubuntu LTS version for default template:',
-      options: [
-        { value: '24.04', label: 'Ubuntu 24.04 LTS (Noble Numbat)' },
-        { value: '22.04', label: 'Ubuntu 22.04 LTS (Jammy Jellyfish)' },
-        { value: '20.04', label: 'Ubuntu 20.04 LTS (Focal Fossa)' },
-      ],
-      initialValue: currentVersion,
-    });
-
-    if (p.isCancel(ubuntuVersion)) {
-      p.cancel('Operation cancelled');
-      return { success: false, error: 'Cancelled by user' };
-    }
-
-    // Find template storage
+    // Find template storage. Done before catalog selection so the user only
+    // ever sees the chosen storage in subsequent messages.
     console.log('\nFinding storage for templates...');
     const storageListResult = await listNodeStorage(credentials, targetNode);
 
@@ -122,10 +98,22 @@ export async function handleServiceReconfigure(
       }
     }
 
-    const lxcTemplate = buildTemplatePath(templateStorage, ubuntuVersion as string);
-    const templateFilename = extractTemplateFilename(lxcTemplate);
+    // Pick a template from Proxmox's live catalog. Pre-selects the family
+    // matching the existing volid (e.g. user has 24.04 -1 cached, mirror has -2).
+    const selectionResult = await selectUbuntuApplianceFromCatalog(credentials, targetNode, {
+      currentTemplate: extractTemplateFilename(currentConfig.lxc_template),
+    });
+    if (selectionResult.kind === 'cancelled') {
+      p.cancel('Operation cancelled');
+      return { success: false, error: 'Cancelled by user' };
+    }
+    if (selectionResult.kind === 'error') {
+      return { success: false, error: selectionResult.message };
+    }
+    const templateFilename = selectionResult.choice.template;
+    const lxcTemplate = buildTemplatePath(templateStorage, templateFilename);
 
-    // Check if new template exists
+    // Check if new template exists in storage.
     console.log(`\nChecking if template '${templateFilename}' exists...`);
     const templatesResult = await listAvailableTemplates(credentials, targetNode, templateStorage);
 
@@ -147,54 +135,23 @@ export async function handleServiceReconfigure(
           '\nTemplate not downloaded. Service will be updated but may fail verification.',
         );
       } else {
-        const templateUrl = buildTemplateUrl(ubuntuVersion as string);
-        const downloadResult = await downloadTemplate(
+        const outcome = await runApplianceDownload({
           credentials,
           targetNode,
           templateStorage,
-          templateUrl,
-        );
+          templateFilename,
+        });
 
-        if (!downloadResult.success) {
+        if (!outcome.ready) {
+          const detail =
+            outcome.reason === 'task-failed'
+              ? `pveam download exited with status: ${outcome.exitStatus ?? 'unknown'}`
+              : outcome.reason === 'started-failed'
+                ? `Proxmox rejected the download request: ${outcome.startError ?? 'unknown error'}`
+                : 'Template download did not complete in time';
           return {
             success: false,
-            error: `Failed to download template: ${downloadResult.message}\n\nTroubleshooting:\n  1. SSH into your Proxmox host and test: curl -I https://download.proxmox.com\n  2. Try downloading manually: pveam download ${templateStorage} ${templateFilename}\n  3. Check DNS and firewall settings on the Proxmox host`,
-          };
-        }
-
-        const upid = downloadResult.data;
-        const gauge = new FuelGauge(`Downloading ${templateFilename}`);
-        gauge.start();
-
-        let downloadComplete = false;
-        let attempts = 0;
-
-        while (!downloadComplete && attempts < 60) {
-          await new Promise((resolve) => setTimeout(resolve, 5000));
-          const statusResult = await checkTaskStatus(credentials, targetNode, upid);
-
-          if (statusResult.success && statusResult.data.status === 'stopped') {
-            if (statusResult.data.exitstatus === 'OK') {
-              downloadComplete = true;
-              gauge.stop(true);
-            } else {
-              gauge.stop(false);
-              return {
-                success: false,
-                error: `Template download failed: ${statusResult.data.exitstatus}\n\nThis usually means the Proxmox host cannot reach download.proxmox.com.\n\nTroubleshooting:\n  1. Try a different Ubuntu version: celilo service reconfigure ${serviceId}\n  2. Download manually: pveam download ${templateStorage} ${templateFilename}\n  3. Check DNS and firewall settings on the Proxmox host`,
-              };
-            }
-          } else {
-            gauge.addOutput(`Status: downloading... (${attempts * 5}s elapsed)`);
-          }
-          attempts++;
-        }
-
-        if (!downloadComplete) {
-          gauge.stop(false);
-          return {
-            success: false,
-            error: 'Template download timed out after 5 minutes.',
+            error: `${detail}\n\nTroubleshooting:\n  1. SSH into your Proxmox host and run: pveam update && pveam download ${templateStorage} ${templateFilename}\n  2. Re-try: celilo service reconfigure ${serviceId}\n  3. Check DNS and firewall settings on the Proxmox host`,
           };
         }
       }
