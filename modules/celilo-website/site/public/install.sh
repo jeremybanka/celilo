@@ -109,7 +109,154 @@ fi
 
 ok "Celilo CLI installed: $(celilo --version 2>/dev/null || echo '<version check failed>')"
 
-# ---------- 3. PATH advisory ----------
+# ---------- 3. host prereqs (advisory) ----------
+# Celilo shells out to ansible, ansible-galaxy, terraform, ssh, and git during
+# `system init` and module deploy. They're not bundled with the CLI, and a
+# missing prereq surfaces as a confusing "command not found" mid-deploy. Detect
+# what's missing now and surface a per-OS install hint in the next-steps block.
+
+have_apt=0; have_dnf=0; have_yum=0; have_pacman=0; have_apk=0; have_brew=0
+case "$(uname -s)" in
+  Linux)
+    command -v apt-get >/dev/null 2>&1 && have_apt=1
+    command -v dnf     >/dev/null 2>&1 && have_dnf=1
+    command -v yum     >/dev/null 2>&1 && have_yum=1
+    command -v pacman  >/dev/null 2>&1 && have_pacman=1
+    command -v apk     >/dev/null 2>&1 && have_apk=1
+    ;;
+  Darwin)
+    command -v brew    >/dev/null 2>&1 && have_brew=1
+    ;;
+esac
+
+# pm_install <pkg> — emit the install command for the detected package manager.
+# Most prereqs share the same package name across pms; tools that don't
+# (terraform) get a bespoke hint inline below.
+pm_install() {
+  local pkg="$1"
+  if   [ "$have_apt" = 1 ];    then printf 'sudo apt-get install -y %s' "$pkg"
+  elif [ "$have_dnf" = 1 ];    then printf 'sudo dnf install -y %s'     "$pkg"
+  elif [ "$have_yum" = 1 ];    then printf 'sudo yum install -y %s'     "$pkg"
+  elif [ "$have_pacman" = 1 ]; then printf 'sudo pacman -S --noconfirm %s' "$pkg"
+  elif [ "$have_apk" = 1 ];    then printf 'sudo apk add %s'            "$pkg"
+  elif [ "$have_brew" = 1 ];   then printf 'brew install %s'            "$pkg"
+  else                              printf 'install %s via your package manager' "$pkg"
+  fi
+}
+
+# Each entry: "<label>|<install command>"
+PREREQ_HINTS=()
+
+if ! command -v ansible >/dev/null 2>&1 || ! command -v ansible-galaxy >/dev/null 2>&1; then
+  PREREQ_HINTS+=("Ansible (runs playbooks)|$(pm_install ansible)")
+fi
+
+if ! command -v terraform >/dev/null 2>&1; then
+  case "$(uname -s)" in
+    Linux)
+      if   [ "$have_apt" = 1 ]; then
+        tf_hint='wget -O- https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg && echo "deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/hashicorp.list && sudo apt update && sudo apt install -y terraform'
+      elif [ "$have_dnf" = 1 ] || [ "$have_yum" = 1 ]; then
+        tf_hint='see https://developer.hashicorp.com/terraform/install#linux for the HashiCorp dnf/yum repo'
+      elif [ "$have_pacman" = 1 ]; then
+        tf_hint='sudo pacman -S terraform'
+      else
+        tf_hint='see https://developer.hashicorp.com/terraform/install'
+      fi
+      ;;
+    Darwin) tf_hint='brew tap hashicorp/tap && brew install hashicorp/tap/terraform' ;;
+    *)      tf_hint='see https://developer.hashicorp.com/terraform/install' ;;
+  esac
+  PREREQ_HINTS+=("Terraform (provisions infrastructure)|$tf_hint")
+fi
+
+if ! command -v git >/dev/null 2>&1; then
+  PREREQ_HINTS+=("git (clones module sources)|$(pm_install git)")
+fi
+
+if ! command -v ssh >/dev/null 2>&1; then
+  case "$(uname -s)" in
+    Linux)  ssh_hint=$(pm_install openssh-client) ;;
+    Darwin) ssh_hint='ssh ships with macOS — if it is missing your system is unusual; reinstall via xcode-select --install' ;;
+    *)      ssh_hint='install OpenSSH client via your package manager' ;;
+  esac
+  PREREQ_HINTS+=("OpenSSH client (deploys to remote hosts)|$ssh_hint")
+fi
+
+# ---------- 4. shell completions ----------
+# Write completion scripts for whichever shells are installed. We don't touch
+# the user's rc files — Rule of Least Surprise — but we surface what they need
+# to add (and a "reload your shell" reminder) in the next-steps block.
+#
+# Two parallel arrays drive the next-steps block:
+#   COMPLETIONS_INSTALLED  — shells where a file was written successfully.
+#                            Always triggers an "exec $SHELL to activate" hint.
+#   COMPLETION_RC_SNIPPETS — "<shell>|<rc-line>|<rc-target>" entries shown
+#                            as conditional fallbacks ("if completion does not
+#                            work, append this to your rc"). zsh always needs
+#                            an fpath line; bash only needs a manual `source`
+#                            when bash-completion v2 isn't auto-loading.
+COMPLETIONS_INSTALLED=()
+COMPLETION_RC_SNIPPETS=()
+
+write_completion() {
+  local shell="$1" target="$2"
+  local target_dir
+  target_dir="$(dirname "$target")"
+  if ! mkdir -p "$target_dir" 2>/dev/null; then
+    return 1
+  fi
+  if ! celilo completion "$shell" >"$target" 2>/dev/null; then
+    rm -f "$target" 2>/dev/null
+    return 1
+  fi
+  return 0
+}
+
+if command -v zsh >/dev/null 2>&1; then
+  ZSH_COMP="$HOME/.zsh/completions/_celilo"
+  if write_completion zsh "$ZSH_COMP"; then
+    ok "Wrote zsh completion to $ZSH_COMP"
+    COMPLETIONS_INSTALLED+=("zsh")
+    # Always surface the fpath/compinit snippet — the file alone is useless
+    # without zsh knowing to scan ~/.zsh/completions and run compinit. We
+    # frame it as "if completion does not work" so users with an existing
+    # custom fpath setup don't think they need to duplicate it.
+    COMPLETION_RC_SNIPPETS+=("zsh|fpath=(\"\$HOME/.zsh/completions\" \$fpath)
+autoload -Uz compinit && compinit|$HOME/.zshrc")
+  else
+    warn "Could not write zsh completion to $ZSH_COMP — install manually with: celilo completion zsh > $ZSH_COMP"
+  fi
+fi
+
+if command -v bash >/dev/null 2>&1; then
+  BASH_COMP="$HOME/.local/share/bash-completion/completions/celilo"
+  if write_completion bash "$BASH_COMP"; then
+    ok "Wrote bash completion to $BASH_COMP"
+    COMPLETIONS_INSTALLED+=("bash")
+    # bash-completion v2 (~/.local/share/bash-completion/completions auto-load)
+    # requires the bash-completion package to be installed AND the user's shell
+    # to source it from /etc/bash.bashrc or similar. We can't reliably detect
+    # the second part from a non-interactive shell, so always include the
+    # source fallback under "if completion does not work".
+    COMPLETION_RC_SNIPPETS+=("bash|source $BASH_COMP|$HOME/.bashrc")
+  else
+    warn "Could not write bash completion to $BASH_COMP — install manually with: celilo completion bash > $BASH_COMP"
+  fi
+fi
+
+if command -v fish >/dev/null 2>&1; then
+  FISH_COMP="$HOME/.config/fish/completions/celilo.fish"
+  if write_completion fish "$FISH_COMP"; then
+    ok "Wrote fish completion to $FISH_COMP"
+    COMPLETIONS_INSTALLED+=("fish")
+    # Fish auto-loads from ~/.config/fish/completions/ — no rc snippet needed.
+  else
+    warn "Could not write fish completion to $FISH_COMP — install manually with: celilo completion fish > $FISH_COMP"
+  fi
+fi
+
+# ---------- 6. PATH advisory ----------
 RC_FILE=""
 case "${SHELL:-}" in
   */zsh) RC_FILE="$HOME/.zshrc" ;;
@@ -129,7 +276,7 @@ else
   PATH_NEEDS_RC=1
 fi
 
-# ---------- 4. summary / next steps ----------
+# ---------- 7. summary / next steps ----------
 echo
 ok "Celilo is installed."
 echo
@@ -140,6 +287,34 @@ if [ "$PATH_NEEDS_RC" = "1" ]; then
   printf "  %d. Add Bun to your PATH so 'celilo' works in new shells:\n" "$STEP"
   printf "       echo %s >> %s\n" "'$PATH_LINE'" "$RC_TARGET"
   printf "       exec \$SHELL\n"
+  STEP=$((STEP + 1))
+fi
+if [ "${#PREREQ_HINTS[@]}" -gt 0 ]; then
+  printf '  %d. Install host prerequisites (Celilo shells out to these during deploy):\n' "$STEP"
+  for entry in "${PREREQ_HINTS[@]}"; do
+    label="${entry%%|*}"
+    cmd="${entry#*|}"
+    printf '       %s%s%s\n' "$BOLD" "$label" "$RESET"
+    printf '         %s\n' "$cmd"
+  done
+  STEP=$((STEP + 1))
+fi
+if [ "${#COMPLETIONS_INSTALLED[@]}" -gt 0 ]; then
+  shells_csv="$(IFS=', '; printf '%s' "${COMPLETIONS_INSTALLED[*]}")"
+  printf '  %d. Activate tab completion (installed for: %s):\n' "$STEP" "$shells_csv"
+  printf '       exec $SHELL\n'
+  printf '     Verify by typing:  celilo <TAB><TAB>\n'
+  if [ "${#COMPLETION_RC_SNIPPETS[@]}" -gt 0 ]; then
+    printf '     If completion does not work, append the matching rc snippet first:\n'
+    for entry in "${COMPLETION_RC_SNIPPETS[@]}"; do
+      shell_name="${entry%%|*}"
+      rest="${entry#*|}"
+      rc_line="${rest%%|*}"
+      rc_target="${rest##*|}"
+      printf '       %s%s%s — %s%s%s:\n' "$BOLD" "$shell_name" "$RESET" "$BOLD" "$rc_target" "$RESET"
+      printf '%s\n' "$rc_line" | sed 's/^/         /'
+    done
+  fi
   STEP=$((STEP + 1))
 fi
 printf '  %d. Initialize the Celilo database and network config (interactive):\n' "$STEP"
