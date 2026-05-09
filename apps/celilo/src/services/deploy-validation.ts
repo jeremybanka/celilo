@@ -29,6 +29,9 @@ export interface ValidationResult {
     options?: Array<{ value: string; label: string; hint?: string }>;
     per_selection?: { key_pattern: string; prompt: string; type?: string; derive_from?: string };
     generate?: { method: string; length: number; encoding: string };
+    /** For `type: string-map` only — labels shown in the add-loop prompt. */
+    key_label?: string;
+    value_label?: string;
   }>;
 }
 
@@ -383,6 +386,9 @@ async function findMissingRequiredVariables(
     type?: string;
     options?: Array<{ value: string; label: string; hint?: string }>;
     per_selection?: { key_pattern: string; prompt: string; type?: string; derive_from?: string };
+    generate?: { method: string; length: number; encoding: string };
+    key_label?: string;
+    value_label?: string;
   }>
 > {
   const missing: Array<{
@@ -394,6 +400,8 @@ async function findMissingRequiredVariables(
     options?: Array<{ value: string; label: string; hint?: string }>;
     per_selection?: { key_pattern: string; prompt: string; type?: string; derive_from?: string };
     generate?: { method: string; length: number; encoding: string };
+    key_label?: string;
+    value_label?: string;
   }> = [];
 
   // Check declared variables (user config, capability, system, infrastructure)
@@ -460,6 +468,12 @@ async function findMissingRequiredVariables(
           source: 'secret',
           description: secret.description,
           generate: secret.generate,
+          // Pass through manifest-declared type + add-loop labels so the
+          // bus payload can drive the right responder UX (e.g. string-map
+          // gets the per-key add-loop instead of the JSON-blob prompt).
+          type: secret.type,
+          key_label: secret.key_label,
+          value_label: secret.value_label,
         });
       }
     }
