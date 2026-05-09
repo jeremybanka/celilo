@@ -3,6 +3,7 @@ design/archive
 docs/archive
 plans/archive
 design/PBANKA_NOTES_DO_NOT_TOUCH.md
+apps/celilo/designs
 
 .env
 .venv/*
