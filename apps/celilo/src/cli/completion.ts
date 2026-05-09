@@ -518,3 +518,30 @@ _celilo() {
 compdef _celilo celilo
 `;
 }
+
+/**
+ * Generate fish completion script.
+ *
+ * Fish doesn't have an equivalent of bash's `compgen -W` or zsh's `compadd`,
+ * so we register a single dynamic completer that calls the CLI's
+ * --get-completions hook on each TAB. The CLI emits one completion per line;
+ * fish picks them up as candidates.
+ *
+ * The shell context fish exposes is `commandline -opc` (tokens before the
+ * in-progress word) plus `commandline -ct` (the in-progress word). We
+ * recombine them into the same words + cword shape the bash/zsh wrappers
+ * use, so the same TypeScript completion logic serves all three shells.
+ */
+export function generateFishCompletion(): string {
+  return `# Celilo fish completion
+function __celilo_complete
+    set -l tokens (commandline -opc)
+    set -l current (commandline -ct)
+    set -l words celilo $tokens[2..-1] $current
+    set -l cword (math (count $words) - 1)
+    celilo --get-completions $words $cword 2>/dev/null
+end
+
+complete -c celilo -f -a '(__celilo_complete)'
+`;
+}
