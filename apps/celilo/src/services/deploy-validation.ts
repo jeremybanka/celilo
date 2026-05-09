@@ -9,9 +9,10 @@ import { join } from 'node:path';
 import { compareConsumerToProvider } from '@celilo/capabilities';
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
-import { capabilities, moduleConfigs, modules, secrets } from '../db/schema';
+import { capabilities, moduleConfigs, modules } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
 import { generateTemplates } from '../templates/generator';
+import { findMissingSecrets } from './config-interview';
 import { buildModuleFromSource, getModuleBuildStatus, verifyArtifactsExist } from './module-build';
 
 export interface ValidationResult {
@@ -450,33 +451,22 @@ export async function findMissingRequiredVariables(
     }
   }
 
-  // Check declared secrets
-  if (manifest.secrets?.declares) {
-    for (const secret of manifest.secrets.declares) {
-      if (!secret.required) continue; // Skip optional secrets
-
-      // Check if secret is configured
-      const secretRecord = await db
-        .select()
-        .from(secrets)
-        .where(and(eq(secrets.moduleId, moduleId), eq(secrets.name, secret.name)))
-        .get();
-
-      if (!secretRecord) {
-        missing.push({
-          name: secret.name,
-          source: 'secret',
-          description: secret.description,
-          generate: secret.generate,
-          // Pass through manifest-declared type + add-loop labels so the
-          // bus payload can drive the right responder UX (e.g. string-map
-          // gets the per-key add-loop instead of the JSON-blob prompt).
-          type: secret.type,
-          key_label: secret.key_label,
-          value_label: secret.value_label,
-        });
-      }
-    }
+  // Delegate the secret-discovery half to the canonical implementation
+  // in config-interview.ts. Previously the secrets section was inlined
+  // here and diverged from validateModuleSecrets — most recently
+  // dropping `type` / `key_label` / `value_label` on the floor, which
+  // routed string-map secrets through the wrong responder UX.
+  const missingSecrets = await findMissingSecrets(moduleId, manifest, db);
+  for (const s of missingSecrets) {
+    missing.push({
+      name: s.name,
+      source: s.source,
+      description: s.description,
+      type: s.type,
+      generate: s.generate,
+      key_label: s.key_label,
+      value_label: s.value_label,
+    });
   }
 
   return missing;

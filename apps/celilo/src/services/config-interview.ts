@@ -17,49 +17,122 @@ import {
   type SecretRequiredPayload,
   busInterview,
 } from './bus-interview';
-import { getSecretMetadata, loadSecretsSchema } from './secret-schema-loader';
+import { getSecretMetadata } from './secret-schema-loader';
 
 /**
- * Pull the manifest's `secrets.declares[]` entries keyed by name. Best-
- * effort — returns an empty Map on any read/parse failure so the caller
- * can fall back to JSON-schema-only interview behavior.
+ * Read a module's manifest from disk. Returns null on any read/parse
+ * failure (so callers can degrade gracefully instead of crashing the
+ * deploy/generate flow on a malformed install).
+ *
+ * Used by `validateModuleSecrets` to discover the canonical secret
+ * declarations. Deploy-side callers already have the manifest loaded
+ * and call `findMissingSecrets` directly without going through here.
  */
-async function loadManifestSecretDeclares(
+async function loadInstalledManifest(
   moduleId: string,
   db: DbClient,
-): Promise<
-  Map<string, { type?: string; description?: string; key_label?: string; value_label?: string }>
-> {
-  const out = new Map<
-    string,
-    { type?: string; description?: string; key_label?: string; value_label?: string }
-  >();
+): Promise<{ secrets?: { declares?: unknown[] } } | null> {
   const moduleRow = db.select().from(modules).where(eq(modules.id, moduleId)).get();
-  if (!moduleRow?.sourcePath) return out;
+  if (!moduleRow?.sourcePath) return null;
 
   try {
     const { readFile } = await import('node:fs/promises');
     const { join } = await import('node:path');
     const { parse: parseYaml } = await import('yaml');
     const yamlContent = await readFile(join(moduleRow.sourcePath, 'manifest.yml'), 'utf-8');
-    const parsed = parseYaml(yamlContent) as { secrets?: { declares?: unknown[] } } | undefined;
-    const declares = parsed?.secrets?.declares;
-    if (!Array.isArray(declares)) return out;
-    for (const d of declares) {
-      if (typeof d !== 'object' || d === null) continue;
-      const decl = d as Record<string, unknown>;
-      if (typeof decl.name !== 'string') continue;
-      out.set(decl.name, {
-        type: typeof decl.type === 'string' ? decl.type : undefined,
-        description: typeof decl.description === 'string' ? decl.description : undefined,
-        key_label: typeof decl.key_label === 'string' ? decl.key_label : undefined,
-        value_label: typeof decl.value_label === 'string' ? decl.value_label : undefined,
-      });
-    }
+    return parseYaml(yamlContent) as { secrets?: { declares?: unknown[] } };
   } catch {
-    // Manifest unreadable / malformed — fall back to schema-only.
+    return null;
+  }
+}
+
+/**
+ * Canonical "find missing secrets" entry point. Walks
+ * `manifest.secrets.declares[]`, filters to required + uninstalled,
+ * and projects each one into a MissingVariable with all the fields
+ * downstream consumers (config-interview, terminal-responder) need:
+ * type (incl. 'string-map'), key_label/value_label (for the add-loop
+ * prompt), and the auto-generation block.
+ *
+ * Single source of truth for both the deploy path
+ * (`findMissingRequiredVariables` in deploy-validation.ts) and the
+ * generate path (`validateModuleSecrets` below). Previously these
+ * had two separate implementations that diverged on what fields they
+ * carried — a regression slipped through where deploy was dropping
+ * type/key_label/value_label, leaving namecheap on the old JSON-blob
+ * prompt UX even after the manifest declared `string-map`. One impl,
+ * one set of tests.
+ */
+interface SecretDeclareLike {
+  name: string;
+  type?: string;
+  required?: boolean;
+  description?: string;
+  key_label?: string;
+  value_label?: string;
+  generate?: { method: string; length: number; encoding: string };
+}
+
+/**
+ * Coerce one entry from `manifest.secrets.declares[]` into the strict
+ * shape `findMissingSecrets` consumes. Returns null on any item that's
+ * unrecognizable (not an object, missing name, etc.) — best-effort
+ * parsing matches the deploy/generate paths' historical leniency.
+ */
+function coerceSecretDeclare(entry: unknown): SecretDeclareLike | null {
+  if (typeof entry !== 'object' || entry === null) return null;
+  const e = entry as Record<string, unknown>;
+  if (typeof e.name !== 'string') return null;
+  const out: SecretDeclareLike = { name: e.name };
+  if (typeof e.type === 'string') out.type = e.type;
+  if (typeof e.required === 'boolean') out.required = e.required;
+  if (typeof e.description === 'string') out.description = e.description;
+  if (typeof e.key_label === 'string') out.key_label = e.key_label;
+  if (typeof e.value_label === 'string') out.value_label = e.value_label;
+  if (typeof e.generate === 'object' && e.generate !== null) {
+    const g = e.generate as Record<string, unknown>;
+    if (
+      typeof g.method === 'string' &&
+      typeof g.length === 'number' &&
+      typeof g.encoding === 'string'
+    ) {
+      out.generate = { method: g.method, length: g.length, encoding: g.encoding };
+    }
   }
   return out;
+}
+
+export async function findMissingSecrets(
+  moduleId: string,
+  manifest: { secrets?: { declares?: unknown[] } },
+  db: DbClient,
+): Promise<MissingVariable[]> {
+  const missing: MissingVariable[] = [];
+  if (!manifest.secrets?.declares) return missing;
+
+  for (const raw of manifest.secrets.declares) {
+    const secret = coerceSecretDeclare(raw);
+    if (!secret) continue;
+    if (!secret.required) continue;
+
+    const existing = db
+      .select()
+      .from(secrets)
+      .where(and(eq(secrets.moduleId, moduleId), eq(secrets.name, secret.name)))
+      .get();
+    if (existing) continue;
+
+    missing.push({
+      name: secret.name,
+      source: 'secret',
+      description: secret.description,
+      type: secret.type,
+      key_label: secret.key_label,
+      value_label: secret.value_label,
+      generate: secret.generate,
+    });
+  }
+  return missing;
 }
 
 export interface MissingVariable {
@@ -482,42 +555,13 @@ export async function validateModuleSecrets(
   moduleId: string,
   db: DbClient,
 ): Promise<MissingVariable[]> {
-  const missingSecrets: MissingVariable[] = [];
-
-  // Load secrets schema
-  const schema = await loadSecretsSchema(moduleId, db);
-  if (!schema) {
-    // No schema file = no secrets declared
-    return [];
-  }
-
-  // Best-effort: load manifest declarations so we can enrich each missing
-  // secret with `type` (e.g. 'string-map'), `key_label`, `value_label`.
-  // The JSON schema knows shape; the manifest knows interview UX. If the
-  // manifest can't be read, we degrade to plain prompts.
-  const manifestDeclares = await loadManifestSecretDeclares(moduleId, db);
-
-  // Check each declared secret
-  for (const [secretName, propertySchema] of Object.entries(schema.properties)) {
-    // Check if secret exists in database
-    const existing = db
-      .select()
-      .from(secrets)
-      .where(and(eq(secrets.moduleId, moduleId), eq(secrets.name, secretName)))
-      .get();
-
-    if (!existing) {
-      const declare = manifestDeclares.get(secretName);
-      missingSecrets.push({
-        name: secretName,
-        source: 'secret',
-        description: declare?.description || propertySchema.description || propertySchema.title,
-        type: declare?.type,
-        key_label: declare?.key_label,
-        value_label: declare?.value_label,
-      });
-    }
-  }
+  // The manifest is the canonical declaration of which secrets a
+  // module needs (every module in the codebase has one; the
+  // schema/secrets.json file is supplementary, used for getSecretMetadata
+  // lookups elsewhere). Read it directly and delegate to findMissingSecrets.
+  const manifest = await loadInstalledManifest(moduleId, db);
+  if (!manifest) return [];
+  const missingSecrets = await findMissingSecrets(moduleId, manifest, db);
 
   return missingSecrets;
 }

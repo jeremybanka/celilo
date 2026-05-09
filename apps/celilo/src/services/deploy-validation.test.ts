@@ -1,17 +1,17 @@
 /**
- * Regression tests for the deploy-side missing-secret discovery path.
+ * Regression tests for the deploy-side missing-secret discovery path
+ * AND the shared `findMissingSecrets` it now delegates to.
  *
- * Background: there are two implementations of "find missing secrets" —
- * `validateModuleSecrets` (used by `module generate`) and
- * `findMissingRequiredVariables` (used by `module deploy`). When we
- * added `type: string-map` and the matching `key_label` / `value_label`
- * for the add-loop UX, the deploy path was silently dropping those
- * fields, so `celilo module deploy namecheap` kept hitting the old
- * single-prompt JSON UX even after the manifest declared `string-map`.
+ * Background: there used to be two implementations of "find missing
+ * secrets" — `validateModuleSecrets` (used by `module generate`) and
+ * `findMissingRequiredVariables` (used by `module deploy`). They
+ * diverged on what fields they carried; deploy was silently dropping
+ * `type` / `key_label` / `value_label`, which routed string-map
+ * secrets through the wrong responder UX.
  *
- * These tests pin down that the manifest-declared metadata propagates
- * through the deploy validation, so the bus payload that downstream
- * code emits carries the type signal the responder needs.
+ * Both call sites now delegate to `findMissingSecrets` in
+ * config-interview.ts. These tests cover both layers: the shared
+ * function directly, and the public deploy entry point that wraps it.
  */
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import { type DbClient, getDb } from '../db/client';
 import { modules, secrets } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
+import { findMissingSecrets } from './config-interview';
 import { findMissingRequiredVariables } from './deploy-validation';
 
 function manifestWithStringMapSecret(): ModuleManifest {
@@ -163,5 +164,100 @@ describe('findMissingRequiredVariables (deploy path)', () => {
     } as unknown as ModuleManifest;
     const missing = await findMissingRequiredVariables('testmod', manifest, db);
     expect(missing).toHaveLength(0);
+  });
+});
+
+describe('findMissingSecrets (shared)', () => {
+  let tempDir: string;
+  let db: DbClient;
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), 'celilo-find-missing-secrets-'));
+    process.env.CELILO_DB_PATH = join(tempDir, 'test.db');
+    db = getDb();
+    db.insert(modules)
+      .values({
+        id: 'testmod',
+        name: 'Test Module',
+        sourcePath: tempDir,
+        version: '1.0.0',
+        manifestData: {},
+      })
+      .run();
+  });
+
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+    process.env.CELILO_DB_PATH = undefined;
+  });
+
+  test('accepts loose unknown[] declares (manifest read off disk)', async () => {
+    // The validateModuleSecrets path reads manifest.yml off disk and
+    // hands us a loose-typed shape. findMissingSecrets coerces each
+    // entry per-field; malformed entries are skipped, well-formed ones
+    // pass through with their fields preserved.
+    const looseManifest = {
+      secrets: {
+        declares: [
+          {
+            name: 'ok_secret',
+            type: 'string-map',
+            required: true,
+            key_label: 'K',
+            value_label: 'V',
+          },
+          { name: 'no_required_field', type: 'string' }, // required missing → skipped
+          { name: 'optional', type: 'string', required: false }, // required:false → skipped
+          'this is not an object', // skipped
+          { /* no name */ required: true }, // skipped
+          {
+            name: 'with_generate',
+            required: true,
+            generate: { method: 'random', length: 32, encoding: 'base64' },
+          },
+        ],
+      },
+    };
+    const missing = await findMissingSecrets('testmod', looseManifest, db);
+    expect(missing.map((m) => m.name)).toEqual(['ok_secret', 'with_generate']);
+
+    const okEntry = missing.find((m) => m.name === 'ok_secret');
+    expect(okEntry?.type).toBe('string-map');
+    expect(okEntry?.key_label).toBe('K');
+    expect(okEntry?.value_label).toBe('V');
+
+    const genEntry = missing.find((m) => m.name === 'with_generate');
+    expect(genEntry?.generate).toEqual({ method: 'random', length: 32, encoding: 'base64' });
+  });
+
+  test('returns empty array when manifest has no secrets section', async () => {
+    expect(await findMissingSecrets('testmod', {}, db)).toEqual([]);
+    expect(await findMissingSecrets('testmod', { secrets: {} }, db)).toEqual([]);
+    expect(await findMissingSecrets('testmod', { secrets: { declares: [] } }, db)).toEqual([]);
+  });
+
+  test('drops entries whose secrets are already in the DB', async () => {
+    db.insert(secrets)
+      .values({
+        moduleId: 'testmod',
+        name: 'already_set',
+        encryptedValue: 'x',
+        iv: 'x',
+        authTag: 'x',
+      })
+      .run();
+    const missing = await findMissingSecrets(
+      'testmod',
+      {
+        secrets: {
+          declares: [
+            { name: 'already_set', required: true },
+            { name: 'still_missing', required: true },
+          ],
+        },
+      },
+      db,
+    );
+    expect(missing.map((m) => m.name)).toEqual(['still_missing']);
   });
 });
