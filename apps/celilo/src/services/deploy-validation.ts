@@ -33,6 +33,10 @@ export interface ValidationResult {
     /** For `type: string-map` only — labels shown in the add-loop prompt. */
     key_label?: string;
     value_label?: string;
+    key_pattern?: string;
+    key_pattern_message?: string;
+    value_pattern?: string;
+    value_pattern_message?: string;
   }>;
 }
 
@@ -390,6 +394,10 @@ export async function findMissingRequiredVariables(
     generate?: { method: string; length: number; encoding: string };
     key_label?: string;
     value_label?: string;
+    key_pattern?: string;
+    key_pattern_message?: string;
+    value_pattern?: string;
+    value_pattern_message?: string;
   }>
 > {
   const missing: Array<{
@@ -403,6 +411,10 @@ export async function findMissingRequiredVariables(
     generate?: { method: string; length: number; encoding: string };
     key_label?: string;
     value_label?: string;
+    key_pattern?: string;
+    key_pattern_message?: string;
+    value_pattern?: string;
+    value_pattern_message?: string;
   }> = [];
 
   // Check declared variables (user config, capability, system, infrastructure)
@@ -466,6 +478,10 @@ export async function findMissingRequiredVariables(
       generate: s.generate,
       key_label: s.key_label,
       value_label: s.value_label,
+      key_pattern: s.key_pattern,
+      key_pattern_message: s.key_pattern_message,
+      value_pattern: s.value_pattern,
+      value_pattern_message: s.value_pattern_message,
     });
   }
 

@@ -397,6 +397,21 @@ async function promptForStringMap(payload: SecretRequiredPayload): Promise<strin
     `Add ${keyLabel.toLowerCase()} → ${valueLabel.toLowerCase()} entries one at a time. Press Enter on an empty ${keyLabel.toLowerCase()} when done.`,
   );
 
+  // Compile the optional regex validators once. An invalid regex (i.e.
+  // a typo in the manifest) gets surfaced once here; we treat it as
+  // "no validation" rather than wedging the whole interview.
+  const keyRegex = compileMaybeRegex(
+    payload.key_pattern,
+    `${payload.module}.${payload.key} key_pattern`,
+  );
+  const valueRegex = compileMaybeRegex(
+    payload.value_pattern,
+    `${payload.module}.${payload.key} value_pattern`,
+  );
+  const keyPatternMessage = payload.key_pattern_message ?? `must match: ${payload.key_pattern}`;
+  const valuePatternMessage =
+    payload.value_pattern_message ?? `must match: ${payload.value_pattern}`;
+
   const collected: Record<string, string> = {};
 
   while (true) {
@@ -405,7 +420,14 @@ async function promptForStringMap(payload: SecretRequiredPayload): Promise<strin
 
     const key = await promptText({
       message: keyMessage,
-      validate: () => undefined, // empty = finish
+      // promptText empties + falsy returns terminate the loop, so
+      // validate has to allow empty input. Apply the key regex only
+      // to non-empty values so the operator can still finish the loop.
+      validate: (val) => {
+        if (!val || val.trim() === '') return undefined;
+        if (keyRegex && !keyRegex.test(val.trim())) return keyPatternMessage;
+        return undefined;
+      },
     });
     if (key === undefined) {
       // User cancelled (Ctrl-C). Return undefined so the responder
@@ -429,7 +451,11 @@ async function promptForStringMap(payload: SecretRequiredPayload): Promise<strin
 
     const value = await promptPassword({
       message: `${valueLabel} for '${trimmedKey}':`,
-      validate: (val) => (!val || val.trim() === '' ? 'Required' : undefined),
+      validate: (val) => {
+        if (!val || val.trim() === '') return 'Required';
+        if (valueRegex && !valueRegex.test(val)) return valuePatternMessage;
+        return undefined;
+      },
     });
     if (value === undefined) {
       // User cancelled mid-entry; abort the whole interview.
@@ -441,6 +467,23 @@ async function promptForStringMap(payload: SecretRequiredPayload): Promise<strin
   }
 
   return JSON.stringify(collected);
+}
+
+/**
+ * Compile a regex pattern from manifest config, returning null on
+ * empty or invalid input. A bad regex emits a one-time warning and
+ * disables that validation rather than crashing the interview.
+ */
+function compileMaybeRegex(pattern: string | undefined, label: string): RegExp | null {
+  if (!pattern) return null;
+  try {
+    return new RegExp(pattern);
+  } catch (err) {
+    log.warn(
+      `${label}: invalid regex '${pattern}' — ${err instanceof Error ? err.message : String(err)}. Skipping validation.`,
+    );
+    return null;
+  }
 }
 
 /**

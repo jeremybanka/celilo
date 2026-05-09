@@ -70,6 +70,10 @@ interface SecretDeclareLike {
   description?: string;
   key_label?: string;
   value_label?: string;
+  key_pattern?: string;
+  key_pattern_message?: string;
+  value_pattern?: string;
+  value_pattern_message?: string;
   generate?: { method: string; length: number; encoding: string };
 }
 
@@ -89,6 +93,11 @@ function coerceSecretDeclare(entry: unknown): SecretDeclareLike | null {
   if (typeof e.description === 'string') out.description = e.description;
   if (typeof e.key_label === 'string') out.key_label = e.key_label;
   if (typeof e.value_label === 'string') out.value_label = e.value_label;
+  if (typeof e.key_pattern === 'string') out.key_pattern = e.key_pattern;
+  if (typeof e.key_pattern_message === 'string') out.key_pattern_message = e.key_pattern_message;
+  if (typeof e.value_pattern === 'string') out.value_pattern = e.value_pattern;
+  if (typeof e.value_pattern_message === 'string')
+    out.value_pattern_message = e.value_pattern_message;
   if (typeof e.generate === 'object' && e.generate !== null) {
     const g = e.generate as Record<string, unknown>;
     if (
@@ -129,6 +138,10 @@ export async function findMissingSecrets(
       type: secret.type,
       key_label: secret.key_label,
       value_label: secret.value_label,
+      key_pattern: secret.key_pattern,
+      key_pattern_message: secret.key_pattern_message,
+      value_pattern: secret.value_pattern,
+      value_pattern_message: secret.value_pattern_message,
       generate: secret.generate,
     });
   }
@@ -161,6 +174,11 @@ export interface MissingVariable {
   /** For `type: string-map` only — labels shown in the add-loop prompt. */
   key_label?: string;
   value_label?: string;
+  /** For `type: string-map` only — optional regex validation per entry. */
+  key_pattern?: string;
+  key_pattern_message?: string;
+  value_pattern?: string;
+  value_pattern_message?: string;
 }
 
 export interface InterviewResult {
@@ -735,6 +753,10 @@ export async function interviewForMissingSecrets(
               : undefined,
           key_label: variable.key_label,
           value_label: variable.value_label,
+          key_pattern: variable.key_pattern,
+          key_pattern_message: variable.key_pattern_message,
+          value_pattern: variable.value_pattern,
+          value_pattern_message: variable.value_pattern_message,
         };
         await busInterview<SecretAck>(EVENT_TYPES.secretRequired(moduleId, variable.name), payload);
         log.success(`Saved ${variable.name}`);

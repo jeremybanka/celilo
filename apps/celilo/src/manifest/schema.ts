@@ -112,6 +112,17 @@ export const SecretDeclareSchema = z.object({
   // generic; namecheap wants 'Domain' / 'Password'.
   key_label: z.string().optional(),
   value_label: z.string().optional(),
+  // For `type: string-map` only: optional regex applied to each entered
+  // key. The responder rejects mismatches and re-prompts. Use for
+  // domain-shape validation (apex-only), hostname/email shape, etc.
+  // Pair with key_pattern_message to give the operator the rule in
+  // plain English when they hit it.
+  key_pattern: z.string().optional(),
+  key_pattern_message: z.string().optional(),
+  // Same idea for value validation. Less commonly useful for secrets
+  // (passwords vary), but provided for symmetry.
+  value_pattern: z.string().optional(),
+  value_pattern_message: z.string().optional(),
 });
 
 /**

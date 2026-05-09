@@ -66,6 +66,16 @@ secrets:
       sensitive: true
       key_label: Domain
       value_label: Password
+      # Apex-domain only — Namecheap's DDNS password is keyed by the
+      # zone, not individual hostnames. www.example.com would be
+      # rejected by their API; we catch it at input time. Pattern:
+      # one label + a TLD label (covers .com / .net / .computer / .io /
+      # .dev). Punts on multi-label TLDs (.co.uk, .com.au); operators
+      # with those domains will need a more permissive pattern.
+      key_pattern: '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.[a-z]{2,}$'
+      key_pattern_message: |
+        Domain must be the apex (e.g. 'example.net'), not a subdomain.
+        Drop any leading 'www.' or other prefix.
 
 hooks:
   validate_config:

@@ -87,6 +87,16 @@ export interface SecretRequiredPayload {
    */
   key_label?: string;
   value_label?: string;
+  /**
+   * For `type: string-map` only — optional regex applied to each
+   * entered key/value. Mismatches are rejected at input time and the
+   * prompt re-fires. Pair with the `_message` variants for a
+   * plain-English explanation when the operator hits one.
+   */
+  key_pattern?: string;
+  key_pattern_message?: string;
+  value_pattern?: string;
+  value_pattern_message?: string;
 }
 
 export interface SecretAck {

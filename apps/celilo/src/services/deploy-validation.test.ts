@@ -260,4 +260,36 @@ describe('findMissingSecrets (shared)', () => {
     );
     expect(missing.map((m) => m.name)).toEqual(['still_missing']);
   });
+
+  test('passes through key_pattern / value_pattern + their messages', async () => {
+    // The terminal-responder reads these off the bus payload to apply
+    // input-time regex validation. Without manifest → MissingVariable
+    // propagation, the responder never sees them and operators end
+    // up entering invalid keys (e.g. 'www.example.net' instead of
+    // the apex 'example.net').
+    const missing = await findMissingSecrets(
+      'testmod',
+      {
+        secrets: {
+          declares: [
+            {
+              name: 'ddns_passwords',
+              type: 'string-map',
+              required: true,
+              key_pattern: '^[a-z0-9-]+\\.[a-z]{2,}$',
+              key_pattern_message: 'apex domain only — drop the www.',
+              value_pattern: '^.{8,}$',
+              value_pattern_message: 'min 8 chars',
+            },
+          ],
+        },
+      },
+      db,
+    );
+    expect(missing).toHaveLength(1);
+    expect(missing[0].key_pattern).toBe('^[a-z0-9-]+\\.[a-z]{2,}$');
+    expect(missing[0].key_pattern_message).toBe('apex domain only — drop the www.');
+    expect(missing[0].value_pattern).toBe('^.{8,}$');
+    expect(missing[0].value_pattern_message).toBe('min 8 chars');
+  });
 });
