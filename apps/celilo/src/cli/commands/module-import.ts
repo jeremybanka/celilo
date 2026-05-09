@@ -66,6 +66,34 @@ export async function handleModuleImport(
     return { success: false, error: `Module name or path required.\n\n${USAGE}` };
   }
 
+  // Catch the legacy subcommand-style invocation (`module import file <path>`,
+  // `module import public-registry <name>`) before routing. Without this guard
+  // 'file' would round-trip to the registry as a name and surface a confusing
+  // "module not found" — the user thinks they're using a real subcommand.
+  // Both forms have the second arg in the same slot regardless of which the
+  // operator used, so the migration hint can offer the exact fix.
+  if (arg === 'file' || arg === 'public-registry') {
+    const next = getArg(args, 1);
+    // 'file' was the local-path form. A bare name now routes to the
+    // registry, so we have to suggest a path-shaped form (./, /, etc.)
+    // to preserve the original intent.
+    // 'public-registry' was the registry form. A bare name does what
+    // the operator wanted, so the hint is straightforward.
+    const example =
+      arg === 'public-registry'
+        ? `  celilo module import ${next ?? '<name>'}        # registry (bare name)`
+        : `  celilo module import ./${next ?? '<dir>'}        # local directory (leading ./)
+  celilo module import /abs/path/to/${next ?? '<dir>'}    # absolute path`;
+    return {
+      success: false,
+      error: `'${arg}' is no longer a subcommand of 'module import'. The command auto-routes by argument shape now:
+
+${example}
+
+A bare name (no leading ./, /, ~) is treated as a registry name. See 'celilo module import --help' for the full routing rules.`,
+    };
+  }
+
   if (classifyImportArg(arg) === 'name') {
     if (!KEBAB_NAME.test(arg)) {
       return {
