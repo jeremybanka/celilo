@@ -258,7 +258,7 @@ import Base from '../../layouts/Base.astro';
       (document.getElementById('m-version-count') as HTMLElement).textContent =
         m.versions.length.toString();
 
-      const installCmd = `celilo module install ${m.name}`;
+      const installCmd = `celilo module import ${m.name}`;
       (document.getElementById('m-install') as HTMLElement).textContent = installCmd;
       const copyBtn = document.getElementById('m-copy') as HTMLButtonElement;
       copyBtn.addEventListener('click', () => {

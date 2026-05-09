@@ -23,10 +23,10 @@ describe('caddy wrong zone', () => {
 
     // Import modules
     progress('importing modules', 'modules imported');
-    await net.celilo('module import public-registry namecheap');
-    await net.celilo('module import public-registry greenwave');
-    await net.celilo('module import public-registry iptables');
-    await net.celilo('module import public-registry caddy');
+    await net.celilo('module import namecheap');
+    await net.celilo('module import greenwave');
+    await net.celilo('module import iptables');
+    await net.celilo('module import caddy');
 
     // Configure
     progress('configuring modules', 'modules configured');

@@ -575,7 +575,7 @@ If ecosystem grows, can add centralized registry:
 
 ```bash
 # Install from registry
-celilo module install @lunacycle/dns-external@1.2.0
+celilo module import @lunacycle/dns-external@1.2.0
 
 # Publish to registry
 celilo module publish ./dns-external.netapp --registry https://registry.lunacycle.io

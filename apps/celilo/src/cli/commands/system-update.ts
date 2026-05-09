@@ -142,7 +142,7 @@ async function buildSnapshots(
  * - `backup` calls `createModuleBackup`. Modules without an
  *   `on_backup` hook return ok (nothing to back up; not an error).
  * - `upgrade` is a no-op for now — the in-place upgrade path lives
- *   in `module install <name>` and needs a refactor before the
+ *   in `module import <name>` and needs a refactor before the
  *   orchestrator can drive it cleanly. Deploy will re-converge
  *   against whatever's installed, which is the right behavior for
  *   "redeploy what's there."

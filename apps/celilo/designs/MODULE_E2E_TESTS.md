@@ -81,9 +81,9 @@ describe('caddy basic deployment', () => {
       .start();
 
     progress('importing modules', 'modules imported');
-    await net.celilo('module import public-registry namecheap');
-    await net.celilo('module import public-registry iptables');
-    await net.celilo('module import public-registry caddy');
+    await net.celilo('module import namecheap');
+    await net.celilo('module import iptables');
+    await net.celilo('module import caddy');
 
     // ... rest of test
   });
@@ -101,12 +101,12 @@ surprising users about where a module comes from:
 
 ```bash
 # Import from local filesystem (existing behavior, now explicit)
-celilo module import file ./modules/caddy
-celilo module import file /path/to/third-party-module
+celilo module import ./modules/caddy
+celilo module import /path/to/third-party-module
 
 # Import from the public registry at celilo.computer
-celilo module import public-registry caddy
-celilo module import public-registry namecheap
+celilo module import caddy
+celilo module import namecheap
 ```
 
 In e2e tests, `public-registry` resolves against the local registry server (see
@@ -115,7 +115,7 @@ registry and verifies module signatures.
 
 ## Module Registry Server in E2E Infrastructure
 
-To make `celilo module import public-registry <name>` work in e2e tests without
+To make `celilo module import <name>` work in e2e tests without
 hitting the real internet, the e2e network includes a local registry server
 alongside the existing apt mirror and transparent proxy.
 
@@ -135,14 +135,14 @@ net = await network().topology('default').start();
 await net.publishModule('./'); // packages and uploads the current module
 
 // Now importable by name in the test
-await net.celilo('module import public-registry lunacycle');
+await net.celilo('module import lunacycle');
 ```
 
 `net.publishModule(path)` is a new `NetworkHandle` method that:
 1. Packages the module at `path` into a tarball
 2. Signs it with the e2e test key
 3. Uploads it to the local registry server
-4. Makes it available for `celilo module import public-registry <id>`
+4. Makes it available for `celilo module import <id>`
 
 In production, publishing requires authentication to `celilo.computer` and goes
 through a review process (planned — see VISION.md planned platform features).

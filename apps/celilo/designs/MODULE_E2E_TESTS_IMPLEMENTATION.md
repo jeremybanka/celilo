@@ -31,10 +31,10 @@ that validates the full stack before we migrate everything else.
   - Update help text for `module import` to document both subcommands
 
 - `test-integration/module/import.test.ts` (or equivalent)
-  - Add tests for `module import file <path>` producing same result as `module import <path>`
+  - Add tests for `module import <path>` producing same result as `module import <path>`
   - Add test for `module import public-registry` returning "not yet implemented"
 
-**Acceptance:** `celilo module import file ./modules/caddy` works identically to
+**Acceptance:** `celilo module import ./modules/caddy` works identically to
 `celilo module import ./modules/caddy`. `bun test` and `bun run test:integration` pass.
 
 ---
@@ -83,7 +83,7 @@ from the local `modules/` directory. Third-party modules can upload their own.
   - In e2e environment, `celilo.computer` DNS resolves to the local registry
 
 **Acceptance:** `cele2e run` starts successfully with a registry container.
-`celilo module import public-registry caddy` inside an e2e network imports the
+`celilo module import caddy` inside an e2e network imports the
 caddy module. **Requires `cele2e build-infra` after Dockerfile changes.**
 
 ---
@@ -128,7 +128,7 @@ to validate the full stack end-to-end before migrating everything else.
 - `modules/iptables/e2e/iptables-deploy.test.ts`
   - Copy of `e2e/tests/iptables-deploy.test.ts`
   - Update all `module import /celilo/modules/<id>` calls to
-    `module import public-registry <id>`
+    `module import <id>`
 
 - `modules/iptables/manifest.yml`
   - Add `e2e.tests` section with estimated seconds

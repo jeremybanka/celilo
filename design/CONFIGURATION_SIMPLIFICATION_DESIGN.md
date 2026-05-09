@@ -39,7 +39,7 @@ celilo module config set caddy inventory.groups '["caddy"]'
 **Desired user experience:**
 ```bash
 # Zero configuration! 🎉
-celilo module install caddy
+celilo module import caddy
 ```
 
 ---
@@ -766,7 +766,7 @@ celilo bootstrap  # Interactive setup
 
 ```bash
 # Install module
-celilo module install caddy
+celilo module import caddy
 
 # Output:
 # ✓ Imported module: caddy (public_web capability)
@@ -1029,7 +1029,7 @@ celilo system config set vm.defaults.storage "datacenter"
 celilo system config set admin.email "admin@example.com"
 
 # Install Caddy (fully automatic - even secrets!)
-celilo module install caddy
+celilo module import caddy
 # ✓ TSIG key auto-generated via dns-external module function call
 # ✓ VMID and IP auto-allocated via IPAM
 # ✓ Hostname and zone set from well-known capability (www, dmz)

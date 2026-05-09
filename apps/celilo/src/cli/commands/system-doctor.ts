@@ -6,7 +6,7 @@
  *      surrounding workspace (if any).
  *
  * The canonical failures this catches:
- *   - "I just installed celilo on a fresh box but module install is
+ *   - "I just installed celilo on a fresh box but module import is
  *     erroring with a child-process exit 127." → prereq section.
  *   - "I edited the workspace but my global celilo is still running
  *     an older published version." → drift section.

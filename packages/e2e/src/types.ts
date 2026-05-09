@@ -175,7 +175,7 @@ export interface NetworkHandle {
 
   /**
    * Package a local module and upload it to the e2e registry so it can be
-   * imported via `celilo module import public-registry <name>`.
+   * imported via `celilo module import <name>`.
    *
    * @param localPath - Absolute or relative path to the module source directory
    */

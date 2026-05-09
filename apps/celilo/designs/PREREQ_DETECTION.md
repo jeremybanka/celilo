@@ -4,7 +4,7 @@
 
 A fresh management box that has run `curl https://celilo.computer/install.sh | bash`
 and `celilo system init` should not silently let the operator reach
-`celilo module install <X>` and *then* fail with a child_process exit
+`celilo module import <X>` and *then* fail with a child_process exit
 127 backtrace because Ansible isn't installed. This is what just
 happened on celilo-mgmt:
 

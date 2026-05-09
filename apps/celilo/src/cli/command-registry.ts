@@ -255,27 +255,21 @@ export const COMMANDS: CommandDef[] = [
     subcommands: [
       {
         name: 'import',
-        description: 'Import a module (file <path> | public-registry <name>)',
-        subcommands: [
+        description:
+          'Import a module from the registry (bare name) or from a local path (./, /, ~, or *.netapp)',
+        args: [
           {
-            name: 'file',
-            description: 'Import from local filesystem',
-            args: [{ name: 'path', description: 'Module path', completion: 'directories' }],
-          },
-          {
-            name: 'public-registry',
-            description: 'Import from celilo.computer registry',
-            args: [{ name: 'name', description: 'Module name' }],
-            flags: [
-              {
-                name: 'registry',
-                description: 'Registry URL (overrides default celilo.computer)',
-                takesValue: true,
-              },
-            ],
+            name: 'name-or-path',
+            description: 'Module name (registry) or filesystem path',
+            completion: 'directories',
           },
         ],
         flags: [
+          {
+            name: 'registry',
+            description: 'Registry URL (overrides default celilo.computer)',
+            takesValue: true,
+          },
           {
             name: 'target',
             description: 'Target directory',
@@ -476,12 +470,6 @@ export const COMMANDS: CommandDef[] = [
             takesValue: false,
           },
         ],
-      },
-      {
-        name: 'install',
-        description: 'Download and import a module from the registry',
-        args: [{ name: 'name', description: 'Module name' }],
-        flags: [{ name: 'registry', description: 'Registry URL', takesValue: true }],
       },
       {
         name: 'search',

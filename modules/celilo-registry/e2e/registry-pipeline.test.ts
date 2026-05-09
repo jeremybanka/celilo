@@ -74,10 +74,10 @@ describe('celilo-registry deploy', () => {
       await net.celilo('machine add 10.0.20.50 --ssh-user root');
 
       progress('importing modules', 'modules imported');
-      await net.celilo('module import public-registry namecheap');
-      await net.celilo('module import public-registry iptables');
-      await net.celilo('module import public-registry caddy');
-      await net.celilo('module import public-registry celilo-registry');
+      await net.celilo('module import namecheap');
+      await net.celilo('module import iptables');
+      await net.celilo('module import caddy');
+      await net.celilo('module import celilo-registry');
 
       progress('configuring modules', 'modules configured');
       await net.celilo(`module config set namecheap domains '["${DOMAIN}"]'`);
@@ -171,7 +171,7 @@ describe('celilo-registry deploy', () => {
   //
   // Publishes a module via `celilo module publish --registry <url>`, confirms
   // it shows up in the sparse index, and then imports it back via
-  // `celilo module import public-registry <name> --registry <url>` —
+  // `celilo module import <name> --registry <url>` —
   // proving the private-registry path end-to-end from the CLI, which is the
   // scenario users will hit when self-hosting a registry at a non-default URL.
 
@@ -209,7 +209,7 @@ describe('celilo-registry deploy', () => {
 
     progress('importing from deployed registry via CLI', 'CLI import succeeds');
     await net.celilo(
-      `module import public-registry homebridge --registry ${REGISTRY_URL}`,
+      `module import homebridge --registry ${REGISTRY_URL}`,
       60_000,
     );
 

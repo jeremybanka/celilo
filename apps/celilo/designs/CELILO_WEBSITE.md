@@ -259,7 +259,7 @@ celilo registry remove mylab
 Using a non-default registry requires an explicit flag:
 ```bash
 celilo module search homebridge --registry mylab
-celilo module install homebridge@1.4.2+1 --registry mylab
+celilo module import homebridge@1.4.2+1 --registry mylab
 ```
 
 **Name collision:** If `homebridge` is already installed (from any registry) and you attempt to install `homebridge` from a different registry, the CLI rejects it. Module identity is by name, not by registry origin. To switch registries for a module, uninstall first.
@@ -421,7 +421,7 @@ This is what the `public_web` validation check queries to determine whether a `c
 
 ### Phase 3 — Celilo CLI integration
 1. Add `celilo module search <query> [--registry <name>]` command
-2. Add `celilo module install <id>[@version] [--registry <name>]` command
+2. Add `celilo module import <id>[@version] [--registry <name>]` command
 3. `celilo module publish` command: packages current dir as `.netapp` → `PUT /api/v1/modules/new`
 4. `celilo registry add/list/remove` commands for managing additional registries
 5. Hardcode `celilo.computer` as default registry in CLI binary

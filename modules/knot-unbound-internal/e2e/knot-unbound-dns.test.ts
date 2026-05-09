@@ -46,8 +46,8 @@ describe('knot + unbound internal DNS', () => {
       );
 
       progress('importing modules', 'modules imported');
-      await net.celilo('module import public-registry namecheap');
-      await net.celilo('module import public-registry knot-unbound-internal');
+      await net.celilo('module import namecheap');
+      await net.celilo('module import knot-unbound-internal');
 
       progress('configuring namecheap', 'namecheap configured');
       await net.celilo(`module config set namecheap domains '["${DOMAIN}"]'`);

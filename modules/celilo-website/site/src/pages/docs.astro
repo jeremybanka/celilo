@@ -291,7 +291,7 @@ celilo system init network.dmz.subnet=10.0.10.0/24</code></pre>
       manage and copy the DDNS password it generates (<em>Domain List → Advanced DNS →
       Dynamic DNS</em>).</p>
 
-      <pre><code>celilo module install namecheap
+      <pre><code>celilo module import namecheap
 celilo module generate namecheap</code></pre>
 
       <p><code>module generate</code> prompts for any required config or secrets it doesn't
@@ -330,7 +330,7 @@ celilo module config set namecheap ddns_passwords '&#123;"example.com":"&lt;your
 
       <p>Then install and deploy:</p>
 
-      <pre><code>celilo module install iptables
+      <pre><code>celilo module import iptables
 celilo module generate iptables
 celilo module deploy iptables</code></pre>
 
@@ -352,7 +352,7 @@ celilo module deploy iptables</code></pre>
 
       <h3>Caddy — HTTPS reverse proxy</h3>
 
-      <pre><code>celilo module install caddy
+      <pre><code>celilo module import caddy
 celilo module generate caddy
 celilo module deploy caddy</code></pre>
 
@@ -371,7 +371,7 @@ celilo module deploy caddy</code></pre>
 
       <h3>Authentik — single sign-on</h3>
 
-      <pre><code>celilo module install authentik
+      <pre><code>celilo module import authentik
 celilo module generate authentik
 celilo module deploy authentik</code></pre>
 
@@ -463,7 +463,7 @@ export default async function onInstall(ctx: HookContext) &#123;
       <p>Build, import, and deploy your module:</p>
 
       <pre><code>celilo module pack ./my-app          # creates my-app-1.0.0+1.netapp
-celilo module import file ./my-app-1.0.0+1.netapp
+celilo module import ./my-app-1.0.0+1.netapp
 celilo module generate my-app
 celilo module deploy my-app</code></pre>
 
@@ -504,7 +504,7 @@ celilo module deploy my-app</code></pre>
       <h2 id="module-commands">Module commands</h2>
 
       <pre><code>celilo module list              # List installed modules
-celilo module install &lt;name&gt;   # Install from registry
+celilo module import &lt;name&gt;   # Install from registry
 celilo module import &lt;path&gt;    # Import local module
 celilo module remove &lt;name&gt;    # Remove a module
 celilo module config &lt;name&gt;    # Edit module configuration

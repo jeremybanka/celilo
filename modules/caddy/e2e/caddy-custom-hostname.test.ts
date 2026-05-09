@@ -19,10 +19,10 @@ describe('caddy custom hostname', () => {
     await net.celilo('machine add 10.0.10.10 --ssh-user root');
 
     progress('importing modules', 'modules imported');
-    await net.celilo('module import public-registry namecheap');
-    await net.celilo('module import public-registry greenwave');
-    await net.celilo('module import public-registry iptables');
-    await net.celilo('module import public-registry caddy');
+    await net.celilo('module import namecheap');
+    await net.celilo('module import greenwave');
+    await net.celilo('module import iptables');
+    await net.celilo('module import caddy');
 
     progress('configuring modules', 'modules configured');
     await net.celilo(`module config set namecheap domains '["iamtheinternet.org"]'`);

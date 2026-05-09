@@ -63,10 +63,10 @@ describe('celilo-website cross-domain deploy', () => {
       await net.celilo('machine add 10.0.10.10 --ssh-user root');
 
       progress('importing modules', 'modules imported');
-      await net.celilo('module import public-registry namecheap');
-      await net.celilo('module import public-registry iptables');
-      await net.celilo('module import public-registry caddy');
-      await net.celilo('module import public-registry celilo-website');
+      await net.celilo('module import namecheap');
+      await net.celilo('module import iptables');
+      await net.celilo('module import caddy');
+      await net.celilo('module import celilo-website');
 
       progress('configuring modules (cross-domain)', 'modules configured');
       await net.celilo(

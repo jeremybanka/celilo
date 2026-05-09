@@ -2,7 +2,7 @@
 
 ## Context
 
-Today, `celilo module install <name>` from the registry hardcodes
+Today, `celilo module import <name>` from the registry hardcodes
 `--skip-verify` because there is no working signature-verification
 chain. This is the wrong default at exactly the worst boundary: a
 registry install is precisely when the operator needs to know the
@@ -251,7 +251,7 @@ new one" recovery, not a "rotate every signing key" emergency.
 
 ## The full install flow, end to end
 
-1. Operator runs `celilo module install caddy`.
+1. Operator runs `celilo module import caddy`.
 2. CLI fetches the index entry, downloads `.netapp` +
    `signature.author.sig` + `signature.registry.sig`.
 3. CLI verifies `signature.registry.sig` against the

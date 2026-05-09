@@ -23,7 +23,7 @@ describe('iptables firewall deployment', () => {
 
     // Import iptables module from the registry
     progress('importing iptables module', 'module imported');
-    await net.celilo('module import public-registry iptables');
+    await net.celilo('module import iptables');
 
     // Configure iptables for fw-main
     progress('configuring iptables module', 'module configured');

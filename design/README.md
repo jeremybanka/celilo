@@ -210,7 +210,7 @@ Zero-configuration features deferred from Phase 0 Part 4:
 - Module-recommended defaults
 - Auto-derivation of inventory variables
 
-**Goal**: Achieve `celilo module install caddy` with zero manual configuration.
+**Goal**: Achieve `celilo module import caddy` with zero manual configuration.
 
 ## Archive
 

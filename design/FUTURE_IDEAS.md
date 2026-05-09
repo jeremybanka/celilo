@@ -232,10 +232,10 @@ celilo module config set dns-external vmid 2130
 **Automatic VMID allocation with sensible defaults:**
 
 ```bash
-celilo module install homebridge
+celilo module import homebridge
 # Automatically allocates next available VMID (e.g., 2110)
 
-celilo module install caddy
+celilo module import caddy
 # Automatically allocates 2111
 
 celilo system config get vmid.next
@@ -401,7 +401,7 @@ celilo system config set vmid.auto_allocate "true"
 **Per-module override:**
 ```bash
 # Use auto-allocation (default)
-celilo module install homebridge
+celilo module import homebridge
 # → Gets VMID 2110
 
 # Manual override
@@ -422,9 +422,9 @@ celilo module config set dns-external vmid 2130
 **After (with auto-allocation):**
 ```bash
 # Celilo manages VMIDs automatically
-celilo module install homebridge    # → VMID 2110
-celilo module install caddy         # → VMID 2111
-celilo module install dns-external  # → VMID 2112
+celilo module import homebridge    # → VMID 2110
+celilo module import caddy         # → VMID 2111
+celilo module import dns-external  # → VMID 2112
 
 # Optional: View allocations
 celilo system vmid list

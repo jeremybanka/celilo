@@ -178,7 +178,7 @@ import Base from '../layouts/Base.astro';
 
   <div class="page-header">
     <h1>Module registry</h1>
-    <p>Official modules for Celilo. Install any module with <code>celilo module install &lt;name&gt;</code>.</p>
+    <p>Official modules for Celilo. Install any module with <code>celilo module import &lt;name&gt;</code>.</p>
   </div>
 
   <div class="search-bar">
@@ -249,7 +249,7 @@ import Base from '../layouts/Base.astro';
     }
 
     function card(m: SearchResult['modules'][0]) {
-      const install = `celilo module install ${m.name}`;
+      const install = `celilo module import ${m.name}`;
       const detailUrl = `/modules/view?name=${encodeURIComponent(m.name)}`;
       // Module name and description come from the registry — escape to
       // prevent injection if a future publisher includes HTML in their

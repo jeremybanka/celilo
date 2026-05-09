@@ -45,7 +45,7 @@ visually-loud block:
 # ⚠️ celilo.computer is RESERVED for the e2e public-registry container.
 #
 # Do NOT use celilo.computer as a customer domain in any test. The
-# override below makes `celilo module import public-registry <foo>`
+# override below makes `celilo module import <foo>`
 # work without caddy being deployed first; using the same name for a
 # customer site creates a head-on collision (the test's DNS lookup
 # resolves celilo.computer → registry container, ACME's HTTP-01
@@ -186,9 +186,10 @@ container. Proposed: `e2e-registry.local`. Then:
   `local-data: "e2e-registry.local. IN A 100.64.0.56"`.
 - `packages/e2e/config/routing/resolver-internal-routes.sh`: same swap.
 - Delete H2's warning block (no longer needed).
-- Tests that import from `public-registry` should keep working with no
-  change — the URL is hidden behind the `public-registry` keyword in
-  `celilo module import public-registry <name>`.
+- Tests that import modules from the e2e registry should keep working
+  with no change — `celilo module import <name>` resolves the registry
+  URL through the same configured-registry plumbing regardless of which
+  hostname backs it.
 
 **Why.** `celilo.computer` is the user's real production registry
 hostname. Reserving it inside the e2e simulator collides with using it

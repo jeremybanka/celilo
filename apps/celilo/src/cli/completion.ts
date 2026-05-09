@@ -123,7 +123,6 @@ export async function getCompletions(words: string[], current: number): Promise<
     const subcommands = [
       'check',
       'import',
-      'install',
       'list',
       'publish',
       'remove',
@@ -148,11 +147,6 @@ export async function getCompletions(words: string[], current: number): Promise<
       'validate',
     ];
     return filterSuggestions(subcommands, args[1] || '');
-  }
-
-  // Module import subcommands (celilo module import file|public-registry)
-  if (command === 'module' && args[1] === 'import' && currentIndex === 2) {
-    return filterSuggestions(['file', 'public-registry'], args[2] || '');
   }
 
   // Module config subcommands (celilo module config set/get)

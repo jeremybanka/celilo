@@ -49,7 +49,7 @@ import { handleModuleConfigGet, handleModuleConfigSet } from './commands/module-
 import { handleModuleDeploy } from './commands/module-deploy';
 import { handleModuleGenerate } from './commands/module-generate';
 import { handleModuleHealth } from './commands/module-health';
-import { handleModuleImport, handlePublicRegistryImport } from './commands/module-import';
+import { handleModuleImport } from './commands/module-import';
 import { handleModuleList } from './commands/module-list';
 import { handleModuleLogs } from './commands/module-logs';
 import { handleModulePublish } from './commands/module-publish';
@@ -218,7 +218,7 @@ Examples:
   celilo package ../custom-module
 
 Related Commands:
-  celilo module import <package.netapp>    Import a packaged module
+  celilo module import <name-or-path>      Import a module (registry name or local path)
   celilo module verify <module-id>         Verify package integrity
 `;
 
@@ -313,8 +313,9 @@ Usage:
   celilo module <subcommand> [args...] [options]
 
 Subcommands:
-  import <path>                        Import a module from directory or .netapp file
+  import <name-or-path>                Import a module from the registry (bare name) or a local path
     Options:
+      --registry <url>                 Use a custom registry (default: https://celilo.computer/registry)
       --target <path>                  Target base directory (default: platform-specific)
       --auto-generate-secrets          Auto-generate all secrets without prompting
 
@@ -359,10 +360,6 @@ Subcommands:
   update <path> [path...]               Update module code while preserving state (configs, secrets, infra)
 
 Registry:
-  install <name>                       Download and import a module from the registry
-    Options:
-      --registry <url>                 Use a custom registry (default: https://celilo.computer/registry)
-
   search [query]                       Search the registry for modules
     Options:
       --registry <url>                 Use a custom registry
@@ -384,14 +381,14 @@ Registry:
       --strict                         Treat warnings as failures
 
 Examples:
-  celilo module install caddy
-  celilo module install namecheap --registry https://my-registry.example.com/registry
+  celilo module import caddy                       # registry (bare name)
+  celilo module import namecheap --registry https://my-registry.example.com/registry
+  celilo module import ./modules/homebridge        # local directory
+  celilo module import homebridge.netapp           # local .netapp file
+  celilo module import /abs/path/to/module --target /custom/location
   celilo module search dns
   celilo module publish ./modules/caddy --token mytoken
   celilo module publish ./modules/*                # publish every module in a dir
-  celilo module import ./modules/homebridge
-  celilo module import homebridge.netapp
-  celilo module import /abs/path/to/module --target /custom/location
   celilo module list
   celilo module remove homebridge
   celilo module verify homebridge
@@ -1165,17 +1162,6 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleModuleShowZone(parsed.args);
       case 'search':
         return handleModuleSearch(parsed.args, parsed.flags);
-      case 'install': {
-        // `celilo module install <name>` — shorthand for `module import public-registry <name>`
-        const name = parsed.args[0] ?? parsed.subcommand;
-        if (!name) {
-          return {
-            success: false,
-            error: 'Module name required\n\nUsage: celilo module install <name> [--registry <url>]',
-          };
-        }
-        return handlePublicRegistryImport(name, parsed.flags);
-      }
       case 'publish':
         return handleModulePublish(parsed.args, parsed.flags);
       case 'check':

@@ -52,7 +52,7 @@ Phase 0 Part 4 implements the **Caddy Web Server module** as the first module to
 - **Capability consumption** - Requires dns_external capability
 - **Build system** - Custom Caddy binary compilation
 
-**Result:** Zero manual configuration values. User runs `celilo module install caddy` and it's ready to deploy.
+**Result:** Zero manual configuration values. User runs `celilo module import caddy` and it's ready to deploy.
 
 **Source:** [docs/PHASE0_IMPLEMENTATION_PLAN.md](../docs/PHASE0_IMPLEMENTATION_PLAN.md#part-4-third-module---public-web-caddy-weeks-4-5)
 
@@ -107,7 +107,7 @@ celilo system config set vm.defaults.storage "datacenter"
 celilo system config set admin.email "admin@example.com"
 
 # Install Caddy - everything automatic!
-celilo module install caddy
+celilo module import caddy
 
 # Build and deploy
 celilo module build caddy

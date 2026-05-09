@@ -14,7 +14,7 @@ RUN bun install --production
 # Bootstrap mode: the shared-infra stand-in serves modules directly from the
 # repo's modules/ directory (volume-mounted read-only). This preserves the
 # pre-unification convenience where tests can `celilo module import
-# public-registry namecheap` without having to publish namecheap first.
+# namecheap` without having to publish namecheap first.
 #
 # The production celilo-registry module does NOT set BOOTSTRAP_MODULES_DIR
 # and only serves pre-published packages.

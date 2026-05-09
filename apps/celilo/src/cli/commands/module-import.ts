@@ -1,7 +1,23 @@
 /**
  * Module import command
+ *
+ * Single entry point for both registry and local-source imports. Routing
+ * is determined by the shape of the argument:
+ *
+ *   celilo module import caddy                 → registry  (kebab name)
+ *   celilo module import ./modules/caddy       → local dir  (relative path)
+ *   celilo module import /tmp/caddy.netapp     → local file (absolute path)
+ *   celilo module import ~/dev/caddy           → local dir  (tilde-expanded)
+ *   celilo module import caddy.netapp          → local file (.netapp extension)
+ *
+ * The previous CLI surface had three overlapping commands for this:
+ * `module install` (registry-only shorthand), `module import public-registry`
+ * (registry, verbose), and `module import file` (local, verbose). All have
+ * been collapsed into this one command — the routing rule below is the
+ * canonical disambiguator.
  */
 
+import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -14,47 +30,74 @@ import type { CommandResult } from '../types';
 import { generateTypesForImportedModule } from './module-types';
 
 const USAGE = `Usage:
-  celilo module import file <path>              Import from local filesystem
-  celilo module import public-registry <name>   Import from celilo.computer registry`;
+  celilo module import <name>      Import from celilo.computer registry
+  celilo module import <path>      Import from a local directory or .netapp file
+
+Examples:
+  celilo module import caddy
+  celilo module import ./modules/caddy
+  celilo module import /tmp/caddy.netapp`;
 
 /**
- * Handle module import command
+ * Decide whether the user's argument should route to local-filesystem
+ * import or registry import. Path-like arguments win — see header comment
+ * for the routing rules. Anything else is treated as a registry name
+ * (validated against the kebab-case rule before the network call).
  *
- * Usage: celilo module import file <path> [--target <path>]
- *        celilo module import public-registry <name>
- *        celilo module import <path>  (alias for "file", kept for compatibility)
+ * Exposed for tests; not exported from the package.
  */
+export function classifyImportArg(arg: string): 'path' | 'name' {
+  if (arg.startsWith('/') || arg.startsWith('./') || arg.startsWith('../')) return 'path';
+  if (arg.startsWith('~/') || arg === '~') return 'path';
+  if (arg.includes('/')) return 'path';
+  if (arg.endsWith('.netapp')) return 'path';
+  return 'name';
+}
+
+const KEBAB_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
 export async function handleModuleImport(
   args: string[],
   flags: Record<string, string | boolean>,
 ): Promise<CommandResult> {
-  const subcommand = getArg(args, 0);
+  const arg = getArg(args, 0);
 
-  if (!subcommand) {
-    return { success: false, error: `Subcommand required.\n\n${USAGE}` };
+  if (!arg) {
+    return { success: false, error: `Module name or path required.\n\n${USAGE}` };
   }
 
-  if (subcommand === 'public-registry') {
-    const moduleName = getArg(args, 1);
-    if (!moduleName) {
-      return { success: false, error: `Module name required.\n\n${USAGE}` };
+  if (classifyImportArg(arg) === 'name') {
+    if (!KEBAB_NAME.test(arg)) {
+      return {
+        success: false,
+        error: `Not a valid module name or path: '${arg}'.\n\n${USAGE}\n\nModule names are kebab-case (lowercase letters, digits, hyphens). For local paths, use ./, /, ~/, or include / in the argument.`,
+      };
     }
-    return handlePublicRegistryImport(moduleName, flags);
+    return handlePublicRegistryImport(arg, flags);
   }
 
-  // Resolve the source path: "file <path>" or bare "<path>" alias
-  const sourcePath = subcommand === 'file' ? getArg(args, 1) : subcommand;
+  return handleFileImport(arg, flags);
+}
 
-  if (!sourcePath) {
-    return { success: false, error: `Path required.\n\n${USAGE}` };
-  }
-
-  // Resolve paths
+async function handleFileImport(
+  sourcePath: string,
+  flags: Record<string, string | boolean>,
+): Promise<CommandResult> {
   const resolvedSourcePath = resolve(sourcePath);
   const targetBasePath = getFlag(flags, 'target', getModuleStoragePath());
   const resolvedTargetBasePath = resolve(targetBasePath);
 
-  // Import module
+  // Surface a more useful error than "module directory does not exist"
+  // when the user typed a registry name with a typo (e.g. `caddy/` or
+  // `./caddy`) but no such directory is present. Helps them realize
+  // they probably wanted the registry form.
+  if (!existsSync(resolvedSourcePath)) {
+    return {
+      success: false,
+      error: `Path does not exist: ${resolvedSourcePath}\n\nIf you meant the registry, use a bare module name (no leading ./ or /):\n  celilo module import <name>`,
+    };
+  }
+
   const db = getDb();
   const result = await importModule({
     sourcePath: resolvedSourcePath,

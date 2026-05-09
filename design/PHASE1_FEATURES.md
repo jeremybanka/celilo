@@ -215,7 +215,7 @@ celilo system config set network.dmz.subnet "10.0.10.0/24"
 celilo system config set vm.defaults.storage "datacenter"
 
 # Install Caddy - everything automatic!
-celilo module install caddy
+celilo module import caddy
 
 # Build and deploy
 celilo module build caddy

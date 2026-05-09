@@ -438,7 +438,7 @@ The bus is the *primary* event path. A small set of bootstrap commands stay in-p
 - `celilo deploy <module>` emits `deploy.requested.<module>`. The module's deploy handler is a subscriber. The CLI opens a transient `bus.watch('deploy.{completed,failed}.<module>')` and blocks until completion. Same UX (synchronous from the operator's POV), different mechanism underneath.
 - Health checks, smoke tests, post-deploy verification — subscribers to lifecycle events.
 - All inter-module RPC that doesn't need to be synchronous capability-style.
-- Module-installed subscriptions: `celilo module install <module>` calls `bus.subscribe()` for each entry in the module manifest's `subscriptions:` field, scoped under `<module-id>.<sub-name>`. `celilo module remove <module>` calls `bus.unsubscribe()` for that module's subs.
+- Module-installed subscriptions: `celilo module import <module>` calls `bus.subscribe()` for each entry in the module manifest's `subscriptions:` field, scoped under `<module-id>.<sub-name>`. `celilo module remove <module>` calls `bus.unsubscribe()` for that module's subs.
 
 ### What stays in-process (bootstrap escape hatch)
 
