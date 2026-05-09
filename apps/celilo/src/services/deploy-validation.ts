@@ -373,7 +373,7 @@ function getSuggestedDeploymentOrder(
  * @param db - Database connection
  * @returns Array of missing required variables
  */
-async function findMissingRequiredVariables(
+export async function findMissingRequiredVariables(
   moduleId: string,
   manifest: ModuleManifest,
   db: DbClient,

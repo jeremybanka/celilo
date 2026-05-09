@@ -151,7 +151,7 @@ async function fetchAndUpgrade(
 /**
  * Upgrade a single module from a source path
  */
-async function upgradeOne(
+export async function upgradeOne(
   sourcePath: string,
   db: ReturnType<typeof getDb>,
   flags: Record<string, string | boolean> = {},
