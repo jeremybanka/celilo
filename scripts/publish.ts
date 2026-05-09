@@ -508,11 +508,67 @@ async function runPublishPhase(allowStale: boolean): Promise<PublishResult> {
   const report = runPreflight();
   const blocking =
     report.dirty || report.workspaceStale.length > 0 || report.moduleStale.length > 0;
+
   if (blocking && !allowStale) {
-    printPreflightReport(report);
-    process.exit(1);
-  }
-  if (blocking && allowStale) {
+    // Auto-cascade for the common case: only modules drifted. Offer to
+    // touch + commit + continue in one step rather than making the
+    // operator hand-loop through --release-touch / git commit / re-run.
+    const onlyModuleDrift =
+      !report.dirty && report.workspaceStale.length === 0 && report.moduleStale.length > 0;
+
+    if (onlyModuleDrift) {
+      printPreflightReport(report);
+      const proceed = await confirm(
+        '\nAuto-touch the drifted manifests, commit, and continue with publish? [y/N] ',
+      );
+      if (!proceed) {
+        console.log(
+          '\nAborted. Run `bun run publish --release-touch` to touch without publishing.',
+        );
+        process.exit(1);
+      }
+      applyReleaseTouch(report.moduleStale);
+      const manifestPaths = report.moduleStale.map((i) => join(i.moduleDir, 'manifest.yml'));
+      const stageResult = spawnSync('git', ['add', '--', ...manifestPaths], {
+        cwd: REPO_ROOT,
+        stdio: 'inherit',
+      });
+      if (stageResult.status !== 0) {
+        console.error('git add failed; resolve manually and re-run.');
+        process.exit(stageResult.status ?? 1);
+      }
+      const commitMessage = `modules: release-touch drifted manifests (${report.moduleStale
+        .map((i) => relative(REPO_ROOT, i.moduleDir).replace('modules/', ''))
+        .join(', ')})`;
+      const commitResult = spawnSync('git', ['commit', '-m', commitMessage], {
+        cwd: REPO_ROOT,
+        stdio: 'inherit',
+      });
+      if (commitResult.status !== 0) {
+        console.error('git commit failed; resolve manually and re-run.');
+        process.exit(commitResult.status ?? 1);
+      }
+
+      // Defensive re-check — if something else drifted in the meantime
+      // (concurrent edit, our touch logic missed an edge case), fail
+      // loudly rather than publish on top of unknown state.
+      const after = runPreflight();
+      if (after.dirty || after.workspaceStale.length > 0 || after.moduleStale.length > 0) {
+        console.error('\n✗ Preflight still has issues after auto-touch:');
+        printPreflightReport(after);
+        process.exit(1);
+      }
+      console.log(
+        `\n✓ Touched and committed ${report.moduleStale.length} manifest(s). Continuing with publish.\n`,
+      );
+    } else {
+      // Workspace drift or dirty tree — operator must fix. We don't
+      // auto-bump workspace versions because patch-vs-minor-vs-major
+      // is a judgment call.
+      printPreflightReport(report);
+      process.exit(1);
+    }
+  } else if (blocking && allowStale) {
     console.warn('\n⚠ Preflight issues detected; publishing anyway (--allow-stale):');
     printPreflightReport(report);
   }
