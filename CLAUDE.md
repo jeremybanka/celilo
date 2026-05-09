@@ -612,17 +612,15 @@ This project is in early development with:
 # 1. Survey the state. No side effects, exits 1 if anything would block.
 bun run publish --dry-run
 
-# 2a. If only modules drifted (release-only — no real semver change),
-#     auto-touch all drifted manifests with today's date. Doesn't commit.
-bun run publish --release-touch
-git diff modules/             # review
-git commit -am "modules: release-touch <reason>"
+# 2. If a workspace package drifted, bump its version manually
+#    (semver judgment — script won't do this for you):
+#      edit apps/celilo/package.json (or packages/<x>/package.json),
+#      commit, then re-run --dry-run to confirm clean.
+#    Module drift does NOT need a manual step — see step 3.
 
-# 2b. If a workspace package drifted, bump its version manually:
-#     edit apps/celilo/package.json (or packages/<x>/package.json),
-#     commit, then re-run --dry-run to confirm clean.
-
-# 3. Publish.
+# 3. Publish. Module drift is auto-handled inside this command: if any
+#    module manifest is stale relative to its source files, publish
+#    prompts to release-touch + commit + continue in one step.
 bun run publish
 ```
 
@@ -631,14 +629,14 @@ bun run publish
 | flag | effect |
 |------|--------|
 | `--dry-run` / `-n` | Run preflight, print all issues at once, exit 0 if clean / 1 otherwise. No publishing, no file edits. |
-| `--release-touch` | Append `# released: YYYY-MM-DD` marker to every drifted module manifest. Refuses on dirty tree or workspace stale-version. Doesn't commit or publish. |
+| `--release-touch` | Append `# released: <ISO timestamp>` marker to every drifted module manifest, then exit. Use when you want to touch without publishing (e.g. bundling the touch with other deliberate work). For the common case, plain `bun run publish` already prompts to do this inline. |
 | `--allow-stale` | Bypass both stale checks. Use when intentional (e.g. republishing the same version after fixing dependent pins). |
-| `-y` / `--yes` | Auto-confirm publish prompts. Doesn't bypass safeguards. |
+| `-y` / `--yes` | Auto-confirm publish prompts (including the inline release-touch prompt). Doesn't bypass safeguards. |
 
 ### When you (Claude) are driving the publish
 
 - Always run `bun run publish --dry-run` first and report the full preflight to the user before any action.
-- For module drift, prefer `--release-touch` over manually editing manifests (it's idempotent and dated). Never auto-commit the touch — operator reviews `git diff` and commits explicitly so the release event is documented.
+- If only modules drifted, `bun run publish` will offer to touch + commit + continue in one step. The auto-commit message lists the touched module names — that's the documented release event.
 - For workspace drift, ask before bumping. Patch-vs-minor-vs-major is a judgment call you don't make alone.
 - Per `feedback_publish_via_stash.md`: clean the tree with `git worktree add /tmp/infra-publish-$(date +%s) HEAD` if needed, **never** `git stash` (has lost in-flight work twice).
 
