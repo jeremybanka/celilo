@@ -4,7 +4,8 @@
  */
 
 import { homedir } from 'node:os';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { getDataDir } from '../../config/paths';
 import {
   addBackupStorage,
   setDefaultBackupStorage,
@@ -45,11 +46,21 @@ export async function handleStorageAddLocal(
         validate: validateRequired('Storage name'),
       }));
 
+    // Default path lives under celilo's own data dir
+    // (~/.local/share/celilo/backups on Linux, ~/Library/Application
+    // Support/celilo/backups on macOS). The directory is owned by the
+    // running user, mkdir -p succeeds without sudo, and operators who
+    // want NAS / external paths can override at the prompt. This
+    // replaces the prior placeholder of "/var/backups/celilo" which
+    // looked authoritative but required root to write.
+    const defaultPath = join(getDataDir(), 'backups');
+
     const path =
       flagPath ??
       (await promptText({
         message: 'Storage directory path:',
-        placeholder: 'e.g., /mnt/nas/backups or /var/backups/celilo',
+        defaultValue: defaultPath,
+        placeholder: defaultPath,
         validate: validateRequired('Storage path'),
       }));
 

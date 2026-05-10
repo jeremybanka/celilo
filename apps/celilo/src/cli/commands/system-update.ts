@@ -17,6 +17,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
@@ -49,6 +50,103 @@ import { fetchAndUpgrade } from './module-upgrade';
  * Ordering matters cosmetically only — bun resolves them all together.
  */
 const MANAGED_PACKAGES = ['@celilo/cli', '@celilo/event-bus', '@celilo/e2e'] as const;
+
+/**
+ * Result of inspecting backup-storage configuration before letting
+ * `runSystemUpdate` take a celilo-DB snapshot. Three failure shapes
+ * the operator might hit, each with a distinct friendly message:
+ *
+ *   1. No storage rows at all          → run `storage add local`
+ *   2. Storage rows exist, none verified → run `storage verify <id>`
+ *      (the case the operator hits when an unverified storage was
+ *      left behind by a failed verify)
+ *   3. Verified storage exists, none is default → run
+ *      `storage set-default <id>`
+ *   4. Default exists but isn't verified → run `storage verify <id>`
+ *
+ * Pure data in / data out so it's testable without setting up an
+ * audit, registry, or DB.
+ */
+export interface BackupStorageLike {
+  storageId: string;
+  verified: boolean;
+}
+
+export function checkBackupStoragePreflight(input: {
+  defaultStorage: BackupStorageLike | null;
+  allStorages: BackupStorageLike[];
+}): { kind: 'ok' } | { kind: 'error'; message: string } {
+  const { defaultStorage, allStorages } = input;
+
+  if (defaultStorage) {
+    if (defaultStorage.verified) return { kind: 'ok' };
+    return {
+      kind: 'error',
+      message: `Default backup storage '${defaultStorage.storageId}' is not verified.
+
+Run:  celilo storage verify ${defaultStorage.storageId}
+
+Then re-run system update.`,
+    };
+  }
+
+  if (allStorages.length === 0) {
+    return {
+      kind: 'error',
+      message: `No backup storage configured.
+
+celilo system update snapshots the celilo DB before applying module
+updates as a safety net. Configure backup storage first:
+
+  celilo storage add local
+
+Or skip the safety net entirely (the CLI self-update still runs):
+
+  celilo system update --no-backup`,
+    };
+  }
+
+  const verified = allStorages.filter((s) => s.verified);
+  if (verified.length === 0) {
+    const ids = allStorages.map((s) => s.storageId).join(', ');
+    return {
+      kind: 'error',
+      message: `Backup storage exists but none is verified yet.
+
+Storages: ${ids}
+
+Verify one before re-running system update:
+
+  celilo storage verify <storage-id>
+
+Common causes of failed verification:
+  - The path requires elevated permissions (try a path under your
+    home directory; the default '${join(homedir(), '.local/share/celilo/backups')}'
+    works without sudo).
+  - The disk is full or the mount point isn't writeable.
+
+Or skip the safety net entirely (the CLI self-update still runs):
+
+  celilo system update --no-backup`,
+    };
+  }
+
+  const ids = verified.map((s) => s.storageId).join(', ');
+  return {
+    kind: 'error',
+    message: `Backup storage is verified but no default is set.
+
+Verified: ${ids}
+
+Set a default before re-running system update:
+
+  celilo storage set-default <storage-id>
+
+Or skip the safety net entirely (the CLI self-update still runs):
+
+  celilo system update --no-backup`,
+  };
+}
 
 function readInstalledCliVersion(): string {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -498,36 +596,20 @@ export async function handleSystemUpdate(
   );
   const effectiveNoBackup = noBackup || !hasModuleUpdates;
 
-  // Pre-flight the storage check so a missing default doesn't reach the
-  // orchestrator's snapshot hook (where the throw would surface as a
-  // hostile stack trace). Skip when we're already not going to backup.
+  // Pre-flight the storage check so a missing/unusable default doesn't
+  // reach the orchestrator's snapshot hook (where the throw would
+  // surface as a hostile stack trace). Skip when we're already not
+  // going to backup.
   if (!effectiveNoBackup) {
-    const { getDefaultBackupStorage } = await import('../../services/backup-storage');
-    const storage = getDefaultBackupStorage();
-    if (!storage) {
-      return {
-        success: false,
-        error: `No default backup storage configured.
-
-celilo system update snapshots the celilo DB before applying module
-updates as a safety net. Configure backup storage first:
-
-  celilo storage add local
-
-Or skip the safety net entirely (the CLI self-update still runs):
-
-  celilo system update --no-backup`,
-      };
-    }
-    if (!storage.verified) {
-      return {
-        success: false,
-        error: `Default backup storage '${storage.storageId}' is not verified.
-
-Run:  celilo storage verify ${storage.storageId}
-
-Then re-run system update.`,
-      };
+    const { getDefaultBackupStorage, listBackupStorages } = await import(
+      '../../services/backup-storage'
+    );
+    const preflight = checkBackupStoragePreflight({
+      defaultStorage: getDefaultBackupStorage(),
+      allStorages: listBackupStorages(),
+    });
+    if (preflight.kind === 'error') {
+      return { success: false, error: preflight.message };
     }
   }
 
