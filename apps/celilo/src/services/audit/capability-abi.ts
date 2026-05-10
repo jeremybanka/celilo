@@ -26,8 +26,18 @@ import type { DriftFinding } from './types';
 
 export interface InstalledCapabilityModule {
   id: string;
+  /**
+   * Lifecycle state — used to demote ABI mismatches on IMPORTED-but-
+   * not-deployed modules from `blocked` to `todo`. The mismatch is
+   * still real (the operator will hit it at deploy time) but it
+   * doesn't block other module work, and gating system update on it
+   * makes refreshing unrelated modules harder than it should be.
+   */
+  state: string;
   manifest: ModuleManifest;
 }
+
+const DEPLOYED_STATES = new Set(['INSTALLED', 'VERIFIED']);
 
 export interface CapabilityAbiAuditDeps {
   modules: InstalledCapabilityModule[];
@@ -120,7 +130,11 @@ export async function auditCapabilityAbi(deps: CapabilityAbiAuditDeps): Promise<
 
       findings.push({
         category: 'capability_abi',
-        severity: 'blocked',
+        // Demoted to `todo` for non-deployed modules: the mismatch
+        // matters at deploy time, but blocking system update on it
+        // means the operator can't refresh unrelated modules until
+        // they fix the ABI for a module they haven't deployed yet.
+        severity: DEPLOYED_STATES.has(m.state) ? 'blocked' : 'todo',
         code: 'capability_abi_provider_mismatch',
         message: `${m.id} provides ${p.name}@${p.version} but framework runtime expects ${runtimeVersion}`,
         details,
@@ -190,7 +204,9 @@ export async function auditCapabilityAbi(deps: CapabilityAbiAuditDeps): Promise<
 
       findings.push({
         category: 'capability_abi',
-        severity: 'blocked',
+        // Same demotion as the provider check — non-deployed
+        // modules surface as todos rather than blockers.
+        severity: DEPLOYED_STATES.has(m.state) ? 'blocked' : 'todo',
         code: 'capability_abi_consumer_mismatch',
         message: `${m.id} requires ${need.name}@${need.version} but ${provider.moduleId} provides ${provider.version}`,
         details,

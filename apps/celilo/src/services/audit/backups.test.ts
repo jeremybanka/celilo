@@ -24,7 +24,10 @@ function makeModule(
     hooks: opts.hasBackupHook ? { on_backup: { script: './backup.ts' } } : {},
     backup: opts.schedule ? { schedule: opts.schedule } : undefined,
   } as unknown as ModuleManifest;
-  return { id, manifest, lastSuccessfulBackupAt: opts.lastSuccessfulBackupAt };
+  // Default to INSTALLED — existing tests assert backup findings
+  // fire, which is the deployed-module behavior. Tests for the
+  // non-deployed-skip behavior override this explicitly.
+  return { id, state: 'INSTALLED', manifest, lastSuccessfulBackupAt: opts.lastSuccessfulBackupAt };
 }
 
 describe('auditBackups', () => {
@@ -229,5 +232,25 @@ describe('auditBackups', () => {
 
     expect(result).toHaveLength(2);
     expect(result.map((f) => f.subject).sort()).toEqual(['authentik', 'homebridge']);
+  });
+
+  // The regression: backups were complaining about IMPORTED modules
+  // having no successful backup. There's no live state on an
+  // IMPORTED module, so there's nothing to back up — skip entirely
+  // rather than emit a misleading finding.
+  test('skips non-deployed (IMPORTED) modules entirely', async () => {
+    const importedModule = {
+      ...makeModule('authentik', {
+        hasBackupHook: true,
+        lastSuccessfulBackupAt: null,
+        schedule: 'daily',
+      }),
+      state: 'IMPORTED',
+    };
+    const result = await auditBackups({
+      modules: [importedModule],
+      now: () => NOW,
+    });
+    expect(result).toEqual([]);
   });
 });

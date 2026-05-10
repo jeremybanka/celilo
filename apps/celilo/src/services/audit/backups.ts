@@ -20,6 +20,8 @@ import type { DriftFinding } from './types';
 
 export interface InstalledModuleBackupInfo {
   id: string;
+  /** Lifecycle state — non-deployed modules have nothing to back up. */
+  state: string;
   manifest: ModuleManifest;
   /** Most recent successful backup timestamp (ms since epoch), or null. */
   lastSuccessfulBackupAt: number | null;
@@ -87,12 +89,20 @@ function formatAge(ms: number): string {
   return `${mins}m`;
 }
 
+const DEPLOYED_STATES = new Set(['INSTALLED', 'VERIFIED']);
+
 export async function auditBackups(deps: BackupsAuditDeps): Promise<DriftFinding[]> {
   const now = (deps.now ?? Date.now)();
   const findings: DriftFinding[] = [];
 
   for (const m of deps.modules) {
     if (!moduleHasBackupHook(m.manifest)) continue;
+    // Non-deployed modules have no live state to back up. Surfacing
+    // a "no successful backup recorded" finding for an IMPORTED
+    // module is just noise — the operator hasn't deployed yet, so
+    // there's nothing to lose. Skip them entirely from the backup
+    // audit.
+    if (!DEPLOYED_STATES.has(m.state)) continue;
 
     if (m.lastSuccessfulBackupAt === null) {
       findings.push({

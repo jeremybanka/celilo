@@ -189,12 +189,14 @@ async function buildAuditDeps(onProgress?: (msg: string) => void) {
 
   const installedConfigs = deployedModules.map((m) => ({
     id: m.id,
+    state: m.state,
     manifest: m.manifestData as ModuleManifest,
     configs: configsByModule.get(m.id) ?? {},
   }));
 
   const installedBackupInfo = deployedModules.map((m) => ({
     id: m.id,
+    state: m.state,
     manifest: m.manifestData as ModuleManifest,
     lastSuccessfulBackupAt: latestBackupByModule.get(m.id) ?? null,
   }));
@@ -402,6 +404,7 @@ async function buildAuditDeps(onProgress?: (msg: string) => void) {
     capabilityAbi: {
       modules: deployedModules.map((m) => ({
         id: m.id,
+        state: m.state,
         manifest: m.manifestData as ModuleManifest,
       })),
     },

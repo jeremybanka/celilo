@@ -23,7 +23,10 @@ function makeModule(
     requires: opts.requires ? { capabilities: opts.requires } : { capabilities: [] },
     optional: opts.optional ? { capabilities: opts.optional } : undefined,
   } as unknown as ModuleManifest;
-  return { id, manifest };
+  // Default INSTALLED so existing assertions keep their `blocked`
+  // semantics. Tests that exercise the IMPORTED-demotion path
+  // override the state explicitly.
+  return { id, state: 'INSTALLED', manifest };
 }
 
 const RUNTIME = {

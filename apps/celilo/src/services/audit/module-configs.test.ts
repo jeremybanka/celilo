@@ -24,7 +24,10 @@ function makeModule(
     celilo_contract: '1.0',
     variables: { owns: variables, imports: [] },
   } as unknown as ModuleManifest;
-  return { id, manifest, configs };
+  // Default state INSTALLED so existing tests continue to expect
+  // `blocked` severity. Tests that exercise the IMPORTED path
+  // override the state explicitly.
+  return { id, state: 'INSTALLED', manifest, configs };
 }
 
 describe('auditModuleConfigs', () => {
@@ -127,5 +130,48 @@ describe('auditModuleConfigs', () => {
 
     expect(result).toHaveLength(1);
     expect(result[0].subject).toBe('caddy');
+  });
+
+  // The exact regression the operator hit on celilo-mgmt: required
+  // configs missing on IMPORTED-but-not-yet-deployed modules used to
+  // surface as `blocked`, gating system update entirely. The deploy
+  // interview collects them at deploy time, so they're todos here.
+  test('IMPORTED module with missing required config → todo, not blocked', async () => {
+    const moduleWithImportedState = {
+      ...makeModule('namecheap', [makeVariable({ name: 'domains', required: true })], {}),
+      state: 'IMPORTED',
+    };
+    const result = await auditModuleConfigs({
+      modules: [moduleWithImportedState],
+    });
+    expect(result).toHaveLength(1);
+    expect(result[0].severity).toBe('todo');
+    // Remediation also flips: don't tell the operator to manually
+    // `module config set` (the deploy interview is the right path).
+    expect(result[0].remediation).toBe('celilo module deploy namecheap');
+  });
+
+  test('VALIDATED / GENERATING / other pre-deploy states also demote to todo', async () => {
+    const validated = {
+      ...makeModule('foo', [makeVariable({ name: 'x', required: true })], {}),
+      state: 'VALIDATED',
+    };
+    const generating = {
+      ...makeModule('bar', [makeVariable({ name: 'x', required: true })], {}),
+      state: 'GENERATING',
+    };
+    const result = await auditModuleConfigs({ modules: [validated, generating] });
+    expect(result).toHaveLength(2);
+    expect(result.every((f) => f.severity === 'todo')).toBe(true);
+  });
+
+  test('VERIFIED state stays blocked (deployed module)', async () => {
+    const verified = {
+      ...makeModule('caddy', [makeVariable({ name: 'acme_email', required: true })], {}),
+      state: 'VERIFIED',
+    };
+    const result = await auditModuleConfigs({ modules: [verified] });
+    expect(result).toHaveLength(1);
+    expect(result[0].severity).toBe('blocked');
   });
 });

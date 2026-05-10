@@ -386,7 +386,12 @@ function buildOps(registry: RegistryClient, wasDeployed: Set<string>): Orchestra
 function formatResult(result: SystemUpdateResult): string {
   const lines: string[] = [];
   lines.push('');
-  lines.push(`update ${result.updateId} → ${result.ok ? 'OK' : 'FAILED'}`);
+  // The updateId is for audit / journal correlation (see the
+  // `backups` table's updateId FK); operators don't read it during
+  // normal use, only when debugging a specific run via --json or
+  // `celilo backup list`. Surfacing it in human output added noise
+  // without paying for itself.
+  lines.push(`System update ${result.ok ? 'completed' : 'FAILED'}`);
   lines.push(`  audit verdict: ${result.audit.verdict}`);
   lines.push(
     `  self-update: ${result.selfUpdate.performed ? `${result.selfUpdate.from} → ${result.selfUpdate.to}` : `(${result.selfUpdate.reason})`}`,
@@ -523,6 +528,7 @@ export async function handleSystemUpdate(
     capabilityAbi: {
       modules: upgradableModules.map((m) => ({
         id: m.id,
+        state: m.state,
         manifest: m.manifestData as ModuleManifest,
       })),
     },
@@ -546,6 +552,7 @@ export async function handleSystemUpdate(
     moduleConfigs: {
       modules: upgradableModules.map((m) => ({
         id: m.id,
+        state: m.state,
         manifest: m.manifestData as ModuleManifest,
         configs: configsByModule.get(m.id) ?? {},
       })),
@@ -554,6 +561,7 @@ export async function handleSystemUpdate(
     backups: {
       modules: upgradableModules.map((m) => ({
         id: m.id,
+        state: m.state,
         manifest: m.manifestData as ModuleManifest,
         lastSuccessfulBackupAt: latestBackupByModule.get(m.id) ?? null,
       })),
