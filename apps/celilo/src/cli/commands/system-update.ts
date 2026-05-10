@@ -148,6 +148,29 @@ Or skip the safety net entirely (the CLI self-update still runs):
   };
 }
 
+/**
+ * Should `system update` take a celilo-DB snapshot for this run?
+ * True iff at least one module that's currently DEPLOYED has a
+ * registry-newer version waiting. Pure data in / data out.
+ *
+ * Excludes IMPORTED-but-not-yet-deployed modules — refreshing their
+ * on-disk source has no impact on live state, so the safety net
+ * isn't needed (and an operator who hasn't configured storage yet
+ * shouldn't be blocked by a snapshot they don't need).
+ */
+export function shouldTakeBackup(input: {
+  snapshots: Map<string, ModuleSnapshot>;
+  wasDeployed: Set<string>;
+}): boolean {
+  for (const [id, s] of input.snapshots) {
+    if (!input.wasDeployed.has(id)) continue;
+    if (!s.latestVersion) continue;
+    if (s.latestVersion === s.installedVersion) continue;
+    return true;
+  }
+  return false;
+}
+
 function readInstalledCliVersion(): string {
   const here = dirname(fileURLToPath(import.meta.url));
   const candidates = [
@@ -587,14 +610,21 @@ export async function handleSystemUpdate(
   }
 
   // Decide whether the celilo-db snapshot is even needed for this run.
-  // If nothing's changing at the module level, there's nothing to roll
-  // back to — taking a snapshot would be pointless work, and on a fresh
-  // box (no storage configured yet) it would actively fail. Treat the
-  // "nothing-to-update" case as implicit --no-backup.
-  const hasModuleUpdates = [...snapshots.values()].some(
-    (s) => s.latestVersion && s.latestVersion !== s.installedVersion,
-  );
-  const effectiveNoBackup = noBackup || !hasModuleUpdates;
+  //
+  // The snapshot is a safety net — its purpose is to let `system update`
+  // roll back if a deploy / health step bricks a running module. So
+  // we ONLY need it when the run will actually upgrade-and-redeploy
+  // a currently-deployed module. Two cases that don't qualify:
+  //
+  //   1. Nothing has new code waiting at all (everyone's at latest).
+  //   2. The only modules with new code are IMPORTED-but-not-deployed.
+  //      Their upgrade is a pure source-files-on-disk refresh; no
+  //      live state to roll back, no risk to mitigate. Forcing a
+  //      backup here means an operator on a fresh celilo-mgmt with
+  //      nothing deployed yet has to configure backup storage just
+  //      to refresh the on-disk modules they imported — which is
+  //      exactly the friction that prompted this code path.
+  const effectiveNoBackup = noBackup || !shouldTakeBackup({ snapshots, wasDeployed });
 
   // Pre-flight the storage check so a missing/unusable default doesn't
   // reach the orchestrator's snapshot hook (where the throw would

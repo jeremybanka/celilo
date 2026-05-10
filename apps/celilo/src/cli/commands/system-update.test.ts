@@ -12,7 +12,12 @@
  */
 
 import { describe, expect, test } from 'bun:test';
-import { type BackupStorageLike, checkBackupStoragePreflight } from './system-update';
+import type { ModuleSnapshot } from '../../services/update/orchestrator';
+import {
+  type BackupStorageLike,
+  checkBackupStoragePreflight,
+  shouldTakeBackup,
+} from './system-update';
 
 const verified = (id: string): BackupStorageLike => ({ storageId: id, verified: true });
 const unverified = (id: string): BackupStorageLike => ({ storageId: id, verified: false });
@@ -99,5 +104,85 @@ describe('checkBackupStoragePreflight', () => {
     });
     if (result.kind !== 'error') throw new Error('expected error');
     expect(result.message).toContain('Verified: home-backups, s3-cold');
+  });
+});
+
+const snap = (
+  id: string,
+  installedVersion: string,
+  latestVersion: string | null,
+): ModuleSnapshot => ({
+  id,
+  installedVersion,
+  latestVersion,
+  installedProvides: {},
+  pendingRequires: {},
+});
+
+const snapshotsOf = (...entries: ModuleSnapshot[]): Map<string, ModuleSnapshot> =>
+  new Map(entries.map((s) => [s.id, s]));
+
+describe('shouldTakeBackup', () => {
+  test('false when no module updates at all', () => {
+    expect(
+      shouldTakeBackup({
+        snapshots: snapshotsOf(snap('caddy', '2.0.0+5', '2.0.0+5')),
+        wasDeployed: new Set(['caddy']),
+      }),
+    ).toBe(false);
+  });
+
+  test('true when a deployed module has a registry-newer version', () => {
+    expect(
+      shouldTakeBackup({
+        snapshots: snapshotsOf(snap('caddy', '2.0.0+5', '2.0.0+6')),
+        wasDeployed: new Set(['caddy']),
+      }),
+    ).toBe(true);
+  });
+
+  // The exact case the operator hit on celilo-mgmt: namecheap was
+  // imported but never deployed; system update wanted to back up the
+  // celilo DB even though no live state would be touched.
+  test('false when only IMPORTED modules have updates (live state untouched)', () => {
+    expect(
+      shouldTakeBackup({
+        snapshots: snapshotsOf(snap('namecheap', '3.1.0+10', '3.1.1+4')),
+        wasDeployed: new Set(), // nothing deployed
+      }),
+    ).toBe(false);
+  });
+
+  test('true when any deployed module needs updating, regardless of imported ones', () => {
+    expect(
+      shouldTakeBackup({
+        snapshots: snapshotsOf(
+          snap('namecheap', '3.1.0+10', '3.1.1+4'), // imported, has update
+          snap('caddy', '2.0.0+5', '2.0.0+6'), // deployed, has update
+        ),
+        wasDeployed: new Set(['caddy']),
+      }),
+    ).toBe(true);
+  });
+
+  test('false when registry has no info (latestVersion null)', () => {
+    // Network failure — we don't know if updates exist. Default to
+    // "no backup needed" rather than blocking the run; the per-module
+    // upgrade step will report individual failures if any.
+    expect(
+      shouldTakeBackup({
+        snapshots: snapshotsOf(snap('caddy', '2.0.0+5', null)),
+        wasDeployed: new Set(['caddy']),
+      }),
+    ).toBe(false);
+  });
+
+  test('false on empty snapshots', () => {
+    expect(
+      shouldTakeBackup({
+        snapshots: new Map(),
+        wasDeployed: new Set(),
+      }),
+    ).toBe(false);
   });
 });

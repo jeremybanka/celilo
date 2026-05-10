@@ -3,6 +3,7 @@
  * Configure a local filesystem backup storage destination
  */
 
+import { mkdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { getDataDir } from '../../config/paths';
@@ -14,6 +15,27 @@ import {
 import { celiloIntro, celiloOutro, promptConfirm, promptText } from '../prompts';
 import type { CommandResult } from '../types';
 import { validateRequired } from '../validators';
+
+/**
+ * Best-effort write probe. Attempts to mkdir -p a `.celilo-write-probe`
+ * subdir, then deletes it. Returns null on success, or a one-line
+ * error message on failure (suitable for surfacing to the operator).
+ *
+ * Exists so we can catch unwriteable paths AT INTERVIEW TIME instead
+ * of saving a storage row, failing the heavyweight verify step, and
+ * leaving a dangling unverified row that confuses subsequent
+ * `system update` runs (the regression that prompted this work).
+ */
+export function probePathWriteable(path: string): string | null {
+  const probe = join(path, '.celilo-write-probe');
+  try {
+    mkdirSync(probe, { recursive: true });
+    rmSync(probe, { recursive: true, force: true });
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
 
 /**
  * Expand leading tilde to the user's home directory.
@@ -55,16 +77,46 @@ export async function handleStorageAddLocal(
     // looked authoritative but required root to write.
     const defaultPath = join(getDataDir(), 'backups');
 
-    const path =
-      flagPath ??
-      (await promptText({
-        message: 'Storage directory path:',
-        defaultValue: defaultPath,
-        placeholder: defaultPath,
-        validate: validateRequired('Storage path'),
-      }));
-
-    const resolvedPath = resolve(expandTilde(path));
+    // Probe writability BEFORE saving the storage row. The previous
+    // flow (save → verify → fail with EACCES → leave dangling
+    // unverified row) was confusing and required the operator to know
+    // about `storage verify` to recover. Probing here means an
+    // unwriteable path never produces persistent state.
+    //
+    // Non-interactive (--name + --path): probe once, fail loud.
+    // Interactive: re-prompt until a writeable path is supplied.
+    let resolvedPath: string;
+    if (flagPath !== undefined) {
+      resolvedPath = resolve(expandTilde(flagPath));
+      const writeError = probePathWriteable(resolvedPath);
+      if (writeError !== null) {
+        return {
+          success: false,
+          error: `Path '${resolvedPath}' is not writeable: ${writeError}\n\nTry a path under your home directory (e.g. '${defaultPath}') or run with elevated permissions.`,
+        };
+      }
+    } else {
+      let candidate: string | undefined;
+      while (candidate === undefined) {
+        const typed = await promptText({
+          message: 'Storage directory path:',
+          defaultValue: defaultPath,
+          placeholder: defaultPath,
+          validate: validateRequired('Storage path'),
+        });
+        const resolved = resolve(expandTilde(typed));
+        const writeError = probePathWriteable(resolved);
+        if (writeError === null) {
+          candidate = resolved;
+          break;
+        }
+        console.log(
+          `\n✗ Path '${resolved}' is not writeable: ${writeError}\nTry a path under your home directory (default '${defaultPath}' works without sudo).\n`,
+        );
+        // Loop continues — re-prompt with the same default suggestion.
+      }
+      resolvedPath = candidate;
+    }
 
     const storage = await addBackupStorage({
       name,
@@ -78,6 +130,10 @@ export async function handleStorageAddLocal(
     const { result } = await verifyBackupStorage(storage.id);
 
     if (!result.success) {
+      // Should be unreachable in interactive mode (the pre-save probe
+      // covers the EACCES path); could still fire for less-common
+      // verify failures (full disk, etc.). Keep the dangling-row
+      // recovery hint as a safety net.
       console.log(`\n✗ Verification failed: ${result.message}`);
       celiloOutro(
         `Storage '${storage.storageId}' added but not verified.\n\nFix the path and re-verify: celilo storage verify ${storage.storageId}`,
