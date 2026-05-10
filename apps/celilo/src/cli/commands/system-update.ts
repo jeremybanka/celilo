@@ -685,6 +685,21 @@ export async function handleSystemUpdate(
     onlyModule,
   });
 
+  // The audit baked into `result.audit` ran BEFORE the orchestrator
+  // upgraded any modules. Its findings are now stale for whatever
+  // we just upgraded — `module_versions` drift, `module_configs`
+  // referencing the OLD manifest's required vars, `capability_abi`
+  // checking pre-upgrade providers. Re-query the modules table and
+  // re-run the audit so the displayed findings reflect post-upgrade
+  // reality. Only do this on a successful run (a partial-failure
+  // run keeps its original audit so the operator sees what the
+  // orchestrator was reacting to).
+  const successfulModuleSteps = result.modules.filter((m) => m.step === 'done');
+  if (result.ok && successfulModuleSteps.length > 0) {
+    const refreshedAudit = await runAudit(rebuildAuditDepsForRerun(auditDeps, db));
+    result.audit = refreshedAudit;
+  }
+
   if (json) {
     if (result.ok) {
       return { success: true, message: JSON.stringify(result, null, 2), rawOutput: true };
@@ -698,5 +713,86 @@ export async function handleSystemUpdate(
   return {
     success: false,
     error: `${formatResult(result)}\n\none or more modules failed; see output above`,
+  };
+}
+
+type AuditDeps = Parameters<typeof runAudit>[0];
+
+/**
+ * Build a fresh AuditDeps object whose module-state-dependent
+ * sub-deps are re-queried from the DB. The non-module deps
+ * (cliVersion fetcher, migrations, terraform plan runner, registry
+ * fetcher, etc.) are reused from the original deps because they
+ * don't change during a single system-update run.
+ *
+ * Used by the post-orchestrator re-audit so displayed findings
+ * reflect post-upgrade reality (e.g., a module_versions drift
+ * finding for a module we just upgraded is no longer reported).
+ */
+export function rebuildAuditDepsForRerun(
+  original: AuditDeps,
+  db: ReturnType<typeof getDb>,
+): AuditDeps {
+  const installed = db.select().from(modules).all();
+  const upgradeEligibleStates = new Set(['INSTALLED', 'VERIFIED', 'IMPORTED']);
+  const upgradable = installed.filter((m) => upgradeEligibleStates.has(m.state));
+
+  const allConfigs = db.select().from(moduleConfigsTbl).all();
+  const configsByModule = new Map<string, Record<string, unknown>>();
+  for (const c of allConfigs) {
+    const m = configsByModule.get(c.moduleId) ?? {};
+    m[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
+    configsByModule.set(c.moduleId, m);
+  }
+
+  // Backup recency is unchanged across an orchestrator run (only
+  // celilo-DB snapshots happen, not per-module backup writes), so
+  // we look up each module's prior lastSuccessfulBackupAt by id
+  // rather than re-querying the backups table.
+  const priorBackupByModule = new Map<string, number | null>();
+  for (const b of original.backups.modules) {
+    priorBackupByModule.set(b.id, b.lastSuccessfulBackupAt);
+  }
+
+  return {
+    ...original,
+    capabilityAbi: {
+      modules: upgradable.map((m) => ({
+        id: m.id,
+        state: m.state,
+        manifest: m.manifestData as ModuleManifest,
+      })),
+    },
+    moduleVersions: {
+      ...original.moduleVersions,
+      installed: upgradable.map((m) => ({ id: m.id, version: m.version })),
+    },
+    moduleConfigs: {
+      modules: upgradable.map((m) => ({
+        id: m.id,
+        state: m.state,
+        manifest: m.manifestData as ModuleManifest,
+        configs: configsByModule.get(m.id) ?? {},
+      })),
+    },
+    backups: {
+      ...original.backups,
+      modules: upgradable.map((m) => ({
+        id: m.id,
+        state: m.state,
+        manifest: m.manifestData as ModuleManifest,
+        lastSuccessfulBackupAt: priorBackupByModule.get(m.id) ?? null,
+      })),
+    },
+    undeployedModules: {
+      modules: installed.map((m) => ({ id: m.id, state: m.state })),
+    },
+    unconfiguredModules: {
+      modules: installed.map((m) => ({
+        id: m.id,
+        state: m.state,
+        configCount: Object.keys(configsByModule.get(m.id) ?? {}).length,
+      })),
+    },
   };
 }
