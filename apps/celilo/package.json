@@ -1,6 +1,6 @@
 {
   "name": "@celilo/cli",
-  "version": "0.3.27",
+  "version": "0.3.28",
   "description": "Celilo — home lab orchestration CLI",
   "type": "module",
   "bin": {
