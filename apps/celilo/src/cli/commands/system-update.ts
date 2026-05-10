@@ -159,9 +159,13 @@ async function buildSnapshots(
  * - `health` calls `runModuleHealthCheck`.
  * - `snapshotCeliloDb` calls `createSystemStateBackup`.
  */
-function buildOps(registry: RegistryClient): OrchestratorOps {
+function buildOps(registry: RegistryClient, wasDeployed: Set<string>): OrchestratorOps {
   return {
     backup: async (moduleId, _updateId) => {
+      // IMPORTED modules don't have running state to back up; skip
+      // silently. The orchestrator already gates on `!noBackup`, so
+      // this is the second layer (per-module rather than system-wide).
+      if (!wasDeployed.has(moduleId)) return { ok: true };
       const db = getDb();
       const mod = db.select().from(modules).where(eq(modules.id, moduleId)).get();
       if (!mod) return { ok: false, error: `module ${moduleId} not found` };
@@ -202,6 +206,12 @@ function buildOps(registry: RegistryClient): OrchestratorOps {
       }
     },
     deploy: async (id) => {
+      // IMPORTED modules weren't deployed before this run; we just
+      // refreshed their source files via `upgrade`. Don't try to
+      // deploy them here — that would surprise the operator who
+      // hasn't asked for a deploy. They'll get a `module deploy <id>`
+      // todo finding from the audit on the next run.
+      if (!wasDeployed.has(id)) return { ok: true };
       const db = getDb();
       // The deploy interview runs through the bus; if config is
       // missing the deploy hangs waiting for a responder. system-update
@@ -211,6 +221,19 @@ function buildOps(registry: RegistryClient): OrchestratorOps {
       return result.success ? { ok: true } : { ok: false, error: result.error };
     },
     health: async (id) => {
+      // Same gating as deploy: there's no live deployment to health-
+      // check for an IMPORTED module that we just refreshed. Return
+      // pass with a "not deployed" detail so the orchestrator's
+      // module-step record doesn't say "health: skipped" (which would
+      // imply a check ran and skipped its assertions).
+      if (!wasDeployed.has(id)) {
+        // The orchestrator's HealthStatus type uses 'healthy' /
+        // 'degraded' / 'unhealthy' / 'error' / 'no-checks'. There's
+        // no "skipped" — closest meaningful value for "we didn't
+        // run the check on purpose" is 'no-checks' (semantically:
+        // "the module didn't have any health checks to run").
+        return { status: 'no-checks', detail: 'not deployed; health check skipped' };
+      }
       // We can call the existing health-runner directly today — that's
       // already a clean service.
       const db = getDb();
@@ -249,17 +272,20 @@ function formatResult(result: SystemUpdateResult): string {
   );
   lines.push(`  backups: ${result.backupsCreated ? 'created' : 'skipped'}`);
 
-  // Surface audit findings inline. DRIFT means "something is drifting
-  // but it didn't block the update" — without listing the findings the
-  // operator has no idea what; they'd have to run `celilo system audit`
-  // as a follow-up. Show them here so it's a single round-trip.
-  // BLOCKED also gets the listing (the orchestrator already short-
-  // circuited to skip the run, but the operator still needs to know
-  // why — formatResult is the friendly path for that too).
+  // Surface audit findings inline. Three severity tiers:
+  //   blocked → ✗   gates the run (orchestrator short-circuits)
+  //   drift   → ▸   informational; the system moved away from a
+  //                 desired state, but the run still proceeded
+  //   todo    → ➤   next-step reminders (e.g. "you imported X but
+  //                 haven't deployed it yet"); never escalates the
+  //                 verdict.
+  // Each tier renders separately so operators can scan for what
+  // needs attention vs. what's just a friendly nudge.
   if (result.audit.findings.length > 0) {
     lines.push('');
-    const drift = result.audit.findings.filter((f) => f.severity === 'drift');
     const blocked = result.audit.findings.filter((f) => f.severity === 'blocked');
+    const drift = result.audit.findings.filter((f) => f.severity === 'drift');
+    const todo = result.audit.findings.filter((f) => f.severity === 'todo');
     if (blocked.length > 0) {
       lines.push(`  BLOCKED (${blocked.length}):`);
       for (const f of blocked) {
@@ -271,6 +297,13 @@ function formatResult(result: SystemUpdateResult): string {
       lines.push(`  Drift findings (${drift.length}, informational):`);
       for (const f of drift) {
         lines.push(`    ▸ [${f.category}] ${f.subject}: ${f.message}`);
+        if (f.remediation) lines.push(`        → ${f.remediation}`);
+      }
+    }
+    if (todo.length > 0) {
+      lines.push(`  Todos (${todo.length}, next-step reminders):`);
+      for (const f of todo) {
+        lines.push(`    ➤ [${f.category}] ${f.subject}: ${f.message}`);
         if (f.remediation) lines.push(`        → ${f.remediation}`);
       }
     }
@@ -303,12 +336,28 @@ export async function handleSystemUpdate(
 
   const db = getDb();
   const installed = db.select().from(modules).all();
-  const deployedModules = installed.filter((m) => ['INSTALLED', 'VERIFIED'].includes(m.state));
+  // Include IMPORTED modules in the upgrade scope so a fresh
+  // `module import <name>` followed (later, possibly weeks later) by
+  // `system update` actually picks up registry-side updates for
+  // not-yet-deployed modules. The deploy and health steps are gated
+  // on prior state in buildOps so we don't deploy something the
+  // operator hasn't asked us to deploy.
+  // INSTALLED + VERIFIED + IMPORTED is the upgrade-eligible set;
+  // ERROR / DEPLOYING / GENERATING / UNINSTALLING are skipped (the
+  // operator needs to handle those manually first).
+  const upgradeEligibleStates = new Set(['INSTALLED', 'VERIFIED', 'IMPORTED']);
+  const upgradableModules = installed.filter((m) => upgradeEligibleStates.has(m.state));
+  // Track which modules were already deployed BEFORE this run.
+  // Anything else gets the upgrade only — no deploy / health / backup
+  // attempts (those would be no-ops at best, surprising at worst).
+  const wasDeployed = new Set(
+    installed.filter((m) => ['INSTALLED', 'VERIFIED'].includes(m.state)).map((m) => m.id),
+  );
   const registry = new RegistryClient();
 
   // Build the dep graph from installed manifests.
-  const graph = buildModuleGraph(deployedModules.map((m) => m.manifestData as ModuleManifest));
-  const snapshots = await buildSnapshots(db, deployedModules, registry);
+  const graph = buildModuleGraph(upgradableModules.map((m) => m.manifestData as ModuleManifest));
+  const snapshots = await buildSnapshots(db, upgradableModules, registry);
 
   // Build audit deps. (Mostly mirrors system-audit.ts; could be refactored
   // into a shared helper in Phase 5.)
@@ -351,13 +400,13 @@ export async function handleSystemUpdate(
       db,
     },
     capabilityAbi: {
-      modules: deployedModules.map((m) => ({
+      modules: upgradableModules.map((m) => ({
         id: m.id,
         manifest: m.manifestData as ModuleManifest,
       })),
     },
     terraformPlan: {
-      modules: deployedModules.map((m) => ({
+      modules: upgradableModules.map((m) => ({
         id: m.id,
         terraformDir: existsSync(join(m.sourcePath, 'generated', 'terraform'))
           ? join(m.sourcePath, 'generated', 'terraform')
@@ -366,7 +415,7 @@ export async function handleSystemUpdate(
       run: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
     },
     moduleVersions: {
-      installed: deployedModules.map((m) => ({ id: m.id, version: m.version })),
+      installed: upgradableModules.map((m) => ({ id: m.id, version: m.version })),
       fetcher: async (id: string) => {
         const entries = await registry.getIndex(id);
         const top = registry.latestVersion(entries);
@@ -374,7 +423,7 @@ export async function handleSystemUpdate(
       },
     },
     moduleConfigs: {
-      modules: deployedModules.map((m) => ({
+      modules: upgradableModules.map((m) => ({
         id: m.id,
         manifest: m.manifestData as ModuleManifest,
         configs: configsByModule.get(m.id) ?? {},
@@ -382,7 +431,7 @@ export async function handleSystemUpdate(
     },
     health: { results: healthResults },
     backups: {
-      modules: deployedModules.map((m) => ({
+      modules: upgradableModules.map((m) => ({
         id: m.id,
         manifest: m.manifestData as ModuleManifest,
         lastSuccessfulBackupAt: latestBackupByModule.get(m.id) ?? null,
@@ -415,7 +464,7 @@ export async function handleSystemUpdate(
       updateId: crypto.randomUUID(),
       audit,
       willSelfUpdate: false, // computed at run time; the dry-run preview is best-effort
-      modules: deployedModules
+      modules: upgradableModules
         .filter((m) => {
           const snap = snapshots.get(m.id);
           return snap?.latestVersion && snap.latestVersion !== snap.installedVersion;
@@ -482,7 +531,7 @@ Then re-run system update.`,
     }
   }
 
-  const ops = buildOps(registry);
+  const ops = buildOps(registry, wasDeployed);
 
   const result = await runSystemUpdate({
     audit: auditDeps,

@@ -9,7 +9,7 @@ describe('auditUnconfiguredModules', () => {
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
       category: 'unconfigured_modules',
-      severity: 'drift',
+      severity: 'todo',
       code: 'module_unconfigured',
       actionable: false,
       subject: 'authentik',

@@ -19,7 +19,7 @@ describe('auditUndeployedModules', () => {
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
       category: 'undeployed_modules',
-      severity: 'drift',
+      severity: 'todo',
       code: 'module_undeployed',
       remediation: 'celilo module deploy authentik',
       actionable: true,

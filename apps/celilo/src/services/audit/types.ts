@@ -3,14 +3,22 @@
  *
  * `runAudit` returns a `SystemAuditReport` aggregating findings from
  * each drift category. Each finding has a category (one of
- * `DriftCategory`), a severity (`drift` or `blocked`), a stable
+ * `DriftCategory`), a severity (`todo`, `drift`, or `blocked`), a stable
  * machine-readable code, and a human-readable message + suggested
  * remediation.
  *
  * The overall verdict is computed from the findings:
  * - any `blocked` finding → BLOCKED
  * - any `drift` finding (no blocked) → DRIFT
- * - no findings → READY
+ * - only `todo` findings (or none) → READY
+ *
+ * `todo` exists because some categories surface "next-step reminders"
+ * rather than actual divergence — `unconfigured_modules` and
+ * `undeployed_modules` are the canonical examples. The operator
+ * imported a module and hasn't gotten around to configuring/deploying;
+ * that's a TODO list, not a drifted system. Calling it DRIFT
+ * overloaded the term and made `system update` look like it had
+ * unfinished work even when it didn't.
  */
 
 export type DriftCategory =
@@ -29,7 +37,7 @@ export type DriftCategory =
   | 'services_reachable'
   | 'machines_reachable';
 
-export type DriftSeverity = 'drift' | 'blocked';
+export type DriftSeverity = 'todo' | 'drift' | 'blocked';
 
 export type AuditVerdict = 'READY' | 'DRIFT' | 'BLOCKED';
 
@@ -81,10 +89,12 @@ export interface SystemAuditReport {
 }
 
 /**
- * Compute the overall verdict from a set of findings.
+ * Compute the overall verdict from a set of findings. `todo` findings
+ * never escalate beyond READY — they're informational reminders, not
+ * a signal that the system has moved away from a desired state.
  */
 export function computeVerdict(findings: DriftFinding[]): AuditVerdict {
   if (findings.some((f) => f.severity === 'blocked')) return 'BLOCKED';
-  if (findings.length > 0) return 'DRIFT';
+  if (findings.some((f) => f.severity === 'drift')) return 'DRIFT';
   return 'READY';
 }

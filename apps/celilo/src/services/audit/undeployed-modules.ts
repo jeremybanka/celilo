@@ -57,9 +57,15 @@ export async function auditUndeployedModules(
       continue;
     }
 
+    // todo: this is a next-step reminder, not a divergence from a
+    // desired state. The operator imported the module and hasn't
+    // deployed yet — that's a TODO list, not "the system has drifted".
+    // ERROR-state modules (handled above) DO stay severity=blocked
+    // because the operator's prior intent was to deploy, the deploy
+    // failed, and the system is now stuck pending intervention.
     findings.push({
       category: 'undeployed_modules',
-      severity: 'drift',
+      severity: 'todo',
       code: 'module_undeployed',
       message: `${m.id}: imported but not deployed (state: ${m.state})`,
       remediation: `celilo module deploy ${m.id}`,

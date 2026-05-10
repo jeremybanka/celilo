@@ -41,9 +41,13 @@ export async function auditUnconfiguredModules(
     if (ALREADY_DEPLOYED.has(m.state)) continue;
     if (m.configCount > 0) continue;
 
+    // todo: same reasoning as undeployed_modules — never running the
+    // configuration interview is a next-step reminder, not divergence
+    // from a desired state. Won't escalate the audit verdict beyond
+    // READY.
     findings.push({
       category: 'unconfigured_modules',
-      severity: 'drift',
+      severity: 'todo',
       code: 'module_unconfigured',
       message: `${m.id}: never configured (no config rows in DB)`,
       details: [

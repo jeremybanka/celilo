@@ -9,6 +9,7 @@ export interface SeverityVisual {
 export const SEVERITY_VISUALS: Record<DriftSeverity, SeverityVisual> = {
   blocked: { icon: '×', color: 'red', label: 'BLOCKED' },
   drift: { icon: '▲', color: 'yellow', label: 'DRIFT' },
+  todo: { icon: '➤', color: 'gray', label: 'TODO' },
 };
 
 export const VERDICT_VISUALS: Record<AuditVerdict, SeverityVisual> = {
@@ -17,6 +18,11 @@ export const VERDICT_VISUALS: Record<AuditVerdict, SeverityVisual> = {
   READY: { icon: '✓', color: 'green', label: 'READY' },
 };
 
+// Lower rank = higher priority (sorts first when listing). todo is
+// the lowest priority — operators can scan past them when triaging
+// what actually needs attention.
 export function severityRank(s: DriftSeverity): number {
-  return s === 'blocked' ? 0 : 1;
+  if (s === 'blocked') return 0;
+  if (s === 'drift') return 1;
+  return 2; // todo
 }
