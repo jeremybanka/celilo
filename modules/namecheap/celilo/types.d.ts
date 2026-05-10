@@ -12,11 +12,5 @@
  * that are neither `required: true` nor have a `default:` value.
  */
 export interface NamecheapConfig {
-  // Module-owned variables (from variables.owns)
-  /** Every domain this Namecheap account manages. The first entry is the
-canonical default (used by consumers that need a single domain — for
-ACME contact info, default registrations, etc.). Add more via
-`celilo module config set` or the cross-module ensure interview.
- */
-  domains: unknown[];
+  // (No variables declared — module has no typed config surface)
 }

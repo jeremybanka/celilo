@@ -55,12 +55,13 @@ export async function checkDomain(
 export async function namecheapHealthCheck(
   deps: NamecheapHealthDeps,
 ): Promise<HealthCheckOutput> {
-  const { fetchImpl, endpoint, config, secrets, logger } = deps;
+  const { fetchImpl, endpoint, secrets, logger } = deps;
 
-  const domains = ((config.domains ?? []) as unknown[]).filter(
-    (d): d is string => typeof d === 'string',
-  );
+  // Derive the managed-domain list from the secret-map keys (same as
+  // register-host.ts). With the redundant `config.domains` removed,
+  // `Object.keys(passwords)` IS the source of truth.
   const passwords = parseDdnsPasswords(secrets.ddns_passwords);
+  const domains = Object.keys(passwords);
 
   if (domains.length === 0) {
     return {
@@ -69,7 +70,8 @@ export async function namecheapHealthCheck(
         {
           name: 'config',
           status: 'fail',
-          message: 'Missing required config: domains is empty',
+          message:
+            'No domains configured: ddns_passwords secret is empty. Add at least one domain → password entry to enable DDNS updates.',
         },
       ],
     };
@@ -78,15 +80,11 @@ export async function namecheapHealthCheck(
   const checks: Array<{ name: string; status: 'pass' | 'fail'; message: string }> = [];
 
   for (const domain of domains) {
+    // Every entry in `domains` came from `Object.keys(passwords)`, so
+    // `passwords[domain]` is guaranteed populated; the per-domain
+    // missing-password branch from the old "two arrays in sync" world
+    // is unreachable now and has been removed.
     const password = passwords[domain];
-    if (!password) {
-      checks.push({
-        name: `ddns_${domain}`,
-        status: 'fail',
-        message: `No DDNS password configured for "${domain}" (add to ddns_passwords secret)`,
-      });
-      continue;
-    }
     const result = await checkDomain(fetchImpl, endpoint, domain, password, logger);
     checks.push({
       name: `ddns_${domain}`,

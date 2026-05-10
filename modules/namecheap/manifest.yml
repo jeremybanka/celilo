@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: namecheap
 name: Namecheap Dynamic DNS
-version: 3.1.0
+version: 3.1.1
 description: Manages DNS A records via Namecheap Dynamic DNS API. Simple HTTP-based updates — no browser automation or IP whitelisting required.
 
 provides:
@@ -11,15 +11,12 @@ provides:
       version: 4.0.0
       data:
         provider: namecheap
-        # `domains` is the source of truth — consumers index it
-        # themselves if they want a default (`domains[0]`). The old
-        # `primary_domain: $self:domains[0]` convenience field has
-        # been retired; modules that took the primary domain
-        # implicitly (lunacycle, authentik, knot-unbound-internal,
-        # technitium) now require an explicit user-set `domain`
-        # instead, so they can no longer accidentally claim the
-        # household's first registered domain.
-        domains: $self:domains
+        # The set of managed domains is derived from the keys of
+        # `secret.ddns_passwords` — see scripts/register-host.ts. No
+        # `domains` array is exposed here because no consumer reads
+        # it (every consumer hands the registrar an FQDN and lets it
+        # resolve internally). See
+        # apps/celilo/designs/STRING_LIST_AND_DERIVED_KEYS.md.
         supports:
           - dynamic_dns_a_record
       functions:
@@ -28,8 +25,10 @@ provides:
         - id: managed_domain
           description: Add a domain to the set this Namecheap account manages.
           inputs:
-            - kind: append_to_array
-              target: config.domains
+            # The domain identity is implicit in the secret-map key
+            # (`Object.keys(ddns_passwords)`), so we only need to
+            # collect the password — the framework writes it under
+            # the trigger value as the key.
             - kind: set_in_object
               target: secret.ddns_passwords
               key: "{{value}}"
@@ -41,17 +40,7 @@ requires:
   capabilities: []
 
 variables:
-  owns:
-    - name: domains
-      type: array
-      required: true
-      description: |
-        Every domain this Namecheap account manages. The first entry is the
-        canonical default (used by consumers that need a single domain — for
-        ACME contact info, default registrations, etc.). Add more via
-        `celilo module config set` or the cross-module ensure interview.
-      source: user
-
+  owns: []
   imports: []
 
 secrets:

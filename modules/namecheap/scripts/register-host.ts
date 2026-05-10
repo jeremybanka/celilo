@@ -207,14 +207,20 @@ export function parseDdnsPasswords(raw: string | undefined): Record<string, stri
 
 export default defineCapabilityFunction<'dns_registrar', NamecheapConfig, NamecheapSecrets>({
   capability: 'dns_registrar',
-  handler: ({ config, secrets, logger }) =>
-    createNamecheapRegistrar({
+  handler: ({ secrets, logger }) => {
+    // Derive the managed-domain list from the secret-map keys. The
+    // operator types each domain exactly once (when entering the
+    // password); this avoids the previous duplication where
+    // `config.domains` had to be kept in sync with
+    // `Object.keys(ddns_passwords)` by hand. See
+    // apps/celilo/designs/STRING_LIST_AND_DERIVED_KEYS.md.
+    const passwords = parseDdnsPasswords(secrets.ddns_passwords);
+    return createNamecheapRegistrar({
       fetchImpl: fetch,
       endpoint: DDNS_ENDPOINT,
-      domains: ((config.domains ?? []) as unknown[]).filter(
-        (d): d is string => typeof d === 'string',
-      ),
-      passwords: parseDdnsPasswords(secrets.ddns_passwords),
+      domains: Object.keys(passwords),
+      passwords,
       logger,
-    }),
+    });
+  },
 });
