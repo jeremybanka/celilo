@@ -74,7 +74,14 @@ interface BuildOptions {
  * staging dirs aren't relevant.
  */
 function stageSimulatorInputs(pkgDir: string): void {
-  const repoRoot = findMonorepoRoot(pkgDir);
+  // Try CWD first — when cele2e is installed globally, `pkgDir` is
+  // somewhere like `~/.bun/install/global/node_modules/@celilo/e2e`,
+  // which doesn't have a `modules/` sibling. Walking up from CWD
+  // finds the user's actual monorepo. Falls back to `pkgDir` for the
+  // in-monorepo dev case (cele2e symlinked or run via `bun run`).
+  // Mirrors the same CWD-then-pkgDir pattern used for module
+  // discovery further down.
+  const repoRoot = findMonorepoRoot(process.cwd()) ?? findMonorepoRoot(pkgDir);
   if (!repoRoot) return;
 
   const websiteSrc = join(repoRoot, 'modules', 'celilo-website', 'site');
@@ -228,11 +235,10 @@ function buildDockerImages(pkgDir: string): void {
     process.stdout.write(`  [${i + 1}/${total}] ${String(name).padEnd(25)} `);
 
     const start = Date.now();
-    const result = spawnSync(
-      'docker',
-      ['build', '-t', tag, '-f', join(dockerDir, file), context],
-      { cwd: pkgDir, stdio: 'pipe' },
-    );
+    const result = spawnSync('docker', ['build', '-t', tag, '-f', join(dockerDir, file), context], {
+      cwd: pkgDir,
+      stdio: 'pipe',
+    });
     const elapsed = Math.round((Date.now() - start) / 1000);
 
     if (result.status !== 0) {
@@ -299,9 +305,7 @@ function bakeManagement(pkgDir: string): void {
   if (result.status !== 0) {
     console.error(`\n${red}Bake step failed after ${elapsed}s${reset}`);
     console.error(
-      `${dim}Likely causes: install.sh regressed, npm-registry-sim doesn't have ` +
-        `the expected @celilo/* tarballs, or celilo-website-sim isn't serving install.sh. ` +
-        `Run \`cele2e run install-sh\` for a focused reproducer with cleaner output.${reset}`,
+      `${dim}Likely causes: install.sh regressed, npm-registry-sim doesn't have the expected @celilo/* tarballs, or celilo-website-sim isn't serving install.sh. Run \`cele2e run install-sh\` for a focused reproducer with cleaner output.${reset}`,
     );
     process.exit(1);
   }
@@ -316,7 +320,9 @@ function saveImages(pkgDir: string): void {
 
   console.log(`\n${bold}Saving images to tarball...${reset}`);
 
-  const images = execSync('docker images --filter "reference=celilo-e2e/*" --format "{{.Repository}}:{{.Tag}}"')
+  const images = execSync(
+    'docker images --filter "reference=celilo-e2e/*" --format "{{.Repository}}:{{.Tag}}"',
+  )
     .toString()
     .trim()
     .split('\n')
@@ -340,7 +346,7 @@ function saveImages(pkgDir: string): void {
   })();
 
   console.log(`${green}Saved to ${tarball} (${size})${reset}`);
-  console.log(`\nTo restore after colima restart:\n  cele2e load`);
+  console.log('\nTo restore after colima restart:\n  cele2e load');
 }
 
 export function runBuild(options: BuildOptions): void {
@@ -360,12 +366,13 @@ export function runBuild(options: BuildOptions): void {
     // user's monorepo (the package's own dir is in
     // ~/.bun/install/global/... and won't have a `modules/` sibling).
     // Fall back to the package dir for the in-monorepo dev case.
-    const dirs = moduleDirs.length > 0
-      ? moduleDirs
-      : (() => {
-          const root = findMonorepoRoot(process.cwd()) ?? findMonorepoRoot(pkgDir);
-          return root ? discoverModuleDirs(root) : [];
-        })();
+    const dirs =
+      moduleDirs.length > 0
+        ? moduleDirs
+        : (() => {
+            const root = findMonorepoRoot(process.cwd()) ?? findMonorepoRoot(pkgDir);
+            return root ? discoverModuleDirs(root) : [];
+          })();
 
     if (dirs.length > 0) {
       console.log(`${bold}Packaging modules...${reset}\n`);
