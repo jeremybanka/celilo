@@ -32,7 +32,14 @@
  */
 
 import { execSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { checkModuleStale } from '../apps/celilo/src/services/module-validator/git-hygiene';
@@ -285,6 +292,104 @@ function checkStaleVersion(pkg: string): StalenessIssue | null {
   };
 }
 
+/**
+ * Modules excluded from the @celilo/e2e netapps shipment:
+ *   - celilo-registry: bundles the bun-compiled registry server
+ *     binaries (~76 MB packed). Not used by typical consumer e2e
+ *     tests; including it would bloat the npm tarball past the SSL
+ *     transport's reliable window.
+ *   - archive: not a real module dir.
+ */
+const E2E_NETAPP_EXCLUDES = new Set(['archive', 'celilo-registry']);
+
+/**
+ * Pre-publish step for @celilo/e2e: package each (non-excluded)
+ * module under `<root>/modules/` into `packages/e2e/netapps/`. Replaces
+ * whatever was last left there by a local `cele2e build-infra` so
+ * the shipped tarball is always built from the current branch, not
+ * the publisher's last local development build.
+ *
+ * Walks the same set of modules `cele2e build-infra` would discover,
+ * minus the explicit excludes. Each call invokes the repo's
+ * `./celilo` wrapper (the publish runs from REPO_ROOT, so the
+ * wrapper is always available).
+ */
+function rebuildE2eNetapps(repoRoot: string): void {
+  const modulesDir = join(repoRoot, 'modules');
+  const netappsDir = join(repoRoot, 'packages/e2e/netapps');
+  const celiloWrapper = join(repoRoot, 'celilo');
+
+  if (!existsSync(modulesDir)) {
+    console.warn(
+      `⚠ ${modulesDir} not found — skipping netapp rebuild. The published tarball will reuse whatever's currently in packages/e2e/netapps/.`,
+    );
+    return;
+  }
+  if (!existsSync(celiloWrapper)) {
+    console.warn(
+      `⚠ ${celiloWrapper} not found — skipping netapp rebuild. Same staleness risk as above.`,
+    );
+    return;
+  }
+
+  console.log('Rebuilding packages/e2e/netapps/ from infra/modules/...');
+
+  // Clean stale entries (anything we don't re-package in this run
+  // would otherwise hang around from prior `cele2e build-infra`
+  // invocations — including potentially renamed-then-renamed-again
+  // modules with stale .netapp leftovers).
+  for (const existing of readdirSync(netappsDir).filter((f) => f.endsWith('.netapp'))) {
+    try {
+      unlinkSync(join(netappsDir, existing));
+    } catch {
+      // Best effort — bun publish's tarball read still works if the
+      // file is present.
+    }
+  }
+
+  const moduleDirs = readdirSync(modulesDir).filter((name) => {
+    if (E2E_NETAPP_EXCLUDES.has(name)) return false;
+    const dir = join(modulesDir, name);
+    try {
+      return statSync(dir).isDirectory() && existsSync(join(dir, 'manifest.yml'));
+    } catch {
+      return false;
+    }
+  });
+
+  let okCount = 0;
+  const failures: Array<{ name: string; stderr: string }> = [];
+  for (const name of moduleDirs) {
+    const moduleDir = join(modulesDir, name);
+    const out = join(netappsDir, `${name}.netapp`);
+    const r = spawnSync(celiloWrapper, ['package', moduleDir, '--output', out], {
+      cwd: repoRoot,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      encoding: 'utf-8',
+    });
+    if (r.status === 0) {
+      okCount++;
+    } else {
+      failures.push({ name, stderr: (r.stderr ?? '').trim() || `exit ${r.status}` });
+    }
+  }
+
+  if (failures.length > 0) {
+    console.error(`✗ Failed to package ${failures.length} module(s):`);
+    for (const f of failures) {
+      console.error(`  ${f.name}: ${f.stderr}`);
+    }
+    console.error(
+      'Aborting publish — shipping with missing netapps would silently break consumer e2e tests.',
+    );
+    process.exit(1);
+  }
+
+  console.log(
+    `Refreshed ${okCount} netapp(s) in packages/e2e/netapps/ (excluded: ${[...E2E_NETAPP_EXCLUDES].join(', ')}).\n`,
+  );
+}
+
 function prompt(question: string): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   return new Promise((res) =>
@@ -429,7 +534,7 @@ function printPreflightReport(report: PreflightReport): boolean {
     console.error(
       '    fix: bump manifest.yml#version (semver change), or run\n' +
         '         `bun run publish --release-touch` to auto-touch all drifted\n' +
-        '         manifests with today\'s date (release-only — auto-revision\n' +
+        "         manifests with today's date (release-only — auto-revision\n" +
         '         picks the next +N).',
     );
     console.error();
@@ -492,9 +597,7 @@ function applyReleaseTouch(issues: ModuleStaleIssue[]): void {
     touchManifestRelease(manifestPath);
     console.log(`  ✎ ${relative(REPO_ROOT, manifestPath)}`);
   }
-  console.log(
-    '\nReview with `git diff modules/`, commit, then re-run `bun run publish`.',
-  );
+  console.log('\nReview with `git diff modules/`, commit, then re-run `bun run publish`.');
 }
 
 // ─── Phase 1: Publish ──────────────────────────────────────────────
@@ -613,12 +716,23 @@ async function runPublishPhase(allowStale: boolean): Promise<PublishResult> {
     // bundle inside its tarball so Dockerfile.registry's COPY resolves
     // when cele2e is npm-installed (no monorepo siblings reachable).
     // Refresh the bundle from the canonical source before bun publish.
+    //
+    // Also: rebuild the netapps/ directory fresh from the current
+    // infra/modules/. The pre-shipped netapps are what npm consumers
+    // (lunacycle and similar) bake into their management image at
+    // `cele2e build-infra` time — without them, `celilo module import
+    // <name>` from inside the test container has nothing to fetch.
+    // Without this rebuild, whatever the publisher's last local
+    // `cele2e build-infra` run produced gets shipped, which can be
+    // stale or even from a different infra branch.
     if (pkg === 'packages/e2e') {
       const { ensureRegistryServerBundle } = await import('../packages/e2e/src/registry-bundle.ts');
       ensureRegistryServerBundle(join(REPO_ROOT, 'packages/e2e'));
       console.log(
         'Refreshed packages/e2e/registry-server/ bundle from packages/registry-server.\n',
       );
+
+      rebuildE2eNetapps(REPO_ROOT);
     }
 
     // Rewrite `workspace:^` deps to explicit `^X.Y.Z` BEFORE bun publish
@@ -1070,7 +1184,9 @@ if (releaseTouch) {
     process.exit(1);
   }
   if (report.workspaceStale.length > 0) {
-    console.error('✗ Workspace package(s) need real version bumps — these can\'t be release-touched:');
+    console.error(
+      "✗ Workspace package(s) need real version bumps — these can't be release-touched:",
+    );
     for (const i of report.workspaceStale) {
       console.error(`    ${i.name}@${i.version}  (bump ${i.pkg}/package.json)`);
     }

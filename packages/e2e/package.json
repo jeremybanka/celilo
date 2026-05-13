@@ -33,7 +33,9 @@
     "npm-registry-server/tsconfig.json",
     "npm-registry-server/src/",
     "scripts/",
-    "README.md"
+    "README.md",
+    "netapps/*.netapp",
+    "!netapps/celilo-registry.netapp"
   ],
   "dependencies": {
     "@celilo/cli-display": "^0.1.9",
