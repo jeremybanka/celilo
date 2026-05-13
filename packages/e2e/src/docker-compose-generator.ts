@@ -1,7 +1,35 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { stringify } from 'yaml';
 import { SIMULATOR_IPS } from './simulator-ips';
 import type { MachineSpec, NetworkConfig, TopologyPreset } from './types';
 import { ZONE_GATEWAYS } from './types';
+
+/**
+ * Volumes for the registry container. Picks between source-bootstrap and
+ * uploads-bootstrap based on where the @celilo/e2e package lives:
+ *
+ * - **Monorepo dev** — `../../modules` from the compose file (which lives
+ *   in `packages/e2e/`) resolves to `<repo>/modules`. The registry runs
+ *   in BOOTSTRAP_MODULES_DIR mode and packs source modules on the fly,
+ *   so edits to a module's source flow through without manual repack.
+ *
+ * - **npm-installed consumer** (lunacycle and friends) — `../../modules`
+ *   would resolve to `<consumer>/node_modules/modules`, which doesn't
+ *   exist. Docker fails the mount with "permission denied" trying to
+ *   create that path. Instead we bind the pre-shipped `./netapps/` dir
+ *   (always present in the npm tarball) to `/uploads`, and the registry's
+ *   scanUploadsDir picks up the .netapp files.
+ *
+ * Detection: check whether the would-be monorepo modules dir is real.
+ * `import.meta.dir` is `<pkgDir>/src/`, so `../../../modules` from there
+ * is `<repo>/modules` in the monorepo and `<consumer>/node_modules/modules`
+ * (nonexistent) in a consumer install.
+ */
+function getRegistryVolumes(): string[] {
+  const monorepoModules = join(import.meta.dir, '..', '..', '..', 'modules');
+  return existsSync(monorepoModules) ? ['../../modules:/modules:ro'] : ['./netapps:/uploads:ro'];
+}
 
 const NETWORK_DRIVER_OPTS = {
   'com.docker.network.bridge.enable_ip_masquerade': 'false',
@@ -233,7 +261,7 @@ export function generateSharedInfraYaml(): string {
     build: { context: '.', dockerfile: 'docker/Dockerfile.registry' },
     networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.REGISTRY } },
     cap_add: ['NET_ADMIN'],
-    volumes: ['../../modules:/modules:ro'],
+    volumes: getRegistryVolumes(),
   });
 
   // External website prober simulator — mimics isitup.org's /api.json endpoint.
@@ -598,7 +626,7 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     build: { context: '.', dockerfile: 'docker/Dockerfile.registry' },
     networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.REGISTRY } },
     cap_add: ['NET_ADMIN'],
-    volumes: ['../../modules:/modules:ro'],
+    volumes: getRegistryVolumes(),
   });
 
   const allMachines = [
