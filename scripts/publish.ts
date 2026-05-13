@@ -1099,18 +1099,55 @@ function runModulePublishPhase(): void {
 // ─── Phase 3: Update bun's global install ──────────────────────────
 
 /**
+ * Read the installed version of `<name>` from bun's global node_modules.
+ * Returns null if the package isn't installed there (or its package.json
+ * is unreadable/malformed — we'd rather warn loudly later than crash here).
+ */
+function readGlobalInstalledVersion(name: string): string | null {
+  const pkgJsonPath = join(
+    process.env.HOME ?? '',
+    '.bun',
+    'install',
+    'global',
+    'node_modules',
+    ...name.split('/'),
+    'package.json',
+  );
+  if (!existsSync(pkgJsonPath)) return null;
+  try {
+    const pkg = JSON.parse(readFileSync(pkgJsonPath, 'utf-8')) as PackageJson;
+    return pkg.version ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * If the user has any of our managed packages installed globally
  * (`bun install -g`), refresh them. Bun's global install lives at
  * `~/.bun/install/global/package.json`; running `bun update -g <name>`
  * re-resolves and reinstalls to npm-latest.
  *
+ * For packages we JUST published this run, use `bun add -g <name>@<version>`
+ * to force-pin to the exact just-published version. `bun update -g` would
+ * also do this in most cases — but if the operator's global has a
+ * narrower constraint than the new version satisfies (e.g. you publish
+ * a major version), `bun update -g` would silently no-op, while
+ * `bun add -g <name>@<version>` rewrites the constraint and upgrades.
+ *
+ * Reads the installed version before/after each upgrade and prints the
+ * actual delta — so you can SEE whether your global cele2e/celilo
+ * binary is the one that came out of this publish. If the post-upgrade
+ * version doesn't match what we just published, fail loudly with the
+ * remediation command. This is the signal `cele2e build-infra` was
+ * missing when stale-global problems silently wasted 30 seconds.
+ *
  * Runs every invocation (not just when something was published this
- * session): the global install is the one most prone to drifting,
- * since `bun update -g` is a separate ritual nobody remembers. Letting
- * `bun update -g` figure out whether anything actually changed is
- * cheap.
+ * session): the global install is also prone to drifting against
+ * managed packages we didn't publish this run, since `bun update -g`
+ * is a separate ritual nobody remembers.
  */
-function runGlobalUpdatePhase(): void {
+function runGlobalUpdatePhase(justPublished: Array<{ name: string; version: string }>): void {
   const globalPkgPath = join(process.env.HOME ?? '', '.bun', 'install', 'global', 'package.json');
   if (!existsSync(globalPkgPath)) {
     console.log('\nNo bun global install found — skipping global update pass.');
@@ -1140,19 +1177,62 @@ function runGlobalUpdatePhase(): void {
     return;
   }
 
+  // Map name → just-published version, for force-pin + post-verify.
+  const publishedMap = new Map(justPublished.map((p) => [p.name, p.version] as const));
+
   console.log('\n──────────────────────────────────────────────');
   console.log(' Updating bun global install');
   console.log('──────────────────────────────────────────────');
+
+  const mismatches: Array<{ name: string; expected: string; actual: string | null }> = [];
+
   for (const name of toUpdate) {
-    console.log(`→ bun update -g ${name}`);
-    const r = spawnSync('bun', ['update', '-g', name], { stdio: 'inherit' });
+    const before = readGlobalInstalledVersion(name);
+    const expected = publishedMap.get(name);
+
+    // For just-published packages, force-pin via `bun add -g <name>@<version>`
+    // so we end up on the exact version we just shipped — independent of
+    // any narrower constraint the operator's global pkg.json may have
+    // had. For un-published managed deps, just refresh against npm latest.
+    const cmd = expected ? ['add', '-g', `${name}@${expected}`] : ['update', '-g', name];
+
+    const r = spawnSync('bun', cmd, { stdio: 'pipe', encoding: 'utf-8' });
+    const after = readGlobalInstalledVersion(name);
+
+    const delta =
+      before === after ? `unchanged at ${after ?? '?'}` : `${before ?? '?'} → ${after ?? '?'}`;
+
     if (r.status !== 0) {
-      console.log(
-        `✗ bun update -g ${name} failed (exit ${r.status}). Fix manually and re-run if needed.`,
-      );
-    } else {
-      console.log(`✓ ${name} updated globally`);
+      console.log(`✗ ${name}: ${delta}`);
+      console.log(`  bun ${cmd.join(' ')} failed (exit ${r.status})`);
+      if (r.stderr) console.log(`  ${r.stderr.trim().split('\n').join('\n  ')}`);
+      if (expected && after !== expected) {
+        mismatches.push({ name, expected, actual: after });
+      }
+      continue;
     }
+
+    if (expected && after !== expected) {
+      // Loud: this is exactly the silent-stale-global case we're trying
+      // to surface. The exit-0 above means bun didn't error, but the
+      // global ended up on the wrong version anyway.
+      console.log(`⚠ ${name}: ${delta} (expected ${expected})`);
+      mismatches.push({ name, expected, actual: after });
+    } else {
+      console.log(`✓ ${name}: ${delta}`);
+    }
+  }
+
+  if (mismatches.length > 0) {
+    console.log('\n✗ Global install ended up on the wrong version for some packages:');
+    for (const m of mismatches) {
+      console.log(`    ${m.name}: have ${m.actual ?? '(missing)'}, expected ${m.expected}`);
+      console.log(`    fix:  bun add -g ${m.name}@${m.expected}`);
+    }
+    console.log(
+      '\n  Until this is resolved, your global cele2e/celilo binary is NOT the one this publish just shipped.',
+    );
+    process.exit(1);
   }
 }
 
@@ -1217,5 +1297,5 @@ if (!result.published.length && !result.skipped.length) {
 }
 
 runBumpPhase();
-runGlobalUpdatePhase();
+runGlobalUpdatePhase(result.published);
 runModulePublishPhase();
