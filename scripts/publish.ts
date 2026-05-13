@@ -33,9 +33,12 @@
 
 import { execSync, spawnSync } from 'node:child_process';
 import {
+  cpSync,
   existsSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -390,6 +393,71 @@ function rebuildE2eNetapps(repoRoot: string): void {
   );
 }
 
+/**
+ * Pre-publish step for @celilo/e2e: stage `.celilo-website-cache/` and
+ * `.npm-registry-cache/` inside packages/e2e/ so the tarball ships with
+ * everything `Dockerfile.celilo-website-sim` and `Dockerfile.npm-registry-sim`
+ * need to COPY at docker-build time.
+ *
+ * In the monorepo, `cele2e build-infra` regenerates both caches on the
+ * fly from `modules/celilo-website/site/` (built via astro) and a
+ * `bun pm pack` of each `@celilo/*` workspace package. Those sources
+ * aren't reachable from an npm-installed consumer (lunacycle), so
+ * without this hook the consumer's `cele2e build-infra` fails at
+ * Dockerfile.celilo-website-sim's `COPY .celilo-website-cache ...`
+ * with "not found".
+ *
+ * Aborts publish on any failure — shipping a tarball whose docker
+ * images can't build would silently waste 30 seconds on every
+ * consumer's first run.
+ */
+function stageE2ePublishCaches(repoRoot: string): void {
+  const websiteSrc = join(repoRoot, 'modules', 'celilo-website', 'site');
+  const e2eDir = join(repoRoot, 'packages', 'e2e');
+  const websiteCache = join(e2eDir, '.celilo-website-cache');
+  const npmCache = join(e2eDir, '.npm-registry-cache');
+  const packScript = join(e2eDir, 'scripts', 'pack-celilo-packages.ts');
+
+  if (!existsSync(websiteSrc)) {
+    console.error(`✗ ${websiteSrc} not found — cannot stage .celilo-website-cache.`);
+    process.exit(1);
+  }
+  if (!existsSync(packScript)) {
+    console.error(`✗ ${packScript} not found — cannot stage .npm-registry-cache.`);
+    process.exit(1);
+  }
+
+  console.log('Staging .celilo-website-cache/ from modules/celilo-website/site/...');
+  const installResult = spawnSync('bun', ['install'], { cwd: websiteSrc, stdio: 'pipe' });
+  if (installResult.status !== 0) {
+    console.error('✗ bun install for celilo-website failed:');
+    console.error(installResult.stderr?.toString());
+    process.exit(1);
+  }
+  const buildResult = spawnSync('bun', ['run', 'build'], { cwd: websiteSrc, stdio: 'pipe' });
+  if (buildResult.status !== 0) {
+    console.error('✗ bun run build for celilo-website failed:');
+    console.error(buildResult.stderr?.toString());
+    process.exit(1);
+  }
+  rmSync(websiteCache, { recursive: true, force: true });
+  mkdirSync(websiteCache, { recursive: true });
+  cpSync(join(websiteSrc, 'dist'), websiteCache, { recursive: true });
+  console.log(`✓ Staged .celilo-website-cache/ (from ${relative(repoRoot, websiteSrc)}/dist/)\n`);
+
+  console.log('Staging .npm-registry-cache/ from @celilo/* workspace tarballs...');
+  const packResult = spawnSync('bun', ['run', packScript], { cwd: repoRoot, stdio: 'pipe' });
+  if (packResult.status !== 0) {
+    console.error('✗ pack-celilo-packages.ts failed:');
+    console.error(packResult.stderr?.toString());
+    process.exit(1);
+  }
+  const packed = existsSync(npmCache)
+    ? readdirSync(npmCache).filter((f) => f.endsWith('.tgz'))
+    : [];
+  console.log(`✓ Staged .npm-registry-cache/ with ${packed.length} workspace tarball(s)\n`);
+}
+
 function prompt(question: string): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   return new Promise((res) =>
@@ -733,6 +801,7 @@ async function runPublishPhase(allowStale: boolean): Promise<PublishResult> {
       );
 
       rebuildE2eNetapps(REPO_ROOT);
+      stageE2ePublishCaches(REPO_ROOT);
     }
 
     // Rewrite `workspace:^` deps to explicit `^X.Y.Z` BEFORE bun publish
