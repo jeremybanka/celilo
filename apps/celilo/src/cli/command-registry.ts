@@ -250,6 +250,56 @@ export const COMMANDS: CommandDef[] = [
     ],
   },
   {
+    name: 'publish',
+    description:
+      'Publish workspace packages to npm, bump consumer pins, refresh global install, and ship modules to celilo.computer',
+    flags: [
+      {
+        name: 'dry-run',
+        description: 'Preflight report only — no publishing, no file changes',
+        takesValue: false,
+      },
+      {
+        name: 'release-touch',
+        description: 'Auto-touch drifted module manifests with a fresh release marker, then exit',
+        takesValue: false,
+      },
+      {
+        name: 'allow-stale',
+        description: 'Bypass workspace and module stale-version safeguards',
+        takesValue: false,
+      },
+      {
+        name: 'yes',
+        description: 'Auto-confirm every prompt (also -y). Does NOT bypass safety gates.',
+        takesValue: false,
+      },
+      {
+        name: 'alpha',
+        description: 'Publish X.Y.Z-alpha.N to npm @alpha dist-tag (consumer-first iteration mode)',
+        takesValue: false,
+      },
+      {
+        name: 'track-alpha',
+        description:
+          'Force-pin just-published alphas into the bun global install (requires --alpha)',
+        takesValue: false,
+      },
+      {
+        name: 'alpha-modules',
+        description:
+          'Also publish module +N revisions in alpha mode (requires --alpha; default skips Phase 4)',
+        takesValue: false,
+      },
+      {
+        name: 'promote',
+        description:
+          'Graduate a named alpha to its base X.Y.Z (e.g. --promote @celilo/e2e@0.7.14-alpha.3)',
+        takesValue: true,
+      },
+    ],
+  },
+  {
     name: 'module',
     description: 'Manage modules (import, generate, configure)',
     subcommands: [

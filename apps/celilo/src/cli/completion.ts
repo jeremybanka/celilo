@@ -39,6 +39,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'machine',
       'module',
       'package',
+      'publish',
       'service',
       'status',
       'storage',

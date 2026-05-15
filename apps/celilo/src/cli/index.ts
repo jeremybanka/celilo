@@ -62,6 +62,7 @@ import { handleModuleTypesCheck, handleModuleTypesGenerate } from './commands/mo
 import { handleModuleUpgrade } from './commands/module-upgrade';
 import { moduleVerify } from './commands/module-verify';
 import { handlePackage } from './commands/package';
+import { main as runPublish } from './commands/publish';
 import { handleSecretList } from './commands/secret-list';
 import { handleSecretSet } from './commands/secret-set';
 import { handleServiceAddDigitalOcean } from './commands/service-add-digitalocean';
@@ -160,6 +161,7 @@ Commands:
   machine                  Manage machine pool (bring-your-own-hardware)
   system                   Manage system configuration
   ipam                     Manage IP address and VMID allocations and reservations
+  publish                  Publish workspace packages to npm and modules to celilo.computer
   completion               Generate shell completion scripts (bash/zsh)
 
   help, --help, -h         Show this help message
@@ -269,6 +271,53 @@ Examples:
   celilo events emit deploy.completed.lunacycle '{}'     # operator-fired event
 `;
   return { success: true, message: helpText.trim() };
+}
+
+function displayPublishHelp(): CommandResult {
+  const helpText = `
+Celilo - Publish Workspace Packages and Modules
+
+Usage:
+  celilo publish [options]
+
+Options:
+  --dry-run               Preflight report only — no publishing, no file changes
+  --release-touch         Auto-touch drifted module manifests with a fresh release marker
+  --allow-stale           Bypass workspace and module stale-version safeguards
+  -y, --yes               Auto-confirm every prompt (doesn't bypass safety gates)
+  --alpha                 Publish X.Y.Z-alpha.N to npm @alpha dist-tag
+  --track-alpha           Force-pin just-published alphas into bun global (with --alpha)
+  --alpha-modules         Also publish module +N revisions in alpha mode (with --alpha)
+  --promote <spec>        Graduate a named alpha to its base X.Y.Z (e.g. @celilo/e2e@0.7.14-alpha.3)
+  --help, -h              Show this help message
+
+Description:
+  Publishes @celilo/* workspace packages to npm, bumps consumer dependency pins,
+  updates the bun global install, and ships modules to celilo.computer. Runs four
+  phases: preflight + workspace publish, consumer pin bump, global install update,
+  module registry publish.
+
+  --alpha mode publishes pre-release versions under the @alpha dist-tag so consumers
+  can opt into iteration via 'bun add @celilo/<pkg>@alpha' without disturbing @latest.
+  Auto-skips packages whose source hasn't changed since the prior alpha.
+
+  --promote graduates a vetted alpha to its real X.Y.Z and runs all four phases.
+
+Examples:
+  celilo publish                                        # Full publish flow
+  celilo publish --dry-run                              # Show plan, no side effects
+  celilo publish --alpha                                # Ship pre-release alphas
+  celilo publish --alpha --track-alpha                  # Alpha + pin into global install
+  celilo publish --promote @celilo/e2e@0.7.14-alpha.3   # Graduate alpha to real release
+
+Related Commands:
+  bun changeset                  Record a pending version bump (workflow infra; not yet wired into publish)
+`;
+
+  return {
+    success: true,
+    message: helpText.trim(),
+  };
 }
 
 function displayCapabilityHelp(): CommandResult {
@@ -989,6 +1038,26 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       success: false,
       error: `Unknown capability subcommand: ${parsed.subcommand}\n\nRun "celilo capability --help" for usage`,
     };
+  }
+
+  if (parsed.command === 'publish') {
+    if (parsed.flags.help || parsed.flags.h) {
+      return displayPublishHelp();
+    }
+    const pubFlagError = checkFlags('publish', undefined, parsed.flags, parsed.args);
+    if (pubFlagError) return pubFlagError;
+    // Slice from `publish` onwards in the raw argv so the publish entry
+    // sees the operator's exact flag spelling (`-y` vs `--yes`, etc.).
+    // Falling back to args+flags reconstruction would lose short-form
+    // flag identity since the parser canonicalises those.
+    const publishIdx = process.argv.indexOf('publish');
+    const publishArgv = publishIdx >= 0 ? process.argv.slice(publishIdx + 1) : [...parsed.args];
+    await runPublish(publishArgv);
+    // runPublish handles its own console output (multi-phase, multi-line);
+    // returning an empty success message tells the outer CLI loop to skip
+    // the clack outro and exit 0 cleanly. Any failure inside runPublish
+    // calls process.exit() directly and never returns here.
+    return { success: true, message: '' };
   }
 
   if (parsed.command === 'events') {
