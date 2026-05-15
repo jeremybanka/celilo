@@ -103,15 +103,16 @@ id: test-module
 name: Test Module
 version: 1.0.0
 description: Test module for CLI
-
-secrets:
-  declares:
-    - name: api_key
-      type: string
-      required: true
-      description: Test API key
 `,
     );
+    // NOTE: the manifest file deliberately does NOT declare any required
+    // secrets. The secret-set tests below construct their own manifest_data
+    // JSON in their inner beforeEach (read by handleSecretSet from
+    // module.manifestData), so they don't depend on this file. The
+    // module-generate test, however, reads the FILE manifest via
+    // loadInstalledManifest in services/config-interview.ts — if any
+    // required secret is declared here, generate fails on the
+    // non-interactive-and-no-responder probe.
 
     // Create master key for secret tests
     const masterKey = generateMasterKey();
@@ -579,7 +580,9 @@ secrets:
 
       expect(result.success).toBe(false);
       if (result.success) return;
-      expect(result.error).toContain('Subcommand required');
+      // `module import` now takes a positional (name or path), so the error
+      // names what's missing rather than "subcommand required".
+      expect(result.error).toContain('Module name or path required');
     });
 
     test('should error on non-existent path', async () => {

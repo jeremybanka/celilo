@@ -23,11 +23,30 @@ const celiloIntroMock = mock(() => undefined);
 // Install module mock BEFORE dynamically importing the SUT.
 // bun:test's mock.module is a runtime call (no hoisting), so the order
 // matters: anything that imports './prompts' AFTER this call gets the mock.
+//
+// IMPORTANT: mock.module replaces the module PROCESS-GLOBALLY for the
+// remainder of the test run. Every export from the real module needs a
+// stub here, or test files loaded after this one will fail with
+// `SyntaxError: Export named 'X' not found in module 'prompts.ts'` when
+// they try to import a missing one. The mocks below replace what this
+// test actively asserts on; the no-op stubs satisfy other modules that
+// import from prompts.ts just to use them as side-effects.
 mock.module('./prompts', () => ({
   celiloIntro: celiloIntroMock,
+  celiloOutro: async () => undefined,
   promptText: promptTextMock,
   promptPassword: promptPasswordMock,
   promptConfirm: promptConfirmMock,
+  showNote: () => undefined,
+  getActiveDisplay: () => undefined,
+  setActiveDisplay: () => undefined,
+  log: {
+    success: () => undefined,
+    error: () => undefined,
+    warn: () => undefined,
+    info: () => undefined,
+    message: () => undefined,
+  },
 }));
 
 // Dynamic import after the mock is installed.
