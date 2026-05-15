@@ -45,20 +45,9 @@ mock.module('./helpers', () => ({
   PACKAGES,
   REPO_ROOT: '/fake/repo',
   ENV_FILE: '/fake/repo/.env',
-  ALPHA_TAG: 'alpha',
   readPkg: (pkg: string) => fakePkgs[pkg] ?? { name: undefined, version: undefined },
   isPublished: (name: string, version: string) => publishedSet.has(`${name}@${version}`),
-  parsePackageSpec: (spec: string) => {
-    const i = spec.lastIndexOf('@');
-    return { name: spec.slice(0, i), version: spec.slice(i + 1) };
-  },
-  stripAlphaSuffix: (v: string) => v.replace(/-alpha\.\d+$/, ''),
-  isAlphaVersion: (v: string) => /-alpha\.\d+$/.test(v),
   currentGitHead: () => 'fakehead00000000',
-  nextAlphaNumber: (name: string, semverCore: string) =>
-    nextAlphaResponses[`${name}@${semverCore}`] ?? 0,
-  alphaSkipDecision: (_pkg: string, name: string, semverCore: string, n: number) =>
-    skipResponses[`${name}@${semverCore}-alpha.${n}`] ?? { skip: false },
   lastCommitTouching: () => null,
   isAncestor: () => false,
   buildWorkspaceVersionMap: () => {
@@ -76,6 +65,23 @@ mock.module('./helpers', () => ({
   },
   readGlobalInstalledVersion: () => null,
   fetchLatestVersions: () => new Map(),
+}));
+
+mock.module('./alpha', () => ({
+  ALPHA_TAG: 'alpha',
+  parsePackageSpec: (spec: string) => {
+    const i = spec.lastIndexOf('@');
+    return { name: spec.slice(0, i), version: spec.slice(i + 1) };
+  },
+  stripAlphaSuffix: (v: string) => v.replace(/-alpha\.\d+$/, ''),
+  isAlphaVersion: (v: string) => /-alpha\.\d+$/.test(v),
+  nextAlphaNumber: (name: string, semverCore: string) =>
+    nextAlphaResponses[`${name}@${semverCore}`] ?? 0,
+  alphaSkipDecision: (_pkg: string, name: string, semverCore: string, n: number) =>
+    skipResponses[`${name}@${semverCore}-alpha.${n}`] ?? { skip: false },
+  // Pure helpers — re-export real impls so any inner usage works.
+  pickNextAlphaN: () => 0,
+  decideAlphaSkip: () => ({ skip: false }),
 }));
 
 const { planWorkspace } = await import('./workspace');

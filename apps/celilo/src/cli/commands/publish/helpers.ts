@@ -35,9 +35,6 @@ export const REPO_ROOT = resolve(import.meta.dir, '../../../../../..');
 
 export const ENV_FILE = join(REPO_ROOT, '.env');
 
-/** npm dist-tag used by --alpha publishes. */
-export const ALPHA_TAG = 'alpha';
-
 export function readPkg(dir: string): PackageJson {
   return JSON.parse(readFileSync(join(REPO_ROOT, dir, 'package.json'), 'utf-8'));
 }
@@ -47,29 +44,6 @@ export function isPublished(name: string, version: string): boolean {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   return r.status === 0;
-}
-
-/**
- * Parse `<name>@<version>` — handles scoped names where the package
- * name itself starts with `@` (e.g. `@celilo/e2e@0.7.14-alpha.3`).
- */
-export function parsePackageSpec(spec: string): { name: string; version: string } {
-  const lastAt = spec.lastIndexOf('@');
-  if (lastAt <= 0) {
-    throw new Error(`Invalid package spec "${spec}". Expected "<name>@<version>".`);
-  }
-  return {
-    name: spec.slice(0, lastAt),
-    version: spec.slice(lastAt + 1),
-  };
-}
-
-export function stripAlphaSuffix(version: string): string {
-  return version.replace(/-alpha\.\d+$/, '');
-}
-
-export function isAlphaVersion(version: string): boolean {
-  return /-alpha\.\d+$/.test(version);
 }
 
 export function currentGitHead(): string {
@@ -107,84 +81,6 @@ export function buildWorkspaceVersionMap(): WorkspaceVersionMap {
     if (name && version) m.set(name, version);
   }
   return m;
-}
-
-/**
- * Next alpha number for `<semverCore>-alpha.N` on npm. Returns 0 if no
- * alphas exist for this core (or the package isn't on npm yet). Matches
- * the spec: N auto-increments per X.Y.Z, resets when the publisher bumps
- * the core.
- */
-export function nextAlphaNumber(name: string, semverCore: string): number {
-  const r = spawnSync('npm', ['view', name, 'versions', '--json'], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-    encoding: 'utf-8',
-  });
-  if (r.status !== 0) return 0;
-  let versions: string[];
-  try {
-    const parsed = JSON.parse(r.stdout || '[]');
-    versions = Array.isArray(parsed) ? parsed : [String(parsed)];
-  } catch {
-    return 0;
-  }
-  const re = new RegExp(`^${semverCore.replace(/\./g, '\\.')}-alpha\\.(\\d+)$`);
-  let max = -1;
-  for (const v of versions) {
-    const m = v.match(re);
-    if (m) {
-      const n = Number.parseInt(m[1], 10);
-      if (n > max) max = n;
-    }
-  }
-  return max + 1;
-}
-
-/**
- * Did this package's source change since the last alpha publish?
- *
- * Compares the prior alpha's `gitHead` (stamped onto package.json
- * before each publish by the executor) with the current HEAD for files
- * in this package. If unchanged, the planner marks the package as
- * "skip — no source changes." Conservative: any signal we can't read
- * cleanly (no gitHead on prior alpha, prior gitHead unreachable in
- * this clone) defaults to publish.
- */
-export function alphaSkipDecision(
-  pkg: string,
-  name: string,
-  semverCore: string,
-  nextN: number,
-): { skip: false; reason?: string } | { skip: true; reason: string } {
-  if (nextN === 0) return { skip: false };
-  const priorVersion = `${semverCore}-alpha.${nextN - 1}`;
-  const r = spawnSync('npm', ['view', `${name}@${priorVersion}`, 'gitHead'], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-    encoding: 'utf-8',
-  });
-  if (r.status !== 0) return { skip: false };
-  const priorHead = r.stdout.trim();
-  if (!priorHead) {
-    return { skip: false, reason: `no gitHead on ${name}@${priorVersion}; publishing` };
-  }
-  const log = spawnSync(
-    'git',
-    ['log', '--format=%H', `${priorHead}..HEAD`, '--', pkg, `:(exclude)${pkg}/node_modules`],
-    { cwd: REPO_ROOT, stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf-8' },
-  );
-  if (log.status !== 0) {
-    return {
-      skip: false,
-      reason: `prior gitHead ${priorHead.slice(0, 8)} unreachable; publishing`,
-    };
-  }
-  if (log.stdout.trim() === '') {
-    return {
-      skip: true,
-      reason: `no source changes since ${priorVersion} (gitHead ${priorHead.slice(0, 8)})`,
-    };
-  }
-  return { skip: false };
 }
 
 /**
