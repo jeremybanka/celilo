@@ -8,6 +8,7 @@
     "changeset": "changeset"
   },
   "devDependencies": {
-    "@changesets/cli": "^2.31.0"
+    "@changesets/cli": "^2.31.0",
+    "verdaccio": "^6.6.2"
   }
 }

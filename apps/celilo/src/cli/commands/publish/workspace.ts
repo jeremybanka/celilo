@@ -173,8 +173,14 @@ export function rewriteWorkspaceDeps(
   pkg: string,
   versions: WorkspaceVersionMap,
   opts: RewriteOptions = {},
+  /**
+   * Optional override for the repo root. Production code uses the
+   * module-resolved REPO_ROOT (the real monorepo); tests can hand in
+   * a synthetic workspace path so the rewrite hits temp-dir files.
+   */
+  repoRoot: string = REPO_ROOT,
 ): { original: string; rewrites: WorkspaceRewrite[] } {
-  const path = join(REPO_ROOT, pkg, 'package.json');
+  const path = join(repoRoot, pkg, 'package.json');
   const original = readFileSync(path, 'utf-8');
   const parsed = JSON.parse(original) as PackageJson & { gitHead?: string };
   const rewrites: WorkspaceRewrite[] = [];
@@ -228,8 +234,12 @@ export function rewriteWorkspaceDeps(
   return { original, rewrites };
 }
 
-export function restorePackageJson(pkg: string, original: string): void {
-  writeFileSync(join(REPO_ROOT, pkg, 'package.json'), original);
+export function restorePackageJson(
+  pkg: string,
+  original: string,
+  repoRoot: string = REPO_ROOT,
+): void {
+  writeFileSync(join(repoRoot, pkg, 'package.json'), original);
 }
 
 /**
@@ -242,6 +252,12 @@ export async function verifyPublishedDeps(
   name: string,
   version: string,
   rewrites: WorkspaceRewrite[],
+  /**
+   * Optional override pointing `npm view` at a different registry.
+   * Production omits this (uses the operator's configured npm/bun
+   * registry); tests pass their verdaccio URL.
+   */
+  registryUrl?: string,
 ): Promise<void> {
   // npm's registry replication is eventually-consistent. A package
   // published 1s ago can still return empty for `npm view ... dep.X`
@@ -253,8 +269,10 @@ export async function verifyPublishedDeps(
     let attempt = 0;
     const maxAttempts = 6;
     const delays = [500, 1000, 2000, 3000, 5000, 8000];
+    const baseArgs = ['view', `${name}@${version}`, `${r.bucket}.${r.depName}`];
+    const args = registryUrl ? [...baseArgs, '--registry', registryUrl] : baseArgs;
     while (attempt < maxAttempts) {
-      const result = spawnSync('npm', ['view', `${name}@${version}`, `${r.bucket}.${r.depName}`], {
+      const result = spawnSync('npm', args, {
         stdio: ['ignore', 'pipe', 'pipe'],
         encoding: 'utf-8',
       });
