@@ -1,0 +1,312 @@
+/**
+ * Workspace planner tests — v2/PUBLILO_CLI.md Phase 2 payoff.
+ *
+ * The planner moved out of the monolithic runPublishPhase precisely so
+ * these tests would be possible: no npm subprocesses, no bun publish
+ * shelling, no fs writes. We mock the I/O helpers and assert that the
+ * planner produces the right WorkspaceItem[] for each PublishMode.
+ *
+ * Scoped to this file's import-chain only — `./helpers` resolves to
+ * `apps/celilo/src/cli/commands/publish/helpers.ts`, and that path is
+ * not imported anywhere outside `commands/publish/`, so the
+ * `mock.module` call here doesn't leak into unrelated test files.
+ * (Contrast with the `prompts.ts` leak that bit us in
+ * `interactive-config.test.ts` — `prompts.ts` is imported across the
+ * codebase, so a partial mock taints everything.)
+ */
+
+import { describe, expect, mock, test } from 'bun:test';
+
+const PACKAGES = [
+  'packages/cli-display',
+  'packages/capabilities',
+  'packages/event-bus',
+  'apps/celilo',
+  'packages/e2e',
+] as const;
+
+// Synthetic package state. Tests can swap entries here before importing
+// the SUT to control what `readPkg` reports.
+type FakePkg = { name: string; version: string };
+const fakePkgs: Record<string, FakePkg> = {
+  'packages/cli-display': { name: '@celilo/cli-display', version: '0.2.0' },
+  'packages/capabilities': { name: '@celilo/capabilities', version: '0.3.0' },
+  'packages/event-bus': { name: '@celilo/event-bus', version: '0.4.0' },
+  'apps/celilo': { name: '@celilo/cli', version: '0.5.0' },
+  'packages/e2e': { name: '@celilo/e2e', version: '0.6.0' },
+};
+
+// Tunable per-test responses for the npm/git helpers.
+let nextAlphaResponses: Record<string, number> = {};
+let skipResponses: Record<string, { skip: boolean; reason?: string }> = {};
+let publishedSet: Set<string> = new Set();
+
+mock.module('./helpers', () => ({
+  PACKAGES,
+  REPO_ROOT: '/fake/repo',
+  ENV_FILE: '/fake/repo/.env',
+  ALPHA_TAG: 'alpha',
+  readPkg: (pkg: string) => fakePkgs[pkg] ?? { name: undefined, version: undefined },
+  isPublished: (name: string, version: string) => publishedSet.has(`${name}@${version}`),
+  parsePackageSpec: (spec: string) => {
+    const i = spec.lastIndexOf('@');
+    return { name: spec.slice(0, i), version: spec.slice(i + 1) };
+  },
+  stripAlphaSuffix: (v: string) => v.replace(/-alpha\.\d+$/, ''),
+  isAlphaVersion: (v: string) => /-alpha\.\d+$/.test(v),
+  currentGitHead: () => 'fakehead00000000',
+  nextAlphaNumber: (name: string, semverCore: string) =>
+    nextAlphaResponses[`${name}@${semverCore}`] ?? 0,
+  alphaSkipDecision: (_pkg: string, name: string, semverCore: string, n: number) =>
+    skipResponses[`${name}@${semverCore}-alpha.${n}`] ?? { skip: false },
+  lastCommitTouching: () => null,
+  isAncestor: () => false,
+  buildWorkspaceVersionMap: () => {
+    const m = new Map<string, string>();
+    for (const pkg of PACKAGES) m.set(fakePkgs[pkg].name, fakePkgs[pkg].version);
+    return m;
+  },
+  listModuleDirs: () => [],
+  readExternalProjectPaths: () => [],
+  findPackageJsons: () => [],
+  bareVersion: (s: string) => s.replace(/^[\s^~=><]+/, '').trim(),
+  withOperator: (oldSpec: string, newVersion: string) => {
+    const m = oldSpec.match(/^(\^|~|>=|<=|=|>|<)?/);
+    return `${m?.[1] ?? ''}${newVersion}`;
+  },
+  readGlobalInstalledVersion: () => null,
+  fetchLatestVersions: () => new Map(),
+}));
+
+const { planWorkspace } = await import('./workspace');
+
+function buildBaseMap(): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const pkg of PACKAGES) m.set(fakePkgs[pkg].name, fakePkgs[pkg].version);
+  return m;
+}
+
+describe('planWorkspace', () => {
+  describe('normal mode', () => {
+    test('plans every package at its current base version', () => {
+      publishedSet = new Set();
+      const result = planWorkspace({
+        mode: { kind: 'normal' },
+        packages: PACKAGES,
+        baseWorkspaceVersions: buildBaseMap(),
+        gitHead: 'fakehead00000000',
+      });
+
+      expect(result.items).toHaveLength(5);
+      expect(result.items.map((i) => `${i.name}@${i.versionToPublish}`)).toEqual([
+        '@celilo/cli-display@0.2.0',
+        '@celilo/capabilities@0.3.0',
+        '@celilo/event-bus@0.4.0',
+        '@celilo/cli@0.5.0',
+        '@celilo/e2e@0.6.0',
+      ]);
+      expect(result.items.every((i) => i.tag === undefined)).toBe(true);
+      expect(result.items.every((i) => i.skipReason === undefined)).toBe(true);
+    });
+
+    test('marks already-published packages as skipped', () => {
+      publishedSet = new Set(['@celilo/e2e@0.6.0']);
+      const result = planWorkspace({
+        mode: { kind: 'normal' },
+        packages: PACKAGES,
+        baseWorkspaceVersions: buildBaseMap(),
+        gitHead: 'fakehead00000000',
+      });
+
+      const e2e = result.items.find((i) => i.name === '@celilo/e2e');
+      expect(e2e?.skipReason).toBe('already published');
+      // Other packages keep going.
+      const cli = result.items.find((i) => i.name === '@celilo/cli');
+      expect(cli?.skipReason).toBeUndefined();
+    });
+
+    test('e2e gets the registry-bundle + netapps + cache hooks', () => {
+      publishedSet = new Set();
+      const result = planWorkspace({
+        mode: { kind: 'normal' },
+        packages: PACKAGES,
+        baseWorkspaceVersions: buildBaseMap(),
+        gitHead: 'fakehead00000000',
+      });
+
+      const e2e = result.items.find((i) => i.pkg === 'packages/e2e');
+      expect(e2e?.hooks).toEqual([
+        'registryServerBundle',
+        'rebuildE2eNetapps',
+        'stageE2ePublishCaches',
+      ]);
+      const cli = result.items.find((i) => i.pkg === 'apps/celilo');
+      expect(cli?.hooks).toEqual([]);
+    });
+  });
+
+  describe('alpha mode', () => {
+    test('plans X.Y.Z-alpha.0 when no prior alphas on npm', () => {
+      publishedSet = new Set();
+      nextAlphaResponses = {};
+      skipResponses = {};
+
+      const result = planWorkspace({
+        mode: { kind: 'alpha', trackAlpha: false, alphaModules: false },
+        packages: PACKAGES,
+        baseWorkspaceVersions: buildBaseMap(),
+        gitHead: 'fakehead00000000',
+      });
+
+      expect(result.items.map((i) => i.versionToPublish)).toEqual([
+        '0.2.0-alpha.0',
+        '0.3.0-alpha.0',
+        '0.4.0-alpha.0',
+        '0.5.0-alpha.0',
+        '0.6.0-alpha.0',
+      ]);
+      expect(result.items.every((i) => i.tag === 'alpha')).toBe(true);
+    });
+
+    test('uses next-N + skipDecision per package', () => {
+      publishedSet = new Set();
+      nextAlphaResponses = {
+        '@celilo/cli-display@0.2.0': 3,
+        '@celilo/capabilities@0.3.0': 0,
+        '@celilo/event-bus@0.4.0': 1,
+        '@celilo/cli@0.5.0': 2,
+        '@celilo/e2e@0.6.0': 5,
+      };
+      // event-bus has nothing new since alpha.0 — skip.
+      skipResponses = {
+        '@celilo/event-bus@0.4.0-alpha.1': {
+          skip: true,
+          reason: 'no source changes since 0.4.0-alpha.0 (gitHead abc123)',
+        },
+      };
+
+      const result = planWorkspace({
+        mode: { kind: 'alpha', trackAlpha: false, alphaModules: false },
+        packages: PACKAGES,
+        baseWorkspaceVersions: buildBaseMap(),
+        gitHead: 'fakehead00000000',
+      });
+
+      const eb = result.items.find((i) => i.name === '@celilo/event-bus');
+      expect(eb?.versionToPublish).toBe('0.4.0-alpha.1');
+      expect(eb?.skipReason).toContain('no source changes since 0.4.0-alpha.0');
+
+      const cli = result.items.find((i) => i.name === '@celilo/cli');
+      expect(cli?.versionToPublish).toBe('0.5.0-alpha.2');
+      expect(cli?.skipReason).toBeUndefined();
+    });
+
+    test('alpha mode sets exactPins and stamps gitHead in rewriteOptions', () => {
+      publishedSet = new Set();
+      nextAlphaResponses = {};
+      skipResponses = {};
+
+      const result = planWorkspace({
+        mode: { kind: 'alpha', trackAlpha: false, alphaModules: false },
+        packages: PACKAGES,
+        baseWorkspaceVersions: buildBaseMap(),
+        gitHead: 'abcdef1234567890',
+      });
+
+      for (const item of result.items) {
+        expect(item.rewriteOptions.exactPins).toBe(true);
+        expect(item.rewriteOptions.gitHead).toBe('abcdef1234567890');
+        expect(item.rewriteOptions.targetVersion).toBe(item.versionToPublish);
+      }
+    });
+
+    test('workspace dep map gets tightened to alpha versions for sibling rewrites', () => {
+      publishedSet = new Set();
+      nextAlphaResponses = {};
+      skipResponses = {};
+
+      const result = planWorkspace({
+        mode: { kind: 'alpha', trackAlpha: false, alphaModules: false },
+        packages: PACKAGES,
+        baseWorkspaceVersions: buildBaseMap(),
+        gitHead: 'fakehead00000000',
+      });
+
+      // After planning, the workspaceVersions map should hold alpha
+      // versions (so the executor's workspace:^ rewrites pin to alphas).
+      expect(result.workspaceVersions.get('@celilo/cli-display')).toBe('0.2.0-alpha.0');
+      expect(result.workspaceVersions.get('@celilo/event-bus')).toBe('0.4.0-alpha.0');
+      expect(result.workspaceVersions.get('@celilo/e2e')).toBe('0.6.0-alpha.0');
+    });
+  });
+
+  describe('promote mode', () => {
+    test('plans only the named package, stripping the alpha suffix', () => {
+      publishedSet = new Set();
+
+      const result = planWorkspace({
+        mode: {
+          kind: 'promote',
+          target: { name: '@celilo/e2e', version: '0.6.0-alpha.3' },
+        },
+        packages: PACKAGES,
+        baseWorkspaceVersions: buildBaseMap(),
+        gitHead: 'fakehead00000000',
+      });
+
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0].name).toBe('@celilo/e2e');
+      expect(result.items[0].versionToPublish).toBe('0.6.0');
+      expect(result.items[0].tag).toBeUndefined();
+    });
+
+    test('throws when the target name is not a known workspace', () => {
+      publishedSet = new Set();
+      expect(() =>
+        planWorkspace({
+          mode: {
+            kind: 'promote',
+            target: { name: '@some/other-pkg', version: '1.0.0-alpha.0' },
+          },
+          packages: PACKAGES,
+          baseWorkspaceVersions: buildBaseMap(),
+          gitHead: 'fakehead00000000',
+        }),
+      ).toThrow('not a known workspace package');
+    });
+
+    test('throws when the target version has no alpha suffix', () => {
+      publishedSet = new Set();
+      expect(() =>
+        planWorkspace({
+          mode: {
+            kind: 'promote',
+            target: { name: '@celilo/e2e', version: '0.6.0' },
+          },
+          packages: PACKAGES,
+          baseWorkspaceVersions: buildBaseMap(),
+          gitHead: 'fakehead00000000',
+        }),
+      ).toThrow('not an alpha');
+    });
+  });
+
+  describe('dependency order', () => {
+    test('preserves PACKAGES order in planned items', () => {
+      publishedSet = new Set();
+
+      const result = planWorkspace({
+        mode: { kind: 'normal' },
+        packages: PACKAGES,
+        baseWorkspaceVersions: buildBaseMap(),
+        gitHead: 'fakehead00000000',
+      });
+
+      // Leaves (cli-display) first, consumers (e2e) last — same as the
+      // PACKAGES tuple. The executor relies on this ordering for the
+      // workspace:^ rewrite to find sibling versions before they're
+      // needed.
+      expect(result.items.map((i) => i.pkg)).toEqual([...PACKAGES]);
+    });
+  });
+});
