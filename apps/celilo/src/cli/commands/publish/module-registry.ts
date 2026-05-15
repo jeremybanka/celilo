@@ -17,8 +17,19 @@ import type { ModuleItem } from './types';
 
 // ─── Planner ───────────────────────────────────────────────────────
 
+/**
+ * Pure wrapper: turn a list of module directories into the
+ * corresponding `ModuleItem[]`. Exists so the test surface can
+ * exercise the wrapping contract without mocking `listModuleDirs`
+ * (which lives in helpers.ts and is process-globally referenced by
+ * other modules — mocking it would leak to unrelated tests).
+ */
+export function mapModuleDirsToItems(dirs: string[]): ModuleItem[] {
+  return dirs.map((moduleDir) => ({ moduleDir }));
+}
+
 export function planModulePublish(): ModuleItem[] {
-  return listModuleDirs().map((moduleDir) => ({ moduleDir }));
+  return mapModuleDirsToItems(listModuleDirs());
 }
 
 // ─── Executor ──────────────────────────────────────────────────────

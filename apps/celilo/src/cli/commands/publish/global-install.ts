@@ -29,6 +29,60 @@ export interface PlanGlobalUpdateInput {
   trackAlpha: boolean;
 }
 
+/**
+ * Inputs the global-update decision actually depends on. Lifted out
+ * as a type so `decideGlobalUpdates` is pure and unit-testable: the
+ * disk wrapper (`planGlobalUpdate`) reads bun's global package.json
+ * and ~/.bun/install/global/node_modules/<name>/package.json then
+ * delegates here.
+ */
+export interface GlobalUpdateDecisionInputs {
+  /** Names currently installed globally (intersected with `ourNames`). */
+  installed: string[];
+  /** Names this run will publish (already filtered for managed packages). */
+  justPublished: Array<{ name: string; version: string }>;
+  /** True only when `--alpha --track-alpha` was passed. */
+  trackAlpha: boolean;
+  /**
+   * Resolver from name → currently-installed version. Pure: caller
+   * fetches versions once and hands them in; we don't re-read disk
+   * per call. `null` means "couldn't read" (treated as unknown).
+   */
+  installedVersion: (name: string) => string | null;
+}
+
+/**
+ * Pure decision function: produce the per-package `GlobalUpdateItem`
+ * list from the gathered inputs. Encodes the gating semantics of
+ * --track-alpha (filter to just-published only) and the
+ * force-pin-vs-update-pull policy (force-pin when we know the target,
+ * `bun update -g` otherwise).
+ */
+export function decideGlobalUpdates(inputs: GlobalUpdateDecisionInputs): GlobalUpdateItem[] {
+  const publishedMap = new Map(inputs.justPublished.map((p) => [p.name, p.version] as const));
+
+  let toUpdate = inputs.installed;
+  if (inputs.trackAlpha) {
+    const justPublishedNames = new Set(inputs.justPublished.map((p) => p.name));
+    toUpdate = toUpdate.filter((n) => justPublishedNames.has(n));
+  }
+
+  const items: GlobalUpdateItem[] = [];
+  for (const name of toUpdate) {
+    const before = inputs.installedVersion(name);
+    const expected = publishedMap.get(name);
+    // Force-pin to a known target when we just published it; otherwise
+    // resolve to whatever the executor's `bun update -g` lands on.
+    items.push({
+      name,
+      installed: before,
+      target: expected ?? before ?? '?',
+      forcePin: !!expected,
+    });
+  }
+  return items;
+}
+
 export function planGlobalUpdate(input: PlanGlobalUpdateInput): GlobalUpdateItem[] {
   const globalPkgPath = join(process.env.HOME ?? '', '.bun', 'install', 'global', 'package.json');
   if (!existsSync(globalPkgPath)) return [];
@@ -46,28 +100,12 @@ export function planGlobalUpdate(input: PlanGlobalUpdateInput): GlobalUpdateItem
   const ourNames = new Set(PACKAGES.map((p) => readPkg(p).name).filter((n): n is string => !!n));
   const installed = Object.keys(globalPkg.dependencies ?? {}).filter((n) => ourNames.has(n));
 
-  const publishedMap = new Map(input.justPublished.map((p) => [p.name, p.version] as const));
-
-  let toUpdate = installed;
-  if (input.trackAlpha) {
-    const justPublishedNames = new Set(input.justPublished.map((p) => p.name));
-    toUpdate = toUpdate.filter((n) => justPublishedNames.has(n));
-  }
-
-  const items: GlobalUpdateItem[] = [];
-  for (const name of toUpdate) {
-    const before = readGlobalInstalledVersion(name);
-    const expected = publishedMap.get(name);
-    // Force-pin to a known target when we just published it; otherwise
-    // resolve to whatever the executor's `bun update -g` lands on.
-    items.push({
-      name,
-      installed: before,
-      target: expected ?? before ?? '?',
-      forcePin: !!expected,
-    });
-  }
-  return items;
+  return decideGlobalUpdates({
+    installed,
+    justPublished: input.justPublished,
+    trackAlpha: input.trackAlpha,
+    installedVersion: readGlobalInstalledVersion,
+  });
 }
 
 // ─── Executor ──────────────────────────────────────────────────────

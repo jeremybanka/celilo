@@ -57,15 +57,21 @@ export function planConsumerPins(): ConsumerPinItem[] {
 }
 
 /**
- * Compute the dep-bump updates for one package.json. Pure: reads the
- * file, returns the list of changes that would be applied. Doesn't
- * write. Returns [] when nothing would change.
+ * Pure dep-bump computation. Given a parsed package.json and a map of
+ * `name → latest-version`, returns the list of pin changes that would
+ * be applied. No I/O. Skips:
+ *   - deps not in the published map (we only manage our own).
+ *   - `workspace:*` / `workspace:^` (those are rewritten at publish
+ *     time, not at consumer-install time).
+ *   - non-npm protocol specs (`file:`, `git:`, etc. — deliberate
+ *     local pins).
+ *   - deps already at the target bare version (operator-class match,
+ *     `^1.0.0` and `1.0.0` both count as "at version 1.0.0").
  */
-function computeBumpUpdates(
-  path: string,
+export function bumpUpdatesFor(
+  pkg: PackageJson,
   published: Map<string, string>,
 ): ConsumerPinItem['updates'] {
-  const pkg = JSON.parse(readFileSync(path, 'utf-8')) as PackageJson;
   const updates: ConsumerPinItem['updates'] = [];
   const buckets: Array<ConsumerPinItem['updates'][number]['bucket']> = [
     'dependencies',
@@ -89,6 +95,18 @@ function computeBumpUpdates(
     }
   }
   return updates;
+}
+
+/**
+ * Disk wrapper around `bumpUpdatesFor`. Reads the file, delegates,
+ * returns. Exists so the planner doesn't have to do the read itself.
+ */
+function computeBumpUpdates(
+  path: string,
+  published: Map<string, string>,
+): ConsumerPinItem['updates'] {
+  const pkg = JSON.parse(readFileSync(path, 'utf-8')) as PackageJson;
+  return bumpUpdatesFor(pkg, published);
 }
 
 // ─── Executor ──────────────────────────────────────────────────────
