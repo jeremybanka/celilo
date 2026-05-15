@@ -35,6 +35,11 @@ import {
   parsePackageSpec,
   stripAlphaSuffix,
 } from './alpha';
+import {
+  applyPendingChangesets,
+  listPendingChangesets,
+  printPendingChangesets,
+} from './changesets';
 import { executePlan } from './execute';
 import { PACKAGES, REPO_ROOT, isPublished, readPkg } from './helpers';
 import { displayPlan, planPublish } from './plan';
@@ -83,6 +88,15 @@ interface ParsedFlags {
   options: PublishOptions;
   dryRun: boolean;
   releaseTouch: boolean;
+  /**
+   * Suppresses the pending-changesets prompt at the top of normal-mode
+   * publishes. Use when there are unapplied changesets but the
+   * operator wants to ship what's in source right now (or pre-applied
+   * the bumps via `bunx changeset version` themselves). The flag has
+   * no effect in alpha or promote mode — those skip changesets
+   * categorically.
+   */
+  skipChangesets: boolean;
 }
 
 export function parseOptions(argv: string[]): ParsedFlags {
@@ -104,6 +118,7 @@ export function parseOptions(argv: string[]): ParsedFlags {
   const alphaFlag = argv.includes('--alpha');
   const trackAlphaFlag = argv.includes('--track-alpha');
   const alphaModulesFlag = argv.includes('--alpha-modules');
+  const skipChangesets = argv.includes('--skip-changesets');
   const promoteArg = takeFlagValue('--promote');
 
   if (alphaFlag && promoteArg) {
@@ -140,6 +155,7 @@ export function parseOptions(argv: string[]): ParsedFlags {
     options: { allowStale, autoYes: yes, mode },
     dryRun,
     releaseTouch,
+    skipChangesets,
   };
 }
 
@@ -210,7 +226,7 @@ export async function main(argv: string[]): Promise<void> {
   // the publisher being at the monorepo root.
   process.chdir(REPO_ROOT);
 
-  const { options, dryRun, releaseTouch } = parseOptions(argv);
+  const { options, dryRun, releaseTouch, skipChangesets } = parseOptions(argv);
   autoYes = options.autoYes;
 
   if (dryRun) return handleDryRun(options);
@@ -276,6 +292,43 @@ export async function main(argv: string[]): Promise<void> {
   } else if (blocking && options.allowStale) {
     console.warn('\n⚠ Preflight issues detected; publishing anyway (--allow-stale):');
     printPreflightReport(preflight);
+  }
+
+  // Changesets — Phase 4 of v2/PUBLILO_CLI.md. Only applies in normal
+  // mode: alpha publishes are throwaway prereleases (applying changesets
+  // would burn them on alpha publishes), and promote graduates an
+  // existing alpha rather than producing a new version. The
+  // --skip-changesets flag is the manual escape hatch.
+  if (options.mode.kind === 'normal' && !skipChangesets) {
+    const pending = listPendingChangesets();
+    if (pending.length > 0) {
+      printPendingChangesets(pending);
+      const apply = await confirm(
+        '\nApply changesets (bump versions, update changelogs, commit), then continue with publish? [Y/n] ',
+      );
+      if (!apply) {
+        console.log(
+          '\nAborted. Run with --skip-changesets to publish current package.json versions instead.',
+        );
+        process.exit(1);
+      }
+      try {
+        applyPendingChangesets(pending.length);
+      } catch (err) {
+        console.error(`\n✗ ${err instanceof Error ? err.message : String(err)}`);
+        process.exit(1);
+      }
+      // Re-run preflight on the post-bump tree so we don't proceed
+      // with an unexpected state (e.g. changeset version left
+      // something dirty that wasn't picked up by our git-add).
+      const recheck = runPreflight();
+      if (recheck.dirty) {
+        console.error('\n✗ Tree is dirty after applying changesets:');
+        printPreflightReport(recheck);
+        process.exit(1);
+      }
+      console.log(`\n✓ Applied ${pending.length} changeset(s). Continuing with publish.\n`);
+    }
   }
 
   const plan = planPublish(options);

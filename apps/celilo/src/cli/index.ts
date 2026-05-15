@@ -289,6 +289,7 @@ Options:
   --track-alpha           Force-pin just-published alphas into bun global (with --alpha)
   --alpha-modules         Also publish module +N revisions in alpha mode (with --alpha)
   --promote <spec>        Graduate a named alpha to its base X.Y.Z (e.g. @celilo/e2e@0.7.14-alpha.3)
+  --skip-changesets       Skip the pending-changesets prompt at the top of normal-mode publishes
   --help, -h              Show this help message
 
 Description:
@@ -296,6 +297,10 @@ Description:
   updates the bun global install, and ships modules to celilo.computer. Runs four
   phases: preflight + workspace publish, consumer pin bump, global install update,
   module registry publish.
+
+  In normal mode, if pending changesets exist under .changeset/ (recorded by
+  'bun changeset' during dev), 'celilo publish' applies them via
+  'bunx changeset version' before planning. Skipped in alpha + promote modes.
 
   --alpha mode publishes pre-release versions under the @alpha dist-tag so consumers
   can opt into iteration via 'bun add @celilo/<pkg>@alpha' without disturbing @latest.
@@ -309,9 +314,10 @@ Examples:
   celilo publish --alpha                                # Ship pre-release alphas
   celilo publish --alpha --track-alpha                  # Alpha + pin into global install
   celilo publish --promote @celilo/e2e@0.7.14-alpha.3   # Graduate alpha to real release
+  celilo publish --skip-changesets                      # Publish current versions; ignore .changeset/*.md
 
 Related Commands:
-  bun changeset                  Record a pending version bump (workflow infra; not yet wired into publish)
+  bun changeset                  Record a pending version bump (read by 'celilo publish')
 `;
 
   return {

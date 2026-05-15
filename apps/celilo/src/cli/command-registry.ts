@@ -297,6 +297,12 @@ export const COMMANDS: CommandDef[] = [
           'Graduate a named alpha to its base X.Y.Z (e.g. --promote @celilo/e2e@0.7.14-alpha.3)',
         takesValue: true,
       },
+      {
+        name: 'skip-changesets',
+        description:
+          'Skip the pending-changesets prompt; publish current package.json versions as-is',
+        takesValue: false,
+      },
     ],
   },
   {
