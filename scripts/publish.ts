@@ -17,11 +17,24 @@
  * install time).
  *
  * Usage:
- *   bun run publish                    # publish (preflight first)
- *   bun run publish --dry-run          # preflight report only, no changes
- *   bun run publish --release-touch    # auto-fix module stale-drift, no publish
- *   bun run publish --allow-stale      # skip stale-version safeguards
- *   bun run publish -y / --yes         # auto-confirm prompts
+ *   bun run publish                                  # publish (preflight first)
+ *   bun run publish --dry-run                        # preflight report only, no changes
+ *   bun run publish --release-touch                  # auto-fix module stale-drift, no publish
+ *   bun run publish --allow-stale                    # skip stale-version safeguards
+ *   bun run publish -y / --yes                       # auto-confirm prompts
+ *   bun run publish --alpha                          # publish X.Y.Z-alpha.N to the @alpha
+ *                                                    #   dist-tag (consumers opt in via @alpha).
+ *                                                    #   Auto-skips packages whose source hasn't
+ *                                                    #   changed since the prior alpha. Skips
+ *                                                    #   Phase 2 (consumer bumps) and Phase 4
+ *                                                    #   (module publishes) by default.
+ *   bun run publish --alpha --track-alpha            # also force-pin just-published alphas into
+ *                                                    #   the global bun install (Phase 3). Other
+ *                                                    #   managed globals are left alone.
+ *   bun run publish --alpha --alpha-modules          # also publish module +N revisions in alpha
+ *                                                    #   mode (default: skip Phase 4 entirely).
+ *   bun run publish --promote <pkg>@<alpha-version>  # graduate an alpha to its real X.Y.Z;
+ *                                                    #   runs Phase 2/3/4 normally.
  *
  * Preflight (run automatically at the top of every publish, plus alone via
  * --dry-run) catches the three classes of issue that used to require
@@ -79,6 +92,119 @@ function isPublished(name: string, version: string): boolean {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   return r.status === 0;
+}
+
+// ─── Alpha / promote helpers ──────────────────────────────────────
+
+const ALPHA_TAG = 'alpha';
+
+function parsePackageSpec(spec: string): { name: string; version: string } {
+  // Scoped names are `@scope/name@version`. Last `@` is the separator —
+  // anything earlier belongs to the scope.
+  const lastAt = spec.lastIndexOf('@');
+  if (lastAt <= 0) {
+    throw new Error(`Invalid package spec "${spec}". Expected "<name>@<version>".`);
+  }
+  return {
+    name: spec.slice(0, lastAt),
+    version: spec.slice(lastAt + 1),
+  };
+}
+
+function stripAlphaSuffix(version: string): string {
+  return version.replace(/-alpha\.\d+$/, '');
+}
+
+function isAlphaVersion(version: string): boolean {
+  return /-alpha\.\d+$/.test(version);
+}
+
+function currentGitHead(): string {
+  return execSync('git rev-parse HEAD', { encoding: 'utf-8' }).trim();
+}
+
+/**
+ * Next alpha number for `<semverCore>-alpha.N` on npm. Returns 0 if no
+ * alphas exist for this core (or the package isn't on npm yet). Matches
+ * the spec: N auto-increments per X.Y.Z, resets when the publisher bumps
+ * the core.
+ */
+function nextAlphaNumber(name: string, semverCore: string): number {
+  const r = spawnSync('npm', ['view', name, 'versions', '--json'], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    encoding: 'utf-8',
+  });
+  if (r.status !== 0) return 0; // package not on npm
+  let versions: string[];
+  try {
+    const parsed = JSON.parse(r.stdout || '[]');
+    versions = Array.isArray(parsed) ? parsed : [String(parsed)];
+  } catch {
+    return 0;
+  }
+  const re = new RegExp(`^${semverCore.replace(/\./g, '\\.')}-alpha\\.(\\d+)$`);
+  let max = -1;
+  for (const v of versions) {
+    const m = v.match(re);
+    if (m) {
+      const n = Number.parseInt(m[1], 10);
+      if (n > max) max = n;
+    }
+  }
+  return max + 1;
+}
+
+/**
+ * Did this package's source change since the last alpha publish?
+ * Returns null when no prior alpha exists (caller should publish).
+ * Returns `{ skip: true }` when the prior alpha's gitHead matches HEAD
+ * for this package's path (no source change → skip). Returns
+ * `{ skip: false }` otherwise.
+ *
+ * Note: bun publish does NOT set `gitHead` by default. We write it
+ * ourselves into the rewritten package.json (see rewriteWorkspaceDeps's
+ * `gitHead` option) so this comparison is reliable for any alpha
+ * published by this script. Pre-script alphas (or hand-published ones)
+ * have no gitHead → we publish a fresh alpha to be safe.
+ */
+function alphaSkipDecision(
+  pkg: string,
+  name: string,
+  semverCore: string,
+  nextN: number,
+): { skip: false; reason?: string } | { skip: true; reason: string } {
+  if (nextN === 0) return { skip: false }; // first alpha for this core
+  const priorVersion = `${semverCore}-alpha.${nextN - 1}`;
+  const r = spawnSync('npm', ['view', `${name}@${priorVersion}`, 'gitHead'], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    encoding: 'utf-8',
+  });
+  if (r.status !== 0) return { skip: false };
+  const priorHead = r.stdout.trim();
+  if (!priorHead) {
+    return { skip: false, reason: `no gitHead on ${name}@${priorVersion}; publishing` };
+  }
+  // Any commits between priorHead..HEAD touching this package's source?
+  const log = spawnSync(
+    'git',
+    ['log', '--format=%H', `${priorHead}..HEAD`, '--', pkg, `:(exclude)${pkg}/node_modules`],
+    { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf-8' },
+  );
+  if (log.status !== 0) {
+    // priorHead unreachable in current clone (history rewritten? shallow
+    // clone?). Don't try to skip — publish to be safe.
+    return {
+      skip: false,
+      reason: `prior gitHead ${priorHead.slice(0, 8)} unreachable; publishing`,
+    };
+  }
+  if (log.stdout.trim() === '') {
+    return {
+      skip: true,
+      reason: `no source changes since ${priorVersion} (gitHead ${priorHead.slice(0, 8)})`,
+    };
+  }
+  return { skip: false };
 }
 
 /**
@@ -149,14 +275,53 @@ interface WorkspaceRewrite {
   newSpec: string;
 }
 
+interface RewriteOptions {
+  /**
+   * Force the package's `version` field to this value before publish.
+   * Used by --alpha (sets `X.Y.Z-alpha.N`) and --promote (forces the
+   * base `X.Y.Z` even if source disagrees). The original is captured in
+   * the returned `original` string so `restorePackageJson` reverts it.
+   */
+  targetVersion?: string;
+  /**
+   * Pin workspace deps to exact versions instead of `^`/`~`. Required for
+   * --alpha mode: pre-release semver excludes pre-release versions from
+   * caret ranges (`^0.7.14-alpha.0` does NOT include `0.7.14-alpha.1`
+   * under most resolvers), so the only way to keep alpha consumers
+   * resolvable is to pin to the exact alpha that was just published.
+   */
+  exactPins?: boolean;
+  /**
+   * Stamp a `gitHead` field on the published package.json so future
+   * `--alpha` runs can detect "no source change since prior alpha" and
+   * skip. bun publish doesn't populate gitHead automatically; we do it
+   * here. Cleared on restore (same lifecycle as the version rewrite).
+   */
+  gitHead?: string;
+}
+
 function rewriteWorkspaceDeps(
   pkg: string,
   versions: WorkspaceVersionMap,
+  opts: RewriteOptions = {},
 ): { original: string; rewrites: WorkspaceRewrite[] } {
   const path = join(REPO_ROOT, pkg, 'package.json');
   const original = readFileSync(path, 'utf-8');
-  const parsed = JSON.parse(original) as PackageJson;
+  // The `gitHead` field is non-standard but documented for npm registries;
+  // extend the typed view here so we can set it explicitly.
+  const parsed = JSON.parse(original) as PackageJson & { gitHead?: string };
   const rewrites: WorkspaceRewrite[] = [];
+
+  let mutated = false;
+  if (opts.targetVersion !== undefined && opts.targetVersion !== parsed.version) {
+    parsed.version = opts.targetVersion;
+    mutated = true;
+  }
+  if (opts.gitHead !== undefined && opts.gitHead !== parsed.gitHead) {
+    parsed.gitHead = opts.gitHead;
+    mutated = true;
+  }
+
   const buckets: Array<keyof PackageJson> = [
     'dependencies',
     'devDependencies',
@@ -176,15 +341,22 @@ function rewriteWorkspaceDeps(
         continue;
       }
       let newSpec: string;
-      if (wsRange === '*' || wsRange === '') newSpec = '*';
-      else if (wsRange === '^') newSpec = `^${targetVersion}`;
-      else if (wsRange === '~') newSpec = `~${targetVersion}`;
-      else newSpec = wsRange; // explicit version after `workspace:` — pass through
+      if (wsRange === '*' || wsRange === '') {
+        newSpec = '*';
+      } else if (opts.exactPins) {
+        newSpec = targetVersion;
+      } else if (wsRange === '^') {
+        newSpec = `^${targetVersion}`;
+      } else if (wsRange === '~') {
+        newSpec = `~${targetVersion}`;
+      } else {
+        newSpec = wsRange; // explicit version after `workspace:` — pass through
+      }
       deps[name] = newSpec;
       rewrites.push({ depName: name, bucket: String(bucket), oldSpec, newSpec });
     }
   }
-  if (rewrites.length > 0) {
+  if (rewrites.length > 0 || mutated) {
     const trailingNl = original.endsWith('\n') ? '\n' : '';
     writeFileSync(path, JSON.stringify(parsed, null, 2) + trailingNl);
   }
@@ -675,17 +847,57 @@ interface PublishResult {
   skipped: string[];
 }
 
-async function runPublishPhase(allowStale: boolean): Promise<PublishResult> {
+/**
+ * What kind of publish run is this? Most of the per-package decisions
+ * (preflight gating, version rewrite, bun publish flags, post-publish
+ * verification expectations) flow from this single discriminator.
+ *
+ * - `normal`:  bump real semver, publish to `@latest`, run Phase 2/3/4.
+ * - `alpha`:   publish `X.Y.Z-alpha.N` to the `@alpha` dist-tag. Skip
+ *              Phase 2 (consumer pins opt in via `@alpha` manually).
+ *              Phase 3 only runs when `trackAlpha`. Phase 4 only when
+ *              `alphaModules`.
+ * - `promote`: graduate a specific alpha to its base real version (e.g.
+ *              `@celilo/e2e@0.7.14-alpha.3` → `@celilo/e2e@0.7.14`).
+ *              Single package; Phase 2/3/4 run normally — this IS a
+ *              real release.
+ */
+type PublishMode =
+  | { kind: 'normal' }
+  | { kind: 'alpha'; trackAlpha: boolean; alphaModules: boolean }
+  | { kind: 'promote'; target: { name: string; version: string } };
+
+interface RunPublishPhaseOptions {
+  allowStale: boolean;
+  mode: PublishMode;
+}
+
+async function runPublishPhase(opts: RunPublishPhaseOptions): Promise<PublishResult> {
+  const { allowStale, mode } = opts;
   const report = runPreflight();
+  // Alpha mode skips workspace-stale (alpha IS for iterating without
+  // bumping X.Y.Z; the drift check would always fire) and module-stale
+  // (modules don't ship to celilo.computer by default in alpha mode).
+  // Promote mode skips workspace-stale (the alpha being promoted was
+  // already vetted) but keeps module-stale (Phase 4 still runs).
+  const skipWorkspaceStale = mode.kind !== 'normal';
+  const skipModuleStale = mode.kind === 'alpha';
   const blocking =
-    report.dirty || report.workspaceStale.length > 0 || report.moduleStale.length > 0;
+    report.dirty ||
+    (!skipWorkspaceStale && report.workspaceStale.length > 0) ||
+    (!skipModuleStale && report.moduleStale.length > 0);
 
   if (blocking && !allowStale) {
     // Auto-cascade for the common case: only modules drifted. Offer to
     // touch + commit + continue in one step rather than making the
     // operator hand-loop through --release-touch / git commit / re-run.
+    // Only relevant when module-stale is actually a blocker (i.e., not
+    // alpha mode — alpha skips module-stale outright).
     const onlyModuleDrift =
-      !report.dirty && report.workspaceStale.length === 0 && report.moduleStale.length > 0;
+      !skipModuleStale &&
+      !report.dirty &&
+      report.workspaceStale.length === 0 &&
+      report.moduleStale.length > 0;
 
     if (onlyModuleDrift) {
       printPreflightReport(report);
@@ -744,12 +956,104 @@ async function runPublishPhase(allowStale: boolean): Promise<PublishResult> {
     printPreflightReport(report);
   }
 
-  console.log('Publish plan (in this order):\n');
-  for (const pkg of PACKAGES) {
+  // Build the per-package publish plan up front, so the operator sees
+  // exactly what's about to happen (and which alphas will auto-skip)
+  // before they confirm.
+  interface PackagePlan {
+    pkg: string;
+    name: string;
+    baseVersion: string;
+    /** What we'd actually publish (alpha-N, the base, or promoted base). */
+    versionToPublish: string;
+    /** If set, skip this pkg before bun publish runs. */
+    skipReason?: string;
+  }
+
+  // Workspace deps in the publish-time map: in alpha mode, deps point at
+  // the alpha versions of sibling packages (exact-pinned). In promote
+  // mode and normal mode, the map holds the base version, which gets
+  // caret/tilde-prefixed by rewriteWorkspaceDeps.
+  const workspaceVersions = buildWorkspaceVersionMap();
+  const packagesToPlan: readonly string[] =
+    mode.kind === 'promote'
+      ? PACKAGES.filter((p) => readPkg(p).name === mode.target.name)
+      : PACKAGES;
+  if (mode.kind === 'promote' && packagesToPlan.length === 0) {
+    console.error(
+      `✗ --promote target "${mode.target.name}" is not a known workspace package.\n  Known packages: ${[
+        ...workspaceVersions.keys(),
+      ].join(', ')}`,
+    );
+    process.exit(1);
+  }
+
+  const plan: PackagePlan[] = [];
+  for (const pkg of packagesToPlan) {
     const { name, version } = readPkg(pkg);
-    console.log(`  ${(name ?? '?').padEnd(32)} ${version ?? '?'}  (${pkg})`);
+    if (!name || !version) {
+      throw new Error(`${pkg}/package.json missing name or version`);
+    }
+
+    let versionToPublish: string;
+    let skipReason: string | undefined;
+
+    if (mode.kind === 'promote') {
+      // Strip `-alpha.N` from the target — that's the real version we ship.
+      versionToPublish = stripAlphaSuffix(mode.target.version);
+      if (versionToPublish === mode.target.version) {
+        console.error(
+          `✗ --promote target "${mode.target.name}@${mode.target.version}" is not an alpha version (no -alpha.N suffix).`,
+        );
+        process.exit(1);
+      }
+    } else if (mode.kind === 'alpha') {
+      const n = nextAlphaNumber(name, version);
+      versionToPublish = `${version}-alpha.${n}`;
+      // Tighten the workspace-deps map to the alpha line for sibling
+      // packages, so any consumer-alpha we publish here pins to the
+      // alpha of its workspace deps (the constellation stays internally
+      // consistent for `bun add <consumer>@alpha`).
+      workspaceVersions.set(name, versionToPublish);
+      const decision = alphaSkipDecision(pkg, name, version, n);
+      if (decision.skip) skipReason = decision.reason;
+    } else {
+      versionToPublish = version;
+      if (isPublished(name, versionToPublish)) {
+        skipReason = 'already published';
+      }
+    }
+
+    plan.push({ pkg, name, baseVersion: version, versionToPublish, skipReason });
+  }
+
+  // Print the plan.
+  const planLabel =
+    mode.kind === 'alpha'
+      ? 'Alpha publish plan'
+      : mode.kind === 'promote'
+        ? 'Promote plan'
+        : 'Publish plan';
+  console.log(`${planLabel} (in this order):\n`);
+  for (const p of plan) {
+    const arrow =
+      mode.kind === 'promote'
+        ? `${mode.target.version} → ${p.versionToPublish}`
+        : p.versionToPublish === p.baseVersion
+          ? p.versionToPublish
+          : `${p.baseVersion} → ${p.versionToPublish}`;
+    const note = p.skipReason ? `  [skip: ${p.skipReason}]` : '';
+    console.log(`  ${p.name.padEnd(32)} ${arrow}  (${p.pkg})${note}`);
   }
   console.log();
+
+  // If alpha mode skipped everything, exit early before prompting.
+  if (mode.kind === 'alpha' && plan.every((p) => p.skipReason)) {
+    console.log('All packages skipped (no source changes since last alpha). Nothing to do.');
+    return {
+      published: [],
+      skipped: plan.map((p) => `${p.name}@${p.versionToPublish} (${p.skipReason})`),
+    };
+  }
 
   if (!(await confirm('Proceed? [y/N] '))) {
     console.log('Aborted.');
@@ -758,26 +1062,21 @@ async function runPublishPhase(allowStale: boolean): Promise<PublishResult> {
 
   const published: PublishResult['published'] = [];
   const skipped: string[] = [];
-  // Snapshot ALL workspace package versions up front so each per-pkg
-  // workspace:^ rewrite uses the same version map the operator just
-  // confirmed in the plan. Earlier publishes in the loop don't shift
-  // the map underfoot.
-  const workspaceVersions = buildWorkspaceVersionMap();
+  const gitHead = currentGitHead();
 
-  for (const pkg of PACKAGES) {
-    const { name, version } = readPkg(pkg);
-    if (!name || !version) {
-      throw new Error(`${pkg}/package.json missing name or version`);
-    }
+  for (const p of plan) {
+    const { pkg, name, baseVersion, versionToPublish } = p;
 
-    if (isPublished(name, version)) {
-      console.log(`\n→ ${name}@${version} already on npm — skipping.`);
-      skipped.push(`${name}@${version} (already published)`);
+    if (p.skipReason) {
+      console.log(`\n→ ${name}@${versionToPublish} skipped (${p.skipReason}).`);
+      skipped.push(`${name}@${versionToPublish} (${p.skipReason})`);
       continue;
     }
 
     console.log('\n──────────────────────────────────────────────');
-    console.log(` ${name}@${version}  (${pkg})`);
+    const heading = versionToPublish === baseVersion ? versionToPublish : `${versionToPublish}`;
+    const tag = mode.kind === 'alpha' ? '  [alpha]' : mode.kind === 'promote' ? '  [promote]' : '';
+    console.log(` ${name}@${heading}  (${pkg})${tag}`);
     console.log('──────────────────────────────────────────────\n');
 
     // Per-package pre-publish hook. @celilo/e2e ships a registry-server
@@ -804,17 +1103,30 @@ async function runPublishPhase(allowStale: boolean): Promise<PublishResult> {
       stageE2ePublishCaches(REPO_ROOT);
     }
 
-    // Rewrite `workspace:^` deps to explicit `^X.Y.Z` BEFORE bun publish
+    // Rewrite `workspace:^` deps to explicit pins BEFORE bun publish
     // sees the file. bun publish's own rewrite has been unreliable
     // (real bug: cli@0.3.0/0.3.1/0.3.2 all published with
     // `event-bus: ^0.1.0` regardless of event-bus's actual version).
     // We do it ourselves and verify after.
+    //
+    // Mode-specific opts:
+    // - alpha:   rewrite `version` to the alpha; pin workspace deps to
+    //            exact alpha versions (semver caret excludes prereleases);
+    //            stamp gitHead so future --alpha runs can auto-skip.
+    // - promote: rewrite `version` to the stripped base; normal caret pins.
+    // - normal:  no version/gitHead override.
+    const rewriteOpts: RewriteOptions = {
+      targetVersion: versionToPublish !== baseVersion ? versionToPublish : undefined,
+      exactPins: mode.kind === 'alpha',
+      gitHead: mode.kind === 'alpha' ? gitHead : undefined,
+    };
     const { original: pkgJsonOriginal, rewrites: workspaceRewrites } = rewriteWorkspaceDeps(
       pkg,
       workspaceVersions,
+      rewriteOpts,
     );
     if (workspaceRewrites.length > 0) {
-      console.log('Rewrote workspace:^ deps to explicit versions:');
+      console.log('Rewrote workspace deps to explicit versions:');
       for (const r of workspaceRewrites) {
         console.log(`  ${r.bucket}.${r.depName}: ${r.oldSpec} → ${r.newSpec}`);
       }
@@ -833,30 +1145,27 @@ async function runPublishPhase(allowStale: boolean): Promise<PublishResult> {
     if (checkResult.status !== 0) {
       restorePackageJson(pkg, pkgJsonOriginal);
       console.error(
-        `✗ Refusing to publish ${name}@${version} — see check-publishable output above.`,
+        `✗ Refusing to publish ${name}@${versionToPublish} — see check-publishable output above.`,
       );
       process.exit(1);
     }
 
+    const publishArgs = ['publish', '--access', 'public'];
+    if (mode.kind === 'alpha') publishArgs.push('--tag', ALPHA_TAG);
+
     let publishStatus: number | null = null;
     let publishError: unknown = null;
     try {
-      spawnSync('bun', ['publish', '--dry-run', '--access', 'public'], {
-        cwd: pkg,
-        stdio: 'inherit',
-      });
+      spawnSync('bun', [...publishArgs, '--dry-run'], { cwd: pkg, stdio: 'inherit' });
 
-      if (!(await confirm(`\nPublish ${name}@${version} for real? [y/N] `))) {
+      if (!(await confirm(`\nPublish ${name}@${versionToPublish} for real? [y/N] `))) {
         console.log('Skipped.');
-        skipped.push(`${name}@${version} (manual skip)`);
+        skipped.push(`${name}@${versionToPublish} (manual skip)`);
         // Restore happens in finally regardless.
         continue;
       }
 
-      const r = spawnSync('bun', ['publish', '--access', 'public'], {
-        cwd: pkg,
-        stdio: 'inherit',
-      });
+      const r = spawnSync('bun', publishArgs, { cwd: pkg, stdio: 'inherit' });
       publishStatus = r.status;
     } catch (err) {
       publishError = err;
@@ -874,14 +1183,14 @@ async function runPublishPhase(allowStale: boolean): Promise<PublishResult> {
       // actually exists. Recheck once before declaring failure — if the
       // version IS on npm, treat as "already published" and continue
       // rather than wedging the whole publish run.
-      if (isPublished(name, version)) {
+      if (isPublished(name, versionToPublish)) {
         console.log(
-          `\n→ ${name}@${version} reports already-published on recheck (initial isPublished hit a stale npm view). Skipping.`,
+          `\n→ ${name}@${versionToPublish} reports already-published on recheck (initial isPublished hit a stale npm view). Skipping.`,
         );
-        skipped.push(`${name}@${version} (already published — detected on retry)`);
+        skipped.push(`${name}@${versionToPublish} (already published — detected on retry)`);
         continue;
       }
-      console.error(`✗ Publish failed for ${name}@${version}`);
+      console.error(`✗ Publish failed for ${name}@${versionToPublish}`);
       process.exit(publishStatus ?? 1);
     }
 
@@ -890,11 +1199,11 @@ async function runPublishPhase(allowStale: boolean): Promise<PublishResult> {
     // expected, fail loudly. Catches bun-publish-rewrite regressions
     // (and anything else that silently drops our pre-publish edit).
     if (workspaceRewrites.length > 0) {
-      await verifyPublishedDeps(name, version, workspaceRewrites);
+      await verifyPublishedDeps(name, versionToPublish, workspaceRewrites);
     }
 
-    console.log(`✓ Published ${name}@${version}`);
-    published.push({ name, version });
+    console.log(`✓ Published ${name}@${versionToPublish}`);
+    published.push({ name, version: versionToPublish });
   }
 
   return { published, skipped };
@@ -1216,7 +1525,10 @@ function readGlobalInstalledVersion(name: string): string | null {
  * managed packages we didn't publish this run, since `bun update -g`
  * is a separate ritual nobody remembers.
  */
-function runGlobalUpdatePhase(justPublished: Array<{ name: string; version: string }>): void {
+function runGlobalUpdatePhase(
+  justPublished: Array<{ name: string; version: string }>,
+  opts: { trackAlpha?: boolean } = {},
+): void {
   const globalPkgPath = join(process.env.HOME ?? '', '.bun', 'install', 'global', 'package.json');
   if (!existsSync(globalPkgPath)) {
     console.log('\nNo bun global install found — skipping global update pass.');
@@ -1240,7 +1552,15 @@ function runGlobalUpdatePhase(justPublished: Array<{ name: string; version: stri
   // we manage". We only auto-update our own packages — the global
   // install might have unrelated deps the operator wants left alone.
   const ourNames = new Set(PACKAGES.map((p) => readPkg(p).name).filter((n): n is string => !!n));
-  const toUpdate = Object.keys(globalPkg.dependencies ?? {}).filter((n) => ourNames.has(n));
+  let toUpdate = Object.keys(globalPkg.dependencies ?? {}).filter((n) => ourNames.has(n));
+  // In --track-alpha, only operate on packages we just alpha-published:
+  // the operator opted into the alpha stream for those specifically, and
+  // a blanket `bun update -g` on other managed packages would revert
+  // them to @latest (clobbering any other alpha tracking they may be on).
+  if (opts.trackAlpha) {
+    const justPublishedNames = new Set(justPublished.map((p) => p.name));
+    toUpdate = toUpdate.filter((n) => justPublishedNames.has(n));
+  }
   if (toUpdate.length === 0) {
     console.log('\nNo managed packages installed globally — skipping global update.');
     return;
@@ -1307,15 +1627,87 @@ function runGlobalUpdatePhase(justPublished: Array<{ name: string; version: stri
 
 // ─── Main ───────────────────────────────────────────────────────────
 
+function takeFlagValue(flag: string): string | null {
+  const i = process.argv.indexOf(flag);
+  if (i < 0) return null;
+  const value = process.argv[i + 1];
+  if (value === undefined || value.startsWith('-')) {
+    console.error(`✗ ${flag} requires a value (e.g. ${flag} @celilo/e2e@0.7.14-alpha.3)`);
+    process.exit(1);
+  }
+  return value;
+}
+
 const allowStale = process.argv.includes('--allow-stale');
 const dryRun = process.argv.includes('--dry-run') || process.argv.includes('-n');
 const releaseTouch = process.argv.includes('--release-touch');
+const alphaFlag = process.argv.includes('--alpha');
+const trackAlphaFlag = process.argv.includes('--track-alpha');
+const alphaModulesFlag = process.argv.includes('--alpha-modules');
+const promoteArg = takeFlagValue('--promote');
+
+// Validate flag combinations before doing any work.
+if (alphaFlag && promoteArg) {
+  console.error('✗ --alpha and --promote are mutually exclusive.');
+  process.exit(1);
+}
+if (trackAlphaFlag && !alphaFlag) {
+  console.error('✗ --track-alpha requires --alpha.');
+  process.exit(1);
+}
+if (alphaModulesFlag && !alphaFlag) {
+  console.error('✗ --alpha-modules requires --alpha.');
+  process.exit(1);
+}
+if (releaseTouch && (alphaFlag || promoteArg)) {
+  console.error('✗ --release-touch cannot be combined with --alpha or --promote.');
+  process.exit(1);
+}
+
+const publishMode: PublishMode = promoteArg
+  ? { kind: 'promote', target: parsePackageSpec(promoteArg) }
+  : alphaFlag
+    ? { kind: 'alpha', trackAlpha: trackAlphaFlag, alphaModules: alphaModulesFlag }
+    : { kind: 'normal' };
+
+if (publishMode.kind === 'promote' && !isAlphaVersion(publishMode.target.version)) {
+  console.error(
+    `✗ --promote target "${publishMode.target.name}@${publishMode.target.version}" is not an alpha (no -alpha.N suffix).`,
+  );
+  process.exit(1);
+}
 
 if (dryRun) {
   // Report-only mode: no side effects, no publishing. Exits non-zero if
   // any issue is blocking (so CI can gate on it).
   const report = runPreflight();
-  const anyIssue = printPreflightReport(report);
+  // For alpha/promote, dirty-tree is still blocking but workspace/module
+  // staleness aren't — match the gating logic inside runPublishPhase.
+  const skipWorkspaceStale = publishMode.kind !== 'normal';
+  const skipModuleStale = publishMode.kind === 'alpha';
+  printPreflightReport(report);
+
+  if (publishMode.kind === 'alpha') {
+    console.log('\nAlpha publish plan:');
+    for (const pkg of PACKAGES) {
+      const { name, version } = readPkg(pkg);
+      if (!name || !version) continue;
+      const n = nextAlphaNumber(name, version);
+      const decision = alphaSkipDecision(pkg, name, version, n);
+      const note = decision.skip ? `  [skip: ${decision.reason}]` : '';
+      console.log(`  ${name.padEnd(32)} ${version} → ${version}-alpha.${n}  (${pkg})${note}`);
+    }
+  } else if (publishMode.kind === 'promote') {
+    const base = stripAlphaSuffix(publishMode.target.version);
+    console.log(
+      `\nPromote plan:\n  ${publishMode.target.name.padEnd(32)} ${publishMode.target.version} → ${base}`,
+    );
+  }
+
+  const anyIssue =
+    report.dirty ||
+    (!skipWorkspaceStale && report.workspaceStale.length > 0) ||
+    (!skipModuleStale && report.moduleStale.length > 0);
   process.exit(anyIssue ? 1 : 0);
 }
 
@@ -1348,7 +1740,18 @@ if (releaseTouch) {
   process.exit(0);
 }
 
-const result = await runPublishPhase(allowStale);
+if (publishMode.kind === 'promote') {
+  // Promote requires the alpha to actually exist on npm — otherwise we
+  // can't reproduce its content as the new real release.
+  if (!isPublished(publishMode.target.name, publishMode.target.version)) {
+    console.error(
+      `✗ Cannot promote: ${publishMode.target.name}@${publishMode.target.version} is not on npm.`,
+    );
+    process.exit(1);
+  }
+}
+
+const result = await runPublishPhase({ allowStale, mode: publishMode });
 
 console.log('\n──────────────────────────────────────────────');
 console.log(' Publish summary');
@@ -1365,6 +1768,23 @@ if (!result.published.length && !result.skipped.length) {
   console.log('Nothing to do.');
 }
 
-runBumpPhase();
-runGlobalUpdatePhase(result.published);
-runModulePublishPhase();
+// Phase 2 / 3 / 4 gating per the spec:
+// - alpha:   skip Phase 2 (consumers opt into @alpha manually).
+//            Phase 3 only if --track-alpha (and then only force-pins
+//            packages we just published — Phase 3 internals enforce).
+//            Skip Phase 4 unless --alpha-modules.
+// - promote: run Phase 2/3/4 normally — this IS a real release.
+// - normal:  Phase 2/3/4 as today.
+const runPhase2 = publishMode.kind !== 'alpha';
+const runPhase3 = publishMode.kind !== 'alpha' || publishMode.trackAlpha;
+const runPhase4 =
+  publishMode.kind === 'normal' ||
+  publishMode.kind === 'promote' ||
+  (publishMode.kind === 'alpha' && publishMode.alphaModules);
+
+if (runPhase2) runBumpPhase();
+if (runPhase3) {
+  const trackAlpha = publishMode.kind === 'alpha' && publishMode.trackAlpha;
+  runGlobalUpdatePhase(result.published, { trackAlpha });
+}
+if (runPhase4) runModulePublishPhase();

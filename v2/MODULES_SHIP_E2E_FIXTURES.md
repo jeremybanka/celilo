@@ -2,10 +2,12 @@
 
 ## Status
 
-**Draft.** 2026-05-12. Eliminates four of the five npm-consumer bug
-categories at the root by inverting the current ownership model:
-e2e-test-time variants of a module belong to the module, not to the
-e2e harness.
+**Draft.** 2026-05-12. Architectural conversation about how to invert
+the current ownership: e2e variants of modules belong to the module, not
+to `@celilo/e2e`. This rewrite (2026-05-13) is more survey than
+commitment — several of the original "design decisions" turned out to
+be premature. Real decisions noted as **Settled**; open architectural
+questions noted with pros/cons rather than answers.
 
 ## Context
 
@@ -28,14 +30,14 @@ update `packages/e2e/docker/Dockerfile.celilo-website-sim` AND
 `packages/e2e/simulators/celilo-website/Caddyfile` etc. The drift
 between the two is invisible until a test fails.
 
-It's also the root cause of the npm-consumer bug class we shook out on
+It's also the root cause of the npm-consumer bug class shaken out on
 2026-05-12. When `@celilo/e2e` ships as an npm package, all the
 per-module-variant content has to be either (a) bundled in the tarball
 (growing it), (b) staged at publish time and shipped (the
-.celilo-website-cache approach we just adopted), or (c) skipped /
+`.celilo-website-cache` approach we just adopted), or (c) skipped /
 broken in consumers. None of these are good.
 
-There's a more obvious option that we haven't taken: **modules already
+There's a more obvious option that hasn't been taken: **modules already
 publish themselves to celilo.computer**. The registry is right there.
 `cele2e` could download module artifacts at test-time, not bundle them.
 
@@ -51,308 +53,407 @@ User's framing (2026-05-12):
 > just DOWNLOAD the module from celilo.computer rather than have a
 > bundled tarball.
 
-## User's Vision
+And, looking harder, an even stronger framing — the "-sim" variant
+might not need to exist as a separate thing AT ALL:
 
-A celilo module ships its own e2e-mode artifacts. `cele2e` downloads
-them from celilo.computer at build-infra time. `@celilo/e2e` becomes a
-thin orchestrator — it owns topology generation (DNS hierarchy,
-firewalls between zones, the simulated public/private boundary) but
-NOT module-specific test fixtures.
+> Why don't we have cele2e:
+>
+> 1. Build the basic simulated network environment, including pebble
+>    server, transparent proxy, dns server — just the most fundamental
+>    infrastructure.
+> 2. If an e2e test wants a certain module added to the environment,
+>    it can ask for it. cele2e will download the module, provision a
+>    machine for it in the environment it wants, and run through that
+>    package's installation, and restore a "seed backup" for it.
+> 3. Then the system can save off that docker container for future
+>    tests.
+>
+> Alternatively: when the module runs its own e2e tests, it has the
+> ability to have a "test" which is special and is for the purpose of
+> generating a Docker OCI image. That image is bundled and shipped
+> with the module. Whenever cele2e wants to add that module to the e2e
+> test environment, it uses that pre-built image.
 
-Third parties — lunacycle today, anyone tomorrow — can author their own
-e2e-simulator modules (nuget-mirror, pip-mirror, IPsec-tunnel) and
-publish them to celilo.computer. `cele2e` picks them up alongside the
-first-party ones via the same code path.
+These two — call them **Path A** and **Path B** — are the
+real architectural choice.
 
-## Design Decisions
+## Settled Decisions
 
-1. **Modules grow an `e2e/` directory in their source layout.**
-   Inside `modules/<name>/`, alongside `manifest.yml`, `ansible/`,
-   `terraform/`:
-   ```
-   modules/celilo-website/
-     manifest.yml
-     ansible/
-     site/
-     e2e/
-       fixture.yml                # declares the e2e variant
-       Dockerfile                 # optional: build a sim image
-       (or) oci.ref               # optional: pull a pre-built image
-       caddy/Caddyfile            # config files copied at e2e-time
-       entrypoint.sh              # the sim's entrypoint
-   ```
+These don't need further discussion; they fall out of the framing above:
 
-I don't know why we'd want caddy/Caddyfile kind of things. celilo-website HAS all the information in it already for deploying itself on caddy. Are you concerned about the fact that celilo-website wants a separate caddy server to use?
+**S1. `@celilo/e2e` owns "the simulated internet," nothing else.**
+The package retains: topology generation (`docker-compose-generator.ts`),
+the networks (DNS hierarchy, public/private boundary, firewalls), the
+generic third-party simulators (Pebble for ACME, apt-cache, the
+SSH-target stub, the management container that runs `celilo`).
+Everything that's "the e2e variant of celilo-website" goes away — that
+behavior lives in celilo-website itself, however we end up routing it.
 
-2. **`fixture.yml` is the module's e2e contract.** It declares:
-   - Which networks this fixture wants to land on (e.g.
-     `internet-external` for a public DNS sim).
+**S2. Modules fetched from celilo.computer at test setup time.**
+No bundling them in `@celilo/e2e`'s tarball. The registry is right
+there. This eliminates four of the five npm-consumer bug variants
+from 2026-05-12 by removing the bundling pipeline entirely.
 
-<!--COMMENT
-that's odd. it already declares this in the `manifest.yml` flie.
--->
-    
-   - Which IP it claims (or asks the harness to assign).
+**S3. Monorepo dev mode is opt-in via flag, not implicit detection.**
+`cele2e build-infra --local modules/celilo-website` overrides
+fetch-from-registry for one (or more) modules during local iteration.
+No `import.meta.dir`-based environment guessing. Behavior is the same
+in monorepo and consumer; the only difference is whether `--local` is
+passed. Kills npm-consumer bug variants #1 and #5 at the source.
 
-<!--COMMENT
-Okay, sounds good. I'm not sure why it would ever be a good idea for a module to declare what IP address it wants. That is asking for trouble and conflicts.
--->
-  
-   - What environment variables it needs.
+**S4. Seed/test data uses the existing backup-restore mechanism.**
+A module that needs test-time data (namecheap-DNS zones; a pre-populated
+database) ships a "seed backup" — same file format and same restore
+hook as a production backup. cele2e calls the module's standard
+`restore-backup` action after install. No new "fixture seed-data"
+concept. (The original `bootstrap_data: yaml-in-a-file` idea was wrong;
+the seed has to be an opaque blob the module restores via its own
+logic, not a yaml description for the harness to interpret.)
 
-<!--COMMENT
-Example?
--->
-  
-   - What test entrypoint (a smoke-test script) the harness can run to
-     verify the fixture started.
+**S5. Module trust extends to fixture trust.**
+A module's authority to deploy on your network is the same authority
+it has to participate in your simulator. No separate "first-party
+blessed" vs. "third-party untrusted" tier. Operators who install a
+module are trusting it; the simulator inherits that trust.
 
-<!--COMMENT
-interesting. say more about this.
--->
-    
-   - Bootstrap data: e.g. for the namecheap-DNS fixture, the zone files
-     to seed.
+**S6. Network membership comes from the module's existing manifest.**
+Modules already declare `requires.machine.zone` in `manifest.yml`.
+The e2e harness reads that to decide which network the module's target
+container attaches to. No re-declaration in a fixture-specific file.
 
-<!--COMMENT
-Great. Definitely this. But can this really be described in a .yml file? I suspect not. This sounds like a hook. It could also just be a backup. Seed data might just be a variant of backup data
--->
+**S7. The harness allocates IPs, never the module.**
+Modules never claim IP addresses for themselves in e2e. The harness
+assigns from each zone's subnet. Avoids the obvious conflicts.
 
-<!--COMMENT
-so far, everything you have described so far seems to just be added to the top-level `manifest.yml` file and we employ additional hooks. Why don't we, have cele2e
+## Open Architectural Question 1 — Path A or Path B?
 
-1. build the basic simulated network environment, including pebble server, transparent proxy, dns server-- just the most fundamental infrastructure.
-2. If an e2e test wants a certain module added to the environment, it can ask for it, cele2e will download the module, provision a machine for it in the environment it wants, and run through that package's installation, and restore a "seed backup" for it.
-3. Then the system can save off that docker container for future tests.
+### Path A — Deploy the real module + restore seed backup
 
+The test scenario says "I want module X in zone Y." cele2e:
+1. Fetches X's `.netapp` from celilo.computer.
+2. Provisions a target container (the existing
+   `Dockerfile.target-machine` stub) in zone Y.
+3. Runs X's normal Ansible install onto the target.
+4. Restores X's seed backup, if any, via the module's standard restore
+   hook.
+5. Test proceeds against the deployed instance.
 
-Alternatively:
-when the module runs its own e2e tests, it has the ability to have a "test" which is special and is for the purpose of generating a Docker OCI image. That image is bundled and shipped with the module. Whenever cele2e wants to add that module to the e2e test environment, it uses that pre-built image.
--->
+**Pros:**
+- **Closest fidelity to production.** The thing the operator deploys
+  IS the thing tested. No drift opportunity.
+- **No parallel evolution.** One Ansible role, one install path, one
+  set of capability declarations. Update the module → tests
+  automatically use the updated module.
+- **Idiomatic.** Same hooks, same conventions, same tools every other
+  module uses. Module author writes a module, not a module-plus-a-sim.
+- **The simulator is honest.** What gets tested is what gets shipped.
 
-3. **`cele2e build-infra` becomes a celilo-registry consumer.**
-   Today:
-   ```
-   for each Dockerfile in packages/e2e/docker/: docker build
-   ```
-   Future:
-   ```
-   for each module that declares an e2e fixture:
-     celilo module fetch <name>          # download .netapp from celilo.computer
-     extract <name>/e2e/                 # peel off the e2e variant
-     if Dockerfile: docker build → tag as celilo-e2e/<name>
-     if oci.ref:    docker pull <ref>   → tag as celilo-e2e/<name>
-   ```
-   The harness walks a list of fixtures to load, fetches each from the
-   registry, builds/pulls the image, generates the compose snippet.
+**Cons:**
+- **Slow.** Every test run pays the install cost. For modules with
+  heavy install steps (`celilo-website` does an astro build;
+  `celilo-registry` compiles bun binaries) this can be minutes per
+  fixture. Caching (Q3 below) helps but doesn't eliminate cold-start
+  cost.
+- **Network-sensitive.** If the module's install reaches outside the
+  simulator (an apt repo not in apt-cache, a CDN we don't proxy), the
+  install fails inside the simulated internet. Every such dependency
+  has to be either pre-cached or simulated.
+- **Test environment becomes the contract.** Modules must install
+  successfully in a constrained Docker environment without surprises.
+  Most should — they install on real LXCs/VMs anyway — but it's an
+  implicit additional contract.
+- **Bake-step semantics.** The current management image is "baked" by
+  running install.sh against the simulator (see
+  `e2e-bake-management`). Path A makes every module the same shape —
+  every fixture is a baked image. That's conceptually clean but means
+  the bake step's complexity multiplies.
 
-4. **What stays in `@celilo/e2e`.** The package owns:
-   - Topology generation (`docker-compose-generator.ts`): which networks
-     exist, which gateways NAT into which, where the
-     internet/private boundary is. This is generic infrastructure, not
-     module-specific.
-   - Bootstrap orchestration: `bin/cele2e`, `bin/e2e-bake-management`,
-     `src/cli/build.ts`, the test runner.
-   - A small set of truly-generic Dockerfiles: `Dockerfile.management`
-     (the test-side celilo CLI runner), `Dockerfile.target-machine`
-     (the SSH-target stub), `Dockerfile.pebble` (third-party ACME
-     image), `Dockerfile.apt-cache` (third-party apt-cacher-ng).
+### Path B — Module ships a pre-built test container
 
-<!--COMMENT
-yes
--->
+Module author writes a one-time `module test --bake-image` action
+that produces a Docker OCI image of the module in a known-good state.
+That image is published (somewhere — see Q4) and pulled by cele2e on
+demand:
+1. Test says "I want module X."
+2. cele2e `docker pull <X's-test-image>:<version>`.
+3. Container starts. Test proceeds.
 
-   The package shrinks substantially. The tarball drops from 3.2 MB
-   back toward 200-500 KB.
+**Pros:**
+- **Fast.** Setup is image pull, no install. Heavy build cost moves to
+  the publisher's CI (once per release) instead of every test run.
+- **Self-contained.** Module author has full control of the test
+  container's contents.
+- **Familiar shape.** This is what `@celilo/e2e`-shipped Dockerfiles
+  do today, just relocated to the module.
 
-5. **OCI images as one viable shape for fixture artifacts.** A module
-   author can choose:
-   - **Build from source**: ship a `Dockerfile` in `e2e/`. cele2e runs
-     `docker build` locally. Best for small / dev fixtures.
-   - **Pre-built OCI image**: ship an `oci.ref` (e.g.
-     `celilo.computer/images/celilo-website-sim:1.0.0`) pointing at an
-     already-built image. cele2e `docker pull`s it. Best for fixtures
-     with heavy build steps (astro builds, etc.).
+**Cons:**
+- **Parallel evolution returns.** The test image is a separate
+  artifact from the production deploy. Author must rebuild + republish
+  when production code changes. This is precisely the bug class we're
+  trying to eliminate — moving the failure mode from
+  `packages/e2e/docker/` into `modules/<name>/`.
+- **Image hosting question (Q4).** Where does the OCI image live?
+  celilo.computer becoming an OCI distribution endpoint feels like a
+  scope expansion the operator has reservations about. DockerHub is an
+  external dependency. A separate operator-hosted image registry is
+  another module to deploy + maintain.
+- **Drift surface inside the image.** "Module author can put whatever
+  they want inside the image" is exactly the freedom that lets prod
+  and test diverge over time.
+- **Inspection harder.** A baked image is opaque. Path A's installed
+  container can be inspected with `docker exec` and you see the
+  module's normal filesystem layout. A Path B image is whatever the
+  author committed.
 
-   The OCI image registry can live at celilo.computer/images (an OCI
-   distribution-spec endpoint added to celilo-registry; same auth
-   model, same trust chain). Or use DockerHub for v1 if the
-   operator-hosted OCI registry isn't ready yet.
+### Hybrid
 
-<!--COMMENT
-sounds bad.
--->
+Each module author chooses. Default to Path A; opt into Path B by
+adding the bake-image action and ref to the manifest. Modules with
+multi-minute install times (probably: celilo-website with its astro
+build, celilo-registry with its bun-binary compile) opt in.
 
-   **This is opt-in per fixture.** Default (Dockerfile-from-source)
-   works for everything; OCI ref is an optimization for slow builds.
+**Pros:**
+- Right tool for each job.
+- Low-cost modules stay simple.
 
-6. **Third-party fixtures are unprivileged.** A module's `e2e/`
-   directory has the same trust level as the module itself —
-   token-authenticated publish to celilo.computer, public read. There
-   is no "first-party blessed" vs. "third-party untrusted" tier. If
-   you trust a module's production code to deploy on your network, you
-   trust its e2e fixture to run in your simulator.
+**Cons:**
+- Two trust+toolchain paths to support inside cele2e.
+- The "fast cold-start" benefit only materializes for the modules
+  that opt in — which are exactly the ones where the cost is most
+  visible. So the hybrid does deliver where it matters, but the
+  cele2e implementation has to support both forever.
 
-<!--COMMENT
-if they're bundled with a module, then that's taken care of
--->
+## Open Architectural Question 2 — does a module have an `e2e/` directory?
 
-7. **Fixture composition.** A test scenario picks fixtures by name:
-   ```yaml
-   # in packages/e2e/tests/lunacycle-deploy.test.ts or similar
-   fixtures:
-     - celilo-website         # default version: latest
-     - namecheap-dns
-     - npm-registry
-     - lunacycle@1.2.3-alpha.0   # pin if needed
-   ```
-   The harness fetches each from celilo.computer (or local module-source
-   in monorepo dev mode — see decision 8), builds/pulls, generates the
-   compose snippet.
-<!--COMMENT
-great
--->
+### Argument for "no"
 
-8. **Monorepo dev mode is opt-in via flag, not implicit detection.**
-   When iterating on a module in the monorepo, you don't want to
-   publish every iteration to celilo.computer just to e2e-test it.
-   Explicit override:
-   ```
-   cele2e build-infra --local modules/celilo-website
-   ```
-   For each `--local <path>`: packages that module locally (`celilo
-   package`), uses the local `.netapp` instead of fetching. Multiple
-   `--local` flags supported. Without `--local`, always fetches from
-   celilo.computer (the consumer behavior — same code path, same bugs
-   surface).
+Everything a module needs for e2e is already expressible in the
+existing structure:
 
-   This kills the implicit "am I in a monorepo or not" detection
-   (npm-consumer bug variants #1 and #5 above). cele2e behavior is
-   deterministic.
+- **Seed data** → `modules/<name>/seed/` (or `backups/seed/`). Same
+  shape as production backup data. Restored by the module's standard
+  restore hook.
+- **Smoke tests** → `modules/<name>/tests/`. Already the place a
+  module's tests live.
+- **Network zone** → `manifest.yml:requires.machine.zone`. Already
+  there.
 
-<!--COMMENT
-I like this
--->
+There's nothing left to put in a separate `e2e/` that doesn't fit
+somewhere we already have. Adding `e2e/` is a new namespace for the
+sake of having one.
 
-## Implementation Plan
+### Argument for "yes — minimal e2e/ for test-environment-only concerns"
 
-**Phase 1 — Fixture format.**
-- Define `fixture.yml` schema (TypeScript types + JSON schema for
-  IDE validation).
-- Add `e2e/` support to `celilo package` (include in netapp if
-  present).
-- Migrate `modules/celilo-website/` first: move
-  `packages/e2e/docker/Dockerfile.celilo-website-sim` and
-  `packages/e2e/simulators/celilo-website/` into
-  `modules/celilo-website/e2e/`. Update its `manifest.yml` to declare
-  the e2e variant. Verify `cele2e run` against the migrated layout.
+There ARE concerns that genuinely only make sense in the simulator:
 
-**Phase 2 — Registry-fetching build-infra.**
-- New CLI command (or new mode of `build-infra`):
-  `cele2e build-infra --from-registry`. Reads fixture list, fetches
-  each from celilo.computer, builds/pulls, generates compose.
-- `--local <path>` flag for monorepo dev (decision 8).
-- Keep the existing in-package Dockerfiles working as a fallback so
-  the migration can happen incrementally.
+- **Cert overrides.** "When deployed in cele2e, use the Pebble CA cert
+  rather than Let's Encrypt." Production code shouldn't have any code
+  path that knows about Pebble; an `e2e/` config can carry the
+  override without polluting production manifest variables.
+- **Mock-mode flags.** "When running in cele2e, skip the real SMTP
+  send and accept all login attempts." Same idea.
+- **Path B's image ref.** If a module opts into Path B, the OCI
+  reference has to go somewhere. `e2e/oci.ref` is the natural place.
+- **Smoke-test thresholds tuned for simulator timing** (the simulator
+  may be slower than production; smoke-test timeouts may need to be
+  e2e-specific).
 
-**Phase 3 — Migrate remaining first-party fixtures.**
-- `modules/namecheap/` ← absorbs `packages/e2e/docker/Dockerfile.namecheap-dns`
-  + config/dns/knot-namecheap.conf.
-- `modules/greenwave/` ← absorbs Dockerfile.greenwave-sim.
-- `modules/iptables/` ← absorbs Dockerfile.firewall.
-- (etc. — one fixture per PR for reviewability.)
+These ARE module-internal concerns — they belong with the module, not
+the e2e harness. But "with the module" doesn't have to mean a
+dedicated `e2e/` directory. They could be a separate top-level
+`e2e:` block inside `manifest.yml`, on equal footing with the
+existing `requires:` and `provides:` blocks. Same content; one less
+directory.
 
-**Phase 4 — OCI image option.**
-- Spec `oci.ref` field in `fixture.yml`.
-- Stand up `celilo.computer/images/` OCI distribution endpoint (or use
-  DockerHub for v1).
-- Document how a module author publishes a pre-built OCI image.
+**The decision probably depends on Path A vs B**: under Path A most
+modules have nothing test-environment-specific (just an Ansible
+install + a seed backup). Under Path B, every Path-B module needs at
+least an OCI ref, which makes the per-module e2e namespace pay rent.
 
-**Phase 5 — Third-party fixture validation.**
-- Author one external example (lunacycle ships its own
-  `lunacycle-mock-stripe` simulator?) to prove the model end-to-end
-  without monorepo access.
+## Open Architectural Question 3 — caching of installed-module containers
+
+If Path A (deploy-real) is the dominant path, install time becomes the
+operator's pain. Caching the installed result is the obvious answer:
+after running X's install once, `docker commit` the resulting
+container, tag as `celilo-e2e-cache/<X>@<version>+<seed-hash>`. Next
+test with the same `version` + `seed-hash` skips reinstall.
+
+### MVP caching
+
+Implement the cache from day one of Path A. Invalidation key includes
+both the module version AND a hash of the seed backup content (so seed
+data changes bust the cache).
+
+**Pros:**
+- Huge speedup on rerun. First test pays install; subsequent ones are
+  pull-from-local.
+- Solves Path A's largest weakness.
+- Makes Path A competitive with Path B on speed (after first run).
+
+**Cons:**
+- Cache invalidation is the second hard thing in computer science. A
+  silent "stale cache" (cache didn't bust on a change it should have)
+  is the worst kind of test-environment bug — "test passed locally but
+  fails after I clear cache" is a horrible debugging experience.
+- Disk usage. Each cached module is a full image (could be hundreds
+  of MB).
+- Cache pollution: stale entries for modules you no longer test.
+- New surface for the harness to manage (cache directory, GC, eviction
+  policy, manual `cele2e cache clear`).
+
+### Defer caching
+
+First release just installs each module fresh per test run. Operators
+who can't tolerate it can use Path B for slow modules (assuming
+hybrid).
+
+**Pros:**
+- One less thing to design/build/maintain.
+- No cache invalidation bugs.
+- Encourages module authors to keep installs fast (a Good Thing
+  generally).
+
+**Cons:**
+- Operators with slow hardware suffer.
+- May make Path A non-viable for production use.
+- Decision deferred = test cycle pain in the meantime.
+
+## Open Architectural Question 4 — if Path B, where do OCI images live?
+
+(Only relevant if we adopt Path B or hybrid.)
+
+- **celilo.computer as OCI registry.** Add an OCI distribution-spec
+  endpoint to celilo-registry. Same auth, same trust chain as the
+  netapp registry. Operator reservation: "sounds bad" — feels like
+  scope expansion for the registry server.
+- **DockerHub** for v1. Smallest implementation cost; external
+  dependency.
+- **Operator-hosted Harbor / similar.** A separate module to deploy
+  and maintain.
+- **Inside the .netapp itself.** Compress the image into the netapp
+  archive. cele2e extracts and loads via `docker load`. Hacky but
+  keeps everything in the existing storage path.
+
+## What's NOT in flight either way
+
+Worth being explicit about the things the simulator already handles
+generically that don't change under either path:
+
+- DNS hierarchy (root → TLD → namecheap), all simulator IPs.
+- Public/private boundary (the `internet-external` / `isp-external` /
+  zone-network split).
+- ACME via Pebble.
+- apt-cache for package installs.
+- Firewalls (fw-isp, fw-main).
+- Management container that runs `celilo` commands.
+- The `target-machine` stub container the simulator provisions for
+  each fixture.
+
+These live in @celilo/e2e and don't move regardless of which path
+we pick.
+
+## Implementation Plan (sketch, contingent on Q1/Q2/Q3/Q4)
+
+Whether Path A, Path B, or hybrid, the early phases are the same:
+
+**Phase 1 — `cele2e` becomes a registry consumer (registry-side).**
+- `cele2e build-infra --from-registry`: fetches modules from
+  celilo.computer at setup time.
+- `--local <path>`: monorepo dev override; multiple `--local`s
+  supported.
+- Keep existing per-module Dockerfiles working in parallel as
+  fallback during migration.
+
+**Phase 2 — Pick one easy module to migrate as a proof-of-concept.**
+Candidates: `namecheap-dns` (small install, seed-data-only) is the
+obvious first try. Migrate via Path A; learn from it. Decision on
+Path A vs B for harder modules (celilo-website, celilo-registry) gets
+informed by the migration's actual costs.
+
+**Phase 3 — Decide Q1/Q2/Q3 based on Phase 2 evidence.**
+Operator observation of "how slow is Path A actually?" beats
+speculation. May be Path A wins universally if installs aren't as bad
+as predicted. May be hybrid is needed.
+
+**Phase 4+ — Migrate remaining first-party fixtures.**
+Per-module decisions about Path A vs B. Per-module migrations.
 
 ## Testing Strategy
 
-- **Per-module fixture self-test**: every module with an `e2e/`
-  directory ships a smoke test inside the fixture
-  (`fixture.yml: smoke_test: ./smoke.sh`). cele2e runs the smoke test
-  immediately after starting the fixture; failure = "this fixture
-  doesn't work on its own" before any downstream test that depends on
-  it is even attempted.
-- **No-monorepo regression test**: `cd /tmp/freshdir && bun add -g
-  @celilo/e2e@<just-published> && cele2e build-infra` should succeed
-  end-to-end. This was the manual gap we identified at the end of the
-  npm-consumer bug shakeout. Once Phase 2 lands, this becomes a real CI
-  step.
+The signature test for this whole effort: **`cd /tmp/freshdir &&
+bun add -g @celilo/e2e@<just-published> && cele2e build-infra` should
+succeed end-to-end with zero monorepo context.** This was the manual
+gap identified at the end of the 2026-05-12 shakeout. Once Phase 1 is
+in, this becomes a real CI step.
+
+Beyond that:
+- Each migrated module gets its own e2e test in the existing
+  `packages/e2e/tests/` set, exercising deploy + smoke.
+- A scenario test that loads multiple modules into the same simulator
+  (the existing install-sh test is the model).
 
 ## Migration Notes
 
-Big rip. ~12 Dockerfiles move out of `packages/e2e/docker/` into module
-sources. Sequencing matters:
-- Phase 1 + Phase 2 add the new mechanism but keep the old one working.
-- Phase 3 migrates fixtures one at a time. Each migration: move files,
-  update `cele2e build-infra` to fetch from registry for that fixture
-  only, run full e2e, confirm. Then remove the old Dockerfile.
-- Phase 4 is purely additive.
+Big rip — ~12 Dockerfiles eventually move out of
+`packages/e2e/docker/`. The exact destinations depend on Q1.
 
-No flag day. Both mechanisms can coexist indefinitely if we want to
-be conservative.
+Migration is incremental. Phases 1+2 add the new mechanism without
+removing the old; Phase 4 migrates fixtures one at a time. No flag
+day. Both mechanisms can coexist indefinitely.
 
-## Open Questions
+## Critical Files (contingent)
 
-- **Versioning fixtures vs. versioning modules.** A module at `1.2.3`
-  is the production code. The fixture inside it is also at `1.2.3`. If
-  the operator pins `lunacycle@1.2.3` for testing but the *real*
-  lunacycle release shipped is `1.2.5`, the fixture is out of date.
-  Auto-bump on every revision? Track separately? Probably: fixture is
-  versioned with the module (one knob), and tests pin module versions
-  explicitly when version-sensitive.
-
-- **What about non-Docker simulators?** A fixture today is always a
-  Dockerfile. What if a fixture wants to run as bare bun? Probably:
-  every fixture must ship as a container. Keeps the harness uniform.
-
-- **Network ownership.** Today `docker-compose-generator.ts` knows about
-  every fixture and assigns IPs. If fixtures self-describe in
-  `fixture.yml`, the harness needs to merge constraints (e.g. two
-  fixtures both want `100.64.0.10` → conflict resolution). Probably:
-  IP allocation moves to the harness, fixtures just declare network
-  membership.
-
-## Critical Files
-
-**New:**
-- `modules/<name>/e2e/fixture.yml` — schema TBD in Phase 1.
-- `packages/e2e/src/fixture-loader.ts` — fetches + materializes fixtures
-  from celilo.computer.
+**New (path-agnostic):**
+- `packages/e2e/src/fixture-loader.ts` — fetches modules from
+  celilo.computer (or local via `--local`).
+- New CLI flag handling in `packages/e2e/src/cli/build.ts`.
 
 **Modified:**
-- `apps/celilo/src/cli/commands/module-package.ts` — include `e2e/` if
-  present.
-- `packages/e2e/src/cli/build.ts` — fetch-from-registry path.
-- `packages/e2e/src/docker-compose-generator.ts` — accept fixtures as
-  input rather than hardcoding service definitions.
+- `packages/e2e/src/docker-compose-generator.ts` — accepts fixture
+  list rather than hardcoding per-module services.
+- `apps/celilo/src/cli/commands/module-package.ts` — possibly
+  includes `seed/` directory in netapp (Path A).
 
 **Removed (eventually):**
 - `packages/e2e/docker/Dockerfile.celilo-website-sim`,
   `Dockerfile.npm-registry-sim`, `Dockerfile.namecheap-dns`,
   `Dockerfile.greenwave-sim`, `Dockerfile.firewall`, etc. (~12 files).
-- `packages/e2e/simulators/<name>/` (per-fixture config dirs).
-- `packages/e2e/scripts/pack-celilo-packages.ts` (no longer needed —
-  fixtures don't depend on workspace tarballs being staged).
+- `packages/e2e/simulators/<name>/` per-fixture config dirs.
+- `packages/e2e/scripts/pack-celilo-packages.ts` — under Path A, no
+  longer needed (fixtures don't depend on workspace tarballs being
+  staged; install.sh inside the management container fetches from npm
+  via the simulator like every other apt-style install).
+
+## Naming note — `cele2e` is migrating
+
+Per [[v2/PUBLILO_CLI.md]] decision 1, the `cele2e` binary is being
+renamed/relocated:
+- `cele2e run` → `celilo test`
+- `cele2e build-infra` → `celilo publish e2e` (it's a publish, of the
+  test environment)
+- `cele2e shell`, `cele2e status` → `celilo test shell`, `celilo test status`
+
+This doc still says `cele2e` for the current binary name. The
+fetch-from-registry behavior described in S2 and the `--local` flag
+in S3 land on whichever spelling exists when the work happens
+(probably `celilo test build-infra --from-registry` and
+`celilo test build-infra --local <path>` post-migration). The
+behaviors don't change; the command name does.
 
 ## Related
 
-- [[v2/PUBLILO_CLI.md]] — `publilo` understands per-module fixture
-  publishing (in addition to source-module publishing). Probably a
-  single publish action ships both.
-- [[v2/NPM_CACHE_NODE.md]] — overlap with OCI image distribution.
-  celilo.computer's OCI endpoint and the npm cache node share a
-  storage substrate.
-- [[v2/BUILD_BUS.md]] — when a fixture's source module publishes, the
-  fixture's downstream tests can subscribe to the publish event and
-  auto-re-run.
-- `docs/CLAUDE_HARNESS_OOM_INVESTIGATION.md` — orthogonal but related;
-  Phase 2's fetch-from-registry shouldn't change the OOM characteristics.
+- [[v2/PUBLILO_CLI.md]] — `publilo` understands per-module publishing
+  whether modules carry e2e content or not. If Path B is adopted,
+  `publilo` learns to invoke the bake-image step at module publish
+  time.
+- [[v2/NPM_CACHE_NODE.md]] — separate concern, no overlap. (The
+  earlier suggestion of overlapping with celilo.computer's OCI
+  endpoint is dropped given the operator reservation on that.)
+- [[v2/BUILD_BUS.md]] — when a fixture's source module publishes, its
+  downstream tests subscribe and re-run. Same flow as production
+  build-bus.
+- [[v2/MANAGEMENT_AS_NETAPP.md]] — `celilo-mgmt` becomes a module
+  with its own e2e fixture. Same migration story applies to it.
+- `docs/CLAUDE_HARNESS_OOM_INVESTIGATION.md` — orthogonal but
+  related; Phase 1's fetch-from-registry shouldn't change the OOM
+  characteristics.

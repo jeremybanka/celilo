@@ -91,14 +91,42 @@ new dependency. A home-lab operator should not have to choose between
    chains carry tokens forward only one hop — if Moira trusts me, I
    don't get Moira's upstream tokens.
 
-8. **No publishing to the cache.** Cache nodes are read-only mirrors of
-   npmjs.com. Operators publishing their own npm packages still publish
-   to npmjs.com (or a private write-registry — out of scope here). The
-   cache nodes pick those packages up on first fetch.
+8. **Cache nodes accept publishes and forward upstream under policy.**
+   The cache node is the operator's *primary* publish target — not
+   npmjs.com directly. The operator's `celilo publish` (see
+   [[v2/PUBLILO_CLI.md]]) targets the cache node; the cache node owns
+   the upstream-publish credential (an npm token, or ideally an OIDC
+   connection to npmjs.com) and decides when and what to forward.
 
-<!--COMMENT
-I think this is the only thing you got wrong actually. So what I'd like to see is to publish to your repository immediately and then whenever a publish event happens on your npm server, you have a publish key for your upstream npmjs server, or better yet an OIDC connection and you can publish to upstream npm servers. Perhaps you hold back _alpha releases, perhaps you debounce your updates a little except for security-critical ones, for example.
--->
+   The forwarding policy is per-cache-node-config and per-package:
+   - **Immediate forward** — security-critical releases, hotfixes,
+     anything tagged with a `priority: immediate` changeset note.
+   - **Debounce** — for normal releases, hold for N minutes and
+     coalesce multiple back-to-back publishes into one upstream push.
+     Reduces churn on npmjs's version history when the publisher is
+     iterating.
+   - **Hold back alphas** — `-alpha.*` pre-releases stay on the cache
+     node and don't flow upstream. They're visible to operators who
+     point `.npmrc` at the cache node, but not to the general public on
+     npmjs.com. Promotion to a real version (via
+     [[v2/FIRST_PUBLILO_ALPHA_TAGGING.md]]'s `--promote`) triggers the
+     upstream push.
+   - **Hold for validation** — when [[v2/BUILD_BUS.md]]'s downstream
+     validation signal lands, the cache node can hold a `-beta` until
+     N consumers have PATCHed `verify.passed`. Then forward.
+   - **Quarantine on integrity mismatch** — if anything's off, the
+     publish stops at the cache node and an operator notification
+     fires.
+
+   This makes the cache node a real publish gateway, not just a read
+   mirror. Two consequences:
+   - The cache node holds credentials it has to protect. Same
+     SHA-256-token auth for writing to the cache; the upstream
+     npmjs token sits in the cache node's secrets store. Rotate it
+     per the operator's normal secret-rotation cadence.
+   - Operators who don't want to host their own write-credential can
+     still use the cache node as read-only and publish to npmjs
+     directly. The write path is opt-in.
 
 ## Implementation Plan (sketch)
 
@@ -119,14 +147,32 @@ I think this is the only thing you got wrong actually. So what I'd like to see i
 - Configurable scan sources (start with GitHub Advisory Database — it's
   free, well-curated, public).
 
-**Phase 3 — Peer chaining.**
-- Add `upstream: <list>` config support to the proxy.
+**Phase 3 — Write-through publish.**
+- Add a `PUT /publish` endpoint (the standard npm publish protocol)
+  that accepts tarballs from authenticated operators.
+- Store the publish locally first; serve it to anyone querying the
+  cache.
+- Apply forwarding policy (debounce / hold-alpha / etc. per
+  decision 8). On policy-pass, push to npmjs.com using the configured
+  upstream credential.
+- Store forwarding state per `<pkg>@<version>` so the cache knows
+  whether each version is local-only or also-on-npmjs.
+
+**Phase 4 — Peer chaining.**
+- Add `upstream: <list>` config support to the proxy (a cache node can
+  pull-through-via another cache node before falling back to npmjs).
 - Verify integrity hashes are preserved through the chain.
 
-**Phase 4 — LLM scan (optional).**
+**Phase 5 — Validation-signal endpoint.**
+- Add the `PATCH /signal/<pkg>@<version>` endpoint for downstream
+  consumers to file `verify.passed` / `verify.failed`. See
+  [[v2/BUILD_BUS.md]] for the signal flow.
+- Forwarding policy can read accumulated signals to decide
+  promote-to-real timing.
+
+**Phase 6 — LLM scan (optional).**
 - Background pass that runs an LLM over newly-fetched tarballs to
-  flag suspicious patterns. Out of scope for v1; revisit when v1-3 are
-  in production.
+  flag suspicious patterns. Out of scope until v1-5 are in production.
 
 ## Testing Strategy
 
@@ -150,21 +196,28 @@ I think this is the only thing you got wrong actually. So what I'd like to see i
 
 ## How this affects PUBLILO
 
-If `publilo` (the new top-level publish CLI — see
-`design/PUBLILO_CLI.md` when that exists) is aware of the cache node,
-it can:
-- Publish `@celilo/*` packages to npmjs.com *and* tell every known
-  cache node "you should re-fetch this on next request."
-- Pre-warm the cache nodes by uploading the just-published tarball
-  directly (bypassing the npmjs.com round-trip for trusted publishers).
+With write-through publishing (decision 8), the relationship inverts:
+`publilo` publishes to the cache node **first** and the cache node
+forwards upstream. `publilo`'s registry-target config points at
+`https://npm.<your-celilo-host>/` rather than `https://registry.npmjs.org/`.
 
-This belongs in the `publilo` design, not here, but flag for cross-ref.
+Specifically:
+- `celilo publish` reads its registry target from local config; default
+  is the cache node when one is configured.
+- The cache node receives the publish, stores locally, applies policy
+  (debounce, hold-alpha, etc.), forwards to npmjs.
+- For operators with no cache node, `celilo publish` falls back to
+  publishing directly to npmjs.com (current behavior).
 
 ## Open Questions
 
-- **Bun publish to a private registry**: bun supports `--registry` but
-  publishing to npmjs.com is still the path of least resistance. Do we
-  want a "publish-to-cache-then-mirror-up" flow?
+- **Bun publish to a private registry**: bun supports `--registry` and
+  this is the path we're taking — per
+  [[v2/PUBLILO_CLI.md]] decision 10, `celilo publish` reads
+  `npm_publish_target` from config and points `bun publish` at the
+  cache node when one is configured. Question reduces to "does
+  `bun publish --registry` work cleanly against our cache node's
+  publish protocol" — needs verification in NPM_CACHE_NODE Phase 3.
 - **GPG-signed tarballs**: npm doesn't sign by default. Should cache
   nodes optionally re-sign with their own key before serving downstream?
   (Defends against compromised upstream + operator-published private
