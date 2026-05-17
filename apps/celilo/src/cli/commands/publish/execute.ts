@@ -14,6 +14,7 @@ import {
   fanOut,
   formatDeliveryResult,
   loadSubscribers,
+  recordDeliveryOutcome,
 } from '../../../services/build-bus';
 import { executeConsumerPins } from './consumer-pins';
 import { executeGlobalUpdate } from './global-install';
@@ -121,6 +122,10 @@ async function emitBuildBusEvents(
     );
     for (const r of results) {
       console.log(`    ${formatDeliveryResult(r)}`);
+      // Persist outcome to the local bus so `celilo subscribers
+      // status` can surface it later. Best-effort — never fails
+      // the publish flow.
+      recordDeliveryOutcome(event, r);
     }
   }
 }

@@ -24,3 +24,18 @@ export type { FanOutOptions } from './fan-out';
 
 export { eventsForPublished } from './event-factory';
 export type { EventFactoryInput, PublishedItem } from './event-factory';
+
+export {
+  recordDeliveryOutcome,
+  WEBHOOK_DELIVERED_EVENT,
+  WEBHOOK_FAILED_EVENT,
+} from './delivery-events';
+export type { WebhookDeliveryPayload } from './delivery-events';
+
+export {
+  aggregateSubscriberStatus,
+  describeAgo,
+  formatStatus,
+  loadSubscriberStatus,
+} from './status';
+export type { DeliveryRecord, FailureSnapshot, SubscriberStatus } from './status';

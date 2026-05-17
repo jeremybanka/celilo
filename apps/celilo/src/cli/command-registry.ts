@@ -1000,6 +1000,11 @@ export const COMMANDS: CommandDef[] = [
           },
         ],
       },
+      {
+        name: 'status',
+        description:
+          'Per-subscriber delivery history (success rate, last delivery, recent failures)',
+      },
     ],
   },
   {

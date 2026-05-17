@@ -366,7 +366,7 @@ export async function getCompletions(words: string[], current: number): Promise<
 
   // Subscribers subcommands
   if (command === 'subscribers' && currentIndex === 1) {
-    const subcommands = ['list', 'add', 'remove', 'test', 'serve'];
+    const subcommands = ['list', 'add', 'remove', 'test', 'serve', 'status'];
     return filterSuggestions(subcommands, args[1] || '');
   }
 
