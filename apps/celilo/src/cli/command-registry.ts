@@ -939,6 +939,52 @@ export const COMMANDS: CommandDef[] = [
     ],
   },
   {
+    name: 'subscribers',
+    description: 'Manage build-bus subscribers (cross-machine publish-event delivery)',
+    subcommands: [
+      {
+        name: 'list',
+        description: 'Show registered build-bus subscribers',
+      },
+      {
+        name: 'add',
+        description: 'Add a build-bus subscriber',
+        args: [{ name: 'url', description: 'Subscriber webhook URL (https://...)' }],
+        flags: [
+          { name: 'secret', description: 'Per-subscriber HMAC secret', takesValue: true },
+          { name: 'name', description: 'Human-readable label', takesValue: true },
+          {
+            name: 'registry',
+            description:
+              'Filter: deliver only events from this registry (e.g. npm, celilo-registry)',
+            takesValue: true,
+          },
+          {
+            name: 'tag',
+            description: 'Filter: deliver only events with this dist-tag (e.g. latest, alpha)',
+            takesValue: true,
+          },
+          {
+            name: 'package-pattern',
+            description:
+              'Filter: deliver only events whose package name matches this glob (e.g. @celilo/*)',
+            takesValue: true,
+          },
+        ],
+      },
+      {
+        name: 'remove',
+        description: 'Remove a subscriber by URL',
+        args: [{ name: 'url', description: 'Subscriber webhook URL to remove' }],
+      },
+      {
+        name: 'test',
+        description: 'Fire a synthetic event at a subscriber and report the delivery outcome',
+        args: [{ name: 'url', description: 'Subscriber webhook URL to test' }],
+      },
+    ],
+  },
+  {
     name: 'storage',
     description: 'Manage backup storage destinations',
     subcommands: [

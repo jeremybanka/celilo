@@ -43,6 +43,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'service',
       'status',
       'storage',
+      'subscribers',
       'system',
       'version',
     ];
@@ -361,6 +362,12 @@ export async function getCompletions(words: string[], current: number): Promise<
       const hookNames = Object.keys(manifest.hooks || {});
       return filterSuggestions(hookNames, args[3] || '');
     }
+  }
+
+  // Subscribers subcommands
+  if (command === 'subscribers' && currentIndex === 1) {
+    const subcommands = ['list', 'add', 'remove', 'test'];
+    return filterSuggestions(subcommands, args[1] || '');
   }
 
   // Storage subcommands

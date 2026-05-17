@@ -74,6 +74,10 @@ import { handleServiceReconfigure } from './commands/service-reconfigure';
 import { handleServiceRemove } from './commands/service-remove';
 import { handleServiceVerify } from './commands/service-verify';
 import { handleStatus } from './commands/status';
+import { handleSubscribersAdd } from './commands/subscribers-add';
+import { handleSubscribersList } from './commands/subscribers-list';
+import { handleSubscribersRemove } from './commands/subscribers-remove';
+import { handleSubscribersTest } from './commands/subscribers-test';
 import { handleSystemAudit } from './commands/system-audit';
 import { handleSystemConfigGet, handleSystemConfigSet } from './commands/system-config';
 import { handleSystemDoctor } from './commands/system-doctor';
@@ -162,6 +166,7 @@ Commands:
   system                   Manage system configuration
   ipam                     Manage IP address and VMID allocations and reservations
   publish                  Publish workspace packages to npm and modules to celilo.computer
+  subscribers              Manage build-bus subscribers (cross-machine publish-event delivery)
   completion               Generate shell completion scripts (bash/zsh)
 
   help, --help, -h         Show this help message
@@ -269,6 +274,43 @@ Examples:
   celilo events status                                   # is anything stuck?
   celilo events tail --type deploy.completed.lunacycle   # filter by type
   celilo events emit deploy.completed.lunacycle '{}'     # operator-fired event
+`;
+  return { success: true, message: helpText.trim() };
+}
+
+function displaySubscribersHelp(): CommandResult {
+  const helpText = `
+Celilo - Build-Bus Subscribers
+
+Usage:
+  celilo subscribers <subcommand> [args...] [options]
+
+Subcommands:
+  list                                 Show registered subscribers (truncated secret fingerprints)
+  add <url> --secret <hmac-secret>     Add a subscriber (replaces any with the same URL)
+       [--name <label>] [--registry <r>]
+       [--tag <t>] [--package-pattern <glob>]
+  remove <url>                         Remove a subscriber
+  test <url>                           Fire a synthetic event at a subscriber; report delivery
+  --help, -h                           Show this help
+
+Description:
+  Subscribers receive signed webhooks when 'celilo publish' ships a
+  new package version. Each subscriber has a per-target HMAC secret,
+  a target URL, and optional match filters (registry, dist-tag,
+  package name glob). The publisher signs every event with the
+  subscriber's secret; the receiver verifies before reacting.
+
+  This is the static-config first cut of v2/BUILD_BUS.md — operators
+  manage subscribers explicitly. Auto-discovery via the celilo
+  registry switchboard is a follow-on.
+
+Examples:
+  celilo subscribers add https://lunacycle.lab/build-bus --secret <hex> \\
+      --name "lunacycle build box" --registry npm --package-pattern '@celilo/*'
+  celilo subscribers list
+  celilo subscribers test https://lunacycle.lab/build-bus
+  celilo subscribers remove https://lunacycle.lab/build-bus
 `;
   return { success: true, message: helpText.trim() };
 }
@@ -1340,6 +1382,37 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       success: false,
       error: `Unknown service subcommand: ${parsed.subcommand}\n\nRun "celilo service --help" for usage`,
     };
+  }
+
+  if (parsed.command === 'subscribers') {
+    if (parsed.flags.help || parsed.flags.h) {
+      return displaySubscribersHelp();
+    }
+    if (!parsed.subcommand) {
+      return {
+        success: false,
+        error:
+          'Subscribers subcommand required (list, add, remove, test).\n\nRun "celilo subscribers --help" for usage.',
+      };
+    }
+    const subFlagError = checkFlags('subscribers', parsed.subcommand, parsed.flags, parsed.args);
+    if (subFlagError) return subFlagError;
+
+    switch (parsed.subcommand) {
+      case 'list':
+        return handleSubscribersList();
+      case 'add':
+        return handleSubscribersAdd(parsed.args, parsed.flags);
+      case 'remove':
+        return handleSubscribersRemove(parsed.args);
+      case 'test':
+        return handleSubscribersTest(parsed.args);
+      default:
+        return {
+          success: false,
+          error: `Unknown subscribers subcommand: ${parsed.subcommand}\n\nRun "celilo subscribers --help" for usage.`,
+        };
+    }
   }
 
   if (parsed.command === 'storage') {
