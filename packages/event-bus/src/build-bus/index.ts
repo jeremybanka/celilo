@@ -31,3 +31,6 @@ export {
 } from './signing';
 
 export { globMatchPackage, matchesRule, subscribersFor } from './match';
+
+export { verifyEnvelope } from './receiver';
+export type { VerifyOptions, VerifyOutcome } from './receiver';

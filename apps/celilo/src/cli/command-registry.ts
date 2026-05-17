@@ -982,6 +982,24 @@ export const COMMANDS: CommandDef[] = [
         description: 'Fire a synthetic event at a subscriber and report the delivery outcome',
         args: [{ name: 'url', description: 'Subscriber webhook URL to test' }],
       },
+      {
+        name: 'serve',
+        description:
+          'Run the build-bus HTTP receiver daemon (verifies signed webhooks, emits to local bus, dispatches module hooks)',
+        flags: [
+          { name: 'port', description: 'TCP port to listen on (default 8123)', takesValue: true },
+          {
+            name: 'secret',
+            description: 'Shared HMAC secret incoming webhooks must sign with',
+            takesValue: true,
+          },
+          {
+            name: 'no-dispatch',
+            description: 'Skip the in-process hook dispatcher (receiver-only mode)',
+            takesValue: false,
+          },
+        ],
+      },
     ],
   },
   {

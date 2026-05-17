@@ -81,6 +81,20 @@ export async function runNamedHook(
       notDefined: true,
     };
   }
+  // Defensive narrow: `on_upstream_publish` is also under
+  // `manifest.hooks` (build-bus, Phase 4) but is an ARRAY of
+  // match-rule hooks dispatched by the receiver daemon — NOT
+  // runnable via `celilo module run-hook`. The HookName type
+  // excludes it, but the indexed-access return type can't prove
+  // that, so narrow at the value level.
+  if (Array.isArray(hookDef)) {
+    return {
+      success: true,
+      outputs: {},
+      duration: Date.now() - startedAt,
+      notDefined: true,
+    };
+  }
 
   const configMap = await loadHookConfigMap(moduleId, db);
 

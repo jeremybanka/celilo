@@ -77,6 +77,7 @@ import { handleStatus } from './commands/status';
 import { handleSubscribersAdd } from './commands/subscribers-add';
 import { handleSubscribersList } from './commands/subscribers-list';
 import { handleSubscribersRemove } from './commands/subscribers-remove';
+import { handleSubscribersServe } from './commands/subscribers-serve';
 import { handleSubscribersTest } from './commands/subscribers-test';
 import { handleSystemAudit } from './commands/system-audit';
 import { handleSystemConfigGet, handleSystemConfigSet } from './commands/system-config';
@@ -292,6 +293,8 @@ Subcommands:
        [--tag <t>] [--package-pattern <glob>]
   remove <url>                         Remove a subscriber
   test <url>                           Fire a synthetic event at a subscriber; report delivery
+  serve --secret <hmac-secret>         Run the receiver daemon (verifies + emits to local bus)
+       [--port <p>] [--no-dispatch]
   --help, -h                           Show this help
 
 Description:
@@ -1407,6 +1410,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleSubscribersRemove(parsed.args);
       case 'test':
         return handleSubscribersTest(parsed.args);
+      case 'serve':
+        return handleSubscribersServe(parsed.args, parsed.flags);
       default:
         return {
           success: false,

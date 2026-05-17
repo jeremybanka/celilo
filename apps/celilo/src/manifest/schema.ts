@@ -243,6 +243,38 @@ export const LifecycleHookSchema = z.object({
 });
 
 /**
+ * Build-bus upstream-publish hook. Fires when a publish event lands
+ * on the local event bus from the receiver daemon
+ * ([[v2/BUILD_BUS.md]] Phase 4). Each module can declare multiple
+ * entries, each with its own match rule + action script.
+ *
+ * The action script runs with `CELILO_EVENT_PAYLOAD` in its env (the
+ * full PublishEvent as JSON), plus `CELILO_EVENT_PACKAGE_NAME` /
+ * `CELILO_EVENT_PACKAGE_VERSION` for the common fields. Exit status
+ * non-zero is logged but doesn't propagate to the publisher.
+ */
+export const UpstreamPublishHookSchema = z.object({
+  /** Optional display label for logs / `celilo subscribers status`. */
+  name: z.string().optional(),
+  /**
+   * Match rule — every non-undefined field must equal the
+   * corresponding field on the incoming event. Shape mirrors
+   * `SubscriberMatch` in @celilo/event-bus/build-bus.
+   */
+  match: z
+    .object({
+      registry: z.string().optional(),
+      tag: z.string().optional(),
+      package_pattern: z.string().optional(),
+    })
+    .default({}),
+  /** Path to the action script, relative to the module directory. */
+  script: z.string().min(1),
+  /** Seconds before the script is killed. Default: 600. */
+  timeout: z.number().positive().optional(),
+});
+
+/**
  * Machine resource recommendations
  * Module declares recommended machine resources (CPU, memory, disk, storage)
  */
@@ -399,6 +431,12 @@ export const ModuleManifestSchema = z
         on_backup: LifecycleHookSchema.optional(),
         on_backup_analyze: LifecycleHookSchema.optional(),
         on_restore: LifecycleHookSchema.optional(),
+        /**
+         * Build-bus upstream publish hooks. Array (a module can react
+         * to multiple upstream packages with different actions). See
+         * [[v2/BUILD_BUS.md]] Phase 4.
+         */
+        on_upstream_publish: z.array(UpstreamPublishHookSchema).optional(),
       })
       .strict()
       .optional(),
