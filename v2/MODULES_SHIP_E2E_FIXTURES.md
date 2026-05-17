@@ -440,6 +440,54 @@ in S3 land on whichever spelling exists when the work happens
 `celilo test build-infra --local <path>` post-migration). The
 behaviors don't change; the command name does.
 
+## Subsuming `cele2e build-infra` into `celilo publish e2e`
+
+(Previously [[v2/PUBLILO_CLI.md]] Phase 6, moved here on 2026-05-17
+because the work is gated on this spec's Phase 2 landing — keeping
+it co-located with the prerequisite makes linear scheduling
+easier.)
+
+**Status.** Deferred until this spec's Phase 2 has landed. Once
+modules ship their own e2e fixtures, `cele2e build-infra`'s scope
+shrinks dramatically: it becomes "fetch fixtures from the registry
++ generate the topology compose file." That residual work is a
+natural fit for `celilo publish e2e` (it's a publish, of the test
+environment), so absorbing it is mostly a code move with a
+rename.
+
+**What changes.**
+- The current `apps/celilo/src/cli/commands/test-*` surface (or
+  `packages/e2e/src/cli/build.ts`, depending on where the migration
+  has landed by then) folds into the existing
+  `apps/celilo/src/cli/commands/publish/` directory structure.
+- A new `commands/publish/e2e.ts` planner + executor pair joins the
+  existing four (workspace / consumer-pins / global-install /
+  module-registry). Same plan/execute discipline.
+- `cele2e build-infra` can stay as a thin wrapper for muscle
+  memory, the same way `scripts/publish.ts` is now a shim around
+  `celilo publish`. Or it goes away entirely once the muscle memory
+  has migrated. Decision deferred.
+
+**What stays in `@celilo/e2e`.**
+- Container topology generation, fixture orchestration, the actual
+  test runner. Those are e2e-specific concerns, not publish
+  concerns; the migration is about who owns the FIXTURE-PUBLISH
+  step, not the test-RUN step.
+
+**Why this gates on this spec's Phase 2.**
+- Before fixtures live on the registry, `cele2e build-infra` has
+  to bundle Dockerfiles + simulator configs locally. That's the
+  current ~12 Dockerfiles + ~5 simulator dirs. Absorbing that into
+  `celilo publish` would just move complexity around.
+- After this spec's Phase 2, those fixtures are registry-fetched.
+  `cele2e build-infra` is reduced to glue (fetch + compose gen),
+  which is the natural shape for a `celilo publish` subcommand.
+
+**Effort estimate.** A few hours of code move + tests, contingent
+on Phase 2's exact shape. Doesn't unblock anything else; do it
+when the operator decides the surface is stable enough to
+consolidate.
+
 ## Related
 
 - [[v2/PUBLILO_CLI.md]] — `publilo` understands per-module publishing

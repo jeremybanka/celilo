@@ -231,12 +231,13 @@ write target).
 - Integration test against verdaccio (or similar local-npm).
 - CI step: fresh-dir consumer test.
 
-**Phase 6 — Subsume `cele2e build-infra`.**
-- After [[v2/MODULES_SHIP_E2E_FIXTURES.md]] Phase 2 lands,
-  `cele2e build-infra` reduces to "fetch fixtures + topology gen."
-  Move that into `celilo publish e2e` (or keep `cele2e build-infra`
-  as a thin wrapper). Decision deferred until the fixture migration
-  is far enough along.
+**Phase 6 — Subsume `cele2e build-infra` (moved).**
+- Originally lived here; moved into
+  [[v2/MODULES_SHIP_E2E_FIXTURES.md]] on 2026-05-17 since it's
+  gated on that doc's Phase 2 landing. Keeping the work item
+  co-located with its prerequisite simplifies scheduling — when
+  fixtures-on-the-registry lands, the `cele2e build-infra`
+  absorption is the next sentence of the same story.
 
 ## Migration Notes
 
@@ -287,7 +288,8 @@ Concretely:
   lands here in Phase 3.
 - [[v2/MODULES_SHIP_E2E_FIXTURES.md]] — once that's in flight,
   `cele2e build-infra` reduces to something `celilo publish e2e` can
-  absorb (Phase 6).
+  absorb. The absorption work item lives in that doc's "Subsuming
+  `cele2e build-infra` into `celilo publish e2e`" section.
 - [[v2/BUILD_BUS.md]] — `celilo publish` is where publish events get
   emitted. Cross-machine event distribution is a downstream concern.
 - [[v2/NPM_CACHE_NODE.md]] — `celilo publish` is registry-target-aware
