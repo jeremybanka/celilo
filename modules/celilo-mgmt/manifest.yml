@@ -155,3 +155,32 @@ hooks:
   health_check:
     script: ./scripts/health-check.ts
     timeout: 30000
+
+  # Phase 6 of v2/MANAGEMENT_AS_NETAPP.md — celilo-mgmt is the
+  # canonical build-bus subscriber. When the publisher (turnip)
+  # ships a new @celilo/cli or @celilo/e2e to npm, the build-bus
+  # receiver on this host emits a 'build-bus.publish' local event;
+  # the hook-dispatcher matches against the rules below and runs
+  # the self-update script.
+  #
+  # Two entries instead of one packagePattern='@celilo/*': we ONLY
+  # want to globally pin the BINARY packages (cli, e2e). The other
+  # @celilo/* packages (event-bus, capabilities, cli-display) are
+  # transitive deps of the cli's bundled install — they don't have
+  # standalone global binaries and updating them with `bun add -g`
+  # would be a no-op.
+  on_upstream_publish:
+    - name: self-update-celilo-cli
+      match:
+        registry: npm
+        tag: latest
+        package_pattern: "@celilo/cli"
+      script: ./scripts/on_upstream_publish.sh
+      timeout: 300
+    - name: self-update-celilo-e2e
+      match:
+        registry: npm
+        tag: latest
+        package_pattern: "@celilo/e2e"
+      script: ./scripts/on_upstream_publish.sh
+      timeout: 300

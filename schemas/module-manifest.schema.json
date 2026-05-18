@@ -424,8 +424,7 @@
                   "number",
                   "string-map"
                 ],
-                "default": "string",
-                "description": "Scalar types are stored as-is. 'string-map' = Record<string,string> gathered via add-loop and stored as JSON-stringified text."
+                "default": "string"
               },
               "required": {
                 "type": "boolean",
@@ -437,30 +436,6 @@
               "sensitive": {
                 "type": "boolean",
                 "default": true
-              },
-              "key_label": {
-                "type": "string",
-                "description": "For type=string-map only. Label for the key field in the add-loop prompt (e.g. 'Domain'). Defaults to 'key'."
-              },
-              "value_label": {
-                "type": "string",
-                "description": "For type=string-map only. Label for the value field in the add-loop prompt (e.g. 'Password'). Defaults to 'value'."
-              },
-              "key_pattern": {
-                "type": "string",
-                "description": "For type=string-map only. Optional regex applied to each entered key. Mismatches are rejected at input time."
-              },
-              "key_pattern_message": {
-                "type": "string",
-                "description": "For type=string-map only. Plain-English explanation shown when key_pattern rejects an entry."
-              },
-              "value_pattern": {
-                "type": "string",
-                "description": "For type=string-map only. Optional regex applied to each entered value."
-              },
-              "value_pattern_message": {
-                "type": "string",
-                "description": "For type=string-map only. Plain-English explanation shown when value_pattern rejects an entry."
               },
               "generate": {
                 "type": "object",
@@ -494,6 +469,24 @@
                 "type": "number"
               },
               "pattern": {
+                "type": "string"
+              },
+              "key_label": {
+                "type": "string"
+              },
+              "value_label": {
+                "type": "string"
+              },
+              "key_pattern": {
+                "type": "string"
+              },
+              "key_pattern_message": {
+                "type": "string"
+              },
+              "value_pattern": {
+                "type": "string"
+              },
+              "value_pattern_message": {
                 "type": "string"
               }
             },
@@ -544,6 +537,43 @@
         },
         "on_restore": {
           "$ref": "#/properties/hooks/properties/container_created"
+        },
+        "on_upstream_publish": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "match": {
+                "type": "object",
+                "properties": {
+                  "registry": {
+                    "type": "string"
+                  },
+                  "tag": {
+                    "type": "string"
+                  },
+                  "package_pattern": {
+                    "type": "string"
+                  }
+                },
+                "default": {}
+              },
+              "script": {
+                "type": "string",
+                "minLength": 1
+              },
+              "timeout": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "script"
+            ]
+          }
         }
       },
       "additionalProperties": false
@@ -648,6 +678,40 @@
       "required": [
         "tests_dir"
       ]
+    },
+    "subscriptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "pattern": {
+            "type": "string",
+            "minLength": 1
+          },
+          "handler": {
+            "type": "string",
+            "minLength": 1
+          },
+          "max_attempts": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "name",
+          "pattern",
+          "handler"
+        ]
+      }
     }
   },
   "required": [

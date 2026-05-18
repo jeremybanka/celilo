@@ -107,6 +107,17 @@ export const V1_HOOKS: ContractHooks = {
       restored_items: { required: true },
     },
   },
+  /**
+   * Build-bus upstream publish hook. The executor passes the
+   * PublishEvent fields as env vars (CELILO_EVENT_PAYLOAD,
+   * CELILO_EVENT_PACKAGE_NAME, etc.) rather than as named inputs
+   * here — see v2/BUILD_BUS.md Phase 4 + the hook-dispatch executor.
+   * No structured outputs; hook reports success via exit code.
+   */
+  on_upstream_publish: {
+    inputs: {},
+    outputs: {},
+  },
 };
 
 /**
