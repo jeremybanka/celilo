@@ -1,0 +1,45 @@
+---
+# macOS install tasks. Assumes Homebrew is already installed — that's
+# the bootstrap.sh boundary; the celilo-mgmt module trusts it.
+#
+# All these tasks run as the invoking user (not root). The playbook's
+# become: true is mostly inert on Darwin since brew runs unprivileged;
+# Ansible's homebrew module handles the privilege expectations.
+
+- name: Verify Homebrew is installed
+  ansible.builtin.command:
+    cmd: brew --version
+  changed_when: false
+  failed_when: false
+  register: brew_check
+
+- name: Fail with actionable message if Homebrew is missing
+  ansible.builtin.fail:
+    msg: >-
+      Homebrew is required to bootstrap celilo-mgmt on macOS but was
+      not found on $PATH. Install it from https://brew.sh and re-run
+      'celilo module deploy celilo-mgmt'.
+  when: brew_check.rc != 0
+
+- name: Install base packages via Homebrew
+  community.general.homebrew:
+    name:
+      - curl
+      - git
+      - ansible
+    state: present
+  become: false  # brew refuses to run as root
+
+- name: Install Docker (macOS via brew cask)
+  when: celilo_install_docker | bool
+  community.general.homebrew_cask:
+    name: docker
+    state: present
+  become: false
+
+- name: Install Terraform (macOS via brew)
+  when: celilo_install_terraform | bool
+  community.general.homebrew:
+    name: terraform
+    state: present
+  become: false

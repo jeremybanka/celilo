@@ -1,0 +1,78 @@
+---
+# Top-level role: dispatches to per-OS task files for the bits that
+# actually differ (package manager, docker setup, init system), then
+# runs the common celilo bits (bun, npm globals, directories, SSH key).
+#
+# Why split: Ansible's package module abstracts the install command
+# but NOT the repository setup (Docker CE on Debian needs the docker
+# apt repo + key; macOS uses cask). Keep the OS branches narrow and
+# composable rather than one big `when:` matrix in main.yml.
+
+- name: Detect OS family
+  ansible.builtin.debug:
+    msg: "OS family: {{ ansible_facts['os_family'] }}, distribution: {{ ansible_facts['distribution'] }}"
+
+- name: Install dependencies — Debian/Ubuntu
+  ansible.builtin.include_tasks: debian.yml
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Install dependencies — macOS
+  ansible.builtin.include_tasks: darwin.yml
+  when: ansible_facts['os_family'] == 'Darwin'
+
+- name: Fail on unsupported OS
+  ansible.builtin.fail:
+    msg: >-
+      celilo-mgmt v0.1.0 supports Ubuntu/Debian and macOS only. Detected
+      os_family={{ ansible_facts['os_family'] }}. Add the appropriate
+      tasks file under roles/celilo-mgmt/tasks/ and reference it from
+      main.yml.
+  when: ansible_facts['os_family'] not in ['Debian', 'Darwin']
+
+# ── Common celilo bits (post-package-manager) ─────────────────────
+
+- name: Install bun via official installer
+  # bun's apt PPA lags; the curl-pipe is the official supported path.
+  # Idempotent — checks /usr/local/bin/bun first.
+  ansible.builtin.include_tasks: install-bun.yml
+
+- name: Ensure @celilo/cli is on the bun global install
+  ansible.builtin.command:
+    cmd: bun add -g @celilo/cli
+  environment:
+    BUN_INSTALL: /usr/local
+    PATH: /usr/local/bin:{{ ansible_env.PATH }}
+  changed_when: false  # `bun add -g` is itself idempotent; let it be the source of truth
+
+- name: Ensure celilo data directory exists
+  ansible.builtin.file:
+    path: "{{ celilo_db_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Ensure operator SSH key is authorized for root
+  ansible.posix.authorized_key:
+    user: root
+    key: "{{ celilo_ssh_public_key }}"
+    state: present
+  # On macOS authorized_keys lives in /var/root/.ssh by default — the
+  # authorized_key module handles that automatically via getent.
+
+- name: Configure system resolver (primary + fallback DNS)
+  ansible.builtin.copy:
+    dest: /etc/resolv.conf
+    content: |
+      # Managed by celilo-mgmt module. Override with /etc/resolv.conf.d/
+      # if the host runs systemd-resolved.
+      nameserver {{ celilo_dns_primary }}
+      {% for fallback in celilo_dns_fallback.split() %}
+      nameserver {{ fallback }}
+      {% endfor %}
+    mode: '0644'
+  when: ansible_facts['os_family'] == 'Debian'
+  # macOS uses scutil for DNS — we leave it alone in v1; the operator
+  # configures it via System Settings or sudo networksetup. The
+  # default values flow through the deploy interview but aren't
+  # auto-applied to the host's resolver.

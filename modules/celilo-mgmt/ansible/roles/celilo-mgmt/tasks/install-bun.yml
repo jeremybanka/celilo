@@ -1,0 +1,39 @@
+---
+# Install bun via the official curl-pipe installer.
+#
+# bun's apt PPA lags upstream by weeks-to-months; the official
+# installer is the supported path for unattended setups. We install
+# to /usr/local so it lands on the system PATH for every user (the
+# default ~/.bun install would only work for root in this context).
+#
+# Idempotent: checks for /usr/local/bin/bun before running the
+# installer. The installer is itself idempotent but takes ~5s; the
+# pre-check makes re-deploys cheap.
+
+- name: Check whether bun is already installed
+  ansible.builtin.stat:
+    path: /usr/local/bin/bun
+  register: bun_binary
+
+- name: Install bun via official installer
+  when: not bun_binary.stat.exists
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      curl -fsSL https://bun.sh/install | bash
+      install -m 0755 ~/.bun/bin/bun /usr/local/bin/bun
+    creates: /usr/local/bin/bun
+  environment:
+    # The installer respects BUN_INSTALL; redirecting to /tmp keeps it
+    # from sprinkling state into root's home dir if anything goes wrong.
+    BUN_INSTALL: /tmp/bun-install
+
+- name: Show installed bun version
+  ansible.builtin.command:
+    cmd: bun --version
+  register: bun_version
+  changed_when: false
+
+- name: Report bun version
+  ansible.builtin.debug:
+    msg: "bun installed: {{ bun_version.stdout }}"

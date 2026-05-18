@@ -1,0 +1,157 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+celilo_contract: "1.0"
+id: celilo-mgmt
+name: Celilo Management Server
+version: 0.1.0
+description: >-
+  The celilo management server itself, deployed as a celilo module.
+  Replaces install.sh + 'celilo system init' as the bootstrap path
+  for spinning up (or recovering) a management box. Ships the
+  daemon, runs DB migrations, registers the host machine with
+  itself, and (Phase 6 of v2/MANAGEMENT_AS_NETAPP.md) subscribes to
+  build-bus events for self-update.
+
+requires:
+  capabilities: []
+  machine:
+    cpu: 2
+    memory: 2048
+    disk: 50
+    storage: local-lvm
+    zone: secure
+
+provides:
+  capabilities:
+    - name: celilo_event_bus
+      version: 1.0.0
+      data:
+        bus_path: $self:db_path
+        event_bus_socket: $self:event_bus_socket
+    - name: celilo_module_deploy_worker
+      version: 1.0.0
+      data:
+        host: $self:hostname
+        listen_port: $self:listen_port
+
+variables:
+  owns:
+    # Infrastructure (auto-derived by the deploy planner from the
+    # earmarked machine or container service)
+    - name: hostname
+      type: string
+      required: true
+      description: Hostname for this management server
+      source: infrastructure
+
+    - name: target_ip
+      type: string
+      required: true
+      description: IP address of the host machine (auto-derived from earmarked machine or container service)
+      source: infrastructure
+
+    - name: target_node
+      type: string
+      required: false
+      description: Proxmox node (auto-derived; container-service deploys only)
+      source: infrastructure
+
+    - name: ansible_user
+      type: string
+      required: false
+      description: SSH user Ansible connects as (auto-derived from machine pool; default root)
+      source: infrastructure
+
+    # Operator-configurable variables (replace the prompts in
+    # 'celilo system init')
+    - name: db_path
+      type: string
+      required: true
+      source: user
+      default: /var/lib/celilo/celilo.db
+      description: SQLite path for the celilo state DB. The on_install hook creates the parent directory and runs migrations.
+
+    - name: event_bus_socket
+      type: string
+      required: false
+      source: user
+      default: /var/lib/celilo/event-bus.sock
+      description: Unix socket the local event-bus dispatcher listens on.
+
+    - name: listen_port
+      type: integer
+      required: false
+      source: user
+      default: 8123
+      description: TCP port the build-bus webhook receiver listens on (celilo subscribers serve).
+
+    - name: dns_primary
+      type: string
+      required: true
+      source: user
+      default: 1.1.1.1
+      description: Primary DNS server for the management host's resolver.
+
+    - name: dns_fallback
+      type: string
+      required: false
+      source: user
+      default: 8.8.8.8 1.1.1.1
+      description: Fallback DNS servers (space-separated).
+
+    - name: network_dmz_subnet
+      type: string
+      required: true
+      source: user
+      default: 10.0.10.0/24
+      description: DMZ network subnet — modules with zone=dmz get allocated here.
+
+    - name: network_app_subnet
+      type: string
+      required: true
+      source: user
+      default: 10.0.20.0/24
+      description: App network subnet — modules with zone=app get allocated here.
+
+    - name: network_secure_subnet
+      type: string
+      required: true
+      source: user
+      default: 10.0.30.0/24
+      description: Secure network subnet — modules with zone=secure get allocated here.
+
+    - name: network_internal_subnet
+      type: string
+      required: true
+      source: user
+      default: 192.168.1.0/24
+      description: Internal home-LAN subnet.
+
+    - name: ssh_public_key
+      type: string
+      required: true
+      source: user
+      description: SSH public key the management server will use to reach managed hosts. Bootstrap-time the operator typically pastes the contents of ~/.ssh/id_ed25519.pub.
+
+    - name: install_docker
+      type: boolean
+      required: false
+      source: user
+      default: true
+      description: Whether the Ansible role should install Docker. Set false on hosts where Docker is managed separately (e.g. an existing developer laptop).
+
+    - name: install_terraform
+      type: boolean
+      required: false
+      source: user
+      default: true
+      description: Whether to install Terraform. Set false on hosts that won't provision container services.
+
+  imports: []
+
+hooks:
+  on_install:
+    script: ./scripts/on_install.ts
+    timeout: 120000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 30000
