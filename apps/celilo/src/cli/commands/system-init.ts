@@ -51,6 +51,28 @@ export async function handleSystemInit(
   const cliOverrides = parseOverrides(args);
   const db = getDb();
 
+  // Phase 5 of v2/MANAGEMENT_AS_NETAPP.md — surface that this command
+  // is on its way out so operators have time to migrate to the new
+  // paths. Keeps working unchanged; the banner just points at the
+  // replacements. CELILO_SUPPRESS_DEPRECATION=1 silences for callers
+  // that already know (e.g. the celilo-mgmt module's on_install hook
+  // — wait, that one shells to apply-config now, but other tooling
+  // that legitimately wants the interactive interview can still opt
+  // out of the banner).
+  if (process.env.CELILO_SUPPRESS_DEPRECATION !== '1') {
+    console.warn('⚠ celilo system init is deprecated.');
+    console.warn('  Recommended paths:');
+    console.warn(
+      '    • Fresh management server:  curl -fsSL https://celilo.computer/bootstrap.sh | bash',
+    );
+    console.warn(
+      '    • Headless config write (CI / hooks):  celilo system apply-config key=value ...',
+    );
+    console.warn(
+      '  This command still works; suppress this banner with CELILO_SUPPRESS_DEPRECATION=1.\n',
+    );
+  }
+
   // Check if already initialized
   const alreadyInitialized = isSystemInitialized(db);
   if (alreadyInitialized && !acceptDefaults && Object.keys(cliOverrides).length === 0) {

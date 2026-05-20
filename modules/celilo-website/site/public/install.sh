@@ -4,7 +4,17 @@
 # Usage:
 #   curl -fsSL https://celilo.computer/install.sh | bash
 #
-# What it does (non-interactive — safe to run from CI / cloud-init):
+# ⚠ If you want to set up a CELILO MANAGEMENT SERVER (the typical case
+#   for a new homelab), use bootstrap.sh instead — it installs everything
+#   here PLUS imports the celilo-mgmt module and primes the box for a
+#   `celilo module deploy celilo-mgmt`. install.sh remains the right
+#   choice when you just want the celilo CLI as a client tool on a
+#   laptop or CI runner:
+#
+#     curl -fsSL https://celilo.computer/bootstrap.sh | bash   # mgmt server
+#     curl -fsSL https://celilo.computer/install.sh   | bash   # just the CLI
+#
+# What this script does (non-interactive — safe to run from CI / cloud-init):
 #   1. Installs Bun (https://bun.sh) if it's missing
 #   2. Installs @celilo/cli, @celilo/event-bus, @celilo/e2e as global Bun packages
 #   3. Prints next steps (PATH, `celilo system init`, optional event-bus daemon)
@@ -55,6 +65,19 @@ info() { printf '%s[celilo]%s %s\n' "$BLUE"  "$RESET" "$*"; }
 ok()   { printf '%s[celilo]%s %s\n' "$GREEN" "$RESET" "$*"; }
 warn() { printf '%s[celilo]%s %s\n' "$YELLOW" "$RESET" "$*"; }
 fail() { printf '%s[celilo]%s %s\n' "$RED"   "$RESET" "$*" >&2; exit 1; }
+
+# ---------- bootstrap.sh pointer ----------
+# Phase 5 of v2/MANAGEMENT_AS_NETAPP.md — install.sh installs JUST the
+# CLI, which is what you want on a laptop / CI runner. Operators trying
+# to stand up a homelab management server should use bootstrap.sh
+# instead. Print the pointer up front so they can re-run with the
+# right script if needed; the install continues without delay (piping
+# into bash makes interactive Ctrl-C unreliable, so we don't gate on
+# operator confirmation).
+warn 'install.sh installs only the celilo CLI.'
+warn 'For a celilo MANAGEMENT SERVER setup, use bootstrap.sh instead:'
+warn '  curl -fsSL https://celilo.computer/bootstrap.sh | bash'
+echo
 
 # ---------- preflight ----------
 case "$(uname -s)" in

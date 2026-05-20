@@ -67,8 +67,11 @@ export async function setupIntegrationTest(): Promise<IntegrationTestContext> {
   // the same path so subprocess + responder share the bus DB.
   const busDbPath = join(dataDir, 'events.db');
 
-  // CLI with isolated environment
-  const cli = `CELILO_DB_PATH="${dbPath}" CELILO_DATA_DIR="${dataDir}" bun run src/cli/index.ts`;
+  // CLI with isolated environment. CELILO_SUPPRESS_DEPRECATION silences
+  // the legacy-path banners (e.g. on `celilo system init`) so they
+  // don't pollute test output — the banners are an operator-UX concern,
+  // not a CI signal.
+  const cli = `CELILO_DB_PATH="${dbPath}" CELILO_DATA_DIR="${dataDir}" CELILO_SUPPRESS_DEPRECATION=1 bun run src/cli/index.ts`;
 
   // Note: Migrations are auto-run by createDbClient() in setupTestDatabaseFile()
 
