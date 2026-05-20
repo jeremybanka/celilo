@@ -753,6 +753,25 @@ export const COMMANDS: CommandDef[] = [
         ],
       },
       {
+        name: 'apply-config',
+        description:
+          'Headless write of <key=value> overrides to systemConfig (for hooks / automation; no prompts, no guidance)',
+        args: [
+          {
+            name: 'overrides',
+            description: 'Config overrides as <key=value> positionals',
+            variadic: true,
+          },
+        ],
+        flags: [
+          {
+            name: 'from-stdin',
+            description: 'Read a JSON map of overrides from stdin instead of positional args',
+            takesValue: false,
+          },
+        ],
+      },
+      {
         name: 'config',
         description: 'Get or set system configuration',
         subcommands: [

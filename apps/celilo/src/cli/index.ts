@@ -80,6 +80,7 @@ import { handleSubscribersRemove } from './commands/subscribers-remove';
 import { handleSubscribersServe } from './commands/subscribers-serve';
 import { handleSubscribersStatus } from './commands/subscribers-status';
 import { handleSubscribersTest } from './commands/subscribers-test';
+import { handleSystemApplyConfig } from './commands/system-apply-config';
 import { handleSystemAudit } from './commands/system-audit';
 import { handleSystemConfigGet, handleSystemConfigSet } from './commands/system-config';
 import { handleSystemDoctor } from './commands/system-doctor';
@@ -882,6 +883,10 @@ Usage:
 Subcommands:
   init [--accept-defaults] [key=val...] Initialize system with guided setup or defaults
 
+  apply-config <key=val>... | --from-stdin
+                                       Headless config write — designed for module
+                                       hooks (no prompts, no guidance, just writes).
+
   config set <key> <value>             Set system-wide configuration value
   config get [key]                     Get system configuration value(s)
 
@@ -1607,6 +1612,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     if (parsed.subcommand === 'init') {
       return handleSystemInit(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'apply-config') {
+      return handleSystemApplyConfig(parsed.args, parsed.flags);
     }
 
     if (parsed.subcommand === 'config') {

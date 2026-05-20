@@ -50,12 +50,13 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_install'>({
     process.env.CELILO_DB_PATH = config.db_path;
 
     // Apply the system configuration the operator chose at module-
-    // config time. `celilo system init` is the legacy bootstrap
-    // command; passing every value as a `key=value` positional
-    // skips all of its interactive prompts. Phase 2 of
-    // v2/MANAGEMENT_AS_NETAPP.md will replace this shellout with
-    // a typed API call (system-init lifts its prompt logic into
-    // manifest-variable resolution).
+    // config time. Phase 2 of v2/MANAGEMENT_AS_NETAPP.md introduced
+    // `celilo system apply-config` as the headless write surface
+    // intended for hook usage — no prompts, no operator-facing
+    // framing, just writes the overrides to systemConfig. The
+    // (legacy) `celilo system init --accept-defaults` delegates to
+    // the same underlying plumbing but prints "next steps" guidance
+    // that's noise inside a deploy.
     const overrides: string[] = [
       `network.dmz.subnet=${config.network_dmz_subnet}`,
       `network.app.subnet=${config.network_app_subnet}`,
@@ -65,8 +66,8 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_install'>({
       ...(config.dns_fallback ? [`dns.fallback=${config.dns_fallback}`] : []),
       `ssh.public_key=${config.ssh_public_key}`,
     ];
-    logger.info('Running celilo system init (legacy bootstrap path)');
-    runCelilo(['system', 'init', '--accept-defaults', ...overrides]);
+    logger.info('Writing system configuration via celilo system apply-config');
+    runCelilo(['system', 'apply-config', ...overrides]);
 
     // Self-registration: the management box runs the celilo daemon
     // AGAINST itself, so it has to appear in its own machine pool.
