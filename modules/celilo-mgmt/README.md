@@ -38,22 +38,34 @@ remaining prompt logic is ported to manifest variables.)
 
 ## Install flow
 
+### Fresh box (no celilo yet)
+
 ```bash
-# 1. Earmark the target machine for the celilo-mgmt module.
+curl -fsSL https://celilo.computer/bootstrap.sh | bash
+```
+
+The bootstrap script installs `bun` + `@celilo/cli`, initializes the
+celilo DB with defaults, and imports the celilo-mgmt module from the
+celilo.computer registry. It prints the remaining (operator-driven)
+commands to finish standing up the management server. Non-interactive
+— safe to run from CI / cloud-init.
+
+### Existing celilo install
+
+```bash
+# 1. Add this host to the machine pool (only needed if it's not already there).
+celilo machine add --hostname <name> --ip <ip> --ssh-user <user> --ssh-key-file <path>
+
+# 2. Earmark the machine for the celilo-mgmt module.
 celilo machine earmark <hostname> celilo-mgmt
 
-# 2. Configure module variables (or pass via 'celilo module config set
+# 3. Configure module variables (or pass via 'celilo module config set
 #    celilo-mgmt <key> <value>' / non-interactively).
 celilo module config celilo-mgmt
 
-# 3. Deploy.
+# 4. Deploy.
 celilo module deploy celilo-mgmt
 ```
-
-On a fresh box without celilo installed yet, the bootstrap path
-(Phase 3 of the spec) will be a single `bootstrap.sh` that installs
-bun + `@celilo/cli` + then runs the import/earmark/deploy sequence
-above. Until that ships, the operator runs the three steps manually.
 
 ## OS support
 
