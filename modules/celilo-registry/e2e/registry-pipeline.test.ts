@@ -80,7 +80,6 @@ describe('celilo-registry deploy', () => {
       await net.celilo('module import celilo-registry');
 
       progress('configuring modules', 'modules configured');
-      await net.celilo(`module config set namecheap domains '["${DOMAIN}"]'`);
       await net.celilo(
         `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
       );

@@ -25,7 +25,6 @@ describe('caddy custom hostname', () => {
     await net.celilo('module import caddy');
 
     progress('configuring modules', 'modules configured');
-    await net.celilo(`module config set namecheap domains '["iamtheinternet.org"]'`);
     await net.celilo(
       `module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123"}'`,
     );
