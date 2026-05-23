@@ -142,21 +142,16 @@ just enough celilo to deploy the rest.
    - `requires: dns-internal` (so the mgmt host has a stable internal
      name).
 
-5. **Backup and restore are first-class.** The mgmt module ships
-   `on_backup` and `on_restore` hooks that:
-   - Snapshot the celilo DB (`/var/lib/celilo/celilo.db`).
-   - Snapshot the Terraform state files (cross-ref
-     [[v2/SYSTEM_BACKUP_TERRAFORM_STATE.md]]).
-   - Snapshot the deployed-modules manifest list.
-   - On restore: lay it all back down, re-run migrations, re-deploy
-     each module to verify state matches.
-
-   This means recovering a crashed mgmt box becomes:
+5. **Backup and restore are first-class.** celilo-mgmt's `on_backup`
+   / `on_restore` hooks capture the management-server state (celilo
+   DB, every module's Terraform state, master encryption key,
+   machine pool) so recovering a crashed mgmt box becomes:
    ```
    curl -fsSL https://celilo.computer/bootstrap.sh | bash
    celilo restore --from <backup-url>
    ```
-   No bespoke recovery procedure.
+   Design and implementation plan: [[v2/SYSTEM_BACKUP_TERRAFORM_STATE.md]].
+   This spec defers all backup/restore details there.
 
 6. **Self-deploying-self handles updates.** Once
    [[v2/BUILD_BUS.md]] is in place, the celilo-mgmt module is itself
@@ -194,11 +189,13 @@ just enough celilo to deploy the rest.
   `install.sh`).
 - Test against fresh Ubuntu, fresh Debian, fresh macOS.
 
-**Phase 4 — Backup/restore hooks.**
-- Implement `on_backup` and `on_restore` for the celilo-mgmt module.
-- Add `celilo backup create` and `celilo restore` top-level commands
-  (these delegate to module hooks, similar to deploy).
-- Snapshot format: tar of DB + terraform state + module manifest list.
+**Phase 4 — Backup/restore hooks → moved.**
+- Full plan lives in [[v2/SYSTEM_BACKUP_TERRAFORM_STATE.md]]. Treat
+  that spec as the next-up work for this initiative; don't
+  re-plan it here. Phase 4 of this doc is complete the moment
+  celilo-mgmt's `on_backup` / `on_restore` hooks land and
+  `celilo restore` round-trips on a fresh box. Phase numbers
+  below keep their values so existing references stay valid.
 
 **Phase 5 — Deprecation of old paths.**
 - `celilo system init` prints deprecation, suggests the new flow.
@@ -229,10 +226,8 @@ Existing celilo-management installations:
 - **Fresh-box bootstrap**: e2e test that spins up a vanilla Ubuntu
   container, runs `curl bootstrap.sh | bash`, asserts the resulting
   box can `celilo module deploy homebridge` to a separate target.
-- **Backup/restore round-trip**: deploy a few modules, take a backup,
-  reset the box, restore from backup, assert every module is still
-  marked deployed and `celilo module deploy --dry-run` says "no
-  changes."
+- **Backup/restore round-trip**: covered by
+  [[v2/SYSTEM_BACKUP_TERRAFORM_STATE.md]] (Testing Strategy section).
 - **Adopt-self migration**: an existing `system init`-style box runs
   `celilo module adopt-self`, then operates entirely via the module
   path. No state change.
@@ -265,16 +260,14 @@ Existing celilo-management installations:
 - `modules/celilo-mgmt/ansible/roles/celilo-mgmt/` (tasks for bun,
   docker, ansible, terraform install + daemon setup)
 - `modules/celilo-mgmt/hooks/on_install.sh`
-- `modules/celilo-mgmt/hooks/on_backup.sh`
-- `modules/celilo-mgmt/hooks/on_restore.sh`
 - `modules/celilo-mgmt/hooks/on_upstream_publish.sh` (the build-bus
   reaction hook)
 - `modules/celilo-website/site/public/bootstrap.sh` (replaces or
   augments install.sh)
 - `apps/celilo/src/cli/commands/bootstrap.ts` (no-op; the work is in
   bootstrap.sh + the module deploy)
-- `apps/celilo/src/cli/commands/backup.ts`,
-  `apps/celilo/src/cli/commands/restore.ts`
+- (backup/restore-related files: see
+  [[v2/SYSTEM_BACKUP_TERRAFORM_STATE.md]] Critical Files.)
 
 **Modified:**
 - `apps/celilo/src/cli/commands/system-init.ts` — print deprecation
