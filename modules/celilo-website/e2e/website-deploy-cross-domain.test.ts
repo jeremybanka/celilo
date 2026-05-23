@@ -69,12 +69,10 @@ describe('celilo-website cross-domain deploy', () => {
       await net.celilo('module import celilo-website');
 
       progress('configuring modules (cross-domain)', 'modules configured');
-      await net.celilo(
-        `module config set namecheap domains '${JSON.stringify([CANONICAL_DOMAIN, SITE_DOMAIN])}'`,
-      );
       // Per-domain DDNS passwords. The simulator's DDNS_PASSWORDS env
       // var (set in docker-compose.shared.yml) lists the expected values:
-      // iamtheinternet.org=test123, example.net=test789.
+      // iamtheinternet.org=test123, example.net=test789. The managed
+      // domain list is derived from these keys (namecheap 3.1.1+).
       await net.celilo(
         `module secret set namecheap ddns_passwords '${JSON.stringify({
           [CANONICAL_DOMAIN]: 'test123',

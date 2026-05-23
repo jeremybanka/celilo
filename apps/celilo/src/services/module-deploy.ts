@@ -274,13 +274,13 @@ export async function deployModule(
     emitDeployFailed({
       module: moduleId,
       startedAt,
-      durationMs: Date.now() - startedAt,
+      durationMs: Math.max(0, Date.now() - startedAt),
       error,
     });
     throw err;
   }
 
-  const durationMs = Date.now() - startedAt;
+  const durationMs = Math.max(0, Date.now() - startedAt);
   if (result.success) {
     emitDeployCompleted({ module: moduleId, startedAt, durationMs });
   } else {

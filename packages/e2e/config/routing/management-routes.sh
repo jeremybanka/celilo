@@ -46,8 +46,8 @@ printf 'nameserver 192.168.0.10\nnameserver 100.100.0.1\n' > /etc/resolv.conf
 # Pebble runtime root. bun's fetch() then failed with "unable to get
 # local issuer certificate" against any HTTPS endpoint Pebble had
 # signed. Confirmed bitten 2026-05-06: caddy tests passed (slow
-# deploys outran the race), website-deploy / website-deploy-cross-
-# domain / registry-pipeline failed. Worst case here is ~2 min if
+# deploys outran the race), website-deploy-simple / website-deploy-
+# cross-domain / registry-pipeline failed. Worst case here is ~2 min if
 # Pebble is unreachable; in practice the loop exits in ~1s because
 # Pebble (shared infra) is up before management (per-test) starts.
 echo "Waiting for Pebble ACME root CA..."

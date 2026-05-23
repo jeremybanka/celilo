@@ -281,17 +281,48 @@ export async function loadCapabilityFunctions(
       // apps/celilo/designs/DNS_REGISTRAR_MULTI_DOMAIN.md). Older
       // registrars that haven't been migrated still use the split shape;
       // we keep that fallback so a stale config can still be read.
+      let foundAny = false;
       if (Array.isArray(drConfig.domains)) {
         for (const d of drConfig.domains) {
-          if (typeof d === 'string' && d) dnsManagedDomains.push(d);
+          if (typeof d === 'string' && d) {
+            dnsManagedDomains.push(d);
+            foundAny = true;
+          }
         }
       } else {
         if (typeof drConfig.primary_domain === 'string' && drConfig.primary_domain) {
           dnsManagedDomains.push(drConfig.primary_domain);
+          foundAny = true;
         }
         if (Array.isArray(drConfig.additional_domains)) {
           for (const d of drConfig.additional_domains) {
-            if (typeof d === 'string' && d) dnsManagedDomains.push(d);
+            if (typeof d === 'string' && d) {
+              dnsManagedDomains.push(d);
+              foundAny = true;
+            }
+          }
+        }
+      }
+      // namecheap 3.1.1+ derives its managed-domain list from
+      // `Object.keys(secret.ddns_passwords)` (a JSON-encoded
+      // domain→password map) and no longer exposes a `domains` config.
+      // Mirror that derivation here so the cross-module flow knows
+      // which zones the registrar covers. See
+      // apps/celilo/designs/STRING_LIST_AND_DERIVED_KEYS.md.
+      if (!foundAny) {
+        const drSecrets = await loadModuleSecrets(drp.moduleId, masterKey, db);
+        const raw = drSecrets.ddns_passwords;
+        if (typeof raw === 'string' && raw) {
+          try {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              for (const k of Object.keys(parsed)) {
+                if (k) dnsManagedDomains.push(k);
+              }
+            }
+          } catch {
+            // Bad JSON → empty list; consumer will throw
+            // MissingProviderInputError naming this registrar.
           }
         }
       }
