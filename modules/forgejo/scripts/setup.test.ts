@@ -1,0 +1,521 @@
+/**
+ * Tests for the forgejo on_install hook. Covers Phase 1.2 (public_web)
+ * and Phase 1.4 (Authentik OIDC) of v2/CI_PIPELINE.md.
+ *
+ * The OIDC tests stub the run() function to intercept SSH commands
+ * targeting the LXC. No live container is needed; we assert on the
+ * exact `forgejo admin auth ...` invocations the hook would issue.
+ */
+
+import { describe, expect, test } from 'bun:test';
+import { MissingProviderInputError, createSilentLogger } from '@celilo/capabilities';
+import type {
+  CreateOidcClientRequest,
+  CreateOidcClientResult,
+  DnsRegistrarCapability,
+  ExposeServiceRequest,
+  FirewallCapability,
+  IdpCapability,
+  PublicWebCapability,
+  RegisterHostRequest,
+  RegisterReverseProxyRequest,
+  UnexposeServiceRequest,
+} from '@celilo/capabilities';
+import type { ForgejoConfig } from '../celilo/types';
+import { forgejoSetup } from './setup';
+
+const baseConfig: ForgejoConfig = {
+  hostname: 'forgejo',
+  forgejo_version: '9.0.0',
+  forgejo_fqdn: 'forgejo.lab.example.com',
+  admin_email: 'admin@example.com',
+  admin_username: 'forgejo-admin',
+  ssh_external_port: 2222,
+  target_ip: '10.0.20.42',
+  idp_auth_url: 'https://auth.lab.example.com',
+};
+
+function makePublicWeb(): PublicWebCapability & {
+  reverseProxyCalls: RegisterReverseProxyRequest[];
+} {
+  const reverseProxyCalls: RegisterReverseProxyRequest[] = [];
+  return {
+    reverseProxyCalls,
+    defaultHostname: 'lab.example.com',
+    async registerReverseProxy(req) {
+      reverseProxyCalls.push(req);
+      return { success: true, path: req.path };
+    },
+    async register_route() {
+      return { success: true };
+    },
+    async publishStaticSite() {
+      return { success: true, filesUploaded: 0, contentHash: '' };
+    },
+    async upload_static_assets() {
+      return { success: true, filesUploaded: 0, contentHash: '' };
+    },
+    async unregister_routes() {},
+    async getServerIp() {
+      return '10.0.0.1';
+    },
+  } as unknown as PublicWebCapability & {
+    reverseProxyCalls: RegisterReverseProxyRequest[];
+  };
+}
+
+function makeFirewall(
+  result: { externalIp: string; natIp: string } = {
+    externalIp: '203.0.113.42',
+    natIp: '10.0.0.1',
+  },
+): FirewallCapability & { exposeCalls: ExposeServiceRequest[]; unexposeCalls: UnexposeServiceRequest[] } {
+  const exposeCalls: ExposeServiceRequest[] = [];
+  const unexposeCalls: UnexposeServiceRequest[] = [];
+  return {
+    exposeCalls,
+    unexposeCalls,
+    async exposeService(req) {
+      exposeCalls.push(req);
+      return result;
+    },
+    async unexposeService(req) {
+      unexposeCalls.push(req);
+    },
+    async listExposedServices() {
+      return [];
+    },
+  } as unknown as FirewallCapability & {
+    exposeCalls: ExposeServiceRequest[];
+    unexposeCalls: UnexposeServiceRequest[];
+  };
+}
+
+function makeDnsRegistrar(
+  success = true,
+): DnsRegistrarCapability & { calls: RegisterHostRequest[] } {
+  const calls: RegisterHostRequest[] = [];
+  return {
+    calls,
+    async registerHost(req) {
+      calls.push(req);
+      return success
+        ? { success: true, outputs: { registered_ip: req.ip ?? '' }, duration: 0 }
+        : { success: false, error: 'dns registrar failed', outputs: {}, duration: 0 };
+    },
+  } as unknown as DnsRegistrarCapability & { calls: RegisterHostRequest[] };
+}
+
+function makeIdp(
+  result: CreateOidcClientResult = {
+    client_id: 'forgejo-client-id',
+    client_secret: 'forgejo-client-secret',
+    provider_id: 42,
+    application_slug: 'forgejo',
+  },
+): IdpCapability & { calls: CreateOidcClientRequest[] } {
+  const calls: CreateOidcClientRequest[] = [];
+  return {
+    calls,
+    async create_oidc_client(req) {
+      calls.push(req);
+      return result;
+    },
+    async revoke_oidc_client() {},
+    async create_user() {
+      return { user_id: 0, created: true };
+    },
+    async create_token() {
+      return { token: '', created: true };
+    },
+  } as unknown as IdpCapability & { calls: CreateOidcClientRequest[] };
+}
+
+/**
+ * Returns a run stub and an inspectable list of commands it received.
+ * Default stdout shape mimics the responses Forgejo's CLI produces for
+ * the unhappy-path tests; individual tests override for happy paths.
+ */
+function makeRun(handler?: (cmd: string) => { stdout: string; stderr: string }) {
+  const commands: string[] = [];
+  const run = (cmd: string) => {
+    commands.push(cmd);
+    return handler ? handler(cmd) : { stdout: '', stderr: '' };
+  };
+  return { run, commands };
+}
+
+/**
+ * Build the full capabilities object the setup hook expects today.
+ * Tests that focus on a specific phase override individual caps;
+ * everything else gets a sensible default so the hook can reach
+ * the phase under test without short-circuiting.
+ */
+function makeAllCaps() {
+  return {
+    public_web: makePublicWeb(),
+    idp: makeIdp(),
+    firewall: makeFirewall(),
+    dns_registrar: makeDnsRegistrar(),
+  };
+}
+
+describe('forgejo setup hook (Phase 1.2 — public_web wiring)', () => {
+  test('registers a reverse-proxy route under the forgejo FQDN', async () => {
+    const caps = makeAllCaps();
+    const { run } = makeRun();
+    await forgejoSetup({
+      config: baseConfig,
+      logger: createSilentLogger(),
+      capabilities: caps,
+      run,
+    });
+    const publicWeb = caps.public_web;
+
+    expect(publicWeb.reverseProxyCalls).toHaveLength(1);
+    const call = publicWeb.reverseProxyCalls[0];
+    expect(call.path).toBe('/');
+    expect(call.targetHost).toBe('10.0.20.42');
+    expect(call.targetPort).toBe(3000);
+    expect(call.hostname).toBe('forgejo.lab.example.com');
+    expect(call.websocket).toBe(true);
+  });
+
+  test('strips CIDR mask from target_ip if present', async () => {
+    const caps = makeAllCaps();
+    const { run } = makeRun();
+    await forgejoSetup({
+      config: { ...baseConfig, target_ip: '10.0.20.42/24' },
+      logger: createSilentLogger(),
+      capabilities: caps,
+      run,
+    });
+
+    expect(caps.public_web.reverseProxyCalls[0].targetHost).toBe('10.0.20.42');
+  });
+
+  test('throws when target_ip is missing', async () => {
+    await expect(
+      forgejoSetup({
+        config: { ...baseConfig, target_ip: '' },
+        logger: createSilentLogger(),
+        capabilities: { public_web: makePublicWeb(), idp: makeIdp() },
+      }),
+    ).rejects.toThrow('No container IP found');
+  });
+
+  test('throws when public_web capability is not available', async () => {
+    await expect(
+      forgejoSetup({
+        config: baseConfig,
+        logger: createSilentLogger(),
+        capabilities: { idp: makeIdp() },
+      }),
+    ).rejects.toThrow('public_web capability not available');
+  });
+
+  test('lets MissingProviderInputError propagate (framework needs it for ensure interview)', async () => {
+    const failingPublicWeb = makePublicWeb();
+    failingPublicWeb.registerReverseProxy = async () => {
+      throw new MissingProviderInputError('forgejo_fqdn', 'caddy.managed_hostname');
+    };
+    await expect(
+      forgejoSetup({
+        config: baseConfig,
+        logger: createSilentLogger(),
+        capabilities: { public_web: failingPublicWeb, idp: makeIdp() },
+      }),
+    ).rejects.toThrow(MissingProviderInputError);
+  });
+
+  test('wraps other registerReverseProxy errors with module context', async () => {
+    const failingPublicWeb = makePublicWeb();
+    failingPublicWeb.registerReverseProxy = async () => {
+      throw new Error('caddy unreachable');
+    };
+    await expect(
+      forgejoSetup({
+        config: baseConfig,
+        logger: createSilentLogger(),
+        capabilities: { public_web: failingPublicWeb, idp: makeIdp() },
+      }),
+    ).rejects.toThrow('Forgejo public_web registration failed: caddy unreachable');
+  });
+});
+
+describe('forgejo setup hook (Phase 1.4 — Authentik OIDC wiring)', () => {
+  test('calls idp.create_oidc_client with the right request shape', async () => {
+    const caps = makeAllCaps();
+    const { run } = makeRun();
+    await forgejoSetup({
+      config: baseConfig,
+      logger: createSilentLogger(),
+      capabilities: caps,
+      run,
+    });
+    const idp = caps.idp;
+
+    expect(idp.calls).toHaveLength(1);
+    const req = idp.calls[0];
+    expect(req.client_name).toBe('forgejo');
+    expect(req.client_type).toBe('confidential');
+    expect(req.redirect_uris).toEqual([
+      'https://forgejo.lab.example.com/user/oauth2/authentik/callback',
+    ]);
+    expect(req.groups).toEqual(['forgejo-admins', 'forgejo-users']);
+    expect(req.scopes).toEqual(['openid', 'email', 'profile', 'groups']);
+  });
+
+  test('SSHes "forgejo admin auth list" first to decide add vs update', async () => {
+    const { run, commands } = makeRun();
+    await forgejoSetup({
+      config: baseConfig,
+      logger: createSilentLogger(),
+      capabilities: makeAllCaps(),
+      run,
+    });
+
+    // First command after the create_oidc_client call should be the
+    // SSH+admin-auth-list, second should be the SSH+admin-auth-add.
+    expect(commands[0]).toContain('admin auth list');
+    expect(commands[0]).toContain('ssh -o StrictHostKeyChecking=no');
+    expect(commands[0]).toContain('root@10.0.20.42');
+  });
+
+  test('runs add-oauth (not update-oauth) when no source exists', async () => {
+    const { run, commands } = makeRun((cmd) => {
+      if (cmd.includes('admin auth list')) {
+        // List shows no rows — fresh install.
+        return { stdout: 'ID  Name  Type  Enabled\n', stderr: '' };
+      }
+      return { stdout: '', stderr: '' };
+    });
+    await forgejoSetup({
+      config: baseConfig,
+      logger: createSilentLogger(),
+      capabilities: makeAllCaps(),
+      run,
+    });
+
+    const cliCmd = commands.find((c) => c.includes('admin auth add-oauth'));
+    expect(cliCmd).toBeDefined();
+    expect(cliCmd).toContain('--name authentik');
+    expect(cliCmd).toContain('--provider openidConnect');
+    expect(cliCmd).toContain("--key 'forgejo-client-id'");
+    expect(cliCmd).toContain("--secret 'forgejo-client-secret'");
+    expect(cliCmd).toContain(
+      "--auto-discover-url 'https://auth.lab.example.com/application/o/forgejo/.well-known/openid-configuration'",
+    );
+    expect(cliCmd).toContain('--admin-group forgejo-admins');
+    expect(cliCmd).toContain('--skip-local-2fa');
+    expect(commands.some((c) => c.includes('admin auth update-oauth'))).toBe(false);
+  });
+
+  test('runs update-oauth with the parsed id when source exists', async () => {
+    const { run, commands } = makeRun((cmd) => {
+      if (cmd.includes('admin auth list')) {
+        return {
+          stdout: 'ID  Name        Type    Enabled\n 7  authentik   OAuth2  true\n',
+          stderr: '',
+        };
+      }
+      return { stdout: '', stderr: '' };
+    });
+    await forgejoSetup({
+      config: baseConfig,
+      logger: createSilentLogger(),
+      capabilities: makeAllCaps(),
+      run,
+    });
+
+    const cliCmd = commands.find((c) => c.includes('admin auth update-oauth'));
+    expect(cliCmd).toBeDefined();
+    expect(cliCmd).toContain('--id 7');
+    expect(commands.some((c) => c.includes('admin auth add-oauth'))).toBe(false);
+  });
+
+  test('throws when idp_auth_url is missing (manifest derive_from failed)', async () => {
+    await expect(
+      forgejoSetup({
+        config: { ...baseConfig, idp_auth_url: undefined },
+        logger: createSilentLogger(),
+        capabilities: { public_web: makePublicWeb(), idp: makeIdp() },
+        run: makeRun().run,
+      }),
+    ).rejects.toThrow('idp_auth_url');
+  });
+
+  test('throws when idp capability is not available', async () => {
+    await expect(
+      forgejoSetup({
+        config: baseConfig,
+        logger: createSilentLogger(),
+        capabilities: { public_web: makePublicWeb() },
+      }),
+    ).rejects.toThrow('idp capability not available');
+  });
+
+  test('escapes shell-special characters in OIDC secret', async () => {
+    const idp = makeIdp({
+      client_id: "id-with-'-quote",
+      client_secret: "secret-with-'-quote",
+      provider_id: 42,
+      application_slug: 'forgejo',
+    });
+    const { run, commands } = makeRun((cmd) => {
+      if (cmd.includes('admin auth list')) return { stdout: '', stderr: '' };
+      return { stdout: '', stderr: '' };
+    });
+    await forgejoSetup({
+      config: baseConfig,
+      logger: createSilentLogger(),
+      capabilities: { ...makeAllCaps(), idp },
+      run,
+    });
+
+    const cliCmd = commands.find((c) => c.includes('admin auth add-oauth'));
+    // The single-quote-escape strategy: 'value-with-'\''-quote'
+    expect(cliCmd).toContain(`'id-with-'\\''-quote'`);
+    expect(cliCmd).toContain(`'secret-with-'\\''-quote'`);
+  });
+
+  test('forgejo CLI stderr (other than Warnings) is surfaced as an error', async () => {
+    const { run } = makeRun((cmd) => {
+      if (cmd.includes('admin auth list')) return { stdout: '', stderr: '' };
+      if (cmd.includes('admin auth add-oauth'))
+        return { stdout: '', stderr: 'Error: invalid issuer URL' };
+      return { stdout: '', stderr: '' };
+    });
+    await expect(
+      forgejoSetup({
+        config: baseConfig,
+        logger: createSilentLogger(),
+        capabilities: { public_web: makePublicWeb(), idp: makeIdp() },
+        run,
+      }),
+    ).rejects.toThrow('forgejo admin auth add-oauth failed: Error: invalid issuer URL');
+  });
+
+  test('forgejo CLI stderr starting with Warning: is tolerated', async () => {
+    const { run } = makeRun((cmd) => {
+      if (cmd.includes('admin auth list')) return { stdout: '', stderr: '' };
+      if (cmd.includes('admin auth add-oauth'))
+        return { stdout: '', stderr: 'Warning: deprecated flag' };
+      return { stdout: '', stderr: '' };
+    });
+    await expect(
+      forgejoSetup({
+        config: baseConfig,
+        logger: createSilentLogger(),
+        capabilities: makeAllCaps(),
+        run,
+      }),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
+  test('exposes SSH on ssh_external_port via firewall.exposeService', async () => {
+    const caps = makeAllCaps();
+    const { run } = makeRun();
+    await forgejoSetup({
+      config: baseConfig,
+      logger: createSilentLogger(),
+      capabilities: caps,
+      run,
+    });
+    expect(caps.firewall.exposeCalls).toHaveLength(1);
+    const req = caps.firewall.exposeCalls[0];
+    expect(req.internalIp).toBe('10.0.20.42');
+    expect(req.ports).toEqual([2222]);
+    expect(req.protocol).toBe('TCP');
+    expect(req.description).toContain('Forgejo');
+    expect(req.description).toContain('forgejo.lab.example.com');
+  });
+
+  test('honors a non-default ssh_external_port', async () => {
+    const caps = makeAllCaps();
+    const { run } = makeRun();
+    await forgejoSetup({
+      config: { ...baseConfig, ssh_external_port: 22022 },
+      logger: createSilentLogger(),
+      capabilities: caps,
+      run,
+    });
+    expect(caps.firewall.exposeCalls[0].ports).toEqual([22022]);
+  });
+
+  test('registers public DNS using the firewall externalIp, not target_ip', async () => {
+    const caps = makeAllCaps();
+    const { run } = makeRun();
+    await forgejoSetup({
+      config: baseConfig,
+      logger: createSilentLogger(),
+      capabilities: caps,
+      run,
+    });
+    expect(caps.dns_registrar.calls).toHaveLength(1);
+    const req = caps.dns_registrar.calls[0];
+    expect(req.fqdn).toBe('forgejo.lab.example.com');
+    // CRITICAL: the IP must come from firewall.exposeService's
+    // result, never from target_ip. Pointing public DNS at an
+    // internal address breaks the "no RFC 1918 leaks past the
+    // public boundary" rule (see CLAUDE.md e2e Inviolable Rules).
+    expect(req.ip).toBe('203.0.113.42'); // firewall's externalIp
+    expect(req.ip).not.toBe('10.0.20.42'); // NOT target_ip
+  });
+
+  test('throws when firewall capability is not available', async () => {
+    const caps = makeAllCaps();
+    await expect(
+      forgejoSetup({
+        config: baseConfig,
+        logger: createSilentLogger(),
+        capabilities: { ...caps, firewall: undefined },
+        run: makeRun().run,
+      }),
+    ).rejects.toThrow('firewall capability not available');
+  });
+
+  test('throws when dns_registrar capability is not available', async () => {
+    const caps = makeAllCaps();
+    await expect(
+      forgejoSetup({
+        config: baseConfig,
+        logger: createSilentLogger(),
+        capabilities: { ...caps, dns_registrar: undefined },
+        run: makeRun().run,
+      }),
+    ).rejects.toThrow('dns_registrar capability not available');
+  });
+
+  test('surfaces DNS registration failure as an error', async () => {
+    const caps = makeAllCaps();
+    caps.dns_registrar = makeDnsRegistrar(false); // simulated failure
+    await expect(
+      forgejoSetup({
+        config: baseConfig,
+        logger: createSilentLogger(),
+        capabilities: caps,
+        run: makeRun().run,
+      }),
+    ).rejects.toThrow('Forgejo DNS registration failed');
+  });
+
+  test('lets MissingProviderInputError from dns_registrar propagate (for ensure interview)', async () => {
+    const caps = makeAllCaps();
+    caps.dns_registrar = {
+      async registerHost() {
+        throw new MissingProviderInputError('forgejo_fqdn', 'namecheap.managed_domain');
+      },
+    } as unknown as typeof caps.dns_registrar;
+    await expect(
+      forgejoSetup({
+        config: baseConfig,
+        logger: createSilentLogger(),
+        capabilities: caps,
+        run: makeRun().run,
+      }),
+    ).rejects.toThrow(MissingProviderInputError);
+  });
+});

@@ -1,0 +1,29 @@
+[Unit]
+Description=Forgejo (managed by celilo)
+After=syslog.target
+After=network.target
+
+[Service]
+Type=simple
+User=forgejo
+Group=forgejo
+WorkingDirectory=/var/lib/forgejo
+ExecStart=/opt/forgejo/forgejo web --config /etc/forgejo/app.ini
+Restart=on-failure
+RestartSec=2s
+Environment=USER=forgejo HOME=/var/lib/forgejo GITEA_WORK_DIR=/var/lib/forgejo
+; Forgejo CLI sub-commands (admin user create, admin auth, dump, ...)
+; are invoked via this same binary against the same config; the
+; CLI shares state with the running server via the SQLite DB.
+
+# Hardening — matches Forgejo upstream's recommended unit. The
+# binary needs minimal privileges; everything happens inside
+# /var/lib/forgejo and /etc/forgejo (read-only).
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/forgejo
+
+[Install]
+WantedBy=multi-user.target

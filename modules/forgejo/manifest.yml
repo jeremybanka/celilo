@@ -1,0 +1,196 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+celilo_contract: "1.0"
+id: forgejo
+name: Forgejo
+version: 0.1.0
+description: >-
+  Self-hosted Forgejo git forge. Phase 1.1 of v2/CI_PIPELINE.md ships
+  the bare deploy: Forgejo running on port 3000, accessible inside
+  the LAN. Subsequent sub-phases of CI_PIPELINE add public_web
+  (Caddy reverse proxy + DNS), bootstrap admin, Authentik OIDC, and
+  firewall.exposeService for git-over-SSH on port 2222. Once stable,
+  Phase 2 wires a forgejo-actions runner as a sibling module.
+
+requires:
+  # Phase 1.2 — public_web (Caddy reverse proxy in front of Forgejo's
+  # port 3000). Phase 1.4 — idp (Authentik OIDC SSO). Phase 1.5 —
+  # firewall (DNAT for git-over-SSH on port 2222) + dns_registrar
+  # (public A record forgejo.<lab-domain> → firewall external IP).
+  capabilities:
+    - name: public_web
+      version: ^3.0.0
+    - name: idp
+      version: ^1.1.0
+    - name: firewall
+      version: ^1.0.0
+    - name: dns_registrar
+      version: ^4.0.0
+  machine:
+    cpu: 2
+    memory: 4096
+    disk: 40
+    storage: datacenter
+    zone: app
+
+provides:
+  # Phase 2 will start providing a `git_forge` capability so the
+  # forgejo-actions runner module can declare it as a requirement.
+  capabilities: []
+
+variables:
+  owns:
+    - name: target_node
+      type: string
+      required: false
+      description: Proxmox node for LXC deployment (auto-derived from container service)
+      source: infrastructure
+
+    - name: lxc_template
+      type: string
+      required: false
+      description: LXC template path (auto-derived from container service)
+      source: infrastructure
+
+    - name: target_ip
+      type: string
+      required: true
+      description: IP address of the LXC (auto-derived from earmarked machine or container service)
+      source: infrastructure
+
+    - name: hostname
+      type: string
+      required: false
+      description: Container hostname
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      default: forgejo
+
+    - name: forgejo_version
+      type: string
+      required: false
+      description: >-
+        Forgejo release version to install (binary downloaded from
+        codeberg.org/forgejo/forgejo/releases). Default tracks the
+        latest stable Forgejo at the time the module was authored;
+        bump by editing this default once a newer release is
+        verified locally.
+      source: user
+      default: "9.0.0"
+
+    - name: forgejo_fqdn
+      type: string
+      required: true
+      description: >-
+        Public hostname Forgejo serves on, e.g. forgejo.lab.example.com.
+        Phase 1.2 of CI_PIPELINE wires public_web to terminate TLS at
+        Caddy and reverse-proxy to this LXC's port 3000. Even in Phase
+        1.1 (no public exposure yet) we need the value baked into
+        app.ini's ROOT_URL so generated clone URLs come out right.
+      source: user
+      pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$"
+
+    - name: admin_email
+      type: string
+      required: true
+      description: Email for the bootstrap admin user (created in Phase 1.3).
+      source: user
+
+    - name: admin_username
+      type: string
+      required: false
+      description: >-
+        Username for the bootstrap admin account. After Phase 1.4 wires
+        Authentik OIDC, this account becomes a break-glass — operators
+        normally sign in through Authentik. Renameable if "forgejo-admin"
+        conflicts with operator naming.
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      default: forgejo-admin
+
+    - name: ssh_external_port
+      type: integer
+      required: false
+      description: >-
+        External port for git-over-SSH. Phase 1.5 of CI_PIPELINE uses
+        firewall.exposeService to DNAT this port to the LXC's
+        internal port 2222. Declared early so the manifest doesn't
+        churn between sub-phases.
+      source: user
+      default: 2222
+
+    # Phase 1.4 of v2/CI_PIPELINE.md. The Authentik IDP's issuer URL
+    # is required to construct Forgejo's --auto-discover-url for the
+    # OIDC auth source. derive_from threads it from the idp
+    # capability's data block; populated automatically at deploy time.
+    - name: idp_auth_url
+      type: string
+      required: false
+      description: OIDC issuer URL (derived from idp capability data — typically https://auth.<lab-domain>)
+      source: capability
+      derive_from: $capability:idp.data.auth_url
+
+  imports: []
+
+secrets:
+  declares:
+    # Forgejo generates these on first run if missing, but generating
+    # them via celilo makes the install reproducible: the same secrets
+    # land in app.ini every time so re-deploys + restores are clean.
+    - name: forgejo_secret_key
+      type: string
+      required: true
+      description: Forgejo's [security] SECRET_KEY — encrypts session cookies + OAuth state.
+      generate:
+        method: random
+        length: 64
+        encoding: hex
+
+    - name: forgejo_internal_token
+      type: string
+      required: true
+      description: Forgejo's [security] INTERNAL_TOKEN — used for component-to-component RPC inside Forgejo.
+      generate:
+        method: random
+        length: 100
+        encoding: hex
+
+    - name: forgejo_lfs_jwt_secret
+      type: string
+      required: true
+      description: Forgejo's [server] LFS_JWT_SECRET — signs LFS upload/download URLs.
+      generate:
+        method: random
+        length: 64
+        encoding: hex
+
+    # Phase 1.3 of v2/CI_PIPELINE.md. Auto-generated rather than
+    # operator-supplied: after Phase 1.4 wires Authentik OIDC, normal
+    # logins flow through SSO and this password becomes a break-glass
+    # account. Operator fetches it (rarely) via:
+    #   celilo module secret get forgejo bootstrap_admin_password
+    - name: bootstrap_admin_password
+      type: string
+      required: true
+      description: >-
+        Password for the bootstrap admin account ('forgejo-admin' by
+        default; see admin_username variable). Kept as a break-glass
+        account after SSO lands in Phase 1.4. Auto-generated;
+        readable via `celilo module secret get`.
+      generate:
+        method: random
+        length: 32
+        encoding: base64
+
+hooks:
+  # Phase 1.1: on_install is a stub that just logs success. Phase 1.2
+  # wires public_web.register_route; Phase 1.4 wires
+  # idp.create_oidc_client; Phase 1.5 wires firewall.exposeService.
+  on_install:
+    script: ./scripts/setup.ts
+    timeout: 180000
+  on_uninstall:
+    script: ./scripts/teardown.ts
+    timeout: 60000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 30000

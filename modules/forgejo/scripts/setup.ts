@@ -1,0 +1,380 @@
+/**
+ * forgejo — on_install hook.
+ *
+ * Phase 1.4 of v2/CI_PIPELINE.md: wire Authentik OIDC.
+ *
+ *   1.2 (handled in this file) — public_web.registerReverseProxy
+ *   1.4 (this phase)           — idp.create_oidc_client + `forgejo
+ *                                admin auth add-oauth` via SSH
+ *   1.5 (future)               — firewall.exposeService for SSH +
+ *                                dns_registrar.registerHost for DNS
+ *
+ * Why the OIDC wiring lives in the hook and not in the Ansible role:
+ * the client credentials come back from the idp capability call,
+ * which runs IN THIS HOOK PROCESS. We could plumb them back to a
+ * follow-up Ansible run but that doubles the deploy moving parts.
+ * Instead the hook SSHes into the LXC and runs `forgejo admin auth
+ * add-oauth` (or `update-oauth` if the source exists) directly.
+ *
+ * Authentik side: the OIDC client is named "forgejo" (the
+ * application_slug returned from create_oidc_client is the slug
+ * used in the issuer's well-known URL). Groups "forgejo-admins"
+ * and "forgejo-users" are pre-created in Authentik so the
+ * operator's UI is consistent; group-claim mapping happens
+ * Forgejo-side via --admin-group.
+ *
+ * Forgejo side: the auth source is named "authentik". That name
+ * fixes the redirect URI shape:
+ *   https://<forgejo_fqdn>/user/oauth2/authentik/callback
+ * which we hand to Authentik as one of the client's allowed
+ * redirect URIs.
+ */
+
+import { execSync } from 'node:child_process';
+import { defineHook } from '@celilo/capabilities';
+import type {
+  DnsRegistrarCapability,
+  FirewallCapability,
+  HookLogger,
+  IdpCapability,
+  PublicWebCapability,
+} from '@celilo/capabilities';
+import type { ForgejoConfig } from '../celilo/types';
+
+export interface ForgejoSetupDeps {
+  config: ForgejoConfig;
+  logger: HookLogger;
+  capabilities: {
+    public_web?: PublicWebCapability;
+    idp?: IdpCapability;
+    firewall?: FirewallCapability;
+    dns_registrar?: DnsRegistrarCapability;
+  };
+  /**
+   * Shell runner — defaults to execSync. Tests pass a stub to
+   * intercept SSH invocations and forgejo CLI commands without
+   * needing a live LXC.
+   */
+  run?: (cmd: string, opts?: { input?: string }) => { stdout: string; stderr: string };
+}
+
+const FORGEJO_HTTP_PORT = 3000;
+/**
+ * Name of the OAuth auth source as Forgejo stores it. This is what
+ * appears in `forgejo admin auth list` and what determines the
+ * callback URL shape. NEVER rename without also updating the
+ * redirect URI Authentik accepts.
+ */
+const AUTH_SOURCE_NAME = 'authentik';
+
+function defaultRun(cmd: string, opts: { input?: string } = {}): { stdout: string; stderr: string } {
+  try {
+    const stdout = execSync(cmd, {
+      input: opts.input,
+      encoding: 'utf-8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    return { stdout, stderr: '' };
+  } catch (err) {
+    const e = err as { stdout?: string; stderr?: string; message?: string };
+    return {
+      stdout: e.stdout ?? '',
+      stderr: e.stderr ?? e.message ?? String(err),
+    };
+  }
+}
+
+export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
+  const { config, logger, capabilities } = deps;
+  const run = deps.run ?? defaultRun;
+
+  const containerIp = String(config.target_ip || '').split('/')[0];
+  if (!containerIp) {
+    throw new Error('No container IP found — check module config');
+  }
+  const fqdn = config.forgejo_fqdn;
+
+  // 1. Reverse-proxy HTTPS via Caddy. (Phase 1.2)
+  if (capabilities.public_web) {
+    try {
+      logger.info(
+        `Registering reverse proxy: https://${fqdn} → ${containerIp}:${FORGEJO_HTTP_PORT}`,
+      );
+      await capabilities.public_web.registerReverseProxy({
+        path: '/',
+        targetHost: containerIp,
+        targetPort: FORGEJO_HTTP_PORT,
+        hostname: fqdn,
+        websocket: true, // Forgejo's web UI uses ws for live updates
+      });
+      logger.success(`Forgejo reachable at https://${fqdn}/`);
+    } catch (error) {
+      // MissingProviderInputError must propagate so the framework can
+      // run caddy's `managed_hostname` ensure interview to add the
+      // forgejo FQDN to caddy's hostnames list. Swallowing it here
+      // leaves caddy without a site block (and thus no cert) for the
+      // forgejo subdomain — clients then hit a TLS internal_error.
+      if (error instanceof Error && error.name === 'MissingProviderInputError') {
+        throw error;
+      }
+      const msg = error instanceof Error ? error.message : String(error);
+      logger.error(`Route registration failed: ${msg}`);
+      throw new Error(`Forgejo public_web registration failed: ${msg}`);
+    }
+  } else {
+    throw new Error(
+      'public_web capability not available — deploy a Caddy module first, or check that the celilo-mgmt deploy completed',
+    );
+  }
+
+  // 2. Authentik OIDC client + Forgejo auth source. (Phase 1.4)
+  if (capabilities.idp) {
+    await wireOidc({ config, logger, idp: capabilities.idp, containerIp, run });
+  } else {
+    throw new Error(
+      'idp capability not available — deploy an Authentik module first, or check that authentik finished initializing',
+    );
+  }
+
+  // 3. Git-over-SSH: firewall DNAT + public DNS A record. (Phase 1.5)
+  // Order matters: firewall.exposeService returns the external IP we
+  // then hand to dns_registrar. Without that IP the DNS record would
+  // point nowhere (or worse, at an internal address — see the
+  // "Inviolable Rules" in CLAUDE.md's e2e section).
+  if (!capabilities.firewall) {
+    throw new Error(
+      'firewall capability not available — deploy a firewall module (iptables, greenwave) first',
+    );
+  }
+  if (!capabilities.dns_registrar) {
+    throw new Error(
+      'dns_registrar capability not available — deploy a registrar module (namecheap) first',
+    );
+  }
+  const publicIp = await wireSshExposure({
+    config,
+    logger,
+    firewall: capabilities.firewall,
+    containerIp,
+  });
+  await wirePublicDns({
+    config,
+    logger,
+    dns_registrar: capabilities.dns_registrar,
+    publicIp,
+  });
+
+  logger.info('Phase 1.5 of v2/CI_PIPELINE.md complete. Forgejo is ready:');
+  logger.info(`  • Web UI: https://${fqdn}/  (HTTPS via Caddy)`);
+  logger.info(`  • Git over HTTPS: https://${fqdn}/<org>/<repo>.git`);
+  logger.info(`  • Git over SSH:   ssh://git@${fqdn}:${config.ssh_external_port}/<org>/<repo>.git`);
+  logger.info(`  • SSO via Authentik (sign in to https://${fqdn}/user/login)`);
+}
+
+interface WireOidcDeps {
+  config: ForgejoConfig;
+  logger: HookLogger;
+  idp: IdpCapability;
+  containerIp: string;
+  run: (cmd: string, opts?: { input?: string }) => { stdout: string; stderr: string };
+}
+
+async function wireOidc(deps: WireOidcDeps): Promise<void> {
+  const { config, logger, idp, containerIp, run } = deps;
+  const fqdn = config.forgejo_fqdn;
+  const redirectUri = `https://${fqdn}/user/oauth2/${AUTH_SOURCE_NAME}/callback`;
+
+  logger.info(`Provisioning OIDC client 'forgejo' in Authentik (redirect ${redirectUri})`);
+  const oidc = await idp.create_oidc_client({
+    client_name: 'forgejo',
+    redirect_uris: [redirectUri],
+    client_type: 'confidential',
+    // Two groups: admins (granted forgejo admin via --admin-group)
+    // and a generic users group. Both pre-created in Authentik so
+    // the operator can assign users via the UI immediately. Forgejo
+    // matches on the `groups` claim Authentik puts in the token.
+    groups: ['forgejo-admins', 'forgejo-users'],
+    scopes: ['openid', 'email', 'profile', 'groups'],
+  });
+
+  // The idp capability's data block carries the issuer URL. The
+  // manifest variable `idp_auth_url` derives from it (see
+  // manifest.yml), so we read config.idp_auth_url here.
+  const issuerUrl = (config as unknown as { idp_auth_url?: string }).idp_auth_url;
+  if (!issuerUrl) {
+    throw new Error(
+      'idp_auth_url config variable is empty — did the manifest derive_from $capability:idp.data.auth_url land correctly?',
+    );
+  }
+  const autoDiscoverUrl = `${issuerUrl}/application/o/${oidc.application_slug}/.well-known/openid-configuration`;
+
+  // Decide between add-oauth and update-oauth based on whether
+  // the source already exists. Re-deploys + secret rotations
+  // both end up here; the only difference is which CLI verb fires.
+  logger.info(`Checking for existing 'authentik' OAuth source on Forgejo`);
+  const listResult = run(
+    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 root@${containerIp} ` +
+      `"sudo -u forgejo GITEA_WORK_DIR=/var/lib/forgejo /opt/forgejo/forgejo --config /etc/forgejo/app.ini admin auth list"`,
+  );
+
+  // `admin auth list` output format (Forgejo 9.x):
+  //   ID  Name        Type        Enabled
+  //   1   authentik   OAuth2      true
+  // A grep for the source name in any column works (names are
+  // tightly-scoped so no false positives with type/enabled).
+  const sourceExists = listResult.stdout.includes(AUTH_SOURCE_NAME);
+  const verb = sourceExists ? 'update-oauth' : 'add-oauth';
+
+  if (sourceExists) {
+    // update-oauth needs an --id; parse it from the list output.
+    const lineMatch = listResult.stdout
+      .split('\n')
+      .find((line) => line.includes(AUTH_SOURCE_NAME));
+    const idMatch = lineMatch?.match(/^\s*(\d+)\s+/);
+    if (!idMatch) {
+      throw new Error(
+        `Found existing '${AUTH_SOURCE_NAME}' auth source but couldn't parse its ID from: ${listResult.stdout}`,
+      );
+    }
+    logger.info(`OAuth source exists (id=${idMatch[1]}); rotating credentials via update-oauth`);
+    runForgejoAuthCli({
+      run,
+      containerIp,
+      verb,
+      sourceId: Number(idMatch[1]),
+      clientId: oidc.client_id,
+      clientSecret: oidc.client_secret,
+      autoDiscoverUrl,
+    });
+  } else {
+    logger.info(`OAuth source new; registering via add-oauth`);
+    runForgejoAuthCli({
+      run,
+      containerIp,
+      verb,
+      clientId: oidc.client_id,
+      clientSecret: oidc.client_secret,
+      autoDiscoverUrl,
+    });
+  }
+  logger.success(`Authentik OIDC wired into Forgejo (${verb})`);
+}
+
+interface RunForgejoAuthCliArgs {
+  run: (cmd: string, opts?: { input?: string }) => { stdout: string; stderr: string };
+  containerIp: string;
+  verb: 'add-oauth' | 'update-oauth';
+  sourceId?: number;
+  clientId: string;
+  clientSecret: string;
+  autoDiscoverUrl: string;
+}
+
+function runForgejoAuthCli(args: RunForgejoAuthCliArgs): void {
+  const { run, containerIp, verb, sourceId, clientId, clientSecret, autoDiscoverUrl } = args;
+  // Forgejo's admin auth CLI takes the secret via --secret flag. Pass
+  // through SSH; the secret appears in `ps` on the LXC briefly. For
+  // a celilo-managed LXC where only root has shell, the exposure is
+  // acceptable. Better hygiene (stdin / a temp file) would require
+  // forgejo CLI to grow a --secret-file flag — out of scope here.
+  const idFlag = verb === 'update-oauth' && sourceId !== undefined ? `--id ${sourceId} ` : '';
+  const cli =
+    `/opt/forgejo/forgejo --config /etc/forgejo/app.ini admin auth ${verb} ${idFlag}` +
+    `--name ${AUTH_SOURCE_NAME} ` +
+    `--provider openidConnect ` +
+    `--key ${shellQuote(clientId)} ` +
+    `--secret ${shellQuote(clientSecret)} ` +
+    `--auto-discover-url ${shellQuote(autoDiscoverUrl)} ` +
+    `--scopes "openid email profile groups" ` +
+    `--group-claim-name groups ` +
+    `--admin-group forgejo-admins ` +
+    `--skip-local-2fa`;
+  const result = run(
+    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 root@${containerIp} ` +
+      `"sudo -u forgejo GITEA_WORK_DIR=/var/lib/forgejo ${cli}"`,
+  );
+  if (result.stderr.trim() && !result.stderr.includes('Warning')) {
+    // Forgejo CLI sometimes writes informational output to stderr;
+    // anything that isn't a `Warning:` line is treated as an error.
+    throw new Error(`forgejo admin auth ${verb} failed: ${result.stderr.trim()}`);
+  }
+}
+
+/**
+ * Single-quote a value for inclusion inside an outer double-quoted
+ * SSH command argument. Escapes embedded single quotes by closing
+ * the quote, emitting an escaped quote, and reopening.
+ */
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+interface WireSshExposureDeps {
+  config: ForgejoConfig;
+  logger: HookLogger;
+  firewall: FirewallCapability;
+  containerIp: string;
+}
+
+async function wireSshExposure(deps: WireSshExposureDeps): Promise<string> {
+  const { config, logger, firewall, containerIp } = deps;
+  logger.info(
+    `Exposing SSH on external port ${config.ssh_external_port} → ${containerIp}:${config.ssh_external_port}`,
+  );
+  // The firewall capability maps each external port to the SAME
+  // internal port (no port translation). Forgejo's built-in SSH
+  // server therefore listens inside the LXC on ssh_external_port
+  // too (Ansible sets SSH_LISTEN_PORT to match — see role tasks).
+  const result = await firewall.exposeService({
+    internalIp: containerIp,
+    ports: [config.ssh_external_port],
+    protocol: 'TCP',
+    description: `Forgejo git-over-SSH (${config.forgejo_fqdn})`,
+  });
+  logger.success(`SSH exposed: external ${result.externalIp}:${config.ssh_external_port}`);
+  return result.externalIp;
+}
+
+interface WirePublicDnsDeps {
+  config: ForgejoConfig;
+  logger: HookLogger;
+  dns_registrar: DnsRegistrarCapability;
+  publicIp: string;
+}
+
+async function wirePublicDns(deps: WirePublicDnsDeps): Promise<void> {
+  const { config, logger, dns_registrar, publicIp } = deps;
+  logger.info(`Registering public DNS: ${config.forgejo_fqdn} → ${publicIp}`);
+  try {
+    const result = await dns_registrar.registerHost({
+      fqdn: config.forgejo_fqdn,
+      ip: publicIp,
+    });
+    if (!result.success) {
+      throw new Error(result.error ?? 'unknown dns_registrar error');
+    }
+    logger.success(`DNS A record set: ${config.forgejo_fqdn} → ${publicIp}`);
+  } catch (error) {
+    // MissingProviderInputError propagates so the cross-module
+    // ensure interview can add the missing domain to the
+    // registrar's managed_domains list.
+    if (error instanceof Error && error.name === 'MissingProviderInputError') {
+      throw error;
+    }
+    const msg = error instanceof Error ? error.message : String(error);
+    throw new Error(`Forgejo DNS registration failed: ${msg}`);
+  }
+}
+
+export default defineHook<
+  ForgejoConfig,
+  [],
+  ['public_web', 'idp', 'firewall', 'dns_registrar'],
+  'on_install'
+>({
+  hook: 'on_install',
+  requires: [],
+  optional: ['public_web', 'idp', 'firewall', 'dns_registrar'],
+  handler: async ({ config, logger, capabilities }) =>
+    forgejoSetup({ config, logger, capabilities }),
+});
