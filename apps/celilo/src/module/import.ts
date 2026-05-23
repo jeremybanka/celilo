@@ -16,6 +16,7 @@ import {
   validateDeriveFromSources,
   validateHookContract,
   validateManifest,
+  validatePrivilegedCapabilities,
   validateProvidesNoCrossCapabilityRefs,
   validateVariableSources,
   validateZoneRequirements,
@@ -181,6 +182,17 @@ export async function readModuleManifest(
     return {
       success: false,
       error: `Capability name validation failed:\n${errorMessages}`,
+    };
+  }
+
+  const privilegedCapCheck = validatePrivilegedCapabilities(validationResult.data);
+  if (privilegedCapCheck) {
+    const errorMessages = privilegedCapCheck.errors
+      .map((e) => `${e.path}: ${e.message}`)
+      .join('\n');
+    return {
+      success: false,
+      error: `Privileged capability validation failed:\n${errorMessages}`,
     };
   }
 

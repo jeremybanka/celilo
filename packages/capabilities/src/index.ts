@@ -94,6 +94,7 @@ export type {
 } from './firewall';
 export type { DhcpServerCapability } from './dhcp-server';
 export type { DnsInternalCapability, DnsRecordRequest } from './dns-internal';
+export type { CrossModuleReadCapability } from './cross-module-read';
 
 // Authoring helpers — `defineHook` for consumers, `defineCapabilityFunction`
 // for providers. Both brand their output so the runtime can distinguish

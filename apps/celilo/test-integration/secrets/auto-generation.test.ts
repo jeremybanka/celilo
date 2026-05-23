@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
+import { stringify as yamlStringify } from 'yaml';
 import { getDb } from '../../src/db/client';
 import { modules, secrets } from '../../src/db/schema';
 import { decryptSecret } from '../../src/secrets/encryption';
@@ -11,6 +12,24 @@ import {
   interviewForMissingSecrets,
   validateModuleSecrets,
 } from '../../src/services/config-interview';
+
+/**
+ * Write a minimal manifest.yml at the module root declaring the given
+ * required secrets. validateModuleSecrets reads `manifest.secrets.declares[]`
+ * (per config-interview.ts:31-47) — schema/secrets.json supplies derivation/
+ * source metadata, but the manifest is the source of "what secrets exist."
+ */
+function writeManifest(moduleDir: string, secretNames: string[]): void {
+  const manifest = {
+    id: 'test-module',
+    name: 'Test Module',
+    version: '1.0.0',
+    secrets: {
+      declares: secretNames.map((name) => ({ name, required: true })),
+    },
+  };
+  writeFileSync(join(moduleDir, 'manifest.yml'), yamlStringify(manifest));
+}
 
 describe('Secret Auto-Generation Integration', () => {
   let tempDir: string;
@@ -63,6 +82,7 @@ describe('Secret Auto-Generation Integration', () => {
     };
 
     writeFileSync(join(schemaDir, 'secrets.json'), JSON.stringify(schema, null, 2));
+    writeManifest(moduleDir, ['tsig_key']);
 
     // Validate - should find missing secret
     const missingSecrets = await validateModuleSecrets('test-module', testDb);
@@ -143,6 +163,7 @@ describe('Secret Auto-Generation Integration', () => {
     };
 
     writeFileSync(join(schemaDir, 'secrets.json'), JSON.stringify(schema, null, 2));
+    writeManifest(moduleDir, ['private_key', 'public_key']);
 
     // Validate - should find two missing secrets
     const missingSecrets = await validateModuleSecrets('test-module', testDb);
@@ -259,6 +280,7 @@ describe('Secret Auto-Generation Integration', () => {
     };
 
     writeFileSync(join(schemaDir, 'secrets.json'), JSON.stringify(schema, null, 2));
+    writeManifest(moduleDir, ['public_key']);
 
     // Validate - should find one missing secret
     const missingSecrets = await validateModuleSecrets('test-module', testDb);
@@ -305,6 +327,7 @@ describe('Secret Auto-Generation Integration', () => {
     };
 
     writeFileSync(join(schemaDir, 'secrets.json'), JSON.stringify(schema, null, 2));
+    writeManifest(moduleDir, ['api_key']);
 
     // Validate - should find missing secret
     const missingSecrets = await validateModuleSecrets('test-module', testDb);

@@ -405,6 +405,31 @@ export const backups = sqliteTable('backups', {
 });
 
 /**
+ * Module operations - in-flight tracking for deploy/uninstall/backup/restore.
+ *
+ * Used by `checkInFlight()` to refuse a backup or restore while another
+ * operation is active on any module. A row is created with status='in_progress'
+ * when an operation starts and updated to 'completed' or 'failed' when it ends.
+ *
+ * The `pid` column carries the process that started the operation; a row whose
+ * pid is no longer alive is treated as abandoned (the process crashed before
+ * the completion update landed) and ignored by in-flight checks.
+ */
+export type ModuleOperationKind = 'deploy' | 'uninstall' | 'backup' | 'restore';
+export type ModuleOperationStatus = 'in_progress' | 'completed' | 'failed';
+
+export const moduleOperations = sqliteTable('module_operations', {
+  id: text('id').primaryKey(), // UUID
+  moduleId: text('module_id').notNull(), // not a FK — survives module deletion (uninstall flow)
+  operation: text('operation').$type<ModuleOperationKind>().notNull(),
+  status: text('status').$type<ModuleOperationStatus>().notNull().default('in_progress'),
+  pid: integer('pid').notNull(),
+  startedAt: integer('started_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  completedAt: integer('completed_at', { mode: 'timestamp' }),
+  errorMessage: text('error_message'),
+});
+
+/**
  * Type exports for use in application code
  */
 export type Module = typeof modules.$inferSelect;
@@ -441,3 +466,5 @@ export type BackupStorage = typeof backupStorages.$inferSelect;
 export type NewBackupStorage = typeof backupStorages.$inferInsert;
 export type Backup = typeof backups.$inferSelect;
 export type NewBackup = typeof backups.$inferInsert;
+export type ModuleOperation = typeof moduleOperations.$inferSelect;
+export type NewModuleOperation = typeof moduleOperations.$inferInsert;

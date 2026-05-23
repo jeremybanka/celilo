@@ -99,7 +99,7 @@ export async function handleBackupList(
     if (backupList.length === 0) {
       console.log('No backups found.\n');
       console.log('Create a backup:');
-      console.log('  celilo backup create');
+      console.log('  celilo module backup <module-id>');
       return { success: true, message: 'No backups found' };
     }
 

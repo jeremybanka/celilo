@@ -1,0 +1,320 @@
+/**
+ * File-direct restore + system-file swap. Powers the `celilo restore`
+ * top-level convenience command (Phase 4 of v2/SYSTEM_BACKUP_TERRAFORM_STATE.md).
+ *
+ * The generic `restoreModuleBackup` reads from a configured storage
+ * destination — which on a fresh-bootstrap box doesn't exist yet.
+ * `restoreFromArtifactFile` takes a local file path directly: decrypts
+ * + extracts + validates the envelope, then invokes the module's
+ * on_restore hook through the same plumbing (cross_module_write_root
+ * apply, in-flight refusal, operation tracking).
+ *
+ * After the hook returns, `applyStagedSystemFiles` picks up the
+ * celilo.db + master.key that celilo-mgmt's on_restore staged under
+ * restore_dir/system/, closes the live DB, copies them into place,
+ * and runs Drizzle migrations on the restored DB. This is the chunk
+ * of the restore the hook itself cannot do (live DB is open).
+ */
+
+import { execSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { getDbPath, getMasterKeyPath } from '../config/paths';
+import { closeDb, getDb } from '../db/client';
+import { runMigrations } from '../db/migrate';
+import { modules } from '../db/schema';
+import { invokeHook } from '../hooks/executor';
+import { createConsoleLogger } from '../hooks/logger';
+import type { ModuleManifest } from '../manifest/schema';
+import { decryptSecret } from '../secrets/encryption';
+import { getOrCreateMasterKey } from '../secrets/master-key';
+import { shellEscape } from '../utils/shell';
+import { assertCompatibleSchema, parseManifest } from './backup-manifest';
+import { applyCrossModuleWriteRoot, moduleHasCrossModuleRead } from './cross-module-read';
+import {
+  completeOperation,
+  failOperation,
+  refuseIfInFlight,
+  startOperation,
+} from './module-operations';
+
+export interface RestoreFromFileResult {
+  success: boolean;
+  error?: string;
+  /** Module IDs whose cross-module TF state was applied. */
+  crossModuleApplied?: string[];
+  /** Was celilo.db swapped into place? */
+  systemDbApplied?: boolean;
+  /** Was master.key swapped into place? */
+  masterKeyApplied?: boolean;
+}
+
+export interface RestoreFromFileOptions {
+  /** Allow restoring onto a populated target. Default false (refuse). */
+  force?: boolean;
+}
+
+/**
+ * Decrypt + extract a backup artifact file, invoke the module's
+ * on_restore hook, apply cross-module write-back, and apply staged
+ * system files (celilo.db + master.key). Returns a result describing
+ * what landed.
+ *
+ * The module identified by the artifact's manifest.json MUST already
+ * exist in the DB. The `celilo restore` CLI handler (Phase 4) ensures
+ * this — on truly fresh bootstrap, bootstrap.sh imports celilo-mgmt
+ * from the registry before invoking restore.
+ */
+export async function restoreFromArtifactFile(
+  filePath: string,
+  _options: RestoreFromFileOptions = {},
+): Promise<RestoreFromFileResult> {
+  // refuseIfInFlight() before anything else — a restore alongside an
+  // active deploy would race with whichever process holds DB locks.
+  refuseIfInFlight();
+
+  if (!existsSync(filePath)) {
+    return { success: false, error: `Artifact not found: ${filePath}` };
+  }
+
+  // 1. Decrypt the encrypted envelope (JSON wrapper, identical to the
+  //    shape backup-create.ts writes).
+  let masterKey: Buffer;
+  try {
+    masterKey = await getOrCreateMasterKey();
+  } catch (err) {
+    return {
+      success: false,
+      error: `Cannot read master key: ${err instanceof Error ? err.message : String(err)}. The current master key must match the one the artifact was encrypted with.`,
+    };
+  }
+
+  let encryptedJson: unknown;
+  try {
+    encryptedJson = JSON.parse(readFileSync(filePath, 'utf-8'));
+  } catch (err) {
+    return {
+      success: false,
+      error: `Artifact is not valid JSON: ${err instanceof Error ? err.message : String(err)}. The file may be corrupted or not a celilo backup artifact.`,
+    };
+  }
+
+  const tempDir = join(tmpdir(), `celilo-restore-from-file-${Date.now()}`);
+  const envelopeDir = join(tempDir, 'envelope');
+
+  try {
+    mkdirSync(envelopeDir, { recursive: true });
+
+    // Decrypt the JSON wrapper into the inner tar bytes.
+    let tarData: Buffer;
+    try {
+      const base64 = decryptSecret(encryptedJson as Parameters<typeof decryptSecret>[0], masterKey);
+      tarData = Buffer.from(base64, 'base64');
+    } catch (err) {
+      return {
+        success: false,
+        error: `Decryption failed: ${err instanceof Error ? err.message : String(err)}. The master key may not match the one used at backup time.`,
+      };
+    }
+
+    // Extract the envelope tar.
+    const tarPath = join(tempDir, 'envelope.tar');
+    writeFileSync(tarPath, tarData);
+    execSync(`tar -xf ${shellEscape(tarPath)} -C ${shellEscape(envelopeDir)}`);
+
+    // 2. Read + validate the envelope manifest.
+    const manifestPath = join(envelopeDir, 'manifest.json');
+    if (!existsSync(manifestPath)) {
+      return {
+        success: false,
+        error:
+          'Artifact has no manifest.json. It may be from an older celilo (pre-envelope format) or corrupted.',
+      };
+    }
+    const envelopeManifest = parseManifest(readFileSync(manifestPath, 'utf-8'));
+    assertCompatibleSchema(envelopeManifest);
+    if (envelopeManifest.kind !== 'module') {
+      return {
+        success: false,
+        error: `Artifact kind is '${envelopeManifest.kind}', expected 'module'. (System artifacts shouldn't reach restore-from-file; use 'celilo backup restore' for those.)`,
+      };
+    }
+
+    const moduleId = envelopeManifest.moduleId;
+    if (!moduleId) {
+      return {
+        success: false,
+        error: "Artifact manifest doesn't name a moduleId. The artifact may be corrupted.",
+      };
+    }
+
+    const restoreDataDir = join(envelopeDir, 'data');
+    if (!existsSync(restoreDataDir)) {
+      return { success: false, error: 'Artifact has no data/ directory.' };
+    }
+
+    // 3. Look up the module's on_restore hook. The DB must already
+    //    have the module — bootstrap.sh's job is to import celilo-mgmt
+    //    before reaching restore.
+    const db = getDb();
+    const mod = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+    if (!mod) {
+      return {
+        success: false,
+        error: `Module '${moduleId}' is not imported. Run 'celilo module import ${moduleId}' first (or use the bootstrap.sh script which handles this for you).`,
+      };
+    }
+    const manifest = mod.manifestData as unknown as ModuleManifest;
+    const hookDef = manifest.hooks?.on_restore;
+    if (!hookDef) {
+      return {
+        success: false,
+        error: `Module '${moduleId}' has no on_restore hook defined.`,
+      };
+    }
+
+    // 4. Set up cross-module write-back staging if the privilege is
+    //    granted. Same pattern as restoreModuleBackup.
+    const opId = startOperation(moduleId, 'restore');
+    const hookInputs: Record<string, unknown> = {
+      restore_dir: restoreDataDir,
+      schema_version: envelopeManifest.dataSchemaVersion ?? '',
+    };
+    let crossModuleWriteRoot: string | undefined;
+    if (moduleHasCrossModuleRead(manifest)) {
+      crossModuleWriteRoot = join(tempDir, 'cross-module-write');
+      mkdirSync(crossModuleWriteRoot, { recursive: true });
+      hookInputs.cross_module_write_root = crossModuleWriteRoot;
+    }
+
+    // 5. Invoke the hook.
+    const logger = createConsoleLogger(mod.id, 'on_restore');
+    const hookResult = await invokeHook(
+      mod.sourcePath,
+      'on_restore',
+      manifest.celilo_contract,
+      hookDef,
+      hookInputs,
+      {},
+      {},
+      logger,
+      { debug: false },
+    );
+    if (!hookResult.success) {
+      const errMsg = hookResult.error ?? 'on_restore hook failed';
+      failOperation(opId, errMsg);
+      return { success: false, error: errMsg };
+    }
+
+    // 6. Apply cross-module write-back (atomic rotate-into-place).
+    let crossModuleApplied: string[] = [];
+    if (crossModuleWriteRoot) {
+      try {
+        const applyResult = applyCrossModuleWriteRoot(crossModuleWriteRoot);
+        crossModuleApplied = applyResult.applied;
+      } catch (err) {
+        const errMsg = `cross_module_write_root apply failed: ${err instanceof Error ? err.message : String(err)}`;
+        failOperation(opId, errMsg);
+        return { success: false, error: errMsg };
+      }
+    }
+
+    // 7. Apply staged system files (celilo.db + master.key).
+    //    These were staged by celilo-mgmt's on_restore at
+    //    restore_dir/system/. The live process has the DB open, so
+    //    this swap must happen AFTER the hook returns (which is now).
+    const systemStaging = join(restoreDataDir, 'system');
+    const apply = applyStagedSystemFiles(systemStaging);
+
+    completeOperation(opId);
+
+    return {
+      success: true,
+      crossModuleApplied,
+      systemDbApplied: apply.dbApplied,
+      masterKeyApplied: apply.keyApplied,
+    };
+  } finally {
+    try {
+      rmSync(tempDir, { recursive: true, force: true });
+    } catch {
+      /* best-effort cleanup */
+    }
+  }
+}
+
+export interface StagedSystemApplyResult {
+  dbApplied: boolean;
+  keyApplied: boolean;
+}
+
+/**
+ * Picks up the celilo.db + master.key that celilo-mgmt's on_restore
+ * staged under <restore_dir>/system/, closes the live DB, and copies
+ * each into its live path. Then runs Drizzle migrations on the
+ * restored DB so a snapshot from an older celilo can still be opened.
+ *
+ * Skips files that aren't present — restoring just a master.key (no
+ * DB) is a valid use case (e.g., recovering from a lost-key scenario
+ * without a full system restore).
+ *
+ * Exported for direct use by callers that don't go through
+ * restoreFromArtifactFile (tests, future system-only restore paths).
+ */
+export function applyStagedSystemFiles(systemStagingDir: string): StagedSystemApplyResult {
+  let dbApplied = false;
+  let keyApplied = false;
+
+  if (!existsSync(systemStagingDir)) {
+    return { dbApplied, keyApplied };
+  }
+
+  const stagedDb = join(systemStagingDir, 'celilo.db');
+  const stagedKey = join(systemStagingDir, 'master.key');
+
+  // master.key first: it's not load-bearing for the running process
+  // (already in memory if the daemon's running). Safe to swap before
+  // closing the DB.
+  if (existsSync(stagedKey)) {
+    const livePath = getMasterKeyPath();
+    mkdirSync(join(livePath, '..'), { recursive: true });
+    copyFileSync(stagedKey, livePath);
+    keyApplied = true;
+  }
+
+  // celilo.db: must close the live DB connection before replacing
+  // the file or SQLite gets confused (macOS holds a vnode handle).
+  if (existsSync(stagedDb)) {
+    closeDb();
+    const livePath = getDbPath();
+    mkdirSync(join(livePath, '..'), { recursive: true });
+    copyFileSync(stagedDb, livePath);
+
+    // Stale WAL/SHM siblings would corrupt the restored DB.
+    for (const suffix of ['-wal', '-shm']) {
+      try {
+        rmSync(`${livePath}${suffix}`, { force: true });
+      } catch {
+        /* may not exist */
+      }
+    }
+    dbApplied = true;
+  }
+
+  return { dbApplied, keyApplied };
+}
+
+/**
+ * Migrate the restored DB to the current celilo build's schema. Called
+ * by the CLI handler after applyStagedSystemFiles so a backup from an
+ * older celilo still opens cleanly. Pure I/O wrapper around
+ * `runMigrations` exposed here so the same orchestration lives next
+ * to the swap logic.
+ */
+export async function migrateRestoredDb(): Promise<void> {
+  const dbPath = getDbPath();
+  if (!existsSync(dbPath)) return;
+  await runMigrations(dbPath);
+}

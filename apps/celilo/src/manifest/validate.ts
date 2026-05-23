@@ -174,6 +174,65 @@ export function validateCapabilityNames(manifest: ModuleManifest): ValidationErr
 }
 
 /**
+ * Privileged capabilities — framework-granted privileges that only specific
+ * modules may declare in `requires.capabilities`. Allow-list is intentionally
+ * tiny: adding a module here is a deliberate trust decision, not an
+ * automatic side effect of how capabilities work elsewhere.
+ *
+ * Why this gate lives in `validate.ts` (not in the capability resolver):
+ * the privilege is gated at MANIFEST IMPORT time so the operator sees the
+ * rejection immediately when they try to `celilo module import` a module
+ * that's claiming a privilege it shouldn't have. Catching it later (at
+ * hook-invocation time) would let a bad module sit in IMPORTED state.
+ *
+ * Keys are capability names; values are arrays of module IDs allowed to
+ * require that capability. Empty value = no module may require it (acts as
+ * an internal-only privilege flag — currently unused, but the shape leaves
+ * room for that pattern).
+ */
+const PRIVILEGED_CAPABILITY_ALLOW_LIST: Record<string, readonly string[]> = {
+  cross_module_read: ['celilo-mgmt'],
+};
+
+/**
+ * Reject `requires.capabilities` declarations for privileged capabilities
+ * by modules not in the allow-list. Surfaces a clear actionable error
+ * identifying the privilege and the allowed modules.
+ *
+ * `optional.capabilities` is checked too — a module shouldn't be able to
+ * "soft-require" a privilege either (otherwise the privilege flag could be
+ * smuggled in via the optional path and granted at hook time).
+ */
+export function validatePrivilegedCapabilities(manifest: ModuleManifest): ValidationError | null {
+  const errors: Array<{ path: string; message: string }> = [];
+
+  for (const required of manifest.requires.capabilities) {
+    const allowed = PRIVILEGED_CAPABILITY_ALLOW_LIST[required.name];
+    if (allowed && !allowed.includes(manifest.id)) {
+      errors.push({
+        path: `requires.capabilities.${required.name}`,
+        message: `Capability '${required.name}' is a framework-granted privilege; only these modules may require it: ${allowed.join(', ')}. Module '${manifest.id}' is not on the allow-list.`,
+      });
+    }
+  }
+
+  for (const opt of manifest.optional?.capabilities ?? []) {
+    const allowed = PRIVILEGED_CAPABILITY_ALLOW_LIST[opt.name];
+    if (allowed && !allowed.includes(manifest.id)) {
+      errors.push({
+        path: `optional.capabilities.${opt.name}`,
+        message: `Capability '${opt.name}' is a framework-granted privilege; only these modules may declare it (including under optional): ${allowed.join(', ')}. Module '${manifest.id}' is not on the allow-list.`,
+      });
+    }
+  }
+
+  if (errors.length > 0) {
+    return { success: false, errors };
+  }
+  return null;
+}
+
+/**
  * Validate that variable sources are valid
  *
  * Policy function - checks that capability references in variables exist

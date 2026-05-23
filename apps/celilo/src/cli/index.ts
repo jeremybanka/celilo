@@ -165,6 +165,7 @@ Commands:
   service                  Manage container services (Proxmox, Digital Ocean)
   storage                  Manage backup storage destinations
   backup                   Create and manage backups
+  restore                  Restore a celilo-mgmt backup from a local file (fresh-bootstrap path)
   machine                  Manage machine pool (bring-your-own-hardware)
   system                   Manage system configuration
   ipam                     Manage IP address and VMID allocations and reservations
@@ -602,7 +603,7 @@ Usage:
   celilo backup <subcommand> [args...] [options]
 
 Subcommands:
-  create [module-id]       Create a backup (system state + modules, or specific module)
+  create [module-id]       (DEPRECATED) Create a backup. Use 'celilo module backup' instead.
     Options:
       --force              Ignore schedule, back up now
       --storage <id>       Use specific storage destination
@@ -644,11 +645,11 @@ Description:
   Use "celilo backup name" to assign human-readable names.
 
 Examples:
-  # Create a full backup (system + all due modules)
-  celilo backup create
+  # Create a full backup (system + all due modules) — canonical path:
+  celilo module backup
 
-  # Back up a specific module
-  celilo backup create authentik --force
+  # Back up a specific module — canonical path:
+  celilo module backup authentik --force
 
   # List recent backups
   celilo backup list
@@ -720,7 +721,7 @@ Examples:
   celilo storage remove local-backups --force
 
 Related Commands:
-  celilo backup create              Create a backup
+  celilo module backup <module-id>  Create a backup
   celilo backup list                List available backups
   celilo backup restore <id>        Restore from a backup
 `;
@@ -1282,6 +1283,14 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       case 'validate':
         // Alias for `module deploy --preflight`
         return handleModuleDeploy(parsed.args, { ...parsed.flags, preflight: true });
+      case 'backup': {
+        // Canonical create-a-module-backup surface, matching the rest of
+        // the module CLI verbs (deploy, health, remove, ...). The legacy
+        // `celilo backup create <module>` still works but prints a
+        // deprecation banner.
+        const { handleBackupCreate } = await import('./commands/backup-create');
+        return handleBackupCreate(parsed.args, parsed.flags);
+      }
       case 'run-hook':
         return handleHookRun(parsed.args, parsed.flags);
       case 'terraform-unlock':
@@ -1512,6 +1521,17 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     if (backupFlagError) return backupFlagError;
 
     if (parsed.subcommand === 'create') {
+      // Legacy surface — `celilo module backup <id>` is the canonical
+      // create command now (matches the module-namespaced verbs:
+      // deploy, health, remove). Print a one-line deprecation banner
+      // and forward to the same handler. Suppress via
+      // `CELILO_SUPPRESS_DEPRECATION=1` so tests / cron stay quiet.
+      if (process.env.CELILO_SUPPRESS_DEPRECATION !== '1') {
+        const target = parsed.args[0]
+          ? `celilo module backup ${parsed.args[0]}`
+          : 'celilo module backup';
+        console.warn(`⚠ "celilo backup create" is deprecated. Use: ${target}`);
+      }
       const { handleBackupCreate } = await import('./commands/backup-create');
       return handleBackupCreate(parsed.args, parsed.flags);
     }
@@ -1550,6 +1570,25 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       success: false,
       error: `Unknown backup subcommand: ${parsed.subcommand}\n\nRun "celilo backup --help" for usage`,
     };
+  }
+
+  if (parsed.command === 'restore') {
+    // Phase 4 of v2/SYSTEM_BACKUP_TERRAFORM_STATE.md — top-level
+    // fresh-bootstrap restore. Distinct from `celilo backup restore
+    // <id>` (which restores from a configured storage destination
+    // using an existing backup record); this one takes a local file
+    // directly so it works before any storage is configured.
+    //
+    // `restore` has no subcommands but the parser eagerly captures
+    // the second positional as `subcommand`. Re-thread it as the
+    // first arg so `celilo restore <file>` works alongside
+    // `celilo restore --from <file>`.
+    const restoreArgs = parsed.subcommand ? [parsed.subcommand, ...parsed.args] : parsed.args;
+    const restoreFlagError = checkFlags('restore', undefined, parsed.flags, restoreArgs);
+    if (restoreFlagError) return restoreFlagError;
+
+    const { handleRestore } = await import('./commands/restore');
+    return handleRestore(restoreArgs, parsed.flags);
   }
 
   if (parsed.command === 'machine') {

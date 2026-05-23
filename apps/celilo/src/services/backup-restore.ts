@@ -5,7 +5,7 @@
  */
 
 import { execSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -19,7 +19,15 @@ import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { shellEscape } from '../utils/shell';
+import { assertCompatibleSchema, parseManifest } from './backup-manifest';
 import { createStorageProvider } from './backup-storage';
+import { applyCrossModuleWriteRoot, moduleHasCrossModuleRead } from './cross-module-read';
+import {
+  completeOperation,
+  failOperation,
+  refuseIfInFlight,
+  startOperation,
+} from './module-operations';
 
 export interface RestoreResult {
   success: boolean;
@@ -31,6 +39,17 @@ export interface RestoreResult {
  * Restore a system state backup (replaces the Celilo database)
  */
 export async function restoreSystemStateBackup(backup: Backup): Promise<RestoreResult> {
+  // Refuse if any module operation is in flight (deploy/uninstall/backup/
+  // restore). Caller surfaces the InFlightError to the operator.
+  refuseIfInFlight();
+
+  // Start an operation row so concurrent attempts in another process see
+  // this restore as in-flight. The row's value is short-lived: once we
+  // replace the DB file below, the new DB won't have this row. That's
+  // acceptable — a system restore is a single-process operation by design,
+  // and a parallel CLI invocation would be a foot-gun in any case.
+  startOperation('__system__', 'restore');
+
   const provider = await createStorageProvider(backup.storageId);
   const tempDir = join(tmpdir(), `celilo-restore-${backup.id}`);
 
@@ -41,17 +60,50 @@ export async function restoreSystemStateBackup(backup: Backup): Promise<RestoreR
     const encryptedPath = join(tempDir, 'system.enc');
     await provider.download(backup.storagePath, encryptedPath);
 
-    // Decrypt
+    // Decrypt → tar
     const encryptedData = JSON.parse(readFileSync(encryptedPath, 'utf-8'));
     const masterKey = await getOrCreateMasterKey();
     const base64Data = decryptSecret(encryptedData, masterKey);
-    const dbData = Buffer.from(base64Data, 'base64');
+    const tarData = Buffer.from(base64Data, 'base64');
 
-    // Write restored database to temp file first
-    const restoredDbPath = join(tempDir, 'celilo.db');
-    writeFileSync(restoredDbPath, dbData);
+    // Extract the envelope tar (manifest.json + celilo.db [+celilo.db-wal])
+    const envelopeDir = join(tempDir, 'envelope');
+    mkdirSync(envelopeDir, { recursive: true });
+    const tarPath = join(tempDir, 'envelope.tar');
+    writeFileSync(tarPath, tarData);
+    execSync(`tar -xf ${shellEscape(tarPath)} -C ${shellEscape(envelopeDir)}`);
 
-    // Close current database connection
+    // Read + validate manifest BEFORE touching the live DB. An
+    // incompatible artifact must not get past this point.
+    const manifestPath = join(envelopeDir, 'manifest.json');
+    if (!existsSync(manifestPath)) {
+      return {
+        success: false,
+        error:
+          'System restore failed: artifact has no manifest.json. It may be from an older celilo (pre-envelope format) or corrupted.',
+      };
+    }
+    const manifest = parseManifest(readFileSync(manifestPath, 'utf-8'));
+    assertCompatibleSchema(manifest);
+    if (manifest.kind !== 'system') {
+      return {
+        success: false,
+        error: `System restore failed: artifact kind is '${manifest.kind}', expected 'system'.`,
+      };
+    }
+
+    const restoredDbPath = join(envelopeDir, 'celilo.db');
+    if (!existsSync(restoredDbPath)) {
+      return {
+        success: false,
+        error: 'System restore failed: artifact has no celilo.db.',
+      };
+    }
+
+    // Close current database connection. After this point, the operation
+    // row from startOperation() above is unreachable (replaced by the
+    // restored DB's content) and we cannot meaningfully complete/fail it
+    // — but the restore IS the completion.
     closeDb();
 
     // Replace the database file
@@ -145,42 +197,96 @@ export async function restoreModuleBackup(
     };
   }
 
+  // Refuse if any module operation is in flight. Checked after we've
+  // validated the backup + module, so the operator gets the more useful
+  // error first.
+  refuseIfInFlight();
+
+  const opId = startOperation(backup.moduleId, 'restore');
   const provider = await createStorageProvider(backup.storageId);
   const tempDir = join(tmpdir(), `celilo-restore-${backup.id}`);
-  const restoreDir = join(tempDir, 'artifacts');
+  const envelopeDir = join(tempDir, 'envelope');
 
   try {
-    mkdirSync(restoreDir, { recursive: true });
+    mkdirSync(envelopeDir, { recursive: true });
 
     // Download encrypted archive
     const encryptedPath = join(tempDir, 'backup.tar.enc');
     await provider.download(backup.storagePath, encryptedPath);
 
-    // Decrypt
+    // Decrypt → tar
     const encryptedData = JSON.parse(readFileSync(encryptedPath, 'utf-8'));
     const masterKey = await getOrCreateMasterKey();
     const base64Data = decryptSecret(encryptedData, masterKey);
     const tarData = Buffer.from(base64Data, 'base64');
 
-    // Write tar and extract
-    const tarPath = join(tempDir, 'backup.tar');
+    // Write tar and extract into envelopeDir. The envelope contains:
+    //   manifest.json - validated below
+    //   data/         - on_backup hook artifacts (passed to on_restore)
+    const tarPath = join(tempDir, 'envelope.tar');
     writeFileSync(tarPath, tarData);
-    execSync(`tar -xf ${shellEscape(tarPath)} -C ${shellEscape(restoreDir)}`);
+    execSync(`tar -xf ${shellEscape(tarPath)} -C ${shellEscape(envelopeDir)}`);
+
+    // Read + validate envelope manifest BEFORE invoking the hook.
+    const manifestPath = join(envelopeDir, 'manifest.json');
+    if (!existsSync(manifestPath)) {
+      const err =
+        'Module restore failed: artifact has no manifest.json. It may be from an older celilo (pre-envelope format) or corrupted.';
+      failOperation(opId, err);
+      return { success: false, error: err };
+    }
+    const envelopeManifest = parseManifest(readFileSync(manifestPath, 'utf-8'));
+    assertCompatibleSchema(envelopeManifest);
+    if (envelopeManifest.kind !== 'module') {
+      const err = `Module restore failed: artifact kind is '${envelopeManifest.kind}', expected 'module'.`;
+      failOperation(opId, err);
+      return { success: false, error: err };
+    }
+    if (envelopeManifest.moduleId && envelopeManifest.moduleId !== backup.moduleId) {
+      const err = `Module restore failed: artifact was created for module '${envelopeManifest.moduleId}', not '${backup.moduleId}'.`;
+      failOperation(opId, err);
+      return { success: false, error: err };
+    }
+
+    // The on_restore hook reads its data from envelope/data/ — that's
+    // where on_backup wrote it.
+    const restoreDataDir = join(envelopeDir, 'data');
+    if (!existsSync(restoreDataDir)) {
+      const err = 'Module restore failed: artifact has no data/ directory.';
+      failOperation(opId, err);
+      return { success: false, error: err };
+    }
 
     // Build context for hook execution
     const { configMap, secretMap } = await buildModuleContext(mod.id);
     const logger = createConsoleLogger(mod.id, 'on_restore');
 
-    // Execute on_restore hook
+    // Cross-module-write privilege: if the manifest declares
+    // cross_module_read, hand the hook a writable staging dir. After
+    // a successful hook return, applyCrossModuleWriteRoot atomically
+    // moves each module's subtree into live storage. If the hook
+    // crashes/fails, the staging dir is discarded with no side effects.
+    const hookInputs: Record<string, unknown> = {
+      restore_dir: restoreDataDir,
+      schema_version: envelopeManifest.dataSchemaVersion ?? backup.schemaVersion ?? '',
+    };
+    let crossModuleWriteRoot: string | undefined;
+    if (moduleHasCrossModuleRead(manifest)) {
+      crossModuleWriteRoot = join(tempDir, 'cross-module-write');
+      mkdirSync(crossModuleWriteRoot, { recursive: true });
+      hookInputs.cross_module_write_root = crossModuleWriteRoot;
+    }
+
+    // Execute on_restore hook. Pass the data dir + the data-schema-version
+    // from the envelope manifest so the hook can migrate its own data if
+    // needed. Fall back to the backup record's stored value (kept for
+    // backups created before the envelope landed in this celilo build).
     const hookResult = await invokeHook(
       mod.sourcePath,
       'on_restore',
       manifest.celilo_contract,
       hookDef,
-      {
-        restore_dir: restoreDir,
-        schema_version: backup.schemaVersion ?? '',
-      },
+      hookInputs,
       configMap,
       secretMap,
       logger,
@@ -190,10 +296,35 @@ export async function restoreModuleBackup(
     );
 
     if (!hookResult.success) {
+      const errMsg = hookResult.error ?? 'on_restore hook failed';
+      failOperation(opId, errMsg);
       return {
         success: false,
-        error: hookResult.error ?? 'on_restore hook failed',
+        error: errMsg,
       };
+    }
+
+    // Hook succeeded — apply the cross-module staging dir back onto
+    // live storage. Atomic per module (rename live → live.old + rename
+    // staged → live, with rollback on mid-loop failure). If the apply
+    // itself fails, fail the operation but leave the artifact intact —
+    // the operator can investigate and re-run.
+    if (crossModuleWriteRoot) {
+      try {
+        const applyResult = applyCrossModuleWriteRoot(crossModuleWriteRoot);
+        if (applyResult.applied.length > 0) {
+          logger.info(`Cross-module restore applied for: ${applyResult.applied.join(', ')}`);
+        }
+        if (applyResult.skipped.length > 0) {
+          logger.warn(
+            `Cross-module restore skipped (no staged data) for: ${applyResult.skipped.join(', ')}`,
+          );
+        }
+      } catch (applyErr) {
+        const errMsg = `cross_module_write_root apply failed: ${applyErr instanceof Error ? applyErr.message : String(applyErr)}`;
+        failOperation(opId, errMsg);
+        return { success: false, error: errMsg };
+      }
     }
 
     // Run health check if requested and the module has one
@@ -210,11 +341,13 @@ export async function restoreModuleBackup(
       }
     }
 
+    completeOperation(opId);
     return {
       success: true,
       healthCheckPassed,
     };
   } catch (error) {
+    failOperation(opId, error);
     return {
       success: false,
       error: `Restore failed: ${error instanceof Error ? error.message : String(error)}`,

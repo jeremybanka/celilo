@@ -16,7 +16,13 @@ import { runNamedHook } from '../../hooks/run-named-hook';
 import { deallocateForModule } from '../../ipam/auto-allocator';
 import { ModuleManifestSchema } from '../../manifest/schema';
 import { executeBuildWithProgress } from '../../services/build-stream';
+import {
+  emitUninstallCompleted,
+  emitUninstallFailed,
+  emitUninstallStarted,
+} from '../../services/celilo-events';
 import { getContainerService, getServiceCredentials } from '../../services/container-service';
+import { completeOperation, failOperation, startOperation } from '../../services/module-operations';
 import { getArg, hasFlag, validateRequiredArgs } from '../parser';
 import { log, promptConfirm } from '../prompts';
 import type { CommandResult } from '../types';
@@ -94,6 +100,57 @@ export async function handleModuleRemove(
     }
   }
 
+  // Pre-flight passed; we're committed to attempting the uninstall. Start
+  // operation tracking + emit lifecycle events from here on so backups and
+  // restores see the uninstall as in-flight and downstream subscribers can
+  // react.
+  const startedAt = Date.now();
+  const opId = startOperation(moduleId, 'uninstall');
+  emitUninstallStarted({ module: moduleId, startedAt });
+
+  let result: CommandResult;
+  try {
+    result = await performModuleRemove(moduleId, module, force, db);
+  } catch (err) {
+    failOperation(opId, err);
+    emitUninstallFailed({
+      module: moduleId,
+      startedAt,
+      durationMs: Date.now() - startedAt,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
+
+  const durationMs = Date.now() - startedAt;
+  if (result.success) {
+    completeOperation(opId);
+    emitUninstallCompleted({ module: moduleId, startedAt, durationMs });
+  } else {
+    failOperation(opId, result.error ?? 'unknown error');
+    emitUninstallFailed({
+      module: moduleId,
+      startedAt,
+      durationMs,
+      error: result.error ?? 'unknown error',
+    });
+  }
+  return result;
+}
+
+/**
+ * The actual uninstall work — on_uninstall hook, terraform destroy, DNS
+ * deregister, IPAM deallocate, subscription cleanup, DB delete. Split out
+ * so `handleModuleRemove` can wrap the call with operation tracking +
+ * lifecycle event emission. Pre-conditions (module exists, no dependents)
+ * are validated by the caller.
+ */
+async function performModuleRemove(
+  moduleId: string,
+  module: typeof modules.$inferSelect,
+  force: boolean,
+  db: ReturnType<typeof getDb>,
+): Promise<CommandResult> {
   // Run on_uninstall hook (if defined) BEFORE terraform destroy. Hooks
   // typically need the module's runtime to still be up so they can talk
   // to remote services — e.g. caddy's teardown SSHes the caddy host to

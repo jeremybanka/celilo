@@ -24,8 +24,16 @@ import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret, encryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { shellEscape } from '../utils/shell';
+import { buildManifest } from './backup-manifest';
 import { completeBackup, createBackupRecord, failBackup, listBackups } from './backup-metadata';
 import { createStorageProvider, getBackupStorage, getDefaultBackupStorage } from './backup-storage';
+import { materializeCrossModuleRoot, moduleHasCrossModuleRead } from './cross-module-read';
+import {
+  completeOperation,
+  failOperation,
+  refuseIfInFlight,
+  startOperation,
+} from './module-operations';
 
 export interface BackupCreateOptions {
   storageId?: string;
@@ -80,6 +88,11 @@ export function resolveStorage(storageId?: string) {
 export async function createSystemStateBackup(
   options: BackupCreateOptions = {},
 ): Promise<BackupCreateResult> {
+  // Refuse if any module operation is in flight (deploy/uninstall/backup/
+  // restore). Surfaces as InFlightError to the caller with a list of
+  // conflicting operations.
+  refuseIfInFlight();
+
   const storage = resolveStorage(options.storageId);
   const provider = await createStorageProvider(storage.id);
 
@@ -94,29 +107,48 @@ export async function createSystemStateBackup(
     storagePath,
     backupType: 'system_state',
   });
+  const opId = startOperation('__system__', 'backup');
 
   const tempDir = join(tmpdir(), `celilo-backup-${record.id}`);
 
   try {
     mkdirSync(tempDir, { recursive: true });
 
-    // Copy the SQLite database to temp (safe point-in-time copy)
+    // Lay out the envelope contents in a staging dir, then tar + encrypt
+    // the whole thing. Envelope layout (v1.0):
+    //   manifest.json     - schema version, host, kind, timestamp
+    //   celilo.db         - SQLite snapshot
+    //   celilo.db-wal     - WAL file (if present at backup time)
+    const envelopeDir = join(tempDir, 'envelope');
+    mkdirSync(envelopeDir, { recursive: true });
+
+    // Copy the SQLite database to envelope (safe point-in-time copy)
     const dbPath = getDbPath();
-    const tempDbPath = join(tempDir, 'celilo.db');
-    copyFileSync(dbPath, tempDbPath);
+    copyFileSync(dbPath, join(envelopeDir, 'celilo.db'));
 
     // Also copy WAL file if it exists (for consistency)
     const walPath = `${dbPath}-wal`;
     try {
-      copyFileSync(walPath, join(tempDir, 'celilo.db-wal'));
+      copyFileSync(walPath, join(envelopeDir, 'celilo.db-wal'));
     } catch {
       // WAL may not exist — that's fine
     }
 
-    // Read the database file and encrypt it
-    const dbData = readFileSync(tempDbPath);
+    // Write the manifest into the envelope. Restore reads this first to
+    // validate envelope-schema compatibility before doing anything else.
+    const manifest = buildManifest({ kind: 'system' });
+    writeFileSync(join(envelopeDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
+
+    // Tar the envelope. Operator can re-extract a backup file manually
+    // for diagnostics: `age -d -p file.backup | tar -t` shows the contents.
+    const tarPath = join(tempDir, 'envelope.tar');
+    const { execSync } = await import('node:child_process');
+    execSync(`tar -cf ${shellEscape(tarPath)} -C ${shellEscape(envelopeDir)} .`);
+
+    // Encrypt the tar.
+    const tarData = readFileSync(tarPath);
     const masterKey = await getOrCreateMasterKey();
-    const encrypted = encryptSecret(dbData.toString('base64'), masterKey);
+    const encrypted = encryptSecret(tarData.toString('base64'), masterKey);
 
     // Write encrypted payload to temp file
     const encryptedPath = join(tempDir, 'system.enc');
@@ -131,10 +163,12 @@ export async function createSystemStateBackup(
     completeBackup(record.id, {
       sizeBytes: encryptedSize,
       metadata: {
-        originalSizeBytes: dbData.length,
+        originalSizeBytes: tarData.length,
         dbPath,
+        envelopeSchemaVersion: manifest.schemaVersion,
       },
     });
+    completeOperation(opId);
 
     return {
       success: true,
@@ -145,6 +179,7 @@ export async function createSystemStateBackup(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     failBackup(record.id, message);
+    failOperation(opId, error);
     return {
       success: false,
       backupId: record.id,
@@ -266,6 +301,11 @@ export async function createModuleBackup(
     return { success: false, error: `Module '${moduleId}' has no on_backup hook` };
   }
 
+  // Refuse if any module operation is in flight (deploy/uninstall/backup/
+  // restore). Checked after we've validated the module exists + has a
+  // hook, so the operator gets the more useful error first.
+  refuseIfInFlight();
+
   const storage = resolveStorage(options.storageId);
   const provider = await createStorageProvider(storage.id);
 
@@ -281,24 +321,40 @@ export async function createModuleBackup(
     backupType: 'module_data',
     moduleVersion: manifest.version,
   });
+  const opId = startOperation(moduleId, 'backup');
 
+  // Envelope layout (v1.0):
+  //   manifest.json   - schema version, host, moduleId, dataSchemaVersion
+  //   data/           - on_backup hook artifacts (the hook treats this as backup_dir)
   const tempDir = join(tmpdir(), `celilo-backup-${record.id}`);
-  const backupDir = join(tempDir, 'artifacts');
+  const envelopeDir = join(tempDir, 'envelope');
+  const dataDir = join(envelopeDir, 'data');
 
   try {
-    mkdirSync(backupDir, { recursive: true });
+    mkdirSync(dataDir, { recursive: true });
 
     // Build context for hook execution
     const { configMap, secretMap } = await buildModuleContext(moduleId);
     const logger = createConsoleLogger(moduleId, 'on_backup');
 
-    // Execute on_backup hook — it writes artifacts to backupDir
+    // Cross-module-read privilege: if the manifest declares it (allow-listed
+    // at import time, so we only have to check declaration here), populate
+    // a read-only mirror of every OTHER deployed module's TF state + an
+    // index.json. The hook reads from this path to gather cross-module data.
+    const hookInputs: Record<string, unknown> = { backup_dir: dataDir };
+    if (moduleHasCrossModuleRead(manifest)) {
+      const crossModuleRoot = join(tempDir, 'cross-module-read');
+      materializeCrossModuleRoot(crossModuleRoot, moduleId);
+      hookInputs.cross_module_root = crossModuleRoot;
+    }
+
+    // Execute on_backup hook — it writes artifacts to dataDir (envelope/data/)
     const hookResult = await invokeHook(
       mod.sourcePath,
       'on_backup',
       manifest.celilo_contract,
       hookDef,
-      { backup_dir: backupDir },
+      hookInputs,
       configMap,
       secretMap,
       logger,
@@ -308,18 +364,37 @@ export async function createModuleBackup(
     );
 
     if (!hookResult.success) {
-      failBackup(record.id, hookResult.error ?? 'on_backup hook failed');
+      const errMsg = hookResult.error ?? 'on_backup hook failed';
+      failBackup(record.id, errMsg);
+      failOperation(opId, errMsg);
       return {
         success: false,
         backupId: record.id,
-        error: hookResult.error ?? 'on_backup hook failed',
+        error: errMsg,
       };
     }
 
-    // Tar the backup artifacts
-    const tarPath = join(tempDir, 'backup.tar');
+    // Extract schema_version from hook outputs (optional) — the module's
+    // own data schema version, which restore threads back to on_restore
+    // so the hook can migrate older data shapes if needed.
+    const dataSchemaVersion =
+      typeof hookResult.outputs.schema_version === 'string'
+        ? hookResult.outputs.schema_version
+        : undefined;
+
+    // Write the manifest into the envelope alongside data/.
+    const backupManifest = buildManifest({
+      kind: 'module',
+      moduleId,
+      moduleVersion: manifest.version,
+      dataSchemaVersion,
+    });
+    writeFileSync(join(envelopeDir, 'manifest.json'), JSON.stringify(backupManifest, null, 2));
+
+    // Tar the envelope (manifest.json + data/).
+    const tarPath = join(tempDir, 'envelope.tar');
     const { execSync } = await import('node:child_process');
-    execSync(`tar -cf ${shellEscape(tarPath)} -C ${shellEscape(backupDir)} .`);
+    execSync(`tar -cf ${shellEscape(tarPath)} -C ${shellEscape(envelopeDir)} .`);
 
     // Encrypt the tar
     const tarData = readFileSync(tarPath);
@@ -334,32 +409,29 @@ export async function createModuleBackup(
     // Upload to storage
     await provider.upload(encryptedPath, storagePath);
 
-    // Extract schema_version from hook outputs (optional)
-    const schemaVersion =
-      typeof hookResult.outputs.schema_version === 'string'
-        ? hookResult.outputs.schema_version
-        : undefined;
-
     // Mark backup as completed
     completeBackup(record.id, {
       sizeBytes: encryptedSize,
       metadata: {
         artifactCount: hookResult.outputs.artifact_count,
         originalSizeBytes: tarData.length,
+        envelopeSchemaVersion: backupManifest.schemaVersion,
       },
-      schemaVersion,
+      schemaVersion: dataSchemaVersion,
     });
+    completeOperation(opId);
 
     return {
       success: true,
       backupId: record.id,
       storagePath,
       sizeBytes: encryptedSize,
-      schemaVersion,
+      schemaVersion: dataSchemaVersion,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     failBackup(record.id, message);
+    failOperation(opId, error);
     return {
       success: false,
       backupId: record.id,

@@ -160,7 +160,7 @@ export async function handleStorageAddLocal(
     }
 
     celiloOutro(
-      `Storage '${storage.storageId}' (${name}) added and verified!\n\nStorage ID: ${storage.storageId}\nPath: ${resolvedPath}\n\nNext steps:\n  celilo backup create              Create a backup\n  celilo storage list               List storage destinations`,
+      `Storage '${storage.storageId}' (${name}) added and verified!\n\nStorage ID: ${storage.storageId}\nPath: ${resolvedPath}\n\nNext steps:\n  celilo module backup <module-id>  Create a backup\n  celilo storage list               List storage destinations`,
     );
 
     return { success: true, message: `Added local storage: ${storage.storageId}` };

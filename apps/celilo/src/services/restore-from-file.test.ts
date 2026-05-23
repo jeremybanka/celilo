@@ -1,0 +1,147 @@
+/**
+ * Tests for the file-direct restore service (Phase 4).
+ *
+ * Focused on the apply-staged-system-files step + restoreFromArtifactFile's
+ * error-handling for malformed / mismatched / missing artifacts.
+ *
+ * Full round-trip (create artifact via celilo-mgmt backup, then restore
+ * via this service) is an e2e concern, not exercised at the unit level.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { closeDb } from '../db/client';
+import { runMigrations } from '../db/migrate';
+import { applyStagedSystemFiles, restoreFromArtifactFile } from './restore-from-file';
+
+describe('applyStagedSystemFiles', () => {
+  let dir: string;
+  let stagingDir: string;
+  let livePath: string;
+  let keyPath: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'celilo-staged-apply-test-'));
+    stagingDir = join(dir, 'system');
+    mkdirSync(stagingDir, { recursive: true });
+    livePath = join(dir, 'celilo.db');
+    keyPath = join(dir, 'master.key');
+    process.env.CELILO_DB_PATH = livePath;
+    process.env.CELILO_MASTER_KEY_PATH = keyPath;
+  });
+
+  afterEach(() => {
+    process.env.CELILO_DB_PATH = undefined;
+    process.env.CELILO_MASTER_KEY_PATH = undefined;
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  });
+
+  it('copies celilo.db + master.key into their live paths', () => {
+    writeFileSync(join(stagingDir, 'celilo.db'), 'restored-db');
+    writeFileSync(join(stagingDir, 'master.key'), 'restored-key');
+
+    const result = applyStagedSystemFiles(stagingDir);
+    expect(result.dbApplied).toBe(true);
+    expect(result.keyApplied).toBe(true);
+    expect(readFileSync(livePath, 'utf-8')).toBe('restored-db');
+    expect(readFileSync(keyPath, 'utf-8')).toBe('restored-key');
+  });
+
+  it('overwrites pre-existing files at the live paths', () => {
+    writeFileSync(livePath, 'old-db');
+    writeFileSync(keyPath, 'old-key');
+    writeFileSync(join(stagingDir, 'celilo.db'), 'new-db');
+    writeFileSync(join(stagingDir, 'master.key'), 'new-key');
+
+    applyStagedSystemFiles(stagingDir);
+    expect(readFileSync(livePath, 'utf-8')).toBe('new-db');
+    expect(readFileSync(keyPath, 'utf-8')).toBe('new-key');
+  });
+
+  it('cleans up stale WAL/SHM siblings of the restored DB', () => {
+    writeFileSync(`${livePath}-wal`, 'stale-wal');
+    writeFileSync(`${livePath}-shm`, 'stale-shm');
+    writeFileSync(join(stagingDir, 'celilo.db'), 'fresh-db');
+
+    applyStagedSystemFiles(stagingDir);
+    expect(existsSync(`${livePath}-wal`)).toBe(false);
+    expect(existsSync(`${livePath}-shm`)).toBe(false);
+  });
+
+  it('handles partial staging (only master.key, no DB)', () => {
+    writeFileSync(join(stagingDir, 'master.key'), 'just-the-key');
+    const result = applyStagedSystemFiles(stagingDir);
+    expect(result.dbApplied).toBe(false);
+    expect(result.keyApplied).toBe(true);
+  });
+
+  it('handles partial staging (only DB, no master.key)', () => {
+    writeFileSync(join(stagingDir, 'celilo.db'), 'just-the-db');
+    const result = applyStagedSystemFiles(stagingDir);
+    expect(result.dbApplied).toBe(true);
+    expect(result.keyApplied).toBe(false);
+  });
+
+  it('is a no-op when staging dir does not exist', () => {
+    rmSync(stagingDir, { recursive: true });
+    const result = applyStagedSystemFiles(stagingDir);
+    expect(result.dbApplied).toBe(false);
+    expect(result.keyApplied).toBe(false);
+  });
+});
+
+describe('restoreFromArtifactFile error paths', () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'celilo-restore-from-file-test-'));
+    process.env.CELILO_DB_PATH = join(dir, 'celilo.db');
+    process.env.CELILO_DATA_DIR = dir;
+    process.env.CELILO_MASTER_KEY_PATH = join(dir, 'master.key');
+    await runMigrations(process.env.CELILO_DB_PATH);
+  });
+
+  afterEach(() => {
+    closeDb();
+    process.env.CELILO_DB_PATH = undefined;
+    process.env.CELILO_DATA_DIR = undefined;
+    process.env.CELILO_MASTER_KEY_PATH = undefined;
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  });
+
+  it('returns an error for a non-existent file', async () => {
+    const result = await restoreFromArtifactFile('/tmp/definitely-does-not-exist.backup');
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('not found');
+  });
+
+  it('returns an error for a file that is not valid JSON', async () => {
+    const bogus = join(dir, 'bogus.backup');
+    writeFileSync(bogus, 'this is not JSON');
+    const result = await restoreFromArtifactFile(bogus);
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('JSON');
+  });
+
+  it('returns an error for valid JSON that fails decryption', async () => {
+    // Valid JSON shape that decryptSecret will fail on.
+    const bogus = join(dir, 'malformed.backup');
+    writeFileSync(
+      bogus,
+      JSON.stringify({ encryptedValue: 'not-real', iv: 'not-real', authTag: 'not-real' }),
+    );
+    const result = await restoreFromArtifactFile(bogus);
+    expect(result.success).toBe(false);
+    expect((result.error ?? '').toLowerCase()).toMatch(/decrypt|json|artifact/);
+  });
+});

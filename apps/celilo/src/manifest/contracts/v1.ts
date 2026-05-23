@@ -81,6 +81,30 @@ export const V1_HOOKS: ContractHooks = {
   on_backup: {
     inputs: {
       backup_dir: { required: true },
+      /**
+       * Path to a directory containing read-only mirrors of OTHER modules'
+       * `generated/terraform/` trees, plus an `index.json` enumerating
+       * deployed modules. Populated by the framework ONLY when the
+       * declaring module has `cross_module_read` in its
+       * `requires.capabilities` AND is on the privilege allow-list (see
+       * `validatePrivilegedCapabilities` in manifest/validate.ts). Today
+       * only celilo-mgmt is allow-listed.
+       *
+       * Hooks that don't require the privilege won't see this input.
+       * Hooks that do require it should treat the directory as
+       * read-only — modifying it has no effect (the framework discards
+       * changes after the hook returns).
+       *
+       * Layout:
+       *   <cross_module_root>/
+       *     index.json          # { modules: [{ id, version, terraformStateDir }] }
+       *     modules/
+       *       <module-id>/
+       *         terraform/
+       *           terraform.tfstate
+       *           terraform.tfstate.backup
+       */
+      cross_module_root: { required: false },
     },
     outputs: {
       artifact_count: { required: true },
@@ -102,6 +126,19 @@ export const V1_HOOKS: ContractHooks = {
     inputs: {
       restore_dir: { required: true },
       schema_version: { required: true },
+      /**
+       * Path to a writable staging directory the framework atomically
+       * applies back onto OTHER modules' on-disk state after the hook
+       * returns successfully. Same allow-list as `cross_module_root`
+       * on on_backup; only celilo-mgmt receives it today.
+       *
+       * Hooks write files matching the on_backup layout
+       * (`modules/<module-id>/terraform/terraform.tfstate` etc.). The
+       * framework moves each subdir into the live storage path with
+       * a single rename + cleanup of any stale files, so a partial
+       * write (hook crashed mid-restore) leaves the live state intact.
+       */
+      cross_module_write_root: { required: false },
     },
     outputs: {
       restored_items: { required: true },

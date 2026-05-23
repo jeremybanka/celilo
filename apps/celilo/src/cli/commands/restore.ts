@@ -1,0 +1,114 @@
+/**
+ * Top-level `celilo restore` command.
+ *
+ * Wraps the file-direct restore service for the fresh-bootstrap
+ * ergonomics path:
+ *
+ *   curl -fsSL https://celilo.computer/bootstrap.sh | bash
+ *   celilo restore --from <file> [--force]
+ *
+ * Refuses to run when the target already holds celilo state (modules
+ * in DB or terraform state on disk) unless --force is passed.
+ * Calls restoreFromArtifactFile, then runs Drizzle migrations on the
+ * restored DB so a backup from an older celilo still opens cleanly.
+ *
+ * Phase 4 of v2/SYSTEM_BACKUP_TERRAFORM_STATE.md.
+ */
+
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { migrateRestoredDb, restoreFromArtifactFile } from '../../services/restore-from-file';
+import {
+  NonEmptyRestoreTargetError,
+  assertRestoreTargetEmpty,
+} from '../../services/restore-preflight';
+import { getArg, hasFlag } from '../parser';
+import { log } from '../prompts';
+import type { CommandResult } from '../types';
+
+export async function handleRestore(
+  args: string[],
+  flags: Record<string, string | boolean> = {},
+): Promise<CommandResult> {
+  // --from is required; we don't infer it.
+  const fromFlag = flags.from;
+  const fromPositional = getArg(args, 0);
+  const fromRaw = typeof fromFlag === 'string' ? fromFlag : fromPositional;
+
+  if (!fromRaw || typeof fromRaw !== 'string') {
+    return {
+      success: false,
+      error: [
+        'celilo restore: missing --from <file>',
+        '',
+        'Usage:',
+        '  celilo restore --from <path-to-artifact> [--force]',
+        '',
+        'The artifact is a .backup file produced by `celilo module backup celilo-mgmt`.',
+      ].join('\n'),
+    };
+  }
+
+  const filePath = resolve(fromRaw);
+  if (!existsSync(filePath)) {
+    return {
+      success: false,
+      error: `Artifact not found: ${filePath}`,
+    };
+  }
+
+  const force = hasFlag(flags, 'force');
+
+  // Pre-flight: refuse non-empty target unless --force.
+  if (!force) {
+    try {
+      assertRestoreTargetEmpty();
+    } catch (err) {
+      if (err instanceof NonEmptyRestoreTargetError) {
+        return { success: false, error: err.message };
+      }
+      throw err;
+    }
+  } else {
+    log.warn('--force set; non-destructive pre-flight skipped.');
+  }
+
+  log.info(`Restoring from ${filePath}...`);
+  const result = await restoreFromArtifactFile(filePath, { force });
+
+  if (!result.success) {
+    return { success: false, error: result.error ?? 'restore failed' };
+  }
+
+  // Run Drizzle migrations on the restored DB so a backup from an
+  // older celilo opens cleanly. No-op if the DB schema is already
+  // current. Best-effort: if migrations fail (e.g., a destructive
+  // backward migration would be needed), surface the error but the
+  // restore itself already landed.
+  try {
+    await migrateRestoredDb();
+  } catch (err) {
+    log.warn(
+      `Restore complete but migrations failed: ${err instanceof Error ? err.message : String(err)}. The restored DB may need manual migration.`,
+    );
+  }
+
+  // Build the success message.
+  const lines: string[] = ['Restore complete.'];
+  if (result.systemDbApplied) lines.push('  • celilo.db swapped into place');
+  if (result.masterKeyApplied) lines.push('  • master.key swapped into place');
+  if (result.crossModuleApplied && result.crossModuleApplied.length > 0) {
+    lines.push(
+      `  • terraform state restored for ${result.crossModuleApplied.length} module(s): ${result.crossModuleApplied.join(', ')}`,
+    );
+  }
+  lines.push('');
+  lines.push('Next steps:');
+  lines.push('  • Verify with `celilo module list` and `celilo status`.');
+  lines.push("  • Run `terraform plan` in each module's generated/ dir to confirm no drift.");
+
+  return {
+    success: true,
+    message: lines.join('\n'),
+  };
+}

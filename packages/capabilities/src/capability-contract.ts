@@ -46,6 +46,7 @@ export const CAPABILITY_CONTRACT_VERSIONS = {
   firewall: '1.0.0',
   dhcp_server: '1.0.0',
   dns_internal: '1.0.0',
+  cross_module_read: '1.0.0',
 } as const satisfies Record<KnownCapabilityName, string>;
 
 export type CapabilityContractVersion =

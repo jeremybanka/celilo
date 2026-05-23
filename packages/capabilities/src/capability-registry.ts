@@ -11,6 +11,7 @@
  * explicitly a non-goal (see HOOK_API_V2.md Non-Goals).
  */
 
+import type { CrossModuleReadCapability } from './cross-module-read';
 import type { DhcpServerCapability } from './dhcp-server';
 import type { DnsInternalCapability } from './dns-internal';
 import type { DnsRegistrarCapability } from './dns-registrar';
@@ -31,6 +32,13 @@ export interface CapabilityRegistry {
   firewall: FirewallCapability;
   dhcp_server: DhcpServerCapability;
   dns_internal: DnsInternalCapability;
+  /**
+   * Framework-granted privilege, not a module-provided capability. Carries
+   * an empty marker shape — the live cross-module data is delivered via
+   * the v1.0 contract's `cross_module_root` hook input, not via this
+   * registry entry. See `cross-module-read.ts` for the rationale.
+   */
+  cross_module_read: CrossModuleReadCapability;
 }
 
 /**
@@ -78,6 +86,7 @@ export const KNOWN_CAPABILITY_NAMES = [
   'firewall',
   'dhcp_server',
   'dns_internal',
+  'cross_module_read',
 ] as const satisfies readonly (keyof CapabilityRegistry)[];
 
 /** Union of valid capability names, derived from the runtime list. */

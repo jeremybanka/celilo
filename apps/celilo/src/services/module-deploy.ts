@@ -263,7 +263,9 @@ export async function deployModule(
   const startedAt = Date.now();
   const { emitDeployCompleted, emitDeployFailed, emitDeployStarted, emitHealthCheckFailed } =
     await import('./celilo-events');
+  const { startOperation, completeOperation, failOperation } = await import('./module-operations');
 
+  const opId = startOperation(moduleId, 'deploy');
   emitDeployStarted({ module: moduleId, startedAt });
 
   let result: DeployResult;
@@ -271,6 +273,7 @@ export async function deployModule(
     result = await deployModuleImpl(moduleId, db, options);
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
+    failOperation(opId, err);
     emitDeployFailed({
       module: moduleId,
       startedAt,
@@ -282,8 +285,10 @@ export async function deployModule(
 
   const durationMs = Math.max(0, Date.now() - startedAt);
   if (result.success) {
+    completeOperation(opId);
     emitDeployCompleted({ module: moduleId, startedAt, durationMs });
   } else {
+    failOperation(opId, result.error ?? 'unknown error');
     emitDeployFailed({
       module: moduleId,
       startedAt,

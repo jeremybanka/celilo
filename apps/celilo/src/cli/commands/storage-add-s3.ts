@@ -101,7 +101,7 @@ export async function handleStorageAddS3(
     }
 
     celiloOutro(
-      `Storage '${storage.storageId}' (${name}) added and verified!\n\nStorage ID: ${storage.storageId}\nBucket: ${bucket}\nEndpoint: ${endpoint}\n\nNext steps:\n  celilo backup create              Create a backup\n  celilo storage list               List storage destinations`,
+      `Storage '${storage.storageId}' (${name}) added and verified!\n\nStorage ID: ${storage.storageId}\nBucket: ${bucket}\nEndpoint: ${endpoint}\n\nNext steps:\n  celilo module backup <module-id>  Create a backup\n  celilo storage list               List storage destinations`,
     );
 
     return { success: true, message: `Added S3 storage: ${storage.storageId}` };

@@ -12,7 +12,15 @@ description: >-
   build-bus events for self-update.
 
 requires:
-  capabilities: []
+  # cross_module_read is a framework-granted privilege: celilo-mgmt's
+  # on_backup needs to read every other module's terraform state to
+  # produce a recoverable management-server snapshot, and on_restore
+  # needs to write it back. The privilege is allow-listed to this
+  # module specifically (see validatePrivilegedCapabilities in
+  # apps/celilo/src/manifest/validate.ts).
+  capabilities:
+    - name: cross_module_read
+      version: "^1.0"
   machine:
     cpu: 2
     memory: 2048
@@ -155,6 +163,33 @@ hooks:
   health_check:
     script: ./scripts/health-check.ts
     timeout: 30000
+
+  # Phase 3 of v2/SYSTEM_BACKUP_TERRAFORM_STATE.md — celilo-mgmt's
+  # on_backup IS the system backup. Gathers: celilo.db (SQLite .backup
+  # API snapshot), master.key, a machine-pool.json snapshot, and a
+  # copy of every other module's terraform state via the cross_module_read
+  # privilege (framework populates the read mirror at cross_module_root).
+  #
+  # Timeout 600s: a 100-module homelab with chunky TF state files can
+  # legitimately need a couple minutes to copy + SQLite-backup the DB.
+  # If a real install pushes past 10 minutes, the box is sick and the
+  # hook is doing the right thing to bail.
+  on_backup:
+    script: ./scripts/on_backup.ts
+    timeout: 600000
+
+  # Symmetric to on_backup. Cross-module terraform state is rotated
+  # into live storage atomically by the framework after this hook
+  # returns successfully (cross_module_write_root + applyCrossModule
+  # WriteRoot in apps/celilo/src/services/cross-module-read.ts).
+  #
+  # The system-level files (celilo.db, master.key) the hook recovers
+  # from restore_dir are STAGED under restore_dir/system/ — the live
+  # swap is owned by the `celilo restore` wrapper (Phase 4) because
+  # we can't replace the open DB from inside the same process.
+  on_restore:
+    script: ./scripts/on_restore.ts
+    timeout: 600000
 
   # Phase 6 of v2/MANAGEMENT_AS_NETAPP.md — celilo-mgmt is the
   # canonical build-bus subscriber. When the publisher (turnip)

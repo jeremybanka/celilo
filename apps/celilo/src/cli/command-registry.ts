@@ -568,6 +568,31 @@ export const COMMANDS: CommandDef[] = [
           },
         ],
       },
+      {
+        name: 'backup',
+        description: "Create a backup of a module's data (invokes its on_backup hook)",
+        args: [
+          {
+            name: 'module-id',
+            description: 'Module ID (optional, backs up all if omitted)',
+            completion: 'module_ids',
+          },
+        ],
+        flags: [
+          { name: 'force', description: 'Ignore schedule, back up now', takesValue: false },
+          {
+            name: 'now',
+            description: 'Ignore schedule, back up now (alias for --force)',
+            takesValue: false,
+          },
+          { name: 'storage', description: 'Storage destination ID', takesValue: true },
+          {
+            name: 'no-interactive',
+            description: 'Non-interactive mode (for cron)',
+            takesValue: false,
+          },
+        ],
+      },
     ],
   },
   {
@@ -1172,6 +1197,24 @@ export const COMMANDS: CommandDef[] = [
           { name: 'storage', description: 'Storage destination ID', takesValue: true },
           { name: 'yes', description: 'Skip confirmation', takesValue: false },
         ],
+      },
+    ],
+  },
+  {
+    name: 'restore',
+    description: 'Restore a celilo-mgmt backup from a local artifact file (fresh-bootstrap path)',
+    args: [
+      {
+        name: 'artifact-path',
+        description: 'Path to the .backup file (also accepted via --from)',
+      },
+    ],
+    flags: [
+      { name: 'from', description: 'Path to the .backup file', takesValue: true },
+      {
+        name: 'force',
+        description: 'Override non-destructive pre-flight (clobbers existing state)',
+        takesValue: false,
       },
     ],
   },

@@ -8,6 +8,9 @@ import {
   emitDeployFailed,
   emitDeployStarted,
   emitHealthCheckFailed,
+  emitUninstallCompleted,
+  emitUninstallFailed,
+  emitUninstallStarted,
 } from './celilo-events';
 
 describe('celilo lifecycle events', () => {
@@ -68,6 +71,33 @@ describe('celilo lifecycle events', () => {
     emitHealthCheckFailed({ module: 'lunacycle', reason: 'http 503' });
     const events = recentEvents();
     expect(events[0].type).toBe('health-check.failed.lunacycle');
+  });
+
+  it('emits uninstall.started.<module>', () => {
+    emitUninstallStarted({ module: 'caddy', startedAt: 2000 });
+    const events = recentEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0].type).toBe('uninstall.started.caddy');
+    expect(events[0].payload).toEqual({ module: 'caddy', startedAt: 2000 });
+  });
+
+  it('emits uninstall.completed.<module> with duration', () => {
+    emitUninstallCompleted({ module: 'caddy', startedAt: 2000, durationMs: 1500 });
+    const events = recentEvents();
+    expect(events[0].type).toBe('uninstall.completed.caddy');
+    expect((events[0].payload as { durationMs: number }).durationMs).toBe(1500);
+  });
+
+  it('emits uninstall.failed.<module> with error', () => {
+    emitUninstallFailed({
+      module: 'caddy',
+      startedAt: 2000,
+      durationMs: 300,
+      error: 'terraform destroy failed',
+    });
+    const events = recentEvents();
+    expect(events[0].type).toBe('uninstall.failed.caddy');
+    expect((events[0].payload as { error: string }).error).toBe('terraform destroy failed');
   });
 
   it('triggers persistent subscribers and creates deliveries', () => {

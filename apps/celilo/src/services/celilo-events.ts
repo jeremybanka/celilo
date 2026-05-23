@@ -41,6 +41,24 @@ export interface HealthCheckFailedPayload {
   reason: string;
 }
 
+export interface UninstallStartedPayload {
+  module: string;
+  startedAt: number;
+}
+
+export interface UninstallCompletedPayload {
+  module: string;
+  startedAt: number;
+  durationMs: number;
+}
+
+export interface UninstallFailedPayload {
+  module: string;
+  startedAt: number;
+  durationMs: number;
+  error: string;
+}
+
 const DeployStartedSchema = z.object({
   module: z.string().min(1),
   startedAt: z.number().int().nonnegative(),
@@ -64,6 +82,24 @@ const HealthCheckFailedSchema = z.object({
   reason: z.string(),
 });
 
+const UninstallStartedSchema = z.object({
+  module: z.string().min(1),
+  startedAt: z.number().int().nonnegative(),
+});
+
+const UninstallCompletedSchema = z.object({
+  module: z.string().min(1),
+  startedAt: z.number().int().nonnegative(),
+  durationMs: z.number().int().nonnegative(),
+});
+
+const UninstallFailedSchema = z.object({
+  module: z.string().min(1),
+  startedAt: z.number().int().nonnegative(),
+  durationMs: z.number().int().nonnegative(),
+  error: z.string(),
+});
+
 export function emitDeployStarted(payload: DeployStartedPayload): void {
   DeployStartedSchema.parse(payload);
   emitBest(`deploy.started.${payload.module}`, payload);
@@ -82,6 +118,21 @@ export function emitDeployFailed(payload: DeployFailedPayload): void {
 export function emitHealthCheckFailed(payload: HealthCheckFailedPayload): void {
   HealthCheckFailedSchema.parse(payload);
   emitBest(`health-check.failed.${payload.module}`, payload);
+}
+
+export function emitUninstallStarted(payload: UninstallStartedPayload): void {
+  UninstallStartedSchema.parse(payload);
+  emitBest(`uninstall.started.${payload.module}`, payload);
+}
+
+export function emitUninstallCompleted(payload: UninstallCompletedPayload): void {
+  UninstallCompletedSchema.parse(payload);
+  emitBest(`uninstall.completed.${payload.module}`, payload);
+}
+
+export function emitUninstallFailed(payload: UninstallFailedPayload): void {
+  UninstallFailedSchema.parse(payload);
+  emitBest(`uninstall.failed.${payload.module}`, payload);
 }
 
 /**
