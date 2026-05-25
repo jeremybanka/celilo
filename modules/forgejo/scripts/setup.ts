@@ -67,7 +67,10 @@ const FORGEJO_HTTP_PORT = 3000;
  */
 const AUTH_SOURCE_NAME = 'authentik';
 
-function defaultRun(cmd: string, opts: { input?: string } = {}): { stdout: string; stderr: string } {
+function defaultRun(
+  cmd: string,
+  opts: { input?: string } = {},
+): { stdout: string; stderr: string } {
   try {
     const stdout = execSync(cmd, {
       input: opts.input,
@@ -88,7 +91,13 @@ export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
   const { config, logger, capabilities } = deps;
   const run = deps.run ?? defaultRun;
 
-  const containerIp = String(config.target_ip || '').split('/')[0];
+  // target_ip is injected into module_configs at install time by
+  // the framework (see apps/celilo/src/services/module-deploy.ts) —
+  // it's not a manifest-declared variable, so types.d.ts doesn't
+  // surface it. Read via the runtime escape hatch.
+  const containerIp = String((config as unknown as Record<string, unknown>).target_ip || '').split(
+    '/',
+  )[0];
   if (!containerIp) {
     throw new Error('No container IP found — check module config');
   }
@@ -227,9 +236,7 @@ async function wireOidc(deps: WireOidcDeps): Promise<void> {
 
   if (sourceExists) {
     // update-oauth needs an --id; parse it from the list output.
-    const lineMatch = listResult.stdout
-      .split('\n')
-      .find((line) => line.includes(AUTH_SOURCE_NAME));
+    const lineMatch = listResult.stdout.split('\n').find((line) => line.includes(AUTH_SOURCE_NAME));
     const idMatch = lineMatch?.match(/^\s*(\d+)\s+/);
     if (!idMatch) {
       throw new Error(

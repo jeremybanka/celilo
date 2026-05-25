@@ -33,7 +33,12 @@ export async function forgejoHealthCheck(deps: ForgejoHealthDeps): Promise<Healt
   const { run, config, logger } = deps;
   const checks: HealthCheckItem[] = [];
 
-  const containerIp = String(config.target_ip || '').split('/')[0];
+  // target_ip is injected into module_configs at install time by
+  // the framework, not declared in the manifest. Read via the
+  // runtime escape hatch.
+  const containerIp = String((config as unknown as Record<string, unknown>).target_ip || '').split(
+    '/',
+  )[0];
   if (!containerIp) {
     return {
       status: 'unhealthy',

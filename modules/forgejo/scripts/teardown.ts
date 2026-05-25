@@ -26,11 +26,7 @@
  */
 
 import { defineHook } from '@celilo/capabilities';
-import type {
-  FirewallCapability,
-  HookLogger,
-  PublicWebCapability,
-} from '@celilo/capabilities';
+import type { FirewallCapability, HookLogger, PublicWebCapability } from '@celilo/capabilities';
 import type { ForgejoConfig } from '../celilo/types';
 
 export interface ForgejoTeardownDeps {
@@ -44,7 +40,12 @@ export interface ForgejoTeardownDeps {
 
 export async function forgejoTeardown(deps: ForgejoTeardownDeps): Promise<void> {
   const { config, logger, capabilities } = deps;
-  const containerIp = String(config.target_ip || '').split('/')[0];
+  // target_ip is injected into module_configs at install time by
+  // the framework, not declared in the manifest. Read via the
+  // runtime escape hatch.
+  const containerIp = String((config as unknown as Record<string, unknown>).target_ip || '').split(
+    '/',
+  )[0];
 
   // 1. Close the SSH port forward. (Phase 1.5)
   if (capabilities.firewall && containerIp) {
@@ -78,12 +79,7 @@ export async function forgejoTeardown(deps: ForgejoTeardownDeps): Promise<void> 
   }
 }
 
-export default defineHook<
-  ForgejoConfig,
-  [],
-  ['public_web', 'firewall'],
-  'on_uninstall'
->({
+export default defineHook<ForgejoConfig, [], ['public_web', 'firewall'], 'on_uninstall'>({
   hook: 'on_uninstall',
   requires: [],
   optional: ['public_web', 'firewall'],

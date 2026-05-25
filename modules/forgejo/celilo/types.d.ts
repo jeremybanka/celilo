@@ -17,8 +17,6 @@ export interface ForgejoConfig {
   target_node?: string;
   /** LXC template path (auto-derived from container service) */
   lxc_template?: string;
-  /** IP address of the LXC (auto-derived from earmarked machine or container service) */
-  target_ip: string;
   /** Container hostname */
   hostname: string;
   /** Forgejo release version to install (binary downloaded from codeberg.org/forgejo/forgejo/releases). Default tracks the latest stable Forgejo at the time the module was authored; bump by editing this default once a newer release is verified locally. */
