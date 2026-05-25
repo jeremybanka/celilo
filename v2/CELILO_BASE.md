@@ -505,9 +505,20 @@ depends on it.
     has an approved aspect, run the aspect's Ansible role against
     every non-`api_only` system in `applicable_zones`. Single
     trigger to start: `on_install`.
-  - Eager Proxmox reconciliation (D5): aspect updates the
-    `proxmox_lxc.nameserver` terraform var and re-applies for
-    every affected Proxmox LXC.
+  - Proxmox reconciliation (D5) — **two-phase**:
+    Phase 1 ships the *shape*: manifest schema
+    (`base_module_aspect.proxmox_reconcile.tfvars`), planning
+    function that resolves tfvar value templates against the
+    providing module's context, and an observability layer that
+    WARNs the operator listing each affected LXC and the tfvar
+    values that would be set. The actual eager terraform-apply
+    is **Phase 1c**: it requires a celilo system-config persistence
+    layer + per-module terraform-template updates to read from it
+    + reconciliation against existing tfvars, none of which the
+    Phase 1 simulator e2e exercises (no Proxmox in the simulator).
+    The honest move was to ship what's testable now and stage the
+    real terraform path for when production rollout brings it
+    online.
 - `knot-unbound-internal`:
   - Add `base_module_aspect` block to manifest with
     `applicable_zones: [dmz, app, secure, internal]` and
@@ -556,6 +567,24 @@ Once `aspect-fanout.test.ts` is green, update
   module upgrade, re-run the aspect.
 - `celilo fleet` command surface: `list`, `status`, `redeploy`,
   `redeploy <module>` per D4.
+
+### Phase 1c — Proxmox terraform persistence (D5 second half)
+
+Land the eager terraform-apply path that the Phase 1 SC5 work
+stubbed. The shape and observability are already in place; this
+phase wires the persistence layer:
+
+- Decide where the resolved tfvar values live across runs. Likely
+  a new `system_config` key shape (e.g.,
+  `aspect.proxmox_tfvar.<owning_module_id>.<varname>`).
+- Update Proxmox-targeting module terraform templates to read
+  these values (with a fallback default for modules deployed
+  before any aspect set them).
+- Make `executeProxmoxReconcile` actually write the system_config
+  rows and invoke per-affected-module terraform-apply.
+- E2E coverage: needs a Proxmox-aware simulator (the cele2e
+  simulator currently has none). Either build that or validate
+  on real hardware as part of production rollout.
 
 ### Phase 3 — second real consumer (validates the pattern)
 
