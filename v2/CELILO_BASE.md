@@ -156,6 +156,23 @@ base_module_aspect:
 Modules that don't declare a `base_module_aspect` block work
 exactly as today.
 
+#### The management system is part of the fleet
+
+When aspects fan out, **the celilo-mgmt system is in the target
+set just like any other system**. The management box lives in the
+`secure` zone (per `modules/celilo-mgmt/manifest.yml`), so any
+aspect whose `applicable_zones` includes `secure` applies there
+too. The DNS resolver, NTP server, package mirror, monitoring
+agent, etc. that operator-chosen modules contribute should land
+on the management box the same way they land on every other
+non-`api_only` system.
+
+This means: when SC3's aspect runner walks systems, the management
+system must be discoverable as a system in its zone. The mechanism
+is up to SC3, but the design constraint is that there's no
+"management is special" branch in the aspect runner. From the
+runner's perspective, mgmt is just another system in `secure`.
+
 ### D2. Import-time approval (consent, not opt-in)
 
 There is no per-deploy opt-in or per-zone selection mechanism.
