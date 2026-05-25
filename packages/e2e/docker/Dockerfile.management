@@ -44,9 +44,6 @@ RUN update-ca-certificates
 # serves. Confirmed bitten 2026-05-06: curl worked but bun didn't.
 ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 
-# Point apt at the simulated apt cache proxy (for runtime apt usage)
-RUN echo 'Acquire::http::Proxy "http://100.64.0.2:3142";' > /etc/apt/apt.conf.d/00proxy
-
 # Bun scope override: route `@celilo/*` to the simulated npm registry
 # (npm-registry-sim at npm-registry.lab) so install.sh's `bun add -g
 # @celilo/cli` step works without reaching real npmjs.org. Other scopes

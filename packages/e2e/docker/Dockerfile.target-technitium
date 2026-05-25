@@ -37,9 +37,6 @@ RUN mkdir -p /run/sshd && \
 # Enable SSH service
 RUN systemctl enable ssh
 
-# Point apt at the simulated apt cache proxy
-RUN echo 'Acquire::http::Proxy "http://100.64.0.2:3142";' > /etc/apt/apt.conf.d/00proxy
-
 # E2E network setup service (runs at boot to configure routing, DNS, SSH keys)
 COPY config/routing/target-setup.sh /usr/local/bin/target-setup.sh
 RUN chmod +x /usr/local/bin/target-setup.sh
@@ -66,9 +63,6 @@ RUN systemctl enable ssh target-setup
 # Instead: install ASP.NET Core runtime, download binaries, write the service file.
 # Ansible tasks check for /opt/technitium/dns/DnsServerApp.dll and skip the download.
 
-# Temporarily lift the apt proxy (not available at build time)
-RUN rm -f /etc/apt/apt.conf.d/00proxy
-
 # ASP.NET Core 8.0 runtime via Microsoft package feed
 RUN curl -sSL https://packages.microsoft.com/config/ubuntu/22.04/packages-microsoft-prod.deb \
     -o /tmp/ms-prod.deb && \
@@ -89,9 +83,6 @@ RUN mkdir -p /opt/technitium/dns && \
 RUN printf '[Unit]\nDescription=Technitium DNS Server\nAfter=network.target\n\n[Service]\nExecStart=/usr/bin/dotnet /opt/technitium/dns/DnsServerApp.dll\nRestart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=multi-user.target\n' \
     > /etc/systemd/system/dns.service && \
     systemctl enable dns
-
-# Re-enable apt proxy for runtime
-RUN echo 'Acquire::http::Proxy "http://100.64.0.2:3142";' > /etc/apt/apt.conf.d/00proxy
 
 STOPSIGNAL SIGRTMIN+3
 ENTRYPOINT ["/sbin/init"]

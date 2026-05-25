@@ -1,9 +1,10 @@
 /**
  * Shared Infrastructure Manager
  *
- * Starts the shared infrastructure (DNS hierarchy, Pebble ACME, apt-cache,
- * fw-ext) once per test suite run. Per-test containers connect to the
- * shared networks via Docker's external network references.
+ * Starts the shared infrastructure (DNS hierarchy, Pebble ACME,
+ * registry, fw-ext) once per test suite run. Per-test containers
+ * connect to the shared networks via Docker's external network
+ * references.
  *
  * The shared infra project name is deterministic (celilo-e2e-shared) so
  * it can be referenced by per-test compose files and cleaned up reliably.
@@ -43,8 +44,7 @@ let sharedInfraRunning = false;
  *     bitten 2026-05-06: shared containers were all running but
  *     `celilo-e2e-shared_real-internet` had been pruned, and the
  *     per-test stack failed with "network … declared as external,
- *     but could not be found" when starting apt-cache-dependent
- *     services).
+ *     but could not be found" when starting per-test services).
  *
  * Source of truth is Docker, never the module-local
  * `sharedInfraRunning` flag in isolation — each test file runs in a

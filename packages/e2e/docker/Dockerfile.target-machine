@@ -33,9 +33,6 @@ RUN mkdir -p /run/sshd && \
 # Enable SSH service
 RUN systemctl enable ssh
 
-# Point apt at the simulated apt cache proxy
-RUN echo 'Acquire::http::Proxy "http://100.64.0.2:3142";' > /etc/apt/apt.conf.d/00proxy
-
 # E2E network setup service (runs at boot to configure routing, DNS, SSH keys)
 COPY config/routing/target-setup.sh /usr/local/bin/target-setup.sh
 RUN chmod +x /usr/local/bin/target-setup.sh
@@ -58,9 +55,6 @@ RUN (cd /lib/systemd/system/sysinit.target.wants/ && \
 RUN systemctl enable ssh target-setup
 
 # --- Caddy pre-installation ---
-# Temporarily disable apt proxy (not available during docker build)
-RUN rm -f /etc/apt/apt.conf.d/00proxy
-
 # Install Caddy (same steps as the Ansible role, but at image build time so
 # the role finds it already installed and skips the slow cloudsmith.io downloads)
 RUN apt-get update && apt-get install -y \
@@ -73,9 +67,6 @@ RUN curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | \
 RUN curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | \
     tee /etc/apt/sources.list.d/caddy-stable.list
 RUN apt-get update && apt-get install -y caddy && rm -rf /var/lib/apt/lists/*
-
-# Re-enable apt proxy for runtime
-RUN echo 'Acquire::http::Proxy "http://100.64.0.2:3142";' > /etc/apt/apt.conf.d/00proxy
 
 STOPSIGNAL SIGRTMIN+3
 ENTRYPOINT ["/sbin/init"]

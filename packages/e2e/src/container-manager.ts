@@ -121,7 +121,6 @@ const SHARED_CONTAINERS = new Set([
   'tld-dns',
   'namecheap-dns',
   'letsencrypt',
-  'apt-cache',
   'registry',
   'isitup',
 ]);
@@ -347,7 +346,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     if (e instanceof Error && e.message.includes('Cannot start e2e tests')) throw e;
   }
 
-  // Ensure shared infrastructure (DNS, Pebble, apt-cache) is running.
+  // Ensure shared infrastructure (DNS, Pebble, registry, etc.) is running.
   // This is idempotent — if already up, it just verifies health.
   await ensureSharedInfra();
 

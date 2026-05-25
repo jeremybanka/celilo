@@ -184,9 +184,7 @@ export function generateSharedInfraYaml(): string {
     },
   };
 
-  const volumes: Record<string, unknown> = {
-    'apt-cache': { driver: 'local' },
-  };
+  const volumes: Record<string, unknown> = {};
 
   const services: Record<string, unknown> = {};
 
@@ -231,15 +229,10 @@ export function generateSharedInfraYaml(): string {
     ],
   });
 
-  services['apt-cache'] = baseService({
-    build: { context: '.', dockerfile: 'docker/Dockerfile.apt-cache' },
-    networks: {
-      'internet-external': { ipv4_address: '100.64.0.2' },
-      'real-internet': { ipv4_address: '172.30.0.2' },
-    },
-    cap_add: ['NET_ADMIN'],
-    volumes: ['apt-cache:/var/cache/apt-cacher-ng'],
-  });
+  // apt-cache simulator removed: target images no longer route apt
+  // through a caching proxy. Tests apt direct upstream now, which
+  // eliminates the cold-start race that bit every fresh-VM debug
+  // cycle. See CLAUDE.md history for details.
 
   services.letsencrypt = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.pebble' },
@@ -493,7 +486,6 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
 
   const volumes: Record<string, unknown> = {
     'ssh-keys': { driver: 'local' },
-    'apt-cache': { driver: 'local' },
   };
 
   const services: Record<string, unknown> = {};
@@ -596,15 +588,10 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     ],
   });
 
-  services['apt-cache'] = baseService({
-    build: { context: '.', dockerfile: 'docker/Dockerfile.apt-cache' },
-    networks: {
-      'internet-external': { ipv4_address: '100.64.0.2' },
-      'real-internet': { ipv4_address: '172.30.0.2' },
-    },
-    cap_add: ['NET_ADMIN'],
-    volumes: ['apt-cache:/var/cache/apt-cacher-ng'],
-  });
+  // apt-cache simulator removed: target images no longer route apt
+  // through a caching proxy. Tests apt direct upstream now, which
+  // eliminates the cold-start race that bit every fresh-VM debug
+  // cycle. See CLAUDE.md history for details.
 
   services.letsencrypt = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.pebble' },

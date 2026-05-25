@@ -500,34 +500,6 @@ Changes that do NOT require `cele2e build-infra` (bun runs TypeScript directly):
 - `packages/e2e/src/network-builder.ts`
 - Any other `.ts` source file in `packages/e2e/src/`
 
-**⚠️ Fresh-VM apt-cache cold-start (known operational quirk)**
-
-After a `colima delete -f && colima start` (or any fully fresh Docker
-environment), the first tests that exercise apt-based deploys will
-flake. The `apt-cache` simulator is just `apt-cacher-ng` — a transparent
-proxy with no pre-populated package store. The first deploys that need
-`apt install <pkg>` race upstream Ubuntu mirrors (`ports.ubuntu.com`)
-while populating the cache, and can either:
-
-- time out the 240s deploy budget (`celilo module deploy <m> failed (exit 124): timeout after 240000ms`), or
-- surface a misleading `"No package matching '<pkg>' is available"` from Ansible because the `apt update` returned incomplete lists.
-
-Tests where this DOESN'T bite: anything that only deploys modules whose
-target image has the relevant package pre-installed at image-build time
-(e.g. `caddy` is baked into `Dockerfile.target-machine`, so all caddy-*
-tests pass on a cold VM).
-
-Tests where this DOES bite (confirmed): `knot-unbound-dns` (needs
-`knot`, `unbound`), `technitium-pipeline` (needs base packages),
-`registry-pipeline` (needs base + rust toolchain).
-
-**Recovery:** simply re-run the failing tests. The first failed run
-populates the cache for the universe/security repos; the second run
-passes in normal time (~30s–2min vs the 4–16min timeout span). No
-infrastructure change is required — just don't waste time debugging a
-"first test after fresh-VM" failure as a code issue. If you're driving
-a batch and hit one of these, retry it before assuming a regression.
-
 **⚠️ CRITICAL: Command Completion Testing**
 
 **Every CLI command MUST have working tab completion.** The completion test suite automatically discovers commands and validates completions.

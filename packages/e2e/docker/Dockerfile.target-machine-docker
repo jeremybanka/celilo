@@ -39,9 +39,6 @@ RUN mkdir -p /run/sshd && \
 # Enable SSH service
 RUN systemctl enable ssh
 
-# Point apt at the simulated apt cache proxy
-RUN echo 'Acquire::http::Proxy "http://100.64.0.2:3142";' > /etc/apt/apt.conf.d/00proxy
-
 # E2E network setup service
 COPY config/routing/target-setup.sh /usr/local/bin/target-setup.sh
 RUN chmod +x /usr/local/bin/target-setup.sh
@@ -64,9 +61,6 @@ RUN (cd /lib/systemd/system/sysinit.target.wants/ && \
 RUN systemctl enable ssh target-setup
 
 # --- Docker pre-installation ---
-# Temporarily disable apt proxy (the e2e proxy isn't available during docker build)
-RUN rm -f /etc/apt/apt.conf.d/00proxy
-
 # Install Docker (same steps as the Ansible role, but at image build time)
 RUN install -m 0755 -d /etc/apt/keyrings && \
     curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc && \
@@ -75,9 +69,6 @@ RUN install -m 0755 -d /etc/apt/keyrings && \
     apt-get update && \
     apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin && \
     rm -rf /var/lib/apt/lists/*
-
-# Re-enable apt proxy for runtime
-RUN echo 'Acquire::http::Proxy "http://100.64.0.2:3142";' > /etc/apt/apt.conf.d/00proxy
 
 # Configure Docker for nested operation (vfs storage driver)
 # Must match Ansible's exact content to avoid a Docker restart that wipes cached images
