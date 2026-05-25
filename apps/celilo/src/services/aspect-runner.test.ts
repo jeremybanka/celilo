@@ -1,0 +1,211 @@
+/**
+ * SC3 unit tests — covers the parts of aspect-runner that don't
+ * require live Ansible execution:
+ *
+ *   - planAspectFanOut: zone filtering, api_only exclusion,
+ *     excludeHostnames respect, mgmt-system inclusion.
+ *   - materializeAspectAnsible: inventory + playbook generation,
+ *     role-copy, error path when the role is missing.
+ *
+ * runAspectFanOut (end-to-end with Ansible) gets covered by the
+ * SC3 follow-up e2e test (modules/knot-unbound-internal/e2e/
+ * aspect-fanout.test.ts).
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { closeDb } from '../db/client';
+import { runMigrations } from '../db/migrate';
+import type { BaseModuleAspect } from '../manifest/schema';
+import { materializeAspectAnsible, planAspectFanOut } from './aspect-runner';
+import { addMachine } from './machine-pool';
+
+const baseAspect: BaseModuleAspect = {
+  ansible_role: 'dns-client-config',
+  applicable_zones: ['dmz', 'app', 'secure', 'internal'],
+  triggers: ['on_install'],
+};
+
+async function seedMachine(opts: {
+  hostname: string;
+  zone: 'dmz' | 'app' | 'secure' | 'internal';
+  ip: string;
+  apiOnly?: boolean;
+}) {
+  const machine = await addMachine({
+    hostname: opts.hostname,
+    zone: opts.zone,
+    ipAddress: opts.ip,
+    sshUser: 'root',
+    sshKey: 'ssh-key-placeholder',
+    hardware: { cpu_cores: 1, memory_mb: 512, disk_gb: 5, arch: 'amd64' },
+    assignedModuleIds: [],
+    earmarkedModule: null,
+  });
+  if (opts.apiOnly) {
+    // The DB column defaults to false; flip directly since there's
+    // no setter API yet (D8 escape valve is set via the row, not
+    // via a public function in Phase 1).
+    const { getDb } = await import('../db/client');
+    const { machines } = await import('../db/schema');
+    const { eq } = await import('drizzle-orm');
+    await getDb().update(machines).set({ apiOnly: true }).where(eq(machines.id, machine.id));
+  }
+}
+
+describe('aspect-runner', () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'celilo-aspect-runner-test-'));
+    process.env.CELILO_DB_PATH = join(dir, 'celilo.db');
+    await runMigrations(process.env.CELILO_DB_PATH);
+  });
+
+  afterEach(() => {
+    closeDb();
+    process.env.CELILO_DB_PATH = undefined;
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  });
+
+  describe('planAspectFanOut', () => {
+    it('returns systems matching the aspect zones, skipping api_only', async () => {
+      await seedMachine({ hostname: 'caddy', zone: 'dmz', ip: '10.0.10.10' });
+      await seedMachine({ hostname: 'authentik', zone: 'app', ip: '10.0.20.30' });
+      await seedMachine({ hostname: 'celilo-mgmt', zone: 'secure', ip: '10.0.30.5' });
+      await seedMachine({ hostname: 'knot', zone: 'internal', ip: '192.168.0.10' });
+      // greenwave: appliance, must be skipped
+      await seedMachine({
+        hostname: 'greenwave',
+        zone: 'internal',
+        ip: '192.168.0.1',
+        apiOnly: true,
+      });
+
+      const plan = await planAspectFanOut(baseAspect);
+      const targetHostnames = plan.targetSystems.map((m) => m.hostname).sort();
+      expect(targetHostnames).toEqual(['authentik', 'caddy', 'celilo-mgmt', 'knot']);
+      expect(plan.skipped.map((s) => s.machine.hostname)).toEqual(['greenwave']);
+      expect(plan.skipped[0]?.reason).toBe('api_only');
+    });
+
+    it('excludes hostnames the caller asks to skip', async () => {
+      await seedMachine({ hostname: 'knot', zone: 'internal', ip: '192.168.0.10' });
+      await seedMachine({ hostname: 'other', zone: 'internal', ip: '192.168.0.11' });
+
+      const plan = await planAspectFanOut(baseAspect, { excludeHostnames: ['knot'] });
+      expect(plan.targetSystems.map((m) => m.hostname)).toEqual(['other']);
+      // excludeHostnames-removed systems aren't in `skipped` — the
+      // caller's expressing a deliberate "don't include this", not
+      // an exclusion the framework chose.
+      expect(plan.skipped).toEqual([]);
+    });
+
+    it('returns an empty plan when no machines match the zones', async () => {
+      // Only a dmz machine present; aspect targets nothing else.
+      await seedMachine({ hostname: 'caddy', zone: 'dmz', ip: '10.0.10.10' });
+      const onlySecure: BaseModuleAspect = { ...baseAspect, applicable_zones: ['secure'] };
+      const plan = await planAspectFanOut(onlySecure);
+      expect(plan.targetSystems).toEqual([]);
+      expect(plan.skipped).toEqual([]);
+    });
+
+    it('includes the management system (secure zone, no special casing)', async () => {
+      // Per CELILO_BASE.md D1 sub-section: mgmt is part of the fleet,
+      // not a special-case exclusion. As long as it's in a zone the
+      // aspect targets and isn't api_only, it gets the aspect.
+      await seedMachine({ hostname: 'celilo-mgmt', zone: 'secure', ip: '10.0.30.5' });
+      const plan = await planAspectFanOut({ ...baseAspect, applicable_zones: ['secure'] });
+      expect(plan.targetSystems.map((m) => m.hostname)).toEqual(['celilo-mgmt']);
+    });
+  });
+
+  describe('materializeAspectAnsible', () => {
+    function makeFakeRole(moduleSourcePath: string, roleName: string) {
+      const taskFile = join(
+        moduleSourcePath,
+        'base-module-aspect',
+        'ansible',
+        'roles',
+        roleName,
+        'tasks',
+        'main.yml',
+      );
+      mkdirSync(join(taskFile, '..'), { recursive: true });
+      writeFileSync(taskFile, "---\n- name: noop\n  ansible.builtin.debug:\n    msg: 'ok'\n");
+    }
+
+    it('builds an inventory + playbook + role copy in a temp workspace', async () => {
+      await seedMachine({ hostname: 'caddy', zone: 'dmz', ip: '10.0.10.10' });
+      await seedMachine({ hostname: 'authentik', zone: 'app', ip: '10.0.20.30' });
+
+      const moduleSourcePath = join(dir, 'module-src');
+      makeFakeRole(moduleSourcePath, 'dns-client-config');
+
+      const plan = await planAspectFanOut(baseAspect);
+      const workDir = await materializeAspectAnsible({
+        aspect: baseAspect,
+        moduleSourcePath,
+        targetSystems: plan.targetSystems,
+      });
+
+      // Inventory file lists both systems under the 'aspect_targets'
+      // group plus their per-zone groups.
+      const hostsIni = readFileSync(join(workDir, 'ansible', 'inventory', 'hosts.ini'), 'utf-8');
+      expect(hostsIni).toContain('[aspect_targets]');
+      expect(hostsIni).toContain('caddy ansible_host=10.0.10.10');
+      expect(hostsIni).toContain('authentik ansible_host=10.0.20.30');
+      expect(hostsIni).toContain('[dmz]');
+      expect(hostsIni).toContain('[app]');
+
+      // Per-host vars carry target_zone.
+      const caddyVars = readFileSync(
+        join(workDir, 'ansible', 'inventory', 'host_vars', 'caddy.yml'),
+        'utf-8',
+      );
+      expect(caddyVars).toContain('target_zone: dmz');
+      const authentikVars = readFileSync(
+        join(workDir, 'ansible', 'inventory', 'host_vars', 'authentik.yml'),
+        'utf-8',
+      );
+      expect(authentikVars).toContain('target_zone: app');
+
+      // Synthesized playbook invokes the named role against
+      // 'aspect_targets'.
+      const playbook = readFileSync(join(workDir, 'ansible', 'playbook.yml'), 'utf-8');
+      expect(playbook).toContain('hosts: aspect_targets');
+      expect(playbook).toContain('role: dns-client-config');
+      expect(playbook).toContain('become: true');
+
+      // Role files were copied across.
+      const copiedTask = readFileSync(
+        join(workDir, 'ansible', 'roles', 'dns-client-config', 'tasks', 'main.yml'),
+        'utf-8',
+      );
+      expect(copiedTask).toContain('name: noop');
+
+      // Cleanup (caller's responsibility per the contract).
+      rmSync(workDir, { recursive: true, force: true });
+    });
+
+    it('throws a clear error when the aspect role directory is missing', async () => {
+      await seedMachine({ hostname: 'caddy', zone: 'dmz', ip: '10.0.10.10' });
+      const moduleSourcePath = join(dir, 'module-src-without-role');
+      mkdirSync(moduleSourcePath, { recursive: true });
+      const plan = await planAspectFanOut(baseAspect);
+      await expect(
+        materializeAspectAnsible({
+          aspect: baseAspect,
+          moduleSourcePath,
+          targetSystems: plan.targetSystems,
+        }),
+      ).rejects.toThrow(/Aspect role not found/);
+    });
+  });
+});

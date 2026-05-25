@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { getDb } from '../db/client';
 import { type NetworkZone, machines, moduleInfrastructure } from '../db/schema';
 import { decryptSecret, encryptSecret } from '../secrets/encryption';
@@ -70,6 +70,7 @@ export async function addMachine(
     interfaces: (machine.interfaces ?? []) as NetworkInterface[],
     assignedModuleIds: machine.assignedModuleIds,
     earmarkedModule: machine.earmarkedModule || null,
+    apiOnly: false, // defaults to false; toggled later via separate flow
     createdAt: now,
     updatedAt: now,
   };
@@ -95,6 +96,7 @@ function rowToMachine(row: typeof machines.$inferSelect): Machine {
     interfaces,
     assignedModuleIds,
     earmarkedModule: row.earmarkedModule ?? undefined,
+    apiOnly: row.apiOnly,
     createdAt: new Date(row.createdAt),
     updatedAt: new Date(row.updatedAt),
   };
@@ -229,6 +231,49 @@ export async function listMachines(filters?: MachineFilters): Promise<Machine[]>
     : await db.select().from(machines);
 
   return results.map(rowToMachine);
+}
+
+/**
+ * Return every machine in any of the given zones — the discovery
+ * query the aspect runner uses to find fan-out targets per
+ * v2/CELILO_BASE.md.
+ *
+ * Filters:
+ * - `excludeApiOnly` (default `true`): drops machines marked
+ *   `api_only` (the greenwave / ISP-modem case). Aspects use
+ *   Ansible, so api_only systems are unreachable. v2/CELILO_BASE.md
+ *   D8.
+ * - `excludeHostnames` (default `[]`): drops named hostnames.
+ *   Aspect authors that need to skip the system running their own
+ *   primary deploy pass it here; the framework doesn't auto-skip
+ *   (v2/CELILO_BASE.md D3).
+ *
+ * NOTE on container_service systems: this Phase 1 implementation
+ * covers MACHINE-based systems only (the machines table). LXCs/VMs
+ * provisioned via container_service live in
+ * `module_infrastructure` and inherit zone from `ip_allocations`;
+ * supporting them is a future iteration. For Phase 1's
+ * aspect-fanout test (and forgejo's e2e), all targets are machine
+ * pool entries, so this is sufficient.
+ */
+export async function getSystemsByZone(
+  zones: string[],
+  options: { excludeApiOnly?: boolean; excludeHostnames?: string[] } = {},
+): Promise<Machine[]> {
+  if (zones.length === 0) return [];
+  const db = getDb();
+  const excludeApiOnly = options.excludeApiOnly ?? true;
+  const excludeHostnames = new Set(options.excludeHostnames ?? []);
+
+  const rows = await db
+    .select()
+    .from(machines)
+    .where(inArray(machines.zone, zones as NetworkZone[]));
+
+  return rows
+    .map(rowToMachine)
+    .filter((m) => !(excludeApiOnly && m.apiOnly))
+    .filter((m) => !excludeHostnames.has(m.hostname));
 }
 
 /**
