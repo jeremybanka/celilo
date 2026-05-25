@@ -1321,3 +1321,159 @@ subscriptions:
     expect(result.success).toBe(false);
   });
 });
+
+describe('base_module_aspect field', () => {
+  test('accepts a minimal valid aspect block', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: knot-unbound-internal
+name: Internal DNS
+version: 1.0.0
+
+base_module_aspect:
+  ansible_role: dns-client-config
+  applicable_zones: [app]
+  triggers: [on_install]
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.base_module_aspect?.ansible_role).toBe('dns-client-config');
+      expect(result.data.base_module_aspect?.applicable_zones).toEqual(['app']);
+      expect(result.data.base_module_aspect?.triggers).toEqual(['on_install']);
+    }
+  });
+
+  test('defaults triggers to [on_install] when omitted', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: knot-unbound-internal
+name: Internal DNS
+version: 1.0.0
+
+base_module_aspect:
+  ansible_role: dns-client-config
+  applicable_zones: [dmz, app, secure, internal]
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.base_module_aspect?.triggers).toEqual(['on_install']);
+    }
+  });
+
+  test('accepts the full trigger set', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: knot-unbound-internal
+name: Internal DNS
+version: 1.0.0
+
+base_module_aspect:
+  ansible_role: dns-client-config
+  applicable_zones: [app]
+  triggers:
+    - on_install
+    - on_new_system_in_zone
+    - on_aspect_change
+    - on_module_config_change
+    - on_capability_data_change
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(true);
+  });
+
+  test('rejects empty applicable_zones', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: knot-unbound-internal
+name: Internal DNS
+version: 1.0.0
+
+base_module_aspect:
+  ansible_role: dns-client-config
+  applicable_zones: []
+  triggers: [on_install]
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(false);
+  });
+
+  test('rejects missing ansible_role', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: knot-unbound-internal
+name: Internal DNS
+version: 1.0.0
+
+base_module_aspect:
+  applicable_zones: [app]
+  triggers: [on_install]
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(false);
+  });
+
+  test('rejects unknown trigger names', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: knot-unbound-internal
+name: Internal DNS
+version: 1.0.0
+
+base_module_aspect:
+  ansible_role: dns-client-config
+  applicable_zones: [app]
+  triggers: [on_install, on_nonsense]
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(false);
+  });
+
+  test('rejects empty triggers when explicitly set', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: knot-unbound-internal
+name: Internal DNS
+version: 1.0.0
+
+base_module_aspect:
+  ansible_role: dns-client-config
+  applicable_zones: [app]
+  triggers: []
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(false);
+  });
+
+  test('omitting the block entirely is valid (most modules)', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: homebridge
+name: Homebridge
+version: 1.0.0
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.base_module_aspect).toBeUndefined();
+    }
+  });
+
+  test('rejects unknown fields inside the block (strict)', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: knot-unbound-internal
+name: Internal DNS
+version: 1.0.0
+
+base_module_aspect:
+  ansible_role: dns-client-config
+  applicable_zones: [app]
+  triggers: [on_install]
+  unknown_extra_field: foo
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(false);
+  });
+});

@@ -298,6 +298,13 @@ export const machines = sqliteTable('machines', {
     .default(sql`'[]'`),
   /** Module ID this machine is earmarked for. If set, only this module can use this machine. */
   earmarkedModule: text('earmarked_module'),
+  /**
+   * Appliance machines (e.g., greenwave = ISP modem) where celilo
+   * has no shell-level access — only API calls. Base-module aspects
+   * cannot Ansible to these systems, so the aspect runner skips
+   * them. See v2/CELILO_BASE.md D8.
+   */
+  apiOnly: integer('api_only', { mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 });
@@ -317,6 +324,14 @@ export const moduleInfrastructure = sqliteTable('module_infrastructure', {
   machineId: text('machine_id').references(() => machines.id),
   serviceId: text('service_id').references(() => containerServices.id),
   containerMetadata: text('container_metadata', { mode: 'json' }).$type<Record<string, unknown>>(), // VMID, droplet ID, etc.
+  /**
+   * Mirrors machines.api_only — set when the container_service
+   * driver registers an entry that has no SSH surface (rare today,
+   * but exists for future API-only providers). Aspect runner reads
+   * this to decide whether the system is reachable via Ansible.
+   * See v2/CELILO_BASE.md D8.
+   */
+  apiOnly: integer('api_only', { mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 });
 
@@ -430,6 +445,49 @@ export const moduleOperations = sqliteTable('module_operations', {
 });
 
 /**
+ * Aspect approvals table
+ *
+ * Records operator consent for a module's base-module aspect. The
+ * operator approves the aspect's scope (applicable_zones +
+ * triggers) at `celilo module import` time; that consent is
+ * captured here and consulted before any aspect fan-out.
+ *
+ * `scopeHash` is a stable digest of `applicable_zones` + `triggers`
+ * — it lets the framework detect scope-changing upgrades (D7).
+ * If a new module version has the same hash, the prior approval
+ * still covers it; if the hash differs, the upgrade is blocked
+ * until the operator re-approves.
+ *
+ * Unique on (moduleId, version) — there's at most one approval
+ * per module version. Cascade delete on module removal so stale
+ * approvals don't linger.
+ *
+ * See v2/CELILO_BASE.md D2 + D7.
+ */
+export const aspectApprovals = sqliteTable(
+  'aspect_approvals',
+  {
+    id: text('id').primaryKey(), // UUID
+    moduleId: text('module_id')
+      .notNull()
+      .references(() => modules.id, { onDelete: 'cascade' }),
+    /** Module version this approval covers (matches modules.version). */
+    version: text('version').notNull(),
+    /** Hash of `applicable_zones` + `triggers` — see table comment. */
+    scopeHash: text('scope_hash').notNull(),
+    approvedAt: integer('approved_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+    /** Operator identifier (e.g., $USER at approval time). Null when --accept-aspects was used in a context with no USER. */
+    approver: text('approver'),
+  },
+  (table) => ({
+    uniqueModuleVersion: unique('aspect_approvals_module_version').on(
+      table.moduleId,
+      table.version,
+    ),
+  }),
+);
+
+/**
  * Type exports for use in application code
  */
 export type Module = typeof modules.$inferSelect;
@@ -468,3 +526,5 @@ export type Backup = typeof backups.$inferSelect;
 export type NewBackup = typeof backups.$inferInsert;
 export type ModuleOperation = typeof moduleOperations.$inferSelect;
 export type NewModuleOperation = typeof moduleOperations.$inferInsert;
+export type AspectApproval = typeof aspectApprovals.$inferSelect;
+export type NewAspectApproval = typeof aspectApprovals.$inferInsert;

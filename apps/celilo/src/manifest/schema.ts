@@ -515,6 +515,64 @@ export const ModuleManifestSchema = z
      * use `manifest.subscriptions ?? []`.
      */
     subscriptions: z.array(ModuleSubscriptionSchema).optional(),
+
+    /**
+     * Optional base-module aspect — lightweight fleet-configuration
+     * code applied to OTHER systems in declared zones, on top of
+     * the module's primary deployment. See v2/CELILO_BASE.md.
+     *
+     * Modules without this block work exactly as today. When
+     * declared, the operator approves the aspect's scope at
+     * `celilo module import` time (or passes `--accept-aspects` for
+     * non-interactive use). The framework then runs the named
+     * Ansible role against every non-`api_only` system in
+     * `applicable_zones` whenever a declared trigger fires.
+     */
+    base_module_aspect: z
+      .object({
+        /**
+         * The Ansible role under `base-module-aspect/ansible/roles/`
+         * that runs on each target system. Receives module config
+         * + capability data as ansible vars plus a `target_zone`
+         * fact.
+         */
+        ansible_role: z.string().min(1),
+
+        /**
+         * Zones this aspect fans out to. There is no operator-level
+         * opt-in beyond import-time approval — these zones ARE the
+         * target set. At least one zone must be listed.
+         */
+        applicable_zones: z.array(z.string().min(1)).min(1),
+
+        /**
+         * Events that should cause the aspect to fan out.
+         *
+         * Phase 1 ships only `on_install`. Later phases add
+         * `on_new_system_in_zone`, `on_aspect_change`,
+         * `on_module_config_change`, `on_capability_data_change` —
+         * the enum is open here so manifests can declare future
+         * triggers ahead of framework support landing, but only the
+         * triggers the framework knows about will actually fire.
+         */
+        triggers: z
+          .array(
+            z.enum([
+              'on_install',
+              'on_new_system_in_zone',
+              'on_aspect_change',
+              'on_module_config_change',
+              'on_capability_data_change',
+            ]),
+          )
+          .min(1)
+          .default(['on_install']),
+      })
+      // strict on the inner object: operators approve this exact
+      // block at import time (D2), so silently-ignored unknown
+      // fields would let a manifest broaden scope without consent.
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -532,3 +590,5 @@ export type VariableSource = z.infer<typeof VariableSourceSchema>;
 export type VariableType = z.infer<typeof VariableTypeSchema>;
 export type AnsibleCollection = z.infer<typeof AnsibleCollectionSchema>;
 export type MachineResource = z.infer<typeof MachineResourceSchema>;
+export type BaseModuleAspect = NonNullable<ModuleManifest['base_module_aspect']>;
+export type BaseModuleAspectTrigger = BaseModuleAspect['triggers'][number];
