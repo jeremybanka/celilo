@@ -51,14 +51,17 @@ import { chromium } from 'playwright';
 
 const FORGEJO_MODULE_DIR = join(import.meta.dir, '..');
 const AUTHENTIK_MODULE_DIR = join(import.meta.dir, '..', '..', 'authentik');
+const KNOT_MODULE_DIR = join(import.meta.dir, '..', '..', 'knot-unbound-internal');
 
 const DOMAIN = 'iamtheinternet.org';
 const FORGEJO_FQDN = `forgejo.${DOMAIN}`;
 const AUTH_FQDN = `auth.${DOMAIN}`;
 const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
 
+const DNS_INT_IP = '192.168.0.10';
 const FORGEJO_IP = '10.0.20.42';
 const AUTHENTIK_IP = '10.0.20.30';
+const TSIG_KEY = 'Y2VsaWxvLWZvcmdlam8tdGVzdC10c2lnLWtleQ==';
 
 const ADMIN_EMAIL = `admin@${DOMAIN}`;
 const AUTHENTIK_ADMIN_PASSWORD = 'TestAdmin123!';
@@ -77,7 +80,18 @@ describe('forgejo deploy', () => {
     await net?.stop();
   });
 
-  // ── Stage 1: prerequisites (network + namecheap + iptables + caddy + authentik) ──
+  // ── Stage 1: prerequisites (network + knot + namecheap + iptables + caddy + authentik) ──
+  //
+  // Phase 1b of v2/CELILO_BASE.md: deploy knot-unbound-internal
+  // FIRST so its base-module aspect (validated by aspect-fanout.test.ts)
+  // fans out internal DNS config to caddy/authentik/forgejo. This
+  // closes the gap that the earlier iteration of this test hit —
+  // forgejo couldn't reach `auth.<domain>` from inside its LXC
+  // because public DNS pointed at the firewall and the simulator
+  // doesn't hairpin-NAT. With knot in place, caddy auto-registers
+  // internal A records for every hostname it serves (caddy's
+  // setup-network.ts:222) and forgejo's OIDC issuer fetch
+  // resolves to caddy's DMZ IP via knot.
 
   test('stage 1: stand up infra and deploy authentik', async () => {
     try {
@@ -85,9 +99,15 @@ describe('forgejo deploy', () => {
         .topology('direct-internet')
         .dmz({ caddy: '10.0.10.10' })
         .app({ authentik: AUTHENTIK_IP, forgejo: FORGEJO_IP })
+        .internal({ 'dns-int': DNS_INT_IP })
         .start();
 
       progress('publishing modules to e2e registry', 'modules published');
+      // Knot is published from the local source so the latest
+      // base_module_aspect block + dns-client-config role land in
+      // the test registry. Same for authentik (no aspect today, but
+      // we're iterating on it locally) and forgejo.
+      await net.publishModule(KNOT_MODULE_DIR);
       await net.publishModule(AUTHENTIK_MODULE_DIR);
       await net.publishModule(FORGEJO_MODULE_DIR);
 
@@ -99,15 +119,28 @@ describe('forgejo deploy', () => {
       // without earmarks would race.
       await net.celilo(`machine add ${AUTHENTIK_IP} --ssh-user root --earmark authentik`);
       await net.celilo(`machine add ${FORGEJO_IP} --ssh-user root --earmark forgejo`);
+      await net.celilo(
+        `machine add ${DNS_INT_IP} --ssh-user root --earmark knot-unbound-internal`,
+      );
 
       progress('importing modules', 'modules imported');
+      // namecheap first — knot requires dns_registrar at import time
+      // so the provider must be known to celilo before knot's
+      // import-time validation runs. --accept-aspects is required on
+      // knot because its manifest declares a base_module_aspect;
+      // without the flag, the prompt would hang in this
+      // non-interactive test.
       await net.celilo('module import namecheap');
+      await net.celilo('module import knot-unbound-internal --accept-aspects');
       await net.celilo('module import iptables');
       await net.celilo('module import caddy');
       await net.celilo('module import authentik');
       await net.celilo('module import forgejo');
 
       progress('configuring modules', 'modules configured');
+      await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`);
+      await net.celilo('module config set knot-unbound-internal upstream_dns 100.100.0.1');
+      await net.celilo(`module config set knot-unbound-internal domain ${DOMAIN}`);
       await net.celilo(
         `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
       );
@@ -131,12 +164,26 @@ describe('forgejo deploy', () => {
       await net.celilo(`module config set forgejo forgejo_fqdn ${FORGEJO_FQDN}`);
       await net.celilo(`module config set forgejo admin_email ${ADMIN_EMAIL}`);
 
+      // namecheap first — it provides dns_registrar which knot
+      // requires for its primary deploy.
       progress('deploying namecheap', 'namecheap deployed');
       await net.celilo('module deploy namecheap');
 
       progress('deploying iptables', 'iptables deployed');
       await net.celilo('module deploy iptables');
 
+      // Knot deploys early. Its base-module aspect fires on_install
+      // and writes /etc/resolv.conf on every machine in the fleet
+      // (dmz, app, secure, internal zones) — caddy, authentik,
+      // forgejo, fw-main, dns-int. From this point on those
+      // systems resolve internal FQDNs via knot.
+      progress('deploying knot-unbound-internal (fans out aspect)', 'knot deployed');
+      await net.celilo('module deploy knot-unbound-internal', 180_000);
+
+      // Caddy's on_install reads dns_internal from knot and
+      // auto-registers an internal A record for each hostname it
+      // serves, pointing at caddy's NAT IP. This is what closes
+      // the OIDC discovery gap for forgejo.
       progress('deploying caddy', 'caddy deployed');
       await net.celilo('module deploy caddy', 180_000);
 
@@ -158,7 +205,7 @@ describe('forgejo deploy', () => {
       stageError = `prerequisites: ${err instanceof Error ? err.message : String(err)}`;
       throw err;
     }
-  }, 900_000);
+  }, 1_200_000);
 
   // ── Stage 2: forgejo deploy ──────────────────────────────────────────────
 
