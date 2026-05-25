@@ -173,7 +173,6 @@ export async function caddySetupNetwork(
   }
 
   let publicIp: string;
-  let natIp: string;
   try {
     const result = await capabilities.firewall.exposeService({
       internalIp: containerIp,
@@ -182,7 +181,8 @@ export async function caddySetupNetwork(
       description: 'Caddy HTTPS reverse proxy',
     });
     publicIp = result.externalIp;
-    natIp = result.natIp;
+    // result.natIp is no longer consumed — dns_internal records now
+    // point at containerIp (see the dns_internal block below).
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     throw new Error(`Port exposure failed: ${msg}`);
@@ -220,14 +220,27 @@ export async function caddySetupNetwork(
   }
 
   if (capabilities.dns_internal) {
+    // Internal DNS records point at caddy's OWN host IP — not the
+    // firewall NAT IP. Other systems in app/secure/internal zones
+    // (LXCs, machines, the mgmt box, whatever) reach caddy via
+    // normal cross-zone routing through the firewall; they can't
+    // hit the firewall's internal NAT IP directly. natIp would
+    // only be the right target on a flat single-network homelab
+    // where the client and the firewall share an interface.
+    //
+    // (The `containerIp` variable name predates this change and
+    // misleadingly presupposes caddy runs in a container — it's
+    // really just caddy's own IP regardless of whether it's a
+    // Proxmox LXC, a VPS, or bare metal. Rename pass tracked as
+    // a separate follow-up.)
     for (const fqdn of hostnames) {
       try {
         await capabilities.dns_internal.registerRecord({
           host: fqdn,
           type: 'A',
-          value: natIp,
+          value: containerIp,
         });
-        logger.success(`Internal DNS registered: ${fqdn} → ${natIp}`);
+        logger.success(`Internal DNS registered: ${fqdn} → ${containerIp}`);
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         logger.warn(`Internal DNS registration failed for ${fqdn} (non-fatal): ${msg}`);
