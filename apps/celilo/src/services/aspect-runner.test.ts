@@ -260,6 +260,7 @@ describe('aspect-runner', () => {
         aspect: BaseModuleAspect;
         moduleSourcePath: string;
         options: { trigger: string };
+        db: unknown;
       }): Promise<AspectRunResult> => {
         calls.push({
           moduleId: args.moduleId,

@@ -567,6 +567,36 @@ export const ModuleManifestSchema = z
           )
           .min(1)
           .default(['on_install']),
+
+        /**
+         * Optional Proxmox reconciliation (v2/CELILO_BASE.md D5).
+         *
+         * When an aspect manages a setting that Proxmox also owns
+         * authoritatively (DNS resolver via `proxmox_lxc.nameserver`
+         * is the canonical example), declaring `proxmox_reconcile.tfvars`
+         * tells the framework to ALSO update the LXC's owning
+         * module's terraform config — not just the running
+         * /etc/resolv.conf via Ansible. Without this, a re-provision
+         * would revert to the stale Proxmox-baked value.
+         *
+         * Each entry maps a `terraform.tfvars` variable name to a
+         * value-template. Templates support the same `$capability:`
+         * and `$self:` substitutions celilo uses elsewhere; the
+         * value is resolved against the providing module's context
+         * (capability data + module config) at fan-out time.
+         *
+         * Only applies to systems whose `module_infrastructure`
+         * row is `container_service` AND the service's provider is
+         * Proxmox. Machine-pool systems silently skip this block
+         * because they aren't terraform-managed at the celilo
+         * layer.
+         */
+        proxmox_reconcile: z
+          .object({
+            tfvars: z.record(z.string(), z.string()),
+          })
+          .strict()
+          .optional(),
       })
       // strict on the inner object: operators approve this exact
       // block at import time (D2), so silently-ignored unknown

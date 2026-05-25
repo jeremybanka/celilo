@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { getDb } from '../db/client';
-import { type NetworkZone, machines, moduleInfrastructure } from '../db/schema';
+import {
+  type NetworkZone,
+  containerServices,
+  ipAllocations,
+  machines,
+  moduleInfrastructure,
+} from '../db/schema';
 import { decryptSecret, encryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import type {
@@ -274,6 +280,98 @@ export async function getSystemsByZone(
     .map(rowToMachine)
     .filter((m) => !(excludeApiOnly && m.apiOnly))
     .filter((m) => !excludeHostnames.has(m.hostname));
+}
+
+/**
+ * A container_service-provisioned system (Proxmox LXC, Digital
+ * Ocean droplet, etc.) — the complement to a machine-pool entry.
+ * Surfaced by `getContainerSystemsByZone` for SC5 Proxmox
+ * reconciliation: each LXC's owning module has terraform state we
+ * may need to update.
+ *
+ * `containerMetadata` is the raw JSON from the db (vmid, droplet
+ * ID, container_ip, etc. — provider-specific shape); callers
+ * inspect it as needed.
+ */
+export interface ContainerSystem {
+  /** UUID of the module_infrastructure row. */
+  infrastructureId: string;
+  /** Module that owns this provisioned system (and its terraform state). */
+  moduleId: string;
+  /** Container service this system was provisioned through. */
+  serviceId: string;
+  providerName: 'proxmox' | 'digitalocean' | 'aws' | 'gcp' | 'azure';
+  /** Zone from `ip_allocations` (the authoritative zone for the LXC's IP). */
+  zone: NetworkZone;
+  /** Container IP in CIDR (e.g., "10.0.20.42/24"). May be null if allocation absent. */
+  containerIp: string | null;
+  containerMetadata: Record<string, unknown> | null;
+  apiOnly: boolean;
+}
+
+/**
+ * Enumerate container_service-provisioned systems whose IP-allocation
+ * zone matches the input. Used by SC5's Proxmox reconciler to find
+ * LXCs whose terraform config may need rewriting when an aspect
+ * declares `proxmox_reconcile.tfvars`.
+ *
+ * Filters api_only systems by default. The aspect runner reads the
+ * same row to decide if Ansible should even reach the system.
+ *
+ * Phase 1 simulator note: cele2e test environments add systems via
+ * `celilo machine add`, which writes to the machines table — NOT
+ * module_infrastructure. So this function returns [] for those
+ * tests. It only matters in production where container_service
+ * (Proxmox) is real.
+ */
+export async function getContainerSystemsByZone(
+  zones: string[],
+  options: { excludeApiOnly?: boolean } = {},
+): Promise<ContainerSystem[]> {
+  if (zones.length === 0) return [];
+  const db = getDb();
+  const excludeApiOnly = options.excludeApiOnly ?? true;
+
+  // ip_allocations is the authoritative source for which LXC sits
+  // in which zone (Proxmox doesn't expose zone directly; celilo's
+  // IPAM is what assigned it). Join it to module_infrastructure to
+  // get the rest of the metadata.
+  const rows = await db
+    .select({
+      infraId: moduleInfrastructure.id,
+      moduleId: moduleInfrastructure.moduleId,
+      serviceId: moduleInfrastructure.serviceId,
+      containerMetadata: moduleInfrastructure.containerMetadata,
+      apiOnly: moduleInfrastructure.apiOnly,
+      ipZone: ipAllocations.zone,
+      containerIp: ipAllocations.containerIp,
+      providerName: containerServices.providerName,
+    })
+    .from(moduleInfrastructure)
+    .innerJoin(ipAllocations, eq(ipAllocations.moduleId, moduleInfrastructure.moduleId))
+    .innerJoin(containerServices, eq(containerServices.id, moduleInfrastructure.serviceId))
+    .where(
+      and(
+        eq(moduleInfrastructure.infrastructureType, 'container_service'),
+        // ip_allocations.zone is narrower than NetworkZone (no 'external');
+        // safe to cast — any 'external' input would just match zero rows.
+        inArray(ipAllocations.zone, zones as Array<'dmz' | 'app' | 'secure' | 'internal'>),
+      ),
+    );
+
+  return rows
+    .filter((r) => !(excludeApiOnly && r.apiOnly))
+    .filter((r): r is typeof r & { serviceId: string } => r.serviceId !== null)
+    .map((r) => ({
+      infrastructureId: r.infraId,
+      moduleId: r.moduleId,
+      serviceId: r.serviceId,
+      providerName: r.providerName,
+      zone: r.ipZone,
+      containerIp: r.containerIp ?? null,
+      containerMetadata: r.containerMetadata ?? null,
+      apiOnly: r.apiOnly,
+    }));
 }
 
 /**

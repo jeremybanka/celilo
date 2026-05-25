@@ -35,6 +35,7 @@ import type { Machine } from '../types/infrastructure';
 import { checkAspectApproval } from './aspect-approvals';
 import { executeAnsible } from './deploy-ansible';
 import { getSystemsByZone } from './machine-pool';
+import { executeProxmoxReconcile, planProxmoxReconcile } from './proxmox-reconcile';
 import { writeTemporarySshKey } from './ssh-key-manager';
 
 type DbClient = ReturnType<typeof getDb>;
@@ -210,8 +211,9 @@ export async function runAspectFanOut(args: {
   aspect: BaseModuleAspect;
   moduleSourcePath: string;
   options: AspectRunOptions;
+  db: DbClient;
 }): Promise<AspectRunResult> {
-  const { moduleId, aspect, moduleSourcePath, options } = args;
+  const { moduleId, aspect, moduleSourcePath, options, db } = args;
 
   const plan = await planAspectFanOut(aspect, {
     excludeHostnames: options.excludeHostnames,
@@ -239,6 +241,34 @@ export async function runAspectFanOut(args: {
     const result = await executeAnsible(workDir, {
       noInteractive: options.noInteractive ?? true,
     });
+
+    // Proxmox reconciliation (D5): if the aspect declares
+    // proxmox_reconcile.tfvars and the fan-out plan includes
+    // Proxmox-provisioned LXCs, surface what the persisted
+    // terraform config WOULD need to look like. Currently
+    // observation-only (see proxmox-reconcile.ts header); when the
+    // persistence layer lands the planning here stays unchanged.
+    //
+    // Only attempt reconciliation if the Ansible run succeeded —
+    // there's no point warning about persisted-config drift if
+    // the running config didn't update.
+    if (result.success && aspect.proxmox_reconcile) {
+      try {
+        const reconcilePlan = await planProxmoxReconcile({
+          aspect,
+          providerModuleId: moduleId,
+          db,
+        });
+        executeProxmoxReconcile(reconcilePlan);
+      } catch (err) {
+        // Reconciliation planning failed (e.g., capability data
+        // missing). Don't fail the fan-out — the running config
+        // is already updated. Just warn.
+        log.warn(
+          `Proxmox reconciliation planning failed for '${moduleId}': ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
 
     return {
       success: result.success,
@@ -358,6 +388,7 @@ export async function maybeRunAspectForTrigger(args: {
       trigger,
       excludeHostnames: args.excludeHostnames,
     },
+    db,
   });
   return { ran: true, success: runResult.success, runResult };
 }
