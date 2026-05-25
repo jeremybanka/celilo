@@ -23,6 +23,14 @@
     owner: root
     group: root
     mode: '0644'
+    # unsafe_writes is a fallback when atomic rename can't work.
+    # In the cele2e simulator (and in some real container runtimes)
+    # /etc/resolv.conf is a bind mount, so the tmp-then-rename
+    # pattern fails with EBUSY. The fallback writes directly. In
+    # production Proxmox LXCs and VMs /etc/resolv.conf is a regular
+    # file and the atomic path is still preferred — this flag only
+    # kicks in when atomic isn't available.
+    unsafe_writes: true
   # The Ansible copy module is already idempotent (no change if
   # content matches) so we don't need an explicit unless: guard.
   # The aspect's `when:` clauses live at the manifest level; this

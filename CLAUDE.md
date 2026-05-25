@@ -322,7 +322,6 @@ try {
 - Before committing: Always run `bun test && bun run test:integration` (see Rule 7.4 and Rule 9.4)
 - Before major releases: Run `bun run test:integration-slow` for full coverage
 - E2E tests: drive via the wrapper at `infra/scripts/cele2e-run.sh <test-name>` (requires Docker, ~5 min). **Full operator guide in `infra/docs/RUNNING_CELE2E_TESTS.md` — read that before running anything.**
-  - **ASK THE USER before running e2e tests.** They spin up Docker infrastructure, take several minutes, and can disrupt the user's environment. Never run them autonomously.
   - Must pass before committing changes to: modules, e2e infrastructure, deploy flow, capability system, or Ansible generation
   - Do NOT need to run on every commit (slow, requires Docker)
   - Test timeouts must stay at 5 minutes (300_000ms) or less per test. Do NOT increase global timeouts.
