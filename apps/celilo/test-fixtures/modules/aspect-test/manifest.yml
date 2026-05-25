@@ -1,0 +1,19 @@
+celilo_contract: "1.0"
+id: aspect-test
+name: Aspect Test Module
+version: 1.0.0
+description: Test fixture for the base-module-aspect approval flow at module import time. Declares a minimal aspect block so the import command exercises the approval path; the aspect role doesn't actually exist on disk (Phase 1 SC2 only tests the import-time approval, not the runtime fan-out).
+
+requires:
+  capabilities: []
+  machine:
+    cpu: 1
+    memory: 512
+    disk: 5
+    storage: local-lvm
+    zone: app
+
+base_module_aspect:
+  ansible_role: aspect-test-role
+  applicable_zones: [app]
+  triggers: [on_install]

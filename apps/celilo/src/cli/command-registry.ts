@@ -342,6 +342,12 @@ export const COMMANDS: CommandDef[] = [
             description: 'Skip package signature verification',
             takesValue: false,
           },
+          {
+            name: 'accept-aspects',
+            description:
+              'Auto-approve any base-module aspect declared by the imported module (non-interactive contexts; CI; e2e)',
+            takesValue: false,
+          },
         ],
       },
       { name: 'list', description: 'List all installed modules' },

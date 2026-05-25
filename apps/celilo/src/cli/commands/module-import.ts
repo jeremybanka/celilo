@@ -18,14 +18,23 @@
  */
 
 import { existsSync } from 'node:fs';
-import { unlink } from 'node:fs/promises';
+import { rm, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { getModuleStoragePath, shortenPath } from '../../config/paths';
 import { getDb } from '../../db/client';
+import { modules } from '../../db/schema';
+import type { ModuleManifest } from '../../manifest/schema';
 import { importModule } from '../../module/import';
 import { RegistryClient } from '../../registry/client';
-import { getArg, getFlag } from '../parser';
+import {
+  checkAspectApproval,
+  computeAspectScopeHash,
+  recordAspectApproval,
+} from '../../services/aspect-approvals';
+import { getArg, getFlag, hasFlag } from '../parser';
+import { promptConfirm } from '../prompts';
 import type { CommandResult } from '../types';
 import { generateTypesForImportedModule } from './module-types';
 
@@ -46,6 +55,124 @@ Examples:
  *
  * Exposed for tests; not exported from the package.
  */
+/**
+ * Run the base-module-aspect approval flow after a module's primary
+ * import succeeds. Per v2/CELILO_BASE.md D2:
+ *
+ *   - Modules without a `base_module_aspect` block: no-op.
+ *   - Re-imports of a version that's already been approved with the
+ *     same scope: no-op (don't re-prompt).
+ *   - First-time import (or new version) with a declared aspect:
+ *     show scope, prompt unless `--accept-aspects` is passed.
+ *   - Operator declines: roll back the import (DB row + on-disk
+ *     source dir) so re-running is a clean re-do.
+ *
+ * Returns `{ approved: true, message?: string }` on success, or
+ * `{ approved: false, error: string }` on decline or non-interactive
+ * mismatch. The caller is responsible for surfacing the error.
+ */
+async function handleAspectApprovalAfterImport(args: {
+  moduleId: string;
+  targetPath: string;
+  flags: Record<string, string | boolean>;
+  db: ReturnType<typeof getDb>;
+}): Promise<{ approved: true; message?: string } | { approved: false; error: string }> {
+  const { moduleId, targetPath, flags, db } = args;
+
+  const moduleRow = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+  if (!moduleRow) {
+    // Shouldn't happen — importModule just succeeded — but fail
+    // loudly rather than silently no-op.
+    return {
+      approved: false,
+      error: `Imported module '${moduleId}' missing from DB after import.`,
+    };
+  }
+
+  const manifest = moduleRow.manifestData as ModuleManifest;
+  const aspect = manifest.base_module_aspect;
+  if (!aspect) {
+    // No aspect declared — nothing to approve.
+    return { approved: true };
+  }
+
+  const status = checkAspectApproval(moduleId, moduleRow.version, aspect, db);
+  if (status === 'approved') {
+    // Same version + same scope already approved (re-import of a
+    // previously-accepted version). Skip the prompt silently.
+    return { approved: true };
+  }
+
+  const acceptViaFlag = hasFlag(flags, 'accept-aspects');
+  const approver = process.env.USER ?? null;
+
+  if (acceptViaFlag) {
+    recordAspectApproval({
+      moduleId,
+      version: moduleRow.version,
+      scopeHash: computeAspectScopeHash(aspect),
+      approver,
+      db,
+    });
+    return {
+      approved: true,
+      message: `Base-module aspect approved via --accept-aspects (zones: ${aspect.applicable_zones.join(', ')}; triggers: ${aspect.triggers.join(', ')})`,
+    };
+  }
+
+  // Interactive prompt path. Display the scope clearly so the
+  // operator's consent is informed.
+  const scopeMsg = [
+    `Module '${moduleId}' declares a base-module aspect:`,
+    `  Ansible role: ${aspect.ansible_role}`,
+    `  Target zones: ${aspect.applicable_zones.join(', ')}`,
+    `  Triggers:     ${aspect.triggers.join(', ')}`,
+    '',
+    `This means: when this module's primary deploys (or one of the listed triggers fires),`,
+    `celilo will run the '${aspect.ansible_role}' Ansible role on every non-api_only system`,
+    'in those zones.',
+  ].join('\n');
+  // Use process.stderr.write rather than the prompt UI so the
+  // multi-line scope block is preserved verbatim — @clack/prompts
+  // mangles multi-line message arguments.
+  process.stderr.write(`\n${scopeMsg}\n\n`);
+
+  const accepted = await promptConfirm({
+    message: 'Approve this base-module aspect?',
+    initialValue: false,
+  });
+
+  if (!accepted) {
+    // Roll back the import — DB delete cascades to configs/secrets/etc.
+    // We also rm the source dir so a re-import doesn't trip on the
+    // existing files.
+    db.delete(modules).where(eq(modules.id, moduleId)).run();
+    try {
+      await rm(targetPath, { recursive: true, force: true });
+    } catch {
+      // Best-effort cleanup; if rm fails the operator can clean up
+      // manually. Don't mask the original "approval declined" error.
+    }
+    return {
+      approved: false,
+      error:
+        'Aspect approval declined; import rolled back. Re-run with --accept-aspects to skip the prompt.',
+    };
+  }
+
+  recordAspectApproval({
+    moduleId,
+    version: moduleRow.version,
+    scopeHash: computeAspectScopeHash(aspect),
+    approver,
+    db,
+  });
+  return {
+    approved: true,
+    message: `Base-module aspect approved (zones: ${aspect.applicable_zones.join(', ')}; triggers: ${aspect.triggers.join(', ')})`,
+  };
+}
+
 export function classifyImportArg(arg: string): 'path' | 'name' {
   if (arg.startsWith('/') || arg.startsWith('./') || arg.startsWith('../')) return 'path';
   if (arg.startsWith('~/') || arg === '~') return 'path';
@@ -142,12 +269,23 @@ async function handleFileImport(
     };
   }
 
+  const aspectOutcome = await handleAspectApprovalAfterImport({
+    moduleId: result.moduleId,
+    targetPath: result.targetPath,
+    flags,
+    db,
+  });
+  if (!aspectOutcome.approved) {
+    return { success: false, error: aspectOutcome.error };
+  }
+
   const typesPath = await generateTypesForImportedModule(result.targetPath);
   const typesMessage = typesPath ? `\nGenerated types: ${shortenPath(typesPath)}` : '';
+  const aspectMessage = aspectOutcome.message ? `\n${aspectOutcome.message}` : '';
 
   return {
     success: true,
-    message: `Successfully imported module: ${result.moduleId}\nFiles copied to: ${shortenPath(result.targetPath)}${typesMessage}`,
+    message: `Successfully imported module: ${result.moduleId}\nFiles copied to: ${shortenPath(result.targetPath)}${typesMessage}${aspectMessage}`,
     data: {
       moduleId: result.moduleId,
       targetPath: result.targetPath,
@@ -212,13 +350,24 @@ async function handlePublicRegistryImport(
       return { success: false, error: result.error, details: result.details };
     }
 
+    const aspectOutcome = await handleAspectApprovalAfterImport({
+      moduleId: result.moduleId,
+      targetPath: result.targetPath,
+      flags,
+      db,
+    });
+    if (!aspectOutcome.approved) {
+      return { success: false, error: aspectOutcome.error };
+    }
+    const aspectMessage = aspectOutcome.message ? `\n${aspectOutcome.message}` : '';
+
     // Type-generation is a developer-mode aid for module AUTHORS editing
     // hook scripts in the source tree. Registry installs are black-box
     // dependencies — the operator isn't editing them — so skipping the
     // type-gen pass saves the work and keeps the install output clean.
     return {
       success: true,
-      message: `Imported ${result.moduleId}@${latest.vers}\nFiles: ${shortenPath(result.targetPath)}`,
+      message: `Imported ${result.moduleId}@${latest.vers}\nFiles: ${shortenPath(result.targetPath)}${aspectMessage}`,
       data: {
         moduleId: result.moduleId,
         version: latest.vers,
