@@ -18,13 +18,13 @@ requires:
   # (public A record forgejo.<lab-domain> → firewall external IP).
   capabilities:
     - name: public_web
-      version: ^3.0.0
+      version: 3.0.0
     - name: idp
-      version: ^1.1.0
+      version: 1.1.0
     - name: firewall
-      version: ^1.0.0
+      version: 1.0.0
     - name: dns_registrar
-      version: ^4.0.0
+      version: 4.0.0
   machine:
     cpu: 2
     memory: 4096
@@ -51,11 +51,15 @@ variables:
       description: LXC template path (auto-derived from container service)
       source: infrastructure
 
-    - name: target_ip
-      type: string
-      required: true
-      description: IP address of the LXC (auto-derived from earmarked machine or container service)
-      source: infrastructure
+    # target_ip is NOT declared here. For container-service deploys the IPAM
+    # allocator persists it to module_configs (see variables/context.ts);
+    # for machine deploys module-deploy.ts:1156 copies machine.ipAddress
+    # into module_configs at install time. Hooks read it dynamically via
+    # `config.target_ip` (typed in celilo/types.d.ts). Matches authentik's
+    # pattern — declaring it with `source: infrastructure` would force the
+    # resolver to look for a literal `target_ip` key in the property
+    # extractor's output (machine path exposes only `ip.primary`,
+    # `hostname`, `id`), which throws.
 
     - name: hostname
       type: string
@@ -127,7 +131,10 @@ variables:
       required: false
       description: OIDC issuer URL (derived from idp capability data — typically https://auth.<lab-domain>)
       source: capability
-      derive_from: $capability:idp.data.auth_url
+      # Capability data block is the root of the resolved object — no
+      # ".data" prefix in the path. `$capability:idp.auth_url`, not
+      # `$capability:idp.data.auth_url`.
+      derive_from: $capability:idp.auth_url
 
   imports: []
 

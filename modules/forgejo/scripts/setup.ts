@@ -293,10 +293,24 @@ function runForgejoAuthCli(args: RunForgejoAuthCliArgs): void {
     `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 root@${containerIp} ` +
       `"sudo -u forgejo GITEA_WORK_DIR=/var/lib/forgejo ${cli}"`,
   );
-  if (result.stderr.trim() && !result.stderr.includes('Warning')) {
-    // Forgejo CLI sometimes writes informational output to stderr;
-    // anything that isn't a `Warning:` line is treated as an error.
-    throw new Error(`forgejo admin auth ${verb} failed: ${result.stderr.trim()}`);
+  // Forgejo CLI: warnings can appear on stderr but real failures land
+  // on stdout as "Command error: …" with a non-zero exit code. SSH
+  // surfaces the remote exit code as its own, and our defaultRun
+  // populates stderr from the thrown error. Check both channels so we
+  // don't silently log "success" for a remote failure (the original
+  // bug here: add-oauth was failing because the issuer URL wasn't
+  // reachable; only stdout carried the error and this check let it
+  // through, resulting in 0 rows in login_source).
+  const stderrError =
+    result.stderr.trim() && !result.stderr.includes('Warning') ? result.stderr.trim() : '';
+  const stdoutError = /Command error:/.test(result.stdout)
+    ? result.stdout
+        .split('\n')
+        .filter((l) => l.trim())
+        .pop()
+    : '';
+  if (stderrError || stdoutError) {
+    throw new Error(`forgejo admin auth ${verb} failed: ${stderrError || stdoutError}`);
   }
 }
 

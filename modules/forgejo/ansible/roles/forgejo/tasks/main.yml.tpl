@@ -67,10 +67,15 @@
 # `creates:` makes this idempotent — a re-deploy with the same version
 # is a no-op. Forgejo publishes SHA256SUM files alongside each release;
 # we verify the checksum before installing.
+#
+# Local filename matches the upstream release-asset name
+# (forgejo-X.Y.Z-linux-<arch>) because the .sha256 file's body
+# references that exact filename — `sha256sum -c` does literal name
+# matching, so renaming on download breaks verification.
 - name: Download Forgejo binary
   ansible.builtin.get_url:
     url: "https://codeberg.org/forgejo/forgejo/releases/download/v{{ forgejo_version }}/forgejo-{{ forgejo_version }}-linux-{{ forgejo_arch }}"
-    dest: "/opt/forgejo/forgejo-{{ forgejo_version }}"
+    dest: "/opt/forgejo/forgejo-{{ forgejo_version }}-linux-{{ forgejo_arch }}"
     mode: "0750"
     owner: root
     group: forgejo
@@ -80,18 +85,18 @@
 - name: Download Forgejo SHA256SUM
   ansible.builtin.get_url:
     url: "https://codeberg.org/forgejo/forgejo/releases/download/v{{ forgejo_version }}/forgejo-{{ forgejo_version }}-linux-{{ forgejo_arch }}.sha256"
-    dest: "/opt/forgejo/forgejo-{{ forgejo_version }}.sha256"
+    dest: "/opt/forgejo/forgejo-{{ forgejo_version }}-linux-{{ forgejo_arch }}.sha256"
     mode: "0644"
     timeout: 30
 
 - name: Verify Forgejo binary checksum
   ansible.builtin.shell:
-    cmd: "cd /opt/forgejo && sha256sum -c forgejo-{{ forgejo_version }}.sha256"
+    cmd: "cd /opt/forgejo && sha256sum -c forgejo-{{ forgejo_version }}-linux-{{ forgejo_arch }}.sha256"
   changed_when: false  # verification is read-only
 
 - name: Symlink active Forgejo binary
   ansible.builtin.file:
-    src: "/opt/forgejo/forgejo-{{ forgejo_version }}"
+    src: "/opt/forgejo/forgejo-{{ forgejo_version }}-linux-{{ forgejo_arch }}"
     dest: /opt/forgejo/forgejo
     state: link
     owner: root
@@ -114,13 +119,17 @@
 # the next deploy. Trading off mutability for OAuth persistence
 # is the right call — losing the auth source on every re-deploy
 # would lock the operator out of SSO.
+# mode 0660 (not 0640) because Forgejo persists auto-generated
+# internal secrets like [oauth2] JWT_SECRET back into app.ini on
+# first run. The daemon runs as group `forgejo` (file group), so
+# group-write is required. Binary owner stays root for security.
 - name: Deploy initial app.ini (first deploy only)
   ansible.builtin.template:
     src: app.ini.j2
     dest: /etc/forgejo/app.ini
     owner: root
     group: forgejo
-    mode: "0640"
+    mode: "0660"
     force: false   # equivalent to `creates:` for template — write only if missing
   notify: Restart forgejo
 
@@ -136,7 +145,7 @@
     value: "true"
     owner: root
     group: forgejo
-    mode: "0640"
+    mode: "0660"
   notify: Restart forgejo
 
 - name: Disable legacy OpenID sign-in (use OIDC, not OpenID 2.0)
@@ -147,7 +156,7 @@
     value: "false"
     owner: root
     group: forgejo
-    mode: "0640"
+    mode: "0660"
   notify: Restart forgejo
 
 - name: Disable legacy OpenID sign-up
@@ -158,7 +167,7 @@
     value: "false"
     owner: root
     group: forgejo
-    mode: "0640"
+    mode: "0660"
   notify: Restart forgejo
 
 # Phase 1.5 of v2/CI_PIPELINE.md — flip Forgejo's built-in SSH server
@@ -178,7 +187,7 @@
     value: "false"
     owner: root
     group: forgejo
-    mode: "0640"
+    mode: "0660"
   notify: Restart forgejo
 
 - name: Start the built-in SSH server alongside the web server
@@ -189,7 +198,7 @@
     value: "true"
     owner: root
     group: forgejo
-    mode: "0640"
+    mode: "0660"
   notify: Restart forgejo
 
 - name: Set SSH_LISTEN_PORT to match the externally-exposed port
@@ -200,7 +209,7 @@
     value: "{{ ssh_external_port }}"
     owner: root
     group: forgejo
-    mode: "0640"
+    mode: "0660"
   notify: Restart forgejo
 
 - name: Deploy systemd unit
