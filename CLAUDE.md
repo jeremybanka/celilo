@@ -147,6 +147,30 @@ import type { HookContext } from '@celilo/capabilities';
 import type { HookContext } from '../../../backend/src/hooks/types';
 ```
 
+**⚠️ Terminology: `machine` vs `system`**
+
+Within celilo, **`machine`** has a specific narrower meaning: an
+entry in the *machine pool* — an operator-pre-provisioned VPS, Pi,
+or bare-metal box added via `celilo machine add`. It does NOT
+include LXCs or VMs that celilo itself provisioned via a
+container_service (Proxmox, DigitalOcean) — those are
+container_service instances, not machines.
+
+When you need a word that covers BOTH machines and container_service
+instances ("any thing that hosts a module deployment"), use
+**`system`**. So:
+
+- `celilo machine add <ip>` — adds a machine to the machine pool.
+- "a base-module aspect runs on every **system** in zone X" — covers
+  machines AND containers.
+- "the **machine** earmarked for forgejo" — specifically the machine
+  pool entry.
+
+In design docs and prose, default to `system` when discussing
+general fleet behavior. Reserve `machine` for the narrower
+celilo-specific meaning. Don't write "every machine in the zone"
+when you mean "every system" — that incorrectly excludes the LXCs.
+
 **⚠️ CRITICAL: CLI User-Facing Identifiers**
 
 **Users should NEVER see or use UUIDs.** All CLI commands must use human-readable names:
@@ -370,7 +394,30 @@ into a placebo.**
    never the internal target IP. The simulator's namecheap-dns reflects
    exactly what the real Namecheap DDNS API would.
 
-**Common temptations to resist:**
+**Common temptations to resist (prohibited "cheats"):**
+
+A cheat is any change that makes a failing test pass while masking
+a bug that would bite a real operator. The simulator's whole job
+is to be a faithful mirror of production; cheats turn it into a
+placebo.
+
+**Cheats are useful for *troubleshooting*, NEVER as a *final
+solution*.** Bisecting with `/etc/hosts` overrides, opening
+firewall rules temporarily, or running services manually is a
+legitimate way to isolate where a bug lives. Once you've used a
+cheat to confirm a hypothesis ("yes, it works if I bypass DNS, so
+the bug is in DNS wiring"), the work is to find the proper fix
+and ship that — not commit the cheat. If you're tempted to ship a
+cheat, that's a signal to STOP, surface the cheat to the user,
+and discuss the proper fix.
+
+The prohibited cheats (as final solutions):
+
+- **Editing `/etc/hosts` on a deployed container** to bypass DNS.
+  Hides bugs in `dns_registrar` / `dns_internal` / split-horizon
+  resolver config. If a hostname doesn't resolve from inside the
+  right zone, the DNS wiring is wrong — fix that, don't bypass
+  DNS resolution entirely.
 - Pointing a public A record at an internal IP "just for the test
   scenario" — see Rule 1.
 - Adding a route on `fw-ext` so external traffic can reach internal
@@ -382,6 +429,51 @@ into a placebo.**
 - Increasing test timeouts to wait for ACME backoff — Rule keeps test
   budgets at 5 minutes. If the deploy can't complete in time, the
   ordering is wrong; don't paper over it with longer waits.
+- **Disabling or flushing firewall rules** (`iptables -F`, removing
+  DNAT rules) to make a connection work. Hides DNAT and
+  zone-isolation bugs.
+- **Skipping TLS validation in module code** — `--insecure`,
+  `rejectUnauthorized: false`, `INSECURE_SKIP_VERIFY=true` inside
+  a module hook or Ansible task. Hides cert-chain and trust-store
+  bugs. Browser-side `ignoreHTTPSErrors: true` is the *only*
+  acceptable case because the simulator's Pebble CA isn't in the
+  browser's trust store; module hooks however are testing real
+  production code paths that need real TLS validation.
+- **Hardcoding internal IPs into module code** to dodge DNS —
+  `https://10.0.20.30:9000` instead of `https://auth.<domain>`.
+  Hides DNS-dependency bugs and means the module won't work in
+  real environments where IPs aren't pinned.
+- **Pre-seeding the celilo DB / capability table manually** to
+  skip deploying a provider module. Hides cross-module
+  integration and capability-discovery bugs.
+- **Restarting services manually mid-test to "kick" them** —
+  `systemctl restart` from the test harness. If a service needs
+  a restart to converge, that's an idempotency / notify-handler
+  bug in the role.
+- **Catching-and-ignoring deploy errors** — `try { celilo deploy
+  X } catch {}`, `|| true` on a celilo command. The whole point
+  is to detect failures.
+- **Running modules out of dependency order to "see if it works
+  anyway"** — recovery is real-operator territory; e2e tests
+  verify the happy path. Order is part of the contract.
+- **Using `docker exec` to edit configs inside a deployed
+  container** — the test should drive everything via celilo CLI
+  or the module's documented surface. If you can't fix it via
+  celilo, that's the bug.
+- **Test-only branches in production code** — `if (process.env
+  .E2E_TEST) { skip_thing() }`. cele2e exists specifically to
+  run production paths.
+- **Mocking out the simulators** — replacing pebble /
+  namecheap-dns / comcast-resolver with mocks that always say
+  "yes". The simulators' whole purpose is to push back like the
+  real internet.
+- **Adding zone-crossing routes that wouldn't exist on a real
+  router** — `ip route add 10.0.30.0/24 via 10.0.20.1` on an app
+  machine to reach the secure zone directly. Zones are isolated
+  for a reason.
+- **Sleeping to mask race conditions** — `setTimeout(5000)`
+  instead of `waitFor(observable_condition)`. Tests should poll
+  on the actual condition the deploy is supposed to satisfy.
 
 **When a test fails because of a connectivity/timing issue:** the
 correct response is to fix the deployment so the prerequisite (DNS
