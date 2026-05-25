@@ -1,0 +1,29 @@
+---
+# dns-client-config — base-module-aspect role for knot-unbound-internal.
+#
+# Runs on every non-api_only system in zones {dmz, app, secure,
+# internal} when knot-unbound-internal's primary deploy completes.
+# Points the system's resolver at knot/unbound so internal FQDNs
+# resolve via split-horizon DNS (per v2/CELILO_BASE.md).
+#
+# Variables (injected by celilo's aspect runner):
+#   knot_server_ip  — knot/unbound server IP (resolved from
+#                     knot-unbound-internal's $self:target_ip).
+#   target_zone     — the zone of the target system this role is
+#                     running on. Available but not consumed here
+#                     (D3: aspects can branch on zone if needed).
+
+- name: Write /etc/resolv.conf pointing at the internal resolver
+  ansible.builtin.copy:
+    dest: /etc/resolv.conf
+    content: |
+      # Managed by celilo's base-module aspect from knot-unbound-internal.
+      # Do not edit by hand — the next aspect fan-out will overwrite.
+      nameserver {{ knot_server_ip }}
+    owner: root
+    group: root
+    mode: '0644'
+  # The Ansible copy module is already idempotent (no change if
+  # content matches) so we don't need an explicit unless: guard.
+  # The aspect's `when:` clauses live at the manifest level; this
+  # role is unconditional within the targeted zones.

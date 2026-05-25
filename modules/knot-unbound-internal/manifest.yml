@@ -128,6 +128,23 @@ hooks:
 ansible:
   collections: []
 
+base_module_aspect:
+  # When knot-unbound-internal deploys, fan out a per-system
+  # `/etc/resolv.conf` update across every non-`api_only` system in
+  # `applicable_zones`. Every system in those zones — including the
+  # mgmt box (which lives in `secure`) — gets pointed at this
+  # knot/unbound resolver. v2/CELILO_BASE.md SC6.
+  ansible_role: dns-client-config
+  applicable_zones: [dmz, app, secure, internal]
+  triggers: [on_install]
+  ansible_vars:
+    # The role consumes `{{ knot_server_ip }}` and writes it into
+    # /etc/resolv.conf. Resolved against knot's own context at
+    # fan-out time — its target_ip is populated by the framework
+    # (machine-pool path) or IPAM (container_service path) at
+    # primary-install time.
+    knot_server_ip: $self:target_ip
+
 e2e:
   tests_dir: e2e
 # released: 2026-05-09T19:51:43Z
