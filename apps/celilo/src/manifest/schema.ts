@@ -569,6 +569,25 @@ export const ModuleManifestSchema = z
           .default(['on_install']),
 
         /**
+         * Optional Ansible variables to inject into the aspect's
+         * inventory before the role runs. Each entry maps a
+         * variable name (consumed by the role as `{{ name }}`) to
+         * a value template using the same `$self:` / `$capability:`
+         * / `$system:` substitution celilo uses elsewhere. Values
+         * resolve against the PROVIDING module's context at fan-out
+         * time, then land in `group_vars/all/aspect_vars.yml` so
+         * every targeted system's role can read them.
+         *
+         * Example (knot-unbound-internal):
+         *   ansible_vars:
+         *     knot_server_ip: $self:target_ip
+         *
+         * Without this block the role only receives `target_zone`
+         * — useful but rarely sufficient.
+         */
+        ansible_vars: z.record(z.string(), z.string()).optional(),
+
+        /**
          * Optional Proxmox reconciliation (v2/CELILO_BASE.md D5).
          *
          * When an aspect manages a setting that Proxmox also owns

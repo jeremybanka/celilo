@@ -214,6 +214,83 @@ describe('aspect-runner', () => {
         }),
       ).rejects.toThrow(/Aspect role not found/);
     });
+
+    it('writes resolved ansible_vars to group_vars/all/aspect_vars.yml', async () => {
+      // Seed the providing module + its target_ip so the
+      // $self:target_ip template resolves.
+      const { moduleConfigs, modules } = await import('../db/schema');
+      getDb()
+        .insert(modules)
+        .values({
+          id: 'knot-unbound-internal',
+          name: 'knot-unbound-internal',
+          version: '1.0.0',
+          manifestData: {
+            id: 'knot-unbound-internal',
+            name: 'knot-unbound-internal',
+            version: '1.0.0',
+            celilo_contract: '1.0',
+          },
+          sourcePath: '/tmp/knot',
+        })
+        .run();
+      getDb()
+        .insert(moduleConfigs)
+        .values({ moduleId: 'knot-unbound-internal', key: 'target_ip', value: '192.168.0.10' })
+        .run();
+
+      await seedMachine({ hostname: 'app-host', zone: 'app', ip: '10.0.20.20' });
+      const moduleSourcePath = join(dir, 'module-src-with-vars');
+      makeFakeRole(moduleSourcePath, 'dns-client-config');
+
+      const aspectWithVars: BaseModuleAspect = {
+        ...baseAspect,
+        ansible_vars: { knot_server_ip: '$self:target_ip' },
+      };
+
+      const plan = await planAspectFanOut(aspectWithVars);
+      const workDir = await materializeAspectAnsible({
+        aspect: aspectWithVars,
+        moduleSourcePath,
+        targetSystems: plan.targetSystems,
+        providerModuleId: 'knot-unbound-internal',
+        db: getDb(),
+      });
+
+      const aspectVars = readFileSync(
+        join(workDir, 'ansible', 'inventory', 'group_vars', 'all', 'aspect_vars.yml'),
+        'utf-8',
+      );
+      expect(aspectVars).toContain('knot_server_ip: "192.168.0.10"');
+
+      rmSync(workDir, { recursive: true, force: true });
+    });
+
+    it('skips group_vars file when the aspect has no ansible_vars', async () => {
+      await seedMachine({ hostname: 'app-host', zone: 'app', ip: '10.0.20.20' });
+      const moduleSourcePath = join(dir, 'module-src-no-vars');
+      makeFakeRole(moduleSourcePath, 'dns-client-config');
+
+      const plan = await planAspectFanOut(baseAspect);
+      const workDir = await materializeAspectAnsible({
+        aspect: baseAspect, // no ansible_vars
+        moduleSourcePath,
+        targetSystems: plan.targetSystems,
+      });
+
+      const groupVarsPath = join(
+        workDir,
+        'ansible',
+        'inventory',
+        'group_vars',
+        'all',
+        'aspect_vars.yml',
+      );
+      const { existsSync } = await import('node:fs');
+      expect(existsSync(groupVarsPath)).toBe(false);
+
+      rmSync(workDir, { recursive: true, force: true });
+    });
   });
 
   describe('maybeRunAspectForTrigger', () => {

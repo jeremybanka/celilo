@@ -38,7 +38,7 @@
 import { log } from '../cli/prompts';
 import type { getDb } from '../db/client';
 import type { BaseModuleAspect } from '../manifest/schema';
-import { buildResolutionContext } from '../variables/context';
+import { resolveAspectTemplateRecord } from './aspect-template-resolver';
 import { type ContainerSystem, getContainerSystemsByZone } from './machine-pool';
 
 type DbClient = ReturnType<typeof getDb>;
@@ -58,79 +58,6 @@ export interface ProxmoxReconcilePlan {
   actions: ProxmoxReconcileAction[];
   /** Containers that matched the zones but were skipped (non-Proxmox provider). */
   skipped: Array<{ system: ContainerSystem; reason: string }>;
-}
-
-/**
- * Resolve a tfvar value template against the PROVIDING module's
- * context. Templates use the same `$self:` / `$capability:` /
- * `$system:` substitution celilo uses elsewhere — values come from
- * the providing module's config + the global capability/system
- * tables.
- *
- * Returns the resolved string. Throws if the template references
- * a value that doesn't exist; aspect authors are expected to
- * declare resolvable templates (analogous to manifest variables
- * with `derive_from`).
- */
-async function resolveTfvarTemplate(
-  template: string,
-  providerModuleId: string,
-  db: DbClient,
-): Promise<string> {
-  // Reuse the existing resolution context — it does the heavy
-  // lifting of joining moduleConfigs / capabilities / systemConfig
-  // and applying derive_from chains.
-  const ctx = await buildResolutionContext(providerModuleId, db);
-
-  // Apply substitutions in the same order as declarative-derivation.ts
-  // does for manifest variables, so behavior is consistent.
-  let result = template;
-
-  result = result.replace(/\$\{?system:([a-zA-Z0-9_.]+)\}?/g, (_match, key) => {
-    const value = ctx.systemConfig[key];
-    if (value === undefined) {
-      throw new Error(
-        `Cannot resolve $system:${key} in proxmox_reconcile.tfvars (provider module: ${providerModuleId})`,
-      );
-    }
-    return value;
-  });
-
-  result = result.replace(/\$\{?self:([a-zA-Z0-9_]+)\}?/g, (_match, key) => {
-    const value = ctx.selfConfig[key];
-    if (value === undefined) {
-      throw new Error(
-        `Cannot resolve $self:${key} in proxmox_reconcile.tfvars (provider module: ${providerModuleId})`,
-      );
-    }
-    return value;
-  });
-
-  result = result.replace(
-    /\$capability:([a-zA-Z0-9_]+)\.([a-zA-Z0-9_.]+)/g,
-    (_match, capName, path) => {
-      const capData = ctx.capabilities[capName];
-      if (!capData) {
-        throw new Error(
-          `Cannot resolve $capability:${capName}.${path} — capability not registered (provider module: ${providerModuleId})`,
-        );
-      }
-      const parts = path.split('.');
-      let cur: unknown = capData;
-      for (const p of parts) {
-        if (cur && typeof cur === 'object' && p in (cur as Record<string, unknown>)) {
-          cur = (cur as Record<string, unknown>)[p];
-        } else {
-          throw new Error(
-            `Cannot resolve $capability:${capName}.${path} — field missing on capability data (provider module: ${providerModuleId})`,
-          );
-        }
-      }
-      return String(cur);
-    },
-  );
-
-  return result;
 }
 
 /**
@@ -173,10 +100,12 @@ export async function planProxmoxReconcile(args: {
     // context. Any resolution failure surfaces as a thrown error
     // up to the caller — aspect authors are expected to declare
     // resolvable templates.
-    const tfvarUpdates: Record<string, string> = {};
-    for (const [name, template] of Object.entries(aspect.proxmox_reconcile.tfvars)) {
-      tfvarUpdates[name] = await resolveTfvarTemplate(template, providerModuleId, db);
-    }
+    const tfvarUpdates = await resolveAspectTemplateRecord(
+      aspect.proxmox_reconcile.tfvars,
+      providerModuleId,
+      db,
+      'proxmox_reconcile.tfvars',
+    );
 
     actions.push({
       moduleId: sys.moduleId,

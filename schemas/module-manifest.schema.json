@@ -712,6 +712,64 @@
           "handler"
         ]
       }
+    },
+    "base_module_aspect": {
+      "type": "object",
+      "properties": {
+        "ansible_role": {
+          "type": "string",
+          "minLength": 1
+        },
+        "applicable_zones": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "on_install",
+              "on_new_system_in_zone",
+              "on_aspect_change",
+              "on_module_config_change",
+              "on_capability_data_change"
+            ]
+          },
+          "minItems": 1,
+          "default": [
+            "on_install"
+          ]
+        },
+        "ansible_vars": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "proxmox_reconcile": {
+          "type": "object",
+          "properties": {
+            "tfvars": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "tfvars"
+          ]
+        }
+      },
+      "required": [
+        "ansible_role",
+        "applicable_zones"
+      ]
     }
   },
   "required": [

@@ -33,6 +33,7 @@ import { modules } from '../db/schema';
 import type { BaseModuleAspect, BaseModuleAspectTrigger, ModuleManifest } from '../manifest/schema';
 import type { Machine } from '../types/infrastructure';
 import { checkAspectApproval } from './aspect-approvals';
+import { resolveAspectTemplateRecord } from './aspect-template-resolver';
 import { executeAnsible } from './deploy-ansible';
 import { getSystemsByZone } from './machine-pool';
 import { executeProxmoxReconcile, planProxmoxReconcile } from './proxmox-reconcile';
@@ -112,13 +113,20 @@ export async function planAspectFanOut(
  *     ansible/
  *       inventory/
  *         hosts.ini
- *         host_vars/<hostname>.yml      (Phase 1: target_zone only)
+ *         host_vars/<hostname>.yml      (target_zone fact)
+ *         group_vars/all/aspect_vars.yml  (resolved ansible_vars
+ *                                          from the manifest, if any)
  *       playbook.yml                    (synthesized)
  *       roles/<aspect_role>/            (copied from the module's
  *                                        base-module-aspect/ tree)
  *
  * Returns the temp dir path; caller is responsible for cleanup.
  * Throws if the module's aspect role doesn't exist on disk.
+ *
+ * When `aspect.ansible_vars` is set, each template resolves against
+ * the providing module's context (its module_configs, capability
+ * data, system_config) and lands in group_vars/all/aspect_vars.yml
+ * — readable from the role as `{{ var_name }}`.
  */
 export async function materializeAspectAnsible(args: {
   aspect: BaseModuleAspect;
@@ -126,8 +134,14 @@ export async function materializeAspectAnsible(args: {
    *  role is expected at `<moduleSourcePath>/base-module-aspect/ansible/roles/<aspect.ansible_role>`. */
   moduleSourcePath: string;
   targetSystems: Machine[];
+  /** Provider module ID — used to resolve $self / $capability /
+   *  $system references in ansible_vars. */
+  providerModuleId?: string;
+  /** DB client for context resolution. Required when ansible_vars
+   *  is declared on the aspect. */
+  db?: DbClient;
 }): Promise<string> {
-  const { aspect, moduleSourcePath, targetSystems } = args;
+  const { aspect, moduleSourcePath, targetSystems, providerModuleId, db } = args;
   const roleSrcDir = join(
     moduleSourcePath,
     'base-module-aspect',
@@ -172,6 +186,34 @@ export async function materializeAspectAnsible(args: {
   // per-system zone. The playbook (below) targets 'aspect_targets'.
   const hostsIni = generateHostsIni(inventoryHosts);
   await writeFile(join(inventoryDir, 'hosts.ini'), hostsIni, 'utf-8');
+
+  // Resolve and write aspect ansible_vars (if any) to
+  // group_vars/all/aspect_vars.yml. Every target reads these as
+  // `{{ var_name }}` from the role. Values resolve against the
+  // providing module's context — its module_configs, capability
+  // data, system_config — so the role sees concrete strings.
+  if (aspect.ansible_vars && Object.keys(aspect.ansible_vars).length > 0) {
+    if (!providerModuleId || !db) {
+      throw new Error(
+        'materializeAspectAnsible: aspect declares ansible_vars but providerModuleId/db were not supplied. This is a framework bug.',
+      );
+    }
+    const resolved = await resolveAspectTemplateRecord(
+      aspect.ansible_vars,
+      providerModuleId,
+      db,
+      'base_module_aspect.ansible_vars',
+    );
+    const groupVarsAllDir = join(inventoryDir, 'group_vars', 'all');
+    await mkdir(groupVarsAllDir, { recursive: true });
+    const lines = [
+      '---',
+      `# Resolved base_module_aspect.ansible_vars for ${providerModuleId}`,
+      ...Object.entries(resolved).map(([k, v]) => `${k}: ${JSON.stringify(v)}`),
+      '',
+    ];
+    await writeFile(join(groupVarsAllDir, 'aspect_vars.yml'), lines.join('\n'), 'utf-8');
+  }
 
   // Copy the role tree into the staging dir so Ansible can find it
   // via the default role path. cp -r equivalent; the role directory
@@ -236,6 +278,8 @@ export async function runAspectFanOut(args: {
       aspect,
       moduleSourcePath,
       targetSystems: plan.targetSystems,
+      providerModuleId: moduleId,
+      db,
     });
 
     const result = await executeAnsible(workDir, {
