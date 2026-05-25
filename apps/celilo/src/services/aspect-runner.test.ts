@@ -16,10 +16,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { closeDb } from '../db/client';
+import { closeDb, getDb } from '../db/client';
 import { runMigrations } from '../db/migrate';
-import type { BaseModuleAspect } from '../manifest/schema';
-import { materializeAspectAnsible, planAspectFanOut } from './aspect-runner';
+import { modules } from '../db/schema';
+import type { BaseModuleAspect, ModuleManifest } from '../manifest/schema';
+import { computeAspectScopeHash, recordAspectApproval } from './aspect-approvals';
+import {
+  type AspectRunResult,
+  materializeAspectAnsible,
+  maybeRunAspectForTrigger,
+  planAspectFanOut,
+} from './aspect-runner';
 import { addMachine } from './machine-pool';
 
 const baseAspect: BaseModuleAspect = {
@@ -206,6 +213,203 @@ describe('aspect-runner', () => {
           targetSystems: plan.targetSystems,
         }),
       ).rejects.toThrow(/Aspect role not found/);
+    });
+  });
+
+  describe('maybeRunAspectForTrigger', () => {
+    const manifestWithAspect: ModuleManifest = {
+      celilo_contract: '1.0',
+      id: 'knot-unbound-internal',
+      name: 'Knot Unbound Internal',
+      version: '1.0.0',
+      base_module_aspect: {
+        ansible_role: 'dns-client-config',
+        applicable_zones: ['dmz', 'app', 'secure', 'internal'],
+        triggers: ['on_install'],
+      },
+      requires: { capabilities: [] },
+      provides: { capabilities: [] },
+      variables: { owns: [], imports: [] },
+      secrets: { declares: [] },
+      hooks: {},
+    } as unknown as ModuleManifest;
+
+    function seedModuleRow(opts: { id: string; version: string }) {
+      getDb()
+        .insert(modules)
+        .values({
+          id: opts.id,
+          name: opts.id,
+          version: opts.version,
+          manifestData: {
+            id: opts.id,
+            name: opts.id,
+            version: opts.version,
+            celilo_contract: '1.0',
+          },
+          sourcePath: `/tmp/${opts.id}`,
+        })
+        .run();
+    }
+
+    /** Recording fake runner — captures the args, returns the canned result. */
+    function makeFakeRunner(success = true) {
+      const calls: Array<{ moduleId: string; trigger: string; zones: string[] }> = [];
+      const fake = async (args: {
+        moduleId: string;
+        aspect: BaseModuleAspect;
+        moduleSourcePath: string;
+        options: { trigger: string };
+      }): Promise<AspectRunResult> => {
+        calls.push({
+          moduleId: args.moduleId,
+          trigger: args.options.trigger,
+          zones: [...args.aspect.applicable_zones],
+        });
+        return {
+          success,
+          output: success ? 'fake-output' : '',
+          error: success ? undefined : 'fake-error',
+          plan: { targetSystems: [], skipped: [] },
+        };
+      };
+      return { fake, calls };
+    }
+
+    it('skips when the manifest has no base_module_aspect', async () => {
+      const manifest = { ...manifestWithAspect, base_module_aspect: undefined };
+      const { fake, calls } = makeFakeRunner();
+      const result = await maybeRunAspectForTrigger({
+        moduleId: 'knot-unbound-internal',
+        manifest: manifest as ModuleManifest,
+        trigger: 'on_install',
+        db: getDb(),
+        runner: fake,
+      });
+      expect(result.ran).toBe(false);
+      expect(result.reason).toBe('no_aspect');
+      expect(calls).toHaveLength(0);
+    });
+
+    it("skips when the trigger isn't declared on the aspect", async () => {
+      seedModuleRow({ id: 'knot-unbound-internal', version: '1.0.0' });
+      recordAspectApproval({
+        moduleId: 'knot-unbound-internal',
+        version: '1.0.0',
+        scopeHash: computeAspectScopeHash(
+          manifestWithAspect.base_module_aspect as BaseModuleAspect,
+        ),
+        approver: null,
+        db: getDb(),
+      });
+      const { fake, calls } = makeFakeRunner();
+      const result = await maybeRunAspectForTrigger({
+        moduleId: 'knot-unbound-internal',
+        manifest: manifestWithAspect,
+        trigger: 'on_new_system_in_zone', // not in the declared triggers
+        db: getDb(),
+        runner: fake,
+      });
+      expect(result.ran).toBe(false);
+      expect(result.reason).toBe('trigger_not_declared');
+      expect(calls).toHaveLength(0);
+    });
+
+    it('skips with "no_approval" when the operator never approved', async () => {
+      seedModuleRow({ id: 'knot-unbound-internal', version: '1.0.0' });
+      // No recordAspectApproval call.
+      const { fake, calls } = makeFakeRunner();
+      const result = await maybeRunAspectForTrigger({
+        moduleId: 'knot-unbound-internal',
+        manifest: manifestWithAspect,
+        trigger: 'on_install',
+        db: getDb(),
+        runner: fake,
+      });
+      expect(result.ran).toBe(false);
+      expect(result.reason).toBe('no_approval');
+      expect(calls).toHaveLength(0);
+    });
+
+    it('skips with "scope_changed" when manifest scope diverged from approval', async () => {
+      seedModuleRow({ id: 'knot-unbound-internal', version: '1.0.0' });
+      // Approve under a narrower scope than the manifest now declares.
+      const oldScope: BaseModuleAspect = {
+        ansible_role: 'dns-client-config',
+        applicable_zones: ['app'],
+        triggers: ['on_install'],
+      };
+      recordAspectApproval({
+        moduleId: 'knot-unbound-internal',
+        version: '1.0.0',
+        scopeHash: computeAspectScopeHash(oldScope),
+        approver: null,
+        db: getDb(),
+      });
+      const { fake, calls } = makeFakeRunner();
+      const result = await maybeRunAspectForTrigger({
+        moduleId: 'knot-unbound-internal',
+        manifest: manifestWithAspect,
+        trigger: 'on_install',
+        db: getDb(),
+        runner: fake,
+      });
+      expect(result.ran).toBe(false);
+      expect(result.reason).toBe('scope_changed');
+      expect(calls).toHaveLength(0);
+    });
+
+    it('dispatches to the runner when everything checks out', async () => {
+      seedModuleRow({ id: 'knot-unbound-internal', version: '1.0.0' });
+      recordAspectApproval({
+        moduleId: 'knot-unbound-internal',
+        version: '1.0.0',
+        scopeHash: computeAspectScopeHash(
+          manifestWithAspect.base_module_aspect as BaseModuleAspect,
+        ),
+        approver: null,
+        db: getDb(),
+      });
+      const { fake, calls } = makeFakeRunner();
+      const result = await maybeRunAspectForTrigger({
+        moduleId: 'knot-unbound-internal',
+        manifest: manifestWithAspect,
+        trigger: 'on_install',
+        db: getDb(),
+        runner: fake,
+      });
+      expect(result.ran).toBe(true);
+      expect(result.success).toBe(true);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toEqual({
+        moduleId: 'knot-unbound-internal',
+        trigger: 'on_install',
+        zones: ['dmz', 'app', 'secure', 'internal'],
+      });
+    });
+
+    it('returns {ran:true, success:false} when the runner fails (no rollback)', async () => {
+      seedModuleRow({ id: 'knot-unbound-internal', version: '1.0.0' });
+      recordAspectApproval({
+        moduleId: 'knot-unbound-internal',
+        version: '1.0.0',
+        scopeHash: computeAspectScopeHash(
+          manifestWithAspect.base_module_aspect as BaseModuleAspect,
+        ),
+        approver: null,
+        db: getDb(),
+      });
+      const { fake } = makeFakeRunner(false);
+      const result = await maybeRunAspectForTrigger({
+        moduleId: 'knot-unbound-internal',
+        manifest: manifestWithAspect,
+        trigger: 'on_install',
+        db: getDb(),
+        runner: fake,
+      });
+      expect(result.ran).toBe(true);
+      expect(result.success).toBe(false);
+      expect(result.runResult?.error).toBe('fake-error');
     });
   });
 });

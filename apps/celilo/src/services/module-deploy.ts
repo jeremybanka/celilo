@@ -20,6 +20,7 @@ import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { buildResolutionContext } from '../variables/context';
+import { maybeRunAspectForTrigger } from './aspect-runner';
 import {
   autoDeriveMachineConfig,
   findEnsureOnProvider,
@@ -788,6 +789,25 @@ async function deployModuleImpl(
         }
       }
 
+      // Fan out the module's base-module aspect (if any) per the
+      // on_install trigger. Failures here don't fail the primary
+      // deploy — D4 in v2/CELILO_BASE.md: aspects are idempotent
+      // and forward-progress; a partial fleet update is expected to
+      // converge on the next fan-out. We log the result instead.
+      const aspectOutcome = await maybeRunAspectForTrigger({
+        moduleId,
+        manifest,
+        trigger: 'on_install',
+        db,
+      });
+      if (aspectOutcome.ran && !aspectOutcome.success) {
+        log.warn(
+          `Base-module aspect fan-out for '${moduleId}' failed: ${aspectOutcome.runResult?.error ?? 'unknown'}. Primary deploy succeeded; re-run \`celilo fleet redeploy ${moduleId}\` after fixing.`,
+        );
+      } else if (aspectOutcome.ran) {
+        log.success(`Base-module aspect fan-out for '${moduleId}' completed`);
+      }
+
       // Mirror the infrastructure-path success message at the end of
       // a successful deploy. Without this, config-only deploys end
       // abruptly with whatever the last hook line was — operator sees
@@ -1283,6 +1303,25 @@ async function deployModuleImpl(
         log.warn(
           `Module '${moduleId}' deployed but DNS registration failed. Internal DNS records may need manual setup.`,
         );
+      }
+
+      // Fan out the module's base-module aspect (if any) per the
+      // on_install trigger. Failures here don't fail the primary
+      // deploy — D4 in v2/CELILO_BASE.md: aspects are idempotent
+      // and forward-progress; a partial fleet update is expected to
+      // converge on the next fan-out. We log the result instead.
+      const aspectOutcome = await maybeRunAspectForTrigger({
+        moduleId,
+        manifest,
+        trigger: 'on_install',
+        db,
+      });
+      if (aspectOutcome.ran && !aspectOutcome.success) {
+        log.warn(
+          `Base-module aspect fan-out for '${moduleId}' failed: ${aspectOutcome.runResult?.error ?? 'unknown'}. Primary deploy succeeded; re-run \`celilo fleet redeploy ${moduleId}\` after fixing.`,
+        );
+      } else if (aspectOutcome.ran) {
+        log.success(`Base-module aspect fan-out for '${moduleId}' completed`);
       }
 
       log.success(`Module '${moduleId}' deployed successfully`);

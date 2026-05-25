@@ -25,13 +25,19 @@ import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { type InventoryHost, generateHostsIni } from '../ansible/inventory';
 import { log } from '../cli/prompts';
-import type { BaseModuleAspect, BaseModuleAspectTrigger } from '../manifest/schema';
+import type { getDb } from '../db/client';
+import { modules } from '../db/schema';
+import type { BaseModuleAspect, BaseModuleAspectTrigger, ModuleManifest } from '../manifest/schema';
 import type { Machine } from '../types/infrastructure';
+import { checkAspectApproval } from './aspect-approvals';
 import { executeAnsible } from './deploy-ansible';
 import { getSystemsByZone } from './machine-pool';
 import { writeTemporarySshKey } from './ssh-key-manager';
+
+type DbClient = ReturnType<typeof getDb>;
 
 export interface AspectFanOutPlan {
   /** Systems the aspect will run on. */
@@ -249,4 +255,109 @@ export async function runAspectFanOut(args: {
       }
     }
   }
+}
+
+/**
+ * Reasons the deploy planner might skip a fan-out without raising
+ * an error. Each is a "this is fine, just not applicable" outcome
+ * that the planner should log but not treat as a deploy failure.
+ */
+export type AspectSkipReason =
+  | 'no_aspect' // module didn't declare base_module_aspect
+  | 'trigger_not_declared' // aspect.triggers doesn't include this trigger
+  | 'no_approval' // operator hasn't approved (D2)
+  | 'scope_changed'; // approval exists but applicable_zones/triggers diverged (D7)
+
+export interface AspectGlueResult {
+  ran: boolean;
+  /** Populated when `ran === true`. */
+  success?: boolean;
+  /** Populated when `ran === false`. */
+  reason?: AspectSkipReason;
+  /** Populated when `ran === true` — the fan-out plan + Ansible recap. */
+  runResult?: AspectRunResult;
+}
+
+/**
+ * Deploy-flow glue (SC4): consulted by `module-deploy.ts` after a
+ * primary deploy successfully completes. Decides whether to fan an
+ * aspect out for the given trigger and dispatches if so.
+ *
+ * Gating logic, in order:
+ *
+ *   1. No `base_module_aspect` in the manifest → skip
+ *      (`reason: 'no_aspect'`).
+ *   2. The aspect's `triggers` list doesn't include the current
+ *      trigger → skip (`reason: 'trigger_not_declared'`).
+ *   3. No `aspect_approvals` row for (moduleId, version) → skip
+ *      (`reason: 'no_approval'`). Surface a warning so the operator
+ *      can re-import to grant consent.
+ *   4. Approval exists but the manifest's scope no longer matches
+ *      the approved scope_hash → skip (`reason: 'scope_changed'`).
+ *      Surface a warning that re-approval is required (D7).
+ *   5. Otherwise: invoke the runner with the named trigger.
+ *
+ * `runner` is injectable so unit tests don't need to drive real
+ * Ansible — the default is `runAspectFanOut`.
+ *
+ * Failure semantics (per D4): a failed fan-out is reported as
+ * `{ ran: true, success: false, ... }`. The PRIMARY deploy does
+ * not get rolled back — aspects are forward-progress only and a
+ * partial fleet update is expected to converge on the next
+ * fan-out. The caller (module-deploy.ts) should log the failure
+ * loudly but not change the primary deploy's success status.
+ */
+export async function maybeRunAspectForTrigger(args: {
+  moduleId: string;
+  manifest: ModuleManifest;
+  trigger: BaseModuleAspectTrigger;
+  db: DbClient;
+  runner?: typeof runAspectFanOut;
+  excludeHostnames?: string[];
+}): Promise<AspectGlueResult> {
+  const { moduleId, manifest, trigger, db } = args;
+  const aspect = manifest.base_module_aspect;
+
+  if (!aspect) {
+    return { ran: false, reason: 'no_aspect' };
+  }
+
+  if (!aspect.triggers.includes(trigger)) {
+    return { ran: false, reason: 'trigger_not_declared' };
+  }
+
+  const moduleRow = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+  if (!moduleRow) {
+    // The deploy flow just acted on this module — its absence
+    // would be a deeper bug. Surface as "no_approval" with a log
+    // because there's nothing meaningful to fan out to.
+    log.warn(`Aspect glue: module '${moduleId}' not found in DB, skipping fan-out`);
+    return { ran: false, reason: 'no_approval' };
+  }
+
+  const approvalStatus = checkAspectApproval(moduleId, moduleRow.version, aspect, db);
+  if (approvalStatus === 'no_approval') {
+    log.warn(
+      `Aspect for '${moduleId}' is declared but not approved. Re-import the module to grant consent; aspect skipped.`,
+    );
+    return { ran: false, reason: 'no_approval' };
+  }
+  if (approvalStatus === 'scope_changed') {
+    log.warn(
+      `Aspect for '${moduleId}@${moduleRow.version}' has scope changes from the prior approval. Re-import to re-approve; aspect skipped.`,
+    );
+    return { ran: false, reason: 'scope_changed' };
+  }
+
+  const runner = args.runner ?? runAspectFanOut;
+  const runResult = await runner({
+    moduleId,
+    aspect,
+    moduleSourcePath: moduleRow.sourcePath,
+    options: {
+      trigger,
+      excludeHostnames: args.excludeHostnames,
+    },
+  });
+  return { ran: true, success: runResult.success, runResult };
 }
