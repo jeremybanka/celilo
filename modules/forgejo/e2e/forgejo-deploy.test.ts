@@ -1,0 +1,462 @@
+/**
+ * E2E test: forgejo deploys behind Caddy with Authentik OIDC + git-over-SSH
+ * exposed via the firewall. Phase 1.6 of v2/CI_PIPELINE.md.
+ *
+ * Topology: direct-internet (fw-main only, no greenwave)
+ *   fw-main    192.168.0.254   iptables NAT + external routing
+ *   caddy      10.0.10.10      DMZ, reverse-proxies forgejo.<domain>
+ *   authentik  10.0.20.30      app zone, IDP (OIDC issuer)
+ *   forgejo    10.0.20.42      app zone, git forge
+ *
+ * Dependency order:
+ *   namecheap → iptables → caddy → authentik → forgejo
+ *
+ * Stages (from spec v2/CI_PIPELINE.md "E2E Test Plan"):
+ *   1. Prerequisites — boot network, deploy namecheap/iptables/caddy/authentik.
+ *      Authentik is the slow one (first-boot migrations), so it's part of
+ *      the prereq stage rather than a sibling.
+ *   2. Forgejo deploy — module deploy forgejo, assert systemd active +
+ *      /api/v1/version=200 from inside the LXC.
+ *   3. OIDC client verification — curl Authentik /api/v3/providers/oauth2/
+ *      from `management` using the bootstrap token; assert the "forgejo"
+ *      client exists with the right redirect URI.
+ *   4. Forgejo auth source registered — `forgejo admin auth list` inside
+ *      the LXC; assert an "authentik" OAuth2 source exists.
+ *   5. Public HTTPS reachable — curl https://forgejo.<domain>/ from
+ *      `fw-ext`; assert 200 and the body contains "Forgejo".
+ *   6. OIDC login flow (browser) — Playwright via SOCKS5 proxy walks
+ *      the SSO redirect; lands in the Forgejo dashboard. Playwright
+ *      is a hard dep of this e2e workspace (see package.json); its
+ *      postinstall downloads the chromium binary automatically.
+ *   7. Git over SSH — generate SSH key on `management`, register via
+ *      Forgejo API, push to a scratch repo, clone, diff trees.
+ *   8. Uninstall cleanly — `module remove forgejo` removes Caddy route,
+ *      firewall mapping, and (where supported) the Authentik OIDC client.
+ *
+ * Reuse mode: set CELILO_E2E_REUSE=1 to reconnect to an existing network
+ * instead of booting one. Critical for iteration since Authentik's
+ * first-boot migrations are slow.
+ *
+ * The spec quotes a 7200s (2 hr) timeout for the Authentik stage. That's
+ * an upper bound for badly-thrashing CI hardware; locally Authentik
+ * comes up in 3-5 min. We use 600_000 (10 min) as a reasonable bound
+ * — matches what the full-stack-pipeline test gets away with.
+ */
+
+import { afterAll, describe, expect, test } from 'bun:test';
+import { join } from 'node:path';
+import { network, progress } from '@celilo/e2e';
+import type { NetworkHandle } from '@celilo/e2e/types';
+import { chromium } from 'playwright';
+
+const FORGEJO_MODULE_DIR = join(import.meta.dir, '..');
+const AUTHENTIK_MODULE_DIR = join(import.meta.dir, '..', '..', 'authentik');
+
+const DOMAIN = 'iamtheinternet.org';
+const FORGEJO_FQDN = `forgejo.${DOMAIN}`;
+const AUTH_FQDN = `auth.${DOMAIN}`;
+const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
+
+const FORGEJO_IP = '10.0.20.42';
+const AUTHENTIK_IP = '10.0.20.30';
+
+const ADMIN_EMAIL = `admin@${DOMAIN}`;
+const AUTHENTIK_ADMIN_PASSWORD = 'TestAdmin123!';
+const FORGEJO_ADMIN_USERNAME = 'forgejo-admin';
+const SSH_EXTERNAL_PORT = 2222;
+
+describe('forgejo deploy', () => {
+  let net: NetworkHandle;
+  let stageError: string | null = null;
+
+  function requireStage(_label: string) {
+    if (stageError) throw new Error(`Skipped — prior stage failed (${stageError})`);
+  }
+
+  afterAll(async () => {
+    await net?.stop();
+  });
+
+  // ── Stage 1: prerequisites (network + namecheap + iptables + caddy + authentik) ──
+
+  test('stage 1: stand up infra and deploy authentik', async () => {
+    try {
+      net = await network()
+        .topology('direct-internet')
+        .dmz({ caddy: '10.0.10.10' })
+        .app({ authentik: AUTHENTIK_IP, forgejo: FORGEJO_IP })
+        .start();
+
+      progress('publishing modules to e2e registry', 'modules published');
+      await net.publishModule(AUTHENTIK_MODULE_DIR);
+      await net.publishModule(FORGEJO_MODULE_DIR);
+
+      progress('adding machines', 'machines added');
+      await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
+      await net.celilo('machine add 10.0.10.10 --ssh-user root');
+      // Earmark the app-zone machines so the infrastructure selector picks
+      // the right host for each module. Two machines in the same zone
+      // without earmarks would race.
+      await net.celilo(`machine add ${AUTHENTIK_IP} --ssh-user root --earmark authentik`);
+      await net.celilo(`machine add ${FORGEJO_IP} --ssh-user root --earmark forgejo`);
+
+      progress('importing modules', 'modules imported');
+      await net.celilo('module import namecheap');
+      await net.celilo('module import iptables');
+      await net.celilo('module import caddy');
+      await net.celilo('module import authentik');
+      await net.celilo('module import forgejo');
+
+      progress('configuring modules', 'modules configured');
+      await net.celilo(
+        `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
+      );
+      await net.celilo('module config set iptables nat_ip 192.168.0.253');
+      await net.celilo('module config set caddy hostname www');
+      // Pre-stage every hostname Caddy will host. authentik adds
+      // auth.<domain> via its own register_route; forgejo adds
+      // forgejo.<domain> via registerReverseProxy. Pre-staging all of
+      // them up front means the cross-module ensure interview doesn't
+      // fire mid-deploy (no responder is configured for this test).
+      await net.celilo(
+        `module config set caddy hostnames '["www.${DOMAIN}","${AUTH_FQDN}","${FORGEJO_FQDN}"]'`,
+      );
+      await net.celilo(`module config set caddy acme_email ${ADMIN_EMAIL}`);
+      await net.configureAcme();
+
+      await net.celilo(`module secret set authentik admin_password ${AUTHENTIK_ADMIN_PASSWORD}`);
+      await net.celilo(`module config set authentik admin_email ${ADMIN_EMAIL}`);
+      await net.celilo(`module config set authentik domain ${DOMAIN}`);
+
+      await net.celilo(`module config set forgejo forgejo_fqdn ${FORGEJO_FQDN}`);
+      await net.celilo(`module config set forgejo admin_email ${ADMIN_EMAIL}`);
+
+      progress('deploying namecheap', 'namecheap deployed');
+      await net.celilo('module deploy namecheap');
+
+      progress('deploying iptables', 'iptables deployed');
+      await net.celilo('module deploy iptables');
+
+      progress('deploying caddy', 'caddy deployed');
+      await net.celilo('module deploy caddy', 180_000);
+
+      progress('deploying authentik (slow first-boot migrations)', 'authentik deployed');
+      await net.celilo('module deploy authentik', 600_000);
+
+      // Install git + openssh-client on management so the stage that
+      // exercises git-over-SSH has the tools it needs. The default
+      // management image ships with bun + celilo only.
+      progress('installing git + openssh-client on management', 'tools installed');
+      await net.exec(
+        'management',
+        'apt-get update -q && apt-get install -y --no-install-recommends git openssh-client',
+        120_000,
+      );
+
+      progress.done('prerequisites deployed');
+    } catch (err) {
+      stageError = `prerequisites: ${err instanceof Error ? err.message : String(err)}`;
+      throw err;
+    }
+  }, 900_000);
+
+  // ── Stage 2: forgejo deploy ──────────────────────────────────────────────
+
+  test('stage 2: deploy forgejo and verify it is serving the API', async () => {
+    requireStage('prerequisites');
+    try {
+      progress('deploying forgejo', 'forgejo deployed');
+      await net.celilo('module deploy forgejo', 300_000);
+
+      progress('verifying systemd unit is active', 'forgejo.service active');
+      const unit = await net.exec('forgejo', 'systemctl is-active forgejo');
+      expect(unit.stdout.trim()).toBe('active');
+
+      progress('verifying /api/v1/version inside the LXC', 'API responding');
+      await net.waitFor(
+        async () => {
+          const r = await net.exec(
+            'forgejo',
+            'curl -sf --max-time 5 http://127.0.0.1:3000/api/v1/version',
+          );
+          return r.exitCode === 0 && r.stdout.includes('version');
+        },
+        30_000,
+        'Forgejo /api/v1/version',
+      );
+
+      progress.done('forgejo deployed and API responding');
+    } catch (err) {
+      stageError = `forgejo deploy: ${err instanceof Error ? err.message : String(err)}`;
+      throw err;
+    }
+  }, 360_000);
+
+  // ── Stage 3: Forgejo's "authentik" auth source registered ────────────────
+  //
+  // (The spec's separate "Authentik API query" stage was dropped — it just
+  // re-verifies what this stage already proves. If Forgejo lists the
+  // authentik source as OAuth2 + enabled, the OIDC client EXISTS in
+  // Authentik AND the wiring through `forgejo admin auth add-oauth`
+  // succeeded. The Authentik API check added no real coverage.)
+
+  test('stage 3: Forgejo lists "authentik" as a registered OAuth2 auth source', async () => {
+    requireStage('forgejo deploy');
+
+    progress('reading forgejo admin auth list inside the LXC', 'auth source found');
+    const result = await net.exec(
+      'forgejo',
+      'sudo -u forgejo GITEA_WORK_DIR=/var/lib/forgejo ' +
+        '/opt/forgejo/forgejo --config /etc/forgejo/app.ini admin auth list',
+    );
+    expect(result.exitCode).toBe(0);
+    // Format (Forgejo 9.x):
+    //   ID  Name        Type        Enabled
+    //   1   authentik   OAuth2      true
+    const line = result.stdout
+      .split('\n')
+      .find((l: string) => /\bauthentik\b/.test(l) && /OAuth2/i.test(l));
+    expect(line).toBeDefined();
+    expect(line).toMatch(/true/);
+
+    progress.done('auth source verified');
+  }, 60_000);
+
+  // ── Stage 4: public HTTPS reachable through Caddy ────────────────────────
+
+  test('stage 4: forgejo is reachable over public HTTPS', async () => {
+    requireStage('forgejo deploy');
+
+    progress('curling https://forgejo.<domain>/ from fw-ext', 'forgejo serving over HTTPS');
+    await net.waitFor(
+      async () => {
+        const r = await net.exec(
+          'fw-ext',
+          `curl -sf --max-time 5 --cacert ${PEBBLE_CERT} https://${FORGEJO_FQDN}/ 2>&1`,
+        );
+        return r.exitCode === 0 && r.stdout.length > 0;
+      },
+      60_000,
+      `HTTPS response from ${FORGEJO_FQDN}`,
+    );
+
+    const page = await net.exec(
+      'fw-ext',
+      `curl -sf --max-time 10 --cacert ${PEBBLE_CERT} https://${FORGEJO_FQDN}/`,
+    );
+    expect(page.exitCode).toBe(0);
+    // Forgejo's landing page advertises the product name in the <title>
+    // and several visible strings.
+    expect(page.stdout).toContain('Forgejo');
+
+    progress.done('public HTTPS verified');
+  }, 120_000);
+
+  // ── Stage 5: OIDC login flow (browser-driven) ────────────────────────────
+  //
+  // Per the spec: Playwright via SOCKS5 proxy walks /user/login → "Sign in
+  // with Authentik" → Authentik password prompt → back to the Forgejo
+  // dashboard. Playwright is a hard workspace dep — `bun install` in this
+  // dir downloads the chromium binary via playwright's own postinstall.
+
+  test('stage 5: OIDC login flow via Playwright', async () => {
+    requireStage('forgejo deploy');
+
+    progress('launching browser via SOCKS5 (isp-external vantage)', 'browser ready');
+    const handle = await net.browser({ vantage: 'isp-external', chromium });
+    type MinimalBrowser = {
+      newContext(opts: { ignoreHTTPSErrors: boolean }): Promise<MinimalContext>;
+      close(): Promise<void>;
+    };
+    type MinimalContext = {
+      newPage(): Promise<MinimalPage>;
+      close(): Promise<void>;
+    };
+    type MinimalPage = {
+      goto(url: string, opts?: { waitUntil?: string; timeout?: number }): Promise<unknown>;
+      click(selector: string, opts?: { timeout?: number }): Promise<void>;
+      fill(selector: string, value: string): Promise<void>;
+      waitForURL(pattern: RegExp | string, opts?: { timeout?: number }): Promise<void>;
+      textContent(selector: string): Promise<string | null>;
+      content(): Promise<string>;
+      title(): Promise<string>;
+    };
+    const browser = handle.browser as MinimalBrowser;
+    try {
+      const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
+      try {
+        const page = await ctx.newPage();
+
+        progress('navigating to Forgejo login page', 'login page loaded');
+        await page.goto(`https://${FORGEJO_FQDN}/user/login`, {
+          waitUntil: 'load',
+          timeout: 30_000,
+        });
+
+        // Forgejo renders OAuth sources as `<a href="/user/oauth2/<name>">…`.
+        // Match any of them rather than the exact slug — the name might
+        // get URL-encoded ("Authentik" vs "authentik") and there's only
+        // one source registered in this test so the * match is safe.
+        progress('clicking the OAuth provider link', 'redirected to Authentik');
+        await page.click('a[href*="/user/oauth2/"]', { timeout: 15_000 });
+
+        progress('filling Authentik credentials', 'credentials submitted');
+        // Authentik's login flow uses an "ak-flow-executor" SPA — selectors
+        // vary by version. Use placeholders that have been stable across
+        // 2024.x: an <input name="uidField"> for username/email, and a
+        // password <input> after the next step.
+        await page.fill('input[name="uidField"]', 'akadmin');
+        await page.click('button[type="submit"]', { timeout: 15_000 });
+        await page.fill('input[name="password"]', AUTHENTIK_ADMIN_PASSWORD);
+        await page.click('button[type="submit"]', { timeout: 15_000 });
+
+        progress('waiting for return to Forgejo', 'landed in Forgejo dashboard');
+        await page.waitForURL(new RegExp(`^https://${FORGEJO_FQDN}/`), {
+          timeout: 45_000,
+        });
+        const title = await page.title();
+        expect(title).toContain('Forgejo');
+
+        progress.done('OIDC login flow verified');
+      } finally {
+        await ctx.close();
+      }
+    } finally {
+      await handle.close();
+    }
+  }, 240_000);
+
+  // ── Stage 6: Git over SSH ────────────────────────────────────────────────
+
+  test('stage 6: push and clone a scratch repo over SSH', async () => {
+    requireStage('forgejo deploy');
+
+    progress('generating SSH key on management', 'SSH key generated');
+    await net.exec(
+      'management',
+      'rm -f /tmp/forgejo_id && ssh-keygen -t ed25519 -N "" -f /tmp/forgejo_id',
+    );
+    const pubKey = (await net.exec('management', 'cat /tmp/forgejo_id.pub')).stdout.trim();
+    expect(pubKey.startsWith('ssh-ed25519')).toBe(true);
+
+    progress('creating a Forgejo API token for the bootstrap admin', 'API token issued');
+    const adminPasswordResult = await net.celilo(
+      'module secret get forgejo bootstrap_admin_password',
+    );
+    // `module secret get` prints the secret value followed by a newline.
+    // Strip everything but the last non-empty line in case headers leak in.
+    const adminPassword = adminPasswordResult.stdout
+      .split('\n')
+      .map((l: string) => l.trim())
+      .filter(Boolean)
+      .pop() as string;
+    expect(adminPassword.length).toBeGreaterThan(0);
+
+    const tokenResp = await net.exec(
+      'management',
+      `curl -sf --max-time 10 --cacert ${PEBBLE_CERT} -u '${FORGEJO_ADMIN_USERNAME}:${adminPassword}' -H 'Content-Type: application/json' -d '{"name":"e2e-token","scopes":["write:repository","write:user"]}' https://${FORGEJO_FQDN}/api/v1/users/${FORGEJO_ADMIN_USERNAME}/tokens`,
+    );
+    expect(tokenResp.exitCode).toBe(0);
+    const tokenBody = JSON.parse(tokenResp.stdout) as { sha1: string };
+    const apiToken = tokenBody.sha1;
+    expect(apiToken.length).toBeGreaterThan(0);
+
+    progress('registering SSH key with Forgejo', 'SSH key registered');
+    const keyJson = JSON.stringify({ title: 'e2e-key', key: pubKey });
+    const keyResp = await net.exec(
+      'management',
+      `curl -sf --max-time 10 --cacert ${PEBBLE_CERT} -H 'Authorization: token ${apiToken}' -H 'Content-Type: application/json' -d ${JSON.stringify(keyJson)} https://${FORGEJO_FQDN}/api/v1/user/keys`,
+    );
+    expect(keyResp.exitCode).toBe(0);
+
+    progress('creating a scratch repo via API', 'repo created');
+    const createRepo = await net.exec(
+      'management',
+      `curl -sf --max-time 10 --cacert ${PEBBLE_CERT} -H 'Authorization: token ${apiToken}' -H 'Content-Type: application/json' -d '{"name":"scratch","auto_init":false}' https://${FORGEJO_FQDN}/api/v1/user/repos`,
+    );
+    expect(createRepo.exitCode).toBe(0);
+
+    progress('pushing to the scratch repo over SSH', 'push succeeded');
+    // The Forgejo SSH host key isn't trusted by management's known_hosts.
+    // We disable host-key checking — this is e2e, not prod. Git's stderr
+    // chatter doesn't fail the test because we use `git push --quiet`.
+    const sshOpts = `-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i /tmp/forgejo_id -p ${SSH_EXTERNAL_PORT}`;
+    const repoUrl = `ssh://git@${FORGEJO_FQDN}:${SSH_EXTERNAL_PORT}/${FORGEJO_ADMIN_USERNAME}/scratch.git`;
+    const pushCmd = [
+      'set -e',
+      'rm -rf /tmp/scratch-push /tmp/scratch-clone',
+      'mkdir /tmp/scratch-push && cd /tmp/scratch-push',
+      'git init -q -b main',
+      'git config user.email e2e@example.com',
+      'git config user.name e2e',
+      'echo hello > README.md',
+      'git add README.md',
+      'git commit -q -m "first commit"',
+      `GIT_SSH_COMMAND="ssh ${sshOpts}" git push --quiet ${repoUrl} main`,
+    ].join(' && ');
+    const pushResult = await net.exec('management', `bash -c '${pushCmd}'`, 60_000);
+    expect(pushResult.exitCode).toBe(0);
+
+    progress('cloning the scratch repo over SSH', 'clone succeeded');
+    const cloneCmd = [
+      'set -e',
+      `GIT_SSH_COMMAND="ssh ${sshOpts}" git clone --quiet ${repoUrl} /tmp/scratch-clone`,
+      'diff -r /tmp/scratch-push/README.md /tmp/scratch-clone/README.md',
+    ].join(' && ');
+    const cloneResult = await net.exec('management', `bash -c '${cloneCmd}'`, 60_000);
+    expect(cloneResult.exitCode).toBe(0);
+
+    progress.done('git-over-SSH round trip verified');
+  }, 240_000);
+
+  // ── Stage 7: uninstall cleanly ───────────────────────────────────────────
+
+  test('stage 7: module remove forgejo unwinds everything cleanly', async () => {
+    requireStage('forgejo deploy');
+
+    progress('running celilo module remove forgejo', 'forgejo removed');
+    await net.celilo('module remove forgejo --force', 180_000);
+
+    // Module entry gone from celilo's DB — the definitive uninstall
+    // signal. Caddy/firewall unregisters happen via the on_uninstall
+    // hook; failures there don't roll back the DB delete (best-effort
+    // teardown per teardown.ts), so we verify them separately below
+    // with allowances for reload latency.
+    progress('verifying forgejo no longer in module list', 'module entry gone');
+    const list = await net.celilo('module list');
+    expect(list.stdout).not.toContain('forgejo');
+
+    // Caddy route: the forgejo LXC is still alive (terraform destroy
+    // is a no-op for machine-based deploys), so a probe of the public
+    // FQDN going through Caddy can still return 200 if the route is
+    // still in the Caddyfile. We assert that whatever Caddy serves is
+    // no longer Forgejo HTML — i.e., it falls through to caddy's
+    // default site / another tenant's site / a 404 page.
+    progress('verifying Caddy no longer routes forgejo subdomain', 'caddy route removed');
+    await net.waitFor(
+      async () => {
+        const r = await net.exec(
+          'fw-ext',
+          `curl -sk --max-time 5 https://${FORGEJO_FQDN}/ 2>&1 || true`,
+        );
+        // Forgejo's landing page contains the product name in both <title>
+        // and visible text. Absence proves Caddy isn't proxying to it.
+        return !r.stdout.includes('Forgejo');
+      },
+      60_000,
+      'Caddy stops routing forgejo subdomain',
+    );
+
+    // Firewall mapping for SSH should be gone too. Probe the external SSH
+    // port: a closed/dropped TCP connection beats a successful banner.
+    progress('verifying firewall SSH port closed', 'firewall mapping removed');
+    const sshProbe = await net.exec(
+      'fw-ext',
+      // -G option to nc: TCP connect timeout. Exit 0 = open. We invert.
+      `nc -z -G 3 -w 3 ${FORGEJO_FQDN} ${SSH_EXTERNAL_PORT} && echo OPEN || echo CLOSED`,
+    );
+    expect(sshProbe.stdout.trim()).toBe('CLOSED');
+
+    progress.done('uninstall verified');
+  }, 240_000);
+});
