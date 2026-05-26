@@ -319,14 +319,31 @@ describe('forgejo deploy', () => {
       newPage(): Promise<MinimalPage>;
       close(): Promise<void>;
     };
+    type MinimalLocator = {
+      first(): MinimalLocator;
+      isVisible(): Promise<boolean>;
+      inputValue(): Promise<string>;
+      count(): Promise<number>;
+      fill(value: string): Promise<void>;
+      pressSequentially(text: string, opts?: { delay?: number }): Promise<void>;
+      focus(): Promise<void>;
+    };
     type MinimalPage = {
       goto(url: string, opts?: { waitUntil?: string; timeout?: number }): Promise<unknown>;
       click(selector: string, opts?: { timeout?: number }): Promise<void>;
       fill(selector: string, value: string): Promise<void>;
+      type(selector: string, text: string, opts?: { delay?: number }): Promise<void>;
+      waitForSelector(
+        selector: string,
+        opts?: { timeout?: number; state?: string },
+      ): Promise<unknown>;
       waitForURL(pattern: RegExp | string, opts?: { timeout?: number }): Promise<void>;
+      locator(selector: string): MinimalLocator;
       textContent(selector: string): Promise<string | null>;
       content(): Promise<string>;
       title(): Promise<string>;
+      url(): string;
+      screenshot(opts?: { path?: string; fullPage?: boolean }): Promise<unknown>;
     };
     const browser = handle.browser as MinimalBrowser;
     try {
@@ -349,18 +366,82 @@ describe('forgejo deploy', () => {
 
         progress('filling Authentik credentials', 'credentials submitted');
         // Authentik's login flow uses an "ak-flow-executor" SPA — selectors
-        // vary by version. Use placeholders that have been stable across
-        // 2024.x: an <input name="uidField"> for username/email, and a
-        // password <input> after the next step.
+        // vary by version. The identification + password stages live on
+        // the same URL; after submitting the username, the password
+        // stage component (ak-stage-password) replaces the previous
+        // stage's shadow tree. Two subtleties matter here:
+        //   1. The password input mounts ASYNCHRONOUSLY — we have to
+        //      wait for it to be visible, not just attached.
+        //   2. page.fill() on a LIT-component-wrapped input can leave
+        //      the component's internal state unupdated (the input
+        //      event Playwright synthesizes doesn't always propagate
+        //      through the shadow boundary the way LIT expects).
+        //      Use pressSequentially via locator — it emulates real
+        //      keystrokes, which LIT components consume reliably.
+        //      Verify the value made it in via inputValue() before
+        //      submitting; if it's empty, Authentik blocks with
+        //      "Please fill out this field" and the flow stalls.
+        await page.waitForSelector('input[name="uidField"]', {
+          timeout: 15_000,
+          state: 'visible',
+        });
         await page.fill('input[name="uidField"]', 'akadmin');
         await page.click('button[type="submit"]', { timeout: 15_000 });
-        await page.fill('input[name="password"]', AUTHENTIK_ADMIN_PASSWORD);
+
+        await page.waitForSelector('input[name="password"]', {
+          timeout: 15_000,
+          state: 'visible',
+        });
+        const pwdInput = page.locator('input[name="password"]').first();
+        await pwdInput.focus();
+        await pwdInput.pressSequentially(AUTHENTIK_ADMIN_PASSWORD, { delay: 20 });
+        const filledVal = await pwdInput.inputValue();
+        if (filledVal.length === 0) {
+          throw new Error(
+            `Authentik password input still empty after pressSequentially — ` +
+              `selector matched ${await page.locator('input[name="password"]').count()} ` +
+              `elements but none accepted input. Inspect /tmp/forgejo-oidc-timeout.png.`,
+          );
+        }
         await page.click('button[type="submit"]', { timeout: 15_000 });
 
         progress('waiting for return to Forgejo', 'landed in Forgejo dashboard');
-        await page.waitForURL(new RegExp(`^https://${FORGEJO_FQDN}/`), {
-          timeout: 45_000,
-        });
+        try {
+          await page.waitForURL(new RegExp(`^https://${FORGEJO_FQDN}/`), {
+            timeout: 45_000,
+          });
+        } catch (err) {
+          // Diagnostic dump for OIDC-callback debugging: where did the
+          // browser actually end up? What was on the page? Capture
+          // everything we can before re-throwing the original error.
+          // Path is e2e/results/<timestamp>/oidc-timeout.png + log
+          // lines visible in stdout for analysis.
+          try {
+            const stuckUrl = page.url();
+            const stuckTitle = await page.title();
+            const html = await page.content();
+            const visibleText = html
+              .replace(/<script[\s\S]*?<\/script>/g, '')
+              .replace(/<style[\s\S]*?<\/style>/g, '')
+              .replace(/<[^>]+>/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 800);
+            console.log('=== OIDC TIMEOUT DIAGNOSTIC ===');
+            console.log(`stuck on URL: ${stuckUrl}`);
+            console.log(`page title:   ${stuckTitle}`);
+            console.log(`visible text: ${visibleText}`);
+            await page.screenshot({
+              path: '/tmp/forgejo-oidc-timeout.png',
+              fullPage: true,
+            });
+            console.log('screenshot:   /tmp/forgejo-oidc-timeout.png');
+            console.log('===');
+          } catch (diagErr) {
+            console.log(`(diagnostic capture failed: ${diagErr})`);
+          }
+          throw err;
+        }
         const title = await page.title();
         expect(title).toContain('Forgejo');
 
