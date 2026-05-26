@@ -103,6 +103,42 @@ describe('createFirewallWithDeps — direct external access', () => {
     const dports = dnatAdds.map((c) => c.cmd.match(/--dport (\d+)/)![1]).sort();
     expect(dports).toEqual(['10', '11', '12']);
   });
+
+  // Defect 3 (work-actually-happened invariant). Calling exposeService
+  // with an empty ports array — or, more subtly, with a ports array
+  // that flattenPorts reduces to empty — used to be a no-op masquerading
+  // as success. exposeService now throws on either condition.
+
+  test('rejects empty ports array — empty input is a caller bug', async () => {
+    const { run } = createMockRunner([]);
+    const fw = createFirewallWithDeps({ run, config: baseConfig });
+
+    await expect(
+      fw.exposeService({
+        internalIp: '10.0.10.10',
+        ports: [],
+        description: 'test',
+      }),
+    ).rejects.toThrow(/exposeService called with empty ports/);
+  });
+
+  test('propagates flattenPorts validation errors', async () => {
+    // Without flattenPorts' Defect-2 validation, a stringly-typed port
+    // would silently return [] and exposeService would log success
+    // without adding rules. Now it throws at flattenPorts; that error
+    // propagates out of exposeService.
+    const { run } = createMockRunner([]);
+    const fw = createFirewallWithDeps({ run, config: baseConfig });
+
+    await expect(
+      fw.exposeService({
+        internalIp: '10.0.10.10',
+        // biome-ignore lint/suspicious/noExplicitAny: testing runtime type mismatch
+        ports: ['2222' as any],
+        description: 'test',
+      }),
+    ).rejects.toThrow(/Invalid port spec/);
+  });
 });
 
 describe('createFirewallWithDeps — upstream delegation', () => {

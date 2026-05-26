@@ -168,7 +168,28 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
 
   return {
     async exposeService(opts: ExposeServiceOpts): Promise<ExposeServiceResult> {
+      // Caller has to ask for at least one port — calling
+      // exposeService([]) is almost certainly a logic bug in the
+      // caller (probably means the port list came from somewhere
+      // upstream that returned empty). Reject loudly here rather
+      // than running through the function with a no-op effect.
+      if (!opts.ports || opts.ports.length === 0) {
+        throw new Error(
+          `exposeService called with empty ports — caller bug: ports=${JSON.stringify(opts.ports)}`,
+        );
+      }
       const ports = flattenPorts(opts.ports);
+      // Defense in depth: flattenPorts throws on invalid input as of the
+      // v2 hardening (Defect 2), so it can't return empty from
+      // non-empty input today. This assert catches a regression if
+      // flattenPorts ever changes — the silent-empty path is what
+      // surfaced the forgejo SSH:2222 bug, where firewall.exposeService
+      // claimed success but no DNAT got installed.
+      if (ports.length === 0) {
+        throw new Error(
+          `exposeService: flattenPorts returned empty from non-empty input ${JSON.stringify(opts.ports)} — flattenPorts regression`,
+        );
+      }
       const protocol = opts.protocol ?? 'TCP';
 
       let externalIp: string;
