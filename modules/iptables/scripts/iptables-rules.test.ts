@@ -38,6 +38,61 @@ describe('flattenPorts', () => {
   test('inclusive range endpoints', () => {
     expect(flattenPorts([{ start: 10, end: 10 }])).toEqual([10]);
   });
+
+  // The bug that motivated this validation: the TypeScript signature
+  // is `PortOrRange[]` but at runtime callers (e.g. a hook reading
+  // celilo config that came back as a string from the DB) might pass
+  // strings, undefined, or wrong-shape objects. Old behavior: silently
+  // return [] — exposeService then claimed success but no DNAT rules
+  // got installed. New behavior: throw with the offending value.
+  test('throws on a string port value', () => {
+    // String "2222" fails the `typeof p === 'number'` check AND doesn't
+    // have start/end, so it lands in the "wrong-shape" branch with the
+    // generic Invalid-port-spec error. (Originally arrived because
+    // celilo's config store stringified primitives — Defect 1.)
+    // biome-ignore lint/suspicious/noExplicitAny: testing runtime type mismatch
+    expect(() => flattenPorts(['2222' as any])).toThrow(/Invalid port spec.*"2222"/);
+  });
+
+  test('throws on undefined port value', () => {
+    // biome-ignore lint/suspicious/noExplicitAny: testing runtime type mismatch
+    expect(() => flattenPorts([undefined as any])).toThrow(/Invalid port spec/);
+  });
+
+  test('throws on null port value', () => {
+    // biome-ignore lint/suspicious/noExplicitAny: testing runtime type mismatch
+    expect(() => flattenPorts([null as any])).toThrow(/Invalid port spec/);
+  });
+
+  test('throws on non-integer port', () => {
+    expect(() => flattenPorts([443.5])).toThrow(/Invalid port value.*443\.5/);
+  });
+
+  test('throws on out-of-range port (negative)', () => {
+    expect(() => flattenPorts([-1])).toThrow(/Invalid port value.*-1/);
+  });
+
+  test('throws on out-of-range port (over 65535)', () => {
+    expect(() => flattenPorts([70000])).toThrow(/Invalid port value.*70000/);
+  });
+
+  test('throws on port 0', () => {
+    expect(() => flattenPorts([0])).toThrow(/Invalid port value.*0/);
+  });
+
+  test('throws on range with non-numeric start', () => {
+    // biome-ignore lint/suspicious/noExplicitAny: testing runtime type mismatch
+    expect(() => flattenPorts([{ start: 'a' as any, end: 10 }])).toThrow(/Invalid port range\.start/);
+  });
+
+  test('throws on inverted range (start > end)', () => {
+    expect(() => flattenPorts([{ start: 100, end: 50 }])).toThrow(/start 100 > end 50/);
+  });
+
+  test('throws on wrong-shape object', () => {
+    // biome-ignore lint/suspicious/noExplicitAny: testing runtime type mismatch
+    expect(() => flattenPorts([{ from: 10, to: 20 } as any])).toThrow(/Invalid port spec/);
+  });
 });
 
 describe('parseExternalInterface', () => {

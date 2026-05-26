@@ -19,13 +19,44 @@ export function isInternalIp(ip: string): boolean {
   return INTERNAL_SUBNETS.some((prefix) => ip.startsWith(prefix));
 }
 
+/**
+ * Validate that `n` is an integer in the valid TCP/UDP port range. Throws
+ * with the offending value so the caller can debug; never returns false
+ * silently. The validation here exists because the TypeScript signature
+ * (`PortOrRange[]`) is erased at runtime, and the iptables capability is
+ * a hook-API entrypoint called by other modules that may have passed
+ * stringly-typed config through (see commit-C — config type fidelity).
+ */
+function assertPort(n: unknown, context: string): number {
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 65535) {
+    throw new Error(
+      `Invalid port ${context}: ${JSON.stringify(n)} — must be an integer 1-65535`,
+    );
+  }
+  return n;
+}
+
 export function flattenPorts(ports: PortOrRange[]): number[] {
   const result: number[] = [];
   for (const p of ports) {
     if (typeof p === 'number') {
-      result.push(p);
+      result.push(assertPort(p, 'value'));
+    } else if (p !== null && typeof p === 'object' && 'start' in p && 'end' in p) {
+      const start = assertPort((p as { start: unknown }).start, 'range.start');
+      const end = assertPort((p as { end: unknown }).end, 'range.end');
+      if (start > end) {
+        throw new Error(`Invalid port range: start ${start} > end ${end}`);
+      }
+      for (let i = start; i <= end; i++) result.push(i);
     } else {
-      for (let i = p.start; i <= p.end; i++) result.push(i);
+      // Anything else — a string, null, undefined, a wrong-shape object —
+      // is a caller bug. Previous behavior silently returned [] which
+      // made `firewall.exposeService` "succeed" without installing any
+      // DNAT rules. See v2 commit history for the forgejo SSH:2222 case
+      // that surfaced this.
+      throw new Error(
+        `Invalid port spec: ${JSON.stringify(p)} — expected number or {start, end}`,
+      );
     }
   }
   return result;
