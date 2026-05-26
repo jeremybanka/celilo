@@ -12,6 +12,8 @@ import { MissingProviderInputError, createSilentLogger } from '@celilo/capabilit
 import type {
   CreateOidcClientRequest,
   CreateOidcClientResult,
+  DnsInternalCapability,
+  DnsRecordRequest,
   DnsRegistrarCapability,
   ExposeServiceRequest,
   FirewallCapability,
@@ -151,12 +153,34 @@ function makeRun(handler?: (cmd: string) => { stdout: string; stderr: string }) 
  * everything else gets a sensible default so the hook can reach
  * the phase under test without short-circuiting.
  */
+function makeDnsInternal(): DnsInternalCapability & {
+  registerCalls: DnsRecordRequest[];
+  deleteCalls: DnsRecordRequest[];
+} {
+  const registerCalls: DnsRecordRequest[] = [];
+  const deleteCalls: DnsRecordRequest[] = [];
+  return {
+    registerCalls,
+    deleteCalls,
+    async registerRecord(req) {
+      registerCalls.push(req);
+    },
+    async deleteRecord(req) {
+      deleteCalls.push(req);
+    },
+  } as unknown as DnsInternalCapability & {
+    registerCalls: DnsRecordRequest[];
+    deleteCalls: DnsRecordRequest[];
+  };
+}
+
 function makeAllCaps() {
   return {
     public_web: makePublicWeb(),
     idp: makeIdp(),
     firewall: makeFirewall(),
     dns_registrar: makeDnsRegistrar(),
+    dns_internal: makeDnsInternal(),
   };
 }
 
@@ -454,15 +478,22 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
       capabilities: caps,
       run,
     });
-    expect(caps.dns_registrar.calls).toHaveLength(1);
-    const req = caps.dns_registrar.calls[0];
-    expect(req.fqdn).toBe('forgejo.lab.example.com');
-    // CRITICAL: the IP must come from firewall.exposeService's
+    // Two public DNS A records: the HTTPS hostname (forgejo.<fqdn>)
+    // and the SSH hostname (git-ssh.forgejo.<fqdn>) — both point at
+    // the firewall's public IP. The SSH hostname exists so internal
+    // and external clients use the same URL; see setup.ts
+    // `gitSshHostname` comment.
+    expect(caps.dns_registrar.calls).toHaveLength(2);
+    const fqdns = caps.dns_registrar.calls.map((c) => c.fqdn).sort();
+    expect(fqdns).toEqual(['forgejo.lab.example.com', 'git-ssh.forgejo.lab.example.com']);
+    // CRITICAL: every IP must come from firewall.exposeService's
     // result, never from target_ip. Pointing public DNS at an
     // internal address breaks the "no RFC 1918 leaks past the
     // public boundary" rule (see CLAUDE.md e2e Inviolable Rules).
-    expect(req.ip).toBe('203.0.113.42'); // firewall's externalIp
-    expect(req.ip).not.toBe('10.0.20.42'); // NOT target_ip
+    for (const req of caps.dns_registrar.calls) {
+      expect(req.ip).toBe('203.0.113.42'); // firewall's externalIp
+      expect(req.ip).not.toBe('10.0.20.42'); // NOT target_ip
+    }
   });
 
   test('throws when firewall capability is not available', async () => {
@@ -475,6 +506,45 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
         run: makeRun().run,
       }),
     ).rejects.toThrow('firewall capability not available');
+  });
+
+  test('registers internal DNS for git-ssh.<fqdn> pointing at the container IP', async () => {
+    // Internal DNS is the LAN-side half of split-horizon for the SSH
+    // hostname: external resolvers point git-ssh.<fqdn> at the
+    // firewall public IP (via dns_registrar), internal resolvers
+    // point it directly at forgejo so SSH bypasses caddy.
+    const caps = makeAllCaps();
+    const { run } = makeRun();
+    await forgejoSetup({
+      config: baseConfig,
+      logger: createSilentLogger(),
+      capabilities: caps,
+      run,
+    });
+    expect(caps.dns_internal.registerCalls).toHaveLength(1);
+    const req = caps.dns_internal.registerCalls[0];
+    expect(req.host).toBe('git-ssh.forgejo.lab.example.com');
+    expect(req.type).toBe('A');
+    // Internal A record points at the container IP, NOT the firewall
+    // public IP. Otherwise internal SSH traffic would hairpin through
+    // the firewall.
+    expect(req.value).toBe('10.0.20.42');
+  });
+
+  test('still succeeds when dns_internal capability is missing (best-effort)', async () => {
+    // If knot-unbound-internal isn't deployed, external SSH still
+    // works via firewall DNAT. Internal-LAN clients lose the
+    // hostname-based path but can fall back to ~/.ssh/config
+    // overrides. Setup logs a warning but doesn't throw.
+    const caps = makeAllCaps();
+    await expect(
+      forgejoSetup({
+        config: baseConfig,
+        logger: createSilentLogger(),
+        capabilities: { ...caps, dns_internal: undefined },
+        run: makeRun().run,
+      }),
+    ).resolves.toBeUndefined();
   });
 
   test('throws when dns_registrar capability is not available', async () => {

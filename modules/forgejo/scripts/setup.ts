@@ -33,6 +33,7 @@
 import { execSync } from 'node:child_process';
 import { defineHook } from '@celilo/capabilities';
 import type {
+  DnsInternalCapability,
   DnsRegistrarCapability,
   FirewallCapability,
   HookLogger,
@@ -49,6 +50,7 @@ export interface ForgejoSetupDeps {
     idp?: IdpCapability;
     firewall?: FirewallCapability;
     dns_registrar?: DnsRegistrarCapability;
+    dns_internal?: DnsInternalCapability;
   };
   /**
    * Shell runner — defaults to execSync. Tests pass a stub to
@@ -66,6 +68,33 @@ const FORGEJO_HTTP_PORT = 3000;
  * redirect URI Authentik accepts.
  */
 const AUTH_SOURCE_NAME = 'authentik';
+
+/**
+ * Compute the dedicated SSH hostname (e.g. `git-ssh.forgejo.lab.example.com`).
+ *
+ * Why a separate hostname instead of reusing forgejo_fqdn for SSH:
+ *   - Externally, `forgejo.<domain>` resolves to the firewall's public
+ *     IP. The firewall DNATs both :443 (→ caddy → forgejo:3000) and
+ *     :2222 (→ forgejo:2222) — same IP, different ports, works fine.
+ *   - Internally (split-horizon DNS), `forgejo.<domain>` resolves to
+ *     caddy's DMZ IP so HTTPS lands at the reverse proxy without
+ *     hairpin NAT. But caddy doesn't speak SSH — it only listens on
+ *     :443. So internal SSH on the same hostname returns
+ *     "Connection refused".
+ *   - Solution: a sibling hostname `git-ssh.<forgejo_fqdn>` with its
+ *     own A records:
+ *       * External (dns_registrar): → firewall public IP (still hits
+ *         the same DNAT, so external `git clone` works).
+ *       * Internal (dns_internal): → forgejo container IP directly,
+ *         bypassing caddy. Internal `git clone` works.
+ *   - Forgejo's SSH_DOMAIN is set to this hostname so the clone URLs
+ *     displayed in the UI (e.g. on the repo settings page) point at
+ *     the SSH-correct name, regardless of which side of the firewall
+ *     the user is on.
+ */
+function gitSshHostname(forgejoFqdn: string): string {
+  return `git-ssh.${forgejoFqdn}`;
+}
 
 function defaultRun(
   cmd: string,
@@ -173,10 +202,33 @@ export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
     publicIp,
   });
 
+  // Internal SSH path. The git-ssh.<fqdn> hostname resolves to
+  // caddy's DMZ IP via split-horizon DNS for HTTPS, but SSH needs to
+  // land directly on forgejo:2222 — caddy doesn't proxy SSH. Register
+  // a sibling internal A record so `ssh git@git-ssh.<fqdn>` works
+  // from inside the LAN too. Best-effort: if dns_internal isn't
+  // available (no knot-unbound-internal deployed), external SSH still
+  // works via the firewall DNAT.
+  if (capabilities.dns_internal) {
+    await wireInternalDns({
+      config,
+      logger,
+      dns_internal: capabilities.dns_internal,
+      containerIp,
+    });
+  } else {
+    logger.warn(
+      'dns_internal capability not available — internal-LAN SSH access will only work via ~/.ssh/config override',
+    );
+  }
+
+  const sshHost = gitSshHostname(fqdn);
   logger.info('Phase 1.5 of v2/CI_PIPELINE.md complete. Forgejo is ready:');
   logger.info(`  • Web UI: https://${fqdn}/  (HTTPS via Caddy)`);
   logger.info(`  • Git over HTTPS: https://${fqdn}/<org>/<repo>.git`);
-  logger.info(`  • Git over SSH:   ssh://git@${fqdn}:${config.ssh_external_port}/<org>/<repo>.git`);
+  logger.info(
+    `  • Git over SSH:   ssh://git@${sshHost}:${config.ssh_external_port}/<org>/<repo>.git`,
+  );
   logger.info(`  • SSO via Authentik (sign in to https://${fqdn}/user/login)`);
 }
 
@@ -374,37 +426,71 @@ interface WirePublicDnsDeps {
 
 async function wirePublicDns(deps: WirePublicDnsDeps): Promise<void> {
   const { config, logger, dns_registrar, publicIp } = deps;
-  logger.info(`Registering public DNS: ${config.forgejo_fqdn} → ${publicIp}`);
+  // Both forgejo.<domain> (HTTPS) and git-ssh.<domain> (SSH) point at
+  // the firewall's public IP externally — the firewall DNATs each
+  // port to the right backend (caddy for 443, forgejo directly for
+  // 2222). Internal split-horizon DNS for these names is set up
+  // separately by caddy (for forgejo.<domain>) and by this module's
+  // wireInternalDns (for git-ssh.<domain>).
+  const hostsToRegister = [config.forgejo_fqdn, gitSshHostname(config.forgejo_fqdn)];
+
+  for (const fqdn of hostsToRegister) {
+    logger.info(`Registering public DNS: ${fqdn} → ${publicIp}`);
+    try {
+      const result = await dns_registrar.registerHost({ fqdn, ip: publicIp });
+      if (!result.success) {
+        throw new Error(result.error ?? 'unknown dns_registrar error');
+      }
+      logger.success(`DNS A record set: ${fqdn} → ${publicIp}`);
+    } catch (error) {
+      // MissingProviderInputError propagates so the cross-module
+      // ensure interview can add the missing domain to the
+      // registrar's managed_domains list.
+      if (error instanceof Error && error.name === 'MissingProviderInputError') {
+        throw error;
+      }
+      const msg = error instanceof Error ? error.message : String(error);
+      throw new Error(`Forgejo DNS registration failed for ${fqdn}: ${msg}`);
+    }
+  }
+}
+
+interface WireInternalDnsDeps {
+  config: ForgejoConfig;
+  logger: HookLogger;
+  dns_internal: DnsInternalCapability;
+  containerIp: string;
+}
+
+async function wireInternalDns(deps: WireInternalDnsDeps): Promise<void> {
+  const { config, logger, dns_internal, containerIp } = deps;
+  const sshHost = gitSshHostname(config.forgejo_fqdn);
+  logger.info(`Registering internal DNS: ${sshHost} → ${containerIp} (SSH bypass of caddy)`);
   try {
-    const result = await dns_registrar.registerHost({
-      fqdn: config.forgejo_fqdn,
-      ip: publicIp,
+    await dns_internal.registerRecord({
+      host: sshHost,
+      type: 'A',
+      value: containerIp,
     });
-    if (!result.success) {
-      throw new Error(result.error ?? 'unknown dns_registrar error');
-    }
-    logger.success(`DNS A record set: ${config.forgejo_fqdn} → ${publicIp}`);
+    logger.success(`Internal DNS A record set: ${sshHost} → ${containerIp}`);
   } catch (error) {
-    // MissingProviderInputError propagates so the cross-module
-    // ensure interview can add the missing domain to the
-    // registrar's managed_domains list.
-    if (error instanceof Error && error.name === 'MissingProviderInputError') {
-      throw error;
-    }
+    // Non-fatal: external SSH still works via the firewall DNAT
+    // path. Internal LAN clients fall back to using ~/.ssh/config
+    // host overrides or the IP directly.
     const msg = error instanceof Error ? error.message : String(error);
-    throw new Error(`Forgejo DNS registration failed: ${msg}`);
+    logger.warn(`Internal DNS registration failed for ${sshHost} (non-fatal): ${msg}`);
   }
 }
 
 export default defineHook<
   ForgejoConfig,
   [],
-  ['public_web', 'idp', 'firewall', 'dns_registrar'],
+  ['public_web', 'idp', 'firewall', 'dns_registrar', 'dns_internal'],
   'on_install'
 >({
   hook: 'on_install',
   requires: [],
-  optional: ['public_web', 'idp', 'firewall', 'dns_registrar'],
+  optional: ['public_web', 'idp', 'firewall', 'dns_registrar', 'dns_internal'],
   handler: async ({ config, logger, capabilities }) =>
     forgejoSetup({ config, logger, capabilities }),
 });

@@ -35,7 +35,13 @@ ENABLE_PPROF     = false
 ; Forgejo's built-in SSH server: disabled in Phase 1.1, flipped in 1.5.
 DISABLE_SSH      = true
 START_SSH_SERVER = false
-SSH_DOMAIN       = {{ forgejo_fqdn }}
+; SSH_DOMAIN is what Forgejo prints in clone URLs across its UI. We
+; use a dedicated `git-ssh.<fqdn>` hostname (instead of forgejo_fqdn)
+; so internal-LAN clients reach forgejo:2222 directly via
+; split-horizon DNS — `forgejo.<fqdn>` resolves to caddy (which
+; doesn't speak SSH), `git-ssh.<fqdn>` resolves straight to forgejo's
+; container IP. See setup.ts:gitSshHostname for the full rationale.
+SSH_DOMAIN       = git-ssh.{{ forgejo_fqdn }}
 SSH_PORT         = {{ ssh_external_port }}
 LFS_JWT_SECRET   = {{ forgejo_lfs_jwt_secret }}
 

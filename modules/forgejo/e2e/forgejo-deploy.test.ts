@@ -56,6 +56,13 @@ const KNOT_MODULE_DIR = join(import.meta.dir, '..', '..', 'knot-unbound-internal
 const DOMAIN = 'iamtheinternet.org';
 const FORGEJO_FQDN = `forgejo.${DOMAIN}`;
 const AUTH_FQDN = `auth.${DOMAIN}`;
+// Dedicated SSH hostname (see modules/forgejo/scripts/setup.ts
+// `gitSshHostname` for the rationale). External DNS for this name
+// points at the firewall (same public IP as forgejo.<domain>);
+// internal DNS points straight at forgejo's container IP. Either
+// way, `git clone ssh://git@git-ssh.<domain>` resolves to the right
+// place for an SSH connection to land at forgejo:2222.
+const GIT_SSH_FQDN = `git-ssh.${FORGEJO_FQDN}`;
 const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
 
 const DNS_INT_IP = '192.168.0.10';
@@ -597,8 +604,15 @@ describe('forgejo deploy', () => {
     // The Forgejo SSH host key isn't trusted by fw-ext's known_hosts.
     // Disable host-key checking — this is e2e, not prod. Git's stderr
     // chatter doesn't fail the test because we use `git push --quiet`.
+    //
+    // URL uses GIT_SSH_FQDN (`git-ssh.forgejo.<domain>`), the dedicated
+    // SSH hostname Forgejo advertises in its UI. Externally this
+    // resolves to the firewall's public IP (same as forgejo.<domain>)
+    // → DNAT 2222 → forgejo. The next stage verifies the same URL
+    // works from inside the LAN, where it resolves to forgejo's
+    // container IP directly via dns_internal.
     const sshOpts = `-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i /tmp/forgejo_id -p ${SSH_EXTERNAL_PORT}`;
-    const repoUrl = `ssh://git@${FORGEJO_FQDN}:${SSH_EXTERNAL_PORT}/${FORGEJO_ADMIN_USERNAME}/scratch.git`;
+    const repoUrl = `ssh://git@${GIT_SSH_FQDN}:${SSH_EXTERNAL_PORT}/${FORGEJO_ADMIN_USERNAME}/scratch.git`;
     const pushCmd = [
       'set -e',
       'rm -rf /tmp/scratch-push /tmp/scratch-clone',
@@ -614,7 +628,7 @@ describe('forgejo deploy', () => {
     const pushResult = await net.exec('fw-ext', `bash -c '${pushCmd}'`, 60_000);
     expect(pushResult.exitCode).toBe(0);
 
-    progress('cloning the scratch repo over SSH', 'clone succeeded');
+    progress('cloning the scratch repo over SSH from fw-ext', 'clone succeeded');
     const cloneCmd = [
       'set -e',
       `GIT_SSH_COMMAND="ssh ${sshOpts}" git clone --quiet ${repoUrl} /tmp/scratch-clone`,
@@ -623,8 +637,66 @@ describe('forgejo deploy', () => {
     const cloneResult = await net.exec('fw-ext', `bash -c '${cloneCmd}'`, 60_000);
     expect(cloneResult.exitCode).toBe(0);
 
-    progress.done('git-over-SSH round trip verified');
+    progress.done('git-over-SSH round trip verified (external path)');
   }, 240_000);
+
+  // ── Stage 6b: internal SSH path ──────────────────────────────────────────
+  //
+  // From inside the customer LAN, split-horizon DNS resolves
+  // git-ssh.<forgejo_fqdn> to forgejo's container IP (registered by
+  // dns_internal in setup.ts). SSH should land directly at
+  // forgejo:2222 — bypassing both caddy and the firewall DNAT.
+  // Verifies that internal users get a working SSH path without
+  // having to know caddy/firewall topology.
+
+  test('stage 6b: SSH from management uses internal DNS path', async () => {
+    requireStage('forgejo deploy');
+
+    // Reuse the SSH key registered in stage 6 — copy it from fw-ext
+    // to management. Both containers are inside the test network so
+    // `docker cp` would work but `net.exec` only gives us in-container
+    // command execution; easiest is to just cat the key on fw-ext
+    // and write it on management.
+    progress('copying SSH private key from fw-ext to management', 'key copied');
+    const privKey = await net.exec('fw-ext', 'cat /tmp/forgejo_id');
+    expect(privKey.exitCode).toBe(0);
+    await net.exec(
+      'management',
+      `bash -c 'umask 077 && cat > /tmp/forgejo_id <<"EOF"\n${privKey.stdout.trimEnd()}\nEOF'`,
+    );
+
+    progress('verifying git-ssh.<fqdn> resolves to forgejo internal IP', 'DNS verified');
+    const dnsCheck = await net.exec(
+      'management',
+      `getent hosts ${GIT_SSH_FQDN} | awk '{print $1}'`,
+    );
+    expect(dnsCheck.exitCode).toBe(0);
+    // dns_internal points the SSH hostname straight at forgejo's
+    // container IP (10.0.20.42 in this test) — NOT caddy's DMZ IP
+    // (10.0.10.10) which would be wrong for SSH. The exact IP is
+    // the forgejo container's address; matching the assertion to
+    // FORGEJO_IP keeps the contract explicit.
+    expect(dnsCheck.stdout.trim()).toBe(FORGEJO_IP);
+
+    progress('cloning the scratch repo over SSH from management', 'internal clone succeeded');
+    // Fresh clone target dir; the external-path clone landed at
+    // /tmp/scratch-clone on fw-ext (a different container), so this
+    // one starts clean.
+    const sshOpts = `-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i /tmp/forgejo_id -p ${SSH_EXTERNAL_PORT}`;
+    const repoUrl = `ssh://git@${GIT_SSH_FQDN}:${SSH_EXTERNAL_PORT}/${FORGEJO_ADMIN_USERNAME}/scratch.git`;
+    const internalCloneCmd = [
+      'set -e',
+      'rm -rf /tmp/scratch-internal',
+      `GIT_SSH_COMMAND="ssh ${sshOpts}" git clone --quiet ${repoUrl} /tmp/scratch-internal`,
+      // Spot-check that the README from the earlier push is present.
+      'test -f /tmp/scratch-internal/README.md',
+      'grep -q hello /tmp/scratch-internal/README.md',
+    ].join(' && ');
+    const cloneResult = await net.exec('management', `bash -c '${internalCloneCmd}'`, 60_000);
+    expect(cloneResult.exitCode).toBe(0);
+
+    progress.done('internal SSH path verified');
+  }, 180_000);
 
   // ── Stage 7: uninstall cleanly ───────────────────────────────────────────
 
