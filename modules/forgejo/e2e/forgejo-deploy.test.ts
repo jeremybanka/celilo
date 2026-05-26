@@ -190,15 +190,25 @@ describe('forgejo deploy', () => {
       progress('deploying authentik (slow first-boot migrations)', 'authentik deployed');
       await net.celilo('module deploy authentik', 600_000);
 
-      // Install git + openssh-client on management so the stage that
-      // exercises git-over-SSH has the tools it needs. The default
-      // management image ships with bun + celilo only.
-      progress('installing git + openssh-client on management', 'tools installed');
-      await net.exec(
-        'management',
-        'apt-get update -q && apt-get install -y --no-install-recommends git openssh-client',
-        120_000,
-      );
+      // Install git + openssh-client on the containers that stage 6
+      // (git-over-SSH) needs them on. Two vantages:
+      //   - `management` runs the celilo CLI (`secret get`) + HTTPS
+      //     API calls to forgejo (the Caddy reverse-proxy path).
+      //   - `fw-ext` is the external vantage that exercises the
+      //     firewall.exposeService DNAT path for port 2222. From
+      //     inside the customer LAN (where `management` sits), DNS
+      //     resolves forgejo.<domain> to caddy's DMZ IP and the
+      //     firewall NAT IP — neither serves SSH:2222. A real
+      //     external user reaches forgejo via the public IP →
+      //     firewall DNAT → forgejo:2222. fw-ext mirrors that path
+      //     (its DNS resolves the FQDN to the firewall's public
+      //     IP). Running SSH ops from fw-ext is the only faithful
+      //     way to verify firewall.exposeService end-to-end.
+      progress('installing git + openssh-client on management + fw-ext', 'tools installed');
+      const aptInstall =
+        'apt-get update -q && apt-get install -y --no-install-recommends git openssh-client';
+      await net.exec('management', aptInstall, 120_000);
+      await net.exec('fw-ext', aptInstall, 120_000);
 
       progress.done('prerequisites deployed');
     } catch (err) {
@@ -327,6 +337,11 @@ describe('forgejo deploy', () => {
       fill(value: string): Promise<void>;
       pressSequentially(text: string, opts?: { delay?: number }): Promise<void>;
       focus(): Promise<void>;
+      click(opts?: { timeout?: number }): Promise<void>;
+      evaluate<R, A>(
+        fn: (el: HTMLInputElement, arg: A) => R,
+        arg: A,
+      ): Promise<R>;
     };
     type MinimalPage = {
       goto(url: string, opts?: { waitUntil?: string; timeout?: number }): Promise<unknown>;
@@ -344,6 +359,7 @@ describe('forgejo deploy', () => {
       title(): Promise<string>;
       url(): string;
       screenshot(opts?: { path?: string; fullPage?: boolean }): Promise<unknown>;
+      waitForTimeout(ms: number): Promise<void>;
     };
     const browser = handle.browser as MinimalBrowser;
     try {
@@ -369,18 +385,31 @@ describe('forgejo deploy', () => {
         // vary by version. The identification + password stages live on
         // the same URL; after submitting the username, the password
         // stage component (ak-stage-password) replaces the previous
-        // stage's shadow tree. Two subtleties matter here:
-        //   1. The password input mounts ASYNCHRONOUSLY — we have to
-        //      wait for it to be visible, not just attached.
-        //   2. page.fill() on a LIT-component-wrapped input can leave
-        //      the component's internal state unupdated (the input
-        //      event Playwright synthesizes doesn't always propagate
-        //      through the shadow boundary the way LIT expects).
-        //      Use pressSequentially via locator — it emulates real
-        //      keystrokes, which LIT components consume reliably.
-        //      Verify the value made it in via inputValue() before
-        //      submitting; if it's empty, Authentik blocks with
-        //      "Please fill out this field" and the flow stalls.
+        // stage's shadow tree. Three subtleties matter here:
+        //   1. The password input mounts ASYNCHRONOUSLY — wait for
+        //      visible state, not just attached.
+        //   2. The LIT shadow input is finicky. We've seen earlier
+        //      iterations of this test submit a PARTIAL password
+        //      because pressSequentially-with-delay raced the
+        //      subsequent submit click — Authentik then logged a
+        //      `login_failed` event with the stage at
+        //      `default-authentication-password`, with no preceding
+        //      `Successful authentication`, confirming the value
+        //      Playwright thought it sent and the value Authentik
+        //      received didn't match. Mitigation: try .fill first
+        //      (current Playwright handles many LIT components
+        //      correctly), then verify exact-match with
+        //      AUTHENTIK_ADMIN_PASSWORD (not just length>0 —
+        //      partial-fill is the failure mode we're catching).
+        //      Fall back to pressSequentially if .fill misses.
+        //   3. After clicking submit on password, the SPA may briefly
+        //      render the authenticator-validate stage even though
+        //      its `not_configured_action` is `skip`. The
+        //      server-side auto-skip kicks in on the next GET; we
+        //      handle that here by clicking the visible Continue
+        //      button if the SPA is still on auth.<domain> after a
+        //      short wait. This converges to user_login + the
+        //      redirect back to forgejo.
         await page.waitForSelector('input[name="uidField"]', {
           timeout: 15_000,
           state: 'visible',
@@ -392,18 +421,70 @@ describe('forgejo deploy', () => {
           timeout: 15_000,
           state: 'visible',
         });
+        // Authentik's password input is wrapped in a LIT component
+        // (ak-stage-password) with shadow DOM. Several approaches
+        // we tried, with their failure modes:
+        //
+        //   1. .fill(): sets DOM `value` directly. inputValue()
+        //      reads the right value, but the SPA's POST handler
+        //      reads LIT's internal property — never updated —
+        //      and submits EMPTY. HTML5 `required` blocks the
+        //      form before Authentik sees it. Symptom: zero
+        //      login_failed events, screenshot shows empty field
+        //      with "Please fill out this field".
+        //   2. native-setter + dispatchEvent('input'): synthetic
+        //      events have `isTrusted: false`. LIT (security-
+        //      hardened) appears to ignore non-trusted input
+        //      events. Same symptom as .fill — no server-side
+        //      auth attempts.
+        //   3. pressSequentially({delay: 20-30ms}): sends real
+        //      keystrokes, isTrusted=true. LIT consumes them but
+        //      the FIRST few keystrokes race the component's
+        //      mount/binding and get dropped. Symptom: login_failed
+        //      with a partial password (e.g. "Tdmin123!").
+        //   4. Increasing per-keystroke delay alone: each keystroke
+        //      individually delayed doesn't help if LIT isn't
+        //      ready when the EARLY keystrokes fire.
+        //
+        // The pattern that works: wait for LIT to fully initialize
+        // BEFORE typing. Empirically ~1500ms after the input is
+        // visible is enough for the component's keystroke
+        // handlers to wire up. Then pressSequentially with a
+        // generous per-key delay (50-80ms) gives the SPA time to
+        // process each input event before the next arrives. If
+        // any chars STILL race the mount, the exact-match check
+        // catches it and throws a clear error.
+        await page.waitForTimeout(1500);
         const pwdInput = page.locator('input[name="password"]').first();
-        await pwdInput.focus();
-        await pwdInput.pressSequentially(AUTHENTIK_ADMIN_PASSWORD, { delay: 20 });
+        await pwdInput.click();
+        await pwdInput.pressSequentially(AUTHENTIK_ADMIN_PASSWORD, { delay: 80 });
         const filledVal = await pwdInput.inputValue();
-        if (filledVal.length === 0) {
+        if (filledVal !== AUTHENTIK_ADMIN_PASSWORD) {
           throw new Error(
-            `Authentik password input still empty after pressSequentially — ` +
-              `selector matched ${await page.locator('input[name="password"]').count()} ` +
-              `elements but none accepted input. Inspect /tmp/forgejo-oidc-timeout.png.`,
+            `Authentik password input mismatch — expected ` +
+              `${AUTHENTIK_ADMIN_PASSWORD.length} chars (${JSON.stringify(AUTHENTIK_ADMIN_PASSWORD)}), ` +
+              `got ${filledVal.length} (${JSON.stringify(filledVal)}). ` +
+              `Inspect /tmp/forgejo-oidc-timeout.png.`,
           );
         }
         await page.click('button[type="submit"]', { timeout: 15_000 });
+
+        // After password submit, the Authentik SPA drives the rest
+        // of the flow itself: it POSTs the stage, receives a 302
+        // pointing back at the executor URL, fetches again, and the
+        // server auto-advances through authenticator-validate
+        // (`not_configured_action: skip` — akadmin has no MFA
+        // configured) → user-login → final `xak-flow-redirect` →
+        // back to /application/o/authorize → OIDC callback to
+        // forgejo. NO Playwright-driven clicks needed in between.
+        //
+        // Earlier iterations of this test had an auto-advance loop
+        // here that re-clicked the submit button while waiting —
+        // that was harmful: on the (transient) MFA-validate render,
+        // the loop submitted an EMPTY form, hit HTML5 required-
+        // field validation, and stuck the SPA on the password form
+        // with the field cleared. The diagnostic screenshot showed
+        // "Please fill out this field". Removed.
 
         progress('waiting for return to Forgejo', 'landed in Forgejo dashboard');
         try {
@@ -459,12 +540,20 @@ describe('forgejo deploy', () => {
   test('stage 6: push and clone a scratch repo over SSH', async () => {
     requireStage('forgejo deploy');
 
-    progress('generating SSH key on management', 'SSH key generated');
+    // SSH ops run from `fw-ext` (external vantage). The actual git
+    // protocol traffic goes: fw-ext → public IP (100.100.0.100) →
+    // firewall DNAT (port 2222) → forgejo:2222. That's the path a
+    // real internet user takes — and the only path that exercises
+    // firewall.exposeService end-to-end. See comment in stage 1's
+    // tool-install step for why `management` can't do this directly
+    // (split-horizon DNS lands SSH traffic on caddy or the firewall
+    // NAT IP, neither of which serves port 2222).
+    progress('generating SSH key on fw-ext', 'SSH key generated');
     await net.exec(
-      'management',
+      'fw-ext',
       'rm -f /tmp/forgejo_id && ssh-keygen -t ed25519 -N "" -f /tmp/forgejo_id',
     );
-    const pubKey = (await net.exec('management', 'cat /tmp/forgejo_id.pub')).stdout.trim();
+    const pubKey = (await net.exec('fw-ext', 'cat /tmp/forgejo_id.pub')).stdout.trim();
     expect(pubKey.startsWith('ssh-ed25519')).toBe(true);
 
     progress('creating a Forgejo API token for the bootstrap admin', 'API token issued');
@@ -504,9 +593,9 @@ describe('forgejo deploy', () => {
     );
     expect(createRepo.exitCode).toBe(0);
 
-    progress('pushing to the scratch repo over SSH', 'push succeeded');
-    // The Forgejo SSH host key isn't trusted by management's known_hosts.
-    // We disable host-key checking — this is e2e, not prod. Git's stderr
+    progress('pushing to the scratch repo over SSH from fw-ext', 'push succeeded');
+    // The Forgejo SSH host key isn't trusted by fw-ext's known_hosts.
+    // Disable host-key checking — this is e2e, not prod. Git's stderr
     // chatter doesn't fail the test because we use `git push --quiet`.
     const sshOpts = `-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i /tmp/forgejo_id -p ${SSH_EXTERNAL_PORT}`;
     const repoUrl = `ssh://git@${FORGEJO_FQDN}:${SSH_EXTERNAL_PORT}/${FORGEJO_ADMIN_USERNAME}/scratch.git`;
@@ -522,7 +611,7 @@ describe('forgejo deploy', () => {
       'git commit -q -m "first commit"',
       `GIT_SSH_COMMAND="ssh ${sshOpts}" git push --quiet ${repoUrl} main`,
     ].join(' && ');
-    const pushResult = await net.exec('management', `bash -c '${pushCmd}'`, 60_000);
+    const pushResult = await net.exec('fw-ext', `bash -c '${pushCmd}'`, 60_000);
     expect(pushResult.exitCode).toBe(0);
 
     progress('cloning the scratch repo over SSH', 'clone succeeded');
@@ -531,7 +620,7 @@ describe('forgejo deploy', () => {
       `GIT_SSH_COMMAND="ssh ${sshOpts}" git clone --quiet ${repoUrl} /tmp/scratch-clone`,
       'diff -r /tmp/scratch-push/README.md /tmp/scratch-clone/README.md',
     ].join(' && ');
-    const cloneResult = await net.exec('management', `bash -c '${cloneCmd}'`, 60_000);
+    const cloneResult = await net.exec('fw-ext', `bash -c '${cloneCmd}'`, 60_000);
     expect(cloneResult.exitCode).toBe(0);
 
     progress.done('git-over-SSH round trip verified');

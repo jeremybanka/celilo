@@ -212,6 +212,29 @@
     mode: "0660"
   notify: Restart forgejo
 
+# Forgejo's built-in SSH server validates the SSH "fake username"
+# component (the `git@` part of `git@host:repo.git`) against
+# BUILTIN_SSH_SERVER_USER, which defaults to RUN_USER. Our RUN_USER
+# is `forgejo` (the unprivileged Unix account that owns the install),
+# but clone URLs across the entire ecosystem use `git@` — that's
+# what GitHub/GitLab/Gitea/Forgejo all advertise, what users have
+# muscle memory for, and what setup.ts prints in the success
+# message. Pin BUILTIN_SSH_SERVER_USER=git so the SSH protocol gate
+# accepts `git@` while the process keeps running as the `forgejo`
+# Unix user. Without this, the SSH server logs "Invalid SSH username
+# git - must use forgejo for all git operations via ssh" and
+# rejects every clone/push.
+- name: Use 'git' as the SSH protocol username (decouple from RUN_USER)
+  community.general.ini_file:
+    path: /etc/forgejo/app.ini
+    section: server
+    option: BUILTIN_SSH_SERVER_USER
+    value: "git"
+    owner: root
+    group: forgejo
+    mode: "0660"
+  notify: Restart forgejo
+
 - name: Deploy systemd unit
   ansible.builtin.template:
     src: forgejo.service.j2
