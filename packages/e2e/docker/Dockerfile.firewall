@@ -1,5 +1,8 @@
 FROM ubuntu:22.04
 
+# Make apt resilient to flaky upstream (no apt-cacher-ng masking transient errors)
+COPY config/apt/99retries.conf /etc/apt/apt.conf.d/99retries.conf
+
 RUN apt-get update && apt-get install -y \
     openssh-server \
     iptables \

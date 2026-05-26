@@ -96,7 +96,6 @@ export const SHARED_PROJECT_NAME = 'celilo-e2e-shared';
 /** Docker network names as created by the shared infrastructure project */
 export const SHARED_NETWORKS = {
   'internet-external': `${SHARED_PROJECT_NAME}_internet-external`,
-  'real-internet': `${SHARED_PROJECT_NAME}_real-internet`,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -164,24 +163,23 @@ const TOPOLOGY_SERVICES: Record<TopologyPreset, () => Record<string, unknown>> =
 };
 
 // ---------------------------------------------------------------------------
-// Shared infrastructure compose (DNS, Pebble, apt-cache, fw-ext)
+// Shared infrastructure compose (DNS, Pebble, registry, etc.)
 // ---------------------------------------------------------------------------
 
 /**
  * Generate the compose YAML for shared infrastructure that runs once
- * per test suite. Contains: DNS hierarchy, Pebble ACME, apt-cache.
- * Owns the internet-external and real-internet networks.
+ * per test suite. Contains: DNS hierarchy, Pebble ACME, registry,
+ * isitup prober, celilo-website, npm-registry simulators.
+ * Owns the internet-external network.
  *
  * fw-ext and comcast-resolver are per-test because they route to
  * per-test containers (fw-isp/fw-main) and need those to exist first.
+ *
+ * The real-internet network is per-test (no shared service uses it).
  */
 export function generateSharedInfraYaml(): string {
   const networks: Record<string, unknown> = {
     'internet-external': networkDef('100.64.0.0/24', '100.64.0.250'),
-    'real-internet': {
-      driver: 'bridge',
-      ipam: { config: [{ subnet: '172.30.0.0/24' }] },
-    },
   };
 
   const volumes: Record<string, unknown> = {};
@@ -312,14 +310,17 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
     app: networkDef('10.0.20.0/24', '10.0.20.250'),
     secure: networkDef('10.0.30.0/24', '10.0.30.250'),
     'isp-external': networkDef('100.100.0.0/24', '100.100.0.250'),
-    // internet-external and real-internet are owned by shared infra
+    // internet-external is owned by shared infra; real-internet is per-test
+    // (it just bridges fw-ext ↔ comcast-resolver, no shared service uses it).
+    // real-internet uses Docker's default gateway (.1) because fw-ext's
+    // startup script hardcodes `ip route add default via 172.30.0.1`.
     'internet-external': {
       external: true,
       name: SHARED_NETWORKS['internet-external'],
     },
     'real-internet': {
-      external: true,
-      name: SHARED_NETWORKS['real-internet'],
+      driver: 'bridge',
+      ipam: { config: [{ subnet: '172.30.0.0/24' }] },
     },
   };
 

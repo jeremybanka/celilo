@@ -2,6 +2,9 @@ FROM ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+# Make apt resilient to flaky upstream (no apt-cacher-ng masking transient errors)
+COPY config/apt/99retries.conf /etc/apt/apt.conf.d/99retries.conf
+
 RUN apt-get update && apt-get install -y \
     systemd \
     systemd-sysv \

@@ -33,4 +33,21 @@ ip route add default via "$GATEWAY"
 # DNS
 echo "nameserver 100.100.0.1" > /etc/resolv.conf
 
+# Pre-warm apt cache before reporting "ready". Direct upstream (no
+# apt-cacher-ng) is less forgiving: the very first Ansible apt-update
+# was returning success with partially-fetched indexes (universe
+# missing), making "apt install knot" fail with "No package matching
+# 'knot' is available". Running update here, *before* the
+# target-setup service completes, guarantees Ansible finds populated
+# lists when it later connects via SSH.
+echo "Pre-warming apt cache..."
+for attempt in 1 2 3; do
+  if apt-get update -qq; then
+    echo "apt-cache ready (attempt $attempt)"
+    break
+  fi
+  echo "apt-update attempt $attempt failed, retrying in 5s..."
+  sleep 5
+done
+
 echo "Target machine ready: $(hostname)"

@@ -14,6 +14,9 @@ FROM oven/bun:latest
 # workspace source instead of the baked celilo) is provided by the
 # shim that the bake step writes — see bin/e2e-bake-management.
 
+# Make apt resilient to flaky upstream (no apt-cacher-ng masking transient errors)
+COPY config/apt/99retries.conf /etc/apt/apt.conf.d/99retries.conf
+
 RUN apt-get update && apt-get install -y \
     openssh-client \
     ansible \

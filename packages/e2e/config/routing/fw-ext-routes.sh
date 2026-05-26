@@ -21,6 +21,21 @@ iptables -P FORWARD ACCEPT
 rm -f /run/squid.pid
 squid -N -f /etc/squid/squid.conf &
 
+# Wait for Squid to be listening on both 3128 (HTTP) and 3129 (HTTPS)
+# BEFORE installing iptables NAT rules. Without this gate, target
+# containers boot, hit the NAT redirect, and get "connection refused"
+# from a not-yet-listening Squid — which apt-get treats as a partial
+# fetch failure (lists end up missing universe), making downstream
+# package installs fail with "No package matching 'X' is available".
+echo "Waiting for Squid to bind 3128/3129..."
+for i in $(seq 1 60); do
+  if (echo >/dev/tcp/127.0.0.1/3128) 2>/dev/null && (echo >/dev/tcp/127.0.0.1/3129) 2>/dev/null; then
+    echo "Squid ready (attempt $i)"
+    break
+  fi
+  sleep 1
+done
+
 # Transparent proxy: REDIRECT HTTP/HTTPS from isp-external to local Squid
 # Exception: traffic to simulated services (100.64.0.0/24) passes through directly
 ISP_IFACE=$(ip -o addr show | grep '100.100.0.101' | awk '{print $2}')
