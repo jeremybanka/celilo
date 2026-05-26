@@ -613,6 +613,14 @@ describe('forgejo deploy', () => {
     // container IP directly via dns_internal.
     const sshOpts = `-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i /tmp/forgejo_id -p ${SSH_EXTERNAL_PORT}`;
     const repoUrl = `ssh://git@${GIT_SSH_FQDN}:${SSH_EXTERNAL_PORT}/${FORGEJO_ADMIN_USERNAME}/scratch.git`;
+    // Push a trivial bun project rather than just a README — exercises
+    // the real "host my code" use case: package.json + a source file +
+    // a meaningful directory layout. The forgejo Actions runner (when
+    // it lands per CI_PIPELINE.md Phase 2) will need to be able to
+    // check out projects of this shape. This also gives us a real
+    // commit graph (2 commits — init + add-greeter) so subsequent
+    // tests can do log/diff/blame style operations against a non-
+    // trivial history.
     const pushCmd = [
       'set -e',
       'rm -rf /tmp/scratch-push /tmp/scratch-clone',
@@ -620,9 +628,50 @@ describe('forgejo deploy', () => {
       'git init -q -b main',
       'git config user.email e2e@example.com',
       'git config user.name e2e',
-      'echo hello > README.md',
-      'git add README.md',
-      'git commit -q -m "first commit"',
+      // Mimic `bun init`'s scaffold output. (Calling bun init directly
+      // would generate a tsconfig.json and lockfile we don't need;
+      // pinning the contents keeps the test deterministic.)
+      `cat > package.json <<'EOF'
+{
+  "name": "scratch",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "bun run src/index.ts"
+  }
+}
+EOF`,
+      `cat > README.md <<'EOF'
+# scratch
+
+A trivial bun project the forgejo e2e suite pushes to confirm
+real-code push/clone works end-to-end. Hand-rolled to avoid the
+non-determinism of \`bun init\`'s actual scaffold.
+EOF`,
+      'mkdir src',
+      `cat > src/index.ts <<'EOF'
+export function greet(name: string): string {
+  return \`Hello, \${name}!\`;
+}
+
+if (import.meta.main) {
+  console.log(greet('forgejo'));
+}
+EOF`,
+      'git add .',
+      'git commit -q -m "scratch: initial bun project"',
+      // Second commit so the test exercises non-empty history beyond
+      // the initial commit.
+      `cat > src/index.test.ts <<'EOF'
+import { expect, test } from 'bun:test';
+import { greet } from './index';
+
+test('greets by name', () => {
+  expect(greet('e2e')).toBe('Hello, e2e!');
+});
+EOF`,
+      'git add src/index.test.ts',
+      'git commit -q -m "scratch: add greeter test"',
       `GIT_SSH_COMMAND="ssh ${sshOpts}" git push --quiet ${repoUrl} main`,
     ].join(' && ');
     const pushResult = await net.exec('fw-ext', `bash -c '${pushCmd}'`, 60_000);
@@ -632,12 +681,22 @@ describe('forgejo deploy', () => {
     const cloneCmd = [
       'set -e',
       `GIT_SSH_COMMAND="ssh ${sshOpts}" git clone --quiet ${repoUrl} /tmp/scratch-clone`,
-      'diff -r /tmp/scratch-push/README.md /tmp/scratch-clone/README.md',
+      // Tree-level diff — every file should match.
+      'diff -r /tmp/scratch-push /tmp/scratch-clone --exclude=.git',
+      // History sanity check: two commits, in order.
+      'cd /tmp/scratch-clone && test "$(git rev-list --count HEAD)" = 2',
+      // File-level spot checks — the right content landed under the
+      // right paths.
+      'test -f /tmp/scratch-clone/package.json',
+      'test -f /tmp/scratch-clone/src/index.ts',
+      'test -f /tmp/scratch-clone/src/index.test.ts',
+      'grep -q \'"name": "scratch"\' /tmp/scratch-clone/package.json',
+      'grep -q "export function greet" /tmp/scratch-clone/src/index.ts',
     ].join(' && ');
     const cloneResult = await net.exec('fw-ext', `bash -c '${cloneCmd}'`, 60_000);
     expect(cloneResult.exitCode).toBe(0);
 
-    progress.done('git-over-SSH round trip verified (external path)');
+    progress.done('git-over-SSH round trip verified (external path, real bun project)');
   }, 240_000);
 
   // ── Stage 6b: internal SSH path ──────────────────────────────────────────
@@ -688,9 +747,15 @@ describe('forgejo deploy', () => {
       'set -e',
       'rm -rf /tmp/scratch-internal',
       `GIT_SSH_COMMAND="ssh ${sshOpts}" git clone --quiet ${repoUrl} /tmp/scratch-internal`,
-      // Spot-check that the README from the earlier push is present.
-      'test -f /tmp/scratch-internal/README.md',
-      'grep -q hello /tmp/scratch-internal/README.md',
+      // Spot-check the bun project pushed in stage 6 landed intact.
+      // History is two commits; the source files are there with the
+      // right content. (Tree diff against /tmp/scratch-push isn't
+      // possible here — that lived on fw-ext, a different container.)
+      'cd /tmp/scratch-internal && test "$(git rev-list --count HEAD)" = 2',
+      'test -f /tmp/scratch-internal/package.json',
+      'test -f /tmp/scratch-internal/src/index.ts',
+      'grep -q \'"name": "scratch"\' /tmp/scratch-internal/package.json',
+      'grep -q "export function greet" /tmp/scratch-internal/src/index.ts',
     ].join(' && ');
     const cloneResult = await net.exec('management', `bash -c '${internalCloneCmd}'`, 60_000);
     expect(cloneResult.exitCode).toBe(0);
