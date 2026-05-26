@@ -304,12 +304,21 @@ function runForgejoAuthCli(args: RunForgejoAuthCliArgs): void {
   // on stdout as "Command error: …" with a non-zero exit code. SSH
   // surfaces the remote exit code as its own, and our defaultRun
   // populates stderr from the thrown error. Check both channels so we
-  // don't silently log "success" for a remote failure (the original
-  // bug here: add-oauth was failing because the issuer URL wasn't
-  // reachable; only stdout carried the error and this check let it
-  // through, resulting in 0 rows in login_source).
-  const stderrError =
-    result.stderr.trim() && !result.stderr.includes('Warning') ? result.stderr.trim() : '';
+  // don't silently log "success" for a remote failure.
+  //
+  // The Warning filter must operate LINE-BY-LINE: ssh itself writes
+  // "Warning: Permanently added '10.0.20.42' (ED25519) to the list of
+  // known hosts." to stderr on first contact, and a whole-string
+  // .includes('Warning') used to mask the actual forgejo error on the
+  // same stderr stream (e.g. when the OIDC discovery URL's cert
+  // wasn't yet trusted by the LXC). Filter SSH's own noise out and
+  // surface anything else — forgejo's own warnings start with "[W]",
+  // not "Warning", so they pass through.
+  const stderrError = result.stderr
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('Warning:'))
+    .join(' | ');
   const stdoutError = /Command error:/.test(result.stdout)
     ? result.stdout
         .split('\n')

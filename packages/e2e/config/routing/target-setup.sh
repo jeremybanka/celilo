@@ -33,6 +33,27 @@ ip route add default via "$GATEWAY"
 # DNS
 echo "nameserver 100.100.0.1" > /etc/resolv.conf
 
+# Fetch Pebble's runtime ACME root CA (Pebble generates a fresh root
+# at each startup; the static pebble-ca.crt baked into the image only
+# signs Pebble's own API). Without this, deployed apps that need to
+# verify peer TLS certs issued by Pebble (e.g. forgejo's OIDC
+# auto-discovery hitting authentik through caddy) fail with
+# "certificate signed by unknown authority". Mirrors the equivalent
+# block in fw-ext-routes.sh / management-routes.sh — foreground so
+# update-ca-certificates has refreshed the bundle before Ansible
+# connects via SSH.
+echo "Waiting for Pebble ACME root CA..."
+for i in $(seq 1 60); do
+  if curl -sk https://100.64.0.100:15000/roots/0 -o /usr/local/share/ca-certificates/pebble-acme-root.crt 2>/dev/null; then
+    if [ -s /usr/local/share/ca-certificates/pebble-acme-root.crt ]; then
+      update-ca-certificates 2>/dev/null
+      echo "Pebble ACME root CA installed"
+      break
+    fi
+  fi
+  sleep 2
+done
+
 # Pre-warm apt cache before reporting "ready". Direct upstream (no
 # apt-cacher-ng) is less forgiving: the very first Ansible apt-update
 # was returning success with partially-fetched indexes (universe
