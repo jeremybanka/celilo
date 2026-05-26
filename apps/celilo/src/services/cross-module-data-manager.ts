@@ -17,6 +17,7 @@ import { decryptSecret, encryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { buildResolutionContext } from '../variables/context';
 import { resolveTemplate } from '../variables/resolver';
+import { upsertModuleConfig } from './module-config';
 
 /**
  * Configuration data type
@@ -101,37 +102,7 @@ export class CrossModuleDataManager {
     key: string,
     value: string | number | boolean | unknown[] | Record<string, unknown>,
   ): Promise<void> {
-    const isComplex = typeof value === 'object' && value !== null;
-
-    const existing = this.db
-      .select()
-      .from(moduleConfigs)
-      .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, key)))
-      .get();
-
-    if (existing) {
-      // Update existing
-      this.db
-        .update(moduleConfigs)
-        .set({
-          value: isComplex ? '' : String(value),
-          valueJson: isComplex ? JSON.stringify(value) : null,
-          updatedAt: new Date(Date.now()),
-        })
-        .where(eq(moduleConfigs.id, existing.id))
-        .run();
-    } else {
-      // Insert new
-      this.db
-        .insert(moduleConfigs)
-        .values({
-          moduleId,
-          key,
-          value: isComplex ? '' : String(value),
-          valueJson: isComplex ? JSON.stringify(value) : null,
-        })
-        .run();
-    }
+    upsertModuleConfig(this.db, moduleId, key, value);
   }
 
   /**

@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HookLogger } from '@celilo/capabilities';
 import type { DbClient } from '../db/client';
+import { upsertModuleConfig } from '../services/module-config';
 import { cleanupTestDatabase, setupTestDatabase } from '../test-utils/database';
 import { loadCapabilityFunctions } from './capability-loader';
 
@@ -102,9 +103,7 @@ describe('Firewall Chain Building', () => {
     db.$client.run(
       `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('greenwave', 'firewall', '1.0.0', '{"has_external":true}', '["internal"]')`,
     );
-    db.$client.run(
-      `INSERT INTO module_configs (module_id, key, value) VALUES ('greenwave', 'router_ip', '192.168.0.1')`,
-    );
+    upsertModuleConfig(db, 'greenwave', 'router_ip', '192.168.0.1');
 
     // Set up encrypted secrets
     const { encryptSecret } = await import('../secrets/encryption');
@@ -152,9 +151,7 @@ describe('Firewall Chain Building', () => {
     db.$client.run(
       `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('greenwave', 'firewall', '1.0.0', '{"has_external":true}', '["internal"]')`,
     );
-    db.$client.run(
-      `INSERT INTO module_configs (module_id, key, value) VALUES ('greenwave', 'router_ip', '192.168.0.1')`,
-    );
+    upsertModuleConfig(db, 'greenwave', 'router_ip', '192.168.0.1');
 
     const { encryptSecret } = await import('../secrets/encryption');
     const { getOrCreateMasterKey } = await import('../secrets/master-key');
@@ -181,15 +178,9 @@ describe('Firewall Chain Building', () => {
     db.$client.run(
       `INSERT INTO capabilities (module_id, capability_name, version, data, zones) VALUES ('iptables', 'firewall', '1.0.0', '{}', '["dmz","app","secure"]')`,
     );
-    db.$client.run(
-      `INSERT INTO module_configs (module_id, key, value) VALUES ('iptables', 'firewall_ip', '192.168.0.254')`,
-    );
-    db.$client.run(
-      `INSERT INTO module_configs (module_id, key, value) VALUES ('iptables', 'nat_ip', '192.168.0.253')`,
-    );
-    db.$client.run(
-      `INSERT INTO module_configs (module_id, key, value) VALUES ('iptables', 'upstream_zone', 'internal')`,
-    );
+    upsertModuleConfig(db, 'iptables', 'firewall_ip', '192.168.0.254');
+    upsertModuleConfig(db, 'iptables', 'nat_ip', '192.168.0.253');
+    upsertModuleConfig(db, 'iptables', 'upstream_zone', 'internal');
 
     const result = await loadCapabilityFunctions('test-consumer', db, noopLogger);
     expect(result.firewall).toBeTruthy();

@@ -18,7 +18,8 @@
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { DbClient } from '../db/client';
-import { machines, moduleConfigs, moduleInfrastructure, modules } from '../db/schema';
+import { machines, moduleInfrastructure, modules } from '../db/schema';
+import { upsertModuleConfig } from '../services/module-config';
 import { cleanupTestDatabase, setupTestDatabase } from '../test-utils/database';
 import { loadHookConfigMap } from './load-hook-config';
 
@@ -48,39 +49,42 @@ describe('loadHookConfigMap', () => {
   });
 
   test('returns scalar string config values from module_configs', async () => {
-    db.insert(moduleConfigs)
-      .values([
-        { moduleId: 'mod', key: 'hostname', value: 'caddy', valueJson: null },
-        { moduleId: 'mod', key: 'acme_email', value: 'admin@example.com', valueJson: null },
-      ])
-      .run();
+    upsertModuleConfig(db, 'mod', 'hostname', 'caddy');
+    upsertModuleConfig(db, 'mod', 'acme_email', 'admin@example.com');
 
     const result = await loadHookConfigMap('mod', db);
     expect(result).toEqual({ hostname: 'caddy', acme_email: 'admin@example.com' });
   });
 
   test('parses valueJson for complex types (arrays, objects)', async () => {
-    db.insert(moduleConfigs)
-      .values([
-        {
-          moduleId: 'mod',
-          key: 'hostnames',
-          value: '',
-          valueJson: '["www.example.com","example.com"]',
-        },
-        { moduleId: 'mod', key: 'plain', value: 'string-val', valueJson: null },
-      ])
-      .run();
+    upsertModuleConfig(db, 'mod', 'hostnames', ['www.example.com', 'example.com']);
+    upsertModuleConfig(db, 'mod', 'plain', 'string-val');
 
     const result = await loadHookConfigMap('mod', db);
     expect(result.hostnames).toEqual(['www.example.com', 'example.com']);
     expect(result.plain).toBe('string-val');
   });
 
+  test('preserves primitive types (numbers, booleans) — Defect 1 round-trip', async () => {
+    // The headline defect that motivated Commit C: primitives used to
+    // stringify on write and come back as strings (e.g. ssh_external_port:
+    // 2222 → stored "2222" → read "2222" → silently broke
+    // firewall.exposeService that expected a number). With upsertModuleConfig
+    // routing through JSON, types round-trip cleanly.
+    upsertModuleConfig(db, 'mod', 'port', 2222);
+    upsertModuleConfig(db, 'mod', 'enabled', true);
+    upsertModuleConfig(db, 'mod', 'disabled', false);
+
+    const result = await loadHookConfigMap('mod', db);
+    expect(result.port).toBe(2222);
+    expect(typeof result.port).toBe('number');
+    expect(result.enabled).toBe(true);
+    expect(typeof result.enabled).toBe('boolean');
+    expect(result.disabled).toBe(false);
+  });
+
   test('preserves an explicit target_ip in module_configs (skips machine fallback)', async () => {
-    db.insert(moduleConfigs)
-      .values({ moduleId: 'mod', key: 'target_ip', value: '10.0.10.10', valueJson: null })
-      .run();
+    upsertModuleConfig(db, 'mod', 'target_ip', '10.0.10.10');
     // A machine record exists but should NOT override the explicit value.
     db.insert(machines)
       .values({
@@ -137,9 +141,7 @@ describe('loadHookConfigMap', () => {
   });
 
   test('leaves target_ip unset when there is no infrastructure record', async () => {
-    db.insert(moduleConfigs)
-      .values({ moduleId: 'mod', key: 'hostname', value: 'caddy', valueJson: null })
-      .run();
+    upsertModuleConfig(db, 'mod', 'hostname', 'caddy');
     // no moduleInfrastructure row inserted
 
     const result = await loadHookConfigMap('mod', db);

@@ -12,6 +12,7 @@ import {
 import type { ModuleManifest } from '@/manifest/schema';
 import { and, eq } from 'drizzle-orm';
 import { resolveInfrastructureVariables } from './infrastructure-variable-resolver';
+import { upsertModuleConfig } from './module-config';
 
 const TEST_DB_PATH = './test-infra-resolver.db';
 
@@ -268,26 +269,9 @@ describe('resolveInfrastructureVariables - Proxmox Container Service', () => {
     });
 
     // Create IPAM-allocated config (mimics what IPAM does)
-    await db.insert(moduleConfigs).values([
-      {
-        moduleId,
-        key: 'vmid',
-        value: '100',
-        valueJson: null,
-      },
-      {
-        moduleId,
-        key: 'target_ip',
-        value: '10.0.10.5',
-        valueJson: null,
-      },
-      {
-        moduleId,
-        key: 'hostname',
-        value: 'homebridge',
-        valueJson: null,
-      },
-    ]);
+    upsertModuleConfig(db, moduleId, 'vmid', '100');
+    upsertModuleConfig(db, moduleId, 'target_ip', '10.0.10.5');
+    upsertModuleConfig(db, moduleId, 'hostname', 'homebridge');
 
     // Resolve variables (no Terraform outputs = Proxmox)
     const result = await resolveInfrastructureVariables(moduleId, manifest, null, db);
@@ -422,12 +406,7 @@ describe('resolveInfrastructureVariables - Digital Ocean Container Service', () 
     });
 
     // Create hostname config (user-configured)
-    await db.insert(moduleConfigs).values({
-      moduleId,
-      key: 'hostname',
-      value: 'dns-ext',
-      valueJson: null,
-    });
+    upsertModuleConfig(db, moduleId, 'hostname', 'dns-ext');
 
     // Terraform outputs (wrapped format)
     const terraformOutputs = {
@@ -502,12 +481,7 @@ describe('resolveInfrastructureVariables - User Override', () => {
     });
 
     // User manually set ip.primary
-    await db.insert(moduleConfigs).values({
-      moduleId,
-      key: 'ip.primary',
-      value: '198.51.100.50', // User override
-      valueJson: null,
-    });
+    upsertModuleConfig(db, moduleId, 'ip.primary', '198.51.100.50');
 
     const result = await resolveInfrastructureVariables(moduleId, manifest, null, db);
 

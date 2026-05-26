@@ -33,16 +33,25 @@ export const modules = sqliteTable('modules', {
 });
 
 /**
- * Module configuration - user-provided key-value pairs
- * Stores configuration like container_ip, zone, etc.
+ * Module configuration - user-provided key-value pairs.
  *
- * For primitive types (string, number, boolean):
- *   - value: contains the value (as string)
- *   - valueJson: NULL
+ * Two columns, with strictly different roles:
+ *   - `valueJson`: JSON-encoded canonical value, ALWAYS populated by
+ *     the write path. This is the source of truth — readers MUST
+ *     consume `valueJson` and `JSON.parse` it. Type fidelity is
+ *     preserved here: `number` round-trips as `number`, `boolean` as
+ *     `boolean`, arrays/objects as their JSON shape.
+ *   - `value`: human-readable string form, used only by the CLI for
+ *     display (`module config get`). NEVER used as a source of typed
+ *     data — that path leaked stringly-typed numbers through to
+ *     capability calls (see commit history for the forgejo SSH:2222
+ *     case, where ssh_external_port was read back as "2222" the
+ *     string and silently broke firewall.exposeService).
  *
- * For complex types (arrays, objects):
- *   - value: empty string
- *   - valueJson: JSON-stringified complex value
+ * Historically `value` was the canonical storage for primitives and
+ * `valueJson` only for arrays/objects. That was Defect 1 — TS types
+ * generated from the manifest claimed `number` while the runtime
+ * value was string. Now closed.
  */
 export const moduleConfigs = sqliteTable(
   'module_configs',

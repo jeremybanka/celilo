@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HookLogger } from '@celilo/capabilities';
 import type { DbClient } from '../db/client';
+import { upsertModuleConfig } from '../services/module-config';
 import { cleanupTestDatabase, setupTestDatabase } from '../test-utils/database';
 import { loadCapabilityFunctions } from './capability-loader';
 
@@ -78,9 +79,7 @@ describe('Capability Loader', () => {
     db.$client.run(
       `INSERT INTO capabilities (module_id, capability_name, version, data, registered_at) VALUES ('namecheap', 'dns_registrar', '2.0.0', '{}', unixepoch())`,
     );
-    db.$client.run(
-      `INSERT INTO module_configs (module_id, key, value) VALUES ('namecheap', 'primary_domain', 'example.com')`,
-    );
+    upsertModuleConfig(db, 'namecheap', 'primary_domain', 'example.com');
 
     // Set encrypted secrets
     const { encryptSecret } = await import('../secrets/encryption');

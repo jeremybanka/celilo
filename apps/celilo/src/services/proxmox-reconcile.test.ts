@@ -23,11 +23,11 @@ import {
   capabilities,
   containerServices,
   ipAllocations,
-  moduleConfigs,
   moduleInfrastructure,
   modules,
 } from '../db/schema';
 import type { BaseModuleAspect } from '../manifest/schema';
+import { upsertModuleConfig } from './module-config';
 import { executeProxmoxReconcile, planProxmoxReconcile } from './proxmox-reconcile';
 
 const PROVIDER_MODULE_ID = 'knot-unbound-internal';
@@ -49,7 +49,7 @@ function seedProviderModule(opts: { configs?: Record<string, string> } = {}) {
     })
     .run();
   for (const [key, value] of Object.entries(opts.configs ?? {})) {
-    db.insert(moduleConfigs).values({ moduleId: PROVIDER_MODULE_ID, key, value }).run();
+    upsertModuleConfig(db, PROVIDER_MODULE_ID, key, value);
   }
 }
 

@@ -12,7 +12,15 @@
  * code, easy to miss.
  *
  * The shape:
- *   - Every row from `module_configs`, parsed from `valueJson` when set.
+ *   - Every row from `module_configs`, parsed from `valueJson` via
+ *     the shared `parseStoredConfigValue` helper. This preserves the
+ *     types declared in each module's manifest: `number` reads as
+ *     `number`, `boolean` as `boolean`, complex types as their
+ *     parsed JSON shape. Pre-Defect-1, this path returned raw strings
+ *     for primitives (because `valueJson` was NULL for them); that
+ *     broke capability calls like `firewall.exposeService({ports:[...]})`
+ *     that did a `typeof === 'number'` check downstream. Fixed in
+ *     v2 by always populating valueJson on write.
  *   - If `target_ip` isn't in the row set, look up the deployment
  *     machine and inject both `target_ip` AND `ip.primary` from
  *     `machines.ipAddress`. Two keys because consumers historically used
@@ -26,6 +34,7 @@
 import { eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import { machines, moduleConfigs, moduleInfrastructure } from '../db/schema';
+import { parseStoredConfigValue } from '../services/module-config';
 
 export async function loadHookConfigMap(
   moduleId: string,
@@ -39,7 +48,7 @@ export async function loadHookConfigMap(
 
   const configMap: Record<string, unknown> = {};
   for (const c of configRecords) {
-    configMap[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
+    configMap[c.key] = parseStoredConfigValue(c);
   }
 
   if (configMap.target_ip) return configMap;

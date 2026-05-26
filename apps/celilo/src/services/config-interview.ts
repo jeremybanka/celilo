@@ -17,6 +17,7 @@ import {
   type SecretRequiredPayload,
   busInterview,
 } from './bus-interview';
+import { parseStoredConfigValue, upsertModuleConfig } from './module-config';
 import { getSecretMetadata } from './secret-schema-loader';
 
 /**
@@ -245,20 +246,7 @@ export async function autoDeriveMachineConfig(
 
     log.success(`${variable.name} = ${derived} (auto-derived from ${machine.hostname})`);
 
-    await db
-      .insert(moduleConfigs)
-      .values({
-        moduleId,
-        key: variable.name,
-        value: derived,
-        valueJson: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: [moduleConfigs.moduleId, moduleConfigs.key],
-        set: { value: derived, updatedAt: new Date() },
-      });
+    upsertModuleConfig(db, moduleId, variable.name, derived);
     configured.push(variable.name);
 
     // Handle per_selection follow-ups (e.g., zone_ip_* from zone list)
@@ -273,20 +261,7 @@ export async function autoDeriveMachineConfig(
 
         if (followUpValue !== null) {
           log.success(`${followUpKey} = ${followUpValue} (auto-derived from ${machine.hostname})`);
-          await db
-            .insert(moduleConfigs)
-            .values({
-              moduleId,
-              key: followUpKey,
-              value: followUpValue,
-              valueJson: null,
-              createdAt: new Date(),
-              updatedAt: new Date(),
-            })
-            .onConflictDoUpdate({
-              target: [moduleConfigs.moduleId, moduleConfigs.key],
-              set: { value: followUpValue, updatedAt: new Date() },
-            });
+          upsertModuleConfig(db, moduleId, followUpKey, followUpValue);
           configured.push(followUpKey);
         }
       }
@@ -328,20 +303,7 @@ export async function interviewForMissingConfig(
             const selectedValues = derived.split(',');
 
             // Store the main variable
-            await db
-              .insert(moduleConfigs)
-              .values({
-                moduleId,
-                key: variable.name,
-                value: derived,
-                valueJson: null,
-                createdAt: new Date(),
-                updatedAt: new Date(),
-              })
-              .onConflictDoUpdate({
-                target: [moduleConfigs.moduleId, moduleConfigs.key],
-                set: { value: derived, updatedAt: new Date() },
-              });
+            upsertModuleConfig(db, moduleId, variable.name, derived);
             configured.push(variable.name);
 
             // Handle per_selection follow-ups
@@ -361,20 +323,7 @@ export async function interviewForMissingConfig(
                 log.info(
                   `✓ ${followUpKey} = ${followUpValue} (from machine ${earmarkedMachine.hostname})`,
                 );
-                await db
-                  .insert(moduleConfigs)
-                  .values({
-                    moduleId,
-                    key: followUpKey,
-                    value: followUpValue,
-                    valueJson: null,
-                    createdAt: new Date(),
-                    updatedAt: new Date(),
-                  })
-                  .onConflictDoUpdate({
-                    target: [moduleConfigs.moduleId, moduleConfigs.key],
-                    set: { value: followUpValue, updatedAt: new Date() },
-                  });
+                upsertModuleConfig(db, moduleId, followUpKey, followUpValue);
                 configured.push(followUpKey);
               } else {
                 // Can't derive — bus-mediated prompt (responder
@@ -404,20 +353,7 @@ export async function interviewForMissingConfig(
           }
 
           // Simple (non-multi-select) derived variable
-          await db
-            .insert(moduleConfigs)
-            .values({
-              moduleId,
-              key: variable.name,
-              value: derived,
-              valueJson: null,
-              createdAt: new Date(),
-              updatedAt: new Date(),
-            })
-            .onConflictDoUpdate({
-              target: [moduleConfigs.moduleId, moduleConfigs.key],
-              set: { value: derived, updatedAt: new Date() },
-            });
+          upsertModuleConfig(db, moduleId, variable.name, derived);
           configured.push(variable.name);
           continue;
         }
@@ -850,14 +786,7 @@ export async function readModuleConfigKey(
     .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, key)))
     .get();
   if (!row) return undefined;
-  if (row.valueJson) {
-    try {
-      return JSON.parse(row.valueJson);
-    } catch {
-      return row.value;
-    }
-  }
-  return row.value;
+  return parseStoredConfigValue(row);
 }
 
 export async function writeModuleConfigKey(
@@ -866,23 +795,12 @@ export async function writeModuleConfigKey(
   value: unknown,
   db: DbClient,
 ): Promise<void> {
-  const valueJson = JSON.stringify(value);
-  const stringValue = typeof value === 'string' ? value : valueJson;
-  await db
-    .insert(moduleConfigs)
-    .values({
-      moduleId,
-      key,
-      value: stringValue,
-      valueJson,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .onConflictDoUpdate({
-      target: [moduleConfigs.moduleId, moduleConfigs.key],
-      set: { value: stringValue, valueJson, updatedAt: new Date() },
-    })
-    .run();
+  upsertModuleConfig(
+    db,
+    moduleId,
+    key,
+    value as string | number | boolean | unknown[] | Record<string, unknown>,
+  );
 }
 
 export async function readModuleSecretKey(

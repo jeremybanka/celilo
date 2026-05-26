@@ -14,6 +14,7 @@ import { allocateResources, getAllocation } from '../ipam/allocator';
 import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
+import { upsertModuleConfig } from '../services/module-config';
 import { applyDeclarativeDerivations } from './declarative-derivation';
 import { applyIndex, parsePath } from './parser';
 import type { ResolutionContext } from './types';
@@ -256,12 +257,13 @@ export async function buildResolutionContext(
 
   const selfConfig: Record<string, string> = {};
   for (const row of configRows) {
-    // Handle complex types (stored in valueJson)
-    if (row.valueJson) {
-      selfConfig[row.key] = row.valueJson; // Store JSON string
-    } else {
-      selfConfig[row.key] = row.value;
-    }
+    // Template variables substitute as strings (the YAML/HCL files
+    // this map drives expect string replacements). `value` is already
+    // the human-readable string form populated alongside valueJson;
+    // safe to use directly here. The typed path (numbers, booleans
+    // as their JS types) is parseStoredConfigValue, used by hook
+    // contexts.
+    selfConfig[row.key] = row.value;
   }
 
   // Well-known capability auto-assignment
@@ -272,24 +274,12 @@ export async function buildResolutionContext(
 
     // Store assigned values in module config
     if (assigned.hostname) {
-      await db
-        .insert(moduleConfigs)
-        .values({ moduleId, key: 'hostname', value: assigned.hostname })
-        .onConflictDoUpdate({
-          target: [moduleConfigs.moduleId, moduleConfigs.key],
-          set: { value: assigned.hostname },
-        });
+      upsertModuleConfig(db, moduleId, 'hostname', assigned.hostname);
       selfConfig.hostname = assigned.hostname;
     }
 
     if (assigned.zone) {
-      await db
-        .insert(moduleConfigs)
-        .values({ moduleId, key: 'zone', value: assigned.zone })
-        .onConflictDoUpdate({
-          target: [moduleConfigs.moduleId, moduleConfigs.key],
-          set: { value: assigned.zone },
-        });
+      upsertModuleConfig(db, moduleId, 'zone', assigned.zone);
       selfConfig.zone = assigned.zone;
     }
   }
@@ -301,19 +291,18 @@ export async function buildResolutionContext(
     const variables = manifest.variables?.owns ?? [];
 
     for (const variable of variables) {
-      // Only apply if variable has a default and config doesn't already have it
+      // Only apply if variable has a default and config doesn't already have it.
+      // Pass the typed manifest default directly so valueJson preserves the
+      // declared shape — e.g. `default: 2222` (YAML int) round-trips as
+      // `number` not the string "2222". This is the root of Defect 1.
       if (variable.default !== undefined && !selfConfig[variable.name]) {
-        const valueStr = String(variable.default);
-
-        await db
-          .insert(moduleConfigs)
-          .values({ moduleId, key: variable.name, value: valueStr })
-          .onConflictDoUpdate({
-            target: [moduleConfigs.moduleId, moduleConfigs.key],
-            set: { value: valueStr },
-          });
-
-        selfConfig[variable.name] = valueStr;
+        upsertModuleConfig(
+          db,
+          moduleId,
+          variable.name,
+          variable.default as string | number | boolean | unknown[] | Record<string, unknown>,
+        );
+        selfConfig[variable.name] = String(variable.default);
       }
     }
   }
@@ -339,19 +328,17 @@ export async function buildResolutionContext(
       for (const { manifestKey, configKey } of resourceMappings) {
         const value = machineResources[manifestKey];
 
-        // Only apply if manifest specifies a value and config doesn't already have it
+        // Manifest fields are typed (cpu: number, storage: string, etc.).
+        // Pass them through unstringified so valueJson preserves the
+        // shape — see comment in the variable-defaults block above.
         if (value !== undefined && !selfConfig[configKey]) {
-          const valueStr = String(value);
-
-          await db
-            .insert(moduleConfigs)
-            .values({ moduleId, key: configKey, value: valueStr })
-            .onConflictDoUpdate({
-              target: [moduleConfigs.moduleId, moduleConfigs.key],
-              set: { value: valueStr },
-            });
-
-          selfConfig[configKey] = valueStr;
+          upsertModuleConfig(
+            db,
+            moduleId,
+            configKey,
+            value as string | number | boolean | unknown[] | Record<string, unknown>,
+          );
+          selfConfig[configKey] = String(value);
         }
       }
     }
@@ -384,22 +371,13 @@ export async function buildResolutionContext(
           allocatedIp = allocation.containerIp;
         }
 
-        // Ensure values are in module config (upsert to handle existing keys)
-        await tx
-          .insert(moduleConfigs)
-          .values({ moduleId, key: 'vmid', value: String(vmid) })
-          .onConflictDoUpdate({
-            target: [moduleConfigs.moduleId, moduleConfigs.key],
-            set: { value: String(vmid) },
-          });
-
-        await tx
-          .insert(moduleConfigs)
-          .values({ moduleId, key: 'target_ip', value: allocatedIp })
-          .onConflictDoUpdate({
-            target: [moduleConfigs.moduleId, moduleConfigs.key],
-            set: { value: allocatedIp },
-          });
+        // Persist IPAM allocation as typed module config — vmid stays a
+        // number, target_ip stays a string. Routes through the shared
+        // upsert helper so valueJson preserves the type for hook reads.
+        // `tx` shares the BaseSQLiteDatabase interface with `db`, so
+        // upsertModuleConfig accepts it (cast for the structural type).
+        upsertModuleConfig(tx as unknown as DbClient, moduleId, 'vmid', vmid);
+        upsertModuleConfig(tx as unknown as DbClient, moduleId, 'target_ip', allocatedIp);
 
         // Update selfConfig with allocated values
         selfConfig.vmid = String(vmid);
@@ -516,13 +494,7 @@ export async function buildResolutionContext(
 
     // If zone from manifest but not in selfConfig, store it as first-class config
     if (zone && !selfConfig.zone) {
-      await db
-        .insert(moduleConfigs)
-        .values({ moduleId, key: 'zone', value: zone })
-        .onConflictDoUpdate({
-          target: [moduleConfigs.moduleId, moduleConfigs.key],
-          set: { value: zone },
-        });
+      upsertModuleConfig(db, moduleId, 'zone', zone);
       selfConfig.zone = zone;
     }
 
@@ -537,15 +509,25 @@ export async function buildResolutionContext(
           const value = systemConfigMap[systemConfigKey];
 
           if (value) {
-            await db
-              .insert(moduleConfigs)
-              .values({ moduleId, key: field, value })
-              .onConflictDoUpdate({
-                target: [moduleConfigs.moduleId, moduleConfigs.key],
-                set: { value },
-              });
-
-            selfConfig[field] = value;
+            // system_config stores everything as strings (no
+            // valueJson companion column there — that's a sister
+            // type-fidelity gap, tracked separately). Use a
+            // try-JSON-parse heuristic at the boundary to recover
+            // primitive types: "20" → 20 (vlan tags are numbers),
+            // "true" → true, IPs/hostnames fall through to string.
+            // Once system_config gets the same treatment as
+            // module_configs this coercion becomes redundant.
+            const coerced = ((): string | number | boolean => {
+              try {
+                const parsed = JSON.parse(value);
+                if (typeof parsed === 'number' || typeof parsed === 'boolean') return parsed;
+              } catch {
+                // not JSON — fall through
+              }
+              return value;
+            })();
+            upsertModuleConfig(db, moduleId, field, coerced);
+            selfConfig[field] = String(coerced);
           }
         }
       }
@@ -603,14 +585,7 @@ export async function buildResolutionContext(
       }
 
       if (isNew || isChanged) {
-        await db
-          .insert(moduleConfigs)
-          .values({ moduleId, key, value })
-          .onConflictDoUpdate({
-            target: [moduleConfigs.moduleId, moduleConfigs.key],
-            set: { value },
-          });
-
+        upsertModuleConfig(db, moduleId, key, value);
         selfConfig[key] = value;
       }
     }

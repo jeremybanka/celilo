@@ -18,6 +18,7 @@ import {
 import type { AnsibleCollection, ModuleManifest } from '../manifest/schema';
 import { validateZoneRequirements } from '../manifest/validate';
 import { selectInfrastructure } from '../services/infrastructure-selector';
+import { upsertModuleConfig } from '../services/module-config';
 import type { InfrastructureSelection } from '../types/infrastructure';
 import { convertSecretsToJinja } from '../variables/ansible-resolver';
 import { buildResolutionContext } from '../variables/context';
@@ -532,39 +533,11 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
         );
       }
 
-      // Store allocation in config temporarily (will be available in context)
-      // These are "virtual" config values - not stored in module_configs table
-      // Insert VMID
-      db.insert(moduleConfigs)
-        .values({
-          moduleId,
-          key: '__ipam_vmid',
-          value: String(allocation.vmid),
-          valueJson: null,
-        })
-        .onConflictDoUpdate({
-          target: [moduleConfigs.moduleId, moduleConfigs.key],
-          set: {
-            value: String(allocation.vmid),
-          },
-        })
-        .run();
-
-      // Insert container IP
-      db.insert(moduleConfigs)
-        .values({
-          moduleId,
-          key: '__ipam_container_ip',
-          value: allocation.containerIp,
-          valueJson: null,
-        })
-        .onConflictDoUpdate({
-          target: [moduleConfigs.moduleId, moduleConfigs.key],
-          set: {
-            value: allocation.containerIp,
-          },
-        })
-        .run();
+      // Store allocation in config temporarily (will be available in context).
+      // These are "virtual" config values (the __ipam_ prefix flags them as
+      // framework-internal). Typed: vmid is number, container_ip is string.
+      upsertModuleConfig(db, moduleId, '__ipam_vmid', allocation.vmid);
+      upsertModuleConfig(db, moduleId, '__ipam_container_ip', allocation.containerIp);
     } catch (error) {
       return {
         success: false,
@@ -598,18 +571,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       ];
 
       for (const prop of infraProperties) {
-        db.insert(moduleConfigs)
-          .values({
-            moduleId,
-            key: `__infra_${prop.key}`,
-            value: prop.value,
-            valueJson: null,
-          })
-          .onConflictDoUpdate({
-            target: [moduleConfigs.moduleId, moduleConfigs.key],
-            set: { value: prop.value, updatedAt: new Date() },
-          })
-          .run();
+        upsertModuleConfig(db, moduleId, `__infra_${prop.key}`, prop.value);
       }
 
       log.success(
@@ -677,8 +639,6 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       const derivedValue = context.selfConfig[variable.name];
       if (derivedValue === undefined) continue;
 
-      const stringValue =
-        typeof derivedValue === 'string' ? derivedValue : JSON.stringify(derivedValue);
       const existing = db
         .select()
         .from(moduleConfigs)
@@ -686,14 +646,16 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
         .get();
 
       if (!existing) {
-        db.insert(moduleConfigs)
-          .values({
-            moduleId,
-            key: variable.name,
-            value: typeof derivedValue === 'string' ? stringValue : '',
-            valueJson: typeof derivedValue !== 'string' ? stringValue : null,
-          })
-          .run();
+        // Insert-only (not upsert) — derived values only seed on first
+        // generate; subsequent runs preserve whatever the user has set.
+        // Routes through upsertModuleConfig anyway because the helper
+        // is the only path that maintains the valueJson invariant.
+        upsertModuleConfig(
+          db,
+          moduleId,
+          variable.name,
+          derivedValue as string | number | boolean | unknown[] | Record<string, unknown>,
+        );
       }
     }
   }
@@ -787,33 +749,12 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
 
       if (value !== undefined) {
         // Store in module_configs so it appears in host_vars
-        const stringValue = typeof value === 'string' ? value : JSON.stringify(value);
-        const existing = db
-          .select()
-          .from(moduleConfigs)
-          .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, imp.name)))
-          .get();
-
-        const isString = typeof value === 'string';
-        if (existing) {
-          db.update(moduleConfigs)
-            .set({
-              value: isString ? stringValue : '',
-              valueJson: isString ? null : stringValue,
-              updatedAt: new Date(),
-            })
-            .where(eq(moduleConfigs.id, existing.id))
-            .run();
-        } else {
-          db.insert(moduleConfigs)
-            .values({
-              moduleId,
-              key: imp.name,
-              value: isString ? stringValue : '',
-              valueJson: isString ? null : stringValue,
-            })
-            .run();
-        }
+        upsertModuleConfig(
+          db,
+          moduleId,
+          imp.name,
+          value as string | number | boolean | unknown[] | Record<string, unknown>,
+        );
 
         // Redact sensitive values in logs
         const isSensitive =
@@ -1000,21 +941,10 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
               ),
             )
             .get();
-          if (existingTasksPath) {
-            db.update(moduleConfigs)
-              .set({ value: tasksPathValue, updatedAt: new Date() })
-              .where(eq(moduleConfigs.id, existingTasksPath.id))
-              .run();
-          } else {
-            db.insert(moduleConfigs)
-              .values({
-                moduleId,
-                key: 'registrar_tasks_path',
-                value: tasksPathValue,
-                valueJson: null,
-              })
-              .run();
-          }
+          upsertModuleConfig(db, moduleId, 'registrar_tasks_path', tasksPathValue);
+          // (existingTasksPath select above is now redundant — left for
+          // the broader refactor; upsertModuleConfig is idempotent.)
+          void existingTasksPath;
         }
       }
     }
@@ -1024,24 +954,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   // Modules with build artifacts (e.g., compiled binaries, static assets) need
   // this path so Ansible can copy them to the target machine.
   if (manifest.build?.artifacts && manifest.build.artifacts.length > 0) {
-    const existing = db
-      .select()
-      .from(moduleConfigs)
-      .where(
-        and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, 'build_artifacts_dir')),
-      )
-      .get();
-
-    if (!existing) {
-      db.insert(moduleConfigs)
-        .values({ moduleId, key: 'build_artifacts_dir', value: modulePath })
-        .run();
-    } else {
-      db.update(moduleConfigs)
-        .set({ value: modulePath, updatedAt: new Date() })
-        .where(eq(moduleConfigs.id, existing.id))
-        .run();
-    }
+    upsertModuleConfig(db, moduleId, 'build_artifacts_dir', modulePath);
   }
 
   // Execution: Generate Ansible inventory structure

@@ -11,6 +11,7 @@ import { and, eq } from 'drizzle-orm';
 import { log } from '../cli/prompts';
 import type { DbClient } from '../db/client';
 import { moduleConfigs } from '../db/schema';
+import { upsertModuleConfig } from './module-config';
 
 /**
  * Terraform state file structure (subset we care about)
@@ -107,33 +108,11 @@ export async function ensureProxmoxConfigFromState(
   log.warn('  Recovering vmid and target_ip from Terraform state...');
 
   if (!existingVmid) {
-    await db
-      .insert(moduleConfigs)
-      .values({
-        moduleId,
-        key: 'vmid',
-        value: vmid.toString(),
-      })
-      .onConflictDoUpdate({
-        target: [moduleConfigs.moduleId, moduleConfigs.key],
-        set: { value: vmid.toString() },
-      })
-      .run();
+    upsertModuleConfig(db, moduleId, 'vmid', vmid);
   }
 
   if (!existingContainerIp) {
-    await db
-      .insert(moduleConfigs)
-      .values({
-        moduleId,
-        key: 'target_ip',
-        value: containerIp,
-      })
-      .onConflictDoUpdate({
-        target: [moduleConfigs.moduleId, moduleConfigs.key],
-        set: { value: containerIp },
-      })
-      .run();
+    upsertModuleConfig(db, moduleId, 'target_ip', containerIp);
   }
 
   log.success(`  Recovered: vmid=${vmid}, target_ip=${containerIp}`);

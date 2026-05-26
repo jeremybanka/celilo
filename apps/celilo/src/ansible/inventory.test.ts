@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { type DbClient, createDbClient } from '../db/client';
-import { moduleConfigs, systemConfig } from '../db/schema';
+import { systemConfig } from '../db/schema';
+import { upsertModuleConfig } from '../services/module-config';
 import {
   buildHostVars,
   buildSystemVars,
@@ -283,20 +284,14 @@ describe('Database integration', () => {
         `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
       );
 
-      // Insert module config with proper schema
-      db.insert(moduleConfigs)
-        .values([
-          { moduleId: 'homebridge', key: 'vmid', value: '2110', valueJson: null },
-          { moduleId: 'homebridge', key: 'hostname', value: 'iot', valueJson: null },
-          {
-            moduleId: 'homebridge',
-            key: 'target_ip',
-            value: '192.168.0.110/24',
-            valueJson: null,
-          },
-          { moduleId: 'homebridge', key: 'cores', value: '1', valueJson: null },
-        ])
-        .run();
+      // Insert module config via the typed-storage helper so
+      // parseStoredConfigValue can roundtrip them. Numbers stay numbers,
+      // strings stay strings, etc. (vmid=2110, cores=1 are integers in
+      // the manifest — test that the type round-trips correctly.)
+      upsertModuleConfig(db, 'homebridge', 'vmid', 2110);
+      upsertModuleConfig(db, 'homebridge', 'hostname', 'iot');
+      upsertModuleConfig(db, 'homebridge', 'target_ip', '192.168.0.110/24');
+      upsertModuleConfig(db, 'homebridge', 'cores', 1);
 
       const vars = buildHostVars('homebridge', db);
 
@@ -311,12 +306,8 @@ describe('Database integration', () => {
         `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test', 'Test', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(moduleConfigs)
-        .values([
-          { moduleId: 'test', key: 'network.interface', value: 'eth0', valueJson: null },
-          { moduleId: 'test', key: 'network.ip', value: '192.168.0.1', valueJson: null },
-        ])
-        .run();
+      upsertModuleConfig(db, 'test', 'network.interface', 'eth0');
+      upsertModuleConfig(db, 'test', 'network.ip', '192.168.0.1');
 
       const vars = buildHostVars('test', db);
 
@@ -329,18 +320,9 @@ describe('Database integration', () => {
         `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test', 'Test', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(moduleConfigs)
-        .values([
-          { moduleId: 'test', key: 'hostname', value: 'iot', valueJson: null },
-          { moduleId: 'test', key: 'inventory.hostname', value: 'iot', valueJson: null },
-          {
-            moduleId: 'test',
-            key: 'inventory.ansible_host',
-            value: '192.168.0.110',
-            valueJson: null,
-          },
-        ])
-        .run();
+      upsertModuleConfig(db, 'test', 'hostname', 'iot');
+      upsertModuleConfig(db, 'test', 'inventory.hostname', 'iot');
+      upsertModuleConfig(db, 'test', 'inventory.ansible_host', '192.168.0.110');
 
       const vars = buildHostVars('test', db);
 
@@ -354,17 +336,9 @@ describe('Database integration', () => {
         `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('dns', 'DNS', '1.0.0', '/path', '{}')`,
       );
 
-      // Complex array type - store in valueJson column
-      db.insert(moduleConfigs)
-        .values([
-          {
-            moduleId: 'dns',
-            key: 'zone_records',
-            value: '', // Empty for complex types
-            valueJson: '[{"name":"ns1","type":"A","value":"192.0.2.20"}]',
-          },
-        ])
-        .run();
+      upsertModuleConfig(db, 'dns', 'zone_records', [
+        { name: 'ns1', type: 'A', value: '192.0.2.20' },
+      ]);
 
       const vars = buildHostVars('dns', db);
 
@@ -402,12 +376,8 @@ describe('Database integration', () => {
         `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('homebridge', 'Homebridge', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(moduleConfigs)
-        .values([
-          { moduleId: 'homebridge', key: 'hostname', value: 'iot' },
-          { moduleId: 'homebridge', key: 'target_ip', value: '192.168.0.110/24' },
-        ])
-        .run();
+      upsertModuleConfig(db, 'homebridge', 'hostname', 'iot');
+      upsertModuleConfig(db, 'homebridge', 'target_ip', '192.168.0.110/24');
 
       const host = extractInventoryHost('homebridge', db);
 
@@ -423,12 +393,8 @@ describe('Database integration', () => {
         `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('dns-external', 'DNS External', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(moduleConfigs)
-        .values([
-          { moduleId: 'dns-external', key: 'hostname', value: 'dns-ext' },
-          { moduleId: 'dns-external', key: 'vps_ip', value: '192.0.2.20' },
-        ])
-        .run();
+      upsertModuleConfig(db, 'dns-external', 'hostname', 'dns-ext');
+      upsertModuleConfig(db, 'dns-external', 'vps_ip', '192.0.2.20');
 
       const host = extractInventoryHost('dns-external', db);
 
@@ -444,12 +410,8 @@ describe('Database integration', () => {
         `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test', 'Test', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(moduleConfigs)
-        .values([
-          { moduleId: 'test', key: 'hostname', value: 'iot' },
-          // Missing target_ip or vps_ip for ansible_host
-        ])
-        .run();
+      upsertModuleConfig(db, 'test', 'hostname', 'iot');
+      // Missing target_ip or vps_ip for ansible_host
 
       const host = extractInventoryHost('test', db);
 

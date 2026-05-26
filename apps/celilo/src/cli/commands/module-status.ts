@@ -88,8 +88,12 @@ export async function handleModuleStatus(args: string[]): Promise<CommandResult>
   if (configs.length > 0) {
     const configLines = ['Configuration:'];
     for (const config of configs) {
-      const value = config.valueJson ? JSON.stringify(JSON.parse(config.valueJson)) : config.value;
-      configLines.push(`  ${config.key}: ${value}`);
+      // `value` is the human-readable display form (e.g. "test-host"
+      // for a string, "2222" for a number, JSON-stringified for
+      // complex types) — populated by upsertModuleConfig alongside
+      // the canonical valueJson. Using it here keeps the status
+      // output free of JSON-quote noise around primitives.
+      configLines.push(`  ${config.key}: ${config.value}`);
     }
     sections.push(configLines.join('\n'));
   } else {

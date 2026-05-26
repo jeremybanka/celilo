@@ -3,7 +3,8 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type DbClient, createDbClient } from '../db/client';
-import { capabilities, moduleConfigs } from '../db/schema';
+import { capabilities } from '../db/schema';
+import { upsertModuleConfig } from '../services/module-config';
 import {
   discoverTemplateFiles,
   generateTemplates,
@@ -319,12 +320,8 @@ describe('Template Generator', () => {
         `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test', '1.0.0', '/path', '{}')`,
       );
 
-      db.insert(moduleConfigs)
-        .values([
-          { moduleId: 'test-module', key: 'target_ip', value: '192.168.0.50' },
-          { moduleId: 'test-module', key: 'hostname', value: 'test' },
-        ])
-        .run();
+      upsertModuleConfig(db, 'test-module', 'target_ip', '192.168.0.50');
+      upsertModuleConfig(db, 'test-module', 'hostname', 'test');
 
       // Insert system config
       db.$client.run(
@@ -375,9 +372,7 @@ resource "proxmox_lxc" "container" {
       db.$client.run(
         `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test', '1.0.0', '/path', '{}')`,
       );
-      db.insert(moduleConfigs)
-        .values({ moduleId: 'test-module', key: 'name', value: 'test' })
-        .run();
+      upsertModuleConfig(db, 'test-module', 'name', 'test');
 
       // Create templates
       await mkdir(join(TEST_MODULE_DIR, 'terraform'), { recursive: true });
@@ -511,9 +506,7 @@ resource "proxmox_lxc" "container" {
         `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test', '1.0.0', '/path', ?)`,
         [manifestWithResources],
       );
-      db.insert(moduleConfigs)
-        .values({ moduleId: 'test-module', key: 'name', value: 'test' })
-        .run();
+      upsertModuleConfig(db, 'test-module', 'name', 'test');
 
       // Insert dummy machine (required for foreign key)
       db.$client.run(
@@ -598,9 +591,7 @@ resource "proxmox_lxc" "container" {
         `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('test-module', 'Test', '1.0.0', '/path', ?)`,
         [manifestWithResources],
       );
-      db.insert(moduleConfigs)
-        .values({ moduleId: 'test-module', key: 'name', value: 'test' })
-        .run();
+      upsertModuleConfig(db, 'test-module', 'name', 'test');
 
       // Insert dummy container service (required for foreign key)
       db.$client.run(

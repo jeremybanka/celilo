@@ -7,6 +7,7 @@ import {
   extractTerraformProperties,
 } from '@/infrastructure/property-extractor';
 import type { ModuleManifest } from '@/manifest/schema';
+import { upsertModuleConfig } from '@/services/module-config';
 import type { Machine } from '@/types/infrastructure';
 import { and, eq } from 'drizzle-orm';
 
@@ -190,19 +191,8 @@ export async function resolveInfrastructureVariables(
       continue;
     }
 
-    // Store in moduleConfigs
-    await db
-      .insert(moduleConfigs)
-      .values({
-        moduleId,
-        key: variable.name,
-        value,
-        valueJson: null,
-      })
-      .onConflictDoUpdate({
-        target: [moduleConfigs.moduleId, moduleConfigs.key],
-        set: { value, updatedAt: new Date() },
-      });
+    // Store in moduleConfigs (always via the typed-storage helper)
+    upsertModuleConfig(db, moduleId, variable.name, value);
 
     resolved[variable.name] = value;
   }

@@ -7,6 +7,7 @@ import { closeDb, getDb } from '../db/client';
 import { moduleConfigs, modules, secrets } from '../db/schema';
 import { encryptSecret } from '../secrets/encryption';
 import { generateMasterKey, writeMasterKey } from '../secrets/master-key';
+import { upsertModuleConfig } from '../services/module-config';
 import { runCli } from './index';
 
 const TEST_DB_PATH = `./test-cli-${Date.now()}-${Math.random()}.db`;
@@ -299,9 +300,7 @@ description: Test module for CLI
     test('should update existing config value', async () => {
       const db = getDb();
       // Set initial value
-      db.insert(moduleConfigs)
-        .values({ moduleId: 'test-module', key: 'hostname', value: 'oldhost' })
-        .run();
+      upsertModuleConfig(db, 'test-module', 'hostname', 'oldhost');
 
       const result = await runCli([
         'node',
@@ -364,9 +363,7 @@ description: Test module for CLI
 
     test('should get specific config value', async () => {
       const db = getDb();
-      db.insert(moduleConfigs)
-        .values({ moduleId: 'test-module', key: 'hostname', value: 'myhost' })
-        .run();
+      upsertModuleConfig(db, 'test-module', 'hostname', 'myhost');
 
       const result = await runCli([
         'node',
@@ -385,12 +382,8 @@ description: Test module for CLI
 
     test('should get all config values', async () => {
       const db = getDb();
-      db.insert(moduleConfigs)
-        .values([
-          { moduleId: 'test-module', key: 'hostname', value: 'myhost' },
-          { moduleId: 'test-module', key: 'ip', value: '192.168.0.50' },
-        ])
-        .run();
+      upsertModuleConfig(db, 'test-module', 'hostname', 'myhost');
+      upsertModuleConfig(db, 'test-module', 'ip', '192.168.0.50');
 
       const result = await runCli(['node', 'celilo', 'module', 'config', 'get', 'test-module']);
 
@@ -617,9 +610,7 @@ description: Test module for CLI
       );
 
       // Add config
-      db.insert(moduleConfigs)
-        .values({ moduleId: 'test-module', key: 'hostname', value: 'testhost' })
-        .run();
+      upsertModuleConfig(db, 'test-module', 'hostname', 'testhost');
 
       // Create template directory
       await mkdir(join(TEST_MODULE_DIR, 'terraform'), { recursive: true });

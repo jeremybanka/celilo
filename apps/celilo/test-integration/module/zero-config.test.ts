@@ -14,6 +14,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
+import type { DbClient } from '../../src/db/client';
 import {
   capabilities,
   ipAllocations,
@@ -23,6 +24,7 @@ import {
 } from '../../src/db/schema';
 import type { ModuleManifest } from '../../src/manifest/schema';
 import { validateWellKnownCapabilities } from '../../src/module/import';
+import { upsertModuleConfig } from '../../src/services/module-config';
 import { cleanupTestDatabase, setupTestDatabase } from '../../src/test-utils/database';
 import { buildResolutionContext } from '../../src/variables/context';
 
@@ -213,13 +215,7 @@ describe('Zero-Configuration Modules', () => {
         .run();
 
       // Set explicit hostname BEFORE generation
-      db.insert(moduleConfigs)
-        .values({
-          moduleId: 'test-web-override',
-          key: 'hostname',
-          value: 'custom-web',
-        })
-        .run();
+      upsertModuleConfig(db as unknown as DbClient, 'test-web-override', 'hostname', 'custom-web');
 
       const context = await buildResolutionContext('test-web-override', db);
 
@@ -565,20 +561,13 @@ describe('Zero-Configuration Modules', () => {
         .run();
 
       // Manually configure vmid and IP BEFORE generation
-      db.insert(moduleConfigs)
-        .values([
-          {
-            moduleId: 'test-manual',
-            key: 'vmid',
-            value: '9999',
-          },
-          {
-            moduleId: 'test-manual',
-            key: 'target_ip',
-            value: '10.0.10.99/24',
-          },
-        ])
-        .run();
+      upsertModuleConfig(db as unknown as DbClient, 'test-manual', 'vmid', '9999');
+      upsertModuleConfig(
+        db as unknown as DbClient,
+        'test-manual',
+        'target_ip',
+        '10.0.10.99/24',
+      );
 
       const context = await buildResolutionContext('test-manual', db);
 
@@ -623,13 +612,7 @@ describe('Zero-Configuration Modules', () => {
         .run();
 
       // Set VPS IP manually
-      db.insert(moduleConfigs)
-        .values({
-          moduleId: 'test-vps',
-          key: 'vps_ip',
-          value: '203.0.113.10',
-        })
-        .run();
+      upsertModuleConfig(db as unknown as DbClient, 'test-vps', 'vps_ip', '203.0.113.10');
 
       const context = await buildResolutionContext('test-vps', db);
 
@@ -727,13 +710,7 @@ describe('Zero-Configuration Modules', () => {
         .run();
 
       // Manually override memory BEFORE generation
-      db.insert(moduleConfigs)
-        .values({
-          moduleId: 'test-resource-override',
-          key: 'memory',
-          value: '4096',
-        })
-        .run();
+      upsertModuleConfig(db as unknown as DbClient, 'test-resource-override', 'memory', '4096');
 
       const context = await buildResolutionContext('test-resource-override', db);
 
@@ -923,13 +900,12 @@ describe('Zero-Configuration Modules', () => {
         .run();
 
       // Manually override gateway BEFORE generation
-      db.insert(moduleConfigs)
-        .values({
-          moduleId: 'test-network-override',
-          key: 'gateway',
-          value: '10.0.10.254',
-        })
-        .run();
+      upsertModuleConfig(
+        db as unknown as DbClient,
+        'test-network-override',
+        'gateway',
+        '10.0.10.254',
+      );
 
       const context = await buildResolutionContext('test-network-override', db);
 
@@ -966,13 +942,12 @@ describe('Zero-Configuration Modules', () => {
         })
         .run();
 
-      db.insert(moduleConfigs)
-        .values({
-          moduleId: 'test-external-network',
-          key: 'vps_ip',
-          value: '203.0.113.10',
-        })
-        .run();
+      upsertModuleConfig(
+        db as unknown as DbClient,
+        'test-external-network',
+        'vps_ip',
+        '203.0.113.10',
+      );
 
       const context = await buildResolutionContext('test-external-network', db);
 
@@ -1029,13 +1004,7 @@ describe('Zero-Configuration Modules', () => {
         .run();
 
       // Only set app-specific config (domain)
-      db.insert(moduleConfigs)
-        .values({
-          moduleId: 'test-complete',
-          key: 'domain',
-          value: 'example.com',
-        })
-        .run();
+      upsertModuleConfig(db as unknown as DbClient, 'test-complete', 'domain', 'example.com');
 
       const context = await buildResolutionContext('test-complete', db);
 

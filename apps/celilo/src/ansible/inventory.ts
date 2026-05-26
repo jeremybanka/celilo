@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { stringify as stringifyYaml } from 'yaml';
 import type { DbClient } from '../db/client';
 import { machines, moduleConfigs, systemConfig } from '../db/schema';
+import { parseStoredConfigValue } from '../services/module-config';
 import { getTempKeyPath } from '../services/ssh-key-manager';
 
 /**
@@ -175,21 +176,12 @@ export function buildHostVars(moduleId: string, db: DbClient): Record<string, un
       continue;
     }
 
-    // Parse value from correct column
-    let parsedValue: unknown;
-    if (config.valueJson) {
-      // Complex type stored in valueJson
-      try {
-        parsedValue = JSON.parse(config.valueJson);
-      } catch (error) {
-        throw new Error(
-          `Failed to parse config value for ${config.key}: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
-        );
-      }
-    } else {
-      // Primitive type stored in value
-      parsedValue = parseConfigValue(config.value);
-    }
+    // Use shared typed-storage parser — preserves number/boolean/string/
+    // complex types end-to-end. The two-column logic that used to live
+    // here (valueJson ? parse : parseConfigValue) was a casualty of
+    // Defect 1 and no longer makes sense — every row has valueJson
+    // populated as of the type-fidelity refactor.
+    const parsedValue = parseStoredConfigValue(config);
 
     // Store with underscore naming
     const key = config.key.replace(/\./g, '_');
@@ -244,14 +236,12 @@ export function extractInventoryHost(moduleId: string, db: DbClient): InventoryH
 
   const moduleConfig: Record<string, string> = {};
   for (const config of configs) {
-    // Parse value from correct column (same logic as buildHostVars)
-    if (config.valueJson) {
-      // Complex type stored in valueJson
-      moduleConfig[config.key] = config.valueJson;
-    } else {
-      // Primitive type stored in value
-      moduleConfig[config.key] = config.value;
-    }
+    // Inventory derivation works in string form (hostnames, IPs, group
+    // names). Use the display-string `value` column — it's already the
+    // canonical human-readable form populated by upsertModuleConfig.
+    // For complex types `value` is the JSON-stringified form, which
+    // matches the legacy behavior here.
+    moduleConfig[config.key] = config.value;
   }
 
   // Auto-derive inventory variables (same logic as context.ts)

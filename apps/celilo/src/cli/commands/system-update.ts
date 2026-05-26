@@ -30,6 +30,7 @@ import { fetchLatestCliVersion } from '../../services/audit/cli-version';
 import { makeJournalReader, readAppliedMigrations } from '../../services/audit/schema';
 import { createModuleBackup, createSystemStateBackup } from '../../services/backup-create';
 import { runAllHealthChecks, runModuleHealthCheck } from '../../services/health-runner';
+import { parseStoredConfigValue } from '../../services/module-config';
 import { deployModule } from '../../services/module-deploy';
 import { buildModuleGraph } from '../../services/update/dep-graph';
 import {
@@ -511,7 +512,7 @@ export async function handleSystemUpdate(
   const configsByModule = new Map<string, Record<string, unknown>>();
   for (const c of allConfigs) {
     const m = configsByModule.get(c.moduleId) ?? {};
-    m[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
+    m[c.key] = parseStoredConfigValue(c);
     configsByModule.set(c.moduleId, m);
   }
 
@@ -741,7 +742,7 @@ export function rebuildAuditDepsForRerun(
   const configsByModule = new Map<string, Record<string, unknown>>();
   for (const c of allConfigs) {
     const m = configsByModule.get(c.moduleId) ?? {};
-    m[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
+    m[c.key] = parseStoredConfigValue(c);
     configsByModule.set(c.moduleId, m);
   }
 

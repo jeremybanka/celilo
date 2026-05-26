@@ -52,6 +52,7 @@ import type { TerraformPlanRunner } from '../../services/audit/terraform-plan';
 import { getServiceCredentials, listContainerServices } from '../../services/container-service';
 import { runAllHealthChecks } from '../../services/health-runner';
 import { listMachines } from '../../services/machine-pool';
+import { parseStoredConfigValue } from '../../services/module-config';
 import { buildTerraformEnvForModule } from '../../services/terraform-env';
 import { hasFlag } from '../parser';
 import type { CommandResult } from '../types';
@@ -183,7 +184,7 @@ async function buildAuditDeps(onProgress?: (msg: string) => void) {
   const configsByModule = new Map<string, Record<string, unknown>>();
   for (const c of allConfigs) {
     const map = configsByModule.get(c.moduleId) ?? {};
-    map[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
+    map[c.key] = parseStoredConfigValue(c);
     configsByModule.set(c.moduleId, map);
   }
 

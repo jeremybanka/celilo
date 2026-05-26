@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import { upsertModuleConfig } from '../services/module-config';
 import { type DbClient, createDbClient } from './client';
 import { capabilities, moduleConfigs, modules, secrets } from './schema';
-import type { NewCapability, NewModule, NewModuleConfig, NewSecret } from './schema';
+import type { NewCapability, NewModule, NewSecret } from './schema';
 
 describe('Database Schema', () => {
   let db: DbClient;
@@ -118,16 +119,17 @@ describe('Database Schema', () => {
     };
     db.insert(modules).values(newModule).run();
 
-    // Insert config
-    const newConfig: NewModuleConfig = {
-      moduleId: 'homebridge',
-      key: 'target_ip',
-      value: '192.168.0.50',
-    };
+    // Insert config via the shared upsert helper
+    upsertModuleConfig(db, 'homebridge', 'target_ip', '192.168.0.50');
 
-    const result = db.insert(moduleConfigs).values(newConfig).returning().get();
+    const result = db
+      .select()
+      .from(moduleConfigs)
+      .where(and(eq(moduleConfigs.moduleId, 'homebridge'), eq(moduleConfigs.key, 'target_ip')))
+      .get();
 
     expect(result).toBeDefined();
+    if (!result) throw new Error('expected row');
     expect(result.moduleId).toBe('homebridge');
     expect(result.key).toBe('target_ip');
     expect(result.value).toBe('192.168.0.50');
@@ -203,13 +205,8 @@ describe('Database Schema', () => {
     };
     db.insert(modules).values(newModule).run();
 
-    // Insert config
-    const newConfig: NewModuleConfig = {
-      moduleId: 'homebridge',
-      key: 'target_ip',
-      value: '192.168.0.50',
-    };
-    db.insert(moduleConfigs).values(newConfig).run();
+    // Insert config via the shared upsert helper
+    upsertModuleConfig(db, 'homebridge', 'target_ip', '192.168.0.50');
 
     // Delete module
     db.delete(modules).where(eq(modules.id, 'homebridge')).run();

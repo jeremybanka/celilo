@@ -71,6 +71,75 @@ export async function parseConfigValue(
 }
 
 /**
+ * Upsert a `module_configs` row. THE ONLY supported write path.
+ *
+ * Direct `db.insert(moduleConfigs).values({...})` calls are an
+ * anti-pattern — they bypass valueJson population and leave reads
+ * unable to recover the original type. Defect 1 was exactly this:
+ * primitive writes that set `value` but not `valueJson`, so reads
+ * had to guess (and got it wrong for stringly-looking-numeric
+ * values, etc.). Every write site routes through here now.
+ *
+ * Callers pass the canonical JS value (`number`, `boolean`,
+ * `string`, array, object); we JSON-stringify into `valueJson`
+ * (the typed canonical) and produce a human-readable form for
+ * `value` (used only for CLI display).
+ */
+export function upsertModuleConfig(
+  db: DbClient,
+  moduleId: string,
+  key: string,
+  value: string | number | boolean | unknown[] | Record<string, unknown> | null,
+): void {
+  if (value === null || value === undefined) {
+    throw new Error(`upsertModuleConfig(${moduleId}, ${key}): value must not be null/undefined`);
+  }
+  const valueJson = JSON.stringify(value);
+  const displayValue = isComplexValue(value) ? valueJson : String(value);
+
+  db.insert(moduleConfigs)
+    .values({ moduleId, key, value: displayValue, valueJson })
+    .onConflictDoUpdate({
+      target: [moduleConfigs.moduleId, moduleConfigs.key],
+      set: { value: displayValue, valueJson, updatedAt: new Date() },
+    })
+    .run();
+}
+
+/**
+ * Parse a stored module_configs row into its canonical typed value.
+ * Throws if valueJson is null — that's a row written before the
+ * always-populate-valueJson invariant, and we no longer support it.
+ * See schema.ts module_configs doc comment for context.
+ *
+ * Exported so other read sites (hook config loader, variables
+ * context, ansible inventory builder, etc.) can share one parsing
+ * path — a single source of truth for "DB row → typed value".
+ */
+export function parseStoredConfigValue(
+  row: typeof moduleConfigs.$inferSelect,
+): string | number | boolean | unknown[] | Record<string, unknown> {
+  if (row.valueJson === null || row.valueJson === undefined) {
+    throw new Error(
+      `module_configs row ${row.moduleId}.${row.key} has null valueJson — ` +
+        `pre-Defect-1 row, no longer supported. Re-run \`celilo module config set ${row.moduleId} ${row.key} <value>\` to populate.`,
+    );
+  }
+  try {
+    return JSON.parse(row.valueJson) as
+      | string
+      | number
+      | boolean
+      | unknown[]
+      | Record<string, unknown>;
+  } catch (error) {
+    throw new Error(
+      `Failed to parse valueJson for ${row.moduleId}.${row.key}: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
+    );
+  }
+}
+
+/**
  * Get module configuration value
  * Returns parsed value (primitive or complex type)
  */
@@ -89,41 +158,11 @@ export function getModuleConfigValue(
     return null;
   }
 
-  // Check if complex type (stored in valueJson)
-  if (config.valueJson) {
-    try {
-      const parsed = JSON.parse(config.valueJson);
-      return {
-        key: config.key,
-        value: parsed,
-        isPrimitive: false,
-      };
-    } catch (error) {
-      throw new Error(
-        `Failed to parse config value for ${moduleId}.${config.key}: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
-      );
-    }
-  }
-
-  // Primitive type (stored in value)
-  // Parse the string value to correct type
-  let parsedValue: string | number | boolean = config.value;
-
-  // Boolean
-  if (config.value === 'true') parsedValue = true;
-  else if (config.value === 'false') parsedValue = false;
-  // Number
-  else {
-    const num = Number(config.value);
-    if (!Number.isNaN(num)) {
-      parsedValue = num;
-    }
-  }
-
+  const parsed = parseStoredConfigValue(config);
   return {
     key: config.key,
-    value: parsedValue,
-    isPrimitive: true,
+    value: parsed,
+    isPrimitive: !isComplexValue(parsed),
   };
 }
 
@@ -134,40 +173,11 @@ export function getAllModuleConfigValues(moduleId: string, db: DbClient = getDb(
   const configs = db.select().from(moduleConfigs).where(eq(moduleConfigs.moduleId, moduleId)).all();
 
   return configs.map((config: typeof moduleConfigs.$inferSelect) => {
-    // Check if complex type
-    if (config.valueJson) {
-      try {
-        const parsed = JSON.parse(config.valueJson);
-        return {
-          key: config.key,
-          value: parsed,
-          isPrimitive: false,
-        };
-      } catch (error) {
-        throw new Error(
-          `Failed to parse config value for ${moduleId}.${config.key}: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
-        );
-      }
-    }
-
-    // Primitive type
-    let parsedValue: string | number | boolean = config.value;
-
-    // Boolean
-    if (config.value === 'true') parsedValue = true;
-    else if (config.value === 'false') parsedValue = false;
-    // Number
-    else {
-      const num = Number(config.value);
-      if (!Number.isNaN(num)) {
-        parsedValue = num;
-      }
-    }
-
+    const parsed = parseStoredConfigValue(config);
     return {
       key: config.key,
-      value: parsedValue,
-      isPrimitive: true,
+      value: parsed,
+      isPrimitive: !isComplexValue(parsed),
     };
   });
 }
@@ -228,61 +238,9 @@ export async function setModuleConfigValue(
     throw new Error(formatValidationErrors(validation.errors || []));
   }
 
-  // Determine if complex type
-  const isComplex = isComplexValue(parsedValue);
-
-  // Check if config already exists
-  const existingConfig = db
-    .select()
-    .from(moduleConfigs)
-    .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, key)))
-    .get();
-
-  if (existingConfig) {
-    // Update existing config
-    if (isComplex) {
-      // Store in valueJson column
-      db.update(moduleConfigs)
-        .set({
-          value: '', // Empty string for complex types
-          valueJson: JSON.stringify(parsedValue),
-          updatedAt: new Date(),
-        })
-        .where(eq(moduleConfigs.id, existingConfig.id))
-        .run();
-    } else {
-      // Store in value column
-      db.update(moduleConfigs)
-        .set({
-          value: String(parsedValue),
-          valueJson: null,
-          updatedAt: new Date(),
-        })
-        .where(eq(moduleConfigs.id, existingConfig.id))
-        .run();
-    }
-  } else {
-    // Insert new config
-    if (isComplex) {
-      db.insert(moduleConfigs)
-        .values({
-          moduleId,
-          key,
-          value: '', // Empty string for complex types
-          valueJson: JSON.stringify(parsedValue),
-        })
-        .run();
-    } else {
-      db.insert(moduleConfigs)
-        .values({
-          moduleId,
-          key,
-          value: String(parsedValue),
-          valueJson: null,
-        })
-        .run();
-    }
-  }
+  // Delegate to the shared upsert helper — single storage path,
+  // single place where the valueJson invariant lives.
+  upsertModuleConfig(db, moduleId, key, parsedValue);
 }
 
 /**
