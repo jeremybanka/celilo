@@ -195,16 +195,22 @@ describe('npm-cache-node deploy', () => {
     requireStage('prerequisites');
 
     progress('configuring .npmrc on management + first install', '.npmrc configured');
-    const npmrc = [
-      `@celilo:registry=https://${NPM_CACHE_FQDN}`,
-      `//${NPM_CACHE_FQDN}/:always-auth=false`,
-    ].join('\n');
+    // base64-encode the npmrc body to dodge dockerExec's host-shell
+    // wrapping — `printf '%s\n' 'a\nb'` inside the wrap leaves the
+    // backslash-n LITERAL in the file (CLAUDE.md dockerExec gotcha).
+    const npmrcB64 = Buffer.from(
+      [
+        `@celilo:registry=https://${NPM_CACHE_FQDN}`,
+        `//${NPM_CACHE_FQDN}/:always-auth=false`,
+        '',
+      ].join('\n'),
+    ).toString('base64');
     const setupCmds = [
       'set -e',
       'rm -rf /tmp/npm-test-1',
       'mkdir -p /tmp/npm-test-1',
       'cd /tmp/npm-test-1',
-      `printf '%s\\n' '${npmrc}' > .npmrc`,
+      `echo ${npmrcB64} | base64 -d > .npmrc`,
       'bun init -y >/dev/null 2>&1 || true',
       `NODE_EXTRA_CA_CERTS=${PEBBLE_CERT} bun add ${TEST_PKG} 2>&1`,
     ].join(' && ');
