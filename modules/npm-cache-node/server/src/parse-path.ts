@@ -73,25 +73,49 @@ export function tarballStoragePath(name: string, version: string): string {
  * Extract the version string from a tarball filename, given the
  * package name.
  *
- * npm filenames are `<basename>-<version>.tgz`. For scoped packages
- * the scope is dropped — `@celilo/cli@1.2.3-alpha.0` becomes
- * `cli-1.2.3-alpha.0.tgz`. For unscoped packages with hyphens like
- * `react-router-dom@6.20.0`, the filename is
- * `react-router-dom-6.20.0.tgz`.
+ * For scoped packages there are TWO conventions in the wild:
+ *   - Modern (`bun pm pack` + current `npm pack`): the scope is
+ *     baked into the filename, joined by `-`. So `@celilo/cli@1.2.3`
+ *     becomes `celilo-cli-1.2.3.tgz`. npmjs.com serves tarballs at
+ *     `/@scope/name/-/<scope>-<name>-<version>.tgz`.
+ *   - Legacy (older `npm pack` and some bespoke registries): the
+ *     scope is dropped — `@celilo/cli@1.2.3` → `cli-1.2.3.tgz`.
+ * For unscoped packages there's just one form:
+ *     `lodash@4.17.21` → `lodash-4.17.21.tgz`.
+ *
+ * We try the modern (scope-prefixed) form first since it's what
+ * `bun add` + the npmjs registry produce today; the legacy form is
+ * a fallback so older mirrors don't surprise us.
  *
  * Naive `lastIndexOf('-')` gets prereleases wrong (returns
  * `alpha.0` instead of `1.2.3-alpha.0`). The right approach is to
- * strip the known basename prefix.
+ * strip the known package-prefix.
  *
- * Returns null if the filename doesn't match the expected shape.
+ * Returns null if the filename doesn't match either expected shape.
  */
 export function versionFromFilename(filename: string, name: string): string | null {
   if (!filename.endsWith('.tgz')) return null;
   const stem = filename.slice(0, -4); // strip .tgz
 
-  // Derive the basename: for @scope/name → name; for unscoped → name
-  const basename = name.startsWith('@') ? name.slice(name.indexOf('/') + 1) : name;
-  const prefix = `${basename}-`;
+  if (name.startsWith('@')) {
+    const slash = name.indexOf('/');
+    if (slash < 0) return null;
+    const scope = name.slice(1, slash); // drop the @
+    const basename = name.slice(slash + 1);
+
+    // Modern: <scope-no-@>-<basename>-<version>.tgz
+    const modernPrefix = `${scope}-${basename}-`;
+    if (stem.startsWith(modernPrefix)) return stem.slice(modernPrefix.length);
+
+    // Legacy: <basename>-<version>.tgz
+    const legacyPrefix = `${basename}-`;
+    if (stem.startsWith(legacyPrefix)) return stem.slice(legacyPrefix.length);
+
+    return null;
+  }
+
+  // Unscoped
+  const prefix = `${name}-`;
   if (!stem.startsWith(prefix)) return null;
   return stem.slice(prefix.length);
 }

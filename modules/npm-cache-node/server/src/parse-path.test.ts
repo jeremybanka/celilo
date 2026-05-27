@@ -67,14 +67,33 @@ describe('tarballStoragePath', () => {
 });
 
 describe('versionFromFilename', () => {
-  test('scoped simple version', () => {
+  // Modern convention — what `bun pm pack` and current `npm pack`
+  // produce, and what npmjs.com serves at /@scope/name/-/...
+  test('scoped modern: <scope>-<name>-<version>.tgz', () => {
+    expect(versionFromFilename('celilo-cli-0.5.0.tgz', '@celilo/cli')).toBe('0.5.0');
+  });
+
+  test('scoped modern with hyphenated name', () => {
+    expect(versionFromFilename('celilo-event-bus-0.1.4.tgz', '@celilo/event-bus')).toBe(
+      '0.1.4',
+    );
+  });
+
+  test('scoped modern with prerelease', () => {
+    expect(versionFromFilename('celilo-cli-1.2.3-alpha.0.tgz', '@celilo/cli')).toBe(
+      '1.2.3-alpha.0',
+    );
+  });
+
+  // Legacy convention — older `npm pack` and some bespoke registries.
+  test('scoped legacy: <name>-<version>.tgz (fallback path)', () => {
     expect(versionFromFilename('cli-0.5.0.tgz', '@celilo/cli')).toBe('0.5.0');
   });
 
   // Regression test for the prerelease-version bug: naive
   // lastIndexOf('-') returns the dash between `3` and `alpha`,
   // yielding `alpha.0` instead of `1.2.3-alpha.0`.
-  test('scoped prerelease (the case that bit Forgejo e2e)', () => {
+  test('scoped legacy prerelease', () => {
     expect(versionFromFilename('cli-1.2.3-alpha.0.tgz', '@celilo/cli')).toBe(
       '1.2.3-alpha.0',
     );
