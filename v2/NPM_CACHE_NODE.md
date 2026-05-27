@@ -200,6 +200,9 @@ new dependency. A home-lab operator should not have to choose between
    to the consumer's npm scopes, and revoked when the consumer
    module is uninstalled.
 
+<!--COMMENT
+Great. agreed.
+-->
 10. **Split-horizon DNS via two hostnames.** Mirror the same
     pattern forgejo uses for `git-ssh.<fqdn>` ([[v2/CI_PIPELINE.md]]
     follow-up; landed 2026-05-26):
@@ -223,6 +226,10 @@ new dependency. A home-lab operator should not have to choose between
     (the cache container's :3000 or similar) — clients hit
     different IPs but the cache process is single. No protocol
     difference between internal and external paths.
+
+<!-- COMMENT
+Yes, of course.
+-->
 
 11. **Bootstrap chicken-and-egg.** A fresh celilo machine fetches
     `@celilo/cli` from npmjs.com via the existing `install.sh`. If
@@ -280,10 +287,15 @@ new dependency. A home-lab operator should not have to choose between
       hook calls `npm_registry.revoke_publish_token` to invalidate
       the token. Same idempotency pattern as forgejo's OIDC client.
 
+
     This means a complete CI publish flow stays inside the lab:
     runner → cache (internal DNS) → eventually npmjs (external,
     via cache node's upstream credential). The runner never needs
     direct npmjs credentials.
+
+<!-- COMMENT
+Yes, exactly
+-->
 
 ## End-to-end CI publish scenario (the use case this section unlocks)
 

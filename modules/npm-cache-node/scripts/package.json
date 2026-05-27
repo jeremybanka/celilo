@@ -1,0 +1,7 @@
+{
+  "name": "npm-cache-node-celilo-hooks",
+  "private": true,
+  "dependencies": {
+    "@celilo/capabilities": "^0.1.10"
+  }
+}
