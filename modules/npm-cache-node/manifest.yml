@@ -132,6 +132,9 @@ hooks:
     script: ./scripts/health-check.ts
     timeout: 30000
 
+e2e:
+  tests_dir: e2e
+
 # Phase 1 ships only the read-cache server. The cache binary is a
 # precompiled Bun executable, same pattern as celilo-registry. Two
 # architectures (x86_64, aarch64) so the install works on both Pi
