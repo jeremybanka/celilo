@@ -1,0 +1,38 @@
+[Unit]
+Description=Celilo npm-cache-node — decentralized npm mirror
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=npm-cache-node
+Group=npm-cache-node
+WorkingDirectory=/opt/npm-cache-node
+EnvironmentFile=/etc/npm-cache-node.env
+ExecStart=/opt/npm-cache-node/npm-cache-server
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+# Hardening — constrain what a compromised cache server can do. Port
+# 3000 is unprivileged so we need no CAP_NET_BIND_SERVICE.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/npm-cache
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+# MemoryDenyWriteExecute=false because Bun's JIT writes executable
+# pages. Matches celilo-registry which uses Bun for the same reason.
+MemoryDenyWriteExecute=false
+RestrictRealtime=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
