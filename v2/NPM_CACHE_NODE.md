@@ -2,13 +2,15 @@
 
 ## Status
 
-**Draft.** Captured 2026-05-12 during the PUBLILO design conversation.
-Revised 2026-05-26 to add the CI publish use-case (`npm_registry`
-capability, split-horizon DNS via `npm.<fqdn>`/`npm-internal.<fqdn>`,
-bootstrap chicken-and-egg, runner-driven publish flow, workspace-
-bundle atomicity for publish_set_id, full end-to-end CI scenario,
-expanded testing strategy with 14 stages). Not yet reviewed; not yet
-on the roadmap. Treat as vision, not commitment.
+**Reviewed; ready for implementation.** Captured 2026-05-12 during
+the PUBLILO design conversation. Revised 2026-05-26 to add the CI
+publish use-case (`npm_registry` capability, split-horizon DNS via
+`npm.<fqdn>`/`npm-internal.<fqdn>`, bootstrap chicken-and-egg,
+runner-driven publish flow, workspace-bundle atomicity for
+publish_set_id, full end-to-end CI scenario, expanded testing
+strategy with 14 stages). Operator review pass on the same day
+resolved/deferred all blocking questions; remaining items are
+follow-on (post-v1) or non-blocking observations.
 
 ## Context
 
@@ -234,20 +236,24 @@ new dependency. A home-lab operator should not have to choose between
       quo, plus operators can verify the installed `@celilo/cli`
       binary's integrity hash against a known-good list before
       doing anything else).
-    - **`celilo system init` writes `~/.npmrc`** on the operator's
-      machine pointing at the cache node's `url_external` once one
-      is deployed (re-discoverable via the `npm_registry`
-      capability). Subsequent `bun add -g @celilo/...` operations
-      route through the cache.
     - **Deployed modules that need npm at runtime** (Forgejo
       Actions runner, anything else) get `.npmrc` written by their
       Ansible role from the `npm_registry` capability data. They
       use the `url_internal` value to avoid hairpin NAT.
+      (Follow-on: this fleet-wide `.npmrc` distribution could
+      eventually be a base-module aspect, mirroring the
+      knot-unbound-internal pattern we landed for internal DNS —
+      see commit `556eda4`. Out of scope for v1.)
     - **The cache node itself bootstraps from npmjs** on its first
       deploy (it has to fetch its own dependencies). Subsequent
       deploys could pull through a peer cache (decision 6) if the
       operator has one. v1: just go to npmjs on the cache node's
       own machine.
+
+    Deliberately NOT in v1: rewriting the operator's `~/.npmrc`
+    during `celilo system init`. Not useful yet — operators who
+    want to point their laptop at the cache can edit .npmrc
+    themselves. Revisit if this becomes painful.
 
 12. **Runner-driven publish flow.** When a Forgejo Actions workflow
     publishes (the `bun run publish` step at the end of
@@ -304,14 +310,19 @@ so the test stages have a 1:1 mapping.
 7. **Cache node emits one build-bus event per package** (`publish.
    npm.alpha.@celilo/cli@1.2.3-alpha.0`, etc — see
    [[v2/BUILD_BUS.md]]).
-8. **Lunacycle's Forgejo Actions runner is subscribed** to
-   `publish.npm.alpha.@celilo/*` events on the build bus. It
-   receives the publish event and starts a downstream verification
-   job: `bun add @celilo/cli@1.2.3-alpha.0`, then runs lunacycle's
-   own test suite against the new alpha.
-9. **Verification passes.** Lunacycle's runner files a
+8. **The celilo-website module's Forgejo Actions runner is
+   subscribed** to `publish.npm.alpha.@celilo/*` events on the
+   build bus. It receives the publish event and starts a
+   downstream verification job: `bun add @celilo/cli@1.2.3-alpha.0`,
+   rebuilds the website, runs its own test suite against the new
+   alpha. (Picked celilo-website as the poster-child consumer
+   because it lives in this repo and the cele2e suite can drive
+   it end-to-end. lunacycle is an external third-party consumer
+   in production but isn't usable as the test reference.)
+9. **Verification passes.** celilo-website's runner files a
    `verify.passed` signal back at the cache node (via the Phase 5
-   `PATCH /signal/<pkg>@<version>` endpoint).
+   `PATCH /signal/<pkg>@<version>` endpoint). For the e2e test,
+   the same celilo-website module would file this signal too.
 10. **Operator runs `celilo publish --promote @celilo/cli`**
     ([[v2/FIRST_PUBLILO_ALPHA_TAGGING.md]]). This tells the cache
     node: forward the held publish_set as a real version (without
@@ -539,35 +550,51 @@ Specifically:
   `npm_publish_target` from config and points `bun publish` at the
   cache node when one is configured. Question reduces to "does
   `bun publish --registry` work cleanly against our cache node's
-  publish protocol" — needs verification in NPM_CACHE_NODE Phase 3.
-- **Bun and `npm-publish-set-id` header**: bun's publish HTTP path
-  may or may not let us add arbitrary headers per request. If it
-  doesn't, the publish_set_id has to come through some other side
-  channel (e.g. `publilo` POSTs the set manifest to a sibling
-  cache-node endpoint immediately before/after the publish stream).
-  Needs investigation in Phase 3.
+  publish protocol" — Phase 3 verifies. Confirmed direction; no
+  blocker on starting implementation.
+
+## Follow-on items (deferred, post-v1)
+
+Not blocking implementation. Captured here so they're not lost.
+
+- **Workspace-bundle atomicity via header is uncertain.** bun's
+  publish HTTP path may or may not let us add an `npm-publish-set-id`
+  header per request. If it doesn't, the publish_set_id has to come
+  through some other side channel (e.g. `publilo` POSTs the set
+  manifest to a sibling cache-node endpoint immediately before/after
+  the publish stream). Flagged to revisit after Phase 3 lands and we
+  have hands-on experience with bun's publish path.
 - **GPG-signed tarballs**: npm doesn't sign by default. Should cache
-  nodes optionally re-sign with their own key before serving downstream?
-  (Defends against compromised upstream + operator-published private
-  packages.)
-- **Storage size**: full npmjs.com mirror is multi-TB. A cache node
-  should not pre-fetch — only fetch on demand. Size grows with use.
-- **Cache invalidation**: how do we handle the case where npmjs.com
-  publishes a version, we cache it, then npm un-publishes (it happens —
-  e.g. left-pad). Do we keep serving from cache (we've insulated the
-  consumer from a network-level incident) or invalidate to track
-  upstream?
-- **Token scope granularity**: `issue_publish_token` (decision 9)
-  takes a scope like `@celilo` and mints a token allowed to publish
-  anything under that scope. Should it support per-package tokens
-  too (`@celilo/cli` only)? Per-package is more secure but more
-  operational overhead. v1: scope-level. Reconsider once we see
-  how many distinct consumer modules want publish creds.
+  nodes optionally re-sign with their own key before serving
+  downstream? (Defends against compromised upstream +
+  operator-published private packages.) Probably YAGNI; flag for
+  reconsideration if a real threat scenario surfaces.
+- **Cache invalidation on upstream unpublish**: when npmjs.com
+  publishes a version, we cache it, then npm un-publishes (it
+  happens — e.g. left-pad). Do we keep serving from cache (we've
+  insulated the consumer from a network-level incident) or
+  invalidate to track upstream? No strong intuition yet — observe
+  behavior in production, decide then.
 - **Hot reload of `allowed_publish_scopes`**: the `managed_scope`
   ensure (decision 9) sets `post: redeploy_self`, meaning adding a
   scope requires the cache to redeploy. That's a few seconds of
-  publish unavailability. Whether to switch to a hot-reload SIGHUP
-  pattern is an optimization for later.
+  publish unavailability. A hot-reload SIGHUP pattern is the
+  optimization path; deferred.
+- **Aspect-based fleet `.npmrc` distribution**: per decision 11,
+  individual modules write their own `.npmrc` from the
+  `npm_registry` capability today. Once we have more consumers,
+  this could promote to a base-module aspect (mirrors what we
+  did for internal DNS in `556eda4`). Not blocking; revisit after
+  the 2nd or 3rd consumer module materializes.
+- **Storage growth**: full npmjs.com mirror is multi-TB. The cache
+  never pre-fetches — only fetches on demand — so size grows with
+  use. Operator-monitoring concern, not a design blocker.
+
+## Resolved (was previously open)
+
+- **Token scope granularity**: scope-level for v1 (e.g. token grants
+  publish access to all `@celilo/*`). Per-package granularity is a
+  later refinement; v1 keeps the operational footprint small.
 
 ## Related
 
