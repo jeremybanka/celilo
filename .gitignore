@@ -18,6 +18,12 @@ claude-*.sh
 .direnv/
 .envrc.local
 
+# Bun compile temp artifacts (left behind when `bun build --compile`
+# is interrupted; have mode 0 so subsequent file-copy operations
+# fail with EACCES — notably celilo's module-packager).
+.*.bun-build
+*.bun-build
+
 ansible/inventory/mailjet_dns_records.yml
 ansible/inventory/secrets.yml
 
