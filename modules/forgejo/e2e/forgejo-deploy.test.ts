@@ -621,70 +621,84 @@ describe('forgejo deploy', () => {
     // commit graph (2 commits — init + add-greeter) so subsequent
     // tests can do log/diff/blame style operations against a non-
     // trivial history.
+    // File contents go in as base64-encoded blobs to sidestep
+    // shell-quoting hell. net.exec → dockerExec runs the cmd via
+    // `docker compose ... exec bash -c <JSON.stringify(cmd)>`; JSON
+    // escapes literal newlines to the two characters `\n`, which
+    // bash inside the double-quoted argument does NOT re-expand to
+    // a real newline. Result: heredocs inside the cmd never see
+    // their EOF terminator and absorb the subsequent commands as
+    // body. Base64 lets every command stay single-line — we join
+    // them with ` && ` and `set -e` provides fail-fast.
+    const b64 = (s: string) => Buffer.from(s).toString('base64');
+    const PKG_JSON = b64(
+      '{\n  "name": "scratch",\n  "version": "0.1.0",\n  "type": "module",\n  "scripts": {\n    "start": "bun run src/index.ts"\n  }\n}\n',
+    );
+    const README = b64(
+      '# scratch\n\nA trivial bun project the forgejo e2e suite pushes to confirm\nreal-code push/clone works end-to-end. Hand-rolled to avoid the\nnon-determinism of `bun init`\'s actual scaffold.\n',
+    );
+    const INDEX_TS = b64(
+      "export function greet(name: string): string {\n  return `Hello, ${name}!`;\n}\n\nif (import.meta.main) {\n  console.log(greet('forgejo'));\n}\n",
+    );
+    const INDEX_TEST_TS = b64(
+      "import { expect, test } from 'bun:test';\nimport { greet } from './index';\n\ntest('greets by name', () => {\n  expect(greet('e2e')).toBe('Hello, e2e!');\n});\n",
+    );
     const pushCmd = [
       'set -e',
       'rm -rf /tmp/scratch-push /tmp/scratch-clone',
-      'mkdir /tmp/scratch-push && cd /tmp/scratch-push',
+      'mkdir /tmp/scratch-push',
+      'cd /tmp/scratch-push',
       'git init -q -b main',
       'git config user.email e2e@example.com',
       'git config user.name e2e',
       // Mimic `bun init`'s scaffold output. (Calling bun init directly
       // would generate a tsconfig.json and lockfile we don't need;
       // pinning the contents keeps the test deterministic.)
-      `cat > package.json <<'EOF'
-{
-  "name": "scratch",
-  "version": "0.1.0",
-  "type": "module",
-  "scripts": {
-    "start": "bun run src/index.ts"
-  }
-}
-EOF`,
-      `cat > README.md <<'EOF'
-# scratch
-
-A trivial bun project the forgejo e2e suite pushes to confirm
-real-code push/clone works end-to-end. Hand-rolled to avoid the
-non-determinism of \`bun init\`'s actual scaffold.
-EOF`,
+      `echo ${PKG_JSON} | base64 -d > package.json`,
+      `echo ${README} | base64 -d > README.md`,
       'mkdir src',
-      `cat > src/index.ts <<'EOF'
-export function greet(name: string): string {
-  return \`Hello, \${name}!\`;
-}
-
-if (import.meta.main) {
-  console.log(greet('forgejo'));
-}
-EOF`,
+      `echo ${INDEX_TS} | base64 -d > src/index.ts`,
       'git add .',
       'git commit -q -m "scratch: initial bun project"',
       // Second commit so the test exercises non-empty history beyond
       // the initial commit.
-      `cat > src/index.test.ts <<'EOF'
-import { expect, test } from 'bun:test';
-import { greet } from './index';
-
-test('greets by name', () => {
-  expect(greet('e2e')).toBe('Hello, e2e!');
-});
-EOF`,
+      `echo ${INDEX_TEST_TS} | base64 -d > src/index.test.ts`,
       'git add src/index.test.ts',
       'git commit -q -m "scratch: add greeter test"',
       `GIT_SSH_COMMAND="ssh ${sshOpts}" git push --quiet ${repoUrl} main`,
     ].join(' && ');
-    const pushResult = await net.exec('fw-ext', `bash -c '${pushCmd}'`, 60_000);
+    // Pass pushCmd directly — dockerExecAsync already wraps in `bash -c
+    // <cmd>` via spawn args (no shell tokenization at the outer
+    // boundary). Wrapping with `bash -c '${pushCmd}'` would terminate
+    // the outer single quotes on any literal `'` in the body
+    // (we have several — `console.log(greet('forgejo'))`, etc.) and
+    // bash would die with exit 2 on the resulting syntax garbage.
+    const pushResult = await net.exec('fw-ext', pushCmd, 60_000);
+    if (pushResult.exitCode !== 0) {
+      console.error('=== STAGE 6 PUSH FAILED ===');
+      console.error(`exitCode: ${pushResult.exitCode}`);
+      console.error(`stdout:\n${pushResult.stdout}`);
+      console.error(`stderr:\n${pushResult.stderr}`);
+      console.error('===');
+    }
     expect(pushResult.exitCode).toBe(0);
 
     progress('cloning the scratch repo over SSH from fw-ext', 'clone succeeded');
+    // Avoid `$(...)` shell-command substitution anywhere in this cmd.
+    // dockerExec wraps the cmd in double quotes for the host shell,
+    // and host bash interpolates `$()` inside double quotes BEFORE
+    // docker compose passes the resulting string to fw-ext bash.
+    // The substitution would run on the host (no git repo at the
+    // path) and silently break the assertion. Use pipes instead.
     const cloneCmd = [
       'set -e',
       `GIT_SSH_COMMAND="ssh ${sshOpts}" git clone --quiet ${repoUrl} /tmp/scratch-clone`,
       // Tree-level diff — every file should match.
       'diff -r /tmp/scratch-push /tmp/scratch-clone --exclude=.git',
-      // History sanity check: two commits, in order.
-      'cd /tmp/scratch-clone && test "$(git rev-list --count HEAD)" = 2',
+      // History sanity check: two commits, in order. `grep -qx 2`
+      // matches the line "2" exactly — no shell substitution.
+      'cd /tmp/scratch-clone',
+      'git rev-list --count HEAD | grep -qx 2',
       // File-level spot checks — the right content landed under the
       // right paths.
       'test -f /tmp/scratch-clone/package.json',
@@ -693,7 +707,15 @@ EOF`,
       'grep -q \'"name": "scratch"\' /tmp/scratch-clone/package.json',
       'grep -q "export function greet" /tmp/scratch-clone/src/index.ts',
     ].join(' && ');
-    const cloneResult = await net.exec('fw-ext', `bash -c '${cloneCmd}'`, 60_000);
+    const cloneResult = await net.exec('fw-ext', cloneCmd, 60_000);
+    if (cloneResult.exitCode !== 0) {
+      console.error('=== STAGE 6 CLONE FAILED ===');
+      console.error(`exitCode: ${cloneResult.exitCode}`);
+      console.error(`stdout:\n${cloneResult.stdout}`);
+      console.error(`stderr:\n${cloneResult.stderr}`);
+      console.error(`cmd was:\n${cloneCmd}`);
+      console.error('===');
+    }
     expect(cloneResult.exitCode).toBe(0);
 
     progress.done('git-over-SSH round trip verified (external path, real bun project)');
@@ -717,25 +739,45 @@ EOF`,
     // command execution; easiest is to just cat the key on fw-ext
     // and write it on management.
     progress('copying SSH private key from fw-ext to management', 'key copied');
-    const privKey = await net.exec('fw-ext', 'cat /tmp/forgejo_id');
-    expect(privKey.exitCode).toBe(0);
+    // Encode on fw-ext (shell-side, via base64 -w 0), decode on
+    // management. Two reasons we encode shell-side instead of in JS:
+    //
+    //   1. Heredoc-based copies collide with dockerExec's
+    //      `JSON.stringify(cmd)` wrapping — literal newlines become
+    //      `\n` chars and the heredoc body never sees its EOF
+    //      terminator.
+    //   2. Reading `cat /tmp/forgejo_id` via `net.exec` and then
+    //      base64-encoding the captured stdout LOSES THE TRAILING
+    //      NEWLINE: `dockerExec`'s `run()` strips trailing whitespace
+    //      from the captured stdout, so the key arrives on
+    //      management 1 byte short and OpenSSH rejects it with
+    //      "Load key: error in libcrypto". Base64-encoding on fw-ext
+    //      before capture preserves the raw bytes — whitespace
+    //      stripping on the base64 payload is harmless (base64-d
+    //      ignores whitespace).
+    const privKeyB64Result = await net.exec('fw-ext', 'base64 -w 0 < /tmp/forgejo_id');
+    expect(privKeyB64Result.exitCode).toBe(0);
+    const privKeyB64 = privKeyB64Result.stdout.trim();
     await net.exec(
       'management',
-      `bash -c 'umask 077 && cat > /tmp/forgejo_id <<"EOF"\n${privKey.stdout.trimEnd()}\nEOF'`,
+      `umask 077 && echo ${privKeyB64} | base64 -d > /tmp/forgejo_id && chmod 600 /tmp/forgejo_id`,
     );
 
     progress('verifying git-ssh.<fqdn> resolves to forgejo internal IP', 'DNS verified');
-    const dnsCheck = await net.exec(
-      'management',
-      `getent hosts ${GIT_SSH_FQDN} | awk '{print $1}'`,
-    );
+    // getent hosts prints "IP  HOSTNAME" — split on whitespace
+    // in JS rather than piping to awk. The pipe-to-awk version got
+    // tangled by outer-shell `$1` interpolation through the
+    // dockerExec wrapping (the outer shell expanded `$1` to empty
+    // before the inner shell ran awk).
+    const dnsCheck = await net.exec('management', `getent hosts ${GIT_SSH_FQDN}`);
     expect(dnsCheck.exitCode).toBe(0);
+    const resolvedIp = dnsCheck.stdout.trim().split(/\s+/)[0];
     // dns_internal points the SSH hostname straight at forgejo's
     // container IP (10.0.20.42 in this test) — NOT caddy's DMZ IP
     // (10.0.10.10) which would be wrong for SSH. The exact IP is
     // the forgejo container's address; matching the assertion to
     // FORGEJO_IP keeps the contract explicit.
-    expect(dnsCheck.stdout.trim()).toBe(FORGEJO_IP);
+    expect(resolvedIp).toBe(FORGEJO_IP);
 
     progress('cloning the scratch repo over SSH from management', 'internal clone succeeded');
     // Fresh clone target dir; the external-path clone landed at
@@ -751,13 +793,16 @@ EOF`,
       // History is two commits; the source files are there with the
       // right content. (Tree diff against /tmp/scratch-push isn't
       // possible here — that lived on fw-ext, a different container.)
-      'cd /tmp/scratch-internal && test "$(git rev-list --count HEAD)" = 2',
+      // Same `$()`-on-the-host-shell trap as the external clone —
+      // pipe through grep -qx 2 instead.
+      'cd /tmp/scratch-internal',
+      'git rev-list --count HEAD | grep -qx 2',
       'test -f /tmp/scratch-internal/package.json',
       'test -f /tmp/scratch-internal/src/index.ts',
       'grep -q \'"name": "scratch"\' /tmp/scratch-internal/package.json',
       'grep -q "export function greet" /tmp/scratch-internal/src/index.ts',
     ].join(' && ');
-    const cloneResult = await net.exec('management', `bash -c '${internalCloneCmd}'`, 60_000);
+    const cloneResult = await net.exec('management', internalCloneCmd, 60_000);
     expect(cloneResult.exitCode).toBe(0);
 
     progress.done('internal SSH path verified');
