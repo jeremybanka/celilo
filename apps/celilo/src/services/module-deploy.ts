@@ -36,6 +36,7 @@ import { executeTerraform, parseTerraformOutputs } from './deploy-terraform';
 import { validateAndPrepareDeployment } from './deploy-validation';
 import { resolveInfrastructureVariables } from './infrastructure-variable-resolver';
 import { findMachineForModule } from './machine-pool';
+import { upsertModuleConfig } from './module-config';
 import { checkProxmoxReachable, formatProxmoxUnreachableError } from './proxmox-preflight';
 import { deleteTemporarySshKey, writeTemporarySshKey } from './ssh-key-manager';
 import { buildTerraformEnvForService } from './terraform-env';
@@ -1174,19 +1175,7 @@ async function deployModuleImpl(
           if (deployMachine) {
             installConfigMap['ip.primary'] = deployMachine.ipAddress;
             installConfigMap.target_ip = deployMachine.ipAddress;
-
-            await db
-              .insert(pcTable)
-              .values({
-                moduleId,
-                key: 'target_ip',
-                value: deployMachine.ipAddress,
-              })
-              .onConflictDoUpdate({
-                target: [pcTable.moduleId, pcTable.key],
-                set: { value: deployMachine.ipAddress },
-              })
-              .run();
+            upsertModuleConfig(db, moduleId, 'target_ip', deployMachine.ipAddress);
           }
         }
 
