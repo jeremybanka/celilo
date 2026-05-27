@@ -142,14 +142,11 @@ e2e:
 build:
   command: >-
     STAGE="$(pwd)" &&
-    cd "$CELILO_MODULE_SOURCE_DIR/server" && bun install &&
+    cd "$CELILO_MODULE_SOURCE_DIR/server" &&
+    bun install &&
     mkdir -p "$STAGE/ansible/roles/npm-cache-node/files" &&
-    bun build --compile --target=bun-linux-x64
-      --outfile "$STAGE/ansible/roles/npm-cache-node/files/npm-cache-server-linux-x86_64"
-      src/index.ts &&
-    bun build --compile --target=bun-linux-arm64
-      --outfile "$STAGE/ansible/roles/npm-cache-node/files/npm-cache-server-linux-aarch64"
-      src/index.ts
+    bun build --compile --target=bun-linux-x64 --outfile "$STAGE/ansible/roles/npm-cache-node/files/npm-cache-server-linux-x86_64" src/index.ts &&
+    bun build --compile --target=bun-linux-arm64 --outfile "$STAGE/ansible/roles/npm-cache-node/files/npm-cache-server-linux-aarch64" src/index.ts
   artifacts:
     - ansible/roles/npm-cache-node/files/npm-cache-server-linux-x86_64
     - ansible/roles/npm-cache-node/files/npm-cache-server-linux-aarch64
