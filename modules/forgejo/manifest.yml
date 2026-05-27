@@ -15,10 +15,15 @@ requires:
   # Phase 1.2 — public_web (Caddy reverse proxy in front of Forgejo's
   # port 3000). Phase 1.4 — idp (Authentik OIDC SSO). Phase 1.5 —
   # firewall (DNAT for git-over-SSH on port 2222) + dns_registrar
-  # (public A record forgejo.<lab-domain> → firewall external IP) +
-  # dns_internal (internal A record for git-ssh.<lab-domain> →
-  # forgejo container IP, so SSH from inside the LAN bypasses
-  # caddy — see setup.ts comment on gitSshHostname).
+  # (public A record forgejo.<lab-domain> → firewall external IP).
+  #
+  # NOTE: dns_internal is intentionally NOT listed here. The hook
+  # uses it (see setup.ts gitSshHostname for the internal git-ssh
+  # A record), but only as an *optional* capability — knot-unbound-
+  # internal's secret access-control restricts manifest-declared
+  # consumers to providers of dns_internal, which forgejo isn't.
+  # Same pattern caddy uses. Best-effort wiring at hook time keeps
+  # forgejo deployable in environments without knot.
   capabilities:
     - name: public_web
       version: 3.0.0
@@ -28,8 +33,6 @@ requires:
       version: 1.0.0
     - name: dns_registrar
       version: 4.0.0
-    - name: dns_internal
-      version: 1.0.0
   machine:
     cpu: 2
     memory: 4096
