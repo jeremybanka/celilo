@@ -1,8 +1,24 @@
 import { describe, expect, test } from 'bun:test';
 import { createSilentLogger } from '@celilo/capabilities';
 import type { DhcpServerCapability } from '@celilo/capabilities';
-import { knotOnInstall } from './on-install';
 import type { DnsInternalConfig } from '../celilo/types';
+import { knotOnInstall, parseConfigGetValue } from './on-install';
+
+/** Records celilo CLI calls; answers `config get dns.primary` from a seed. */
+function makeRunCelilo(priorPrimary?: string): ((args: string[]) => string) & {
+  calls: string[][];
+} {
+  const calls: string[][] = [];
+  const fn = (args: string[]): string => {
+    calls.push(args);
+    if (args[1] === 'config' && args[2] === 'get' && args[3] === 'dns.primary') {
+      if (priorPrimary === undefined) throw new Error('System config key not found: dns.primary');
+      return `dns.primary = ${priorPrimary}`;
+    }
+    return '';
+  };
+  return Object.assign(fn, { calls });
+}
 
 const baseConfig = {
   domain: 'example.org',
@@ -44,9 +60,9 @@ describe('knotOnInstall', () => {
 
     await knotOnInstall({ config, logger, capabilities: {} });
 
-    expect(logger.messages.some((m) => m.level === 'warn' && m.message.includes('No container IP'))).toBe(
-      true,
-    );
+    expect(
+      logger.messages.some((m) => m.level === 'warn' && m.message.includes('No container IP')),
+    ).toBe(true);
   });
 
   test('logs info and returns when dhcp_server is missing', async () => {
@@ -54,9 +70,7 @@ describe('knotOnInstall', () => {
 
     await knotOnInstall({ config: baseConfig, logger, capabilities: {} });
 
-    expect(logger.messages.some((m) => m.message.includes('No dhcp_server capability'))).toBe(
-      true,
-    );
+    expect(logger.messages.some((m) => m.message.includes('No dhcp_server capability'))).toBe(true);
   });
 
   test('strips CIDR from target_ip before handing to DHCP', async () => {
@@ -95,5 +109,56 @@ describe('knotOnInstall', () => {
     });
 
     expect(dhcp.setCalls.some((c) => c.startsWith('setDomain:'))).toBe(false);
+  });
+
+  test('repoints dns.primary at this resolver, demoting prior upstream to fallback', async () => {
+    const runCelilo = makeRunCelilo('100.100.0.1');
+    await knotOnInstall({
+      config: baseConfig,
+      logger: createSilentLogger(),
+      capabilities: {},
+      runCelilo,
+    });
+    // First reads current dns.primary, then applies the handoff.
+    expect(runCelilo.calls[0]).toEqual(['system', 'config', 'get', 'dns.primary']);
+    expect(runCelilo.calls[1]).toEqual([
+      'system',
+      'apply-config',
+      'dns.primary=10.0.10.5',
+      'dns.fallback=100.100.0.1',
+    ]);
+  });
+
+  test('repoints without a fallback when no prior dns.primary is set', async () => {
+    const runCelilo = makeRunCelilo(undefined); // get throws (not found)
+    await knotOnInstall({
+      config: baseConfig,
+      logger: createSilentLogger(),
+      capabilities: {},
+      runCelilo,
+    });
+    expect(runCelilo.calls[1]).toEqual(['system', 'apply-config', 'dns.primary=10.0.10.5']);
+  });
+
+  test('skips the dns handoff entirely when no runCelilo is injected', async () => {
+    // Existing callers (and unit tests) that omit runCelilo must not break.
+    await knotOnInstall({ config: baseConfig, logger: createSilentLogger(), capabilities: {} });
+    // Nothing to assert beyond "did not throw" — the dhcp path still no-ops.
+  });
+});
+
+describe('parseConfigGetValue', () => {
+  test('extracts the value from `key = value` output', () => {
+    expect(parseConfigGetValue('dns.primary = 192.168.0.10', 'dns.primary')).toBe('192.168.0.10');
+  });
+
+  test('tolerates ANSI colour codes', () => {
+    expect(parseConfigGetValue('[90mdns.primary[39m = 10.0.0.1', 'dns.primary')).toBe('10.0.0.1');
+  });
+
+  test('returns undefined when the key is absent', () => {
+    expect(parseConfigGetValue('System config key not found: dns.primary', 'dns.primary')).toBe(
+      undefined,
+    );
   });
 });

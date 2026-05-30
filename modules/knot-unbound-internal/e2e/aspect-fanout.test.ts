@@ -114,6 +114,20 @@ describe('base-module aspect fan-out (knot-unbound-internal)', () => {
     }
   }, 240_000);
 
+  // ── Stage 1b: dns_internal handoff — system dns.primary repointed at knot ─
+
+  test(`stage 1b: dns.primary repointed at knot (${DNS_IP})`, async () => {
+    requireStage('deploy');
+    // knot's on_install performs the dns_internal handoff: it sets the
+    // system dns.primary to its own IP (v2/NETWORK_CONFIG_TO_FIREWALL.md D7),
+    // demoting the previously-discovered upstream to dns.fallback.
+    const primary = await net.celilo('system config get dns.primary');
+    expect(primary.stdout).toContain(DNS_IP);
+    // The prior upstream (harness-seeded 100.100.0.1) is now the fallback.
+    const fallback = await net.celilo('system config get dns.fallback');
+    expect(fallback.stdout).toContain('100.100.0.1');
+  });
+
   // ── Stage 2: assert resolv.conf landed on every fleet system ────────────
 
   for (const fleet of FLEET_SYSTEMS) {
