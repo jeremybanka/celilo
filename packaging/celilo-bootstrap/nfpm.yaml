@@ -1,0 +1,48 @@
+# nfpm spec for the celilo-bootstrap meta-package.
+#
+# Build with:  bash packaging/celilo-bootstrap/scripts/build-deb.sh
+# See v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md.
+#
+# arch is `all` — the meta-package itself ships no binaries; the
+# `Depends: celilo (= <version>)` pulls the right-arch base deb.
+# Version is templated from $CELILO_VERSION at build time (lockstep with
+# the celilo deb / @celilo/cli).
+
+name: celilo-bootstrap
+arch: all
+platform: linux
+version: ${CELILO_VERSION}
+section: admin
+priority: optional
+maintainer: Peter Banka <peter.banka@gmail.com>
+description: |
+  Celilo — bootstrap a management server in one apt-install.
+  Installs the celilo CLI (via the 'celilo' dependency) and configures
+  this host as a celilo management server: registered in its own machine
+  pool, earmarked for the celilo-mgmt module, and deployed. The box
+  discovers its own internal network + DNS and generates its fleet SSH
+  key automatically — no prompts.
+  .
+  For just the CLI (client / CLI-only install), install 'celilo'.
+vendor: celilo.computer
+homepage: https://celilo.computer
+license: MIT
+
+depends:
+  - celilo (= ${CELILO_VERSION})
+
+contents:
+  # Broad sudo grant for the management box's celilo user: it administers
+  # THIS box (local Ansible deploys run `become: root`) just as it
+  # administers the rest of the fleet over root SSH. Shipped as a dpkg
+  # conffile so it survives `apt remove` (the mgmt server keeps running)
+  # and is cleaned only on `apt purge`. CELILO_BOOTSTRAP D7.
+  - src: ./conffiles/sudoers.d-celilo-mgmt
+    dst: /etc/sudoers.d/celilo-mgmt
+    type: config
+    file_info:
+      mode: 0440
+
+scripts:
+  postinstall: ./scripts/postinst
+  postremove: ./scripts/postrm

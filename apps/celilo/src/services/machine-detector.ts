@@ -1,6 +1,11 @@
 /**
  * Machine Detector
- * Auto-detects machine information via SSH
+ * Auto-detects machine information, either over SSH (remote machines) or
+ * locally (the management box adding itself — 127.0.0.1, no SSH needed).
+ *
+ * The detection logic is identical either way; only command EXECUTION
+ * differs. Each detector takes a `CommandRunner` so the SSH and local
+ * paths share the same parsing.
  */
 
 import { execSync } from 'node:child_process';
@@ -17,6 +22,9 @@ export class DetectionError extends Error {
     this.name = 'DetectionError';
   }
 }
+
+/** Runs a shell command and returns trimmed stdout (throws on failure). */
+export type CommandRunner = (command: string) => string;
 
 /**
  * Execute SSH command and return output
@@ -38,11 +46,31 @@ function sshExec(ip: string, user: string, keyPath: string, command: string): st
   }
 }
 
+/** CommandRunner that SSHes to a remote machine. */
+function sshRunner(ip: string, user: string, keyPath: string): CommandRunner {
+  return (command) => sshExec(ip, user, keyPath, command);
+}
+
+/** CommandRunner that runs the command locally (for the self/localhost box). */
+export const localRunner: CommandRunner = (command) => {
+  try {
+    return execSync(command, {
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+      timeout: 10000,
+      shell: '/bin/bash',
+    }).trim();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    throw new DetectionError(`Local command failed: ${message}`);
+  }
+};
+
 /**
  * Detect hostname
  */
-function detectHostname(ip: string, user: string, keyPath: string): string {
-  const output = sshExec(ip, user, keyPath, 'hostname');
+function detectHostname(run: CommandRunner): string {
+  const output = run('hostname');
   if (!output) {
     throw new DetectionError('Failed to detect hostname: empty output');
   }
@@ -52,8 +80,8 @@ function detectHostname(ip: string, user: string, keyPath: string): string {
 /**
  * Detect CPU cores
  */
-function detectCpuCores(ip: string, user: string, keyPath: string): number {
-  const output = sshExec(ip, user, keyPath, 'nproc || grep -c ^processor /proc/cpuinfo');
+function detectCpuCores(run: CommandRunner): number {
+  const output = run('nproc || grep -c ^processor /proc/cpuinfo');
   const cores = Number.parseInt(output, 10);
   if (Number.isNaN(cores) || cores <= 0) {
     throw new DetectionError(`Invalid CPU cores detected: ${output}`);
@@ -64,9 +92,9 @@ function detectCpuCores(ip: string, user: string, keyPath: string): number {
 /**
  * Detect memory in MB
  */
-function detectMemory(ip: string, user: string, keyPath: string): number {
+function detectMemory(run: CommandRunner): number {
   // Get memory line, parse in JavaScript
-  const output = sshExec(ip, user, keyPath, 'grep MemTotal /proc/meminfo');
+  const output = run('grep MemTotal /proc/meminfo');
 
   // Parse "MemTotal:        1048576 kB" -> extract number
   const match = output.match(/MemTotal:\s+(\d+)\s+kB/);
@@ -84,9 +112,9 @@ function detectMemory(ip: string, user: string, keyPath: string): number {
 /**
  * Detect disk space in GB
  */
-function detectDisk(ip: string, user: string, keyPath: string): number {
+function detectDisk(run: CommandRunner): number {
   // Get root filesystem size, parse in JavaScript
-  const output = sshExec(ip, user, keyPath, 'df -BG / | tail -1');
+  const output = run('df -BG / | tail -1');
 
   // Parse "Filesystem      1G-blocks  Used Available Use% Mounted" -> extract second field
   // Example: "/dev/sda1         20G   5G      14G  27% /"
@@ -112,9 +140,9 @@ function detectDisk(ip: string, user: string, keyPath: string): number {
 /**
  * Detect CPU architecture (arm64, x64, etc.)
  */
-function detectArch(ip: string, user: string, keyPath: string): string {
+function detectArch(run: CommandRunner): string {
   try {
-    const output = sshExec(ip, user, keyPath, 'dpkg --print-architecture 2>/dev/null || uname -m');
+    const output = run('dpkg --print-architecture 2>/dev/null || uname -m');
     const raw = output.trim();
     // Normalize: aarch64 → arm64, x86_64 → amd64
     if (raw === 'aarch64' || raw === 'arm64') return 'arm64';
@@ -128,22 +156,17 @@ function detectArch(ip: string, user: string, keyPath: string): string {
 /**
  * Detect OS information
  */
-function detectOsInfo(ip: string, user: string, keyPath: string): string {
+function detectOsInfo(run: CommandRunner): string {
   try {
     // Try /etc/os-release first (most modern systems)
-    const output = sshExec(
-      ip,
-      user,
-      keyPath,
-      "cat /etc/os-release | grep PRETTY_NAME | cut -d'\"' -f2",
-    );
+    const output = run("cat /etc/os-release | grep PRETTY_NAME | cut -d'\"' -f2");
     if (output) {
       return output;
     }
   } catch {
     // Fall back to uname if /etc/os-release not available
     try {
-      const output = sshExec(ip, user, keyPath, 'uname -s -r');
+      const output = run('uname -s -r');
       return output || 'Unknown Linux';
     } catch {
       return 'Unknown Linux';
@@ -201,37 +224,36 @@ function parseIpTextOutput(output: string): Array<{ name: string; ipAddress: str
 }
 
 /**
- * Detect all network interfaces on a machine via SSH
- * Classifies each interface's zone by matching IP against configured subnets
+ * Detect network interfaces using the given runner. `fallbackIp` is used
+ * to synthesize a single interface when detection yields nothing.
  */
-export async function detectNetworkInterfaces(
-  ip: string,
-  sshUser: string,
-  sshKeyPath: string,
+async function detectNetworkInterfacesWith(
+  run: CommandRunner,
+  fallbackIp: string,
 ): Promise<{ interfaces: NetworkInterface[]; role: MachineRole }> {
   let rawInterfaces: Array<{ name: string; ipAddress: string }>;
 
   try {
-    const jsonOutput = sshExec(ip, sshUser, sshKeyPath, 'ip -j addr show');
+    const jsonOutput = run('ip -j addr show');
     rawInterfaces = parseIpJsonOutput(jsonOutput);
   } catch {
     try {
-      const textOutput = sshExec(ip, sshUser, sshKeyPath, 'ip addr show');
+      const textOutput = run('ip addr show');
       rawInterfaces = parseIpTextOutput(textOutput);
     } catch {
       // Can't detect interfaces - return single interface from known IP
-      const zone = await detectZoneFromIp(ip);
+      const zone = await detectZoneFromIp(fallbackIp);
       return {
-        interfaces: [{ name: 'unknown', ipAddress: ip, zone }],
+        interfaces: [{ name: 'unknown', ipAddress: fallbackIp, zone }],
         role: 'host',
       };
     }
   }
 
   if (rawInterfaces.length === 0) {
-    const zone = await detectZoneFromIp(ip);
+    const zone = await detectZoneFromIp(fallbackIp);
     return {
-      interfaces: [{ name: 'unknown', ipAddress: ip, zone }],
+      interfaces: [{ name: 'unknown', ipAddress: fallbackIp, zone }],
       role: 'host',
     };
   }
@@ -262,6 +284,50 @@ export async function detectNetworkInterfaces(
 }
 
 /**
+ * Detect all network interfaces on a remote machine via SSH.
+ */
+export async function detectNetworkInterfaces(
+  ip: string,
+  sshUser: string,
+  sshKeyPath: string,
+): Promise<{ interfaces: NetworkInterface[]; role: MachineRole }> {
+  return detectNetworkInterfacesWith(sshRunner(ip, sshUser, sshKeyPath), ip);
+}
+
+/**
+ * Detect network interfaces on the local (management) box — no SSH.
+ */
+export async function detectNetworkInterfacesLocal(): Promise<{
+  interfaces: NetworkInterface[];
+  role: MachineRole;
+}> {
+  return detectNetworkInterfacesWith(localRunner, '127.0.0.1');
+}
+
+/**
+ * Detect machine information using the given runner.
+ */
+function detectMachineInfoWith(run: CommandRunner): DetectedMachineInfo {
+  const hostname = detectHostname(run);
+  const cpu_cores = detectCpuCores(run);
+  const memory_mb = detectMemory(run);
+  const disk_gb = detectDisk(run);
+  const arch = detectArch(run);
+  const osInfo = detectOsInfo(run);
+
+  return {
+    hostname,
+    osInfo,
+    hardware: {
+      cpu_cores,
+      memory_mb,
+      disk_gb,
+      arch,
+    },
+  };
+}
+
+/**
  * Detect machine information via SSH
  *
  * @param ip - Machine IP address
@@ -286,24 +352,14 @@ export async function detectMachineInfo(
     throw new DetectionError('SSH key path is required');
   }
 
-  // Detect all information
-  const hostname = detectHostname(ip, sshUser, sshKeyPath);
-  const cpu_cores = detectCpuCores(ip, sshUser, sshKeyPath);
-  const memory_mb = detectMemory(ip, sshUser, sshKeyPath);
-  const disk_gb = detectDisk(ip, sshUser, sshKeyPath);
-  const arch = detectArch(ip, sshUser, sshKeyPath);
-  const osInfo = detectOsInfo(ip, sshUser, sshKeyPath);
+  return detectMachineInfoWith(sshRunner(ip, sshUser, sshKeyPath));
+}
 
-  return {
-    hostname,
-    osInfo,
-    hardware: {
-      cpu_cores,
-      memory_mb,
-      disk_gb,
-      arch,
-    },
-  };
+/**
+ * Detect machine information on the local (management) box — no SSH.
+ */
+export async function detectMachineInfoLocal(): Promise<DetectedMachineInfo> {
+  return detectMachineInfoWith(localRunner);
 }
 
 /**

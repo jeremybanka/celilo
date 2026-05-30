@@ -1,0 +1,58 @@
+#!/bin/bash
+# postinst — celilo-bootstrap.
+#
+# Turns this box into a celilo management server in one step. Zero
+# prompts: celilo-mgmt discovers the internal network + DNS and generates
+# the fleet SSH key itself, and the box deploys to itself over Ansible's
+# local connection (127.0.0.1). See v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md.
+#
+# Idempotent: each step is skipped if already done, so a re-run after a
+# partial failure (or `apt install --reinstall`) is safe. The deploy
+# itself is idempotent (Ansible converges; celilo-mgmt's on_install is
+# re-runnable).
+
+set -e
+
+CELILO=/usr/local/bin/celilo
+
+case "$1" in
+  configure)
+    # Validate the sudo grant we ship before relying on it — a malformed
+    # sudoers file would break sudo for everyone. visudo -c is non-interactive.
+    if [ -f /etc/sudoers.d/celilo-mgmt ]; then
+      visudo -cf /etc/sudoers.d/celilo-mgmt >/dev/null
+    fi
+
+    echo "celilo-bootstrap: configuring this host as a celilo management server..."
+
+    # 1. Import the management module from the registry (skip if already imported).
+    if ! "$CELILO" module list 2>/dev/null | grep -qw 'celilo-mgmt'; then
+      "$CELILO" module import celilo-mgmt
+    fi
+
+    # 2. Register THIS box (local connection — no SSH/key) in the internal
+    #    zone, earmarked for celilo-mgmt (skip if already in the pool).
+    if ! "$CELILO" machine list 2>/dev/null | grep -q '127.0.0.1'; then
+      "$CELILO" machine add 127.0.0.1 --zone internal --earmark celilo-mgmt
+    fi
+
+    # 3. Deploy. celilo-mgmt discovers the internal subnet + DNS, generates
+    #    the fleet key, and brings up the management server — non-interactively.
+    #    Idempotent: safe to re-run.
+    "$CELILO" module deploy celilo-mgmt
+
+    echo "celilo-bootstrap: management server ready."
+    ;;
+
+  abort-upgrade|abort-remove|abort-deconfigure)
+    ;;
+
+  *)
+    echo "postinst called with unknown argument: $1" >&2
+    exit 1
+    ;;
+esac
+
+#DEBHELPER#
+
+exit 0

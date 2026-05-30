@@ -94,6 +94,28 @@ describe('generateHostsIni', () => {
       `machine-host ansible_host=192.168.1.100 ansible_user=ubuntu ansible_ssh_private_key_file=${keyPath}`,
     );
   });
+
+  test('emits ansible_connection=local for a local machine (no SSH host/key)', () => {
+    // The management box deploying to itself uses Ansible's local
+    // connection (v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md).
+    const hosts: InventoryHost[] = [
+      {
+        hostname: 'celilo-mgr',
+        ansibleHost: '127.0.0.1',
+        ansibleUser: 'root',
+        groups: ['celilo-mgmt'],
+        local: true,
+        // even if a key path were present, local hosts must ignore it
+        ansibleSshPrivateKeyFile: '/tmp/should-not-appear.key',
+      },
+    ];
+
+    const result = generateHostsIni(hosts);
+
+    expect(result).toContain('celilo-mgr ansible_connection=local');
+    expect(result).not.toContain('ansible_host=127.0.0.1');
+    expect(result).not.toContain('should-not-appear');
+  });
 });
 
 describe('generateHostVarsYaml', () => {

@@ -26,6 +26,12 @@ export interface InventoryHost {
   ansibleUser: string;
   groups: string[];
   ansibleSshPrivateKeyFile?: string;
+  /**
+   * The management box deploying to itself (127.0.0.1) uses Ansible's
+   * local connection — no SSH, no ansible_host/key. See
+   * v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md.
+   */
+  local?: boolean;
 }
 
 /**
@@ -55,6 +61,11 @@ export function generateHostsIni(hosts: InventoryHost[]): string {
   for (const [group, groupHosts] of groupMap) {
     lines.push(`[${group}]`);
     for (const host of groupHosts) {
+      if (host.local) {
+        // Local connection: no SSH, no key — Ansible runs commands directly.
+        lines.push(`${host.hostname} ansible_connection=local`);
+        continue;
+      }
       let hostLine = `${host.hostname} ansible_host=${host.ansibleHost} ansible_user=${host.ansibleUser}`;
       if (host.ansibleSshPrivateKeyFile) {
         hostLine += ` ansible_ssh_private_key_file=${host.ansibleSshPrivateKeyFile}`;
@@ -363,13 +374,16 @@ export async function generateInventory(
         (c: typeof moduleConfigs.$inferSelect) => c.key === 'hostname',
       )?.value;
 
-      // Build host definition from machine
+      // Build host definition from machine. The local box (127.0.0.1)
+      // uses Ansible's local connection — no SSH key/host.
+      const isLocal = machine.ipAddress === '127.0.0.1';
       host = {
         hostname: moduleHostname || machine.hostname,
         ansibleHost: machine.ipAddress,
         ansibleUser: machine.sshUser,
         groups: [moduleId], // Use module ID as group
-        ansibleSshPrivateKeyFile: getTempKeyPath(machine.id),
+        local: isLocal,
+        ansibleSshPrivateKeyFile: isLocal ? undefined : getTempKeyPath(machine.id),
       };
     } else {
       // Container service or no infrastructure: use module config

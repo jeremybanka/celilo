@@ -1,0 +1,21 @@
+#!/bin/bash
+# postrm — celilo-bootstrap.
+#
+# Removing celilo-bootstrap does NOT tear down the management server
+# (D1): the box remains a deployed celilo-mgmt host. There's nothing to
+# undo here. The /etc/sudoers.d/celilo-mgmt conffile is handled by dpkg
+# (kept on `remove`, removed on `purge`).
+
+set -e
+
+case "$1" in
+  remove | purge | upgrade | failed-upgrade | abort-install | abort-upgrade | disappear) ;;
+  *)
+    echo "postrm called with unknown argument: $1" >&2
+    exit 1
+    ;;
+esac
+
+#DEBHELPER#
+
+exit 0

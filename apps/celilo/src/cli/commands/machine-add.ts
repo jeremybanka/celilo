@@ -7,14 +7,22 @@ import { existsSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getDb } from '../../db/client';
+import type { NetworkZone } from '../../db/schema';
 import {
   detectMachineInfo,
+  detectMachineInfoLocal,
   detectNetworkInterfaces,
+  detectNetworkInterfacesLocal,
   testSshConnection,
 } from '../../services/machine-detector';
 import { addMachine, getMachineByIp } from '../../services/machine-pool';
 import { loadExistingConfiguration } from '../../services/system-init';
 import { detectZoneFromIp } from '../../services/zone-detector';
+import type {
+  DetectedMachineInfo,
+  MachineRole,
+  NetworkInterface,
+} from '../../types/infrastructure';
 import { celiloIntro, celiloOutro, promptText } from '../prompts';
 import type { CommandResult } from '../types';
 import { validateIpAddress, validateRequired } from '../validators';
@@ -95,7 +103,6 @@ export async function handleMachineAdd(
     // Hybrid mode: use flags for what's provided, prompt for what's missing
     let ipAddress: string;
     let sshUser: string;
-    let sshKeyPath: string;
 
     // IP address: from positional arg, --ip flag, or prompt
     if (args[0] && /^\d+\.\d+\.\d+\.\d+$/.test(args[0])) {
@@ -130,76 +137,111 @@ export async function handleMachineAdd(
       });
     }
 
-    // SSH key: from flag, auto-detect, or error
-    if (typeof flags['ssh-key-file'] === 'string') {
-      sshKeyPath = flags['ssh-key-file'];
-      const expandedPath = sshKeyPath.replace(/^~/, process.env.HOME || '~');
-      if (!existsSync(expandedPath)) {
-        return { success: false, error: `SSH key file not found: ${expandedPath}` };
-      }
+    // The local management box (127.0.0.1, or explicit --local) deploys
+    // over Ansible's local connection — no SSH, no key, no connectivity
+    // test. Everything is detected by running commands directly.
+    const isLocal = ipAddress === '127.0.0.1' || flags.local === true;
+    // An explicit --zone overrides inference (needed for the local box,
+    // whose 127.0.0.1 matches no zone subnet, and useful before a firewall
+    // has provided the target zone).
+    const zoneOverride = typeof flags.zone === 'string' ? (flags.zone as NetworkZone) : undefined;
+
+    let detectedInfo: DetectedMachineInfo;
+    let zone: NetworkZone;
+    let interfaces: NetworkInterface[];
+    let role: MachineRole;
+    let sshKey: string;
+    let storedSshUser = sshUser;
+
+    if (isLocal) {
+      console.log('\nLocal machine — detecting locally (no SSH)...');
+      detectedInfo = await detectMachineInfoLocal();
+      const net = await detectNetworkInterfacesLocal();
+      interfaces = net.interfaces;
+      role = net.role;
+      // The box you're installing on is, by definition, on the internal LAN.
+      zone = zoneOverride ?? 'internal';
+      sshKey = ''; // local connection — no key needed
+      storedSshUser = 'root';
+      console.log(
+        `✓ Local: ${detectedInfo.hostname} — ${detectedInfo.hardware.cpu_cores} cores, ` +
+          `${detectedInfo.hardware.memory_mb} MB, ${detectedInfo.hardware.disk_gb} GB (zone ${zone}, connection local)\n`,
+      );
     } else {
-      // Auto-detect SSH key from system config
-      const detectedKeyPath = findSshPrivateKey();
-      if (!detectedKeyPath) {
+      // SSH key: from flag, auto-detect, or error
+      let sshKeyPath: string;
+      if (typeof flags['ssh-key-file'] === 'string') {
+        sshKeyPath = flags['ssh-key-file'];
+        const expandedPath = sshKeyPath.replace(/^~/, process.env.HOME || '~');
+        if (!existsSync(expandedPath)) {
+          return { success: false, error: `SSH key file not found: ${expandedPath}` };
+        }
+      } else {
+        // Auto-detect SSH key from system config
+        const detectedKeyPath = findSshPrivateKey();
+        if (!detectedKeyPath) {
+          return {
+            success: false,
+            error:
+              'Cannot find SSH private key.\n\n' +
+              'The ssh.public_key system config is set, but no matching private key was found in ~/.ssh/\n\n' +
+              'Specify manually with: --ssh-key-file ~/.ssh/id_ed25519',
+          };
+        }
+        sshKeyPath = detectedKeyPath;
+        console.log(`Using SSH key: ${sshKeyPath}`);
+      }
+
+      // Expand tilde in path
+      const expandedKeyPath = sshKeyPath.replace(/^~/, process.env.HOME || '~');
+
+      // Read SSH key content
+      sshKey = readFileSync(expandedKeyPath, 'utf8');
+
+      console.log('\nTesting SSH connection...');
+
+      // Test SSH connectivity
+      const canConnect = await testSshConnection(ipAddress, sshUser, expandedKeyPath);
+      if (!canConnect) {
         return {
           success: false,
-          error:
-            'Cannot find SSH private key.\n\n' +
-            'The ssh.public_key system config is set, but no matching private key was found in ~/.ssh/\n\n' +
-            'Specify manually with: --ssh-key-file ~/.ssh/id_ed25519',
+          error: `Cannot connect to ${sshUser}@${ipAddress} with provided SSH key`,
         };
       }
-      sshKeyPath = detectedKeyPath;
-      console.log(`Using SSH key: ${sshKeyPath}`);
+
+      console.log('✓ SSH connection successful\n');
+
+      console.log('Detecting machine information...');
+
+      // Auto-detect machine info
+      detectedInfo = await detectMachineInfo(ipAddress, sshUser, expandedKeyPath);
+
+      console.log('✓ Machine detected:');
+      console.log(`  Hostname: ${detectedInfo.hostname}`);
+      console.log(`  OS: ${detectedInfo.osInfo}`);
+      console.log(
+        `  CPU: ${detectedInfo.hardware.cpu_cores} cores (${detectedInfo.hardware.arch || 'unknown'})`,
+      );
+      console.log(`  Memory: ${detectedInfo.hardware.memory_mb} MB`);
+      console.log(`  Disk: ${detectedInfo.hardware.disk_gb} GB\n`);
+
+      // Zone: explicit override, else infer from IP.
+      console.log('Detecting network zone...');
+      zone = zoneOverride ?? (await detectZoneFromIp(ipAddress));
+      console.log(`✓ Zone: ${zone}\n`);
+
+      // Detect network interfaces and classify machine
+      console.log('Detecting network interfaces...');
+      const net = await detectNetworkInterfaces(ipAddress, sshUser, expandedKeyPath);
+      interfaces = net.interfaces;
+      role = net.role;
+
+      console.log(`✓ Role: ${role}`);
+      for (const iface of interfaces) {
+        console.log(`  ${iface.name}: ${iface.ipAddress} (${iface.zone})`);
+      }
+      console.log('');
     }
-
-    // Expand tilde in path
-    const expandedKeyPath = sshKeyPath.replace(/^~/, process.env.HOME || '~');
-
-    // Read SSH key content
-    const sshKey = readFileSync(expandedKeyPath, 'utf8');
-
-    console.log('\nTesting SSH connection...');
-
-    // Test SSH connectivity
-    const canConnect = await testSshConnection(ipAddress, sshUser, expandedKeyPath);
-    if (!canConnect) {
-      return {
-        success: false,
-        error: `Cannot connect to ${sshUser}@${ipAddress} with provided SSH key`,
-      };
-    }
-
-    console.log('✓ SSH connection successful\n');
-
-    console.log('Detecting machine information...');
-
-    // Auto-detect machine info
-    const detectedInfo = await detectMachineInfo(ipAddress, sshUser, expandedKeyPath);
-
-    console.log('✓ Machine detected:');
-    console.log(`  Hostname: ${detectedInfo.hostname}`);
-    console.log(`  OS: ${detectedInfo.osInfo}`);
-    console.log(
-      `  CPU: ${detectedInfo.hardware.cpu_cores} cores (${detectedInfo.hardware.arch || 'unknown'})`,
-    );
-    console.log(`  Memory: ${detectedInfo.hardware.memory_mb} MB`);
-    console.log(`  Disk: ${detectedInfo.hardware.disk_gb} GB\n`);
-
-    // Auto-detect zone from IP
-    console.log('Detecting network zone...');
-    const zone = await detectZoneFromIp(ipAddress);
-    console.log(`✓ Zone: ${zone}\n`);
-
-    // Detect network interfaces and classify machine
-    console.log('Detecting network interfaces...');
-    const { interfaces, role } = await detectNetworkInterfaces(ipAddress, sshUser, expandedKeyPath);
-
-    console.log(`✓ Role: ${role}`);
-    for (const iface of interfaces) {
-      console.log(`  ${iface.name}: ${iface.ipAddress} (${iface.zone})`);
-    }
-    console.log('');
 
     // Add machine to pool
     const earmark = typeof flags.earmark === 'string' ? flags.earmark : undefined;
@@ -207,7 +249,7 @@ export async function handleMachineAdd(
       hostname: detectedInfo.hostname,
       zone,
       ipAddress,
-      sshUser,
+      sshUser: storedSshUser,
       sshKey,
       hardware: detectedInfo.hardware,
       role,

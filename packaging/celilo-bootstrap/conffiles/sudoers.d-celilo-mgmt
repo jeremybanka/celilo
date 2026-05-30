@@ -1,0 +1,13 @@
+# /etc/sudoers.d/celilo-mgmt — installed by the celilo-bootstrap package.
+#
+# The management box's celilo user administers THIS box: local Ansible
+# deploys (celilo-mgmt and every module subsequently placed here) run
+# `become: root` over Ansible's local connection. celilo already holds
+# root across the whole fleet via SSH keys; this grants the same
+# authority on its own box — without which it can't deploy to itself.
+#
+# Shipped as a dpkg conffile: kept on `apt remove` (the mgmt server keeps
+# running), removed on `apt purge`. The base 'celilo' (client) deb does
+# NOT grant this — only celilo-bootstrap (the mgmt-server package) does.
+
+%celilo ALL=(ALL) NOPASSWD: ALL
