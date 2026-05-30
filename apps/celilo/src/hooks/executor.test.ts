@@ -458,5 +458,17 @@ describe('Hook Executor', () => {
       expect(result).toContain("'idp'");
       expect(result).toContain('each missing capability');
     });
+
+    test('skips framework-granted privileges (not provider-loaded)', () => {
+      // cross_module_read is a privilege granted by the framework to the
+      // hooks that use it (backup/restore), not a provider-loaded
+      // capability. It must not block other hooks like on_install
+      // (regression: celilo-mgmt deploy, v2/NETWORK_CONFIG_TO_FIREWALL.md).
+      expect(checkRequiredCapabilities('on_install', ['cross_module_read'], {})).toBeNull();
+      // Real missing providers still flagged alongside a privilege.
+      const mixed = checkRequiredCapabilities('on_install', ['cross_module_read', 'idp'], {});
+      expect(mixed).toContain("'idp'");
+      expect(mixed).not.toContain('cross_module_read');
+    });
   });
 });

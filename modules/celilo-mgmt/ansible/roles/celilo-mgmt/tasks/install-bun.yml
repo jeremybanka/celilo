@@ -18,10 +18,15 @@
 - name: Install bun via official installer
   when: not bun_binary.stat.exists
   ansible.builtin.shell:
+    # `set -o pipefail` is a bashism — Ansible's shell module defaults to
+    # /bin/sh (dash on Debian/Ubuntu), which rejects it. Force bash.
+    executable: /bin/bash
+    # Copy from $BUN_INSTALL (where the installer actually put bun), not
+    # ~/.bun — we redirect BUN_INSTALL below, so ~/.bun/bin/bun wouldn't exist.
     cmd: |
       set -euo pipefail
       curl -fsSL https://bun.sh/install | bash
-      install -m 0755 ~/.bun/bin/bun /usr/local/bin/bun
+      install -m 0755 "$BUN_INSTALL/bin/bun" /usr/local/bin/bun
     creates: /usr/local/bin/bun
   environment:
     # The installer respects BUN_INSTALL; redirecting to /tmp keeps it

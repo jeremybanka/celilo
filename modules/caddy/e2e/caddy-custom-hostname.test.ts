@@ -13,15 +13,20 @@ describe('caddy custom hostname', () => {
   test('deploys caddy with custom hostname "deathstar" and serves HTTPS', async () => {
     net = await CADDY_DEPLOYMENT().start();
 
+    // Honest model: the firewall provides the dmz zone before any dmz
+    // service is placed. deployFirewall adds fw-main, deploys iptables,
+    // and writes network.dmz.* to system config — so the subsequent
+    // `machine add 10.0.10.10` infers zone=dmz correctly.
+    progress('deploying firewall (provides dmz)', 'firewall deployed');
+    await net.deployFirewall({ zones: ['dmz'] });
+
     progress('adding machines', 'machines added');
     await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
-    await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
     await net.celilo('machine add 10.0.10.10 --ssh-user root');
 
     progress('importing modules', 'modules imported');
     await net.celilo('module import namecheap');
     await net.celilo('module import greenwave');
-    await net.celilo('module import iptables');
     await net.celilo('module import caddy');
 
     progress('configuring modules', 'modules configured');
@@ -31,7 +36,6 @@ describe('caddy custom hostname', () => {
     await net.celilo('module config set greenwave router_ip 192.168.0.1');
     await net.celilo('module secret set greenwave router_username admin');
     await net.celilo('module secret set greenwave router_password admin');
-    await net.celilo('module config set iptables nat_ip 192.168.0.253');
     await net.celilo('module config set caddy hostname deathstar');
     await net.celilo(`module config set caddy hostnames '["deathstar.iamtheinternet.org"]'`);
     await net.configureAcme();
@@ -42,9 +46,6 @@ describe('caddy custom hostname', () => {
 
     progress('deploying greenwave', 'greenwave deployed');
     await net.celilo('module deploy greenwave');
-
-    progress('deploying iptables', 'iptables deployed');
-    await net.celilo('module deploy iptables');
 
     progress('deploying caddy', 'caddy deployed');
     await net.celilo('module deploy caddy', 180_000);

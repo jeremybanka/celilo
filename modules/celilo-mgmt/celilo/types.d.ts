@@ -15,8 +15,6 @@ export interface CeliloMgmtConfig {
   // Module-owned variables (from variables.owns)
   /** Hostname for this management server */
   hostname: string;
-  /** IP address of the host machine (auto-derived from earmarked machine or container service) */
-  target_ip: string;
   /** Proxmox node (auto-derived; container-service deploys only) */
   target_node?: string;
   /** SSH user Ansible connects as (auto-derived from machine pool; default root) */

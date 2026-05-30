@@ -68,14 +68,17 @@ describe('celilo-registry deploy', () => {
       progress('publishing celilo-registry to e2e registry', 'module published');
       await net.publishModule(MODULE_DIR);
 
+      // Honest model: the firewall provides the dmz + app zones before any
+      // service is placed in them.
+      progress('deploying firewall (provides dmz, app)', 'firewall deployed');
+      await net.deployFirewall({ zones: ['dmz', 'app'] });
+
       progress('adding machines', 'machines added');
-      await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
       await net.celilo('machine add 10.0.10.10 --ssh-user root');
       await net.celilo('machine add 10.0.20.50 --ssh-user root');
 
       progress('importing modules', 'modules imported');
       await net.celilo('module import namecheap');
-      await net.celilo('module import iptables');
       await net.celilo('module import caddy');
       await net.celilo('module import celilo-registry');
 
@@ -83,7 +86,6 @@ describe('celilo-registry deploy', () => {
       await net.celilo(
         `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
       );
-      await net.celilo('module config set iptables nat_ip 192.168.0.253');
       await net.celilo('module config set caddy hostname www');
       // Apex hostname is required because registry's setup hook registers
       // its reverse-proxy route on `domain` (= the apex) — health check
@@ -100,9 +102,6 @@ describe('celilo-registry deploy', () => {
 
       progress('deploying namecheap', 'namecheap deployed');
       await net.celilo('module deploy namecheap');
-
-      progress('deploying iptables', 'iptables deployed');
-      await net.celilo('module deploy iptables');
 
       progress('deploying caddy', 'caddy deployed');
       await net.celilo('module deploy caddy', 180_000);

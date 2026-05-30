@@ -248,6 +248,29 @@ export interface NetworkHandle {
    */
   respondWith(values: ResponderValues): Promise<void>;
 
+  /**
+   * Deploy the iptables firewall, which PROVIDES the given zones — it
+   * writes network.<zone>.subnet/gateway into system config so celilo can
+   * place modules in (and infer machine zones for) dmz/app/secure.
+   *
+   * This mirrors the real deployment order: stand up the firewall before
+   * placing services in the zones it segments. Since the harness no longer
+   * pre-seeds dmz/app/secure (only `internal`, which the mgmt box is on),
+   * any test that deploys into those zones must call this first. Tests
+   * that are internal-only (or use a different edge, e.g. greenwave) don't
+   * call it.
+   *
+   * Targets fw-main (the customer firewall) using the standard topology
+   * subnets from ZONE_SUBNETS / ZONE_GATEWAYS.
+   *
+   * @param opts.zones - zones to provide (default: dmz, app, secure)
+   * @param opts.natIp - NAT IP for port-forwarded traffic (default 192.168.0.253)
+   */
+  deployFirewall(opts?: {
+    zones?: Array<'dmz' | 'app' | 'secure'>;
+    natIp?: string;
+  }): Promise<void>;
+
   /** Tear down the entire network */
   stop(): Promise<void>;
 

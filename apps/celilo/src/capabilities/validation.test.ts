@@ -241,6 +241,36 @@ describe('Capability Access Validation', () => {
       expect(result.error).toContain('No module provides this capability');
     });
 
+    test('should skip framework-granted privileges (no provider required)', async () => {
+      // cross_module_read is a privilege (allow-listed to celilo-mgmt),
+      // not a provider-backed capability. validateCapabilityAccess must
+      // not demand a providing module for it — otherwise celilo-mgmt
+      // can't be imported (regression: v2/NETWORK_CONFIG_TO_FIREWALL.md).
+      const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        id: 'celilo-mgmt',
+        name: 'Celilo Management Server',
+        version: '1.0.0',
+        description: 'Management server',
+        requires: {
+          capabilities: [{ name: 'cross_module_read', version: '^1.0' }],
+        },
+        provides: { capabilities: [] },
+        variables: { owns: [], imports: [] },
+      };
+
+      // DB must NOT be consulted for a privilege — fail loudly if it is.
+      const mockDb = {
+        prepare: () => {
+          throw new Error('getProviderManifest should not be called for a privilege');
+        },
+      } as unknown as Database;
+
+      const result = await validateCapabilityAccess(manifest, mockDb);
+
+      expect(result.success).toBe(true);
+    });
+
     test('should return success when capability has no secrets', async () => {
       const manifest: ModuleManifest = {
         celilo_contract: '1.0',

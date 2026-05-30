@@ -65,6 +65,12 @@ describe('base-module aspect fan-out (knot-unbound-internal)', () => {
         .secure({ 'sec-fleet': '10.0.30.20' })
         .start();
 
+      // Honest model: the firewall provides the dmz, app, and secure
+      // zones before any fleet system is placed in them. (internal is
+      // pre-seeded.)
+      progress('deploying firewall (provides dmz, app, secure)', 'firewall deployed');
+      await net.deployFirewall({ zones: ['dmz', 'app', 'secure'] });
+
       // Publish the LOCAL knot module so the test picks up the
       // current source (manifest changes, new base-module-aspect
       // tree). Without this, `module import` would pull a stale

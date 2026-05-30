@@ -17,14 +17,17 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
 
     // In direct-internet topology, fw-main is on isp-external (100.100.0.100)
     // No fw-isp exists — fw-main handles external routing directly
+    // Honest model: the firewall provides the dmz zone before any dmz
+    // service is placed.
+    progress('deploying firewall (provides dmz)', 'firewall deployed');
+    await net.deployFirewall({ zones: ['dmz'] });
+
     progress('adding machines', 'machines added');
-    await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
     await net.celilo('machine add 10.0.10.10 --ssh-user root');
 
     // Import modules — no greenwave needed
     progress('importing modules', 'modules imported');
     await net.celilo('module import namecheap');
-    await net.celilo('module import iptables');
     await net.celilo('module import caddy');
 
     // Configure — no greenwave secrets needed
@@ -32,7 +35,6 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
     await net.celilo(
       `module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123"}'`,
     );
-    await net.celilo('module config set iptables nat_ip 192.168.0.253');
     await net.celilo('module config set caddy hostname www');
     await net.celilo(`module config set caddy hostnames '["www.iamtheinternet.org"]'`);
     await net.configureAcme();
@@ -41,10 +43,6 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
     // Deploy namecheap (DNS registrar)
     progress('deploying namecheap', 'namecheap deployed');
     await net.celilo('module deploy namecheap');
-
-    // Deploy iptables — should detect external interface and NOT require upstream
-    progress('deploying iptables', 'iptables deployed');
-    await net.celilo('module deploy iptables');
 
     // Deploy caddy
     progress('deploying caddy', 'caddy deployed');

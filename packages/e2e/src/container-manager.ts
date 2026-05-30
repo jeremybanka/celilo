@@ -16,7 +16,7 @@ import type {
   ProxyOptions,
   SocksProxyHandle,
 } from './types';
-import { CeliloCommandError } from './types';
+import { CeliloCommandError, ZONE_GATEWAYS, ZONE_SUBNETS } from './types';
 
 /** Package root — where docker/, config/, simulators/ live */
 const PACKAGE_ROOT = join(__dirname, '..');
@@ -542,15 +542,19 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   // and then calling `celilo system init` themselves.
   if (config.managementVariant !== 'vanilla') {
     console.log('[progress:start] initializing celilo | celilo initialized');
+    // Honest harness (v2/NETWORK_CONFIG_TO_FIREWALL.md): seed ONLY the
+    // `internal` zone — the network the management box is genuinely on —
+    // plus DNS. dmz/app/secure are NOT pre-seeded; they come into being
+    // when a test deploys the firewall (net.deployFirewall()), exactly as
+    // in production. A test that places services in those zones must call
+    // deployFirewall first; internal-only tests need nothing more.
     const initResult = dockerExec(
       projectName,
       composeDir,
       'management',
       `celilo system init --accept-defaults \
-        network.dmz.subnet=10.0.10.0/24 \
-        network.app.subnet=10.0.20.0/24 \
-        network.secure.subnet=10.0.30.0/24 \
-        network.internal.subnet=192.168.0.0/24 \
+        network.internal.subnet=${ZONE_SUBNETS.internal} \
+        network.internal.gateway=${ZONE_GATEWAYS.internal} \
         dns.primary=100.100.0.1 \
         dns.fallback=1.0.0.1,8.8.8.8`,
     );
@@ -646,6 +650,34 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
       // before any deploy fires events. Without this, a fast deploy
       // could emit before the responder polls.
       await new Promise((r) => setTimeout(r, 500));
+    },
+
+    async deployFirewall(opts = {}): Promise<void> {
+      const zones = opts.zones ?? ['dmz', 'app', 'secure'];
+      const firewallIp = ZONE_GATEWAYS.internal; // fw-main on internal
+      const natIp = opts.natIp ?? '192.168.0.253';
+      const providedNetworks = zones.map((zone) => ({
+        zone,
+        subnet: ZONE_SUBNETS[zone],
+        gateway: ZONE_GATEWAYS[zone],
+      }));
+
+      // fw-main is registered as an internal-zone machine; iptables
+      // deploys to it and (Phase 2) writes the provided zones to system
+      // config from its on_install hook.
+      await handle.celilo(
+        `machine add ${firewallIp} --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone internal`,
+      );
+      await handle.celilo('module import iptables');
+      await handle.celilo(`module config set iptables firewall_ip ${firewallIp}`);
+      await handle.celilo(`module config set iptables nat_ip ${natIp}`);
+      await handle.celilo(
+        `module config set iptables zones '${JSON.stringify(['internal', ...zones])}'`,
+      );
+      await handle.celilo(
+        `module config set iptables provided_networks '${JSON.stringify(providedNetworks)}'`,
+      );
+      await handle.celilo('module deploy iptables', 180_000);
     },
 
     async socksProxy(options: ProxyOptions = {}): Promise<SocksProxyHandle> {
@@ -893,6 +925,31 @@ export function reconnectNetwork(projectName: string): NetworkHandle {
       // before any deploy fires events. Without this, a fast deploy
       // could emit before the responder polls.
       await new Promise((r) => setTimeout(r, 500));
+    },
+
+    async deployFirewall(opts = {}): Promise<void> {
+      const zones = opts.zones ?? ['dmz', 'app', 'secure'];
+      const firewallIp = ZONE_GATEWAYS.internal; // fw-main on internal
+      const natIp = opts.natIp ?? '192.168.0.253';
+      const providedNetworks = zones.map((zone) => ({
+        zone,
+        subnet: ZONE_SUBNETS[zone],
+        gateway: ZONE_GATEWAYS[zone],
+      }));
+
+      await handle.celilo(
+        `machine add ${firewallIp} --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone internal`,
+      );
+      await handle.celilo('module import iptables');
+      await handle.celilo(`module config set iptables firewall_ip ${firewallIp}`);
+      await handle.celilo(`module config set iptables nat_ip ${natIp}`);
+      await handle.celilo(
+        `module config set iptables zones '${JSON.stringify(['internal', ...zones])}'`,
+      );
+      await handle.celilo(
+        `module config set iptables provided_networks '${JSON.stringify(providedNetworks)}'`,
+      );
+      await handle.celilo('module deploy iptables', 180_000);
     },
 
     async socksProxy(options: ProxyOptions = {}): Promise<SocksProxyHandle> {

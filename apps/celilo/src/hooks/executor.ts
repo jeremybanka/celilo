@@ -27,6 +27,7 @@ import {
   resolveContract,
   supportedContractVersions,
 } from '../manifest/contracts';
+import { isPrivilegedCapability } from '../manifest/validate';
 import type { HookContext, HookDefinition, HookLogger, HookResult } from './types';
 
 /** Default total timeout: 60 seconds */
@@ -280,7 +281,13 @@ export function checkRequiredCapabilities(
   requiredCapabilities: string[],
   loadedCapabilities: Record<string, unknown>,
 ): string | null {
-  const missing = requiredCapabilities.filter((name) => !(name in loadedCapabilities));
+  // Framework-granted privileges (e.g. cross_module_read) aren't loaded as
+  // provider capability-functions — they're granted by the framework to the
+  // specific hooks that use them (backup/restore), via a separate mechanism.
+  // Don't treat them as missing providers for every hook (e.g. on_install).
+  const missing = requiredCapabilities.filter(
+    (name) => !isPrivilegedCapability(name) && !(name in loadedCapabilities),
+  );
   if (missing.length === 0) return null;
 
   const lines = [

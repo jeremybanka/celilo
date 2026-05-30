@@ -195,6 +195,16 @@ const PRIVILEGED_CAPABILITY_ALLOW_LIST: Record<string, readonly string[]> = {
 };
 
 /**
+ * Whether `name` is a framework-granted privilege rather than a normal
+ * provider-backed capability. Privileges are satisfied by the framework
+ * (gated by the allow-list above), so the capability-provider resolver
+ * must NOT expect a module to "provide" them.
+ */
+export function isPrivilegedCapability(name: string): boolean {
+  return name in PRIVILEGED_CAPABILITY_ALLOW_LIST;
+}
+
+/**
  * Reject `requires.capabilities` declarations for privileged capabilities
  * by modules not in the allow-list. Surfaces a clear actionable error
  * identifying the privilege and the allowed modules.

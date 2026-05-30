@@ -26,7 +26,12 @@ requires:
     memory: 2048
     disk: 50
     storage: local-lvm
-    zone: secure
+    # The management box bootstraps on the pre-existing internal LAN —
+    # it's the first thing deployed, before any firewall exists to create
+    # dmz/app/secure (v2/NETWORK_CONFIG_TO_FIREWALL.md). Requiring `secure`
+    # here would be a chicken-and-egg: secure is firewall-provided, and the
+    # firewall is deployed by celilo, which runs on this box.
+    zone: internal
 
 provides:
   capabilities:
@@ -51,11 +56,13 @@ variables:
       description: Hostname for this management server
       source: infrastructure
 
-    - name: target_ip
-      type: string
-      required: true
-      description: IP address of the host machine (auto-derived from earmarked machine or container service)
-      source: infrastructure
+    # target_ip is NOT declared as an infrastructure variable. The
+    # framework auto-populates it into module_configs at install time
+    # (container-service path via IPAM, machine path via module-deploy.ts)
+    # and the on_install hook reads it via config.target_ip. Declaring it
+    # source: infrastructure would make the resolver look for a property
+    # literally named `target_ip`, but machine-pool deploys expose
+    # `ip.primary` — same pattern as celilo-apt-repo / npm-cache-node.
 
     - name: target_node
       type: string
@@ -73,7 +80,12 @@ variables:
     # 'celilo system init')
     - name: db_path
       type: string
-      required: true
+      # Defaulted vars are `required: false` (like event_bus_socket /
+      # listen_port below): the default satisfies them, so they don't
+      # force an interview prompt. `required: true` would make the deploy
+      # interactive (operator must confirm), defeating the silent
+      # non-interactive deploy this module needs (v2/NETWORK_CONFIG_TO_FIREWALL.md).
+      required: false
       source: user
       default: /var/lib/celilo/celilo.db
       description: SQLite path for the celilo state DB. The on_install hook creates the parent directory and runs migrations.
@@ -180,3 +192,6 @@ hooks:
         package_pattern: "@celilo/e2e"
       script: ./scripts/on_upstream_publish.sh
       timeout: 300
+
+e2e:
+  tests_dir: e2e

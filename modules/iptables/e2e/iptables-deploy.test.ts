@@ -15,25 +15,11 @@ describe('iptables firewall deployment', () => {
       .app({ 'web-app': '10.0.20.100' })
       .start();
 
-    // Add fw-main as a machine
-    progress('adding fw-main machine', 'machine added');
-    await net.celilo(
-      'machine add 192.168.0.254 --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone internal',
-    );
-
-    // Import iptables module from the registry
-    progress('importing iptables module', 'module imported');
-    await net.celilo('module import iptables');
-
-    // Configure iptables for fw-main
-    progress('configuring iptables module', 'module configured');
-    await net.celilo('module config set iptables firewall_ip 192.168.0.254');
-    await net.celilo('module config set iptables nat_ip 192.168.0.254');
-    await net.celilo('module config set iptables zones \'["internal"]\'');
-
-    // Deploy iptables
-    progress('deploying iptables', 'iptables deployed');
-    await net.celilo('module deploy iptables');
+    // Honest model: deployFirewall does the full iptables setup —
+    // machine add fw-main, import, config, and deploy — and provides the
+    // dmz + app zones.
+    progress('deploying firewall (provides dmz, app)', 'firewall deployed');
+    await net.deployFirewall({ zones: ['dmz', 'app'] });
 
     // Verify fw-main has iptables rules applied
     progress('verifying iptables rules on fw-main', 'rules verified');

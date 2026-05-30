@@ -84,11 +84,13 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_install'>({
     // `machine add` errors if the host already exists (expected on
     // re-deploy); catch + log rather than fail.
     try {
+      // `machine add` has no --hostname flag (hostname is auto-detected
+      // over SSH); the IP is passed as --ip and the ssh key is read from
+      // system config (ssh.public_key, set above). Passing --hostname
+      // makes the command fail with "Unknown flag".
       runCelilo([
         'machine',
         'add',
-        '--hostname',
-        config.hostname,
         '--ip',
         config.target_ip,
         '--ssh-user',

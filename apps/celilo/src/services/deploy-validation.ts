@@ -11,6 +11,7 @@ import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import { capabilities, moduleConfigs, modules } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
+import { isPrivilegedCapability } from '../manifest/validate';
 import { generateTemplates } from '../templates/generator';
 import { findMissingSecrets } from './config-interview';
 import { buildModuleFromSource, getModuleBuildStatus, verifyArtifactsExist } from './module-build';
@@ -184,6 +185,12 @@ async function findMissingCapabilities(
   const missing: string[] = [];
 
   for (const cap of required) {
+    // Framework-granted privileges (e.g. cross_module_read) aren't
+    // provider-backed — they're gated by the allow-list at import time,
+    // not satisfied by deploying another module. Skip them here.
+    if (isPrivilegedCapability(cap.name)) {
+      continue;
+    }
     const isProvided = await isCapabilityProvided(cap.name, db);
     if (!isProvided) {
       missing.push(cap.name);

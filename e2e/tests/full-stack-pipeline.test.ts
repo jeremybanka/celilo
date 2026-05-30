@@ -87,16 +87,19 @@ describe('full stack pipeline', () => {
       .app({ authentik: '10.0.20.30' })
       .start();
 
+    // Honest model: the firewall provides the dmz + app zones before any
+    // service is placed in them.
+    progress('deploying firewall (provides dmz, app)', 'firewall deployed');
+    await net.deployFirewall({ zones: ['dmz', 'app'] });
+
     progress('adding machines', 'machines added');
     await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
-    await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
     await net.celilo('machine add 10.0.10.10 --ssh-user root');
     await net.celilo('machine add 10.0.20.30 --ssh-user root');
 
     progress('importing modules', 'modules imported');
     await net.celilo('module import /celilo/modules/namecheap');
     await net.celilo('module import /celilo/modules/greenwave');
-    await net.celilo('module import /celilo/modules/iptables');
     await net.celilo('module import /celilo/modules/caddy');
     await net.celilo('module import /celilo/modules/authentik');
 
@@ -107,7 +110,6 @@ describe('full stack pipeline', () => {
     await net.celilo('module config set greenwave router_ip 192.168.0.1');
     await net.celilo('module secret set greenwave router_username admin');
     await net.celilo('module secret set greenwave router_password admin');
-    await net.celilo('module config set iptables nat_ip 192.168.0.253');
     await net.celilo('module config set caddy hostname www');
     await net.celilo(
       `module config set caddy hostnames '["www.iamtheinternet.org","auth.iamtheinternet.org"]'`,
@@ -132,10 +134,8 @@ describe('full stack pipeline', () => {
       progress('deploying greenwave', 'greenwave deployed');
       await net.celilo('module deploy greenwave');
 
-      progress('deploying iptables', 'iptables deployed');
-      await net.celilo('module deploy iptables');
-
-      // Verify iptables rules on fw-main
+      // Verify iptables rules on fw-main (deployed by deployFirewall in
+      // the network-startup stage).
       const rules = await net.exec('fw-main', 'iptables -L -n');
       expect(rules.exitCode).toBe(0);
       progress.done('infrastructure deployed');

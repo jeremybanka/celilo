@@ -109,6 +109,12 @@ describe('forgejo deploy', () => {
         .internal({ 'dns-int': DNS_INT_IP })
         .start();
 
+      // Honest model: the firewall provides the dmz, app, and secure
+      // zones before any service is placed in them. (internal is
+      // pre-seeded.)
+      progress('deploying firewall (provides dmz, app, secure)', 'firewall deployed');
+      await net.deployFirewall({ zones: ['dmz', 'app', 'secure'] });
+
       progress('publishing modules to e2e registry', 'modules published');
       // Knot is published from the local source so the latest
       // base_module_aspect block + dns-client-config role land in
@@ -119,7 +125,6 @@ describe('forgejo deploy', () => {
       await net.publishModule(FORGEJO_MODULE_DIR);
 
       progress('adding machines', 'machines added');
-      await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
       await net.celilo('machine add 10.0.10.10 --ssh-user root');
       // Earmark the app-zone machines so the infrastructure selector picks
       // the right host for each module. Two machines in the same zone
@@ -139,7 +144,6 @@ describe('forgejo deploy', () => {
       // non-interactive test.
       await net.celilo('module import namecheap');
       await net.celilo('module import knot-unbound-internal --accept-aspects');
-      await net.celilo('module import iptables');
       await net.celilo('module import caddy');
       await net.celilo('module import authentik');
       await net.celilo('module import forgejo');
@@ -151,7 +155,6 @@ describe('forgejo deploy', () => {
       await net.celilo(
         `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
       );
-      await net.celilo('module config set iptables nat_ip 192.168.0.253');
       await net.celilo('module config set caddy hostname www');
       // Pre-stage every hostname Caddy will host. authentik adds
       // auth.<domain> via its own register_route; forgejo adds
@@ -175,9 +178,6 @@ describe('forgejo deploy', () => {
       // requires for its primary deploy.
       progress('deploying namecheap', 'namecheap deployed');
       await net.celilo('module deploy namecheap');
-
-      progress('deploying iptables', 'iptables deployed');
-      await net.celilo('module deploy iptables');
 
       // Knot deploys early. Its base-module aspect fires on_install
       // and writes /etc/resolv.conf on every machine in the fleet

@@ -43,20 +43,22 @@ describe('caddy uninstall round-trip', () => {
         .dmz({ caddy: '10.0.10.10' })
         .start();
 
+      // Honest model: the firewall provides the dmz zone before any dmz
+      // service is placed.
+      progress('deploying firewall (provides dmz)', 'firewall deployed');
+      await net.deployFirewall({ zones: ['dmz'] });
+
       progress('adding machines', 'machines added');
-      await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
       await net.celilo('machine add 10.0.10.10 --ssh-user root');
 
       progress('importing modules', 'modules imported');
       await net.celilo('module import namecheap');
-      await net.celilo('module import iptables');
       await net.celilo('module import caddy');
 
       progress('configuring modules', 'modules configured');
       await net.celilo(
         `module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123"}'`,
       );
-      await net.celilo('module config set iptables nat_ip 192.168.0.253');
       await net.celilo('module config set caddy hostname www');
       await net.celilo(`module config set caddy hostnames '["www.iamtheinternet.org"]'`);
       await net.configureAcme();
@@ -64,9 +66,6 @@ describe('caddy uninstall round-trip', () => {
 
       progress('deploying namecheap', 'namecheap deployed');
       await net.celilo('module deploy namecheap');
-
-      progress('deploying iptables', 'iptables deployed');
-      await net.celilo('module deploy iptables');
 
       progress('deploying caddy', 'caddy deployed');
       await net.celilo('module deploy caddy', 180_000);

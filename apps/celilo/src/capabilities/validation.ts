@@ -5,6 +5,7 @@
 
 import type { Database } from 'bun:sqlite';
 import type { ModuleManifest } from '../manifest/schema';
+import { isPrivilegedCapability } from '../manifest/validate';
 
 export interface ValidationResult {
   success: boolean;
@@ -35,6 +36,13 @@ export async function validateCapabilityAccess(
 
   // Check each required capability
   for (const requiredCapability of manifest.requires.capabilities) {
+    // Framework-granted privileges (e.g. cross_module_read) are not
+    // provider-backed — they're gated separately by the allow-list in
+    // validatePrivilegedCapabilities. Don't demand a providing module.
+    if (isPrivilegedCapability(requiredCapability.name)) {
+      continue;
+    }
+
     // Get the provider module's manifest
     const providerManifest = getProviderManifest(requiredCapability.name, db);
 

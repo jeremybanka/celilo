@@ -59,20 +59,22 @@ describe('caddy multi-hostname deploy', () => {
     progress('publishing local caddy to e2e registry', 'caddy published');
     await net.publishModule(CADDY_MODULE_DIR);
 
+    // Honest model: the firewall provides the dmz zone before any dmz
+    // service is placed.
+    progress('deploying firewall (provides dmz)', 'firewall deployed');
+    await net.deployFirewall({ zones: ['dmz'] });
+
     progress('adding machines', 'machines added');
-    await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
     await net.celilo('machine add 10.0.10.10 --ssh-user root');
 
     progress('importing modules', 'modules imported');
     await net.celilo('module import namecheap');
-    await net.celilo('module import iptables');
     await net.celilo('module import caddy');
 
     progress('configuring modules', 'modules configured');
     await net.celilo(
       `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
     );
-    await net.celilo('module config set iptables nat_ip 192.168.0.253');
     await net.celilo('module config set caddy hostname www');
     await net.celilo(`module config set caddy hostnames '${JSON.stringify(HOSTNAMES)}'`);
     await net.celilo(`module config set caddy acme_email admin@${DOMAIN}`);
@@ -80,9 +82,6 @@ describe('caddy multi-hostname deploy', () => {
 
     progress('deploying namecheap', 'namecheap deployed');
     await net.celilo('module deploy namecheap');
-
-    progress('deploying iptables', 'iptables deployed');
-    await net.celilo('module deploy iptables');
 
     // Caddy's on_install waits for ACME certs on every hostname and
     // throws if any are still pending at the end of the budget. A

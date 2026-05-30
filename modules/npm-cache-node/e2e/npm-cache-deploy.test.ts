@@ -91,8 +91,12 @@ describe('npm-cache-node deploy', () => {
       await net.publishModule(KNOT_MODULE_DIR);
       await net.publishModule(NPM_CACHE_MODULE_DIR);
 
+      // Honest model: the firewall provides the dmz + app zones before any
+      // service is placed in them. (internal is pre-seeded.)
+      progress('deploying firewall (provides dmz, app)', 'firewall deployed');
+      await net.deployFirewall({ zones: ['dmz', 'app'] });
+
       progress('adding machines', 'machines added');
-      await net.celilo('machine add 192.168.0.254 --ssh-user root --earmark iptables');
       await net.celilo('machine add 10.0.10.10 --ssh-user root');
       await net.celilo(`machine add ${NPM_CACHE_IP} --ssh-user root --earmark npm-cache-node`);
       await net.celilo(
@@ -103,7 +107,6 @@ describe('npm-cache-node deploy', () => {
       // namecheap first — knot requires dns_registrar at import time.
       await net.celilo('module import namecheap');
       await net.celilo('module import knot-unbound-internal --accept-aspects');
-      await net.celilo('module import iptables');
       await net.celilo('module import caddy');
       await net.celilo('module import npm-cache-node');
 
@@ -114,7 +117,6 @@ describe('npm-cache-node deploy', () => {
       await net.celilo(
         `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
       );
-      await net.celilo('module config set iptables nat_ip 192.168.0.253');
       await net.celilo('module config set caddy hostname www');
       // Pre-stage the npm hostname in caddy so the cross-module
       // ensure interview doesn't fire mid-deploy. (npm-cache's
@@ -134,9 +136,6 @@ describe('npm-cache-node deploy', () => {
 
       progress('deploying namecheap', 'namecheap deployed');
       await net.celilo('module deploy namecheap');
-
-      progress('deploying iptables', 'iptables deployed');
-      await net.celilo('module deploy iptables');
 
       progress('deploying knot-unbound-internal', 'knot deployed');
       await net.celilo('module deploy knot-unbound-internal', 180_000);
