@@ -125,8 +125,21 @@ export async function handleMachineAdd(
       };
     }
 
-    // SSH user: from flag, default to 'root', or prompt
-    if (typeof flags['ssh-user'] === 'string') {
+    // The local management box (127.0.0.1, or explicit --local) deploys
+    // over Ansible's local connection — no SSH, no key, no connectivity
+    // test. Determine this BEFORE the SSH-user step so the local path
+    // never prompts (it would hang a non-interactive bootstrap postinst).
+    const isLocal = ipAddress === '127.0.0.1' || flags.local === true;
+    // An explicit --zone overrides inference (needed for the local box,
+    // whose 127.0.0.1 matches no zone subnet, and useful before a firewall
+    // has provided the target zone).
+    const zoneOverride = typeof flags.zone === 'string' ? (flags.zone as NetworkZone) : undefined;
+
+    // SSH user: irrelevant for a local machine (local connection); else
+    // from flag, default to 'root', or prompt.
+    if (isLocal) {
+      sshUser = 'root';
+    } else if (typeof flags['ssh-user'] === 'string') {
       sshUser = flags['ssh-user'];
     } else {
       sshUser = await promptText({
@@ -137,21 +150,11 @@ export async function handleMachineAdd(
       });
     }
 
-    // The local management box (127.0.0.1, or explicit --local) deploys
-    // over Ansible's local connection — no SSH, no key, no connectivity
-    // test. Everything is detected by running commands directly.
-    const isLocal = ipAddress === '127.0.0.1' || flags.local === true;
-    // An explicit --zone overrides inference (needed for the local box,
-    // whose 127.0.0.1 matches no zone subnet, and useful before a firewall
-    // has provided the target zone).
-    const zoneOverride = typeof flags.zone === 'string' ? (flags.zone as NetworkZone) : undefined;
-
     let detectedInfo: DetectedMachineInfo;
     let zone: NetworkZone;
     let interfaces: NetworkInterface[];
     let role: MachineRole;
     let sshKey: string;
-    let storedSshUser = sshUser;
 
     if (isLocal) {
       console.log('\nLocal machine — detecting locally (no SSH)...');
@@ -162,7 +165,6 @@ export async function handleMachineAdd(
       // The box you're installing on is, by definition, on the internal LAN.
       zone = zoneOverride ?? 'internal';
       sshKey = ''; // local connection — no key needed
-      storedSshUser = 'root';
       console.log(
         `✓ Local: ${detectedInfo.hostname} — ${detectedInfo.hardware.cpu_cores} cores, ` +
           `${detectedInfo.hardware.memory_mb} MB, ${detectedInfo.hardware.disk_gb} GB (zone ${zone}, connection local)\n`,
@@ -249,7 +251,7 @@ export async function handleMachineAdd(
       hostname: detectedInfo.hostname,
       zone,
       ipAddress,
-      sshUser: storedSshUser,
+      sshUser,
       sshKey,
       hardware: detectedInfo.hardware,
       role,

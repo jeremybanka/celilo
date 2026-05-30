@@ -3,35 +3,39 @@ import { network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 /**
- * celilo-mgmt deploy — the progressive-disclosure feature end-to-end
- * (v2/NETWORK_CONFIG_TO_FIREWALL.md).
+ * celilo-mgmt self-deploy — the real bootstrap path + progressive
+ * disclosure, end-to-end (v2/NETWORK_CONFIG_TO_FIREWALL.md,
+ * v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md).
+ *
+ * A management box deploys celilo-mgmt to ITSELF over Ansible's LOCAL
+ * connection — `machine add 127.0.0.1 --local` (no SSH, no key), inventory
+ * `ansible_connection=local`. This is exactly what `apt install
+ * celilo-bootstrap`'s postinst does. (celilo-mgmt always self-deploys;
+ * there's no "deploy a management server to a remote box" case.)
  *
  * Asserts:
- *   1. celilo-mgmt deploys NON-INTERACTIVELY — no responder is started,
- *      so if the deploy emitted any config/secret interview event it
- *      would hang and time out. Success proves the interview is empty.
- *   2. on_install DISCOVERED the network: network.internal.* + dns.* are
- *      set, and a fleet SSH key was GENERATED (ssh.public_key — which the
- *      harness never seeds, so its presence can only come from celilo-mgmt).
- *   3. PROGRESSIVE DISCLOSURE: dmz does not exist until a firewall provides
- *      it. Before deployFirewall, `network.dmz.subnet` is absent; after,
- *      it's present.
+ *   1. NON-INTERACTIVE — no responder is started, so an empty deploy
+ *      interview is required (otherwise the deploy hangs and times out).
+ *   2. LOCAL CONNECTION — the deploy succeeds against 127.0.0.1 with no
+ *      SSH key, proving `ansible_connection=local` works.
+ *   3. DISCOVERY — on_install set network.internal.* + dns.* and GENERATED
+ *      the fleet ssh key (ssh.public_key — never seeded by the harness).
+ *   4. PROGRESSIVE DISCLOSURE — dmz is absent until a firewall provides it.
  */
 
-const MGMT_TARGET_IP = '192.168.0.50';
 // The module source dir (parent of this e2e/ dir) — published to the e2e
 // registry so the deploy uses the current local source.
 const CELILO_MGMT_MODULE_DIR = `${import.meta.dir}/..`;
 
-describe('celilo-mgmt deploy', () => {
+describe('celilo-mgmt self-deploy (local connection)', () => {
   let net: NetworkHandle;
 
   afterAll(async () => {
     await net?.stop();
   });
 
-  test('deploys non-interactively, discovers network, and discloses zones progressively', async () => {
-    net = await network().internal({ 'celilo-mgr': MGMT_TARGET_IP }).start();
+  test('self-deploys over the local connection, discovers network, discloses zones progressively', async () => {
+    net = await network().start();
 
     // Progressive disclosure precondition: dmz must NOT exist yet — no
     // firewall has been deployed.
@@ -42,29 +46,25 @@ describe('celilo-mgmt deploy', () => {
     progress('publishing celilo-mgmt to the e2e registry', 'module published');
     await net.publishModule(CELILO_MGMT_MODULE_DIR);
 
-    progress('adding the management target machine', 'machine added');
-    await net.celilo(
-      `machine add ${MGMT_TARGET_IP} --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --earmark celilo-mgmt`,
-    );
+    // Register THIS box via the LOCAL connection — 127.0.0.1 implies the
+    // local connection (no SSH, no key). --zone internal is explicit
+    // (127.0.0.1 matches no zone subnet, and no firewall has run yet).
+    // This is the exact command celilo-bootstrap's postinst runs.
+    progress('registering self (127.0.0.1, local connection)', 'self registered');
+    await net.celilo('machine add 127.0.0.1 --zone internal --earmark celilo-mgmt');
 
     progress('importing + configuring celilo-mgmt', 'module configured');
     await net.celilo('module import celilo-mgmt');
-    // Keep the target light: skip Docker/Terraform installs (not needed to
-    // exercise discovery + the empty interview).
+    // Keep it light: skip Docker/Terraform installs.
     await net.celilo('module config set celilo-mgmt install_docker false');
     await net.celilo('module config set celilo-mgmt install_terraform false');
-    // on_install runs on the celilo CONTROLLER and writes the discovered
-    // config (+ generated fleet key) to config.db_path. In production
-    // self-deploy controller == target, so db_path IS the controller's
-    // own DB. The e2e management container uses the dev-default data dir,
-    // so point db_path there — otherwise on_install would write to a
-    // separate DB and this test couldn't observe the discovery.
-    await net.celilo(
-      'module config set celilo-mgmt db_path /root/.local/share/celilo/celilo.db',
-    );
+    // on_install runs on the controller (== this box, for a self-deploy)
+    // and writes discovered config + the generated key to config.db_path.
+    // Point it at this box's actual celilo DB so the test observes it.
+    await net.celilo('module config set celilo-mgmt db_path /root/.local/share/celilo/celilo.db');
 
     // No responder is started — an empty interview is the whole point.
-    progress('deploying celilo-mgmt (non-interactive)', 'celilo-mgmt deployed');
+    progress('deploying celilo-mgmt to self (non-interactive, local)', 'celilo-mgmt deployed');
     await net.celilo('module deploy celilo-mgmt', 240_000);
 
     progress('verifying discovery wrote network + DNS + fleet key', 'discovery verified');
@@ -90,6 +90,6 @@ describe('celilo-mgmt deploy', () => {
     const dmzAfterFw = await net.celilo('system config get network.dmz.subnet');
     expect(dmzAfterFw.stdout).toContain('10.0.10.0/24');
 
-    progress.done('celilo-mgmt: empty interview + discovery + progressive disclosure');
+    progress.done('celilo-mgmt self-deploy: local connection + discovery + progressive disclosure');
   }, 300_000);
 });

@@ -724,6 +724,12 @@ export const COMMANDS: CommandDef[] = [
             description: 'Earmark machine for a specific module',
             takesValue: true,
           },
+          {
+            name: 'local',
+            description:
+              'This box itself — deploy over Ansible local connection (no SSH/key). Implied by ip 127.0.0.1.',
+            takesValue: false,
+          },
         ],
       },
       {
