@@ -16,12 +16,7 @@ import {
 } from '../../services/system-init';
 import { celiloIntro, celiloOutro, promptConfirm, promptText } from '../prompts';
 import type { CommandResult } from '../types';
-import {
-  validateIpAddress,
-  validateIpAddressList,
-  validateRequired,
-  validateSubnet,
-} from '../validators';
+import { validateRequired } from '../validators';
 
 /**
  * Parse key=value pairs from positional arguments
@@ -83,7 +78,7 @@ export async function handleSystemInit(
 
   try {
     if (acceptDefaults) {
-      return await initWithDefaults(cliOverrides);
+      return initWithDefaults(cliOverrides);
     }
     return await initInteractive(cliOverrides);
   } catch (error) {
@@ -113,8 +108,10 @@ function initWithDefaults(overrides: Record<string, string> = {}): CommandResult
 
   const sshKeyDetected = config['ssh.public_key'] !== undefined;
 
-  console.log('✓ Network zones (dmz, app, secure, internal)');
-  console.log('  - Gateway IPs auto-computed from subnets');
+  console.log('✓ Celilo state initialized');
+  console.log('  Network addressing is NOT defaulted: the `internal` zone is');
+  console.log('  discovered when you deploy celilo-mgmt, and dmz/app/secure');
+  console.log('  appear when you deploy a firewall module.');
 
   if (sshKeyDetected) {
     console.log('✓ SSH key (auto-detected)');
@@ -168,65 +165,12 @@ async function initInteractive(cliOverrides: Record<string, string> = {}): Promi
 
   await celiloIntro('🎛️  Welcome to Celilo System Setup');
 
-  // Network Configuration
-  if (!has('network.dmz.subnet')) {
-    overrides['network.dmz.subnet'] = await promptText({
-      message: 'DMZ network (public services)',
-      defaultValue: String(defaults['network.dmz.subnet']),
-      placeholder: String(defaults['network.dmz.subnet']) || '10.0.10.0/24',
-      validate: validateSubnet,
-    });
-  }
-
-  if (!has('network.app.subnet')) {
-    overrides['network.app.subnet'] = await promptText({
-      message: 'App network (internal apps)',
-      defaultValue: String(defaults['network.app.subnet']),
-      placeholder: String(defaults['network.app.subnet']) || '10.0.20.0/24',
-      validate: validateSubnet,
-    });
-  }
-
-  if (!has('network.secure.subnet')) {
-    overrides['network.secure.subnet'] = await promptText({
-      message: 'Secure network (databases, auth)',
-      defaultValue: String(defaults['network.secure.subnet']),
-      placeholder: String(defaults['network.secure.subnet']) || '10.0.30.0/24',
-      validate: validateSubnet,
-    });
-  }
-
-  if (!has('network.internal.subnet')) {
-    overrides['network.internal.subnet'] = await promptText({
-      message: 'Internal network (home devices)',
-      defaultValue: String(defaults['network.internal.subnet']),
-      placeholder: String(defaults['network.internal.subnet']) || '192.168.1.0/24',
-      validate: validateSubnet,
-    });
-  }
-
-  // System Settings
-  // primary_domain and admin.email are no longer system config — modules
-  // (dns_registrar, authentik, caddy) own those values directly. See
-  // design/TECHNICAL_DESIGN_MANIFEST_V2.md D9.
-
-  if (!has('dns.primary')) {
-    overrides['dns.primary'] = await promptText({
-      message: 'Primary DNS server',
-      defaultValue: String(defaults['dns.primary']),
-      placeholder: String(defaults['dns.primary']) || '1.1.1.1',
-      validate: validateIpAddress,
-    });
-  }
-
-  if (!has('dns.fallback')) {
-    overrides['dns.fallback'] = await promptText({
-      message: 'Fallback DNS servers (space-separated)',
-      defaultValue: String(defaults['dns.fallback']),
-      placeholder: String(defaults['dns.fallback']) || '8.8.8.8 1.1.1.1',
-      validate: validateIpAddressList,
-    });
-  }
+  // Network and DNS addressing are intentionally NOT prompted here.
+  // Network topology is no longer owned by `system init`
+  // (v2/NETWORK_CONFIG_TO_FIREWALL.md): the `internal` zone and DNS are
+  // discovered when celilo-mgmt is deployed, and `dmz`/`app`/`secure`
+  // come from a firewall module. The only thing left to capture
+  // interactively is the SSH key celilo uses to reach managed machines.
 
   // SSH Key — skip if provided via CLI
   if (!has('ssh.public_key')) {
@@ -333,8 +277,8 @@ async function initInteractive(cliOverrides: Record<string, string> = {}): Promi
     }
   }
 
-  // Apply configuration
-  const _config = initializeSystem(db, overrides);
+  // Apply configuration (called for its DB side effects).
+  initializeSystem(db, overrides);
 
   await celiloOutro('✅ System initialization complete!');
 

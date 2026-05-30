@@ -127,12 +127,6 @@ export function autoDetectSSHKeys(): DetectedSSHKey[] {
   return keys;
 }
 
-/** @deprecated Use autoDetectSSHKeys() instead */
-export function autoDetectSSHKey(): string | null {
-  const keys = autoDetectSSHKeys();
-  return keys.length > 0 ? keys[0].content : null;
-}
-
 /**
  * Initialize system configuration with defaults
  *
@@ -165,9 +159,9 @@ export function initializeSystem(
 
   // Auto-detect SSH key if not provided
   if (!config['ssh.public_key']) {
-    const detectedKey = autoDetectSSHKey();
-    if (detectedKey) {
-      config['ssh.public_key'] = detectedKey;
+    const detectedKeys = autoDetectSSHKeys();
+    if (detectedKeys.length > 0) {
+      config['ssh.public_key'] = detectedKeys[0].content;
     }
   }
 
@@ -204,6 +198,19 @@ export function initializeSystem(
       .run();
   }
 
+  // Explicit init marker. Network/DNS addressing is no longer seeded with
+  // defaults (v2/NETWORK_CONFIG_TO_FIREWALL.md), so we can't key
+  // "is this system initialized?" off a network row anymore. Write a
+  // dedicated sentinel instead. additionalProperties:true in the schema
+  // permits this non-schema key.
+  db.insert(systemConfig)
+    .values({ key: 'system.initialized', value: 'true' })
+    .onConflictDoUpdate({
+      target: systemConfig.key,
+      set: { value: 'true' },
+    })
+    .run();
+
   return config;
 }
 
@@ -228,26 +235,21 @@ export function loadExistingConfiguration(db: DbClient): Record<string, string> 
 /**
  * Check if system is already initialized
  *
- * System is considered initialized if critical configuration exists:
- * - At least one network zone subnet
- * - ssh.public_key
+ * Keys off the explicit `system.initialized` sentinel written by
+ * initializeSystem(). Earlier this checked for a seeded network zone
+ * subnet, but network/DNS addressing is no longer defaulted
+ * (v2/NETWORK_CONFIG_TO_FIREWALL.md), so a fresh init leaves those
+ * rows absent.
  *
  * @param db - Database instance
- * @returns true if system appears to be initialized
+ * @returns true if initializeSystem has run against this database
  */
 export function isSystemInitialized(db: DbClient): boolean {
-  const criticalKeys = ['network.dmz.subnet', 'ssh.public_key'];
+  const result = db
+    .select()
+    .from(systemConfig)
+    .where(eq(systemConfig.key, 'system.initialized'))
+    .get();
 
-  let foundKeys = 0;
-
-  for (const key of criticalKeys) {
-    const result = db.select().from(systemConfig).where(eq(systemConfig.key, key)).get();
-
-    if (result) {
-      foundKeys++;
-    }
-  }
-
-  // Consider initialized if at least 2 of 3 critical keys exist
-  return foundKeys >= 2;
+  return result?.value === 'true';
 }

@@ -1,41 +1,40 @@
 /**
  * celilo-mgmt — on_install hook.
  *
- * Runs after the Ansible role has installed bun + @celilo/cli +
- * docker + terraform + the operator's SSH key on the target host.
- * What's left to do:
+ * Runs after the Ansible role has installed bun + @celilo/cli + docker +
+ * terraform on the management box. Remaining work, per
+ * v2/NETWORK_CONFIG_TO_FIREWALL.md (progressive zone disclosure):
  *
- *   1. Apply the system config (subnets / DNS / SSH key) the
- *      operator chose at module-config time.
- *   2. Initialize / migrate the celilo DB at the configured path.
- *   3. Register the target host with itself as the management
- *      machine (so `celilo machine list` includes it from the
- *      get-go).
+ *   1. DISCOVER the `internal` network (subnet + gateway) from the box's
+ *      primary interface, and DNS resolvers from the host's resolver
+ *      config. Write them to system config. dmz/app/secure subnets are
+ *      NOT set here — they appear only when a firewall module is deployed.
+ *   2. GENERATE celilo's fleet SSH keypair (if absent) under the celilo
+ *      state dir and record its public half as `ssh.public_key`. celilo
+ *      uses this key to reach managed machines; the operator authorizes
+ *      the public half on those targets.
+ *   3. Initialize celilo state (apply-config writes the discovered values
+ *      + the init sentinel) and self-register the management host in its
+ *      own machine pool.
  *
- * Phase 1 of v2/MANAGEMENT_AS_NETAPP.md delegates the actual DB +
- * config work to the existing `celilo system init` command — that
- * keeps this commit small and lets Phase 2 do the proper migration
- * (port the prompts into manifest variables; replace the system-init
- * shellout with a typed API call). For now, on_install hands the
- * manifest-resolved variables to `celilo system init` as overrides.
+ * Note: network/DNS addressing is no longer seeded with defaults, and
+ * none of it is a module variable — so celilo-mgmt's deploy interview is
+ * empty and the deploy runs non-interactively.
  */
 
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import { dirname } from 'node:path';
 import { defineHook } from '@celilo/capabilities';
 import type { CeliloMgmtConfig } from '../celilo/types';
+import { discoverDns, discoverInternalNetwork, ensureFleetKey } from './discovery';
 
-interface RunOptions {
-  cwd?: string;
-}
-
-function runCelilo(args: string[], opts: RunOptions = {}): void {
-  // `celilo` is on $PATH after the bun-global install in the
-  // Ansible role. Inherit stdio so the operator sees the output
-  // streaming during the deploy.
-  execSync(`celilo ${args.join(' ')}`, {
-    cwd: opts.cwd,
-    stdio: 'inherit',
-  });
+/**
+ * Run the celilo CLI with argv passed directly (no shell). This matters
+ * for `apply-config`: the SSH public key contains spaces, which a shell
+ * command string would word-split into broken args.
+ */
+function runCelilo(args: string[]): void {
+  execFileSync('celilo', args, { stdio: 'inherit' });
 }
 
 export default defineHook<CeliloMgmtConfig, [], [], 'on_install'>({
@@ -45,41 +44,45 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_install'>({
   handler: async ({ config, logger }) => {
     logger.info('Initializing celilo management state');
 
-    // The CELILO_DB_PATH env var is honored by every celilo
-    // subprocess. Set it once, inherit downstream.
+    // The CELILO_DB_PATH env var is honored by every celilo subprocess.
     process.env.CELILO_DB_PATH = config.db_path;
+    const stateDir = dirname(config.db_path);
 
-    // Apply the system configuration the operator chose at module-
-    // config time. Phase 2 of v2/MANAGEMENT_AS_NETAPP.md introduced
-    // `celilo system apply-config` as the headless write surface
-    // intended for hook usage — no prompts, no operator-facing
-    // framing, just writes the overrides to systemConfig. The
-    // (legacy) `celilo system init --accept-defaults` delegates to
-    // the same underlying plumbing but prints "next steps" guidance
-    // that's noise inside a deploy.
+    // 1-3. Discover internal network + DNS; generate/read the fleet key.
+    const internal = discoverInternalNetwork();
+    const dns = discoverDns();
+    const sshPublicKey = ensureFleetKey(stateDir);
+
     const overrides: string[] = [
-      `network.dmz.subnet=${config.network_dmz_subnet}`,
-      `network.app.subnet=${config.network_app_subnet}`,
-      `network.secure.subnet=${config.network_secure_subnet}`,
-      `network.internal.subnet=${config.network_internal_subnet}`,
-      `dns.primary=${config.dns_primary}`,
-      ...(config.dns_fallback ? [`dns.fallback=${config.dns_fallback}`] : []),
-      `ssh.public_key=${config.ssh_public_key}`,
+      `dns.primary=${dns.primary}`,
+      `dns.fallback=${dns.fallback}`,
+      `ssh.public_key=${sshPublicKey}`,
     ];
-    logger.info('Writing system configuration via celilo system apply-config');
+    if (internal) {
+      overrides.push(`network.internal.subnet=${internal.subnet}`);
+      overrides.push(`network.internal.gateway=${internal.gateway}`);
+    } else {
+      logger.info(
+        'Could not auto-discover the internal network from `ip route`. Set ' +
+          'network.internal.subnet manually before deploying internal-zone modules.',
+      );
+    }
+
+    logger.info(
+      `Discovered internal=${internal ? `${internal.subnet} (gw ${internal.gateway})` : 'unknown'}, ` +
+        `dns.primary=${dns.primary}, dns.fallback=${dns.fallback}`,
+    );
+    logger.info('Writing discovered system configuration via celilo system apply-config');
     runCelilo(['system', 'apply-config', ...overrides]);
 
-    // Self-registration: the management box runs the celilo daemon
-    // AGAINST itself, so it has to appear in its own machine pool.
-    // We treat 127.0.0.1 as the canonical local IP for on-host
-    // operations (Ansible playbooks targeting localhost connect
-    // via local connection); the actual reachable IP is
-    // config.target_ip and gets recorded as a fact via
-    // `machine add`.
-    //
-    // Wrap the call: `machine add` errors when the host already
-    // exists. That's expected on a re-deploy of celilo-mgmt — the
-    // hook should be idempotent. Catch + log rather than fail.
+    logger.success(
+      `celilo fleet SSH key — add this public key to machines celilo will manage:\n${sshPublicKey}`,
+    );
+
+    // Self-registration: the management box runs the daemon against
+    // itself, so it must appear in its own machine pool. Idempotent —
+    // `machine add` errors if the host already exists (expected on
+    // re-deploy); catch + log rather than fail.
     try {
       runCelilo([
         'machine',

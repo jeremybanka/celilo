@@ -8,7 +8,7 @@ import type { DbClient } from '../db/client';
 import { systemConfig } from '../db/schema';
 import { setupTestDatabase } from '../test-utils/database';
 import {
-  autoDetectSSHKey,
+  autoDetectSSHKeys,
   getDefaultConfiguration,
   initializeSystem,
   isSystemInitialized,
@@ -22,25 +22,35 @@ describe('System Init Service', () => {
   });
 
   describe('getDefaultConfiguration', () => {
-    test('returns all default values from schema', async () => {
-      const defaults = await getDefaultConfiguration();
+    test('returns default values from schema', () => {
+      const defaults = getDefaultConfiguration();
 
+      // network.bridge keeps its default (a container-service concept, not
+      // a zone address).
       expect(defaults['network.bridge']).toBe('vmbr0');
-      expect(defaults['network.dmz.subnet']).toBe('10.0.10.0/24');
-      expect(defaults['network.dmz.vlan']).toBe(10);
+      // Network/DNS addressing is no longer defaulted
+      // (v2/NETWORK_CONFIG_TO_FIREWALL.md): internal is discovered at
+      // celilo-mgmt install; dmz/app/secure appear only when a firewall
+      // module provides them.
+      expect(defaults['network.dmz.subnet']).toBeUndefined();
+      expect(defaults['network.dmz.vlan']).toBeUndefined();
+      expect(defaults['network.internal.subnet']).toBeUndefined();
+      expect(defaults['dns.primary']).toBeUndefined();
+      expect(defaults['dns.fallback']).toBeUndefined();
       // primary_domain was removed from system config in MANIFEST_V2 D9.
       expect(defaults.primary_domain).toBeUndefined();
     });
   });
 
-  describe('autoDetectSSHKey', () => {
-    test('returns null or string', () => {
-      const key = autoDetectSSHKey();
+  describe('autoDetectSSHKeys', () => {
+    test('returns an array of detected keys', () => {
+      const keys = autoDetectSSHKeys();
 
-      // Either null (no key found) or a non-empty string
-      if (key !== null) {
-        expect(typeof key).toBe('string');
-        expect(key.length).toBeGreaterThan(0);
+      // Either empty (no key found) or entries with non-empty content.
+      expect(Array.isArray(keys)).toBe(true);
+      for (const key of keys) {
+        expect(typeof key.content).toBe('string');
+        expect(key.content.length).toBeGreaterThan(0);
       }
     });
   });
@@ -62,8 +72,14 @@ describe('System Init Service', () => {
       expect(networkBridge?.value).toBe('vmbr0');
     });
 
-    test('computes gateway IPs from subnets', () => {
-      initializeSystem(db);
+    test('computes gateway IPs from provided subnets', () => {
+      // Subnets are no longer defaulted, so the operator/firewall supplies
+      // them as overrides; the gateway is still auto-computed from the
+      // subnet network address.
+      initializeSystem(db, {
+        'network.dmz.subnet': '10.0.10.0/24',
+        'network.app.subnet': '10.0.20.0/24',
+      });
 
       // Check DMZ gateway was computed
       const dmzGateway = db
@@ -82,6 +98,30 @@ describe('System Init Service', () => {
         .get();
 
       expect(appGateway?.value).toBe('10.0.20.1');
+    });
+
+    test('does not seed network/DNS addressing by default', () => {
+      initializeSystem(db);
+
+      for (const key of [
+        'network.dmz.subnet',
+        'network.app.subnet',
+        'network.secure.subnet',
+        'network.internal.subnet',
+        'dns.primary',
+        'dns.fallback',
+      ]) {
+        const row = db.select().from(systemConfig).where(eq(systemConfig.key, key)).get();
+        expect(row).toBeUndefined();
+      }
+
+      // network.bridge IS still seeded.
+      const bridge = db
+        .select()
+        .from(systemConfig)
+        .where(eq(systemConfig.key, 'network.bridge'))
+        .get();
+      expect(bridge?.value).toBe('vmbr0');
     });
 
     test('applies overrides instead of defaults', () => {
@@ -112,8 +152,9 @@ describe('System Init Service', () => {
     test('includes SSH key if auto-detected', () => {
       const config = initializeSystem(db);
 
-      const detectedKey = autoDetectSSHKey();
-      if (detectedKey) {
+      const detectedKeys = autoDetectSSHKeys();
+      if (detectedKeys.length > 0) {
+        const detectedKey = detectedKeys[0].content;
         expect(config['ssh.public_key']).toBe(detectedKey);
 
         const sshKey = db
@@ -140,14 +181,16 @@ describe('System Init Service', () => {
       expect(initialized).toBe(true);
     });
 
-    test('returns true with partial configuration', async () => {
-      // Critical keys are network.dmz.subnet and ssh.public_key (2 of 2 after
-      // primary_domain was removed in D9).
+    test('keys off the sentinel, not config rows', async () => {
+      // Config rows present but no sentinel → NOT initialized. Initialization
+      // is tracked by the explicit `system.initialized` marker
+      // (v2/NETWORK_CONFIG_TO_FIREWALL.md), not by any network row.
       db.insert(systemConfig).values({ key: 'network.dmz.subnet', value: '10.0.0.0/24' }).run();
       db.insert(systemConfig).values({ key: 'ssh.public_key', value: 'ssh-rsa AAAA...' }).run();
+      expect(isSystemInitialized(db)).toBe(false);
 
-      const initialized = isSystemInitialized(db);
-      expect(initialized).toBe(true);
+      db.insert(systemConfig).values({ key: 'system.initialized', value: 'true' }).run();
+      expect(isSystemInitialized(db)).toBe(true);
     });
   });
 });

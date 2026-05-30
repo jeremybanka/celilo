@@ -27,20 +27,6 @@ export interface CeliloMgmtConfig {
   event_bus_socket: string;
   /** TCP port the build-bus webhook receiver listens on (celilo subscribers serve). */
   listen_port: number;
-  /** Primary DNS server for the management host's resolver. */
-  dns_primary: string;
-  /** Fallback DNS servers (space-separated). */
-  dns_fallback: string;
-  /** DMZ network subnet — modules with zone=dmz get allocated here. */
-  network_dmz_subnet: string;
-  /** App network subnet — modules with zone=app get allocated here. */
-  network_app_subnet: string;
-  /** Secure network subnet — modules with zone=secure get allocated here. */
-  network_secure_subnet: string;
-  /** Internal home-LAN subnet. */
-  network_internal_subnet: string;
-  /** SSH public key the management server will use to reach managed hosts. Bootstrap-time the operator typically pastes the contents of ~/.ssh/id_ed25519.pub. */
-  ssh_public_key: string;
   /** Whether the Ansible role should install Docker. Set false on hosts where Docker is managed separately (e.g. an existing developer laptop). */
   install_docker: boolean;
   /** Whether to install Terraform. Set false on hosts that won't provision container services. */

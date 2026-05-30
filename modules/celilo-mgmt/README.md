@@ -20,21 +20,29 @@ When deployed, the Ansible role:
 4. Installs **Terraform** (HashiCorp apt repo, brew on macOS) — optional
    via `install_terraform=false`.
 5. Installs the celilo CLI globally: `bun add -g @celilo/cli`.
-6. Authorizes the operator's SSH public key for root.
-7. Configures `/etc/resolv.conf` with the chosen primary + fallback DNS
-   servers (Debian/Ubuntu only — macOS uses scutil and is left alone).
 
-Then the `on_install` hook:
+The role no longer rewrites `/etc/resolv.conf` or authorizes an SSH key —
+DNS is discovered (read, not overwritten) and the fleet key is celilo's
+own client key. See below.
 
-1. Runs `celilo system init --accept-defaults <network/dns/ssh overrides>`
-   to create the celilo DB at the configured `db_path` and apply the
-   chosen system configuration.
-2. Runs `celilo machine add ...` so the management host appears in its
-   own machine pool from the get-go.
+Then the `on_install` hook (per
+[`v2/NETWORK_CONFIG_TO_FIREWALL.md`](../../v2/NETWORK_CONFIG_TO_FIREWALL.md)):
 
-(`celilo system init` is the legacy bootstrap path. Phase 2 of
-the spec replaces this shellout with a typed API call once the
-remaining prompt logic is ported to manifest variables.)
+1. **Discovers** the `internal` network (subnet + gateway from the box's
+   primary interface) and the host's DNS resolvers, and writes them to
+   system config. `dmz`/`app`/`secure` are NOT set — they appear only
+   when a firewall module is deployed.
+2. **Generates** celilo's fleet SSH keypair (if absent) under the celilo
+   state dir and records the public half as `ssh.public_key`. celilo uses
+   this key to reach managed machines; add the printed public key to the
+   machines celilo will manage.
+3. Applies the discovered config (`celilo system apply-config`), which
+   also writes the init sentinel, then runs `celilo machine add` so the
+   management host appears in its own machine pool from the get-go.
+
+Because network/DNS/ssh are no longer module variables (and network
+addressing is no longer defaulted), celilo-mgmt's deploy interview is
+empty — the deploy runs non-interactively.
 
 ## Install flow
 

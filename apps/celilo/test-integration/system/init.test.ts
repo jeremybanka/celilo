@@ -3,7 +3,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { runCli } from '../../src/test-utils/cli';
+import { runCli, runCliExpectingFailure } from '../../src/test-utils/cli';
 import {
   type IntegrationTestContext,
   setupIntegrationTest,
@@ -27,71 +27,40 @@ describe('System Init Command', () => {
     expect(output).toContain('Configure infrastructure');
     expect(output).toContain('celilo service add');
     expect(output).toContain('celilo machine add');
-    expect(output).toContain('Network zones');
-    expect(output).toContain('Gateway IPs auto-computed');
     expect(output).toContain('System initialization complete');
   });
 
-  test('creates all required configuration keys', () => {
+  test('records the system.initialized sentinel', () => {
     runCli(ctx.cli, 'system init --accept-defaults');
 
-    // Verify network zones
-    const dmzSubnet = runCli(ctx.cli, 'system config get network.dmz.subnet');
-    expect(dmzSubnet).toContain('10.0.10.0/24');
-
-    const dmzGateway = runCli(ctx.cli, 'system config get network.dmz.gateway');
-    expect(dmzGateway).toContain('10.0.10.1');
-
-    // Verify DNS (primary_domain and admin.email are no longer system config
-    // as of MANIFEST_V2 Phase 2 D9 — they moved into the dns_registrar
-    // capability and the authentik/caddy modules respectively).
-    const dnsPrimary = runCli(ctx.cli, 'system config get dns.primary');
-    expect(dnsPrimary).toContain('1.1.1.1');
+    // Initialization is tracked by an explicit sentinel now, not by a
+    // seeded network row (v2/NETWORK_CONFIG_TO_FIREWALL.md).
+    expect(runCli(ctx.cli, 'system config get system.initialized')).toContain('true');
   });
 
-  test('auto-derives gateway IPs from subnets', () => {
+  test('seeds network.bridge but NOT zone subnets or DNS', () => {
     runCli(ctx.cli, 'system init --accept-defaults');
 
-    // Check all zone gateways
-    const dmzGateway = runCli(ctx.cli, 'system config get network.dmz.gateway');
-    expect(dmzGateway).toContain('10.0.10.1');
-
-    const appGateway = runCli(ctx.cli, 'system config get network.app.gateway');
-    expect(appGateway).toContain('10.0.20.1');
-
-    const secureGateway = runCli(ctx.cli, 'system config get network.secure.gateway');
-    expect(secureGateway).toContain('10.0.30.1');
-
-    const internalGateway = runCli(ctx.cli, 'system config get network.internal.gateway');
-    expect(internalGateway).toContain('192.168.0.1');
-  });
-
-  test('sets all network zone configuration', () => {
-    runCli(ctx.cli, 'system init --accept-defaults');
-
-    // Single bridge for all zones
+    // network.bridge keeps its default (a container-service concept, not a
+    // zone address).
     expect(runCli(ctx.cli, 'system config get network.bridge')).toContain('vmbr0');
 
-    // DMZ zone
-    expect(runCli(ctx.cli, 'system config get network.dmz.vlan')).toContain('10');
-
-    // App zone
-    expect(runCli(ctx.cli, 'system config get network.app.vlan')).toContain('20');
-
-    // Secure zone
-    expect(runCli(ctx.cli, 'system config get network.secure.vlan')).toContain('30');
-
-    // Internal zone
-    expect(runCli(ctx.cli, 'system config get network.internal.vlan')).toContain('192');
-  });
-
-  test('sets system-wide configuration', () => {
-    runCli(ctx.cli, 'system init --accept-defaults');
-
-    // primary_domain and admin.email were removed from system config in
-    // MANIFEST_V2 Phase 2 D9.
-    expect(runCli(ctx.cli, 'system config get dns.primary')).toContain('1.1.1.1');
-    expect(runCli(ctx.cli, 'system config get dns.fallback')).toContain('8.8.8.8');
+    // Network/DNS addressing is no longer defaulted: `internal` is
+    // discovered at celilo-mgmt install, `dmz`/`app`/`secure` appear only
+    // when a firewall module provides them, and DNS is discovered. So these
+    // keys are absent right after a bare init.
+    for (const key of [
+      'network.dmz.subnet',
+      'network.app.subnet',
+      'network.secure.subnet',
+      'network.internal.subnet',
+      'network.dmz.gateway',
+      'network.dmz.vlan',
+      'dns.primary',
+      'dns.fallback',
+    ]) {
+      expect(runCliExpectingFailure(ctx.cli, `system config get ${key}`)).toContain('not found');
+    }
   });
 
   test('is idempotent - can re-run safely', () => {
@@ -103,13 +72,17 @@ describe('System Init Command', () => {
     expect(output).toContain('System initialized with defaults');
   });
 
-  test('detects SSH key if available', () => {
+  test('does not error when reading the SSH key', () => {
     runCli(ctx.cli, 'system init --accept-defaults');
 
-    const sshKeyOutput = runCli(ctx.cli, 'system config get ssh.public_key');
-
-    // SSH key should either be detected (contains ssh-) or not set
-    // We can't guarantee a key exists in CI, so just check it doesn't error
-    expect(sshKeyOutput).not.toContain('Error');
+    // ssh.public_key is set only if a key was auto-detected in ~/.ssh.
+    // Either outcome is fine; we only assert the command behaves sanely.
+    try {
+      const out = runCli(ctx.cli, 'system config get ssh.public_key');
+      expect(out).toContain('ssh.public_key');
+    } catch (err) {
+      // "not found" is acceptable (no key in ~/.ssh on this host).
+      expect((err as Error).message).toContain('not found');
+    }
   });
 });
