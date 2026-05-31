@@ -53,8 +53,17 @@ describe('technitium DNS pipeline', () => {
     await net.celilo('module import technitium');
 
     progress('configuring modules', 'modules configured');
+    // Two registrar-managed domains. technitium imports the dns_registrar
+    // computed `domain_list` (= keys of this map) and must create a Primary
+    // split-horizon zone for EACH — the multi-domain path
+    // (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md step 3). celilo.computer is
+    // the second zone: it is NOT technitium's own `domain`, and no other
+    // assertion in this test resolves a name under it — so making technitium
+    // authoritative for it can't collide with the recursive-resolution checks
+    // (which use ns1.park-your-domain.com, deliberately left un-managed so it
+    // still forwards upstream; strict-shadowing vs forward-on-miss is D4/step 6).
     await net.celilo(
-      `module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123"}'`,
+      `module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123","celilo.computer":"test456"}'`,
     );
     await net.celilo('module config set greenwave router_ip 192.168.0.1');
     await net.celilo('module secret set greenwave router_username admin');
@@ -161,6 +170,18 @@ describe('technitium DNS pipeline', () => {
       const internalZone = await net.exec('dns-int', 'dig @127.0.0.1 iamtheinternet.org SOA +short +time=5');
       expect(internalZone.exitCode).toBe(0);
       expect(internalZone.stdout.trim().length).toBeGreaterThan(0);
+
+      // Verify the SECOND registrar domain also became an authoritative
+      // Primary zone — proves multi-domain split-horizon (step 3). This zone
+      // is NOT technitium's configured `domain`; it came from the dns_registrar
+      // computed `domain_list` via the variables.imports path.
+      progress('verifying second managed zone', 'second managed zone authoritative');
+      const secondZone = await net.exec(
+        'dns-int',
+        'dig @127.0.0.1 celilo.computer SOA +short +time=5',
+      );
+      expect(secondZone.exitCode).toBe(0);
+      expect(secondZone.stdout.trim().length).toBeGreaterThan(0);
 
       // Verify cross-zone resolution (DMZ → internal) — use a forwarded record
       progress('verifying cross-zone DNS', 'cross-zone DNS works');
