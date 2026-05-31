@@ -1,0 +1,199 @@
+---
+# SYSTEM PREP
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install reprepro + gnupg + mise prereqs
+  ansible.builtin.apt:
+    name:
+      - reprepro
+      - gnupg
+      - curl
+      - ca-certificates
+    state: present
+
+# MISE (so we can run bun for the publish server) — same pattern as
+# the celilo deb's postinst, but here installed system-wide via mise's
+# official installer (we don't have apt access to mise inside an LXC
+# yet; that's a future improvement).
+- name: Check whether mise is already installed
+  ansible.builtin.stat:
+    path: /usr/local/bin/mise
+  register: mise_stat
+
+- name: Install mise via official installer
+  ansible.builtin.shell: |
+    set -e
+    curl -fsSL https://mise.run | sh
+    install -m 755 ~/.local/bin/mise /usr/local/bin/mise
+  args:
+    creates: /usr/local/bin/mise
+  when: not mise_stat.stat.exists
+
+# SYSTEM USER
+- name: Ensure celilo-apt system group
+  ansible.builtin.group:
+    name: "{{ celilo_apt_repo_user }}"
+    system: true
+
+- name: Ensure celilo-apt system user
+  ansible.builtin.user:
+    name: "{{ celilo_apt_repo_user }}"
+    group: "{{ celilo_apt_repo_user }}"
+    home: "{{ celilo_apt_repo_root }}"
+    create_home: false
+    shell: /usr/sbin/nologin
+    system: true
+
+# REPO TREE — note: /var/celilo-apt-repo/gpg is intentionally NOT
+# created here. It's a FILE (the exported public key) created by the
+# "Export GPG public key" task below. Creating it as a directory here
+# would clobber the file path and break the /gpg endpoint.
+- name: Ensure apt repo directory tree
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ celilo_apt_repo_user }}"
+    group: "{{ celilo_apt_repo_user }}"
+    mode: "0750"
+  loop:
+    - "{{ celilo_apt_repo_root }}"
+    - "{{ celilo_apt_repo_root }}/conf"
+    - "{{ celilo_apt_repo_root }}/incoming"
+    - "{{ celilo_apt_repo_root }}/incoming/.tmp"
+    - "{{ celilo_apt_repo_root }}/.gnupg"
+
+# Stricter perms on the GnuPG dir — gpg refuses to use it otherwise.
+- name: Lock down .gnupg permissions
+  ansible.builtin.file:
+    path: "{{ celilo_apt_repo_root }}/.gnupg"
+    state: directory
+    owner: "{{ celilo_apt_repo_user }}"
+    group: "{{ celilo_apt_repo_user }}"
+    mode: "0700"
+
+# REPREPRO CONF
+- name: Render reprepro distributions config
+  ansible.builtin.template:
+    src: distributions.j2
+    dest: "{{ celilo_apt_repo_root }}/conf/distributions"
+    owner: "{{ celilo_apt_repo_user }}"
+    group: "{{ celilo_apt_repo_user }}"
+    mode: "0644"
+
+- name: Render reprepro options config
+  ansible.builtin.template:
+    src: options.j2
+    dest: "{{ celilo_apt_repo_root }}/conf/options"
+    owner: "{{ celilo_apt_repo_user }}"
+    group: "{{ celilo_apt_repo_user }}"
+    mode: "0644"
+
+- name: Render reprepro incoming config
+  ansible.builtin.template:
+    src: incoming.j2
+    dest: "{{ celilo_apt_repo_root }}/conf/incoming"
+    owner: "{{ celilo_apt_repo_user }}"
+    group: "{{ celilo_apt_repo_user }}"
+    mode: "0644"
+
+# GPG KEY — write the private key to a temp file, import into the
+# service user's keyring, then delete the temp file. Idempotency: skip
+# if a key is already present in the keyring.
+- name: Check whether a signing key is already in the keyring
+  ansible.builtin.command: >
+    sudo -u {{ celilo_apt_repo_user }} -H
+    gpg --homedir {{ celilo_apt_repo_root }}/.gnupg --list-secret-keys
+  register: gpg_list
+  changed_when: false
+  failed_when: false
+
+- name: Stage GPG private key (temp file, base64-decoded from secret)
+  ansible.builtin.copy:
+    # The gpg_private_key secret stores BASE64-encoded armor (see
+    # e2e/celilo-apt-deploy.test.ts for the rationale: PGP armor is
+    # multi-line and starts with leading dashes that the celilo CLI
+    # arg-parser interprets as a flag; base64 sidesteps both issues).
+    # Operators setting this via `celilo module secret set` should
+    # base64-encode the armor first:
+    #   base64 -w 0 < /path/to/key.asc | celilo module secret set \
+    #     celilo-apt-repo gpg_private_key /dev/stdin   # or pipe
+    #
+    # Owner is celilo-apt because the subsequent `gpg --import` runs
+    # as that user (sudo -u celilo-apt) and 0600/root would be
+    # unreadable to it. The file is deleted immediately after import.
+    content: "{{ celilo_apt_repo_gpg_private_key | b64decode }}"
+    dest: /tmp/celilo-apt-gpg-key.asc
+    owner: "{{ celilo_apt_repo_user }}"
+    group: "{{ celilo_apt_repo_user }}"
+    mode: "0600"
+  when: gpg_list.stdout is not search('sec ')
+
+- name: Import GPG private key into reprepro's keyring
+  ansible.builtin.command: >
+    sudo -u {{ celilo_apt_repo_user }} -H
+    gpg --homedir {{ celilo_apt_repo_root }}/.gnupg
+        --batch --import /tmp/celilo-apt-gpg-key.asc
+  when: gpg_list.stdout is not search('sec ')
+
+- name: Clean up staged GPG key
+  ansible.builtin.file:
+    path: /tmp/celilo-apt-gpg-key.asc
+    state: absent
+
+# Export the public key for download at /gpg
+- name: Export GPG public key for /gpg endpoint
+  ansible.builtin.shell: |
+    set -e
+    sudo -u {{ celilo_apt_repo_user }} -H \
+      gpg --homedir {{ celilo_apt_repo_root }}/.gnupg \
+          --armor --export > {{ celilo_apt_repo_root }}/gpg
+  args:
+    creates: "{{ celilo_apt_repo_root }}/gpg"
+
+# APT PUBLISH SERVER (Bun script)
+- name: Install apt-publish-server.ts
+  ansible.builtin.copy:
+    src: apt-publish-server.ts
+    dest: "{{ celilo_apt_repo_root }}/apt-publish-server.ts"
+    owner: "{{ celilo_apt_repo_user }}"
+    group: "{{ celilo_apt_repo_user }}"
+    mode: "0644"
+  notify: Restart apt-publish
+
+- name: Render systemd unit for apt-publish
+  ansible.builtin.template:
+    src: apt-publish.service.j2
+    dest: /etc/systemd/system/apt-publish.service
+    mode: "0644"
+  notify: Restart apt-publish
+
+# mise needs to install bun for the celilo-apt user before the service
+# can start. .mise.toml lives next to the server script for clarity.
+- name: Pin bun via mise.toml in repo root
+  ansible.builtin.copy:
+    content: |
+      [tools]
+      bun = "1.3.3"
+    dest: "{{ celilo_apt_repo_root }}/.mise.toml"
+    owner: "{{ celilo_apt_repo_user }}"
+    group: "{{ celilo_apt_repo_user }}"
+    mode: "0644"
+
+- name: Install bun via mise for celilo-apt user
+  ansible.builtin.command: >
+    sudo -u {{ celilo_apt_repo_user }} -H
+    mise install --yes
+  args:
+    chdir: "{{ celilo_apt_repo_root }}"
+  changed_when: false  # mise is idempotent; rely on bun version pin for changes
+
+# ENABLE + START
+- name: Enable + start apt-publish service
+  ansible.builtin.systemd:
+    name: apt-publish
+    enabled: true
+    state: started
+    daemon_reload: true

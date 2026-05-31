@@ -1,0 +1,30 @@
+[Unit]
+Description=Celilo apt publish endpoint (Bun HTTP server)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ celilo_apt_repo_user }}
+Group={{ celilo_apt_repo_user }}
+WorkingDirectory={{ celilo_apt_repo_root }}
+Environment=APT_REPO_ROOT={{ celilo_apt_repo_root }}
+Environment=INTERNAL_PORT={{ celilo_apt_repo_internal_port }}
+Environment=APT_PUBLISH_TOKEN={{ celilo_apt_repo_upload_token }}
+Environment=GNUPGHOME={{ celilo_apt_repo_root }}/.gnupg
+# bun on PATH via mise's installed shim (the apt-repo container runs
+# the bun-installed-via-mise pattern same as a celilo install).
+ExecStart=/usr/local/bin/mise exec -- bun run {{ celilo_apt_repo_root }}/apt-publish-server.ts
+Restart=on-failure
+RestartSec=5s
+
+# Lock down the service somewhat. reprepro needs write access to its
+# own tree; everything else is read-only.
+ProtectSystem=strict
+ReadWritePaths={{ celilo_apt_repo_root }}
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

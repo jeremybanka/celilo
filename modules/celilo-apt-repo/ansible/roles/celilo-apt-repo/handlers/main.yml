@@ -1,0 +1,6 @@
+---
+- name: Restart apt-publish
+  ansible.builtin.systemd:
+    name: apt-publish
+    state: restarted
+    daemon_reload: true

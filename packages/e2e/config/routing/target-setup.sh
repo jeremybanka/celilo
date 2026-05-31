@@ -38,21 +38,30 @@ echo "nameserver 100.100.0.1" > /etc/resolv.conf
 # signs Pebble's own API). Without this, deployed apps that need to
 # verify peer TLS certs issued by Pebble (e.g. forgejo's OIDC
 # auto-discovery hitting authentik through caddy) fail with
-# "certificate signed by unknown authority". Mirrors the equivalent
-# block in fw-ext-routes.sh / management-routes.sh — foreground so
-# update-ca-certificates has refreshed the bundle before Ansible
-# connects via SSH.
-echo "Waiting for Pebble ACME root CA..."
-for i in $(seq 1 60); do
-  if curl -sk https://100.64.0.100:15000/roots/0 -o /usr/local/share/ca-certificates/pebble-acme-root.crt 2>/dev/null; then
-    if [ -s /usr/local/share/ca-certificates/pebble-acme-root.crt ]; then
-      update-ca-certificates 2>/dev/null
-      echo "Pebble ACME root CA installed"
-      break
+# "certificate signed by unknown authority".
+#
+# BACKGROUNDED to keep target-setup's wall-clock low — the cele2e
+# harness only waits 60s for `systemctl is-active target-setup`, and
+# foreground curl+update-ca-certificates adds ~8s which (combined
+# with apt-cache pre-warm below) pushes total boot to ~47s. With
+# baseline dockerd init at 25-35s, that's right against the budget
+# and intermittently exceeds it. Background here is safe because
+# Ansible doesn't reach OIDC-validating steps for several minutes
+# after SSH-ready; the fetch loop has finished long before. Mirrors
+# the equivalent block in fw-ext-routes.sh.
+(
+  echo "Waiting for Pebble ACME root CA..."
+  for i in $(seq 1 60); do
+    if curl -sk https://100.64.0.100:15000/roots/0 -o /usr/local/share/ca-certificates/pebble-acme-root.crt 2>/dev/null; then
+      if [ -s /usr/local/share/ca-certificates/pebble-acme-root.crt ]; then
+        update-ca-certificates 2>/dev/null
+        echo "Pebble ACME root CA installed"
+        break
+      fi
     fi
-  fi
-  sleep 2
-done
+    sleep 2
+  done
+) &
 
 # Pre-warm apt cache before reporting "ready". Direct upstream (no
 # apt-cacher-ng) is less forgiving: the very first Ansible apt-update

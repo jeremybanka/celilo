@@ -1,0 +1,385 @@
+/**
+ * E2E test: celilo-apt-repo deploys an apt repository, accepts a .deb
+ * via the apt_publish endpoint, and a fresh sim node can `apt install
+ * celilo` from it end-to-end.
+ *
+ * This is the v2/CELILO_APT_PACKAGE.md Phase 4 test, which is also
+ * v2/CELILO_MGMT_MIGRATION.md's P5 prerequisite.
+ *
+ * Topology: direct-internet (fw-main only, no greenwave)
+ *   fw-main      192.168.0.254   iptables NAT + external routing
+ *   caddy        10.0.10.10      DMZ — TLS terminator + reverse proxy
+ *   apt-repo     10.0.20.50      app zone — reprepro + apt-publish Bun server
+ *
+ * The "fresh Ubuntu install client" is fw-ext (the firewall's external-
+ * side container, Ubuntu 22.04 with apt). Using fw-ext sidesteps
+ * hairpin NAT: an internal sim node trying to reach apt.<domain>
+ * resolves to the firewall's external IP, which doesn't loop back
+ * without dns_internal split-horizon DNS or a dedicated internal
+ * hostname (the npm-cache-node pattern). Both are real production
+ * requirements but out of scope for this Phase 4 test, which validates
+ * the apt-repo and apt-install path itself.
+ *
+ * Dependency order: namecheap → iptables → caddy → celilo-apt-repo.
+ *
+ * Stages:
+ *   1. Deploy all modules; apt-publish service is up inside the LXC.
+ *   2. DNS for apt.<domain> resolves; Caddy obtains TLS cert from Pebble.
+ *   3. /gpg endpoint serves a valid PGP armor block.
+ *   4. POST a real celilo .deb (from infra/dist/) to /-/publish with the
+ *      upload_token; verify reprepro processes it and the pool/ + dists/
+ *      sub-trees materialize.
+ *   5. From fw-ext: add the celilo apt repo, run `apt update`,
+ *      verify celilo is visible in the package index.
+ *   6. `apt install celilo` on fw-ext; celilo --version returns 0.3.30.
+ *
+ * Prerequisites (operator runs before firing this test):
+ *   - `bun run build:deb` from repo root (produces infra/dist/celilo_*.deb)
+ *   - `cele2e build-infra` (whenever celilo-apt-repo's Ansible / files /
+ *     manifest / on_install hook changes, OR the wrapper deb itself)
+ *
+ * What this test does NOT cover (yet):
+ *   - The build-bus webhook flow from forgejo CI (Phase 5 work).
+ *   - The mgmt-side capability consumption (celilo-mgmt's
+ *     on_apt_publish_webhook.ts hook) — that lands with Phase 5 too.
+ */
+
+import { execSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, describe, expect, test } from 'bun:test';
+import { network, progress } from '@celilo/e2e';
+import type { NetworkHandle } from '@celilo/e2e/types';
+
+const MODULE_DIR = join(import.meta.dir, '..');
+const REPO_ROOT = join(MODULE_DIR, '..', '..');
+const DOMAIN = 'iamtheinternet.org';
+const APT_HOSTNAME = `apt.${DOMAIN}`;
+const UPLOAD_TOKEN = 'test-upload-token-celilo-apt-e2e';
+const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
+const GPG_KEY_PATH = join(import.meta.dir, 'fixtures', 'test-gpg-private.asc');
+
+// Pick whichever arch built — turnip-built debs are arm64; CI may build amd64.
+function findCeliloDeb(): { path: string; filename: string; version: string } {
+  const distDir = join(REPO_ROOT, 'dist');
+  for (const arch of ['arm64', 'amd64']) {
+    // Glob the most recent matching version. We don't pin the version
+    // here so this test stays valid across @celilo/cli bumps.
+    const out = execSync(`ls -t ${distDir}/celilo_*_${arch}.deb 2>/dev/null || true`, {
+      encoding: 'utf-8',
+    }).trim();
+    if (out) {
+      const path = out.split('\n')[0];
+      const filename = path.split('/').pop()!;
+      const version = filename.replace(/^celilo_/, '').replace(/_[a-z0-9]+\.deb$/, '');
+      return { path, filename, version };
+    }
+  }
+  throw new Error(
+    `No celilo_*.deb found in ${distDir}. Run 'bun run build:deb' from repo root first.`,
+  );
+}
+
+describe('celilo-apt-repo deploy', () => {
+  let net: NetworkHandle;
+  let stageError: string | null = null;
+  let deb: ReturnType<typeof findCeliloDeb>;
+
+  function requireStage(_label: string) {
+    if (stageError) throw new Error(`Skipped — prior stage failed (${stageError})`);
+  }
+
+  afterAll(async () => {
+    await net?.stop();
+  });
+
+  // ── Stage 1: deploy ──────────────────────────────────────────────────────
+
+  test('stage 1: publish module, stand up infra, deploy celilo-apt-repo', async () => {
+    try {
+      // Validate the .deb exists before we burn 3+ minutes on infra.
+      deb = findCeliloDeb();
+      if (!existsSync(GPG_KEY_PATH)) {
+        throw new Error(
+          `Missing GPG test fixture at ${GPG_KEY_PATH}. See e2e/fixtures/README.md.`,
+        );
+      }
+
+      net = await network()
+        .topology('direct-internet')
+        .dmz({ caddy: '10.0.10.10' })
+        .app({ 'apt-repo': '10.0.20.50' })
+        .start();
+
+      progress('publishing celilo-apt-repo to e2e registry', 'module published');
+      await net.publishModule(MODULE_DIR);
+
+      // Honest model: the firewall provides the dmz + app zones before any
+      // service is placed in them.
+      progress('deploying firewall (provides dmz, app)', 'firewall deployed');
+      await net.deployFirewall({ zones: ['dmz', 'app'] });
+
+      progress('adding machines', 'machines added');
+      await net.celilo('machine add 10.0.10.10 --ssh-user root');
+      await net.celilo(
+        'machine add 10.0.20.50 --ssh-user root --earmark celilo-apt-repo',
+      );
+
+      progress('importing modules', 'modules imported');
+      await net.celilo('module import namecheap');
+      await net.celilo('module import caddy');
+      await net.celilo('module import celilo-apt-repo');
+
+      progress('configuring modules', 'modules configured');
+      await net.celilo(
+        `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
+      );
+      await net.celilo('module config set caddy hostname www');
+      await net.celilo(
+        `module config set caddy hostnames '["www.${DOMAIN}","${DOMAIN}","${APT_HOSTNAME}"]'`,
+      );
+      await net.celilo(`module config set caddy acme_email admin@${DOMAIN}`);
+      await net.configureAcme();
+
+      // celilo-apt-repo configuration.
+      await net.celilo(`module config set celilo-apt-repo hostname ${APT_HOSTNAME}`);
+
+      // Secrets for the apt-repo module: GPG private key + a known
+      // upload_token. We store the GPG armor as BASE64 in celilo's
+      // secret store — the Ansible role decodes it via the b64decode
+      // Jinja filter before importing into the keyring. Three reasons:
+      //   1. PGP armor is multi-line; embedding raw newlines in a
+      //      `celilo module secret set` invocation through dockerExec
+      //      hits the heredoc/JSON.stringify trap (CLAUDE.md).
+      //   2. `$(cat /tmp/x.asc)` substitution would have to evaluate
+      //      INSIDE the container, but the dockerExec wrap pre-expands
+      //      it on the host (same CLAUDE.md note).
+      //   3. Even if we got the literal value through, the celilo CLI
+      //      arg parser interprets the leading `-----BEGIN` as a flag
+      //      and errors with "Unknown flag" — and `--` doesn't help.
+      // Storing as base64 sidesteps all three.
+      const gpgArmor = readFileSync(GPG_KEY_PATH, 'utf-8');
+      const gpgArmorB64 = Buffer.from(gpgArmor).toString('base64');
+      await net.celilo(
+        `module secret set celilo-apt-repo gpg_private_key ${gpgArmorB64}`,
+      );
+      await net.celilo(
+        `module secret set celilo-apt-repo upload_token ${UPLOAD_TOKEN}`,
+      );
+
+      progress('deploying namecheap', 'namecheap deployed');
+      await net.celilo('module deploy namecheap');
+
+      progress('deploying caddy', 'caddy deployed');
+      await net.celilo('module deploy caddy', 180_000);
+
+      progress('deploying celilo-apt-repo', 'celilo-apt-repo deployed');
+      await net.celilo('module deploy celilo-apt-repo', 240_000);
+
+      progress('verifying apt-publish systemd unit is active', 'unit active');
+      const unit = await net.exec(
+        'apt-repo',
+        'systemctl is-active apt-publish.service',
+      );
+      expect(unit.stdout.trim()).toBe('active');
+
+      progress.done('all modules deployed');
+    } catch (err) {
+      stageError = err instanceof Error ? err.message : String(err);
+      throw err;
+    }
+  }, 300_000);
+
+  // ── Stage 2: DNS + TLS ───────────────────────────────────────────────────
+
+  test('stage 2: DNS for apt.<domain> resolves; Caddy obtains TLS cert', async () => {
+    requireStage('deploy');
+
+    progress(`verifying DNS for ${APT_HOSTNAME}`, 'DNS resolves');
+    await net.waitFor(
+      async () => {
+        const ip = await net.dig(APT_HOSTNAME);
+        return ip.length > 0;
+      },
+      30_000,
+      `DNS resolution for ${APT_HOSTNAME}`,
+    );
+
+    progress(`verifying ACME certificate for ${APT_HOSTNAME}`, 'cert issued');
+    await net.waitFor(
+      async () => {
+        // Pebble issues per-hostname certs; Caddy stores them under
+        // its data dir. Use a glob so we don't care about Caddy's
+        // internal layout shifts.
+        const r = await net.exec(
+          'caddy',
+          `find /var/lib/caddy -path '*${APT_HOSTNAME}*' -name '*.crt' 2>/dev/null`,
+        );
+        return r.stdout.trim().length > 0;
+      },
+      90_000,
+      `ACME cert issuance for ${APT_HOSTNAME}`,
+    );
+
+    progress.done('DNS + TLS verified');
+  }, 150_000);
+
+  // ── Stage 3: GPG endpoint ────────────────────────────────────────────────
+
+  test('stage 3: /gpg endpoint serves a PGP public key block', async () => {
+    requireStage('deploy');
+
+    const r = await net.exec(
+      'fw-ext',
+      `curl -sf --max-time 10 --cacert ${PEBBLE_CERT} https://${APT_HOSTNAME}/gpg`,
+    );
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toContain('-----BEGIN PGP PUBLIC KEY BLOCK-----');
+    expect(r.stdout).toContain('-----END PGP PUBLIC KEY BLOCK-----');
+
+    progress.done('/gpg endpoint serves expected armor block');
+  }, 60_000);
+
+  // ── Stage 4: upload .deb via apt_publish endpoint ────────────────────────
+
+  test('stage 4: POST .deb to /-/publish; reprepro processes it', async () => {
+    requireStage('deploy');
+
+    // Get the host .deb into the management container so we can
+    // curl it from inside the sim. docker cp is the simplest path;
+    // @celilo/e2e doesn't have a host→container copy helper today.
+    // (See forgejo-deploy.test.ts stage 6b for a base64-via-net.exec
+    // workaround used when a peer→peer transfer was needed; the
+    // host→container case here is cleaner with docker cp.)
+    const mgmtContainer = execSync(
+      'docker ps --filter "name=management" --format "{{.Names}}" | head -1',
+      { encoding: 'utf-8' },
+    ).trim();
+    if (!mgmtContainer) {
+      throw new Error('Could not locate management container for docker cp');
+    }
+    execSync(`docker cp ${deb.path} ${mgmtContainer}:/tmp/${deb.filename}`, {
+      stdio: 'pipe',
+    });
+
+    progress('uploading .deb via apt_publish endpoint', 'upload accepted');
+    const upload = await net.exec(
+      'management',
+      `curl -sf --max-time 30 --cacert ${PEBBLE_CERT} ` +
+        `-X POST https://${APT_HOSTNAME}/-/publish ` +
+        `-H "Authorization: Bearer ${UPLOAD_TOKEN}" ` +
+        `-H "X-Filename: ${deb.filename}" ` +
+        `--data-binary @/tmp/${deb.filename}`,
+    );
+    expect(upload.exitCode).toBe(0);
+    expect(upload.stdout).toContain(deb.filename);
+
+    progress('verifying reprepro populated pool/', 'pool populated');
+    await net.waitFor(
+      async () => {
+        const r = await net.exec(
+          'apt-repo',
+          `find /var/celilo-apt-repo/pool -name '${deb.filename}' 2>/dev/null`,
+        );
+        return r.stdout.trim().length > 0;
+      },
+      20_000,
+      'reprepro pool/ population',
+    );
+
+    progress('verifying dists/stable index references the new package', 'index updated');
+    const packages = await net.exec(
+      'apt-repo',
+      `cat /var/celilo-apt-repo/dists/stable/main/binary-*/Packages 2>/dev/null | grep -c 'Package: celilo' || true`,
+    );
+    expect(Number.parseInt(packages.stdout.trim(), 10)).toBeGreaterThan(0);
+
+    progress.done(`.deb (${deb.filename}) accepted and indexed`);
+  }, 120_000);
+
+  // ── Stage 5: apt update sees celilo ──────────────────────────────────────
+
+  test('stage 5: fw-ext adds the repo and `apt update` makes celilo visible', async () => {
+    requireStage('deploy');
+
+    progress('configuring fw-ext to trust the celilo apt repo', 'repo trusted');
+
+    // Pebble's CA isn't in Ubuntu's default trust store, so the
+    // fw-ext needs it before HTTPS to apt.<domain> works.
+    await net.exec(
+      'fw-ext',
+      `apt-get update -qq && apt-get install -y -qq curl ca-certificates gnupg >/dev/null`,
+    );
+    const pebbleCertB64 = await net.exec('caddy', `base64 -w 0 < ${PEBBLE_CERT}`);
+    expect(pebbleCertB64.exitCode).toBe(0);
+    await net.exec(
+      'fw-ext',
+      `echo ${pebbleCertB64.stdout.trim()} | base64 -d > /usr/local/share/ca-certificates/pebble.crt && update-ca-certificates`,
+    );
+
+    // Query arch separately — embedding $(dpkg --print-architecture)
+    // in a single net.exec would get pre-expanded by the host shell
+    // (CLAUDE.md "Exhaust the live system first" rule #2). With it
+    // empty, apt rejects the sources.list line as malformed.
+    const archResult = await net.exec('fw-ext', 'dpkg --print-architecture');
+    expect(archResult.exitCode).toBe(0);
+    const arch = archResult.stdout.trim();
+
+    // Add the celilo apt repo: fetch the GPG public key + write the
+    // sources.list entry.
+    await net.exec(
+      'fw-ext',
+      `install -dm 755 /etc/apt/keyrings && ` +
+        `curl -fsSL https://${APT_HOSTNAME}/gpg | gpg --dearmor -o /etc/apt/keyrings/celilo.gpg && ` +
+        `echo "deb [signed-by=/etc/apt/keyrings/celilo.gpg arch=${arch}] https://${APT_HOSTNAME} stable main" ` +
+        `> /etc/apt/sources.list.d/celilo.list`,
+    );
+
+    progress('running apt update', 'apt update succeeded');
+    const update = await net.exec('fw-ext', 'apt-get update');
+    expect(update.exitCode).toBe(0);
+
+    progress('verifying celilo is in apt-cache', 'celilo visible');
+    const search = await net.exec('fw-ext', 'apt-cache policy celilo');
+    expect(search.stdout).toContain(deb.version);
+
+    progress.done('celilo visible in fw-ext package index');
+  }, 120_000);
+
+  // ── Stage 6: apt install celilo end-to-end ───────────────────────────────
+
+  test('stage 6: apt install celilo; celilo --version returns the deb version', async () => {
+    requireStage('deploy');
+
+    progress('adding mise apt repo on fw-ext', 'mise repo added');
+    // mise is a hard dep of celilo — fw-ext needs mise's repo too.
+    // arch was resolved in stage 5; reuse via a fresh query (each
+    // stage runs in isolation).
+    const archResult = await net.exec('fw-ext', 'dpkg --print-architecture');
+    expect(archResult.exitCode).toBe(0);
+    const arch = archResult.stdout.trim();
+    await net.exec(
+      'fw-ext',
+      `install -dm 755 /etc/apt/keyrings && ` +
+        `curl -fsSL https://mise.jdx.dev/gpg-key.pub | gpg --dearmor -o /etc/apt/keyrings/mise.gpg && ` +
+        `echo "deb [signed-by=/etc/apt/keyrings/mise.gpg arch=${arch}] https://mise.jdx.dev/deb stable main" ` +
+        `> /etc/apt/sources.list.d/mise.list && ` +
+        `apt-get update -qq`,
+    );
+
+    progress('apt install celilo (slow — pulls @celilo/cli during postinst)', 'celilo installed');
+    const install = await net.exec(
+      'fw-ext',
+      'DEBIAN_FRONTEND=noninteractive apt-get install -y celilo',
+      240_000,
+    );
+    expect(install.exitCode).toBe(0);
+
+    progress('running celilo --version', 'version reported');
+    const version = await net.exec('fw-ext', 'celilo --version');
+    expect(version.exitCode).toBe(0);
+    expect(version.stdout).toContain(deb.version);
+
+    progress.done(`celilo ${deb.version} installed from apt repo end-to-end`);
+  }, 300_000);
+});

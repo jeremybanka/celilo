@@ -1,0 +1,109 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+celilo_contract: "1.0"
+id: celilo-apt-repo
+name: Celilo apt Repository
+version: 1.0.0
+description: |
+  Debian apt repository serving the celilo package at apt.celilo.computer.
+  Runs reprepro + a small Bun HTTP server exposing the apt_publish capability
+  (authenticated POST to drop .debs into incoming/ and trigger
+  reprepro processincoming).
+
+requires:
+  capabilities:
+    - name: public_web
+      version: 3.0.0
+    - name: dns_registrar
+      version: 4.0.0
+  machine:
+    cpu: 1
+    memory: 512
+    disk: 10
+    storage: datacenter
+    zone: app
+
+provides:
+  capabilities:
+    - name: apt_publish
+      version: 1.0.0
+      data:
+        # The HTTPS endpoint that consumers (celilo-mgmt's build-bus
+        # handler, manual operators) POST .debs to. Caddy reverse-proxies
+        # /-/publish on apt.celilo.computer to the apt-repo container's
+        # internal HTTP server.
+        endpoint: "https://$self:hostname/-/publish"
+        upload_token: "$secret:upload_token"
+
+variables:
+  owns:
+    # Container-service infrastructure (auto-derived; only present for
+    # Proxmox/DigitalOcean deploys, absent for machine-pool deploys).
+    # Same pattern as npm-cache-node + forgejo.
+    - name: target_node
+      type: string
+      required: false
+      description: Proxmox node for LXC deployment (auto-derived from container service)
+      source: infrastructure
+
+    - name: lxc_template
+      type: string
+      required: false
+      description: LXC template path (auto-derived from container service)
+      source: infrastructure
+
+    # target_ip / gateway / vlan are NOT declared here. The framework
+    # populates target_ip to module_configs at install time
+    # (container-service path via IPAM, machine path via
+    # module-deploy.ts), read at hook runtime via config.target_ip.
+
+    # User-configurable
+    - name: hostname
+      type: string
+      required: false
+      description: Public hostname for the apt repo (FQDN served by Caddy)
+      source: user
+      # FQDN: dot-separated labels, each label is [a-z0-9] possibly with internal hyphens.
+      pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$"
+      default: "apt.celilo.computer"
+
+    - name: container_hostname
+      type: string
+      required: false
+      description: Internal hostname for the LXC (DNS + Ansible inventory)
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      default: "celilo-apt-repo"
+
+    - name: internal_port
+      type: integer
+      required: false
+      minimum: 1
+      maximum: 65535
+      description: Port the Bun HTTP server listens on inside the container
+      source: user
+      default: 8080
+
+  imports: []
+
+secrets:
+  declares:
+    - name: gpg_private_key
+      description: |
+        ASCII-armored GPG private key used by reprepro to sign the
+        Release file. Generated once per deploy; rotation is a
+        re-deploy with a new key. Materialized to
+        /var/celilo-apt-repo/.gnupg by the Ansible role.
+
+    - name: upload_token
+      description: |
+        Bearer token authorizing POSTs to the apt_publish endpoint.
+        Consumers (celilo-mgmt's build-bus handler) read this via the
+        apt_publish capability.
+
+hooks:
+  on_install:
+    script: ./scripts/on_install.ts
+    timeout: 120000
+
+e2e:
+  tests_dir: e2e

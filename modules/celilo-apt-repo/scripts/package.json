@@ -1,0 +1,7 @@
+{
+  "name": "celilo-apt-repo-hooks",
+  "private": true,
+  "dependencies": {
+    "@celilo/capabilities": "^0.1.10"
+  }
+}
