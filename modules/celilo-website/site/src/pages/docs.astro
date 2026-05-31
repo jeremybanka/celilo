@@ -209,43 +209,59 @@ import Base from '../layouts/Base.astro';
 
       <h2 id="install">1. Install Celilo</h2>
 
-      <p>One command installs <a href="https://bun.sh" target="_blank" rel="noopener">Bun</a>
-      (the runtime Celilo runs on), the Celilo CLI, and the e2e test harness:</p>
+      <p>The recommended path is <code>apt</code> on a Debian/Ubuntu box. First add the
+      signed Celilo apt repository:</p>
+
+      <pre><code>curl -fsSL https://apt.celilo.computer/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/celilo.gpg
+echo "deb [signed-by=/etc/apt/keyrings/celilo.gpg] https://apt.celilo.computer stable main" | sudo tee /etc/apt/sources.list.d/celilo.list
+sudo apt update</code></pre>
+
+      <h3>A management server, in one command</h3>
+
+      <p>If this box is going to <em>be</em> your home-lab's Celilo management server,
+      install <code>celilo-bootstrap</code>:</p>
+
+      <pre><code>sudo apt install -y celilo-bootstrap</code></pre>
+
+      <p>That's the whole setup — <strong>zero prompts</strong>. The package installs the
+      Celilo CLI (as an unprivileged <code>celilo</code> user, with state under
+      <code>/var/celilo</code>), then stands the box up as a management server: it
+      discovers its own internal network and DNS, generates the fleet SSH key, registers
+      itself in its own machine pool, and deploys the <code>celilo-mgmt</code> module to
+      itself over a local connection. The deploy runs in the background moments after the
+      install finishes (Debian packaging forbids running it inline). Watch it converge:</p>
+
+      <pre><code>celilo module list          # celilo-mgmt → DEPLOYED
+celilo system config get    # discovered internal subnet + DNS, fleet ssh.public_key</code></pre>
+
+      <p>Network <em>zones</em> beyond <code>internal</code> (DMZ, app, secure) appear later,
+      when you deploy a firewall module — Celilo never guesses your addressing. Internet
+      access is assumed (every box has it); zones are what progressively unlock.</p>
+
+      <h3>Just the CLI</h3>
+
+      <p>On a client box, CI runner, or a machine that only needs to <em>talk to</em> a
+      management server, install the CLI alone — no self-deploy:</p>
+
+      <pre><code>sudo apt install -y celilo
+celilo --version
+celilo system init           # interactive: network config + SSH key</code></pre>
+
+      <h3>No apt? (macOS, or a quick CLI on a laptop)</h3>
+
+      <p>Where <code>apt</code> isn't available, the curl installer puts the CLI on your
+      <code>$PATH</code> via <a href="https://bun.sh" target="_blank" rel="noopener">Bun</a>:</p>
 
       <pre><code>curl -fsSL https://celilo.computer/install.sh | bash</code></pre>
 
-      <p>The script is idempotent and walks you through the interactive bits at the end. It will:</p>
+      <p>It installs Bun (if missing) plus <code>@celilo/cli</code>,
+      <code>@celilo/event-bus</code>, and <code>@celilo/e2e</code>, prints the
+      <code>$PATH</code> line for your shell rc, and lists next steps — it does
+      <em>not</em> run the interactive <code>system init</code> or install the event-bus
+      daemon. <a href="/install.sh">View the source</a> before piping it to your shell if
+      you like.</p>
 
-      <ol>
-        <li>Install Bun if it's not already present.</li>
-        <li>Install <code>@celilo/cli</code>, <code>@celilo/event-bus</code>, and
-            <code>@celilo/e2e</code> as global Bun packages.</li>
-        <li>Print the line to add to your shell rc (<code>~/.zshrc</code> for zsh,
-            <code>~/.bashrc</code> for bash) so <code>celilo</code> stays on your
-            <code>$PATH</code> in new shells.</li>
-        <li>Run <code>celilo system init</code> — interactive; asks for your network
-            subnets (DMZ, app, secure, internal), DNS resolvers, and an SSH public key
-            Celilo can use to reach machines.</li>
-      </ol>
-
-      <p>The script does <em>not</em> install the event-bus daemon as a system service.
-      Once you've decided you like Celilo and want deploy progress streamed somewhere
-      persistent, you can add it with <code>celilo events install-daemon</code> — but
-      first-time tire-kickers don't need a system service running.</p>
-
-      <p>Read the script before piping it to your shell if you'd like —
-      <a href="/install.sh">view the source</a>.</p>
-
-      <p>If you want the packages but not the interactive <code>system init</code>
-      (e.g. for CI), pass <code>--skip-init</code>:</p>
-
-      <pre><code>curl -fsSL https://celilo.computer/install.sh | bash -s -- --skip-init</code></pre>
-
-      <p>Then verify:</p>
-
-      <pre><code>celilo --version</code></pre>
-
-      <p>You can re-run <code>system init</code> any time. To take all defaults, or override
+      <p>You can re-run <code>system init</code> any time — take all defaults, or override
       specific values inline:</p>
 
       <pre><code>celilo system init --accept-defaults

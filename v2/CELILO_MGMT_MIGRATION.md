@@ -21,6 +21,83 @@ depends on are already shipped:
   (DB + master.key + machine pool + every module's TF state), and
   `celilo restore --from <file>` top-level command.
 
+## Update (2026-05-31): the apt install path shipped
+
+The prereqs this plan was blocked on are largely done. What changed since the
+2026-05-28 draft:
+
+- **P2 (apt package) — SHIPPED.** Two Debian packages now exist and build via
+  `bun run build:deb` / `bun run build:deb:bootstrap` (nfpm), served from a
+  signed repo at `apt.celilo.computer`:
+  - **`celilo`** — the CLI only. Postinst creates the `celilo` system user,
+    installs `@celilo/cli` at `/var/celilo` (mise-pinned bun), and ships the
+    `/usr/local/bin/celilo` wrapper. The wrapper exports
+    `CELILO_DATA_DIR=/var/celilo`, so the DB, `master.key`, fleet key, and
+    event-bus socket all live flat under `/var/celilo` (owned by the `celilo`
+    user). This resolves D1's `/var/celilo` decision concretely.
+  - **`celilo-bootstrap`** — a meta-package (`Depends: celilo`) that *also*
+    stands the box up as a management server in one zero-prompt step: imports
+    `celilo-mgmt`, registers `127.0.0.1`, and deploys celilo-mgmt to the box
+    over a local Ansible connection (`become: root` via a shipped sudo grant).
+    The deploy is **deferred** out of the dpkg transaction (a maintainer
+    script must not invoke apt/dpkg) — it runs via a systemd oneshot, or a
+    detached process where systemd is absent.
+- **P3 (mise pivot) — done.** The deb installs bun via mise; the celilo-mgmt
+  role no longer reinstalls celilo over the deb wrapper, and
+  `install_docker`/`install_terraform` default off (docker.io comes from the
+  deb; terraform installs on demand).
+- The full `apt install celilo-bootstrap` path is validated end-to-end by
+  `e2e/tests/bootstrap-apt.test.ts` (GREEN). See
+  [`v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md`](./CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md).
+
+**Which package does THIS migration use? `celilo-bootstrap`, then `restore
+--force` on top.** Earlier drafts of this section steered to the base `celilo`
+package out of a (mistaken) fear that the bootstrap's self-deploy would block
+the restore. It doesn't: `celilo restore` overwrites the DB/master.key/TF state
+wholesale, and its only guard is a non-empty-target pre-flight that `--force`
+bypasses. So the migration is the same as the **recovery** story — one blessed
+install command, then restore:
+
+```
+apt install celilo-bootstrap     # CLI + self-deployed mgmt server (fresh state)
+celilo restore --force --from <backup>   # production state swapped in on top
+```
+
+Using `celilo-bootstrap` (not base `celilo`) means the box is already a
+working, self-managed celilo-mgmt server before the restore — Ansible role,
+systemd wiring, `/var/celilo`, sudo grant all done by the one apt command — and
+`restore` just swaps the *data* layer underneath. Phases C–E below are rewritten
+around this.
+
+**Backup/restore correctness fixes (shipped 2026-05-31), without which
+bootstrap-then-restore is subtly wrong:**
+
+- **Fleet SSH key now travels in the backup.** Previously the envelope captured
+  the DB + master.key + machine pool + per-module TF state, but NOT the fleet
+  SSH *private* key at `<data-dir>/.ssh/id_ed25519` — the key celilo uses to
+  reach managed machines. Bootstrap generates a *fresh* keypair; without
+  restoring the real one, the restored DB's `ssh.public_key` (old) wouldn't
+  match the on-disk private key (new) → a broken pair. `on_backup` now captures
+  `<data-dir>/.ssh/`, `on_restore` stages it, and the restore swap lays it back
+  down with strict perms (dir 0700, private 0600). So restore overwrites
+  bootstrap's generated key with the real one.
+- **`on_backup` master-key path fixed.** It used to look for the key at
+  `$HOME/.celilo/master.key`; on a deb box the real key is at
+  `<data-dir>/master.key` (= `dirname(db_path)`). The old path would silently
+  omit the master key → every secret unreadable on restore. Now derived from
+  `dirname(db_path)`, matching celilo's own resolution.
+- **Event-bus daemon reload advised.** The DB swap leaves a running event-bus
+  dispatcher (`celilo events install-daemon`, if installed) holding the old DB.
+  `celilo restore` now prints a reminder to `systemctl --user restart
+  celilo-events.service`. (A default mgmt box doesn't run that daemon, so this
+  is usually a no-op.)
+
+**Still open before running the migration:** P1 (publish celilo-mgmt to the
+production registry), P4 (S3 creds on celilo-mgr), and P5 — the full *backup →
+bootstrap → restore* migration e2e. The shipped bootstrap-apt test covers
+install + self-deploy; the restore loop (and the fixes above) still want an
+end-to-end e2e before this runs against real state.
+
 ## Terminology — host vs module
 
 To avoid name collisions, this doc uses two distinct names:
@@ -123,13 +200,19 @@ Pinned in `/var/celilo/.mise.toml` so every celilo install on every host
 runs the same bun version. Mise is itself one curl-pipe (or apt package);
 this is a wash on attack surface but a big win on reproducibility.
 
-### D3. Migration is gated on apt-packaging celilo (P2 prereq below)
+### D3. Migration is gated on apt-packaging celilo (P2 prereq below) — DONE
 
 The operator picked **block migration on the apt package**. Rationale: the
 first production deploy should use the production install path, not a
 bootstrap.sh that we'll then immediately deprecate. `apt install celilo`
 becomes the front door; bootstrap.sh stays around for "I don't have apt"
 emergencies but is no longer the recommended path.
+
+**Status (2026-05-31): shipped** — see the Update section above. This migration
+uses `apt install celilo-bootstrap` (the same one-step path as a greenfield box
+or a recovery), then `celilo restore --force` to swap production state in on top
+— `restore` overwrites wholesale, so self-deploying first is fine. bootstrap.sh
+now points operators at apt.
 
 ### D4. Migration is gated on e2e coverage (P5 prereq below)
 
@@ -284,20 +367,22 @@ celilo the production way).
       │                             │                         │
       │─── 3. aws s3 cp ────────────┼────► s3://<bucket>/...  │
       │                             │                  │      │
-      │                             │ ◄── 4. apt install celilo
-      │                             │       creates /var/celilo
-      │                             │       installs mise+bun │
-      │                             │       imports mgmt mod  │
+      │                             │ ◄── 4. apt install celilo-bootstrap
+      │                             │       creates /var/celilo,
+      │                             │       installs mise+bun, imports
+      │                             │       mgmt mod, SELF-DEPLOYS mgmt
+      │                             │       (fresh, throwaway state)  │
       │                             │                  │      │
       │                             │                  └─────►│ 5. aws s3 cp
       │                             │                         │    pulls backup
       │                             │                         │
-      │                             │                         │ 6. celilo restore
+      │                             │                         │ 6. celilo restore --force
       │                             │                         │    --from backup
+      │                             │                         │    (swaps prod state +
+      │                             │                         │     fleet key on top)
       │                             │                         │
-      │                             │                         │ 7. machine add
-      │                             │                         │    earmark
-      │                             │                         │    deploy mgmt
+      │                             │                         │ 7. deploy mgmt
+      │                             │                         │    (reconcile vs restored)
       │                             │                         │
       │                             │                         │ 8. verify
       │                             │                         │
@@ -375,7 +460,11 @@ aws s3 ls s3://<bucket>/celilo-backups/${TIMESTAMP}.tar.gz.enc
 
 (Operator fills in `<bucket>`; uses turnip's already-configured AWS creds.)
 
-### Phase C — Bootstrap the new box (post-apt-package)
+### Phase C — Bootstrap the new box
+
+**Use `celilo-bootstrap`** (see the Update section): it installs the CLI AND
+stands the box up as a self-managed celilo-mgmt server in one zero-prompt step.
+Phase D then swaps production state in on top with `restore --force`.
 
 **C.1. SSH in:**
 
@@ -383,37 +472,41 @@ aws s3 ls s3://<bucket>/celilo-backups/${TIMESTAMP}.tar.gz.enc
 ssh peba@10.0.120.10
 ```
 
-**C.2. Install celilo via apt.** Once P2 lands, this is a one-liner:
+**C.2. `apt install celilo-bootstrap`.**
 
 ```bash
-# Add the celilo apt repo (signed GPG; covered by the apt-package spec):
+# Add the signed celilo apt repo:
 curl -fsSL https://apt.celilo.computer/gpg | sudo gpg --dearmor \
   -o /etc/apt/keyrings/celilo.gpg
 echo "deb [signed-by=/etc/apt/keyrings/celilo.gpg] https://apt.celilo.computer stable main" \
   | sudo tee /etc/apt/sources.list.d/celilo.list
 sudo apt update
-sudo apt install -y celilo
+sudo apt install -y celilo-bootstrap
 ```
 
-What `apt install celilo` does (per P2):
-1. Pulls `mise`, `docker.io`, `terraform`, `ansible`, OS basics as deps.
-2. Postinst creates `/var/celilo`, writes `.mise.toml`, runs `mise install`
-   to materialize the pinned bun version.
-3. Runs `bun add @celilo/cli` inside `/var/celilo` (local node_modules).
-4. Installs `/usr/local/bin/celilo` wrapper.
-5. Initializes the celilo DB at `/var/celilo/celilo.db` via
-   `celilo system init --accept-defaults` (or equivalent — the postinst
-   should set sane defaults; restore overwrites these).
-6. Imports the `celilo-mgmt` module from the registry.
+What this does:
+1. Pulls the `celilo` base package (its dependency): creates the `celilo`
+   system user + `/var/celilo`, installs mise-pinned bun + `@celilo/cli`, and
+   the `/usr/local/bin/celilo` wrapper that exports `CELILO_DATA_DIR=/var/celilo`
+   so all state lands flat under `/var/celilo` (DB, master.key, fleet key,
+   event-bus socket), owned by the `celilo` user.
+2. The `celilo-bootstrap` postinst imports `celilo-mgmt`, registers `127.0.0.1`
+   (local connection), and **defers** the deploy (a maintainer script can't
+   invoke apt/dpkg) — it runs moments later via a systemd oneshot / detached
+   process.
+3. The deferred deploy stands up celilo-mgmt against the box itself: discovers
+   the internal subnet + DNS, generates a *fresh* fleet SSH key, and starts the
+   management daemon. **All of this is throwaway** — Phase D's restore replaces
+   the DB, master.key, fleet key, and TF state with the production backup.
 
-**C.3. Verify:**
+**C.3. Wait for the deferred deploy to finish, then verify** (restore must not
+race the deploy — see B.2 note and the `refuseIfInFlight` guard):
 
 ```bash
-which celilo                # /usr/local/bin/celilo
+which celilo                # /usr/local/bin/celilo (the deb wrapper)
 celilo --version
-ls -la /var/celilo/         # .mise.toml, bun, node_modules, celilo.db, ...
-celilo system config get | head -10
-celilo module list          # should show celilo-mgmt as IMPORTED
+celilo module list          # wait until celilo-mgmt shows DEPLOYED
+ls -la /var/celilo/         # celilo.db, master.key, .ssh/, node_modules, ...
 ```
 
 ### Phase D — Restore
@@ -435,47 +528,58 @@ aws s3 cp s3://<bucket>/celilo-backups/${TIMESTAMP}.tar.gz.enc \
   ~/celilo-mgr-backup.tar.gz.enc
 ```
 
-**D.3. Run restore.**
+**D.3. Run restore with `--force`.**
+
+The box already holds the bootstrap's fresh state, so `celilo restore`'s
+non-empty-target pre-flight will refuse without `--force`:
 
 ```bash
-celilo restore --from ~/celilo-mgr-backup.tar.gz.enc
+celilo restore --force --from ~/celilo-mgr-backup.tar.gz.enc
 ```
 
-Per the SYSTEM_BACKUP spec this is non-destructive at pre-flight (refuses
-if existing state would be clobbered), then runs the celilo-mgmt module's
-`on_restore` hook to lay down the DB + master.key + TF state per module +
-machine pool, plus the post-hook system-file swap and a Drizzle migration
-sweep. Critically: the hook writes to `/var/celilo/` paths (per D1), not
-the legacy `/var/lib/celilo/` location.
+This runs celilo-mgmt's `on_restore` hook, which stages the DB + master.key +
+fleet SSH key + per-module TF state; then the restore wrapper closes the live
+DB and swaps each into place (writing to `/var/celilo/` paths per D1), and runs
+a Drizzle migration sweep. The bootstrap's fresh DB, master.key, and fleet key
+are overwritten by the production ones — including the fleet `.ssh` keypair
+(2026-05-31 fix), so the restored box authenticates to managed machines with
+the key those machines already trust, no re-keying.
 
 **D.4. Verify state landed correctly:**
 
 ```bash
-celilo machine list        # should show briq + (eventually) celilo-mgr itself
-celilo module list         # should show all 12 imported modules with correct status
+celilo machine list        # should show briq + celilo-mgr itself
+celilo module list         # should show all 12 modules with their restored status
 celilo system config get   # should reflect the laptop's chosen DNS/subnet config
+ls /var/celilo/.ssh/id_ed25519          # the restored fleet private key
 # Spot-check a deployed module's TF state at the new path:
 ls /var/celilo/modules/caddy/generated/terraform/terraform.tfstate
 ```
 
-### Phase E — Self-deploy celilo-mgmt
-
-The mgmt box has the state but isn't yet self-managed. Finish the loop:
+If you installed the event-bus daemon (`celilo events install-daemon`), bounce
+it so it drops the pre-restore DB handle (`celilo restore` prints this reminder):
 
 ```bash
-# Add celilo-mgr to its own machine pool. Per D-decision: use 127.0.0.1
-# (not 10.0.120.10) so Ansible-localhost semantics are clean.
-celilo machine add --hostname celilo-mgr --ip 127.0.0.1 \
-  --ssh-user peba --ssh-key-file ~/.ssh/id_ed25519.pub
-celilo machine earmark celilo-mgr celilo-mgmt
-celilo module config celilo-mgmt   # interactive — supply subnets / DNS / SSH key
+systemctl --user restart celilo-events.service
+```
+
+### Phase E — Reconcile celilo-mgmt against the restored config
+
+Phase C's bootstrap already self-deployed celilo-mgmt (Ansible role, systemd
+wiring, the box registered in its own pool), and Phase D swapped the production
+config in. Re-run the deploy once to reconcile the on-box Ansible state with the
+*restored* config (idempotent — converges, no-op if already aligned):
+
+```bash
 celilo module deploy celilo-mgmt
 ```
 
-This is what makes the box self-describing: the celilo-mgmt module's
-Ansible role runs on the box itself, the `on_install` hook registers the
-host via `machine add` (idempotent — already there), and the daemon
-starts as a managed artifact rather than something installed-by-hand.
+`on_install` re-discovers network/DNS and confirms the host registration; the
+deploy is the contract that the box is self-managed against its real config
+rather than the bootstrap's throwaway one. `install_docker`/`install_terraform`
+default off — docker.io is already present (a `celilo` deb dependency); flip
+them on only if this box will run container workloads or provision container
+services locally.
 
 (DNS-internal record for `celilo-mgr.<domain>` is not auto-registered by
 the current on_install.ts. If you want it, run after the deploy:
@@ -525,7 +629,9 @@ Per D-decision (turnip = dev-only client):
 |---|---|
 | `master.key` is lost or corrupted in transit | Phase A.3 raw-fs snapshot; Phase B.2 dry-run unseal check; S3 storage class is STANDARD_IA (durable) |
 | celilo-mgmt module's Ansible role breaks on aarch64 | P2 + P5 together exercise the role on aarch64 in the sim before production touches the Pi |
-| Restore changes paths from macOS → Linux → /var/celilo silently (e.g., `db_path` in module config still points at `~/Library/...`) | Audit `system config get` post-restore; the celilo-mgmt module's `on_install` rewrites `db_path` via `system apply-config` so this should self-heal, but verify. The /var/lib → /var/celilo transition (D1) is a NEW path change vs. the SYSTEM_BACKUP spec — verify on_restore handles it |
+| Restore changes paths from macOS → Linux → /var/celilo silently (e.g., `db_path` in module config still points at `~/Library/...`) | Audit `system config get` post-restore; the celilo-mgmt module's `on_install` rewrites `db_path` via `system apply-config` so this should self-heal, but verify. Resolved (2026-05-31): the deb wrapper pins `CELILO_DATA_DIR=/var/celilo` and `db_path` defaults there, so all state — DB, master.key, `.ssh`, TF — resolves under `/var/celilo` consistently across backup + restore |
+| Fleet SSH key mismatch after restore (bootstrap generates a fresh keypair; restore swaps the DB's public half back but left the private half) | Resolved (2026-05-31): `on_backup` now captures `<data-dir>/.ssh/` and the restore swap lays it back down (strict perms), so restore overwrites bootstrap's generated key with the real one — the box authenticates to managed machines without re-keying |
+| Backup silently omits `master.key` (old `on_backup` looked at `$HOME/.celilo/master.key`, wrong for the deb) | Resolved (2026-05-31): `on_backup` derives the key path from `dirname(db_path)` = `/var/celilo`, matching celilo's own resolution. Phase B.2 dry-run unseal check is the backstop |
 | Backup-envelope schema version mismatch | The envelope is self-describing per SYSTEM_BACKUP spec; CLI versions on laptop and celilo-mgr should match (both pulled from `@celilo/cli` pinned-by-apt at migration time) |
 | S3 upload corruption | `aws s3 cp` validates MD5 on upload; Phase D.3 will fail loudly if the envelope is bad. Phase A.3 snapshot is the last-resort fallback |
 | `apt install celilo` postinst fails partway (e.g., mise install can't reach bun's release host) | Apt's standard "leave the system in a recoverable state on postinst failure" applies; manual fixup possible. The P5 e2e test exercises this path. |
@@ -538,13 +644,16 @@ Before kicking this off:
 
 - [ ] **P1**: celilo-mgmt module published to celilo.computer registry (curl
       the API endpoint, get a 200).
-- [ ] **P2**: `apt install celilo` works on a fresh Ubuntu/aarch64 box.
-      Validated by P5.
-- [ ] **P3**: bootstrap.sh and install.sh updated to use mise. Verified by
-      installing on a clean container.
+- [x] **P2**: `apt install celilo-bootstrap` works on a fresh box. ✓ Shipped +
+      validated by `e2e/tests/bootstrap-apt.test.ts`. (Re-confirm on aarch64
+      hardware before the real run; the e2e runs arm64 under Docker.)
+- [x] **P3**: deb installs bun via mise; bootstrap.sh/install.sh point at apt.
 - [ ] **P4**: turnip's S3 credentials confirmed working; celilo-mgr's AWS
       CLI configured with the same creds; S3 prefix convention documented.
-- [ ] **P5**: cele2e migration test green on CI.
+- [ ] **P5**: cele2e *backup → bootstrap → restore* migration test green —
+      still TODO. The bootstrap-apt test covers install + self-deploy, not the
+      restore loop or the 2026-05-31 backup/restore fixes (fleet-key capture,
+      master-key path, daemon reload). Build this before touching real state.
 - [ ] Operator has 60+ minutes of uninterrupted time.
 - [ ] All 5 deployed modules (authentik, caddy, lunacycle, technitium,
       celilo-registry) are confirmed healthy on their current target VMs.
@@ -592,24 +701,32 @@ production install path.
 
 ## Critical files
 
-**Reference (not modified by this plan):**
+**Reference:**
 - `modules/celilo-mgmt/manifest.yml`
 - `modules/celilo-mgmt/scripts/on_install.ts`
-- `modules/celilo-mgmt/scripts/on_backup.ts`
-- `modules/celilo-mgmt/scripts/on_restore.ts`
 - `apps/celilo/src/services/backup-create.ts`
-- `apps/celilo/src/services/backup-restore.ts`
+- `apps/celilo/src/cli/commands/restore.ts` — the `celilo restore --force` entrypoint
+- `apps/celilo/src/services/restore-preflight.ts` — the non-empty-target guard
 
-**Modified by prerequisites (not this migration directly):**
-- `modules/celilo-website/site/public/bootstrap.sh` — P3 mise pivot
-- `modules/celilo-website/site/public/install.sh` — P3 mise pivot
-- `modules/celilo-mgmt/ansible/roles/celilo-mgmt/tasks/install-bun.yml` →
-  `install-mise.yml` — P3 mise pivot
-- `modules/celilo-mgmt/scripts/on_install.ts` — verify `/var/celilo` paths
-  not `/var/lib/celilo` (D1)
-- `modules/celilo-mgmt/scripts/on_restore.ts` — same
-- NEW: `modules/celilo-apt-repo/` — P2 apt repo module (or similar location)
-- NEW: `packages/e2e/src/tests/celilo-mgr-migration.ts` — P5 e2e test
+**Modified by the backup/restore correctness fixes (shipped 2026-05-31):**
+- `modules/celilo-mgmt/scripts/on_backup.ts` — capture `<data-dir>/.ssh/`;
+  master-key path fixed to `dirname(db_path)` (was `$HOME/.celilo`)
+- `modules/celilo-mgmt/scripts/on_restore.ts` — stage the fleet `.ssh` keypair
+- `apps/celilo/src/services/restore-from-file.ts` — `applyStagedSystemFiles`
+  lays the fleet key back down (strict perms); result reports `sshKeyApplied`
+- `apps/celilo/src/cli/commands/restore.ts` — success message advises an
+  event-bus daemon restart
+- `apps/celilo/src/services/restore-from-file.test.ts` — covers the `.ssh` apply
+
+**Shipped earlier (apt packaging + bootstrap):**
+- `packaging/celilo/` + `packaging/celilo-bootstrap/` — the deb specs
+- `modules/celilo-website/site/public/{install,bootstrap}.sh` — point at apt
+- `modules/celilo-apt-repo/` — the apt repo module
+- `e2e/tests/bootstrap-apt.test.ts` — install + self-deploy e2e
+
+**Still TODO:**
+- `packages/e2e/` (or `e2e/tests/`) — the P5 *backup → bootstrap → restore*
+  migration e2e, exercising the fixes above end-to-end
 
 **State that gets relocated:**
 - `~/Library/Application Support/celilo/celilo.db` (macOS, turnip) →

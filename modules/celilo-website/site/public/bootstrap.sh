@@ -1,6 +1,20 @@
 #!/usr/bin/env bash
 # Celilo bootstrap — https://celilo.computer
 #
+# ⚠ PREFER apt. On Debian/Ubuntu the recommended way to stand up a
+#   management server is a single, zero-prompt command:
+#
+#     sudo apt install -y celilo-bootstrap
+#
+#   That installs the celilo CLI (as the celilo user, state under
+#   /var/celilo) AND deploys the celilo-mgmt module to the box itself —
+#   no manual machine-add / config / deploy steps. See
+#   https://celilo.computer/docs#install.
+#
+#   This script is the FALLBACK for boxes without apt (or a quick
+#   bun-based setup on macOS): it installs the CLI via Bun and primes
+#   the box, but leaves the final machine-add / config / deploy to you.
+#
 # Usage:
 #   curl -fsSL https://celilo.computer/bootstrap.sh | bash
 #
@@ -86,7 +100,14 @@ fi
 # works but the celilo-mgmt deploy will fail at the Ansible role's
 # OS check. Surface that upfront.
 if [ "$(uname -s)" = "Linux" ]; then
-  if ! command -v apt-get >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then
+    warn "This box has apt — the recommended one-command setup is:"
+    warn "    sudo apt install -y celilo-bootstrap"
+    warn "  which installs the CLI AND deploys celilo-mgmt for you (zero prompts)."
+    warn "  See https://celilo.computer/docs#install. Continuing with the"
+    warn "  bun-based fallback below."
+    echo
+  else
     warn "Detected a non-Debian/Ubuntu Linux. The CLI will install, but"
     warn "  'celilo module deploy celilo-mgmt' currently only ships Ansible"
     warn "  tasks for apt-based distros and macOS. Track support for your"
