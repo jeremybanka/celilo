@@ -138,12 +138,20 @@
     return_content: true
     status_code: [200]
 
-- name: Create primary internal zone
+# Multi-domain split-horizon (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D1):
+# create one Primary zone per managed domain. The zone set is the union of
+# the operator-set `domain` (primary internal zone / self-record anchor) and
+# `managed_domains` — sourced from the dns_registrar provider's computed
+# `domain_list` when a registrar is deployed, empty otherwise. `unique`
+# dedupes when `domain` is also in the registrar set. Idempotent: an existing
+# zone returns an "already exists" error, tolerated by failed_when.
+- name: Create internal split-horizon zones
   ansible.builtin.uri:
-    url: "http://127.0.0.1:5380/api/zones/create?token={{ technitium_session_token }}&zone={{ domain | urlencode }}&type=Primary"
+    url: "http://127.0.0.1:5380/api/zones/create?token={{ technitium_session_token }}&zone={{ item | urlencode }}&type=Primary"
     method: GET
     return_content: true
     status_code: [200]
+  loop: "{{ ([domain] + (managed_domains | default([]))) | unique }}"
   register: technitium_zone_create
   failed_when: >
     technitium_zone_create.status != 200 or

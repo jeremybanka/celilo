@@ -15,6 +15,7 @@
  * secret values. `keys(secret.*)` is allowed (key names are non-sensitive).
  */
 
+import { asComputedExpression } from './marker';
 import { type Arg, type Node, type RefNode, parseComputed } from './parse';
 
 export class ComputedEvalError extends Error {
@@ -242,4 +243,29 @@ function stringifyScalar(value: unknown, what: string): string {
 export function evaluateComputed(expression: string, lookup: LookupFn): unknown {
   const ast = parseComputed(expression);
   return evalNode(ast, { lookup });
+}
+
+/**
+ * Recursively replace every computed marker in `value` with its evaluated
+ * result, using `lookup` (built over the PROVIDER's context). Non-marker
+ * values pass through unchanged; arrays and plain objects are walked. Pure —
+ * returns a new value, never mutates the input. Throws on the first marker
+ * that fails to evaluate (callers in eager paths catch + degrade).
+ */
+export function resolveComputedFields(value: unknown, lookup: LookupFn): unknown {
+  const expr = asComputedExpression(value);
+  if (expr !== null) {
+    return evaluateComputed(expr, lookup);
+  }
+  if (Array.isArray(value)) {
+    return value.map((v) => resolveComputedFields(v, lookup));
+  }
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = resolveComputedFields(v, lookup);
+    }
+    return out;
+  }
+  return value;
 }

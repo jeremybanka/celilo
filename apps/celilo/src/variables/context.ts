@@ -15,6 +15,9 @@ import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { upsertModuleConfig } from '../services/module-config';
+import { resolveComputedFields } from './computed/evaluate';
+import { containsComputedMarker } from './computed/marker';
+import { buildProviderLookup } from './computed/provider-lookup';
 import { applyDeclarativeDerivations } from './declarative-derivation';
 import { applyIndex, parsePath } from './parser';
 import type { ResolutionContext } from './types';
@@ -441,10 +444,28 @@ export async function buildResolutionContext(
     for (const c of providerConfigs) {
       providerConfigMap[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
     }
-    capabilitiesMap[row.capabilityName] = resolveSelfRefsInObject(
-      data as Record<string, unknown>,
-      providerConfigMap,
-    );
+    let resolved = resolveSelfRefsInObject(data as Record<string, unknown>, providerConfigMap);
+
+    // Evaluate computed-field markers (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md
+    // D1) in the PROVIDER's context, so consumers — both `$capability:` template
+    // refs AND `variables.imports` — see the real value (e.g. domain_list as an
+    // array) rather than the raw marker. Only build the provider lookup when a
+    // marker is actually present (the common case has none). Best-effort: a
+    // single provider's eval failure must not break an unrelated module's
+    // context build, so we log and leave the original data on error.
+    if (containsComputedMarker(resolved)) {
+      try {
+        const lookup = await buildProviderLookup(row.moduleId, db);
+        resolved = resolveComputedFields(resolved, lookup) as Record<string, unknown>;
+      } catch (err) {
+        console.error(
+          `Failed to evaluate computed fields for capability '${row.capabilityName}' (provider '${row.moduleId}'):`,
+          err,
+        );
+      }
+    }
+
+    capabilitiesMap[row.capabilityName] = resolved;
   }
 
   // Fetch system configuration (for $system: variables)

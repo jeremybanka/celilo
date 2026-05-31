@@ -33,3 +33,21 @@ export function asComputedExpression(value: unknown): string | null {
   }
   return null;
 }
+
+/**
+ * Cheap recursive scan: does this value (or anything nested) contain a
+ * computed marker? Used to skip the (relatively expensive) provider-lookup
+ * build when a capability has no computed fields — the common case.
+ */
+export function containsComputedMarker(value: unknown): boolean {
+  if (asComputedExpression(value) !== null) return true;
+  if (Array.isArray(value)) {
+    return value.some(containsComputedMarker);
+  }
+  if (value !== null && typeof value === 'object') {
+    for (const v of Object.values(value as Record<string, unknown>)) {
+      if (containsComputedMarker(v)) return true;
+    }
+  }
+  return false;
+}

@@ -37,4 +37,8 @@ them should be served by the internal resolver.
   domain: string;
   /** Upstream DNS forwarder for external resolution */
   upstream_dns: string;
+
+  // Imported capability variables (from variables.imports)
+  /** Imported from capability: dns_registrar.domain_list */
+  managed_domains: unknown;
 }

@@ -16,6 +16,7 @@ import { type DbClient, closeDb, createDbClient } from '../../db/client';
 import type { ModuleManifest } from '../../manifest/schema';
 import { encryptSecret } from '../../secrets/encryption';
 import { generateMasterKey, writeMasterKey } from '../../secrets/master-key';
+import { buildResolutionContext } from '../context';
 import { parseVariables } from '../parser';
 import { resolveVariable } from '../resolver';
 import type { ResolutionContext } from '../types';
@@ -156,5 +157,35 @@ describe('computed capability fields — DB integration', () => {
     const result = await resolveVariable(ref, contextFromDb('technitium'), db);
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error).toMatch(/could not be resolved|Failed to evaluate/);
+  });
+
+  // Gap B (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md step 3): buildResolutionContext
+  // must EAGERLY evaluate computed markers into the capabilities map, so the
+  // `variables.imports` path (which reads context.capabilities directly, not via
+  // resolveVariable) sees the real array.
+  test('buildResolutionContext pre-evaluates the computed field into the capabilities map', async () => {
+    await registerModuleCapabilities('namecheap', namecheapManifest(), db.$client);
+
+    const ctx = await buildResolutionContext('technitium', db);
+    const reg = ctx.capabilities.dns_registrar as Record<string, unknown>;
+
+    // The real array, not the raw marker object.
+    expect(reg.domain_list).toEqual(['example.net', 'celilo.computer']);
+    expect(reg.provider).toBe('namecheap');
+  });
+
+  test('a provider whose computed field fails to evaluate does not break context build', async () => {
+    await registerModuleCapabilities(
+      'namecheap',
+      namecheapManifest('keys(secret.nope)'),
+      db.$client,
+    );
+
+    // Build context for an unrelated consumer — must not throw despite the
+    // un-evaluable marker (best-effort: leaves the marker in place).
+    const ctx = await buildResolutionContext('technitium', db);
+    const reg = ctx.capabilities.dns_registrar as Record<string, unknown>;
+    expect(reg.provider).toBe('namecheap');
+    expect(reg.domain_list).toEqual({ [COMPUTED_MARKER_KEY]: 'keys(secret.nope)' });
   });
 });

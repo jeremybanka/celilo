@@ -18,6 +18,11 @@ optional:
   capabilities:
     - name: dhcp_server
       version: 1.0.0
+    # Optional so Technitium can stand alone on an internal-only network with
+    # no public registrar. When present, its computed `domain_list` drives
+    # multi-zone split-horizon (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D1).
+    - name: dns_registrar
+      version: 4.0.0
 
 provides:
   capabilities:
@@ -108,7 +113,15 @@ variables:
       source: user
       default: "1.1.1.1"
 
-  imports: []
+  imports:
+    # The set of registrar-managed domains, sourced from the dns_registrar
+    # provider's computed `domain_list`. Resolved into host_vars at generate
+    # time (as a YAML list); the Ansible role creates one Primary split-horizon
+    # zone per entry, in addition to `domain`. Absent when no registrar is
+    # deployed — the role then falls back to the single `domain` zone.
+    - name: managed_domains
+      source: capability
+      from: dns_registrar.domain_list
 
 secrets:
   declares:
