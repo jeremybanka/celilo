@@ -209,3 +209,6 @@ hooks:
   health_check:
     script: ./scripts/health-check.ts
     timeout: 30000
+
+e2e:
+  tests_dir: e2e
