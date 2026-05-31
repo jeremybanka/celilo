@@ -97,6 +97,7 @@ export async function handleRestore(
   const lines: string[] = ['Restore complete.'];
   if (result.systemDbApplied) lines.push('  • celilo.db swapped into place');
   if (result.masterKeyApplied) lines.push('  • master.key swapped into place');
+  if (result.sshKeyApplied) lines.push('  • fleet SSH key restored to <data-dir>/.ssh/');
   if (result.crossModuleApplied && result.crossModuleApplied.length > 0) {
     lines.push(
       `  • terraform state restored for ${result.crossModuleApplied.length} module(s): ${result.crossModuleApplied.join(', ')}`,
@@ -106,6 +107,17 @@ export async function handleRestore(
   lines.push('Next steps:');
   lines.push('  • Verify with `celilo module list` and `celilo status`.');
   lines.push("  • Run `terraform plan` in each module's generated/ dir to confirm no drift.");
+  // The restore swapped the DB file; the CLI's own connection was closed
+  // and reopens fresh, but a long-running event-bus dispatcher (if you
+  // installed one via `celilo events install-daemon`) still holds the old
+  // DB. Tell the operator to bounce it — celilo doesn't manage that user
+  // unit's lifecycle from here.
+  lines.push(
+    '  • If you run the event-bus daemon (`celilo events install-daemon`), restart it so it',
+  );
+  lines.push(
+    '    picks up the restored DB:  systemctl --user restart celilo-events.service  (Linux).',
+  );
 
   return {
     success: true,

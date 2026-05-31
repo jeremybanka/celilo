@@ -17,9 +17,18 @@
  */
 
 import { execSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { getDbPath, getMasterKeyPath } from '../config/paths';
 import { closeDb, getDb } from '../db/client';
@@ -49,6 +58,8 @@ export interface RestoreFromFileResult {
   systemDbApplied?: boolean;
   /** Was master.key swapped into place? */
   masterKeyApplied?: boolean;
+  /** Was the fleet SSH keypair restored to <dataDir>/.ssh/? */
+  sshKeyApplied?: boolean;
 }
 
 export interface RestoreFromFileOptions {
@@ -235,6 +246,7 @@ export async function restoreFromArtifactFile(
       crossModuleApplied,
       systemDbApplied: apply.dbApplied,
       masterKeyApplied: apply.keyApplied,
+      sshKeyApplied: apply.sshApplied,
     };
   } finally {
     try {
@@ -248,6 +260,7 @@ export async function restoreFromArtifactFile(
 export interface StagedSystemApplyResult {
   dbApplied: boolean;
   keyApplied: boolean;
+  sshApplied: boolean;
 }
 
 /**
@@ -266,13 +279,15 @@ export interface StagedSystemApplyResult {
 export function applyStagedSystemFiles(systemStagingDir: string): StagedSystemApplyResult {
   let dbApplied = false;
   let keyApplied = false;
+  let sshApplied = false;
 
   if (!existsSync(systemStagingDir)) {
-    return { dbApplied, keyApplied };
+    return { dbApplied, keyApplied, sshApplied };
   }
 
   const stagedDb = join(systemStagingDir, 'celilo.db');
   const stagedKey = join(systemStagingDir, 'master.key');
+  const stagedSsh = join(systemStagingDir, 'ssh');
 
   // master.key first: it's not load-bearing for the running process
   // (already in memory if the daemon's running). Safe to swap before
@@ -282,6 +297,25 @@ export function applyStagedSystemFiles(systemStagingDir: string): StagedSystemAp
     mkdirSync(join(livePath, '..'), { recursive: true });
     copyFileSync(stagedKey, livePath);
     keyApplied = true;
+  }
+
+  // Fleet SSH keypair → <dataDir>/.ssh/, restoring strict perms (the dir
+  // 0700, private key 0600, public 0644). celilo uses this key to reach
+  // managed machines; the DB only carries the public half, so without the
+  // private half on disk the restored box can't authenticate to the fleet.
+  if (existsSync(stagedSsh)) {
+    // The fleet key lives next to the DB (on_install writes it to
+    // dirname(db_path)/.ssh), so follow the DB's location — not getDataDir()
+    // — in case CELILO_DB_PATH points somewhere custom.
+    const liveSshDir = join(dirname(getDbPath()), '.ssh');
+    mkdirSync(liveSshDir, { recursive: true, mode: 0o700 });
+    chmodSync(liveSshDir, 0o700);
+    for (const entry of readdirSync(stagedSsh)) {
+      const dest = join(liveSshDir, entry);
+      copyFileSync(join(stagedSsh, entry), dest);
+      chmodSync(dest, entry.endsWith('.pub') ? 0o644 : 0o600);
+    }
+    sshApplied = true;
   }
 
   // celilo.db: must close the live DB connection before replacing
@@ -303,7 +337,7 @@ export function applyStagedSystemFiles(systemStagingDir: string): StagedSystemAp
     dbApplied = true;
   }
 
-  return { dbApplied, keyApplied };
+  return { dbApplied, keyApplied, sshApplied };
 }
 
 /**

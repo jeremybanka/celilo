@@ -92,7 +92,7 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_restore'>({
       logger.info('Staged celilo.db for system-state restore (Phase 4 wrapper applies the swap)');
       restoredItems += 1;
     } else {
-      logger.warn(`Artifact missing celilo.db — system DB restore will be skipped`);
+      logger.warn('Artifact missing celilo.db — system DB restore will be skipped');
     }
 
     const stagedKey = join(restoreDir, 'master.key');
@@ -101,7 +101,20 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_restore'>({
       logger.info('Staged master.key for system-state restore');
       restoredItems += 1;
     } else {
-      logger.warn(`Artifact missing master.key — secrets will be unreadable after restore`);
+      logger.warn('Artifact missing master.key — secrets will be unreadable after restore');
+    }
+
+    // 2b. Fleet SSH keypair → staged for the wrapper to lay back down at
+    //     <dataDir>/.ssh/. Without the private half, the restored box
+    //     can't SSH to managed machines with the key those machines
+    //     already trust.
+    const stagedSsh = join(restoreDir, 'ssh');
+    if (existsSync(stagedSsh)) {
+      cpSync(stagedSsh, join(systemStagingDir, 'ssh'), { recursive: true });
+      logger.info('Staged fleet SSH keypair for system-state restore');
+      restoredItems += 1;
+    } else {
+      logger.info('No fleet SSH keypair in this artifact (none was captured at backup time)');
     }
 
     // 3. machine-pool.json: nothing to do. The machine inventory is

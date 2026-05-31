@@ -9,7 +9,15 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closeDb } from '../db/client';
@@ -86,6 +94,28 @@ describe('applyStagedSystemFiles', () => {
     const result = applyStagedSystemFiles(stagingDir);
     expect(result.dbApplied).toBe(true);
     expect(result.keyApplied).toBe(false);
+    expect(result.sshApplied).toBe(false);
+  });
+
+  it('restores the fleet SSH keypair next to the DB with strict perms', () => {
+    const stagedSsh = join(stagingDir, 'ssh');
+    mkdirSync(stagedSsh, { recursive: true });
+    writeFileSync(join(stagedSsh, 'id_ed25519'), 'PRIVATE-KEY-BYTES');
+    writeFileSync(join(stagedSsh, 'id_ed25519.pub'), 'ssh-ed25519 AAAA... celilo-fleet');
+
+    const result = applyStagedSystemFiles(stagingDir);
+    expect(result.sshApplied).toBe(true);
+
+    // Lands at dirname(getDbPath())/.ssh — which is `dir` here (CELILO_DB_PATH=dir/celilo.db).
+    const liveSshDir = join(dir, '.ssh');
+    expect(readFileSync(join(liveSshDir, 'id_ed25519'), 'utf-8')).toBe('PRIVATE-KEY-BYTES');
+    expect(readFileSync(join(liveSshDir, 'id_ed25519.pub'), 'utf-8')).toBe(
+      'ssh-ed25519 AAAA... celilo-fleet',
+    );
+    // Private key 0600, public 0644, dir 0700.
+    expect(statSync(join(liveSshDir, 'id_ed25519')).mode & 0o777).toBe(0o600);
+    expect(statSync(join(liveSshDir, 'id_ed25519.pub')).mode & 0o777).toBe(0o644);
+    expect(statSync(liveSshDir).mode & 0o777).toBe(0o700);
   });
 
   it('is a no-op when staging dir does not exist', () => {
