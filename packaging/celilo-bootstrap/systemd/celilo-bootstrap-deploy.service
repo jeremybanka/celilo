@@ -1,0 +1,23 @@
+# celilo-bootstrap-deploy.service — one-shot deploy of the celilo management
+# server, run OUTSIDE the dpkg transaction that installed celilo-bootstrap.
+#
+# celilo-bootstrap's postinst enables + starts this (--no-block) instead of
+# deploying inline (a postinst must not invoke apt/dpkg). deploy-once.sh
+# waits for the apt lock to clear, then deploys. The unit disables itself
+# after a successful run so it doesn't redeploy on every boot; the deploy is
+# idempotent regardless. On a box without systemd the postinst skips this
+# unit and runs deploy-once.sh as a detached process instead.
+
+[Unit]
+Description=celilo-bootstrap: deploy the celilo management server (one-shot)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/celilo-bootstrap/deploy-once.sh
+ExecStartPost=/bin/systemctl disable celilo-bootstrap-deploy.service
+RemainAfterExit=no
+
+[Install]
+WantedBy=multi-user.target

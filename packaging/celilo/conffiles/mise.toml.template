@@ -1,0 +1,8 @@
+[tools]
+# Pinned at celilo deb build time. Bumping a version is a deb release.
+#
+# Note: ansible stays as an apt dep (it IS in Ubuntu's standard repos
+# unlike terraform, and mise's ansible-core plugin requires pipx which
+# adds another apt dep for marginal benefit).
+bun = "1.3.3"
+terraform = "1.10.0"

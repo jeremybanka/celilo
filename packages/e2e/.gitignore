@@ -26,3 +26,4 @@ config/dns/example.net.zone
 # modules/celilo-website/site/ and the @celilo/* workspace packages.
 .celilo-website-cache/
 .npm-registry-cache/
+.apt-repo-cache/

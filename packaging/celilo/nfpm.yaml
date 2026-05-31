@@ -1,0 +1,76 @@
+# nfpm spec for the celilo deb.
+# Build with:  nfpm pkg --packager deb --target dist/
+#
+# CELILO_APT_PACKAGE.md D9: nfpm chosen over native debhelper for
+# simplicity; D12: version lockstepped with @celilo/cli.
+
+name: celilo
+arch: ${NFPM_ARCH}
+platform: linux
+# Version is templated into nfpm.yaml at build time via env var so
+# scripts/postinst can reference it via nfpm's template engine and the
+# nfpm.yaml itself stays a single source of truth.
+version: ${CELILO_VERSION}
+section: admin
+priority: optional
+maintainer: Peter Banka <peter.banka@gmail.com>
+description: |
+  Celilo — home lab orchestration.
+  Deploys modules (services, DNS, firewalls, etc.) across
+  heterogeneous infrastructure (Proxmox, DigitalOcean, bare metal).
+  .
+  This package installs the celilo CLI wrapper at /usr/local/bin/celilo
+  and a `celilo` system user. The first invocation of the postinst
+  creates /var/celilo, pins bun via mise, and installs @celilo/cli at
+  the package's version. State (DB, master.key, module Terraform
+  state) lives in /var/celilo and survives package upgrades.
+vendor: celilo.computer
+homepage: https://celilo.computer
+license: MIT
+
+depends:
+  - mise (>= 2025.1.0)
+  - docker.io
+  - ansible
+  - curl
+  - git
+  - gnupg
+  - sudo
+
+contents:
+  - src: ./scripts/wrapper.sh
+    dst: /usr/local/bin/celilo
+    file_info:
+      mode: 0755
+
+  - src: ./conffiles/mise.toml.template
+    dst: /etc/celilo/mise.toml.template
+    type: config|noreplace
+    file_info:
+      mode: 0644
+
+  - src: ./conffiles/env.example
+    dst: /etc/celilo/env.example
+    type: config|noreplace
+    file_info:
+      mode: 0644
+
+  - src: ./conffiles/sudoers.d-celilo
+    dst: /etc/sudoers.d/celilo
+    file_info:
+      mode: 0440
+
+scripts:
+  postinstall: ./scripts/postinst
+  preremove:   ./scripts/prerm
+  postremove:  ./scripts/postrm
+
+deb:
+  triggers: {}
+  predepends: []
+  # Debconf templates for the purge prompt.
+  scripts:
+    templates: ./conffiles/templates
+
+  # Sign the package itself? We sign the apt repo's Release file, not
+  # individual debs, so this stays unset for now (D6).

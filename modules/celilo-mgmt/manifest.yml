@@ -87,14 +87,14 @@ variables:
       # non-interactive deploy this module needs (v2/NETWORK_CONFIG_TO_FIREWALL.md).
       required: false
       source: user
-      default: /var/lib/celilo/celilo.db
-      description: SQLite path for the celilo state DB. The on_install hook creates the parent directory and runs migrations.
+      default: /var/celilo/celilo.db
+      description: SQLite path for the celilo state DB. Defaults to /var/celilo (= the celilo deb's CELILO_DATA_DIR), owned by and writable by the unprivileged celilo user. The on_install hook creates the parent directory and runs migrations.
 
     - name: event_bus_socket
       type: string
       required: false
       source: user
-      default: /var/lib/celilo/event-bus.sock
+      default: /var/celilo/event-bus.sock
       description: Unix socket the local event-bus dispatcher listens on.
 
     - name: listen_port
@@ -117,15 +117,15 @@ variables:
       type: boolean
       required: false
       source: user
-      default: true
-      description: Whether the Ansible role should install Docker. Set false on hosts where Docker is managed separately (e.g. an existing developer laptop).
+      default: false
+      description: Whether the Ansible role should install Docker CE from Docker's apt repo. Off by default — a management box installed via the celilo deb already has docker.io, and the role skips this when docker is present. Set true on a bare host that needs Docker CE specifically.
 
     - name: install_terraform
       type: boolean
       required: false
       source: user
-      default: true
-      description: Whether to install Terraform. Set false on hosts that won't provision container services.
+      default: false
+      description: Whether to install Terraform from HashiCorp's apt repo. Off by default — a management box doesn't need it until it first provisions a container service (Proxmox / Digital Ocean). Set true to pre-install.
 
   imports: []
 

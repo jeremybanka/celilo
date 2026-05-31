@@ -31,6 +31,8 @@ export const SIMULATOR_IPS = {
   WEBSITE: '100.64.0.58',
   /** npm-compat registry simulator — serves @celilo/* tarballs to install.sh. */
   NPM_REGISTRY: '100.64.0.59',
+  /** apt-repo simulator — serves the celilo + celilo-bootstrap .debs (mirrors apt.celilo.computer). */
+  APT_REPO: '100.64.0.60',
   /** Pebble ACME server (replaces production Let's Encrypt). */
   PEBBLE: '100.64.0.100',
 } as const;

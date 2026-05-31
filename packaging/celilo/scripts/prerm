@@ -1,0 +1,24 @@
+#!/bin/bash
+# prerm — runs before the celilo deb is removed.
+#
+# Today: no-op. Once a celilo daemon ships, this stops it.
+
+set -e
+
+case "$1" in
+  remove|upgrade|deconfigure)
+    # Future: systemctl stop celilo.service if installed.
+    :
+    ;;
+  failed-upgrade)
+    :
+    ;;
+  *)
+    echo "prerm called with unknown argument: $1" >&2
+    exit 1
+    ;;
+esac
+
+#DEBHELPER#
+
+exit 0

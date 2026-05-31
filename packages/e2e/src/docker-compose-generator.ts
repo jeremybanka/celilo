@@ -290,6 +290,18 @@ export function generateSharedInfraYaml(): string {
     cap_add: ['NET_ADMIN'],
   });
 
+  // apt-repo simulator — serves the celilo + celilo-bootstrap .debs as a
+  // plain apt repository (mirrors apt.celilo.computer). Reachable at
+  // http://apt.celilo.lab. Debs are staged at build time by
+  // packages/e2e/scripts/stage-apt-repo.ts; the Packages index is generated
+  // inside the image (Dockerfile.apt-repo-sim). Drives the bootstrap-apt
+  // test's `apt install celilo-bootstrap`.
+  services['apt-repo'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.apt-repo-sim' },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.APT_REPO } },
+    cap_add: ['NET_ADMIN'],
+  });
+
   const compose = { networks, volumes, services };
   return stringify(compose, { lineWidth: 120 });
 }

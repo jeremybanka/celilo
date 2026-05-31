@@ -20,20 +20,45 @@
       - ansible
     state: present
 
-# Docker — celilo-mgmt drives module deploys, which use docker-compose
-# topology for e2e. Install when install_docker=true (default).
+# Docker — only when explicitly requested (install_docker=true). A
+# management box installed via the celilo deb already has docker.io
+# (a deb dependency), so this is skipped both by the default
+# (install_docker=false) and by the docker-already-present guard below.
+# Uses the modern signed-by keyring, not apt-key (removed in Debian
+# trixie / Ubuntu 22+), and the box's native dpkg architecture.
+- name: Detect existing docker
+  ansible.builtin.command: docker --version
+  register: celilo_docker_check
+  failed_when: false
+  changed_when: false
+
 - name: Install Docker (Debian/Ubuntu)
-  when: celilo_install_docker | bool
+  when:
+    - celilo_install_docker | bool
+    - celilo_docker_check.rc != 0
   block:
+    - name: Ensure apt keyrings dir
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
     - name: Add Docker apt GPG key
-      ansible.builtin.apt_key:
+      ansible.builtin.get_url:
         url: https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }}/gpg
-        state: present
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
+
+    - name: Resolve dpkg architecture
+      ansible.builtin.command: dpkg --print-architecture
+      register: celilo_dpkg_arch
+      changed_when: false
 
     - name: Add Docker apt repository
       ansible.builtin.apt_repository:
         repo: >-
-          deb [arch=amd64] https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }}
+          deb [arch={{ celilo_dpkg_arch.stdout }} signed-by=/etc/apt/keyrings/docker.asc]
+          https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }}
           {{ ansible_facts['distribution_release'] }} stable
         state: present
         filename: docker
@@ -54,19 +79,35 @@
         enabled: true
         state: started
 
-# Terraform — used by celilo when provisioning container services
-# via Proxmox / Digital Ocean. Install when install_terraform=true.
+# Terraform — used by celilo when provisioning container services via
+# Proxmox / Digital Ocean. Off by default; a management box doesn't need
+# it until it first provisions a container_service. Modern signed-by
+# keyring (not apt-key).
 - name: Install Terraform (Debian/Ubuntu)
   when: celilo_install_terraform | bool
   block:
+    - name: Ensure apt keyrings dir
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
     - name: Add HashiCorp apt GPG key
-      ansible.builtin.apt_key:
+      ansible.builtin.get_url:
         url: https://apt.releases.hashicorp.com/gpg
-        state: present
+        dest: /etc/apt/keyrings/hashicorp.asc
+        mode: "0644"
+
+    - name: Resolve dpkg architecture
+      ansible.builtin.command: dpkg --print-architecture
+      register: celilo_dpkg_arch_hashicorp
+      changed_when: false
 
     - name: Add HashiCorp apt repository
       ansible.builtin.apt_repository:
-        repo: deb https://apt.releases.hashicorp.com {{ ansible_facts['distribution_release'] }} main
+        repo: >-
+          deb [arch={{ celilo_dpkg_arch_hashicorp.stdout }} signed-by=/etc/apt/keyrings/hashicorp.asc]
+          https://apt.releases.hashicorp.com {{ ansible_facts['distribution_release'] }} main
         state: present
         filename: hashicorp
 

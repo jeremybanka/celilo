@@ -1,0 +1,53 @@
+#!/bin/bash
+# postrm — runs after the celilo deb is removed.
+#
+# On 'remove': leave /var/celilo alone (DB, master.key, modules survive).
+# On 'purge': prompt before wiping /var/celilo (defensive — see
+#             CELILO_APT_PACKAGE D11). Default answer is NO.
+
+set -e
+
+CELILO_HOME=/var/celilo
+
+case "$1" in
+  remove|upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)
+    # State preserved across remove + upgrade by design.
+    :
+    ;;
+
+  purge)
+    # debconf is best-effort: in unattended contexts (DEBIAN_FRONTEND
+    # =noninteractive without preseeded answers) it silently keeps the
+    # default. The default is NO, so state is preserved unless the
+    # operator explicitly opted in.
+    if [ -d /usr/share/debconf ]; then
+      . /usr/share/debconf/confmodule
+      db_input high celilo/purge_state || true
+      db_go || true
+      db_get celilo/purge_state
+      if [ "$RET" = "true" ]; then
+        rm -rf "$CELILO_HOME"
+      fi
+    fi
+    # Remove the system user/group regardless (no files left to own
+    # once the operator confirms wipe; if they declined, the user
+    # remains the owner of /var/celilo).
+    if [ "${RET:-false}" = "true" ]; then
+      if getent passwd celilo >/dev/null; then
+        deluser --quiet --system celilo || true
+      fi
+      if getent group celilo >/dev/null; then
+        delgroup --quiet --system celilo || true
+      fi
+    fi
+    ;;
+
+  *)
+    echo "postrm called with unknown argument: $1" >&2
+    exit 1
+    ;;
+esac
+
+#DEBHELPER#
+
+exit 0

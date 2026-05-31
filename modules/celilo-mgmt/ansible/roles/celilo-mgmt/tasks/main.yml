@@ -31,10 +31,23 @@
 
 # ── Common celilo bits (post-package-manager) ─────────────────────
 
+# celilo-mgmt always self-deploys, so celilo is already on the box — either
+# the celilo deb (bootstrap: /usr/local/bin/celilo is the deb wrapper that
+# runs as the celilo user with CELILO_DATA_DIR=/var/celilo) or whatever
+# installed the celilo running this deploy. Re-installing it here via
+# `bun add -g` would CLOBBER the deb wrapper at /usr/local/bin/celilo with a
+# root-global symlink (no CELILO_DATA_DIR), splitting the state DB. So skip
+# the bun + global-celilo install entirely when celilo is already present.
+- name: Detect existing celilo
+  ansible.builtin.stat:
+    path: /usr/local/bin/celilo
+  register: celilo_bin
+
 - name: Install bun via official installer
   # bun's apt PPA lags; the curl-pipe is the official supported path.
   # Idempotent — checks /usr/local/bin/bun first.
   ansible.builtin.include_tasks: install-bun.yml
+  when: not celilo_bin.stat.exists
 
 - name: Ensure @celilo/cli is on the bun global install
   ansible.builtin.command:
@@ -43,14 +56,17 @@
     BUN_INSTALL: /usr/local
     PATH: /usr/local/bin:{{ ansible_env.PATH }}
   changed_when: false  # `bun add -g` is itself idempotent; let it be the source of truth
+  when: not celilo_bin.stat.exists
 
 - name: Ensure celilo data directory exists
+  # No owner/group: the data dir is already owned by whoever celilo runs as
+  # — the celilo system user (created + chowned by the celilo deb, for a
+  # bootstrap install) or root (a root/local install, e.g. the self-deploy
+  # test). Forcing owner: root here would chown /var/celilo away from the
+  # celilo user and break on_install's write of the fleet key + DB.
   ansible.builtin.file:
     path: "{{ celilo_db_path | dirname }}"
     state: directory
-    owner: root
-    group: root
-    mode: '0755'
 
 # NOTE: This role no longer configures /etc/resolv.conf or authorizes an
 # SSH key. Per v2/NETWORK_CONFIG_TO_FIREWALL.md:

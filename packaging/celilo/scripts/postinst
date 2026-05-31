@@ -1,0 +1,76 @@
+#!/bin/bash
+# postinst — runs after the celilo deb is unpacked.
+#
+# Creates the celilo system user, materializes /var/celilo, runs
+# mise install (pinned bun via .mise.toml), and installs @celilo/cli
+# at the version lockstepped with this deb (CELILO_APT_PACKAGE D12).
+
+set -e
+
+CELILO_HOME=/var/celilo
+CELILO_USER=celilo
+CELILO_GROUP=celilo
+# Replaced by the build pipeline (sed) before nfpm packs the deb.
+# scripts/build-deb.sh uses sed to substitute the @celilo/cli version
+# being pinned. Default fallback for hand-running this script: 'latest'.
+CELILO_VERSION="__CELILO_VERSION__"
+
+case "$1" in
+  configure)
+    # 1. Directory tree first (so adduser doesn't warn about missing
+    #    --home target).
+    mkdir -p "$CELILO_HOME"
+
+    # 2. System user/group. --system avoids password prompts and
+    #    skips the user shell; we still need a home dir for mise's
+    #    on-disk state (~celilo/.local/share/mise).
+    if ! getent group "$CELILO_GROUP" >/dev/null; then
+      addgroup --system "$CELILO_GROUP"
+    fi
+    if ! getent passwd "$CELILO_USER" >/dev/null; then
+      adduser --system --ingroup "$CELILO_GROUP" \
+              --home "$CELILO_HOME" --no-create-home \
+              --shell /usr/sbin/nologin "$CELILO_USER"
+    fi
+
+    chown -R "$CELILO_USER:$CELILO_GROUP" "$CELILO_HOME"
+    chmod 0750 "$CELILO_HOME"
+
+    # 3. Seed the conffile (does not clobber operator changes).
+    if [ ! -f "$CELILO_HOME/.mise.toml" ]; then
+      install -o "$CELILO_USER" -g "$CELILO_GROUP" -m 0644 \
+        /etc/celilo/mise.toml.template "$CELILO_HOME/.mise.toml"
+    fi
+
+    # 4. Materialize bun via mise. Idempotent; mise only downloads
+    #    versions that aren't already cached. Running as root → sudo
+    #    -u celilo doesn't prompt for a password.
+    sudo -u "$CELILO_USER" -H bash -c "cd '$CELILO_HOME' && mise install --yes"
+
+    # 5. Install @celilo/cli at the package's pinned version.
+    #    --no-save: don't write to a package.json that doesn't exist.
+    #    --production: skip dev deps (we don't need them at runtime).
+    sudo -u "$CELILO_USER" -H bash -c \
+      "cd '$CELILO_HOME' && mise exec -- bun add @celilo/cli@$CELILO_VERSION --no-save --production"
+
+    # 6. Initialize the celilo DB if it doesn't exist.
+    #    'celilo system init --accept-defaults' is idempotent and
+    #    writes nothing if the DB is already populated.
+    if [ ! -f "$CELILO_HOME/celilo.db" ]; then
+      sudo -u "$CELILO_USER" -H /usr/local/bin/celilo system init --accept-defaults
+    fi
+    ;;
+
+  abort-upgrade|abort-remove|abort-deconfigure)
+    # Nothing to undo at this stage of those error paths.
+    ;;
+
+  *)
+    echo "postinst called with unknown argument: $1" >&2
+    exit 1
+    ;;
+esac
+
+#DEBHELPER#
+
+exit 0

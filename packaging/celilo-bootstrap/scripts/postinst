@@ -1,19 +1,30 @@
 #!/bin/bash
 # postinst — celilo-bootstrap.
 #
-# Turns this box into a celilo management server in one step. Zero
+# Turns this box into a celilo management server in one apt-install. Zero
 # prompts: celilo-mgmt discovers the internal network + DNS and generates
 # the fleet SSH key itself, and the box deploys to itself over Ansible's
 # local connection (127.0.0.1). See v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md.
 #
+# IMPORTANT: the deploy is NOT run here. It runs Ansible, whose apt tasks
+# invoke apt-get — and a postinst runs inside the `apt install
+# celilo-bootstrap` dpkg transaction, so a nested apt re-enters this
+# half-configured package and dpkg aborts (Debian policy: maintainer
+# scripts must not invoke apt/dpkg). So we only do the lock-free steps
+# (import + register) here and DEFER the deploy to deploy-once.sh, which
+# waits for the apt lock to clear before deploying:
+#   - via the celilo-bootstrap-deploy.service systemd oneshot where systemd
+#     is present (real boxes — supervised, journald logs);
+#   - via a detached `setsid` process where it isn't (e.g. containers).
+#
 # Idempotent: each step is skipped if already done, so a re-run after a
-# partial failure (or `apt install --reinstall`) is safe. The deploy
-# itself is idempotent (Ansible converges; celilo-mgmt's on_install is
-# re-runnable).
+# partial failure (or `apt install --reinstall`) is safe.
 
 set -e
 
 CELILO=/usr/local/bin/celilo
+DEPLOY_ONCE=/usr/lib/celilo-bootstrap/deploy-once.sh
+DEPLOY_UNIT=celilo-bootstrap-deploy.service
 
 case "$1" in
   configure)
@@ -36,12 +47,20 @@ case "$1" in
       "$CELILO" machine add 127.0.0.1 --zone internal --earmark celilo-mgmt
     fi
 
-    # 3. Deploy. celilo-mgmt discovers the internal subnet + DNS, generates
-    #    the fleet key, and brings up the management server — non-interactively.
-    #    Idempotent: safe to re-run.
-    "$CELILO" module deploy celilo-mgmt
-
-    echo "celilo-bootstrap: management server ready."
+    # 3. DEFER the deploy out of this dpkg transaction (see header).
+    if [ -d /run/systemd/system ]; then
+      # systemd box: enable + async-start the oneshot. --no-block returns
+      # immediately; the unit runs after the apt lock clears (deploy-once.sh).
+      systemctl daemon-reload || true
+      systemctl enable "$DEPLOY_UNIT" >/dev/null 2>&1 || true
+      systemctl start --no-block "$DEPLOY_UNIT"
+      echo "celilo-bootstrap: deploy scheduled ($DEPLOY_UNIT) — runs once the apt lock clears."
+    else
+      # No systemd (e.g. a container): detach the deploy so it survives the
+      # postinst exit and runs after dpkg releases the lock. Logs to a file.
+      setsid bash -c "$DEPLOY_ONCE" >/var/log/celilo-bootstrap-deploy.log 2>&1 < /dev/null &
+      echo "celilo-bootstrap: deploy started in the background (log: /var/log/celilo-bootstrap-deploy.log)."
+    fi
     ;;
 
   abort-upgrade|abort-remove|abort-deconfigure)

@@ -22,6 +22,7 @@ import { execSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { ensureRegistryServerBundle } from '../registry-bundle';
+import { stageAptRepo } from '../../scripts/stage-apt-repo';
 
 /** Walk up from pkgDir to find the monorepo root (contains a `modules/` dir). */
 function findMonorepoRoot(pkgDir: string): string | null {
@@ -142,6 +143,12 @@ function stageSimulatorInputs(pkgDir: string): void {
       `${green}✔${reset}  ${dim}${Math.round((Date.now() - t0) / 1000)}s, ${tarballCount} tarball(s)${reset}`,
     );
   }
+
+  // (c) Build + stage the celilo/celilo-bootstrap .debs for apt-repo-sim.
+  // Graceful no-op when packaging/ or nfpm is absent (npm-installed e2e).
+  // Dockerfile.apt-repo-sim COPYs the staged .apt-repo-cache/pool at build
+  // time, so this must run before buildDockerImages().
+  stageAptRepo(repoRoot, pkgDir);
 
   console.log('');
 }

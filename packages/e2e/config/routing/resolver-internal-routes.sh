@@ -48,8 +48,12 @@ $(printf "${SPLIT_HORIZON_BLOCK}")
     local-data: "acme-staging-v02.api.letsencrypt.org. IN A 100.64.0.100"
     local-data: "e2e-registry.lab. IN A 100.64.0.56"
     # npm-compat registry simulator — serves @celilo/* tarballs to the
-    # `bun add -g` step inside install.sh. See SIMULATOR_IPS.NPM_REGISTRY.
+    # bun add -g step inside install.sh. See SIMULATOR_IPS.NPM_REGISTRY.
     local-data: "npm-registry.lab. IN A 100.64.0.59"
+    # apt-repo simulator — serves the celilo + celilo-bootstrap .debs to the
+    # apt install step in the bootstrap-apt test. See SIMULATOR_IPS.APT_REPO.
+    # (No backticks in this heredoc — it is unquoted, so backticks execute.)
+    local-data: "apt.celilo.lab. IN A 100.64.0.60"
 
 forward-zone:
     name: "."

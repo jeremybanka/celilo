@@ -1,0 +1,13 @@
+Template: celilo/purge_state
+Type: boolean
+Default: false
+Description: Permanently delete /var/celilo (DB, master.key, all module state)?
+ The celilo state directory at /var/celilo contains the celilo database,
+ master encryption key, and every imported module's Terraform state.
+ .
+ If you answer 'No' (the default), /var/celilo is preserved across purge.
+ Reinstalling celilo will reuse the existing state.
+ .
+ If you answer 'Yes', /var/celilo is recursively removed. The master.key
+ cannot be recovered, so every secret encrypted with it becomes
+ permanently unreadable. Only choose this if you intend to start fresh.

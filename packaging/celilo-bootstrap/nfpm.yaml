@@ -43,6 +43,24 @@ contents:
     file_info:
       mode: 0440
 
+  # The deploy can't run inside the postinst (a maintainer script must not
+  # invoke apt/dpkg; the celilo-mgmt deploy's Ansible does). This script runs
+  # the deploy OUTSIDE the dpkg transaction — waits for the apt lock to clear,
+  # then deploys. Invoked by the systemd oneshot (real boxes) or detached by
+  # the postinst (no systemd). See v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md.
+  - src: ./scripts/deploy-once.sh
+    dst: /usr/lib/celilo-bootstrap/deploy-once.sh
+    file_info:
+      mode: 0755
+
+  # systemd oneshot that runs deploy-once.sh after install (where systemd is
+  # present). Enabled + async-started by the postinst; self-disables after a
+  # successful deploy.
+  - src: ./systemd/celilo-bootstrap-deploy.service
+    dst: /etc/systemd/system/celilo-bootstrap-deploy.service
+    file_info:
+      mode: 0644
+
 scripts:
   postinstall: ./scripts/postinst
   postremove: ./scripts/postrm

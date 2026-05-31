@@ -1,0 +1,8 @@
+# /etc/sudoers.d/celilo — installed by the celilo deb.
+#
+# Members of the 'celilo' group may run the celilo wrapper as the
+# 'celilo' system user without a password. This is the only sudo
+# privilege granted; arbitrary command execution requires the
+# operator's own sudo rights.
+
+%celilo ALL=(celilo) NOPASSWD: /usr/local/bin/celilo
