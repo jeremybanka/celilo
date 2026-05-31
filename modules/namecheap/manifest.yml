@@ -11,14 +11,19 @@ provides:
       version: 4.0.0
       data:
         provider: namecheap
-        # The set of managed domains is derived from the keys of
-        # `secret.ddns_passwords` — see scripts/register-host.ts. No
-        # `domains` array is exposed here because no consumer reads
-        # it (every consumer hands the registrar an FQDN and lets it
-        # resolve internally). See
-        # apps/celilo/designs/STRING_LIST_AND_DERIVED_KEYS.md.
         supports:
           - dynamic_dns_a_record
+      computed:
+        # The set of managed domains, computed on access from the keys of
+        # the ddns_passwords secret map — never persisted, never stale.
+        # Consumers (e.g. a dns_internal provider building split-horizon
+        # zones) read $capability:dns_registrar.domain_list. Surfacing the
+        # KEYS is safe; the values (passwords) are never exposed. See
+        # v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md (D1).
+        - name: domain_list
+          type: computed
+          value: "keys(secret.ddns_passwords)"
+          description: Domains this Namecheap account manages (apex zones).
       functions:
         - register_host
       ensures:

@@ -4,7 +4,35 @@ import {
   buildApiUrl,
   buildLoginUrl,
   createTechnitiumDnsInternal,
+  deriveZone,
 } from './dns-internal-functions';
+
+describe('deriveZone', () => {
+  const zones = ['example.net', 'celilo.computer'];
+
+  test('subdomain matches its parent zone', () => {
+    expect(deriveZone('www.celilo.computer', zones)).toBe('celilo.computer');
+    expect(deriveZone('app.example.net', zones)).toBe('example.net');
+  });
+
+  test('apex host matches its own zone', () => {
+    expect(deriveZone('celilo.computer', zones)).toBe('celilo.computer');
+  });
+
+  test('picks the LONGEST matching suffix', () => {
+    // both 'computer' and 'celilo.computer' are suffixes; the longer wins
+    expect(deriveZone('a.celilo.computer', ['computer', 'celilo.computer'])).toBe('celilo.computer');
+  });
+
+  test('no match returns undefined', () => {
+    expect(deriveZone('host.example.org', zones)).toBeUndefined();
+  });
+
+  test('a host that merely ends in the zone string but not on a dot boundary does not match', () => {
+    // "notexample.net" must NOT match zone "example.net"
+    expect(deriveZone('notexample.net', ['example.net'])).toBeUndefined();
+  });
+});
 
 describe('buildLoginUrl', () => {
   test('percent-encodes password', () => {
@@ -174,6 +202,89 @@ describe('createTechnitiumDnsInternal.registerRecord', () => {
     await expect(
       cap.registerRecord({ host: 'x', type: 'A', value: '1.1.1.1' }),
     ).rejects.toThrow(/bad pw/);
+  });
+});
+
+describe('createTechnitiumDnsInternal zone resolution', () => {
+  test('derives the zone by longest-suffix match when zones are configured', async () => {
+    const { fetch, calls } = createMockFetcher([
+      loginResponse(),
+      { match: 'zones/records/add', body: { status: 'ok' } },
+    ]);
+    const cap = createTechnitiumDnsInternal({
+      fetchImpl: fetch,
+      baseUrl: 'http://srv',
+      adminPassword: 'pw',
+      defaultZone: undefined,
+      zones: ['example.net', 'celilo.computer'],
+      logger: createSilentLogger(),
+    });
+
+    await cap.registerRecord({ host: 'www.celilo.computer', type: 'A', value: '10.0.0.1' });
+
+    const addCall = calls.find((c) => c.url.includes('zones/records/add'))!;
+    expect(addCall.url).toContain('zone=celilo.computer');
+    expect(addCall.url).toContain('domain=www.celilo.computer');
+  });
+
+  test('explicit request.zone overrides suffix derivation', async () => {
+    const { fetch, calls } = createMockFetcher([
+      loginResponse(),
+      { match: 'zones/records/add', body: { status: 'ok' } },
+    ]);
+    const cap = createTechnitiumDnsInternal({
+      fetchImpl: fetch,
+      baseUrl: 'http://srv',
+      adminPassword: 'pw',
+      defaultZone: undefined,
+      zones: ['example.net', 'celilo.computer'],
+      logger: createSilentLogger(),
+    });
+
+    await cap.registerRecord({
+      host: 'www.celilo.computer',
+      type: 'A',
+      value: '10.0.0.1',
+      zone: 'example.net',
+    });
+
+    const addCall = calls.find((c) => c.url.includes('zones/records/add'))!;
+    expect(addCall.url).toContain('zone=example.net');
+  });
+
+  test('a host matching no configured zone throws a clear error', async () => {
+    const { fetch } = createMockFetcher([loginResponse()]);
+    const cap = createTechnitiumDnsInternal({
+      fetchImpl: fetch,
+      baseUrl: 'http://srv',
+      adminPassword: 'pw',
+      defaultZone: undefined,
+      zones: ['example.net'],
+      logger: createSilentLogger(),
+    });
+
+    await expect(
+      cap.registerRecord({ host: 'www.celilo.computer', type: 'A', value: '1.1.1.1' }),
+    ).rejects.toThrow(/No internal zone matches host/);
+  });
+
+  test('falls back to defaultZone when no zones are configured (single-zone mode)', async () => {
+    const { fetch, calls } = createMockFetcher([
+      loginResponse(),
+      { match: 'zones/records/add', body: { status: 'ok' } },
+    ]);
+    const cap = createTechnitiumDnsInternal({
+      fetchImpl: fetch,
+      baseUrl: 'http://srv',
+      adminPassword: 'pw',
+      defaultZone: 'example.org',
+      logger: createSilentLogger(),
+    });
+
+    await cap.registerRecord({ host: 'anything', type: 'A', value: '1.1.1.1' });
+
+    const addCall = calls.find((c) => c.url.includes('zones/records/add'))!;
+    expect(addCall.url).toContain('zone=example.org');
   });
 });
 

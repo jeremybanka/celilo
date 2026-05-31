@@ -210,6 +210,23 @@ export const EnsureSchema = z.object({
 export type Ensure = z.infer<typeof EnsureSchema>;
 
 /**
+ * A computed capability field (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D1).
+ *
+ * Declared alongside `data`, but derived ON ACCESS from other values via the
+ * `value:` DSL (see src/variables/computed/) and never persisted. The result
+ * TYPE is inferred from the expression — deliberately not declared, which is
+ * why `type` is the fixed literal `computed` rather than a real type.
+ */
+export const ComputedFieldSchema = z.object({
+  name: z.string().min(1),
+  type: z.literal('computed'),
+  value: z.string().min(1),
+  description: z.string().optional(),
+});
+
+export type ComputedField = z.infer<typeof ComputedFieldSchema>;
+
+/**
  * Capability provider
  * Module provides this capability to other modules
  */
@@ -217,6 +234,13 @@ export const CapabilityProviderSchema = z.object({
   name: z.string().min(1),
   version: z.string().min(1),
   data: z.record(z.unknown()),
+  /**
+   * Computed fields, merged into the capability's data namespace at access
+   * time. A consumer reads `$capability:<name>.<computed-field>` exactly like
+   * a static data field; the resolver evaluates the DSL in the PROVIDER's
+   * context. Names must not collide with `data` keys.
+   */
+  computed: z.array(ComputedFieldSchema).optional(),
   secrets: z.array(CapabilitySecretSchema).optional(),
   functions: z.array(z.string()).optional(),
   /** Zones this capability applies to. Null/undefined = zone-agnostic. */

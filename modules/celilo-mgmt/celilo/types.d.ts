@@ -19,14 +19,14 @@ export interface CeliloMgmtConfig {
   target_node?: string;
   /** SSH user Ansible connects as (auto-derived from machine pool; default root) */
   ansible_user?: string;
-  /** SQLite path for the celilo state DB. The on_install hook creates the parent directory and runs migrations. */
+  /** SQLite path for the celilo state DB. Defaults to /var/celilo (= the celilo deb's CELILO_DATA_DIR), owned by and writable by the unprivileged celilo user. The on_install hook creates the parent directory and runs migrations. */
   db_path: string;
   /** Unix socket the local event-bus dispatcher listens on. */
   event_bus_socket: string;
   /** TCP port the build-bus webhook receiver listens on (celilo subscribers serve). */
   listen_port: number;
-  /** Whether the Ansible role should install Docker. Set false on hosts where Docker is managed separately (e.g. an existing developer laptop). */
+  /** Whether the Ansible role should install Docker CE from Docker's apt repo. Off by default — a management box installed via the celilo deb already has docker.io, and the role skips this when docker is present. Set true on a bare host that needs Docker CE specifically. */
   install_docker: boolean;
-  /** Whether to install Terraform. Set false on hosts that won't provision container services. */
+  /** Whether to install Terraform from HashiCorp's apt repo. Off by default — a management box doesn't need it until it first provisions a container service (Proxmox / Digital Ocean). Set true to pre-install. */
   install_terraform: boolean;
 }

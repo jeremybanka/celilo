@@ -1,3 +1,6 @@
+import { evaluateComputed } from './computed/evaluate';
+import { asComputedExpression } from './computed/marker';
+import { buildProviderLookup } from './computed/provider-lookup';
 import { applyIndex, parsePath, parseVariables } from './parser';
 import type {
   ResolutionContext,
@@ -169,6 +172,50 @@ export async function resolveVariable(
           variable: variable.raw,
           error: `Capability data '${fieldPath}' not found in '${capabilityName}'`,
         };
+      }
+
+      // Computed field (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D1):
+      // evaluate the DSL expression in the PROVIDER's context. Like the
+      // lazy $self: block below, we look up the provider module, but here
+      // we build a typed lookup over its config/secrets/system data.
+      const computedExpr = asComputedExpression(value);
+      if (computedExpr !== null) {
+        // Find the provider module (raw SQL, matching the lazy $self: block).
+        const providerResult = db.$client
+          .prepare(
+            `SELECT p.id FROM modules p
+             JOIN capabilities c ON p.id = c.module_id
+             WHERE c.capability_name = ?
+             LIMIT 1`,
+          )
+          .get(capabilityName) as { id: string } | undefined;
+
+        if (!providerResult) {
+          return {
+            success: false,
+            variable: variable.raw,
+            error: `Capability '${capabilityName}' has a computed field '${fieldPath}' but no provider module was found`,
+          };
+        }
+
+        try {
+          const lookup = await buildProviderLookup(providerResult.id, db);
+          const result = evaluateComputed(computedExpr, lookup);
+          // Computed results are often arrays/objects (e.g. domain_list).
+          // In a string-template context we serialize non-scalars as JSON;
+          // structured consumers read the evaluated value directly.
+          const serialized =
+            typeof result === 'string' || typeof result === 'number' || typeof result === 'boolean'
+              ? String(result)
+              : JSON.stringify(result);
+          return { success: true, value: serialized };
+        } catch (error) {
+          return {
+            success: false,
+            variable: variable.raw,
+            error: `Failed to evaluate computed field '${fieldPath}' of '${capabilityName}': ${error instanceof Error ? error.message : 'Unknown error'}`,
+          };
+        }
       }
 
       // Check if value contains unresolved $self: variable (lazy resolution)

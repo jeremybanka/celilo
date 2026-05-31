@@ -24,7 +24,35 @@ export interface CreateTechnitiumDnsInternalDeps {
   baseUrl: string;
   adminPassword: string;
   defaultZone: string | undefined;
+  /**
+   * Every zone Technitium is authoritative for (multi-domain split-horizon,
+   * v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D2). When a record request omits
+   * `zone`, we longest-suffix-match the host against these. Optional: when
+   * absent we fall back to `defaultZone` (single-zone behaviour).
+   */
+  zones?: string[];
   logger: HookLogger;
+}
+
+/**
+ * Pick the zone a host belongs to by LONGEST registered-zone suffix match.
+ *
+ * Pure (Rule 10.1). `www.celilo.computer` against
+ * `["example.net","celilo.computer"]` → `celilo.computer`; an apex host
+ * equal to a zone matches that zone. Returns undefined if no zone is a
+ * suffix of the host, so callers can produce a clear error rather than
+ * writing into the wrong zone.
+ */
+export function deriveZone(host: string, zones: string[]): string | undefined {
+  let best: string | undefined;
+  for (const zone of zones) {
+    if (host === zone || host.endsWith(`.${zone}`)) {
+      if (best === undefined || zone.length > best.length) {
+        best = zone;
+      }
+    }
+  }
+  return best;
 }
 
 export function buildLoginUrl(baseUrl: string, password: string): string {
@@ -80,7 +108,7 @@ async function technitiumApi(
 export function createTechnitiumDnsInternal(
   deps: CreateTechnitiumDnsInternalDeps,
 ): DnsInternalCapability {
-  const { fetchImpl, baseUrl, adminPassword, defaultZone, logger } = deps;
+  const { fetchImpl, baseUrl, adminPassword, defaultZone, zones, logger } = deps;
 
   let sessionToken: string | null = null;
   async function getToken(): Promise<string> {
@@ -90,9 +118,30 @@ export function createTechnitiumDnsInternal(
     return sessionToken;
   }
 
+  /**
+   * Resolve which zone a request targets: an explicit `request.zone` wins;
+   * otherwise longest-suffix-match `host` against the configured `zones`;
+   * otherwise fall back to `defaultZone` (single-zone deployments). Throws a
+   * clear error when none match, rather than silently writing the wrong zone.
+   */
+  function resolveZone(host: string, requestZone: string | undefined): string {
+    if (requestZone) return requestZone;
+    if (zones && zones.length > 0) {
+      const matched = deriveZone(host, zones);
+      if (matched) return matched;
+      throw new Error(
+        `No internal zone matches host '${host}'. Authoritative zones: ${zones.join(', ')}`,
+      );
+    }
+    if (defaultZone) return defaultZone;
+    throw new Error(
+      `Cannot resolve a zone for host '${host}': no request.zone, no configured zones, and no defaultZone`,
+    );
+  }
+
   return {
     async registerRecord(request) {
-      const zone = request.zone || defaultZone || '';
+      const zone = resolveZone(request.host, request.zone);
       const token = await getToken();
       logger.info(
         `Registering ${request.type} record: ${request.host} → ${request.value} in zone ${zone}`,
@@ -117,7 +166,7 @@ export function createTechnitiumDnsInternal(
     },
 
     async deleteRecord(request) {
-      const zone = request.zone || defaultZone || '';
+      const zone = resolveZone(request.host, request.zone);
       const token = await getToken();
       logger.info(`Deleting ${request.type} record: ${request.host} from zone ${zone}`);
 
