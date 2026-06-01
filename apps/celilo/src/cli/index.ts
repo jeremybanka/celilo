@@ -1119,6 +1119,20 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     return { success: true, message: '' };
   }
 
+  if (parsed.command === 'internal-dns') {
+    // Backend worker for dns_internal providers' event-bus subscriptions
+    // (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5). Not a primary operator
+    // surface — invoked as a subscription handler.
+    if (parsed.subcommand === 'handle-event') {
+      const { handleInternalDnsEvent } = await import('./commands/internal-dns');
+      return handleInternalDnsEvent(parsed.args);
+    }
+    return {
+      success: false,
+      error: `Unknown internal-dns subcommand: ${parsed.subcommand ?? '(none)'}\n\nUsage: celilo internal-dns handle-event [<event_id>]`,
+    };
+  }
+
   if (parsed.command === 'events') {
     if (parsed.flags.help || parsed.flags.h) {
       return displayEventsHelp();

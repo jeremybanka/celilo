@@ -381,6 +381,27 @@ established shape, not new plumbing.
   `<provider>.<sub>` per `module-subscriptions.ts`). On `system.created` it
   registers the host's A record into **every** managed zone (per D3); on
   `system.destroyed` it **deregisters** those records. No stale entries.
+- **The handler shells into a backend CLI command, not module TS
+  (implementation finding, 2026-06-01).** A subscription handler runs as a
+  sandboxed subprocess, and per CLAUDE.md module scripts must NOT import
+  celilo backend (they're copied to a data dir, breaking relative imports).
+  But registration needs the capability loader + DB + master key — all
+  backend-only. So the module's manifest handler is a thin shell that shells
+  back into the CLI: `celilo internal-dns handle-event $EVENT_ID`. That
+  command (backend-side, so it *may* load the capability) reads the event
+  from the bus, branches on `system.created.*` / `system.destroyed.*`, and
+  runs the real register/deregister across all managed zones
+  (`apps/celilo/src/services/internal-dns-register.ts`). `internal-dns` is
+  deliberately NOT in the operator `--help` / `COMMANDS` registry — it's an
+  internal worker invoked by the dispatcher, not an operator surface.
+  - **Backfill:** when the `dns_internal` provider's OWN `system.created`
+    fires (it just deployed), the handler detects "I am the provider" and
+    registers every already-deployed module — their `system.created` events
+    already fired and won't replay. Preserves the old direct-call backfill
+    behaviour in the event world.
+  - **Zone set:** `dns_registrar.domain_list ∪ system primary_domain`,
+    deduped (D3), resolved at handle time via `buildResolutionContext` so
+    the computed `domain_list` evaluates to a real array.
 - **Where interest is declared (decided): per-module manifest, not the
   capability contract.** This reuses today's machinery with **zero
   framework changes** — `module-subscriptions.ts` already reads a module's
@@ -483,11 +504,22 @@ established shape, not new plumbing.
 6. **Forward-on-miss (D4).** Configure each internal zone authoritative +
    forward-unknown-upstream (confirm exact Technitium / knot-unbound
    settings).
-7. **Auto-register deployed systems (D5).** Emit `system.created` /
-   `system.destroyed` from the deploy/teardown path; each `dns_internal`
-   provider declares a manifest subscription (per-module, reusing
-   `module-subscriptions.ts`) whose handler registers/deregisters the
-   host's A records across all managed zones.
+7. **Auto-register deployed systems (D5).** Built in layers:
+   - **L1 (done):** `system.created` / `system.destroyed` events in
+     `services/celilo-events.ts`.
+   - **L2 (done):** emit them from the deploy-success / teardown paths;
+     host/IP via the extracted `services/system-identity.ts`.
+   - **L3 (done):** backend worker `celilo internal-dns handle-event`
+     (`cli/commands/internal-dns.ts` → `services/internal-dns-register.ts`):
+     reads the event, registers/deregisters across all managed zones, with
+     provider-self-deploy backfill. The capability is injected so the
+     orchestration is unit-tested without the disk-backed loader.
+   - **L4 (next):** `subscriptions:` blocks + thin shell handlers in
+     technitium and knot-unbound, pointing at the L3 command.
+   - **L5:** cut over — remove the inline direct-call `dns-auto-register.ts`.
+   - **L6:** run an events dispatcher in the e2e harness so the emitted
+     events deliver during a daemonless test (otherwise the technitium e2e's
+     `dig dns-int.<domain>` assertion regresses).
 8. **celilo-mgr application.** Wire celilo-mgr as the internal DNS core on
    the real network ([[v2/CELILO_MGMT_MIGRATION.md]]).
 9. **Tests** — see below.
