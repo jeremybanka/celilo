@@ -6,9 +6,6 @@ version: 1.0.0
 description: Internal split-horizon DNS using Knot (authoritative) and Unbound (recursive). Lighter-weight alternative to Technitium — no .NET runtime, plain apt packages.
 
 requires:
-  capabilities:
-    - name: dns_registrar
-      version: 4.0.0
   machine:
     cpu: 1
     memory: 256
@@ -20,6 +17,12 @@ optional:
   capabilities:
     - name: dhcp_server
       version: 1.0.0
+    # Optional so this resolver can stand alone on an internal-only network
+    # with no public registrar. When present, its computed `domain_list`
+    # drives multi-zone split-horizon (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md
+    # D1) — one authoritative Knot zone per registrar-managed domain.
+    - name: dns_registrar
+      version: 4.0.0
 
 provides:
   capabilities:
@@ -109,7 +112,15 @@ variables:
       source: user
       default: "1.1.1.1"
 
-  imports: []
+  imports:
+    # Registrar-managed domains, sourced from the dns_registrar provider's
+    # computed `domain_list`. Resolved into host_vars at generate time (as a
+    # YAML list); the Ansible role creates one authoritative Knot zone per
+    # entry, in addition to `domain`. Absent when no registrar is deployed —
+    # the role then serves only the single `domain` zone.
+    - name: managed_domains
+      source: capability
+      from: dns_registrar.domain_list
 
 secrets:
   declares:

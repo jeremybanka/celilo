@@ -32,6 +32,8 @@ template:
     journal-content: all
 
 zone:
-  - domain: {{ domain }}.
-    file: {{ domain }}.zone
+{% for z in (knot_zones | default([domain])) %}
+  - domain: {{ z }}.
+    file: {{ z }}.zone
     acl: [ celilo-update ]
+{% endfor %}

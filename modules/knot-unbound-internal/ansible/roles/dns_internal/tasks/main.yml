@@ -21,6 +21,15 @@
     group: knot
     mode: "0750"
 
+# Multi-domain split-horizon (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D1):
+# the authoritative zone set is the operator-set `domain` plus every
+# registrar-managed domain imported via `managed_domains` (from the
+# dns_registrar computed `domain_list`), deduped. Empty `managed_domains`
+# (no registrar) collapses to the single `domain` zone.
+- name: Compute authoritative zone set
+  ansible.builtin.set_fact:
+    knot_zones: "{{ ([domain] + (managed_domains | default([]))) | unique }}"
+
 - name: Deploy Knot configuration
   ansible.builtin.template:
     src: knot.conf.j2
@@ -30,14 +39,20 @@
     mode: "0640"
   notify: Restart knot
 
-- name: Deploy initial zone file
+# One initial zone file per authoritative zone. `force: false` preserves any
+# records nsupdate has already written on a re-run; a newly-added managed
+# domain seeds a fresh file. The per-zone SOA/NS anchor on the resolver host.
+- name: Deploy initial zone files
   ansible.builtin.template:
     src: zone.j2
-    dest: /var/lib/knot/zones/{{ domain }}.zone
+    dest: "/var/lib/knot/zones/{{ item }}.zone"
     owner: knot
     group: knot
     mode: "0640"
     force: false
+  loop: "{{ knot_zones }}"
+  vars:
+    zone_name: "{{ item }}"
   notify: Reload knot zone
 
 - name: Validate Knot configuration

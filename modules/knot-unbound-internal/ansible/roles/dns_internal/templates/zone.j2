@@ -1,4 +1,9 @@
-$ORIGIN {{ domain }}.
+{# zone_name is the per-zone loop var ([domain] + managed_domains). The
+   SOA/NS authority host (hostname) and its A record always live in the
+   resolver's primary `domain`, so the NS target is a stable FQDN that every
+   zone delegates to. The self A record is only emitted in the primary zone
+   to avoid a dangling name in the registrar-managed zones. #}
+$ORIGIN {{ zone_name }}.
 $TTL 300
 
 @   IN SOA {{ hostname }}.{{ domain }}. hostmaster.{{ domain }}. (
@@ -9,4 +14,6 @@ $TTL 300
         300 )      ; minimum TTL
 
 @         IN NS  {{ hostname }}.{{ domain }}.
+{% if zone_name == domain %}
 {{ hostname }}  IN A   {{ target_ip | regex_replace('/.*', '') }}
+{% endif %}

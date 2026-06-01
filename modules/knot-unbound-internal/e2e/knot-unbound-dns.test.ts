@@ -10,11 +10,19 @@
  * Replaces: technitium-pipeline for split-horizon DNS verification
  */
 
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, describe, test } from 'bun:test';
 import { network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const DOMAIN = 'iamtheinternet.org';
+// Second registrar-managed domain. knot imports the dns_registrar computed
+// `domain_list` (= keys of ddns_passwords) and must create an authoritative
+// zone for this too — the multi-domain split-horizon path
+// (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md step 3). Not knot's configured
+// `domain`; no other assertion resolves a name under it, so making knot
+// authoritative for it can't collide with the upstream-forwarding checks
+// (which use ns1.park-your-domain.com, deliberately left un-managed).
+const SECOND_DOMAIN = 'celilo.computer';
 const DNS_IP = '192.168.0.10';
 const TSIG_KEY = 'Y2VsaWxvLWludGVybmFsLWRucy10ZXN0LWtleQ==';
 
@@ -51,7 +59,7 @@ describe('knot + unbound internal DNS', () => {
 
       progress('configuring namecheap', 'namecheap configured');
       await net.celilo(
-        `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
+        `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123', [SECOND_DOMAIN]: 'test456' })}'`,
       );
 
       progress('deploying namecheap (registers dns_registrar capability)', 'namecheap deployed');
@@ -182,6 +190,54 @@ describe('knot + unbound internal DNS', () => {
 
     progress.done('nsupdate and split-horizon DNS resolution verified');
   }, 60_000);
+
+  test('second registrar domain is an authoritative zone (multi-domain split-horizon)', async () => {
+    requireStage('deploy');
+
+    // knot must be authoritative for the SECOND registrar-managed domain,
+    // created from the dns_registrar computed `domain_list` via the
+    // variables.imports → multi-zone Ansible loop (step 3).
+    progress('querying second-zone SOA on Knot', 'second zone authoritative');
+    await net.waitFor(
+      async () => {
+        const result = await net.exec(
+          'dns-int',
+          `kdig @127.0.0.1 -p 5353 ${SECOND_DOMAIN}. SOA +short +time=2`,
+        );
+        return result.exitCode === 0 && result.stdout.trim().length > 0;
+      },
+      30_000,
+      `Knot authoritative for ${SECOND_DOMAIN}`,
+    );
+
+    // And an nsupdate into that zone succeeds + resolves — proves the zone is
+    // writable (correct ACL/zonefile), not just declared.
+    const secondHost = `app.${SECOND_DOMAIN}`;
+    const secondIp = '192.168.0.77';
+    progress('registering A record in second zone', 'second-zone record registered');
+    const upd = await net.exec(
+      'management',
+      `printf 'server ${DNS_IP} 5353\\nzone ${SECOND_DOMAIN}.\\nupdate add ${secondHost}. 300 A ${secondIp}\\nsend\\n' | ` +
+        `nsupdate -y hmac-sha256:celilo-key:${TSIG_KEY}`,
+    );
+    if (upd.exitCode !== 0) {
+      throw new Error(
+        `nsupdate to second zone failed (exit ${upd.exitCode}): ${upd.stderr || upd.stdout}`,
+      );
+    }
+
+    progress('verifying second-zone record resolves', 'second-zone record resolves');
+    await net.waitFor(
+      async () => {
+        const result = await net.exec('management', `dig @${DNS_IP} ${secondHost}. A +short +time=3`);
+        return result.exitCode === 0 && result.stdout.trim() === secondIp;
+      },
+      30_000,
+      `${secondHost} resolves to ${secondIp} through the second zone`,
+    );
+
+    progress.done('multi-domain split-horizon verified');
+  }, 90_000);
 
   test('delete A record via nsupdate', async () => {
     requireStage('deploy');
