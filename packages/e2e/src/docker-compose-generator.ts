@@ -220,10 +220,15 @@ export function generateSharedInfraYaml(): string {
     },
     volumes: [
       './config/dns/knot-namecheap.conf:/config/knot.conf:ro',
-      './config/dns/iamtheinternet.org.zone:/config/iamtheinternet.org.zone',
-      './config/dns/celilo.computer.zone:/config/celilo.computer.zone',
-      './config/dns/example.net.zone:/config/example.net.zone',
-      './config/dns/park-your-domain.com.zone:/config/park-your-domain.com.zone',
+      // Zone files are mounted READ-ONLY under /seed; namecheap-startup.sh
+      // copies them into the writable /config that Knot + the DDNS simulator
+      // mutate at runtime. This keeps DDNS/Knot zone rewrites container-local
+      // instead of polluting the version-controlled fixtures (see
+      // namecheap-startup.sh for the full rationale).
+      './config/dns/iamtheinternet.org.zone:/seed/iamtheinternet.org.zone:ro',
+      './config/dns/celilo.computer.zone:/seed/celilo.computer.zone:ro',
+      './config/dns/example.net.zone:/seed/example.net.zone:ro',
+      './config/dns/park-your-domain.com.zone:/seed/park-your-domain.com.zone:ro',
     ],
   });
 
@@ -594,10 +599,15 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     },
     volumes: [
       './config/dns/knot-namecheap.conf:/config/knot.conf:ro',
-      './config/dns/iamtheinternet.org.zone:/config/iamtheinternet.org.zone',
-      './config/dns/celilo.computer.zone:/config/celilo.computer.zone',
-      './config/dns/example.net.zone:/config/example.net.zone',
-      './config/dns/park-your-domain.com.zone:/config/park-your-domain.com.zone',
+      // Zone files are mounted READ-ONLY under /seed; namecheap-startup.sh
+      // copies them into the writable /config that Knot + the DDNS simulator
+      // mutate at runtime. This keeps DDNS/Knot zone rewrites container-local
+      // instead of polluting the version-controlled fixtures (see
+      // namecheap-startup.sh for the full rationale).
+      './config/dns/iamtheinternet.org.zone:/seed/iamtheinternet.org.zone:ro',
+      './config/dns/celilo.computer.zone:/seed/celilo.computer.zone:ro',
+      './config/dns/example.net.zone:/seed/example.net.zone:ro',
+      './config/dns/park-your-domain.com.zone:/seed/park-your-domain.com.zone:ro',
     ],
   });
 

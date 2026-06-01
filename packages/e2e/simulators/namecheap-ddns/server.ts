@@ -11,6 +11,15 @@
 import { updateZone } from './zone-updater';
 import type { DdnsRecord } from './types';
 
+/**
+ * Minimal structural type for the bits of Bun's server we use — avoids
+ * depending on the generic `Server<WebSocketData>` shape (which requires a
+ * type argument) just to read the remote address.
+ */
+interface RequestIpProvider {
+  requestIP(req: Request): { address: string } | null;
+}
+
 // Real Namecheap DDNS uses a separate password per domain. The simulator
 // supports two modes:
 //   1. DDNS_PASSWORDS (JSON object mapping domain→password). Per-domain
@@ -69,30 +78,44 @@ function xmlResponse(errCount: number, ip: string, errors: string[]): Response {
   });
 }
 
-function getSourceIp(req: Request): string {
-  // In Docker, the source IP comes through headers or we fall back to a default
+/**
+ * Resolve the request's source IP, mimicking real Namecheap DDNS which
+ * auto-detects it when the caller omits `ip=`. Prefers an explicit
+ * X-Forwarded-For, then Bun's `server.requestIP(req)` (the actual remote
+ * address). Returns null when neither is available — callers MUST treat that
+ * as an error and never substitute a sentinel: a prior version returned
+ * `0.0.0.0` here, which got written straight into the public zone file (a
+ * prohibited cert-skip sentinel masking real failures).
+ */
+function getSourceIp(req: Request, server: RequestIpProvider): string | null {
   const forwarded = req.headers.get('x-forwarded-for');
   if (forwarded) return forwarded.split(',')[0].trim();
 
-  // Bun's server provides the remote address via the second argument to fetch
-  // but it's not easily accessible here. Default to returning a placeholder
-  // that callers should override via the ip= parameter.
-  return '0.0.0.0';
+  const remote = server.requestIP(req);
+  return remote?.address ?? null;
 }
 
 const server = Bun.serve({
   port: PORT,
-  fetch(req) {
+  fetch(req, server) {
     const url = new URL(req.url);
 
     if (url.pathname === '/update') {
       const host = url.searchParams.get('host');
       const domain = url.searchParams.get('domain');
       const password = url.searchParams.get('password');
-      const ip = url.searchParams.get('ip') || getSourceIp(req);
+      const ip = url.searchParams.get('ip') || getSourceIp(req, server);
 
       if (!host || !domain) {
         return xmlResponse(1, '', ['Missing required parameters: host, domain']);
+      }
+
+      // No explicit ip= and no detectable source IP: error, do NOT write a
+      // sentinel into the zone (real Namecheap would have a source IP here).
+      if (!ip) {
+        return xmlResponse(1, '', [
+          'No ip parameter supplied and source IP could not be determined',
+        ]);
       }
 
       if (password !== expectedPasswordFor(domain)) {
