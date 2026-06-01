@@ -11,67 +11,9 @@ import type { HookLogger } from '@celilo/capabilities';
 import type { DnsInternalCapability } from '@celilo/capabilities';
 import { eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
-import {
-  capabilities as capabilitiesTable,
-  moduleConfigs,
-  moduleInfrastructure,
-  modules,
-  systemConfig,
-} from '../db/schema';
+import { capabilities as capabilitiesTable, modules, systemConfig } from '../db/schema';
 import { loadCapabilityFunctions } from '../hooks/capability-loader';
-
-/**
- * Get a module's hostname and IP for DNS registration.
- * Returns null if the module doesn't have both.
- */
-async function getModuleHostAndIp(
-  moduleId: string,
-  db: DbClient,
-): Promise<{ hostname: string; ip: string } | null> {
-  // Get hostname from module config
-  const hostnameConfig = db
-    .select()
-    .from(moduleConfigs)
-    .where(eq(moduleConfigs.moduleId, moduleId))
-    .all()
-    .find((c) => c.key === 'hostname');
-
-  if (!hostnameConfig?.value) return null;
-
-  // Get IP: try target_ip first, then machine IP
-  const targetIpConfig = db
-    .select()
-    .from(moduleConfigs)
-    .where(eq(moduleConfigs.moduleId, moduleId))
-    .all()
-    .find((c) => c.key === 'target_ip');
-
-  let ip = targetIpConfig?.value;
-
-  if (!ip) {
-    // Try machine IP from infrastructure assignment
-    const infra = db
-      .select()
-      .from(moduleInfrastructure)
-      .where(eq(moduleInfrastructure.moduleId, moduleId))
-      .all();
-
-    if (infra.length > 0 && infra[0].machineId) {
-      const { machines } = await import('../db/schema');
-      const machine = db.select().from(machines).where(eq(machines.id, infra[0].machineId)).get();
-      if (machine) {
-        ip = machine.ipAddress;
-      }
-    }
-  }
-
-  if (!ip) return null;
-
-  // Strip CIDR notation
-  const bareIp = ip.split('/')[0];
-
-  return { hostname: hostnameConfig.value, ip: bareIp };
-}
+import { getModuleHostAndIp } from './system-identity';
 
 /**
  * Get the system's primary domain.

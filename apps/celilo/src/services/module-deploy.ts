@@ -1294,6 +1294,27 @@ async function deployModuleImpl(
         );
       }
 
+      // Announce the deployed system on the bus (D5). Decoupled subscribers
+      // (a dns_internal provider) react to register internal records; the
+      // inline autoRegisterDns above stays until the event path is the sole
+      // mechanism (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md step 5, layer 5).
+      try {
+        const { getModuleHostAndIp } = await import('./system-identity');
+        const identity = await getModuleHostAndIp(moduleId, db);
+        if (identity) {
+          const { emitSystemCreated } = await import('./celilo-events');
+          emitSystemCreated({
+            module: moduleId,
+            hostname: identity.hostname,
+            targetIp: identity.ip,
+          });
+        }
+      } catch (error) {
+        // Best-effort: a bus hiccup must not fail an otherwise-good deploy.
+        const msg = error instanceof Error ? error.message : String(error);
+        log.warn(`Failed to emit system.created for ${moduleId}: ${msg}`);
+      }
+
       // Fan out the module's base-module aspect (if any) per the
       // on_install trigger. Failures here don't fail the primary
       // deploy — D4 in v2/CELILO_BASE.md: aspects are idempotent

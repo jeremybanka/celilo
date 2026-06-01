@@ -283,6 +283,18 @@ async function performModuleRemove(
   // inside (`deleteRecord`, etc.) nest as sub-events rather than
   // leaking to scrollback as unindented top-level lines via
   // cli/prompts.log.instantEvent (which pops every pending step).
+  // Capture the system's identity BEFORE config rows are deleted below, so
+  // the system.destroyed event (D5) carries the host/IP a subscriber needs
+  // to deregister records. Resolved here while module_configs still exist.
+  const removedIdentity = await (async () => {
+    try {
+      const { getModuleHostAndIp } = await import('../../services/system-identity');
+      return await getModuleHostAndIp(moduleId, db);
+    } catch {
+      return null;
+    }
+  })();
+
   const dnsGauge = new FuelGauge(`Removing ${moduleId} from DNS`, {
     skipAnimation: !process.stdout.isTTY,
   });
@@ -295,6 +307,22 @@ async function performModuleRemove(
   } catch {
     dnsGauge.stop(false);
     // Non-fatal -- continue with removal
+  }
+
+  // Announce teardown on the bus (D5). Subscribers deregister internal DNS
+  // records; the inline autoDeregisterDns above stays until layer 5.
+  if (removedIdentity) {
+    try {
+      const { emitSystemDestroyed } = await import('../../services/celilo-events');
+      emitSystemDestroyed({
+        module: moduleId,
+        hostname: removedIdentity.hostname,
+        targetIp: removedIdentity.ip,
+      });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      log.warn(`Failed to emit system.destroyed for ${moduleId}: ${msg}`);
+    }
   }
 
   // Deallocate IPAM resources (if any)
