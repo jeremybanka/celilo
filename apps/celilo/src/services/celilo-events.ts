@@ -59,6 +59,24 @@ export interface UninstallFailedPayload {
   error: string;
 }
 
+/**
+ * A deployed system (a machine or container-service instance hosting a
+ * module) has come up / been torn down. Carries the system's identity so a
+ * subscriber (e.g. a dns_internal provider) can register/deregister internal
+ * DNS records without re-querying the deploying module's config.
+ * v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5.
+ */
+export interface SystemCreatedPayload {
+  /** The module whose deploy produced this system (lets handlers resolve zones, etc.). */
+  module: string;
+  /** Bare hostname (e.g. "dns-int"), no domain. */
+  hostname: string;
+  /** IPv4 address, CIDR stripped (e.g. "192.168.0.53"). */
+  targetIp: string;
+}
+
+export type SystemDestroyedPayload = SystemCreatedPayload;
+
 const DeployStartedSchema = z.object({
   module: z.string().min(1),
   startedAt: z.number().int().nonnegative(),
@@ -100,6 +118,14 @@ const UninstallFailedSchema = z.object({
   error: z.string(),
 });
 
+const SystemCreatedSchema = z.object({
+  module: z.string().min(1),
+  hostname: z.string().min(1),
+  targetIp: z.string().min(1),
+});
+
+const SystemDestroyedSchema = SystemCreatedSchema;
+
 export function emitDeployStarted(payload: DeployStartedPayload): void {
   DeployStartedSchema.parse(payload);
   emitBest(`deploy.started.${payload.module}`, payload);
@@ -133,6 +159,21 @@ export function emitUninstallCompleted(payload: UninstallCompletedPayload): void
 export function emitUninstallFailed(payload: UninstallFailedPayload): void {
   UninstallFailedSchema.parse(payload);
   emitBest(`uninstall.failed.${payload.module}`, payload);
+}
+
+/**
+ * Emit `system.created.<module>` (D5). Last segment is the module id so
+ * subscribers can fan out (`system.created.*`) or target one.
+ */
+export function emitSystemCreated(payload: SystemCreatedPayload): void {
+  SystemCreatedSchema.parse(payload);
+  emitBest(`system.created.${payload.module}`, payload);
+}
+
+/** Emit `system.destroyed.<module>` (D5). */
+export function emitSystemDestroyed(payload: SystemDestroyedPayload): void {
+  SystemDestroyedSchema.parse(payload);
+  emitBest(`system.destroyed.${payload.module}`, payload);
 }
 
 /**

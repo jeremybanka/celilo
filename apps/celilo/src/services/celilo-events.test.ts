@@ -8,6 +8,8 @@ import {
   emitDeployFailed,
   emitDeployStarted,
   emitHealthCheckFailed,
+  emitSystemCreated,
+  emitSystemDestroyed,
   emitUninstallCompleted,
   emitUninstallFailed,
   emitUninstallStarted,
@@ -98,6 +100,44 @@ describe('celilo lifecycle events', () => {
     const events = recentEvents();
     expect(events[0].type).toBe('uninstall.failed.caddy');
     expect((events[0].payload as { error: string }).error).toBe('terraform destroy failed');
+  });
+
+  it('emits system.created.<module> with host identity', () => {
+    emitSystemCreated({ module: 'technitium', hostname: 'dns-int', targetIp: '192.168.0.53' });
+    const events = recentEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0].type).toBe('system.created.technitium');
+    expect(events[0].payload).toEqual({
+      module: 'technitium',
+      hostname: 'dns-int',
+      targetIp: '192.168.0.53',
+    });
+  });
+
+  it('emits system.destroyed.<module> with host identity', () => {
+    emitSystemDestroyed({ module: 'caddy', hostname: 'www', targetIp: '10.0.10.10' });
+    const events = recentEvents();
+    expect(events[0].type).toBe('system.destroyed.caddy');
+    expect((events[0].payload as { hostname: string }).hostname).toBe('www');
+  });
+
+  it('system.created.* subscriber receives a delivery (the D5 fan-out path)', () => {
+    const setupBus = openBus({ dbPath, events: defineEvents({}) });
+    setupBus.subscribe({
+      name: 'dns-internal.auto-register',
+      pattern: 'system.created.*',
+      handler: 'unused',
+    });
+    setupBus.close();
+
+    emitSystemCreated({ module: 'lunacycle', hostname: 'lunacycle', targetIp: '10.0.20.11' });
+
+    const bus = openBus({ dbPath, events: defineEvents({}) });
+    try {
+      expect(bus.pendingDeliveries()).toHaveLength(1);
+    } finally {
+      bus.close();
+    }
   });
 
   it('triggers persistent subscribers and creates deliveries', () => {
