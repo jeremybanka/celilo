@@ -8,12 +8,24 @@ server:
   hide-identity: yes
   hide-version: yes
   do-not-query-localhost: no
-  local-zone: "{{ domain }}." nodefault
+{# One local-zone per authoritative zone (multi-domain split-horizon,
+   v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md). `nodefault` clears Unbound's
+   built-in handling so the matching stub-zone below routes the query to Knot
+   instead of upstream. knot_zones = ([domain] + managed_domains) | unique;
+   falls back to the single `domain` when no registrar is present. #}
+{% for z in (knot_zones | default([domain])) %}
+  local-zone: "{{ z }}." nodefault
+{% endfor %}
 
+{# Stub each authoritative zone to local Knot (port 5353). Without a stub per
+   managed zone, recursive queries for it would fall through to the `.`
+   forward-zone (upstream) and never reach Knot. #}
+{% for z in (knot_zones | default([domain])) %}
 stub-zone:
-  name: "{{ domain }}."
+  name: "{{ z }}."
   stub-addr: 127.0.0.1@5353
   stub-prime: no
+{% endfor %}
 
 forward-zone:
   name: "."
