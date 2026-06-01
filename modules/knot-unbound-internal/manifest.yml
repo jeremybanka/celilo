@@ -156,6 +156,22 @@ base_module_aspect:
     # primary-install time.
     knot_server_ip: $self:target_ip
 
+# Event-driven internal-DNS auto-registration (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5).
+# As a dns_internal provider, this resolver subscribes to system lifecycle
+# events and registers/deregisters A records across all managed zones via the
+# backend CLI worker (the dispatcher appends the event id to the handler).
+subscriptions:
+  - name: dns-register-system
+    pattern: system.created.*
+    handler: celilo internal-dns handle-event
+    max_attempts: 3
+    timeout_ms: 30000
+  - name: dns-deregister-system
+    pattern: system.destroyed.*
+    handler: celilo internal-dns handle-event
+    max_attempts: 3
+    timeout_ms: 30000
+
 e2e:
   tests_dir: e2e
 # released: 2026-05-09T19:51:43Z

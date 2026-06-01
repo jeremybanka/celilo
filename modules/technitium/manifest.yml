@@ -142,6 +142,25 @@ hooks:
 ansible:
   collections: []
 
+# Event-driven internal-DNS auto-registration (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5).
+# As the dns_internal provider, technitium subscribes to every system's
+# lifecycle event and registers/deregisters its A record across all managed
+# zones. The handler is the backend CLI worker directly — the dispatcher runs
+# `<handler> <event_id>`, so `celilo internal-dns handle-event` receives the
+# event id as its argument. (A bare module script can't do this: it would need
+# to import celilo backend, which module scripts must not.)
+subscriptions:
+  - name: dns-register-system
+    pattern: system.created.*
+    handler: celilo internal-dns handle-event
+    max_attempts: 3
+    timeout_ms: 30000
+  - name: dns-deregister-system
+    pattern: system.destroyed.*
+    handler: celilo internal-dns handle-event
+    max_attempts: 3
+    timeout_ms: 30000
+
 e2e:
   tests_dir: e2e
 # released: 2026-05-09T19:51:43Z
