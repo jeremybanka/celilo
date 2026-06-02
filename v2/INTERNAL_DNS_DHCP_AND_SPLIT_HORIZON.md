@@ -2,7 +2,16 @@
 
 ## Status
 
-**Draft — decisions resolved 2026-05-31.** Architecture design for how
+**Decisions resolved 2026-05-31; D1–D5 shipped 2026-06-02.** Computed
+variables (D1), multi-zone split-horizon (D2/D3), zone derivation (D4
+matching), and event-driven auto-registration (D5) — including the
+module-owned `on_system_event` hook, the generic event→hook subscription
+mechanism ([[v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md]]), and the L6 e2e
+dispatcher — are implemented and green in e2e. Still open: **step 6**
+(forward-on-miss vs strict-shadowing for unmanaged names) and graduating the
+computed-variable concept to its own doc. Original design intent below.
+
+Architecture design for how
 Celilo manages the *internal* face of DNS — split-horizon zones across
 every domain the home lab manages — and how that internal face stays
 coherent with the *external* face provided by the `dns_registrar`

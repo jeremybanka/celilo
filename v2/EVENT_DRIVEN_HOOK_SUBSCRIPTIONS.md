@@ -2,7 +2,13 @@
 
 ## Status
 
-**Design — to implement.** Spun out of the INTERNAL_DNS D5 work
+**Shipped (2026-06-02).** Mechanism + DNS migration + the e2e dispatcher (L6)
+are all in; `technitium-pipeline` and `knot-unbound-dns` are green, including a
+stage that exercises dispatcher-delivered event-path registration AND
+deregistration. Surfaced + fixed five latent bugs in never-exercised paths
+(dispatcher SQLITE_MISMATCH/ISS-0010, e2e CA trust for npm, three homebridge
+deploy bugs); two more filed (ISS-0008 machine-deploy IP, ISS-0009 backfill of
+undeployed modules). Spun out of the INTERNAL_DNS D5 work
 ([[v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md]]) when the DNS-specific
 `celilo internal-dns handle-event` command proved to be a general gap.
 
@@ -113,14 +119,16 @@ emission stays.
 5. **Manifests** — technitium + knot declare `on_system_event` + convert their
    two subscriptions to the `hook:` form.
 6. **Cutover** — delete the old bridge + inline path and their wiring.
-7. **(deferred, not this pass)** e2e dispatcher/drain + technitium & knot runs.
+7. **(shipped)** e2e dispatcher (L6): `technitium-pipeline` starts a real
+   `celilo events run` dispatcher (detached; the e2e box has no systemd) and a
+   new stage asserts event-path register + deregister of a late-deployed module.
 
 ## Testing
 
 - Unit: schema xor + hook_inputs validation; subscribe-time handler synthesis;
   `run-hook` payload+hook_inputs→inputs mapping and `runNamedHook` dispatch;
   backfill host enumeration.
-- e2e (deferred): technitium + knot register/deregister across all managed
+- e2e (shipped): technitium + knot register/deregister across all managed
   zones on system.created/destroyed.
 
 ## Critical files
