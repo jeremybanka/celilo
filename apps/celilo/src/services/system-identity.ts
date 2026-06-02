@@ -1,13 +1,8 @@
 /**
  * Resolve a deployed module's "system identity" — the hostname and IP of the
  * machine / container-service instance it runs on. Used to populate
- * system.created / system.destroyed event payloads (D5) and by the internal-dns
- * registration command that consumes them.
- *
- * Extracted from dns-auto-register.ts so it outlives the direct-call path:
- * the event-driven migration (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5)
- * removes that file, but the host/IP lookup is still needed at emit time and
- * by the subscriber-facing CLI command.
+ * system.created / system.destroyed event payloads (D5) and to enumerate hosts
+ * for a dns_internal provider's deploy-time DNS backfill.
  */
 
 import { eq } from 'drizzle-orm';

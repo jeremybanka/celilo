@@ -278,11 +278,6 @@ async function performModuleRemove(
     log.success('Infrastructure destroyed');
   }
 
-  // Remove DNS record (if dns_internal is available). Wrapped in a
-  // FuelGauge with a gauge logger so the dns_internal capability calls
-  // inside (`deleteRecord`, etc.) nest as sub-events rather than
-  // leaking to scrollback as unindented top-level lines via
-  // cli/prompts.log.instantEvent (which pops every pending step).
   // Capture the system's identity BEFORE config rows are deleted below, so
   // the system.destroyed event (D5) carries the host/IP a subscriber needs
   // to deregister records. Resolved here while module_configs still exist.
@@ -295,22 +290,9 @@ async function performModuleRemove(
     }
   })();
 
-  const dnsGauge = new FuelGauge(`Removing ${moduleId} from DNS`, {
-    skipAnimation: !process.stdout.isTTY,
-  });
-  dnsGauge.start();
-  try {
-    const dnsLogger = createGaugeLogger(dnsGauge, moduleId, 'auto_deregister_dns');
-    const { autoDeregisterDns } = await import('../../services/dns-auto-register');
-    await autoDeregisterDns(moduleId, db, dnsLogger);
-    dnsGauge.stop(true);
-  } catch {
-    dnsGauge.stop(false);
-    // Non-fatal -- continue with removal
-  }
-
-  // Announce teardown on the bus (D5). Subscribers deregister internal DNS
-  // records; the inline autoDeregisterDns above stays until layer 5.
+  // Announce teardown on the bus (D5, v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md). A
+  // dns_internal provider's system.destroyed.* subscription runs its
+  // on_system_event hook (op: deregister) to remove the host's records.
   if (removedIdentity) {
     try {
       const { emitSystemDestroyed } = await import('../../services/celilo-events');

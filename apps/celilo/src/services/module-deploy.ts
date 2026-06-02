@@ -1267,37 +1267,38 @@ async function deployModuleImpl(
       }
 
       // Auto-register module hostname in internal DNS (if available).
-      // Wrapped in a FuelGauge with a gauge logger so the capability calls
-      // inside (`dns_internal.registerRecord`, etc.) nest as sub-events
-      // under a single step rather than leaking to scrollback as
-      // unindented top-level lines via cli/prompts.log.instantEvent.
-      let dnsRegistered = true;
-      const dnsGauge = new FuelGauge(`Registering ${moduleId} in DNS`, {
-        skipAnimation: !process.stdout.isTTY,
-      });
-      dnsGauge.start();
-      try {
-        const dnsLogger = createGaugeLogger(dnsGauge, moduleId, 'auto_register_dns');
-        const { autoRegisterDns } = await import('./dns-auto-register');
-        await autoRegisterDns(moduleId, db, dnsLogger);
-        dnsGauge.stop(true);
-      } catch (error) {
-        dnsGauge.stop(false);
-        const msg = error instanceof Error ? error.message : String(error);
-        log.warn(`DNS auto-registration failed: ${msg}`);
-        dnsRegistered = false;
+      // When a dns_internal provider deploys, backfill DNS for every
+      // already-deployed system by invoking its own on_system_event hook per
+      // host — the event path below only covers systems that deploy AFTER the
+      // provider (deliveries bind at emit time). Non-providers skip this
+      // entirely; their registration rides the system.created event below.
+      // v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md.
+      const { isDnsInternalProvider, backfillProviderDns } = await import(
+        './dns-provider-backfill'
+      );
+      if (isDnsInternalProvider(moduleId, db)) {
+        // FuelGauge so the per-host hook invocations nest as sub-events under
+        // one step rather than leaking to scrollback.
+        const dnsGauge = new FuelGauge(`Backfilling internal DNS via ${moduleId}`, {
+          skipAnimation: !process.stdout.isTTY,
+        });
+        dnsGauge.start();
+        try {
+          const dnsLogger = createGaugeLogger(dnsGauge, moduleId, 'dns_backfill');
+          await backfillProviderDns(moduleId, db, dnsLogger);
+          dnsGauge.stop(true);
+        } catch (error) {
+          dnsGauge.stop(false);
+          const msg = error instanceof Error ? error.message : String(error);
+          log.warn(
+            `DNS backfill failed for '${moduleId}': ${msg}. Some internal DNS records may need manual setup.`,
+          );
+        }
       }
 
-      if (!dnsRegistered) {
-        log.warn(
-          `Module '${moduleId}' deployed but DNS registration failed. Internal DNS records may need manual setup.`,
-        );
-      }
-
-      // Announce the deployed system on the bus (D5). Decoupled subscribers
-      // (a dns_internal provider) react to register internal records; the
-      // inline autoRegisterDns above stays until the event path is the sole
-      // mechanism (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md step 5, layer 5).
+      // Announce the deployed system on the bus (D5). A dns_internal provider's
+      // system.created.* subscription reacts to register the new host in its
+      // zones (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md, v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md).
       try {
         const { getModuleHostAndIp } = await import('./system-identity');
         const identity = await getModuleHostAndIp(moduleId, db);

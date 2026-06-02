@@ -138,26 +138,33 @@ hooks:
   health_check:
     script: ./scripts/health-check.ts
     timeout: 15000
+  # Per-system DNS lifecycle hook (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5).
+  # Invoked by the `hook:` subscriptions below, once per host, to (de)register
+  # its A record across every zone technitium is authoritative for.
+  on_system_event:
+    script: ./scripts/on-system-event.ts
+    timeout: 30000
 
 ansible:
   collections: []
 
-# Event-driven internal-DNS auto-registration (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5).
-# As the dns_internal provider, technitium subscribes to every system's
-# lifecycle event and registers/deregisters its A record across all managed
-# zones. The handler is the backend CLI worker directly — the dispatcher runs
-# `<handler> <event_id>`, so `celilo internal-dns handle-event` receives the
-# event id as its argument. (A bare module script can't do this: it would need
-# to import celilo backend, which module scripts must not.)
+# Event-driven internal-DNS auto-registration (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5,
+# v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md). As the dns_internal provider, technitium
+# subscribes to every system's lifecycle event and runs its own on_system_event
+# hook to register/deregister the host across all managed zones. `hook:` makes
+# the framework synthesize a fault-isolated `celilo events run-hook` invocation;
+# `hook_inputs` supplies the op so one hook serves both directions.
 subscriptions:
   - name: dns-register-system
     pattern: system.created.*
-    handler: celilo internal-dns handle-event
+    hook: on_system_event
+    hook_inputs: { op: register }
     max_attempts: 3
     timeout_ms: 30000
   - name: dns-deregister-system
     pattern: system.destroyed.*
-    handler: celilo internal-dns handle-event
+    hook: on_system_event
+    hook_inputs: { op: deregister }
     max_attempts: 3
     timeout_ms: 30000
 
