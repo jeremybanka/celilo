@@ -10,8 +10,13 @@
  * Fields are derived from `variables.owns` and `variables.imports` in the
  * module manifest. Optional fields (marked with `?`) correspond to variables
  * that are neither `required: true` nor have a `default:` value.
+ *
+ * Emitted as a `type` alias rather than an `interface` so it satisfies the
+ * `Record<string, unknown>` constraint on `defineHook<Config>`: TypeScript
+ * gives type aliases an implicit index signature but withholds one from
+ * interfaces (which can be declaration-merged). See v2/issues.
  */
-export interface HomebridgeConfig {
+export type HomebridgeConfig = {
   // Module-owned variables (from variables.owns)
   /** Proxmox VM ID (auto-allocated by IPAM) */
   vmid: number;
@@ -35,4 +40,4 @@ export interface HomebridgeConfig {
   bridge_port: number;
   /** HomeKit PIN code (format XXX-XX-XXX) */
   bridge_pin: string;
-}
+};

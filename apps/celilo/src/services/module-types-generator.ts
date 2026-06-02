@@ -139,8 +139,13 @@ export function generateModuleTypes(manifest: ModuleManifest): string {
   lines.push(' * Fields are derived from `variables.owns` and `variables.imports` in the');
   lines.push(' * module manifest. Optional fields (marked with `?`) correspond to variables');
   lines.push(' * that are neither `required: true` nor have a `default:` value.');
+  lines.push(' *');
+  lines.push(' * Emitted as a `type` alias rather than an `interface` so it satisfies the');
+  lines.push(' * `Record<string, unknown>` constraint on `defineHook<Config>`: TypeScript');
+  lines.push(' * gives type aliases an implicit index signature but withholds one from');
+  lines.push(' * interfaces (which can be declaration-merged). See v2/issues.');
   lines.push(' */');
-  lines.push(`export interface ${typeName} {`);
+  lines.push(`export type ${typeName} = {`);
 
   const ownsFields: string[] = [];
   const importsFields: string[] = [];
@@ -182,7 +187,7 @@ export function generateModuleTypes(manifest: ModuleManifest): string {
     lines.push('  // (No variables declared — module has no typed config surface)');
   }
 
-  lines.push('}');
+  lines.push('};');
   lines.push('');
 
   return lines.join('\n');

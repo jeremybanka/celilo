@@ -67,13 +67,13 @@ describe('generateModuleTypes', () => {
     const out = generateModuleTypes(baseManifest({ id: 'empty', name: 'Empty Module' }));
     expect(out).toContain('// Generated from manifest.yml');
     expect(out).toContain('Do not edit by hand');
-    expect(out).toContain('export interface EmptyConfig {');
+    expect(out).toContain('export type EmptyConfig = {');
     expect(out).toContain('(No variables declared — module has no typed config surface)');
   });
 
-  test('produces the right interface name from a kebab-case module ID', () => {
+  test('produces the right type-alias name from a kebab-case module ID', () => {
     const out = generateModuleTypes(baseManifest({ id: 'dns-external', name: 'DNS External' }));
-    expect(out).toContain('export interface DnsExternalConfig {');
+    expect(out).toContain('export type DnsExternalConfig = {');
   });
 
   test('renders required fields as non-optional', () => {

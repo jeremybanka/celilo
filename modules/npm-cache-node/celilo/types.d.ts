@@ -10,8 +10,13 @@
  * Fields are derived from `variables.owns` and `variables.imports` in the
  * module manifest. Optional fields (marked with `?`) correspond to variables
  * that are neither `required: true` nor have a `default:` value.
+ *
+ * Emitted as a `type` alias rather than an `interface` so it satisfies the
+ * `Record<string, unknown>` constraint on `defineHook<Config>`: TypeScript
+ * gives type aliases an implicit index signature but withholds one from
+ * interfaces (which can be declaration-merged). See v2/issues.
  */
-export interface NpmCacheNodeConfig {
+export type NpmCacheNodeConfig = {
   // Module-owned variables (from variables.owns)
   /** Proxmox node for LXC deployment (auto-derived from container service) */
   target_node?: string;
@@ -25,4 +30,4 @@ export interface NpmCacheNodeConfig {
   upstream_registry: string;
   /** HTTP port the cache server listens on inside the LXC. Caddy reverse-proxies to this. No reason to expose externally — public_web handles 443 termination. */
   cache_port: number;
-}
+};

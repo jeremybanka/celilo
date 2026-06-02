@@ -10,8 +10,13 @@
  * Fields are derived from `variables.owns` and `variables.imports` in the
  * module manifest. Optional fields (marked with `?`) correspond to variables
  * that are neither `required: true` nor have a `default:` value.
+ *
+ * Emitted as a `type` alias rather than an `interface` so it satisfies the
+ * `Record<string, unknown>` constraint on `defineHook<Config>`: TypeScript
+ * gives type aliases an implicit index signature but withholds one from
+ * interfaces (which can be declaration-merged). See v2/issues.
  */
-export interface CeliloMgmtConfig {
+export type CeliloMgmtConfig = {
   // Module-owned variables (from variables.owns)
   /** Hostname for this management server */
   hostname: string;
@@ -29,4 +34,4 @@ export interface CeliloMgmtConfig {
   install_docker: boolean;
   /** Whether to install Terraform from HashiCorp's apt repo. Off by default — a management box doesn't need it until it first provisions a container service (Proxmox / Digital Ocean). Set true to pre-install. */
   install_terraform: boolean;
-}
+};
