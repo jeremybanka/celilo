@@ -183,6 +183,22 @@ describe('technitium DNS pipeline', () => {
       expect(secondZone.exitCode).toBe(0);
       expect(secondZone.stdout.trim().length).toBeGreaterThan(0);
 
+      // Verify multi-zone REGISTRATION, not just that the zone exists. The
+      // on_system_event hook (run by the provider's deploy-time backfill)
+      // registers technitium's own A record in EVERY managed zone — and the
+      // celilo.computer record comes ONLY from that hook (Ansible seeds the
+      // primary `domain` zone only). So this directly exercises multi-zone
+      // auto-registration; it would catch a regression where records land in
+      // the wrong zone (v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md,
+      // v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D2/D5).
+      progress('verifying multi-zone DNS registration', 'second-zone A record registered');
+      const secondZoneRecord = await net.exec(
+        'dns-int',
+        'dig @127.0.0.1 dns-int.celilo.computer +short +time=5',
+      );
+      expect(secondZoneRecord.exitCode).toBe(0);
+      expect(secondZoneRecord.stdout.trim()).toBe('192.168.0.53');
+
       // Verify cross-zone resolution (DMZ → internal) — use a forwarded record
       progress('verifying cross-zone DNS', 'cross-zone DNS works');
       await net.waitFor(

@@ -55,6 +55,39 @@ export function deriveZone(host: string, zones: string[]): string | undefined {
   return best;
 }
 
+/** Narrow an imported capability var (array or JSON-string, ISS-0006) to string[]. */
+function asStringArray(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.filter((d): d is string => typeof d === 'string' && d.length > 0);
+  }
+  if (typeof raw === 'string' && raw.length > 0) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter((d): d is string => typeof d === 'string' && d.length > 0);
+      }
+    } catch {
+      /* not JSON — fall through */
+    }
+  }
+  return [];
+}
+
+/**
+ * Every zone this resolver is authoritative for: `domain` ∪ `managed_domains`,
+ * deduped. Passed to the capability so `resolveZone`/`deriveZone` can route each
+ * FQDN to its correct zone. Mirrors the on_system_event hook's
+ * authoritativeZones (consolidation tracked by v2/issues/ISS-0003).
+ */
+export function zonesFromConfig(config: TechnitiumConfig): string[] {
+  const zones: string[] = [];
+  if (typeof config.domain === 'string' && config.domain.length > 0) {
+    zones.push(config.domain);
+  }
+  zones.push(...asStringArray(config.managed_domains));
+  return [...new Set(zones)];
+}
+
 export function buildLoginUrl(baseUrl: string, password: string): string {
   return `${baseUrl}/api/user/login?user=admin&pass=${encodeURIComponent(password)}`;
 }
@@ -192,9 +225,7 @@ export function createTechnitiumDnsInternal(
 export default defineCapabilityFunction<'dns_internal', TechnitiumConfig, TechnitiumSecrets>({
   capability: 'dns_internal',
   handler: ({ config, secrets, logger }) => {
-    const containerIp = String(
-      (config as unknown as Record<string, unknown>).target_ip || '',
-    ).split('/')[0];
+    const containerIp = String(config.target_ip ?? '').split('/')[0];
     const baseUrl = `http://${containerIp}:5380`;
 
     return createTechnitiumDnsInternal({
@@ -202,6 +233,10 @@ export default defineCapabilityFunction<'dns_internal', TechnitiumConfig, Techni
       baseUrl,
       adminPassword: secrets.admin_password,
       defaultZone: config.domain,
+      // Wire the full authoritative zone set so a record like
+      // `www.celilo.computer` is added to the celilo.computer zone, not the
+      // primary `domain` (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D2).
+      zones: zonesFromConfig(config),
       logger,
     });
   },

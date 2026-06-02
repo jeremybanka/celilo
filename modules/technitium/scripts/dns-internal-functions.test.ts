@@ -5,7 +5,12 @@ import {
   buildLoginUrl,
   createTechnitiumDnsInternal,
   deriveZone,
+  zonesFromConfig,
 } from './dns-internal-functions';
+import type { TechnitiumConfig } from '../celilo/types';
+
+const cfg = (over: Partial<TechnitiumConfig>): TechnitiumConfig =>
+  ({ hostname: 'dns-int', domain: 'iamtheinternet.org', upstream_dns: '1.1.1.1', ...over }) as TechnitiumConfig;
 
 describe('deriveZone', () => {
   const zones = ['example.net', 'celilo.computer'];
@@ -330,5 +335,30 @@ describe('createTechnitiumDnsInternal.deleteRecord', () => {
     await cap.deleteRecord({ host: 'x', type: 'A', value: '1.1.1.1' });
 
     expect(logger.messages.some((m) => m.message.includes('Record already gone: x'))).toBe(true);
+  });
+});
+
+describe('zonesFromConfig', () => {
+  test('returns the single primary domain when no managed_domains', () => {
+    expect(zonesFromConfig(cfg({ domain: 'iamtheinternet.org' }))).toEqual(['iamtheinternet.org']);
+  });
+
+  test('unions domain with managed_domains (array), deduped, order-stable', () => {
+    const zones = zonesFromConfig(
+      cfg({ domain: 'iamtheinternet.org', managed_domains: ['iamtheinternet.org', 'celilo.computer'] }),
+    );
+    expect(zones).toEqual(['iamtheinternet.org', 'celilo.computer']);
+  });
+
+  test('coerces a JSON-string managed_domains (ISS-0006 storage path)', () => {
+    const zones = zonesFromConfig(
+      cfg({ domain: 'iamtheinternet.org', managed_domains: '["celilo.computer"]' as unknown as string[] }),
+    );
+    expect(zones).toEqual(['iamtheinternet.org', 'celilo.computer']);
+  });
+
+  test('ignores absent/garbage managed_domains', () => {
+    expect(zonesFromConfig(cfg({ domain: 'a.org', managed_domains: undefined }))).toEqual(['a.org']);
+    expect(zonesFromConfig(cfg({ domain: 'a.org', managed_domains: 'not-json' as unknown as string[] }))).toEqual(['a.org']);
   });
 });

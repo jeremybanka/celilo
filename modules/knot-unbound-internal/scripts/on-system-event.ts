@@ -143,11 +143,18 @@ export default defineHook<KnotUnboundInternalConfig, [], ['dns_internal'], 'on_s
   // gate never blocks the provider from consuming itself. (The handler still
   // throws if it wasn't injected — that would be a framework bug.)
   optional: ['dns_internal'],
-  handler: async ({ config, inputs, capabilities, logger }) =>
+  // Dynamic inputs (hostname, target_ip, op) are spread onto the context as
+  // top-level fields by the executor — there is no `ctx.inputs`. Read them off
+  // the context and assemble the typed deps. (A typed ctx.inputs is ISS-0001.)
+  handler: async (ctx) =>
     knotOnSystemEvent({
-      config,
-      inputs: inputs as KnotSystemEventDeps['inputs'],
-      capabilities,
-      logger,
+      config: ctx.config,
+      inputs: {
+        hostname: ctx.hostname as string | undefined,
+        target_ip: ctx.target_ip as string | undefined,
+        op: ctx.op as SystemEventOp | undefined,
+      },
+      capabilities: ctx.capabilities,
+      logger: ctx.logger,
     }),
 });
