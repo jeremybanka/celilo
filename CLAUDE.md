@@ -1022,6 +1022,36 @@ Assistant: I've reviewed the inline comments in PHASE0_PART_2.5_TECHNICAL_DESIGN
 Once you've answered these, I'll finalize the document.
 ```
 
+## Issue Filing Protocol
+
+**When the user says any of the following:**
+- "please file an issue..."
+- "file an issue for..."
+- "add an issue..."
+- "open an issue..." (this project's issues are local files, not GitHub issues — see below)
+
+**Then do exactly this — no need to ask how:**
+
+1. **Read [v2/ISSUE_DATABASE.md](./v2/ISSUE_DATABASE.md)** — it is the source of
+   truth for the schema, field rules, and conventions. Follow it exactly.
+2. **Pick the next sequential id.** List `v2/issues/` (`ls v2/issues/`), find the
+   highest `ISS-NNNN`, add one. Ids are never reused or renumbered.
+3. **Write `v2/issues/ISS-NNNN-<kebab-slug>.yaml`** with the full schema:
+   `id`, `title` (imperative), `status: open`, `category`, `severity`,
+   `created` (today, absolute ISO date), `tags`, `summary`, `scope`,
+   `acceptance` (checkable DoD — for audits, the last item is a recurrence
+   gate), `related` (docs/issues), `notes` (record who asked and why).
+4. **Capture one defect *class*, not one instance** — name concrete seed
+   instances under `scope`, but title the issue at the class level.
+5. **Cross-link** related issues in `related.issues` and add `[[…]]` wiki-links
+   in prose where relevant.
+6. **Do NOT** add a per-issue row to the roadmap (the roadmap has one row for
+   the whole database) and do NOT create a GitHub issue — these are local YAML.
+7. Report the id + title back, and commit it when the user approves commits.
+
+This is a BLOCKING expectation: when the user uses that phrasing, produce the
+YAML file directly rather than discussing whether/how to track it.
+
 ## Module Development - Definition of Done
 
 **When creating or modifying Celilo modules:**

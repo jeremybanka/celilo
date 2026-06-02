@@ -1,0 +1,54 @@
+id: ISS-0007
+title: Build a warning-message queue for deferred operator remediation
+status: open
+category: design
+severity: medium
+created: 2026-06-02
+tags: [ux, no-surprises, events, deploy]
+
+summary: |
+  Some operations produce warnings the operator genuinely needs to act on, but
+  which can't fail the whole operation mid-flight — e.g. a dns_internal provider
+  whose deploy-time DNS backfill partially failed ("some records may need manual
+  setup"), or a non-fatal cleanup that didn't complete. Today these scroll past
+  in a FuelGauge and are gone. That violates "no surprises" (ISS-0004) from the
+  other direction: not everything can fail-hard, but nothing actionable should
+  be silently dropped either.
+
+  We need a durable warning-message queue: a place to record actionable warnings
+  (with context — which module, which operation, what to do) that are surfaced
+  to the operator for later remediation, rather than lost to scrollback.
+
+scope: |
+  Design + build a warning queue. Open questions to settle in the design:
+    - Storage: a table in the celilo DB? the event bus (a `warning.*` event the
+      operator surface reads)? Reuse rather than invent if the event bus fits.
+    - Surfacing: `celilo warnings` to list/clear; a banner at the end of a deploy
+      and/or at the top of the next CLI invocation while the queue is non-empty.
+    - Lifecycle: how a warning is acknowledged/cleared (operator did the
+      remediation), and whether re-running the operation auto-clears stale ones.
+    - Authoring API: a small helper hooks/services call instead of logger.warn
+      when the warning is actionable-and-deferred (vs. purely informational).
+  Seed consumers (convert once the queue exists):
+    - apps/celilo/src/services/dns-provider-backfill.ts — partial backfill failures
+    - apps/celilo/src/services/module-deploy.ts — "DNS backfill failed … may need
+      manual setup" warning
+    - apps/celilo/src/cli/commands/module-remove.ts — non-fatal teardown warnings
+
+acceptance:
+  - A warning can be enqueued with {module, operation, message, remediation}
+  - The operator is shown outstanding warnings (end-of-op banner + a list command)
+    and can clear them
+  - The seed consumers above route their deferred warnings through the queue
+  - Design captured in a short v2 note before implementation
+
+related:
+  docs: [v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md]
+  issues: [ISS-0004]
+
+notes: |
+  2026-06-02: Filed from the on_system_event work. The open question "should DNS
+  backfill failure be fatal to deploy?" resolves cleanly once this exists: it's
+  non-fatal but lands on the queue, so the operator is never surprised that some
+  records didn't get written. Counterpart to ISS-0004 (fail-loud on invariant
+  violations); this covers the legitimately-non-fatal-but-actionable case.
