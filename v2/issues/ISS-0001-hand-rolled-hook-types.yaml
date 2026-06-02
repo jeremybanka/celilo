@@ -40,3 +40,12 @@ notes: |
   2026-06-02: Filed from review of the technitium on_system_event hook. The
   `inputs` shape specifically should come from the `on_system_event` entry in
   contracts/v1.ts once that hook is registered (framework plumbing in flight).
+  2026-06-02 (found in the wild): this hazard bit for real. The technitium AND
+  knot on_system_event hooks hand-rolled an `inputs` shape AND destructured a
+  NESTED `ctx.inputs` — but the executor (executor.ts) spreads hook inputs FLAT
+  onto the context (`ctx.hostname`, not `ctx.inputs.hostname`). Result: a
+  runtime "Cannot destructure property 'hostname' from null or undefined" that
+  unit tests + a "green" e2e both missed; only a strengthened e2e assertion
+  surfaced it. Fixed in b63002b by reading top-level ctx fields (the on_backup
+  pattern). A contract-typed `ctx.inputs` would have made the wrong shape a
+  compile error — that's the fix this issue tracks.

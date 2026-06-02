@@ -44,3 +44,9 @@ notes: |
   per-module drift check (`celilo module types check`) stays green. That fix
   removes the errors — but NOT the gap: without a CI tsc gate over module
   scripts, the next such error will again ship silently. This issue is the gate.
+  2026-06-02 (another in-the-wild instance): knot-unbound-internal's on-install.ts
+  and health-check.ts import `DnsInternalConfig` from ../celilo/types, but the
+  generator emits that module's type as `KnotUnboundInternalConfig` — so the
+  import is dangling (resolves to nothing/any) and has shipped undetected
+  precisely because module scripts aren't tsc-gated. The new on-system-event.ts
+  uses the correct name; the on-install/health-check instances await this gate.
