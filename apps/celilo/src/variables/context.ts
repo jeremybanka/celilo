@@ -4,7 +4,9 @@ import { getDb } from '../db/client';
 import type { DbClient } from '../db/client';
 import {
   capabilities,
+  machines,
   moduleConfigs,
+  moduleInfrastructure,
   modules,
   secrets,
   systemConfig,
@@ -347,45 +349,83 @@ export async function buildResolutionContext(
     }
   }
 
-  // IPAM auto-allocation
-  // If module declares vmid/target_ip but they're not configured, allocate automatically
+  // target_ip / vmid resolution
+  // A module that declares vmid+target_ip needs target_ip resolved before
+  // templates generate (host_vars ansible_host derives from it). HOW it
+  // resolves depends on the selected infrastructure:
+  //   - machine pool      → target_ip IS the machine's own IP; NO IPAM, NO
+  //                          vmid (there's no container to create). ISS-0008.
+  //   - container_service → IPAM auto-allocates a zone IP + vmid.
+  // The sibling __ipam path in templates/generator.ts gates the same way
+  // (it only fires for proxmox container_service); this block is the IPAM
+  // path for modules that declare vmid/target_ip as explicit variables.
   if (module?.manifestData) {
     const manifest = module.manifestData as ModuleManifest;
 
     if (needsIpamAllocation(manifest, selfConfig)) {
-      const zone = determineModuleZone(manifest, selfConfig);
+      // Resolve the infrastructure selection so machine deploys never get an
+      // IPAM zone IP. If no selection exists yet (a read-path call before
+      // generate), fall through to IPAM — generate always selects first.
+      const infraSelection = db
+        .select()
+        .from(moduleInfrastructure)
+        .where(eq(moduleInfrastructure.moduleId, moduleId))
+        .get();
 
-      // Use transaction to ensure atomicity
-      await db.transaction(async (tx) => {
-        // Check if allocation already exists in ipAllocations table
-        const existing = await getAllocation(moduleId, tx);
-
-        let vmid: number;
-        let allocatedIp: string;
-
-        if (existing) {
-          // Use existing allocation
-          vmid = existing.vmid;
-          allocatedIp = existing.containerIp;
-        } else {
-          // Allocate new resources (persists to ipAllocations)
-          const allocation = await allocateResources(moduleId, zone, tx);
-          vmid = allocation.vmid;
-          allocatedIp = allocation.containerIp;
+      if (infraSelection?.infrastructureType === 'machine') {
+        if (!infraSelection.machineId) {
+          throw new Error(
+            `Module '${moduleId}' is assigned to a machine but module_infrastructure.machineId is null`,
+          );
         }
+        const machineRow = db
+          .select()
+          .from(machines)
+          .where(eq(machines.id, infraSelection.machineId))
+          .get();
+        if (!machineRow?.ipAddress) {
+          throw new Error(
+            `Machine '${infraSelection.machineId}' for module '${moduleId}' has no ipAddress`,
+          );
+        }
+        // The machine's own IP — never an IPAM allocation. vmid stays unset.
+        upsertModuleConfig(db, moduleId, 'target_ip', machineRow.ipAddress);
+        selfConfig.target_ip = machineRow.ipAddress;
+      } else {
+        const zone = determineModuleZone(manifest, selfConfig);
 
-        // Persist IPAM allocation as typed module config — vmid stays a
-        // number, target_ip stays a string. Routes through the shared
-        // upsert helper so valueJson preserves the type for hook reads.
-        // `tx` shares the BaseSQLiteDatabase interface with `db`, so
-        // upsertModuleConfig accepts it (cast for the structural type).
-        upsertModuleConfig(tx as unknown as DbClient, moduleId, 'vmid', vmid);
-        upsertModuleConfig(tx as unknown as DbClient, moduleId, 'target_ip', allocatedIp);
+        // Use transaction to ensure atomicity
+        await db.transaction(async (tx) => {
+          // Check if allocation already exists in ipAllocations table
+          const existing = await getAllocation(moduleId, tx);
 
-        // Update selfConfig with allocated values
-        selfConfig.vmid = String(vmid);
-        selfConfig.target_ip = allocatedIp;
-      });
+          let vmid: number;
+          let allocatedIp: string;
+
+          if (existing) {
+            // Use existing allocation
+            vmid = existing.vmid;
+            allocatedIp = existing.containerIp;
+          } else {
+            // Allocate new resources (persists to ipAllocations)
+            const allocation = await allocateResources(moduleId, zone, tx);
+            vmid = allocation.vmid;
+            allocatedIp = allocation.containerIp;
+          }
+
+          // Persist IPAM allocation as typed module config — vmid stays a
+          // number, target_ip stays a string. Routes through the shared
+          // upsert helper so valueJson preserves the type for hook reads.
+          // `tx` shares the BaseSQLiteDatabase interface with `db`, so
+          // upsertModuleConfig accepts it (cast for the structural type).
+          upsertModuleConfig(tx as unknown as DbClient, moduleId, 'vmid', vmid);
+          upsertModuleConfig(tx as unknown as DbClient, moduleId, 'target_ip', allocatedIp);
+
+          // Update selfConfig with allocated values
+          selfConfig.vmid = String(vmid);
+          selfConfig.target_ip = allocatedIp;
+        });
+      }
     }
   }
 

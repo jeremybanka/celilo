@@ -287,12 +287,10 @@ describe('technitium DNS pipeline', () => {
       progress('importing + configuring homebridge', 'homebridge configured');
       await net.celilo('module import homebridge');
       await net.celilo('module config set homebridge hostname homebridge');
-      // NOTE: homebridge's target_ip ends up as an IPAM-allocated app-zone
-      // address (e.g. 10.0.20.10), not its machine's own IP — a machine deploy
-      // resolves an IPAM IP and a user pin doesn't stick (v2/issues/ISS-0008).
-      // So the assertions below match the app subnet (10.0.20.x) rather than an
-      // exact octet: this stage tests the event-driven register/deregister
-      // MECHANISM; ISS-0008 separately tracks IP correctness.
+      // No target_ip pin: a machine deploy now resolves target_ip to the
+      // machine's OWN IP (10.0.20.20), not an IPAM zone IP (ISS-0008 fixed).
+      // The assertions below check that exact address — they'd catch a
+      // regression to the old IPAM-allocated behavior (10.0.20.10).
 
       progress('deploying homebridge (after the resolver)', 'homebridge deployed');
       await net.celilo('module deploy homebridge', 180_000);
@@ -304,7 +302,7 @@ describe('technitium DNS pipeline', () => {
             'dns-int',
             'dig @127.0.0.1 homebridge.iamtheinternet.org +short +time=5',
           );
-          return r.exitCode === 0 && /^10\.0\.20\.\d+$/.test(r.stdout.trim());
+          return r.exitCode === 0 && r.stdout.trim() === '10.0.20.20';
         },
         45_000,
         'homebridge.iamtheinternet.org registered via the event path',
@@ -316,7 +314,7 @@ describe('technitium DNS pipeline', () => {
             'dns-int',
             'dig @127.0.0.1 homebridge.celilo.computer +short +time=5',
           );
-          return r.exitCode === 0 && /^10\.0\.20\.\d+$/.test(r.stdout.trim());
+          return r.exitCode === 0 && r.stdout.trim() === '10.0.20.20';
         },
         15_000,
         'homebridge.celilo.computer registered via the event path',
