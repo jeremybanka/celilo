@@ -1,0 +1,46 @@
+id: ISS-0005
+title: Module hook scripts are not type-checked in CI
+status: open
+category: bug
+severity: high
+created: 2026-06-02
+tags: [ci, types, hooks, codegen]
+
+summary: |
+  `modules/*/scripts/*.ts` are not covered by any tsconfig and are never run
+  through `tsc` in CI — Bun transpiles them without type-checking. As a result,
+  real type errors ship undetected. Discovered concretely: every shipped hook
+  doing `defineHook<SomeConfig, ...>` was failing TS2344 ("interface does not
+  satisfy Record<string, unknown>") and nobody noticed, because the only tsc
+  gate is `apps/celilo` (which excludes modules/). The "zero-tolerance, all
+  green" guarantee has a hole exactly where module authors write the most
+  error-prone code.
+
+scope: |
+  - Add a tsconfig (or extend an existing one) that includes modules/*/scripts
+    with @celilo/* and @types/node resolvable, so `bunx tsc --noEmit` covers
+    them.
+  - Wire it into the same gate as the rest of the suite (the publish/CI path).
+  - Fix whatever errors the gate then surfaces. Known remaining after the
+    generator fix below: the `on_system_event` HookName isn't registered yet
+    (framework plumbing in flight) — tracked with the DNS auto-register work.
+
+acceptance:
+  - A tsc invocation type-checks all modules/*/scripts and is part of CI/publish
+  - That invocation is green (all module-script type errors fixed)
+  - Regression is impossible: a deliberately-broken module script fails the gate
+
+related:
+  docs: []
+  issues: [ISS-0001, ISS-0006]
+
+notes: |
+  2026-06-02: Found while scoping the on-system-event cast. The Config-constraint
+  instance (interface vs type) was fixed in this same change: the module-types
+  generator now emits `export type <Module>Config = {...}` instead of
+  `export interface`, because a type alias gets an implicit index signature and
+  satisfies `defineHook`'s `Config extends Record<string, unknown>` bound while
+  an interface does not. All 14 modules' types.d.ts were regenerated; the
+  per-module drift check (`celilo module types check`) stays green. That fix
+  removes the errors — but NOT the gap: without a CI tsc gate over module
+  scripts, the next such error will again ship silently. This issue is the gate.

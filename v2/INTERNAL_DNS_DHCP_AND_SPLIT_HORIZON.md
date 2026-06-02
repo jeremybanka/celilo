@@ -381,27 +381,66 @@ established shape, not new plumbing.
   `<provider>.<sub>` per `module-subscriptions.ts`). On `system.created` it
   registers the host's A record into **every** managed zone (per D3); on
   `system.destroyed` it **deregisters** those records. No stale entries.
-- **The handler shells into a backend CLI command, not module TS
-  (implementation finding, 2026-06-01).** A subscription handler runs as a
-  sandboxed subprocess, and per CLAUDE.md module scripts must NOT import
-  celilo backend (they're copied to a data dir, breaking relative imports).
-  But registration needs the capability loader + DB + master key — all
-  backend-only. So the module's manifest handler is a thin shell that shells
-  back into the CLI: `celilo internal-dns handle-event $EVENT_ID`. That
-  command (backend-side, so it *may* load the capability) reads the event
-  from the bus, branches on `system.created.*` / `system.destroyed.*`, and
-  runs the real register/deregister across all managed zones
-  (`apps/celilo/src/services/internal-dns-register.ts`). `internal-dns` is
-  deliberately NOT in the operator `--help` / `COMMANDS` registry — it's an
-  internal worker invoked by the dispatcher, not an operator surface.
-  - **Backfill:** when the `dns_internal` provider's OWN `system.created`
-    fires (it just deployed), the handler detects "I am the provider" and
-    registers every already-deployed module — their `system.created` events
-    already fired and won't replay. Preserves the old direct-call backfill
-    behaviour in the event world.
-  - **Zone set:** `dns_registrar.domain_list ∪ system primary_domain`,
-    deduped (D3), resolved at handle time via `buildResolutionContext` so
-    the computed `domain_list` evaluates to a real array.
+#### The end-to-end story (enumerated), and why the work splits as it does
+
+Walk a concrete sequence — caddy, authentik, celilo-website already
+deployed; technitium (a `dns_internal` provider) deploying now:
+
+1. caddy/authentik/website each emitted `system.created.<module>` at
+   deploy. **Critically, deliveries are bound at EMIT time** —
+   `bus.materializeDeliveries` (packages/event-bus/src/bus.ts) looks up
+   subscribers whose pattern matches *right then* and inserts a `deliveries`
+   row per match. At that moment **no `dns_internal` provider existed**, so
+   **zero deliveries were created.** The events sit inert in the `events`
+   table (swept after `eventsRetentionDays`, default 30) and are **never**
+   retroactively delivered to a subscriber that registers later. → A late
+   provider does NOT see past systems. This is precisely why **backfill is
+   structural, not optional**, and why it can't be "replay old events"
+   (they have no deliveries; re-emitting *is* the backfill).
+2. technitium finishes deploying and emits `system.created.technitium`.
+   technitium's manifest subscription (registered at its import) matches, so
+   a delivery row IS created this time.
+3. A **dispatcher** (the `celilo events` daemon, or the e2e harness's
+   dispatcher — L6) claims the pending delivery and runs the subscription
+   handler. On a daemonless deploy nothing runs the handler until a
+   dispatcher exists — hence L6.
+4. **The handler runs the provider's own `on_system_event` hook with full
+   injected context.** This is the key correction to an earlier worry that a
+   handler "can't reach its DB/secrets": a *bare* subprocess can't, but
+   celilo's hook executor (`runNamedHook`, src/hooks/run-named-hook.ts)
+   **injects** the module's decrypted secrets + config map + capability
+   functions — exactly as `on_install` gets them. So the technitium hook
+   receives its own `dns_internal` capability and its own `tsig_key`/
+   `api_token` **without importing celilo backend.**
+
+**The division of labour (decided 2026-06-01):**
+
+- **celilo owns what only it can know** — *which* module provides
+  `dns_internal`, and the *host inventory* for backfill (enumerating every
+  deployed system's hostname/IP is cross-module orchestration data no single
+  module can see). A thin backend bridge (`celilo internal-dns
+  handle-event`, invoked by the subscription) reads the event, finds the
+  provider, and calls its `on_system_event` hook — once for the event's
+  host, or once per existing host when the provider itself just deployed
+  (backfill).
+- **the module owns the DNS mechanics** — each provider ships an
+  `on_system_event` hook that, given `{hostname, targetIp, op}` as injected
+  inputs, uses its **own injected** `registerRecord`/`deleteRecord` across
+  its **own** zone set (`domain` ∪ `managed_domains`, both already in its
+  injected config from the multi-zone work). The hook never enumerates
+  systems and never touches the DB directly.
+
+This keeps "how to put a host into DNS" in the module (where the operator
+expects DNS logic to live) while leaving "which systems exist / who's the
+provider" in celilo. The earlier draft put *all* of it in a backend command
+(`internal-dns-register.ts`); that's superseded — the registration mechanics
+move into the module hook, the bridge keeps only provider-lookup + host
+enumeration.
+
+- **Zone set (in the hook):** `domain` ∪ `managed_domains` from the hook's
+  own injected config (D3) — `managed_domains` is the registrar's computed
+  `domain_list`, imported at generate time. No `buildResolutionContext` call
+  needed in the hook; celilo already resolved it into config.
 - **Where interest is declared (decided): per-module manifest, not the
   capability contract.** This reuses today's machinery with **zero
   framework changes** — `module-subscriptions.ts` already reads a module's

@@ -1,0 +1,51 @@
+id: ISS-0003
+title: Exterminate the "primary_domain" / "primary internal zone" concept
+status: open
+category: design
+severity: high
+created: 2026-06-02
+tags: [dns, domains, split-horizon]
+
+summary: |
+  Design decision D3 in INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md dropped the idea
+  of a single designated "primary" domain/zone: a host registers in ALL managed
+  zones, none is special. But "primary" keeps leaking back in — via
+  `system_config.primary_domain`, the resolver modules' required `domain` field
+  (treated as a "primary internal zone"), and `dns_registrar.primary_domain`.
+  Each leak reintroduces the single-domain assumption D3 was meant to kill and
+  silently biases multi-domain home labs toward one household domain.
+
+scope: |
+  Audit and remove the "primary domain" concept wherever it implies precedence.
+  Known leak sites to evaluate:
+    - system_config key `primary_domain` (apps/celilo/src/services/internal-dns-register.ts
+      reads it; resolveManagedZones unions it in)
+    - modules/technitium/manifest.yml + modules/knot-unbound-internal/manifest.yml
+      required `domain` var, described as "the primary internal zone"
+    - $capability:dns_registrar.primary_domain references
+    - modules/technitium/scripts/on-system-event.ts authoritativeZones() comment
+      "primary `domain`"
+  Replacement: the authoritative zone set is the registrar's `domain_list`
+  (computed) — full stop. Decide what becomes of a resolver deployed with NO
+  registrar (today `domain` is its only zone): either keep `domain` purely as a
+  standalone-mode anchor with no "primary" semantics, or require a registrar.
+  That decision interacts with ISS (no-registrar = benign skip, already agreed).
+
+acceptance:
+  - No code path treats any one domain as the privileged/"primary" zone
+  - `primary_domain` system_config key removed or repurposed without precedence
+  - Resolver zone set derives from registrar `domain_list` (∪ standalone anchor
+    only when no registrar is present), documented in the design doc
+  - INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md updated to match the implementation
+
+related:
+  docs: [v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md]
+  issues: []
+
+notes: |
+  2026-06-02: Filed from review of the technitium on_system_event hook, where
+  the zone set `domain ∪ managed_domains` quietly reintroduced "primary" via the
+  module's required `domain`. User: "yes, of course it should [be managed_domains].
+  I'd like to file an issue where we do an audit for the concept of 'primary_domain'
+  and exterminate it." High severity: this is the load-bearing decision (D3) for
+  multi-domain split-horizon correctness.
