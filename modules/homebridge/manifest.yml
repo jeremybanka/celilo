@@ -19,40 +19,45 @@ provides:
 
 variables:
   owns:
-    # Container infrastructure (auto-allocated/derived)
+    # Container infrastructure (auto-allocated/derived). All optional: a
+    # container_service deploy populates them via IPAM/Terraform, a machine-pool
+    # deploy doesn't need them and they're skipped. Marking them required:true
+    # made homebridge container-only — a machine deploy threw on the missing
+    # vmid/lxc_template, violating the universal-infrastructure principle. They
+    # mirror technitium/knot's machine-friendly declarations now.
     - name: vmid
       type: integer
-      required: true
-      description: Proxmox VM ID (auto-allocated by IPAM)
+      required: false
+      description: Proxmox VM ID (auto-allocated by IPAM; not needed for machine deployments)
       source: infrastructure
 
     - name: target_node
       type: string
-      required: true
-      description: Proxmox node for VM/LXC deployment (auto-derived from selected service)
+      required: false
+      description: Proxmox node for VM/LXC deployment (auto-derived from container service, not needed for machine deployments)
       source: infrastructure
 
     - name: lxc_template
       type: string
-      required: true
-      description: LXC template path (auto-derived from selected service)
+      required: false
+      description: LXC template path (auto-derived from container service, not needed for machine deployments)
       source: infrastructure
 
     - name: target_ip
       type: string
-      required: true
+      required: false
       description: IP address for container in CIDR format (auto-allocated by IPAM)
       source: infrastructure
 
     - name: gateway
       type: string
-      required: true
+      required: false
       description: Gateway IP address (auto-derived from zone configuration)
       source: infrastructure
 
     - name: vlan
       type: integer
-      required: true
+      required: false
       description: VLAN tag for network (auto-derived from zone configuration)
       source: infrastructure
 

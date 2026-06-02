@@ -18,18 +18,18 @@
  */
 export type HomebridgeConfig = {
   // Module-owned variables (from variables.owns)
-  /** Proxmox VM ID (auto-allocated by IPAM) */
-  vmid: number;
-  /** Proxmox node for VM/LXC deployment (auto-derived from selected service) */
-  target_node: string;
-  /** LXC template path (auto-derived from selected service) */
-  lxc_template: string;
+  /** Proxmox VM ID (auto-allocated by IPAM; not needed for machine deployments) */
+  vmid?: number;
+  /** Proxmox node for VM/LXC deployment (auto-derived from container service, not needed for machine deployments) */
+  target_node?: string;
+  /** LXC template path (auto-derived from container service, not needed for machine deployments) */
+  lxc_template?: string;
   /** IP address for container in CIDR format (auto-allocated by IPAM) */
-  target_ip: string;
+  target_ip?: string;
   /** Gateway IP address (auto-derived from zone configuration) */
-  gateway: string;
+  gateway?: string;
   /** VLAN tag for network (auto-derived from zone configuration) */
-  vlan: number;
+  vlan?: number;
   /** Container hostname (used for DNS and Ansible inventory) */
   hostname: string;
   /** Homebridge bridge name */

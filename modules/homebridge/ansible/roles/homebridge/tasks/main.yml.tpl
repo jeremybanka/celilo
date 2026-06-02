@@ -35,6 +35,11 @@
       FallbackDNS={{ dns_fallback }}
   notify: Restart systemd-resolved
 
+# Optional internal-routing: only add the 10.0.0.0/8 route when an internal
+# gateway is configured. `routing_internal_gateway` is not a declared module
+# variable, so it's undefined for a plain deploy — guard rather than fail
+# (a homebridge that doesn't need to reach a separate IoT subnet shouldn't
+# require it). When set, both tasks add the persistent + live route.
 - name: Add persistent static route via systemd-networkd
   ansible.builtin.copy:
     dest: /etc/systemd/network/10-eth0-route.network
@@ -47,6 +52,7 @@
       Destination=10.0.0.0/8
       Gateway={{ routing_internal_gateway }}
   notify: Restart systemd-networkd
+  when: routing_internal_gateway is defined
 
 - name: Apply static route immediately
   ansible.builtin.command:
@@ -54,6 +60,7 @@
   register: homebridge_route_add
   failed_when: false
   changed_when: homebridge_route_add.rc == 0
+  when: routing_internal_gateway is defined
 
 - name: Add NodeSource GPG key
   ansible.builtin.apt_key:
@@ -120,8 +127,10 @@
     owner: homebridge
     group: homebridge
     mode: '0600'
-  args:
-    creates: /var/lib/homebridge/config.json
+    # Initial-only: never overwrite an existing config. `template`/`copy` do NOT
+    # support the `creates` arg (that's command/shell only) — `force: false` is
+    # the correct idempotent "write once" guard.
+    force: false
   notify: Restart homebridge
 
 - name: Install homebridge as systemd service

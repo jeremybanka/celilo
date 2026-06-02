@@ -1,0 +1,52 @@
+id: ISS-0008
+title: Machine deploys resolve an IPAM zone IP instead of the machine's own IP
+status: open
+category: bug
+severity: high
+created: 2026-06-02
+tags: [infrastructure, ipam, deploy, machine-pool]
+
+summary: |
+  When a module is deployed to a machine-pool machine and `target_ip` is NOT
+  user-pinned, the infrastructure-variable-resolver hands the deploy an
+  IPAM-allocated zone IP (and a vmid) instead of the selected machine's actual
+  IP. Observed: homebridge deployed to the app-zone machine at 10.0.20.20, but
+  the resolver produced `target_ip = 10.0.20.10/24`, `vmid = 2100`,
+  `gateway = 10.0.20.1`. Ansible still SSHes to the real machine (10.0.20.20),
+  so the machine gets configured with a target_ip that isn't its own — internal
+  DNS, templates, and anything keyed on target_ip then point at the wrong host.
+
+  Today this is masked because the resolvers (technitium/knot) e2e tests pin
+  `target_ip` explicitly; homebridge was the first machine deploy to rely on
+  derivation, and it surfaced the bug.
+
+scope: |
+  - apps/celilo/src/services/infrastructure-variable-resolver.ts — for an
+    infrastructureType === 'machine' selection, `target_ip` (and host identity)
+    must derive from `machines.ipAddress`, not from IPAM allocation. IPAM/vmid
+    are container_service concerns and shouldn't fire for machine deploys.
+  - Audit which infra vars get IPAM-allocated on the machine path (vmid/gateway
+    too) — none should when the target is an existing machine.
+  - Confirm getModuleHostAndIp (system-identity.ts) and the generated host_vars
+    agree with the machine's real IP after the fix.
+
+acceptance:
+  - A machine deploy with no user-set target_ip resolves target_ip to the
+    machine's ipAddress (not an IPAM zone IP)
+  - No vmid/IPAM allocation occurs on the machine path
+  - An e2e deploy of a module to a machine WITHOUT pinning target_ip registers
+    DNS at the machine's real IP (today technitium-pipeline pins it as a
+    workaround; once fixed, the homebridge pin in that test can be dropped)
+
+related:
+  docs: [v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md]
+  issues: [ISS-0005]
+
+notes: |
+  2026-06-02: Found while adding the event-driven register/deregister e2e stage
+  (L6). homebridge was the vehicle; its machine deploy resolved 10.0.20.10 for a
+  machine actually at 10.0.20.20. Worked around in the test by pinning
+  `module config set homebridge target_ip 10.0.20.20/24` (mirrors technitium).
+  Related: homebridge had never been e2e-deployed, so this + a manifest
+  container-only bug + an undefined `routing_internal_gateway` role var all
+  surfaced together — see ISS-0005 (module scripts/roles not exercised).
