@@ -63,7 +63,7 @@ function makeFirewall(): FirewallCapability & { unexposeCalls: UnexposeServiceRe
     async exposeService() {
       return { externalIp: '', natIp: '' };
     },
-    async unexposeService(req) {
+    async unexposeService(req: UnexposeServiceRequest) {
       unexposeCalls.push(req);
     },
     async listExposedServices() {

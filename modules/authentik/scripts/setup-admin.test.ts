@@ -50,7 +50,7 @@ function makePublicWeb(
   return {
     calls,
     defaultHostname,
-    async register_route(req) {
+    async register_route(req: RegisterRouteRequest) {
       calls.push(req);
       return { success: true };
     },

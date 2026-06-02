@@ -44,7 +44,7 @@ function makePublicWeb(): PublicWebCapability & {
   return {
     reverseProxyCalls,
     defaultHostname: 'lab.example.com',
-    async registerReverseProxy(req) {
+    async registerReverseProxy(req: RegisterReverseProxyRequest) {
       reverseProxyCalls.push(req);
       return { success: true, path: req.path };
     },
@@ -77,11 +77,11 @@ function makeFirewall(
   return {
     exposeCalls,
     unexposeCalls,
-    async exposeService(req) {
+    async exposeService(req: ExposeServiceRequest) {
       exposeCalls.push(req);
       return result;
     },
-    async unexposeService(req) {
+    async unexposeService(req: UnexposeServiceRequest) {
       unexposeCalls.push(req);
     },
     async listExposedServices() {
@@ -99,7 +99,7 @@ function makeDnsRegistrar(
   const calls: RegisterHostRequest[] = [];
   return {
     calls,
-    async registerHost(req) {
+    async registerHost(req: RegisterHostRequest) {
       calls.push(req);
       return success
         ? { success: true, outputs: { registered_ip: req.ip ?? '' }, duration: 0 }
@@ -119,7 +119,7 @@ function makeIdp(
   const calls: CreateOidcClientRequest[] = [];
   return {
     calls,
-    async create_oidc_client(req) {
+    async create_oidc_client(req: CreateOidcClientRequest) {
       calls.push(req);
       return result;
     },
@@ -162,10 +162,10 @@ function makeDnsInternal(): DnsInternalCapability & {
   return {
     registerCalls,
     deleteCalls,
-    async registerRecord(req) {
+    async registerRecord(req: DnsRecordRequest) {
       registerCalls.push(req);
     },
-    async deleteRecord(req) {
+    async deleteRecord(req: DnsRecordRequest) {
       deleteCalls.push(req);
     },
   } as unknown as DnsInternalCapability & {
@@ -241,7 +241,11 @@ describe('forgejo setup hook (Phase 1.2 — public_web wiring)', () => {
   test('lets MissingProviderInputError propagate (framework needs it for ensure interview)', async () => {
     const failingPublicWeb = makePublicWeb();
     failingPublicWeb.registerReverseProxy = async () => {
-      throw new MissingProviderInputError('forgejo_fqdn', 'caddy.managed_hostname');
+      throw new MissingProviderInputError({
+        providerModuleId: 'caddy',
+        ensureId: 'managed_hostname',
+        value: 'forgejo_fqdn',
+      });
     };
     await expect(
       forgejoSetup({
@@ -576,7 +580,11 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
     const caps = makeAllCaps();
     caps.dns_registrar = {
       async registerHost() {
-        throw new MissingProviderInputError('forgejo_fqdn', 'namecheap.managed_domain');
+        throw new MissingProviderInputError({
+          providerModuleId: 'namecheap',
+          ensureId: 'managed_domain',
+          value: 'forgejo_fqdn',
+        });
       },
     } as unknown as typeof caps.dns_registrar;
     await expect(

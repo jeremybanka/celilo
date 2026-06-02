@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { createSilentLogger } from '@celilo/capabilities';
-import type { PublicWebCapability } from '@celilo/capabilities';
+import type {
+  PublicWebCapability,
+  RegisterReverseProxyRequest,
+} from '@celilo/capabilities';
 import { registrySetup } from './setup';
 import type { CeliloRegistryConfig } from '../celilo/types';
 
@@ -17,12 +20,13 @@ function makePublicWeb(): PublicWebCapability & {
   const reverseProxyCalls: Array<Record<string, unknown>> = [];
   return {
     reverseProxyCalls,
+    defaultHostname: 'celilo.computer',
     async publishStaticSite() {
       throw new Error('not used in this test');
     },
-    async registerReverseProxy(req) {
+    async registerReverseProxy(req: RegisterReverseProxyRequest) {
       reverseProxyCalls.push({ ...req });
-      return { success: true };
+      return { success: true, path: req.path };
     },
     async register_route() {
       return { success: true };

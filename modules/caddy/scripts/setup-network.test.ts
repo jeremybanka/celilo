@@ -263,6 +263,9 @@ describe('caddySetupNetwork', () => {
       ...setup(),
     });
 
+    if (typeof result !== 'object' || result === null) {
+      throw new Error('expected caddySetupNetwork to return an output object');
+    }
     expect(result.public_ip).toBe('203.0.113.7');
     const warns = logger.messages.filter((m) => m.level === 'warn');
     expect(warns.length).toBeGreaterThanOrEqual(2);

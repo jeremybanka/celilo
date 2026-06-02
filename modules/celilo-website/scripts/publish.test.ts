@@ -8,17 +8,18 @@ import { websitePublish } from './publish';
 import type { CeliloWebsiteConfig } from '../celilo/types';
 
 function makePublicWeb(
-  result = { success: true, filesUploaded: 42, contentHash: 'abc' },
+  result = { success: true, path: '/', filesUploaded: 42, contentHash: 'abc' },
 ): PublicWebCapability & { calls: PublishStaticSiteRequest[] } {
   const calls: PublishStaticSiteRequest[] = [];
   return {
     calls,
-    async publishStaticSite(req) {
+    defaultHostname: 'celilo.computer',
+    async publishStaticSite(req: PublishStaticSiteRequest) {
       calls.push(req);
       return result;
     },
     async registerReverseProxy() {
-      return { success: true };
+      return { success: true, path: '/' };
     },
     async register_route() {
       return { success: true };
@@ -76,7 +77,7 @@ describe('websitePublish', () => {
   });
 
   test('throws when publishStaticSite returns success=false', async () => {
-    const public_web = makePublicWeb({ success: false, filesUploaded: 0, contentHash: '' });
+    const public_web = makePublicWeb({ success: false, path: '/', filesUploaded: 0, contentHash: '' });
 
     await expect(
       websitePublish({
@@ -89,7 +90,7 @@ describe('websitePublish', () => {
   });
 
   test('logs files-uploaded count on success', async () => {
-    const public_web = makePublicWeb({ success: true, filesUploaded: 7, contentHash: 'x' });
+    const public_web = makePublicWeb({ success: true, path: '/', filesUploaded: 7, contentHash: 'x' });
     const logger = createSilentLogger();
 
     await websitePublish({

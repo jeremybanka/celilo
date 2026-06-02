@@ -6,13 +6,13 @@ import { authentikTeardown } from './teardown';
 function makePublicWeb(opts: { throwMessage?: string } = {}): PublicWebCapability & {
   unregisterCount: number;
 } {
-  const state = { unregisterCount: 0 };
+  const state = { unregisterCount: 0, defaultHostname: 'www.iamtheinternet.org' };
   const mock = Object.assign(state, {
     async publishStaticSite() {
-      return { success: true, filesUploaded: 0, contentHash: '' };
+      return { success: true, path: '/', filesUploaded: 0, contentHash: '' };
     },
     async registerReverseProxy() {
-      return { success: true };
+      return { success: true, path: '/' };
     },
     async register_route() {
       return { success: true };
