@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createSilentLogger } from '@celilo/capabilities';
 import type { DhcpServerCapability } from '@celilo/capabilities';
-import type { DnsInternalConfig } from '../celilo/types';
+import type { KnotUnboundInternalConfig } from '../celilo/types';
 import { knotOnInstall, parseConfigGetValue } from './on-install';
 
 /** Records celilo CLI calls; answers `config get dns.primary` from a seed. */
@@ -23,7 +23,7 @@ function makeRunCelilo(priorPrimary?: string): ((args: string[]) => string) & {
 const baseConfig = {
   domain: 'example.org',
   target_ip: '10.0.10.5',
-} as unknown as DnsInternalConfig;
+} as unknown as KnotUnboundInternalConfig;
 
 function makeDhcp(): DhcpServerCapability & {
   dnsServers: string[];
@@ -56,7 +56,7 @@ function makeDhcp(): DhcpServerCapability & {
 describe('knotOnInstall', () => {
   test('warns and no-ops when target_ip is missing', async () => {
     const logger = createSilentLogger();
-    const config = { ...baseConfig, target_ip: '' } as unknown as DnsInternalConfig;
+    const config = { ...baseConfig, target_ip: '' } as unknown as KnotUnboundInternalConfig;
 
     await knotOnInstall({ config, logger, capabilities: {} });
 
@@ -75,7 +75,7 @@ describe('knotOnInstall', () => {
 
   test('strips CIDR from target_ip before handing to DHCP', async () => {
     const dhcp = makeDhcp();
-    const config = { ...baseConfig, target_ip: '10.0.10.5/24' } as unknown as DnsInternalConfig;
+    const config = { ...baseConfig, target_ip: '10.0.10.5/24' } as unknown as KnotUnboundInternalConfig;
 
     await knotOnInstall({
       config,
@@ -100,7 +100,7 @@ describe('knotOnInstall', () => {
 
   test('skips setDomainName when domain missing', async () => {
     const dhcp = makeDhcp();
-    const config = { ...baseConfig, domain: '' } as unknown as DnsInternalConfig;
+    const config = { ...baseConfig, domain: '' } as unknown as KnotUnboundInternalConfig;
 
     await knotOnInstall({
       config,

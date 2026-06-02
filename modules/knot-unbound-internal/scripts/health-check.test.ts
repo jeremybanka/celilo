@@ -1,17 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockRunner, createSilentLogger } from '@celilo/capabilities';
 import { knotHealthCheck } from './health-check';
-import type { DnsInternalConfig } from '../celilo/types';
+import type { KnotUnboundInternalConfig } from '../celilo/types';
 
 const baseConfig = {
   domain: 'example.org',
   target_ip: '10.0.10.5',
-} as unknown as DnsInternalConfig;
+} as unknown as KnotUnboundInternalConfig;
 
 describe('knotHealthCheck', () => {
   test('throws when target_ip is missing', async () => {
     const { run } = createMockRunner([]);
-    const config = { ...baseConfig, target_ip: '' } as unknown as DnsInternalConfig;
+    const config = { ...baseConfig, target_ip: '' } as unknown as KnotUnboundInternalConfig;
 
     await expect(
       knotHealthCheck({ run, config, logger: createSilentLogger() }),
@@ -23,7 +23,7 @@ describe('knotHealthCheck', () => {
       { match: '-p 5353', result: { ok: true, stdout: 'soa', stderr: '' } },
       { match: 'dig @', result: { ok: true, stdout: 'soa', stderr: '' } },
     ]);
-    const config = { ...baseConfig, target_ip: '10.0.10.5/24' } as unknown as DnsInternalConfig;
+    const config = { ...baseConfig, target_ip: '10.0.10.5/24' } as unknown as KnotUnboundInternalConfig;
 
     await knotHealthCheck({ run, config, logger: createSilentLogger() });
 

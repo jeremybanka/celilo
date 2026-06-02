@@ -8,11 +8,11 @@
 
 import { defineHook, execRunner } from '@celilo/capabilities';
 import type { HookLogger, Runner } from '@celilo/capabilities';
-import type { DnsInternalConfig } from '../celilo/types';
+import type { KnotUnboundInternalConfig } from '../celilo/types';
 
 export interface KnotHealthDeps {
   run: Runner;
-  config: DnsInternalConfig;
+  config: KnotUnboundInternalConfig;
   logger: HookLogger;
 }
 
@@ -48,7 +48,7 @@ export async function knotHealthCheck(deps: KnotHealthDeps): Promise<void> {
   logger.success('DNS server healthy (Knot:5353 + Unbound:53)');
 }
 
-export default defineHook<DnsInternalConfig, [], [], 'health_check'>({
+export default defineHook<KnotUnboundInternalConfig, [], [], 'health_check'>({
   hook: 'health_check',
   requires: [],
   optional: [],

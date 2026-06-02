@@ -59,11 +59,13 @@ export default defineCapabilityFunction<'firewall', GreenwaveConfig, GreenwaveFi
       },
 
       async unexposeService(opts) {
-        const ports = opts.ports.map((p) => (typeof p === 'number' ? p : p.start));
-        const protocol = opts.protocol || 'TCP';
-
-        for (const port of ports) {
-          unregisterPortForward(port, protocol);
+        // UnexposeServiceRequest carries only { internalIp, ports: number[] } —
+        // no protocol and no port ranges. We can't tell which protocol a port
+        // was forwarded under, so drop the registry entry for both.
+        for (const port of opts.ports) {
+          for (const protocol of ['TCP', 'UDP'] as const) {
+            unregisterPortForward(port, protocol);
+          }
         }
         // Physical removal from router is not yet implemented — forwards persist
         // until manually removed via the router UI.

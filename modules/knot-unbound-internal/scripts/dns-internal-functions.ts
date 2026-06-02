@@ -16,7 +16,7 @@ import type {
   HookLogger,
   Runner,
 } from '@celilo/capabilities';
-import type { DnsInternalConfig } from '../celilo/types';
+import type { KnotUnboundInternalConfig } from '../celilo/types';
 import {
   buildAddUpdateLine,
   buildDeleteUpdateLine,
@@ -114,7 +114,7 @@ export function createKnotDnsInternal(deps: CreateKnotDnsInternalDeps): DnsInter
   };
 }
 
-export default defineCapabilityFunction<'dns_internal', DnsInternalConfig, DnsInternalSecrets>({
+export default defineCapabilityFunction<'dns_internal', KnotUnboundInternalConfig, DnsInternalSecrets>({
   capability: 'dns_internal',
   handler: ({ config, secrets, logger }) => {
     const cfg = config as unknown as Record<string, unknown>;

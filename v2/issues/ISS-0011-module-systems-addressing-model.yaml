@@ -1,0 +1,48 @@
+id: ISS-0011
+title: Model a module's deployed systems (and addresses) as 0..N, not a single target_ip
+status: open
+category: design
+severity: high
+created: 2026-06-02
+tags: [infrastructure, deploy, dns, codegen, data-model]
+
+summary: |
+  `target_ip` is treated throughout as a single per-module field — injected into
+  module_configs at deploy, read as `config.target_ip`, declared (when declared)
+  as one `source: infrastructure` string. But a module relates to a *collection*
+  of deployed systems, not one address:
+    - 0 systems: namecheap (an API-based registrar — no host, no IP)
+    - 1 system: technitium, homebridge, … (today's implicit assumption everywhere)
+    - N systems: e.g. an app server + a db server
+  The single-`target_ip` shape bakes in N=1. The right model is that a module
+  declares/derives 0..N *systems*, each with its own address (and hostname), and
+  everything downstream (DNS registration, firewall exposure, inventory) iterates
+  that collection.
+
+scope: |
+  This is an architectural change touching several layers — it likely deserves a
+  short v2 design doc before implementation:
+    - manifest: how a module declares the system(s) it deploys (count, roles).
+    - infra resolver / module-deploy: inject a system collection, not one
+      target_ip (ties into ISS-0008 machine-vs-IPAM IP).
+    - on_system_event / DNS: register each system's host, not "the" host.
+    - codegen: type the system addresses off the model rather than a lone
+      `target_ip?` (this is what blocks ISS-0005's target_ip cluster).
+    - back-compat: N=1 is the overwhelmingly common case; keep it ergonomic.
+
+acceptance:
+  - A module can express 0..N deployed systems, each addressed; namecheap models 0
+  - Deploy/DNS/firewall iterate the collection rather than a single target_ip
+  - The generated config types follow from the model (unblocks ISS-0005 target_ip)
+  - A v2 design doc captures the model before the implementation lands
+
+related:
+  docs: [v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md]
+  issues: [ISS-0005, ISS-0008]
+
+notes: |
+  2026-06-02: Raised by the operator while resolving the ISS-0005 target_ip type
+  errors — "target_ip should really be an array of 0 or more addresses." Blocks
+  the target_ip cluster in ISS-0005 (left pending here rather than stamping in
+  more N=1 assumptions). Until this lands, the module-tsc gate (ISS-0005) has a
+  known-open target_ip category and is not yet wired as a hard blocker.

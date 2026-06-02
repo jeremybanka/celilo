@@ -25,8 +25,14 @@ export default defineHook<CeliloMgmtConfig, [], [], 'health_check'>({
     logger.info(`Checking celilo DB at ${config.db_path}`);
     if (!existsSync(config.db_path)) {
       return {
-        success: false,
-        error: `celilo DB not found at ${config.db_path}. Did on_install run?`,
+        status: 'unhealthy',
+        checks: [
+          {
+            name: 'celilo-db',
+            status: 'fail',
+            message: `celilo DB not found at ${config.db_path}. Did on_install run?`,
+          },
+        ],
       };
     }
 
@@ -38,18 +44,40 @@ export default defineHook<CeliloMgmtConfig, [], [], 'health_check'>({
       const out = execSync('celilo machine list', { encoding: 'utf-8' });
       if (!out.includes(config.hostname)) {
         return {
-          success: false,
-          error: `Self-host ${config.hostname} not present in 'celilo machine list' — re-run on_install?`,
+          status: 'unhealthy',
+          checks: [
+            {
+              name: 'self-registration',
+              status: 'fail',
+              message: `Self-host ${config.hostname} not present in 'celilo machine list' — re-run on_install?`,
+            },
+          ],
         };
       }
     } catch (err) {
       return {
-        success: false,
-        error: `'celilo machine list' failed: ${err instanceof Error ? err.message : String(err)}`,
+        status: 'unhealthy',
+        checks: [
+          {
+            name: 'machine-list',
+            status: 'fail',
+            message: `'celilo machine list' failed: ${err instanceof Error ? err.message : String(err)}`,
+          },
+        ],
       };
     }
 
     logger.info('celilo-mgmt healthy');
-    return { success: true };
+    return {
+      status: 'healthy',
+      checks: [
+        { name: 'celilo-db', status: 'pass', message: `DB present at ${config.db_path}` },
+        {
+          name: 'self-registration',
+          status: 'pass',
+          message: `${config.hostname} present in machine pool`,
+        },
+      ],
+    };
   },
 });

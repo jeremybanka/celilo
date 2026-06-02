@@ -17,10 +17,10 @@
 import { execFileSync } from 'node:child_process';
 import { defineHook } from '@celilo/capabilities';
 import type { DhcpServerCapability, HookLogger } from '@celilo/capabilities';
-import type { DnsInternalConfig } from '../celilo/types';
+import type { KnotUnboundInternalConfig } from '../celilo/types';
 
 export interface KnotOnInstallDeps {
-  config: DnsInternalConfig;
+  config: KnotUnboundInternalConfig;
   logger: HookLogger;
   capabilities: { dhcp_server?: DhcpServerCapability };
   /**
@@ -118,7 +118,7 @@ export async function knotOnInstall(deps: KnotOnInstallDeps): Promise<void> {
   }
 }
 
-export default defineHook<DnsInternalConfig, [], ['dhcp_server'], 'on_install'>({
+export default defineHook<KnotUnboundInternalConfig, [], ['dhcp_server'], 'on_install'>({
   hook: 'on_install',
   requires: [],
   optional: ['dhcp_server'],
