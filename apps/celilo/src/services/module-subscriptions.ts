@@ -6,6 +6,8 @@
  * Substitutions performed at subscribe time:
  *   - `$self` in `pattern`    → the module's id
  *   - `${MODULE_PATH}` in `handler` → the module's installed targetPath
+ *   - a `hook:` subscription   → a synthesized `celilo events run-hook
+ *     <module> <sub-name>` handler (v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md)
  *
  * The bus subscriber's name is namespaced as `<module-id>.<sub-name>`
  * so two modules can declare a subscription named `smoke` without
@@ -44,11 +46,32 @@ export function resolveSubscription(
   return {
     name: scopedName(moduleId, sub.name),
     pattern: substituteSelf(sub.pattern, moduleId),
-    handler: substituteModulePath(sub.handler, modulePath),
+    handler: resolveHandler(sub, moduleId, modulePath),
     maxAttempts: sub.max_attempts,
     timeoutMs: sub.timeout_ms,
     registeredBy: moduleId,
   };
+}
+
+/**
+ * The bus handler string for a subscription. A `hook:` subscription becomes a
+ * synthesized `celilo events run-hook <module> <sub-name>` invocation — the
+ * generic runner re-reads this module's manifest by (module, sub-name) to find
+ * the hook + its `hook_inputs`, then runs it in a fault-isolated subprocess
+ * with backend access. A `handler:` subscription is the literal command with
+ * `${MODULE_PATH}` resolved. The schema guarantees exactly one is set; the
+ * final throw is defense-in-depth (no surprises).
+ */
+function resolveHandler(sub: ModuleSubscription, moduleId: string, modulePath: string): string {
+  if (sub.hook) {
+    return `celilo events run-hook ${moduleId} ${sub.name}`;
+  }
+  if (sub.handler) {
+    return substituteModulePath(sub.handler, modulePath);
+  }
+  throw new Error(
+    `subscription '${sub.name}' on module '${moduleId}' declares neither 'handler' nor 'hook'`,
+  );
 }
 
 /**

@@ -126,6 +126,34 @@
                 "type": "object",
                 "additionalProperties": {}
               },
+              "computed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "computed"
+                    },
+                    "value": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "type",
+                    "value"
+                  ]
+                }
+              },
               "secrets": {
                 "type": "array",
                 "items": {
@@ -538,6 +566,9 @@
         "on_restore": {
           "$ref": "#/properties/hooks/properties/container_created"
         },
+        "on_system_event": {
+          "$ref": "#/properties/hooks/properties/container_created"
+        },
         "on_upstream_publish": {
           "type": "array",
           "items": {
@@ -697,6 +728,20 @@
             "type": "string",
             "minLength": 1
           },
+          "hook": {
+            "type": "string",
+            "minLength": 1
+          },
+          "hook_inputs": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
           "max_attempts": {
             "type": "integer",
             "exclusiveMinimum": 0
@@ -708,8 +753,7 @@
         },
         "required": [
           "name",
-          "pattern",
-          "handler"
+          "pattern"
         ]
       }
     },

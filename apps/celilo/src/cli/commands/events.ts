@@ -26,7 +26,14 @@ import {
   recoverFromCrash,
   runDispatcher,
 } from '@celilo/event-bus';
+import { eq } from 'drizzle-orm';
 import { getEventBusPath, shortenPath } from '../../config/paths';
+import { getDb } from '../../db/client';
+import { modules } from '../../db/schema';
+import { createConsoleLogger } from '../../hooks/logger';
+import { runNamedHook } from '../../hooks/run-named-hook';
+import type { HookName } from '../../hooks/types';
+import type { ModuleManifest } from '../../manifest/schema';
 import { installDaemon, readInstalledUnit, uninstallDaemon } from '../../services/events-daemon';
 import { getArg, hasFlag } from '../parser';
 import type { CommandResult } from '../types';
@@ -52,6 +59,95 @@ export async function handleEventsStatus(): Promise<CommandResult> {
   } finally {
     bus.close();
   }
+}
+
+/** camelCase → snake_case for every key (payloads are camelCase; hook inputs snake_case). */
+function snakeCaseKeys(obj: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    out[k.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`)] = v;
+  }
+  return out;
+}
+
+/**
+ * `celilo events run-hook <module> <sub-name> [<event_id>]` — the generic
+ * runner a `hook:` subscription resolves to (v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md).
+ *
+ * The dispatcher spawns this as a fault-isolated subprocess. It re-reads the
+ * module's manifest to find the named subscription's `hook` + `hook_inputs`,
+ * assembles the hook inputs as `{ ...hook_inputs, ...snakeCase(eventPayload) }`,
+ * and runs the hook through the normal backend executor (config + decrypted
+ * secrets + the module's own capabilities injected). It is dumb pass-through —
+ * it knows nothing about DNS or any specific event type.
+ */
+export async function handleEventsRunHook(args: string[]): Promise<CommandResult> {
+  const moduleId = args[0];
+  const subName = args[1];
+  // Event id: an explicit 3rd arg wins, else the dispatcher's $EVENT_ID.
+  const idStr = args[2] ?? process.env.EVENT_ID;
+  if (!moduleId || !subName) {
+    return {
+      success: false,
+      error: 'usage: celilo events run-hook <module> <sub-name> [<event_id>]',
+    };
+  }
+  const eventId = Number(idStr);
+  if (!idStr || !Number.isInteger(eventId)) {
+    return {
+      success: false,
+      error: 'events run-hook requires an event id (3rd arg or $EVENT_ID)',
+    };
+  }
+
+  const db = getDb();
+  const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+  if (!module) return { success: false, error: `Module not found: ${moduleId}` };
+
+  const manifest = module.manifestData as ModuleManifest;
+  const sub = (manifest.subscriptions ?? []).find((s) => s.name === subName);
+  if (!sub) {
+    return { success: false, error: `Module '${moduleId}' has no subscription named '${subName}'` };
+  }
+  if (!sub.hook) {
+    return {
+      success: false,
+      error: `Subscription '${subName}' on '${moduleId}' is not a hook subscription`,
+    };
+  }
+
+  const bus = openCliBus();
+  let payload: Record<string, unknown> = {};
+  let eventType: string;
+  try {
+    const event = bus.getEvent(eventId);
+    if (!event) return { success: false, error: `Event ${eventId} not found on the bus` };
+    eventType = event.type;
+    if (event.payload && typeof event.payload === 'object') {
+      payload = event.payload as Record<string, unknown>;
+    }
+  } finally {
+    bus.close();
+  }
+
+  const inputs: Record<string, unknown> = {
+    ...(sub.hook_inputs ?? {}),
+    ...snakeCaseKeys(payload),
+  };
+
+  const logger = createConsoleLogger(moduleId, sub.hook);
+  const result = await runNamedHook(moduleId, sub.hook as HookName, db, logger, { inputs });
+
+  if (result.notDefined) {
+    return { success: false, error: `Module '${moduleId}' declares no '${sub.hook}' hook to run` };
+  }
+  if (!result.success) {
+    return { success: false, error: result.error ?? `hook '${sub.hook}' failed` };
+  }
+  return {
+    success: true,
+    message: `Ran ${moduleId}.${sub.hook} for event ${eventId} (${eventType})`,
+  };
 }
 
 export async function handleEventsTail(

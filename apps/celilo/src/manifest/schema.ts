@@ -345,19 +345,45 @@ export const AnsibleCollectionSchema = z.object({
  *   - `$self` in `pattern` → the module's id
  *   - `${MODULE_PATH}` in `handler` → the module's installed path
  */
-export const ModuleSubscriptionSchema = z.object({
-  name: z
-    .string()
-    .min(1)
-    .regex(
-      /^[a-z][a-z0-9_-]*$/,
-      'Subscription name must be kebab/snake_case (lowercase, alphanumeric, dash/underscore)',
-    ),
-  pattern: z.string().min(1),
-  handler: z.string().min(1),
-  max_attempts: z.number().int().positive().optional(),
-  timeout_ms: z.number().int().positive().optional(),
-});
+export const ModuleSubscriptionSchema = z
+  .object({
+    name: z
+      .string()
+      .min(1)
+      .regex(
+        /^[a-z][a-z0-9_-]*$/,
+        'Subscription name must be kebab/snake_case (lowercase, alphanumeric, dash/underscore)',
+      ),
+    pattern: z.string().min(1),
+    /**
+     * Shell-command handler the dispatcher spawns as a subprocess. Mutually
+     * exclusive with `hook` — a subscription declares exactly one.
+     */
+    handler: z.string().min(1).optional(),
+    /**
+     * Name of one of THIS module's own hooks to invoke when a matching event
+     * fires (v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md). The framework synthesizes
+     * a `celilo events run-hook` handler that runs the hook in a
+     * fault-isolated subprocess with backend access (DB, capabilities,
+     * secrets). Mutually exclusive with `handler`.
+     */
+    hook: z.string().min(1).optional(),
+    /**
+     * Static inputs merged into the hook's `inputs` (e.g. `{ op: register }`),
+     * so two subscriptions can drive the same hook with different intent.
+     * Event payload fields are merged on top. Only valid alongside `hook`.
+     */
+    hook_inputs: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+    max_attempts: z.number().int().positive().optional(),
+    timeout_ms: z.number().int().positive().optional(),
+  })
+  .strict()
+  .refine((s) => (s.handler ? 1 : 0) + (s.hook ? 1 : 0) === 1, {
+    message: 'subscription must declare exactly one of `handler` or `hook`',
+  })
+  .refine((s) => !s.hook_inputs || Boolean(s.hook), {
+    message: '`hook_inputs` is only valid together with `hook`',
+  });
 
 export type ModuleSubscription = z.infer<typeof ModuleSubscriptionSchema>;
 
@@ -455,6 +481,14 @@ export const ModuleManifestSchema = z
         on_backup: LifecycleHookSchema.optional(),
         on_backup_analyze: LifecycleHookSchema.optional(),
         on_restore: LifecycleHookSchema.optional(),
+        /**
+         * Per-system lifecycle hook. A dns_internal provider declares this
+         * to (de)register a single host's A records when celilo's bridge
+         * delivers a system.created/destroyed event. Inputs (hostname,
+         * target_ip, op) come from the contract — see contracts/v1.ts and
+         * [[v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md]] D5.
+         */
+        on_system_event: LifecycleHookSchema.optional(),
         /**
          * Build-bus upstream publish hooks. Array (a module can react
          * to multiple upstream packages with different actions). See

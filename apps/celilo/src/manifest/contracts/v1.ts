@@ -145,6 +145,28 @@ export const V1_HOOKS: ContractHooks = {
     },
   },
   /**
+   * Per-system DNS lifecycle hook (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5).
+   *
+   * A dns_internal provider declares this hook; celilo's internal-dns bridge
+   * invokes it once per host when a system.created/destroyed event fires,
+   * supplying that host's identity. The bridge owns the cross-module concerns
+   * (which module is the provider, the full host inventory for backfill); the
+   * hook owns only the DNS mechanics (register/deregister across the zones the
+   * provider is authoritative for). No structured outputs — the hook throws on
+   * failure (no-surprises; v2/issues/ISS-0004).
+   */
+  on_system_event: {
+    inputs: {
+      /** Short hostname of the system being (de)registered, e.g. "www". */
+      hostname: { required: true },
+      /** The system's A-record target IP (no CIDR suffix), e.g. "10.0.10.10". */
+      target_ip: { required: true },
+      /** "register" on system.created, "deregister" on system.destroyed. */
+      op: { required: true },
+    },
+    outputs: {},
+  },
+  /**
    * Build-bus upstream publish hook. The executor passes the
    * PublishEvent fields as env vars (CELILO_EVENT_PAYLOAD,
    * CELILO_EVENT_PACKAGE_NAME, etc.) rather than as named inputs

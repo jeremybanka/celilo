@@ -85,7 +85,8 @@ export type HookName =
   | 'validate_config'
   | 'on_backup'
   | 'on_backup_analyze'
-  | 'on_restore';
+  | 'on_restore'
+  | 'on_system_event';
 
 /**
  * A registered web route (matches the web_routes DB table shape).

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defineEvents, openBus } from '@celilo/event-bus';
+import { ModuleSubscriptionSchema } from '../manifest/schema';
 import type { ModuleManifest } from '../manifest/schema';
 import {
   registerModuleSubscriptions,
@@ -68,6 +69,63 @@ describe('resolveSubscription', () => {
     );
     expect(resolved.maxAttempts).toBe(5);
     expect(resolved.timeoutMs).toBe(90000);
+  });
+
+  it('synthesizes a `celilo events run-hook` handler for a hook subscription', () => {
+    const resolved = resolveSubscription(
+      {
+        name: 'dns-register-system',
+        pattern: 'system.created.*',
+        hook: 'on_system_event',
+        hook_inputs: { op: 'register' },
+      },
+      'technitium',
+      '/var/lib/celilo/modules/technitium',
+    );
+    // The runner re-reads the manifest by (module, sub-name); the handler
+    // carries exactly those two identifiers and nothing module-path-specific.
+    expect(resolved.handler).toBe('celilo events run-hook technitium dns-register-system');
+    expect(resolved.name).toBe('technitium.dns-register-system');
+    expect(resolved.pattern).toBe('system.created.*');
+  });
+});
+
+describe('ModuleSubscriptionSchema handler/hook validation', () => {
+  const base = { name: 'a', pattern: 'x' };
+
+  it('accepts a handler-only subscription', () => {
+    expect(ModuleSubscriptionSchema.safeParse({ ...base, handler: 'echo' }).success).toBe(true);
+  });
+
+  it('accepts a hook-only subscription, with or without hook_inputs', () => {
+    expect(ModuleSubscriptionSchema.safeParse({ ...base, hook: 'on_system_event' }).success).toBe(
+      true,
+    );
+    expect(
+      ModuleSubscriptionSchema.safeParse({
+        ...base,
+        hook: 'on_system_event',
+        hook_inputs: { op: 'register' },
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rejects declaring both handler and hook', () => {
+    expect(
+      ModuleSubscriptionSchema.safeParse({ ...base, handler: 'echo', hook: 'on_system_event' })
+        .success,
+    ).toBe(false);
+  });
+
+  it('rejects declaring neither handler nor hook', () => {
+    expect(ModuleSubscriptionSchema.safeParse(base).success).toBe(false);
+  });
+
+  it('rejects hook_inputs without a hook', () => {
+    expect(
+      ModuleSubscriptionSchema.safeParse({ ...base, handler: 'echo', hook_inputs: { op: 'x' } })
+        .success,
+    ).toBe(false);
   });
 });
 

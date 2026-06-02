@@ -79,6 +79,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'list-pending',
       'drain',
       'run',
+      'run-hook',
       'emit',
       'ack',
       'fail',

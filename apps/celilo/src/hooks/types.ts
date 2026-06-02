@@ -111,7 +111,8 @@ export type HookName =
   | 'validate_config'
   | 'on_backup'
   | 'on_backup_analyze'
-  | 'on_restore';
+  | 'on_restore'
+  | 'on_system_event';
 
 /**
  * Hook manifest section - maps hook names to definitions
