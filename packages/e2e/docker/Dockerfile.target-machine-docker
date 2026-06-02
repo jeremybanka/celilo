@@ -35,6 +35,13 @@ COPY config/proxy/squid-ca.crt /usr/local/share/ca-certificates/e2e-proxy-ca.crt
 COPY config/pebble/pebble-ca.crt /usr/local/share/ca-certificates/pebble-ca.crt
 RUN update-ca-certificates
 
+# Node/npm ignore the OS trust store; point them at the bundle that now includes
+# the e2e CAs (mirrors Dockerfile.management), in both the image env and
+# /etc/environment so Ansible's SSH-invoked npm picks it up via pam_env.
+# (v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md L6.)
+ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
+RUN echo 'NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt' >> /etc/environment
+
 RUN mkdir -p /run/sshd && \
     sed -i 's/#PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
     sed -i 's/#PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config

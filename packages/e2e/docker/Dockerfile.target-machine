@@ -29,6 +29,15 @@ COPY config/proxy/squid-ca.crt /usr/local/share/ca-certificates/e2e-proxy-ca.crt
 COPY config/pebble/pebble-ca.crt /usr/local/share/ca-certificates/pebble-ca.crt
 RUN update-ca-certificates
 
+# Node/npm ignore the OS trust store, so point them at the bundle that now
+# includes the e2e CAs (mirrors Dockerfile.management). Set it in the image env
+# AND /etc/environment so Ansible's SSH-invoked npm — a session that does NOT
+# inherit Docker ENV — also picks it up via pam_env. Without this, a module's
+# `npm install` against the npm-registry-sim fails SELF_SIGNED_CERT_IN_CHAIN.
+# (v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md L6.)
+ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
+RUN echo 'NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt' >> /etc/environment
+
 RUN mkdir -p /run/sshd && \
     sed -i 's/#PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
     sed -i 's/#PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config
