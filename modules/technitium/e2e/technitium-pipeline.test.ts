@@ -34,18 +34,22 @@ describe('technitium DNS pipeline', () => {
     net = await network()
       .internal({ 'dns-int': '192.168.0.53' })
       .dmz({ caddy: '10.0.10.10' })
+      // App-zone machine for homebridge — the register/deregister vehicle in
+      // the event-driven DNS stage below.
+      .app({ homebridge: '10.0.20.20' })
       .withDhcpClient()
       .start();
 
-    // Honest model: the firewall provides the dmz zone before any dmz
-    // service is placed. (internal is pre-seeded.)
-    progress('deploying firewall (provides dmz)', 'firewall deployed');
-    await net.deployFirewall({ zones: ['dmz'] });
+    // Honest model: the firewall provides the dmz + app zones before any
+    // service is placed in them. (internal is pre-seeded.)
+    progress('deploying firewall (provides dmz + app)', 'firewall deployed');
+    await net.deployFirewall({ zones: ['dmz', 'app'] });
 
     progress('adding machines', 'machines added');
     await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
     await net.celilo('machine add 192.168.0.53 --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone internal');
     await net.celilo('machine add 10.0.10.10 --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone dmz');
+    await net.celilo('machine add 10.0.20.20 --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone app');
 
     progress('importing modules', 'modules imported');
     await net.celilo('module import namecheap');
@@ -243,4 +247,104 @@ describe('technitium DNS pipeline', () => {
 
     progress.done('DHCP DNS propagation verified');
   }, 120_000);
+
+  // Stage 5: Event-driven registration + deregistration (L6).
+  // Everything above rode deploy-time BACKFILL (modules deployed before the
+  // resolver). This stage exercises the EVENT path: with a real dispatcher
+  // running, a system that deploys AFTER the resolver auto-registers via its
+  // system.created event, and removing it deregisters via system.destroyed —
+  // both through the provider's on_system_event hook. This is the only stage
+  // that covers deregistration and the dispatcher-delivered register path.
+  // v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md, v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5.
+  test('event-driven DNS: late deploy registers, removal deregisters', async () => {
+    requireStage('technitium');
+    try {
+      // Start the event-bus dispatcher the way production's systemd unit does
+      // (`celilo events run`). The e2e mgmt box has no systemd, so run it
+      // detached (nohup + disown, like the cele2e responder). It delivers
+      // system.created/destroyed to the resolver's hook subscriptions.
+      progress('starting event dispatcher', 'dispatcher running');
+      // Clean single command (no embedded quotes / pkill prefix — those got
+      // mangled by dockerExec's host-shell `bash -c` wrapping and the
+      // dispatcher never started). --concurrency is passed explicitly:
+      // `celilo events run` without it crashes SQLITE_MISMATCH (fixed in
+      // event-bus, v2/issues/ISS-0010; passing it is also belt-and-suspenders).
+      await net.exec(
+        'management',
+        'nohup celilo events run --poll-ms 500 --concurrency 4 > /tmp/cele2e-dispatcher.log 2>&1 < /dev/null & disown',
+      );
+      // Brief settle so the dispatcher is polling before the deploy fires its
+      // event (mirrors the responder's startup settle; the assertions below
+      // poll the real DNS condition, so this isn't masking a race).
+      await new Promise((r) => setTimeout(r, 1000));
+
+      // Import + configure homebridge HERE (not at setup): when technitium
+      // deployed, homebridge didn't yet exist, so technitium's backfill never
+      // saw it. Its record can therefore come ONLY from the event path:
+      // system.created.homebridge → dispatcher → on_system_event. (A separate
+      // bug — backfill registering merely-imported, undeployed modules — is
+      // tracked as v2/issues/ISS-0009.)
+      progress('importing + configuring homebridge', 'homebridge configured');
+      await net.celilo('module import homebridge');
+      await net.celilo('module config set homebridge hostname homebridge');
+      // NOTE: homebridge's target_ip ends up as an IPAM-allocated app-zone
+      // address (e.g. 10.0.20.10), not its machine's own IP — a machine deploy
+      // resolves an IPAM IP and a user pin doesn't stick (v2/issues/ISS-0008).
+      // So the assertions below match the app subnet (10.0.20.x) rather than an
+      // exact octet: this stage tests the event-driven register/deregister
+      // MECHANISM; ISS-0008 separately tracks IP correctness.
+
+      progress('deploying homebridge (after the resolver)', 'homebridge deployed');
+      await net.celilo('module deploy homebridge', 180_000);
+
+      progress('verifying event-path registration', 'homebridge registered via event');
+      await net.waitFor(
+        async () => {
+          const r = await net.exec(
+            'dns-int',
+            'dig @127.0.0.1 homebridge.iamtheinternet.org +short +time=5',
+          );
+          return r.exitCode === 0 && /^10\.0\.20\.\d+$/.test(r.stdout.trim());
+        },
+        45_000,
+        'homebridge.iamtheinternet.org registered via the event path',
+      );
+      // ...and in the second managed zone too (multi-zone via the event path).
+      await net.waitFor(
+        async () => {
+          const r = await net.exec(
+            'dns-int',
+            'dig @127.0.0.1 homebridge.celilo.computer +short +time=5',
+          );
+          return r.exitCode === 0 && /^10\.0\.20\.\d+$/.test(r.stdout.trim());
+        },
+        15_000,
+        'homebridge.celilo.computer registered via the event path',
+      );
+
+      // Remove homebridge → system.destroyed → dispatcher → on_system_event
+      // (op: deregister) deletes its A records from every managed zone.
+      progress('removing homebridge', 'homebridge removed');
+      await net.celilo('module remove homebridge --force', 120_000);
+
+      progress('verifying deregistration', 'homebridge deregistered');
+      await net.waitFor(
+        async () => {
+          const r = await net.exec(
+            'dns-int',
+            'dig @127.0.0.1 homebridge.iamtheinternet.org +short +time=5',
+          );
+          // dig +short prints nothing once the record is gone.
+          return r.exitCode === 0 && r.stdout.trim() === '';
+        },
+        45_000,
+        'homebridge.iamtheinternet.org deregistered after module remove',
+      );
+
+      progress.done('event-driven register + deregister verified');
+    } catch (err) {
+      stageError = `event-driven-dns: ${err instanceof Error ? err.message : String(err)}`;
+      throw err;
+    }
+  }, 300_000);
 });
