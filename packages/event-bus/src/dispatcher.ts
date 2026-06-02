@@ -52,7 +52,19 @@ export function runDispatcher(
   bus: Bus,
   opts?: DispatcherOptions,
 ): { stop: () => Promise<void> } {
-  const cfg = { ...DEFAULT_DISPATCHER, ...(opts ?? {}) };
+  // Coalesce per-field rather than spread: a caller that passes an explicit
+  // `undefined` (e.g. `celilo events run` with no --concurrency flag) would
+  // otherwise OVERWRITE the default with undefined, and `claimPending(bus,
+  // undefined)` binds undefined as the SQL LIMIT → SQLITE_MISMATCH crash.
+  // drainOnce already used `??`; this brings runDispatcher in line. See
+  // v2/issues/ISS-0010.
+  const cfg: Required<DispatcherOptions> = {
+    pollIntervalMs: opts?.pollIntervalMs ?? DEFAULT_DISPATCHER.pollIntervalMs,
+    concurrency: opts?.concurrency ?? DEFAULT_DISPATCHER.concurrency,
+    staleHandlerMultiplier:
+      opts?.staleHandlerMultiplier ?? DEFAULT_DISPATCHER.staleHandlerMultiplier,
+    haltOnRecovery: opts?.haltOnRecovery ?? DEFAULT_DISPATCHER.haltOnRecovery,
+  };
 
   const recovery = crashRecovery(bus, cfg);
   if (recovery.recovered && cfg.haltOnRecovery) {
