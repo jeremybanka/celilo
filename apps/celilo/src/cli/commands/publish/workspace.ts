@@ -123,11 +123,21 @@ export function planWorkspace(opts: PlanWorkspaceInput): PlanWorkspaceOutput {
       }
     } else if (mode.kind === 'alpha') {
       const n = nextAlphaNumber(name, version);
-      versionToPublish = `${version}-alpha.${n}`;
+      const decision = alphaSkipDecision(pkg, name, version, n);
+      if (decision.skip) {
+        // Skipped (unchanged since its last alpha): it will NOT be
+        // republished, so consumers must pin to the alpha that already
+        // exists on npm (alpha.{n-1}), not the computed-next alpha.{n}
+        // which would never be published. (n >= 1 whenever skip is true —
+        // nextN === 0 can't skip.) Pinning to alpha.{n} made dependents
+        // unpublishable: "@celilo/cli-display@0.1.9-alpha.1 is not on npm".
+        skipReason = decision.reason;
+        versionToPublish = `${version}-alpha.${n - 1}`;
+      } else {
+        versionToPublish = `${version}-alpha.${n}`;
+      }
       tag = ALPHA_TAG;
       workspaceVersions.set(name, versionToPublish);
-      const decision = alphaSkipDecision(pkg, name, version, n);
-      if (decision.skip) skipReason = decision.reason;
     } else {
       versionToPublish = version;
       if (isPublished(name, versionToPublish)) {

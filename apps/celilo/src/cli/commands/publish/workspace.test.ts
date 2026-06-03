@@ -198,9 +198,14 @@ describe('planWorkspace', () => {
         gitHead: 'fakehead00000000',
       });
 
+      // Skipped → pins to the EXISTING alpha (alpha.{n-1} = alpha.0), NOT the
+      // computed-next alpha.1 which is never published. (ISS-0017: pinning to
+      // the next made dependents unpublishable — "@celilo/...@alpha.1 not on
+      // npm".) Both the item and the consumer-pin map must use alpha.0.
       const eb = result.items.find((i) => i.name === '@celilo/event-bus');
-      expect(eb?.versionToPublish).toBe('0.4.0-alpha.1');
+      expect(eb?.versionToPublish).toBe('0.4.0-alpha.0');
       expect(eb?.skipReason).toContain('no source changes since 0.4.0-alpha.0');
+      expect(result.workspaceVersions.get('@celilo/event-bus')).toBe('0.4.0-alpha.0');
 
       const cli = result.items.find((i) => i.name === '@celilo/cli');
       expect(cli?.versionToPublish).toBe('0.5.0-alpha.2');
