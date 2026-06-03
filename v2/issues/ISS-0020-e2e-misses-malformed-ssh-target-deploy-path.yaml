@@ -1,0 +1,44 @@
+id: ISS-0020
+title: e2e deploy coverage missed the malformed-SSH-target bug — harden it
+status: open
+category: bug
+severity: medium
+created: 2026-06-03
+tags: [e2e, deploy, coverage, ssh]
+summary: |
+  ISS-0019 (extractTargetHost building `root@"10.0.20.13` from a JSON-encoded
+  target_ip) shipped despite the e2e suite exercising real `module deploy`
+  against the simulated proxmox — including the SSH-wait. It only surfaced on
+  the first real deploy from turnip (celilo-apt-repo). That is a coverage gap:
+  a deploy-blocking SSH-target defect reached a live deploy untested.
+scope: |
+  Why static analysis couldn't fully explain the miss (root-cause needs a live
+  stack):
+  - target_ip is written during deploy via upsertModuleConfig (always sets
+    valueJson = JSON.stringify(value), i.e. quoted) at module-deploy.ts ~883/899
+    — BEFORE the SSH-wait at line 1106 that reads it via extractTargetHost.
+  - So on paper the quoted-target_ip path is hit in e2e too — yet lunacycle's
+    e2e deploy passed its SSH-wait this session.
+  Candidate explanations to confirm against a KEPT e2e stack:
+    (a) e2e resolves the SSH host via ip.primary, not target_ip (different
+        field priority / different write timing in the sim path);
+    (b) the simulated-proxmox deploy writes target_ip without the quoted
+        valueJson, or after the SSH-wait;
+    (c) the sim's SSH wrapper tolerates the malformed target.
+  Action: on the next kept e2e stack, dump module_configs (value + valueJson)
+  for a freshly-deployed proxmox module at SSH-wait time and compare to turnip;
+  then add an e2e assertion (or a deploy-planner unit test against the recorded
+  config shape) so a quoted target_ip at SSH-wait fails loudly.
+acceptance:
+  - The exact e2e/real divergence at SSH-wait is identified and written down.
+  - A test (e2e assertion or unit) exercises extractTargetHost / the SSH-wait
+    against the JSON-encoded target_ip shape that broke celilo-apt-repo, so the
+    ISS-0019 class cannot ship again — the recurrence gate.
+related:
+  docs: [v2/MODULE_SYSTEMS_ADDRESSING.md]
+  issues: [ISS-0019, ISS-0013]
+notes: |
+  2026-06-03: Filed at operator request after ISS-0019 was found+fixed deploying
+  celilo-apt-repo (Phase C tee-up). The ISS-0019 fix already has a deploy-planner
+  unit test; this issue is specifically about the e2e blind spot that let it
+  reach a real deploy. Relates to ISS-0013 (full-regression DX).
