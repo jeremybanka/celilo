@@ -41,8 +41,18 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_install'>({
   hook: 'on_install',
   requires: [],
   optional: [],
-  handler: async ({ config, logger }) => {
+  handler: async ({ config, systems, logger }) => {
     logger.info('Initializing celilo management state');
+
+    // The management box's own deployed system (v2/MODULE_SYSTEMS_ADDRESSING.md).
+    // celilo-mgmt deploys exactly one host — itself — so there is exactly one.
+    const self = systems[0];
+    if (!self) {
+      throw new Error(
+        'celilo-mgmt on_install: no deployed system was recorded for the management host. ' +
+          'Deploy should have populated module_systems before on_install ran.',
+      );
+    }
 
     // The CELILO_DB_PATH env var is honored by every celilo subprocess.
     process.env.CELILO_DB_PATH = config.db_path;
@@ -92,11 +102,11 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_install'>({
         'machine',
         'add',
         '--ip',
-        config.target_ip,
+        self.ipv4_address,
         '--ssh-user',
         config.ansible_user ?? 'root',
       ]);
-      logger.info(`Registered ${config.hostname} (${config.target_ip}) as the management host`);
+      logger.info(`Registered ${self.hostname} (${self.ipv4_address}) as the management host`);
     } catch (err) {
       logger.info(
         `machine add returned non-zero (already registered?): ${err instanceof Error ? err.message : String(err)}`,

@@ -18,6 +18,7 @@ import { modules, secrets } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
+import { getModuleSystems } from '../services/deployed-systems';
 import { loadCapabilityFunctions } from './capability-loader';
 import { invokeHook } from './executor';
 import { loadHookConfigMap } from './load-hook-config';
@@ -137,6 +138,7 @@ export async function runNamedHook(
       debug: options.debug ?? false,
       capabilities: capabilityFunctions,
       requiredCapabilities,
+      systems: getModuleSystems(moduleId, db),
     },
   );
 }

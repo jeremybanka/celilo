@@ -21,7 +21,11 @@
 
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { isCompiledHook, isMissingProviderInputError } from '@celilo/capabilities';
+import {
+  type DeployedSystem,
+  isCompiledHook,
+  isMissingProviderInputError,
+} from '@celilo/capabilities';
 import {
   type ContractHookSignature,
   resolveContract,
@@ -258,6 +262,13 @@ export interface InvokeHookOptions {
   /** Pre-loaded capability function interfaces to inject into context */
   capabilities?: Record<string, unknown>;
   /**
+   * The module's 0..N deployed systems, injected as `ctx.systems`
+   * (v2/MODULE_SYSTEMS_ADDRESSING.md). Callers load these from the DB via
+   * `getModuleSystems` — the executor stays decoupled from the database, the
+   * same way `capabilities` is loaded by the caller. Defaults to `[]`.
+   */
+  systems?: DeployedSystem[];
+  /**
    * Names of capabilities the hook's module declares in
    * `requires.capabilities`. The executor checks each one is present in
    * `capabilities` before invoking the hook handler and fails fast with a
@@ -411,6 +422,7 @@ export async function invokeHook(
     ...inputs,
     config,
     secrets,
+    systems: options.systems ?? [],
     logger,
     debug,
     screenshotDir,

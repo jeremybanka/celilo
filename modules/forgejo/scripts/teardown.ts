@@ -26,11 +26,18 @@
  */
 
 import { defineHook } from '@celilo/capabilities';
-import type { FirewallCapability, HookLogger, PublicWebCapability } from '@celilo/capabilities';
+import type {
+  DeployedSystem,
+  FirewallCapability,
+  HookLogger,
+  PublicWebCapability,
+} from '@celilo/capabilities';
 import type { ForgejoConfig } from '../celilo/types';
 
 export interface ForgejoTeardownDeps {
   config: ForgejoConfig;
+  /** The module's deployed system(s); forgejo deploys exactly one container. */
+  systems: DeployedSystem[];
   logger: HookLogger;
   capabilities: {
     public_web?: PublicWebCapability;
@@ -39,13 +46,11 @@ export interface ForgejoTeardownDeps {
 }
 
 export async function forgejoTeardown(deps: ForgejoTeardownDeps): Promise<void> {
-  const { config, logger, capabilities } = deps;
-  // target_ip is injected into module_configs at install time by
-  // the framework, not declared in the manifest. Read via the
-  // runtime escape hatch.
-  const containerIp = String((config as unknown as Record<string, unknown>).target_ip || '').split(
-    '/',
-  )[0];
+  const { config, systems, logger, capabilities } = deps;
+  // The forgejo container's own IPv4 (already CIDR-stripped) from the
+  // deployed-systems model. Empty when the module never deployed a host —
+  // teardown then just skips the IP-keyed cleanup. v2/MODULE_SYSTEMS_ADDRESSING.md.
+  const containerIp = systems[0]?.ipv4_address ?? '';
 
   // 1. Close the SSH port forward. (Phase 1.5)
   if (capabilities.firewall && containerIp) {
@@ -83,6 +88,6 @@ export default defineHook<ForgejoConfig, [], ['public_web', 'firewall'], 'on_uni
   hook: 'on_uninstall',
   requires: [],
   optional: ['public_web', 'firewall'],
-  handler: async ({ config, logger, capabilities }) =>
-    forgejoTeardown({ config, logger, capabilities }),
+  handler: async ({ config, systems, logger, capabilities }) =>
+    forgejoTeardown({ config, systems, logger, capabilities }),
 });

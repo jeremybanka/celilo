@@ -31,7 +31,7 @@ import type {
   ResolvePartialCapabilities,
 } from './capability-registry';
 import type { HookOutput } from './contracts';
-import type { HookContext, HookLogger, HookName } from './types';
+import type { DeployedSystem, HookContext, HookLogger, HookName } from './types';
 
 /**
  * Brand symbol attached to every `defineHook` output so the executor
@@ -68,6 +68,13 @@ export interface TypedHookContext<
   config: Config;
   /** Module secrets (decrypted). Still `Record<string, string>` for now. */
   secrets: Record<string, string>;
+  /**
+   * The 0..N systems this module has deployed onto
+   * (v2/MODULE_SYSTEMS_ADDRESSING.md). Always an array — there is deliberately
+   * no singular convenience, so the 0/1/N reality stays visible at every call
+   * site. Replaces the old framework-injected `config.target_ip`.
+   */
+  systems: DeployedSystem[];
   /** Required + optional capabilities, non-null required, partial optional. */
   capabilities: ResolveCapabilities<Required> & ResolvePartialCapabilities<Optional>;
   /** Logger for reporting progress. */

@@ -32,11 +32,45 @@ export interface HookLogger {
 /**
  * Context passed to hook scripts
  */
+/**
+ * One host a module has deployed onto. A module relates to 0..N of these,
+ * never a single `target_ip`. Keyed by `hostname` (unique within the module).
+ * See v2/MODULE_SYSTEMS_ADDRESSING.md.
+ *
+ *   - 0: API-only modules (e.g. namecheap — no host).
+ *   - 1: the common case (technitium, homebridge, …).
+ *   - N: multi-system modules (e.g. app + db).
+ */
+export interface DeployedSystem {
+  /** Bare hostname — the per-system key. */
+  hostname: string;
+  /** CIDR-stripped IPv4 — the canonical address. */
+  ipv4_address: string;
+  /** Network zone the host sits in; CIDR derives from this + ipv4_address. */
+  zone: string;
+  /** Where the system lives. */
+  infrastructure: {
+    type: 'machine' | 'container_service';
+    /** Set for machine-pool deploys. */
+    machineId?: string;
+    /** Set for container_service deploys (FK to container_services). */
+    serviceId?: string;
+    /** Proxmox containers only. */
+    vmid?: number;
+  };
+}
+
 export interface HookContext {
   /** Module configuration values */
   config: Record<string, unknown>;
   /** Module secret values (decrypted) */
   secrets: Record<string, string>;
+  /**
+   * The 0..N systems this module has deployed onto. Always an array — there is
+   * deliberately no singular convenience, so the 0/1/N reality stays visible at
+   * every call site. See v2/MODULE_SYSTEMS_ADDRESSING.md.
+   */
+  systems: DeployedSystem[];
   /** Logger for reporting progress */
   logger: HookLogger;
   /** Run in debug mode (e.g., Playwright headless: false) */

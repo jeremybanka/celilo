@@ -44,6 +44,7 @@ function makeContext(overrides: Partial<HookContext> = {}): HookContext {
   return {
     config: {},
     secrets: {},
+    systems: [],
     logger: makeLogger(),
     debug: false,
     screenshotDir: '',

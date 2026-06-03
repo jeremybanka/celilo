@@ -901,6 +901,25 @@ async function deployModuleImpl(
       db,
     );
 
+    // Record the module's deployed system(s) now that the IP is known for every
+    // provider type (machine / proxmox IPAM / DO outputs). This populates
+    // ctx.systems for on_install and is the source of truth for system.created
+    // and DNS (v2/MODULE_SYSTEMS_ADDRESSING.md). API-only modules record none.
+    {
+      const { recordDeployedSystemForModule } = await import('./deployed-systems');
+      const recorded = await recordDeployedSystemForModule(
+        moduleId,
+        manifest,
+        plan.infrastructure,
+        db,
+      );
+      if (recorded.length > 0) {
+        log.success(
+          `Recorded ${recorded.length} deployed system(s): ${recorded.map((s) => `${s.hostname} (${s.ipv4_address})`).join(', ')}`,
+        );
+      }
+    }
+
     if (Object.keys(resolution.resolved).length > 0) {
       // Build complete message with all variables
       const lines = ['Infrastructure variables resolved:'];

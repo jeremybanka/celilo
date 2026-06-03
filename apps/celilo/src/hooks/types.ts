@@ -6,6 +6,8 @@
  * (e.g., container_created triggers web automation for API key creation).
  */
 
+import type { DeployedSystem } from '@celilo/capabilities';
+
 /**
  * Hook definition from module manifest.
  *
@@ -52,6 +54,11 @@ export interface HookContext {
   config: Record<string, unknown>;
   /** Module secret values (decrypted) */
   secrets: Record<string, string>;
+  /**
+   * The 0..N systems this module has deployed onto (v2/MODULE_SYSTEMS_ADDRESSING.md).
+   * Always an array — no singular convenience, so the 0/1/N reality stays visible.
+   */
+  systems: DeployedSystem[];
   /** Logger for reporting progress */
   logger: HookLogger;
   /** Run in debug mode (e.g., Playwright headless: false) */

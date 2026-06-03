@@ -92,6 +92,22 @@ function needsMigration(sqlite: Database): boolean {
       )`,
       // Backup naming support
       'ALTER TABLE backups ADD name text',
+      // Module systems (v2/MODULE_SYSTEMS_ADDRESSING.md) — a module's 0..N
+      // deployed hosts. Fresh DBs get this via migration 0007; existing installs
+      // get it here. Replaces the scalar target_ip/vmid rows in module_configs.
+      `CREATE TABLE IF NOT EXISTS module_systems (
+        module_id text NOT NULL REFERENCES modules(id) ON DELETE cascade,
+        hostname text NOT NULL,
+        ipv4_address text NOT NULL,
+        zone text NOT NULL,
+        infra_type text NOT NULL,
+        machine_id text REFERENCES machines(id),
+        service_id text REFERENCES container_services(id),
+        vmid integer,
+        created_at integer DEFAULT (unixepoch()) NOT NULL,
+        updated_at integer DEFAULT (unixepoch()) NOT NULL,
+        PRIMARY KEY (module_id, hostname)
+      )`,
     ];
 
     for (const stmt of alterStatements) {

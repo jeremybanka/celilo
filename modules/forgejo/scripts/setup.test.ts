@@ -12,6 +12,7 @@ import { MissingProviderInputError, createSilentLogger } from '@celilo/capabilit
 import type {
   CreateOidcClientRequest,
   CreateOidcClientResult,
+  DeployedSystem,
   DnsInternalCapability,
   DnsRecordRequest,
   DnsRegistrarCapability,
@@ -33,9 +34,20 @@ const baseConfig: ForgejoConfig = {
   admin_email: 'admin@example.com',
   admin_username: 'forgejo-admin',
   ssh_external_port: 2222,
-  target_ip: '10.0.20.42',
   idp_auth_url: 'https://auth.lab.example.com',
 };
+
+// The container forgejo deployed onto. The framework injects this as
+// ctx.systems; addresses are already CIDR-stripped (the module no longer
+// strips). v2/MODULE_SYSTEMS_ADDRESSING.md.
+const baseSystems: DeployedSystem[] = [
+  {
+    hostname: 'forgejo',
+    ipv4_address: '10.0.20.42',
+    zone: 'app',
+    infrastructure: { type: 'container_service' },
+  },
+];
 
 function makePublicWeb(): PublicWebCapability & {
   reverseProxyCalls: RegisterReverseProxyRequest[];
@@ -190,6 +202,7 @@ describe('forgejo setup hook (Phase 1.2 — public_web wiring)', () => {
     const { run } = makeRun();
     await forgejoSetup({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: caps,
       run,
@@ -205,33 +218,36 @@ describe('forgejo setup hook (Phase 1.2 — public_web wiring)', () => {
     expect(call.websocket).toBe(true);
   });
 
-  test('strips CIDR mask from target_ip if present', async () => {
+  test('uses the deployed system ipv4_address as the reverse-proxy targetHost', async () => {
     const caps = makeAllCaps();
     const { run } = makeRun();
     await forgejoSetup({
-      config: { ...baseConfig, target_ip: '10.0.20.42/24' },
+      config: baseConfig,
+      systems: [{ ...baseSystems[0], ipv4_address: '10.0.20.99' }],
       logger: createSilentLogger(),
       capabilities: caps,
       run,
     });
 
-    expect(caps.public_web.reverseProxyCalls[0].targetHost).toBe('10.0.20.42');
+    expect(caps.public_web.reverseProxyCalls[0].targetHost).toBe('10.0.20.99');
   });
 
-  test('throws when target_ip is missing', async () => {
+  test('throws when no system was deployed', async () => {
     await expect(
       forgejoSetup({
-        config: { ...baseConfig, target_ip: '' },
+        config: baseConfig,
+        systems: [],
         logger: createSilentLogger(),
         capabilities: { public_web: makePublicWeb(), idp: makeIdp() },
       }),
-    ).rejects.toThrow('No container IP found');
+    ).rejects.toThrow('No deployed system found for forgejo');
   });
 
   test('throws when public_web capability is not available', async () => {
     await expect(
       forgejoSetup({
         config: baseConfig,
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: { idp: makeIdp() },
       }),
@@ -250,6 +266,7 @@ describe('forgejo setup hook (Phase 1.2 — public_web wiring)', () => {
     await expect(
       forgejoSetup({
         config: baseConfig,
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: { public_web: failingPublicWeb, idp: makeIdp() },
       }),
@@ -264,6 +281,7 @@ describe('forgejo setup hook (Phase 1.2 — public_web wiring)', () => {
     await expect(
       forgejoSetup({
         config: baseConfig,
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: { public_web: failingPublicWeb, idp: makeIdp() },
       }),
@@ -277,6 +295,7 @@ describe('forgejo setup hook (Phase 1.4 — Authentik OIDC wiring)', () => {
     const { run } = makeRun();
     await forgejoSetup({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: caps,
       run,
@@ -298,6 +317,7 @@ describe('forgejo setup hook (Phase 1.4 — Authentik OIDC wiring)', () => {
     const { run, commands } = makeRun();
     await forgejoSetup({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: makeAllCaps(),
       run,
@@ -320,6 +340,7 @@ describe('forgejo setup hook (Phase 1.4 — Authentik OIDC wiring)', () => {
     });
     await forgejoSetup({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: makeAllCaps(),
       run,
@@ -351,6 +372,7 @@ describe('forgejo setup hook (Phase 1.4 — Authentik OIDC wiring)', () => {
     });
     await forgejoSetup({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: makeAllCaps(),
       run,
@@ -366,6 +388,7 @@ describe('forgejo setup hook (Phase 1.4 — Authentik OIDC wiring)', () => {
     await expect(
       forgejoSetup({
         config: { ...baseConfig, idp_auth_url: undefined },
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: { public_web: makePublicWeb(), idp: makeIdp() },
         run: makeRun().run,
@@ -377,6 +400,7 @@ describe('forgejo setup hook (Phase 1.4 — Authentik OIDC wiring)', () => {
     await expect(
       forgejoSetup({
         config: baseConfig,
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: { public_web: makePublicWeb() },
       }),
@@ -396,6 +420,7 @@ describe('forgejo setup hook (Phase 1.4 — Authentik OIDC wiring)', () => {
     });
     await forgejoSetup({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { ...makeAllCaps(), idp },
       run,
@@ -417,6 +442,7 @@ describe('forgejo setup hook (Phase 1.4 — Authentik OIDC wiring)', () => {
     await expect(
       forgejoSetup({
         config: baseConfig,
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: { public_web: makePublicWeb(), idp: makeIdp() },
         run,
@@ -434,6 +460,7 @@ describe('forgejo setup hook (Phase 1.4 — Authentik OIDC wiring)', () => {
     await expect(
       forgejoSetup({
         config: baseConfig,
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: makeAllCaps(),
         run,
@@ -448,6 +475,7 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
     const { run } = makeRun();
     await forgejoSetup({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: caps,
       run,
@@ -466,6 +494,7 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
     const { run } = makeRun();
     await forgejoSetup({
       config: { ...baseConfig, ssh_external_port: 22022 },
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: caps,
       run,
@@ -478,6 +507,7 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
     const { run } = makeRun();
     await forgejoSetup({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: caps,
       run,
@@ -505,6 +535,7 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
     await expect(
       forgejoSetup({
         config: baseConfig,
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: { ...caps, firewall: undefined },
         run: makeRun().run,
@@ -521,6 +552,7 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
     const { run } = makeRun();
     await forgejoSetup({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: caps,
       run,
@@ -544,6 +576,7 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
     await expect(
       forgejoSetup({
         config: baseConfig,
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: { ...caps, dns_internal: undefined },
         run: makeRun().run,
@@ -556,6 +589,7 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
     await expect(
       forgejoSetup({
         config: baseConfig,
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: { ...caps, dns_registrar: undefined },
         run: makeRun().run,
@@ -569,6 +603,7 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
     await expect(
       forgejoSetup({
         config: baseConfig,
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: caps,
         run: makeRun().run,
@@ -590,6 +625,7 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
     await expect(
       forgejoSetup({
         config: baseConfig,
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: caps,
         run: makeRun().run,

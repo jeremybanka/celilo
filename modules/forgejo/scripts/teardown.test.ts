@@ -11,6 +11,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createSilentLogger } from '@celilo/capabilities';
 import type {
+  DeployedSystem,
   FirewallCapability,
   PublicWebCapability,
   UnexposeServiceRequest,
@@ -25,8 +26,17 @@ const baseConfig: ForgejoConfig = {
   admin_email: 'admin@example.com',
   admin_username: 'forgejo-admin',
   ssh_external_port: 2222,
-  target_ip: '10.0.20.42',
 };
+
+// The container forgejo deployed onto; addresses are already CIDR-stripped.
+const baseSystems: DeployedSystem[] = [
+  {
+    hostname: 'forgejo',
+    ipv4_address: '10.0.20.42',
+    zone: 'app',
+    infrastructure: { type: 'container_service' },
+  },
+];
 
 function makePublicWeb(): PublicWebCapability & { unregisterCalls: number } {
   let unregisterCalls = 0;
@@ -77,6 +87,7 @@ describe('forgejo teardown hook', () => {
     const firewall = makeFirewall();
     await forgejoTeardown({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { firewall, public_web: makePublicWeb() },
     });
@@ -89,20 +100,22 @@ describe('forgejo teardown hook', () => {
     const publicWeb = makePublicWeb();
     await forgejoTeardown({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { firewall: makeFirewall(), public_web: publicWeb },
     });
     expect(publicWeb.unregisterCalls).toBe(1);
   });
 
-  test('strips CIDR mask from target_ip when calling unexposeService', async () => {
+  test('uses the deployed system ipv4_address as unexposeService internalIp', async () => {
     const firewall = makeFirewall();
     await forgejoTeardown({
-      config: { ...baseConfig, target_ip: '10.0.20.42/24' },
+      config: baseConfig,
+      systems: [{ ...baseSystems[0], ipv4_address: '10.0.20.99' }],
       logger: createSilentLogger(),
       capabilities: { firewall, public_web: makePublicWeb() },
     });
-    expect(firewall.unexposeCalls[0].internalIp).toBe('10.0.20.42');
+    expect(firewall.unexposeCalls[0].internalIp).toBe('10.0.20.99');
   });
 
   test('continues teardown when firewall.unexposeService fails', async () => {
@@ -113,6 +126,7 @@ describe('forgejo teardown hook', () => {
     const publicWeb = makePublicWeb();
     await forgejoTeardown({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { firewall, public_web: publicWeb },
     });
@@ -129,6 +143,7 @@ describe('forgejo teardown hook', () => {
     await expect(
       forgejoTeardown({
         config: baseConfig,
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: { firewall: makeFirewall(), public_web: publicWeb },
       }),
@@ -139,6 +154,7 @@ describe('forgejo teardown hook', () => {
     await expect(
       forgejoTeardown({
         config: baseConfig,
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: { public_web: makePublicWeb() },
       }),
@@ -149,6 +165,7 @@ describe('forgejo teardown hook', () => {
     await expect(
       forgejoTeardown({
         config: baseConfig,
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: { firewall: makeFirewall() },
       }),

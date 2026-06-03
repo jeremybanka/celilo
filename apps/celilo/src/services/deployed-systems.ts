@@ -1,0 +1,176 @@
+import type { DeployedSystem } from '@celilo/capabilities';
+import { and, eq } from 'drizzle-orm';
+import type { DbClient } from '../db/client';
+import { type NetworkZone, machines, moduleConfigs, moduleSystems } from '../db/schema';
+import type { ModuleManifest } from '../manifest/schema';
+import type { InfrastructureSelection } from '../types/infrastructure';
+
+/**
+ * The deployment-STATE layer: a module's 0..N deployed systems
+ * (v2/MODULE_SYSTEMS_ADDRESSING.md). Replaces the scalar `target_ip`/`vmid`
+ * rows that used to live in module_configs and the single-result
+ * `getModuleHostAndIp`. There is deliberately no "get THE system" helper —
+ * callers work with the array so the 0/1/N reality stays visible.
+ */
+
+/** Strip CIDR notation from an IPv4 address ("10.0.20.10/24" → "10.0.20.10"). */
+function stripCidr(addr: string): string {
+  const slash = addr.indexOf('/');
+  return slash === -1 ? addr : addr.slice(0, slash);
+}
+
+function rowToSystem(row: typeof moduleSystems.$inferSelect): DeployedSystem {
+  return {
+    hostname: row.hostname,
+    ipv4_address: row.ipv4Address,
+    zone: row.zone,
+    infrastructure: {
+      type: row.infraType,
+      ...(row.machineId ? { machineId: row.machineId } : {}),
+      ...(row.serviceId ? { serviceId: row.serviceId } : {}),
+      ...(row.vmid != null ? { vmid: row.vmid } : {}),
+    },
+  };
+}
+
+/**
+ * All systems a module has deployed onto, ordered by hostname for determinism.
+ * Returns [] for API-only modules (e.g. namecheap) — that is a modeled state,
+ * not an error.
+ */
+export function getModuleSystems(moduleId: string, db: DbClient): DeployedSystem[] {
+  const rows = db.select().from(moduleSystems).where(eq(moduleSystems.moduleId, moduleId)).all();
+  return rows.map(rowToSystem).sort((a, b) => a.hostname.localeCompare(b.hostname));
+}
+
+/** Input to {@link upsertDeployedSystem} — the realized facts about one host. */
+export interface DeployedSystemInput {
+  hostname: string;
+  /** Accepts CIDR or bare; stored CIDR-stripped. */
+  ipv4Address: string;
+  zone: NetworkZone;
+  infraType: 'machine' | 'container_service';
+  machineId?: string | null;
+  serviceId?: string | null;
+  vmid?: number | null;
+}
+
+/**
+ * Insert or update one deployed system for a module, keyed by (moduleId,
+ * hostname). Idempotent — re-deploying the same host overwrites its address /
+ * infra fields. This is the single sink the old six `target_ip` write sites
+ * collapse into.
+ */
+export function upsertDeployedSystem(
+  db: DbClient,
+  moduleId: string,
+  system: DeployedSystemInput,
+): void {
+  const ipv4 = stripCidr(system.ipv4Address);
+  db.insert(moduleSystems)
+    .values({
+      moduleId,
+      hostname: system.hostname,
+      ipv4Address: ipv4,
+      zone: system.zone,
+      infraType: system.infraType,
+      machineId: system.machineId ?? null,
+      serviceId: system.serviceId ?? null,
+      vmid: system.vmid ?? null,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: [moduleSystems.moduleId, moduleSystems.hostname],
+      set: {
+        ipv4Address: ipv4,
+        zone: system.zone,
+        infraType: system.infraType,
+        machineId: system.machineId ?? null,
+        serviceId: system.serviceId ?? null,
+        vmid: system.vmid ?? null,
+        updatedAt: new Date(),
+      },
+    })
+    .run();
+}
+
+const NETWORK_ZONES: readonly NetworkZone[] = ['internal', 'dmz', 'app', 'secure', 'external'];
+
+function asZone(value: string | undefined): NetworkZone | null {
+  return value && (NETWORK_ZONES as readonly string[]).includes(value)
+    ? (value as NetworkZone)
+    : null;
+}
+
+/**
+ * Resolve a module's deployed system(s) from the deploy state and persist them
+ * to `module_systems`. Called during deploy after infrastructure variables are
+ * resolved (the IP is known for machine / proxmox / DO alike). This is the
+ * single sink the old scattered `target_ip` writes collapse into.
+ *
+ * Phase A: every current module yields exactly one system (its `hostname`
+ * config + resolved IP). Returns the systems it recorded ([] for an API-only
+ * module with no host — e.g. namecheap). See v2/MODULE_SYSTEMS_ADDRESSING.md.
+ */
+export async function recordDeployedSystemForModule(
+  moduleId: string,
+  manifest: ModuleManifest,
+  infrastructure: InfrastructureSelection | undefined,
+  db: DbClient,
+): Promise<DeployedSystem[]> {
+  const configs = db.select().from(moduleConfigs).where(eq(moduleConfigs.moduleId, moduleId)).all();
+  const cfg = (key: string) => configs.find((c) => c.key === key)?.value;
+
+  const hostname = cfg('hostname');
+  // No hostname → no addressed host (API-only module). A modeled state, not an
+  // error: the module simply deploys zero systems.
+  if (!hostname) return [];
+
+  // IP: the module's resolved target_ip, else ip.primary, else the assigned
+  // machine's own IP (machine-pool deploys where neither was written).
+  let ip = cfg('target_ip') ?? cfg('ip.primary');
+  if (!ip && infrastructure?.machineId) {
+    const machine = db
+      .select()
+      .from(machines)
+      .where(eq(machines.id, infrastructure.machineId))
+      .get();
+    ip = machine?.ipAddress;
+  }
+  if (!ip) return [];
+
+  const zone = asZone(cfg('zone')) ?? asZone(manifest.requires?.machine?.zone);
+  if (!zone) {
+    throw new Error(
+      `Cannot record deployed system for '${moduleId}': no resolvable network zone (checked config.zone and requires.machine.zone).`,
+    );
+  }
+
+  const infraType = infrastructure?.type ?? 'machine';
+  const vmidStr = cfg('vmid');
+  const vmid = vmidStr ? Number.parseInt(vmidStr, 10) : null;
+
+  upsertDeployedSystem(db, moduleId, {
+    hostname,
+    ipv4Address: ip,
+    zone,
+    infraType,
+    machineId: infrastructure?.machineId ?? null,
+    serviceId: infrastructure?.serviceId ?? null,
+    vmid: Number.isNaN(vmid as number) ? null : vmid,
+  });
+
+  return getModuleSystems(moduleId, db);
+}
+
+/** Remove all deployed-system rows for a module (used on uninstall/teardown). */
+export function deleteModuleSystems(db: DbClient, moduleId: string): void {
+  db.delete(moduleSystems).where(eq(moduleSystems.moduleId, moduleId)).run();
+}
+
+/** Remove a single deployed system (used when one host of N is torn down). */
+export function deleteDeployedSystem(db: DbClient, moduleId: string, hostname: string): void {
+  db.delete(moduleSystems)
+    .where(and(eq(moduleSystems.moduleId, moduleId), eq(moduleSystems.hostname, hostname)))
+    .run();
+}

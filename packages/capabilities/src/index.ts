@@ -8,6 +8,7 @@
 
 // Core types
 export type {
+  DeployedSystem,
   HookContext,
   HookLogger,
   HookResult,

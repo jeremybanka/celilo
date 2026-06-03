@@ -112,6 +112,7 @@ describe('Hook Executor', () => {
       const result = await executeHookScript(scriptPath, {
         config: { username: 'testuser' },
         secrets: { password: 'secret' },
+        systems: [],
         logger,
         debug: false,
         screenshotDir: '/tmp',
@@ -131,6 +132,7 @@ describe('Hook Executor', () => {
         executeHookScript('/nonexistent/hook.ts', {
           config: {},
           secrets: {},
+          systems: [],
           logger,
           debug: false,
           screenshotDir: '/tmp',
@@ -147,6 +149,7 @@ describe('Hook Executor', () => {
         executeHookScript(scriptPath, {
           config: {},
           secrets: {},
+          systems: [],
           logger,
           debug: false,
           screenshotDir: '/tmp',
@@ -167,6 +170,7 @@ describe('Hook Executor', () => {
         executeHookScript(scriptPath, {
           config: {},
           secrets: {},
+          systems: [],
           logger,
           debug: false,
           screenshotDir: '/tmp',
@@ -182,6 +186,7 @@ describe('Hook Executor', () => {
       const result = await executeHookScript(scriptPath, {
         config: {},
         secrets: {},
+        systems: [],
         logger,
         debug: false,
         screenshotDir: '/tmp',
@@ -199,6 +204,7 @@ describe('Hook Executor', () => {
         executeHookScript(scriptPath, {
           config: {},
           secrets: {},
+          systems: [],
           logger,
           debug: false,
           screenshotDir: '/tmp',

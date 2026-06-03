@@ -33,6 +33,7 @@
 import { execSync } from 'node:child_process';
 import { defineHook } from '@celilo/capabilities';
 import type {
+  DeployedSystem,
   DnsInternalCapability,
   DnsRegistrarCapability,
   FirewallCapability,
@@ -44,6 +45,8 @@ import type { ForgejoConfig } from '../celilo/types';
 
 export interface ForgejoSetupDeps {
   config: ForgejoConfig;
+  /** The module's deployed system(s); forgejo deploys exactly one container. */
+  systems: DeployedSystem[];
   logger: HookLogger;
   capabilities: {
     public_web?: PublicWebCapability;
@@ -120,16 +123,13 @@ export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
   const { config, logger, capabilities } = deps;
   const run = deps.run ?? defaultRun;
 
-  // target_ip is injected into module_configs at install time by
-  // the framework (see apps/celilo/src/services/module-deploy.ts) —
-  // it's not a manifest-declared variable, so types.d.ts doesn't
-  // surface it. Read via the runtime escape hatch.
-  const containerIp = String((config as unknown as Record<string, unknown>).target_ip || '').split(
-    '/',
-  )[0];
-  if (!containerIp) {
-    throw new Error('No container IP found — check module config');
+  // The forgejo container's own IPv4, from the deployed-systems model
+  // (already CIDR-stripped). v2/MODULE_SYSTEMS_ADDRESSING.md.
+  const self = deps.systems[0];
+  if (!self) {
+    throw new Error('No deployed system found for forgejo — check deploy');
   }
+  const containerIp = self.ipv4_address;
   const fqdn = config.forgejo_fqdn;
 
   // 1. Reverse-proxy HTTPS via Caddy. (Phase 1.2)
@@ -491,6 +491,6 @@ export default defineHook<
   hook: 'on_install',
   requires: [],
   optional: ['public_web', 'idp', 'firewall', 'dns_registrar', 'dns_internal'],
-  handler: async ({ config, logger, capabilities }) =>
-    forgejoSetup({ config, logger, capabilities }),
+  handler: async ({ config, systems, logger, capabilities }) =>
+    forgejoSetup({ config, systems, logger, capabilities }),
 });

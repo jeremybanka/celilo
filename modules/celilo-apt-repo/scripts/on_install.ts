@@ -19,6 +19,7 @@
 
 import { defineHook } from '@celilo/capabilities';
 import type {
+  DeployedSystem,
   DnsRegistrarCapability,
   HookLogger,
   PublicWebCapability,
@@ -27,6 +28,8 @@ import type { CeliloAptRepoConfig } from '../celilo/types';
 
 export interface AptRepoSetupDeps {
   config: CeliloAptRepoConfig;
+  /** The module's deployed system(s); the apt-repo deploys exactly one. */
+  systems: DeployedSystem[];
   logger: HookLogger;
   capabilities: {
     public_web: PublicWebCapability;
@@ -35,11 +38,15 @@ export interface AptRepoSetupDeps {
 }
 
 export async function aptRepoSetup(deps: AptRepoSetupDeps): Promise<void> {
-  const { config, logger, capabilities } = deps;
+  const { config, systems, logger, capabilities } = deps;
 
-  // The container's CIDR-form target_ip (e.g. "10.0.20.42/24") needs
-  // the netmask stripped for use as Caddy's reverse-proxy targetHost.
-  const containerIp = config.target_ip.split('/')[0];
+  // The apt-repo's own container — its CIDR-stripped IPv4 is Caddy's
+  // reverse-proxy targetHost (v2/MODULE_SYSTEMS_ADDRESSING.md).
+  const self = systems[0];
+  if (!self) {
+    throw new Error('celilo-apt-repo on_install: no deployed system recorded for the container');
+  }
+  const containerIp = self.ipv4_address;
 
   // Caddy reverse-proxy route: apt.celilo.computer → container:port.
   //
@@ -76,6 +83,6 @@ export default defineHook<
   hook: 'on_install',
   requires: ['public_web', 'dns_registrar'],
   optional: [],
-  handler: async ({ config, logger, capabilities }) =>
-    aptRepoSetup({ config, logger, capabilities }),
+  handler: async ({ config, systems, logger, capabilities }) =>
+    aptRepoSetup({ config, systems, logger, capabilities }),
 });

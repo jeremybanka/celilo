@@ -37,7 +37,7 @@ acceptance:
   - A v2 design doc captures the model before the implementation lands
 
 related:
-  docs: [v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md]
+  docs: [v2/MODULE_SYSTEMS_ADDRESSING.md, v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md]
   issues: [ISS-0005, ISS-0008]
 
 notes: |

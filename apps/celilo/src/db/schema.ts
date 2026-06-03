@@ -1,5 +1,12 @@
 import { sql } from 'drizzle-orm';
-import { integer, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  unique,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 
 /**
  * Module lifecycle states
@@ -343,6 +350,50 @@ export const moduleInfrastructure = sqliteTable('module_infrastructure', {
   apiOnly: integer('api_only', { mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 });
+
+/**
+ * Module systems table
+ *
+ * A module deploys onto 0..N *systems*, each an addressed host. This is the
+ * deployment-STATE counterpart to module_configs (declared inputs): it records,
+ * per deployed system, the hostname + IPv4 + zone + where it lives. Replaces the
+ * old scalar `target_ip`/`vmid` rows in module_configs, which baked in the
+ * one-module-one-host assumption. See v2/MODULE_SYSTEMS_ADDRESSING.md.
+ *
+ *   - 0 rows: API-only modules (e.g. namecheap — no host).
+ *   - 1 row:  the common case (technitium, homebridge, …).
+ *   - N rows: multi-system modules (e.g. app + db).
+ *
+ * Keyed by (module_id, hostname): every system has a unique hostname, so no
+ * separate role/index discriminator is needed.
+ */
+export const moduleSystems = sqliteTable(
+  'module_systems',
+  {
+    moduleId: text('module_id')
+      .notNull()
+      .references(() => modules.id, { onDelete: 'cascade' }),
+    /** Bare hostname — the per-system key. */
+    hostname: text('hostname').notNull(),
+    /** CIDR-stripped IPv4 — the canonical address. */
+    ipv4Address: text('ipv4_address').notNull(),
+    /** Network zone the host sits in; CIDR is derived from this + ipv4Address. */
+    zone: text('zone').$type<NetworkZone>().notNull(),
+    /** Where the system lives: a pool machine or a celilo-provisioned container. */
+    infraType: text('infra_type').$type<'machine' | 'container_service'>().notNull(),
+    /** FK machines.id — set for machine-pool deploys (null otherwise). */
+    machineId: text('machine_id').references(() => machines.id),
+    /** FK container_services.id — set for container_service deploys (null otherwise). */
+    serviceId: text('service_id').references(() => containerServices.id),
+    /** Proxmox VMID — set only for proxmox containers. */
+    vmid: integer('vmid'),
+    createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+    updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.moduleId, table.hostname] }),
+  }),
+);
 
 /**
  * Web routes table
