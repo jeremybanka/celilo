@@ -105,3 +105,4 @@ variables:
 
 secrets:
   declares: []  # All platform credentials configured via Homebridge UI
+# released: 2026-06-03T22:06:07Z
