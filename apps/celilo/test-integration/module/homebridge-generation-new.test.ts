@@ -77,9 +77,12 @@ describe('Homebridge Module - Full Generation Workflow (Phase 5)', () => {
         'utf-8',
       );
 
-      // host_vars should have actual values (not $self: templates)
-      expect(hostVars).toContain('vmid:');
-      expect(hostVars).toMatch(/vmid:\s*\d+/); // Check for any valid VMID (auto-allocated by IPAM)
+      // host_vars should have actual values (not $self: templates). Post
+      // MODULE_SYSTEMS_ADDRESSING, vmid is no longer a host_var (it's a
+      // terraform-generate-time value recorded in module_systems); the
+      // host's resolved IP lands as target_ip, auto-allocated by IPAM.
+      expect(hostVars).toContain('target_ip:');
+      expect(hostVars).toMatch(/target_ip:\s*\d+\.\d+\.\d+\.\d+/);
       expect(hostVars).toContain('bridge_name:');
       expect(hostVars).not.toContain('$self:');
     });

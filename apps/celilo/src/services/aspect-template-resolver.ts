@@ -58,6 +58,25 @@ export async function resolveAspectTemplate(
     return value;
   });
 
+  // $infra:<system-name>.<field> — the provider's deployed system, by name
+  // (v2/MODULE_SYSTEMS_ADDRESSING.md). This is how an aspect references the
+  // provider's own host IP (e.g. knot's dns-client-config aspect sets every
+  // fleet machine's nameserver to $infra:main.ipv4_address). Without this the
+  // literal template string would leak into resolv.conf.
+  result = result.replace(
+    /\$\{?infra:([a-z0-9-]+)\.([a-zA-Z0-9_]+)\}?/g,
+    (_match, sysName, field) => {
+      const sys = ctx.systems?.[sysName] as unknown as Record<string, unknown> | undefined;
+      const value = sys?.[field];
+      if (value === undefined || value === '') {
+        throw new Error(
+          `Cannot resolve $infra:${sysName}.${field} in ${scopeLabel} (provider module: ${providerModuleId}) — no such deployed system or field`,
+        );
+      }
+      return String(value);
+    },
+  );
+
   result = result.replace(
     /\$capability:([a-zA-Z0-9_]+)\.([a-zA-Z0-9_.]+)/g,
     (_match, capName, path) => {

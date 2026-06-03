@@ -17,8 +17,10 @@ import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
 import type { DbClient } from '../../src/db/client';
 import {
   capabilities,
+  containerServices,
   ipAllocations,
   moduleConfigs,
+  moduleInfrastructure,
   modules,
   systemConfig,
 } from '../../src/db/schema';
@@ -27,6 +29,51 @@ import { validateWellKnownCapabilities } from '../../src/module/import';
 import { upsertModuleConfig } from '../../src/services/module-config';
 import { cleanupTestDatabase, setupTestDatabase } from '../../src/test-utils/database';
 import { buildResolutionContext } from '../../src/variables/context';
+
+/**
+ * Select a proxmox container_service for a module so the deployed-system
+ * recording in buildResolutionContext fires IPAM (allocates vmid + zone IP
+ * into module_systems / ip_allocations). Post MODULE_SYSTEMS_ADDRESSING,
+ * IPAM only allocates against a selected proxmox service — a zone-only
+ * `requires.machine` no longer auto-allocates, since a machine-pool target
+ * already owns its IP. v2/MODULE_SYSTEMS_ADDRESSING.md.
+ */
+function selectProxmoxInfra(
+  db: BunSQLiteDatabase,
+  moduleId: string,
+  zone: string,
+  hostname: string | null = moduleId,
+): void {
+  const serviceId = `svc-${moduleId}`;
+  db.insert(containerServices)
+    .values({
+      id: serviceId,
+      serviceId,
+      name: `Proxmox for ${moduleId}`,
+      providerName: 'proxmox',
+      zones: [zone] as Array<'internal' | 'dmz' | 'app' | 'secure' | 'external'>,
+      apiCredentialsEncrypted: JSON.stringify({ encryptedValue: '', iv: '', authTag: '' }),
+      providerConfig: { default_target_node: 'pve', lxc_template: 't', storage: 's' },
+      verified: true,
+    })
+    .run();
+  db.insert(moduleInfrastructure)
+    .values({
+      id: `infra-${moduleId}`,
+      moduleId,
+      infrastructureType: 'container_service',
+      serviceId,
+    })
+    .run();
+  // The system can't be recorded without a hostname (context.ts gates on it).
+  // Pass hostname=null when a well-known capability supplies the hostname
+  // instead (auto-assignment is skipped if a config hostname already exists).
+  if (hostname !== null) {
+    db.insert(moduleConfigs)
+      .values({ moduleId, key: 'hostname', value: hostname, valueJson: JSON.stringify(hostname) })
+      .run();
+  }
+}
 
 describe('Zero-Configuration Modules', () => {
   let db: BunSQLiteDatabase;
@@ -386,13 +433,15 @@ describe('Zero-Configuration Modules', () => {
         })
         .run();
 
+      selectProxmoxInfra(db, 'test-ipam', 'dmz');
       const context = await buildResolutionContext('test-ipam', db);
 
-      // Should have allocated vmid and IP
-      expect(context.selfConfig.vmid).toBeDefined();
-      expect(Number.parseInt(context.selfConfig.vmid as string)).toBeGreaterThanOrEqual(2100);
-      expect(context.selfConfig.target_ip).toBeDefined();
-      expect(context.selfConfig.target_ip).toMatch(/^10\.0\.10\.\d+\/24$/);
+      // Should have allocated vmid and IP into the deployed system (resolved
+      // via $infra:main.*); target_ip no longer lives in selfConfig.
+      const system = context.systems?.main;
+      expect(system).toBeDefined();
+      expect(Number(system?.vmid)).toBeGreaterThanOrEqual(2100);
+      expect(system?.cidr).toMatch(/^10\.0\.10\.\d+\/24$/);
 
       // Verify stored in ipAllocations
       const allocation = db
@@ -401,7 +450,7 @@ describe('Zero-Configuration Modules', () => {
         .where(eq(ipAllocations.moduleId, 'test-ipam'))
         .get();
       expect(allocation).toBeDefined();
-      expect(allocation?.vmid).toBe(Number.parseInt(context.selfConfig.vmid as string));
+      expect(allocation?.vmid).toBe(Number(system?.vmid));
     });
 
     test('should allocate sequential vmids and IPs for multiple modules', async () => {
@@ -462,17 +511,19 @@ describe('Zero-Configuration Modules', () => {
         ])
         .run();
 
+      selectProxmoxInfra(db, 'test-seq1', 'dmz');
+      selectProxmoxInfra(db, 'test-seq2', 'dmz');
       const context1 = await buildResolutionContext('test-seq1', db);
       const context2 = await buildResolutionContext('test-seq2', db);
 
       // VMIDs should be sequential
-      const vmid1 = Number.parseInt(context1.selfConfig.vmid as string);
-      const vmid2 = Number.parseInt(context2.selfConfig.vmid as string);
+      const vmid1 = Number(context1.systems?.main?.vmid);
+      const vmid2 = Number(context2.systems?.main?.vmid);
       expect(vmid2).toBe(vmid1 + 1);
 
       // IPs should be sequential
-      const ip1 = (context1.selfConfig.target_ip as string).split('/')[0];
-      const ip2 = (context2.selfConfig.target_ip as string).split('/')[0];
+      const ip1 = context1.systems?.main?.ipv4_address as string;
+      const ip2 = context2.systems?.main?.ipv4_address as string;
       const lastOctet1 = Number.parseInt(ip1.split('.')[3]);
       const lastOctet2 = Number.parseInt(ip2.split('.')[3]);
       expect(lastOctet2).toBe(lastOctet1 + 1);
@@ -508,15 +559,17 @@ describe('Zero-Configuration Modules', () => {
         })
         .run();
 
+      selectProxmoxInfra(db, 'test-idempotent', 'dmz');
+
       // First generation
       const context1 = await buildResolutionContext('test-idempotent', db);
-      const vmid1 = context1.selfConfig.vmid;
-      const ip1 = context1.selfConfig.target_ip;
+      const vmid1 = context1.systems?.main?.vmid;
+      const ip1 = context1.systems?.main?.ipv4_address;
 
       // Second generation (should reuse same allocation)
       const context2 = await buildResolutionContext('test-idempotent', db);
-      const vmid2 = context2.selfConfig.vmid;
-      const ip2 = context2.selfConfig.target_ip;
+      const vmid2 = context2.systems?.main?.vmid;
+      const ip2 = context2.systems?.main?.ipv4_address;
 
       expect(vmid2).toBe(vmid1);
       expect(ip2).toBe(ip1);
@@ -562,12 +615,7 @@ describe('Zero-Configuration Modules', () => {
 
       // Manually configure vmid and IP BEFORE generation
       upsertModuleConfig(db as unknown as DbClient, 'test-manual', 'vmid', '9999');
-      upsertModuleConfig(
-        db as unknown as DbClient,
-        'test-manual',
-        'target_ip',
-        '10.0.10.99/24',
-      );
+      upsertModuleConfig(db as unknown as DbClient, 'test-manual', 'target_ip', '10.0.10.99/24');
 
       const context = await buildResolutionContext('test-manual', db);
 
@@ -1003,8 +1051,10 @@ describe('Zero-Configuration Modules', () => {
         })
         .run();
 
-      // Only set app-specific config (domain)
+      // Only set app-specific config (domain). hostname is left to the
+      // well-known public_web capability (auto-assigns 'www').
       upsertModuleConfig(db as unknown as DbClient, 'test-complete', 'domain', 'example.com');
+      selectProxmoxInfra(db, 'test-complete', 'dmz', null);
 
       const context = await buildResolutionContext('test-complete', db);
 
@@ -1012,11 +1062,12 @@ describe('Zero-Configuration Modules', () => {
       expect(context.selfConfig.hostname).toBe('www');
       expect(context.selfConfig.zone).toBe('dmz');
 
-      // IPAM auto-allocation
-      expect(context.selfConfig.vmid).toBeDefined();
-      expect(Number.parseInt(context.selfConfig.vmid as string)).toBeGreaterThanOrEqual(2100);
-      expect(context.selfConfig.target_ip).toBeDefined();
-      expect(context.selfConfig.target_ip).toMatch(/^10\.0\.10\.\d+\/24$/);
+      // IPAM auto-allocation, now recorded on the deployed system
+      // (resolved via $infra:main.*), not in selfConfig.
+      const system = context.systems?.main;
+      expect(system).toBeDefined();
+      expect(Number(system?.vmid)).toBeGreaterThanOrEqual(2100);
+      expect(system?.cidr).toMatch(/^10\.0\.10\.\d+\/24$/);
 
       // VM resource defaults
       expect(context.selfConfig.cores).toBe('2');

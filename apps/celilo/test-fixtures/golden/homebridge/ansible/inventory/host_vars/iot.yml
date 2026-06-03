@@ -14,7 +14,6 @@ hostname: iot
 memory: 1024
 storage: datacenter
 subnet: 10.0.20.0/24
-target_ip: 10.0.20.10/24
+target_ip: 10.0.20.10
 vlan: 20
-vmid: 2100
 zone: app
