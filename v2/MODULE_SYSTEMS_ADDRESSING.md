@@ -2,12 +2,30 @@
 
 ## Status
 
-**Accepted — implementation in progress (2026-06-02).** A module relates to
-**0..N deployed systems**, each with its own hostname and IPv4 address, rather
-than a single `target_ip`. `target_ip` is removed entirely. Reviewed and approved
-by the operator; this doc is the model the implementation follows (per ISS-0011
-acceptance and the Design Document Process in CLAUDE.md). Spun out of the ISS-0005
-module-tsc gate, whose last 8 errors are all `target_ip`-shaped ([[ISS-0005]],
+**Phase A + B shipped and e2e-green (2026-06-02).** A module relates to **0..N
+deployed systems**, each with its own hostname and IPv4 address; `target_ip` is
+**removed entirely** — gone from `module_configs`, templates, capability data,
+inventory, hooks, and capability functions. Its only home is the `module_systems`
+table, recorded at generate time and read via the `$infra:<name>` selector
+(templates/capability-data) and `ctx.systems` (hooks/capability functions).
+Verified: backend tsc 0, `check:modules` 0, 952 backend unit tests, and the
+`technitium-pipeline` e2e (1 passed — technitium machine deploy registers
+192.168.0.53 across both managed zones via the dns_internal capability function +
+$infra: capability data; homebridge records its machine IP 10.0.20.20;
+event-path register/deregister verified). Commits: 3263afc (A), 87ee07b (B1),
+aa7ed5a (B2a), 7828b51 (B2b), f7e01c3 (e2e fix: pass ctx.systems to every
+invokeHook caller).
+
+**Remaining (Phase C):** true N>1 — terraform `for_each` over the systems
+collection, per-system `system.created`/`destroyed` events, DNS/firewall
+iteration, and a synthetic 2-system fixture proving N>1 end-to-end. Today every
+module deploys exactly one system, through the collection-shaped API. Plus two
+harmless dead-write cleanups (`proxmox-state-recovery`, `load-hook-config`
+fallback — nothing reads them).
+
+Reviewed and approved by the operator (per ISS-0011 acceptance and the Design
+Document Process in CLAUDE.md). Spun out of the ISS-0005 module-tsc gate, whose
+last 8 errors were all `target_ip`-shaped — now cleared ([[ISS-0005]],
 [[ISS-0011]]). Builds on the deployed-system identity layer used by event-driven
 DNS ([[v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md]],
 [[v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md]]).
