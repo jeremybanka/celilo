@@ -113,10 +113,24 @@ export async function extractTargetHost(
     .where(eq(moduleConfigs.moduleId, moduleId))
     .all();
 
-  // Build config map
+  // Build config map. valueJson is JSON-ENCODED — a string value is stored as
+  // `"10.0.20.13/24"` (with quotes), so using it raw and then splitting on '/'
+  // kept the leading quote (`"10.0.20.13`), producing the malformed SSH target
+  // `root@"10.0.20.13`. Parse it (the pattern used everywhere else); fall back
+  // to the plain `value` column.
   const configMap = new Map<string, string>();
   for (const config of configs) {
-    const value = config.valueJson || config.value;
+    let value: string | undefined;
+    if (config.valueJson != null) {
+      try {
+        const parsed: unknown = JSON.parse(config.valueJson);
+        value = typeof parsed === 'string' ? parsed : String(parsed);
+      } catch {
+        value = config.value ?? undefined;
+      }
+    } else {
+      value = config.value ?? undefined;
+    }
     if (value) {
       configMap.set(config.key, value);
     }
