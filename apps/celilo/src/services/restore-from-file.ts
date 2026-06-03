@@ -42,6 +42,7 @@ import { getOrCreateMasterKey } from '../secrets/master-key';
 import { shellEscape } from '../utils/shell';
 import { assertCompatibleSchema, parseManifest } from './backup-manifest';
 import { applyCrossModuleWriteRoot, moduleHasCrossModuleRead } from './cross-module-read';
+import { getModuleSystems } from './deployed-systems';
 import {
   completeOperation,
   failOperation,
@@ -211,7 +212,7 @@ export async function restoreFromArtifactFile(
       {},
       {},
       logger,
-      { debug: false },
+      { debug: false, systems: getModuleSystems(mod.id, db) },
     );
     if (!hookResult.success) {
       const errMsg = hookResult.error ?? 'on_restore hook failed';

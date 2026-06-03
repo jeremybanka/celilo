@@ -28,6 +28,7 @@ import { buildManifest } from './backup-manifest';
 import { completeBackup, createBackupRecord, failBackup, listBackups } from './backup-metadata';
 import { createStorageProvider, getBackupStorage, getDefaultBackupStorage } from './backup-storage';
 import { materializeCrossModuleRoot, moduleHasCrossModuleRead } from './cross-module-read';
+import { getModuleSystems } from './deployed-systems';
 import {
   completeOperation,
   failOperation,
@@ -360,6 +361,7 @@ export async function createModuleBackup(
       logger,
       {
         debug: false,
+        systems: getModuleSystems(moduleId, db),
       },
     );
 
@@ -523,6 +525,7 @@ export async function importModuleBackup(
         logger,
         {
           debug: false,
+          systems: getModuleSystems(moduleId, db),
         },
       );
 

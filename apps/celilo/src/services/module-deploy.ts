@@ -34,6 +34,7 @@ import { planDeployment } from './deploy-planner';
 import { waitForSSH } from './deploy-ssh';
 import { executeTerraform, parseTerraformOutputs } from './deploy-terraform';
 import { validateAndPrepareDeployment } from './deploy-validation';
+import { getModuleSystems } from './deployed-systems';
 import { resolveInfrastructureVariables } from './infrastructure-variable-resolver';
 import { findMachineForModule } from './machine-pool';
 import { checkProxmoxReachable, formatProxmoxUnreachableError } from './proxmox-preflight';
@@ -613,6 +614,7 @@ async function deployModuleImpl(
             debug: options.debug,
             capabilities: capabilityFunctions,
             requiredCapabilities: manifest.requires.capabilities.map((c) => c.name),
+            systems: getModuleSystems(moduleId, db),
           },
         );
 
@@ -751,6 +753,7 @@ async function deployModuleImpl(
                 debug: options.debug,
                 capabilities: capFns,
                 requiredCapabilities: (manifest.requires?.capabilities ?? []).map((c) => c.name),
+                systems: getModuleSystems(moduleId, db),
               },
             };
           },
@@ -1043,6 +1046,7 @@ async function deployModuleImpl(
             debug: options.debug,
             capabilities: capFunctions,
             requiredCapabilities: providerManifest.requires.capabilities.map((c) => c.name),
+            systems: getModuleSystems(capRecord.moduleId, db),
           },
         );
 
@@ -1229,6 +1233,7 @@ async function deployModuleImpl(
                 debug: options.debug,
                 capabilities: capFns,
                 requiredCapabilities: manifest.requires.capabilities.map((c) => c.name),
+                systems: getModuleSystems(moduleId, db),
               },
             };
           },

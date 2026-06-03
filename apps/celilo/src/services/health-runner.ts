@@ -17,6 +17,7 @@ import type { HookResult } from '../hooks/types';
 import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
+import { getModuleSystems } from './deployed-systems';
 
 export interface HealthCheckItem {
   name: string;
@@ -95,7 +96,12 @@ export async function runModuleHealthCheck(
       configMap,
       secretMap,
       logger,
-      { debug: true, capabilities: capabilityFunctions, requiredCapabilities },
+      {
+        debug: true,
+        capabilities: capabilityFunctions,
+        requiredCapabilities,
+        systems: getModuleSystems(moduleId, db),
+      },
     );
   } else if (options.onProgress) {
     // TUI mode: emit a progress message instead of drawing FuelGauge
@@ -114,7 +120,12 @@ export async function runModuleHealthCheck(
       configMap,
       secretMap,
       logger,
-      { debug: false, capabilities: capabilityFunctions, requiredCapabilities },
+      {
+        debug: false,
+        capabilities: capabilityFunctions,
+        requiredCapabilities,
+        systems: getModuleSystems(moduleId, db),
+      },
     );
   } else {
     const gauge = new FuelGauge('Testing app', {
@@ -132,7 +143,12 @@ export async function runModuleHealthCheck(
       configMap,
       secretMap,
       logger,
-      { debug: false, capabilities: capabilityFunctions, requiredCapabilities },
+      {
+        debug: false,
+        capabilities: capabilityFunctions,
+        requiredCapabilities,
+        systems: getModuleSystems(moduleId, db),
+      },
     );
     gauge.stop(hookResult.success);
   }

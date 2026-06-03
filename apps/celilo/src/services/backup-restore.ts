@@ -22,6 +22,7 @@ import { shellEscape } from '../utils/shell';
 import { assertCompatibleSchema, parseManifest } from './backup-manifest';
 import { createStorageProvider } from './backup-storage';
 import { applyCrossModuleWriteRoot, moduleHasCrossModuleRead } from './cross-module-read';
+import { getModuleSystems } from './deployed-systems';
 import {
   completeOperation,
   failOperation,
@@ -292,6 +293,7 @@ export async function restoreModuleBackup(
       logger,
       {
         debug: false,
+        systems: getModuleSystems(backup.moduleId, db),
       },
     );
 
