@@ -89,10 +89,22 @@ function xmlResponse(errCount: number, ip: string, errors: string[]): Response {
  */
 function getSourceIp(req: Request, server: RequestIpProvider): string | null {
   const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0].trim();
+  if (forwarded) return normalizeIp(forwarded.split(',')[0].trim());
 
   const remote = server.requestIP(req);
-  return remote?.address ?? null;
+  return remote?.address ? normalizeIp(remote.address) : null;
+}
+
+/**
+ * Strip the IPv6-mapped-IPv4 prefix Bun's `requestIP()` returns for IPv4
+ * connections over a dual-stack socket (`::ffff:100.64.0.1` → `100.64.0.1`).
+ * Real Namecheap stores a bare IPv4 in the A record; the mapped form is not a
+ * valid A-record value, so leaving it in poisons the zone (knot rejects it and
+ * the apex falls back to a bogus answer). Pass non-mapped addresses through.
+ */
+function normalizeIp(address: string): string {
+  const mapped = address.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+  return mapped ? mapped[1] : address;
 }
 
 const server = Bun.serve({

@@ -23,8 +23,12 @@ export function updateZone(domain: string, host: string, ip: string): void {
     },
   );
 
-  // Check if host already has an A record
-  const recordRegex = new RegExp(`^${escapeRegex(host)}\\s+IN\\s+A\\s+[\\d.]+`, 'm');
+  // Check if host already has an A record. Match ANY existing value (\S+),
+  // not just dotted-decimal: a prior update may have written a malformed
+  // value (e.g. an IPv6-mapped address), and a fresh update must REPLACE it
+  // rather than append a duplicate `@` record — two A records for the apex
+  // is what knot chokes on.
+  const recordRegex = new RegExp(`^${escapeRegex(host)}\\s+IN\\s+A\\s+\\S+`, 'm');
 
   if (recordRegex.test(content)) {
     // Replace existing record
