@@ -1,0 +1,73 @@
+id: ISS-0012
+title: Implement N-system deploy orchestration (provision 0..N hosts per module)
+status: open
+category: feature
+severity: medium
+created: 2026-06-02
+tags: [infrastructure, deploy, terraform, ansible, ipam, module-systems]
+
+summary: |
+  The deployed-systems model (v2/MODULE_SYSTEMS_ADDRESSING.md, Phase A+B) made
+  every layer N-ready EXCEPT the deploy orchestration, which still provisions
+  exactly one host per module. A module can *declare* `requires.systems` with N
+  entries, the data model (`module_systems`), read paths (`ctx.systems`,
+  `getModuleSystems`, `$infra:<name>`), event paths (per-system create/destroy,
+  DNS backfill iteration — Phase C part 1), and templates (`$infra:` +
+  for_each-capable) all handle 0..N — but `celilo module deploy` still selects
+  one infrastructure, generates one host, and records one system. This issue is
+  the remaining provisioning work to actually stand up N hosts. Phase C is "on
+  ice" by operator decision: N>1 is a shipped architectural feature (the model
+  won't need redesigning), but no module needs >1 host yet, so the provisioning
+  implementation is deferred.
+
+scope: |
+  The deploy flow is single-system to its core. To provision N hosts:
+  - apps/celilo/src/db/schema.ts — `module_infrastructure` is one row per module
+    today; needs to become 0..N (one selection per declared system), keyed by
+    the requires.systems[].name.
+  - apps/celilo/src/services/infrastructure-selector.ts — `selectInfrastructure`
+    picks one machine/container; must select per declared system.
+  - apps/celilo/src/templates/generator.ts — emit terraform `for_each` over the
+    systems collection (inject `local.systems`); generate inventory with N hosts
+    (generateHostsIni already takes an array — extractInventoryHost is the
+    single-host bottleneck).
+  - apps/celilo/src/variables/context.ts — the IPAM/machine recording block
+    records the first declared system only; iterate all declared systems,
+    allocating/selecting + recording each.
+  - apps/celilo/src/services/deployed-systems.ts — recordDeployedSystemForModule
+    records one; record N (one per declared system).
+  - apps/celilo/src/services/module-deploy.ts / deploy-planner.ts — the deploy
+    loop provisions (terraform-N or N machines) + configures (Ansible against the
+    N-host inventory) + records N; hooks run once with ctx.systems = N.
+  - firewall.exposeService — today exposes the single host's port; for N systems
+    decide which host(s) get exposed (likely per-system or a declared role).
+  - A synthetic 2-system fixture module + e2e: add 2 machines, deploy, assert 2
+    DNS records register and both deregister on remove.
+
+acceptance:
+  - A module declaring `requires.systems` with 2 entries deploys to 2 hosts:
+    2 module_systems rows, 2 inventory hosts, Ansible configures both.
+  - Terraform generation emits `for_each` over the systems collection for
+    proxmox container_service deploys (N LXCs from one module).
+  - Per-system events fire correctly under real N>1 (2 system.created →
+    2 DNS records; 2 system.destroyed on remove) — exercised by a 2-system e2e
+    fixture, not just unit tests.
+  - Single-system modules (every module today) are unaffected — the existing
+    technitium-pipeline e2e stays green.
+  - The "no surprises" policy holds: a partial N-system deploy (host 2 fails)
+    reports which host failed; it does not silently leave 1 of 2 up.
+
+related:
+  docs: [v2/MODULE_SYSTEMS_ADDRESSING.md]
+  issues: [ISS-0011, ISS-0008]
+
+notes: |
+  2026-06-02: Spun out when the operator put Phase C on ice after Phase A+B
+  shipped + went e2e-green (target_ip fully removed; commits 3263afc, 87ee07b,
+  aa7ed5a, 7828b51, f7e01c3). Phase C part 1 (per-system events + DNS backfill
+  iteration) landed in 472807d. This issue is Phase C part 2 — the N-system
+  deploy orchestration + terraform for_each + 2-system e2e fixture — which is
+  the largest single piece (it rewrites the deploy core's one-host assumption)
+  and has no consumer yet, so it waits for a focused session with the e2e loop.
+  The architecture is N-ready; this is the provisioning implementation, not a
+  redesign.

@@ -16,12 +16,18 @@ event-path register/deregister verified). Commits: 3263afc (A), 87ee07b (B1),
 aa7ed5a (B2a), 7828b51 (B2b), f7e01c3 (e2e fix: pass ctx.systems to every
 invokeHook caller).
 
-**Remaining (Phase C):** true N>1 — terraform `for_each` over the systems
-collection, per-system `system.created`/`destroyed` events, DNS/firewall
-iteration, and a synthetic 2-system fixture proving N>1 end-to-end. Today every
-module deploys exactly one system, through the collection-shaped API. Plus two
-harmless dead-write cleanups (`proxmox-state-recovery`, `load-hook-config`
-fallback — nothing reads them).
+**Phase C — partially shipped, rest on ice.** Part 1 (per-system
+`system.created`/`destroyed` events + DNS-backfill iteration) shipped in
+`472807d` — the event/read side is fully N-ready (behavior-identical for today's
+single-system modules: 1 system → 1 event). Part 2 — the **N-system deploy
+orchestration** (terraform `for_each`, `module_infrastructure` → 0..N rows,
+N-host inventory, provisioning + recording N, and a synthetic 2-system e2e
+fixture) — is **deferred by operator decision** and tracked as [[ISS-0012]]. The
+architecture is N-ready everywhere except the deploy core's one-host assumption;
+no module needs >1 host yet, so the provisioning implementation waits for a
+focused session. So: N>1 is a shipped *architectural* feature; standing up N
+hosts is the remaining *implementation*. Plus two harmless dead-write cleanups
+(`proxmox-state-recovery`, `load-hook-config` fallback — nothing reads them).
 
 Reviewed and approved by the operator (per ISS-0011 acceptance and the Design
 Document Process in CLAUDE.md). Spun out of the ISS-0005 module-tsc gate, whose
@@ -294,10 +300,15 @@ adds per-system iteration end-to-end and proves N>1 in e2e.
     prefix.
 
 ### Phase C — per-system events + iteration + N>1 e2e
-11. Per-system `system.created`/`destroyed` (D5); DNS backfill + firewall iterate
-    `getModuleSystems()`.
-12. A synthetic 2-system fixture module → 2 DNS records, both register and
-    deregister, proven in e2e.
+11. **(SHIPPED — `472807d`)** Per-system `system.created`/`destroyed` (D5/D6);
+    DNS backfill iterates `getModuleSystems()`. Behavior-identical for
+    single-system modules; the event/read side is N-ready.
+12. **(ON ICE — [[ISS-0012]])** The N-system deploy orchestration: terraform
+    `for_each`, `module_infrastructure` → 0..N rows, N-host inventory,
+    provisioning + recording N hosts, per-system firewall exposure, and a
+    synthetic 2-system fixture proving 2 DNS records register + deregister in
+    e2e. Deferred — it rewrites the deploy core's one-host assumption and has no
+    consumer yet. The architecture is N-ready; this is the provisioning.
 
 ### Phasing refinement (discovered during Phase A implementation, 2026-06-02)
 
