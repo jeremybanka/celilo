@@ -93,3 +93,8 @@ packages/e2e/.debug-resume-*
 .e2e-persistent.json
 results/
 .e2e-timing.json
+
+# Build output + editor/personal scratch (not for publish)
+dist/
+**/.cursor/
+v2-claude.sh
