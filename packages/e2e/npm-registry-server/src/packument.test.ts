@@ -100,12 +100,15 @@ describe('packument', () => {
       registryUrl: 'http://npm-registry.lab',
     }) as {
       name: string;
-      'dist-tags': { latest: string };
+      'dist-tags': { latest: string; alpha: string };
       versions: Record<string, { dist: { tarball: string; integrity: string } }>;
     };
 
     expect(packument.name).toBe('@testorg/foo');
     expect(packument['dist-tags'].latest).toBe('1.2.3');
+    // alpha resolves to the same single build so `@pkg@alpha` installs work in
+    // the install-sh / bootstrap-apt e2e tests (the install paths track @alpha).
+    expect(packument['dist-tags'].alpha).toBe('1.2.3');
     expect(packument.versions['1.2.3'].dist.tarball).toBe(
       `http://npm-registry.lab/@testorg/foo/-/${filename}`,
     );

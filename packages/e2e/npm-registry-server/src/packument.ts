@@ -143,9 +143,15 @@ export function buildPackument(
     };
   }
   const latest = highestVersion(versions.map((v) => v.pkg.version));
+  // The sim serves exactly one build per package (the workspace tarball under
+  // test), so every dist-tag resolves to it. We expose `alpha` alongside
+  // `latest` because the install paths track the @alpha channel during alpha
+  // iteration (`bun add @celilo/cli@alpha`); without an `alpha` tag those
+  // installs 404 inside the install-sh / bootstrap-apt e2e tests. See
+  // feedback_alpha_publishes.
   return {
     name,
-    'dist-tags': { latest },
+    'dist-tags': { latest, alpha: latest },
     versions: versionMap,
   };
 }
