@@ -161,8 +161,11 @@ fi
 # @celilo/event-bus and the rest as transitive deps. Keeping this
 # minimal saves a download + lets celilo-mgmt's own version
 # constraints decide what gets installed at deploy time.
-info "Installing @celilo/cli (global)…"
-bun add -g @celilo/cli
+# Alpha iteration: track the @alpha dist-tag (the refactored stack lives
+# there; @latest is still the prior release). Drop the @alpha suffix at
+# graduation. See feedback_alpha_publishes.
+info "Installing @celilo/cli@alpha (global)…"
+bun add -g @celilo/cli@alpha
 
 if ! command -v celilo >/dev/null 2>&1; then
   fail "Celilo install finished, but 'celilo' is not on PATH. Add $BUN_INSTALL/bin to PATH and re-run."

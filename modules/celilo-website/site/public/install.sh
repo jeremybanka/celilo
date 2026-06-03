@@ -123,8 +123,11 @@ else
 fi
 
 # ---------- 2. Celilo packages ----------
-info "Installing @celilo/cli, @celilo/event-bus, @celilo/e2e (global)…"
-bun add -g @celilo/cli @celilo/event-bus @celilo/e2e
+# Alpha iteration: track the @alpha dist-tag (the refactored stack lives
+# there; @latest is still the prior release). Drop @alpha at graduation.
+# See feedback_alpha_publishes.
+info "Installing @celilo/cli@alpha, @celilo/event-bus@alpha, @celilo/e2e@alpha (global)…"
+bun add -g @celilo/cli@alpha @celilo/event-bus@alpha @celilo/e2e@alpha
 
 if ! command -v celilo >/dev/null 2>&1; then
   fail "Celilo install finished, but 'celilo' is not on PATH. Add $BUN_INSTALL/bin to PATH and re-run."

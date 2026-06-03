@@ -25,13 +25,14 @@ case "$ARCH" in
 esac
 
 # ---------- resolve version ----------
+# Alpha iteration (feedback_alpha_publishes): default to the `alpha` dist-tag,
+# NOT apps/celilo/package.json's version. package.json holds the *release base*
+# (e.g. 0.4.0) which is not on npm — only 0.4.0-alpha.N is, under @alpha — so
+# pinning the base would make `bun add @celilo/cli@0.4.0` fail to install. The
+# deb therefore tracks @alpha until the stack graduates. To pin an exact version
+# (e.g. at graduation to @latest), pass CELILO_VERSION=<x.y.z> explicitly.
 if [ -z "${CELILO_VERSION:-}" ]; then
-  CELILO_VERSION="$(grep -E '"version":' "$REPO_ROOT/apps/celilo/package.json" \
-                    | head -1 | sed -E 's/.*"version":[[:space:]]*"([^"]+)".*/\1/')"
-fi
-if [ -z "$CELILO_VERSION" ]; then
-  echo "build-deb: could not determine version" >&2
-  exit 1
+  CELILO_VERSION="alpha"
 fi
 echo "build-deb: pinning @celilo/cli@$CELILO_VERSION on arch=$ARCH"
 
