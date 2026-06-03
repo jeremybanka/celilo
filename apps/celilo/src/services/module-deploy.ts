@@ -36,7 +36,6 @@ import { executeTerraform, parseTerraformOutputs } from './deploy-terraform';
 import { validateAndPrepareDeployment } from './deploy-validation';
 import { resolveInfrastructureVariables } from './infrastructure-variable-resolver';
 import { findMachineForModule } from './machine-pool';
-import { upsertModuleConfig } from './module-config';
 import { checkProxmoxReachable, formatProxmoxUnreachableError } from './proxmox-preflight';
 import { deleteTemporarySshKey, writeTemporarySshKey } from './ssh-key-manager';
 import { buildTerraformEnvForService } from './terraform-env';
@@ -1182,19 +1181,15 @@ async function deployModuleImpl(
           }
         }
 
-        // Persist target_ip to moduleConfigs (not just inject into the
-        // in-memory hook context). Later hooks like on_backup build
-        // their context from the DB only, so without this they'd see
-        // no target_ip and fail with "No container IP configured".
-        // Mirrors proxmox-state-recovery.ts for the machine-deployed
-        // case.
+        // Inject the machine's IP as ip.primary for hooks that still read it
+        // (firewall NAT target, etc.). The host's address for hooks now comes
+        // from ctx.systems (v2/MODULE_SYSTEMS_ADDRESSING.md), recorded into
+        // module_systems during generate — no target_ip is written here.
         if (machineId) {
           const { getMachine } = await import('./machine-pool');
           const deployMachine = await getMachine(machineId);
           if (deployMachine) {
             installConfigMap['ip.primary'] = deployMachine.ipAddress;
-            installConfigMap.target_ip = deployMachine.ipAddress;
-            upsertModuleConfig(db, moduleId, 'target_ip', deployMachine.ipAddress);
           }
         }
 

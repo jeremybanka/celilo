@@ -17,6 +17,7 @@
 import { execSync } from 'node:child_process';
 import { defineHook, generateCaddyfile, shellEscape } from '@celilo/capabilities';
 import type {
+  DeployedSystem,
   DnsInternalCapability,
   DnsRegistrarCapability,
   FirewallCapability,
@@ -115,6 +116,7 @@ export const defaultRemoteExec: RemoteExec = {
 
 export interface CaddySetupNetworkDeps {
   config: CaddyConfig;
+  systems: DeployedSystem[];
   logger: HookLogger;
   capabilities: {
     firewall?: FirewallCapability;
@@ -140,6 +142,7 @@ export async function caddySetupNetwork(
 ): Promise<SecretCapturingHookOutput> {
   const {
     config,
+    systems,
     logger,
     capabilities,
     remoteExec = defaultRemoteExec,
@@ -154,11 +157,9 @@ export async function caddySetupNetwork(
   }
 
   const looseConfig = config as unknown as Record<string, unknown>;
-  const containerIp = String(
-    looseConfig.target_ip || looseConfig['ip.primary'] || '',
-  ).split('/')[0];
+  const containerIp = systems[0]?.ipv4_address ?? '';
   if (!containerIp) {
-    throw new Error('no container IP found in module config — cannot expose service');
+    throw new Error('No deployed system found');
   }
 
   const hostnames = Array.isArray(config.hostnames)
@@ -328,6 +329,6 @@ export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar', 'dns_in
   hook: 'on_install',
   requires: [],
   optional: ['firewall', 'dns_registrar', 'dns_internal'],
-  handler: async ({ config, logger, capabilities }) =>
-    caddySetupNetwork({ config, logger, capabilities }),
+  handler: async ({ config, systems, logger, capabilities }) =>
+    caddySetupNetwork({ config, systems, logger, capabilities }),
 });

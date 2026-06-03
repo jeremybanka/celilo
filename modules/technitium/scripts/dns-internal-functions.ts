@@ -224,8 +224,10 @@ export function createTechnitiumDnsInternal(
 
 export default defineCapabilityFunction<'dns_internal', TechnitiumConfig, TechnitiumSecrets>({
   capability: 'dns_internal',
-  handler: ({ config, secrets, logger }) => {
-    const containerIp = String(config.target_ip ?? '').split('/')[0];
+  handler: ({ config, secrets, systems, logger }) => {
+    // The Technitium server's own host (v2/MODULE_SYSTEMS_ADDRESSING.md) —
+    // ipv4_address is already CIDR-stripped.
+    const containerIp = systems[0]?.ipv4_address ?? '';
     const baseUrl = `http://${containerIp}:5380`;
 
     return createTechnitiumDnsInternal({

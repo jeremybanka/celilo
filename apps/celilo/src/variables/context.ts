@@ -4,6 +4,7 @@ import { getDb } from '../db/client';
 import type { DbClient } from '../db/client';
 import {
   capabilities,
+  containerServices,
   machines,
   moduleConfigs,
   moduleInfrastructure,
@@ -13,7 +14,7 @@ import {
   systemSecrets,
 } from '../db/schema';
 import { allocateResources, getAllocation } from '../ipam/allocator';
-import type { ModuleManifest } from '../manifest/schema';
+import { type ModuleManifest, getDeclaredSystems } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { upsertModuleConfig } from '../services/module-config';
@@ -92,75 +93,6 @@ async function autoAssignFromWellKnown(
   }
 
   return result;
-}
-
-/**
- * Determine if module needs IPAM auto-allocation
- * Policy function - checks manifest and config
- *
- * A module needs IPAM if:
- * 1. It declares vmid and target_ip variables (container-based), AND
- * 2. These values are not already set in module config
- *
- * @param manifest - Module manifest
- * @param selfConfig - Current module configuration
- * @returns true if IPAM allocation needed
- */
-function needsIpamAllocation(
-  manifest: ModuleManifest,
-  selfConfig: Record<string, string>,
-): boolean {
-  const variables = manifest.variables?.owns ?? [];
-
-  const hasVmid = variables.some((v) => v.name === 'vmid');
-  const hasTargetIp = variables.some((v) => v.name === 'target_ip');
-
-  // Module must declare both vmid and target_ip to be container-based
-  if (!hasVmid || !hasTargetIp) {
-    return false;
-  }
-
-  // Check if already allocated (both must be present)
-  const vmidSet = selfConfig.vmid !== undefined && selfConfig.vmid !== '';
-  const ipSet = selfConfig.target_ip !== undefined && selfConfig.target_ip !== '';
-
-  // Need allocation if either is missing
-  return !vmidSet || !ipSet;
-}
-
-/**
- * Determine network zone for module
- * Policy function - extracts zone from manifest or config
- *
- * Zone determination priority:
- * 1. Explicit zone in module config (user override)
- * 2. VM resources zone in manifest
- * 3. Default to 'dmz'
- *
- * @param manifest - Module manifest
- * @param selfConfig - Current module configuration
- * @returns Network zone ('dmz', 'app', 'secure', or 'internal')
- */
-function determineModuleZone(
-  manifest: ModuleManifest,
-  selfConfig: Record<string, string>,
-): 'dmz' | 'app' | 'secure' | 'internal' {
-  // Priority 1: Explicit zone in config
-  if (selfConfig.zone) {
-    const zone = selfConfig.zone;
-    if (zone === 'dmz' || zone === 'app' || zone === 'secure' || zone === 'internal') {
-      return zone;
-    }
-  }
-
-  // Priority 2: VM resources zone in manifest
-  const vmZone = manifest.requires?.machine?.zone;
-  if (vmZone === 'dmz' || vmZone === 'app' || vmZone === 'secure' || vmZone === 'internal') {
-    return vmZone;
-  }
-
-  // Default: dmz (public-facing services)
-  return 'dmz';
 }
 
 /**
@@ -362,28 +294,30 @@ export async function buildResolutionContext(
     }
   }
 
-  // target_ip / vmid resolution
-  // A module that declares vmid+target_ip needs target_ip resolved before
-  // templates generate (host_vars ansible_host derives from it). HOW it
-  // resolves depends on the selected infrastructure:
-  //   - machine pool      → target_ip IS the machine's own IP; NO IPAM, NO
-  //                          vmid (there's no container to create). ISS-0008.
-  //   - container_service → IPAM auto-allocates a zone IP + vmid.
-  // The sibling __ipam path in templates/generator.ts gates the same way
-  // (it only fires for proxmox container_service); this block is the IPAM
-  // path for modules that declare vmid/target_ip as explicit variables.
+  // Deployed-system recording (v2/MODULE_SYSTEMS_ADDRESSING.md).
+  // Record this module's system(s) into module_systems at generate time, so
+  // `$infra:<name>.…` resolves in templates. The address comes from:
+  //   - machine pool      → the machine's own IP; no vmid (no container).
+  //   - container_service → IPAM-allocated zone IP + vmid (proxmox only).
+  //   - DigitalOcean      → assigned by terraform; recorded at deploy from
+  //                         outputs (resolveInfrastructureVariables), not here.
+  // This is the single place generate-time addresses are recorded — `target_ip`
+  // no longer lives in module_configs.
   if (module?.manifestData) {
     const manifest = module.manifestData as ModuleManifest;
+    const declared = getDeclaredSystems(manifest);
+    const hostname = selfConfig.hostname;
 
-    if (needsIpamAllocation(manifest, selfConfig)) {
-      // Resolve the infrastructure selection so machine deploys never get an
-      // IPAM zone IP. If no selection exists yet (a read-path call before
-      // generate), fall through to IPAM — generate always selects first.
+    if (declared.length > 0 && hostname) {
+      // Single-system transition: every current module declares one system.
+      const decl = declared[0];
+      const zone = decl.resources.zone;
       const infraSelection = db
         .select()
         .from(moduleInfrastructure)
         .where(eq(moduleInfrastructure.moduleId, moduleId))
         .get();
+      const { upsertDeployedSystem } = await import('../services/deployed-systems');
 
       if (infraSelection?.infrastructureType === 'machine') {
         if (!infraSelection.machineId) {
@@ -401,43 +335,41 @@ export async function buildResolutionContext(
             `Machine '${infraSelection.machineId}' for module '${moduleId}' has no ipAddress`,
           );
         }
-        // The machine's own IP — never an IPAM allocation. vmid stays unset.
-        upsertModuleConfig(db, moduleId, 'target_ip', machineRow.ipAddress);
-        selfConfig.target_ip = machineRow.ipAddress;
-      } else {
-        const zone = determineModuleZone(manifest, selfConfig);
-
-        // Use transaction to ensure atomicity
-        await db.transaction(async (tx) => {
-          // Check if allocation already exists in ipAllocations table
-          const existing = await getAllocation(moduleId, tx);
-
-          let vmid: number;
-          let allocatedIp: string;
-
-          if (existing) {
-            // Use existing allocation
-            vmid = existing.vmid;
-            allocatedIp = existing.containerIp;
-          } else {
-            // Allocate new resources (persists to ipAllocations)
-            const allocation = await allocateResources(moduleId, zone, tx);
-            vmid = allocation.vmid;
-            allocatedIp = allocation.containerIp;
-          }
-
-          // Persist IPAM allocation as typed module config — vmid stays a
-          // number, target_ip stays a string. Routes through the shared
-          // upsert helper so valueJson preserves the type for hook reads.
-          // `tx` shares the BaseSQLiteDatabase interface with `db`, so
-          // upsertModuleConfig accepts it (cast for the structural type).
-          upsertModuleConfig(tx as unknown as DbClient, moduleId, 'vmid', vmid);
-          upsertModuleConfig(tx as unknown as DbClient, moduleId, 'target_ip', allocatedIp);
-
-          // Update selfConfig with allocated values
-          selfConfig.vmid = String(vmid);
-          selfConfig.target_ip = allocatedIp;
+        upsertDeployedSystem(db, moduleId, {
+          name: decl.name,
+          hostname,
+          ipv4Address: machineRow.ipAddress,
+          zone,
+          infraType: 'machine',
+          machineId: infraSelection.machineId,
         });
+      } else if (infraSelection?.infrastructureType === 'container_service') {
+        // Only proxmox needs IPAM; DigitalOcean's IP comes from terraform
+        // outputs at deploy. Determine the provider from the selected service.
+        let isProxmox = false;
+        if (infraSelection.serviceId) {
+          const svc = db
+            .select()
+            .from(containerServices)
+            .where(eq(containerServices.id, infraSelection.serviceId))
+            .get();
+          isProxmox = svc?.providerName === 'proxmox';
+        }
+        if (isProxmox && zone !== 'external') {
+          await db.transaction(async (tx) => {
+            const existing = await getAllocation(moduleId, tx);
+            const allocation = existing ?? (await allocateResources(moduleId, zone, tx));
+            upsertDeployedSystem(tx as unknown as DbClient, moduleId, {
+              name: decl.name,
+              hostname,
+              ipv4Address: allocation.containerIp,
+              zone,
+              infraType: 'container_service',
+              serviceId: infraSelection.serviceId,
+              vmid: allocation.vmid,
+            });
+          });
+        }
       }
     }
   }
@@ -570,35 +502,13 @@ export async function buildResolutionContext(
     // System secrets are optional
   }
 
-  // Record this module's deployed system(s) into module_systems and build the
-  // `$infra:<name>.<field>` lookup. The IPAM/machine block above has resolved
-  // target_ip/vmid into selfConfig by now, so recording captures the
-  // generate-time address (proxmox/machine); DO refreshes its row post-apply.
-  // This is what lets `$infra:` resolve in templates at generate time.
+  // Build the `$infra:<name>.<field>` lookup from the systems recorded above
+  // (proxmox/machine at generate; DigitalOcean gets refreshed at deploy from
+  // terraform outputs). This is what lets `$infra:` resolve in templates.
   // v2/MODULE_SYSTEMS_ADDRESSING.md.
   let infraSystemsMap: Record<string, import('./types').InfraSystemFields> = {};
   if (module?.manifestData) {
-    const manifest = module.manifestData as ModuleManifest;
-    const { recordDeployedSystemForModule, buildInfraSystemsMap } = await import(
-      '../services/deployed-systems'
-    );
-    const infraSel = db
-      .select()
-      .from(moduleInfrastructure)
-      .where(eq(moduleInfrastructure.moduleId, moduleId))
-      .get();
-    await recordDeployedSystemForModule(
-      moduleId,
-      manifest,
-      infraSel
-        ? {
-            type: infraSel.infrastructureType,
-            machineId: infraSel.machineId ?? undefined,
-            serviceId: infraSel.serviceId ?? undefined,
-          }
-        : undefined,
-      db,
-    );
+    const { buildInfraSystemsMap } = await import('../services/deployed-systems');
     infraSystemsMap = buildInfraSystemsMap(moduleId, db, systemConfigMap);
   }
 

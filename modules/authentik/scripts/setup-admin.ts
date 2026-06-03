@@ -10,6 +10,7 @@
 
 import { defineHook } from '@celilo/capabilities';
 import type {
+  DeployedSystem,
   DnsRegistrarCapability,
   Fetcher,
   FirewallCapability,
@@ -112,6 +113,7 @@ export interface AuthentikSetupAdminDeps {
   fetchImpl: Fetcher;
   config: AuthentikConfig;
   secrets: Record<string, string>;
+  systems: DeployedSystem[];
   logger: HookLogger;
   capabilities: {
     firewall?: FirewallCapability;
@@ -125,13 +127,11 @@ export interface AuthentikSetupAdminDeps {
 export async function authentikSetupAdmin(
   deps: AuthentikSetupAdminDeps,
 ): Promise<{ api_url: string; auth_url: string; public_ip: string }> {
-  const { fetchImpl, config, secrets, logger, capabilities, sleep } = deps;
+  const { fetchImpl, config, secrets, systems, logger, capabilities, sleep } = deps;
 
-  const containerIp = String(
-    (config as unknown as Record<string, unknown>).target_ip || '',
-  ).split('/')[0];
+  const containerIp = systems[0]?.ipv4_address ?? '';
   if (!containerIp) {
-    throw new Error('No container IP found');
+    throw new Error('No deployed system found');
   }
 
   const apiUrl = `http://${containerIp}:9000`;
@@ -258,6 +258,6 @@ export default defineHook<
   hook: 'on_install',
   requires: [],
   optional: ['firewall', 'public_web', 'dns_registrar'],
-  handler: async ({ config, secrets, logger, capabilities }) =>
-    authentikSetupAdmin({ fetchImpl: fetch, config, secrets, logger, capabilities }),
+  handler: async ({ config, secrets, systems, logger, capabilities }) =>
+    authentikSetupAdmin({ fetchImpl: fetch, config, secrets, systems, logger, capabilities }),
 });

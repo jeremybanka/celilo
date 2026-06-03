@@ -44,7 +44,7 @@
 
 import type { CapabilityRegistry } from './capability-registry';
 import { wrapWithLogging } from './logging';
-import type { HookLogger } from './types';
+import type { DeployedSystem, HookLogger } from './types';
 
 /**
  * Brand symbol attached to every `defineCapabilityFunction` output so the
@@ -68,6 +68,13 @@ export interface CapabilityFactoryContext<
 > {
   config: Config;
   secrets: Secrets;
+  /**
+   * The provider module's deployed systems (v2/MODULE_SYSTEMS_ADDRESSING.md).
+   * Always an array — a capability function that needs its own host's address
+   * (e.g. a DNS server's IP) reads `systems[0].ipv4_address` rather than the
+   * removed `config.target_ip`.
+   */
+  systems: DeployedSystem[];
   logger: HookLogger;
 }
 

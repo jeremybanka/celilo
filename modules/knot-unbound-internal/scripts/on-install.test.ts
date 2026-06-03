@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { DeployedSystem } from '@celilo/capabilities';
 import { createSilentLogger } from '@celilo/capabilities';
 import type { DhcpServerCapability } from '@celilo/capabilities';
 import type { KnotUnboundInternalConfig } from '../celilo/types';
@@ -22,8 +23,17 @@ function makeRunCelilo(priorPrimary?: string): ((args: string[]) => string) & {
 
 const baseConfig = {
   domain: 'example.org',
-  target_ip: '10.0.10.5',
 } as unknown as KnotUnboundInternalConfig;
+
+const baseSystems: DeployedSystem[] = [
+  {
+    name: 'main',
+    hostname: 'dns',
+    ipv4_address: '10.0.10.5',
+    zone: 'internal',
+    infrastructure: { type: 'container_service' },
+  },
+];
 
 function makeDhcp(): DhcpServerCapability & {
   dnsServers: string[];
@@ -54,31 +64,30 @@ function makeDhcp(): DhcpServerCapability & {
 }
 
 describe('knotOnInstall', () => {
-  test('warns and no-ops when target_ip is missing', async () => {
+  test('warns and no-ops when no system deployed', async () => {
     const logger = createSilentLogger();
-    const config = { ...baseConfig, target_ip: '' } as unknown as KnotUnboundInternalConfig;
 
-    await knotOnInstall({ config, logger, capabilities: {} });
+    await knotOnInstall({ config: baseConfig, systems: [], logger, capabilities: {} });
 
     expect(
-      logger.messages.some((m) => m.level === 'warn' && m.message.includes('No container IP')),
+      logger.messages.some((m) => m.level === 'warn' && m.message.includes('No deployed system found')),
     ).toBe(true);
   });
 
   test('logs info and returns when dhcp_server is missing', async () => {
     const logger = createSilentLogger();
 
-    await knotOnInstall({ config: baseConfig, logger, capabilities: {} });
+    await knotOnInstall({ config: baseConfig, systems: baseSystems, logger, capabilities: {} });
 
     expect(logger.messages.some((m) => m.message.includes('No dhcp_server capability'))).toBe(true);
   });
 
-  test('strips CIDR from target_ip before handing to DHCP', async () => {
+  test('uses the deployed system ipv4_address', async () => {
     const dhcp = makeDhcp();
-    const config = { ...baseConfig, target_ip: '10.0.10.5/24' } as unknown as KnotUnboundInternalConfig;
 
     await knotOnInstall({
-      config,
+      config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { dhcp_server: dhcp },
     });
@@ -91,6 +100,7 @@ describe('knotOnInstall', () => {
 
     await knotOnInstall({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { dhcp_server: dhcp },
     });
@@ -104,6 +114,7 @@ describe('knotOnInstall', () => {
 
     await knotOnInstall({
       config,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { dhcp_server: dhcp },
     });
@@ -115,6 +126,7 @@ describe('knotOnInstall', () => {
     const runCelilo = makeRunCelilo('100.100.0.1');
     await knotOnInstall({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: {},
       runCelilo,
@@ -133,6 +145,7 @@ describe('knotOnInstall', () => {
     const runCelilo = makeRunCelilo(undefined); // get throws (not found)
     await knotOnInstall({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: {},
       runCelilo,
@@ -142,7 +155,7 @@ describe('knotOnInstall', () => {
 
   test('skips the dns handoff entirely when no runCelilo is injected', async () => {
     // Existing callers (and unit tests) that omit runCelilo must not break.
-    await knotOnInstall({ config: baseConfig, logger: createSilentLogger(), capabilities: {} });
+    await knotOnInstall({ config: baseConfig, systems: baseSystems, logger: createSilentLogger(), capabilities: {} });
     // Nothing to assert beyond "did not throw" — the dhcp path still no-ops.
   });
 });

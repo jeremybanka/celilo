@@ -22,7 +22,7 @@
 
 import { execSync } from 'node:child_process';
 import { defineHook, shellEscape } from '@celilo/capabilities';
-import type { FirewallCapability, HookLogger } from '@celilo/capabilities';
+import type { DeployedSystem, FirewallCapability, HookLogger } from '@celilo/capabilities';
 import type { CaddyConfig } from '../celilo/types';
 
 /**
@@ -59,6 +59,7 @@ export const defaultRemoteExec: RemoteExec = {
 
 export interface CaddyTeardownDeps {
   config: CaddyConfig;
+  systems: DeployedSystem[];
   logger: HookLogger;
   capabilities: { firewall?: FirewallCapability };
   /** Seam for SSH side effects. Defaults to real shell-outs. */
@@ -66,11 +67,10 @@ export interface CaddyTeardownDeps {
 }
 
 export async function caddyTeardown(deps: CaddyTeardownDeps): Promise<void> {
-  const { config, logger, capabilities, remoteExec = defaultRemoteExec } = deps;
+  const { systems, logger, capabilities, remoteExec = defaultRemoteExec } = deps;
 
-  const looseConfig = config as unknown as Record<string, unknown>;
-  const containerIp = String(looseConfig.target_ip || looseConfig['ip.primary'] || '')
-    .split('/')[0];
+  // Caddy's own host (already CIDR-stripped). v2/MODULE_SYSTEMS_ADDRESSING.md.
+  const containerIp = systems[0]?.ipv4_address ?? '';
 
   // Reverse firewall.exposeService([80, 443]) from setup-network.ts.
   // The iptables module's unexposeService is idempotent — a missing rule
@@ -120,6 +120,6 @@ export default defineHook<CaddyConfig, [], ['firewall'], 'on_uninstall'>({
   hook: 'on_uninstall',
   requires: [],
   optional: ['firewall'],
-  handler: async ({ config, logger, capabilities }) =>
-    caddyTeardown({ config, logger, capabilities }),
+  handler: async ({ config, systems, logger, capabilities }) =>
+    caddyTeardown({ config, systems, logger, capabilities }),
 });

@@ -7,24 +7,23 @@
  */
 
 import { defineHook } from '@celilo/capabilities';
-import type { DhcpServerCapability, HookLogger } from '@celilo/capabilities';
+import type { DeployedSystem, DhcpServerCapability, HookLogger } from '@celilo/capabilities';
 import type { TechnitiumConfig } from '../celilo/types';
 
 export interface TechnitiumOnInstallDeps {
   config: TechnitiumConfig;
+  systems: DeployedSystem[];
   logger: HookLogger;
   capabilities: { dhcp_server?: DhcpServerCapability };
 }
 
 export async function technitiumOnInstall(deps: TechnitiumOnInstallDeps): Promise<void> {
-  const { config, logger, capabilities } = deps;
+  const { config, systems, logger, capabilities } = deps;
 
-  const containerIp = String(
-    (config as unknown as Record<string, unknown>).target_ip || '',
-  ).split('/')[0];
+  const containerIp = systems[0]?.ipv4_address ?? '';
 
   if (!containerIp) {
-    logger.warn('No container IP configured -- skipping DHCP DNS configuration');
+    logger.warn('No deployed system found -- skipping DHCP DNS configuration');
     return;
   }
 
@@ -59,6 +58,6 @@ export default defineHook<TechnitiumConfig, [], ['dhcp_server'], 'on_install'>({
   hook: 'on_install',
   requires: [],
   optional: ['dhcp_server'],
-  handler: async ({ config, capabilities, logger }) =>
-    technitiumOnInstall({ config, logger, capabilities }),
+  handler: async ({ config, systems, capabilities, logger }) =>
+    technitiumOnInstall({ config, systems, logger, capabilities }),
 });

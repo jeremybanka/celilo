@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { createSilentLogger } from '@celilo/capabilities';
 import type {
+  DeployedSystem,
   DnsInternalCapability,
   DnsRegistrarCapability,
   ExposeServiceRequest,
@@ -32,8 +33,17 @@ const baseConfig = {
   hostnames: ['www.iamtheinternet.org', 'iamtheinternet.org'],
   acme_email: 'admin@iamtheinternet.org',
   acme_ca: '',
-  target_ip: '10.0.20.5',
 } as unknown as CaddyConfig;
+
+const baseSystems: DeployedSystem[] = [
+  {
+    name: 'main',
+    hostname: 'caddy-lxc',
+    ipv4_address: '10.0.20.5',
+    zone: 'app',
+    infrastructure: { type: 'container_service' },
+  },
+];
 
 function makeFirewall(result: ExposeServiceResult): FirewallCapability & {
   exposeCalls: ExposeServiceRequest[];
@@ -117,17 +127,16 @@ describe('caddySetupNetwork', () => {
 
   test('throws when firewall capability is missing', async () => {
     await expect(
-      caddySetupNetwork({ config: baseConfig, logger, capabilities: {} }),
+      caddySetupNetwork({ config: baseConfig, systems: baseSystems, logger, capabilities: {} }),
     ).rejects.toThrow(/firewall capability not available/);
   });
 
-  test('throws when container IP cannot be resolved', async () => {
+  test('throws when no system deployed', async () => {
     const firewall = makeFirewall({ externalIp: '1.2.3.4', natIp: '10.0.0.1' });
-    const config = { ...baseConfig, target_ip: '' } as unknown as CaddyConfig;
 
     await expect(
-      caddySetupNetwork({ config, logger, capabilities: { firewall } }),
-    ).rejects.toThrow(/no container IP found/);
+      caddySetupNetwork({ config: baseConfig, systems: [], logger, capabilities: { firewall } }),
+    ).rejects.toThrow(/No deployed system found/);
   });
 
   test('throws when hostnames is empty', async () => {
@@ -135,15 +144,20 @@ describe('caddySetupNetwork', () => {
     const config = { ...baseConfig, hostnames: [] } as unknown as CaddyConfig;
 
     await expect(
-      caddySetupNetwork({ config, logger, capabilities: { firewall } }),
+      caddySetupNetwork({ config, systems: baseSystems, logger, capabilities: { firewall } }),
     ).rejects.toThrow(/hostnames is empty/);
   });
 
-  test('strips CIDR from target_ip when exposing service', async () => {
+  test('uses the deployed system ipv4_address when exposing service', async () => {
     const firewall = makeFirewall({ externalIp: '1.2.3.4', natIp: '10.0.0.1' });
-    const config = { ...baseConfig, target_ip: '10.0.20.5/24' } as unknown as CaddyConfig;
 
-    await caddySetupNetwork({ config, logger, capabilities: { firewall }, ...setup() });
+    await caddySetupNetwork({
+      config: baseConfig,
+      systems: baseSystems,
+      logger,
+      capabilities: { firewall },
+      ...setup(),
+    });
 
     expect(firewall.exposeCalls).toHaveLength(1);
     expect(firewall.exposeCalls[0].internalIp).toBe('10.0.20.5');
@@ -156,6 +170,7 @@ describe('caddySetupNetwork', () => {
 
     const result = await caddySetupNetwork({
       config: baseConfig,
+      systems: baseSystems,
       logger,
       capabilities: { firewall },
       ...setup(),
@@ -176,7 +191,7 @@ describe('caddySetupNetwork', () => {
     };
 
     await expect(
-      caddySetupNetwork({ config: baseConfig, logger, capabilities: { firewall } }),
+      caddySetupNetwork({ config: baseConfig, systems: baseSystems, logger, capabilities: { firewall } }),
     ).rejects.toThrow(/Port exposure failed: port busy/);
   });
 
@@ -190,6 +205,7 @@ describe('caddySetupNetwork', () => {
 
     await caddySetupNetwork({
       config,
+      systems: baseSystems,
       logger,
       capabilities: { firewall, dns_registrar },
       ...setup(),
@@ -211,6 +227,7 @@ describe('caddySetupNetwork', () => {
     await expect(
       caddySetupNetwork({
         config: baseConfig,
+        systems: baseSystems,
         logger,
         capabilities: { firewall, dns_registrar },
         ...setup(),
@@ -223,6 +240,7 @@ describe('caddySetupNetwork', () => {
 
     await caddySetupNetwork({
       config: baseConfig,
+      systems: baseSystems,
       logger,
       capabilities: { firewall },
       ...setup(),
@@ -239,6 +257,7 @@ describe('caddySetupNetwork', () => {
 
     await caddySetupNetwork({
       config: baseConfig,
+      systems: baseSystems,
       logger,
       capabilities: { firewall, dns_internal },
       ...setup(),
@@ -258,6 +277,7 @@ describe('caddySetupNetwork', () => {
 
     const result = await caddySetupNetwork({
       config: baseConfig,
+      systems: baseSystems,
       logger,
       capabilities: { firewall, dns_internal },
       ...setup(),
@@ -286,6 +306,7 @@ describe('caddySetupNetwork', () => {
     await expect(
       caddySetupNetwork({
         config: baseConfig,
+        systems: baseSystems,
         logger,
         capabilities: { firewall },
         remoteExec,
@@ -315,6 +336,7 @@ describe('caddySetupNetwork', () => {
     await expect(
       caddySetupNetwork({
         config: baseConfig,
+        systems: baseSystems,
         logger,
         capabilities: { firewall, dns_registrar },
         ...setup(),

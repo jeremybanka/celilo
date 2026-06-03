@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { DeployedSystem } from '@celilo/capabilities';
 import {
   createMockFetcher,
   createMockRunner,
@@ -11,8 +12,17 @@ const baseConfig = {
   hostname: 'authentik',
   admin_email: 'admin@x.org',
   authentik_version: '2024.6',
-  target_ip: '10.0.20.5',
 } as unknown as AuthentikConfig;
+
+const baseSystems: DeployedSystem[] = [
+  {
+    name: 'main',
+    hostname: 'authentik',
+    ipv4_address: '10.0.20.5',
+    zone: 'app',
+    infrastructure: { type: 'container_service' },
+  },
+];
 
 const baseSecrets = { authentik_bootstrap_token: 'tok' };
 
@@ -41,41 +51,42 @@ describe('parseDockerComposePs', () => {
 });
 
 describe('authentikHealthCheck', () => {
-  test('returns unhealthy immediately when target_ip is missing', async () => {
+  test('returns unhealthy immediately when no system deployed', async () => {
     const { run } = createMockRunner([]);
     const { fetch } = createMockFetcher([]);
-    const config = { ...baseConfig, target_ip: '' } as unknown as AuthentikConfig;
 
     const result = await authentikHealthCheck({
       run,
       fetchImpl: fetch,
-      config,
+      config: baseConfig,
       secrets: baseSecrets,
+      systems: [],
       logger: createSilentLogger(),
     });
 
     expect(result.status).toBe('unhealthy');
     expect(result.checks).toEqual([
-      { name: 'config', status: 'fail', message: 'No container IP configured' },
+      { name: 'config', status: 'fail', message: 'No deployed system found' },
     ]);
   });
 
-  test('strips CIDR from target_ip before SSHing', async () => {
+  test('uses the deployed system ipv4_address when SSHing', async () => {
     const { run, calls: runCalls } = createMockRunner([
       { match: 'docker compose', result: { ok: true, stdout: 'server Up\npostgresql Up\nredis Up', stderr: '' } },
       { match: 'curl -s', result: { ok: true, stdout: '200', stderr: '' } },
     ]);
     const { fetch } = createMockFetcher([{ match: '/api/v3/admin/version/', status: 200 }]);
-    const config = { ...baseConfig, target_ip: '10.0.20.5/24' } as unknown as AuthentikConfig;
 
     await authentikHealthCheck({
       run,
       fetchImpl: fetch,
-      config,
+      config: baseConfig,
       secrets: baseSecrets,
+      systems: baseSystems,
       logger: createSilentLogger(),
     });
 
+    expect(runCalls.every((c) => c.cmd.includes('10.0.20.5'))).toBe(true);
     expect(runCalls.every((c) => !c.cmd.includes('/24'))).toBe(true);
   });
 
@@ -96,6 +107,7 @@ describe('authentikHealthCheck', () => {
       fetchImpl: fetch,
       config: baseConfig,
       secrets: baseSecrets,
+      systems: baseSystems,
       logger: createSilentLogger(),
     });
 
@@ -127,6 +139,7 @@ describe('authentikHealthCheck', () => {
       fetchImpl: fetch,
       config: baseConfig,
       secrets: { authentik_bootstrap_token: '' },
+      systems: baseSystems,
       logger: createSilentLogger(),
     });
 
@@ -145,6 +158,7 @@ describe('authentikHealthCheck', () => {
       fetchImpl: fetch,
       config: baseConfig,
       secrets: baseSecrets,
+      systems: baseSystems,
       logger: createSilentLogger(),
     });
 
@@ -168,6 +182,7 @@ describe('authentikHealthCheck', () => {
       fetchImpl: fetch,
       config: baseConfig,
       secrets: baseSecrets,
+      systems: baseSystems,
       logger: createSilentLogger(),
     });
 
@@ -190,6 +205,7 @@ describe('authentikHealthCheck', () => {
       fetchImpl: fetch,
       config: baseConfig,
       secrets: baseSecrets,
+      systems: baseSystems,
       logger: createSilentLogger(),
     });
 

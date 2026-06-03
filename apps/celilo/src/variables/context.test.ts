@@ -5,8 +5,11 @@ import { eq } from 'drizzle-orm';
 import { type DbClient, createDbClient } from '../db/client';
 import {
   capabilities,
+  containerServices,
   ipAllocations,
   moduleConfigs,
+  moduleInfrastructure,
+  moduleSystems,
   modules,
   secrets,
   systemConfig,
@@ -14,6 +17,38 @@ import {
 import { buildContextFromData, buildResolutionContext } from './context';
 
 const TEST_DB_PATH = './test-context.db';
+
+/**
+ * Select a proxmox container_service for a module + give it a hostname, so the
+ * deployed-system recording in buildResolutionContext fires (IPAM allocates and
+ * records into module_systems). v2/MODULE_SYSTEMS_ADDRESSING.md.
+ */
+function setupProxmoxInfra(db: DbClient, moduleId: string, zone: string): void {
+  const serviceId = `svc-${moduleId}`;
+  db.insert(containerServices)
+    .values({
+      id: serviceId,
+      serviceId,
+      name: 'Test Proxmox',
+      providerName: 'proxmox',
+      zones: [zone] as Array<'internal' | 'dmz' | 'app' | 'secure' | 'external'>,
+      apiCredentialsEncrypted: JSON.stringify({ encryptedValue: '', iv: '', authTag: '' }),
+      providerConfig: { default_target_node: 'pve', lxc_template: 't', storage: 's' },
+      verified: true,
+    })
+    .run();
+  db.insert(moduleInfrastructure)
+    .values({
+      id: `infra-${moduleId}`,
+      moduleId,
+      infrastructureType: 'container_service',
+      serviceId,
+    })
+    .run();
+  db.insert(moduleConfigs)
+    .values({ moduleId, key: 'hostname', value: moduleId, valueJson: JSON.stringify(moduleId) })
+    .run();
+}
 
 describe('Variable Context', () => {
   let db: DbClient;
@@ -444,30 +479,36 @@ describe('Variable Context', () => {
           },
         })
         .run();
+      setupProxmoxInfra(db, 'auto-module', 'dmz');
 
-      const context = await buildResolutionContext('auto-module', db);
+      await buildResolutionContext('auto-module', db);
 
-      // Should have auto-allocated vmid and target_ip
-      expect(context.selfConfig.vmid).toBe('2100');
-      expect(context.selfConfig.target_ip).toBe('10.0.10.10/24');
-
-      // Verify allocation persisted to database
-      const allocations = await db.select().from(ipAllocations).all();
+      // IPAM allocation persisted
+      const allocations = db.select().from(ipAllocations).all();
       expect(allocations).toHaveLength(1);
       expect(allocations[0].moduleId).toBe('auto-module');
       expect(allocations[0].vmid).toBe(2100);
       expect(allocations[0].containerIp).toBe('10.0.10.10/24');
 
-      // Verify config persisted to database
-      const configs = await db
+      // The system is recorded in module_systems (target_ip no longer in config).
+      const systems = db
+        .select()
+        .from(moduleSystems)
+        .where(eq(moduleSystems.moduleId, 'auto-module'))
+        .all();
+      expect(systems).toHaveLength(1);
+      expect(systems[0].name).toBe('main');
+      expect(systems[0].vmid).toBe(2100);
+      expect(systems[0].ipv4Address).toBe('10.0.10.10'); // CIDR-stripped
+
+      // target_ip / vmid are NOT written to module_configs anymore.
+      const configs = db
         .select()
         .from(moduleConfigs)
         .where(eq(moduleConfigs.moduleId, 'auto-module'))
         .all();
-      const vmidConfig = configs.find((c) => c.key === 'vmid');
-      const ipConfig = configs.find((c) => c.key === 'target_ip');
-      expect(vmidConfig?.value).toBe('2100');
-      expect(ipConfig?.value).toBe('10.0.10.10/24');
+      expect(configs.find((c) => c.key === 'target_ip')).toBeUndefined();
+      expect(configs.find((c) => c.key === 'vmid')).toBeUndefined();
     });
 
     test('should reuse existing allocation if already allocated', async () => {
@@ -488,9 +529,11 @@ describe('Variable Context', () => {
                 { name: 'target_ip', type: 'string', required: true, source: 'user' },
               ],
             },
+            requires: { machine: { zone: 'dmz' } },
           },
         })
         .run();
+      setupProxmoxInfra(db, 'existing-alloc', 'dmz');
 
       // Pre-create allocation
       db.insert(ipAllocations)
@@ -502,14 +545,20 @@ describe('Variable Context', () => {
         })
         .run();
 
-      const context = await buildResolutionContext('existing-alloc', db);
+      await buildResolutionContext('existing-alloc', db);
 
-      // Should reuse existing allocation
-      expect(context.selfConfig.vmid).toBe('2150');
-      expect(context.selfConfig.target_ip).toBe('10.0.10.50/24');
+      // Should reuse the existing allocation when recording the system.
+      const systems = db
+        .select()
+        .from(moduleSystems)
+        .where(eq(moduleSystems.moduleId, 'existing-alloc'))
+        .all();
+      expect(systems).toHaveLength(1);
+      expect(systems[0].vmid).toBe(2150);
+      expect(systems[0].ipv4Address).toBe('10.0.10.50');
 
       // Should not create duplicate allocation
-      const allocations = await db.select().from(ipAllocations).all();
+      const allocations = db.select().from(ipAllocations).all();
       expect(allocations).toHaveLength(1);
     });
 
@@ -600,9 +649,11 @@ describe('Variable Context', () => {
                 { name: 'target_ip', type: 'string', required: true, source: 'user' },
               ],
             },
+            requires: { machine: { zone: 'dmz' } },
           },
         })
         .run();
+      setupProxmoxInfra(db, 'module1', 'dmz');
 
       // Create second module
       db.insert(modules)
@@ -621,23 +672,33 @@ describe('Variable Context', () => {
                 { name: 'target_ip', type: 'string', required: true, source: 'user' },
               ],
             },
+            requires: { machine: { zone: 'dmz' } },
           },
         })
         .run();
+      setupProxmoxInfra(db, 'module2', 'dmz');
 
       // Allocate for both
-      const context1 = await buildResolutionContext('module1', db);
-      const context2 = await buildResolutionContext('module2', db);
+      await buildResolutionContext('module1', db);
+      await buildResolutionContext('module2', db);
 
-      // Should have sequential VMIDs
-      expect(context1.selfConfig.vmid).toBe('2100');
-      expect(context2.selfConfig.vmid).toBe('2101');
+      // Should have recorded systems with sequential VMIDs + IPs.
+      const sys1 = db
+        .select()
+        .from(moduleSystems)
+        .where(eq(moduleSystems.moduleId, 'module1'))
+        .all();
+      const sys2 = db
+        .select()
+        .from(moduleSystems)
+        .where(eq(moduleSystems.moduleId, 'module2'))
+        .all();
+      expect(sys1[0].vmid).toBe(2100);
+      expect(sys2[0].vmid).toBe(2101);
+      expect(sys1[0].ipv4Address).toBe('10.0.10.10');
+      expect(sys2[0].ipv4Address).toBe('10.0.10.11');
 
-      // Should have sequential IPs
-      expect(context1.selfConfig.target_ip).toBe('10.0.10.10/24');
-      expect(context2.selfConfig.target_ip).toBe('10.0.10.11/24');
-
-      const allocations = await db.select().from(ipAllocations).all();
+      const allocations = db.select().from(ipAllocations).all();
       expect(allocations).toHaveLength(2);
     });
 

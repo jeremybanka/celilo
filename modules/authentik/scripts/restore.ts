@@ -47,15 +47,13 @@ export default defineHook<AuthentikConfig, [], [], 'on_restore'>({
   hook: 'on_restore',
   requires: [],
   handler: async (ctx) => {
-    const { config, logger } = ctx;
+    const { systems, logger } = ctx;
     const restoreDir = ctx.restore_dir as string;
     const schemaVersion = (ctx.schema_version as string) || '';
 
-    const containerIp = String(
-      (config as unknown as Record<string, unknown>).target_ip || '',
-    ).split('/')[0];
+    const containerIp = systems[0]?.ipv4_address ?? '';
     if (!containerIp) {
-      throw new Error('No container IP configured');
+      throw new Error('No deployed system found');
     }
 
     if (!restoreDir) {

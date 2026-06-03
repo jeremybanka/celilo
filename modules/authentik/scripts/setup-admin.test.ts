@@ -5,6 +5,7 @@ import {
   createSilentLogger,
 } from '@celilo/capabilities';
 import type {
+  DeployedSystem,
   DnsRegistrarCapability,
   FirewallCapability,
   PublicWebCapability,
@@ -23,8 +24,17 @@ const baseConfig = {
   admin_email: 'admin@x.org',
   authentik_version: '2024.6',
   domain: 'iamtheinternet.org',
-  target_ip: '10.0.20.5',
 } as unknown as AuthentikConfig;
+
+const baseSystems: DeployedSystem[] = [
+  {
+    name: 'main',
+    hostname: 'authentik',
+    ipv4_address: '10.0.20.5',
+    zone: 'app',
+    infrastructure: { type: 'container_service' },
+  },
+];
 
 function makeFirewall(
   result: { externalIp: string; natIp: string } = {
@@ -253,6 +263,7 @@ describe('authentikSetupAdmin', () => {
       fetchImpl: fetch,
       config: baseConfig,
       secrets: baseSecrets,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: {
         firewall: makeFirewall(),
@@ -277,6 +288,7 @@ describe('authentikSetupAdmin', () => {
         fetchImpl: fetch,
         config: baseConfig,
         secrets: { admin_password: 'pw' },
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: {},
         ...fastWait,
@@ -292,6 +304,7 @@ describe('authentikSetupAdmin', () => {
       fetchImpl: fetch,
       config: baseConfig,
       secrets: baseSecrets,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: {
         firewall: makeFirewall(),
@@ -319,6 +332,7 @@ describe('authentikSetupAdmin', () => {
       fetchImpl: fetch,
       config: baseConfig,
       secrets: baseSecrets,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: {
         firewall: makeFirewall({ externalIp: '198.51.100.9', natIp: 'n' }),
@@ -355,6 +369,7 @@ describe('authentikSetupAdmin', () => {
         fetchImpl: fetch,
         config: baseConfig,
         secrets: baseSecrets,
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: {
           firewall: makeFirewall(),
@@ -379,6 +394,7 @@ describe('authentikSetupAdmin', () => {
       fetchImpl: fetch,
       config: baseConfig,
       secrets: baseSecrets,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: {
         firewall: makeFirewall(),

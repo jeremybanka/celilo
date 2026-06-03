@@ -16,11 +16,12 @@
 
 import { execFileSync } from 'node:child_process';
 import { defineHook } from '@celilo/capabilities';
-import type { DhcpServerCapability, HookLogger } from '@celilo/capabilities';
+import type { DeployedSystem, DhcpServerCapability, HookLogger } from '@celilo/capabilities';
 import type { KnotUnboundInternalConfig } from '../celilo/types';
 
 export interface KnotOnInstallDeps {
   config: KnotUnboundInternalConfig;
+  systems: DeployedSystem[];
   logger: HookLogger;
   capabilities: { dhcp_server?: DhcpServerCapability };
   /**
@@ -79,14 +80,12 @@ function repointDnsPrimary(
 }
 
 export async function knotOnInstall(deps: KnotOnInstallDeps): Promise<void> {
-  const { config, logger, capabilities, runCelilo } = deps;
+  const { config, systems, logger, capabilities, runCelilo } = deps;
 
-  const containerIp = String((config as unknown as Record<string, unknown>).target_ip ?? '').split(
-    '/',
-  )[0];
+  const containerIp = systems[0]?.ipv4_address ?? '';
 
   if (!containerIp) {
-    logger.warn('No container IP configured — skipping DNS handoff + DHCP configuration');
+    logger.warn('No deployed system found — skipping DNS handoff + DHCP configuration');
     return;
   }
 
@@ -122,9 +121,10 @@ export default defineHook<KnotUnboundInternalConfig, [], ['dhcp_server'], 'on_in
   hook: 'on_install',
   requires: [],
   optional: ['dhcp_server'],
-  handler: async ({ config, capabilities, logger }) =>
+  handler: async ({ config, systems, capabilities, logger }) =>
     knotOnInstall({
       config,
+      systems,
       logger,
       capabilities,
       runCelilo: (args) => execFileSync('celilo', args, { encoding: 'utf-8' }),

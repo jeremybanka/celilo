@@ -5,9 +5,8 @@
  * for a dns_internal provider's deploy-time DNS backfill.
  */
 
-import { eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
-import { moduleConfigs, moduleInfrastructure } from '../db/schema';
+import { getModuleSystems } from './deployed-systems';
 
 export interface SystemIdentity {
   hostname: string;
@@ -16,38 +15,16 @@ export interface SystemIdentity {
 }
 
 /**
- * Get a module's hostname and IP. Returns null if either can't be resolved
- * (e.g. a config-only module with no host). IP resolution prefers the
- * module's own `target_ip` config, then falls back to the IP of the machine
- * it was assigned via the infrastructure table.
+ * Get a module's hostname and IP from its recorded deployed systems
+ * (v2/MODULE_SYSTEMS_ADDRESSING.md). Returns null for a module with no host
+ * (config-only providers like namecheap). Single-system modules have one; this
+ * returns the first (Phase C iterates all systems for per-system events).
  */
 export async function getModuleHostAndIp(
   moduleId: string,
   db: DbClient,
 ): Promise<SystemIdentity | null> {
-  const configs = db.select().from(moduleConfigs).where(eq(moduleConfigs.moduleId, moduleId)).all();
-
-  const hostname = configs.find((c) => c.key === 'hostname')?.value;
-  if (!hostname) return null;
-
-  let ip = configs.find((c) => c.key === 'target_ip')?.value;
-
-  if (!ip) {
-    // Fall back to the assigned machine's IP (machine-pool deploys).
-    const infra = db
-      .select()
-      .from(moduleInfrastructure)
-      .where(eq(moduleInfrastructure.moduleId, moduleId))
-      .all();
-
-    if (infra.length > 0 && infra[0].machineId) {
-      const { machines } = await import('../db/schema');
-      const machine = db.select().from(machines).where(eq(machines.id, infra[0].machineId)).get();
-      if (machine) ip = machine.ipAddress;
-    }
-  }
-
-  if (!ip) return null;
-
-  return { hostname, ip: ip.split('/')[0] };
+  const systems = getModuleSystems(moduleId, db);
+  if (!systems[0]) return null;
+  return { hostname: systems[0].hostname, ip: systems[0].ipv4_address };
 }

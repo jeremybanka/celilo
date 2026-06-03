@@ -116,9 +116,10 @@ export function createKnotDnsInternal(deps: CreateKnotDnsInternalDeps): DnsInter
 
 export default defineCapabilityFunction<'dns_internal', KnotUnboundInternalConfig, DnsInternalSecrets>({
   capability: 'dns_internal',
-  handler: ({ config, secrets, logger }) => {
+  handler: ({ config, secrets, systems, logger }) => {
     const cfg = config as unknown as Record<string, unknown>;
-    const serverIp = String(cfg.target_ip ?? '').split('/')[0];
+    // The knot server's own host (v2/MODULE_SYSTEMS_ADDRESSING.md).
+    const serverIp = systems[0]?.ipv4_address ?? '';
 
     // managed_domains is imported from $capability:dns_registrar.domain_list
     // (variables.imports → module_configs → config). May be absent (no

@@ -8,28 +8,34 @@
  */
 
 import { defineHook, execRunner } from '@celilo/capabilities';
-import type { HealthCheckItem, HealthCheckOutput, HookLogger, Runner } from '@celilo/capabilities';
+import type {
+  DeployedSystem,
+  HealthCheckItem,
+  HealthCheckOutput,
+  HookLogger,
+  Runner,
+} from '@celilo/capabilities';
 import type { TechnitiumConfig } from '../celilo/types';
 
 export interface TechnitiumHealthDeps {
   run: Runner;
   config: TechnitiumConfig;
+  systems: DeployedSystem[];
   logger: HookLogger;
 }
 
 export async function technitiumHealthCheck(
   deps: TechnitiumHealthDeps,
 ): Promise<HealthCheckOutput> {
-  const { run, config, logger } = deps;
+  const { run, systems, logger } = deps;
   const checks: HealthCheckItem[] = [];
 
-  const looseConfig = config as unknown as Record<string, unknown>;
-  const containerIp = String(looseConfig.target_ip || '').split('/')[0];
+  const containerIp = systems[0]?.ipv4_address ?? '';
 
   if (!containerIp) {
     return {
       status: 'unhealthy',
-      checks: [{ name: 'config', status: 'fail', message: 'No container IP configured' }],
+      checks: [{ name: 'config', status: 'fail', message: 'No deployed system found' }],
     };
   }
 
@@ -82,6 +88,6 @@ export async function technitiumHealthCheck(
 export default defineHook<TechnitiumConfig, [], [], 'health_check'>({
   hook: 'health_check',
   requires: [],
-  handler: async ({ config, logger }) =>
-    technitiumHealthCheck({ run: execRunner, config, logger }),
+  handler: async ({ config, systems, logger }) =>
+    technitiumHealthCheck({ run: execRunner, config, systems, logger }),
 });

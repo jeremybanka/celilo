@@ -354,15 +354,13 @@ export function createAuthentikIdp(deps: CreateAuthentikIdpDeps): IdpCapability 
 
 export default defineCapabilityFunction<'idp', AuthentikConfig, AuthentikSecrets>({
   capability: 'idp',
-  handler: ({ config, secrets }) => {
-    const containerIp = String(
-      (config as unknown as Record<string, unknown>).target_ip || '',
-    ).split('/')[0];
+  handler: ({ secrets, systems }) => {
+    const containerIp = systems[0]?.ipv4_address ?? '';
     const apiUrl = `http://${containerIp}:9000`;
     const token = secrets.authentik_bootstrap_token;
 
     if (!containerIp || !token) {
-      throw new Error('IDP capability requires target_ip and authentik_bootstrap_token');
+      throw new Error('IDP capability requires a deployed system and authentik_bootstrap_token');
     }
 
     return createAuthentikIdp({ fetchImpl: fetch, apiUrl, token });

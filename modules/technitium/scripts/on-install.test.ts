@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { DeployedSystem } from '@celilo/capabilities';
 import { createSilentLogger } from '@celilo/capabilities';
 import type { DhcpServerCapability } from '@celilo/capabilities';
 import { technitiumOnInstall } from './on-install';
@@ -8,8 +9,17 @@ const baseConfig = {
   hostname: 'dns',
   domain: 'example.org',
   upstream_dns: '1.1.1.1',
-  target_ip: '10.0.10.5',
 } as unknown as TechnitiumConfig;
+
+const baseSystems: DeployedSystem[] = [
+  {
+    name: 'main',
+    hostname: 'dns',
+    ipv4_address: '10.0.10.5',
+    zone: 'internal',
+    infrastructure: { type: 'container_service' },
+  },
+];
 
 function makeDhcp(): DhcpServerCapability & { setCalls: string[] } {
   const state = {
@@ -36,13 +46,12 @@ function makeDhcp(): DhcpServerCapability & { setCalls: string[] } {
 }
 
 describe('technitiumOnInstall', () => {
-  test('warns when target_ip missing', async () => {
+  test('warns when no deployed system', async () => {
     const logger = createSilentLogger();
-    const config = { ...baseConfig, target_ip: '' } as unknown as TechnitiumConfig;
 
-    await technitiumOnInstall({ config, logger, capabilities: {} });
+    await technitiumOnInstall({ config: baseConfig, systems: [], logger, capabilities: {} });
 
-    expect(logger.messages.some((m) => m.level === 'warn' && m.message.includes('No container IP'))).toBe(
+    expect(logger.messages.some((m) => m.level === 'warn' && m.message.includes('No deployed system found'))).toBe(
       true,
     );
   });
@@ -50,19 +59,19 @@ describe('technitiumOnInstall', () => {
   test('info-logs and exits when dhcp_server missing', async () => {
     const logger = createSilentLogger();
 
-    await technitiumOnInstall({ config: baseConfig, logger, capabilities: {} });
+    await technitiumOnInstall({ config: baseConfig, systems: baseSystems, logger, capabilities: {} });
 
     expect(logger.messages.some((m) => m.message.includes('No dhcp_server capability'))).toBe(
       true,
     );
   });
 
-  test('strips CIDR from target_ip before handing to DHCP', async () => {
+  test('uses the deployed system ipv4_address', async () => {
     const dhcp = makeDhcp();
-    const config = { ...baseConfig, target_ip: '10.0.10.5/24' } as unknown as TechnitiumConfig;
 
     await technitiumOnInstall({
-      config,
+      config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { dhcp_server: dhcp },
     });
@@ -76,6 +85,7 @@ describe('technitiumOnInstall', () => {
 
     await technitiumOnInstall({
       config: baseConfig,
+      systems: baseSystems,
       logger,
       capabilities: { dhcp_server: dhcp },
     });
@@ -90,6 +100,7 @@ describe('technitiumOnInstall', () => {
 
     await technitiumOnInstall({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { dhcp_server: dhcp },
     });
@@ -103,6 +114,7 @@ describe('technitiumOnInstall', () => {
 
     await technitiumOnInstall({
       config,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { dhcp_server: dhcp },
     });

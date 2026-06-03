@@ -47,16 +47,14 @@ export default defineHook<AuthentikConfig, [], [], 'on_backup'>({
   hook: 'on_backup',
   requires: [],
   handler: async (ctx) => {
-    const { config, logger } = ctx;
+    const { systems, logger } = ctx;
     // backup_dir is a contract input — typed via TypedHookContext's
     // index signature.
     const backupDir = ctx.backup_dir as string;
 
-    const containerIp = String(
-      (config as unknown as Record<string, unknown>).target_ip || '',
-    ).split('/')[0];
+    const containerIp = systems[0]?.ipv4_address ?? '';
     if (!containerIp) {
-      throw new Error('No container IP configured');
+      throw new Error('No deployed system found');
     }
 
     if (!backupDir) {

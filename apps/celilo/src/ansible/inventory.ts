@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { stringify as stringifyYaml } from 'yaml';
 import type { DbClient } from '../db/client';
 import { machines, moduleConfigs, systemConfig } from '../db/schema';
+import { getModuleSystems } from '../services/deployed-systems';
 import { parseStoredConfigValue } from '../services/module-config';
 import { getTempKeyPath } from '../services/ssh-key-manager';
 
@@ -199,6 +200,15 @@ export function buildHostVars(moduleId: string, db: DbClient): Record<string, un
     vars[key] = parsedValue;
   }
 
+  // The host's IP is sourced from the deployed-systems model now, not a
+  // `target_ip` config row (v2/MODULE_SYSTEMS_ADDRESSING.md). Emit it as the
+  // `target_ip` host_var so Ansible templates that reference `{{ target_ip }}`
+  // (zone files, DNS record tasks) keep working. Single-system modules have one.
+  const recordedSystems = getModuleSystems(moduleId, db);
+  if (recordedSystems[0]) {
+    vars.target_ip = recordedSystems[0].ipv4_address;
+  }
+
   // Sort keys alphabetically for deterministic YAML output
   return sortObjectKeys(vars);
 }
@@ -253,6 +263,15 @@ export function extractInventoryHost(moduleId: string, db: DbClient): InventoryH
     // For complex types `value` is the JSON-stringified form, which
     // matches the legacy behavior here.
     moduleConfig[config.key] = config.value;
+  }
+
+  // The host's IP now comes from the deployed-systems model, not a `target_ip`
+  // config row (v2/MODULE_SYSTEMS_ADDRESSING.md). Inject it so the
+  // ansible_host derivation below and the Ansible `{{ target_ip }}` host_var
+  // (zone files, DNS record tasks) resolve. Single-system modules have one.
+  const recordedSystems = getModuleSystems(moduleId, db);
+  if (recordedSystems[0]) {
+    moduleConfig.target_ip = recordedSystems[0].ipv4_address;
   }
 
   // Auto-derive inventory variables (same logic as context.ts)

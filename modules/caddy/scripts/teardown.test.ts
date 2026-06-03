@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { DeployedSystem } from '@celilo/capabilities';
 import { createSilentLogger } from '@celilo/capabilities';
 import type {
   ExposeServiceRequest,
@@ -10,12 +11,21 @@ import type { RemoteExec } from './teardown';
 import { caddyTeardown } from './teardown';
 
 const baseConfig = {
-  target_ip: '10.0.10.10',
   hostname: 'caddy-lxc',
   hostnames: ['www.iamtheinternet.org'],
   acme_email: 'admin@iamtheinternet.org',
   acme_ca: '',
 } as unknown as CaddyConfig;
+
+const baseSystems: DeployedSystem[] = [
+  {
+    name: 'main',
+    hostname: 'caddy-lxc',
+    ipv4_address: '10.0.10.10',
+    zone: 'dmz',
+    infrastructure: { type: 'container_service' },
+  },
+];
 
 function makeFirewall(): FirewallCapability & {
   unexposeCalls: UnexposeServiceRequest[];
@@ -59,6 +69,7 @@ describe('caddyTeardown', () => {
 
     await caddyTeardown({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { firewall },
       remoteExec,
@@ -69,13 +80,13 @@ describe('caddyTeardown', () => {
     ]);
   });
 
-  test('strips CIDR off target_ip before passing to unexposeService', async () => {
+  test('uses the deployed system ipv4_address for unexposeService', async () => {
     const firewall = makeFirewall();
     const remoteExec = makeRemoteExec();
-    const config = { ...baseConfig, target_ip: '10.0.10.10/24' } as unknown as CaddyConfig;
 
     await caddyTeardown({
-      config,
+      config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { firewall },
       remoteExec,
@@ -90,6 +101,7 @@ describe('caddyTeardown', () => {
 
     await caddyTeardown({
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { firewall },
       remoteExec,
@@ -107,6 +119,7 @@ describe('caddyTeardown', () => {
 
     await caddyTeardown({
       config: baseConfig,
+      systems: baseSystems,
       logger,
       capabilities: {},
       remoteExec,
@@ -138,6 +151,7 @@ describe('caddyTeardown', () => {
 
     await caddyTeardown({
       config: baseConfig,
+      systems: baseSystems,
       logger,
       capabilities: { firewall },
       remoteExec,
@@ -169,6 +183,7 @@ describe('caddyTeardown', () => {
 
     await caddyTeardown({
       config: baseConfig,
+      systems: baseSystems,
       logger,
       capabilities: { firewall },
       remoteExec,
@@ -183,14 +198,14 @@ describe('caddyTeardown', () => {
     expect(firewall.unexposeCalls).toHaveLength(1);
   });
 
-  test('skips host-side cleanup entirely when target_ip is empty', async () => {
+  test('skips host-side cleanup entirely when no system is deployed', async () => {
     const firewall = makeFirewall();
     const remoteExec = makeRemoteExec();
     const logger = createSilentLogger();
-    const config = { ...baseConfig, target_ip: '' } as unknown as CaddyConfig;
 
     await caddyTeardown({
-      config,
+      config: baseConfig,
+      systems: [],
       logger,
       capabilities: { firewall },
       remoteExec,

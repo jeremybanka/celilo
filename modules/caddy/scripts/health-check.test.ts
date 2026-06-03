@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { DeployedSystem } from '@celilo/capabilities';
 import { createMockRunner, createSilentLogger } from '@celilo/capabilities';
 import { caddyHealthCheck } from './health-check';
 import type { CaddyConfig } from '../celilo/types';
@@ -8,33 +9,40 @@ const baseConfig = {
   hostnames: ['www.iamtheinternet.org'],
   acme_email: 'admin@iamtheinternet.org',
   acme_ca: '',
-  target_ip: '10.0.20.5',
 } as unknown as CaddyConfig;
 
+const baseSystems: DeployedSystem[] = [
+  {
+    name: 'main',
+    hostname: 'www',
+    ipv4_address: '10.0.20.5',
+    zone: 'app',
+    infrastructure: { type: 'container_service' },
+  },
+];
+
 describe('caddyHealthCheck', () => {
-  test('returns unhealthy when container IP is missing', async () => {
+  test('returns unhealthy when no system deployed', async () => {
     const { run } = createMockRunner([]);
     const logger = createSilentLogger();
-    const config = { ...baseConfig, target_ip: '' } as unknown as CaddyConfig;
 
-    const result = await caddyHealthCheck({ run, config, logger });
+    const result = await caddyHealthCheck({ run, config: baseConfig, systems: [], logger });
 
     expect(result.status).toBe('unhealthy');
     expect(result.checks).toEqual([
-      { name: 'config', status: 'fail', message: 'No container IP configured' },
+      { name: 'config', status: 'fail', message: 'No deployed system found' },
     ]);
   });
 
-  test('strips CIDR suffix from target_ip before SSHing', async () => {
+  test('uses the deployed system ipv4_address when SSHing', async () => {
     const { run, calls } = createMockRunner([
       { match: 'systemctl is-active caddy', result: { ok: true, stdout: 'active', stderr: '' } },
       { match: 'curl -s', result: { ok: true, stdout: '200', stderr: '' } },
       { match: 'dig ', result: { ok: true, stdout: '10.0.20.5', stderr: '' } },
     ]);
     const logger = createSilentLogger();
-    const config = { ...baseConfig, target_ip: '10.0.20.5/24' } as unknown as CaddyConfig;
 
-    await caddyHealthCheck({ run, config, logger });
+    await caddyHealthCheck({ run, config: baseConfig, systems: baseSystems, logger });
 
     expect(calls[0].cmd).toContain('root@10.0.20.5 ');
     expect(calls[0].cmd).not.toContain('/24');
@@ -48,7 +56,7 @@ describe('caddyHealthCheck', () => {
     ]);
     const logger = createSilentLogger();
 
-    const result = await caddyHealthCheck({ run, config: baseConfig, logger });
+    const result = await caddyHealthCheck({ run, config: baseConfig, systems: baseSystems, logger });
 
     expect(result.status).toBe('healthy');
     expect(result.checks.map((c) => c.status)).toEqual(['pass', 'pass', 'pass']);
@@ -62,7 +70,7 @@ describe('caddyHealthCheck', () => {
     ]);
     const logger = createSilentLogger();
 
-    const result = await caddyHealthCheck({ run, config: baseConfig, logger });
+    const result = await caddyHealthCheck({ run, config: baseConfig, systems: baseSystems, logger });
 
     expect(result.status).toBe('healthy');
     const http = result.checks.find((c) => c.name === 'http_responding');
@@ -78,7 +86,7 @@ describe('caddyHealthCheck', () => {
     ]);
     const logger = createSilentLogger();
 
-    const result = await caddyHealthCheck({ run, config: baseConfig, logger });
+    const result = await caddyHealthCheck({ run, config: baseConfig, systems: baseSystems, logger });
 
     expect(result.status).toBe('unhealthy');
     const svc = result.checks.find((c) => c.name === 'caddy_running');
@@ -93,7 +101,7 @@ describe('caddyHealthCheck', () => {
     ]);
     const logger = createSilentLogger();
 
-    const result = await caddyHealthCheck({ run, config: baseConfig, logger });
+    const result = await caddyHealthCheck({ run, config: baseConfig, systems: baseSystems, logger });
 
     expect(result.status).toBe('degraded');
     const dns = result.checks.find((c) => c.name === 'dns_resolution');
@@ -108,7 +116,7 @@ describe('caddyHealthCheck', () => {
     const logger = createSilentLogger();
     const config = { ...baseConfig, hostnames: [] } as unknown as CaddyConfig;
 
-    const result = await caddyHealthCheck({ run, config, logger });
+    const result = await caddyHealthCheck({ run, config, systems: baseSystems, logger });
 
     expect(result.checks.map((c) => c.name)).toEqual(['caddy_running']);
     expect(result.status).toBe('healthy');

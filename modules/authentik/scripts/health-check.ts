@@ -11,6 +11,7 @@
 
 import { defineHook, execRunner } from '@celilo/capabilities';
 import type {
+  DeployedSystem,
   Fetcher,
   HealthCheckItem,
   HealthCheckOutput,
@@ -24,6 +25,7 @@ export interface AuthentikHealthDeps {
   fetchImpl: Fetcher;
   config: AuthentikConfig;
   secrets: Record<string, string>;
+  systems: DeployedSystem[];
   logger: HookLogger;
 }
 
@@ -44,16 +46,14 @@ export function parseDockerComposePs(output: string): {
 export async function authentikHealthCheck(
   deps: AuthentikHealthDeps,
 ): Promise<HealthCheckOutput> {
-  const { run, fetchImpl, config, secrets, logger } = deps;
+  const { run, fetchImpl, systems, secrets, logger } = deps;
   const checks: HealthCheckItem[] = [];
 
-  const containerIp = String(
-    (config as unknown as Record<string, unknown>).target_ip || '',
-  ).split('/')[0];
+  const containerIp = systems[0]?.ipv4_address ?? '';
   if (!containerIp) {
     return {
       status: 'unhealthy',
-      checks: [{ name: 'config', status: 'fail', message: 'No container IP configured' }],
+      checks: [{ name: 'config', status: 'fail', message: 'No deployed system found' }],
     };
   }
 
@@ -138,12 +138,13 @@ export async function authentikHealthCheck(
 export default defineHook<AuthentikConfig, [], [], 'health_check'>({
   hook: 'health_check',
   requires: [],
-  handler: async ({ config, secrets, logger }) =>
+  handler: async ({ config, secrets, systems, logger }) =>
     authentikHealthCheck({
       run: execRunner,
       fetchImpl: fetch,
       config,
       secrets,
+      systems,
       logger,
     }),
 });

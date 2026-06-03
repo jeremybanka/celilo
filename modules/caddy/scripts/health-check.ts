@@ -14,23 +14,27 @@
  */
 
 import { defineHook, execRunner } from '@celilo/capabilities';
-import type { HealthCheckItem, HealthCheckOutput, HookLogger, Runner } from '@celilo/capabilities';
+import type {
+  DeployedSystem,
+  HealthCheckItem,
+  HealthCheckOutput,
+  HookLogger,
+  Runner,
+} from '@celilo/capabilities';
 import type { CaddyConfig } from '../celilo/types';
 
 export interface CaddyHealthDeps {
   run: Runner;
   config: CaddyConfig;
+  systems: DeployedSystem[];
   logger: HookLogger;
 }
 
 export async function caddyHealthCheck(deps: CaddyHealthDeps): Promise<HealthCheckOutput> {
-  const { run, config, logger } = deps;
+  const { run, config, systems, logger } = deps;
   const checks: HealthCheckItem[] = [];
 
-  const looseConfig = config as unknown as Record<string, unknown>;
-  const containerIp = String(
-    looseConfig.target_ip || looseConfig['ip.primary'] || '',
-  ).split('/')[0];
+  const containerIp = systems[0]?.ipv4_address ?? '';
   // The first entry of `hostnames` is caddy's canonical FQDN (per
   // manifest.yml: "The first entry is the canonical default — routes
   // that don't pick a hostname go on it"). Pre-cleanup this field
@@ -44,7 +48,7 @@ export async function caddyHealthCheck(deps: CaddyHealthDeps): Promise<HealthChe
   if (!containerIp) {
     return {
       status: 'unhealthy',
-      checks: [{ name: 'config', status: 'fail', message: 'No container IP configured' }],
+      checks: [{ name: 'config', status: 'fail', message: 'No deployed system found' }],
     };
   }
 
@@ -103,6 +107,6 @@ export async function caddyHealthCheck(deps: CaddyHealthDeps): Promise<HealthChe
 export default defineHook<CaddyConfig, [], [], 'health_check'>({
   hook: 'health_check',
   requires: [],
-  handler: async ({ config, logger }) =>
-    caddyHealthCheck({ run: execRunner, config, logger }),
+  handler: async ({ config, systems, logger }) =>
+    caddyHealthCheck({ run: execRunner, config, systems, logger }),
 });

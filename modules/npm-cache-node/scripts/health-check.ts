@@ -13,6 +13,7 @@
 
 import { defineHook, execRunner } from '@celilo/capabilities';
 import type {
+  DeployedSystem,
   HealthCheckItem,
   HealthCheckOutput,
   HookLogger,
@@ -23,22 +24,21 @@ import type { NpmCacheNodeConfig } from '../celilo/types';
 export interface NpmCacheNodeHealthDeps {
   run: Runner;
   config: NpmCacheNodeConfig;
+  systems: DeployedSystem[];
   logger: HookLogger;
 }
 
 export async function npmCacheNodeHealthCheck(
   deps: NpmCacheNodeHealthDeps,
 ): Promise<HealthCheckOutput> {
-  const { run, config, logger } = deps;
+  const { run, config, systems, logger } = deps;
   const checks: HealthCheckItem[] = [];
 
-  const containerIp = String(
-    (config as unknown as Record<string, unknown>).target_ip || '',
-  ).split('/')[0];
+  const containerIp = systems[0]?.ipv4_address ?? '';
   if (!containerIp) {
     return {
       status: 'unhealthy',
-      checks: [{ name: 'config', status: 'fail', message: 'No container IP configured' }],
+      checks: [{ name: 'config', status: 'fail', message: 'No deployed system found' }],
     };
   }
   const cachePort = config.cache_port ?? 3000;
@@ -86,10 +86,11 @@ export async function npmCacheNodeHealthCheck(
 export default defineHook<NpmCacheNodeConfig, [], [], 'health_check'>({
   hook: 'health_check',
   requires: [],
-  handler: async ({ config, logger }) =>
+  handler: async ({ config, systems, logger }) =>
     npmCacheNodeHealthCheck({
       run: execRunner,
       config,
+      systems,
       logger,
     }),
 });

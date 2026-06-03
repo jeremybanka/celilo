@@ -23,6 +23,7 @@ import type { DbClient } from '../db/client';
 import { capabilities, modules, secrets, webRoutes } from '../db/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
+import { getModuleSystems } from '../services/deployed-systems';
 import { loadHookConfigMap } from './load-hook-config';
 
 /**
@@ -184,6 +185,7 @@ export async function loadCapabilityFunctions(
         const capabilityInterface = exported({
           config: providerConfig,
           secrets: providerSecrets,
+          systems: getModuleSystems(capability.moduleId, db),
           logger,
         });
         result[capName] = capabilityInterface;
@@ -493,6 +495,7 @@ async function buildFirewallChain(
     leafFirewall = leafExported({
       config: leafConfig,
       secrets: leafSecrets,
+      systems: getModuleSystems(hasExternal.moduleId, db),
       logger,
     });
     debugLog(

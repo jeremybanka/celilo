@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { DeployedSystem } from '@celilo/capabilities';
 import { createMockRunner, createSilentLogger } from '@celilo/capabilities';
 import { technitiumHealthCheck } from './health-check';
 import type { TechnitiumConfig } from '../celilo/types';
@@ -7,35 +8,48 @@ const baseConfig = {
   hostname: 'dns',
   domain: 'example.org',
   upstream_dns: '1.1.1.1',
-  target_ip: '10.0.10.5',
 } as unknown as TechnitiumConfig;
 
+const baseSystems: DeployedSystem[] = [
+  {
+    name: 'main',
+    hostname: 'dns',
+    ipv4_address: '10.0.10.5',
+    zone: 'internal',
+    infrastructure: { type: 'container_service' },
+  },
+];
+
 describe('technitiumHealthCheck', () => {
-  test('returns unhealthy when target_ip is missing', async () => {
+  test('returns unhealthy when no system is deployed', async () => {
     const { run } = createMockRunner([]);
-    const config = { ...baseConfig, target_ip: '' } as unknown as TechnitiumConfig;
 
     const result = await technitiumHealthCheck({
       run,
-      config,
+      config: baseConfig,
+      systems: [],
       logger: createSilentLogger(),
     });
 
     expect(result.status).toBe('unhealthy');
     expect(result.checks).toEqual([
-      { name: 'config', status: 'fail', message: 'No container IP configured' },
+      { name: 'config', status: 'fail', message: 'No deployed system found' },
     ]);
   });
 
-  test('strips CIDR suffix from target_ip', async () => {
+  test('uses the deployed system ipv4_address (already CIDR-stripped)', async () => {
     const { run, calls } = createMockRunner([
       { match: 'systemctl is-active dns', result: { ok: true, stdout: 'active', stderr: '' } },
       { match: 'dig @', result: { ok: true, stdout: 'Technitium', stderr: '' } },
       { match: 'curl -s', result: { ok: true, stdout: '200', stderr: '' } },
     ]);
-    const config = { ...baseConfig, target_ip: '10.0.10.5/24' } as unknown as TechnitiumConfig;
 
-    await technitiumHealthCheck({ run, config, logger: createSilentLogger() });
+    await technitiumHealthCheck({
+      run,
+      config: baseConfig,
+      systems: baseSystems,
+      logger: createSilentLogger(),
+    });
 
     expect(calls.every((c) => !c.cmd.includes('/24'))).toBe(true);
     expect(calls[0].cmd).toContain('root@10.0.10.5 ');
@@ -51,6 +65,7 @@ describe('technitiumHealthCheck', () => {
     const result = await technitiumHealthCheck({
       run,
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
     });
 
@@ -68,6 +83,7 @@ describe('technitiumHealthCheck', () => {
     const result = await technitiumHealthCheck({
       run,
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
     });
 
@@ -84,6 +100,7 @@ describe('technitiumHealthCheck', () => {
     const result = await technitiumHealthCheck({
       run,
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
     });
 
@@ -100,6 +117,7 @@ describe('technitiumHealthCheck', () => {
     const result = await technitiumHealthCheck({
       run,
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
     });
 
@@ -119,6 +137,7 @@ describe('technitiumHealthCheck', () => {
     const result = await technitiumHealthCheck({
       run,
       config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
     });
 

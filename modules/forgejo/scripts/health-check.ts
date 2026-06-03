@@ -20,29 +20,33 @@
  */
 
 import { defineHook, execRunner } from '@celilo/capabilities';
-import type { HealthCheckItem, HealthCheckOutput, HookLogger, Runner } from '@celilo/capabilities';
+import type {
+  DeployedSystem,
+  HealthCheckItem,
+  HealthCheckOutput,
+  HookLogger,
+  Runner,
+} from '@celilo/capabilities';
 import type { ForgejoConfig } from '../celilo/types';
 
 export interface ForgejoHealthDeps {
   run: Runner;
   config: ForgejoConfig;
+  systems: DeployedSystem[];
   logger: HookLogger;
 }
 
 export async function forgejoHealthCheck(deps: ForgejoHealthDeps): Promise<HealthCheckOutput> {
-  const { run, config, logger } = deps;
+  const { run, systems, logger } = deps;
   const checks: HealthCheckItem[] = [];
 
-  // target_ip is injected into module_configs at install time by
-  // the framework, not declared in the manifest. Read via the
-  // runtime escape hatch.
-  const containerIp = String((config as unknown as Record<string, unknown>).target_ip || '').split(
-    '/',
-  )[0];
+  // The forgejo container's own IPv4 (already CIDR-stripped) from the
+  // deployed-systems model. v2/MODULE_SYSTEMS_ADDRESSING.md.
+  const containerIp = systems[0]?.ipv4_address ?? '';
   if (!containerIp) {
     return {
       status: 'unhealthy',
-      checks: [{ name: 'config', status: 'fail', message: 'No container IP configured' }],
+      checks: [{ name: 'config', status: 'fail', message: 'No deployed system found' }],
     };
   }
 
@@ -88,10 +92,11 @@ export async function forgejoHealthCheck(deps: ForgejoHealthDeps): Promise<Healt
 export default defineHook<ForgejoConfig, [], [], 'health_check'>({
   hook: 'health_check',
   requires: [],
-  handler: async ({ config, logger }) =>
+  handler: async ({ config, systems, logger }) =>
     forgejoHealthCheck({
       run: execRunner,
       config,
+      systems,
       logger,
     }),
 });

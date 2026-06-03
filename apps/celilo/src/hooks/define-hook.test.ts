@@ -330,6 +330,7 @@ describe('defineCapabilityFunction', () => {
     const methods = factory({
       config: { target_ip: '10.0.0.5' },
       secrets: { token: 'abc' },
+      systems: [],
       logger: makeLogger(),
     });
 
@@ -355,6 +356,7 @@ describe('defineCapabilityFunction', () => {
     const methods = factory({
       config: {},
       secrets: {},
+      systems: [],
       logger: makeLogger(),
     });
 
@@ -382,6 +384,7 @@ describe('defineCapabilityFunction', () => {
     const methods = factory({
       config: {},
       secrets: {},
+      systems: [],
       logger: makeLogger(),
     });
 

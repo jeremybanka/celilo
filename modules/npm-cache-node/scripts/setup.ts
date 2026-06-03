@@ -34,6 +34,7 @@
  */
 
 import type {
+  DeployedSystem,
   DnsInternalCapability,
   DnsRegistrarCapability,
   HookLogger,
@@ -44,6 +45,7 @@ import type { NpmCacheNodeConfig } from '../celilo/types';
 
 export interface NpmCacheNodeSetupDeps {
   config: NpmCacheNodeConfig;
+  systems: DeployedSystem[];
   logger: HookLogger;
   capabilities: {
     public_web?: PublicWebCapability;
@@ -65,16 +67,13 @@ export function internalNpmHostname(npmCacheFqdn: string): string {
 }
 
 export async function npmCacheNodeSetup(deps: NpmCacheNodeSetupDeps): Promise<void> {
-  const { config, logger, capabilities } = deps;
+  const { config, systems, logger, capabilities } = deps;
 
-  // target_ip is injected into module_configs at install time by the
-  // framework — same pattern as forgejo and celilo-registry. Strip
-  // any CIDR mask.
-  const containerIp = String(
-    (config as unknown as Record<string, unknown>).target_ip || '',
-  ).split('/')[0];
+  // The cache's own host (v2/MODULE_SYSTEMS_ADDRESSING.md) —
+  // ipv4_address is already CIDR-stripped.
+  const containerIp = systems[0]?.ipv4_address ?? '';
   if (!containerIp) {
-    throw new Error('No container IP found — check module config');
+    throw new Error('No deployed system found');
   }
   const fqdn = config.npm_cache_fqdn;
   const cachePort = config.cache_port ?? 3000;
@@ -219,6 +218,6 @@ export default defineHook<
   hook: 'on_install',
   requires: [],
   optional: ['public_web', 'dns_registrar', 'dns_internal'],
-  handler: async ({ config, logger, capabilities }) =>
-    npmCacheNodeSetup({ config, logger, capabilities }),
+  handler: async ({ config, systems, logger, capabilities }) =>
+    npmCacheNodeSetup({ config, systems, logger, capabilities }),
 });

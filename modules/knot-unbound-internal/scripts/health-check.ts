@@ -7,24 +7,23 @@
  */
 
 import { defineHook, execRunner } from '@celilo/capabilities';
-import type { HookLogger, Runner } from '@celilo/capabilities';
+import type { DeployedSystem, HookLogger, Runner } from '@celilo/capabilities';
 import type { KnotUnboundInternalConfig } from '../celilo/types';
 
 export interface KnotHealthDeps {
   run: Runner;
   config: KnotUnboundInternalConfig;
+  systems: DeployedSystem[];
   logger: HookLogger;
 }
 
 export async function knotHealthCheck(deps: KnotHealthDeps): Promise<void> {
-  const { run, config, logger } = deps;
+  const { run, config, systems, logger } = deps;
 
-  const serverIp = String(
-    (config as unknown as Record<string, unknown>).target_ip ?? '',
-  ).split('/')[0];
+  const serverIp = systems[0]?.ipv4_address ?? '';
 
   if (!serverIp) {
-    throw new Error('No target_ip configured');
+    throw new Error('No deployed system found');
   }
 
   const zone = config.domain ?? '';
@@ -52,6 +51,6 @@ export default defineHook<KnotUnboundInternalConfig, [], [], 'health_check'>({
   hook: 'health_check',
   requires: [],
   optional: [],
-  handler: async ({ config, logger }) =>
-    knotHealthCheck({ run: execRunner, config, logger }),
+  handler: async ({ config, systems, logger }) =>
+    knotHealthCheck({ run: execRunner, config, systems, logger }),
 });

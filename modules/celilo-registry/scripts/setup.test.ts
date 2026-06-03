@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createSilentLogger } from '@celilo/capabilities';
 import type {
+  DeployedSystem,
   PublicWebCapability,
   RegisterReverseProxyRequest,
 } from '@celilo/capabilities';
@@ -11,8 +12,17 @@ const baseConfig = {
   hostname: 'registry',
   domain: 'celilo.computer',
   path_prefix: '/registry',
-  target_ip: '10.0.20.5',
 } as unknown as CeliloRegistryConfig;
+
+const baseSystems: DeployedSystem[] = [
+  {
+    name: 'main',
+    hostname: 'registry',
+    ipv4_address: '10.0.20.5',
+    zone: 'app',
+    infrastructure: { type: 'container_service' },
+  },
+];
 
 function makePublicWeb(): PublicWebCapability & {
   reverseProxyCalls: Array<Record<string, unknown>>;
@@ -46,34 +56,32 @@ describe('registrySetup', () => {
     await expect(
       registrySetup({
         config: baseConfig,
+        systems: baseSystems,
         logger: createSilentLogger(),
         capabilities: {},
       }),
     ).rejects.toThrow(/public_web capability not available/);
   });
 
-  test('throws when target_ip is missing', async () => {
+  test('throws when no system deployed', async () => {
     const public_web = makePublicWeb();
-    const config = { ...baseConfig, target_ip: '' } as unknown as CeliloRegistryConfig;
 
     await expect(
       registrySetup({
-        config,
+        config: baseConfig,
+        systems: [],
         logger: createSilentLogger(),
         capabilities: { public_web },
       }),
-    ).rejects.toThrow('No container IP found');
+    ).rejects.toThrow('No deployed system found');
   });
 
-  test('registers reverse proxy on port 3000 with CIDR stripped', async () => {
+  test('registers reverse proxy on port 3000 using the deployed system ipv4_address', async () => {
     const public_web = makePublicWeb();
-    const config = {
-      ...baseConfig,
-      target_ip: '10.0.20.5/24',
-    } as unknown as CeliloRegistryConfig;
 
     await registrySetup({
-      config,
+      config: baseConfig,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { public_web },
     });
@@ -97,6 +105,7 @@ describe('registrySetup', () => {
 
     await registrySetup({
       config,
+      systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { public_web },
     });
