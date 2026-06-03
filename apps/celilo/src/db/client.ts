@@ -217,6 +217,31 @@ export function createDbClient(config?: Partial<DatabaseConfig>) {
     }
   }
 
+  // One-time upgrade backfill for the target_ip → module_systems refactor
+  // (v2/MODULE_SYSTEMS_ADDRESSING.md). Runs for both paths above: needsMigration
+  // has already ensured the module_systems table exists (via migration 0007 for
+  // a fresh DB, or the imperative CREATE for an existing install). A deployment
+  // created before the refactor has its host data only in module_configs /
+  // ip_allocations / module_infrastructure and an EMPTY module_systems, so its
+  // modules resolve to no system and the migrated hooks throw "No deployed
+  // system found". This lifts that state across. Idempotent (skips modules
+  // already recorded), so a no-op on a fresh DB and on every steady-state open.
+  // Logged so the upgrade is operator-visible, not silent magic.
+  if (!readonly) {
+    try {
+      const { backfillModuleSystems } = require('../services/deployed-systems');
+      const filled = backfillModuleSystems(db) as string[];
+      if (filled.length > 0) {
+        console.log(
+          `Backfilled module_systems for ${filled.length} module(s): ${filled.join(', ')}`,
+        );
+      }
+    } catch (error) {
+      console.error('Failed to backfill module_systems:', error);
+      throw error;
+    }
+  }
+
   return db;
 }
 

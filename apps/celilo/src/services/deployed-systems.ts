@@ -1,7 +1,14 @@
 import type { DeployedSystem } from '@celilo/capabilities';
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
-import { type NetworkZone, machines, moduleConfigs, moduleSystems } from '../db/schema';
+import {
+  type NetworkZone,
+  machines,
+  moduleConfigs,
+  moduleInfrastructure,
+  moduleSystems,
+  modules,
+} from '../db/schema';
 import { type ModuleManifest, getDeclaredSystems } from '../manifest/schema';
 import type { InfrastructureSelection } from '../types/infrastructure';
 import type { InfraSystemFields } from '../variables/types';
@@ -174,6 +181,80 @@ export async function recordDeployedSystemForModule(
   });
 
   return getModuleSystems(moduleId, db);
+}
+
+/**
+ * One-time upgrade backfill: populate `module_systems` for deployments that
+ * predate `0007_module_systems` (v2/MODULE_SYSTEMS_ADDRESSING.md). A DB created
+ * before the target_ip → systems refactor has its host data in
+ * `module_configs.target_ip` / `vmid` / `zone` + `ip_allocations` +
+ * `module_infrastructure`, but an empty `module_systems` — so `$infra:` and
+ * `ctx.systems` resolve to nothing and the migrated hooks throw "No deployed
+ * system found". This reconstructs each module's system from that existing
+ * state, mirroring `recordDeployedSystemForModule`'s field derivation.
+ *
+ * Idempotent: skips any module that already has a `module_systems` row, so it's
+ * safe to call on every schema upgrade. Intended to run once, right after
+ * migrations apply, gated on a migration actually having happened (a fresh DB
+ * has no `module_infrastructure` rows, so this is a no-op there). Returns the
+ * module ids it backfilled, for operator-visible logging.
+ */
+export function backfillModuleSystems(db: DbClient): string[] {
+  const backfilled: string[] = [];
+
+  for (const infra of db.select().from(moduleInfrastructure).all()) {
+    // Already recorded (post-refactor deploy, or a prior backfill run) — skip.
+    if (getModuleSystems(infra.moduleId, db).length > 0) continue;
+
+    const moduleRow = db.select().from(modules).where(eq(modules.id, infra.moduleId)).get();
+    if (!moduleRow?.manifestData) continue;
+
+    const declared = getDeclaredSystems(moduleRow.manifestData as ModuleManifest);
+    // API-only module (no host) — nothing to record.
+    if (declared.length === 0) continue;
+
+    const configs = db
+      .select()
+      .from(moduleConfigs)
+      .where(eq(moduleConfigs.moduleId, infra.moduleId))
+      .all();
+    const cfg = (key: string) => configs.find((c) => c.key === key)?.value;
+
+    const hostname = cfg('hostname');
+    if (!hostname) continue;
+
+    // IP: resolved target_ip, else ip.primary, else the assigned machine's own
+    // IP (machine-pool deploy where neither was written). Mirrors
+    // recordDeployedSystemForModule. CIDR is stripped by upsertDeployedSystem.
+    let ip = cfg('target_ip') ?? cfg('ip.primary');
+    if (!ip && infra.machineId) {
+      ip = db.select().from(machines).where(eq(machines.id, infra.machineId)).get()?.ipAddress;
+    }
+    if (!ip) continue;
+
+    const decl = declared[0];
+    const zone = asZone(decl.resources.zone) ?? asZone(cfg('zone'));
+    // Can't address a system without a zone; skip rather than abort the whole
+    // backfill (a re-deploy will record it properly).
+    if (!zone) continue;
+
+    const vmidStr = cfg('vmid');
+    const vmid = vmidStr ? Number.parseInt(vmidStr, 10) : null;
+
+    upsertDeployedSystem(db, infra.moduleId, {
+      name: decl.name,
+      hostname,
+      ipv4Address: ip,
+      zone,
+      infraType: infra.infrastructureType,
+      machineId: infra.machineId ?? null,
+      serviceId: infra.serviceId ?? null,
+      vmid: vmid != null && !Number.isNaN(vmid) ? vmid : null,
+    });
+    backfilled.push(infra.moduleId);
+  }
+
+  return backfilled;
 }
 
 /** Default CIDR prefix length when a zone has no `network.<zone>.subnet` set. */
