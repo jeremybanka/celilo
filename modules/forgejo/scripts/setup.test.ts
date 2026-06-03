@@ -42,6 +42,7 @@ const baseConfig: ForgejoConfig = {
 // strips). v2/MODULE_SYSTEMS_ADDRESSING.md.
 const baseSystems: DeployedSystem[] = [
   {
+    name: 'main',
     hostname: 'forgejo',
     ipv4_address: '10.0.20.42',
     zone: 'app',

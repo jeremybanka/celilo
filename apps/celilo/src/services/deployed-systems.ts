@@ -2,8 +2,9 @@ import type { DeployedSystem } from '@celilo/capabilities';
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import { type NetworkZone, machines, moduleConfigs, moduleSystems } from '../db/schema';
-import type { ModuleManifest } from '../manifest/schema';
+import { type ModuleManifest, getDeclaredSystems } from '../manifest/schema';
 import type { InfrastructureSelection } from '../types/infrastructure';
+import type { InfraSystemFields } from '../variables/types';
 
 /**
  * The deployment-STATE layer: a module's 0..N deployed systems
@@ -21,6 +22,7 @@ function stripCidr(addr: string): string {
 
 function rowToSystem(row: typeof moduleSystems.$inferSelect): DeployedSystem {
   return {
+    name: row.name,
     hostname: row.hostname,
     ipv4_address: row.ipv4Address,
     zone: row.zone,
@@ -34,17 +36,19 @@ function rowToSystem(row: typeof moduleSystems.$inferSelect): DeployedSystem {
 }
 
 /**
- * All systems a module has deployed onto, ordered by hostname for determinism.
+ * All systems a module has deployed onto, ordered by name for determinism.
  * Returns [] for API-only modules (e.g. namecheap) — that is a modeled state,
  * not an error.
  */
 export function getModuleSystems(moduleId: string, db: DbClient): DeployedSystem[] {
   const rows = db.select().from(moduleSystems).where(eq(moduleSystems.moduleId, moduleId)).all();
-  return rows.map(rowToSystem).sort((a, b) => a.hostname.localeCompare(b.hostname));
+  return rows.map(rowToSystem).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Input to {@link upsertDeployedSystem} — the realized facts about one host. */
 export interface DeployedSystemInput {
+  /** Stable handle from requires.systems[].name — the per-system key. */
+  name: string;
   hostname: string;
   /** Accepts CIDR or bare; stored CIDR-stripped. */
   ipv4Address: string;
@@ -56,10 +60,9 @@ export interface DeployedSystemInput {
 }
 
 /**
- * Insert or update one deployed system for a module, keyed by (moduleId,
- * hostname). Idempotent — re-deploying the same host overwrites its address /
- * infra fields. This is the single sink the old six `target_ip` write sites
- * collapse into.
+ * Insert or update one deployed system for a module, keyed by (moduleId, name).
+ * Idempotent — re-deploying the same system overwrites its address / infra
+ * fields. This is the single sink the old `target_ip` write sites collapse into.
  */
 export function upsertDeployedSystem(
   db: DbClient,
@@ -70,6 +73,7 @@ export function upsertDeployedSystem(
   db.insert(moduleSystems)
     .values({
       moduleId,
+      name: system.name,
       hostname: system.hostname,
       ipv4Address: ipv4,
       zone: system.zone,
@@ -80,8 +84,9 @@ export function upsertDeployedSystem(
       updatedAt: new Date(),
     })
     .onConflictDoUpdate({
-      target: [moduleSystems.moduleId, moduleSystems.hostname],
+      target: [moduleSystems.moduleId, moduleSystems.name],
       set: {
+        hostname: system.hostname,
         ipv4Address: ipv4,
         zone: system.zone,
         infraType: system.infraType,
@@ -108,9 +113,11 @@ function asZone(value: string | undefined): NetworkZone | null {
  * resolved (the IP is known for machine / proxmox / DO alike). This is the
  * single sink the old scattered `target_ip` writes collapse into.
  *
- * Phase A: every current module yields exactly one system (its `hostname`
- * config + resolved IP). Returns the systems it recorded ([] for an API-only
- * module with no host — e.g. namecheap). See v2/MODULE_SYSTEMS_ADDRESSING.md.
+ * Transition: every current module declares exactly one system (via
+ * `requires.machine`, normalized to name `main`, or one `requires.systems`
+ * entry), so this records that single host from `hostname` config + the
+ * resolved IP. Returns the systems it recorded ([] for an API-only module with
+ * no host — e.g. namecheap). See v2/MODULE_SYSTEMS_ADDRESSING.md.
  */
 export async function recordDeployedSystemForModule(
   moduleId: string,
@@ -118,12 +125,15 @@ export async function recordDeployedSystemForModule(
   infrastructure: InfrastructureSelection | undefined,
   db: DbClient,
 ): Promise<DeployedSystem[]> {
+  const declared = getDeclaredSystems(manifest);
+  // No declared systems → API-only module (e.g. namecheap). Records nothing.
+  if (declared.length === 0) return [];
+
   const configs = db.select().from(moduleConfigs).where(eq(moduleConfigs.moduleId, moduleId)).all();
   const cfg = (key: string) => configs.find((c) => c.key === key)?.value;
 
   const hostname = cfg('hostname');
-  // No hostname → no addressed host (API-only module). A modeled state, not an
-  // error: the module simply deploys zero systems.
+  // No hostname → not yet addressable. A modeled state, not an error.
   if (!hostname) return [];
 
   // IP: the module's resolved target_ip, else ip.primary, else the assigned
@@ -139,10 +149,12 @@ export async function recordDeployedSystemForModule(
   }
   if (!ip) return [];
 
-  const zone = asZone(cfg('zone')) ?? asZone(manifest.requires?.machine?.zone);
+  // Single-system transition: take the first declared system's name + zone.
+  const decl = declared[0];
+  const zone = asZone(decl.resources.zone) ?? asZone(cfg('zone'));
   if (!zone) {
     throw new Error(
-      `Cannot record deployed system for '${moduleId}': no resolvable network zone (checked config.zone and requires.machine.zone).`,
+      `Cannot record deployed system for '${moduleId}': no resolvable network zone (checked requires.systems[].resources.zone and config.zone).`,
     );
   }
 
@@ -151,6 +163,7 @@ export async function recordDeployedSystemForModule(
   const vmid = vmidStr ? Number.parseInt(vmidStr, 10) : null;
 
   upsertDeployedSystem(db, moduleId, {
+    name: decl.name,
     hostname,
     ipv4Address: ip,
     zone,
@@ -161,6 +174,44 @@ export async function recordDeployedSystemForModule(
   });
 
   return getModuleSystems(moduleId, db);
+}
+
+/** Default CIDR prefix length when a zone has no `network.<zone>.subnet` set. */
+const DEFAULT_PREFIX = 24;
+
+/** Extract the prefix length ("/24" → 24) from a CIDR; default 24. */
+function prefixOf(subnetCidr: string | undefined): number {
+  if (!subnetCidr) return DEFAULT_PREFIX;
+  const slash = subnetCidr.indexOf('/');
+  if (slash === -1) return DEFAULT_PREFIX;
+  const n = Number.parseInt(subnetCidr.slice(slash + 1), 10);
+  return Number.isNaN(n) ? DEFAULT_PREFIX : n;
+}
+
+/**
+ * Build the `$infra:<name>.<field>` lookup for a module — one entry per deployed
+ * system, keyed by its `name`. `cidr` is derived from `ipv4_address` + the
+ * zone's prefix (from `network.<zone>.subnet` in system config). Consumed by the
+ * variable resolver at generate time. v2/MODULE_SYSTEMS_ADDRESSING.md.
+ */
+export function buildInfraSystemsMap(
+  moduleId: string,
+  db: DbClient,
+  systemConfig: Record<string, string>,
+): Record<string, InfraSystemFields> {
+  const map: Record<string, InfraSystemFields> = {};
+  for (const sys of getModuleSystems(moduleId, db)) {
+    const prefix = prefixOf(systemConfig[`network.${sys.zone}.subnet`]);
+    map[sys.name] = {
+      name: sys.name,
+      hostname: sys.hostname,
+      ipv4_address: sys.ipv4_address,
+      zone: sys.zone,
+      cidr: `${sys.ipv4_address}/${prefix}`,
+      vmid: sys.infrastructure.vmid != null ? String(sys.infrastructure.vmid) : '',
+    };
+  }
+  return map;
 }
 
 /** Remove all deployed-system rows for a module (used on uninstall/teardown). */

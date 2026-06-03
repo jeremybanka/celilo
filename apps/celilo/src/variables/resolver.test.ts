@@ -82,6 +82,67 @@ describe('resolveVariable', () => {
     }
   });
 
+  describe('$infra: deployed-system selector', () => {
+    const infraContext = () =>
+      createContext({
+        systems: {
+          main: {
+            name: 'main',
+            hostname: 'homebridge',
+            ipv4_address: '10.0.20.20',
+            zone: 'app',
+            cidr: '10.0.20.20/24',
+            vmid: '2100',
+          },
+        },
+      });
+
+    test('resolves $infra:<name>.ipv4_address', async () => {
+      const result = await resolveVariable(
+        { type: 'infra', path: 'main.ipv4_address', raw: '$infra:main.ipv4_address' },
+        infraContext(),
+        mockDb,
+      );
+      expect(result.success).toBe(true);
+      if (result.success) expect(result.value).toBe('10.0.20.20');
+    });
+
+    test('resolves $infra:<name>.cidr and .vmid', async () => {
+      const ctx = infraContext();
+      const cidr = await resolveVariable(
+        { type: 'infra', path: 'main.cidr', raw: '$infra:main.cidr' },
+        ctx,
+        mockDb,
+      );
+      const vmid = await resolveVariable(
+        { type: 'infra', path: 'main.vmid', raw: '$infra:main.vmid' },
+        ctx,
+        mockDb,
+      );
+      expect(cidr.success && cidr.value).toBe('10.0.20.20/24');
+      expect(vmid.success && vmid.value).toBe('2100');
+    });
+
+    test('fails clearly for an unknown system name', async () => {
+      const result = await resolveVariable(
+        { type: 'infra', path: 'db.ipv4_address', raw: '$infra:db.ipv4_address' },
+        infraContext(),
+        mockDb,
+      );
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.error).toContain("No deployed system named 'db'");
+    });
+
+    test('fails when no systems recorded (API-only / pre-deploy)', async () => {
+      const result = await resolveVariable(
+        { type: 'infra', path: 'main.ipv4_address', raw: '$infra:main.ipv4_address' },
+        createContext(),
+        mockDb,
+      );
+      expect(result.success).toBe(false);
+    });
+  });
+
   test('should resolve system variable', async () => {
     const variable: VariableReference = {
       type: 'system',

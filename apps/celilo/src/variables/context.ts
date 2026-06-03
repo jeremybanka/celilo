@@ -547,6 +547,38 @@ export async function buildResolutionContext(
     // System secrets are optional
   }
 
+  // Record this module's deployed system(s) into module_systems and build the
+  // `$infra:<name>.<field>` lookup. The IPAM/machine block above has resolved
+  // target_ip/vmid into selfConfig by now, so recording captures the
+  // generate-time address (proxmox/machine); DO refreshes its row post-apply.
+  // This is what lets `$infra:` resolve in templates at generate time.
+  // v2/MODULE_SYSTEMS_ADDRESSING.md.
+  let infraSystemsMap: Record<string, import('./types').InfraSystemFields> = {};
+  if (module?.manifestData) {
+    const manifest = module.manifestData as ModuleManifest;
+    const { recordDeployedSystemForModule, buildInfraSystemsMap } = await import(
+      '../services/deployed-systems'
+    );
+    const infraSel = db
+      .select()
+      .from(moduleInfrastructure)
+      .where(eq(moduleInfrastructure.moduleId, moduleId))
+      .get();
+    await recordDeployedSystemForModule(
+      moduleId,
+      manifest,
+      infraSel
+        ? {
+            type: infraSel.infrastructureType,
+            machineId: infraSel.machineId ?? undefined,
+            serviceId: infraSel.serviceId ?? undefined,
+          }
+        : undefined,
+      db,
+    );
+    infraSystemsMap = buildInfraSystemsMap(moduleId, db, systemConfigMap);
+  }
+
   // Zone-based networking
   // Auto-derive network config from zone (gateway, vlan, subnet, bridge)
   if (module?.manifestData) {
@@ -606,6 +638,7 @@ export async function buildResolutionContext(
       systemSecrets: systemSecretsMap,
       secrets: secretsMap,
       capabilities: capabilitiesMap,
+      systems: infraSystemsMap,
     };
 
     // Snapshot values before derivation so we can detect changes
@@ -666,6 +699,7 @@ export async function buildResolutionContext(
     systemSecrets: systemSecretsMap,
     secrets: secretsMap,
     capabilities: capabilitiesMap,
+    systems: infraSystemsMap,
   };
 }
 
@@ -686,6 +720,7 @@ export function buildContextFromData(
     systemSecrets?: Record<string, string>;
     secrets?: Record<string, string>;
     capabilities?: Record<string, Record<string, unknown>>;
+    systems?: Record<string, import('./types').InfraSystemFields>;
   } = {},
 ): ResolutionContext {
   const selfConfig = data.selfConfig ?? {};
@@ -704,5 +739,6 @@ export function buildContextFromData(
     systemSecrets: data.systemSecrets ?? {},
     secrets: data.secrets ?? {},
     capabilities: data.capabilities ?? {},
+    systems: data.systems ?? {},
   };
 }

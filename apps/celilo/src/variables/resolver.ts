@@ -73,6 +73,40 @@ export async function resolveVariable(
       return { success: true, value };
     }
 
+    case 'infra': {
+      // Format: $infra:<system-name>.<field> — references a deployed system by
+      // its stable handle (requires.systems[].name). v2/MODULE_SYSTEMS_ADDRESSING.md.
+      const dot = variable.path.indexOf('.');
+      if (dot === -1) {
+        return {
+          success: false,
+          variable: variable.raw,
+          error: `Infra variable must be '$infra:<system-name>.<field>' (e.g. $infra:main.ipv4_address); got '${variable.path}'`,
+        };
+      }
+      const systemName = variable.path.slice(0, dot);
+      const field = variable.path.slice(dot + 1);
+      const systems = context.systems ?? {};
+      const system = systems[systemName];
+      if (!system) {
+        const known = Object.keys(systems);
+        return {
+          success: false,
+          variable: variable.raw,
+          error: `No deployed system named '${systemName}' for module ${context.moduleId}${known.length ? ` (known: ${known.join(', ')})` : ' (none recorded yet)'}`,
+        };
+      }
+      const value = (system as unknown as Record<string, unknown>)[field];
+      if (value === undefined || value === '') {
+        return {
+          success: false,
+          variable: variable.raw,
+          error: `Infra field '${field}' not available on system '${systemName}' (fields: name, hostname, ipv4_address, zone, cidr, vmid)`,
+        };
+      }
+      return { success: true, value: value as string };
+    }
+
     case 'system_secret': {
       const value = context.systemSecrets[variable.path];
       if (value === undefined) {

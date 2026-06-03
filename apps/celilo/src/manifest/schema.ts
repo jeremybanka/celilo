@@ -313,6 +313,21 @@ export const MachineResourceSchema = z.object({
 });
 
 /**
+ * One system a module deploys (v2/MODULE_SYSTEMS_ADDRESSING.md). A module
+ * declares 0..N of these under `requires.systems`. `name` is the stable
+ * authoring-time handle — referenced in templates via `$infra:<name>.…` and the
+ * per-system key in `module_systems`. `resources` carries the per-system machine
+ * spec + zone (each system can sit in a different zone).
+ */
+export const SystemDeclarationSchema = z.object({
+  name: z
+    .string()
+    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'system name must be kebab-case')
+    .describe('Stable handle for this system; used in $infra:<name> and as the per-system key'),
+  resources: MachineResourceSchema,
+});
+
+/**
  * Ansible collection requirement
  * Declares Ansible collections this module needs
  */
@@ -419,9 +434,16 @@ export const ModuleManifestSchema = z
       .object({
         capabilities: z.array(CapabilityRequirementSchema).default([]),
         /**
-         * Infrastructure this module needs. Was `resources.machine` in v1.
-         * Optional because some modules (e.g. config-only providers like
-         * namecheap) don't deploy infrastructure.
+         * The 0..N systems this module deploys (v2/MODULE_SYSTEMS_ADDRESSING.md).
+         * Preferred over the legacy singular `machine`. A module declaring
+         * `systems` gets one host per entry, each addressable as `$infra:<name>`.
+         */
+        systems: z.array(SystemDeclarationSchema).optional(),
+        /**
+         * Legacy singular form — sugar for a single unnamed system. Normalized
+         * to one `systems` entry (name `main`) by `getDeclaredSystems`. Optional
+         * because config-only providers (e.g. namecheap) deploy no infrastructure.
+         * New modules should prefer `systems`.
          */
         machine: MachineResourceSchema.optional(),
       })
@@ -697,5 +719,24 @@ export type VariableSource = z.infer<typeof VariableSourceSchema>;
 export type VariableType = z.infer<typeof VariableTypeSchema>;
 export type AnsibleCollection = z.infer<typeof AnsibleCollectionSchema>;
 export type MachineResource = z.infer<typeof MachineResourceSchema>;
+export type SystemDeclaration = z.infer<typeof SystemDeclarationSchema>;
 export type BaseModuleAspect = NonNullable<ModuleManifest['base_module_aspect']>;
 export type BaseModuleAspectTrigger = BaseModuleAspect['triggers'][number];
+
+/**
+ * Normalize a manifest's declared systems (v2/MODULE_SYSTEMS_ADDRESSING.md).
+ * Returns `requires.systems` if present; else the legacy singular
+ * `requires.machine` as one entry named `main`; else `[]` (config-only module
+ * like namecheap). This is the single place the machine→systems sugar lives, so
+ * the rest of the codebase only ever reasons about the 0..N collection.
+ */
+export function getDeclaredSystems(manifest: ModuleManifest): SystemDeclaration[] {
+  const requires = manifest.requires;
+  if (requires?.systems && requires.systems.length > 0) {
+    return requires.systems;
+  }
+  if (requires?.machine) {
+    return [{ name: 'main', resources: requires.machine }];
+  }
+  return [];
+}

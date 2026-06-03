@@ -281,6 +281,29 @@ adds per-system iteration end-to-end and proves N>1 in e2e.
 12. A synthetic 2-system fixture module → 2 DNS records, both register and
     deregister, proven in e2e.
 
+### Phasing refinement (discovered during Phase A implementation, 2026-06-02)
+
+Phase A landed the **runtime** layer: `module_systems` + `ctx.systems`, hooks off
+`config.target_ip`, ISS-0005's 8 (all-hook) errors cleared and the gate green
+(commit 3263afc). But `target_ip`'s *remaining* uses are all **generate-time** —
+Terraform `$self:target_ip`/`$self:vmid`, manifest capability data, Ansible
+host_vars. Their replacement is the `$infra:<name>` selector, and `<name>` only
+exists once `requires.systems[].name` does. So **full `target_ip` removal folds
+into Phase B**, not a separate Phase A slice — doing it earlier would mean
+inventing a nameless handle and reworking every template twice. Phase B therefore
+becomes the single deploy-critical slice that introduces `requires.systems` + the
+`name` handle + `$infra:` + Terraform `for_each` + records systems **at generate
+time** (so `$infra:` resolves in templates) + deletes `target_ip` everywhere.
+
+**Data-model refinement (Phase B):** templates reference a system by a *stable,
+authoring-time* handle, which is `requires.systems[].name` — distinct from the
+*runtime* `hostname` (user/well-known-assigned, possibly dynamic). So
+`module_systems` gains a **`name`** column and is keyed **`(module_id, name)`**;
+`hostname` becomes a data field. `DeployedSystem` gains `name`. `$infra:<name>.…`
+resolves by name; DNS / events use `hostname`. (This supersedes the Phase-A
+"key by hostname, no name" note in D2/D3 — Phase A had no template handle to
+serve, so hostname-keying sufficed; Phase B needs the static handle.)
+
 ## Testing Strategy
 
 - **Unit:** `getModuleSystems` for 0/1/N; the collapsed `upsertDeployedSystem` path

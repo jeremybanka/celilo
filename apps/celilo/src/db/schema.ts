@@ -364,8 +364,11 @@ export const moduleInfrastructure = sqliteTable('module_infrastructure', {
  *   - 1 row:  the common case (technitium, homebridge, …).
  *   - N rows: multi-system modules (e.g. app + db).
  *
- * Keyed by (module_id, hostname): every system has a unique hostname, so no
- * separate role/index discriminator is needed.
+ * Keyed by (module_id, name): `name` is the stable, authoring-time handle from
+ * the manifest's `requires.systems[].name` — what templates reference via
+ * `$infra:<name>.…`. `hostname` is the runtime DNS hostname (often == name, but
+ * user/well-known-assignable), used by DNS and events. See
+ * v2/MODULE_SYSTEMS_ADDRESSING.md.
  */
 export const moduleSystems = sqliteTable(
   'module_systems',
@@ -373,7 +376,9 @@ export const moduleSystems = sqliteTable(
     moduleId: text('module_id')
       .notNull()
       .references(() => modules.id, { onDelete: 'cascade' }),
-    /** Bare hostname — the per-system key. */
+    /** Stable authoring-time handle (requires.systems[].name) — the per-system key. */
+    name: text('name').notNull(),
+    /** Runtime DNS hostname (often == name). */
     hostname: text('hostname').notNull(),
     /** CIDR-stripped IPv4 — the canonical address. */
     ipv4Address: text('ipv4_address').notNull(),
@@ -391,7 +396,7 @@ export const moduleSystems = sqliteTable(
     updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   },
   (table) => ({
-    pk: primaryKey({ columns: [table.moduleId, table.hostname] }),
+    pk: primaryKey({ columns: [table.moduleId, table.name] }),
   }),
 );
 

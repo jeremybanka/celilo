@@ -31,6 +31,7 @@ const baseConfig: ForgejoConfig = {
 // The container forgejo deployed onto; addresses are already CIDR-stripped.
 const baseSystems: DeployedSystem[] = [
   {
+    name: 'main',
     hostname: 'forgejo',
     ipv4_address: '10.0.20.42',
     zone: 'app',

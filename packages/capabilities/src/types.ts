@@ -42,7 +42,12 @@ export interface HookLogger {
  *   - N: multi-system modules (e.g. app + db).
  */
 export interface DeployedSystem {
-  /** Bare hostname — the per-system key. */
+  /**
+   * Stable authoring-time handle (the manifest's `requires.systems[].name`) —
+   * what templates reference via `$infra:<name>.…` and the per-system key.
+   */
+  name: string;
+  /** Runtime DNS hostname (often == name). */
   hostname: string;
   /** CIDR-stripped IPv4 — the canonical address. */
   ipv4_address: string;

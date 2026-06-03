@@ -21,7 +21,7 @@ import type { VariableReference } from './types';
  * computed alias for the canonical default).
  */
 const VARIABLE_PATTERN =
-  /\$\{(self|system|system_secret|secret|capability):([a-zA-Z_][a-zA-Z0-9_.-]*(?:\[\d+\])?)\}|\$(self|system|system_secret|secret|capability):([a-zA-Z_][a-zA-Z0-9_.-]*(?:\[\d+\])?)/g;
+  /\$\{(self|system|system_secret|secret|capability|infra):([a-zA-Z_][a-zA-Z0-9_.-]*(?:\[\d+\])?)\}|\$(self|system|system_secret|secret|capability|infra):([a-zA-Z_][a-zA-Z0-9_.-]*(?:\[\d+\])?)/g;
 
 /**
  * Parse template content to extract variable references
@@ -64,7 +64,7 @@ export function hasVariables(content: string): boolean {
   // Create new regex without state to avoid issues with global flag
   // Matches both ${type:path} and $type:path (with optional [N] index)
   const pattern =
-    /\$\{?(self|system|system_secret|secret|capability):([a-zA-Z_][a-zA-Z0-9_.-]*(?:\[\d+\])?)/;
+    /\$\{?(self|system|system_secret|secret|capability|infra):([a-zA-Z_][a-zA-Z0-9_.-]*(?:\[\d+\])?)/;
   return pattern.test(content);
 }
 
@@ -78,7 +78,7 @@ export function isValidVariableFormat(variable: string): boolean {
   // Path must start with letter or underscore, not digit
   // Accepts both ${type:path} and $type:path with optional [N] indexing
   const pattern =
-    /^(?:\$\{(self|system|system_secret|secret|capability):[a-zA-Z_][a-zA-Z0-9_.-]*(?:\[\d+\])?\}|\$(self|system|system_secret|secret|capability):[a-zA-Z_][a-zA-Z0-9_.-]*(?:\[\d+\])?)$/;
+    /^(?:\$\{(self|system|system_secret|secret|capability|infra):[a-zA-Z_][a-zA-Z0-9_.-]*(?:\[\d+\])?\}|\$(self|system|system_secret|secret|capability|infra):[a-zA-Z_][a-zA-Z0-9_.-]*(?:\[\d+\])?)$/;
   return pattern.test(variable);
 }
 
