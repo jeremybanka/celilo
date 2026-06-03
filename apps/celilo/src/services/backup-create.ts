@@ -338,11 +338,15 @@ export async function createModuleBackup(
     const { configMap, secretMap } = await buildModuleContext(moduleId);
     const logger = createConsoleLogger(moduleId, 'on_backup');
 
-    // Cross-module-read privilege: if the manifest declares it (allow-listed
-    // at import time, so we only have to check declaration here), populate
-    // a read-only mirror of every OTHER deployed module's TF state + an
-    // index.json. The hook reads from this path to gather cross-module data.
-    const hookInputs: Record<string, unknown> = { backup_dir: dataDir };
+    // Inject the framework-resolved DB path so the hook need not re-derive the
+    // data dir from an env var the CLI may not export (ISS-0014). getDbPath()
+    // is celilo's single source of truth for where the DB lives, regardless of
+    // CELILO_DATA_DIR / XDG / explicit override; the hook derives the data dir
+    // (master.key, fleet .ssh) as dirname(db_path) from this.
+    const hookInputs: Record<string, unknown> = {
+      backup_dir: dataDir,
+      db_path: getDbPath(),
+    };
     if (moduleHasCrossModuleRead(manifest)) {
       const crossModuleRoot = join(tempDir, 'cross-module-read');
       materializeCrossModuleRoot(crossModuleRoot, moduleId);

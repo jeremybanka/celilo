@@ -1,0 +1,41 @@
+id: ISS-0016
+title: Set ContentLength on S3 uploads so streamed PutObject doesn't fail
+status: open
+category: bug
+severity: high
+created: 2026-06-03
+tags: [backup, s3, storage, migration]
+summary: |
+  The S3 storage provider's upload() passes a Node read stream as the
+  PutObject Body with no ContentLength. AWS SDK v3 then falls back to
+  aws-chunked streaming, which fails with "The request body terminated
+  unexpectedly" (a non-retryable streaming error) for the backup envelope.
+  The storage-verify path uses a string Body (length known), so it passes —
+  meaning the real upload path was never actually exercised, and NO backup to
+  S3 has ever succeeded; only Local-storage backups completed. This blocked the
+  celilo-mgr migration's "backup to S3" step: the on_backup hook produced a
+  valid envelope in ~2s, but every upload attempt failed identically.
+scope: |
+  - apps/celilo/src/services/storage-providers/s3.ts:51 upload() —
+    `Body: createReadStream(localPath)` with no ContentLength. Fix: stat the
+    file and pass ContentLength (keeps streaming, memory-efficient), or use
+    @aws-sdk/lib-storage Upload for true multipart streaming.
+  - Audit the download() path for the inverse (it streams the response Body to
+    disk — verify it handles partial/short reads).
+  - The storage-verify write-test (~line 130) uses a string Body and so does
+    NOT cover this; the test that gates this fix must upload a real file.
+acceptance:
+  - `celilo module backup celilo-mgmt --storage <s3>` uploads successfully to
+    S3 (no "request body terminated unexpectedly").
+  - A test uploads a real on-disk file (not a string) through the S3 provider —
+    the recurrence gate — so the streaming path is covered.
+  - `celilo backup list` / restore can round-trip an S3 envelope.
+related:
+  docs: [v2/CELILO_MGMT_MIGRATION.md]
+  issues: [ISS-0014, ISS-0015]
+notes: |
+  2026-06-03: Third bug surfaced in the same celilo-mgr migration backup run,
+  after ISS-0014 (path resolution) and ISS-0015 (provider-binary bloat) were
+  fixed. Symptom: hook completes, upload fails. The 12-minute hang seen before
+  the bloat fix was the same broken stream struggling with a ~95 MB body; with
+  a small body it fails fast instead.

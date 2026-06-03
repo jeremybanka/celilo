@@ -120,6 +120,26 @@ describe('materializeCrossModuleRoot', () => {
     expect(existsSync(join(root, 'modules', 'celilo-mgmt'))).toBe(false);
   });
 
+  it('mirrors state + lock file but EXCLUDES the .terraform provider cache (ISS-0015)', () => {
+    plantDeployedModule('caddy', '0.2.0', '{"state":"caddy"}');
+    // Plant a realistic terraform dir: state + lock file (must travel) plus a
+    // .terraform/providers/ binary (must NOT — re-fetchable, ~19 MB each).
+    const tfDir = join(dir, 'modules', 'caddy', 'generated', 'terraform');
+    writeFileSync(join(tfDir, '.terraform.lock.hcl'), 'provider "telmate/proxmox" {}');
+    const providerDir = join(tfDir, '.terraform', 'providers', 'registry.terraform.io', 'telmate');
+    mkdirSync(providerDir, { recursive: true });
+    writeFileSync(join(providerDir, 'terraform-provider-proxmox'), 'BINARY'.repeat(1000));
+
+    const root = join(dir, 'cross-module-root');
+    materializeCrossModuleRoot(root, 'celilo-mgmt');
+
+    const mirrored = join(root, 'modules', 'caddy', 'terraform');
+    expect(existsSync(join(mirrored, 'terraform.tfstate'))).toBe(true);
+    expect(existsSync(join(mirrored, '.terraform.lock.hcl'))).toBe(true);
+    // The provider cache must not be in the envelope.
+    expect(existsSync(join(mirrored, '.terraform'))).toBe(false);
+  });
+
   it('skips modules with no terraform.tfstate (not deployed)', () => {
     plantDeployedModule('caddy', '0.2.0', '{"state":"caddy"}');
     // imported-but-not-deployed: row exists but no tf state on disk

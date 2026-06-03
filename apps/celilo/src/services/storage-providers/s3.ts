@@ -3,7 +3,7 @@
  * Works with AWS S3, MinIO, Backblaze B2, Wasabi, and any S3-compatible service.
  */
 
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createWriteStream, readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { Readable } from 'node:stream';
@@ -49,7 +49,15 @@ export function createS3StorageProvider(config: S3StorageConfig): StorageProvide
 
   return {
     async upload(localPath: string, remotePath: string): Promise<void> {
-      const body = createReadStream(localPath);
+      // Upload a Buffer, NOT a read stream (ISS-0016). A streamed Body fails
+      // with "The request body terminated unexpectedly": the SDK can't replay a
+      // one-shot Node stream across the retries/redirects S3 issues (e.g. a
+      // region 301), and with no ContentLength it falls back to aws-chunked
+      // encoding on top. A Buffer is replayable and self-describing — the same
+      // reason the string-bodied verify write succeeds where the stream upload
+      // did not. Backup envelopes are small (state + key, not provider
+      // binaries — ISS-0015), so buffering is fine.
+      const body = readFileSync(localPath);
       await client.send(
         new PutObjectCommand({
           Bucket: bucket,

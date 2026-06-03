@@ -1,0 +1,49 @@
+id: ISS-0015
+title: Exclude .terraform/providers binaries from the cross-module backup envelope
+status: open
+category: bug
+severity: high
+created: 2026-06-03
+tags: [backup, terraform, cross-module, migration, performance]
+summary: |
+  The cross-module state captured into the celilo-mgmt backup envelope copies
+  each module's ENTIRE generated/terraform/ tree, including the .terraform/
+  provider cache — re-downloadable provider binaries (~19 MB per proxmox
+  provider, ~95 MB across the fleet) — when the only state that needs to travel
+  is terraform.tfstate + the lock file (~36 KB total). The envelope therefore
+  balloons by three orders of magnitude, and encrypting + uploading ~95 MB to
+  S3 dragged a `celilo module backup celilo-mgmt` run past 12 minutes (it was
+  killed). Provider binaries are reconstructible with `terraform init` on
+  restore, so backing them up is pure waste — slow, large S3 objects, and a
+  needlessly heavy restore.
+scope: |
+  - apps/celilo/src/services/cross-module-read.ts:74 materializeCrossModuleRoot
+    — copies liveTfDir = <module>/generated/terraform wholesale; the recursive
+    copy helper (~line 205) explicitly keeps the .terraform/ subdir.
+  - Decide what MUST travel: terraform.tfstate, terraform.tfstate.backup,
+    .terraform.lock.hcl. What must NOT: .terraform/providers/ (binaries),
+    .terraform/ modules cache. Filter the copy to the state + lock files and
+    drop the provider cache.
+  - modules/celilo-mgmt/scripts/on_backup.ts then cpSyncs that mirror into
+    backup_dir — once the source mirror is scoped, the hook inherits the fix,
+    but double-check the hook doesn't separately pull providers.
+  - on_restore / restore-from-file path must `terraform init` (or equivalent) to
+    repopulate providers, since the backup no longer carries them.
+acceptance:
+  - The cross-module mirror (and thus the backup envelope) contains
+    terraform.tfstate + lock file only — no terraform-provider-* binaries.
+  - `celilo module backup celilo-mgmt` to S3 completes in seconds, not minutes,
+    for the current fleet; resulting envelope is < ~1 MB (DB + key + state).
+  - Restore still yields a working deployment (providers re-fetched via
+    terraform init) — verified end to end.
+  - A test asserts no `.terraform/providers` path appears in the materialized
+    mirror — the recurrence gate.
+related:
+  docs: [v2/SYSTEM_BACKUP_TERRAFORM_STATE.md, v2/CELILO_MGMT_MIGRATION.md]
+  issues: [ISS-0014]
+notes: |
+  2026-06-03: Found while driving the celilo-mgr migration backup. Data dir on
+  turnip is 1.5 GB (mostly module node_modules/build artifacts); the
+  cross-module copy is scoped to generated/terraform but still pulls 95 MB of
+  proxmox provider binaries. Sibling of ISS-0014 (data-dir resolution), same
+  backup run.

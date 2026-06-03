@@ -201,14 +201,22 @@ export function applyCrossModuleWriteRoot(stagingRootDir: string): ApplyResult {
 }
 
 /**
- * Recursive copy of every file in `srcDir` into `destDir`. Mirrors the
- * exact tree shape (no flattening). Sufficient for terraform state
- * directories which are flat-ish (terraform.tfstate, .tfstate.backup,
- * .terraform.lock.hcl, maybe a .terraform/ subdir which we DO want to
- * include).
+ * Recursive copy of every file in `srcDir` into `destDir`, EXCEPT the
+ * `.terraform/` cache directory. Mirrors the exact tree shape (no flattening).
+ *
+ * What travels: the state itself — terraform.tfstate, terraform.tfstate.backup,
+ * and the provider lock file `.terraform.lock.hcl` (a top-level FILE, not inside
+ * `.terraform/`). What does NOT: `.terraform/` — the provider binary cache
+ * (~19 MB per proxmox provider) and the module cache, both reconstructible with
+ * `terraform init` on restore. Including it bloated the backup envelope by ~95 MB
+ * across the fleet and dragged the S3 upload past 12 minutes (ISS-0015). Restore
+ * re-fetches providers via `terraform init`.
  */
 function copyDirShallow(srcDir: string, destDir: string): void {
   for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    // Skip the terraform provider/module cache — re-fetchable, not state.
+    if (entry.isDirectory() && entry.name === '.terraform') continue;
+
     const srcPath = join(srcDir, entry.name);
     const destPath = join(destDir, entry.name);
     if (entry.isDirectory()) {

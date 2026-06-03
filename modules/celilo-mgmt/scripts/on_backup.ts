@@ -112,12 +112,19 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_backup'>({
     const { config, logger } = ctx;
     // Inputs spread into the context root by the executor — cast to
     // pick up the contract's spec'd fields.
-    const c = ctx as unknown as BackupContext & { backup_dir: string };
+    const c = ctx as unknown as BackupContext & { backup_dir: string; db_path?: string };
     const backupDir = c.backup_dir;
     const crossModuleRoot = c.cross_module_root;
 
-    // 1. SQLite snapshot of the celilo DB.
-    const dbPath = process.env.CELILO_DB_PATH || config.db_path;
+    // 1. SQLite snapshot of the celilo DB. Prefer the framework-injected
+    //    db_path (getDbPath() — celilo's single source of truth, ISS-0014);
+    //    fall back to the env var / config only for older executors.
+    const dbPath = c.db_path || process.env.CELILO_DB_PATH || config.db_path;
+    if (!dbPath) {
+      throw new Error(
+        'on_backup: no db_path available (framework did not inject db_path, and neither CELILO_DB_PATH nor config.db_path is set).',
+      );
+    }
     // celilo's data dir — master.key + the fleet keypair live here too.
     const stateDir = dirname(dbPath);
     const dbSnapshotPath = join(backupDir, 'celilo.db');
