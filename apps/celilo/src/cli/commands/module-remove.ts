@@ -278,29 +278,31 @@ async function performModuleRemove(
     log.success('Infrastructure destroyed');
   }
 
-  // Capture the system's identity BEFORE config rows are deleted below, so
-  // the system.destroyed event (D5) carries the host/IP a subscriber needs
-  // to deregister records. Resolved here while module_configs still exist.
-  const removedIdentity = await (async () => {
+  // Capture the deployed systems BEFORE the module_systems rows are deleted
+  // (cascade on module removal) so the system.destroyed events (D5/D6) carry
+  // the host/IP each subscriber needs to deregister. One event per system.
+  const removedSystems = await (async () => {
     try {
-      const { getModuleHostAndIp } = await import('../../services/system-identity');
-      return await getModuleHostAndIp(moduleId, db);
+      const { getModuleSystems } = await import('../../services/deployed-systems');
+      return getModuleSystems(moduleId, db);
     } catch {
-      return null;
+      return [];
     }
   })();
 
   // Announce teardown on the bus (D5, v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md). A
   // dns_internal provider's system.destroyed.* subscription runs its
-  // on_system_event hook (op: deregister) to remove the host's records.
-  if (removedIdentity) {
+  // on_system_event hook (op: deregister) to remove each host's records.
+  if (removedSystems.length > 0) {
     try {
       const { emitSystemDestroyed } = await import('../../services/celilo-events');
-      emitSystemDestroyed({
-        module: moduleId,
-        hostname: removedIdentity.hostname,
-        targetIp: removedIdentity.ip,
-      });
+      for (const sys of removedSystems) {
+        emitSystemDestroyed({
+          module: moduleId,
+          hostname: sys.hostname,
+          targetIp: sys.ipv4_address,
+        });
+      }
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       log.warn(`Failed to emit system.destroyed for ${moduleId}: ${msg}`);

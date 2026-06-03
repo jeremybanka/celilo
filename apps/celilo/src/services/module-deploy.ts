@@ -1315,18 +1315,17 @@ async function deployModuleImpl(
         }
       }
 
-      // Announce the deployed system on the bus (D5). A dns_internal provider's
-      // system.created.* subscription reacts to register the new host in its
-      // zones (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md, v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md).
+      // Announce each deployed system on the bus (D5/D6) — one
+      // system.created.<module> per host, so a dns_internal provider's
+      // subscription registers every one (v2/MODULE_SYSTEMS_ADDRESSING.md,
+      // v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md, v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md).
       try {
-        const { getModuleHostAndIp } = await import('./system-identity');
-        const identity = await getModuleHostAndIp(moduleId, db);
-        if (identity) {
-          const { emitSystemCreated } = await import('./celilo-events');
+        const { emitSystemCreated } = await import('./celilo-events');
+        for (const sys of getModuleSystems(moduleId, db)) {
           emitSystemCreated({
             module: moduleId,
-            hostname: identity.hostname,
-            targetIp: identity.ip,
+            hostname: sys.hostname,
+            targetIp: sys.ipv4_address,
           });
         }
       } catch (error) {

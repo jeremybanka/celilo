@@ -20,7 +20,7 @@ import type { DbClient } from '../db/client';
 import { capabilities as capabilitiesTable, modules } from '../db/schema';
 import { runNamedHook } from '../hooks/run-named-hook';
 import type { HookName } from '../hooks/types';
-import { getModuleHostAndIp } from './system-identity';
+import { getModuleSystems } from './deployed-systems';
 
 /** True when `moduleId` provides the `dns_internal` capability. */
 export function isDnsInternalProvider(moduleId: string, db: DbClient): boolean {
@@ -56,15 +56,16 @@ export async function backfillProviderDns(
   const deployed = db.select().from(modules).all();
   const failures: string[] = [];
 
+  // One register per deployed system across all modules — a module with N
+  // hosts backfills N records (v2/MODULE_SYSTEMS_ADDRESSING.md).
   for (const mod of deployed) {
-    const host = await getModuleHostAndIp(mod.id, db);
-    if (!host) continue; // module has no system (no host/ip) — nothing to register
-
-    const result = await runNamedHook(moduleId, 'on_system_event' as HookName, db, logger, {
-      inputs: { hostname: host.hostname, target_ip: host.ip, op: 'register' },
-    });
-    if (!result.success && !result.notDefined) {
-      failures.push(`${host.hostname} (${mod.id}): ${result.error ?? 'unknown error'}`);
+    for (const sys of getModuleSystems(mod.id, db)) {
+      const result = await runNamedHook(moduleId, 'on_system_event' as HookName, db, logger, {
+        inputs: { hostname: sys.hostname, target_ip: sys.ipv4_address, op: 'register' },
+      });
+      if (!result.success && !result.notDefined) {
+        failures.push(`${sys.hostname} (${mod.id}): ${result.error ?? 'unknown error'}`);
+      }
     }
   }
 
