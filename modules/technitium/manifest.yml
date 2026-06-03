@@ -30,7 +30,7 @@ provides:
       version: 1.0.0
       data:
         server:
-          ip: $self:target_ip
+          ip: $infra:main.ipv4_address
           hostname: $self:hostname
         api:
           port: 5380

@@ -5,7 +5,7 @@ output "container_id" {
 
 output "target_ip" {
   description = "Target IP address"
-  value       = "$self:target_ip"
+  value       = "$infra:main.ipv4_address"
 }
 
 output "hostname" {

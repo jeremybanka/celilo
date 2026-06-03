@@ -210,17 +210,18 @@ function autoDeriveInventoryVariables(
 }
 
 /**
- * Recursively resolve "$self:key" strings in a capability data object
- * using the provider module's actual config values. Supports the
- * optional `[N]` array-index suffix (e.g. `$self:domains[0]`) so a
- * provider can declare computed aliases — `primary_domain:
- * $self:domains[0]` — without the framework storing the alias as a
- * separate value. Non-string values and strings that don't start
- * with "$self:" are returned unchanged.
+ * Recursively resolve "$self:key" and "$infra:<name>.<field>" strings in a
+ * capability data object using the provider module's actual config values and
+ * its deployed systems. `$self:` supports the optional `[N]` array-index suffix
+ * (e.g. `$self:domains[0]`). `$infra:` references a provider's deployed system
+ * by name (the replacement for the old `$self:target_ip` — see
+ * v2/MODULE_SYSTEMS_ADDRESSING.md). Non-string values and strings that don't
+ * start with one of those prefixes are returned unchanged.
  */
 function resolveSelfRefsInObject(
   obj: Record<string, unknown>,
   providerConfig: Record<string, unknown>,
+  providerSystems: Record<string, import('./types').InfraSystemFields> = {},
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(obj)) {
@@ -228,8 +229,20 @@ function resolveSelfRefsInObject(
       const { name, index } = parsePath(value.slice(6));
       const resolved = applyIndex(providerConfig[name], index);
       result[key] = resolved !== undefined ? resolved : value;
+    } else if (typeof value === 'string' && value.startsWith('$infra:')) {
+      const path = value.slice('$infra:'.length);
+      const dot = path.indexOf('.');
+      const sysName = dot === -1 ? path : path.slice(0, dot);
+      const field = dot === -1 ? '' : path.slice(dot + 1);
+      const sys = providerSystems[sysName] as unknown as Record<string, unknown> | undefined;
+      const resolved = sys ? sys[field] : undefined;
+      result[key] = resolved !== undefined && resolved !== '' ? resolved : value;
     } else if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      result[key] = resolveSelfRefsInObject(value as Record<string, unknown>, providerConfig);
+      result[key] = resolveSelfRefsInObject(
+        value as Record<string, unknown>,
+        providerConfig,
+        providerSystems,
+      );
     } else {
       result[key] = value;
     }
@@ -484,7 +497,17 @@ export async function buildResolutionContext(
     for (const c of providerConfigs) {
       providerConfigMap[c.key] = c.valueJson ? JSON.parse(c.valueJson) : c.value;
     }
-    let resolved = resolveSelfRefsInObject(data as Record<string, unknown>, providerConfigMap);
+    // The provider's deployed systems, so capability data can reference
+    // `$infra:<name>.ipv4_address` (replacing the old `$self:target_ip`).
+    // CIDR uses the default prefix here (capability data reads bare ipv4/host,
+    // not cidr); the full systemConfig isn't built yet at this point.
+    const { buildInfraSystemsMap } = await import('../services/deployed-systems');
+    const providerSystems = buildInfraSystemsMap(row.moduleId, db, {});
+    let resolved = resolveSelfRefsInObject(
+      data as Record<string, unknown>,
+      providerConfigMap,
+      providerSystems,
+    );
 
     // Evaluate computed-field markers (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md
     // D1) in the PROVIDER's context, so consumers — both `$capability:` template

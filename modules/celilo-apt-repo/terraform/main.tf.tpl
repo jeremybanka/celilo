@@ -20,7 +20,7 @@ locals {
 
 resource "proxmox_lxc" "celilo_apt_repo" {
   target_node = "$self:target_node"
-  vmid        = $self:vmid
+  vmid        = $infra:main.vmid
   hostname    = "$self:container_hostname"
   ostemplate  = var.lxc_template_id
 
@@ -31,7 +31,7 @@ resource "proxmox_lxc" "celilo_apt_repo" {
     name   = "eth0"
     bridge = "vmbr0"
     tag    = $self:vlan
-    ip     = "$self:target_ip"
+    ip     = "$infra:main.cidr"
     gw     = "$self:gateway"
   }
 

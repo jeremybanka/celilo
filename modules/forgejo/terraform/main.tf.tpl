@@ -36,7 +36,7 @@ resource "proxmox_lxc" "forgejo" {
   onboot       = true
   start        = true
 
-  vmid   = $self:vmid
+  vmid   = $infra:main.vmid
   cores  = $self:requires.machine.cpu
   memory = $self:requires.machine.memory
 
@@ -49,7 +49,7 @@ resource "proxmox_lxc" "forgejo" {
     name   = "eth0"
     bridge = "$system:network.bridge"
     tag    = $system:network.app.vlan
-    ip     = "$self:target_ip"
+    ip     = "$infra:main.cidr"
     gw     = "$system:network.app.gateway"
   }
 

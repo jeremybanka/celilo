@@ -29,7 +29,7 @@ provides:
         # well-known auth capability template no longer reaches across
         # capabilities itself (D9 firm rule).
         auth_url: $self:auth_url
-        api_url: "http://$self:target_ip:9000"
+        api_url: "http://$infra:main.ipv4_address:9000"
         admin_email: $self:admin_email
       functions:
         - create_oidc_client

@@ -30,7 +30,7 @@ provides:
       version: 1.0.0
       data:
         server:
-          ip: $self:target_ip
+          ip: $infra:main.ipv4_address
           hostname: $self:hostname
         dns:
           port: 53
@@ -160,7 +160,7 @@ base_module_aspect:
     # fan-out time — its target_ip is populated by the framework
     # (machine-pool path) or IPAM (container_service path) at
     # primary-install time.
-    knot_server_ip: $self:target_ip
+    knot_server_ip: $infra:main.ipv4_address
 
 # Event-driven internal-DNS auto-registration (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5,
 # v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md). As a dns_internal provider, this resolver
