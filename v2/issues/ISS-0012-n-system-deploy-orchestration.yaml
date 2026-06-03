@@ -7,18 +7,73 @@ created: 2026-06-02
 tags: [infrastructure, deploy, terraform, ansible, ipam, module-systems]
 
 summary: |
+  As a home-lab operator deploying a multi-tier module, I want `celilo module
+  deploy` to provision EVERY system the module declares (0..N hosts), so I can
+  run the app tier and the database tier on separate boxes without hand-wiring
+  each one.
+
+  ---
+  THE STORY
+
+  Marisol runs a small home lab — a Proxmox box and three Raspberry Pis in the
+  machine pool. She's wanted a self-hosted analytics dashboard for her solar +
+  energy data, and a friend hands her a celilo module, `wattboard`, that's built
+  the "right" way: it declares two systems, because the author knows you don't
+  put a write-heavy Postgres on the same little box as the web app —
+
+      requires:
+        systems:
+          - name: app
+            resources: { cpu: 2, memory: 2048, zone: app }
+          - name: db
+            resources: { cpu: 1, memory: 1024, zone: secure }
+
+  The app is supposed to reach its database over the internal network at
+  `$infra:db.ipv4_address`, and both should land in internal DNS as
+  `app.wattboard.lab` and `db.wattboard.lab`. Marisol imports it, points it at
+  her pool, and runs `celilo module deploy wattboard`.
+
+  And it... half-works, confusingly. celilo picks ONE machine, installs
+  everything there, records ONE deployed system, and fires ONE system.created.
+  The `db` system is simply never stood up. The app boots, tries to dial its
+  database at the address `$infra:db.ipv4_address` was supposed to resolve to —
+  and there's nothing there. Internal DNS has `app.wattboard.lab` but no
+  `db.wattboard.lab`. Marisol stares at a green-ish deploy and a broken app.
+  Nothing *errored* — the model happily accepted "two systems," but the deploy
+  quietly did one. She has no good move: she can't tell celilo "also bring up the
+  db box," because the deploy orchestration only knows how to stand up a single
+  host. The module's whole design is sound; the platform can't honor it.
+
+  ---
+  THEN WE SHIPPED IT
+
+  Marisol re-runs `celilo module deploy wattboard`. This time celilo reads all of
+  `requires.systems`, selects a machine (or IPAM-allocates a container) for EACH
+  declared system, generates an inventory with both hosts (and, for Proxmox,
+  terraform `for_each` over the collection), and runs Ansible against both. It
+  records two rows in `module_systems` — `app` and `db`, each with its own IP —
+  and emits two `system.created` events, so the internal DNS provider registers
+  `app.wattboard.lab` AND `db.wattboard.lab`. The app's `$infra:db.ipv4_address`
+  now resolves to the db box's real address; the app connects on first boot.
+  When Marisol later runs `celilo module remove wattboard`, both hosts tear down
+  and both DNS records deregister. The module author's two-tier design finally
+  means what it says, and Marisol never had to think about "which box" — she just
+  declared the systems and let celilo place them.
+
+  ---
+  WHAT'S ACTUALLY MISSING
+
   The deployed-systems model (v2/MODULE_SYSTEMS_ADDRESSING.md, Phase A+B) made
   every layer N-ready EXCEPT the deploy orchestration, which still provisions
-  exactly one host per module. A module can *declare* `requires.systems` with N
-  entries, the data model (`module_systems`), read paths (`ctx.systems`,
-  `getModuleSystems`, `$infra:<name>`), event paths (per-system create/destroy,
-  DNS backfill iteration — Phase C part 1), and templates (`$infra:` +
-  for_each-capable) all handle 0..N — but `celilo module deploy` still selects
-  one infrastructure, generates one host, and records one system. This issue is
-  the remaining provisioning work to actually stand up N hosts. Phase C is "on
-  ice" by operator decision: N>1 is a shipped architectural feature (the model
-  won't need redesigning), but no module needs >1 host yet, so the provisioning
-  implementation is deferred.
+  exactly one host per module. The data model (`module_systems`), read paths
+  (`ctx.systems`, `getModuleSystems`, `$infra:<name>`), event paths (per-system
+  create/destroy, DNS backfill iteration — Phase C part 1), and templates
+  (`$infra:` + for_each-capable) all handle 0..N already — but `celilo module
+  deploy` still selects one infrastructure, generates one host, and records one
+  system. This issue is the remaining provisioning work to actually stand up N
+  hosts. Phase C is "on ice" by operator decision: N>1 is a shipped architectural
+  feature (the model won't need redesigning), but no real module needs >1 host
+  yet, so the provisioning implementation is deferred until one does.
 
 scope: |
   The deploy flow is single-system to its core. To provision N hosts:
@@ -45,7 +100,7 @@ scope: |
     DNS records register and both deregister on remove.
 
 acceptance:
-  - A module declaring `requires.systems` with 2 entries deploys to 2 hosts:
+  - A module declaring `requires.systems` with 2 entries deploys to 2 hosts —
     2 module_systems rows, 2 inventory hosts, Ansible configures both.
   - Terraform generation emits `for_each` over the systems collection for
     proxmox container_service deploys (N LXCs from one module).
@@ -54,7 +109,7 @@ acceptance:
     fixture, not just unit tests.
   - Single-system modules (every module today) are unaffected — the existing
     technitium-pipeline e2e stays green.
-  - The "no surprises" policy holds: a partial N-system deploy (host 2 fails)
+  - The "no surprises" policy holds — a partial N-system deploy (host 2 fails)
     reports which host failed; it does not silently leave 1 of 2 up.
 
 related:
