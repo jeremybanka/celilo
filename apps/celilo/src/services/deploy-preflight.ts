@@ -28,6 +28,7 @@ import { getDb } from '../db/client';
 import { capabilities, moduleConfigs, modules, secrets } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
 import { buildResolutionContext } from '../variables/context';
+import { E2E_CONFLICT_FIX, runningE2eContainers } from './e2e-guard';
 
 export interface PreflightResult {
   success: boolean;
@@ -43,7 +44,8 @@ export interface PreflightError {
     | 'capability-version-mismatch'
     | 'unresolved-template'
     | 'no-infrastructure'
-    | 'missing-secret';
+    | 'missing-secret'
+    | 'e2e-conflict';
   message: string;
   variable?: string;
   suggestion?: string;
@@ -85,6 +87,19 @@ export async function runPreflight(
   }
 
   const manifest = module.manifestData as ModuleManifest;
+
+  // 1b. Environment: live deploys and the e2e simulator are mutually
+  //     exclusive. The deploy refuses this same condition; surfacing it
+  //     here means `--preflight` answers "can I deploy right now?" honestly
+  //     instead of a false green that dies seconds into the real deploy.
+  const e2eContainers = runningE2eContainers();
+  if (e2eContainers.length > 0) {
+    errors.push({
+      category: 'e2e-conflict',
+      message: `e2e test containers are running (${e2eContainers.length}) — live and e2e environments are mutually exclusive`,
+      suggestion: E2E_CONFLICT_FIX,
+    });
+  }
 
   // 2. Required capabilities have providers, and at least one
   //    provider's version is compatible. Multi-provider scenarios
@@ -311,5 +326,7 @@ function errorIcon(category: PreflightError['category']): string {
       return '▢';
     case 'missing-secret':
       return '🔑';
+    case 'e2e-conflict':
+      return '🐳';
   }
 }

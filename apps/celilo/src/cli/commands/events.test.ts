@@ -11,6 +11,7 @@ import {
   handleEventsListPending,
   handleEventsListSubscribers,
   handleEventsRepair,
+  handleEventsReply,
   handleEventsStatus,
   handleEventsTail,
 } from './events';
@@ -152,5 +153,112 @@ describe('celilo events command handlers', () => {
     if (!result.success) throw new Error('expected success');
     expect((result.data as { recovered: boolean }).recovered).toBe(true);
     expect((result.data as { stuckCount: number }).stuckCount).toBe(1);
+  });
+
+  it('reply answers a config.required query with a correlated reply', async () => {
+    const setupBus = openBus({ dbPath, events: defineEvents({}) });
+    const query = setupBus.emitRaw('config.required.lunacycle.domain', {
+      module: 'lunacycle',
+      key: 'domain',
+      type: 'string',
+      required: true,
+    });
+    setupBus.close();
+
+    const res = await handleEventsReply([String(query.id), '"example.net"'], {});
+    expect(res.success).toBe(true);
+    if (!res.success) throw new Error('expected success');
+    const data = res.data as { status: string; family: string; value: unknown };
+    expect(data.status).toBe('replied');
+    expect(data.family).toBe('config');
+    expect(data.value).toBe('example.net');
+
+    const checkBus = openBus({ dbPath, events: defineEvents({}) });
+    const replies = checkBus.recentEvents({ type: 'config.required.lunacycle.domain.reply' });
+    checkBus.close();
+    expect(replies).toHaveLength(1);
+    expect(replies[0].replyFor).toBe(query.id);
+    expect(replies[0].payload).toEqual({ value: 'example.net' });
+    expect(replies[0].emittedBy).toBe('claude-config-responder');
+  });
+
+  it('reply honors --emitted-by for the audit identity', async () => {
+    const setupBus = openBus({ dbPath, events: defineEvents({}) });
+    const query = setupBus.emitRaw('config.required.caddy.acme_email', {
+      module: 'caddy',
+      key: 'acme_email',
+      type: 'string',
+      required: true,
+    });
+    setupBus.close();
+
+    await handleEventsReply([String(query.id), '"a@b.com"'], { 'emitted-by': 'operator-x' });
+
+    const checkBus = openBus({ dbPath, events: defineEvents({}) });
+    const replies = checkBus.recentEvents({ type: 'config.required.caddy.acme_email.reply' });
+    checkBus.close();
+    expect(replies[0].emittedBy).toBe('operator-x');
+  });
+
+  it('reply on an unknown event id fails clearly', async () => {
+    const res = await handleEventsReply(['99999', '"x"'], {});
+    expect(res.success).toBe(false);
+    if (res.success) throw new Error('expected failure');
+    expect(res.error).toContain('No event with id 99999');
+  });
+
+  it('reply on a non-interview event fails clearly', async () => {
+    const setupBus = openBus({ dbPath, events: defineEvents({}) });
+    const event = setupBus.emitRaw('custom.thing', { x: 1 });
+    setupBus.close();
+
+    const res = await handleEventsReply([String(event.id), '"x"'], {});
+    expect(res.success).toBe(false);
+    if (res.success) throw new Error('expected failure');
+    expect(res.error).toContain('not an interview query');
+  });
+
+  it('reply rejects a non-JSON value', async () => {
+    const setupBus = openBus({ dbPath, events: defineEvents({}) });
+    const query = setupBus.emitRaw('config.required.lunacycle.domain', {
+      module: 'lunacycle',
+      key: 'domain',
+      type: 'string',
+      required: true,
+    });
+    setupBus.close();
+
+    // A bare word isn't valid JSON — the operator must quote strings.
+    const res = await handleEventsReply([String(query.id), 'example.net'], {});
+    expect(res.success).toBe(false);
+    if (res.success) throw new Error('expected failure');
+    expect(res.error).toContain('Invalid JSON value');
+  });
+
+  it('reply is idempotent — a second reply reports already-answered and does not re-emit', async () => {
+    const setupBus = openBus({ dbPath, events: defineEvents({}) });
+    const query = setupBus.emitRaw('config.required.lunacycle.domain', {
+      module: 'lunacycle',
+      key: 'domain',
+      type: 'string',
+      required: true,
+    });
+    setupBus.close();
+
+    const first = await handleEventsReply([String(query.id), '"a.net"'], {});
+    expect(first.success).toBe(true);
+    if (!first.success) throw new Error('expected success');
+    expect((first.data as { status: string }).status).toBe('replied');
+
+    const second = await handleEventsReply([String(query.id), '"b.net"'], {});
+    expect(second.success).toBe(true);
+    if (!second.success) throw new Error('expected success');
+    expect((second.data as { status: string }).status).toBe('already-answered');
+
+    const checkBus = openBus({ dbPath, events: defineEvents({}) });
+    const replies = checkBus.recentEvents({ type: 'config.required.lunacycle.domain.reply' });
+    checkBus.close();
+    expect(replies).toHaveLength(1);
+    expect(replies[0].payload).toEqual({ value: 'a.net' });
   });
 });

@@ -35,6 +35,7 @@ import { waitForSSH } from './deploy-ssh';
 import { executeTerraform, parseTerraformOutputs } from './deploy-terraform';
 import { validateAndPrepareDeployment } from './deploy-validation';
 import { getModuleSystems } from './deployed-systems';
+import { E2E_CONFLICT_MESSAGE, runningE2eContainers } from './e2e-guard';
 import { resolveInfrastructureVariables } from './infrastructure-variable-resolver';
 import { findMachineForModule } from './machine-pool';
 import { checkProxmoxReachable, formatProxmoxUnreachableError } from './proxmox-preflight';
@@ -341,31 +342,12 @@ async function deployModuleImpl(
     : null;
 
   try {
-    // Check for e2e test containers — live and e2e environments are mutually exclusive.
-    // Skip when using a test database (integration tests use os.tmpdir() paths).
-    const { tmpdir } = await import('node:os');
-    const usingTestDb = process.env.CELILO_DB_PATH?.startsWith(tmpdir());
-    if (!usingTestDb) {
-      try {
-        const { execSync } = await import('node:child_process');
-        const running = execSync('docker ps --format "{{.Names}}" 2>/dev/null', {
-          encoding: 'utf-8',
-          timeout: 5000,
-        });
-        const e2eContainers = running.split('\n').filter((n) => n.startsWith('celilo-e2e-'));
-        if (e2eContainers.length > 0) {
-          return {
-            success: false,
-            error:
-              'Cannot deploy: e2e test containers are running.\n' +
-              'Live and e2e environments are mutually exclusive.\n' +
-              'Stop e2e tests first: cele2e down',
-            phases,
-          };
-        }
-      } catch {
-        // docker ps failed — Docker may not be installed or running, that's fine
-      }
+    // Live and e2e environments are mutually exclusive — refuse if an e2e
+    // stack is up (shared docker networks/hostnames). See e2e-guard.ts.
+    // Pre-flight checks the same condition; this is the defense-in-depth
+    // guard for callers that skip pre-flight.
+    if (runningE2eContainers().length > 0) {
+      return { success: false, error: E2E_CONFLICT_MESSAGE, phases };
     }
 
     const validation = await validateAndPrepareDeployment(moduleId, db);

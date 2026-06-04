@@ -13,6 +13,7 @@
  *   drain                process pending deliveries once
  *   run                  long-running dispatcher (foreground; SIGINT to stop)
  *   emit <type> [json]   emit an event (operator/test path; bypasses schema)
+ *   reply <id> <value>   answer one pending interview query by event id
  *   ack <event_id>       mark a running delivery succeeded
  *   fail <event_id>      mark a running delivery failed
  *   repair               crash-recovery sweep without starting the dispatcher
@@ -34,6 +35,7 @@ import { createConsoleLogger } from '../../hooks/logger';
 import { runNamedHook } from '../../hooks/run-named-hook';
 import type { HookName } from '../../hooks/types';
 import type { ModuleManifest } from '../../manifest/schema';
+import type { EnsureRequiredPayload } from '../../services/bus-interview';
 import { installDaemon, readInstalledUnit, uninstallDaemon } from '../../services/events-daemon';
 import { getArg, hasFlag } from '../parser';
 import type { CommandResult } from '../types';
@@ -348,6 +350,221 @@ export async function handleEventsRepair(): Promise<CommandResult> {
       recovered: result.recovered,
       stuckCount: result.stuckCount,
       lastHeartbeatAgeMs: result.lastHeartbeatAgeMs,
+    });
+  } finally {
+    bus.close();
+  }
+}
+
+const INTERVIEW_FAMILIES = ['config', 'secret', 'ensure'] as const;
+type InterviewFamily = (typeof INTERVIEW_FAMILIES)[number];
+
+/** Classify a query event type into its interview family, or null if it isn't one. */
+function interviewFamily(type: string): InterviewFamily | null {
+  if (type.startsWith('config.required.')) return 'config';
+  if (type.startsWith('secret.required.')) return 'secret';
+  if (type.startsWith('ensure.required.')) return 'ensure';
+  return null;
+}
+
+/**
+ * `celilo events reply <query-event-id> <value-json>` — answer ONE pending
+ * interview query by its event id. The one-shot reply primitive a
+ * `claude-config-responder` uses: read the question with
+ * `events tail --type 'config.required.*'`, ask the operator, emit the answer
+ * here. Unlike `events respond` (which must be subscribed BEFORE the query is
+ * emitted — bus watches don't replay history) this looks the query up by id
+ * and emits a correlated reply carrying `replyFor`, which plain `events emit`
+ * can't set.
+ *
+ * The query's event type selects how `<value-json>` is interpreted:
+ *   - config.required.<m>.<k>  → value is the answer itself ('"foo"', '8080',
+ *                                '["a","b"]'); replies { value }.
+ *   - secret.required.<m>.<k>  → value is the secret (string, or JSON object for
+ *                                structured secrets). Written out-of-band to the
+ *                                encrypted store; replies { acknowledged: true }
+ *                                so the value never lands on the bus.
+ *   - ensure.required.<p>.<id> → value is an object keyed by each input `target`
+ *                                (e.g. '{"config.x":"v","secret.y":"v"}'). Config
+ *                                targets go in the reply's `values`; secret targets
+ *                                are written out-of-band (merged into the JSON
+ *                                object keyed by the input's objectKey); replies
+ *                                { values, acknowledged? }.
+ */
+export async function handleEventsReply(
+  args: string[],
+  flags: Record<string, string | boolean>,
+): Promise<CommandResult> {
+  const idArg = getArg(args, 0);
+  const valueArg = getArg(args, 1);
+  if (!idArg || valueArg === undefined) {
+    return {
+      success: false,
+      error: `Usage: celilo events reply <query-event-id> <value-json>
+  e.g. celilo events reply 42 '"example.net"'`,
+    };
+  }
+  const queryId = Number(idArg);
+  if (!Number.isInteger(queryId)) {
+    return { success: false, error: 'query-event-id must be an integer (from `events tail`)' };
+  }
+
+  let value: unknown;
+  try {
+    value = JSON.parse(valueArg);
+  } catch (err) {
+    return {
+      success: false,
+      error: `Invalid JSON value: ${err instanceof Error ? err.message : String(err)}
+  Encode the answer as JSON, e.g. '"example.net"', '8080', '["a","b"]'.`,
+    };
+  }
+
+  const emittedBy =
+    typeof flags['emitted-by'] === 'string' ? flags['emitted-by'] : 'claude-config-responder';
+
+  const bus = openCliBus();
+  try {
+    const query = bus.getEvent(queryId);
+    if (!query) {
+      return {
+        success: false,
+        error: `No event with id ${queryId} on the bus (check \`celilo events tail\`).`,
+      };
+    }
+
+    const family = interviewFamily(query.type);
+    if (!family) {
+      return {
+        success: false,
+        error: `Event ${queryId} is type '${query.type}', not an interview query.
+  Expected one of: config.required.* / secret.required.* / ensure.required.*`,
+      };
+    }
+
+    // First-reply-wins: if a reply already landed for this query, don't
+    // double-answer (and don't re-write a secret). Report who answered so the
+    // caller's loop can move on rather than treat it as an error.
+    const existingReply = bus
+      .recentEvents({ limit: 500, type: `${query.type}.reply` })
+      .find((e) => e.replyFor === queryId);
+    if (existingReply) {
+      return jsonResult({
+        ok: true,
+        status: 'already-answered',
+        queryId,
+        type: query.type,
+        repliedBy: existingReply.emittedBy ?? null,
+      });
+    }
+
+    if (family === 'config') {
+      bus.emitRaw(`${query.type}.reply`, { value }, { replyFor: queryId, emittedBy });
+      return jsonResult({ ok: true, status: 'replied', queryId, type: query.type, family, value });
+    }
+
+    if (family === 'secret') {
+      const payload = query.payload as { module?: unknown; key?: unknown };
+      if (typeof payload?.module !== 'string' || typeof payload?.key !== 'string') {
+        return {
+          success: false,
+          error: `Secret query ${queryId} has a malformed payload (missing module/key).`,
+        };
+      }
+      const { getOrCreateMasterKey } = await import('../../secrets/master-key');
+      const { writeModuleSecretKey } = await import('../../services/config-interview');
+      const plaintext = typeof value === 'string' ? value : JSON.stringify(value);
+      const masterKey = await getOrCreateMasterKey();
+      await writeModuleSecretKey(payload.module, payload.key, plaintext, getDb(), masterKey);
+      bus.emitRaw(`${query.type}.reply`, { acknowledged: true }, { replyFor: queryId, emittedBy });
+      return jsonResult({
+        ok: true,
+        status: 'replied',
+        queryId,
+        type: query.type,
+        family,
+        secretWritten: `${payload.module}.${payload.key}`,
+      });
+    }
+
+    // family === 'ensure'
+    const payload = query.payload as EnsureRequiredPayload;
+    if (typeof payload?.provider !== 'string' || !Array.isArray(payload?.inputs)) {
+      return {
+        success: false,
+        error: `Ensure query ${queryId} has a malformed payload (missing provider/inputs).`,
+      };
+    }
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      const targets = payload.inputs.map((i) => i.target).join(', ');
+      return {
+        success: false,
+        error: `Ensure reply must be a JSON object keyed by input target, e.g.
+  '{"config.foo":"x","secret.bar":"y"}'
+  Required targets: ${targets}`,
+      };
+    }
+    const provided = value as Record<string, unknown>;
+
+    const { getOrCreateMasterKey } = await import('../../secrets/master-key');
+    const { readModuleSecretKey, writeModuleSecretKey } = await import(
+      '../../services/config-interview'
+    );
+    const db = getDb();
+    const replyValues: Record<string, unknown> = {};
+    let acknowledged = false;
+    let masterKey: Buffer | null = null;
+
+    for (const input of payload.inputs) {
+      const providedValue = provided[input.target];
+      if (providedValue === undefined) {
+        const targets = payload.inputs.map((i) => i.target).join(', ');
+        return {
+          success: false,
+          error: `Ensure reply is missing target '${input.target}'. Provide all of: ${targets}`,
+        };
+      }
+
+      if (input.target.startsWith('config.')) {
+        replyValues[input.target] = providedValue;
+        continue;
+      }
+
+      // Secret target: read-merge-write the JSON-encoded secret object so we
+      // never clobber sibling keys, then ack (value stays off the bus).
+      const name = input.target.slice('secret.'.length);
+      if (!masterKey) masterKey = await getOrCreateMasterKey();
+      let obj: Record<string, unknown> = {};
+      const currentRaw = await readModuleSecretKey(payload.provider, name, db, masterKey);
+      if (currentRaw) {
+        try {
+          const parsed = JSON.parse(currentRaw);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            obj = parsed as Record<string, unknown>;
+          }
+        } catch {
+          /* malformed existing secret — overwrite */
+        }
+      }
+      obj[input.objectKey] =
+        typeof providedValue === 'string' ? providedValue : JSON.stringify(providedValue);
+      await writeModuleSecretKey(payload.provider, name, JSON.stringify(obj), db, masterKey);
+      acknowledged = true;
+    }
+
+    bus.emitRaw(
+      `${query.type}.reply`,
+      acknowledged ? { values: replyValues, acknowledged: true } : { values: replyValues },
+      { replyFor: queryId, emittedBy },
+    );
+    return jsonResult({
+      ok: true,
+      status: 'replied',
+      queryId,
+      type: query.type,
+      family,
+      values: replyValues,
+      acknowledged,
     });
   } finally {
     bus.close();

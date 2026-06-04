@@ -149,6 +149,21 @@ export const COMMANDS: CommandDef[] = [
         ],
       },
       {
+        name: 'reply',
+        description: 'Answer one pending interview query by event id (config/secret/ensure)',
+        args: [
+          { name: 'event_id', description: 'Query event id from `tail`' },
+          { name: 'value', description: "Answer as JSON (e.g. '\"foo\"', '8080', '[\"a\"]')" },
+        ],
+        flags: [
+          {
+            name: 'emitted-by',
+            description: 'Responder identity for the reply audit trail',
+            takesValue: true,
+          },
+        ],
+      },
+      {
         name: 'ack',
         description: 'Mark a running delivery succeeded',
         args: [{ name: 'event_id', description: 'Event id from `tail`' }],

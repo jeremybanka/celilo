@@ -19,6 +19,7 @@ import {
   handleEventsListPending,
   handleEventsListSubscribers,
   handleEventsRepair,
+  handleEventsReply,
   handleEventsRespond,
   handleEventsRun,
   handleEventsRunHook,
@@ -258,6 +259,7 @@ Subcommands:
   drain [--concurrency N]      Process pending deliveries once and return
   run [--poll-ms N]            Run the long-running dispatcher (foreground)
   emit <type> [<payload>]      Emit an event (operator/test path)
+  reply <event_id> <value>     Answer one pending interview query by id (config/secret/ensure)
   ack <event_id>               Mark a running delivery succeeded
   fail <event_id> --error MSG  Mark a running delivery failed
   repair                       Crash-recovery sweep without starting the dispatcher
@@ -279,6 +281,8 @@ Examples:
   celilo events status                                   # is anything stuck?
   celilo events tail --type deploy.completed.lunacycle   # filter by type
   celilo events emit deploy.completed.lunacycle '{}'     # operator-fired event
+  celilo events tail --type 'config.required.*'          # see pending deploy questions
+  celilo events reply 42 '"example.net"'               # answer query #42 (config)
 `;
   return { success: true, message: helpText.trim() };
 }
@@ -1150,6 +1154,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleEventsRunHook(parsed.args);
       case 'emit':
         return handleEventsEmit(parsed.args, parsed.flags);
+      case 'reply':
+        return handleEventsReply(parsed.args, parsed.flags);
       case 'ack':
         return handleEventsAck(parsed.args, parsed.flags);
       case 'fail':

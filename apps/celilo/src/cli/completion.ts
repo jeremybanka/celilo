@@ -81,6 +81,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'run',
       'run-hook',
       'emit',
+      'reply',
       'ack',
       'fail',
       'repair',
