@@ -9,6 +9,7 @@
     "./utils": "./src/utils.ts"
   },
   "dependencies": {
-    "drizzle-orm": "^0.40.1"
+    "drizzle-orm": "^0.40.1",
+    "tldts": "^7.4.2"
   }
 }

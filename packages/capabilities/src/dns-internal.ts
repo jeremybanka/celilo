@@ -6,6 +6,8 @@
  * delete DNS records for split-horizon resolution.
  */
 
+import { getDomain } from 'tldts';
+
 export interface DnsRecordRequest {
   /** Fully qualified hostname (e.g., "www.iamtheinternet.org") */
   host: string;
@@ -23,4 +25,23 @@ export interface DnsInternalCapability {
 
   /** Delete a DNS record from the internal zone. */
   deleteRecord(request: DnsRecordRequest): Promise<void>;
+}
+
+/**
+ * The registrable parent domain (eTLD+1) of a hostname — the zone an internal
+ * DNS provider should be authoritative for to serve that host. Used by
+ * dns_internal providers (technitium/knot) to create a split-horizon zone
+ * on demand when a host falls outside the pre-configured zones (ISS-0029):
+ * `apt.celilo.computer` → `celilo.computer`, `a.b.example.net` → `example.net`.
+ *
+ * Backed by the public-suffix list (tldts) so multi-label TLDs resolve
+ * correctly (`foo.example.co.uk` → `example.co.uk`). A trailing dot is
+ * tolerated. Returns the host's lowercased registrable domain, or — when tldts
+ * can't determine one (e.g. a bare single label, or an IP) — the input lowered
+ * and de-dotted, so callers always get a usable zone string.
+ */
+export function registrableDomain(host: string): string {
+  const bare = (host.endsWith('.') ? host.slice(0, -1) : host).toLowerCase();
+  const domain = getDomain(bare, { allowPrivateDomains: true });
+  return domain ?? bare;
 }

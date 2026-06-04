@@ -1,0 +1,73 @@
+id: ISS-0029
+title: Internal DNS can't serve split-horizon records for hosts outside its configured zones
+status: in-progress
+category: design
+severity: high
+created: 2026-06-04
+tags: [dns, dns_internal, split-horizon, technitium, knot, zones, registerRecord]
+
+summary: |
+  A module that publishes a public hostname outside the household's internal
+  zones cannot get a split-horizon internal A record. celilo-apt-repo publishes
+  `apt.celilo.computer`; caddy's public_web capability calls
+  `dns_internal.registerRecord({host: 'apt.celilo.computer', ip: <internal>})`,
+  and technitium rejects it: "No internal zone matches host 'apt.celilo.computer'.
+  Authoritative zones: example.net" (dns-internal-functions.ts:166). The
+  internal resolver's authoritative zone set is `config.domain` + registrar
+  `managed_domains`; a foreign service domain (celilo.computer) is in neither.
+  Result: internal clients can't reach `apt.celilo.computer` by its internal IP —
+  they fall through to the public path (firewall hairpin), which is exactly what
+  split-horizon is supposed to avoid. The failure is currently swallowed as
+  "non-fatal", masking a real reachability gap.
+
+  The naive fix (make technitium authoritative for `celilo.computer`) is WRONG:
+  an authoritative Technitium zone NXDOMAINs every name it lacks a record for, so
+  owning `celilo.computer` with only `apt.celilo.computer` registered would break
+  internal resolution of the *public* `celilo.computer` / `www.celilo.computer`
+  (e.g. fetching `celilo.computer/install.sh` from an internal box). Selective
+  override-with-recursion-fallthrough is required.
+
+scope: |
+  - modules/technitium/scripts/dns-internal-functions.ts:160-173 (resolveZone /
+    deriveZone — throws when no configured zone suffix-matches the host).
+  - modules/technitium/scripts/dns-internal-functions.ts:76-89 (zonesFromConfig:
+    domain + managed_domains).
+  - modules/knot-unbound-internal/scripts/dns-internal-functions.ts:46-150 (the
+    SAME logic — both providers must change identically to stay interchangeable).
+  - packages/capabilities/src/dns-internal.ts (registerRecord contract).
+  - packages/capabilities/src/public-web.ts:765-784 (the caller; swallows the
+    failure as non-fatal — reconsider once registration can succeed).
+  - The Ansible roles that create Technitium/Knot zones (per-zone Primary
+    split-horizon zone creation).
+
+acceptance:
+  - An internal client resolves a fleet-published host (e.g. apt.celilo.computer)
+    to its INTERNAL IP, while still resolving other names under the same parent
+    domain (e.g. celilo.computer/install.sh) via public recursion — no NXDOMAIN
+    collateral. Recommended shape is a per-FQDN authoritative split-horizon zone,
+    so only the registered host is overridden and the rest of the parent recurses.
+  - registerRecord no longer rejects a host merely because its parent domain
+    isn't a pre-configured zone — it establishes the minimal authoritative scope
+    needed to serve that one record.
+  - technitium and knot behave identically (both are dns_internal providers).
+  - public_web stops treating internal registration failure as routinely
+    non-fatal once the happy path works — a genuine failure should surface.
+  - (recurrence gate) An e2e assertion that a module with a foreign-domain public
+    hostname gets an internal split-horizon record AND a sibling public name
+    under the same parent still recurses.
+
+related:
+  docs: [v2/LXC_INTERNAL_DNS.md]
+  issues: [ISS-0022, ISS-0021]
+
+notes: |
+  2026-06-04 — Surfaced when celilo-apt-repo deployed successfully on the live
+  fleet but its on_install internal-DNS registration warned "No internal zone
+  matches host 'apt.celilo.computer'". Peter: "Why doesn't technitium serve up
+  celilo.computer? We still need to be able to reach celilo.computer from the
+  internal zone … more of a 'fatal' type of error." Investigation found it's a
+  split-horizon design gap, not a config tweak — full parent-zone authority would
+  break public-domain resolution internally. Design fork (per-FQDN zone /
+  operator-declared zones / household-domain alias) under discussion; recommended
+  per-FQDN split-horizon so the internal record wins and the rest of the parent
+  domain recurses. Direction TBD before implementation.
