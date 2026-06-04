@@ -20,7 +20,12 @@ import { closeDb, getDb } from '../db/client';
 import { runMigrations } from '../db/migrate';
 import { modules } from '../db/schema';
 import type { BaseModuleAspect, ModuleManifest } from '../manifest/schema';
-import { computeAspectScopeHash, recordAspectApproval } from './aspect-approvals';
+import {
+  computeAspectScopeHash,
+  findAspectApproval,
+  recordAspectApproval,
+  recordAspectConsent,
+} from './aspect-approvals';
 import {
   type AspectRunResult,
   materializeAspectAnsible,
@@ -393,9 +398,30 @@ describe('aspect-runner', () => {
       expect(calls).toHaveLength(0);
     });
 
-    it('skips with "no_approval" when the operator never approved', async () => {
+    it('interviews when undecided and runs on consent (persists the approval)', async () => {
       seedModuleRow({ id: 'knot-unbound-internal', version: '1.0.0' });
-      // No recordAspectApproval call.
+      const { fake, calls } = makeFakeRunner();
+      const asked: string[] = [];
+      const result = await maybeRunAspectForTrigger({
+        moduleId: 'knot-unbound-internal',
+        manifest: manifestWithAspect,
+        trigger: 'on_install',
+        db: getDb(),
+        runner: fake,
+        requestConsent: async (a) => {
+          asked.push(a.reason);
+          return true;
+        },
+      });
+      expect(asked).toEqual(['no_approval']); // it interviewed, didn't silently skip
+      expect(result.ran).toBe(true);
+      expect(calls).toHaveLength(1);
+      const row = findAspectApproval('knot-unbound-internal', '1.0.0', getDb());
+      expect(row?.consented).toBe(true); // approval recorded
+    });
+
+    it('interviews when undecided and skips on refusal (persists the denial)', async () => {
+      seedModuleRow({ id: 'knot-unbound-internal', version: '1.0.0' });
       const { fake, calls } = makeFakeRunner();
       const result = await maybeRunAspectForTrigger({
         moduleId: 'knot-unbound-internal',
@@ -403,13 +429,44 @@ describe('aspect-runner', () => {
         trigger: 'on_install',
         db: getDb(),
         runner: fake,
+        requestConsent: async () => false,
       });
       expect(result.ran).toBe(false);
-      expect(result.reason).toBe('no_approval');
+      expect(result.reason).toBe('denied');
+      expect(calls).toHaveLength(0);
+      const row = findAspectApproval('knot-unbound-internal', '1.0.0', getDb());
+      expect(row?.consented).toBe(false); // refusal recorded so it won't be re-asked
+    });
+
+    it('does NOT re-prompt once consent was refused', async () => {
+      seedModuleRow({ id: 'knot-unbound-internal', version: '1.0.0' });
+      recordAspectConsent({
+        moduleId: 'knot-unbound-internal',
+        version: '1.0.0',
+        scopeHash: computeAspectScopeHash(
+          manifestWithAspect.base_module_aspect as BaseModuleAspect,
+        ),
+        approver: null,
+        consented: false,
+        db: getDb(),
+      });
+      const { fake, calls } = makeFakeRunner();
+      const result = await maybeRunAspectForTrigger({
+        moduleId: 'knot-unbound-internal',
+        manifest: manifestWithAspect,
+        trigger: 'on_install',
+        db: getDb(),
+        runner: fake,
+        requestConsent: async () => {
+          throw new Error('must not re-prompt an already-refused aspect');
+        },
+      });
+      expect(result.ran).toBe(false);
+      expect(result.reason).toBe('denied');
       expect(calls).toHaveLength(0);
     });
 
-    it('skips with "scope_changed" when manifest scope diverged from approval', async () => {
+    it('re-interviews when the approved scope diverged, then runs on consent', async () => {
       seedModuleRow({ id: 'knot-unbound-internal', version: '1.0.0' });
       // Approve under a narrower scope than the manifest now declares.
       const oldScope: BaseModuleAspect = {
@@ -425,16 +482,26 @@ describe('aspect-runner', () => {
         db: getDb(),
       });
       const { fake, calls } = makeFakeRunner();
+      const asked: string[] = [];
       const result = await maybeRunAspectForTrigger({
         moduleId: 'knot-unbound-internal',
         manifest: manifestWithAspect,
         trigger: 'on_install',
         db: getDb(),
         runner: fake,
+        requestConsent: async (a) => {
+          asked.push(a.reason);
+          return true;
+        },
       });
-      expect(result.ran).toBe(false);
-      expect(result.reason).toBe('scope_changed');
-      expect(calls).toHaveLength(0);
+      expect(asked).toEqual(['scope_changed']);
+      expect(result.ran).toBe(true);
+      expect(calls).toHaveLength(1);
+      // The single (module, version) row now reflects the new, wider scope.
+      const row = findAspectApproval('knot-unbound-internal', '1.0.0', getDb());
+      expect(row?.scopeHash).toBe(
+        computeAspectScopeHash(manifestWithAspect.base_module_aspect as BaseModuleAspect),
+      );
     });
 
     it('dispatches to the runner when everything checks out', async () => {

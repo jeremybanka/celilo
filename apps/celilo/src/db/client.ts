@@ -109,6 +109,10 @@ function needsMigration(sqlite: Database): boolean {
         updated_at integer DEFAULT (unixepoch()) NOT NULL,
         PRIMARY KEY (module_id, name)
       )`,
+      // Aspect consent decision (ISS-0027). Fresh DBs get this via migration
+      // 0008; existing installs get it here. Defaults to true so pre-existing
+      // rows (all approvals) keep running; false = a durable refusal.
+      'ALTER TABLE aspect_approvals ADD consented integer DEFAULT true NOT NULL',
     ];
 
     for (const stmt of alterStatements) {

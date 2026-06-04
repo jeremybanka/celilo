@@ -32,8 +32,18 @@ import type { getDb } from '../db/client';
 import { modules } from '../db/schema';
 import type { BaseModuleAspect, BaseModuleAspectTrigger, ModuleManifest } from '../manifest/schema';
 import type { Machine } from '../types/infrastructure';
-import { checkAspectApproval } from './aspect-approvals';
+import {
+  checkAspectApproval,
+  computeAspectScopeHash,
+  recordAspectConsent,
+} from './aspect-approvals';
 import { resolveAspectTemplateRecord } from './aspect-template-resolver';
+import {
+  type AspectConsentReply,
+  type AspectRequiredPayload,
+  EVENT_TYPES,
+  busInterview,
+} from './bus-interview';
 import { executeAnsible } from './deploy-ansible';
 import { getSystemsByZone } from './machine-pool';
 import { executeProxmoxReconcile, planProxmoxReconcile } from './proxmox-reconcile';
@@ -340,7 +350,46 @@ export type AspectSkipReason =
   | 'no_aspect' // module didn't declare base_module_aspect
   | 'trigger_not_declared' // aspect.triggers doesn't include this trigger
   | 'no_approval' // operator hasn't approved (D2)
+  | 'denied' // operator explicitly refused consent (ISS-0027)
   | 'scope_changed'; // approval exists but applicable_zones/triggers diverged (D7)
+
+/**
+ * Asks the operator to approve (true) or refuse (false) a module's
+ * base-module aspect. Injectable so unit tests don't drive the bus;
+ * the default (`requestAspectConsentViaBus`) emits an
+ * `aspect.required.<module>.<role>` interview question and waits for
+ * a responder (terminal, `celilo events reply`, the celilo-deploy
+ * skill). See ISS-0027.
+ */
+export type AspectConsentRequest = (args: {
+  moduleId: string;
+  version: string;
+  aspect: BaseModuleAspect;
+  trigger: BaseModuleAspectTrigger;
+  reason: 'no_approval' | 'scope_changed';
+}) => Promise<boolean>;
+
+async function requestAspectConsentViaBus(args: {
+  moduleId: string;
+  version: string;
+  aspect: BaseModuleAspect;
+  trigger: BaseModuleAspectTrigger;
+  reason: 'no_approval' | 'scope_changed';
+}): Promise<boolean> {
+  const payload: AspectRequiredPayload = {
+    module: args.moduleId,
+    role: args.aspect.ansible_role,
+    zones: args.aspect.applicable_zones,
+    triggers: args.aspect.triggers,
+    trigger: args.trigger,
+    reason: args.reason,
+  };
+  const reply = await busInterview<AspectConsentReply>(
+    EVENT_TYPES.aspectRequired(args.moduleId, args.aspect.ansible_role),
+    payload,
+  );
+  return reply.consented === true;
+}
 
 export interface AspectGlueResult {
   ran: boolean;
@@ -388,6 +437,8 @@ export async function maybeRunAspectForTrigger(args: {
   db: DbClient;
   runner?: typeof runAspectFanOut;
   excludeHostnames?: string[];
+  /** Injectable consent prompt (default: bus interview). See ISS-0027. */
+  requestConsent?: AspectConsentRequest;
 }): Promise<AspectGlueResult> {
   const { moduleId, manifest, trigger, db } = args;
   const aspect = manifest.base_module_aspect;
@@ -410,17 +461,39 @@ export async function maybeRunAspectForTrigger(args: {
   }
 
   const approvalStatus = checkAspectApproval(moduleId, moduleRow.version, aspect, db);
-  if (approvalStatus === 'no_approval') {
-    log.warn(
-      `Aspect for '${moduleId}' is declared but not approved. Re-import the module to grant consent; aspect skipped.`,
-    );
-    return { ran: false, reason: 'no_approval' };
+
+  // Already-approved → run. Already-DENIED → skip silently: the operator
+  // made a durable decision; re-prompting every deploy would be nagging
+  // (ISS-0027). Only the undecided ('no_approval') and stale ('scope_changed')
+  // states warrant an interview.
+  if (approvalStatus === 'denied') {
+    return { ran: false, reason: 'denied' };
   }
-  if (approvalStatus === 'scope_changed') {
-    log.warn(
-      `Aspect for '${moduleId}@${moduleRow.version}' has scope changes from the prior approval. Re-import to re-approve; aspect skipped.`,
-    );
-    return { ran: false, reason: 'scope_changed' };
+  if (approvalStatus === 'no_approval' || approvalStatus === 'scope_changed') {
+    // ISS-0027: don't silently skip a declared aspect. Interview the operator
+    // for consent on the bus and WAIT. A responder (terminal, `events reply`,
+    // the celilo-deploy skill) approves or denies. We persist the decision —
+    // either way — so a denial isn't re-asked next deploy.
+    const requestConsent = args.requestConsent ?? requestAspectConsentViaBus;
+    const consented = await requestConsent({
+      moduleId,
+      version: moduleRow.version,
+      aspect,
+      trigger,
+      reason: approvalStatus,
+    });
+    recordAspectConsent({
+      moduleId,
+      version: moduleRow.version,
+      scopeHash: computeAspectScopeHash(aspect),
+      approver: process.env.USER ?? null,
+      consented,
+      db,
+    });
+    if (!consented) {
+      log.warn(`Aspect for '${moduleId}' consent refused; aspect skipped (will not re-prompt).`);
+      return { ran: false, reason: 'denied' };
+    }
   }
 
   const runner = args.runner ?? runAspectFanOut;

@@ -21,7 +21,41 @@ export const EVENT_TYPES = {
   configRequired: (module: string, key: string) => `config.required.${module}.${key}`,
   secretRequired: (module: string, key: string) => `secret.required.${module}.${key}`,
   ensureRequired: (provider: string, ensureId: string) => `ensure.required.${provider}.${ensureId}`,
+  aspectRequired: (module: string, role: string) => `aspect.required.${module}.${role}`,
 } as const;
+
+/**
+ * Payload for `aspect.required.<module>.<role>`. Emitted when a deploy is
+ * about to fan out a module's `base_module_aspect` but the operator has not
+ * granted consent (no approval recorded, or the approved scope diverged). The
+ * deploy WAITS for a responder to approve/deny instead of silently skipping —
+ * see ISS-0027. The reply (`AspectConsentReply`) carries only the decision; the
+ * deploy process records the approval (it holds module/version/scope), exactly
+ * as `module import --accept-aspects` would.
+ *
+ * The scope (`ansible_role`, `zones`, `triggers`) is included so the responder
+ * can show the operator what running the aspect means — informed consent,
+ * mirroring the interactive import prompt.
+ */
+export interface AspectRequiredPayload {
+  module: string;
+  /** The aspect's `ansible_role` — doubles as the role segment of the type. */
+  role: string;
+  zones: string[];
+  triggers: string[];
+  /** The trigger currently firing (e.g. `on_install`). */
+  trigger: string;
+  /**
+   * Why consent is needed: `no_approval` (never approved) or `scope_changed`
+   * (approved before, but `applicable_zones`/`triggers` diverged → re-consent).
+   */
+  reason: 'no_approval' | 'scope_changed';
+  description?: string;
+}
+
+export interface AspectConsentReply {
+  consented: boolean;
+}
 
 /**
  * Payload for `config.required.<module>.<key>`. The deploy emits this

@@ -1,0 +1,1 @@
+ALTER TABLE `aspect_approvals` ADD `consented` integer DEFAULT true NOT NULL;

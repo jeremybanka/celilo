@@ -540,8 +540,16 @@ export const aspectApprovals = sqliteTable(
     version: text('version').notNull(),
     /** Hash of `applicable_zones` + `triggers` — see table comment. */
     scopeHash: text('scope_hash').notNull(),
+    /**
+     * The operator's decision for this (module, version, scope): `true` =
+     * approved (run the aspect), `false` = explicitly refused (skip and do NOT
+     * re-prompt — ISS-0027). The ABSENCE of a row is the third state, "not yet
+     * decided" → interview. Defaults to true so pre-existing rows (all of which
+     * were approvals) keep running.
+     */
+    consented: integer('consented', { mode: 'boolean' }).notNull().default(true),
     approvedAt: integer('approved_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
-    /** Operator identifier (e.g., $USER at approval time). Null when --accept-aspects was used in a context with no USER. */
+    /** Operator identifier (e.g., $USER at approval/denial time). Null when consent was granted in a context with no USER. */
     approver: text('approver'),
   },
   (table) => ({

@@ -157,8 +157,9 @@ grep -q "=== EXIT" "<LOG>" && echo DONE || echo STILL-RUNNING
 ## Step 5 — Interview questions (the reactive responder loop)
 
 A deploy that needs operator input emits `config.required.<m>.<k>` /
-`secret.required.<m>.<k>` / `ensure.required.<p>.<id>` on the bus and **waits
-forever** for a reply (no timeout). Detect and answer them like this:
+`secret.required.<m>.<k>` / `ensure.required.<p>.<id>` /
+`aspect.required.<m>.<role>` on the bus and **waits forever** for a reply (no
+timeout). Detect and answer them like this:
 
 **1. Find unanswered questions on the bus:**
 
@@ -167,10 +168,12 @@ forever** for a reply (no timeout). Detect and answer them like this:
 ```
 
 Read the JSON. A question is an event whose `type` matches
-`^(config|secret|ensure)\.required\.` and for which there is **no** event with
-`type` == `<that-type>.reply` and `replyFor` == the question's `id`. The
+`^(config|secret|ensure|aspect)\.required\.` and for which there is **no** event
+with `type` == `<that-type>.reply` and `replyFor` == the question's `id`. The
 question payload tells you `module`, `key`, `type`, `description`, and any
-`options` / `pattern`.
+`options` / `pattern`. For `aspect.required.*` the payload carries the aspect
+scope — `role`, `zones`, `triggers`, and `reason` (`no_approval` |
+`scope_changed`) — so you can show the operator what consenting will run.
 
 **2. Surface it to the operator and get the answer.** Use `AskUserQuestion`
 (or plain conversation) — show the description, type, and any options. Never
@@ -185,15 +188,18 @@ its declared type:
 ./celilo events reply <id> '["a.org","b.org"]'    # config array
 ./celilo events reply <id> '"s3cr3t"'             # secret (written off-bus, acked)
 ./celilo events reply <id> '{"config.x":"v","secret.y":"v"}'   # ensure, keyed by input target
+./celilo events reply <id> 'true'                 # aspect consent — approve ('false' refuses)
 ```
 
 `events reply` introspects the query's family: config → replies `{value}`;
 secret → writes the value to the encrypted store out-of-band then replies
 `{acknowledged:true}` (the value never lands on the bus); ensure → config
-targets go in `values`, secret targets written off-bus. A reply for an
-already-answered query returns `status: "already-answered"` — harmless, move
-on. **Run `events reply` with the same celilo invocation/env (data dir) as the
-deploy**, so they share the bus and secret store.
+targets go in `values`, secret targets written off-bus; aspect → replies
+`{consented}` (a JSON boolean — `true` approves the base-module aspect, `false`
+refuses it; the deploy records the decision and won't re-prompt a refusal). A
+reply for an already-answered query returns `status: "already-answered"` —
+harmless, move on. **Run `events reply` with the same celilo invocation/env
+(data dir) as the deploy**, so they share the bus and secret store.
 
 After replying, the deploy resumes. Re-arm the Step-3 watcher.
 

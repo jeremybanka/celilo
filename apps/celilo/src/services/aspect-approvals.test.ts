@@ -11,6 +11,7 @@ import {
   computeAspectScopeHash,
   findAspectApproval,
   recordAspectApproval,
+  recordAspectConsent,
 } from './aspect-approvals';
 
 const baseAspect: BaseModuleAspect = {
@@ -120,7 +121,7 @@ describe('aspect-approvals', () => {
       expect(found?.scopeHash).toBe(written.scopeHash);
     });
 
-    it('rejects duplicate (moduleId, version) via unique constraint', () => {
+    it('upserts on duplicate (moduleId, version) — the latest decision wins', () => {
       insertModule('knot-unbound-internal', '1.0.0');
       const db = getDb();
       recordAspectApproval({
@@ -130,15 +131,19 @@ describe('aspect-approvals', () => {
         approver: null,
         db,
       });
-      expect(() =>
-        recordAspectApproval({
-          moduleId: 'knot-unbound-internal',
-          version: '1.0.0',
-          scopeHash: 'def',
-          approver: null,
-          db,
-        }),
-      ).toThrow();
+      // Re-deciding the same (module, version) overwrites rather than throwing
+      // — this is how a refusal flips to approval, or a scope change re-records.
+      recordAspectConsent({
+        moduleId: 'knot-unbound-internal',
+        version: '1.0.0',
+        scopeHash: 'def',
+        approver: null,
+        consented: false,
+        db,
+      });
+      const row = findAspectApproval('knot-unbound-internal', '1.0.0', db);
+      expect(row?.scopeHash).toBe('def'); // latest scope
+      expect(row?.consented).toBe(false); // latest decision (a refusal)
     });
 
     it('allows two approvals for the same module at different versions', () => {
@@ -200,6 +205,21 @@ describe('aspect-approvals', () => {
       });
       const status = checkAspectApproval('knot-unbound-internal', '1.0.0', baseAspect, db);
       expect(status).toBe('approved');
+    });
+
+    it('returns "denied" when a matching-scope row recorded a refusal', () => {
+      insertModule('knot-unbound-internal', '1.0.0');
+      const db = getDb();
+      recordAspectConsent({
+        moduleId: 'knot-unbound-internal',
+        version: '1.0.0',
+        scopeHash: computeAspectScopeHash(baseAspect),
+        approver: null,
+        consented: false,
+        db,
+      });
+      const status = checkAspectApproval('knot-unbound-internal', '1.0.0', baseAspect, db);
+      expect(status).toBe('denied');
     });
 
     it('returns "scope_changed" when scope diverges from a prior approval', () => {

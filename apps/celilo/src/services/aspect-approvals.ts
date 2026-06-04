@@ -21,7 +21,7 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { getDb } from '../db/client';
 import { aspectApprovals } from '../db/schema';
 import type { BaseModuleAspect } from '../manifest/schema';
@@ -66,15 +66,55 @@ export function findAspectApproval(
 }
 
 /**
- * Record operator approval for a module version's base-module
- * aspect. Caller is responsible for verifying that an approval
- * doesn't already exist (the unique constraint will reject
- * duplicates, but callers should check first to provide a clear
- * error path).
+ * Record the operator's consent DECISION for a module version's
+ * base-module aspect — `consented: true` (approve) or `false`
+ * (refuse, ISS-0027). Upserts on (moduleId, version): a later
+ * decision (e.g. a denial flipped to approval via
+ * `import --accept-aspects`, or a re-decision after a scope change)
+ * overwrites the prior one, keeping exactly one row per
+ * (module, version) reflecting the latest scope + decision.
  *
- * @param approver - operator identifier (e.g., $USER). Null when
- *   --accept-aspects is used in a context with no USER, or when
- *   approval is automated.
+ * @param approver - operator identifier (e.g., $USER). Null when the
+ *   decision was made in a context with no USER, or automated.
+ */
+export function recordAspectConsent(args: {
+  moduleId: string;
+  version: string;
+  scopeHash: string;
+  approver: string | null;
+  consented: boolean;
+  db: DbClient;
+}): typeof aspectApprovals.$inferSelect {
+  args.db
+    .insert(aspectApprovals)
+    .values({
+      id: randomUUID(),
+      moduleId: args.moduleId,
+      version: args.version,
+      scopeHash: args.scopeHash,
+      consented: args.consented,
+      approver: args.approver,
+    })
+    .onConflictDoUpdate({
+      target: [aspectApprovals.moduleId, aspectApprovals.version],
+      set: {
+        scopeHash: args.scopeHash,
+        consented: args.consented,
+        approver: args.approver,
+        approvedAt: sql`(unixepoch())`,
+      },
+    })
+    .run();
+  return findAspectApproval(
+    args.moduleId,
+    args.version,
+    args.db,
+  ) as typeof aspectApprovals.$inferSelect;
+}
+
+/**
+ * Record operator APPROVAL (consent = true). Thin wrapper over
+ * `recordAspectConsent` for the import path (`--accept-aspects`).
  */
 export function recordAspectApproval(args: {
   moduleId: string;
@@ -83,38 +123,28 @@ export function recordAspectApproval(args: {
   approver: string | null;
   db: DbClient;
 }): typeof aspectApprovals.$inferSelect {
-  const row = {
-    id: randomUUID(),
-    moduleId: args.moduleId,
-    version: args.version,
-    scopeHash: args.scopeHash,
-    approver: args.approver,
-  };
-  args.db.insert(aspectApprovals).values(row).run();
-  return args.db
-    .select()
-    .from(aspectApprovals)
-    .where(eq(aspectApprovals.id, row.id))
-    .get() as typeof aspectApprovals.$inferSelect;
+  return recordAspectConsent({ ...args, consented: true });
 }
 
 /**
- * Check whether the current (moduleId, version) has an approval
- * whose scope matches the manifest's declared aspect. Returns:
- *   - 'approved': there's an approval and its scope_hash matches
- *   - 'scope_changed': there's an approval but the manifest's
- *     scope is different (D7 — re-approval required before aspects
- *     fan out under the new scope)
- *   - 'no_approval': no approval row for this version
+ * Check the operator's consent state for the current (moduleId,
+ * version) against the manifest's declared aspect scope. Returns:
+ *   - 'approved': a matching-scope row with `consented: true` — run.
+ *   - 'denied': a matching-scope row with `consented: false` — the
+ *     operator explicitly refused (ISS-0027). Skip; do NOT re-prompt.
+ *   - 'scope_changed': a row exists but the manifest's scope differs
+ *     (D7 — the prior decision was about a different scope; re-prompt).
+ *   - 'no_approval': no row for this version — undecided; prompt.
  */
 export function checkAspectApproval(
   moduleId: string,
   version: string,
   aspect: BaseModuleAspect,
   db: DbClient,
-): 'approved' | 'scope_changed' | 'no_approval' {
+): 'approved' | 'denied' | 'scope_changed' | 'no_approval' {
   const existing = findAspectApproval(moduleId, version, db);
   if (!existing) return 'no_approval';
   const currentHash = computeAspectScopeHash(aspect);
-  return existing.scopeHash === currentHash ? 'approved' : 'scope_changed';
+  if (existing.scopeHash !== currentHash) return 'scope_changed';
+  return existing.consented ? 'approved' : 'denied';
 }

@@ -57,6 +57,13 @@
       "when": 1780459200000,
       "tag": "0007_module_systems",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1781064000000,
+      "tag": "0008_aspect_consent",
+      "breakpoints": true
     }
   ]
 }

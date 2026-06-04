@@ -356,7 +356,7 @@ export async function handleEventsRepair(): Promise<CommandResult> {
   }
 }
 
-const INTERVIEW_FAMILIES = ['config', 'secret', 'ensure'] as const;
+const INTERVIEW_FAMILIES = ['config', 'secret', 'ensure', 'aspect'] as const;
 type InterviewFamily = (typeof INTERVIEW_FAMILIES)[number];
 
 /** Classify a query event type into its interview family, or null if it isn't one. */
@@ -364,6 +364,7 @@ function interviewFamily(type: string): InterviewFamily | null {
   if (type.startsWith('config.required.')) return 'config';
   if (type.startsWith('secret.required.')) return 'secret';
   if (type.startsWith('ensure.required.')) return 'ensure';
+  if (type.startsWith('aspect.required.')) return 'aspect';
   return null;
 }
 
@@ -390,6 +391,10 @@ function interviewFamily(type: string): InterviewFamily | null {
  *                                are written out-of-band (merged into the JSON
  *                                object keyed by the input's objectKey); replies
  *                                { values, acknowledged? }.
+ *   - aspect.required.<m>.<r>  → value is a boolean — 'true' approves the
+ *                                base-module aspect, 'false' refuses it (ISS-0027).
+ *                                Replies { consented }; the deploy records the
+ *                                approval/denial.
  */
 export async function handleEventsReply(
   args: string[],
@@ -438,7 +443,7 @@ export async function handleEventsReply(
       return {
         success: false,
         error: `Event ${queryId} is type '${query.type}', not an interview query.
-  Expected one of: config.required.* / secret.required.* / ensure.required.*`,
+  Expected one of: config.required.* / secret.required.* / ensure.required.* / aspect.required.*`,
       };
     }
 
@@ -484,6 +489,27 @@ export async function handleEventsReply(
         type: query.type,
         family,
         secretWritten: `${payload.module}.${payload.key}`,
+      });
+    }
+
+    if (family === 'aspect') {
+      // Aspect-consent (ISS-0027): the reply carries only the decision; the
+      // deploy process records the approval/denial (it holds module/version/
+      // scope). Config-like — `'true'` approves, `'false'` refuses.
+      if (typeof value !== 'boolean') {
+        return {
+          success: false,
+          error: `Aspect-consent reply must be a JSON boolean — 'true' to approve the aspect, 'false' to refuse. Got: ${valueArg}`,
+        };
+      }
+      bus.emitRaw(`${query.type}.reply`, { consented: value }, { replyFor: queryId, emittedBy });
+      return jsonResult({
+        ok: true,
+        status: 'replied',
+        queryId,
+        type: query.type,
+        family,
+        consented: value,
       });
     }
 
