@@ -139,13 +139,19 @@ describe('caddySetupNetwork', () => {
     ).rejects.toThrow(/No deployed system found/);
   });
 
-  test('throws when hostnames is empty', async () => {
+  test('throws when there are no routes and no extra hostnames', async () => {
     const firewall = makeFirewall({ externalIp: '1.2.3.4', natIp: '10.0.0.1' });
     const config = { ...baseConfig, hostnames: [] } as unknown as CaddyConfig;
 
     await expect(
-      caddySetupNetwork({ config, systems: baseSystems, logger, capabilities: { firewall } }),
-    ).rejects.toThrow(/hostnames is empty/);
+      caddySetupNetwork({
+        config,
+        routes: [],
+        systems: baseSystems,
+        logger,
+        capabilities: { firewall },
+      }),
+    ).rejects.toThrow(/no served hostnames/);
   });
 
   test('uses the deployed system ipv4_address when exposing service', async () => {

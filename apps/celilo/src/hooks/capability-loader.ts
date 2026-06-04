@@ -17,7 +17,12 @@ import {
   isCompiledCapabilityFactory,
   wrapWithLogging,
 } from '@celilo/capabilities';
-import type { DnsInternalCapability, HookLogger, RouteOps } from '@celilo/capabilities';
+import type {
+  DnsInternalCapability,
+  HookLogger,
+  RouteOps,
+  RouteReadView,
+} from '@celilo/capabilities';
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import { capabilities, modules, secrets, webRoutes } from '../db/schema';
@@ -360,6 +365,20 @@ export async function loadCapabilityFunctions(
       debugLog(
         `public_web: FAILED to load: ${error instanceof Error ? error.message : String(error)}`,
       );
+    }
+
+    // ISS-0035: when the module running THIS hook is the public_web PROVIDER
+    // itself (caddy running its own hook, not a consumer), give it a read-only
+    // view of the route registry so it can reconcile its config from web_routes
+    // — symmetric with how consumers get the public_web capability. Consumers
+    // never see this; only the provider does.
+    if (consumingModuleId === provider.moduleId) {
+      const routeView: RouteReadView = {
+        getAllRoutes: () => routeOps.getAllRoutes(),
+        getRoutes: (m: string) => routeOps.getRoutes(m),
+      };
+      result.web_routes = routeView;
+      debugLog(`web_routes: read-only route view injected for provider ${consumingModuleId}`);
     }
   } else {
     debugLog('public_web: not registered in DB, skipping');

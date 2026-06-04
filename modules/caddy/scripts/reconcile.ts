@@ -1,0 +1,87 @@
+/**
+ * Caddy route reconcile (ISS-0035 / ISS-0032).
+ *
+ * The single place that turns celilo's durable `web_routes` registry into
+ * caddy's running config. Called from BOTH caddy's own deploy (on_install /
+ * setup-network) AND the `public_web.routes_changed` subscription, so the two
+ * can never diverge — there is exactly one path from routes to a live Caddyfile.
+ *
+ * `web_routes` is the source of truth for WHICH hostnames caddy serves: the
+ * served set is `distinct(routes.hostname) ∪ extra_hostnames`. `extra_hostnames`
+ * covers hostnames served with no route behind them (a landing page, or a cert
+ * pre-warm before the app lands). There is no separate denormalized hostname
+ * list to drift (ISS-0032).
+ */
+
+import { generateCaddyfile } from '@celilo/capabilities';
+import type { HookLogger, WebRoute } from '@celilo/capabilities';
+import type { RemoteExec } from './setup-network';
+
+/**
+ * The served-hostname set: distinct route hostnames (in first-seen order, so
+ * the first registered route's hostname stays the canonical default) followed
+ * by any `extra_hostnames` not already covered by a route.
+ */
+export function servedHostnames(routes: WebRoute[], extraHostnames: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const route of routes) {
+    if (route.hostname && !seen.has(route.hostname)) {
+      seen.add(route.hostname);
+      out.push(route.hostname);
+    }
+  }
+  for (const hostname of extraHostnames) {
+    if (hostname && !seen.has(hostname)) {
+      seen.add(hostname);
+      out.push(hostname);
+    }
+  }
+  return out;
+}
+
+export interface ReconcileDeps {
+  /** The full web-route table (from the injected read-only `web_routes` view). */
+  routes: WebRoute[];
+  /** Hostnames served with no route behind them (landing page / cert pre-warm). */
+  extraHostnames: string[];
+  email: string;
+  acmeCa?: string;
+  /** Caddy's own host IP — where the Caddyfile is shipped. */
+  caddyIp: string;
+  remoteExec: RemoteExec;
+  logger: HookLogger;
+}
+
+/**
+ * Render the Caddyfile from the REAL routes + the served-hostname set and ship
+ * it to the caddy host. Returns the served hostnames so the caller can drive
+ * DNS registration + the ACME-cert wait over the exact same set.
+ *
+ * This is what replaces `generateCaddyfile([], { config.hostnames })` — the
+ * empty-routes call that rendered every site as a placeholder and caused the
+ * ISS-0032 outage on a caddy redeploy.
+ */
+export function reconcileCaddyfile(deps: ReconcileDeps): string[] {
+  const { routes, extraHostnames, email, acmeCa, caddyIp, remoteExec, logger } = deps;
+
+  const hostnames = servedHostnames(routes, extraHostnames);
+  if (hostnames.length === 0) {
+    throw new Error(
+      'Caddy has no served hostnames — register a route via public_web, or set extra_hostnames.',
+    );
+  }
+
+  const caddyfile = generateCaddyfile(routes, {
+    hostnames,
+    email,
+    acmeCa: acmeCa || undefined,
+  });
+  remoteExec.installCaddyfile(caddyIp, caddyfile);
+  remoteExec.reloadCaddy(caddyIp);
+  logger.success(
+    `Caddyfile reconciled: ${hostnames.length} hostname(s), ${routes.length} route(s)`,
+  );
+
+  return hostnames;
+}

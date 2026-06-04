@@ -179,3 +179,18 @@ export interface RouteOps {
    */
   deleteRoutesByModule(moduleId: string): void;
 }
+
+/**
+ * Read-only view of the web-route registry, injected into the OWN hooks of the
+ * module that PROVIDES `public_web` (ISS-0035). It lets that provider reconcile
+ * its running config from celilo's durable route table without touching the DB
+ * (module scripts must not) and without consuming its own capability. Only the
+ * provider gets this — consumers never see the full table. Exposed in the hook
+ * context under `capabilities.web_routes`.
+ */
+export interface RouteReadView {
+  /** Every registered route, across all modules. */
+  getAllRoutes(): WebRoute[];
+  /** Routes owned by a specific module. */
+  getRoutes(moduleId: string): WebRoute[];
+}

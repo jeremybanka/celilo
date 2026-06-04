@@ -16,6 +16,7 @@ export type {
   HookName,
   WebRoute,
   RouteOps,
+  RouteReadView,
 } from './types';
 
 // Utilities

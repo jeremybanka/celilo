@@ -15,16 +15,19 @@
  */
 
 import { execSync } from 'node:child_process';
-import { defineHook, generateCaddyfile, shellEscape } from '@celilo/capabilities';
+import { defineHook, shellEscape } from '@celilo/capabilities';
 import type {
   DeployedSystem,
   DnsInternalCapability,
   DnsRegistrarCapability,
   FirewallCapability,
   HookLogger,
+  RouteReadView,
   SecretCapturingHookOutput,
+  WebRoute,
 } from '@celilo/capabilities';
 import type { CaddyConfig } from '../celilo/types';
+import { reconcileCaddyfile, servedHostnames } from './reconcile';
 
 /**
  * Build the remote shell command that probes for an ACME cert on the
@@ -116,6 +119,13 @@ export const defaultRemoteExec: RemoteExec = {
 
 export interface CaddySetupNetworkDeps {
   config: CaddyConfig;
+  /**
+   * The full web-route table, from the injected read-only `web_routes` view
+   * (ISS-0035). The Caddyfile is rendered from these REAL routes — not an empty
+   * list (the ISS-0032 outage) — and the served-hostname set is derived from
+   * them ∪ the route-less extras. Defaults to empty (caddy serving only extras).
+   */
+  routes?: WebRoute[];
   systems: DeployedSystem[];
   logger: HookLogger;
   capabilities: {
@@ -142,6 +152,7 @@ export async function caddySetupNetwork(
 ): Promise<SecretCapturingHookOutput> {
   const {
     config,
+    routes = [],
     systems,
     logger,
     capabilities,
@@ -162,14 +173,19 @@ export async function caddySetupNetwork(
     throw new Error('No deployed system found');
   }
 
-  const hostnames = Array.isArray(config.hostnames)
+  // Served hostnames = the FQDNs from registered web_routes, plus any
+  // route-less extras the operator configured. web_routes is the source of
+  // truth (ISS-0032); `config.hostnames` is treated as the extras set here
+  // until that field is renamed to `extra_hostnames` (ISS-0035 follow-up).
+  const extraHostnames = Array.isArray(config.hostnames)
     ? (config.hostnames as unknown[]).filter(
         (h): h is string => typeof h === 'string' && h.length > 0,
       )
     : [];
+  const hostnames = servedHostnames(routes, extraHostnames);
   if (hostnames.length === 0) {
     throw new Error(
-      'caddy.hostnames is empty — every Caddy instance must serve at least one FQDN',
+      'Caddy has no served hostnames — register a route via public_web, or set hostnames (extra_hostnames).',
     );
   }
 
@@ -256,16 +272,20 @@ export async function caddySetupNetwork(
   // the deploy timeout.
   const acmeEmail = String(looseConfig.acme_email ?? '');
   const acmeCa = String(looseConfig.acme_ca ?? '');
-  const caddyfile = generateCaddyfile([], {
-    hostnames,
-    email: acmeEmail,
-    acmeCa: acmeCa || undefined,
-  });
   try {
-    logger.info('Loading real Caddyfile (post DNAT+DDNS)');
-    remoteExec.installCaddyfile(containerIp, caddyfile);
-    remoteExec.reloadCaddy(containerIp);
-    logger.success(`Caddyfile loaded with ${hostnames.length} hostname(s)`);
+    logger.info('Reconciling Caddyfile from web_routes (post DNAT+DDNS)');
+    // Render from the REAL routes (∪ extras), not an empty list — this is the
+    // ISS-0032 fix: a caddy redeploy no longer clobbers registered routes to
+    // placeholders. The same reconcile runs from the route-changed subscription.
+    reconcileCaddyfile({
+      routes,
+      extraHostnames,
+      email: acmeEmail,
+      acmeCa: acmeCa || undefined,
+      caddyIp: containerIp,
+      remoteExec,
+      logger,
+    });
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     throw new Error(
@@ -329,6 +349,14 @@ export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar', 'dns_in
   hook: 'on_install',
   requires: [],
   optional: ['firewall', 'dns_registrar', 'dns_internal'],
-  handler: async ({ config, systems, logger, capabilities }) =>
-    caddySetupNetwork({ config, systems, logger, capabilities }),
+  handler: async ({ config, systems, logger, capabilities }) => {
+    // `web_routes` is the read-only route view the framework injects into the
+    // public_web provider's own hooks (ISS-0035). Absent only if caddy isn't
+    // yet registered as the provider — treat as no routes (serve extras only).
+    const routeView = (capabilities as Record<string, unknown>).web_routes as
+      | RouteReadView
+      | undefined;
+    const routes = routeView?.getAllRoutes() ?? [];
+    return caddySetupNetwork({ config, routes, systems, logger, capabilities });
+  },
 });

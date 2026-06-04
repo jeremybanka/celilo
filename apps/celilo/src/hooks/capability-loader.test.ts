@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { HookLogger } from '@celilo/capabilities';
+import type { HookLogger, RouteReadView } from '@celilo/capabilities';
 import type { DbClient } from '../db/client';
 import { upsertModuleConfig } from '../services/module-config';
 import { cleanupTestDatabase, setupTestDatabase } from '../test-utils/database';
@@ -95,5 +95,35 @@ describe('Capability Loader', () => {
 
     expect(result).toHaveProperty('dns_registrar');
     expect(result.dns_registrar).toBeTruthy();
+  });
+
+  test('injects a read-only web_routes view into the public_web provider own hooks (ISS-0035)', async () => {
+    const modulePath = join(tempDir, 'caddy');
+    mkdirSync(modulePath, { recursive: true });
+    db.$client.run(
+      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('caddy', 'Caddy', '1.0.0', '${modulePath}', '{}')`,
+    );
+    db.$client.run(
+      `INSERT INTO capabilities (module_id, capability_name, version, data, registered_at) VALUES ('caddy', 'public_web', '1.0.0', '{}', unixepoch())`,
+    );
+    db.$client.run(
+      `INSERT INTO web_routes (slug, module_id, type, path, hostname, target_host, target_port, websocket) VALUES ('apt--root', 'apt-repo', 'reverse_proxy', '/', 'apt.example.com', '10.0.20.50', 8080, 0)`,
+    );
+    db.$client.run(
+      `INSERT INTO web_routes (slug, module_id, type, path, hostname, target_host, target_port, websocket) VALUES ('auth--root', 'authentik', 'reverse_proxy', '/', 'auth.example.com', '10.0.20.51', 9000, 0)`,
+    );
+
+    // caddy running its OWN hook gets a read-only view of the route registry.
+    const provider = await loadCapabilityFunctions('caddy', db, noopLogger);
+    expect(provider).toHaveProperty('web_routes');
+    const view = provider.web_routes as RouteReadView;
+    const all = view.getAllRoutes();
+    expect(all).toHaveLength(2);
+    expect(all.map((r) => r.hostname).sort()).toEqual(['apt.example.com', 'auth.example.com']);
+    expect(view.getRoutes('apt-repo').map((r) => r.hostname)).toEqual(['apt.example.com']);
+
+    // A consumer (not the provider) never sees the route table.
+    const consumer = await loadCapabilityFunctions('apt-repo', db, noopLogger);
+    expect(consumer).not.toHaveProperty('web_routes');
   });
 });
