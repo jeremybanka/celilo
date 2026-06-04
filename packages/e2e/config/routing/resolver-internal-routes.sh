@@ -54,6 +54,9 @@ $(printf "${SPLIT_HORIZON_BLOCK}")
     # apt install step in the bootstrap-apt test. See SIMULATOR_IPS.APT_REPO.
     # (No backticks in this heredoc — it is unquoted, so backticks execute.)
     local-data: "apt.celilo.lab. IN A 100.64.0.60"
+    # MinIO S3 simulator — backup/restore target for the migration e2e.
+    # See SIMULATOR_IPS.MINIO.
+    local-data: "minio.lab. IN A 100.64.0.61"
 
 forward-zone:
     name: "."

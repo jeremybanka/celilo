@@ -28,6 +28,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { Database } from 'bun:sqlite';
 import { defineHook } from '@celilo/capabilities';
 import type { CeliloMgmtConfig } from '../celilo/types';
 
@@ -58,25 +59,28 @@ function getMasterKeyPath(stateDir: string): string {
 }
 
 /**
- * SQLite consistent snapshot via the .backup API. We use the
- * `sqlite3` CLI (always available on the management host as a celilo
- * runtime dep) rather than re-opening the DB inside the hook process,
- * which would race with whatever opened it for us in the first place
- * (the celilo CLI invoking the hook).
+ * Consistent SQLite snapshot via bun:sqlite's serialize().
  *
- * Falls back to a file copy if sqlite3 isn't on PATH — the copy IS
- * unsafe under concurrent writes but the framework refuses
- * concurrent operations via refuseIfInFlight, so in practice the DB
- * is quiescent at backup time.
+ * celilo runs the DB in WAL mode (apps/celilo/src/db/client.ts), so committed
+ * rows live in `celilo.db-wal` until a checkpoint folds them into the main
+ * file. The main file is routinely a single near-empty page while ALL the
+ * real data (20+ tables, modules, config, secrets) sits in the WAL. A readonly
+ * connection reads THROUGH the WAL, so serialize() captures the full committed
+ * state into one standalone file — exactly what restore needs.
+ *
+ * The previous implementation shelled out to `sqlite3 ".backup"` and fell back
+ * to a plain copyFileSync when the CLI was absent. On a deb-installed box
+ * there IS no sqlite3 CLI, so the fallback ran — and a plain copy of the main
+ * file alone DROPS the WAL, producing a silently EMPTY backup (restore then
+ * installs an empty DB). bun:sqlite is a Bun built-in, always available to the
+ * hook, and reads the WAL correctly — no CLI dependency, no data loss.
  */
 function snapshotDatabase(srcPath: string, destPath: string): void {
+  const db = new Database(srcPath, { readonly: true });
   try {
-    execSync(`sqlite3 "${srcPath}" ".backup '${destPath}'"`, { stdio: 'pipe' });
-  } catch {
-    // sqlite3 CLI not available — fall back to a plain copy. The
-    // in-flight refusal infrastructure (Phase 1) guarantees no
-    // concurrent writers, so this is safe in practice.
-    copyFileSync(srcPath, destPath);
+    writeFileSync(destPath, db.serialize());
+  } finally {
+    db.close();
   }
 }
 

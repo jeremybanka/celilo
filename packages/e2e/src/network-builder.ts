@@ -143,6 +143,19 @@ export class NetworkBuilder {
     return this;
   }
 
+  /**
+   * Bring up a SECOND management-class box named `celilo-mgr-2` (192.168.0.101)
+   * using the given image variant. The migration restore e2e uses this to get a
+   * fresh target box alongside the primary backup source. The second box is not
+   * auto-init'd (container-manager keys off the `management` name), so it stays
+   * an empty restore target until the test `apt install celilo` + `restore`s it.
+   * Reach it with `net.exec('celilo-mgr-2', …)`.
+   */
+  secondaryManagementVariant(variant: 'default' | 'vanilla'): this {
+    this.config.secondaryManagementVariant = variant;
+    return this;
+  }
+
   async start(): Promise<NetworkHandle> {
     // Pre-flight: ensure mounted module directories have deps installed.
     // Without this, `module import` tries to `bun install` inside Docker

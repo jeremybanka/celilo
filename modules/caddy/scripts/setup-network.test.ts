@@ -269,9 +269,16 @@ describe('caddySetupNetwork', () => {
       ...setup(),
     });
 
+    // Internal DNS records point at caddy's OWN IP (baseSystems ipv4_address
+    // 10.0.20.5), NOT the firewall NAT IP (10.0.10.5). Internal clients in
+    // other zones reach caddy by routing to its real IP through the firewall;
+    // they can't hit the firewall's internal NAT IP directly (that only works
+    // on a flat single-network homelab). setup-network.ts:239-260 documents
+    // this deliberate choice — the firewall's natIp is intentionally ignored
+    // here. (The broader caddy-vs-public_web NAT-IP reconciliation is ISS-0029.)
     expect(dns_internal.calls).toEqual([
-      { host: 'www.iamtheinternet.org', type: 'A', value: '10.0.10.5' },
-      { host: 'iamtheinternet.org', type: 'A', value: '10.0.10.5' },
+      { host: 'www.iamtheinternet.org', type: 'A', value: '10.0.20.5' },
+      { host: 'iamtheinternet.org', type: 'A', value: '10.0.20.5' },
     ]);
   });
 

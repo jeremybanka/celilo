@@ -1575,6 +1575,11 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       return handleBackupImport(parsed.args, parsed.flags);
     }
 
+    if (parsed.subcommand === 'pull') {
+      const { handleBackupPull } = await import('./commands/backup-pull');
+      return handleBackupPull(parsed.args, parsed.flags);
+    }
+
     return {
       success: false,
       error: `Unknown backup subcommand: ${parsed.subcommand}\n\nRun "celilo backup --help" for usage`,

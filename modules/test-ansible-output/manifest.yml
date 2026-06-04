@@ -1,0 +1,70 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+celilo_contract: "1.0"
+id: test-ansible-output
+name: Test Ansible Output
+version: 1.0.0
+description: >-
+  E2E fixture module. Deploys an Ansible role that runs 25 one-second sleep
+  tasks so the harness can assert ansible task output streams in real time
+  (packages/e2e/tests/ansible-output.test.ts). Not a real application.
+
+requires:
+  capabilities: []
+  machine:
+    cpu: 1
+    memory: 512
+    disk: 5
+    storage: datacenter
+    zone: app
+
+provides:
+  capabilities: []
+
+variables:
+  owns:
+    # Container infrastructure (auto-allocated/derived). All optional so the
+    # module is BOTH machine- and container-deployable (universal-infrastructure
+    # principle) — a machine-pool deploy skips them. Mirrors homebridge.
+    - name: vmid
+      type: integer
+      required: false
+      description: Proxmox VM ID (auto-allocated by IPAM; not needed for machine deployments)
+      source: infrastructure
+    - name: target_node
+      type: string
+      required: false
+      description: Proxmox node (auto-derived from container service; not needed for machine deployments)
+      source: infrastructure
+    - name: lxc_template
+      type: string
+      required: false
+      description: LXC template path (auto-derived from container service)
+      source: infrastructure
+    - name: target_ip
+      type: string
+      required: false
+      description: Container IP in CIDR format (auto-allocated by IPAM)
+      source: infrastructure
+    - name: gateway
+      type: string
+      required: false
+      description: Gateway IP (auto-derived from zone configuration)
+      source: infrastructure
+    - name: vlan
+      type: integer
+      required: false
+      description: VLAN tag (auto-derived from zone configuration)
+      source: infrastructure
+
+    - name: hostname
+      type: string
+      required: false
+      description: Hostname (used for DNS and Ansible inventory)
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      default: "test-ansible-output"
+
+  imports: []
+
+secrets:
+  declares: []

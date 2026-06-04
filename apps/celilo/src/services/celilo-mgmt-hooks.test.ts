@@ -13,6 +13,7 @@
  * and (eventually) a fresh-box e2e.
  */
 
+import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -103,7 +104,14 @@ describe('celilo-mgmt on_backup', () => {
     );
 
     dbPath = join(dir, 'celilo.db');
-    writeFileSync(dbPath, 'fake-sqlite-bytes-for-test');
+    // A REAL (minimal) SQLite DB. on_backup snapshots it via bun:sqlite
+    // serialize(), which requires a valid database file — a plain byte blob
+    // makes the serializer read a garbage page count and OOM. One table with a
+    // row is enough to exercise the snapshot path.
+    const seed = new Database(dbPath);
+    seed.run('CREATE TABLE backup_probe (id INTEGER PRIMARY KEY, v TEXT)');
+    seed.run("INSERT INTO backup_probe (v) VALUES ('hello')");
+    seed.close();
     process.env.CELILO_DB_PATH = dbPath;
 
     keyPath = join(dir, 'master.key');

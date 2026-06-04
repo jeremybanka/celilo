@@ -233,14 +233,24 @@ export async function restoreFromArtifactFile(
       }
     }
 
-    // 7. Apply staged system files (celilo.db + master.key).
-    //    These were staged by celilo-mgmt's on_restore at
-    //    restore_dir/system/. The live process has the DB open, so
-    //    this swap must happen AFTER the hook returns (which is now).
+    // 7. Complete the operation BEFORE swapping the DB. The swap
+    //    (applyStagedSystemFiles) is the final, irreversible step: it closes
+    //    the live DB and overwrites celilo.db with the artifact's. Marking the
+    //    operation complete writes to module_operations — if done AFTER the
+    //    swap it reopens the freshly-staged artifact DB in THIS process and
+    //    throws SQLITE_IOERR (a fresh process opens the same file fine; it's a
+    //    same-process post-swap reopen artifact). The operation row lives in
+    //    the pre-swap DB the swap discards anyway, so completing it here —
+    //    while that DB is still open — is correct and avoids the reopen.
+    //    Nothing in-process must touch the DB after the swap; migrateRestoredDb
+    //    (the CLI's next step) is best-effort and tolerates a reopen failure.
+    completeOperation(opId);
+
+    // 8. Apply staged system files (celilo.db + master.key + fleet SSH key).
+    //    Staged by celilo-mgmt's on_restore at restore_dir/system/. The live
+    //    process had the DB open, so this swap happens AFTER the hook returns.
     const systemStaging = join(restoreDataDir, 'system');
     const apply = applyStagedSystemFiles(systemStaging);
-
-    completeOperation(opId);
 
     return {
       success: true,

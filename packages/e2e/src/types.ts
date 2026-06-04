@@ -45,6 +45,16 @@ export interface NetworkConfig {
    * install.sh inside the container. See packages/e2e/tests/install-sh.test.ts.
    */
   managementVariant?: 'default' | 'vanilla';
+
+  /**
+   * When set, brings up a SECOND management-class box named `celilo-mgr-2`
+   * (at 192.168.0.101 on `internal`) using the given image variant. Used by
+   * the migration restore e2e: the primary box is the backup source, the
+   * second box is a fresh target that `apt install celilo` + `celilo restore`s
+   * into. The second box is NOT auto-init'd by container-manager (which keys
+   * off the `management` name), so it comes up as an empty restore target.
+   */
+  secondaryManagementVariant?: 'default' | 'vanilla';
 }
 
 export interface ExecResult {

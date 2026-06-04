@@ -35,7 +35,11 @@ describe('ansible output streaming', () => {
 
   test('add machine and import module', async () => {
     progress('adding machine', 'machine added');
-    await net.celilo('machine add 10.0.20.10 --ssh-user root');
+    // --zone app: the target sits in the app network (10.0.20.0/24) but the
+    // app-zone subnet isn't configured in this minimal test, so zone inference
+    // can't place it. The explicit override pins it to 'app', matching the
+    // test-ansible-output module's `requires.machine.zone: app`.
+    await net.celilo('machine add 10.0.20.10 --ssh-user root --zone app');
 
     progress('importing test module', 'module imported');
     await net.celilo(`module import ${MODULE_PATH} --skip-verify`);

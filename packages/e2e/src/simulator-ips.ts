@@ -33,6 +33,8 @@ export const SIMULATOR_IPS = {
   NPM_REGISTRY: '100.64.0.59',
   /** apt-repo simulator — serves the celilo + celilo-bootstrap .debs (mirrors apt.celilo.computer). */
   APT_REPO: '100.64.0.60',
+  /** MinIO S3-compatible object storage — backup/restore target (replaces AWS S3 in tests). Reachable at http://minio.lab. */
+  MINIO: '100.64.0.61',
   /** Pebble ACME server (replaces production Let's Encrypt). */
   PEBBLE: '100.64.0.100',
 } as const;

@@ -1106,6 +1106,16 @@ export const COMMANDS: CommandDef[] = [
                 takesValue: true,
               },
               { name: 'name', description: 'Storage name', takesValue: true },
+              {
+                name: 'access-key-id',
+                description: 'S3 access key ID (non-interactive)',
+                takesValue: true,
+              },
+              {
+                name: 'secret-access-key',
+                description: 'S3 secret access key (non-interactive)',
+                takesValue: true,
+              },
             ],
           },
         ],
@@ -1223,6 +1233,19 @@ export const COMMANDS: CommandDef[] = [
           },
           { name: 'storage', description: 'Storage destination ID', takesValue: true },
           { name: 'yes', description: 'Skip confirmation', takesValue: false },
+        ],
+      },
+      {
+        name: 'pull',
+        description: "Download another box's backup artifact from a storage destination",
+        flags: [
+          { name: 'storage', description: 'Storage destination name', takesValue: true },
+          {
+            name: 'module',
+            description: 'Module ID whose backup to pull (default: system state)',
+            takesValue: true,
+          },
+          { name: 'output', description: 'Local path to write the artifact', takesValue: true },
         ],
       },
     ],

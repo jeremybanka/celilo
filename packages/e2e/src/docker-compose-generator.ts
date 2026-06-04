@@ -307,6 +307,19 @@ export function generateSharedInfraYaml(): string {
     cap_add: ['NET_ADMIN'],
   });
 
+  // MinIO S3-compatible object storage — the backup/restore target that stands
+  // in for AWS S3. Reachable at http://minio.lab from any container using
+  // the internal/public resolver. celilo's S3 provider (forcePathStyle + custom
+  // endpoint) drives it unchanged. Inbound-only like the other HTTP sims, so no
+  // dns/route wiring; the celilo-backups bucket is pre-created at startup.
+  // Drives the migration restore e2e (push via `backup --storage`, pull via
+  // `backup pull`).
+  services.minio = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.minio' },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.MINIO } },
+    cap_add: ['NET_ADMIN'],
+  });
+
   const compose = { networks, volumes, services };
   return stringify(compose, { lineWidth: 120 });
 }
@@ -368,26 +381,37 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   //              docker commit), used by every other test.
   //
   // build-infra produces both tags; tests just reference them.
-  const managementImage =
-    config.managementVariant === 'vanilla'
-      ? { image: 'celilo-e2e/management:vanilla' as string }
-      : { image: 'celilo-e2e/management:latest' as string };
+  // A management-class box. Emitted once for the primary `management` box and,
+  // when a secondary variant is configured (migration restore e2e), again for
+  // a fresh `celilo-mgr-2`. Both use existing image tags (never `build:` —
+  // see the bake-commit note above) and identical networking/env so the second
+  // box reaches the apt/npm/minio sims over internet egress exactly like the
+  // first. container-manager's celilo-init + routing-verify target the
+  // `management` container by name, so `celilo-mgr-2` comes up fresh and
+  // un-init'd — the empty target restore needs.
+  const emitManagement = (variant: 'default' | 'vanilla' | undefined, ip: string) =>
+    baseService({
+      image:
+        variant === 'vanilla' ? 'celilo-e2e/management:vanilla' : 'celilo-e2e/management:latest',
+      networks: { internal: { ipv4_address: ip } },
+      cap_add: ['NET_ADMIN'],
+      volumes: [
+        ...(celiloRoot ? [`${celiloRoot}:/celilo`] : []),
+        'ssh-keys:/ssh-keys',
+        ...(config.managementVolumes ?? []),
+      ],
+      environment: {
+        DDNS_ENDPOINT: `http://${SIMULATOR_IPS.NAMECHEAP_DNS}:8080/update`,
+        DEFAULT_GATEWAY: managementDefaultGw,
+        CELILO_REGISTRY_URL: 'http://e2e-registry.lab',
+      },
+    });
 
-  services.management = baseService({
-    ...managementImage,
-    networks: { internal: { ipv4_address: '192.168.0.100' } },
-    cap_add: ['NET_ADMIN'],
-    volumes: [
-      ...(celiloRoot ? [`${celiloRoot}:/celilo`] : []),
-      'ssh-keys:/ssh-keys',
-      ...(config.managementVolumes ?? []),
-    ],
-    environment: {
-      DDNS_ENDPOINT: `http://${SIMULATOR_IPS.NAMECHEAP_DNS}:8080/update`,
-      DEFAULT_GATEWAY: managementDefaultGw,
-      CELILO_REGISTRY_URL: 'http://e2e-registry.lab',
-    },
-  });
+  services.management = emitManagement(config.managementVariant, '192.168.0.100');
+
+  if (config.secondaryManagementVariant) {
+    services['celilo-mgr-2'] = emitManagement(config.secondaryManagementVariant, '192.168.0.101');
+  }
 
   // --- Internal split-horizon DNS resolver ---
   // Resolves the test domain to caddy's internal DMZ IP so management can

@@ -26,7 +26,12 @@ import { getOrCreateMasterKey } from '../secrets/master-key';
 import { shellEscape } from '../utils/shell';
 import { buildManifest } from './backup-manifest';
 import { completeBackup, createBackupRecord, failBackup, listBackups } from './backup-metadata';
-import { createStorageProvider, getBackupStorage, getDefaultBackupStorage } from './backup-storage';
+import {
+  createStorageProvider,
+  getBackupStorage,
+  getBackupStorageByStorageId,
+  getDefaultBackupStorage,
+} from './backup-storage';
 import { materializeCrossModuleRoot, moduleHasCrossModuleRead } from './cross-module-read';
 import { getModuleSystems } from './deployed-systems';
 import {
@@ -57,7 +62,11 @@ export type BackupSchedule = 'hourly' | 'daily' | 'weekly' | 'monthly' | 'manual
  */
 export function resolveStorage(storageId?: string) {
   if (storageId) {
-    const storage = getBackupStorage(storageId);
+    // Accept the human storageId NAME (what `storage list` shows and what the
+    // operator passes to --storage, e.g. "aws-backups") first, falling back to
+    // the internal UUID. Users never see UUIDs (CLAUDE.md), so name-first is
+    // the correct resolution order.
+    const storage = getBackupStorageByStorageId(storageId) ?? getBackupStorage(storageId);
     if (!storage) {
       throw new Error(`Storage not found: ${storageId}`);
     }
