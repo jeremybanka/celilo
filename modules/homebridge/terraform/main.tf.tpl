@@ -44,6 +44,7 @@ resource "proxmox_lxc" "homebridge" {
   unprivileged    = true
   onboot          = true
   start           = true
+  nameserver   = "$self:lxc_nameserver"
 
   features {
     nesting = false

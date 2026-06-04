@@ -21,6 +21,7 @@ resource "proxmox_lxc" "dns_internal" {
   unprivileged = true
   onboot       = true
   start        = true
+  nameserver   = "$self:lxc_nameserver"
 
   vmid   = $infra:main.vmid
   cores  = $self:requires.machine.cpu

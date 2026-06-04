@@ -44,6 +44,7 @@ resource "proxmox_lxc" "celilo_apt_repo" {
   unprivileged    = true
   onboot          = true
   start           = true
+  nameserver   = "$self:lxc_nameserver"
 
   features {
     nesting = false

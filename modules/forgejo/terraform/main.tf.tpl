@@ -35,6 +35,7 @@ resource "proxmox_lxc" "forgejo" {
   unprivileged = true
   onboot       = true
   start        = true
+  nameserver   = "$self:lxc_nameserver"
 
   vmid   = $infra:main.vmid
   cores  = $self:requires.machine.cpu

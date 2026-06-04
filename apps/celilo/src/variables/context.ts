@@ -471,6 +471,40 @@ export async function buildResolutionContext(
     systemConfigMap[row.key] = row.value;
   }
 
+  // LXC nameserver list (v2/LXC_INTERNAL_DNS.md). Proxmox's `nameserver` is a
+  // space-separated primary/secondary list. Compose it so every celilo-built
+  // LXC boots with a working resolver — before Ansible's apt update, and
+  // independent of which Proxmox node it lands on (the nodes' DNS defaults
+  // diverge): the internal dns_internal resolver first (it recurses, so it
+  // also answers external names), then the public resolvers as fallback.
+  // Bootstrap (no dns_internal provider registered yet — e.g. the DNS module's
+  // own LXC) → public only, so apt still works. Injected as
+  // $self:lxc_nameserver, mirroring how inventory.* are auto-derived; the
+  // proxmox_lxc terraform template drops it straight into `nameserver`.
+  {
+    const publicDns: string[] = [];
+    for (const key of ['dns.primary', 'dns.fallback']) {
+      const raw = systemConfigMap[key];
+      if (raw) {
+        for (const part of raw.split(',')) {
+          const ip = part.trim();
+          if (ip) publicDns.push(ip);
+        }
+      }
+    }
+    const dnsInternal = capabilitiesMap.dns_internal as { server?: { ip?: unknown } } | undefined;
+    // The dns_internal capability advertises the provider's address, which may
+    // carry a CIDR suffix (technitium's server.ip resolves from target_ip,
+    // e.g. "192.168.0.151/24"). A nameserver must be a bare IP — strip it.
+    const rawInternalIp =
+      typeof dnsInternal?.server?.ip === 'string' ? dnsInternal.server.ip : undefined;
+    const internalIp = rawInternalIp ? rawInternalIp.split('/')[0] : undefined;
+    const nameservers = internalIp ? [internalIp, ...publicDns] : publicDns;
+    if (nameservers.length > 0) {
+      selfConfig.lxc_nameserver = nameservers.join(' ');
+    }
+  }
+
   // Fetch system secrets (for $system_secret: variables)
   const systemSecretsMap: Record<string, string> = {};
   try {
