@@ -674,6 +674,23 @@ resource "proxmox_lxc" "container" {
       expect(twice).toBe(once);
     });
 
+    test('does not double-inject nameserver when the template already has one', () => {
+      // A stale copied module (or an author-set nameserver) — injecting a second
+      // would be a terraform "Attribute redefined" error.
+      const stale = [
+        'resource "proxmox_lxc" "caddy" {',
+        '  target_node  = "pve"',
+        '  nameserver   = "$self:lxc_nameserver"',
+        '  start        = true',
+        '}',
+      ].join('\n');
+      const out = injectProxmoxLxcDns(stale, true);
+      // Exactly one nameserver attribute survives.
+      expect(out.match(/nameserver\s*=/g)?.length).toBe(1);
+      // The lifecycle guard is still added.
+      expect(out).toContain('ignore_changes = [nameserver]');
+    });
+
     test('leaves non-proxmox_lxc resources untouched', () => {
       const vm = ['resource "proxmox_vm" "build" {', '  cores = 4', '}'].join('\n');
       expect(injectProxmoxLxcDns(vm, true)).toBe(vm);

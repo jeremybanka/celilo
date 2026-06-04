@@ -160,16 +160,24 @@ export function getOutputFilename(templateFilename: string): string {
  * @returns Content with DNS injected into each proxmox_lxc resource
  */
 export function injectProxmoxLxcDns(content: string, hasNameserver: boolean): string {
-  // Already injected (idempotent) or author opted in — leave it alone.
+  // Already injected (idempotent) or author opted into the lifecycle — done.
   if (content.includes('ignore_changes = [nameserver]')) {
     return content;
   }
+
+  // A template that still carries a `nameserver = …` attribute — a stale copied
+  // module from before the per-template lines were reverted, or an author who
+  // set it by hand — already supplies the value. Injecting a second `nameserver`
+  // is a terraform "Attribute redefined" error. So skip the value line when one
+  // exists and just add the lifecycle guard (the load-bearing part). Both cases
+  // converge on exactly one nameserver + ignore_changes.
+  const alreadyHasNameserver = /^[ \t]*nameserver[ \t]*=/m.test(content);
 
   const openLineRe = /^([ \t]*)resource\s+"proxmox_lxc"\s+"[^"]+"\s*\{[ \t]*$/gm;
   return content.replace(openLineRe, (openLine, indent: string) => {
     const inner = `${indent}  `;
     const injected = [openLine];
-    if (hasNameserver) {
+    if (hasNameserver && !alreadyHasNameserver) {
       injected.push(`${inner}nameserver = "$self:lxc_nameserver"`);
     }
     injected.push(`${inner}lifecycle {`);
