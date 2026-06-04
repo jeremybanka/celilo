@@ -1,0 +1,45 @@
+id: ISS-0038
+title: Document the out-of-band master-key transfer in the celilo-mgr migration (Phase D)
+status: open
+category: docs
+severity: high
+created: 2026-06-04
+tags: [migration, master-key, restore, encryption, documentation]
+
+summary: |
+  The celilo-mgmt backup envelope is encrypted with the source box's master key,
+  and the master.key itself lives INSIDE that encrypted tar — so it cannot decrypt
+  itself. restore-from-file decrypts with the TARGET's current master key
+  ("the current master key must match the one the artifact was encrypted with").
+  Therefore the source's master.key MUST reach the new box OUT OF BAND before
+  `restore --force` — it is the migration's one secret that can't ride inside the
+  backup. v2/CELILO_MGMT_MIGRATION.md Phase C/D never states this: it bootstraps a
+  fresh box (which generates a throwaway master key) then runs restore, which would
+  fail to decrypt. Without the manual key carry, the documented flow does not work.
+
+scope: |
+  - v2/CELILO_MGMT_MIGRATION.md Phase C/D: add an explicit step to copy
+    /var/celilo/master.key from turnip to celilo-mgr (e.g. scp, 0600, celilo-owned)
+    BEFORE `celilo restore --force`, with the security caveat (root secret in
+    transit; the doc already lists "master.key lost/corrupted in transit" as a
+    risk but never says it IS transferred).
+  - The P5 e2e (e2e/tests/migration-restore.test.ts) already models the carry —
+    its comment is the canonical description of why.
+
+acceptance:
+  - Phase C/D documents the out-of-band master-key copy as a required step, with
+    placement (before restore) and the security note.
+  - Consider (as a sub-decision, not a blocker) whether celilo should offer a
+    first-class key-transfer affordance (e.g. a `celilo migrate` command) instead
+    of a manual scp.
+
+related:
+  docs: [v2/CELILO_MGMT_MIGRATION.md, apps/celilo/designs/P5_MIGRATION_E2E.md]
+  issues: [ISS-0037]
+
+notes: |
+  2026-06-04 — Found by the P5 migration-restore e2e: restore failed "Decryption
+  failed ... master key may not match the one used at backup time" until the test
+  carried master.key from source to target before restore. The doc is the user's
+  in-flight file (v2/CELILO_MGMT_MIGRATION.md) — left untouched; this issue tracks
+  the needed edit.

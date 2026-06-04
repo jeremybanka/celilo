@@ -1,0 +1,52 @@
+id: ISS-0040
+title: Reconcile internal-DNS record value — caddy registers container IP, public_web registers firewall NAT IP
+status: open
+category: design
+severity: medium
+created: 2026-06-04
+tags: [dns, internal-dns, caddy, public_web, split-horizon, nat, ISS-0029]
+
+summary: |
+  Two live paths register internal DNS A records with CONTRADICTING values:
+  caddy's setup-network.ts (on_install) points a served hostname at caddy's OWN
+  IP (the deployed system's ipv4_address), arguing internal cross-zone clients
+  route to caddy's real IP and CAN'T reach the firewall's internal NAT IP
+  (which only works on a flat single-network homelab). public-web.ts (the path
+  that registers e.g. apt.celilo.computer) points at the firewall NAT IP
+  (`firewallNatIp || caddyIp`), so internal users hairpin through the iptables
+  DNAT. They may register different hostnames (no direct clash today) but the
+  value SEMANTICS conflict — and it decides what internal clients actually
+  connect to. ISS-0029's design doc (v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md)
+  flagged this exact contradiction and asked for operator confirmation + a
+  follow-up; this is that follow-up.
+
+scope: |
+  - modules/caddy/scripts/setup-network.ts:239-260 (registers containerIp; natIp
+    deliberately ignored — well-documented rationale).
+  - packages/capabilities/src/public-web.ts (~683, registers firewallNatIp||caddyIp).
+  - apps/celilo/src/services/dns-provider-backfill.ts (backfillWebRouteDns — uses
+    the firewall NAT IP; matches public-web).
+  - The split-horizon resolver model: in a multi-zone homelab, what does an
+    internal client in zone X actually route to when reaching a service in zone Y?
+
+acceptance:
+  - One documented rule for internal-DNS record values, applied by BOTH caddy and
+    public_web/backfill, validated against the multi-zone routing reality (not just
+    the flat-network case).
+  - Unit tests for both paths assert the SAME value semantics.
+  - Operator confirms the chosen target (it decides reachability).
+
+related:
+  docs: [v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md, v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md]
+  issues: [ISS-0029, ISS-0032]
+
+notes: |
+  2026-06-04 — A caddy setup-network unit test
+  (modules/caddy/scripts/setup-network.test.ts) was committed RED by 2daa78c
+  (ISS-0032): it expected the NAT IP (10.0.10.5) while the code, in the same
+  commit, deliberately switched to caddy's container IP (10.0.20.5) — the test
+  assertion wasn't updated. Realigned the stale test to the code's documented
+  intent (container IP) to restore the green bar; the BROADER caddy-vs-public_web
+  reconciliation is this issue. Surfaced cross-session: the caddy/public_web
+  refactor owner (ISS-0029/0032) and P5 both hit it; neither path "owns" the
+  value contradiction — hence this issue.

@@ -1,0 +1,49 @@
+id: ISS-0035
+title: Never raw-copy a live SQLite DB — WAL-mode hot copies silently drop committed data
+status: open
+category: bug
+severity: high
+created: 2026-06-04
+tags: [backup, sqlite, wal, data-loss, on_backup, celilo-mgmt, migration]
+
+summary: |
+  celilo runs celilo.db in WAL mode (apps/celilo/src/db/client.ts:207). Committed
+  rows live in `celilo.db-wal` until a checkpoint folds them into the main file,
+  so the main file is routinely a single near-empty page (4 KB) while ALL the
+  real state (20+ tables, modules, config, secrets) sits in the WAL. Any code
+  that snapshots the DB with a plain file copy of celilo.db ALONE captures an
+  empty database — silent, total data loss. celilo-mgmt's on_backup did exactly
+  this on its fallback path: it tried `sqlite3 ".backup"` but fell back to
+  copyFileSync when the sqlite3 CLI was absent — which it always is on a
+  deb-installed box. The migration restore then installed an empty DB. Fixed in
+  on_backup by snapshotting via bun:sqlite `serialize()` (reads through the WAL,
+  no CLI). This issue tracks the CLASS: no backend or module code may file-copy a
+  live SQLite DB.
+
+scope: |
+  - Fixed instance: modules/celilo-mgmt/scripts/on_backup.ts snapshotDatabase
+    (was sqlite3 .backup → copyFileSync fallback; now bun:sqlite serialize()).
+  - Sweep for other raw DB copies: grep `copyFileSync`/`cpSync`/`cp `/`tar` over
+    paths ending `.db` or `celilo.db` across apps/celilo/src and modules/*/scripts.
+  - The deb box ships no sqlite3 CLI (packaging/celilo) — any code assuming it is
+    fragile by the same mechanism.
+
+acceptance:
+  - on_backup snapshots via a WAL-aware path (serialize() / sqlite3_backup), never
+    a plain file copy; verified by a unit test that seeds a WAL DB with
+    uncheckpointed rows and asserts the snapshot contains them.
+  - No remaining code path file-copies a live celilo.db.
+  - (recurrence gate) An e2e/integration assertion that a backup→restore round-trip
+    preserves table/row counts (the migration-restore e2e now covers this end to
+    end; keep it green).
+
+related:
+  docs: [v2/CELILO_MGMT_MIGRATION.md, apps/celilo/designs/P5_MIGRATION_E2E.md]
+  issues: [ISS-0037]
+
+notes: |
+  2026-06-04 — Found by the P5 migration-restore e2e (the first end-to-end
+  backup→S3→restore test). The restored box came up with a 4 KB / 0-table DB; the
+  source's 614 KB lived entirely in celilo.db-wal. Fix shipped in the same change
+  set. Peter asked to file it given the severity (silent data loss on the real
+  Pi migration had it not been caught).
