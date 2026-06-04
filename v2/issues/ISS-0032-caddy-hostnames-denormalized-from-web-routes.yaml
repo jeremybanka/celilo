@@ -2,7 +2,7 @@ id: ISS-0032
 title: Make web_routes the single source of truth for caddy's served hostnames (demote config.hostnames)
 status: open
 category: design
-severity: medium
+severity: high
 created: 2026-06-04
 tags: [caddy, public_web, web_routes, denormalization, dns, tls, source-of-truth]
 
@@ -53,6 +53,20 @@ related:
   issues: [ISS-0029, ISS-0031]
 
 notes: |
+  2026-06-04 (severity raised to high) — This isn't just a tidy-up: it caused a
+  full app outage. caddy's setup-network regenerates the Caddyfile from
+  config.hostnames, which generateCaddyfile renders as PLACEHOLDER blocks
+  (`respond "Caddy reverse proxy is running"`) — NOT from web_routes, which
+  renders the real reverse_proxy blocks. So a `module deploy caddy` overwrites
+  the route-bearing Caddyfile with a placeholder-only one: TLS + certs keep
+  working, but EVERY app serves the placeholder instead of proxying. Confirmed
+  live — after a caddy redeploy the box's Caddyfile had 5 hostname blocks, 0
+  reverse_proxy, 5 placeholders; lunacycle/authentik/etc. all served the
+  placeholder. Recovery: re-run ANY route-owning module's on_install —
+  register_route regenerates the FULL Caddyfile from routeOps.getAllRoutes()
+  (public-web.ts:577), so one app restores all. The fix (read web_routes in
+  setup-network, not config.hostnames) makes a caddy redeploy non-destructive.
+
   2026-06-04 — Peter, reviewing why caddy had no cert for apt.celilo.computer:
   "is config.hostnames de-normalized data that is potentially wrong? should we be
   looking somewhere else as the source of truth?" Verified yes — config.hostnames
