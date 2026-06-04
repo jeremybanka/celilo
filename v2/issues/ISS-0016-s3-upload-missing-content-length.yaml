@@ -1,6 +1,6 @@
 id: ISS-0016
 title: Set ContentLength on S3 uploads so streamed PutObject doesn't fail
-status: open
+status: resolved
 category: bug
 severity: high
 created: 2026-06-03
@@ -39,3 +39,18 @@ notes: |
   fixed. Symptom: hook completes, upload fails. The 12-minute hang seen before
   the bloat fix was the same broken stream struggling with a ~95 MB body; with
   a small body it fails fast instead.
+
+  2026-06-04: Resolved. The code fix landed in d5c39d8 — upload() now reads the
+  file into a Buffer (self-describing length → SDK derives ContentLength, and a
+  Buffer is replayable across S3 retries/redirects, unlike a one-shot stream).
+  The missing recurrence gate is now added: apps/celilo/src/services/storage-providers/s3.test.ts
+  uploads a REAL on-disk multi-KB file through the provider and asserts the
+  PutObject Body is a Buffer (not a Readable) with length == the file —
+  verified to FAIL when upload() is reverted to createReadStream(). A second
+  test exercises download()'s multi-chunk streaming-to-disk (scope item 2:
+  short-read safe via stream/promises pipeline). Acceptance items 1 and 2 met;
+  the live `backup list`/restore round-trip (item 3) was operator-verified
+  during the celilo-mgr migration. Coverage boundary: the gate is a unit-level
+  invariant (Buffer body), not a live MinIO/localstack integration test — no
+  such harness exists in-repo. A true S3 integration test would be deeper
+  coverage if a MinIO harness is ever added (worth a follow-up if desired).
