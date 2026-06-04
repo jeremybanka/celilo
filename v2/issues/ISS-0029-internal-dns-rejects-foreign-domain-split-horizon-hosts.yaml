@@ -71,3 +71,18 @@ notes: |
   operator-declared zones / household-domain alias) under discussion; recommended
   per-FQDN split-horizon so the internal record wins and the rest of the parent
   domain recurses. Direction TBD before implementation.
+
+  2026-06-04 (resolved direction + technitium SHIPPED + VERIFIED LIVE) — Peter
+  rejected the per-FQDN/NXDOMAIN framing: celilo.computer is wholly celilo-owned,
+  so every host under it is a celilo deployment and there are no "unknown" names
+  to NXDOMAIN; full-zone authority is correct. Built (v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md):
+  Phase 0 registrableDomain (tldts) in @celilo/capabilities (3da5a6c); Phase 1
+  technitium auto-creates the split-horizon zone on demand in registerRecord
+  (06f6c49); Phase 2 deploy-time backfillWebRouteDns reconciles every web_routes
+  hostname at the firewall NAT IP, order-independent (a5bbb5a). Shipped:
+  @celilo/capabilities@0.3.0-alpha.0 on npm (alpha tag); technitium pinned to it
+  (4aad072); live redeploy verified — technitium "Created internal split-horizon
+  zone 'celilo.computer' on demand" and `dig @192.168.0.151 apt.celilo.computer`
+  → 192.168.0.253 (firewall NAT IP). The original non-fatal warning is gone.
+  Residual (status stays in-progress): knot parity (ISS-0030, deferred) and the
+  e2e recurrence-gate assertion; the @latest promotion of the capabilities alpha.
