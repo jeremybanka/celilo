@@ -1,0 +1,88 @@
+id: ISS-0035
+title: Purge provider-specific code from the capability layer (extract caddy out of public_web)
+status: open
+category: design
+severity: high
+created: 2026-06-04
+tags: [capability, abstraction, public_web, caddy, provider-agnostic, event-bus, cleanup]
+
+summary: |
+  `@celilo/capabilities` is the provider-AGNOSTIC contract layer every module
+  imports. A capability is an abstract interface; the whole point is that any
+  provider can implement it (caddy provides `public_web`; nginx/traefik could
+  too). But `packages/capabilities/src/public-web.ts` embeds caddy-specific
+  CODE — Caddyfile syntax generation AND deployment (SSH to the caddy host,
+  `/etc/caddy/Caddyfile`, `caddy adapt`, the admin API on :2019, `caddy:caddy`
+  ownership, `/srv/www/<slug>`). So `public_web` IS caddy: there's no seam to
+  plug in another reverse proxy, and a consumer that merely calls
+  `register_route` silently SSHes the caddy box from its own hook. The
+  abstraction is a fiction. An audit (2026-06-04) confirms the leak is
+  CONCENTRATED in this one file — the orchestrator (`apps/celilo/src`) is clean
+  (it does dynamic `publicWebProviders[0]` lookup; remaining caddy mentions
+  there are CLI help examples / test fixtures / comments). This is the operating
+  room we must clean before ISS-0032's fix can land on a sound base.
+
+scope: |
+  Concrete caddy-specific surface to extract out of packages/capabilities/src/public-web.ts
+  and into modules/caddy (file:line approx):
+    - generateCaddyfile (381), generateHostnameBlock (438), generateStaticBlock
+      (463), generateReverseProxyBlock (500), CaddyfileConfig (362) — Caddyfile
+      SYNTAX (nginx would emit different config; this is provider-specific).
+    - regenerateAndDeploy (572-597) — ssh root@caddy "cat > /etc/caddy/Caddyfile",
+      `caddy adapt --config … | curl … :2019/load`.
+    - register_route (689) calling regenerateAndDeploy inline (763); the static-
+      site path `/srv/www/<slug>` (478, 487, 788, 809, 875) and `chown caddy:caddy`
+      (831) on the publishStaticSite path.
+  Audit result for the rest of the framework (for the recurrence gate, not all
+  violations):
+    - apps/celilo/src — CLEAN of provider logic; provider names appear only in
+      CLI help text, test fixtures, and comments (LEGITIMATE). One borderline:
+      manifest/validate.ts:194 `cross_module_read: ['celilo-mgmt']` (legitimate —
+      celilo-mgmt is the management module, a deliberate privilege allow-list).
+    - packages/event-bus/src, packages/cli-display/src — CLEAN.
+    - Other @celilo/capabilities files (dns-internal.ts, firewall.ts, idp.ts)
+      mention technitium/knot/iptables/greenwave/authentik only in DOC COMMENTS
+      (LEGITIMATE) — but these are exactly what a naive recurrence-gate grep
+      would false-positive on; the gate needs a comment/allow-list exclusion.
+
+acceptance:
+  - packages/capabilities/src/public-web.ts contains ZERO caddy-specific code:
+    no Caddyfile syntax, no `/etc/caddy`, no `caddy adapt`/:2019, no SSH-to-caddy,
+    no `/srv/www`, no `caddy:caddy`. The Caddyfile generators + deploy/reload live
+    in modules/caddy.
+  - `public_web`'s `register_route` / `publishStaticSite` become provider-agnostic:
+    validate + write to the celilo registry (web_routes / static store via
+    routeOps) + SIGNAL the provider to reconcile. They no longer reach across to
+    a specific provider's host.
+  - The provider (caddy) owns ONE reconcile path: read web_routes (via injected
+    routeOps) → render its config → deploy + reload. It's driven both by caddy's
+    own deploy AND by the route-change signal. Design the signal on the event bus
+    (e.g. emit `public_web.routes_changed`; the caddy provider subscribes via a
+    hook subscription — ISS-0027 machinery — and runs its reconcile hook).
+  - A second `public_web` provider (nginx/traefik) could be implemented entirely
+    inside its own module, touching ZERO code in @celilo/capabilities.
+  - (recurrence gate — policy) Add an explicit CLAUDE.md rule: no provider/module-
+    specific code in @celilo/capabilities (or the orchestrator); capabilities are
+    abstract contracts, providers implement them.
+  - (recurrence gate — automated) A test that scans packages/capabilities/src for
+    the known provider/module names in CODE (not doc comments / allow-listed
+    strings) and fails on a match — so the leak can't recur for ANY provider.
+
+related:
+  docs: [v2/PUBLIC_WEB_PROVIDER_RECONCILE.md, CLAUDE.md, v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md, v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md]
+  issues: [ISS-0032, ISS-0027]
+
+notes: |
+  2026-06-04 — Surfaced while designing the ISS-0032 fix (caddy redeploy clobbers
+  routes). Tracing why setup-network couldn't read web_routes led to
+  regenerateAndDeploy, and Peter caught the deeper problem: "public-web.ts has
+  caddy-specific code in it. That's really bad. … The operating room is dirty. We
+  gotta clean the operating room first." He asked for the broader audit ("does
+  caddy show up ANYWHERE in celilo code? how about authentik, etc. … stamp them
+  out like rats carrying the plague") — done; the leak is concentrated in
+  public-web.ts (good — bounded). ISS-0032 is blocked on this: once caddy owns a
+  single web_routes-driven reconcile, ISS-0032 dissolves (no empty-[] Caddyfile,
+  config.hostnames demoted to an explicit extra_hostnames set — Decision 2, keep
+  route-less served hostnames). Open design point carried into this issue: the
+  reconcile signal mechanism (event-bus subscription vs framework-invoked provider
+  refresh) — leaning event-bus per the ISS-0027 hook-subscription pattern.

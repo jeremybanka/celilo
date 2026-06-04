@@ -50,7 +50,7 @@ acceptance:
 
 related:
   docs: [v2/CELILO_MGMT_MIGRATION.md]
-  issues: [ISS-0029, ISS-0031]
+  issues: [ISS-0029, ISS-0031, ISS-0035]
 
 notes: |
   2026-06-04 (severity raised to high) — This isn't just a tidy-up: it caused a
