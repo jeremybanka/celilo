@@ -1,0 +1,34 @@
+---
+# dns-client-config — base-module-aspect role for technitium.
+#
+# Symmetric with knot-unbound-internal's role: technitium and knot are
+# interchangeable dns_internal providers, so whichever one is deployed must
+# point every system's resolver at itself. Runs on every non-api_only system
+# in zones {dmz, app, secure, internal} when technitium's primary deploy
+# completes. (v2/LXC_INTERNAL_DNS.md Part 2, v2/CELILO_BASE.md SC6.)
+#
+# The terraform-set `nameserver` (Part 1) gives a new LXC working DNS at boot,
+# before this aspect runs; this aspect is the steady-state guarantee and the
+# only DNS config for hosts celilo didn't provision via terraform (machine-pool
+# boxes). Both point at the same resolver, so they don't conflict.
+#
+# Variables (injected by celilo's aspect runner):
+#   dns_server_ip  — technitium server IP, resolved from technitium's
+#                    $infra:main.ipv4_address (CIDR-stripped) at fan-out time.
+#   target_zone    — zone of the target system (available, not consumed here).
+
+- name: Write /etc/resolv.conf pointing at the internal resolver
+  ansible.builtin.copy:
+    dest: /etc/resolv.conf
+    content: |
+      # Managed by celilo's base-module aspect from technitium.
+      # Do not edit by hand — the next aspect fan-out will overwrite.
+      nameserver {{ dns_server_ip }}
+    owner: root
+    group: root
+    mode: '0644'
+    # /etc/resolv.conf is a bind mount in the cele2e simulator and some
+    # container runtimes, so atomic tmp-then-rename fails with EBUSY; the
+    # fallback writes directly. Regular file in production LXCs/VMs prefers
+    # the atomic path — this only kicks in when atomic isn't available.
+    unsafe_writes: true

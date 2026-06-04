@@ -148,6 +148,23 @@ hooks:
 ansible:
   collections: []
 
+base_module_aspect:
+  # technitium is a dns_internal provider, symmetric with knot-unbound-internal.
+  # When it deploys, fan out a per-system /etc/resolv.conf update across every
+  # non-api_only system in applicable_zones, pointing each at this resolver.
+  # The terraform-set nameserver (v2/LXC_INTERNAL_DNS.md Part 1) covers the
+  # boot/apt-update window; this aspect is the steady-state guarantee and the
+  # only DNS config for non-celilo-provisioned (machine-pool) hosts. Both point
+  # at the same resolver, so they don't conflict.
+  ansible_role: dns-client-config
+  applicable_zones: [dmz, app, secure, internal]
+  triggers: [on_install]
+  ansible_vars:
+    # The role consumes `{{ dns_server_ip }}` and writes it into /etc/resolv.conf.
+    # $infra:main.ipv4_address is technitium's own host IP (CIDR-stripped),
+    # populated by IPAM (container_service) or the machine pool at install time.
+    dns_server_ip: $infra:main.ipv4_address
+
 # Event-driven internal-DNS auto-registration (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5,
 # v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md). As the dns_internal provider, technitium
 # subscribes to every system's lifecycle event and runs its own on_system_event
