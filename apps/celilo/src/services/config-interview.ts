@@ -4,7 +4,7 @@ import type { DbClient } from '../db/client';
 import { moduleConfigs, modules, secrets } from '../db/schema';
 import type { Ensure } from '../manifest/schema';
 import { decryptSecret, encryptSecret } from '../secrets/encryption';
-import { deriveSecret, generateSecret } from '../secrets/generators';
+import { deriveSecret, generateGpgPrivateKey, generateSecret } from '../secrets/generators';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import type { Machine } from '../types/infrastructure';
 import {
@@ -75,7 +75,7 @@ interface SecretDeclareLike {
   key_pattern_message?: string;
   value_pattern?: string;
   value_pattern_message?: string;
-  generate?: { method: string; length: number; encoding: string };
+  generate?: { method: string; length: number; encoding: string; identity?: string };
 }
 
 /**
@@ -106,7 +106,13 @@ function coerceSecretDeclare(entry: unknown): SecretDeclareLike | null {
       typeof g.length === 'number' &&
       typeof g.encoding === 'string'
     ) {
-      out.generate = { method: g.method, length: g.length, encoding: g.encoding };
+      const gen: { method: string; length: number; encoding: string; identity?: string } = {
+        method: g.method as string,
+        length: g.length as number,
+        encoding: g.encoding as string,
+      };
+      if (typeof g.identity === 'string') gen.identity = g.identity;
+      out.generate = gen;
     }
   }
   return out;
@@ -171,6 +177,7 @@ export interface MissingVariable {
     method: string;
     length: number;
     encoding: string;
+    identity?: string;
   };
   /** For `type: string-map` only — labels shown in the add-loop prompt. */
   key_label?: string;
@@ -649,14 +656,19 @@ export async function interviewForMissingSecrets(
 
         log.message(`Derived ${variable.name} from ${metadata.deriveFrom}`);
       } else if (source === 'generated') {
-        // Auto-generate without prompting
-        // Manifest generate field takes priority over schema metadata
-        const format = variable.generate?.encoding || metadata?.format || 'base64';
-        const length = variable.generate?.length || metadata?.length || 32;
-
-        value = generateSecret({ format, length });
-
-        log.message(`Auto-generated ${format} secret: ${variable.name}`);
+        // Auto-generate without prompting. method: gpg mints a real signing
+        // key (celilo owns it as infrastructure); otherwise random bytes.
+        if (variable.generate?.method === 'gpg') {
+          const identity = variable.generate.identity || moduleId;
+          value = generateGpgPrivateKey(identity);
+          log.message(`Auto-generated GPG signing key for ${variable.name} (${identity})`);
+        } else {
+          // Manifest generate field takes priority over schema metadata
+          const format = variable.generate?.encoding || metadata?.format || 'base64';
+          const length = variable.generate?.length || metadata?.length || 32;
+          value = generateSecret({ format, length });
+          log.message(`Auto-generated ${format} secret: ${variable.name}`);
+        }
       } else if (
         source === 'user_provided' ||
         source === 'user_password' ||

@@ -88,9 +88,13 @@ export const VariableImportSchema = z.object({
  * When present, the secret is auto-generated during deployment instead of prompting the user
  */
 export const SecretGenerateSchema = z.object({
-  method: z.enum(['random']).default('random'),
+  method: z.enum(['random', 'gpg']).default('random'),
   length: z.number().int().positive().default(32),
   encoding: z.enum(['base64', 'hex']).default('base64'),
+  // For method: 'gpg' — the user ID stamped on the generated signing key
+  // (e.g. "apt.celilo.computer"). The secret holds the base64'd ASCII-armored
+  // private key, minted once at the config-interview stage.
+  identity: z.string().optional(),
 });
 
 export const SecretDeclareSchema = z.object({

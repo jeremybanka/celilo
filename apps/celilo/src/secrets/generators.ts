@@ -5,11 +5,73 @@
  * and derives related secrets (e.g., WireGuard public keys from private keys)
  */
 
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 export interface SecretGenerationOptions {
   format: string;
   length?: number;
+}
+
+/**
+ * Mint a passphraseless GPG/PGP signing key for `identity` and return the
+ * base64'd ASCII-armored PRIVATE key — the shape consuming Ansible roles decode
+ * (e.g. celilo-apt-repo's reprepro signing key). For `generate: {method: gpg}`
+ * secrets: celilo owns the signing key as infrastructure, not the operator.
+ *
+ * The key is generated in a throwaway GNUPGHOME (never touches the host
+ * operator's keyring) and is passphraseless because celilo encrypts it at rest
+ * in the secret store. Requires `gnupg` on the celilo host. Uses execFileSync
+ * (argv, no shell) so `identity` can't inject.
+ */
+export function generateGpgPrivateKey(identity: string): string {
+  const home = mkdtempSync(join(tmpdir(), 'celilo-gpg-'));
+  const env = { ...process.env, GNUPGHOME: home };
+  try {
+    execFileSync(
+      'gpg',
+      [
+        '--batch',
+        '--pinentry-mode',
+        'loopback',
+        '--passphrase',
+        '',
+        '--quick-generate-key',
+        identity,
+        'default',
+        'sign',
+        'never',
+      ],
+      { env, stdio: 'pipe' },
+    );
+    const armor = execFileSync(
+      'gpg',
+      [
+        '--batch',
+        '--pinentry-mode',
+        'loopback',
+        '--passphrase',
+        '',
+        '--armor',
+        '--export-secret-keys',
+      ],
+      { env, encoding: 'utf-8' },
+    );
+    if (!armor.includes('BEGIN PGP PRIVATE KEY')) {
+      throw new Error('gpg produced no private-key armor');
+    }
+    return Buffer.from(armor, 'utf-8').toString('base64');
+  } catch (err) {
+    throw new Error(
+      `Failed to generate GPG signing key for "${identity}": ${
+        err instanceof Error ? err.message : String(err)
+      }. Is gnupg installed on the celilo host?`,
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 }
 
 export interface SecretDerivationOptions {

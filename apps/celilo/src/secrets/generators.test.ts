@@ -1,5 +1,18 @@
 import { describe, expect, test } from 'bun:test';
-import { deriveSecret, generateSecret } from './generators';
+import { deriveSecret, generateGpgPrivateKey, generateSecret } from './generators';
+
+describe('generateGpgPrivateKey', () => {
+  test('mints a base64-encoded ASCII-armored PGP private key', () => {
+    const b64 = generateGpgPrivateKey('apt.celilo.computer');
+    const armor = Buffer.from(b64, 'base64').toString('utf-8');
+    expect(armor).toContain('BEGIN PGP PRIVATE KEY BLOCK');
+    expect(armor).toContain('END PGP PRIVATE KEY BLOCK');
+  });
+
+  test('mints a distinct key each call (throwaway keyring)', () => {
+    expect(generateGpgPrivateKey('a@example.com')).not.toBe(generateGpgPrivateKey('a@example.com'));
+  });
+});
 
 describe('generateSecret', () => {
   test('generates base64 secret with default length', () => {
