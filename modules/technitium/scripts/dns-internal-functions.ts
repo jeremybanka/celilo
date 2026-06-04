@@ -6,7 +6,7 @@
  * so unit tests can assert on exact URLs without making real requests.
  */
 
-import { defineCapabilityFunction } from '@celilo/capabilities';
+import { defineCapabilityFunction, registrableDomain } from '@celilo/capabilities';
 import type {
   DnsInternalCapability,
   Fetcher,
@@ -143,6 +143,16 @@ export function createTechnitiumDnsInternal(
 ): DnsInternalCapability {
   const { fetchImpl, baseUrl, adminPassword, defaultZone, zones, logger } = deps;
 
+  // `multiZone` reflects the ORIGINAL configured set: when zones were declared
+  // (domain + managed_domains), a host that matches none gets its own
+  // split-horizon zone created on demand (ISS-0029). Single-zone deploys (only
+  // a defaultZone) keep the old "everything in the one zone" behaviour.
+  const multiZone = (zones?.length ?? 0) > 0;
+  // Mutable, and seeded with the defaultZone, so a zone created on demand is
+  // remembered (repeat records hit the fast path) and the pre-existing
+  // configured/default zones are never re-created.
+  const knownZones = [...new Set([...(zones ?? []), ...(defaultZone ? [defaultZone] : [])])];
+
   let sessionToken: string | null = null;
   async function getToken(): Promise<string> {
     if (!sessionToken) {
@@ -152,30 +162,48 @@ export function createTechnitiumDnsInternal(
   }
 
   /**
-   * Resolve which zone a request targets: an explicit `request.zone` wins;
-   * otherwise longest-suffix-match `host` against the configured `zones`;
-   * otherwise fall back to `defaultZone` (single-zone deployments). Throws a
-   * clear error when none match, rather than silently writing the wrong zone.
+   * Which zone a request targets: an explicit `request.zone` wins; in multi-zone
+   * mode, longest-suffix-match against the known zones, else the host's
+   * registrable parent domain (ISS-0029) — apt.celilo.computer → celilo.computer
+   * — which `ensureZone` creates on demand; in single-zone mode, the defaultZone.
+   * Never throws: a host outside the pre-configured zones gets its own
+   * split-horizon zone instead of a rejection.
    */
-  function resolveZone(host: string, requestZone: string | undefined): string {
+  function zoneForHost(host: string, requestZone: string | undefined): string {
     if (requestZone) return requestZone;
-    if (zones && zones.length > 0) {
-      const matched = deriveZone(host, zones);
-      if (matched) return matched;
-      throw new Error(
-        `No internal zone matches host '${host}'. Authoritative zones: ${zones.join(', ')}`,
-      );
+    if (multiZone) {
+      return deriveZone(host, knownZones) ?? registrableDomain(host);
     }
-    if (defaultZone) return defaultZone;
-    throw new Error(
-      `Cannot resolve a zone for host '${host}': no request.zone, no configured zones, and no defaultZone`,
-    );
+    return defaultZone ?? registrableDomain(host);
+  }
+
+  /**
+   * Create a Primary split-horizon zone if Technitium isn't already
+   * authoritative for it. Idempotent (tolerates "already exists"); records the
+   * zone in `knownZones` so later records skip the create call.
+   */
+  async function ensureZone(zone: string, token: string): Promise<void> {
+    if (knownZones.includes(zone)) return;
+    try {
+      await technitiumApi(fetchImpl, baseUrl, 'zones/create', token, {
+        zone,
+        type: 'Primary',
+      });
+      logger.info(`Created internal split-horizon zone '${zone}' on demand`);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (!msg.includes('already exists')) throw error;
+    }
+    knownZones.push(zone);
   }
 
   return {
     async registerRecord(request) {
-      const zone = resolveZone(request.host, request.zone);
       const token = await getToken();
+      const zone = zoneForHost(request.host, request.zone);
+      // Only auto-create a zone we RESOLVED. An explicit request.zone is the
+      // caller's contract — trust it exists (matches pre-ISS-0029 behaviour).
+      if (!request.zone) await ensureZone(zone, token);
       logger.info(
         `Registering ${request.type} record: ${request.host} → ${request.value} in zone ${zone}`,
       );
@@ -199,8 +227,10 @@ export function createTechnitiumDnsInternal(
     },
 
     async deleteRecord(request) {
-      const zone = resolveZone(request.host, request.zone);
       const token = await getToken();
+      // No ensureZone on delete — if the zone doesn't exist, the record is
+      // already gone (tolerated below alongside missing-record errors).
+      const zone = zoneForHost(request.host, request.zone);
       logger.info(`Deleting ${request.type} record: ${request.host} from zone ${zone}`);
 
       try {
@@ -212,7 +242,12 @@ export function createTechnitiumDnsInternal(
         });
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
-        if (msg.includes('was not found') || msg.includes('does not exist')) {
+        if (
+          msg.includes('was not found') ||
+          msg.includes('does not exist') ||
+          msg.includes('No such zone') ||
+          msg.includes('does not exist for')
+        ) {
           logger.info(`Record already gone: ${request.host}`);
           return;
         }

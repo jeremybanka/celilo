@@ -257,8 +257,12 @@ describe('createTechnitiumDnsInternal zone resolution', () => {
     expect(addCall.url).toContain('zone=example.net');
   });
 
-  test('a host matching no configured zone throws a clear error', async () => {
-    const { fetch } = createMockFetcher([loginResponse()]);
+  test('a host matching no configured zone is served via an on-demand zone (ISS-0029)', async () => {
+    const { fetch, calls } = createMockFetcher([
+      loginResponse(),
+      { match: 'zones/create', body: { status: 'ok' } },
+      { match: 'zones/records/add', body: { status: 'ok' } },
+    ]);
     const cap = createTechnitiumDnsInternal({
       fetchImpl: fetch,
       baseUrl: 'http://srv',
@@ -268,9 +272,14 @@ describe('createTechnitiumDnsInternal zone resolution', () => {
       logger: createSilentLogger(),
     });
 
-    await expect(
-      cap.registerRecord({ host: 'www.celilo.computer', type: 'A', value: '1.1.1.1' }),
-    ).rejects.toThrow(/No internal zone matches host/);
+    // Was: rejected with "No internal zone matches host". Now: creates the
+    // celilo.computer split-horizon zone and adds the record.
+    await cap.registerRecord({ host: 'www.celilo.computer', type: 'A', value: '1.1.1.1' });
+
+    expect(calls.find((c) => c.url.includes('zones/create'))?.url).toContain('zone=celilo.computer');
+    expect(calls.find((c) => c.url.includes('zones/records/add'))?.url).toContain(
+      'zone=celilo.computer',
+    );
   });
 
   test('falls back to defaultZone when no zones are configured (single-zone mode)', async () => {
@@ -360,5 +369,92 @@ describe('zonesFromConfig', () => {
   test('ignores absent/garbage managed_domains', () => {
     expect(zonesFromConfig(cfg({ domain: 'a.org', managed_domains: undefined }))).toEqual(['a.org']);
     expect(zonesFromConfig(cfg({ domain: 'a.org', managed_domains: 'not-json' as unknown as string[] }))).toEqual(['a.org']);
+  });
+});
+
+describe('createTechnitiumDnsInternal auto-creates zones on demand (ISS-0029)', () => {
+  test('creates a Primary split-horizon zone for a host outside the configured zones', async () => {
+    const { fetch, calls } = createMockFetcher([
+      loginResponse(),
+      { match: 'zones/create', body: { status: 'ok' } },
+      { match: 'zones/records/add', body: { status: 'ok' } },
+    ]);
+    const cap = createTechnitiumDnsInternal({
+      fetchImpl: fetch,
+      baseUrl: 'http://srv',
+      adminPassword: 'pw',
+      defaultZone: 'example.net',
+      zones: ['example.net'],
+      logger: createSilentLogger(),
+    });
+
+    await cap.registerRecord({ host: 'apt.celilo.computer', type: 'A', value: '100.64.0.1' });
+
+    const createCall = calls.find((c) => c.url.includes('zones/create'));
+    expect(createCall).toBeDefined();
+    expect(createCall?.url).toContain('zone=celilo.computer');
+    expect(createCall?.url).toContain('type=Primary');
+    const addCall = calls.find((c) => c.url.includes('zones/records/add'));
+    expect(addCall?.url).toContain('domain=apt.celilo.computer');
+    expect(addCall?.url).toContain('zone=celilo.computer');
+  });
+
+  test('does not re-create a derived zone on the second record (idempotent)', async () => {
+    const { fetch, calls } = createMockFetcher([
+      loginResponse(),
+      { match: 'zones/create', body: { status: 'ok' } },
+      { match: 'zones/records/add', body: { status: 'ok' } },
+    ]);
+    const cap = createTechnitiumDnsInternal({
+      fetchImpl: fetch,
+      baseUrl: 'http://srv',
+      adminPassword: 'pw',
+      defaultZone: 'example.net',
+      zones: ['example.net'],
+      logger: createSilentLogger(),
+    });
+
+    await cap.registerRecord({ host: 'apt.celilo.computer', type: 'A', value: '100.64.0.1' });
+    await cap.registerRecord({ host: 'www.celilo.computer', type: 'A', value: '100.64.0.1' });
+
+    const createCalls = calls.filter((c) => c.url.includes('zones/create'));
+    expect(createCalls).toHaveLength(1);
+  });
+
+  test('does NOT create a zone for a host under an already-configured zone', async () => {
+    const { fetch, calls } = createMockFetcher([
+      loginResponse(),
+      { match: 'zones/records/add', body: { status: 'ok' } },
+    ]);
+    const cap = createTechnitiumDnsInternal({
+      fetchImpl: fetch,
+      baseUrl: 'http://srv',
+      adminPassword: 'pw',
+      defaultZone: 'example.net',
+      zones: ['example.net'],
+      logger: createSilentLogger(),
+    });
+
+    await cap.registerRecord({ host: 'registry.example.net', type: 'A', value: '10.0.20.12' });
+
+    expect(calls.find((c) => c.url.includes('zones/create'))).toBeUndefined();
+  });
+
+  test('single-zone mode (no zones[]) never auto-creates — defaultZone is assumed to exist', async () => {
+    const { fetch, calls } = createMockFetcher([
+      loginResponse(),
+      { match: 'zones/records/add', body: { status: 'ok' } },
+    ]);
+    const cap = createTechnitiumDnsInternal({
+      fetchImpl: fetch,
+      baseUrl: 'http://srv',
+      adminPassword: 'pw',
+      defaultZone: 'example.org',
+      logger: createSilentLogger(),
+    });
+
+    await cap.registerRecord({ host: 'api', type: 'A', value: '10.0.0.1' });
+
+    expect(calls.find((c) => c.url.includes('zones/create'))).toBeUndefined();
   });
 });
