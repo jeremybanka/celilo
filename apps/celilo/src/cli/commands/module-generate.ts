@@ -134,10 +134,11 @@ export async function handleModuleGenerate(
 
   if (moduleSecretsMissing.length > 0) {
     // interviewForMissingSecrets fires `secret.required.*` bus events for
-    // user_provided secrets and waits forever for a responder. In a
-    // non-interactive context (no TTY, no piped responder), that's a
-    // silent hang. Probe the bus first; if nothing answers, fail fast
-    // with an actionable error instead of stalling indefinitely.
+    // user_provided secrets and waits for a responder. busInterviewGuarded
+    // (ISS-0025) is the shared backstop that fails fast when none is listening,
+    // but we probe here FIRST so `module generate` can emit a command-tailored
+    // error: the full list of missing secrets plus a `module secret set` line
+    // for each. The shared guard would only name one prompt at a time.
     //
     // Auto-generated secrets (manifest `generate:` field or schema
     // source: 'generated') don't go through the bus, so missing-but-

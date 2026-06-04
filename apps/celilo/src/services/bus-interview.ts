@@ -14,6 +14,7 @@
 
 import { type Bus, defineEvents, openBus } from '@celilo/event-bus';
 import { getEventBusPath } from '../config/paths';
+import { ensureResponderForInterview } from './responder-probe';
 
 const NO_SCHEMAS = defineEvents({});
 
@@ -214,4 +215,25 @@ export async function busInterview<TReply>(
   } finally {
     if (ownsBus) bus.close();
   }
+}
+
+/**
+ * `busInterview` with a fail-fast guard for headless deploys (ISS-0025).
+ *
+ * Same contract as `busInterview`, but first calls
+ * `ensureResponderForInterview` — so a non-TTY deploy with no responder
+ * listening throws an actionable error instead of waiting forever. This is the
+ * variant deploy-time interview sites (config / secret / ensure / aspect) use;
+ * raw `busInterview` stays for callers that guarantee a responder (tests,
+ * internal probes). The guard runs per prompt, so it also catches a responder
+ * that dies mid-deploy, and it never fires for auto-derived / auto-generated
+ * values (those never reach an interview query).
+ */
+export async function busInterviewGuarded<TReply>(
+  type: string,
+  payload: object,
+  ownerBus?: Bus,
+): Promise<TReply> {
+  await ensureResponderForInterview(type);
+  return busInterview<TReply>(type, payload, ownerBus);
 }

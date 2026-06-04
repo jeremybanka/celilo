@@ -13,6 +13,7 @@
  */
 
 import { defineEvents, openBus } from '@celilo/event-bus';
+import { getEventBusPath } from '../config/paths';
 
 const NO_SCHEMAS = defineEvents({});
 
@@ -42,4 +43,32 @@ export async function probeForResponder(busDbPath: string, timeoutMs = 1500): Pr
   } finally {
     bus.close();
   }
+}
+
+/**
+ * Fail fast instead of hanging forever on a deploy interview (ISS-0025).
+ *
+ * `busInterview` waits indefinitely (`timeoutMs: 0`) for a responder's reply.
+ * On a TTY the deploy registers a terminal-responder, so a prompt will be
+ * answered — we skip the probe. Headless (non-TTY) with no responder listening,
+ * the prompt would hang forever; we probe once and throw an actionable error so
+ * a `module generate`-style fail-fast applies to deploys too. Call this
+ * immediately before emitting an interview query (see `busInterviewGuarded`).
+ *
+ * @param queryType the interview event type about to be emitted (e.g.
+ *   `config.required.<m>.<k>`), echoed in the error so the operator sees which
+ *   prompt is blocked.
+ */
+export async function ensureResponderForInterview(queryType: string): Promise<void> {
+  if (process.stdin.isTTY) return;
+  const available = await probeForResponder(getEventBusPath());
+  if (available) return;
+  throw new Error(
+    `No responder is listening and stdin isn't a TTY, so this interview prompt can't be answered (${queryType}).
+
+Either:
+  1. Run it in a terminal — the built-in prompt will ask, or
+  2. Start a responder in another shell:  celilo events respond
+     (or pre-stage answers:  celilo events respond --values <file>)`,
+  );
 }

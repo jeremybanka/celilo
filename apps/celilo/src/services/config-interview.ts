@@ -15,7 +15,7 @@ import {
   type EnsureRequiredPayload,
   type SecretAck,
   type SecretRequiredPayload,
-  busInterview,
+  busInterviewGuarded,
 } from './bus-interview';
 import { parseStoredConfigValue, upsertModuleConfig } from './module-config';
 import { getSecretMetadata } from './secret-schema-loader';
@@ -351,7 +351,7 @@ export async function interviewForMissingConfig(
                   required: true,
                   description: followUpPrompt,
                 };
-                const followUpReply = await busInterview<ConfigReply>(
+                const followUpReply = await busInterviewGuarded<ConfigReply>(
                   EVENT_TYPES.configRequired(moduleId, followUpKey),
                   followUpPayload,
                 );
@@ -416,7 +416,7 @@ export async function interviewForMissingConfig(
           description: variable.description,
           options: variable.options,
         };
-        const reply = await busInterview<ConfigReply>(
+        const reply = await busInterviewGuarded<ConfigReply>(
           EVENT_TYPES.configRequired(moduleId, variable.name),
           payload,
         );
@@ -451,7 +451,7 @@ export async function interviewForMissingConfig(
                 required: true,
                 description: followUpPrompt,
               };
-              const followUpReply = await busInterview<ConfigReply>(
+              const followUpReply = await busInterviewGuarded<ConfigReply>(
                 EVENT_TYPES.configRequired(moduleId, followUpKey),
                 followUpPayload,
               );
@@ -477,7 +477,7 @@ export async function interviewForMissingConfig(
           required: true,
           description: variable.description,
         };
-        const reply = await busInterview<ConfigReply>(
+        const reply = await busInterviewGuarded<ConfigReply>(
           EVENT_TYPES.configRequired(moduleId, variable.name),
           payload,
         );
@@ -710,7 +710,10 @@ export async function interviewForMissingSecrets(
           value_pattern: variable.value_pattern,
           value_pattern_message: variable.value_pattern_message,
         };
-        await busInterview<SecretAck>(EVENT_TYPES.secretRequired(moduleId, variable.name), payload);
+        await busInterviewGuarded<SecretAck>(
+          EVENT_TYPES.secretRequired(moduleId, variable.name),
+          payload,
+        );
         log.success(`Saved ${variable.name}`);
         configured.push(`${variable.name} (secret)`);
         // Responder already wrote to the encrypted store; skip the
@@ -1087,7 +1090,7 @@ export async function interviewForEnsureInputs(
       objectKey: i.objectKey,
     })),
   };
-  const reply = await busInterview<EnsureReply>(
+  const reply = await busInterviewGuarded<EnsureReply>(
     EVENT_TYPES.ensureRequired(providerModuleId, ensure.id),
     payload,
   );

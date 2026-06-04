@@ -119,7 +119,25 @@ function startEnsureResponder(
     });
   });
 
-  return { seen, close: () => handle.close() };
+  // Real responders answer `responder.probe` so the deploy's fail-fast guard
+  // (ISS-0025) knows a responder is listening. A bespoke fixture must too, or
+  // busInterviewGuarded throws before the ensure prompt is ever emitted.
+  const probeHandle = bus.watch('responder.probe', (event) => {
+    if (event.replyFor !== null) return;
+    bus.emitRaw(
+      `${event.type}.reply`,
+      { kind: 'programmatic', emittedBy: 'test-responder' },
+      { replyFor: event.id, emittedBy: 'test-responder' },
+    );
+  });
+
+  return {
+    seen,
+    close: () => {
+      handle.close();
+      probeHandle.close();
+    },
+  };
 }
 
 describe('bus-mediated interviewForEnsureInputs', () => {

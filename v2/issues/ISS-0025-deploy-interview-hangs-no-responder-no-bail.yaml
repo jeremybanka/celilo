@@ -1,15 +1,18 @@
 id: ISS-0025
 title: Make deploy interview probe-and-bail with no responder (parity with module generate)
-status: open
+status: resolved
 category: bug
 severity: medium
 created: 2026-06-04
 tags: [deploy, event-bus, interview, responder, dx]
 
 summary: |
-  When a deploy needs operator input (config / secret / ensure) and NO responder
-  is listening on a non-TTY, the bus-mediated interview hangs indefinitely —
-  busInterview passes `timeoutMs: 0` ("wait forever — race semantics"). The
+  When a deploy needs operator input (config / secret / ensure / aspect-consent)
+  and NO responder is listening on a non-TTY, the bus-mediated interview hangs
+  indefinitely — busInterview passes `timeoutMs: 0` ("wait forever — race
+  semantics"). The aspect-consent family (`aspect.required.*`) was added by
+  ISS-0027; it rides the same busInterview path, so a headless deploy that hits
+  an unapproved aspect now hangs forever too unless a responder is attached. The
   sibling `celilo module generate` command, in the same situation, probes for a
   responder first (`probeForResponder`) and bails fast with an actionable
   "No responder is running and stdin isn't a TTY" error. So one command fails
@@ -32,6 +35,12 @@ scope: |
   - The probe helper already exists and is reusable:
     apps/celilo/src/services/responder-probe.ts#probeForResponder (short-timeout
     `responder.probe` query; true if any responder replied).
+  - The aspect-consent interview (ISS-0027) is a 4th family on the same path:
+    apps/celilo/src/services/aspect-runner.ts emits `aspect.required.*` via
+    busInterview. Whatever probe-and-bail policy lands here MUST cover it too,
+    so a headless deploy hitting an unapproved aspect fails loudly instead of
+    hanging — otherwise ISS-0027's fix (interview instead of silent-skip) trades
+    a silent false-success for a silent forever-hang.
   - Policy tension to resolve against design/INTERACTIVE_DEPLOYS_VIA_BUS.md
     ("No timeouts" section argues a forever-hang IS the intended semantics,
     observable via `events list-pending`). The generate command already deviated
@@ -40,9 +49,11 @@ scope: |
     no responder answers the probe — fail-fast beats a silent hang for an operator.
 
 acceptance:
-  - A non-TTY `celilo module deploy <id>` that needs a required config/secret/ensure
-    with NO responder running fails fast with the same actionable error shape
-    `module generate` produces (missing keys + remediation), instead of hanging.
+  - A non-TTY `celilo module deploy <id>` that needs a required
+    config/secret/ensure/aspect-consent with NO responder running fails fast with
+    the same actionable error shape `module generate` produces (missing keys +
+    remediation), instead of hanging. The aspect-consent family is covered, not
+    just config/secret/ensure.
   - The probe is skipped (deploy proceeds and waits) when a responder IS running —
     so the Path-B reactive flow still works: a probe-answerer (e.g. background
     `celilo events respond --values <map>`) keeps the deploy alive while the real
@@ -57,7 +68,7 @@ acceptance:
 
 related:
   docs: [design/INTERACTIVE_DEPLOYS_VIA_BUS.md]
-  issues: [ISS-0024]
+  issues: [ISS-0024, ISS-0027]
 
 notes: |
   Surfaced 2026-06-04 by the operator (peter.banka@gmail.com) while designing the
@@ -68,3 +79,30 @@ notes: |
   skill's Path-B design works around the gap by launching a background probe-answerer,
   but the underlying inconsistency should be fixed so a plain non-TTY deploy with no
   responder fails loudly on its own rather than relying on the skill's scaffolding.
+
+  2026-06-04 (update): broadened to include the `aspect.required.*` consent family
+  landing under ISS-0027. ISS-0027 converts a silent aspect-skip false-success into
+  a bus interview — which is correct, but on the same busInterview(timeoutMs:0)
+  path, so without this fix a headless deploy hitting an unapproved aspect now hangs
+  forever instead of silently "succeeding". The two issues are the two halves of one
+  contract: ISS-0027 = "don't silently skip", ISS-0025 = "don't silently hang". Both
+  must hold for a headless deploy to be honest. Asked by the operator 2026-06-04
+  ("do we have an issue around deploy blocking forever without an attached terminal?").
+
+  2026-06-04: Resolved (plan B — guard in the interview layer, per-prompt probe).
+  Added `ensureResponderForInterview(queryType)` in responder-probe.ts (TTY → skip;
+  else short `responder.probe`; no reply → throw an actionable error) and a
+  `busInterviewGuarded` wrapper in bus-interview.ts. Wired it into all four families:
+  config/secret/ensure (config-interview.ts) + aspect consent (aspect-runner.ts).
+  Raw busInterview stays for tests/internal probes. module-generate keeps its bespoke
+  probe as a command-tailored front (full missing-secret list + a `module secret set`
+  line per secret) with the shared guard as the backstop — the operator chose to keep
+  the richer generate error rather than collapse to the guard's per-prompt message.
+  The probe fires only
+  when an actual prompt is emitted, so auto-derived config / auto-generated secrets
+  never trip it, and it re-checks per prompt (catches a responder dying mid-deploy).
+  Taught the bus-secret-flow / bus-ensure-flow test fixtures to answer responder.probe
+  (real responders do). Recurrence gate: responder-probe.test.ts (bail / message /
+  responder-present / TTY-skip), plus the existing dns-external generate integration
+  test asserts the new wording. design/INTERACTIVE_DEPLOYS_VIA_BUS.md "No timeouts"
+  section rewritten to document the liveness-probe policy. Full suite green (2414/0).

@@ -136,15 +136,21 @@ This keeps all the smarts in the responder. The bus library's `query/reply` API 
 
 `celilo events respond` is the same code as terminal-responder, just invoked from a different shell. Identical responder logic; different entry point.
 
-## No timeouts
+## No reply timeout — but a responder-liveness probe (ISS-0025)
 
-There's no `bus_query_timeout_ms`, no fallback-after-N-seconds. Reasons:
+There's no `bus_query_timeout_ms` on the *reply*, no fallback-after-N-seconds. Once a responder is confirmed present, the deploy waits as long as it takes for the answer. Reasons:
 
 - Different responders have wildly different latencies (Claude: seconds; terminal: minutes; autoresponder: milliseconds). A timeout that's "right" for one is wrong for another.
 - Timeouts created the original "ok now what" question — fall back to terminal? fail? — that the design was supposed to eliminate.
-- A deploy waiting forever IS the right semantics when no one's listening. It's observable (`celilo events list-pending` shows the stuck query) and the operator fixes the responder setup, not the timeout value.
 
-The "no responder, no TTY" case (someone runs a deploy in a CI script without configuring a responder) just hangs. The CI job's own timeout (the only timeout that should exist here) eventually kills it. The deploy's last state on the bus shows exactly which query was unanswered — operator goes "ah, didn't set up the responder," configures it, retries.
+What we do NOT do is let a deploy hang forever when *nothing is listening at all*. The original design said "a deploy waiting forever IS the right semantics when no one's listening" — that was wrong in practice: a non-TTY deploy in a script (or driven by the celilo-deploy skill) with no responder configured produced a silent indefinite hang, while the sibling `module generate` command failed loudly on the identical misconfiguration (ISS-0025). A buried, unanswered query the operator never looks at is indistinguishable from a stuck deploy.
+
+So before emitting an interview query, the deploy-time interview sites (config / secret / ensure / aspect — every call through `busInterviewGuarded`) run a short **responder-liveness probe** (`responder.probe`, ~1.5s) — but ONLY when stdin isn't a TTY (on a TTY the built-in terminal-responder is the responder, so no probe is needed):
+
+- A responder replies → proceed and wait for the real answer with no timeout, exactly as before.
+- Nothing replies → throw a `module generate`-style actionable error naming the blocked prompt and the remediations (run in a terminal / `celilo events respond` / `--values`), instead of hanging.
+
+The probe runs per prompt, so it also catches a responder that dies mid-deploy, and it never fires for auto-derived config or auto-generated secrets (those never reach an interview query). This keeps the "no reply timeout" property while closing the silent-hang hole — the two halves of an honest headless deploy: don't silently skip (the aspect-consent interview, ISS-0027) and don't silently hang (this).
 
 ## Replacing `--no-interactive`
 

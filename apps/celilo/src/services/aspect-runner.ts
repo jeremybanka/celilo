@@ -45,7 +45,7 @@ import {
   type AspectConsentReply,
   type AspectRequiredPayload,
   EVENT_TYPES,
-  busInterview,
+  busInterviewGuarded,
 } from './bus-interview';
 import { executeAnsible } from './deploy-ansible';
 import { getContainerSystemsInZones } from './deployed-systems';
@@ -433,7 +433,7 @@ async function requestAspectConsentViaBus(args: {
     trigger: args.trigger,
     reason: args.reason,
   };
-  const reply = await busInterview<AspectConsentReply>(
+  const reply = await busInterviewGuarded<AspectConsentReply>(
     EVENT_TYPES.aspectRequired(args.moduleId, args.aspect.ansible_role),
     payload,
   );
