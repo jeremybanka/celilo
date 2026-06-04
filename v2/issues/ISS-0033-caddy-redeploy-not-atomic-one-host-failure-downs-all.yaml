@@ -1,0 +1,65 @@
+id: ISS-0033
+title: A caddy redeploy that fails on one hostname takes down ALL of caddy (stuck on bootstrap)
+status: open
+category: bug
+severity: high
+created: 2026-06-04
+tags: [caddy, deploy, atomicity, outage, registerHost, acme, robustness]
+
+summary: |
+  caddy's deploy is not atomic and not failure-isolating: a single hostname's
+  DNS-registration or ACME failure takes the WHOLE caddy down, including every
+  healthy host that was already serving. Observed live: redeploying caddy while
+  apt.celilo.computer couldn't be registered (its namecheap A record didn't
+  exist yet) closed :443 entirely — auth.example.net, www.example.net, all
+  of them — a full TLS outage of the management plane's reverse proxy.
+
+  Mechanism: caddy uses a two-phase Caddyfile. Ansible installs a BOOTSTRAP
+  Caddyfile (:80 only, for ACME HTTP-01) and starts caddy. Then on_install
+  (modules/caddy/scripts/setup-network.ts) does, in order: firewall.exposeService
+  → a registerHost loop over EVERY hostname → install the REAL Caddyfile (:443 +
+  reverse proxies) + `caddy reload` → wait for ACME. The real Caddyfile — the one
+  that serves :443 — is installed ONLY after the registerHost loop completes, and
+  that loop THROWS on the first failing hostname (setup-network.ts ~201). So one
+  bad hostname aborts on_install before the real Caddyfile loads, leaving caddy
+  on the bootstrap :80-only config → :443 down for all hosts. The ACME wait has
+  the same shape: a 90s ACME timeout for one new host throws and can leave caddy
+  degraded.
+
+scope: |
+  - modules/caddy/scripts/setup-network.ts: the on_install ordering
+    (exposeService → registerHost loop (throws-on-first-failure, ~192-216) →
+    installCaddyfile(real)+reloadCaddy → ACME wait (~throws on timeout)).
+  - The two-phase bootstrap→real Caddyfile handoff (setup-network.ts header
+    "Replaces the bootstrap Caddyfile"; installCaddyfile/reloadCaddy helpers).
+  - The deploy never falls back to the last-good Caddyfile on on_install failure.
+
+acceptance:
+  - A caddy redeploy NEVER leaves caddy serving fewer hosts than before it ran.
+    A failure registering/cert-ing a NEW hostname degrades only that hostname
+    (no cert / not served) — the previously-working hosts keep serving on :443.
+  - The registerHost loop aggregates failures instead of throwing on the first
+    (mirror dns-provider-backfill's attempt-all-then-report), and the real
+    Caddyfile is installed for the hosts that succeeded rather than gated behind
+    all of them.
+  - An ACME timeout for a new host is reported as pending, not a hard failure
+    that downgrades caddy (caddy already retries ACME in the background).
+  - (recurrence gate) An e2e/integration assertion that a caddy deploy where one
+    hostname's registration fails leaves the OTHER hostnames serving on :443.
+    (The current e2e never hits this — the namecheap sim auto-creates records so
+    registerHost never fails; see the linked sim-fidelity issue.)
+
+related:
+  docs: [v2/CELILO_MGMT_MIGRATION.md]
+  issues: [ISS-0032, ISS-0029]
+
+notes: |
+  2026-06-04 — Hit live while chasing the apt.celilo.computer TLS cert. I
+  redeployed caddy to register the apt host; registerHost threw because real
+  namecheap won't DDNS-update a non-existent record, which aborted on_install
+  before the real Caddyfile loaded → caddy stuck on bootstrap :80 → full :443
+  outage. Restored by Peter adding the A record + re-deploying (registerHost then
+  succeeded → real Caddyfile loaded → :443 back). Peter: "it's curious how we
+  broke caddy with this deployment ... maybe file a ticket for that." The
+  underlying defect is the lack of failure isolation + atomicity in caddy's
+  deploy, independent of the namecheap record issue that triggered it.
