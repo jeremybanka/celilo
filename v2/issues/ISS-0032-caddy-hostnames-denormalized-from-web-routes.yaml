@@ -1,0 +1,63 @@
+id: ISS-0032
+title: Make web_routes the single source of truth for caddy's served hostnames (demote config.hostnames)
+status: open
+category: design
+severity: medium
+created: 2026-06-04
+tags: [caddy, public_web, web_routes, denormalization, dns, tls, source-of-truth]
+
+summary: |
+  `caddy.config.hostnames` is a denormalized copy of `SELECT DISTINCT hostname
+  FROM web_routes`. On the live fleet the two are byte-identical (same 5
+  hostnames). The list is DUAL-WRITTEN from two independent paths — operator
+  `module config set caddy hostnames`, and public_web's `managed_hostname`
+  ensure interview which appends a route's hostname — while `web_routes` is
+  written by `register_route`. Nothing guarantees they agree: delete a route and
+  the hostname likely lingers in `config.hostnames`; hand-edit the config and it
+  diverges; a hostname can sit in the list with no route. Worse, the two halves
+  of the same "serve + register this hostname" job read DIFFERENT sources:
+  ISS-0029's internal-DNS backfill correctly derives from `web_routes`, but
+  caddy's `setup-network` public-DNS registration + TLS list read
+  `config.hostnames`. The Caddyfile's per-route blocks already derive from
+  `web_routes` (only it has the target), so caddy is half-normalized already.
+
+scope: |
+  - The denormalized field + its readers: modules/caddy/scripts/setup-network.ts
+    (reads config.hostnames for firewall.exposeService + the registerHost loop +
+    the ACME/TLS hostname set).
+  - The dual-write paths: packages/capabilities/src/public-web.ts (the
+    managed_hostname ensure interview that appends to config.hostnames) and the
+    operator `module config set caddy hostnames`.
+  - The normalized source already used by the internal path:
+    apps/celilo/src/services/dns-provider-backfill.ts (backfillWebRouteDns reads
+    web_routes) — the pattern the public path should match.
+  - The Caddyfile generator (already web_routes-driven for routes).
+
+acceptance:
+  - Caddy's served-hostname set is derived from `web_routes` (distinct hostnames)
+    as the single source of truth; the Caddyfile, TLS/ACME list, public-DNS
+    registration, and internal-DNS registration all read the SAME query.
+  - The config.hostnames field is demoted — either eliminated (purely derived)
+    or, if a route-less TLS pre-warm need is real, modeled as a small explicit
+    extra_hostnames set with effective = web_routes-hostnames ∪ extras computed
+    at read time (no full denormalized mirror, no dual-write drift).
+  - A route added incrementally (after caddy is up) gets its public DNS + TLS +
+    internal record without depending on a separately-maintained list.
+  - (recurrence gate) The apt-repo e2e adds a stage that registers a route
+    INCREMENTALLY (deploy a module that publishes a hostname AFTER caddy is up)
+    rather than pre-loading caddy.hostnames — so the deploy-time-only blind spot
+    that hid this cannot recur.
+
+related:
+  docs: [v2/CELILO_MGMT_MIGRATION.md]
+  issues: [ISS-0029, ISS-0031]
+
+notes: |
+  2026-06-04 — Peter, reviewing why caddy had no cert for apt.celilo.computer:
+  "is config.hostnames de-normalized data that is potentially wrong? should we be
+  looking somewhere else as the source of truth?" Verified yes — config.hostnames
+  == distinct web_routes.hostname exactly. The immediate apt.celilo.computer cert
+  miss was a separate failed-redeploy (registerHost never ran because the
+  apt-route-triggered caddy redeploy died on bad DNS + the nameserver
+  double-inject), fixed by re-running caddy on_install — but the underlying
+  denormalization is the durable issue this tracks.
