@@ -1,0 +1,34 @@
+id: ISS-0021
+title: Manually-built Proxmox LXCs inherit the node's (possibly wrong) DNS default
+status: open
+category: docs
+severity: low
+created: 2026-06-03
+tags: [dns, proxmox, operator, docs]
+summary: |
+  celilo's fix for LXC DNS (v2/LXC_INTERNAL_DNS.md) sets the `nameserver` on
+  every LXC celilo provisions via terraform, making it node-independent. But an
+  operator who builds an LXC by hand in the Proxmox UI (not through celilo) still
+  inherits whatever DNS default the Proxmox NODE carries — and the nodes can
+  diverge (this fleet has two: 10.0.30.102 / 10.0.30.103, with at least one
+  serving a wrong/unreachable resolver, 10.0.10.53). So a hand-built container
+  can come up with broken DNS and the operator won't know why apt fails.
+scope: |
+  Not a code fix in celilo — it's a known gap in the "celilo owns LXC DNS" model
+  for out-of-band container creation. Options to consider (pick later):
+  - Document it: "build LXCs via celilo, not the Proxmox UI; if you must, set the
+    nameserver to the internal resolver yourself."
+  - Optionally reconcile the Proxmox NODES' DNS config (host/node level) so even
+    hand-built LXCs inherit the right default — explicitly out of scope for
+    LXC_INTERNAL_DNS (which deliberately does not mutate the Proxmox host).
+acceptance:
+  - The gap is documented where operators will see it (celilo-website docs or
+    the proxmox container_service onboarding), OR a deliberate decision is
+    recorded to also reconcile node DNS.
+related:
+  docs: [v2/LXC_INTERNAL_DNS.md]
+  issues: []
+notes: |
+  2026-06-03: Filed at operator request while designing LXC_INTERNAL_DNS. The
+  two-node DNS divergence is the root of the inconsistency that surfaced
+  deploying celilo-apt-repo.
