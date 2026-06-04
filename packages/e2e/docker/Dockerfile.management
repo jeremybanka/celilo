@@ -28,6 +28,7 @@ RUN apt-get update && apt-get install -y \
     unzip \
     procps \
     zsh \
+    gnupg \
     && rm -rf /var/lib/apt/lists/*
 
 # Set zsh as default shell

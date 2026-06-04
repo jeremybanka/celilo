@@ -88,6 +88,7 @@ variables:
 secrets:
   declares:
     - name: gpg_private_key
+      required: true
       generate:
         method: gpg
         identity: apt.celilo.computer
@@ -100,6 +101,7 @@ secrets:
         secret and re-deploy to mint a fresh key.
 
     - name: upload_token
+      required: true
       generate:
         method: random
         length: 32

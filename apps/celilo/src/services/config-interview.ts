@@ -129,7 +129,11 @@ export async function findMissingSecrets(
   for (const raw of manifest.secrets.declares) {
     const secret = coerceSecretDeclare(raw);
     if (!secret) continue;
-    if (!secret.required) continue;
+    // Process a secret if it's required OR has a `generate` directive — an
+    // auto-generated secret (e.g. a GPG signing key) is needed for the module
+    // to function and must never be silently skipped just because it isn't
+    // marked required. Optional, non-generated secrets are still skipped.
+    if (!secret.required && !secret.generate) continue;
 
     const existing = db
       .select()
