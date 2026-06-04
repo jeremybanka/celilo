@@ -1,5 +1,5 @@
 import type { DeployedSystem } from '@celilo/capabilities';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import {
   type NetworkZone,
@@ -50,6 +50,35 @@ function rowToSystem(row: typeof moduleSystems.$inferSelect): DeployedSystem {
 export function getModuleSystems(moduleId: string, db: DbClient): DeployedSystem[] {
   const rows = db.select().from(moduleSystems).where(eq(moduleSystems.moduleId, moduleId)).all();
   return rows.map(rowToSystem).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * All container_service systems (Proxmox LXCs, droplets, …) whose zone is in
+ * `zones`, across every module — the LXC complement to machine-pool's
+ * `getSystemsByZone`. Used by the aspect fan-out to reach LXCs, not just
+ * machine-pool boxes (ISS-0028). Deduped by hostname (one LXC = one module = one
+ * row, but defensive). Ordered by hostname for determinism.
+ */
+export function getContainerSystemsInZones(zones: string[], db: DbClient): DeployedSystem[] {
+  if (zones.length === 0) return [];
+  const rows = db
+    .select()
+    .from(moduleSystems)
+    .where(
+      and(
+        inArray(moduleSystems.zone, zones as NetworkZone[]),
+        eq(moduleSystems.infraType, 'container_service'),
+      ),
+    )
+    .all();
+  const seen = new Set<string>();
+  const out: DeployedSystem[] = [];
+  for (const row of rows) {
+    if (seen.has(row.hostname)) continue;
+    seen.add(row.hostname);
+    out.push(rowToSystem(row));
+  }
+  return out.sort((a, b) => a.hostname.localeCompare(b.hostname));
 }
 
 /** Input to {@link upsertDeployedSystem} — the realized facts about one host. */

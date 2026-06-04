@@ -11,9 +11,12 @@
  * machinery does the actual SSH + playbook execution; the runner
  * only sets up the per-aspect Ansible workspace.
  *
- * Scope NOT covered in SC3:
- *  - Container_service (Proxmox LXC) systems are deferred to a
- *    follow-up — `getSystemsByZone` covers the machines table only.
+ * Fan-out covers BOTH machine-pool systems and container_service
+ * LXCs in the aspect's zones (ISS-0028): machines come from
+ * `getSystemsByZone`, LXCs from `getContainerSystemsInZones`. LXCs
+ * authenticate via the ambient operator key (no per-host key).
+ *
+ * Scope NOT covered here:
  *  - Proxmox `nameserver` reconciliation is SC5.
  *  - Trigger wiring (when `on_install` / `on_new_system_in_zone`
  *    etc. fire) is SC4. SC3 ships the pure execution surface so
@@ -28,8 +31,8 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { type InventoryHost, generateHostsIni } from '../ansible/inventory';
 import { log } from '../cli/prompts';
-import type { getDb } from '../db/client';
-import { modules } from '../db/schema';
+import { getDb } from '../db/client';
+import { type NetworkZone, modules } from '../db/schema';
 import type { BaseModuleAspect, BaseModuleAspectTrigger, ModuleManifest } from '../manifest/schema';
 import type { Machine } from '../types/infrastructure';
 import {
@@ -45,16 +48,36 @@ import {
   busInterview,
 } from './bus-interview';
 import { executeAnsible } from './deploy-ansible';
+import { getContainerSystemsInZones } from './deployed-systems';
 import { getSystemsByZone } from './machine-pool';
 import { executeProxmoxReconcile, planProxmoxReconcile } from './proxmox-reconcile';
 import { writeTemporarySshKey } from './ssh-key-manager';
 
 type DbClient = ReturnType<typeof getDb>;
 
+/**
+ * A single host an aspect fans out to — a machine-pool box OR a
+ * container_service LXC (ISS-0028). The two differ only in SSH auth:
+ *
+ *   - machine: `machineId` is set; its per-machine key is materialized via
+ *     `writeTemporarySshKey(machineId)` and pinned in the inventory row.
+ *   - LXC: `machineId` is undefined; it authenticates via the ambient operator
+ *     key (the one terraform injected at provision time), exactly as a normal
+ *     LXC module deploy does — so the inventory row carries no key file.
+ */
+export interface AspectTarget {
+  hostname: string;
+  ipAddress: string;
+  sshUser: string;
+  zone: NetworkZone;
+  /** Set for machine-pool targets only. Drives per-machine SSH key staging. */
+  machineId?: string;
+}
+
 export interface AspectFanOutPlan {
-  /** Systems the aspect will run on. */
-  targetSystems: Machine[];
-  /** Systems that matched the zones but were excluded (api_only, etc.). */
+  /** Systems the aspect will run on (machines + container_service LXCs). */
+  targetSystems: AspectTarget[];
+  /** Machines that matched the zones but were excluded (api_only, etc.). */
   skipped: Array<{ machine: Machine; reason: string }>;
 }
 
@@ -96,21 +119,45 @@ export async function planAspectFanOut(
   aspect: BaseModuleAspect,
   options: Pick<AspectRunOptions, 'excludeHostnames'> = {},
 ): Promise<AspectFanOutPlan> {
-  // Pull the candidate set with api_only already filtered out so
-  // we can record the skips separately for observability.
+  // Machine-pool systems in the zones (api_only recorded as skips for
+  // observability). excludeHostnames is applied by getSystemsByZone.
   const allInZones = await getSystemsByZone(aspect.applicable_zones, {
     excludeApiOnly: false,
     excludeHostnames: options.excludeHostnames,
   });
 
-  const targetSystems: Machine[] = [];
+  const targetSystems: AspectTarget[] = [];
   const skipped: AspectFanOutPlan['skipped'] = [];
+  const seen = new Set<string>();
   for (const m of allInZones) {
     if (m.apiOnly) {
       skipped.push({ machine: m, reason: 'api_only' });
-    } else {
-      targetSystems.push(m);
+      continue;
     }
+    targetSystems.push({
+      hostname: m.hostname,
+      ipAddress: m.ipAddress,
+      sshUser: m.sshUser,
+      zone: m.zone,
+      machineId: m.id,
+    });
+    seen.add(m.hostname);
+  }
+
+  // Container_service LXCs in the same zones (ISS-0028). The machines-only
+  // fan-out skipped these; without them an aspect like dns-client-config can't
+  // reach caddy/celilo-registry. They auth via the ambient operator key, so no
+  // machineId / per-host key.
+  const exclude = new Set(options.excludeHostnames ?? []);
+  for (const sys of getContainerSystemsInZones(aspect.applicable_zones, getDb())) {
+    if (exclude.has(sys.hostname) || seen.has(sys.hostname)) continue;
+    targetSystems.push({
+      hostname: sys.hostname,
+      ipAddress: sys.ipv4_address,
+      sshUser: 'root',
+      zone: sys.zone as NetworkZone,
+    });
+    seen.add(sys.hostname);
   }
 
   return { targetSystems, skipped };
@@ -143,7 +190,7 @@ export async function materializeAspectAnsible(args: {
   /** Absolute path to the module's imported source dir. The aspect
    *  role is expected at `<moduleSourcePath>/base-module-aspect/ansible/roles/<aspect.ansible_role>`. */
   moduleSourcePath: string;
-  targetSystems: Machine[];
+  targetSystems: AspectTarget[];
   /** Provider module ID — used to resolve $self / $capability /
    *  $system references in ansible_vars. */
   providerModuleId?: string;
@@ -173,23 +220,25 @@ export async function materializeAspectAnsible(args: {
   await mkdir(hostVarsDir, { recursive: true });
   await mkdir(rolesDir, { recursive: true });
 
-  // Stage each system's SSH key and build inventory rows.
+  // Stage each target's SSH access and build inventory rows. Machines pin
+  // their per-machine key; LXCs (machineId undefined) leave it off and use the
+  // ambient operator key — same as a normal LXC deploy (ISS-0028).
   const inventoryHosts: InventoryHost[] = [];
-  for (const m of targetSystems) {
-    const keyPath = await writeTemporarySshKey(m.id);
+  for (const t of targetSystems) {
+    const keyPath = t.machineId ? await writeTemporarySshKey(t.machineId) : undefined;
     inventoryHosts.push({
-      hostname: m.hostname,
-      ansibleHost: m.ipAddress,
-      ansibleUser: m.sshUser,
-      groups: ['aspect_targets', m.zone],
+      hostname: t.hostname,
+      ansibleHost: t.ipAddress,
+      ansibleUser: t.sshUser,
+      groups: ['aspect_targets', t.zone],
       ansibleSshPrivateKeyFile: keyPath,
     });
 
     // Per-host vars: target_zone is the only fact the framework
     // guarantees today (per D3). Capability-data / module-config
     // injection is Phase 2+.
-    const hostVars = `---\n# Aspect host vars for ${m.hostname}\ntarget_zone: ${m.zone}\n`;
-    await writeFile(join(hostVarsDir, `${m.hostname}.yml`), hostVars, 'utf-8');
+    const hostVars = `---\n# Aspect host vars for ${t.hostname}\ntarget_zone: ${t.zone}\n`;
+    await writeFile(join(hostVarsDir, `${t.hostname}.yml`), hostVars, 'utf-8');
   }
 
   // hosts.ini groups every target under 'aspect_targets' and the

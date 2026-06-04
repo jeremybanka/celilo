@@ -1,0 +1,59 @@
+id: ISS-0028
+title: Fan base-module aspects out to container_service systems (LXCs), not just machines
+status: in-progress
+category: bug
+severity: high
+created: 2026-06-04
+tags: [aspect, fan-out, container-service, proxmox, lxc, dns, machine-pool]
+
+summary: |
+  A base-module aspect's fan-out targets the `machines` table ONLY. The aspect
+  runner's `planAspectFanOut` calls `getSystemsByZone` (machine-pool.ts), whose
+  own header admits "this Phase 1 implementation covers MACHINE-based systems
+  only … LXCs/VMs provisioned via container_service … supporting them is a
+  future iteration." So an aspect declared over zones that contain
+  container_service LXCs silently skips those LXCs. Concretely: technitium's
+  `dns-client-config` aspect (which is supposed to stamp `/etc/resolv.conf` on
+  EVERY system in dmz/app/secure/internal) cannot repair caddy (dmz LXC) or
+  celilo-registry (app LXC) — the only mechanism that fixes an already-running
+  LXC's DNS reaches nothing. This is the deferred SC3 iteration; until it lands,
+  Part 2 of v2/LXC_INTERNAL_DNS.md doesn't actually deliver for LXC fleets.
+
+scope: |
+  - The gap: src/services/aspect-runner.ts `planAspectFanOut` → `getSystemsByZone`
+    (src/services/machine-pool.ts:265-283) selects `.from(machines)` only.
+  - The LXC enumerator already exists but is unused by the fan-out:
+    `getContainerSystemsByZone` (machine-pool.ts:327+) returns `ContainerSystem[]`
+    from module_infrastructure ⋈ ip_allocations; today only SC5's Proxmox
+    reconciler consumes it. (Cross-check `module_systems` / DeployedSystem from
+    ISS-0007, which also records LXC hostname/ipv4/zone/infra_type.)
+  - The SSH asymmetry to resolve in `materializeAspectAnsible` (aspect-runner.ts):
+    machines carry a per-machine encrypted key (`writeTemporarySshKey(machine.id)`);
+    LXCs are reached as root@<containerIp> via the fleet/master deploy key (the
+    same path a normal LXC module deploy uses).
+
+acceptance:
+  - `planAspectFanOut` targets machine-pool systems AND container_service LXCs
+    whose zone is in the aspect's `applicable_zones`; the returned plan's
+    `targetSystems` includes both, deduped by host.
+  - `materializeAspectAnsible` builds correct Ansible inventory rows for LXC
+    targets (ssh host = container IP, user = the LXC's deploy user, key = the
+    fleet key) so the role actually runs over SSH on the LXC.
+  - The `dns-client-config` aspect, fanned out from a `dns_internal` provider,
+    reaches and repairs an existing LXC's `/etc/resolv.conf`.
+  - (recurrence gate) A test asserting that a zone containing a container_service
+    system includes that LXC in the fan-out plan — so the machines-only blind
+    spot can't silently return.
+
+related:
+  docs: [v2/LXC_INTERNAL_DNS.md]
+  issues: [ISS-0027, ISS-0021, ISS-0022, ISS-0026]
+
+notes: |
+  2026-06-04 — Found while driving the live fleet DNS fix. After shipping the
+  framework DNS injection (born-correct LXCs) and the aspect-consent interview
+  (ISS-0027), the remaining step — repair the ALREADY-running caddy +
+  celilo-registry via technitium's aspect — surfaced this: the fan-out is
+  machines-only, and both are LXCs. Peter chose to implement the LXC fan-out
+  properly ("we need to keep pushing") rather than stopgap the two hosts. This
+  issue tracks that implementation; opened in-progress.

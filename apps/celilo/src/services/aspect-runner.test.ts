@@ -32,6 +32,7 @@ import {
   maybeRunAspectForTrigger,
   planAspectFanOut,
 } from './aspect-runner';
+import { upsertDeployedSystem } from './deployed-systems';
 import { addMachine } from './machine-pool';
 
 const baseAspect: BaseModuleAspect = {
@@ -65,6 +66,37 @@ async function seedMachine(opts: {
     const { eq } = await import('drizzle-orm');
     await getDb().update(machines).set({ apiOnly: true }).where(eq(machines.id, machine.id));
   }
+}
+
+/** Seed a container_service LXC (a module + its module_systems row). */
+function seedLxc(opts: {
+  moduleId: string;
+  hostname: string;
+  zone: 'dmz' | 'app' | 'secure' | 'internal';
+  ip: string;
+}) {
+  const db = getDb();
+  db.insert(modules)
+    .values({
+      id: opts.moduleId,
+      name: opts.moduleId,
+      version: '1.0.0',
+      manifestData: {
+        id: opts.moduleId,
+        name: opts.moduleId,
+        version: '1.0.0',
+        celilo_contract: '1.0',
+      },
+      sourcePath: `/tmp/${opts.moduleId}`,
+    })
+    .run();
+  upsertDeployedSystem(db, opts.moduleId, {
+    name: 'main',
+    hostname: opts.hostname,
+    ipv4Address: opts.ip,
+    zone: opts.zone,
+    infraType: 'container_service',
+  });
 }
 
 describe('aspect-runner', () => {
@@ -136,6 +168,38 @@ describe('aspect-runner', () => {
       const plan = await planAspectFanOut({ ...baseAspect, applicable_zones: ['secure'] });
       expect(plan.targetSystems.map((m) => m.hostname)).toEqual(['celilo-mgmt']);
     });
+
+    it('includes container_service LXCs in the zones, not just machines (ISS-0028)', async () => {
+      // The original machines-only fan-out skipped LXCs — caddy/celilo-registry
+      // never got the aspect. A zone with both a machine and an LXC must yield
+      // both targets.
+      await seedMachine({ hostname: 'knot', zone: 'internal', ip: '192.168.0.10' });
+      seedLxc({ moduleId: 'caddy', hostname: 'caddy', zone: 'dmz', ip: '10.0.10.10' });
+      seedLxc({
+        moduleId: 'celilo-registry',
+        hostname: 'celilo-registry',
+        zone: 'app',
+        ip: '10.0.20.12',
+      });
+
+      const plan = await planAspectFanOut(baseAspect);
+      expect(plan.targetSystems.map((t) => t.hostname).sort()).toEqual([
+        'caddy',
+        'celilo-registry',
+        'knot',
+      ]);
+      // The LXC targets carry no machineId (ambient-key auth); the machine does.
+      const caddy = plan.targetSystems.find((t) => t.hostname === 'caddy');
+      expect(caddy?.machineId).toBeUndefined();
+      expect(caddy?.sshUser).toBe('root');
+      expect(plan.targetSystems.find((t) => t.hostname === 'knot')?.machineId).toBeDefined();
+    });
+
+    it('respects excludeHostnames for LXC targets too', async () => {
+      seedLxc({ moduleId: 'caddy', hostname: 'caddy', zone: 'dmz', ip: '10.0.10.10' });
+      const plan = await planAspectFanOut(baseAspect, { excludeHostnames: ['caddy'] });
+      expect(plan.targetSystems).toEqual([]);
+    });
   });
 
   describe('materializeAspectAnsible', () => {
@@ -203,6 +267,28 @@ describe('aspect-runner', () => {
       expect(copiedTask).toContain('name: noop');
 
       // Cleanup (caller's responsibility per the contract).
+      rmSync(workDir, { recursive: true, force: true });
+    });
+
+    it('emits an LXC inventory row with no ssh key file (ambient auth, ISS-0028)', async () => {
+      await seedMachine({ hostname: 'knot', zone: 'internal', ip: '192.168.0.10' });
+      seedLxc({ moduleId: 'caddy', hostname: 'caddy', zone: 'dmz', ip: '10.0.10.10' });
+      const moduleSourcePath = join(dir, 'module-src-lxc');
+      makeFakeRole(moduleSourcePath, 'dns-client-config');
+
+      const plan = await planAspectFanOut(baseAspect);
+      const workDir = await materializeAspectAnsible({
+        aspect: baseAspect,
+        moduleSourcePath,
+        targetSystems: plan.targetSystems,
+      });
+      const hostsIni = readFileSync(join(workDir, 'ansible', 'inventory', 'hosts.ini'), 'utf-8');
+      // The machine row pins a key file; the LXC row does not (ambient key).
+      const knotLine = hostsIni.split('\n').find((l) => l.startsWith('knot '));
+      const caddyLine = hostsIni.split('\n').find((l) => l.startsWith('caddy '));
+      expect(knotLine).toContain('ansible_ssh_private_key_file=');
+      expect(caddyLine).toContain('caddy ansible_host=10.0.10.10 ansible_user=root');
+      expect(caddyLine).not.toContain('ansible_ssh_private_key_file=');
       rmSync(workDir, { recursive: true, force: true });
     });
 
