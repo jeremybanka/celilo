@@ -471,7 +471,8 @@
                   "method": {
                     "type": "string",
                     "enum": [
-                      "random"
+                      "random",
+                      "gpg"
                     ],
                     "default": "random"
                   },
@@ -487,6 +488,10 @@
                       "hex"
                     ],
                     "default": "base64"
+                  },
+                  "identity": {
+                    "type": "string",
+                    "description": "For method: gpg — the user ID stamped on the generated signing key (e.g. apt.celilo.computer)."
                   }
                 }
               },
