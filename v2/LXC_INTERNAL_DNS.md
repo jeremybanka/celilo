@@ -2,8 +2,27 @@
 
 ## Status
 
-**Draft for review.** 2026-06-03. Design agreed in conversation; this records it
-and surfaces the one open decision (variable sourcing, §4).
+**Revised — Part 1 is now framework-level.** 2026-06-04. The original Part 1
+(hand-add `nameserver = "$self:lxc_nameserver"` to each proxmox module's
+`terraform/main.tf.tpl`) shipped but was wrong twice over:
+
+1. **It broke fleet-wide redeploys.** Every existing LXC was born *without* a
+   `nameserver`, so adding the attribute makes terraform plan an in-place
+   **update**, which `terraform-safety.ts` (create-only guard) rejects:
+   `Unsafe operation: update on proxmox_lxc.<name>`. The technitium redeploy —
+   needed to fan out the Part-2 aspect — died on exactly this, and so would
+   caddy/authentik/celilo-registry/forgejo on their next deploy.
+2. **It was a hand-edited terraform config.** DNS-at-birth is infrastructure
+   celilo owns (like vmid/target_ip/inventory), not something a module author
+   should write per-template. Scattering the line across N templates is a
+   footgun: a future author who forgets it (or forgets the lifecycle guard
+   below) silently re-introduces the regression.
+
+**The fix:** celilo's terraform generator injects DNS into every `proxmox_lxc`
+it emits — see revised §Part 1. The per-template lines are reverted; module
+authors write zero DNS terraform. Part 2 (technitium aspect) is unchanged.
+
+Original draft 2026-06-03; design agreed in conversation.
 
 ## Context
 
@@ -41,11 +60,12 @@ interchangeable `dns_internal` providers (technitium, knot) behave identically.
 
 ## Design
 
-### Part 1 — born correct (terraform sets `nameserver`)
+### Part 1 — born correct (the generator injects `nameserver` + `lifecycle`)
 
 Proxmox's `nameserver` field is a **space-separated primary/secondary list** —
 there is no "internal" notion, just an ordered set of resolvers. celilo composes
-that list so the LXC has working DNS the moment it boots, before Ansible runs:
+that list (`lxc_nameserver`, in `variables/context.ts`) so the LXC has working
+DNS the moment it boots, before Ansible runs:
 
 - **primary** = the internal resolver (`dns_internal` IP). It does split-horizon
   AND recursion, so it answers both internal FQDNs and external names.
@@ -55,10 +75,40 @@ that list so the LXC has working DNS the moment it boots, before Ansible runs:
   e.g. technitium's own container): the list is just the public resolvers, so
   apt still works; once the provider is up, later LXCs get internal-first.
 
-Touches every proxmox-container module's `terraform/main.tf.tpl`:
-caddy, authentik, lunacycle, technitium, celilo-registry, celilo-apt-repo,
-knot-unbound-internal, homebridge, npm-cache-node, forgejo (+ the homebridge
-test fixture).
+**The generator owns the wiring, not the templates.** `templates/generator.ts`
+(`injectProxmoxLxcDns`) post-processes each terraform `.tpl` before variable
+resolution and stamps, into every `resource "proxmox_lxc" "<name>" { … }`:
+
+```hcl
+resource "proxmox_lxc" "<name>" {
+  nameserver = "$self:lxc_nameserver"   # only when a nameserver is computable
+  lifecycle {
+    ignore_changes = [nameserver]       # always
+  }
+  … (author's attributes, untouched)
+}
+```
+
+- **`nameserver`** is injected only when `lxc_nameserver` resolves (the bootstrap
+  LXC, deployed before any `dns_internal` provider, gets none and inherits the
+  node default — the Part-2 aspect repairs its resolv.conf post-deploy).
+- **`lifecycle { ignore_changes = [nameserver] }`** is injected *always*. This is
+  the load-bearing fix for the unsafe-update flaw: it makes `nameserver`
+  **birth-only** — terraform sets it at *create* and never diffs it again, so an
+  existing LXC's redeploy plans no update and the create-only safety guard never
+  trips. The clean contract: **terraform = birth DNS, the aspect = ongoing DNS.**
+  (Existing LXCs keep their stale proxmox-config nameserver forever; that value
+  only ever wrote the *initial* resolv.conf, which the aspect now owns.)
+
+Injection is anchored on the resource's opening line — it never brace-matches the
+nested `rootfs`/`network`/`features` blocks, so it's robust to attribute order
+and formatting, and idempotent (a `.tf` that already declares
+`ignore_changes = [nameserver]` is left untouched). It targets `proxmox_lxc`
+only; `proxmox_vm` is a trivial follow-up if VMs ever land on the fleet.
+
+**No module template mentions DNS.** The per-template `nameserver` lines added in
+the first cut (caddy, authentik, technitium, celilo-registry, celilo-apt-repo,
+knot-unbound-internal, homebridge, forgejo) are reverted.
 
 ### Part 2 — stay correct + symmetric (technitium gains knot's aspect)
 
@@ -107,17 +157,22 @@ Recommendation: **(a)**.
 
 ## Implementation plan
 
-1. Generator: compute `lxc_nameserver` (space-separated list = internal-first
-   else public) as an infrastructure-derived value (resolveInfrastructureVariables).
-2. Each proxmox module manifest: declare `lxc_nameserver`
-   (`source: infrastructure`).
-3. Each `terraform/main.tf.tpl`: `nameserver = "$self:lxc_nameserver"`.
-4. technitium: add the `dns-client-config` base-module aspect (mirror knot's
-   role + `base_module_aspect` manifest block; `knot_server_ip` → technitium's
+1. ✅ `context.ts`: compute `lxc_nameserver` (space-separated list =
+   internal-first else public) and inject into selfConfig; whitelist it in
+   `template-validator.ts` (`AUTO_ALLOCATED_VARIABLES`).
+2. ✅ `templates/generator.ts`: `injectProxmoxLxcDns` stamps `nameserver` +
+   `lifecycle { ignore_changes = [nameserver] }` onto every `proxmox_lxc` block
+   at generate time (terraform `.tf` files only). Unit-tested (6 cases) +
+   regenerated homebridge golden + `terraform validate` confirms valid HCL.
+3. ✅ Revert the per-template `nameserver` lines from the 8 module templates.
+4. ✅ technitium: `dns-client-config` base-module aspect (mirror knot's role +
+   `base_module_aspect` manifest block; var `dns_server_ip` →
    `$infra:main.ipv4_address`).
-5. Unit + e2e tests (§Tests).
-6. Redeploy celilo-apt-repo — Part 1 makes `10.0.20.13` reconfigure to
-   `192.168.0.151`, apt works, deploy completes.
+5. e2e (§Tests) — `cele2e build-infra` required (generator + module templates
+   changed). A fresh LXC must come up with the internal resolver and `apt
+   update` must succeed; the technitium aspect stamps resolv.conf on a 2nd host.
+6. Redeploy technitium (now unblocked) — fans out the aspect → fixes the fleet's
+   bad-DNS hosts (caddy, celilo-registry) → re-run celilo-apt-repo to DEPLOYED.
 
 ## 6. Caveat (separate issue)
 

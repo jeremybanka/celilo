@@ -127,6 +127,59 @@ export function getOutputFilename(templateFilename: string): string {
 }
 
 /**
+ * Inject framework-owned DNS-at-birth into every `proxmox_lxc` resource.
+ *
+ * An LXC's nameserver is infrastructure celilo owns — like vmid, target_ip, and
+ * inventory — not something a module author hand-writes. Authors declare zero
+ * DNS terraform; this stamps it onto each `proxmox_lxc` block at generate time.
+ * For every block it emits:
+ *
+ *   - `nameserver = "$self:lxc_nameserver"` — only when a nameserver is
+ *     computable (`hasNameserver`). The first LXC, deployed before any
+ *     `dns_internal` provider exists, has no value: it inherits the Proxmox
+ *     node default and the `dns-client-config` aspect repairs resolv.conf
+ *     post-deploy.
+ *   - `lifecycle { ignore_changes = [nameserver] }` — always. Existing LXCs
+ *     were born without a nameserver, so setting one is an in-place UPDATE the
+ *     terraform-safety guard (create-only, see terraform-safety.ts) rejects.
+ *     `ignore_changes` makes nameserver birth-only: terraform sets it at create
+ *     and never diffs it again, so the guard never trips on a redeploy. The
+ *     aspect owns the live resolv.conf from then on (terraform = birth DNS,
+ *     aspect = ongoing DNS). See v2/LXC_INTERNAL_DNS.md.
+ *
+ * Anchored on the resource's opening line — it never brace-matches the nested
+ * rootfs/network/features blocks, so it's robust to attribute order/formatting.
+ * Idempotent at file granularity: a `.tf` that already declares
+ * `ignore_changes = [nameserver]` (re-run, or an author who opted in) is
+ * returned untouched.
+ *
+ * Policy function (Rule 10.1) - pure string transformation, no I/O.
+ *
+ * @param content - Raw terraform template content (pre variable-resolution)
+ * @param hasNameserver - Whether `$self:lxc_nameserver` resolves to a value
+ * @returns Content with DNS injected into each proxmox_lxc resource
+ */
+export function injectProxmoxLxcDns(content: string, hasNameserver: boolean): string {
+  // Already injected (idempotent) or author opted in — leave it alone.
+  if (content.includes('ignore_changes = [nameserver]')) {
+    return content;
+  }
+
+  const openLineRe = /^([ \t]*)resource\s+"proxmox_lxc"\s+"[^"]+"\s*\{[ \t]*$/gm;
+  return content.replace(openLineRe, (openLine, indent: string) => {
+    const inner = `${indent}  `;
+    const injected = [openLine];
+    if (hasNameserver) {
+      injected.push(`${inner}nameserver = "$self:lxc_nameserver"`);
+    }
+    injected.push(`${inner}lifecycle {`);
+    injected.push(`${inner}  ignore_changes = [nameserver]`);
+    injected.push(`${inner}}`);
+    return injected.join('\n');
+  });
+}
+
+/**
  * Discover template files in directory recursively
  *
  * Execution function (Rule 10.1) - performs file I/O
@@ -833,9 +886,15 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     } else {
       // Template files (.tpl, .j2) - apply variable resolution
       const isAnsibleTemplate = template.targetPath.includes('ansible/');
+      // Framework-owned DNS-at-birth: stamp nameserver + ignore_changes onto
+      // every proxmox_lxc resource before resolution (terraform files only).
+      const content =
+        !isAnsibleTemplate && template.targetPath.endsWith('.tf')
+          ? injectProxmoxLxcDns(template.content, Boolean(context.selfConfig.lxc_nameserver))
+          : template.content;
       const result = isAnsibleTemplate
-        ? await convertSecretsToJinja(template.content, context, db)
-        : await resolveTemplate(template.content, context, db);
+        ? await convertSecretsToJinja(content, context, db)
+        : await resolveTemplate(content, context, db);
 
       if (!result.success) {
         resolutionErrors.push({

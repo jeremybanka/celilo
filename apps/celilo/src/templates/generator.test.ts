@@ -9,6 +9,7 @@ import {
   discoverTemplateFiles,
   generateTemplates,
   getOutputFilename,
+  injectProxmoxLxcDns,
   isTemplateFile,
   readTemplateFiles,
   writeGeneratedFiles,
@@ -631,6 +632,65 @@ resource "proxmox_lxc" "container" {
         expect(existsSync(join(TEST_OUTPUT_DIR, 'terraform', 'main.tf'))).toBe(true);
         expect(existsSync(join(TEST_OUTPUT_DIR, 'ansible', 'playbook.yml'))).toBe(true);
       }
+    });
+  });
+
+  describe('injectProxmoxLxcDns', () => {
+    const LXC = [
+      'resource "proxmox_lxc" "caddy" {',
+      '  target_node  = "pve"',
+      '  start        = true',
+      '  network {',
+      '    bridge = "vmbr0"',
+      '  }',
+      '}',
+    ].join('\n');
+
+    test('injects nameserver + lifecycle when a nameserver is computable', () => {
+      const out = injectProxmoxLxcDns(LXC, true);
+      expect(out).toContain('  nameserver = "$self:lxc_nameserver"');
+      expect(out).toContain('  lifecycle {');
+      expect(out).toContain('    ignore_changes = [nameserver]');
+      // Injected immediately after the opening line, before author attributes.
+      const lines = out.split('\n');
+      expect(lines[0]).toBe('resource "proxmox_lxc" "caddy" {');
+      expect(lines[1]).toBe('  nameserver = "$self:lxc_nameserver"');
+      expect(lines[2]).toBe('  lifecycle {');
+      // Author's attributes and nested blocks are untouched.
+      expect(out).toContain('  target_node  = "pve"');
+      expect(out).toContain('  network {');
+    });
+
+    test('injects lifecycle only (no nameserver) when none is computable', () => {
+      const out = injectProxmoxLxcDns(LXC, false);
+      expect(out).not.toContain('nameserver = "$self:lxc_nameserver"');
+      expect(out).toContain('  lifecycle {');
+      expect(out).toContain('    ignore_changes = [nameserver]');
+    });
+
+    test('is idempotent — already-injected content is returned unchanged', () => {
+      const once = injectProxmoxLxcDns(LXC, true);
+      const twice = injectProxmoxLxcDns(once, true);
+      expect(twice).toBe(once);
+    });
+
+    test('leaves non-proxmox_lxc resources untouched', () => {
+      const vm = ['resource "proxmox_vm" "build" {', '  cores = 4', '}'].join('\n');
+      expect(injectProxmoxLxcDns(vm, true)).toBe(vm);
+    });
+
+    test('injects into every proxmox_lxc block in a multi-resource file', () => {
+      const two = `${LXC}\n\n${LXC.replace('"caddy"', '"forgejo"')}`;
+      const out = injectProxmoxLxcDns(two, true);
+      expect(out.match(/ignore_changes = \[nameserver\]/g)?.length).toBe(2);
+    });
+
+    test('matches the indentation of the resource opening line', () => {
+      const indented = ['  resource "proxmox_lxc" "x" {', '    cores = 1', '  }'].join('\n');
+      const out = injectProxmoxLxcDns(indented, true);
+      expect(out).toContain('    nameserver = "$self:lxc_nameserver"');
+      expect(out).toContain('    lifecycle {');
+      expect(out).toContain('      ignore_changes = [nameserver]');
     });
   });
 });

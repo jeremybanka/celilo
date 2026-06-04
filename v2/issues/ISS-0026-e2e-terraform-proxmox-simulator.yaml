@@ -1,0 +1,81 @@
+id: ISS-0026
+title: Design an e2e Proxmox-API simulator so the terraform provisioning path is testable
+status: open
+category: design
+severity: high
+created: 2026-06-04
+tags: [e2e, terraform, proxmox, simulator, test-fidelity, container-service]
+
+summary: |
+  Every e2e deploy today takes the *machine* path ("Infrastructure selected:
+  machine" / "Terraform skipped (using existing machine)"). That means the
+  entire terraform / container-service half of celilo's universal-infrastructure
+  abstraction — `terraform init/plan/apply`, the create-only safety guard,
+  state diffing, `lifecycle` semantics, and the telmate Proxmox provider — is
+  NEVER exercised in e2e. Terraform-path regressions ship unnoticed: the LXC
+  DNS-at-birth bug (see related) is one symptom; an e2e that "passed" gave zero
+  signal because no LXC was ever terraformed. This issue is to DESIGN a Proxmox
+  simulator that lets real terraform run against simulated LXCs in the e2e rig.
+
+scope: |
+  The blind spot: any deploy whose infrastructure resolves to a container
+  service (Proxmox) instead of a machine. e2e never has one, so this code is
+  cold:
+    - apps/celilo/src/services/deploy-terraform.ts (init/plan/apply orchestration)
+    - apps/celilo/src/services/terraform-safety.ts (create-only guard)
+    - the generated terraform/main.tf `proxmox_lxc` blocks (incl. the framework
+      DNS injection in templates/generator.ts:injectProxmoxLxcDns)
+    - the telmate proxmox provider's `/api2/json/...` calls
+
+  Two approaches; the design must pick A and justify rejecting B:
+    A. Mock the *Proxmox REST API* (a Docker service in the e2e topology),
+       keep REAL terraform + REAL provider. On LXC create, the mock `docker
+       run`s a container simulating the LXC per spec (hostname, network/zone,
+       nameserver, rootfs) and models Proxmox's async UPID task-polling.
+       terraform plan/apply/state/diff/lifecycle stay real.
+    B. Shim the `terraform` binary to parse main.tf and spawn containers
+       directly. Lower fidelity — it cannot validate the create-only guard or
+       `lifecycle ignore_changes`, which are terraform-core behaviors; a shim
+       would test a reimplementation, not terraform. (Recommendation: A.)
+
+  Design must enumerate: the bounded provider API surface for `proxmox_lxc`
+  (CRUD + task status + node/storage/template reads — discoverable from the
+  open-source provider / a recorded call trace); the async-task model; the
+  LXC→Docker-container mapping reusing packages/e2e/src/container-manager.ts +
+  network-builder.ts; an OFFLINE provider-plugin mirror so `terraform init`
+  works air-gapped; and terraform state placement.
+
+acceptance:
+  - A v2 design doc (e.g. v2/E2E_TERRAFORM_SIMULATOR.md) exists covering the
+    chosen approach (A), the enumerated Proxmox API surface, the async UPID
+    task model, the LXC→container mapping, the offline provider mirror, and
+    state handling — with B explicitly weighed and rejected.
+  - The design names a proof-of-concept e2e scenario that (a) deploys a fresh
+    `proxmox_lxc` and asserts it comes up correctly (e.g. born with the injected
+    nameserver), and (b) REDEPLOYS an existing LXC and asserts `lifecycle
+    ignore_changes` suppresses the update so the create-only guard does not trip
+    — i.e. the scenario would have caught the LXC DNS regression.
+  - (recurrence gate) Once implemented, at least one container-service
+    (terraform) e2e test runs in the standard suite, so the terraform path is no
+    longer a permanent blind spot.
+
+related:
+  docs: [v2/LXC_INTERNAL_DNS.md]
+  issues: [ISS-0020, ISS-0021, ISS-0022, ISS-0013]
+
+notes: |
+  2026-06-04 — Filed by Peter during the LXC internal-DNS framework-injection
+  work. The `celilo-apt-deploy` e2e "passed" but took the machine path
+  (`Terraform skipped (using existing machine)`), so it never applied the
+  `proxmox_lxc` nameserver injection nor exercised the `lifecycle
+  ignore_changes` guard-bypass — making the pass meaningless for that change.
+  Peter proposed simulating the terraform API and provisioning Docker
+  containers that emulate LXCs from the terraform spec. Viability assessment in
+  conversation: Approach A (mock Proxmox API, keep real terraform+provider) is
+  viable and correct; the provider's `proxmox_lxc` API surface is bounded and
+  discoverable, and the e2e already spawns containers for the machine path, so
+  the new work is the API front-end + async-task model + offline provider
+  mirror. Approach B (shim terraform) is a trap for this use case because the
+  behaviors most worth testing (safety guard, ignore_changes) are
+  terraform-core. This issue tracks producing the DESIGN; implementation is a
+  follow-on.
