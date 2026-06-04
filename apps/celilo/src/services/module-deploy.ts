@@ -1274,7 +1274,7 @@ async function deployModuleImpl(
       // provider (deliveries bind at emit time). Non-providers skip this
       // entirely; their registration rides the system.created event below.
       // v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md.
-      const { isDnsInternalProvider, backfillProviderDns } = await import(
+      const { isDnsInternalProvider, backfillProviderDns, backfillWebRouteDns } = await import(
         './dns-provider-backfill'
       );
       if (isDnsInternalProvider(moduleId, db)) {
@@ -1286,7 +1286,11 @@ async function deployModuleImpl(
         dnsGauge.start();
         try {
           const dnsLogger = createGaugeLogger(dnsGauge, moduleId, 'dns_backfill');
+          // Per-system records (bare hostnames) ...
           await backfillProviderDns(moduleId, db, dnsLogger);
+          // ... and published web-route FQDNs (apt.celilo.computer), which the
+          // per-system path doesn't cover (ISS-0029).
+          await backfillWebRouteDns(moduleId, db, dnsLogger);
           dnsGauge.stop(true);
         } catch (error) {
           dnsGauge.stop(false);

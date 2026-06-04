@@ -84,6 +84,29 @@ const CAPABILITY_MODULE_MAP: Record<string, { script: string; legacyFactoryName:
  * @param logger - Hook logger captured by the auto-logging wrapper
  * @returns Map of capability name to function interface
  */
+/**
+ * The firewall's internal NAT IP — split-horizon DNS records point here so
+ * internal-zone clients reach a service via the iptables DNAT rules rather than
+ * Caddy's unreachable DMZ container IP. Returns undefined when no firewall
+ * provider advertises a `nat_ip`. Shared by the live public_web registration
+ * and the deploy-time web-route DNS backfill (ISS-0029) so both write the same
+ * value.
+ */
+export async function resolveFirewallNatIp(db: DbClient): Promise<string | undefined> {
+  const firewallProviders = db
+    .select()
+    .from(capabilities)
+    .where(eq(capabilities.capabilityName, 'firewall'))
+    .all();
+  for (const fp of firewallProviders) {
+    const fpConfig = await loadModuleConfig(fp.moduleId, db);
+    if (typeof fpConfig.nat_ip === 'string' && fpConfig.nat_ip) {
+      return fpConfig.nat_ip;
+    }
+  }
+  return undefined;
+}
+
 export async function loadCapabilityFunctions(
   consumingModuleId: string,
   db: DbClient,
@@ -232,21 +255,9 @@ export async function loadCapabilityFunctions(
 
     // Find the firewall NAT IP so split-horizon records point to the iptables
     // internal interface rather than Caddy's unreachable DMZ container IP.
-    const firewallProviders = db
-      .select()
-      .from(capabilities)
-      .where(eq(capabilities.capabilityName, 'firewall'))
-      .all();
-    let firewallNatIp: string | undefined;
-    for (const fp of firewallProviders) {
-      const fpConfig = await loadModuleConfig(fp.moduleId, db);
-      if (typeof fpConfig.nat_ip === 'string' && fpConfig.nat_ip) {
-        firewallNatIp = fpConfig.nat_ip;
-        debugLog(
-          `public_web: using firewall natIp ${firewallNatIp} from ${fp.moduleId} for internal DNS`,
-        );
-        break;
-      }
+    const firewallNatIp = await resolveFirewallNatIp(db);
+    if (firewallNatIp) {
+      debugLog(`public_web: using firewall natIp ${firewallNatIp} for internal DNS`);
     }
 
     // Caddy's configured hostnames — public_web rejects routes for any

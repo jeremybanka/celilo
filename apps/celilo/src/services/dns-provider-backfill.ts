@@ -14,10 +14,11 @@
  * D5 division of labour: celilo owns host inventory, the module owns DNS.
  */
 
-import type { HookLogger } from '@celilo/capabilities';
+import type { DnsInternalCapability, HookLogger } from '@celilo/capabilities';
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
-import { capabilities as capabilitiesTable, modules } from '../db/schema';
+import { capabilities as capabilitiesTable, modules, webRoutes } from '../db/schema';
+import { loadCapabilityFunctions, resolveFirewallNatIp } from '../hooks/capability-loader';
 import { runNamedHook } from '../hooks/run-named-hook';
 import type { HookName } from '../hooks/types';
 import { getModuleSystems } from './deployed-systems';
@@ -71,5 +72,74 @@ export async function backfillProviderDns(
 
   if (failures.length > 0) {
     throw new Error(`DNS backfill failed for ${failures.length} host(s): ${failures.join('; ')}`);
+  }
+}
+
+/**
+ * Backfill split-horizon records for every PUBLISHED web-route hostname
+ * (ISS-0029). The per-system backfill above covers each deployed host by its
+ * bare hostname; this covers the FQDNs modules publish via public_web (e.g.
+ * `apt.celilo.computer`), which a late-deploying provider would otherwise never
+ * learn. Each hostname is registered at the firewall NAT IP — the same value
+ * public_web uses for the live registration — so backfill and live agree.
+ *
+ * Unlike the per-system path, this does NOT go through `on_system_event` (which
+ * concatenates `<hostname>.<zone>` and would corrupt an already-FQDN host).
+ * It calls the provider's `registerRecord` directly with the FQDN; the
+ * provider creates the split-horizon zone on demand (Phase 1). Attempts every
+ * hostname, then throws an aggregate error if any failed.
+ */
+export async function backfillWebRouteDns(
+  moduleId: string,
+  db: DbClient,
+  logger: HookLogger,
+  // Injectable so unit tests don't dynamically import a real provider module.
+  loadCaps: typeof loadCapabilityFunctions = loadCapabilityFunctions,
+): Promise<void> {
+  const hostnames = [
+    ...new Set(
+      db
+        .select({ hostname: webRoutes.hostname })
+        .from(webRoutes)
+        .all()
+        .map((r) => r.hostname),
+    ),
+  ];
+  if (hostnames.length === 0) return;
+
+  const natIp = await resolveFirewallNatIp(db);
+  if (!natIp) {
+    // No firewall NAT IP to point at — the live public_web path falls back to
+    // Caddy's IP per route; we don't replicate that here. Records land when the
+    // route is (re)published. Surface it rather than silently doing nothing.
+    logger.warn(
+      `web-route DNS backfill for '${moduleId}' skipped: no firewall nat_ip available (${hostnames.length} hostname(s) deferred to live registration)`,
+    );
+    return;
+  }
+
+  const caps = await loadCaps(moduleId, db, logger);
+  const dnsInternal = caps.dns_internal as DnsInternalCapability | undefined;
+  if (!dnsInternal) {
+    logger.warn(`web-route DNS backfill: dns_internal capability not loadable for '${moduleId}'`);
+    return;
+  }
+
+  logger.info(
+    `Backfilling ${hostnames.length} web-route hostname(s) into '${moduleId}' at ${natIp}`,
+  );
+  const failures: string[] = [];
+  for (const host of hostnames) {
+    try {
+      await dnsInternal.registerRecord({ host, type: 'A', value: natIp });
+    } catch (err) {
+      failures.push(`${host}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  if (failures.length > 0) {
+    throw new Error(
+      `web-route DNS backfill failed for ${failures.length} host(s): ${failures.join('; ')}`,
+    );
   }
 }
