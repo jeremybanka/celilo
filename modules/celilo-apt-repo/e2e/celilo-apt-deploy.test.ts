@@ -359,4 +359,39 @@ describe('celilo-apt-repo deploy', () => {
 
     progress.done(`celilo ${deb.version} installed from apt repo end-to-end`);
   }, 300_000);
+
+  // ── Stage 7: redeploying caddy must not clobber registered routes ────────
+  //
+  // ISS-0032 recurrence gate. The apt route lives in `web_routes` (registered
+  // by celilo-apt-repo's on_install). A `module deploy caddy` re-runs
+  // setup-network, which must regenerate the Caddyfile from `web_routes` — NOT
+  // from the denormalized `caddy.hostnames` list. Pre-fix, setup-network calls
+  // `generateCaddyfile([], { hostnames })` with ZERO routes, so every hostname
+  // renders the placeholder block (`respond "Caddy reverse proxy is running"`)
+  // and the redeploy turns every proxied app into the placeholder — a full
+  // outage. This stage redeploys caddy and proves the apt route survives.
+
+  test('stage 7: redeploying caddy preserves the registered apt route (ISS-0032)', async () => {
+    requireStage('deploy');
+
+    progress('redeploying caddy', 'caddy redeployed');
+    await net.celilo('module deploy caddy', 180_000);
+
+    // Structural check: a route-bearing Caddyfile has reverse_proxy directives.
+    // Pre-fix the redeploy produces placeholder-only blocks (zero reverse_proxy).
+    progress('verifying caddy still proxies registered routes', 'routes preserved');
+    const caddyfile = await net.exec('caddy', 'cat /etc/caddy/Caddyfile');
+    expect(caddyfile.stdout).toContain('reverse_proxy');
+
+    // End-to-end proof: apt.<domain>/gpg must still serve the PGP block through
+    // caddy's reverse_proxy. Pre-fix it returns the placeholder string instead.
+    const gpg = await net.exec(
+      'fw-ext',
+      `curl -sf --max-time 10 --cacert ${PEBBLE_CERT} https://${APT_HOSTNAME}/gpg`,
+    );
+    expect(gpg.exitCode).toBe(0);
+    expect(gpg.stdout).toContain('-----BEGIN PGP PUBLIC KEY BLOCK-----');
+
+    progress.done('caddy redeploy preserved the apt route');
+  }, 240_000);
 });
