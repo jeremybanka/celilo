@@ -1,0 +1,59 @@
+id: ISS-0044
+title: Guard against the global cele2e runner drifting from workspace source
+status: open
+category: bug
+severity: high
+created: 2026-06-05
+tags: [e2e, cele2e, tooling, release, false-green]
+
+summary: |
+  The e2e suite can be driven by two different installs of the runner — the
+  globally-installed `cele2e` (a published @celilo/e2e, e.g. v0.7.13) and the
+  workspace source (`packages/e2e/src`) — and they silently diverge. The runner
+  is not just a harness: container-manager.ts drives real deployment-shaping
+  behavior (it now starts the bus dispatcher once per management container). A
+  test driven by a STALE global runner exercises old harness behavior and
+  reports a misleading result — a route-registering test may fail, or worse pass
+  for the wrong reason, with nothing warning that the runner predates workspace
+  HEAD. This is a false-green / false-red hazard, which is why it is high.
+
+scope: |
+  - `infra/scripts/cele2e-run.sh` fires the test via the bare `cele2e` (PATH →
+    the global published install), NOT the workspace `./cele2e`.
+  - `packages/e2e/src/container-manager.ts` is uncommitted-then-committed
+    workspace behavior that the published runner lacks (the dispatcher start at
+    `startNetwork`, after `system init`). Any container-manager / runner change
+    has this drift window until @celilo/e2e is republished.
+  - Symptom seen: route-registering tests (registry-pipeline,
+    website/npm-cache/forgejo deploys) run with NO dispatcher under the global
+    runner, so the public_web reconcile is never delivered; only the workspace
+    runner started one.
+  - Relevant: the build-bus / publish flow (`scripts/publish.ts`) packs the
+    @celilo/* tarballs that install.sh fetches into the IMAGES, but the cele2e
+    RUNNER itself (the thing orchestrating Docker) is whatever `cele2e` resolves
+    to on PATH — a separate, easily-stale artifact.
+
+acceptance:
+  - Running an e2e test cannot silently use a runner older than workspace HEAD:
+    either the wrapper prefers the workspace runner, or it warns when the
+    resolved `cele2e` version is behind the workspace package.json.
+  - `cele2e-run.sh` documents/asserts which runner it uses, and the
+    "run route-registering tests via the workspace runner" requirement is either
+    enforced or eliminated (by publishing the runner as part of the e2e change flow).
+  - A recurrence gate: a check (test or preflight) that fails when the
+    container-manager/runner source is newer than the installed `cele2e` the
+    wrapper would invoke.
+
+related:
+  docs: [infra/docs/RUNNING_CELE2E_TESTS.md, v2/BUILD_BUS.md]
+  issues: [ISS-0043, ISS-0035, ISS-0042]
+
+notes: |
+  2026-06-05 — Surfaced verifying ISS-0035. The first "remaining five" sweep ran
+  via the global cele2e and produced a misleading picture: 3 passed, registry
+  failed, bootstrap-apt didn't run — but with no harness dispatcher at all, so
+  the passes weren't exercising the fix. Re-running via the workspace runner
+  (with the dispatcher) gave the true 5/5. Pairs with [[ISS-0043]] (the cd bug
+  that makes "just use ./cele2e" not a clean workaround) and [[ISS-0042]] (the
+  deploy-time dispatcher gate, which would turn a silently-missing dispatcher
+  into a hard failure rather than a misleading green).

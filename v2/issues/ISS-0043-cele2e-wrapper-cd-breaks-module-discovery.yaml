@@ -1,0 +1,55 @@
+id: ISS-0043
+title: Fix cele2e launcher resolving module discovery against the wrong cwd
+status: open
+category: bug
+severity: medium
+created: 2026-06-05
+tags: [e2e, cele2e, tooling, discovery]
+
+summary: |
+  The workspace `./cele2e` bin does `cd "$PKG_DIR"` (packages/e2e) before
+  `exec bun run src/cli/index.ts`, but the CLI resolves which module's e2e
+  tests to run from `process.cwd()` (findModulesWithMatchingTest / findAllModules
+  / detectTestDir). After the cd, cwd is packages/e2e — which contains no
+  modules — so every module-level test invoked from the repo root fails with
+  "No test files matched" and silently falls through to top-level-tests mode.
+  The global `cele2e` (run from the user's real cwd) works, so the two launchers
+  disagree, which is exactly how an operator gets a confusing "test doesn't
+  exist" for a test that plainly does.
+
+scope: |
+  - `infra/cele2e` (the workspace wrapper bin): the trailing
+    `cd "$PKG_DIR"; exec bun run "$CLI_SCRIPT" "$@"`.
+  - `packages/e2e/src/cli/index.ts`: `detectTestDir()` (uses process.cwd()),
+    the `findModulesWithMatchingTest(process.cwd(), …)` / `findAllModules(process.cwd())`
+    routing, and the line-179 fallthrough that sets E2E_TESTS_PATH from
+    `detectedTestsPath` (which resolves to `<cwd>/tests`, e.g. `infra/tests`,
+    when cwd is wrong).
+  - Repro: from the repo root, `./cele2e run website-deploy-simple` →
+    "No test files matched"; `cele2e run website-deploy-simple` (global, same
+    cwd) → routes correctly.
+  - Workaround used in ISS-0035 verification: invoke
+    `bun run packages/e2e/src/cli/index.ts run <test>` directly from the repo
+    root (no cd), or set E2E_TEST_DIR for infra-level tests.
+
+acceptance:
+  - `./cele2e run <module-test>` from the repo root discovers and runs the test
+    (parity with the global `cele2e`), without a cd-induced "No test files matched".
+  - The bin preserves the operator's invoking directory for discovery (capture
+    $PWD before the cd and pass it through, or pass --cwd, or have the CLI take
+    discovery-root from an explicit arg rather than process.cwd()).
+  - A test asserts discovery resolves against the invoking cwd, not the bin's
+    install dir, so the regression can't return.
+
+related:
+  docs: [infra/docs/RUNNING_CELE2E_TESTS.md, packages/e2e/README.md]
+  issues: [ISS-0044, ISS-0035]
+
+notes: |
+  2026-06-05 — Surfaced while verifying the ISS-0035 register_route-waits fix.
+  The harness dispatcher (the change under test) lives in the WORKSPACE
+  container-manager.ts, so verification had to use the workspace runner; the cd
+  bug then blocked `./cele2e run`, costing a wasted orchestration pass before
+  the cause (cd to PKG_DIR) was found. Pairs with [[ISS-0044]] — together they
+  are why route-registering e2e tests currently must be driven via
+  `bun run packages/e2e/src/cli/index.ts` from the repo root.
