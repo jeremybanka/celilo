@@ -642,8 +642,14 @@ Per D-decision (turnip = dev-only client):
 
 Before kicking this off:
 
-- [ ] **P1**: celilo-mgmt module published to celilo.computer registry (curl
-      the API endpoint, get a 200).
+- [x] **P1**: celilo-mgmt module published to celilo.computer registry. ✓
+      Done 2026-06-03 — `celilo-mgmt@0.1.0+1` (the API endpoint returns it; was
+      404). Published as part of the full refactored-stack alpha push:
+      `@celilo/cli@0.4.0-alpha.1`, `@celilo/capabilities@0.2.0-alpha.0`,
+      `@celilo/event-bus@0.1.5-alpha.0`, `@celilo/e2e@0.7.13-alpha.2` (all
+      `@alpha`) + 14 modules. The install paths now track `@alpha` (build-deb.sh
+      / bootstrap.sh / install.sh), so the box pulls a CLI whose schema matches
+      turnip's backup. See ISS-0017/0018 (publish bugs fixed en route).
 - [x] **P2**: `apt install celilo-bootstrap` works on a fresh box. ✓ Shipped +
       validated by `e2e/tests/bootstrap-apt.test.ts`. (Re-confirm on aarch64
       hardware before the real run; the e2e runs arm64 under Docker.)
@@ -660,11 +666,17 @@ Before kicking this off:
       Migration is not the time to discover one is wedged.
 - [ ] Phase B.2 backup-decrypt verification has a working command (or
       `celilo restore --dry-run` exists).
-- [ ] SSH access to 10.0.120.10 verified from the same shell that'll run
-      the migration. ✓ (verified during plan-doc investigation)
-- [ ] celilo.computer reachable, registry serving celilo-mgmt module
-      (depends on P1).
-- [ ] apt.celilo.computer reachable, serving the celilo package (depends on P2).
+- [x] SSH access to 10.0.120.10 verified. ✓ Re-confirmed 2026-06-03
+      (`peba@10.0.120.10`, hostname `celilo-mgr`, aarch64).
+- [x] celilo.computer reachable, registry serving celilo-mgmt module. ✓ (P1)
+- [ ] apt.celilo.computer reachable, serving the celilo package. ✗ **BLOCKER
+      for the apt-install path** — as of 2026-06-03 the host does NOT resolve and
+      `celilo-apt-repo` is NOT deployed (not in turnip's module list). Two ways
+      forward for Phase C: (A) deploy `celilo-apt-repo` + publish the debs to it,
+      or (B) skip the repo — build the two debs locally (arm64), scp them to
+      celilo-mgr, and `apt install ./celilo_*.deb ./celilo-bootstrap_*.deb`
+      (apt installs local debs + resolves their stock deps). (B) is simpler for
+      a one-time migration; (A) is the durable path. See "Phase C readiness" below.
 - [ ] The operator's SSH public key file is identified — needed for
       `module config celilo-mgmt` in Phase E.
 
