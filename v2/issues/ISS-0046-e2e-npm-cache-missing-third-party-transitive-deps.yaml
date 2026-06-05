@@ -1,0 +1,55 @@
+id: ISS-0046
+title: e2e npm-registry cache omits third-party transitive deps of @celilo packages
+status: open
+category: bug
+severity: high
+created: 2026-06-05
+tags: [e2e, packaging, npm-registry-sim, dependencies, dns_internal]
+
+summary: |
+  Module scripts install their `@celilo/*` deps from the e2e npm-registry-sim,
+  which serves from a pre-built cache (`.npm-registry-cache` → /var/lib/npm,
+  baked at build-infra). That cache contains the packed workspace `@celilo/*`
+  tarballs but NOT their third-party transitive dependencies. So when a module's
+  `bun install` pulls an `@celilo` package that itself depends on a third-party
+  package, the install can't resolve it and the module fails at deploy. Concrete
+  failure: `@celilo/capabilities@0.3.0-alpha.0` depends on `tldts` (used by
+  `dns-internal.ts`'s `registrableDomain`/`getDomain`), so deploying technitium
+  dies with `Cannot find package 'tldts' from
+  .../modules/technitium/scripts/node_modules/@celilo/capabilities/src/dns-internal.ts`.
+
+scope: |
+  - `packages/e2e/docker/Dockerfile.npm-registry-sim` copies `.npm-registry-cache`
+    into `/var/lib/npm` — that cache is the registry's whole contents.
+  - The cache-population step (build-infra; see `packages/e2e/scripts/pack-celilo-packages.ts`
+    and `packages/e2e/bin/e2e-build`) packs `@celilo/*` via `bun pm pack` but does
+    not vendor their third-party transitive deps.
+  - `packages/capabilities/package.json` declares `tldts: ^7.4.2` (correct);
+    `modules/technitium/scripts/package.json` pins `@celilo/capabilities@0.3.0-alpha.0`.
+  - Affected: any module whose `@celilo` deps pull a third-party package — today
+    every dns_internal consumer (technitium; likely the knot tests too, modulo
+    their older `^0.1.10` pin). Seed instance: technitium-pipeline stage 1.
+
+acceptance:
+  - The e2e npm-registry cache includes the third-party transitive deps of every
+    packed `@celilo/*` package (tldts and any others), so module-script
+    `bun install` resolves them offline against the sim.
+  - technitium-pipeline (and any dns_internal module e2e) deploys without a
+    "Cannot find package" error.
+  - Recurrence gate: the cache-population derives third-party deps from the
+    `@celilo` packages' own package.json (not a hardcoded allowlist), or
+    build-infra fails loudly when a packed `@celilo` dep is absent from the
+    cache — so a newly-added dependency can't silently break e2e again.
+
+related:
+  docs: [packages/e2e/README.md]
+  issues: [ISS-0045, ISS-0044]
+
+notes: |
+  2026-06-05 — Surfaced immediately after fixing ISS-0045 (the aspect-prompt
+  hang) unblocked technitium-pipeline's setup: the run then reached technitium's
+  deploy and failed on the missing `tldts`. NOT a regression from the ISS-0035
+  register_route-waits work (that change never touched dns-internal.ts, the
+  capabilities deps, or the e2e packaging). The `tldts` dependency entered via
+  the ISS-0029 registrableDomain work (commit 4aad072), which predates this
+  session. Fixing this is e2e-infra work and needs a build-infra.
