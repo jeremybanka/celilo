@@ -1,0 +1,60 @@
+id: ISS-0042
+title: Refuse any deploy when no event-bus dispatcher is running
+status: open
+category: design
+severity: high
+created: 2026-06-04
+tags: [event-bus, dispatcher, deploy, preflight, no-surprises, ISS-0035]
+
+summary: |
+  Event-bus deliveries (technitium/knot `system.created.*`, caddy's new
+  `public_web.routes_changed` under ISS-0035, hook subscriptions generally) only
+  happen when a dispatcher is RUNNING — `celilo events run` (a systemd unit in
+  production; started manually in e2e). A deploy emits these events but does NOT
+  drain the bus itself. So with the dispatcher down, a deploy SILENTLY half-takes
+  effect: a registered route never reaches caddy, a system.created never reaches
+  the DNS provider, etc., with no error — the exact silent-failure the project
+  rejects (Rule 6.2 / ISS-0004 "no surprises").
+
+  Decision (operator): the dispatcher is core infrastructure, not a per-event
+  concern — so refuse ANY deploy when no dispatcher is live. Unconditional and
+  provider-agnostic; do NOT condition on "does this deploy have a matching
+  subscriber" (fragile, and a deploy with no subscriber today gains one tomorrow).
+
+scope: |
+  - The deploy preflight: apps/celilo/src/services/deploy-preflight.ts#runPreflight
+    (same place the infrastructure/capability checks live). Add an unconditional
+    check at the top: if no fresh dispatcher heartbeat, refuse — every deploy
+    needs it.
+  - Dispatcher liveness signal already exists: `@celilo/event-bus` bus.health()
+    + the dispatcher_heartbeat table (recoverFromCrash keys off
+    lastHeartbeatAgeMs; `celilo events status` surfaces it).
+  - Operator remediation in the error: start the dispatcher (`celilo events run`,
+    or its systemd unit / `celilo events install-daemon`).
+  - The e2e harness must start a dispatcher before deploying (technitium-pipeline
+    already does; the apt-deploy e2e gains it under ISS-0035).
+
+acceptance:
+  - EVERY `module deploy` / `system update` refuses fast with an actionable error
+    when no dispatcher heartbeat is fresh — unconditionally, not gated on
+    subscribers or capability. Hard-refuse, not warn (matches ISS-0025).
+  - The check lives in runPreflight so `module deploy --preflight` reports it too,
+    and the deploy service guards it (defense in depth, like the e2e guard).
+  - Test-DB / integration runs that legitimately have no dispatcher are handled
+    (skip when CELILO_DB_PATH is a temp dir, mirroring the e2e-guard).
+  - Recurrence gate: a test asserting a deploy refuses when the dispatcher
+    heartbeat is stale/absent and proceeds when it's fresh.
+
+related:
+  docs: [v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md, v2/PUBLIC_WEB_PROVIDER_RECONCILE.md]
+  issues: [ISS-0035, ISS-0025]
+
+notes: |
+  2026-06-04 — Surfaced during the ISS-0035 Phase 3 work. Flipping register_route
+  from a synchronous SSH-deploy to an async `public_web.routes_changed` emit made
+  the dispatcher a hidden dependency: with no dispatcher, the route silently never
+  goes live. Peter: "perhaps we should be unwilling to deploy unless the
+  dispatcher is confirmed running? is that a thing people do?" — yes (readiness
+  gates), and it's the same fail-loud principle as ISS-0025. He chose hard-refuse
+  over warn. This makes the Option-2 (stay-async) decision for ISS-0035 safe
+  rather than a silent footgun.

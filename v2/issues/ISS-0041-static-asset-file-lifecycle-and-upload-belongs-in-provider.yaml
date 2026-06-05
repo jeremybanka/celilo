@@ -1,0 +1,66 @@
+id: ISS-0041
+title: Move static-asset upload out of public_web + manage the file lifecycle (no orphans on uninstall)
+status: open
+category: design
+severity: medium
+created: 2026-06-04
+tags: [public_web, static-site, caddy, provider-agnostic, lifecycle, uninstall, ISS-0035]
+
+summary: |
+  Two related problems with static-site assets, both downstream of the ISS-0035
+  cleanup:
+
+  1. `upload_static_assets` (packages/capabilities/src/public-web.ts:792+) is the
+     last caddy-specific code left in the abstract public_web capability after the
+     ISS-0035 route-path cleanup: it `tar`s files over SSH to `/srv/www/<slug>`
+     and `chown caddy:caddy`. The Caddyfile reconcile (ISS-0035) does NOT need to
+     re-transfer — the files are already on the caddy host by the time we render
+     blocks — so the route path is provider-agnostic without touching this. But
+     the *transfer itself* is still caddy-specific and lives in the contract
+     layer. It should move to the provider (caddy), the same way Caddyfile
+     rendering did. The open design question is how an abstract capability hands a
+     file payload to whatever provider for placement (stage-and-signal, a provider
+     `place_assets` hook, etc.) — NOT a mechanical move.
+
+  2. The placed files have NO lifecycle. Uninstalling a static-site module (e.g.
+     celilo-website) deletes its `web_routes` rows and its Caddyfile blocks, but
+     almost certainly leaves the uploaded files orphaned under `/srv/www/<slug>`
+     on the caddy host. Nothing cleans them up.
+
+scope: |
+  - packages/capabilities/src/public-web.ts: `upload_static_assets` (792+) — the
+    `/srv/www/<slug>` dest, the tar-over-SSH transfer, `chown caddy:caddy`. Also
+    the `caddyPath: /srv/www/<slug>` returned from register_route (788) and the
+    static-block `root * /srv/www/<slug>` in the generator (478, 487 — but those
+    move to modules/caddy with the rest of the generator in ISS-0035).
+  - The uninstall path: whatever removes a module's web_routes + Caddyfile blocks
+    on `module remove` — confirm it does (or doesn't) clean `/srv/www/<slug>`.
+  - Consumer: modules/celilo-website (the static-site provider-consumer) — the
+    real exerciser of this path.
+
+acceptance:
+  - `upload_static_assets`'s transfer/placement logic no longer lives in
+    @celilo/capabilities — it's owned by the caddy provider (matching where
+    Caddyfile rendering landed under ISS-0035), via an agreed abstract mechanism.
+  - Uninstalling a static-site module removes its placed files (no orphaned
+    `/srv/www/<slug>` directories), as part of the same teardown that drops its
+    routes.
+  - With this done, the ISS-0035 recurrence-gate scan (no provider-specific code
+    in packages/capabilities/src) can finally include public-web.ts with no
+    allow-list carve-out for static assets.
+
+related:
+  docs: [v2/PUBLIC_WEB_PROVIDER_RECONCILE.md]
+  issues: [ISS-0035, ISS-0032]
+
+notes: |
+  2026-06-04 — Split out of the ISS-0035 Phase 3 cleanup. While scoping how to
+  make `upload_static_assets` provider-agnostic, Claude over-modelled it as a
+  re-transfer problem; Peter corrected: "the assets have already been transferred
+  to the caddy system, we don't need to transfer them again … all we have to do
+  is make sure the Caddyfile gets created properly," and flagged the real durable
+  problem — "uninstalling celilo-website probably doesn't clean up the files that
+  were uploaded." The ISS-0035 route-path cleanup proceeds without solving this
+  (the Caddyfile reconcile renders static blocks from web_routes regardless); this
+  issue carries the static-asset transfer-ownership + lifecycle work, and is the
+  last thing standing between public-web.ts and a fully-green recurrence gate.

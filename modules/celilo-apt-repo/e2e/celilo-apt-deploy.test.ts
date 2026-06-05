@@ -153,6 +153,20 @@ describe('celilo-apt-repo deploy', () => {
       progress('deploying caddy', 'caddy deployed');
       await net.celilo('module deploy caddy', 180_000);
 
+      // Start the event-bus dispatcher (ISS-0035). register_route now emits
+      // `public_web.routes_changed` asynchronously; the apt-repo deploy below
+      // relies on caddy's reconcile_routes subscription delivering it to render
+      // the apt reverse_proxy block. Production runs this as a systemd unit; the
+      // e2e mgmt box has no systemd, so run it detached (mirrors
+      // technitium-pipeline.test.ts). Must start AFTER caddy deploys (so caddy's
+      // subscription is registered) and BEFORE apt-repo registers its route.
+      progress('starting event dispatcher', 'dispatcher running');
+      await net.exec(
+        'management',
+        'nohup celilo events run --poll-ms 500 --concurrency 4 > /tmp/cele2e-dispatcher.log 2>&1 < /dev/null & disown',
+      );
+      await new Promise((r) => setTimeout(r, 1000));
+
       progress('deploying celilo-apt-repo', 'celilo-apt-repo deployed');
       await net.celilo('module deploy celilo-apt-repo', 240_000);
 
@@ -206,6 +220,21 @@ describe('celilo-apt-repo deploy', () => {
   test('stage 3: /gpg endpoint serves a PGP public key block', async () => {
     requireStage('deploy');
 
+    // register_route is async now (ISS-0035): apt's reverse_proxy block reaches
+    // caddy when the dispatcher delivers public_web.routes_changed ->
+    // reconcile_routes. Poll until that reconcile lands rather than one-shot.
+    await net.waitFor(
+      async () => {
+        const probe = await net.exec(
+          'fw-ext',
+          `curl -sf --max-time 10 --cacert ${PEBBLE_CERT} https://${APT_HOSTNAME}/gpg`,
+        );
+        return probe.exitCode === 0 && probe.stdout.includes('-----BEGIN PGP PUBLIC KEY BLOCK-----');
+      },
+      45_000,
+      `${APT_HOSTNAME}/gpg serving the PGP block (post route reconcile)`,
+    );
+
     const r = await net.exec(
       'fw-ext',
       `curl -sf --max-time 10 --cacert ${PEBBLE_CERT} https://${APT_HOSTNAME}/gpg`,
@@ -215,7 +244,7 @@ describe('celilo-apt-repo deploy', () => {
     expect(r.stdout).toContain('-----END PGP PUBLIC KEY BLOCK-----');
 
     progress.done('/gpg endpoint serves expected armor block');
-  }, 60_000);
+  }, 90_000);
 
   // ── Stage 4: upload .deb via apt_publish endpoint ────────────────────────
 

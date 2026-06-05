@@ -574,6 +574,9 @@
         "on_system_event": {
           "$ref": "#/properties/hooks/properties/container_created"
         },
+        "reconcile_routes": {
+          "$ref": "#/properties/hooks/properties/container_created"
+        },
         "on_upstream_publish": {
           "type": "array",
           "items": {

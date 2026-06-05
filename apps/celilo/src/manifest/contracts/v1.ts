@@ -167,6 +167,18 @@ export const V1_HOOKS: ContractHooks = {
     outputs: {},
   },
   /**
+   * Reconcile the provider's running config from a celilo registry when a
+   * change event fires (ISS-0035). The caddy public_web provider declares this;
+   * the dispatcher invokes it on `public_web.routes_changed` so caddy re-renders
+   * its Caddyfile from web_routes (read via the injected web_routes view +
+   * config). No required inputs — the event is a coarse "re-read the table"
+   * signal. No structured outputs; throws on failure (no-surprises).
+   */
+  reconcile_routes: {
+    inputs: {},
+    outputs: {},
+  },
+  /**
    * Build-bus upstream publish hook. The executor passes the
    * PublishEvent fields as env vars (CELILO_EVENT_PAYLOAD,
    * CELILO_EVENT_PACKAGE_NAME, etc.) rather than as named inputs

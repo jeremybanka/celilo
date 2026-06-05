@@ -33,13 +33,10 @@ provides:
         - register_route
         - upload_static_assets
         - unregister_routes
-      ensures:
-        - id: managed_hostname
-          description: Add an FQDN to the set Caddy serves. Each hostname must also be managed by some dns_registrar.
-          inputs:
-            - kind: append_to_array
-              target: config.hostnames
-          post: redeploy_self
+      # No `managed_hostname` ensure (ISS-0035): web_routes is the source of
+      # truth, so a route's hostname is served by construction — register_route
+      # no longer back-fills config.hostnames. The provider's reconcile derives
+      # the served set from the routes ∪ extra_hostnames.
 
 variables:
   owns:
@@ -103,6 +100,22 @@ hooks:
   on_uninstall:
     script: ./scripts/teardown.ts
     timeout: 30000
+  # Re-render the Caddyfile from web_routes on a route change (ISS-0035). The
+  # SAME reconcile runs on deploy (on_install), so the two paths can't diverge.
+  reconcile_routes:
+    script: ./scripts/reconcile-routes.ts
+    timeout: 90000
+
+# register_route / unregister_routes (in the public_web capability) emit
+# `public_web.routes_changed`; the dispatcher delivers it here so caddy
+# re-renders its Caddyfile from web_routes — caddy reacts to route changes
+# from ANY consumer without a redeploy. See v2/PUBLIC_WEB_PROVIDER_RECONCILE.md.
+subscriptions:
+  - name: reconcile-web-routes
+    pattern: public_web.routes_changed
+    hook: reconcile_routes
+    max_attempts: 3
+    timeout_ms: 90000
 
 ansible:
   collections:

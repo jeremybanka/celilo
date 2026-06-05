@@ -567,35 +567,6 @@ function hashDirectory(dirPath: string): { filesCount: number; hash: string } {
   return { filesCount: count, hash: hasher.digest('hex') };
 }
 
-// --- Caddyfile deployment ---
-
-async function regenerateAndDeploy(
-  caddyIp: string,
-  config: CaddyfileConfig,
-  routeOps: RouteOps,
-): Promise<void> {
-  const allRoutes = routeOps.getAllRoutes();
-  const caddyfileContent = generateCaddyfile(allRoutes, config);
-
-  execSync(
-    `ssh -o StrictHostKeyChecking=no root@${caddyIp} "cat > /etc/caddy/Caddyfile" <<'CADDYFILE_EOF'\n${caddyfileContent}\nCADDYFILE_EOF`,
-    { timeout: 30000, stdio: 'pipe' },
-  );
-
-  // Push the new config through Caddy's admin API directly. `systemctl reload
-  // caddy` has been observed to occasionally return 0 without actually
-  // applying the new config (the subprocess adapts but never POSTs to /load,
-  // no error surfaced). Adapting + POSTing inline avoids that class of bug
-  // and makes failures visible — curl returns non-zero if /load rejects.
-  // stdio:'pipe' captures stderr so caddy's "Caddyfile input is not
-  // formatted" advisory doesn't leak into the parent terminal; on a
-  // non-zero exit, execSync throws with the captured stderr in the error.
-  execSync(
-    `ssh -o StrictHostKeyChecking=no root@${caddyIp} "caddy adapt --config /etc/caddy/Caddyfile | curl -sfS -X POST http://127.0.0.1:2019/load -H 'Content-Type: application/json' --data-binary @-"`,
-    { timeout: 30000, stdio: 'pipe' },
-  );
-}
-
 // --- Main factory ---
 
 interface PublicWebCredentials {
@@ -658,6 +629,15 @@ interface PublicWebCredentials {
    * plain Error.
    */
   dnsRegistrarModuleId?: string;
+  /**
+   * Signal the provider to reconcile its config from web_routes (ISS-0035).
+   * register_route / unregister_routes call this AFTER mutating the route
+   * table, instead of SSHing the provider directly. The framework wires it to
+   * emit `public_web.routes_changed`, which the caddy provider's
+   * `reconcile_routes` subscription handles. Optional so unit tests that don't
+   * care about the signal can omit it.
+   */
+  onRoutesChanged?: () => void;
 }
 
 export function createPublicWeb({
@@ -668,21 +648,21 @@ export function createPublicWeb({
   dnsInternal,
   firewallNatIp,
   hostnames,
-  caddyModuleId,
   dnsManagedDomains = [],
   dnsRegistrarModuleId,
+  onRoutesChanged,
 }: PublicWebCredentials): PublicWebCapability {
   if (hostnames.length === 0) {
     throw new Error('public_web requires at least one configured hostname');
   }
   const defaultHostname = hostnames[0];
 
+  // caddyIp is still used by the static-asset file ops (upload_static_assets /
+  // unregister_routes cleanup) — those move to the provider under ISS-0041.
   const caddyIp = String(config.target_ip || '').split('/')[0];
   // For internal DNS: use the firewall's internal-facing IP so users in the
   // internal zone reach the service via DNAT, not Caddy's unreachable DMZ IP.
   const internalDnsIp = firewallNatIp || caddyIp;
-  const email = String(config.acme_email || config.email || '');
-  const acmeCa = String(config.acme_ca || '') || undefined;
 
   const capability: PublicWebCapability = {
     defaultHostname,
@@ -694,20 +674,13 @@ export function createPublicWeb({
 
       const requestHostname = request.hostname || defaultHostname;
 
-      // Caddy must be configured to serve this hostname — otherwise the
-      // generated Caddyfile won't have a site block for it and TLS
-      // won't be issued. Throw a structured error so the framework can
-      // extend caddy's `hostnames` list via the cross-module interview.
-      if (!hostnames.includes(requestHostname)) {
-        throw new MissingProviderInputError({
-          providerModuleId: caddyModuleId,
-          ensureId: 'managed_hostname',
-          value: requestHostname,
-          humanContext: `register_route hostname="${requestHostname}"`,
-        });
-      }
+      // No "is this hostname pre-configured on caddy?" precheck anymore
+      // (ISS-0035): web_routes is the source of truth, so a route's hostname is
+      // served by construction — the provider's reconcile derives the served
+      // set from the routes ∪ extra_hostnames. The old managed_hostname ensure
+      // that back-filled config.hostnames is gone.
 
-      // The hostname must also resolve in DNS — otherwise the cert
+      // The hostname must still resolve in DNS — otherwise the cert
       // will never validate and clients won't reach Caddy. Some
       // dns_registrar must claim a zone that contains this hostname
       // (the registrar's managed_domains list holds *zones*; any host
@@ -760,7 +733,9 @@ export function createPublicWeb({
         websocket: request.websocket,
       });
 
-      await regenerateAndDeploy(caddyIp, { hostnames, email, acmeCa }, routeOps);
+      // The route is persisted; signal the provider to reconcile its config
+      // from web_routes (ISS-0035) instead of SSHing it from here.
+      onRoutesChanged?.();
 
       // Register A record in internal DNS when available (split-horizon).
       // Uses the firewall NAT IP (not Caddy's DMZ IP) so internal-zone
@@ -886,7 +861,8 @@ export function createPublicWeb({
         }
       }
 
-      await regenerateAndDeploy(caddyIp, { hostnames, email, acmeCa }, routeOps);
+      // Routes removed; signal the provider to reconcile (ISS-0035).
+      onRoutesChanged?.();
     },
 
     // --- Higher-level operations (HOOK_API_V2 D4) ---

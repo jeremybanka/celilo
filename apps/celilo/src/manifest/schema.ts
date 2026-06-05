@@ -516,6 +516,14 @@ export const ModuleManifestSchema = z
          */
         on_system_event: LifecycleHookSchema.optional(),
         /**
+         * Reconcile the provider's running config from a celilo registry on a
+         * change event. The caddy `public_web` provider declares this to
+         * re-render its Caddyfile from web_routes when a consumer registers or
+         * unregisters a route (ISS-0035). See
+         * [[v2/PUBLIC_WEB_PROVIDER_RECONCILE.md]].
+         */
+        reconcile_routes: LifecycleHookSchema.optional(),
+        /**
          * Build-bus upstream publish hooks. Array (a module can react
          * to multiple upstream packages with different actions). See
          * [[v2/BUILD_BUS.md]] Phase 4.

@@ -177,6 +177,18 @@ export function emitSystemDestroyed(payload: SystemDestroyedPayload): void {
 }
 
 /**
+ * Emit `public_web.routes_changed` (ISS-0035). A coarse "the route table
+ * changed, re-read it" signal: a consumer registered or unregistered a route,
+ * so the public_web PROVIDER (caddy) should reconcile its running config from
+ * web_routes. The provider subscribes via a manifest `subscriptions:` entry.
+ * Best-effort — a failed emit never breaks register_route; the route is already
+ * persisted in web_routes and the provider's next deploy reconciles it anyway.
+ */
+export function emitWebRoutesChanged(triggeredBy: string): void {
+  emitBest('public_web.routes_changed', { triggeredBy });
+}
+
+/**
  * Open the bus, emit, close. Errors are caught and logged so a
  * misbehaving bus never wedges the caller. The empty-registry mode
  * skips bus-side payload validation; we validate above with our own

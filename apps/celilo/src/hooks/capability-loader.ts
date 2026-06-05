@@ -28,6 +28,7 @@ import type { DbClient } from '../db/client';
 import { capabilities, modules, secrets, webRoutes } from '../db/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
+import { emitWebRoutesChanged } from '../services/celilo-events';
 import { getModuleSystems } from '../services/deployed-systems';
 import { loadHookConfigMap } from './load-hook-config';
 
@@ -359,6 +360,10 @@ export async function loadCapabilityFunctions(
         caddyModuleId: provider.moduleId,
         dnsManagedDomains,
         dnsRegistrarModuleId,
+        // ISS-0035: register_route/unregister_routes emit this coarse signal
+        // instead of SSHing caddy; the caddy provider's reconcile_routes
+        // subscription re-renders the Caddyfile from web_routes.
+        onRoutesChanged: () => emitWebRoutesChanged(consumingModuleId),
       });
       debugLog(`public_web: loaded via framework implementation for ${consumingModuleId}`);
     } catch (error) {
