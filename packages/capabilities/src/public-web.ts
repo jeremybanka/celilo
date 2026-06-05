@@ -631,13 +631,16 @@ interface PublicWebCredentials {
   dnsRegistrarModuleId?: string;
   /**
    * Signal the provider to reconcile its config from web_routes (ISS-0035).
-   * register_route / unregister_routes call this AFTER mutating the route
+   * register_route / unregister_routes `await` this AFTER mutating the route
    * table, instead of SSHing the provider directly. The framework wires it to
-   * emit `public_web.routes_changed`, which the caddy provider's
-   * `reconcile_routes` subscription handles. Optional so unit tests that don't
-   * care about the signal can omit it.
+   * emit `public_web.routes_changed` AND block until the provider's reconcile
+   * has landed — so register_route returns only once the route is actually
+   * live, the same synchronous guarantee the old SSH path gave. That ordering
+   * matters because a consuming module's own `health_check` runs immediately
+   * after it registers its route and would otherwise race the async reconcile.
+   * Optional so unit tests that don't care about the signal can omit it.
    */
-  onRoutesChanged?: () => void;
+  onRoutesChanged?: () => void | Promise<void>;
 }
 
 export function createPublicWeb({
@@ -734,8 +737,10 @@ export function createPublicWeb({
       });
 
       // The route is persisted; signal the provider to reconcile its config
-      // from web_routes (ISS-0035) instead of SSHing it from here.
-      onRoutesChanged?.();
+      // from web_routes (ISS-0035) instead of SSHing it from here, and wait
+      // for that reconcile to land so the route is live before we return —
+      // the caller's health_check depends on it.
+      await onRoutesChanged?.();
 
       // Register A record in internal DNS when available (split-horizon).
       // Uses the firewall NAT IP (not Caddy's DMZ IP) so internal-zone
@@ -861,8 +866,9 @@ export function createPublicWeb({
         }
       }
 
-      // Routes removed; signal the provider to reconcile (ISS-0035).
-      onRoutesChanged?.();
+      // Routes removed; signal the provider to reconcile (ISS-0035) and wait
+      // for it to land before returning.
+      await onRoutesChanged?.();
     },
 
     // --- Higher-level operations (HOOK_API_V2 D4) ---

@@ -13,6 +13,10 @@ import {
   emitUninstallCompleted,
   emitUninstallFailed,
   emitUninstallStarted,
+  emitWebRoutesChanged,
+  emitWebRoutesChangedAndWait,
+  routesChangedHighWater,
+  waitForRouteReconcile,
 } from './celilo-events';
 
 describe('celilo lifecycle events', () => {
@@ -164,5 +168,123 @@ describe('celilo lifecycle events', () => {
   it('does not throw when the bus path is unwritable', () => {
     process.env.EVENT_BUS_DB = '/proc/no/such/place/events.db';
     expect(() => emitDeployStarted({ module: 'x', startedAt: 0 })).not.toThrow();
+  });
+
+  describe('deploy-waits for web-route reconcile (ISS-0035)', () => {
+    function subscribeReconciler(): void {
+      const bus = openBus({ dbPath, events: defineEvents({}) });
+      bus.subscribe({
+        name: 'caddy.reconcile-web-routes',
+        pattern: 'public_web.routes_changed',
+        handler: 'unused',
+      });
+      bus.close();
+    }
+
+    /** Stamp a fresh dispatcher heartbeat so health() reports a live dispatcher. */
+    function markDispatcherAlive(): void {
+      const bus = openBus({ dbPath, events: defineEvents({}) });
+      bus.db.run(
+        `INSERT OR REPLACE INTO dispatcher_heartbeat
+           (dispatcher_id, last_heartbeat, started_at, pid, version)
+         VALUES ('test', ?, ?, 1, '0.1.0')`,
+        [Date.now(), Date.now()],
+      );
+      bus.close();
+    }
+
+    function settleDelivery(how: 'succeed' | 'abandon'): void {
+      const bus = openBus({ dbPath, events: defineEvents({}) });
+      const sub = bus.getSubscriberByName('caddy.reconcile-web-routes');
+      const event = bus.recentEvents({ type: 'public_web.routes_changed', limit: 1 })[0];
+      if (!sub || !event) {
+        throw new Error('expected a subscriber and an emitted event');
+      }
+      if (how === 'succeed') {
+        bus.markSucceeded({ eventId: event.id, subscriberId: sub.id });
+      } else {
+        bus.markFailed({ eventId: event.id, subscriberId: sub.id }, 'boom', { abandoned: true });
+      }
+      bus.close();
+    }
+
+    it('routesChangedHighWater is 0 with no events, then the latest id', () => {
+      expect(routesChangedHighWater()).toBe(0);
+      emitWebRoutesChanged('celilo-website');
+      expect(routesChangedHighWater()).toBeGreaterThan(0);
+    });
+
+    it('returns immediately when the deploy changed no routes', async () => {
+      const since = routesChangedHighWater();
+      const result = await waitForRouteReconcile(since, { timeoutMs: 1000 });
+      expect(result).toEqual({ events: 0, succeeded: 0, failed: 0, timedOut: false });
+    });
+
+    it('skips the wait (no time-out) when no dispatcher is running', async () => {
+      subscribeReconciler();
+      const since = routesChangedHighWater();
+      emitWebRoutesChanged('celilo-website');
+      // No heartbeat stamped → health() is no_dispatcher.
+      const result = await waitForRouteReconcile(since, { timeoutMs: 5000, pollMs: 50 });
+      expect(result).toEqual({ events: 1, succeeded: 0, failed: 0, timedOut: false });
+    });
+
+    it('settles immediately when no provider subscribes (zero deliveries)', async () => {
+      markDispatcherAlive();
+      const since = routesChangedHighWater();
+      emitWebRoutesChanged('celilo-website');
+      const result = await waitForRouteReconcile(since, { timeoutMs: 1000, pollMs: 50 });
+      expect(result).toEqual({ events: 1, succeeded: 0, failed: 0, timedOut: false });
+    });
+
+    it('times out while the provider delivery is still pending', async () => {
+      markDispatcherAlive();
+      subscribeReconciler();
+      const since = routesChangedHighWater();
+      emitWebRoutesChanged('celilo-website');
+      const result = await waitForRouteReconcile(since, { timeoutMs: 300, pollMs: 50 });
+      expect(result.events).toBe(1);
+      expect(result.timedOut).toBe(true);
+    });
+
+    it('completes once the provider delivery succeeds', async () => {
+      markDispatcherAlive();
+      subscribeReconciler();
+      const since = routesChangedHighWater();
+      emitWebRoutesChanged('celilo-website');
+      settleDelivery('succeed');
+
+      const result = await waitForRouteReconcile(since, { timeoutMs: 1000, pollMs: 50 });
+      expect(result).toEqual({ events: 1, succeeded: 1, failed: 0, timedOut: false });
+    });
+
+    it('reports a failed delivery without timing out', async () => {
+      markDispatcherAlive();
+      subscribeReconciler();
+      const since = routesChangedHighWater();
+      emitWebRoutesChanged('celilo-website');
+      settleDelivery('abandon');
+
+      const result = await waitForRouteReconcile(since, { timeoutMs: 1000, pollMs: 50 });
+      expect(result.events).toBe(1);
+      expect(result.failed).toBe(1);
+      expect(result.timedOut).toBe(false);
+    });
+
+    it('emitWebRoutesChangedAndWait emits then waits for the reconcile to settle', async () => {
+      markDispatcherAlive();
+      subscribeReconciler();
+
+      // Settle the delivery concurrently, mid-wait, the way the dispatcher would.
+      const pending = emitWebRoutesChangedAndWait('celilo-website', {
+        timeoutMs: 2000,
+        pollMs: 50,
+      });
+      await new Promise((r) => setTimeout(r, 120));
+      settleDelivery('succeed');
+
+      const result = await pending;
+      expect(result).toEqual({ events: 1, succeeded: 1, failed: 0, timedOut: false });
+    });
   });
 });

@@ -41,6 +41,17 @@ describe('subscribe + materialize', () => {
     expect(pending[0].eventId).toBe(e.id);
   });
 
+  it('deliveriesForEvent returns one row per matching subscriber, empty when none match', () => {
+    bus.subscribe({ name: 'a', pattern: 'deploy.completed.*', handler: 'echo a' });
+    bus.subscribe({ name: 'b', pattern: 'deploy.completed.lunacycle', handler: 'echo b' });
+
+    const matched = bus.emit('deploy.completed.lunacycle', { version: '1.0' });
+    expect(bus.deliveriesForEvent(matched.id)).toHaveLength(2);
+
+    const unmatched = bus.emit('deploy.failed.lunacycle', { reason: 'oops' });
+    expect(bus.deliveriesForEvent(unmatched.id)).toHaveLength(0);
+  });
+
   it('re-subscribing with the same name updates the row, no new row', () => {
     bus.subscribe({
       name: 'smoke',

@@ -561,6 +561,26 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     if (initResult.exitCode !== 0) {
       throw new Error(`Celilo init failed: ${initResult.stderr}`);
     }
+
+    // Start the event-bus dispatcher (ISS-0035 / ISS-0042), now that `system
+    // init` has created the bus DB. Deploys emit bus events —
+    // public_web.routes_changed (caddy route reconcile), system.created (DNS
+    // providers) — that only take effect when a dispatcher delivers them.
+    // Production runs this as a systemd unit; the e2e mgmt box has no systemd,
+    // so run it detached (nohup + disown, like the cele2e responder). One
+    // dispatcher per management container serves every deploy in the test, so
+    // individual tests don't need to start their own (delivery claims are
+    // atomic, so a test that still does won't double-deliver).
+    console.log('[progress:start] starting event dispatcher | dispatcher running');
+    const dispatcherResult = dockerExec(
+      projectName,
+      composeDir,
+      'management',
+      'nohup celilo events run --poll-ms 500 --concurrency 4 > /tmp/cele2e-dispatcher.log 2>&1 < /dev/null & disown',
+    );
+    if (dispatcherResult.exitCode !== 0) {
+      throw new Error(`Failed to start event dispatcher: ${dispatcherResult.stderr}`);
+    }
   }
 
   console.log('[progress:done] network ready');

@@ -541,6 +541,22 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     return row ? rowToDelivery(row) : null;
   }
 
+  /**
+   * Every delivery materialized for a single event, one row per matching
+   * subscriber. Empty when no subscriber matched the event's type (the
+   * common "nothing is listening" case). Lets a caller block until an
+   * event it emitted has been fully processed — see celilo's deploy wait
+   * for the public_web reconcile (ISS-0035).
+   */
+  deliveriesForEvent(eventId: number): Delivery[] {
+    const rows = this.db
+      .query<DeliveryRow, [number]>(
+        'SELECT * FROM deliveries WHERE event_id = ? ORDER BY subscriber_id ASC',
+      )
+      .all(eventId);
+    return rows.map(rowToDelivery);
+  }
+
   recentEvents(opts?: { limit?: number; type?: string }): BusEvent[] {
     const limit = opts?.limit ?? 50;
     const rows = opts?.type

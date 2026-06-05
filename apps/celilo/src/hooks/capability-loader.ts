@@ -28,7 +28,7 @@ import type { DbClient } from '../db/client';
 import { capabilities, modules, secrets, webRoutes } from '../db/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
-import { emitWebRoutesChanged } from '../services/celilo-events';
+import { emitWebRoutesChangedAndWait } from '../services/celilo-events';
 import { getModuleSystems } from '../services/deployed-systems';
 import { loadHookConfigMap } from './load-hook-config';
 
@@ -362,8 +362,22 @@ export async function loadCapabilityFunctions(
         dnsRegistrarModuleId,
         // ISS-0035: register_route/unregister_routes emit this coarse signal
         // instead of SSHing caddy; the caddy provider's reconcile_routes
-        // subscription re-renders the Caddyfile from web_routes.
-        onRoutesChanged: () => emitWebRoutesChanged(consumingModuleId),
+        // subscription re-renders the Caddyfile from web_routes. We await the
+        // reconcile so register_route returns only once the route is live —
+        // the consuming module's health_check runs right after and would
+        // otherwise race the async reconcile.
+        onRoutesChanged: async () => {
+          const reconcile = await emitWebRoutesChangedAndWait(consumingModuleId);
+          if (reconcile.timedOut) {
+            logger.warn(
+              `public_web reconcile for ${consumingModuleId} did not finish within the deadline (${reconcile.succeeded} ok, ${reconcile.failed} failed of ${reconcile.events} change event(s)); the route is persisted and the provider will reconcile on its next run`,
+            );
+          } else if (reconcile.failed > 0) {
+            logger.warn(
+              `public_web reconcile for ${consumingModuleId}: ${reconcile.failed} delivery(ies) failed; the route is persisted but the provider config may be stale`,
+            );
+          }
+        },
       });
       debugLog(`public_web: loaded via framework implementation for ${consumingModuleId}`);
     } catch (error) {
