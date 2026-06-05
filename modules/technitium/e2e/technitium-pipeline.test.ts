@@ -54,7 +54,9 @@ describe('technitium DNS pipeline', () => {
     progress('importing modules', 'modules imported');
     await net.celilo('module import namecheap');
     await net.celilo('module import greenwave');
-    await net.celilo('module import technitium');
+    // technitium declares a base-module aspect; --accept-aspects approves it
+    // non-interactively (ISS-0045) — without it the import hangs on the prompt.
+    await net.celilo('module import technitium --accept-aspects');
 
     progress('configuring modules', 'modules configured');
     // Two registrar-managed domains. technitium imports the dns_registrar

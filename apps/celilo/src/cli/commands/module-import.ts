@@ -71,7 +71,7 @@ Examples:
  * `{ approved: false, error: string }` on decline or non-interactive
  * mismatch. The caller is responsible for surfacing the error.
  */
-async function handleAspectApprovalAfterImport(args: {
+export async function handleAspectApprovalAfterImport(args: {
   moduleId: string;
   targetPath: string;
   flags: Record<string, string | boolean>;
@@ -117,6 +117,17 @@ async function handleAspectApprovalAfterImport(args: {
     return {
       approved: true,
       message: `Base-module aspect approved via --accept-aspects (zones: ${aspect.applicable_zones.join(', ')}; triggers: ${aspect.triggers.join(', ')})`,
+    };
+  }
+
+  // Non-interactive (e2e / CI / automation): there is no one to answer the
+  // approval prompt, so fail fast with guidance instead of hanging on stdin
+  // until an outer timeout kills us (ISS-0045). Mirrors the secret-interview /
+  // module-generate non-TTY behavior.
+  if (!process.stdin.isTTY) {
+    return {
+      approved: false,
+      error: `Module '${moduleId}' declares a base-module aspect (Ansible role '${aspect.ansible_role}', zones: ${aspect.applicable_zones.join(', ')}; triggers: ${aspect.triggers.join(', ')}). Approval can't be prompted because stdin isn't a TTY. Re-run with --accept-aspects to approve it non-interactively.`,
     };
   }
 

@@ -1,0 +1,56 @@
+id: ISS-0045
+title: Fail fast (don't hang) when importing an aspect-bearing module non-interactively
+status: open
+category: bug
+severity: medium
+created: 2026-06-05
+tags: [cli, module-import, base-module-aspect, non-interactive, e2e, fail-fast]
+
+summary: |
+  `module import <module>` for a module that declares a `base_module_aspect`
+  shows an interactive "Approve this base-module aspect?" confirm. In a non-TTY
+  context (e2e, CI, any automation) that `promptConfirm` HANGS waiting for input
+  that never arrives, rather than failing fast like the secret-interview path
+  does ("No responder is listening and stdin isn't a TTY"). The hang is then
+  killed by whatever outer timeout is in play, producing a confusing,
+  far-downstream error instead of an immediate, actionable one. The CLI already
+  provides the non-interactive escape hatch (`--accept-aspects`); the defect is
+  that omitting it hangs silently instead of telling you to add it.
+
+scope: |
+  - `apps/celilo/src/cli/commands/module-import.ts`, `promptAspectApproval`:
+    after the `--accept-aspects` (acceptViaFlag) branch and before the
+    `promptConfirm` call, there is no `!process.stdin.isTTY` guard. Mirror the
+    established pattern in `module-generate.ts` (~line 147) and
+    `capabilities/registration.ts` (~line 159), which fail fast with guidance.
+  - `promptConfirm` (`apps/celilo/src/cli/prompts.ts`) wraps `@clack/prompts`
+    `confirm`, which blocks on stdin in non-TTY — it does not self-guard.
+  - Aspect-bearing modules today: `technitium`, `knot-unbound-internal`.
+  - Affected e2e: `modules/technitium/e2e/technitium-pipeline.test.ts:57`
+    (`module import technitium` with no `--accept-aspects`) — the seed instance.
+    The knot tests already pass the flag (knot-unbound-dns:58, aspect-fanout:90),
+    which is the correct pattern.
+
+acceptance:
+  - In a non-TTY context, `module import <aspect-module>` without
+    `--accept-aspects` fails fast with a clear error naming the aspect and
+    pointing to `--accept-aspects` — it never hangs.
+  - A unit test covers the non-TTY fail-fast path of `promptAspectApproval`.
+  - Every e2e import of an aspect-bearing module passes `--accept-aspects`
+    (technitium-pipeline fixed). Recurrence gate: the fail-fast turns any future
+    omission into an immediate, named error rather than a silent timeout, so the
+    next aspect-bearing module can't reintroduce the hang unnoticed.
+
+related:
+  docs: []
+  issues: [ISS-0044]
+
+notes: |
+  2026-06-05 — Surfaced while regression-sweeping the ISS-0035
+  register_route-waits fix. technitium-pipeline failed; root cause traced (local,
+  no-Docker repro) to `module import technitium` hanging on the aspect prompt,
+  which blew the test's 120s setup timeout (SIGINT/exit 130), leaving the
+  namecheap secret unset so its deploy then failed the secret interview. NOT a
+  regression from ISS-0035 (the global-runner A/B without the harness dispatcher
+  failed identically; the control registry-pipeline passed). Introduced by the
+  base-module-aspect / knot-aspect work (ISS-0029 era: commits 450de75, 06f6c49).
