@@ -16,7 +16,7 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { IndexEntry } from './storage';
 
@@ -116,14 +116,13 @@ export function bootstrapIndexEntry(entry: BootstrapEntry): IndexEntry {
  * module's e2e/ tree (tests + their deps don't ship with the module),
  * and most of node_modules.
  *
- * `node_modules/@celilo/capabilities` is the one exception we let
- * through — that's the framework SDK the module's hooks were authored
- * against. Shipping it alongside the module avoids the runtime fetching
- * a different version from npm at deploy time. Anything else under
- * node_modules (other `@celilo/*` packages, regular npm deps) gets
- * skipped. Mirrors the same rule in apps/celilo/src/module/packaging/
- * build.ts so live-source bootstrap packaging stays in lockstep with
- * `celilo package`.
+ * `scripts/node_modules` (the module's hook runtime) is bundled IN FULL
+ * (ISS-0046): hook scripts run on the target, where the package registry can
+ * be unreachable, so the `.netapp` must carry @celilo/capabilities AND its
+ * third-party deps (tldts, drizzle-orm, …). Any OTHER node_modules ships only
+ * `@celilo/capabilities` — the framework SDK the module was authored against.
+ * Mirrors the same rule in apps/celilo/src/module/packaging/build.ts so
+ * live-source bootstrap packaging stays in lockstep with `celilo package`.
  */
 function walkDir(dir: string, base = dir): string[] {
   const results: string[] = [];
@@ -140,16 +139,42 @@ function walkDir(dir: string, base = dir): string[] {
     }
 
     if (entry.name === 'node_modules') {
-      // Descend, but only collect files under @celilo/capabilities.
-      const capDir = join(fullPath, '@celilo', 'capabilities');
-      if (existsSync(capDir)) {
-        results.push(...walkDir(capDir, base));
+      if (basename(dir) === 'scripts') {
+        // The hook-script runtime closure — bundle it whole (incl. nested deps).
+        // walkAll keeps the hidden-entry / *.test.ts skips, so .bin shims drop.
+        results.push(...walkAll(fullPath, base));
+      } else {
+        // Other node_modules: collect only @celilo/capabilities.
+        const capDir = join(fullPath, '@celilo', 'capabilities');
+        if (existsSync(capDir)) {
+          results.push(...walkDir(capDir, base));
+        }
       }
       continue;
     }
 
     if (entry.isDirectory()) {
       results.push(...walkDir(fullPath, base));
+    } else {
+      results.push(relative(base, fullPath));
+    }
+  }
+  return results;
+}
+
+/**
+ * Collect every file under `dir` (recursing into nested node_modules too),
+ * skipping only hidden entries (`.bin` symlink shims) and `*.test.ts`. Used to
+ * bundle a module's full `scripts/node_modules` runtime closure.
+ */
+function walkAll(dir: string, base: string): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue;
+    if (entry.name.endsWith('.test.ts')) continue;
+    const fullPath = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...walkAll(fullPath, base));
     } else {
       results.push(relative(base, fullPath));
     }

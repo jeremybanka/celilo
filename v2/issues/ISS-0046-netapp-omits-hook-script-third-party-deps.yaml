@@ -1,0 +1,68 @@
+id: ISS-0046
+title: Module .netapp omits hook-script third-party deps → unresolvable at deploy
+status: resolved
+category: bug
+severity: high
+created: 2026-06-05
+tags: [packaging, dependencies, dns_internal, air-gapped, netapp]
+
+summary: |
+  A module's hook scripts depend on `@celilo/capabilities`, which itself depends
+  on third-party packages (e.g. `tldts` via `dns-internal.ts`'s
+  `registrableDomain`). But BOTH module packagers bundled only
+  `node_modules/@celilo/capabilities` and excluded everything else, on the
+  assumption that "bun re-installs the rest at module-import time". That
+  assumption fails wherever the package registry is unreachable at deploy — the
+  isolated e2e topology, and any real air-gapped homelab box. Result:
+  `module deploy technitium` died with `Cannot find package 'tldts' from
+  .../scripts/node_modules/@celilo/capabilities/src/dns-internal.ts`.
+
+scope: |
+  Two packagers had to be fixed in lockstep (the second one is what actually
+  serves e2e modules):
+  - `apps/celilo/src/module/packaging/build.ts` (`shouldExclude`) — the
+    standalone `celilo package` / `module publish` path. The tarball list is
+    `Object.keys(checksums.files)` and `computeChecksums` shares the same scan,
+    so bundling `scripts/node_modules` makes it signed + integrity-verified;
+    `extract.ts` and `audit.ts` already handle that correctly.
+  - `packages/registry-server/src/bootstrap.ts` (`walkDir`) — the e2e
+    registry-sim mounts the live `../../modules` dir (`BOOTSTRAP_MODULES_DIR`)
+    and packages on demand, so THIS is the packer the e2e actually uses; the
+    standalone `.netapp` built into `packages/e2e/netapps/` is ignored in
+    monorepo mode (docker-compose-generator.ts).
+  - Consumer side was already ready: `module/import.ts` keeps
+    `scripts/node_modules` on copy and skips the deploy-time `bun install` when
+    present.
+
+acceptance:
+  - Both packagers bundle the FULL `scripts/node_modules` hook-runtime closure
+    (`@celilo/capabilities` + its third-party deps like `tldts`, `drizzle-orm`),
+    skipping only `.bin` symlink shims. ✓
+  - A module using `dns_internal` deploys with no reachable registry and no
+    "Cannot find package" error (technitium-pipeline e2e green — 24/24 suite). ✓
+  - Recurrence gate: the two packagers carry cross-referencing comments to stay
+    in lockstep, and `apps/celilo` has a unit test (build.test.ts) asserting
+    `scripts/node_modules` deps are bundled while `.bin` / non-scripts deps are
+    not. ✓ (A fuller gate — collapsing the duplicated packer rule into one
+    shared helper — is left as follow-up tech-debt.)
+
+related:
+  docs: [packages/e2e/README.md]
+  issues: [ISS-0045, ISS-0044]
+
+notes: |
+  2026-06-05 — Surfaced after ISS-0045 unblocked technitium-pipeline's setup.
+  Initial hypothesis (this issue's original title) was the e2e npm-registry-sim
+  cache omitting third-party deps. Live-stack ground truth corrected that: the
+  sim serves only @celilo tarballs AND the management bun cache already HAS
+  tldts (the bake pulled it), but the module deploy never installs from either —
+  the `.netapp` itself was missing tldts because the packer stripped it. Chose
+  the bundle-in-.netapp fix (Option C) over vendor-into-sim or
+  --prefer-offline because it's the only option that also works on a real
+  air-gapped homelab box, and the import code already anticipated it
+  ("pre-bundled via future --bundle-deps"). The two-packer divergence was the
+  sting in the tail — fixing build.ts alone produced a correct standalone
+  .netapp that the registry-sim then ignored in favor of its own
+  bootstrap.ts packer. NOT a regression from the ISS-0035 register_route-waits
+  work. Verified: registry-server 111/0, apps/celilo packaging 40/0 + new
+  build.test.ts 3/0, technitium-pipeline e2e green.
