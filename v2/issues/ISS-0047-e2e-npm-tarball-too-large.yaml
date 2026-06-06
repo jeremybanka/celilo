@@ -1,0 +1,82 @@
+id: ISS-0047
+title: Stop bundling module artifacts + workspace tarballs in the @celilo/e2e npm tarball (413 Payload Too Large)
+status: open
+category: tech-debt
+severity: medium
+created: 2026-06-05
+tags: [e2e, npm, publish, packaging, tarball-size, 413, fixtures]
+
+summary: |
+  Publishing @celilo/e2e@0.7.13 to npm fails with `413 Payload Too Large`.
+  The package.json `files` field intentionally ships the staged build
+  artifacts inside the tarball:
+    - netapps/*.netapp              (~100 MB — every module's built .netapp)
+    - .npm-registry-cache/          (~113 MB — the 5 workspace tarballs that
+                                      pack-celilo-packages.ts stages, incl.
+                                      the @celilo/cli tarball)
+    - .celilo-website-cache/        (~0.4 MB)
+    - registry-server/              (~0.1 MB)
+  Total ≳ 213 MB, which exceeds npm's per-publish payload limit, so the
+  upload is rejected outright. The pre-publish step (executeWorkspace for
+  e2e) rebuilds 14 netapps and re-stages these caches every run, so the
+  tarball only grows. This blocks ANY @celilo/e2e release — the package is
+  effectively unpublishable in its current shape.
+
+  This is exactly the failure mode v2/MODULES_SHIP_E2E_FIXTURES.md predicts
+  and proposes to remove: its S2 ("modules fetched from celilo.computer at
+  test setup time — no bundling them in @celilo/e2e's tarball") plus its
+  "Removed (eventually): packages/e2e/scripts/pack-celilo-packages.ts"
+  delete the two heaviest contributors (netapps/ and .npm-registry-cache/)
+  by having cele2e fetch fixtures from the registry and install.sh fetch
+  workspace packages from npm via the simulator, rather than staging
+  tarballs into the package.
+
+scope: |
+  - packages/e2e/package.json `files` — drops the bundled-artifact entries
+    (`netapps/*.netapp`, `.npm-registry-cache/`, and likely
+    `.celilo-website-cache/`) once fixtures are registry-fetched.
+  - packages/e2e/scripts/pack-celilo-packages.ts — the workspace-tarball
+    staging that fills `.npm-registry-cache/`; slated for removal under the
+    fixtures-from-registry design (Path A).
+  - apps/celilo/src/cli/commands/publish/workspace.ts — the e2e pre-publish
+    hook that rebuilds netapps + stages caches before `bun publish`.
+  - The architectural fix lives in v2/MODULES_SHIP_E2E_FIXTURES.md Phase 1
+    (`cele2e build-infra --from-registry` / `--local <path>`), not in a
+    quick `files`-field trim: naively deleting the entries would break
+    cele2e build-infra in a fresh consumer (it currently relies on the
+    bundled netapps/caches), which is precisely the consumer path the doc's
+    "Testing Strategy" signature test guards.
+
+acceptance:
+  - `@celilo/e2e@<next>` publishes to npm successfully (tarball under npm's
+    payload limit) — the bundled netapps + workspace-tarball caches no
+    longer ride inside the package.
+  - cele2e build-infra still works in a fresh, zero-monorepo-context
+    consumer (the doc's signature test:
+    `cd /tmp/freshdir && bun add -g @celilo/e2e@<v> && cele2e build-infra`),
+    proving the fixtures are sourced from the registry rather than the
+    tarball.
+  - (recurrence gate) A publish-time or CI check fails loudly if the
+    @celilo/e2e tarball exceeds a sane size ceiling, so a future staged
+    artifact can't silently re-bloat it past 413.
+
+related:
+  docs:
+    - v2/MODULES_SHIP_E2E_FIXTURES.md
+    - v2/PUBLILO_CLI.md
+  issues: []
+
+notes: |
+  2026-06-05 — Surfaced during the coordinated real publish for the
+  celilo-mgr management-plane migration. @celilo/capabilities@0.3.0,
+  @celilo/event-bus@0.1.5, and @celilo/cli@0.4.0 all published to @latest
+  cleanly (cli's deps resolve, so the migration's apt install is unblocked);
+  the umbrella publish then aborted at @celilo/e2e@0.7.13 with 413, which
+  also prevented Phase 4 (module-registry publish) from running in the same
+  invocation — the 8 drifted modules were published separately via
+  `celilo module publish`. e2e is test infra (celilo-mgr never installs it),
+  so the 413 does not block the migration, but it does block every
+  @celilo/e2e release until fixed. Peter asked to file this and pointed at
+  v2/MODULES_SHIP_E2E_FIXTURES.md as the intended fix (S2 + removing
+  pack-celilo-packages.ts) — confirmed: that design removes the two heaviest
+  bundle contributors.
