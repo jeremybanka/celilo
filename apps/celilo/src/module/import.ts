@@ -402,11 +402,16 @@ async function installScriptDependencies(
   targetPath: string,
   manifest: ModuleManifest,
 ): Promise<void> {
-  // Determine where scripts live by looking at hook declarations.
-  // All hooks use paths like `./scripts/setup-admin.ts`, so the
-  // scripts directory is the common parent.
-  if (!manifest.hooks || Object.keys(manifest.hooks).length === 0) {
-    return; // No hooks → no scripts → nothing to install
+  // A module's scripts/ holds hook scripts AND/OR capability-provider
+  // implementations (e.g. dns_registrar's register-host.ts, referenced via
+  // provides.capabilities, not hooks). BOTH import @celilo/capabilities and
+  // need deps. A capability-only provider (hooks: {}) still has scripts to
+  // resolve — keying solely off hooks left its node_modules un-vendored, so
+  // the capability-loader's import() failed with ENOENT @celilo/capabilities.
+  const hasHooks = Boolean(manifest.hooks && Object.keys(manifest.hooks).length > 0);
+  const hasCapabilities = (manifest.provides?.capabilities?.length ?? 0) > 0;
+  if (!hasHooks && !hasCapabilities) {
+    return; // No hook or capability scripts → nothing to install
   }
 
   const scriptsDir = join(targetPath, 'scripts');
