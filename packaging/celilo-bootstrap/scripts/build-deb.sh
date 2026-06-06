@@ -28,18 +28,25 @@ if [ -z "$CELILO_VERSION" ]; then
   echo "build-deb: could not determine version" >&2
   exit 1
 fi
-echo "build-deb: celilo-bootstrap $CELILO_VERSION (Depends: celilo = $CELILO_VERSION)"
+# Optional Debian packaging revision — mirrors packaging/celilo/scripts/build-deb.sh
+# (which explains why this is a verbatim deb version, not a semver field; nfpm.yaml
+# sets `version_schema: none`). The full version flows through ${CELILO_VERSION}
+# into BOTH the meta-package's own version AND its `Depends: celilo (= …)` pin, so
+# bootstrap 0.4.0-1 depends on celilo 0.4.0-1. Keep lockstepped with celilo's build.
+DEB_REVISION="${CELILO_DEB_REVISION:-}"
+FULL_DEB_VERSION="${CELILO_VERSION}${DEB_REVISION:+-${DEB_REVISION}}"
+echo "build-deb: celilo-bootstrap $FULL_DEB_VERSION (Depends: celilo = $FULL_DEB_VERSION)"
 
 # ---------- run nfpm ----------
 mkdir -p "$REPO_ROOT/dist"
 cd "$PKG_DIR"
-CELILO_VERSION="$CELILO_VERSION" \
+CELILO_VERSION="$FULL_DEB_VERSION" \
   nfpm pkg --packager deb \
            --config "$PKG_DIR/nfpm.yaml" \
            --target "$REPO_ROOT/dist/"
 
 # ---------- report ----------
-OUT="$REPO_ROOT/dist/celilo-bootstrap_${CELILO_VERSION}_all.deb"
+OUT="$REPO_ROOT/dist/celilo-bootstrap_${FULL_DEB_VERSION}_all.deb"
 if [ -f "$OUT" ]; then
   echo "build-deb: wrote $OUT ($(du -h "$OUT" | cut -f1))"
 else

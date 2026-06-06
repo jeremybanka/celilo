@@ -11,6 +11,11 @@ platform: linux
 # scripts/postinst can reference it via nfpm's template engine and the
 # nfpm.yaml itself stays a single source of truth.
 version: ${CELILO_VERSION}
+# Use the version string verbatim. The build script constructs a real Debian
+# version (e.g. `0.4.0`, `0.4.0~alpha.2` for a prerelease, `0.4.0-1` for a
+# repackaging revision); the default `semver` schema would re-parse and mangle
+# those (a `-1` revision becomes a `~1` prerelease, sorting the wrong way).
+version_schema: none
 section: admin
 priority: optional
 maintainer: Peter Banka <peter.banka@gmail.com>

@@ -47,7 +47,18 @@ if [ -z "$DEB_VERSION" ]; then
   echo "build-deb: could not determine deb version" >&2
   exit 1
 fi
-echo "build-deb: deb version $DEB_VERSION; postinst installs @celilo/cli@$NPM_SPEC (arch=$ARCH)"
+# Optional Debian packaging revision. Bump it to republish the SAME upstream
+# version with different package CONTENTS (e.g. a changed npm pin): reprepro
+# rejects a re-include of an already-served version, and `0.4.0-1` > `0.4.0`
+# in apt ordering, so the new deb supersedes the old. The revision is a real
+# Debian packaging revision (`0.4.0-1`), which works because nfpm.yaml sets
+# `version_schema: none` — nfpm uses this string verbatim instead of running it
+# through a semver parser (which has no notion of post-release revisions and
+# would mangle `-1` into a `~1` prerelease). Example:
+#   CELILO_VERSION=0.4.0 CELILO_DEB_REVISION=1  →  deb 0.4.0-1, pins npm 0.4.0.
+DEB_REVISION="${CELILO_DEB_REVISION:-}"
+FULL_DEB_VERSION="${DEB_VERSION}${DEB_REVISION:+-${DEB_REVISION}}"
+echo "build-deb: deb version $FULL_DEB_VERSION; postinst installs @celilo/cli@$NPM_SPEC (arch=$ARCH)"
 
 # ---------- prep a staging copy with the version substituted in ----------
 STAGE_DIR="$(mktemp -d)"
@@ -61,13 +72,13 @@ rm -f "$STAGE_DIR/scripts/postinst.bak"
 # ---------- run nfpm ----------
 mkdir -p "$REPO_ROOT/dist"
 cd "$STAGE_DIR"
-NFPM_ARCH="$ARCH" CELILO_VERSION="$DEB_VERSION" \
+NFPM_ARCH="$ARCH" CELILO_VERSION="$FULL_DEB_VERSION" \
   nfpm pkg --packager deb \
            --config "$STAGE_DIR/nfpm.yaml" \
            --target "$REPO_ROOT/dist/"
 
 # ---------- report ----------
-OUT="$REPO_ROOT/dist/celilo_${DEB_VERSION}_${ARCH}.deb"
+OUT="$REPO_ROOT/dist/celilo_${FULL_DEB_VERSION}_${ARCH}.deb"
 if [ -f "$OUT" ]; then
   echo "build-deb: wrote $OUT ($(du -h "$OUT" | cut -f1))"
 else

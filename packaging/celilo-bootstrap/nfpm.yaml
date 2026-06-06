@@ -12,6 +12,11 @@ name: celilo-bootstrap
 arch: all
 platform: linux
 version: ${CELILO_VERSION}
+# Verbatim version string — see packaging/celilo/nfpm.yaml for the rationale.
+# Critical here: the `Depends: celilo (= ${CELILO_VERSION})` pin must carry the
+# SAME full version (incl. any `-N` revision) so the meta-package pulls the
+# matching base deb.
+version_schema: none
 section: admin
 priority: optional
 maintainer: Peter Banka <peter.banka@gmail.com>
