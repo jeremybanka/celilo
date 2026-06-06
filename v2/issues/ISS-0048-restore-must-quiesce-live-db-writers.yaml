@@ -1,0 +1,75 @@
+id: ISS-0048
+title: Restore must auto-quiesce live DB-writer daemons before the swap, not rely on a manual operator check
+status: open
+category: bug
+severity: high
+created: 2026-06-06
+tags: [restore, restore-from-file, sqlite, daemon, event-bus, celilo-mgmt, data-integrity, migration]
+
+summary: |
+  `celilo restore` swaps celilo.db in place (restore-from-file.ts
+  applyStagedSystemFiles: closeDb → overwrite celilo.db → rm WAL/SHM → swap
+  master.key + fleet key + TF state), but it only closes ITS OWN DB handle. A
+  SEPARATE running celilo process that holds the DB open — the event-bus
+  dispatcher (`celilo events run` / `events install-daemon`) or the celilo-mgmt
+  management daemon (systemd unit the module ships) — keeps writing to the old
+  inode across the swap. On a destructive, "lose-everything-if-wrong" operation
+  that is a live data-corruption / split-brain vector (the writer's later flush
+  can clobber the freshly-restored file, or the daemon serves stale pre-restore
+  state until someone remembers to bounce it).
+
+  Today the ONLY mitigation is prose: v2/CELILO_MGMT_MIGRATION.md tells the
+  operator to check for a daemon, and restore.ts prints a post-hoc "remember to
+  `systemctl --user restart celilo-events.service`" reminder. Nothing in
+  `celilo restore` detects or quiesces a live writer before the swap — the
+  operator must MANUALLY `systemctl list-units --state=running | grep celilo`
+  and `pgrep -af celilo` first (exactly what was done by hand during the
+  2026-06-06 celilo-mgr cutover). A recovery of an already-running mgmt box —
+  the steady-state case, and the moment you least want corruption — WILL have
+  the management daemon live.
+
+scope: |
+  - apps/celilo/src/services/restore-from-file.ts — applyStagedSystemFiles (the
+    swap) does the in-process closeDb but is blind to other processes holding
+    the file.
+  - apps/celilo/src/services/restore-preflight.ts — the current guards
+    (non-empty-target check); the right home for a "live writer" detection gate.
+  - apps/celilo/src/cli/commands/restore.ts — currently only prints a
+    post-restore restart reminder; should drive the quiesce/restart.
+  - The DB-writer daemons to detect: the event-bus dispatcher
+    (`celilo events run` / the install-daemon systemd/launchd unit) and the
+    celilo-mgmt management daemon (its shipped systemd unit). A detection that
+    works across the deb box (systemd, /var/celilo) and a dev box.
+  - Relationship to [[ISS-0037]] (restore atomicity / in-process reopen): same
+    "DB file swapped under a live handle" family; the migrateRestoredDb IOERR
+    warning is the in-process variant, this is the cross-process variant.
+
+acceptance:
+  - `celilo restore` automatically detects a running celilo DB-writer before the
+    swap and either (a) stops it → swaps → restarts it, or (b) refuses with an
+    actionable error naming the unit/PID unless an explicit override flag is
+    passed. The operator no longer has to `systemctl`/`pgrep` by hand.
+  - The post-restore "remember to restart the daemon" reminder is replaced by the
+    automatic restart (kept only as a fallback on the override path).
+  - A test exercises restore with a live DB-writer present and asserts the writer
+    is quiesced across the swap and the post-restore DB is the restored one (no
+    clobber, no stale-handle serving).
+  - (recurrence gate) The migration/recovery e2e covers restoring onto a box that
+    is already running the management daemon — not just a fresh/quiet box.
+
+related:
+  docs: [v2/CELILO_MGMT_MIGRATION.md, apps/celilo/designs/P5_MIGRATION_E2E.md]
+  issues: [ISS-0037]
+
+notes: |
+  2026-06-06 — Surfaced during the live turnip→celilo-mgr management-plane
+  cutover. Before `restore --force` on the Pi, the migration driver manually ran
+  `systemctl list-units --type=service --state=running | grep celilo` and
+  `pgrep -af celilo` to be sure no daemon would race the DB swap. There happened
+  to be none (the bootstrap's deferred deploy had finished and the box was not
+  yet running the steady-state daemon), so the restore was safe — but that was
+  luck of timing, not a guarantee. Operator (Peter) flagged the manual check as a
+  footgun restore should prevent automatically. The restore otherwise succeeded;
+  the post-restore migrateRestoredDb "disk I/O error" warning is the separate,
+  already-tracked [[ISS-0037]] in-process-reopen behavior (benign — fresh
+  processes read the swapped DB correctly, verified on the Pi).
