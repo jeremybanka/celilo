@@ -152,14 +152,18 @@ describe('celilo-mgmt on_backup', () => {
     expect(result.size_bytes).toBeGreaterThan(0);
   });
 
-  it('captures module SOURCE (excluding generated/) into module_src/', async () => {
+  it('captures LEAN module source (excludes generated/, node_modules/, large build artifacts)', async () => {
     // stateDir = dirname(db_path) = dir; on_backup reads dir/modules/<id>.
     const modSrc = join(dir, 'modules', 'caddy');
-    mkdirSync(join(modSrc, 'scripts'), { recursive: true });
+    mkdirSync(join(modSrc, 'scripts', 'node_modules', '@celilo'), { recursive: true });
     mkdirSync(join(modSrc, 'generated', 'terraform'), { recursive: true });
+    mkdirSync(join(modSrc, 'ansible', 'files'), { recursive: true });
     writeFileSync(join(modSrc, 'manifest.yml'), 'id: caddy');
     writeFileSync(join(modSrc, 'scripts', 'hook.ts'), '// hook');
     writeFileSync(join(modSrc, 'generated', 'terraform', 'main.tf'), 'resource {}');
+    writeFileSync(join(modSrc, 'scripts', 'node_modules', '@celilo', 'dep.js'), '// vendored');
+    // A >2MB "compiled binary" sitting in source — must be skipped by size.
+    writeFileSync(join(modSrc, 'ansible', 'files', 'server-bin'), Buffer.alloc(3 * 1024 * 1024));
 
     const { default: hook } = await import(`${HOOK_DIR}/on_backup.ts`);
     await hook(buildContext({ backup_dir: backupDir, cross_module_root: crossModuleRoot }));
@@ -167,8 +171,15 @@ describe('celilo-mgmt on_backup', () => {
     // Source files captured...
     expect(existsSync(join(backupDir, 'module_src', 'caddy', 'manifest.yml'))).toBe(true);
     expect(existsSync(join(backupDir, 'module_src', 'caddy', 'scripts', 'hook.ts'))).toBe(true);
-    // ...but generated/ excluded (TF state travels via cross_module_state).
+    // ...but build/vendored content excluded (keeps the backup small enough to
+    // not OOM the in-memory tar+encrypt — turnip's full dirs were ~1.6GB).
     expect(existsSync(join(backupDir, 'module_src', 'caddy', 'generated'))).toBe(false);
+    expect(existsSync(join(backupDir, 'module_src', 'caddy', 'scripts', 'node_modules'))).toBe(
+      false,
+    );
+    expect(
+      existsSync(join(backupDir, 'module_src', 'caddy', 'ansible', 'files', 'server-bin')),
+    ).toBe(false);
   });
 
   it('machine-pool.json is valid JSON (array)', async () => {

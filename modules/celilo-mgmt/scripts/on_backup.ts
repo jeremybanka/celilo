@@ -167,21 +167,39 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_backup'>({
       );
     }
 
-    // 2c. Module SOURCE code. The DB references every module by source_path,
-    //     but the rest of this envelope carries only DB + state — not the
-    //     module CODE (manifest, scripts, ansible, .tpl templates, vendored
-    //     node_modules). Restoring onto a fresh box — especially a different
-    //     OS, where the source box's absolute source_path doesn't exist —
-    //     leaves the box unable to deploy ANY module. Capture each module's
-    //     source dir so the envelope is self-contained, including non-registry
-    //     modules (e.g. lunacycle) that a re-import-from-registry can't
-    //     recover. The `generated/` subtree is excluded: TF state already
-    //     travels via cross_module_state, and the rest of generated/ is
-    //     rebuilt by `module generate` on deploy. The restore wrapper lays
-    //     these down at the target's modules dir and rewrites each
-    //     source_path to the target (apps/celilo/src/services/restore-from-file.ts).
+    // 2c. Module SOURCE code (LEAN). The DB references every module by
+    //     source_path, but the rest of this envelope carries only DB + state —
+    //     not the module CODE (manifest, scripts, ansible, .tpl templates).
+    //     Restoring onto a fresh box — especially a different OS, where the
+    //     source box's absolute source_path doesn't exist — leaves the box
+    //     unable to deploy ANY module. Capture each module's SOURCE so the
+    //     envelope is self-contained, including non-registry modules (e.g.
+    //     lunacycle) that a re-import-from-registry can't recover.
+    //
+    //     CRITICAL: celilo module dirs bundle large BUILD artifacts (dist/,
+    //     coverage/, vendored node_modules, compiled binaries, *.netapp) —
+    //     turnip's were ~1.6 GB, which made the in-memory tar+encrypt segfault.
+    //     So we capture SOURCE only: exclude the build/vendored dirs by name
+    //     AND any file > MAX_SRC_FILE_BYTES (catches compiled binaries / built
+    //     assets generically, wherever they sit). Excluded content is rebuilt
+    //     on deploy (`module build`/`generate`) or re-vendored on restore
+    //     (installScriptDependencies). The restore wrapper lays these down at
+    //     the target's modules dir and rewrites each source_path to the target
+    //     (apps/celilo/src/services/restore-from-file.ts).
+    const EXCLUDE_DIRS = new Set([
+      'node_modules',
+      'generated',
+      'dist',
+      'coverage',
+      'coverage-raw',
+      '.git',
+      'screenshots',
+      'e2e',
+    ]);
+    const MAX_SRC_FILE_BYTES = 2 * 1024 * 1024;
     const modulesSrcDir = join(stateDir, 'modules');
     let moduleSrcCount = 0;
+    const skippedLarge: string[] = [];
     if (existsSync(modulesSrcDir)) {
       const dest = join(backupDir, 'module_src');
       for (const entry of readdirSync(modulesSrcDir, { withFileTypes: true })) {
@@ -190,14 +208,30 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_backup'>({
         cpSync(srcModuleDir, join(dest, entry.name), {
           recursive: true,
           filter: (src: string) => {
-            // Skip the generated/ subtree (top-level dir under the module).
             const rel = src.slice(srcModuleDir.length).replace(/^\//, '');
-            return rel.split('/')[0] !== 'generated';
+            if (rel === '') return true; // module root
+            if (rel.split('/').some((seg) => EXCLUDE_DIRS.has(seg))) return false;
+            const st = statSync(src);
+            if (st.isDirectory()) return true;
+            if (src.endsWith('.netapp')) return false;
+            if (st.size > MAX_SRC_FILE_BYTES) {
+              skippedLarge.push(`${entry.name}/${rel} (${(st.size / 1048576).toFixed(1)}MB)`);
+              return false;
+            }
+            return true;
           },
         });
         moduleSrcCount += 1;
       }
-      logger.info(`Captured source for ${moduleSrcCount} module(s)`);
+      logger.info(`Captured lean source for ${moduleSrcCount} module(s)`);
+      if (skippedLarge.length > 0) {
+        // No silent caps: name what was dropped. These are build artifacts the
+        // target rebuilds on deploy; if one turns out to be needed source, the
+        // module needs a build step on deploy (or a higher cap here).
+        logger.info(
+          `Skipped ${skippedLarge.length} large/non-source file(s) (rebuilt on deploy): ${skippedLarge.join(', ')}`,
+        );
+      }
     }
 
     // 3. Machine-pool snapshot. Mostly redundant with the DB (the
