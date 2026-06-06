@@ -208,10 +208,21 @@ export async function restoreFromArtifactFile(
       hookInputs.cross_module_write_root = crossModuleWriteRoot;
     }
 
-    // 5. Invoke the hook.
+    // 5. Invoke the hook. Resolve the module path from getModuleStoragePath()
+    //    rather than the stored mod.sourcePath (ISS-0052): on a box whose DB was
+    //    produced by a prior restore from ANOTHER box, source_path is that box's
+    //    absolute path (e.g. a macOS /Users/... path on a Linux box), and the
+    //    hook executor's screenshot-dir mkdir then EACCES'es on it. By
+    //    construction (import.ts) the code always lives at
+    //    ${getModuleStoragePath()}/<id>, so resolve there. Falls back to the
+    //    stored path only if the canonical dir is absent (e.g. a custom layout).
+    const canonicalModulePath = join(getModuleStoragePath(), mod.id);
+    const onRestoreModulePath = existsSync(canonicalModulePath)
+      ? canonicalModulePath
+      : mod.sourcePath;
     const logger = createConsoleLogger(mod.id, 'on_restore');
     const hookResult = await invokeHook(
-      mod.sourcePath,
+      onRestoreModulePath,
       'on_restore',
       manifest.celilo_contract,
       hookDef,

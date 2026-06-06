@@ -248,6 +248,36 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
       throw new Error(`[celilo-mgr-2] module import celilo-mgmt failed (${importMgmt.exitCode}):\n${importMgmt.stdout}`);
     }
 
+    // ISS-0052 regression gate: simulate recovery onto a POLLUTED box. Set the
+    // target's celilo-mgmt source_path to a FOREIGN (macOS) path — exactly what a
+    // box left over from a prior cross-OS restore carries. The code still lives at
+    // ${getModuleStoragePath()}/celilo-mgmt (the import put it there); restore must
+    // load on_restore from THERE, not the stale path (else: EACCES mkdir
+    // /Users/...screenshots). A fresh-box-only test hid this. All complexity is
+    // base64'd so it survives dockerExec's host-shell wrapping.
+    const polluteSh = b64(
+      [
+        'set -e',
+        "cat > /tmp/pollute.ts <<'TSEOF'",
+        "import { Database } from 'bun:sqlite';",
+        "const db = new Database('/var/celilo/celilo.db');",
+        'db.run("UPDATE modules SET source_path = ? WHERE id = ?", "/Users/nobody/Library/Application Support/celilo/modules/celilo-mgmt", "celilo-mgmt");',
+        'db.close();',
+        'TSEOF',
+        'chmod 644 /tmp/pollute.ts',
+        "sudo -u celilo bash -c 'cd /var/celilo && mise exec -- bun run /tmp/pollute.ts'",
+        'echo POLLUTED',
+      ].join('\n'),
+    );
+    const pollute = await net.exec(
+      'celilo-mgr-2',
+      `echo ${polluteSh} | base64 -d > /tmp/pollute.sh && bash /tmp/pollute.sh`,
+      60_000,
+    );
+    if (!pollute.stdout.includes('POLLUTED')) {
+      throw new Error(`[celilo-mgr-2] could not inject foreign source_path:\n${pollute.stdout}\n${pollute.stderr}`);
+    }
+
     // --- Transfer the source master key out-of-band (the one root secret) ---
     // The pulled backup is encrypted with the SOURCE's master key, and the
     // master.key itself lives INSIDE that encrypted tar — so it cannot decrypt
