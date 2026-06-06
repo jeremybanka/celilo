@@ -232,6 +232,83 @@ list each module's outcome.
 
 ---
 
+## Driving a REMOTE management plane (over SSH)
+
+Steps 1–6 assume Claude is **co-located** with the plane — `./celilo`,
+`scripts/celilo-deploy.sh`, and `./celilo events reply` all hit the same local
+bus + data dir. Sometimes the plane is a **different box reached over SSH**: the
+celilo-mgr migration is the canonical case (Claude on `turnip` driving a deploy
+on the Pi at `10.0.120.10`), and after any cutover the operator may drive the new
+plane from a laptop. The pattern is identical; only *where the commands run*
+changes.
+
+**The one rule that makes this safe:** every celilo command — the deploy, the
+`events tail`, AND the `events reply` — runs **ON the target box as its celilo
+user**, never via the local `./celilo` (which would answer the *wrong* system's
+bus). On a deb box that's `sudo -u celilo celilo …` (state is `/var/celilo`,
+owned by the `celilo` user). There's no `scripts/celilo-deploy.sh` on a deb box,
+so you detach by hand.
+
+- **Same-box / same-user invariant** — the remote analog of Step 5's "same data
+  dir" rule. The deploy and its `events reply` must be the *same* celilo user on
+  the *same* box, or they don't share the bus + secret store and the reply never
+  reaches the waiting question.
+- **Fire detached so the SSH returns immediately.** A deploy that blocks on an
+  interview must NOT hold your SSH session open — otherwise you can't answer it
+  (you'd be stuck in the very session that's hanging). `nohup … & disown
+  </dev/null` is mandatory:
+
+  ```bash
+  ssh <host> 'sudo -u celilo bash -s' <<'EOF'
+  L=/tmp/celilo-deploy-<id>.log
+  nohup bash -c "celilo module deploy <id>; echo \"=== EXIT \$?\" >> $L" \
+    >> "$L" 2>&1 </dev/null & disown
+  echo "fired; LOG=$L"
+  EOF
+  ```
+
+- **Surface the tail line FIRST**, in its remote form:
+
+  ```
+  ▶ TAIL WITH:  ssh <host> sudo -u celilo tail -f /tmp/celilo-deploy-<id>.log
+  ```
+
+- **One bounded, one-shot, log-marker watcher** (Bash, `run_in_background`) — run
+  the loop ON the remote via a single SSH; same no-self-match / no-`pgrep` /
+  no-`tail -f` rule as Step 3:
+
+  ```bash
+  ssh <host> 'until grep -q "=== EXIT" /tmp/celilo-deploy-<id>.log 2>/dev/null \
+    || [ "$SECONDS" -ge 60 ]; do sleep 3; done'
+  ```
+
+- **Answer interviews proactively on the remote bus.** Between watcher returns,
+  read the *target's* bus and reply *there* so a waiting deploy doesn't hang
+  forever. Everything in Step 5 (value encoding by family, secrets written
+  off-bus, aspect consent, `already-answered` is harmless) applies verbatim — it
+  just runs over SSH:
+
+  ```bash
+  ssh <host> 'sudo -u celilo celilo events tail --limit 40' | sed 's/\x1b\[[0-9;]*m//g'
+  # find an unanswered (config|secret|ensure|aspect).required.* → surface to the
+  # operator (AskUserQuestion) → then reply on the SAME box/user:
+  ssh <host> "sudo -u celilo celilo events reply <id> '\"example.net\"'"
+  ```
+
+  Confirm secrets with the operator before replying; the value lands in the
+  **remote** box's encrypted store, never on the bus.
+
+- **Read the result on the remote:**
+
+  ```bash
+  ssh <host> 'grep "=== EXIT" /tmp/celilo-deploy-<id>.log; sudo -u celilo celilo module status <id>'
+  ```
+
+The Step-1 e2e mutual-exclusion check is moot on a dedicated remote mgmt box (no
+e2e runs there), but `--preflight` still applies — run it on the remote too.
+
+---
+
 ## Hard rules
 
 - Surface the `tail -f <LOG>` line in your first sentence after firing.
@@ -242,3 +319,8 @@ list each module's outcome.
 - Always finish with user-facing pass/fail + next-step text.
 - This is the LIVE fleet — there's no e2e cleanup and no rebuild step; don't
   copy those from the cele2e flow.
+- When the plane is **remote** (over SSH), run the deploy AND its `events reply`
+  on that box as its celilo user (`sudo -u celilo celilo …`) — never the local
+  `./celilo`. Fire detached (`nohup … & disown </dev/null`) so the SSH returns
+  and you can answer interviews from a fresh connection. See "Driving a REMOTE
+  management plane."
