@@ -147,9 +147,28 @@ describe('celilo-mgmt on_backup', () => {
     ).toBe(true);
     expect(existsSync(join(backupDir, 'cross_module_state', 'index.json'))).toBe(true);
 
-    expect(result.schema_version).toBe('1.0');
+    expect(result.schema_version).toBe('1.1');
     expect(result.artifact_count).toBeGreaterThan(0);
     expect(result.size_bytes).toBeGreaterThan(0);
+  });
+
+  it('captures module SOURCE (excluding generated/) into module_src/', async () => {
+    // stateDir = dirname(db_path) = dir; on_backup reads dir/modules/<id>.
+    const modSrc = join(dir, 'modules', 'caddy');
+    mkdirSync(join(modSrc, 'scripts'), { recursive: true });
+    mkdirSync(join(modSrc, 'generated', 'terraform'), { recursive: true });
+    writeFileSync(join(modSrc, 'manifest.yml'), 'id: caddy');
+    writeFileSync(join(modSrc, 'scripts', 'hook.ts'), '// hook');
+    writeFileSync(join(modSrc, 'generated', 'terraform', 'main.tf'), 'resource {}');
+
+    const { default: hook } = await import(`${HOOK_DIR}/on_backup.ts`);
+    await hook(buildContext({ backup_dir: backupDir, cross_module_root: crossModuleRoot }));
+
+    // Source files captured...
+    expect(existsSync(join(backupDir, 'module_src', 'caddy', 'manifest.yml'))).toBe(true);
+    expect(existsSync(join(backupDir, 'module_src', 'caddy', 'scripts', 'hook.ts'))).toBe(true);
+    // ...but generated/ excluded (TF state travels via cross_module_state).
+    expect(existsSync(join(backupDir, 'module_src', 'caddy', 'generated'))).toBe(false);
   });
 
   it('machine-pool.json is valid JSON (array)', async () => {
@@ -168,7 +187,7 @@ describe('celilo-mgmt on_backup', () => {
 
     expect(existsSync(join(backupDir, 'celilo.db'))).toBe(true);
     expect(existsSync(join(backupDir, 'cross_module_state'))).toBe(false);
-    expect(result.schema_version).toBe('1.0');
+    expect(result.schema_version).toBe('1.1');
   });
 
   it('proceeds (with a warning) when master.key is missing on disk', async () => {

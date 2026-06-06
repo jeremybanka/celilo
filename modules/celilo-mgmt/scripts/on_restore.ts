@@ -117,6 +117,26 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_restore'>({
       logger.info('No fleet SSH keypair in this artifact (none was captured at backup time)');
     }
 
+    // 2c. Module SOURCE code → staged for the wrapper to lay down at the
+    //     target's modules dir (${dataDir}/modules/<id>). The wrapper also
+    //     rewrites each module's source_path to the target path, so the
+    //     restored box can deploy modules regardless of the source box's
+    //     (possibly different-OS) absolute paths. See restore-from-file.ts.
+    //     Older artifacts (pre-1.1) have no module_src/ — the wrapper still
+    //     reconciles source_path; only the code laydown is skipped.
+    const stagedModuleSrc = join(restoreDir, 'module_src');
+    if (existsSync(stagedModuleSrc)) {
+      cpSync(stagedModuleSrc, join(systemStagingDir, 'module_src'), { recursive: true });
+      let n = 0;
+      for (const e of readdirSync(stagedModuleSrc, { withFileTypes: true })) {
+        if (e.isDirectory()) n += 1;
+      }
+      logger.info(`Staged source for ${n} module(s) for system-state restore`);
+      restoredItems += n;
+    } else {
+      logger.info('No module source in this artifact (older backup) — code laydown skipped');
+    }
+
     // 3. machine-pool.json: nothing to do. The machine inventory is
     //    inside the restored celilo.db; it'll come back when the DB
     //    is swapped. The JSON sibling exists purely for operator

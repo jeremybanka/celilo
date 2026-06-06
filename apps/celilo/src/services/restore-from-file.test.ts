@@ -8,6 +8,7 @@
  * via this service) is an e2e concern, not exercised at the unit level.
  */
 
+import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import {
   existsSync,
@@ -38,11 +39,14 @@ describe('applyStagedSystemFiles', () => {
     keyPath = join(dir, 'master.key');
     process.env.CELILO_DB_PATH = livePath;
     process.env.CELILO_MASTER_KEY_PATH = keyPath;
+    process.env.CELILO_DATA_DIR = dir; // getModuleStoragePath() = dir/modules
   });
 
   afterEach(() => {
+    closeDb();
     process.env.CELILO_DB_PATH = undefined;
     process.env.CELILO_MASTER_KEY_PATH = undefined;
+    process.env.CELILO_DATA_DIR = undefined;
     try {
       rmSync(dir, { recursive: true, force: true });
     } catch {
@@ -123,6 +127,48 @@ describe('applyStagedSystemFiles', () => {
     const result = applyStagedSystemFiles(stagingDir);
     expect(result.dbApplied).toBe(false);
     expect(result.keyApplied).toBe(false);
+  });
+
+  it('lays down staged module source dirs at the modules storage path', () => {
+    const stagedSrc = join(stagingDir, 'module_src');
+    mkdirSync(join(stagedSrc, 'caddy', 'scripts'), { recursive: true });
+    writeFileSync(join(stagedSrc, 'caddy', 'manifest.yml'), 'id: caddy');
+    writeFileSync(join(stagedSrc, 'caddy', 'scripts', 'hook.ts'), '// hook');
+
+    const result = applyStagedSystemFiles(stagingDir);
+    expect(result.moduleSourcesApplied).toBe(1);
+    // getModuleStoragePath() = <CELILO_DATA_DIR>/modules = dir/modules.
+    const laid = join(dir, 'modules', 'caddy');
+    expect(readFileSync(join(laid, 'manifest.yml'), 'utf-8')).toBe('id: caddy');
+    expect(readFileSync(join(laid, 'scripts', 'hook.ts'), 'utf-8')).toBe('// hook');
+  });
+
+  it("rewrites every module's source_path to this box on the staged DB before swap", () => {
+    // A real staged SQLite DB whose module points at a FOREIGN (macOS) path —
+    // exactly the macOS→Linux cross-host case ISS-0051 broke on. Build a minimal
+    // self-contained DB (no runMigrations, which would hold a connection and
+    // lock the journal-mode switch the rewrite needs).
+    const stagedDbPath = join(stagingDir, 'celilo.db');
+    const seed = new Database(stagedDbPath);
+    seed.run(
+      'CREATE TABLE modules (id TEXT PRIMARY KEY, name TEXT, version TEXT, manifest_data TEXT, source_path TEXT)',
+    );
+    seed.run(
+      "INSERT INTO modules (id, name, version, manifest_data, source_path) VALUES ('caddy', 'caddy', '2.0.0', '{}', '/Users/someone/Library/Application Support/celilo/modules/caddy')",
+    );
+    seed.close();
+
+    const result = applyStagedSystemFiles(stagingDir);
+    expect(result.dbApplied).toBe(true);
+
+    // The swapped-in live DB must now point at THIS box's modules dir, not the
+    // source box's dead macOS path.
+    const live = new Database(livePath);
+    const row = live.query("SELECT source_path AS sp FROM modules WHERE id = 'caddy'").get() as {
+      sp: string;
+    };
+    live.close();
+    expect(row.sp).toBe(join(dir, 'modules', 'caddy'));
   });
 });
 

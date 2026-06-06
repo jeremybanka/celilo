@@ -6,7 +6,9 @@
  *
  *   <backup_dir>/celilo.db                        SQLite .backup snapshot
  *   <backup_dir>/master.key                       encryption key (file copy)
+ *   <backup_dir>/ssh/                             fleet SSH keypair (if deployed)
  *   <backup_dir>/machine-pool.json                snapshot of `celilo machine list`
+ *   <backup_dir>/module_src/<id>/...              each module's SOURCE (no generated/)
  *   <backup_dir>/cross_module_state/index.json    framework-supplied module index
  *   <backup_dir>/cross_module_state/modules/<id>/terraform/...   per-module TF state
  *
@@ -38,7 +40,7 @@ import type { CeliloMgmtConfig } from '../celilo/types';
  * snapshots. Today on_restore just lays down the same file layout, so
  * v1.0 covers everything Phase 3 produces.
  */
-const SCHEMA_VERSION = '1.0';
+const SCHEMA_VERSION = '1.1';
 
 /**
  * celilo's state — DB, master.key, and the fleet SSH keypair — all live
@@ -163,6 +165,39 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_backup'>({
       logger.info(
         `No fleet SSH keypair at ${sshDir} — none captured (celilo-mgmt may not have been deployed yet).`,
       );
+    }
+
+    // 2c. Module SOURCE code. The DB references every module by source_path,
+    //     but the rest of this envelope carries only DB + state — not the
+    //     module CODE (manifest, scripts, ansible, .tpl templates, vendored
+    //     node_modules). Restoring onto a fresh box — especially a different
+    //     OS, where the source box's absolute source_path doesn't exist —
+    //     leaves the box unable to deploy ANY module. Capture each module's
+    //     source dir so the envelope is self-contained, including non-registry
+    //     modules (e.g. lunacycle) that a re-import-from-registry can't
+    //     recover. The `generated/` subtree is excluded: TF state already
+    //     travels via cross_module_state, and the rest of generated/ is
+    //     rebuilt by `module generate` on deploy. The restore wrapper lays
+    //     these down at the target's modules dir and rewrites each
+    //     source_path to the target (apps/celilo/src/services/restore-from-file.ts).
+    const modulesSrcDir = join(stateDir, 'modules');
+    let moduleSrcCount = 0;
+    if (existsSync(modulesSrcDir)) {
+      const dest = join(backupDir, 'module_src');
+      for (const entry of readdirSync(modulesSrcDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const srcModuleDir = join(modulesSrcDir, entry.name);
+        cpSync(srcModuleDir, join(dest, entry.name), {
+          recursive: true,
+          filter: (src: string) => {
+            // Skip the generated/ subtree (top-level dir under the module).
+            const rel = src.slice(srcModuleDir.length).replace(/^\//, '');
+            return rel.split('/')[0] !== 'generated';
+          },
+        });
+        moduleSrcCount += 1;
+      }
+      logger.info(`Captured source for ${moduleSrcCount} module(s)`);
     }
 
     // 3. Machine-pool snapshot. Mostly redundant with the DB (the

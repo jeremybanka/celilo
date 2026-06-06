@@ -98,6 +98,11 @@ export async function handleRestore(
   if (result.systemDbApplied) lines.push('  • celilo.db swapped into place');
   if (result.masterKeyApplied) lines.push('  • master.key swapped into place');
   if (result.sshKeyApplied) lines.push('  • fleet SSH key restored to <data-dir>/.ssh/');
+  if (result.moduleSourcesApplied && result.moduleSourcesApplied > 0) {
+    lines.push(
+      `  • module source laid down for ${result.moduleSourcesApplied} module(s) (paths reconciled to this box)`,
+    );
+  }
   if (result.crossModuleApplied && result.crossModuleApplied.length > 0) {
     lines.push(
       `  • terraform state restored for ${result.crossModuleApplied.length} module(s): ${result.crossModuleApplied.join(', ')}`,

@@ -178,6 +178,15 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
     expect(targetKeyBefore).not.toBe(sourceKey);
     expect((await net.exec('celilo-mgr-2', 'celilo module list 2>&1')).stdout).not.toContain('celilo-mgmt');
 
+    // ISS-0051 setup: drop a sentinel into the SOURCE's celilo-mgmt SOURCE tree.
+    // The backup must capture module source (on_backup) and the restore must lay
+    // it down on the target (restore-from-file). The target imports celilo-mgmt
+    // from the registry (no sentinel) before restore, so if the sentinel appears
+    // on the target afterwards it could ONLY have come from the backup's
+    // module_src/ — proving module CODE travels end-to-end, not just DB state.
+    const SENTINEL = 'ISS-0051-SOURCE-SENTINEL';
+    await net.exec('management', `touch /var/celilo/modules/celilo-mgmt/${SENTINEL}`);
+
     // --- Stage 3: back the SOURCE up to S3 (MinIO) via celilo's S3 provider ---
     progress('adding S3 storage + backing up celilo-mgmt to MinIO', 'backup in S3');
     const addStorageSrc = await net.exec(
@@ -302,6 +311,24 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
       expect(dstMachines.stdout).toContain('127.0.0.1');
     }
 
-    progress.done('fresh box migrated from S3: fleet key + celilo-mgmt + config all match the source');
+    // 5e. ISS-0051: module SOURCE travelled in the backup and landed on the
+    // target, with source_path reconciled to THIS box. (a) the sentinel — only
+    // reachable via the backup's module_src/ — is present; (b) source_path was
+    // rewritten to the target's modules dir, not the source box's path; (c) the
+    // operation that broke pre-fix (template generation dereferencing
+    // module.sourcePath) no longer fails with "Module path does not exist".
+    const sentinel = await net.exec(
+      'celilo-mgr-2',
+      `test -f /var/celilo/modules/celilo-mgmt/${SENTINEL} && echo PRESENT || echo MISSING`,
+    );
+    expect(sentinel.stdout).toContain('PRESENT');
+
+    const status = await net.exec('celilo-mgr-2', 'celilo module status celilo-mgmt 2>&1');
+    expect(status.stdout).toContain('Source: /var/celilo/modules/celilo-mgmt');
+
+    const gen = await net.exec('celilo-mgr-2', 'celilo module generate celilo-mgmt 2>&1', 120_000);
+    expect(gen.stdout).not.toContain('Module path does not exist');
+
+    progress.done('fresh box migrated from S3: fleet key + celilo-mgmt + config + module SOURCE all match the source');
   }, 300_000);
 });

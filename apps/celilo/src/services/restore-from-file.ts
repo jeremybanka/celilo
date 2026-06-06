@@ -16,13 +16,18 @@
  * of the restore the hook itself cannot do (live DB is open).
  */
 
+import { Database } from 'bun:sqlite';
 import { execSync } from 'node:child_process';
 import {
   chmodSync,
+  closeSync,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  readSync,
   readdirSync,
   rmSync,
   writeFileSync,
@@ -30,7 +35,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { getDbPath, getMasterKeyPath } from '../config/paths';
+import { getDbPath, getMasterKeyPath, getModuleStoragePath } from '../config/paths';
 import { closeDb, getDb } from '../db/client';
 import { runMigrations } from '../db/migrate';
 import { modules } from '../db/schema';
@@ -61,6 +66,8 @@ export interface RestoreFromFileResult {
   masterKeyApplied?: boolean;
   /** Was the fleet SSH keypair restored to <dataDir>/.ssh/? */
   sshKeyApplied?: boolean;
+  /** How many module source dirs were laid down at the target's modules dir. */
+  moduleSourcesApplied?: number;
 }
 
 export interface RestoreFromFileOptions {
@@ -258,6 +265,7 @@ export async function restoreFromArtifactFile(
       systemDbApplied: apply.dbApplied,
       masterKeyApplied: apply.keyApplied,
       sshKeyApplied: apply.sshApplied,
+      moduleSourcesApplied: apply.moduleSourcesApplied,
     };
   } finally {
     try {
@@ -272,6 +280,61 @@ export interface StagedSystemApplyResult {
   dbApplied: boolean;
   keyApplied: boolean;
   sshApplied: boolean;
+  /** How many module source dirs were laid down at the target's modules dir. */
+  moduleSourcesApplied: number;
+}
+
+/** Cheap check for the SQLite file magic without reading the whole DB. */
+function looksLikeSqlite(path: string): boolean {
+  let fd: number;
+  try {
+    fd = openSync(path, 'r');
+  } catch {
+    return false;
+  }
+  try {
+    const buf = Buffer.alloc(16);
+    readSync(fd, buf, 0, 16, 0);
+    // Magic header is "SQLite format 3" (15 bytes) + a NUL terminator.
+    return buf.subarray(0, 15).toString('utf-8') === 'SQLite format 3' && buf[15] === 0;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Recompute every module's source_path to THIS box's modules dir, on the
+ * STAGED DB file (pre-swap). The artifact carries the SOURCE box's absolute
+ * source_path (e.g. macOS `~/Library/Application Support/celilo/modules/<id>`),
+ * which doesn't exist on a different box/OS — so a restored DB references module
+ * code at a dead path and no deploy can generate. By construction (import.ts)
+ * source_path is always `${dataDir}/modules/<id>`, so it's safe to recompute for
+ * the target; a no-op when the paths already match (same-OS restore).
+ *
+ * Done on the staged file (a fresh connection that's about to be swapped in),
+ * never the live DB, so there's no post-swap in-process reopen (ISS-0037). The
+ * PRAGMA forces commits into the main file (no -wal sibling) so the copy below
+ * captures the rewrite; the live DB re-enters WAL when celilo reopens it.
+ */
+function rewriteStagedModuleSourcePaths(stagedDbPath: string): void {
+  // Tolerate non-SQLite staged files: some callers/tests stage placeholder
+  // bytes to exercise the file-copy path. A real artifact DB always opens
+  // with the "SQLite format 3\0" magic header — skip anything that doesn't
+  // (a valid-header-but-corrupt DB still surfaces by throwing below).
+  if (!looksLikeSqlite(stagedDbPath)) return;
+
+  const moduleStorageBase = getModuleStoragePath();
+  const staged = new Database(stagedDbPath);
+  try {
+    staged.query('PRAGMA journal_mode = DELETE').run();
+    const rows = staged.query('SELECT id FROM modules').all() as Array<{ id: string }>;
+    const update = staged.query('UPDATE modules SET source_path = ? WHERE id = ?');
+    for (const { id } of rows) {
+      update.run(join(moduleStorageBase, id), id);
+    }
+  } finally {
+    staged.close();
+  }
 }
 
 /**
@@ -291,14 +354,16 @@ export function applyStagedSystemFiles(systemStagingDir: string): StagedSystemAp
   let dbApplied = false;
   let keyApplied = false;
   let sshApplied = false;
+  let moduleSourcesApplied = 0;
 
   if (!existsSync(systemStagingDir)) {
-    return { dbApplied, keyApplied, sshApplied };
+    return { dbApplied, keyApplied, sshApplied, moduleSourcesApplied };
   }
 
   const stagedDb = join(systemStagingDir, 'celilo.db');
   const stagedKey = join(systemStagingDir, 'master.key');
   const stagedSsh = join(systemStagingDir, 'ssh');
+  const stagedModuleSrc = join(systemStagingDir, 'module_src');
 
   // master.key first: it's not load-bearing for the running process
   // (already in memory if the daemon's running). Safe to swap before
@@ -329,9 +394,31 @@ export function applyStagedSystemFiles(systemStagingDir: string): StagedSystemAp
     sshApplied = true;
   }
 
+  // Module SOURCE code → lay down at THIS box's modules dir so the restored
+  // box has the code for EVERY module (incl. non-registry ones like lunacycle).
+  // on_backup captured each module's source; without this the restored DB
+  // references modules whose code isn't on disk and no deploy can generate.
+  // The artifact carries no generated/ subtree, so any existing generated/
+  // under a module dir (e.g. restored TF state) is preserved by the merge.
+  if (existsSync(stagedModuleSrc)) {
+    const moduleStorageBase = getModuleStoragePath();
+    mkdirSync(moduleStorageBase, { recursive: true });
+    for (const entry of readdirSync(stagedModuleSrc, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      cpSync(join(stagedModuleSrc, entry.name), join(moduleStorageBase, entry.name), {
+        recursive: true,
+      });
+      moduleSourcesApplied += 1;
+    }
+  }
+
   // celilo.db: must close the live DB connection before replacing
   // the file or SQLite gets confused (macOS holds a vnode handle).
   if (existsSync(stagedDb)) {
+    // Reconcile module source_paths to THIS box on the staged file BEFORE the
+    // swap (and before closeDb) — fixes cross-host / cross-OS restores. See
+    // rewriteStagedModuleSourcePaths.
+    rewriteStagedModuleSourcePaths(stagedDb);
     closeDb();
     const livePath = getDbPath();
     mkdirSync(join(livePath, '..'), { recursive: true });
@@ -348,7 +435,7 @@ export function applyStagedSystemFiles(systemStagingDir: string): StagedSystemAp
     dbApplied = true;
   }
 
-  return { dbApplied, keyApplied, sshApplied };
+  return { dbApplied, keyApplied, sshApplied, moduleSourcesApplied };
 }
 
 /**
