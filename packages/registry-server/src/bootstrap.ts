@@ -121,10 +121,15 @@ export function bootstrapIndexEntry(entry: BootstrapEntry): IndexEntry {
  * be unreachable, so the `.netapp` must carry @celilo/capabilities AND its
  * third-party deps (tldts, drizzle-orm, …). Any OTHER node_modules ships only
  * `@celilo/capabilities` — the framework SDK the module was authored against.
- * Mirrors the same rule in apps/celilo/src/module/packaging/build.ts so
- * live-source bootstrap packaging stays in lockstep with `celilo package`.
+ *
+ * This is the structural twin of the canonical `includeNodeModulesPath` rule in
+ * apps/celilo/src/module/packaging/package-rules.ts. We can't import that at
+ * runtime (this server ships in a standalone Docker image with no @celilo deps),
+ * so the two are held in lockstep by bootstrap-packaging.test.ts, which asserts
+ * `walkDir`'s output conforms to the canonical rule. `walkDir` is exported for
+ * that test.
  */
-function walkDir(dir: string, base = dir): string[] {
+export function walkDir(dir: string, base = dir): string[] {
   const results: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name.startsWith('.')) continue;

@@ -40,11 +40,13 @@ acceptance:
     skipping only `.bin` symlink shims. ✓
   - A module using `dns_internal` deploys with no reachable registry and no
     "Cannot find package" error (technitium-pipeline e2e green — 24/24 suite). ✓
-  - Recurrence gate: the two packagers carry cross-referencing comments to stay
-    in lockstep, and `apps/celilo` has a unit test (build.test.ts) asserting
-    `scripts/node_modules` deps are bundled while `.bin` / non-scripts deps are
-    not. ✓ (A fuller gate — collapsing the duplicated packer rule into one
-    shared helper — is left as follow-up tech-debt.)
+  - Recurrence gate: the node_modules-bundling decision is a single canonical
+    rule (`apps/celilo/src/module/packaging/package-rules.ts` →
+    `includeNodeModulesPath`) that build.ts delegates to. The registry-server
+    can't import it at runtime (standalone image), so it keeps a structural copy
+    held in lockstep by `bootstrap-packaging.test.ts`, which asserts walkDir's
+    output conforms to the canonical rule — a drift in either fails CI. Plus the
+    apps/celilo build.test.ts asserts the bundling behavior directly. ✓
 
 related:
   docs: [packages/e2e/README.md]

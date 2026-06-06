@@ -8,6 +8,7 @@ import { parse as parseYaml } from 'yaml';
 import { log } from '../../cli/prompts';
 import { validateModuleDirectory } from '../import';
 import { computeFileChecksum } from './checksum';
+import { includeNodeModulesPath } from './package-rules';
 import { signChecksums } from './signature';
 
 /**
@@ -48,9 +49,9 @@ export interface ModuleBuildResult {
 /**
  * Files/directories to exclude from package.
  *
- * `node_modules` is handled by `shouldExclude` directly (path-aware) so
- * the framework's own `@celilo/*` packages can still be bundled — see
- * the comment on shouldExclude for why.
+ * `node_modules` is NOT listed here — it's path-aware via the canonical
+ * `includeNodeModulesPath` rule (package-rules.ts), so the hook-script runtime
+ * closure is bundled while other node_modules is dropped.
  */
 const EXCLUDE_PATTERNS = [
   '.git',
@@ -75,16 +76,9 @@ const FRAMEWORK_OWNED_PATHS = new Set(['celilo/types.d.ts']);
  * Check if a path inside the source dir should be excluded from the
  * package.
  *
- * `node_modules` exclusion is path-aware:
- *  - `scripts/node_modules` (the module's hook runtime) is bundled IN FULL
- *    (ISS-0046). Hook scripts run on the target — where the package registry
- *    can be unreachable (the isolated e2e topology, an air-gapped homelab) — so
- *    the `.netapp` must carry not just `@celilo/capabilities` but its
- *    third-party deps too (e.g. `tldts`, `drizzle-orm`). `module import` keeps
- *    this tree and skips the deploy-time `bun install` when it's present.
- *  - Any OTHER `node_modules` (module-root dev deps, etc.) ships only the
- *    framework SDK the module was authored against (`@celilo/capabilities`) —
- *    everything else is dev/test cruft we don't drag in.
+ * The `node_modules` decision is delegated to the canonical
+ * `includeNodeModulesPath` rule (package-rules.ts) — the single source of truth
+ * the registry-server's bootstrap packager is held to as well (ISS-0046).
  */
 function shouldExclude(filePath: string): boolean {
   if (FRAMEWORK_OWNED_PATHS.has(filePath)) return true;
@@ -95,20 +89,8 @@ function shouldExclude(filePath: string): boolean {
   // not part of the deployed module.
   if (segments[0] === 'e2e') return true;
 
-  const nmIdx = segments.indexOf('node_modules');
-  if (nmIdx >= 0) {
-    // The hook-script runtime closure: bundle everything so the module's hooks
-    // resolve their deps offline on the target. Skip only `.bin` (symlink
-    // shims that aren't needed to import or run hooks).
-    if (nmIdx >= 1 && segments[nmIdx - 1] === 'scripts') {
-      return segments[nmIdx + 1] === '.bin';
-    }
-    // Other node_modules: keep only @celilo/capabilities (the authored-against
-    // SDK), drop the rest.
-    if (nmIdx + 1 >= segments.length) return false; // node_modules dir itself
-    if (segments[nmIdx + 1] !== '@celilo') return true;
-    if (nmIdx + 2 >= segments.length) return false; // node_modules/@celilo dir itself
-    return segments[nmIdx + 2] !== 'capabilities';
+  if (segments.includes('node_modules')) {
+    return !includeNodeModulesPath(filePath);
   }
 
   const name = basename(filePath);
