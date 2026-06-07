@@ -64,6 +64,11 @@ design builds on the correct name. The doc below uses `requires.system`.
 3. **Move LXCs between nodes easily** — a first-class migrate that relocates an
    instance to another node (manual target or capacity-chosen), updating celilo's
    intent and reconciling against Proxmox.
+4. **High-fidelity e2e** — the entire provisioning / capacity / resize / migrate
+   path is exercised against a **faithful Proxmox simulator** in cele2e
+   ([[ISS-0026]]), in the same spirit as the existing internet/DNS/ACME sims:
+   real API behavior that can push back, not mocks that always say "yes." A
+   feature isn't done until the sim covers it.
 
 Plus: a **node cordon** ("no new deployments") so a fragile node can be excluded
 even when it has headroom on paper.
