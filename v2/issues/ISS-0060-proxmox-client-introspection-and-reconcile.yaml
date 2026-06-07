@@ -1,0 +1,38 @@
+id: ISS-0060
+title: "Phase 1 — ProxmoxClient live introspection + reconcile placement from Proxmox + `celilo proxmox node list`"
+status: open
+category: feature
+severity: high
+created: 2026-06-07
+tags: [proxmox, proxmox-client, introspection, reconcile, drift, cli, proxmox-design, phase-1]
+
+summary: |
+  Phase 1 of v2/PROXMOX_CAPACITY_AND_LIFECYCLE.md. A shared `ProxmoxClient` that
+  reads live node state, plus the policy shift "DB stores intent, Proxmox reports
+  reality." Read-only foundation everything else builds on; fixes the node2/node3
+  drift class.
+
+scope: |
+  - `ProxmoxClient` in the container-service layer: GET /nodes + /nodes/<n>/status
+    (mem/cpu/load/uptime/online), /nodes/<n>/storage (disk), /cluster/resources
+    ?type=vm (vmid→node map + actual sizes). Reuse the proxmox container_service
+    creds.
+  - Reconcile actual placement/size from Proxmox on read (node list, module
+    status). Stop trusting + drop the stale `__infra_target_node` and ambiguous
+    `module_configs` memory/cores DB fields.
+  - `celilo proxmox node list` — nodes with free RAM/CPU/disk, online, (later)
+    cordon + margin. Tab completion + coverage test.
+
+acceptance:
+  - `celilo proxmox node list` shows live per-node capacity from Proxmox.
+  - Module status/list show the REAL node (reconciled), not a stale DB value.
+  - Stale reality fields removed from the DB/codepaths; no drift.
+
+related:
+  docs: [v2/PROXMOX_CAPACITY_AND_LIFECYCLE.md]
+  issues: [ISS-0059, ISS-0061, ISS-0026]
+
+notes: |
+  2026-06-07 — Foundation phase. TLS to the Proxmox self-signed API is celilo's
+  own provider concern (terraform already uses pm_tls_insecure); the client should
+  handle it the same controlled way, not via blanket NODE_TLS_REJECT_UNAUTHORIZED.
