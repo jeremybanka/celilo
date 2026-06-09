@@ -1,0 +1,52 @@
+id: ISS-0064
+title: e2e bootstrap depends on real-internet DNS egress (mise.jdx.dev) — fragile; fails when the host VM blocks outbound :53
+status: open
+category: bug
+severity: medium
+created: 2026-06-09
+tags: [e2e, mise, egress, dns, colima, real-internet, robustness, comcast-resolver, bootstrap]
+
+summary: |
+  The migration-restore test (and any test bootstrapping a fresh management box)
+  fetches mise/bun from the REAL `https://mise.jdx.dev` during install.sh/bootstrap.
+  The comcast-resolver's `forward-zone: .` → 8.8.8.8 resolves it via the real
+  internet through the real-internet bridge. When the host VM blocks outbound DNS
+  (:53) from containers, the bootstrap fails:
+    [management] timed out (40s) waiting for https://mise.jdx.dev — egress down
+
+  Observed 2026-06-09 on colima: containers can ping 8.8.8.8 (ICMP) and the macOS
+  host resolves+fetches mise.jdx.dev fine (HTTP 200), but from inside the topology
+  UDP :53 → real DNS times out and TCP :53 is refused — at every hop incl. fw-ext
+  on the real-internet bridge. So the colima VM's NAT drops container-originated
+  :53 egress while passing ICMP. No e2e code changed since the last green run
+  (Jun 6); it's the host VM networking. This is distinct from ISS-0063 (the bake /
+  celilo.computer stub-zone), which is fixed — this surfaces one layer later.
+
+  The deeper issue: a faithful CLOSED simulation shouldn't depend on reaching the
+  real internet to bootstrap. mise/bun is a real external dependency fetched live.
+
+scope: |
+  - Make the e2e not depend on real-internet DNS/egress for bootstrap tooling:
+    either cache/mirror mise+bun in the topology (a sim like npm-registry-sim, or
+    bake them into management:vanilla), or stub-zone mise.jdx.dev → an in-topology
+    mirror. Prefer in-topology so the suite is hermetic.
+  - Failing that, document the real-internet-DNS-egress requirement + detect it
+    early with a clear message (and a host-VM remedy: full `colima stop && start`
+    / reboot, which usually restores :53 egress).
+  - Audit other real-internet fetches in the bootstrap path for the same fragility.
+
+acceptance:
+  - The e2e bootstrap succeeds without requiring outbound :53 to the real internet
+    (mise/bun served/cached in-topology), OR the dependency is documented + the
+    failure surfaces a clear remedy.
+  - migration-restore passes on a host where container :53 egress is blocked.
+
+related:
+  docs: [v2/PROXMOX_CAPACITY_AND_LIFECYCLE.md]
+  issues: [ISS-0063, ISS-0026]
+
+notes: |
+  2026-06-09 — Surfaced after fixing ISS-0063 (the bake now passes). Phase 0's
+  (ISS-0059) e2e gate is blocked by this until the host VM's DNS egress is restored
+  (colima reset/reboot) or the dependency is removed. Immediate unblock for the
+  operator: full colima reset or machine reboot, then re-run.
