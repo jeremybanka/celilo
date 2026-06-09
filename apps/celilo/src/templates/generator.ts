@@ -15,6 +15,7 @@ import {
   moduleInfrastructure,
   modules,
 } from '../db/schema';
+import { getSingularSystemSpec } from '../manifest/schema';
 import type { AnsibleCollection, ModuleManifest } from '../manifest/schema';
 import { validateZoneRequirements } from '../manifest/validate';
 import { selectInfrastructure } from '../services/infrastructure-selector';
@@ -507,9 +508,9 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
 
   // Infrastructure Selection
   // Select infrastructure for this module and store in database
-  // Only required for modules that specify requires.machine (container-based or machine-poolbased)
+  // Only required for modules that specify requires.system (container-based or machine-pool-based)
   let infrastructureSelection: InfrastructureSelection | undefined;
-  const hasResourcesSpec = manifest.requires?.machine;
+  const hasResourcesSpec = getSingularSystemSpec(manifest);
 
   if (hasResourcesSpec) {
     // Check if infrastructure already selected (from previous generation)
@@ -559,7 +560,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   // IPAM Auto-Allocation
   // Only allocate for Proxmox container services (not Digital Ocean or machines)
   // Digital Ocean gets IPs from Terraform outputs; Proxmox needs local IPAM
-  const zone = manifest.requires?.machine?.zone;
+  const zone = getSingularSystemSpec(manifest)?.zone;
   const hasManualVmid = manifest.variables?.owns?.some((v) => v.name === 'vmid');
   const isContainerService = infrastructureSelection?.type === 'container_service';
 
@@ -1094,7 +1095,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
   // Build infrastructure info for CLI output
   let infrastructureInfo: import('./types').InfrastructureInfo | undefined;
   if (infrastructureSelection) {
-    const zone = manifest.requires?.machine?.zone || 'unknown';
+    const zone = getSingularSystemSpec(manifest)?.zone || 'unknown';
 
     if (infrastructureSelection.type === 'machine' && infrastructureSelection.machineId) {
       const machine = await db

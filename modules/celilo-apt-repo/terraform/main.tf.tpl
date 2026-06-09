@@ -24,8 +24,8 @@ resource "proxmox_lxc" "celilo_apt_repo" {
   hostname    = "$self:container_hostname"
   ostemplate  = var.lxc_template_id
 
-  cores  = $self:requires.machine.cpu
-  memory = $self:requires.machine.memory
+  cores  = $self:requires.system.cpu
+  memory = $self:requires.system.memory
 
   network {
     name   = "eth0"
@@ -36,8 +36,8 @@ resource "proxmox_lxc" "celilo_apt_repo" {
   }
 
   rootfs {
-    storage = "$self:requires.machine.storage"
-    size    = "${self:requires.machine.disk}G"
+    storage = "$self:requires.system.storage"
+    size    = "${self:requires.system.disk}G"
   }
 
   ssh_public_keys = var.ssh_public_key

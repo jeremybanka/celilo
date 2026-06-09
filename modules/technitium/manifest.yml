@@ -7,7 +7,7 @@ description: Internal DNS resolver and authoritative server for split-horizon DN
 
 requires:
   capabilities: []
-  machine:
+  system:
     cpu: 1
     memory: 512
     disk: 10

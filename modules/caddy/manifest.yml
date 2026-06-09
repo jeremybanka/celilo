@@ -11,7 +11,7 @@ requires:
       version: 4.0.0
     - name: firewall
       version: 1.0.0
-  machine:
+  system:
     cpu: 2
     memory: 1024
     disk: 20

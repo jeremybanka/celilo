@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { getSingularSystemSpec } from './schema';
 import {
   validateCapabilityNames,
   validateCapabilityRequirements,
@@ -469,6 +470,59 @@ requires:
       expect(result.data.requires.machine?.storage).toBe('local-lvm');
       expect(result.data.requires.machine?.zone).toBe('app');
     }
+  });
+
+  test('should validate manifest with VM resources under requires.system (canonical name)', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: grafana
+name: Grafana
+version: 1.0.0
+
+requires:
+  capabilities: []
+  system:
+    cpu: 2
+    memory: 2048
+    disk: 20
+    storage: local-lvm
+    zone: app
+`;
+
+    const result = validateManifest(yaml);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.requires.system?.cpu).toBe(2);
+      expect(result.data.requires.system?.memory).toBe(2048);
+      expect(result.data.requires.system?.zone).toBe('app');
+      // getSingularSystemSpec resolves the canonical field…
+      expect(getSingularSystemSpec(result.data)?.cpu).toBe(2);
+    }
+  });
+
+  test('getSingularSystemSpec prefers requires.system over the deprecated requires.machine', () => {
+    const systemOnly = validateManifest(`
+${CONTRACT_LINE}
+id: a
+name: A
+version: 1.0.0
+requires:
+  capabilities: []
+  system: { cpu: 4, zone: app }
+`);
+    const machineOnly = validateManifest(`
+${CONTRACT_LINE}
+id: b
+name: B
+version: 1.0.0
+requires:
+  capabilities: []
+  machine: { cpu: 1, zone: app }
+`);
+    expect(systemOnly.success && getSingularSystemSpec(systemOnly.data)?.cpu).toBe(4);
+    // legacy alias still resolves (accept-both for already-deployed modules)
+    expect(machineOnly.success && getSingularSystemSpec(machineOnly.data)?.cpu).toBe(1);
   });
 
   test('should validate manifest with minimal VM resources', () => {

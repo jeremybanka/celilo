@@ -10,7 +10,7 @@ import { getModuleStoragePath } from '../config/paths';
 import { type DbClient, getDb } from '../db/client';
 import { capabilities, moduleIntegrity, modules } from '../db/schema';
 import type { NewModule, NewModuleIntegrity } from '../db/schema';
-import type { ModuleManifest } from '../manifest/schema';
+import { type ModuleManifest, getSingularSystemSpec } from '../manifest/schema';
 import {
   validateCapabilityNames,
   validateDeriveFromSources,
@@ -348,7 +348,7 @@ export async function validateWellKnownCapabilities(
     }
 
     // Check 2: Zone enforcement - module must be in the correct zone
-    const moduleZone = manifest.requires?.machine?.zone;
+    const moduleZone = getSingularSystemSpec(manifest)?.zone;
 
     if (wellKnown.zone_enforced && moduleZone) {
       if (moduleZone !== wellKnown.required_zone) {

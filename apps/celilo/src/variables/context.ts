@@ -14,7 +14,7 @@ import {
   systemSecrets,
 } from '../db/schema';
 import { allocateResources, getAllocation } from '../ipam/allocator';
-import { type ModuleManifest, getDeclaredSystems } from '../manifest/schema';
+import { type ModuleManifest, getDeclaredSystems, getSingularSystemSpec } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { upsertModuleConfig } from '../services/module-config';
@@ -76,7 +76,7 @@ async function autoAssignFromWellKnown(
     const wellKnown = getWellKnownCapability(capability.name);
 
     // Determine current zone (from config or manifest)
-    const currentZone = selfConfig.zone || manifest.requires?.machine?.zone;
+    const currentZone = selfConfig.zone || getSingularSystemSpec(manifest)?.zone;
 
     // Auto-assign hostname if not already set
     if (!selfConfig.hostname) {
@@ -261,22 +261,22 @@ export async function buildResolutionContext(
   // Auto-apply VM resource defaults from manifest if not already configured
   if (module?.manifestData) {
     const manifest = module.manifestData as ModuleManifest;
-    const machineResources = manifest.requires?.machine;
+    const systemResources = getSingularSystemSpec(manifest);
 
-    if (machineResources) {
+    if (systemResources) {
       // Map manifest fields to module variable names and apply defaults
       const resourceMappings: Array<{
-        manifestKey: keyof typeof machineResources;
+        manifestKey: keyof typeof systemResources;
         configKey: string;
       }> = [
-        { manifestKey: 'cpu', configKey: 'cores' }, // manifest.requires.machine.cpu → cores variable
+        { manifestKey: 'cpu', configKey: 'cores' }, // manifest.requires.system.cpu → cores variable
         { manifestKey: 'memory', configKey: 'memory' },
         { manifestKey: 'disk', configKey: 'disk' },
         { manifestKey: 'storage', configKey: 'storage' },
       ];
 
       for (const { manifestKey, configKey } of resourceMappings) {
-        const value = machineResources[manifestKey];
+        const value = systemResources[manifestKey];
 
         // Manifest fields are typed (cpu: number, storage: string, etc.).
         // Pass them through unstringified so valueJson preserves the
@@ -374,14 +374,16 @@ export async function buildResolutionContext(
     }
   }
 
-  // Add machine requirements from manifest to selfConfig so templates can
-  // reference them via $self:requires.machine.<field>
+  // Add system requirements from manifest to selfConfig so templates can
+  // reference them via $self:requires.system.<field>. Exposed under BOTH the
+  // canonical `requires.system.*` and the deprecated `requires.machine.*` keys
+  // so already-deployed modules whose generated templates still say
+  // requires.machine keep resolving (accept-both, see getSingularSystemSpec).
   if (module?.manifestData) {
-    const manifest = module.manifestData as Record<string, unknown>;
-    const requires = manifest.requires as Record<string, unknown> | undefined;
-    if (requires?.machine) {
-      const machineRequires = requires.machine as Record<string, unknown>;
-      for (const [key, value] of Object.entries(machineRequires)) {
+    const systemSpec = getSingularSystemSpec(module.manifestData as ModuleManifest);
+    if (systemSpec) {
+      for (const [key, value] of Object.entries(systemSpec)) {
+        selfConfig[`requires.system.${key}`] = String(value);
         selfConfig[`requires.machine.${key}`] = String(value);
       }
     }
@@ -550,7 +552,7 @@ export async function buildResolutionContext(
   // Auto-derive network config from zone (gateway, vlan, subnet, bridge)
   if (module?.manifestData) {
     const manifest = module.manifestData as ModuleManifest;
-    const zone = selfConfig.zone || manifest.requires?.machine?.zone;
+    const zone = selfConfig.zone || getSingularSystemSpec(manifest)?.zone;
 
     // If zone from manifest but not in selfConfig, store it as first-class config
     if (zone && !selfConfig.zone) {

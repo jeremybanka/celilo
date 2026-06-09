@@ -15,7 +15,7 @@ requires:
       version: 3.0.0
     - name: dns_registrar
       version: 4.0.0
-  machine:
+  system:
     cpu: 1
     memory: 512
     disk: 10

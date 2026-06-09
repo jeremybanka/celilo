@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { capabilities, moduleConfigs, modules, systemConfig, systemSecrets } from '../../db/schema';
-import type { ModuleManifest } from '../../manifest/schema';
+import { type ModuleManifest, getSingularSystemSpec } from '../../manifest/schema';
 import type { CommandResult } from '../types';
 
 /**
@@ -131,7 +131,7 @@ export async function handleStatus(): Promise<CommandResult> {
         lines.push(`    Status: ${statusInfo.status}`);
 
         // Type: VPS or Container
-        const zone = manifest.requires?.machine?.zone;
+        const zone = getSingularSystemSpec(manifest)?.zone;
         if (zone) {
           lines.push(`    Type: Container (${zone.toUpperCase()})`);
 

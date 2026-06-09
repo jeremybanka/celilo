@@ -33,7 +33,7 @@ requires:
       version: 1.0.0
     - name: dns_registrar
       version: 4.0.0
-  machine:
+  system:
     cpu: 2
     memory: 4096
     disk: 40

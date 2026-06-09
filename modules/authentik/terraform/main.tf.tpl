@@ -23,19 +23,19 @@ resource "proxmox_lxc" "authentik" {
   start        = true
 
   vmid   = $infra:main.vmid
-  cores  = $self:requires.machine.cpu
-  memory = $self:requires.machine.memory
+  cores  = $self:requires.system.cpu
+  memory = $self:requires.system.memory
 
   rootfs {
-    storage = "$self:requires.machine.storage"
-    size    = "${self:requires.machine.disk}G"
+    storage = "$self:requires.system.storage"
+    size    = "${self:requires.system.disk}G"
   }
 
   # Additional storage for Docker volumes (PostgreSQL, Redis)
   mountpoint {
     key     = "0"
     slot    = 0
-    storage = "$self:requires.machine.storage"
+    storage = "$self:requires.system.storage"
     mp      = "/var/lib/authentik"
     size    = "10G"
   }

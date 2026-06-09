@@ -306,7 +306,7 @@ export const UpstreamPublishHookSchema = z.object({
  * Machine resource recommendations
  * Module declares recommended machine resources (CPU, memory, disk, storage)
  */
-export const MachineResourceSchema = z.object({
+export const SystemResourceSchema = z.object({
   cpu: z.number().int().positive().optional().describe('Recommended CPU cores'),
   memory: z.number().int().positive().optional().describe('Recommended memory in MB'),
   disk: z.number().int().positive().optional().describe('Recommended disk size in GB'),
@@ -328,7 +328,7 @@ export const SystemDeclarationSchema = z.object({
     .string()
     .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'system name must be kebab-case')
     .describe('Stable handle for this system; used in $infra:<name> and as the per-system key'),
-  resources: MachineResourceSchema,
+  resources: SystemResourceSchema,
 });
 
 /**
@@ -444,12 +444,20 @@ export const ModuleManifestSchema = z
          */
         systems: z.array(SystemDeclarationSchema).optional(),
         /**
-         * Legacy singular form — sugar for a single unnamed system. Normalized
-         * to one `systems` entry (name `main`) by `getDeclaredSystems`. Optional
-         * because config-only providers (e.g. namecheap) deploy no infrastructure.
-         * New modules should prefer `systems`.
+         * Singular form — sugar for a single unnamed system. Normalized to one
+         * `systems` entry (name `main`) by `getDeclaredSystems`. Optional because
+         * config-only providers (e.g. namecheap) deploy no infrastructure.
+         * Modules declaring more than one host should use `systems`.
          */
-        machine: MachineResourceSchema.optional(),
+        system: SystemResourceSchema.optional(),
+        /**
+         * @deprecated Legacy alias for `system` — kept so already-deployed
+         * modules whose stored manifests still say `machine` keep generating.
+         * `machine` is a reserved celilo term (a machine-pool entry); a module
+         * has no opinion about machine-vs-LXC, so it requires a *system*. New and
+         * migrated manifests use `system`. See v2/PROXMOX_CAPACITY_AND_LIFECYCLE.md.
+         */
+        machine: SystemResourceSchema.optional(),
       })
       .default({ capabilities: [] }),
 
@@ -730,7 +738,7 @@ export type LifecycleHook = z.infer<typeof LifecycleHookSchema>;
 export type VariableSource = z.infer<typeof VariableSourceSchema>;
 export type VariableType = z.infer<typeof VariableTypeSchema>;
 export type AnsibleCollection = z.infer<typeof AnsibleCollectionSchema>;
-export type MachineResource = z.infer<typeof MachineResourceSchema>;
+export type SystemResource = z.infer<typeof SystemResourceSchema>;
 export type SystemDeclaration = z.infer<typeof SystemDeclarationSchema>;
 export type BaseModuleAspect = NonNullable<ModuleManifest['base_module_aspect']>;
 export type BaseModuleAspectTrigger = BaseModuleAspect['triggers'][number];
@@ -747,8 +755,21 @@ export function getDeclaredSystems(manifest: ModuleManifest): SystemDeclaration[
   if (requires?.systems && requires.systems.length > 0) {
     return requires.systems;
   }
-  if (requires?.machine) {
-    return [{ name: 'main', resources: requires.machine }];
+  const singular = getSingularSystemSpec(manifest);
+  if (singular) {
+    return [{ name: 'main', resources: singular }];
   }
   return [];
+}
+
+/**
+ * The singular system resource spec a module declares: `requires.system`
+ * (preferred) with a fallback to the deprecated `requires.machine` alias. The
+ * one place the system/machine accept-both lives, so callers reading the
+ * single-system spec (zone, sizing, "does this module need infra?") never touch
+ * the legacy field directly. Returns undefined for config-only modules or those
+ * declaring the plural `requires.systems`.
+ */
+export function getSingularSystemSpec(manifest: ModuleManifest): SystemResource | undefined {
+  return manifest.requires?.system ?? manifest.requires?.machine;
 }

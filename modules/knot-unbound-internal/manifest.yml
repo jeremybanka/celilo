@@ -6,7 +6,7 @@ version: 1.0.0
 description: Internal split-horizon DNS using Knot (authoritative) and Unbound (recursive). Lighter-weight alternative to Technitium — no .NET runtime, plain apt packages.
 
 requires:
-  machine:
+  system:
     cpu: 1
     memory: 256
     disk: 5

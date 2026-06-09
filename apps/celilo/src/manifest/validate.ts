@@ -3,7 +3,7 @@ import { parse as parseYaml } from 'yaml';
 import type { ZodError } from 'zod';
 import { validateModuleZoneRequirements } from '../services/zone-policy';
 import { resolveContract, supportedContractVersions } from './contracts';
-import { ModuleManifestSchema } from './schema';
+import { ModuleManifestSchema, getSingularSystemSpec } from './schema';
 import type { ModuleManifest } from './schema';
 
 /**
@@ -304,16 +304,16 @@ export function validateVariableSources(manifest: ModuleManifest): ValidationErr
 export function validateZoneRequirements(manifest: ModuleManifest): ValidationError | null {
   const errors: Array<{ path: string; message: string }> = [];
 
-  // Check if module has infrastructure spec (requires.machine)
-  const hasInfrastructureSpec = manifest.requires?.machine;
+  // Check if module has infrastructure spec (requires.system)
+  const hasInfrastructureSpec = getSingularSystemSpec(manifest);
 
   // If module requires infrastructure, zone field is mandatory
   if (hasInfrastructureSpec) {
-    const zone = manifest.requires?.machine?.zone;
+    const zone = hasInfrastructureSpec.zone;
 
     if (!zone) {
       errors.push({
-        path: 'requires.machine.zone',
+        path: 'requires.system.zone',
         message: 'Zone field is required for modules with infrastructure requirements',
       });
       // Can't validate zone requirements without a zone
@@ -327,7 +327,7 @@ export function validateZoneRequirements(manifest: ModuleManifest): ValidationEr
 
       if (!zoneValidation.valid && zoneValidation.error) {
         errors.push({
-          path: 'requires.machine.zone',
+          path: 'requires.system.zone',
           message: zoneValidation.error,
         });
       }

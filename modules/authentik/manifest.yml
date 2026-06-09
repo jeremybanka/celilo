@@ -13,7 +13,7 @@ requires:
       version: 4.0.0
     - name: firewall
       version: 1.0.0
-  machine:
+  system:
     cpu: 4
     memory: 4096
     disk: 20

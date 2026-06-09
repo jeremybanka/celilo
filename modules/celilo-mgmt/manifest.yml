@@ -21,7 +21,7 @@ requires:
   capabilities:
     - name: cross_module_read
       version: "^1.0"
-  machine:
+  system:
     cpu: 2
     memory: 2048
     disk: 50

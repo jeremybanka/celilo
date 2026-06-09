@@ -26,7 +26,7 @@ export interface TemplateValidationResult {
  * Returns undefined if path doesn't exist
  *
  * @param obj - Object to traverse
- * @param path - Dot-separated path (e.g., 'requires.machine.cpu')
+ * @param path - Dot-separated path (e.g., 'requires.system.cpu')
  * @returns Value if found, undefined otherwise
  */
 function getNestedValue(obj: Record<string, unknown>, path: string): unknown {
@@ -50,7 +50,7 @@ function getNestedValue(obj: Record<string, unknown>, path: string): unknown {
  * Check if a path exists in the manifest
  *
  * @param manifest - Module manifest
- * @param path - Dot-separated path (e.g., 'requires.machine.cpu')
+ * @param path - Dot-separated path (e.g., 'requires.system.cpu')
  * @returns True if path exists in manifest
  */
 function pathExistsInManifest(manifest: ModuleManifest, path: string): boolean {
@@ -126,7 +126,7 @@ function validateSelfVariable(
     return `Self variable '${path}' not found in module configuration`;
   }
 
-  // Check if it's a nested path (e.g., $self:requires.machine.cpu)
+  // Check if it's a nested path (e.g., $self:requires.system.cpu)
   if (pathExistsInManifest(manifest, path)) {
     return null; // Valid
   }

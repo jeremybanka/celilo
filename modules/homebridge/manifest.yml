@@ -7,7 +7,7 @@ description: HomeKit bridge for smart home devices (VeSync, Leviton, Lutron, TP-
 
 requires:
   capabilities: []  # No dependencies - simplest module!
-  machine:
+  system:
     cpu: 1
     memory: 1024
     disk: 20
