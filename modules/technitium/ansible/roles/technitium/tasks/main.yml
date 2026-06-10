@@ -54,49 +54,63 @@
     state: started
     enabled: true
 
-- name: Wait for Technitium API to be ready
+# Capture an admin session token — robust + idempotent. Order matters:
+#   1. Try the CONFIGURED admin_password first (steady state + safe re-runs).
+#   2. Only if that's rejected, try the factory default admin/admin and change it
+#      to admin_password (a genuine first run).
+# Every login uses failed_when:false + status checks via `| default('')`, so we
+# never dereference `.token` on an error response. If neither path yields a token
+# we fail with an actionable message instead of a cryptic undefined-variable error.
+# @psbanka 2026-06: replaced a brittle two-branch flow that fataled with
+# "'dict object' has no attribute 'token'" on any non-fresh / password-mismatch box.
+- name: Wait for the Technitium API and try the configured admin password
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:5380/api/user/login?user=admin&pass={{ admin_password | urlencode }}"
+    method: GET
+    return_content: true
+    status_code: [200]
+  register: technitium_configured_login
+  retries: 10
+  delay: 3
+  until: technitium_configured_login.status == 200
+  failed_when: false
+
+- name: Fall back to the factory-default password (first run)
   ansible.builtin.uri:
     url: "http://127.0.0.1:5380/api/user/login?user=admin&pass=admin"
     method: GET
     return_content: true
     status_code: [200]
   register: technitium_default_login
-  retries: 10
-  delay: 3
-  until: technitium_default_login.status == 200
+  when: technitium_configured_login.json.status | default('') != 'ok'
   failed_when: false
 
-- name: Check if default password login succeeded
-  ansible.builtin.set_fact:
-    technitium_using_default_password: "{{ technitium_default_login.json.status is defined and technitium_default_login.json.status == 'ok' }}"
-
-- name: Change admin password (first-time setup)
+- name: Change the factory-default password to the configured one (first run)
   ansible.builtin.uri:
     url: "http://127.0.0.1:5380/api/user/changePassword?token={{ technitium_default_login.json.token }}&pass=admin&newPass={{ admin_password | urlencode }}"
     method: GET
     return_content: true
     status_code: [200]
-  register: technitium_password_change
-  when: technitium_using_default_password | bool
+  when:
+    - technitium_configured_login.json.status | default('') != 'ok'
+    - technitium_default_login.json.status | default('') == 'ok'
 
-- name: Use existing session token when password was just changed
+- name: Capture the admin session token
   ansible.builtin.set_fact:
-    technitium_session_token: "{{ technitium_default_login.json.token }}"
-  when: technitium_using_default_password | bool
+    technitium_session_token: >-
+      {{ technitium_configured_login.json.token
+         if (technitium_configured_login.json.status | default('') == 'ok')
+         else (technitium_default_login.json.token | default('')) }}
 
-- name: Login with configured password when default password already changed
-  ansible.builtin.uri:
-    url: "http://127.0.0.1:5380/api/user/login?user=admin&pass={{ admin_password | urlencode }}"
-    method: GET
-    return_content: true
-    status_code: [200]
-  register: technitium_fresh_login
-  when: not (technitium_using_default_password | bool)
-
-- name: Set session token from fresh login
-  ansible.builtin.set_fact:
-    technitium_session_token: "{{ technitium_fresh_login.json.token }}"
-  when: not (technitium_using_default_password | bool)
+- name: Fail clearly if Technitium admin authentication did not succeed
+  ansible.builtin.fail:
+    msg: >-
+      Could not authenticate to Technitium DNS at 127.0.0.1:5380 — neither the
+      configured admin_password nor the factory default (admin/admin) was accepted,
+      so no admin session token could be captured. The container likely has an
+      admin password set out-of-band; destroy and recreate it for a clean first run,
+      or set admin_password to the existing value.
+  when: technitium_session_token | length == 0
 
 - name: List DHCP scopes
   ansible.builtin.uri:

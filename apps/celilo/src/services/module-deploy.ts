@@ -16,7 +16,7 @@ import { loadCapabilityFunctions } from '../hooks/capability-loader';
 import { invokeHook } from '../hooks/executor';
 import { createGaugeLogger } from '../hooks/logger';
 import type { HookDefinition, HookLogger, HookResult } from '../hooks/types';
-import type { ModuleManifest } from '../manifest/schema';
+import { type ModuleManifest, getSingularSystemSpec } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { buildResolutionContext } from '../variables/context';
@@ -416,7 +416,7 @@ async function deployModuleImpl(
       );
       if (machineDerivable.length > 0) {
         const isFirewall = manifest.provides?.capabilities?.some((cap) => cap.name === 'firewall');
-        const moduleZone = manifest.requires?.machine?.zone;
+        const moduleZone = getSingularSystemSpec(manifest)?.zone;
         const matchedMachine = await findMachineForModule(
           moduleId,
           moduleZone,
@@ -473,7 +473,7 @@ async function deployModuleImpl(
       if (regularConfig.length > 0) {
         // Look up machine for $machine: derivation (earmarked or best match from pool)
         const isFirewall = manifest.provides?.capabilities?.some((cap) => cap.name === 'firewall');
-        const moduleZone = manifest.requires?.machine?.zone;
+        const moduleZone = getSingularSystemSpec(manifest)?.zone;
         const matchedMachine = await findMachineForModule(
           moduleId,
           moduleZone,
@@ -668,7 +668,7 @@ async function deployModuleImpl(
     }
 
     // Config-only modules (no infrastructure requirements) don't need terraform/ansible
-    const isConfigOnly = !manifest.requires?.machine;
+    const isConfigOnly = !getSingularSystemSpec(manifest);
     if (isConfigOnly) {
       log.success('Config-only module — no infrastructure deployment needed');
 

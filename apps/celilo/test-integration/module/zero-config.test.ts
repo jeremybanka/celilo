@@ -12,8 +12,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { eq } from 'drizzle-orm';
-import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
+import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../../src/db/client';
 import {
   capabilities,
@@ -35,11 +34,11 @@ import { buildResolutionContext } from '../../src/variables/context';
  * recording in buildResolutionContext fires IPAM (allocates vmid + zone IP
  * into module_systems / ip_allocations). Post MODULE_SYSTEMS_ADDRESSING,
  * IPAM only allocates against a selected proxmox service — a zone-only
- * `requires.machine` no longer auto-allocates, since a machine-pool target
+ * `requires.system` no longer auto-allocates, since a machine-pool target
  * already owns its IP. v2/MODULE_SYSTEMS_ADDRESSING.md.
  */
 function selectProxmoxInfra(
-  db: BunSQLiteDatabase,
+  db: DbClient,
   moduleId: string,
   zone: string,
   hostname: string | null = moduleId,
@@ -76,7 +75,7 @@ function selectProxmoxInfra(
 }
 
 describe('Zero-Configuration Modules', () => {
-  let db: BunSQLiteDatabase;
+  let db: DbClient;
 
   beforeEach(async () => {
     db = await setupTestDatabase();
@@ -114,6 +113,7 @@ describe('Zero-Configuration Modules', () => {
   describe('Well-Known Capability Auto-Assignment', () => {
     test('should auto-assign hostname and zone for public_web capability', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
         id: 'test-caddy',
         name: 'Test Caddy',
         version: '1.0.0',
@@ -128,6 +128,7 @@ describe('Zero-Configuration Modules', () => {
           ],
         },
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -135,7 +136,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'dmz',
           },
         },
@@ -163,22 +164,21 @@ describe('Zero-Configuration Modules', () => {
       const hostnameConfig = db
         .select()
         .from(moduleConfigs)
-        .where(eq(moduleConfigs.moduleId, 'test-caddy'))
-        .where(eq(moduleConfigs.key, 'hostname'))
+        .where(and(eq(moduleConfigs.moduleId, 'test-caddy'), eq(moduleConfigs.key, 'hostname')))
         .get();
       expect(hostnameConfig?.value).toBe('www');
 
       const zoneConfig = db
         .select()
         .from(moduleConfigs)
-        .where(eq(moduleConfigs.moduleId, 'test-caddy'))
-        .where(eq(moduleConfigs.key, 'zone'))
+        .where(and(eq(moduleConfigs.moduleId, 'test-caddy'), eq(moduleConfigs.key, 'zone')))
         .get();
       expect(zoneConfig?.value).toBe('dmz');
     });
 
     test('should auto-assign hostname and zone for auth capability', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
         id: 'test-auth',
         name: 'Test Auth',
         version: '1.0.0',
@@ -193,6 +193,7 @@ describe('Zero-Configuration Modules', () => {
           ],
         },
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -200,7 +201,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'secure',
           },
         },
@@ -224,6 +225,7 @@ describe('Zero-Configuration Modules', () => {
 
     test('should respect explicit hostname override', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
         id: 'test-web-override',
         name: 'Test Web Override',
         version: '1.0.0',
@@ -238,6 +240,7 @@ describe('Zero-Configuration Modules', () => {
           ],
         },
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -245,7 +248,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'dmz',
           },
         },
@@ -284,6 +287,7 @@ describe('Zero-Configuration Modules', () => {
 
       // Second module also tries to provide public_web (Nginx)
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
         id: 'test-nginx',
         name: 'Test Nginx',
         version: '1.0.0',
@@ -298,6 +302,7 @@ describe('Zero-Configuration Modules', () => {
           ],
         },
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -305,7 +310,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'dmz',
           },
         },
@@ -321,6 +326,7 @@ describe('Zero-Configuration Modules', () => {
 
     test('should fail when module zone conflicts with capability requirement', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
         id: 'test-auth-wrong-zone',
         name: 'Test Auth Wrong Zone',
         version: '1.0.0',
@@ -335,6 +341,7 @@ describe('Zero-Configuration Modules', () => {
           ],
         },
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -342,7 +349,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'dmz', // Wrong zone! auth requires secure
           },
         },
@@ -356,6 +363,7 @@ describe('Zero-Configuration Modules', () => {
 
     test('should skip assignment for non-well-known capabilities', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
         id: 'test-custom',
         name: 'Test Custom',
         version: '1.0.0',
@@ -370,6 +378,7 @@ describe('Zero-Configuration Modules', () => {
           ],
         },
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -377,7 +386,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'app',
           },
         },
@@ -405,11 +414,14 @@ describe('Zero-Configuration Modules', () => {
   describe('IPAM Auto-Allocation', () => {
     test('should auto-allocate vmid and target_ip for new module', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        provides: { capabilities: [] },
         id: 'test-ipam',
         name: 'Test IPAM',
         version: '1.0.0',
         description: 'Test module',
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -417,7 +429,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'dmz',
           },
         },
@@ -455,11 +467,14 @@ describe('Zero-Configuration Modules', () => {
 
     test('should allocate sequential vmids and IPs for multiple modules', async () => {
       const manifest1: ModuleManifest = {
+        celilo_contract: '1.0',
+        provides: { capabilities: [] },
         id: 'test-seq1',
         name: 'Test Seq 1',
         version: '1.0.0',
         description: 'Test module',
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -467,18 +482,21 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'dmz',
           },
         },
       };
 
       const manifest2: ModuleManifest = {
+        celilo_contract: '1.0',
+        provides: { capabilities: [] },
         id: 'test-seq2',
         name: 'Test Seq 2',
         version: '1.0.0',
         description: 'Test module',
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -486,7 +504,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'dmz',
           },
         },
@@ -531,11 +549,14 @@ describe('Zero-Configuration Modules', () => {
 
     test('should reuse existing allocation on regeneration (idempotent)', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        provides: { capabilities: [] },
         id: 'test-idempotent',
         name: 'Test Idempotent',
         version: '1.0.0',
         description: 'Test module',
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -543,7 +564,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'dmz',
           },
         },
@@ -585,11 +606,14 @@ describe('Zero-Configuration Modules', () => {
 
     test('should skip IPAM allocation when values already configured', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        provides: { capabilities: [] },
         id: 'test-manual',
         name: 'Test Manual',
         version: '1.0.0',
         description: 'Test module',
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -597,7 +621,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'dmz',
           },
         },
@@ -634,16 +658,19 @@ describe('Zero-Configuration Modules', () => {
 
     test('should skip IPAM for VPS modules (no target_ip)', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        provides: { capabilities: [] },
         id: 'test-vps',
         name: 'Test VPS',
         version: '1.0.0',
         description: 'Test module',
         variables: {
+          imports: [],
           owns: [{ name: 'vps_ip', type: 'string', required: true, source: 'user' }],
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'external',
           },
         },
@@ -682,11 +709,14 @@ describe('Zero-Configuration Modules', () => {
   describe('VM Resource Defaults', () => {
     test('should auto-apply VM resource defaults from manifest', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        provides: { capabilities: [] },
         id: 'test-resources',
         name: 'Test Resources',
         version: '1.0.0',
         description: 'Test module',
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -694,7 +724,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             cpu: 2,
             memory: 2048,
             disk: 20,
@@ -725,11 +755,14 @@ describe('Zero-Configuration Modules', () => {
 
     test('should respect user overrides for VM resources', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        provides: { capabilities: [] },
         id: 'test-resource-override',
         name: 'Test Resource Override',
         version: '1.0.0',
         description: 'Test module',
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -737,7 +770,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             cpu: 2,
             memory: 2048,
             disk: 20,
@@ -771,15 +804,21 @@ describe('Zero-Configuration Modules', () => {
 
     test('should handle modules without resources.vm section', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        provides: { capabilities: [] },
         id: 'test-no-resources',
         name: 'Test No Resources',
         version: '1.0.0',
         description: 'Test module',
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
           ],
+        },
+        requires: {
+          capabilities: [],
         },
       };
 
@@ -806,11 +845,14 @@ describe('Zero-Configuration Modules', () => {
   describe('Zone-Based Networking', () => {
     test('should auto-derive network config from dmz zone', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        provides: { capabilities: [] },
         id: 'test-dmz-network',
         name: 'Test DMZ Network',
         version: '1.0.0',
         description: 'Test module',
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -818,7 +860,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'dmz',
           },
         },
@@ -845,11 +887,14 @@ describe('Zero-Configuration Modules', () => {
 
     test('should auto-derive network config from app zone', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        provides: { capabilities: [] },
         id: 'test-app-network',
         name: 'Test App Network',
         version: '1.0.0',
         description: 'Test module',
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -857,7 +902,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'app',
           },
         },
@@ -882,11 +927,14 @@ describe('Zero-Configuration Modules', () => {
 
     test('should auto-derive network config from secure zone', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        provides: { capabilities: [] },
         id: 'test-secure-network',
         name: 'Test Secure Network',
         version: '1.0.0',
         description: 'Test module',
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -894,7 +942,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'secure',
           },
         },
@@ -919,11 +967,14 @@ describe('Zero-Configuration Modules', () => {
 
     test('should respect user overrides for network fields', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        provides: { capabilities: [] },
         id: 'test-network-override',
         name: 'Test Network Override',
         version: '1.0.0',
         description: 'Test module',
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -931,7 +982,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'dmz',
           },
         },
@@ -965,16 +1016,19 @@ describe('Zero-Configuration Modules', () => {
 
     test('should skip zone-based networking for external zone', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        provides: { capabilities: [] },
         id: 'test-external-network',
         name: 'Test External Network',
         version: '1.0.0',
         description: 'Test module',
         variables: {
+          imports: [],
           owns: [{ name: 'vps_ip', type: 'string', required: true, source: 'user' }],
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             zone: 'external',
           },
         },
@@ -1009,6 +1063,7 @@ describe('Zero-Configuration Modules', () => {
   describe('Complete Zero-Config Workflow', () => {
     test('should auto-configure complete module with well-known capability', async () => {
       const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
         id: 'test-complete',
         name: 'Test Complete',
         version: '1.0.0',
@@ -1023,6 +1078,7 @@ describe('Zero-Configuration Modules', () => {
           ],
         },
         variables: {
+          imports: [],
           owns: [
             { name: 'vmid', type: 'integer', required: true, source: 'user' },
             { name: 'target_ip', type: 'string', required: true, source: 'user' },
@@ -1031,7 +1087,7 @@ describe('Zero-Configuration Modules', () => {
         },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             cpu: 2,
             memory: 2048,
             disk: 20,

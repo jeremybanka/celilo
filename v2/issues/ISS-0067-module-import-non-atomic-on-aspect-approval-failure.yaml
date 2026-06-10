@@ -1,0 +1,49 @@
+id: ISS-0067
+title: module import is non-atomic — a failed aspect approval leaves a half-registered record ("already exists")
+status: open
+category: bug
+severity: medium
+created: 2026-06-09
+tags: [module-import, atomicity, base-module-aspect, cli, rollback]
+summary: |
+  `celilo module import <path|id>` registers the module's DB record BEFORE it
+  validates/approves the module's base-module aspect. When aspect approval can't
+  proceed — e.g. a non-TTY context without `--accept-aspects` — the command errors
+  ("Approval can't be prompted because stdin isn't a TTY. Re-run with
+  --accept-aspects") but LEAVES THE RECORD BEHIND. Every retry then fails with
+  "Module 'technitium' already exists. Use update or remove it first," trapping the
+  operator/automation in a state that requires a `module remove` or `module update`
+  to escape.
+scope: |
+  Reproduced 2026-06-09 importing technitium on celilo-mgr non-interactively:
+    1. `module import /var/celilo/modules/technitium`  → stages source, installs
+       collections + hook deps, THEN errors on the aspect-approval TTY check.
+    2. `module import ... --accept-aspects`            → "already exists."
+  The first run created the module row before the aspect gate, so the failure left
+  a partial import.
+
+  Import must be ATOMIC. Either:
+  - Validate aspect-approvability (TTY present OR --accept-aspects given) BEFORE any
+    DB write / source staging, and fail fast with the actionable message; OR
+  - Wrap the whole import in a transaction / rollback so an aspect-approval failure
+    removes the record (and staged source) it created — mirroring the existing
+    import-rollback path that already "rm the source dir so a re-import doesn't trip"
+    on other failures (module-import.ts).
+acceptance:
+  - A `module import` that fails on aspect approval leaves NO module record and no
+    staged source — re-running `module import ... --accept-aspects` succeeds with no
+    intervening `remove`/`update`.
+  - Aspect-approvability is checked before side effects (DB write, source staging,
+    collection/dep install), so the actionable "re-run with --accept-aspects" error
+    fires cheaply and cleanly.
+  - Recurrence gate: a non-TTY import without --accept-aspects is idempotently
+    retryable (no "already exists" trap).
+related:
+  docs: [apps/celilo/src/cli/commands/module-import.ts]
+  issues: []
+notes: |
+  2026-06-09: Filed at operator request during the technitium recovery. The
+  half-import forced a remove/update detour mid-incident. The rollback machinery
+  already exists for other import failures (the import code comments mention rm-ing
+  the staged source dir on rollback); the aspect-approval failure path just doesn't
+  use it / runs after the record is created.

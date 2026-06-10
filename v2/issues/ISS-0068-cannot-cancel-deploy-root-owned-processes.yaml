@@ -1,0 +1,62 @@
+id: ISS-0068
+title: A running deploy can't be cancelled by the celilo user — deploy processes are root-owned and there's no `celilo deploy cancel`
+status: open
+category: bug
+severity: medium
+created: 2026-06-09
+tags: [deploy, cancel, privilege, celilo-mgmt, sudoers, recovery, control-plane]
+summary: |
+  On the management box (celilo-mgr), a deploy launched as the celilo user
+  (`sudo -u celilo celilo module deploy <id>`) spawns processes that are
+  root-owned, so the celilo user CANNOT signal/kill its own deploy:
+
+    $ sudo -u celilo pkill -f "module deploy technitium"
+    pkill: killing pid 348228 failed: Operation not permitted
+    pkill: killing pid 348229 failed: Operation not permitted
+    # STILL RUNNING
+    $ sudo pkill -9 -f "module deploy technitium"   # root works
+
+  Combined with the absence of a first-class cancel command, an operator who
+  needs to abort a stuck/wrong deploy (e.g. the 2026-06-09 technitium deploy that
+  landed on the wrong node and hung on SSH-wait) must drop to raw `sudo pkill` as
+  root — exactly the kind of raw intervention the workflow is trying to avoid.
+scope: |
+  Investigation (celilo-mgr, 2026-06-09):
+  - `/usr/local/bin/celilo` is the wrapper, root:root, mode 0755 (NOT setuid).
+  - `/etc/sudoers.d/celilo` : `%celilo ALL=(celilo) NOPASSWD: /usr/local/bin/celilo`
+    (group members run the wrapper AS the celilo user — how peba invokes it).
+  - `/etc/sudoers.d/celilo-mgmt` (from celilo-bootstrap): grants the celilo user
+    `become: root` for LOCAL Ansible deploys — "celilo-mgmt and every module
+    subsequently placed here run `become: root` over Ansible's local connection."
+  So a deploy escalates to root for its (local) ansible work and the resulting
+  process tree is root-owned; the launching celilo user can't kill it.
+
+  NOTE: ownership was inferred after the fact (the processes were already killed).
+  Confirm live during the next deploy with `ps -o pid,ppid,user,cmd` over the
+  deploy tree, and record which stage escalates (terraform vs ansible-local-become
+  vs the dns-client-config aspect fanning out onto celilo-mgr itself).
+
+  Desired:
+  - A first-class `celilo deploy cancel <id>` (or `celilo module deploy --cancel`)
+    that the celilo user can run to abort a running deploy cleanly (stop terraform/
+    ansible, release the state lock, mark the op cancelled) — no raw pkill.
+  - And/or: the deploy's own (orchestrator) process stays owned by the launching
+    user so it IS killable, even if individual become-root steps aren't.
+acceptance:
+  - An operator can cancel a running deploy as the celilo user via a celilo command
+    (no `sudo pkill`, no root).
+  - Cancel leaves clean state (no dangling terraform lock; the operation is marked
+    cancelled/failed, not silently orphaned).
+  - The "can't kill my own deploy" surprise is gone, or at minimum documented with
+    the supported cancel path.
+related:
+  docs:
+    - /etc/sudoers.d/celilo-mgmt (on celilo-mgr; installed by celilo-bootstrap)
+  issues: [ISS-0056]
+notes: |
+  2026-06-09: Filed at operator request after `sudo -u celilo pkill` failed to
+  stop a wrong-node/stuck technitium deploy and root pkill was required. Surfaced
+  while hardening the celilo-deploy skill (the skill should also know that
+  cancelling a deploy currently needs root + that no cancel command exists).
+  Companion to [[ISS-0056]] (celilo-native reboot) — both are "celilo should own
+  this lifecycle action instead of raw host commands."

@@ -8,10 +8,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  type HomebridgeModuleFixture,
-  homebridgeModule,
-} from '../../src/test-utils/module-fixtures';
+import { homebridgeModule } from '../../src/test-utils/module-fixtures';
+
+type HomebridgeModuleFixture = Awaited<ReturnType<typeof homebridgeModule>>;
 
 describe('Homebridge Module - Full Generation Workflow (Phase 5)', () => {
   // Shared setup for read-only file generation tests

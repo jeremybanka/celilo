@@ -150,7 +150,7 @@ function asZone(value: string | undefined): NetworkZone | null {
  * single sink the old scattered `target_ip` writes collapse into.
  *
  * Transition: every current module declares exactly one system (via
- * `requires.machine`, normalized to name `main`, or one `requires.systems`
+ * `requires.system`, normalized to name `main`, or one `requires.systems`
  * entry), so this records that single host from `hostname` config + the
  * resolved IP. Returns the systems it recorded ([] for an API-only module with
  * no host — e.g. namecheap). See v2/MODULE_SYSTEMS_ADDRESSING.md.

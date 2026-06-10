@@ -26,7 +26,7 @@ import { eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import { getDb } from '../db/client';
 import { capabilities, moduleConfigs, modules, secrets } from '../db/schema';
-import type { ModuleManifest } from '../manifest/schema';
+import { type ModuleManifest, getSingularSystemSpec } from '../manifest/schema';
 import { buildResolutionContext } from '../variables/context';
 import { E2E_CONFLICT_FIX, runningE2eContainers } from './e2e-guard';
 
@@ -241,8 +241,9 @@ export async function runPreflight(
   }
 
   // 5. Infrastructure availability (for modules that need it)
-  if (manifest.requires?.machine) {
-    const zone = manifest.requires.machine.zone;
+  const systemSpec = getSingularSystemSpec(manifest);
+  if (systemSpec) {
+    const zone = systemSpec.zone;
     if (zone) {
       // Simplified check: is there a machine or service for the module's zone?
       // The full infrastructure selector (selectInfrastructure) needs a Module

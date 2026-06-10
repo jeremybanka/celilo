@@ -1,5 +1,5 @@
 import type { Module } from '../db/schema';
-import type { ModuleManifest } from '../manifest/schema';
+import { type ModuleManifest, getSingularSystemSpec } from '../manifest/schema';
 import type {
   InfrastructureSelection,
   Machine,
@@ -25,27 +25,26 @@ export class InfrastructureError extends Error {
 function getResourceRequirements(module: Module): ResourceRequirements {
   const manifest = module.manifestData as ModuleManifest;
 
-  // Check for requires.machine
-  const machine = manifest.requires?.machine;
+  const system = getSingularSystemSpec(manifest);
 
-  if (!machine) {
+  if (!system) {
     throw new InfrastructureError(
-      `Module ${module.id} manifest missing requires.machine configuration`,
+      `Module ${module.id} manifest missing requires.system configuration`,
     );
   }
 
-  if (!machine.zone) {
+  if (!system.zone) {
     throw new InfrastructureError(
-      `Module ${module.id} manifest missing requires.machine.zone field`,
+      `Module ${module.id} manifest missing requires.system.zone field`,
     );
   }
 
   return {
-    cpu: machine.cpu ?? 1,
-    memory: machine.memory ?? 1024,
-    disk: machine.disk ?? 10,
-    storage: machine.storage,
-    zone: machine.zone,
+    cpu: system.cpu ?? 1,
+    memory: system.memory ?? 1024,
+    disk: system.disk ?? 10,
+    storage: system.storage,
+    zone: system.zone,
   };
 }
 

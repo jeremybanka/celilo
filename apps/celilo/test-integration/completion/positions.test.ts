@@ -141,8 +141,6 @@ describe('Completion Position Correctness', () => {
         version: '1.0.0',
         sourcePath: '/tmp/pos-test',
         manifestData: {},
-        createdAt: new Date(),
-        updatedAt: new Date(),
       });
 
       const completions = await harness.getCompletions(['celilo', 'module', 'remove']);
@@ -158,12 +156,9 @@ describe('Completion Position Correctness', () => {
         hostname: 'pos-test-host',
         ipAddress: '192.168.1.200',
         sshUser: 'root',
-        sshKeyPath: '/path/to/key',
         sshKeyEncrypted: 'encrypted-key-data',
         zone: 'internal',
-        hardware: 'raspberry-pi',
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 32, arch: 'arm64' },
       });
 
       const completions = await harness.getCompletions(['celilo', 'machine', 'remove']);
@@ -264,8 +259,6 @@ describe('Completion Position Correctness', () => {
         version: '1.0.0',
         sourcePath: '/tmp/consistency',
         manifestData: {},
-        createdAt: new Date(),
-        updatedAt: new Date(),
       });
 
       await db.insert(machines).values({
@@ -273,12 +266,9 @@ describe('Completion Position Correctness', () => {
         hostname: 'consistency-host',
         ipAddress: '192.168.1.250',
         sshUser: 'root',
-        sshKeyPath: '/path/to/key',
         sshKeyEncrypted: 'encrypted-key-data',
         zone: 'internal',
-        hardware: 'raspberry-pi',
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 32, arch: 'arm64' },
       });
 
       // All these commands should complete at position 3

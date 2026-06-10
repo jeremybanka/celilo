@@ -1,9 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import {
-  type HomebridgeModuleFixture,
-  homebridgeModule,
-} from '../../src/test-utils/module-fixtures';
+import { homebridgeModule } from '../../src/test-utils/module-fixtures';
 import {
   type ExtractedValues,
   compareExtractedValues,
@@ -11,6 +8,8 @@ import {
   extractTerraformValues,
   formatValueMismatches,
 } from '../../src/test-utils/value-extractor';
+
+type HomebridgeModuleFixture = Awaited<ReturnType<typeof homebridgeModule>>;
 
 describe('Value Extraction Testing', () => {
   let fixture: HomebridgeModuleFixture;

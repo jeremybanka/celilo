@@ -132,8 +132,6 @@ describe('Command Completion Coverage', () => {
         version: '1.0.0',
         sourcePath: '/tmp/test-module',
         manifestData: {},
-        createdAt: new Date(),
-        updatedAt: new Date(),
       });
 
       const completions = await harness.getCompletions(['celilo', 'module', 'remove']);
@@ -150,12 +148,9 @@ describe('Command Completion Coverage', () => {
         hostname: 'test-completion-host',
         ipAddress: '192.168.1.100',
         sshUser: 'root',
-        sshKeyPath: '/path/to/key',
         sshKeyEncrypted: 'encrypted-key-data',
         zone: 'internal',
-        hardware: 'raspberry-pi',
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 32, arch: 'arm64' },
       });
 
       const completions = await harness.getCompletions(['celilo', 'machine', 'remove']);
@@ -191,7 +186,7 @@ describe('Command Completion Coverage', () => {
       const missingFromRegistry = helpCommands.filter((cmd) => !registryCommands.includes(cmd));
 
       if (missingFromRegistry.length > 0) {
-        expect.fail(
+        throw new Error(
           `Commands in --help but missing from command-registry.ts: ${missingFromRegistry.join(', ')}\nAdd these to COMMANDS in command-registry.ts`,
         );
       }

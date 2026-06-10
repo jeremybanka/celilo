@@ -101,12 +101,12 @@ export function validateModuleZoneRequirements(
  * Policy function - determines if zone validation applies
  *
  * Zone is required if:
- * - Module specifies requires.machine (infrastructure provisioning)
+ * - Module specifies requires.system (infrastructure provisioning)
  *
  * Zone is optional if:
  * - Module has no infrastructure requirements (e.g., VPS-based modules)
  *
- * @param hasInfrastructureSpec - Whether module has requires.machine
+ * @param hasInfrastructureSpec - Whether module has requires.system
  * @returns True if zone field is required
  */
 export function isZoneRequired(hasInfrastructureSpec: boolean): boolean {

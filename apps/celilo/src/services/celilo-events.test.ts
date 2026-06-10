@@ -217,7 +217,13 @@ describe('celilo lifecycle events', () => {
     it('returns immediately when the deploy changed no routes', async () => {
       const since = routesChangedHighWater();
       const result = await waitForRouteReconcile(since, { timeoutMs: 1000 });
-      expect(result).toEqual({ events: 0, succeeded: 0, failed: 0, timedOut: false });
+      expect(result).toEqual({
+        events: 0,
+        succeeded: 0,
+        failed: 0,
+        timedOut: false,
+        noDispatcher: false,
+      });
     });
 
     it('skips the wait (no time-out) when no dispatcher is running', async () => {
@@ -226,7 +232,13 @@ describe('celilo lifecycle events', () => {
       emitWebRoutesChanged('celilo-website');
       // No heartbeat stamped → health() is no_dispatcher.
       const result = await waitForRouteReconcile(since, { timeoutMs: 5000, pollMs: 50 });
-      expect(result).toEqual({ events: 1, succeeded: 0, failed: 0, timedOut: false });
+      expect(result).toEqual({
+        events: 1,
+        succeeded: 0,
+        failed: 0,
+        timedOut: false,
+        noDispatcher: true,
+      });
     });
 
     it('settles immediately when no provider subscribes (zero deliveries)', async () => {
@@ -234,7 +246,13 @@ describe('celilo lifecycle events', () => {
       const since = routesChangedHighWater();
       emitWebRoutesChanged('celilo-website');
       const result = await waitForRouteReconcile(since, { timeoutMs: 1000, pollMs: 50 });
-      expect(result).toEqual({ events: 1, succeeded: 0, failed: 0, timedOut: false });
+      expect(result).toEqual({
+        events: 1,
+        succeeded: 0,
+        failed: 0,
+        timedOut: false,
+        noDispatcher: false,
+      });
     });
 
     it('times out while the provider delivery is still pending', async () => {
@@ -255,7 +273,13 @@ describe('celilo lifecycle events', () => {
       settleDelivery('succeed');
 
       const result = await waitForRouteReconcile(since, { timeoutMs: 1000, pollMs: 50 });
-      expect(result).toEqual({ events: 1, succeeded: 1, failed: 0, timedOut: false });
+      expect(result).toEqual({
+        events: 1,
+        succeeded: 1,
+        failed: 0,
+        timedOut: false,
+        noDispatcher: false,
+      });
     });
 
     it('reports a failed delivery without timing out', async () => {
@@ -284,7 +308,13 @@ describe('celilo lifecycle events', () => {
       settleDelivery('succeed');
 
       const result = await pending;
-      expect(result).toEqual({ events: 1, succeeded: 1, failed: 0, timedOut: false });
+      expect(result).toEqual({
+        events: 1,
+        succeeded: 1,
+        failed: 0,
+        timedOut: false,
+        noDispatcher: false,
+      });
     });
   });
 });

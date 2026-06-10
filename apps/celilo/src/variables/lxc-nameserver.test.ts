@@ -24,7 +24,7 @@ describe('lxc_nameserver composition', () => {
         id: 'consumer',
         name: 'consumer',
         version: '1.0.0',
-        manifestData: { requires: { machine: { zone: 'app' } } },
+        manifestData: { requires: { system: { zone: 'app' } } },
         sourcePath: '/tmp/consumer',
       })
       .run();

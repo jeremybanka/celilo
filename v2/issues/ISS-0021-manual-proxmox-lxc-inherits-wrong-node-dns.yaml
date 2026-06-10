@@ -1,34 +1,66 @@
 id: ISS-0021
-title: Manually-built Proxmox LXCs inherit the node's (possibly wrong) DNS default
+title: celilo must own Proxmox node DNS so every LXC is born resolvable
 status: open
-category: docs
-severity: low
+category: bug
+severity: high
 created: 2026-06-03
-tags: [dns, proxmox, operator, docs]
+tags: [dns, proxmox, node, lifecycle, infrastructure]
 summary: |
-  celilo's fix for LXC DNS (v2/LXC_INTERNAL_DNS.md) sets the `nameserver` on
-  every LXC celilo provisions via terraform, making it node-independent. But an
-  operator who builds an LXC by hand in the Proxmox UI (not through celilo) still
-  inherits whatever DNS default the Proxmox NODE carries — and the nodes can
-  diverge (this fleet has two: 10.0.30.102 / 10.0.30.103, with at least one
-  serving a wrong/unreachable resolver, 10.0.10.53). So a hand-built container
-  can come up with broken DNS and the operator won't know why apt fails.
+  celilo does not own the Proxmox NODES' DNS config, so LXCs inherit whatever
+  (possibly dead) resolver a node carries. This fleet's nodes point at
+  10.0.10.53 — the operator's OLD knot/unbound internal resolver, abandoned when
+  the fleet moved to technitium (192.168.0.151) and never repointed, because
+  nothing in celilo owns node DNS. Any LXC that inherits it comes up unable to
+  resolve and its first `apt update` deadlocks.
+
+  This is the shared root of repeated live failures: celilo-apt-repo (10.0.20.13,
+  the v2/LXC_INTERNAL_DNS.md incident), a manually-built LXC (the original framing
+  of this ticket), and technitium recreated out-of-band (vmid 203, 2026-06-09).
+  v2/LXC_INTERNAL_DNS.md routed around it per-LXC (terraform birth-injection,
+  birth-only via `ignore_changes`) and explicitly made node DNS a NON-GOAL. That
+  per-LXC path is blind to out-of-band recreates, manual LXCs, and the bootstrap
+  LXC. Operator decision (2026-06-09): stop routing around it — own node DNS.
 scope: |
-  Not a code fix in celilo — it's a known gap in the "celilo owns LXC DNS" model
-  for out-of-band container creation. Options to consider (pick later):
-  - Document it: "build LXCs via celilo, not the Proxmox UI; if you must, set the
-    nameserver to the internal resolver yourself."
-  - Optionally reconcile the Proxmox NODES' DNS config (host/node level) so even
-    hand-built LXCs inherit the right default — explicitly out of scope for
-    LXC_INTERNAL_DNS (which deliberately does not mutate the Proxmox host).
+  Implement the lifecycle in apps/celilo/designs/PROXMOX_NODE_DNS_OWNERSHIP.md:
+  1. Onboarding (service add/verify/reconfigure): celilo sets each node's DNS to
+     a reliable EXTERNAL resolver (dns.primary/dns.fallback).
+  2. dns_internal provider on_install (technitium/knot): reconcile each node's DNS
+     to internal-first + external fallback (Proxmox dns1/dns2/dns3) so NEW LXCs —
+     including manual/out-of-band ones — inherit the internal resolver.
+  3. Steady state: the dns_internal aspect (already shipped) maintains each host's
+     /etc/resolv.conf — unchanged.
+  Mechanism: ProxmoxClient gains get/setNodeDns (GET/PUT /nodes/{node}/dns); a
+  reconcile service reuses the lxc_nameserver composition (variables/context.ts),
+  idempotent (write only on drift), across ALL nodes. New CLI:
+  `celilo proxmox node dns show|sync`. Part 1 (terraform per-LXC injection) stays.
 acceptance:
-  - The gap is documented where operators will see it (celilo-website docs or
-    the proxmox container_service onboarding), OR a deliberate decision is
-    recorded to also reconcile node DNS.
+  - On `service add proxmox` (and verify/reconfigure), every node's DNS is set to
+    the system external resolvers; a node carrying a stale/dead resolver is
+    corrected.
+  - After a dns_internal provider deploys, every node's DNS is internal-first with
+    an external fallback; a NEW LXC (celilo OR hand-built) on ANY node comes up
+    resolvable and `apt update` succeeds with no per-container hand-fix.
+  - After the dns_internal provider is REMOVED, every node's DNS reverts to the
+    external resolvers (the recomputed no-provider intent) — no stale internal IP
+    left behind (this is the exact failure that left 10.0.10.53 stranded).
+  - Reconcile is idempotent (no write when node DNS already matches intent) and
+    runs on `system config set dns.primary|dns.fallback`.
+  - `celilo proxmox node dns show` reports per-node DNS vs intent; `... sync`
+    applies. Both have tab completion (completion coverage test passes).
+  - Recurrence gate: the node2/node3 stale-10.0.10.53 condition cannot recur —
+    a node whose DNS drifts from intent is reported by `show` and repaired by
+    `sync`.
 related:
-  docs: [v2/LXC_INTERNAL_DNS.md]
-  issues: []
+  docs: [apps/celilo/designs/PROXMOX_NODE_DNS_OWNERSHIP.md, v2/LXC_INTERNAL_DNS.md]
+  issues: [ISS-0060, ISS-0026]
 notes: |
-  2026-06-03: Filed at operator request while designing LXC_INTERNAL_DNS. The
-  two-node DNS divergence is the root of the inconsistency that surfaced
-  deploying celilo-apt-repo.
+  2026-06-03: Filed (severity low, docs) at operator request while designing
+  LXC_INTERNAL_DNS, which deliberately did NOT mutate the Proxmox host. The
+  two-node DNS divergence was already named as the root of the celilo-apt-repo
+  inconsistency.
+  2026-06-09: ELEVATED low->high, docs->bug. technitium (vmid 203) was recreated
+  out-of-band and its redeploy deadlocked on apt against the dead 10.0.10.53 node
+  default — the third instance of this class. Operator chose to own node DNS
+  rather than keep routing around it (rejecting the LXC_INTERNAL_DNS non-goal).
+  Design: apps/celilo/designs/PROXMOX_NODE_DNS_OWNERSHIP.md. The per-LXC terraform
+  injection (Part 1) and the dns_internal aspect (Part 2) both remain.

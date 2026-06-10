@@ -1516,6 +1516,31 @@ smell. The type system should prevent runtime errors and make code self-document
     }
     ```
 
+- **Rule 3.9**: A refactor isn't done until the old name is *deleted*. When you
+  rename or replace a field, type, function, or config key, remove the old name
+  **everywhere** — type, schema, reads, writes, tests, comments. Never leave a
+  deprecated alias, a `new ?? old` fallback, or an "accept-both" shim "to be safe."
+  Those aren't safety; they're where the next bug hides. Two load-bearing reasons:
+
+  1. **Keeping the old field in the *type* blinds the type-checker.** If the type
+     still permits the old field, every stale read compiles clean — there is no
+     type error, because the type allows it. *Delete the old field from the type
+     first*, then let `tsc` enumerate every stale reference; fixing those compile
+     errors is how you perform the refactor. Removing the legacy name isn't the
+     cleanup step — it's the tool that does the work.
+  2. **A fallback lets dead tests stay green.** A unit test that feeds the
+     deprecated field passes while every real caller — now on the new field —
+     breaks. Tests must exercise the *canonical* path; a test that only passes via
+     the legacy alias is testing a corpse.
+
+  One canonical name, one accessor. Lean on type-checking and unit tests to *prove*
+  a refactor is complete — that's what they're for. Do not rely on being careful.
+  - *Origin*: `requires.machine → requires.system` shipped the renamed manifests
+    plus a `requires.system ?? requires.machine` fallback but left `machine` in the
+    manifest type — so `tsc` never flagged the ~6 stale reads, and a unit test that
+    fed the deprecated field stayed green while every real deploy broke at
+    infrastructure selection.
+
 ### 4. Configuration
 
 **Philosophy**: Configuration should be centralized, schema-validated, and

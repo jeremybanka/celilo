@@ -60,7 +60,7 @@ export async function handleModuleShowConfig(args: string[]): Promise<CommandRes
 
     for (const [key, value] of Object.entries(context.selfConfig)) {
       // Skip internal/derived keys that aren't useful for display
-      if (key.startsWith('requires.system.') || key.startsWith('requires.machine.')) continue;
+      if (key.startsWith('requires.system.')) continue;
 
       const line = `  ${key} = ${value}`;
 

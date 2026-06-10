@@ -1,0 +1,68 @@
+id: ISS-0070
+title: celilo-mgmt zone discovery clobbers network.internal with the management box's own subnet — internal-zone deploys land in the wrong network (and collide with the mgmt box)
+status: open
+category: bug
+severity: high
+created: 2026-06-09
+tags: [migration, celilo-mgmt, zone-discovery, network, internal-zone, progressive-disclosure, collision]
+summary: |
+  On celilo-mgr (the management plane), `network.internal` is set to the management
+  box's OWN subnet instead of the fleet's actual internal zone:
+
+    celilo-mgr:  network.internal.subnet = 10.0.120.0/24  gateway 10.0.120.1  vlan 192
+    turnip:      network.internal.subnet = 192.168.0.0/24  gateway 192.168.0.1  vlan 192   (correct — home LAN)
+
+  The internal zone is the 192.168.0.0/24 home LAN (technitium 192.168.0.151, briq
+  192.168.0.254). celilo-mgr sits on a SEPARATE management subnet (10.0.120.x), and
+  celilo-mgmt's progressive zone discovery ("only internal exists at install,
+  discovered") set internal = its own subnet, clobbering the 192.168.0.x value the
+  restore brought from turnip. (dmz/app/secure are correct — only internal is
+  wrong.)
+
+  Effect: any internal-zone module deployed from celilo-mgr resolves its network
+  from `$system:network.internal.*` = 10.0.120.x and lands in the wrong subnet —
+  ON TOP OF the management box's IP.
+scope: |
+  Demonstrated 2026-06-09 deploying technitium from celilo-mgr: the LXC came up
+  with `net0: ip=10.0.120.10/24, gw=10.0.120.1` — i.e. **celilo-mgr's own IP
+  (10.0.120.10)** — instead of 192.168.0.151. Result: unreachable LXC + an
+  intermittent IP conflict with the management box itself (one celilo-mgr SSH
+  dropped mid-command). The broken LXC had to be destroyed.
+
+  Root: celilo-mgmt's zone discovery treats "the box's own subnet" as the internal
+  zone. That's wrong when the management box is on a dedicated mgmt subnet distinct
+  from the fleet's internal/home LAN. It also OVERWROTE a correct restored value —
+  discovery should not clobber an internal-zone config that the restore already
+  populated.
+
+  Compounding ([[ISS-0069]]): the proxmox module templates source network from
+  `$system:network.internal.*`, not the module's own `$self:target_ip/gateway`, so
+  even a correct module config can't rescue a wrong zone config.
+
+  Fix directions:
+  - Discovery must not assume "my subnet == internal zone," and must not clobber a
+    restore-populated internal-zone config. Possibly model the mgmt box's subnet as
+    its own (management) zone, separate from `internal`.
+  - Immediate remediation on celilo-mgr: set `network.internal.subnet 192.168.0.0/24`
+    and `network.internal.gateway 192.168.0.1` to match the fleet.
+acceptance:
+  - celilo-mgr's `network.internal` reflects the real fleet internal zone
+    (192.168.0.0/24 / 192.168.0.1), not the management box's subnet.
+  - An internal-zone module deployed from celilo-mgr lands in 192.168.0.x (e.g.
+    technitium at 192.168.0.151) — never in 10.0.120.x, never colliding with the
+    management box.
+  - Re-running celilo-mgmt deploy / zone discovery does NOT re-clobber a correct
+    internal-zone config (recurrence gate).
+related:
+  docs:
+    - v2/CELILO_MGMT_MIGRATION.md
+    - apps/celilo/designs/PROXMOX_NODE_DNS_OWNERSHIP.md
+  issues: [ISS-0069, ISS-0066]
+notes: |
+  2026-06-09: Found while redeploying technitium from celilo-mgr (the test run for
+  the hardened celilo-deploy skill). The skill performed correctly — it caught the
+  unreachable LXC at the fleet level and root-caused it to the zone config rather
+  than hanging. This is the deeper blocker: celilo-mgr cannot correctly deploy
+  internal-zone modules until network.internal is corrected. References the
+  progressive-zone-disclosure design ([[project_progressive_zone_disclosure]] in
+  memory) — the "discover internal from the host" step is the culprit.

@@ -61,7 +61,7 @@ describe('infrastructure-selector', () => {
         version: '1.0.0',
         manifestData: {
           requires: {
-            machine: {
+            system: {
               cpu: 2,
               memory: 2048,
               disk: 20,
@@ -119,7 +119,7 @@ describe('infrastructure-selector', () => {
         version: '1.0.0',
         manifestData: {
           requires: {
-            machine: {
+            system: {
               cpu: 2,
               memory: 2048,
               disk: 20,
@@ -162,7 +162,7 @@ describe('infrastructure-selector', () => {
         version: '1.0.0',
         manifestData: {
           requires: {
-            machine: {
+            system: {
               cpu: 2,
               memory: 2048,
               disk: 20,
@@ -197,7 +197,7 @@ describe('infrastructure-selector', () => {
       const module = (await db.select().from(modules).limit(1))[0] as Module;
 
       await expect(selectInfrastructure(module)).rejects.toThrow(InfrastructureError);
-      await expect(selectInfrastructure(module)).rejects.toThrow(/missing requires.machine/);
+      await expect(selectInfrastructure(module)).rejects.toThrow(/missing requires.system/);
     });
 
     it('throws error when module manifest missing zone', async () => {
@@ -210,7 +210,7 @@ describe('infrastructure-selector', () => {
         version: '1.0.0',
         manifestData: {
           requires: {
-            machine: {
+            system: {
               cpu: 2,
               memory: 2048,
               disk: 20,
@@ -224,20 +224,20 @@ describe('infrastructure-selector', () => {
       const module = (await db.select().from(modules).limit(1))[0] as Module;
 
       await expect(selectInfrastructure(module)).rejects.toThrow(InfrastructureError);
-      await expect(selectInfrastructure(module)).rejects.toThrow(/missing requires.machine.zone/);
+      await expect(selectInfrastructure(module)).rejects.toThrow(/missing requires.system.zone/);
     });
 
-    it('supports requires.machine format', async () => {
+    it('supports requires.system format', async () => {
       const db = createDbClient({ path: testDbPath });
 
-      // Create test module with requires.machine format
+      // Create test module with requires.system format
       await db.insert(modules).values({
         id: 'test-module',
         name: 'Test Module',
         version: '1.0.0',
         manifestData: {
           requires: {
-            machine: {
+            system: {
               cpu: 2,
               memory: 2048,
               disk: 20,
@@ -284,7 +284,7 @@ describe('infrastructure-selector', () => {
         version: '1.0.0',
         manifestData: {
           requires: {
-            machine: {
+            system: {
               cpu: 2,
               memory: 2048,
               disk: 20,
@@ -326,7 +326,7 @@ describe('infrastructure-selector', () => {
         version: '1.0.0',
         manifestData: {
           requires: {
-            machine: {
+            system: {
               cpu: 2,
               memory: 2048,
               disk: 20,
@@ -366,7 +366,7 @@ describe('infrastructure-selector', () => {
         version: '1.0.0',
         manifestData: {
           requires: {
-            machine: {
+            system: {
               cpu: 2,
               memory: 2048,
               disk: 20,
@@ -406,7 +406,7 @@ describe('infrastructure-selector', () => {
         version: '1.0.0',
         manifestData: {
           requires: {
-            machine: {
+            system: {
               cpu: 2,
               memory: 2048,
               disk: 20,
@@ -449,7 +449,7 @@ describe('infrastructure-selector', () => {
         version: '1.0.0',
         manifestData: {
           requires: {
-            machine: {
+            system: {
               cpu: 4,
               memory: 4096,
               disk: 128,

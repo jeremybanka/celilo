@@ -6,7 +6,8 @@
  */
 
 import { afterAll, beforeAll, expect } from 'bun:test';
-import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
+import type { DbClient } from '../src/db/client';
+import type { ModuleState } from '../src/db/schema';
 import { cleanupTestDatabase, setupTestDatabase } from '../src/test-utils/database';
 import { loadTestValues } from '../src/test-utils/fixtures';
 
@@ -16,7 +17,7 @@ import { loadTestValues } from '../src/test-utils/fixtures';
  * Shared across all integration tests.
  */
 interface TestContext {
-  db: BunSQLiteDatabase | null;
+  db: DbClient | null;
 }
 
 export const testContext: TestContext = {
@@ -64,7 +65,7 @@ afterAll(async () => {
  * });
  * ```
  */
-export function getTestDb(): BunSQLiteDatabase {
+export function getTestDb(): DbClient {
   if (!testContext.db) {
     throw new Error('Test database not initialized. Ensure setup.ts is imported.');
   }
@@ -83,7 +84,7 @@ export function getTestDb(): BunSQLiteDatabase {
  * await expect('artifact-test').toExistInDatabase(db);
  * ```
  */
-export async function expectModuleExists(moduleId: string, db: BunSQLiteDatabase): Promise<void> {
+export async function expectModuleExists(moduleId: string, db: DbClient): Promise<void> {
   const { modules } = await import('../src/db/schema');
   const { eq } = await import('drizzle-orm');
 
@@ -101,10 +102,7 @@ export async function expectModuleExists(moduleId: string, db: BunSQLiteDatabase
  * await expectModuleNotExists('deleted-module', db);
  * ```
  */
-export async function expectModuleNotExists(
-  moduleId: string,
-  db: BunSQLiteDatabase,
-): Promise<void> {
+export async function expectModuleNotExists(moduleId: string, db: DbClient): Promise<void> {
   const { modules } = await import('../src/db/schema');
   const { eq } = await import('drizzle-orm');
 
@@ -123,8 +121,8 @@ export async function expectModuleNotExists(
  */
 export async function expectModuleState(
   moduleId: string,
-  expectedState: string,
-  db: BunSQLiteDatabase,
+  expectedState: ModuleState,
+  db: DbClient,
 ): Promise<void> {
   const { modules } = await import('../src/db/schema');
   const { eq } = await import('drizzle-orm');

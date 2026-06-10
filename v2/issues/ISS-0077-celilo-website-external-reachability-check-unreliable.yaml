@@ -1,0 +1,47 @@
+id: ISS-0077
+title: celilo-website external-reachability health check is unreliable (depends on third-party isitup.org, which returned 404)
+status: open
+category: bug
+severity: high
+created: 2026-06-10
+tags: [health-check, celilo-website, external-reachability, third-party, false-signal, observability]
+summary: |
+  `celilo module health celilo-website` reports "degraded (1/2 pass)":
+    ✓ internal_http: https://celilo.computer/ → 200
+    ! external_reachability: isitup.org returned 404
+  The site is up internally (200). The degraded signal comes entirely from the
+  external-reachability check, which probes
+  `https://isitup.org/api.json?url=celilo.computer` — and isitup.org returned 404.
+  So the module's health is gated on a FRAGILE THIRD-PARTY API: when isitup.org
+  changes/deprecates its endpoint, rate-limits, or is down, celilo-website goes
+  "degraded" regardless of whether celilo.computer is actually reachable from the
+  internet. The signal is therefore both noisy (false degraded) AND blind (we can't
+  tell if celilo.computer is genuinely externally reachable).
+scope: |
+  Two facets:
+  1. Replace the fragile dependency. Don't gate a module's health on isitup.org's
+     undocumented API shape. Options: probe from an off-network vantage celilo
+     controls (or the build-bus/a cloud check), use a more robust/queryable service,
+     or make the external check advisory (warn, not degrade) so a third-party
+     hiccup doesn't flip module health.
+  2. Verify the real state. Because the check is broken, it's unknown whether
+     celilo.computer is actually reachable from the public internet right now — worth
+     confirming from a true external vantage (related to the earlier observation that
+     celilo-mgr couldn't reach celilo.computer via hairpin while internal DNS was
+     down — a separate NAT/hairpin concern, not this check).
+acceptance:
+  - celilo-website health does not flip to degraded solely because a third-party
+    reachability service (isitup.org) returned an unexpected status.
+  - External reachability is measured by a method celilo controls or trusts, or is
+    clearly advisory; a true external-down condition still surfaces.
+  - celilo.computer's actual public reachability is confirmed (or the real gap, if
+    any, is filed separately).
+related:
+  docs: []
+  issues: []
+notes: |
+  2026-06-10: Found during a pre-forgejo-deploy health assessment. Operator flagged
+  it high-priority (celilo.computer is the module registry + public site). NOT a DNS
+  issue (internal resolution + internal_http are fine) — it's a brittle third-party
+  health probe. The isitup.org 404 is likely an API change on their side; relying on
+  it for module health is the defect.

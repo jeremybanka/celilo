@@ -368,13 +368,24 @@ export async function loadCapabilityFunctions(
         // otherwise race the async reconcile.
         onRoutesChanged: async () => {
           const reconcile = await emitWebRoutesChangedAndWait(consumingModuleId);
-          if (reconcile.timedOut) {
-            logger.warn(
-              `public_web reconcile for ${consumingModuleId} did not finish within the deadline (${reconcile.succeeded} ok, ${reconcile.failed} failed of ${reconcile.events} change event(s)); the route is persisted and the provider will reconcile on its next run`,
+          // Authoritative (ISS-0081): a route the provider (caddy) never
+          // reconciled is a deploy FAILURE, not a warning. These used to be
+          // logger.warn while register_route returned success anyway, so a
+          // consumer could report "ready" while caddy never learned the
+          // hostname — no site block, no cert, TLS internal_error for clients.
+          if (reconcile.noDispatcher) {
+            throw new Error(
+              `public_web route for ${consumingModuleId} was persisted but NOT delivered to the provider (caddy): no event dispatcher is running, so caddy never reconciled and the hostname has no site block or cert. Run this through \`celilo module deploy\` (which runs the dispatcher) rather than a bare hook.`,
             );
-          } else if (reconcile.failed > 0) {
-            logger.warn(
-              `public_web reconcile for ${consumingModuleId}: ${reconcile.failed} delivery(ies) failed; the route is persisted but the provider config may be stale`,
+          }
+          if (reconcile.timedOut) {
+            throw new Error(
+              `public_web reconcile for ${consumingModuleId} did not finish within the deadline (${reconcile.succeeded} ok, ${reconcile.failed} failed of ${reconcile.events} change event(s)) — caddy did not confirm the route is live.`,
+            );
+          }
+          if (reconcile.failed > 0) {
+            throw new Error(
+              `public_web reconcile for ${consumingModuleId}: ${reconcile.failed} delivery(ies) failed — caddy could not apply the route, so the hostname is not served.`,
             );
           }
         },

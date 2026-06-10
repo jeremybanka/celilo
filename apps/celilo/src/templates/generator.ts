@@ -162,7 +162,10 @@ export function getOutputFilename(templateFilename: string): string {
  */
 export function injectProxmoxLxcDns(content: string, hasNameserver: boolean): string {
   // Already injected (idempotent) or author opted into the lifecycle — done.
-  if (content.includes('ignore_changes = [nameserver]')) {
+  // Match the `[nameserver` prefix (no closing bracket) so this stays true
+  // whether the list is the original `[nameserver]` or the ISS-0055-extended
+  // `[nameserver, network[0].hwaddr, …]` — otherwise re-generate double-injects.
+  if (content.includes('ignore_changes = [nameserver')) {
     return content;
   }
 
@@ -182,7 +185,17 @@ export function injectProxmoxLxcDns(content: string, hasNameserver: boolean): st
       injected.push(`${inner}nameserver = "$self:lxc_nameserver"`);
     }
     injected.push(`${inner}lifecycle {`);
-    injected.push(`${inner}  ignore_changes = [nameserver]`);
+    // ISS-0055: ignore the ForceNew attributes Proxmox assigns at create time —
+    // the MAC (network hwaddr) and the rootfs volume path. telmate marks these
+    // ForceNew, so leaving them out of the config makes every re-deploy plan a
+    // destructive REPLACE. Ignoring just these two makes an unchanged re-deploy a
+    // no-op (the computed network id/type stay stable once the block is no longer
+    // being replaced) and a real change (e.g. a memory bump) an in-place UPDATE.
+    // We deliberately do NOT list network[0].id / network[0].type — they aren't
+    // schema attributes in telmate ~>2.9 and `terraform validate` rejects them.
+    // `nameserver` stays for the original DNS reason; `rootfs.size` is NOT ignored
+    // so a disk grow still applies in place.
+    injected.push(`${inner}  ignore_changes = [nameserver, network[0].hwaddr, rootfs[0].volume]`);
     injected.push(`${inner}}`);
     return injected.join('\n');
   });

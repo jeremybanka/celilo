@@ -57,8 +57,14 @@ export function validateTerraformPlanSafety(planOutput: string): PlanSafetyResul
       };
     }
 
-    // Rule 2: Only CREATE operations allowed
-    if (action.action !== 'create') {
+    // Rule 2: CREATE and in-place UPDATE are allowed; REPLACE and DELETE are
+    // refused. (ISS-0055) An in-place update — the lifecycle-ignored
+    // computed-attribute redeploy, or a deliberate memory/cpu resize — is safe
+    // and must go through, so the management plane can update containers in
+    // place. Only destroy+recreate (replace) and delete are data-loss
+    // operations we hard-block. The parser matches `replace` before `update`,
+    // so a "must be replaced" plan is still classified as replace and refused.
+    if (action.action !== 'create' && action.action !== 'update') {
       return {
         safe: false,
         error: formatUnsafeOperationError(action),

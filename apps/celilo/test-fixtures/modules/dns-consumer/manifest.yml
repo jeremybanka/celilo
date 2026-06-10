@@ -8,7 +8,7 @@ requires:
   capabilities:
     - name: dns_external
       version: 1.0.0
-  machine:
+  system:
     cpu: 1
     memory: 512
     disk: 10

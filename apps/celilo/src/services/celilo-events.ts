@@ -222,6 +222,13 @@ export interface RouteReconcileWaitResult {
   succeeded: number;
   failed: number;
   timedOut: boolean;
+  /**
+   * True when no event dispatcher was running, so the `routes_changed` event
+   * was persisted but never DELIVERED to the provider (caddy). The route is
+   * therefore NOT live. Authoritative callers (ISS-0081) must treat this as a
+   * failure, not a benign "0 deliveries" success.
+   */
+  noDispatcher: boolean;
 }
 
 /**
@@ -283,14 +290,20 @@ export async function waitForRouteReconcile(
       .filter((e) => e.id > sinceEventId);
 
     if (events.length === 0) {
-      return { events: 0, succeeded: 0, failed: 0, timedOut: false };
+      return { events: 0, succeeded: 0, failed: 0, timedOut: false, noDispatcher: false };
     }
 
     if (b.health().status === 'no_dispatcher') {
       console.warn(
         `[celilo] route-reconcile: no dispatcher running — not waiting; ${events.length} change event(s) persisted, the provider will reconcile on its next run`,
       );
-      return { events: events.length, succeeded: 0, failed: 0, timedOut: false };
+      return {
+        events: events.length,
+        succeeded: 0,
+        failed: 0,
+        timedOut: false,
+        noDispatcher: true,
+      };
     }
 
     while (true) {
@@ -306,6 +319,7 @@ export async function waitForRouteReconcile(
           succeeded: settled('succeeded'),
           failed: settled('failed') + settled('abandoned'),
           timedOut: pending > 0,
+          noDispatcher: false,
         };
       }
 
@@ -314,7 +328,7 @@ export async function waitForRouteReconcile(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.warn(`[celilo] route-reconcile wait errored: ${msg}`);
-    return { events: 0, succeeded: 0, failed: 0, timedOut: false };
+    return { events: 0, succeeded: 0, failed: 0, timedOut: false, noDispatcher: false };
   } finally {
     bus?.close();
   }

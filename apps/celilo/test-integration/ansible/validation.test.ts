@@ -11,10 +11,9 @@ import {
   validateWithAnsibleLint,
 } from '../../src/ansible/validation';
 import { getVaultPassword } from '../../src/secrets/vault';
-import {
-  type HomebridgeModuleFixture,
-  homebridgeModule,
-} from '../../src/test-utils/module-fixtures';
+import { homebridgeModule } from '../../src/test-utils/module-fixtures';
+
+type HomebridgeModuleFixture = Awaited<ReturnType<typeof homebridgeModule>>;
 
 describe('Ansible Validation', () => {
   let fixture: HomebridgeModuleFixture;
@@ -26,10 +25,6 @@ describe('Ansible Validation', () => {
       generated: true,
       withSystemConfig: true,
       withMockInfrastructure: true,
-      // Use different IP/vlan from other tests for variety
-      containerIp: '10.0.10.100/24',
-      gateway: '10.0.10.1',
-      vlan: 10,
     });
 
     // Create vault password file for Ansible validation tools

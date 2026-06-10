@@ -24,7 +24,7 @@ The bullets below are historical context for failures that have been resolved.
 ## Recently Resolved
 
 **Integration test MANIFEST_V2 fallout (2026-04-10, 65 failures)** — After
-MANIFEST_V2 Phase 1 reshaped the schema (`requires.machine` instead of
+MANIFEST_V2 Phase 1 reshaped the schema (`requires.system` instead of
 `resources.machine`, `variables.owns`/`imports` instead of `declares`/`uses`,
 required `celilo_contract`), and Phase 2 D9 removed `primary_domain` and
 `admin.email` from system config, several integration test files still used
@@ -32,7 +32,7 @@ the old shape. Fixed in one pass:
 
 - `test-integration/module/zero-config.test.ts` — 22 inline `ModuleManifest`
   literals. Replaced `variables.declares` → `variables.owns` and
-  `resources.machine` → `requires.machine` (with explicit `capabilities: []`).
+  `resources.machine` → `requires.system` (with explicit `capabilities: []`).
 - `test-integration/module/zone-validation.test.ts` — 6 inline YAML manifest
   fixtures. Added `celilo_contract: "1.0"`, moved `resources.machine` under
   `requires`, dropped `resources.ansible` (no longer in the schema), renamed
@@ -47,7 +47,7 @@ the old shape. Fixed in one pass:
   `authentik_application` to `idp_application` to match the lunacycle
   manifest's actual variable name.
 - `test-fixtures/modules/homebridge/terraform/main.tf.tpl` — replaced
-  `$self:resources.machine.*` with `$self:requires.machine.*`.
+  `$self:resources.machine.*` with `$self:requires.system.*`.
 - `test-fixtures/golden/homebridge/ansible/inventory/group_vars/all.yml` —
   removed `admin_email` and `primary_domain` from the golden file (no longer
   emitted by the generator).

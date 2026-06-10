@@ -1,0 +1,86 @@
+id: ISS-0065
+title: Self-host distribution of the celilo-deploy Claude skill (plugin + private marketplace)
+status: open
+category: design
+severity: low
+created: 2026-06-09
+tags: [claude-skill, distribution, plugin, marketplace, tooling, operator]
+summary: |
+  The celilo-deploy Claude skill currently lives only in
+  .claude/skills/celilo-deploy/SKILL.md in the infra repo, so it is "distributed"
+  ONLY to a Claude session working inside the infra repo. To run it on machines or
+  in contexts OUTSIDE the infra repo (a bare operator laptop, another project),
+  we need a real distribution mechanism.
+
+  There is NO apt-style package repository for Claude skills. The official
+  mechanism is **plugins + plugin marketplaces** — and it is fully self-hostable on
+  our own infra (no Anthropic/public dependency). This ticket tracks packaging
+  celilo-deploy as a plugin and standing up a private, self-hosted marketplace.
+scope: |
+  How Claude skill distribution actually works (authoritative, from Claude Code
+  docs — see related):
+
+  - **Plugin** = a directory with `.claude-plugin/plugin.json` (name, description,
+    version) that bundles `skills/` (and optionally agents/, hooks/, commands/,
+    .mcp.json). A "single-skill plugin" puts SKILL.md at the plugin root so it
+    invokes as `/celilo-deploy` (vs `/celilo-deploy:celilo-deploy` when nested).
+  - **Marketplace** = a git repo (or HTTPS-hosted JSON, or local file) containing
+    `.claude-plugin/marketplace.json` listing plugins + their `source`.
+  - **Install flow (per machine, once):**
+      /plugin marketplace add pbanka/claude-plugins
+      /plugin install celilo-deploy@pbanka
+  - **marketplace.json shape:**
+      { "version": 1, "plugins": [ { "name": "celilo-deploy",
+        "description": "...", "author": "pbanka",
+        "source": "https://git.celilo.computer/pbanka/claude-plugins/celilo-deploy",
+        "version": "1.0.0" } ] }
+
+  Self-hosting options (no public dependency):
+  - **git repo (recommended):** `/plugin marketplace add https://git.celilo.computer/...git`
+    — clones/pulls automatically; auto-update works.
+  - **HTTPS JSON:** `/plugin marketplace add https://<infra>/marketplace.json`
+    (auto-update works; caveat: relative paths in URL-based marketplaces).
+  - **local file:** `/plugin marketplace add file:///path/to/marketplace.json`
+    (no auto-update; manual).
+
+  Skill precedence (highest→lowest): enterprise managed → personal
+  ~/.claude/skills/ → project .claude/skills/ → plugin-provided skills/.
+
+  Distribution options compared (for OUR few machines):
+  - (a) Commit to .claude/skills/ — CURRENT. Travels with the infra repo; zero
+    setup; only covers contexts working in that repo.
+  - (b) Private plugin marketplace (git repo) — RECOMMENDED for reuse outside the
+    infra repo; versioned + auto-updating; one-time `marketplace add` per machine.
+  - (c) Project skill + thin marketplace pointer — author in infra, mirror to the
+    marketplace repo on release; one source of truth, broad distribution.
+
+  The infra-native fit: just as `apt.celilo.computer` ships debs and
+  `celilo.computer` ships modules, a Claude plugin marketplace git repo would ship
+  skills. Once [[forgejo]] is up (`git.celilo.computer`), it is the natural host
+  for a private `claude-plugins` marketplace.
+acceptance:
+  - celilo-deploy is packaged as a plugin (`.claude-plugin/plugin.json` + the
+    skill), invocable as `/celilo-deploy` from a plugin install.
+  - A private, self-hosted marketplace exists on our own infra (git repo, ideally
+    on forgejo/git.celilo.computer) with a valid `.claude-plugin/marketplace.json`.
+  - On a machine that does NOT have the infra repo checked out,
+    `/plugin marketplace add <our-marketplace>` + `/plugin install celilo-deploy@<mkt>`
+    installs the skill and `/celilo-deploy` works.
+  - The plugin is versioned; updating the marketplace repo propagates via
+    auto-update on git-backed sources.
+  - Authoring stays single-source (decide: author-in-infra-and-mirror, or
+    author-in-marketplace-repo) so the SKILL.md doesn't fork.
+related:
+  docs:
+    - .claude/skills/celilo-deploy/SKILL.md
+    - https://code.claude.com/docs/en/plugin-marketplaces.md
+    - https://code.claude.com/docs/en/discover-plugins.md
+    - https://code.claude.com/docs/en/plugins.md
+  issues: []
+notes: |
+  2026-06-09: Filed at operator request while improving the celilo-deploy skill.
+  Operator wants to keep improving the skill in-repo for now and defer
+  distribution. Analysis (plugin/marketplace mechanism, self-host options,
+  precedence) gathered via the claude-code-guide agent against current Claude Code
+  docs. Natural host = forgejo (git.celilo.computer) once it's deployed, mirroring
+  the apt-repo / module-registry pattern for the third artifact type (skills).

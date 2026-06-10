@@ -6,7 +6,7 @@ Modules currently reference their deployment IP via two different names dependin
 - `$self:container_ip` — when deployed to a Proxmox LXC container
 - `$self:machine_ip` — when deployed to an existing bare machine (also sometimes `$machine:ipAddress`)
 
-This is a leaky abstraction. A module declares `requires.machine.zone: app` — it shouldn't need to know whether infrastructure selection chose a container service or a machine from the pool. The capability system and hook runtime make the same mistake (`idp-functions.ts` requires `container_ip`, which fails when the module deployed to a machine instead).
+This is a leaky abstraction. A module declares `requires.system.zone: app` — it shouldn't need to know whether infrastructure selection chose a container service or a machine from the pool. The capability system and hook runtime make the same mistake (`idp-functions.ts` requires `container_ip`, which fails when the module deployed to a machine instead).
 
 **Goal:** One canonical name — `target_ip` — representing "the IP of whatever infrastructure this module is deployed on." Modules don't care if it's a container or a machine.
 
@@ -122,7 +122,7 @@ Final validation:
 Okay, sounds good. keep it.
 -->
 
-2. **Multiple IPs per target?** A machine can have multiple NICs (one per zone). Which is `target_ip`? Probably the IP on the module's `requires.machine.zone`. Document this.
+2. **Multiple IPs per target?** A machine can have multiple NICs (one per zone). Which is `target_ip`? Probably the IP on the module's `requires.system.zone`. Document this.
 
 <!--COMMENT
 agreed.

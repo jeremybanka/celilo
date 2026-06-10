@@ -375,16 +375,12 @@ export async function buildResolutionContext(
   }
 
   // Add system requirements from manifest to selfConfig so templates can
-  // reference them via $self:requires.system.<field>. Exposed under BOTH the
-  // canonical `requires.system.*` and the deprecated `requires.machine.*` keys
-  // so already-deployed modules whose generated templates still say
-  // requires.machine keep resolving (accept-both, see getSingularSystemSpec).
+  // reference them via $self:requires.system.<field>.
   if (module?.manifestData) {
     const systemSpec = getSingularSystemSpec(module.manifestData as ModuleManifest);
     if (systemSpec) {
       for (const [key, value] of Object.entries(systemSpec)) {
         selfConfig[`requires.system.${key}`] = String(value);
-        selfConfig[`requires.machine.${key}`] = String(value);
       }
     }
   }

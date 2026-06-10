@@ -3,10 +3,9 @@ import { existsSync } from 'node:fs';
 import { cp, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compareDirectories, formatDifferences } from '../../src/test-utils/golden-diff';
-import {
-  type HomebridgeModuleFixture,
-  homebridgeModule,
-} from '../../src/test-utils/module-fixtures';
+import { homebridgeModule } from '../../src/test-utils/module-fixtures';
+
+type HomebridgeModuleFixture = Awaited<ReturnType<typeof homebridgeModule>>;
 
 describe('Golden File Comparison', () => {
   let fixture: HomebridgeModuleFixture;

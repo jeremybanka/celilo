@@ -60,7 +60,7 @@ function seedProxmoxModule(
       id: opts.id,
       name: opts.id,
       version: '1.0.0',
-      manifestData: { requires: { machine: { zone: opts.zone } } },
+      manifestData: { requires: { system: { zone: opts.zone } } },
       sourcePath: `/tmp/${opts.id}`,
       state: 'VERIFIED',
     })
@@ -180,7 +180,7 @@ describe('backfillModuleSystems', () => {
         id: 'technitium',
         name: 'technitium',
         version: '1.0.0',
-        manifestData: { requires: { machine: { zone: 'internal' } } },
+        manifestData: { requires: { system: { zone: 'internal' } } },
         sourcePath: '/tmp/technitium',
         state: 'VERIFIED',
       })

@@ -51,43 +51,63 @@
           },
           "default": []
         },
-        "machine": {
-          "type": "object",
-          "properties": {
-            "cpu": {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "description": "Recommended CPU cores"
+        "systems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                "description": "Stable handle for this system; used in $infra:<name> and as the per-system key"
+              },
+              "resources": {
+                "type": "object",
+                "properties": {
+                  "cpu": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "description": "Recommended CPU cores"
+                  },
+                  "memory": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "description": "Recommended memory in MB"
+                  },
+                  "disk": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "description": "Recommended disk size in GB"
+                  },
+                  "storage": {
+                    "type": "string",
+                    "description": "Proxmox storage backend (defaults to system config)"
+                  },
+                  "zone": {
+                    "type": "string",
+                    "enum": [
+                      "internal",
+                      "dmz",
+                      "app",
+                      "secure",
+                      "external"
+                    ],
+                    "description": "Required security zone for this module"
+                  }
+                },
+                "required": [
+                  "zone"
+                ]
+              }
             },
-            "memory": {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "description": "Recommended memory in MB"
-            },
-            "disk": {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "description": "Recommended disk size in GB"
-            },
-            "storage": {
-              "type": "string",
-              "description": "Proxmox storage backend (defaults to system config)"
-            },
-            "zone": {
-              "type": "string",
-              "enum": [
-                "internal",
-                "dmz",
-                "app",
-                "secure",
-                "external"
-              ],
-              "description": "Required security zone for this module"
-            }
-          },
-          "required": [
-            "zone"
-          ]
+            "required": [
+              "name",
+              "resources"
+            ]
+          }
+        },
+        "system": {
+          "$ref": "#/properties/requires/properties/systems/items/properties/resources"
         }
       },
       "default": {
@@ -490,8 +510,7 @@
                     "default": "base64"
                   },
                   "identity": {
-                    "type": "string",
-                    "description": "For method: gpg — the user ID stamped on the generated signing key (e.g. apt.celilo.computer)."
+                    "type": "string"
                   }
                 }
               },

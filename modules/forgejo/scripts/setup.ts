@@ -147,11 +147,14 @@ export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
       });
       logger.success(`Forgejo reachable at https://${fqdn}/`);
     } catch (error) {
-      // MissingProviderInputError must propagate so the framework can
-      // run caddy's `managed_hostname` ensure interview to add the
-      // forgejo FQDN to caddy's hostnames list. Swallowing it here
-      // leaves caddy without a site block (and thus no cert) for the
-      // forgejo subdomain — clients then hit a TLS internal_error.
+      // MissingProviderInputError must propagate so the framework runs the
+      // targeted provider ensure. register_route raises it when the FQDN is
+      // not in any dns_registrar-managed zone (→ that registrar's
+      // `managed_domain` ensure). NOTE: the old caddy `managed_hostname`
+      // ensure this used to also cover was removed in ISS-0035 — caddy now
+      // derives served hostnames from the web_routes table, and per ISS-0081
+      // a route the provider never reconciled is raised as a hard error by
+      // the public_web capability (caught + re-thrown as a failure below).
       if (error instanceof Error && error.name === 'MissingProviderInputError') {
         throw error;
       }

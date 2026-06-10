@@ -21,7 +21,7 @@ locals {
 resource "proxmox_lxc" "homebridge" {
   nameserver = "192.168.0.1 8.8.8.8 1.1.1.1"
   lifecycle {
-    ignore_changes = [nameserver]
+    ignore_changes = [nameserver, network[0].hwaddr, rootfs[0].volume]
   }
   target_node = "pve"
   vmid        = 2100

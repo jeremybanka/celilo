@@ -53,7 +53,7 @@ provides:
 
 requires:
   capabilities: []
-  machine:
+  system:
     zone: app
     cpu: 1
     memory: 512
@@ -90,7 +90,7 @@ provides:
 
 requires:
   capabilities: []
-  machine:
+  system:
     zone: dmz
     cpu: 2
     memory: 2048
@@ -125,7 +125,7 @@ provides:
 
 requires:
   capabilities: []
-  machine:
+  system:
     zone: app
     cpu: 2
     memory: 2048
@@ -165,7 +165,7 @@ provides:
 
 requires:
   capabilities: []
-  machine:
+  system:
     zone: app
     cpu: 1
     memory: 512
@@ -196,7 +196,7 @@ provides:
 
 requires:
   capabilities: []
-  machine:
+  system:
     cpu: 1
     memory: 512
     disk: 10

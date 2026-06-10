@@ -43,7 +43,7 @@ description: HomeKit bridge for smart home devices
 
 requires:
   capabilities: []
-  machine:
+  system:
     cpu: 1
     memory: 1024
     disk: 20
@@ -72,8 +72,8 @@ variables:
     if (result.success) {
       expect(result.data.id).toBe('homebridge');
       expect(result.data.variables.owns).toHaveLength(2);
-      expect(result.data.requires.machine?.cpu).toBe(1);
-      expect(result.data.requires.machine?.zone).toBe('app');
+      expect(result.data.requires.system?.cpu).toBe(1);
+      expect(result.data.requires.system?.zone).toBe('app');
     }
   });
 
@@ -443,35 +443,6 @@ build:
     }
   });
 
-  test('should validate manifest with VM resource recommendations under requires.machine', () => {
-    const yaml = `
-${CONTRACT_LINE}
-id: grafana
-name: Grafana
-version: 1.0.0
-
-requires:
-  capabilities: []
-  machine:
-    cpu: 2
-    memory: 2048
-    disk: 20
-    storage: local-lvm
-    zone: app
-`;
-
-    const result = validateManifest(yaml);
-
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.requires.machine?.cpu).toBe(2);
-      expect(result.data.requires.machine?.memory).toBe(2048);
-      expect(result.data.requires.machine?.disk).toBe(20);
-      expect(result.data.requires.machine?.storage).toBe('local-lvm');
-      expect(result.data.requires.machine?.zone).toBe('app');
-    }
-  });
-
   test('should validate manifest with VM resources under requires.system (canonical name)', () => {
     const yaml = `
 ${CONTRACT_LINE}
@@ -501,30 +472,6 @@ requires:
     }
   });
 
-  test('getSingularSystemSpec prefers requires.system over the deprecated requires.machine', () => {
-    const systemOnly = validateManifest(`
-${CONTRACT_LINE}
-id: a
-name: A
-version: 1.0.0
-requires:
-  capabilities: []
-  system: { cpu: 4, zone: app }
-`);
-    const machineOnly = validateManifest(`
-${CONTRACT_LINE}
-id: b
-name: B
-version: 1.0.0
-requires:
-  capabilities: []
-  machine: { cpu: 1, zone: app }
-`);
-    expect(systemOnly.success && getSingularSystemSpec(systemOnly.data)?.cpu).toBe(4);
-    // legacy alias still resolves (accept-both for already-deployed modules)
-    expect(machineOnly.success && getSingularSystemSpec(machineOnly.data)?.cpu).toBe(1);
-  });
-
   test('should validate manifest with minimal VM resources', () => {
     const yaml = `
 ${CONTRACT_LINE}
@@ -534,7 +481,7 @@ version: 1.0.0
 
 requires:
   capabilities: []
-  machine:
+  system:
     zone: dmz
 `;
 
@@ -542,9 +489,9 @@ requires:
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.requires.machine?.zone).toBe('dmz');
-      expect(result.data.requires.machine?.cpu).toBeUndefined();
-      expect(result.data.requires.machine?.memory).toBeUndefined();
+      expect(result.data.requires.system?.zone).toBe('dmz');
+      expect(result.data.requires.system?.cpu).toBeUndefined();
+      expect(result.data.requires.system?.memory).toBeUndefined();
     }
   });
 
@@ -557,7 +504,7 @@ version: 1.0.0
 
 requires:
   capabilities: []
-  machine:
+  system:
     cpu: -2
     zone: app
 `;
@@ -575,7 +522,7 @@ version: 1.0.0
 
 requires:
   capabilities: []
-  machine:
+  system:
     zone: invalid
 `;
 
@@ -592,7 +539,7 @@ version: 1.0.0
 
 requires:
   capabilities: []
-  machine:
+  system:
     cpu: 2.5
     zone: app
 `;

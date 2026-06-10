@@ -439,7 +439,7 @@ export const ModuleManifestSchema = z
         capabilities: z.array(CapabilityRequirementSchema).default([]),
         /**
          * The 0..N systems this module deploys (v2/MODULE_SYSTEMS_ADDRESSING.md).
-         * Preferred over the legacy singular `machine`. A module declaring
+         * Preferred over the singular `system`. A module declaring
          * `systems` gets one host per entry, each addressable as `$infra:<name>`.
          */
         systems: z.array(SystemDeclarationSchema).optional(),
@@ -450,14 +450,6 @@ export const ModuleManifestSchema = z
          * Modules declaring more than one host should use `systems`.
          */
         system: SystemResourceSchema.optional(),
-        /**
-         * @deprecated Legacy alias for `system` — kept so already-deployed
-         * modules whose stored manifests still say `machine` keep generating.
-         * `machine` is a reserved celilo term (a machine-pool entry); a module
-         * has no opinion about machine-vs-LXC, so it requires a *system*. New and
-         * migrated manifests use `system`. See v2/PROXMOX_CAPACITY_AND_LIFECYCLE.md.
-         */
-        machine: SystemResourceSchema.optional(),
       })
       .default({ capabilities: [] }),
 
@@ -745,10 +737,10 @@ export type BaseModuleAspectTrigger = BaseModuleAspect['triggers'][number];
 
 /**
  * Normalize a manifest's declared systems (v2/MODULE_SYSTEMS_ADDRESSING.md).
- * Returns `requires.systems` if present; else the legacy singular
- * `requires.machine` as one entry named `main`; else `[]` (config-only module
- * like namecheap). This is the single place the machine→systems sugar lives, so
- * the rest of the codebase only ever reasons about the 0..N collection.
+ * Returns `requires.systems` if present; else the singular `requires.system`
+ * as one entry named `main`; else `[]` (config-only module like namecheap).
+ * This is the single place the system→systems sugar lives, so the rest of the
+ * codebase only ever reasons about the 0..N collection.
  */
 export function getDeclaredSystems(manifest: ModuleManifest): SystemDeclaration[] {
   const requires = manifest.requires;
@@ -763,13 +755,11 @@ export function getDeclaredSystems(manifest: ModuleManifest): SystemDeclaration[
 }
 
 /**
- * The singular system resource spec a module declares: `requires.system`
- * (preferred) with a fallback to the deprecated `requires.machine` alias. The
- * one place the system/machine accept-both lives, so callers reading the
- * single-system spec (zone, sizing, "does this module need infra?") never touch
- * the legacy field directly. Returns undefined for config-only modules or those
- * declaring the plural `requires.systems`.
+ * The singular system resource spec a module declares: `requires.system`. The
+ * one place callers read the single-system spec (zone, sizing, "does this module
+ * need infra?"). Returns undefined for config-only modules or those declaring the
+ * plural `requires.systems`.
  */
 export function getSingularSystemSpec(manifest: ModuleManifest): SystemResource | undefined {
-  return manifest.requires?.system ?? manifest.requires?.machine;
+  return manifest.requires?.system;
 }

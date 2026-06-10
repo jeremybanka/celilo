@@ -37,7 +37,7 @@ export interface ForgejoHealthDeps {
 }
 
 export async function forgejoHealthCheck(deps: ForgejoHealthDeps): Promise<HealthCheckOutput> {
-  const { run, systems, logger } = deps;
+  const { run, config, systems, logger } = deps;
   const checks: HealthCheckItem[] = [];
 
   // The forgejo container's own IPv4 (already CIDR-stripped) from the
@@ -77,6 +77,28 @@ export async function forgejoHealthCheck(deps: ForgejoHealthDeps): Promise<Healt
     message: apiHealthy
       ? 'Forgejo API responding'
       : `Forgejo API returned HTTP ${apiStatus || 'unreachable'}`,
+  });
+
+  // 3. Public URL serves through caddy with a VALID cert (ISS-0081).
+  // Run from the management host with no -k: this validates the full path
+  // DNS → caddy → forgejo AND that caddy actually obtained a TLS cert for the
+  // FQDN. A missing/invalid cert makes curl fail — which is exactly the bug
+  // this check exists to catch (a deploy that wired the backend but left the
+  // public hostname unserved). NOT optional: a forgejo whose public URL is
+  // dead is unhealthy, full stop.
+  const fqdn = config.forgejo_fqdn;
+  logger.info(`Checking public URL https://${fqdn}/api/v1/version (via caddy)...`);
+  const publicResult = run(
+    `curl -sS --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code}' https://${fqdn}/api/v1/version`,
+  );
+  const publicStatus = publicResult.stdout.trim();
+  const publicHealthy = publicStatus === '200';
+  checks.push({
+    name: 'public_url',
+    status: publicHealthy ? 'pass' : 'fail',
+    message: publicHealthy
+      ? `Public URL serves via caddy (https://${fqdn} → 200, valid cert)`
+      : `Public URL https://${fqdn} did not return 200 via caddy (got ${publicStatus || 'connection/TLS failure'}) — caddy likely has no site block or cert for this hostname`,
   });
 
   const hasFail = checks.some((c) => c.status === 'fail');

@@ -495,7 +495,7 @@ resource "proxmox_lxc" "container" {
         provides: { capabilities: [] },
         requires: {
           capabilities: [],
-          machine: {
+          system: {
             cpu: 1,
             memory: 1024,
             disk: 10,
@@ -650,7 +650,9 @@ resource "proxmox_lxc" "container" {
       const out = injectProxmoxLxcDns(LXC, true);
       expect(out).toContain('  nameserver = "$self:lxc_nameserver"');
       expect(out).toContain('  lifecycle {');
-      expect(out).toContain('    ignore_changes = [nameserver]');
+      expect(out).toContain(
+        '    ignore_changes = [nameserver, network[0].hwaddr, rootfs[0].volume]',
+      );
       // Injected immediately after the opening line, before author attributes.
       const lines = out.split('\n');
       expect(lines[0]).toBe('resource "proxmox_lxc" "caddy" {');
@@ -665,7 +667,9 @@ resource "proxmox_lxc" "container" {
       const out = injectProxmoxLxcDns(LXC, false);
       expect(out).not.toContain('nameserver = "$self:lxc_nameserver"');
       expect(out).toContain('  lifecycle {');
-      expect(out).toContain('    ignore_changes = [nameserver]');
+      expect(out).toContain(
+        '    ignore_changes = [nameserver, network[0].hwaddr, rootfs[0].volume]',
+      );
     });
 
     test('is idempotent — already-injected content is returned unchanged', () => {
@@ -687,8 +691,8 @@ resource "proxmox_lxc" "container" {
       const out = injectProxmoxLxcDns(stale, true);
       // Exactly one nameserver attribute survives.
       expect(out.match(/nameserver\s*=/g)?.length).toBe(1);
-      // The lifecycle guard is still added.
-      expect(out).toContain('ignore_changes = [nameserver]');
+      // The lifecycle guard is still added (ISS-0055 extended the ignore list).
+      expect(out).toContain('ignore_changes = [nameserver,');
     });
 
     test('leaves non-proxmox_lxc resources untouched', () => {
@@ -699,7 +703,7 @@ resource "proxmox_lxc" "container" {
     test('injects into every proxmox_lxc block in a multi-resource file', () => {
       const two = `${LXC}\n\n${LXC.replace('"caddy"', '"forgejo"')}`;
       const out = injectProxmoxLxcDns(two, true);
-      expect(out.match(/ignore_changes = \[nameserver\]/g)?.length).toBe(2);
+      expect(out.match(/ignore_changes = \[nameserver,/g)?.length).toBe(2);
     });
 
     test('matches the indentation of the resource opening line', () => {
@@ -707,7 +711,9 @@ resource "proxmox_lxc" "container" {
       const out = injectProxmoxLxcDns(indented, true);
       expect(out).toContain('    nameserver = "$self:lxc_nameserver"');
       expect(out).toContain('    lifecycle {');
-      expect(out).toContain('      ignore_changes = [nameserver]');
+      expect(out).toContain(
+        '      ignore_changes = [nameserver, network[0].hwaddr, rootfs[0].volume]',
+      );
     });
   });
 });

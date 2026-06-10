@@ -6,7 +6,7 @@ description: Test module for verifying build artifact packaging and integrity
 
 requires:
   capabilities: []
-  machine:
+  system:
     cpu: 1
     memory: 512
     disk: 10

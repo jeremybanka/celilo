@@ -59,8 +59,6 @@ describe('Secret Auto-Generation Integration', () => {
         sourcePath: moduleDir,
         version: '1.0.0',
         manifestData: {},
-        createdAt: new Date(),
-        updatedAt: new Date(),
       })
       .run();
 
@@ -104,15 +102,17 @@ describe('Secret Auto-Generation Integration', () => {
       .where(and(eq(secrets.moduleId, 'test-module'), eq(secrets.name, 'tsig_key')))
       .get();
 
-    expect(storedSecret).toBeDefined();
+    if (!storedSecret) {
+      throw new Error('Expected tsig_key secret to be stored');
+    }
 
     // Decrypt and verify format
     const masterKey = await getOrCreateMasterKey();
     const decrypted = decryptSecret(
       {
-        encryptedValue: storedSecret?.encryptedValue,
-        iv: storedSecret?.iv,
-        authTag: storedSecret?.authTag,
+        encryptedValue: storedSecret.encryptedValue,
+        iv: storedSecret.iv,
+        authTag: storedSecret.authTag,
       },
       masterKey,
     );
@@ -135,8 +135,6 @@ describe('Secret Auto-Generation Integration', () => {
         sourcePath: moduleDir,
         version: '1.0.0',
         manifestData: {},
-        createdAt: new Date(),
-        updatedAt: new Date(),
       })
       .run();
 
@@ -189,25 +187,29 @@ describe('Secret Auto-Generation Integration', () => {
       .where(and(eq(secrets.moduleId, 'test-module'), eq(secrets.name, 'public_key')))
       .get();
 
-    expect(privateSecret).toBeDefined();
-    expect(publicSecret).toBeDefined();
+    if (!privateSecret) {
+      throw new Error('Expected private_key secret to be stored');
+    }
+    if (!publicSecret) {
+      throw new Error('Expected public_key secret to be stored');
+    }
 
     // Decrypt both
     const masterKey = await getOrCreateMasterKey();
     const decryptedPrivate = decryptSecret(
       {
-        encryptedValue: privateSecret?.encryptedValue,
-        iv: privateSecret?.iv,
-        authTag: privateSecret?.authTag,
+        encryptedValue: privateSecret.encryptedValue,
+        iv: privateSecret.iv,
+        authTag: privateSecret.authTag,
       },
       masterKey,
     );
 
     const decryptedPublic = decryptSecret(
       {
-        encryptedValue: publicSecret?.encryptedValue,
-        iv: publicSecret?.iv,
-        authTag: publicSecret?.authTag,
+        encryptedValue: publicSecret.encryptedValue,
+        iv: publicSecret.iv,
+        authTag: publicSecret.authTag,
       },
       masterKey,
     );
@@ -233,8 +235,6 @@ describe('Secret Auto-Generation Integration', () => {
         sourcePath: moduleDir,
         version: '1.0.0',
         manifestData: {},
-        createdAt: new Date(),
-        updatedAt: new Date(),
       })
       .run();
 
@@ -258,8 +258,6 @@ describe('Secret Auto-Generation Integration', () => {
         sourcePath: moduleDir,
         version: '1.0.0',
         manifestData: {},
-        createdAt: new Date(),
-        updatedAt: new Date(),
       })
       .run();
 
@@ -307,8 +305,6 @@ describe('Secret Auto-Generation Integration', () => {
         sourcePath: moduleDir,
         version: '1.0.0',
         manifestData: {},
-        createdAt: new Date(),
-        updatedAt: new Date(),
       })
       .run();
 

@@ -6,7 +6,7 @@ description: Test module for verifying path handling with spaces and special cha
 
 requires:
   capabilities: []
-  machine:
+  system:
     cpu: 1
     memory: 512
     disk: 8

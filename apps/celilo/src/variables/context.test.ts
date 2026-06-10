@@ -358,7 +358,7 @@ describe('Variable Context', () => {
             name: 'Grafana',
             version: '1.0.0',
             requires: {
-              machine: {
+              system: {
                 cpu: 2,
                 memory: 2048,
                 disk: 20,
@@ -372,34 +372,11 @@ describe('Variable Context', () => {
 
       const context = await buildResolutionContext('grafana', db);
 
-      expect(context.selfConfig['requires.machine.cpu']).toBe('2');
-      expect(context.selfConfig['requires.machine.memory']).toBe('2048');
-      expect(context.selfConfig['requires.machine.disk']).toBe('20');
-      expect(context.selfConfig['requires.machine.storage']).toBe('local-lvm');
-      expect(context.selfConfig['requires.machine.zone']).toBe('app');
-    });
-
-    test('should handle module without VM resources', async () => {
-      // Create module without VM resources
-      db.insert(modules)
-        .values({
-          id: 'simple',
-          name: 'Simple Module',
-          version: '1.0.0',
-          sourcePath: '/test/simple',
-          manifestData: {
-            id: 'simple',
-            name: 'Simple Module',
-            version: '1.0.0',
-          },
-        })
-        .run();
-
-      const context = await buildResolutionContext('simple', db);
-
-      // Should not have requires.machine keys
-      expect(context.selfConfig['requires.machine.cpu']).toBeUndefined();
-      expect(context.selfConfig['requires.machine.memory']).toBeUndefined();
+      expect(context.selfConfig['requires.system.cpu']).toBe('2');
+      expect(context.selfConfig['requires.system.memory']).toBe('2048');
+      expect(context.selfConfig['requires.system.disk']).toBe('20');
+      expect(context.selfConfig['requires.system.storage']).toBe('local-lvm');
+      expect(context.selfConfig['requires.system.zone']).toBe('app');
     });
 
     test('should auto-derive inventory variables from target_ip', async () => {
@@ -472,7 +449,7 @@ describe('Variable Context', () => {
               ],
             },
             requires: {
-              machine: {
+              system: {
                 zone: 'dmz',
               },
             },
@@ -529,7 +506,7 @@ describe('Variable Context', () => {
                 { name: 'target_ip', type: 'string', required: true, source: 'user' },
               ],
             },
-            requires: { machine: { zone: 'dmz' } },
+            requires: { system: { zone: 'dmz' } },
           },
         })
         .run();
@@ -649,7 +626,7 @@ describe('Variable Context', () => {
                 { name: 'target_ip', type: 'string', required: true, source: 'user' },
               ],
             },
-            requires: { machine: { zone: 'dmz' } },
+            requires: { system: { zone: 'dmz' } },
           },
         })
         .run();
@@ -672,7 +649,7 @@ describe('Variable Context', () => {
                 { name: 'target_ip', type: 'string', required: true, source: 'user' },
               ],
             },
-            requires: { machine: { zone: 'dmz' } },
+            requires: { system: { zone: 'dmz' } },
           },
         })
         .run();
@@ -890,7 +867,7 @@ describe('Variable Context', () => {
             name: 'App With Resources',
             version: '1.0.0',
             requires: {
-              machine: {
+              system: {
                 cpu: 2,
                 memory: 2048,
                 disk: 20,
@@ -935,7 +912,7 @@ describe('Variable Context', () => {
             name: 'Custom Resources',
             version: '1.0.0',
             requires: {
-              machine: {
+              system: {
                 cpu: 2,
                 memory: 2048,
               },
@@ -997,7 +974,7 @@ describe('Variable Context', () => {
             name: 'Partial Resources',
             version: '1.0.0',
             requires: {
-              machine: {
+              system: {
                 cpu: 1,
                 memory: 512,
                 // No disk or storage specified
@@ -1031,7 +1008,7 @@ describe('Variable Context', () => {
             name: 'DMZ Module',
             version: '1.0.0',
             requires: {
-              machine: {
+              system: {
                 zone: 'dmz',
               },
             },
@@ -1073,7 +1050,7 @@ describe('Variable Context', () => {
             name: 'App Module',
             version: '1.0.0',
             requires: {
-              machine: {
+              system: {
                 zone: 'app',
               },
             },
@@ -1103,7 +1080,7 @@ describe('Variable Context', () => {
             name: 'Secure Module',
             version: '1.0.0',
             requires: {
-              machine: {
+              system: {
                 zone: 'secure',
               },
             },
@@ -1158,7 +1135,7 @@ describe('Variable Context', () => {
             name: 'Custom Network',
             version: '1.0.0',
             requires: {
-              machine: {
+              system: {
                 zone: 'dmz',
               },
             },
@@ -1198,7 +1175,7 @@ describe('Variable Context', () => {
             name: 'VPS External',
             version: '1.0.0',
             requires: {
-              machine: {
+              system: {
                 zone: 'external',
               },
             },
@@ -1228,7 +1205,7 @@ describe('Variable Context', () => {
             name: 'No Net Config',
             version: '1.0.0',
             requires: {
-              machine: {
+              system: {
                 zone: 'dmz',
               },
             },

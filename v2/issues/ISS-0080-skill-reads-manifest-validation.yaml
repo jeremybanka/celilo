@@ -1,0 +1,42 @@
+id: ISS-0080
+title: celilo-deploy skill must read the manifest's declared validation and report what celilo validated (stop hand-validating)
+status: open
+category: feature
+severity: medium
+created: 2026-06-10
+tags: [celilo-deploy, skill, validation, division-of-labor, deploy, ux]
+summary: |
+  Division of labor: validating a deployment is the module/celilo's job, not Claude's.
+  Today the celilo-deploy skill (and Claude) end up hand-verifying deploys —
+  curling the public URL, dig-ing records — because the module's own validation is
+  implicit and Claude can't tell what was checked. That both duplicates the system's
+  work AND papers over gaps in the module's validation (a manual curl "passing"
+  hides that the module never checked it — see [[ISS-0081]]).
+
+  Once modules DECLARE their validation in the manifest ([[ISS-0079]]), the skill
+  should READ that declaration and, after a deploy, report exactly what celilo
+  validated and the result of each check — instead of Claude improvising its own
+  checks.
+scope: |
+  - The celilo-deploy skill reads the module's declared validation ([[ISS-0079]])
+    and, on deploy completion, reports "celilo validated: <check> ✓/✗ …" sourced from
+    the module's own health/validation output — not from Claude's ad-hoc probes.
+  - Claude does NOT run its own verification of a deploy. If the module's declared
+    validation is insufficient (e.g. it doesn't check the public URL), that's a
+    module bug to FILE (against [[ISS-0079]]/the module), not something Claude
+    silently compensates for by checking manually.
+  - Update SKILL.md step [7/7] accordingly: report celilo's declared+executed
+    validation, not a hand-rolled curl/dig pass.
+acceptance:
+  - After a deploy, the skill reports the module's declared validation checks and
+    their pass/fail, read from celilo — Claude no longer hand-validates.
+  - When a module's declared validation is missing a guarantee the operator expects,
+    the skill says so and points at filing it, rather than improvising the check.
+related:
+  docs: []
+  issues: [ISS-0079, ISS-0081]
+notes: |
+  2026-06-10: Operator directive — "I don't want you doing things that the system
+  should do; if the system doesn't do those things, let's fix the system." This is
+  the skill half of that; [[ISS-0079]] is the manifest half. Motivated by [[ISS-0081]]
+  where Claude's manual curl caught what forgejo's own validation should have.

@@ -14,7 +14,7 @@ function createTestManifest(overrides?: Partial<ModuleManifest>): ModuleManifest
     description: 'Test module',
     requires: {
       capabilities: [],
-      machine: {
+      system: {
         cpu: 2,
         memory: 2048,
         disk: 20,
@@ -54,16 +54,16 @@ function createTestManifest(overrides?: Partial<ModuleManifest>): ModuleManifest
 
 describe('template-validator', () => {
   describe('validateModuleTemplates - valid references', () => {
-    test('validates nested manifest paths (requires.machine.*)', async () => {
+    test('validates nested manifest paths (requires.system.*)', async () => {
       const manifest = createTestManifest();
 
-      // Test that requires.machine.cpu is valid
-      const machine = manifest.requires.machine;
+      // Test that requires.system.cpu is valid
+      const system = manifest.requires.system;
 
-      expect(machine?.cpu).toBe(2);
-      expect(machine?.memory).toBe(2048);
-      expect(machine?.disk).toBe(20);
-      expect(machine?.storage).toBe('local-lvm');
+      expect(system?.cpu).toBe(2);
+      expect(system?.memory).toBe(2048);
+      expect(system?.disk).toBe(20);
+      expect(system?.storage).toBe('local-lvm');
     });
 
     test('validates capability references', async () => {
