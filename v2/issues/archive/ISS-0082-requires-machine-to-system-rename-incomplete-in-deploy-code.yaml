@@ -1,6 +1,6 @@
 id: ISS-0082
 title: requires.machine → requires.system rename (ISS-0059) is incomplete — deploy code still reads requires.machine, so requires.system modules fail infrastructure selection
-status: open
+status: resolved
 category: bug
 severity: high
 created: 2026-06-10
@@ -51,3 +51,13 @@ notes: |
   golden) — it just couldn't be e2e-exercised because this pre-existing ISS-0059
   regression blocks the e2e earlier. This is a main-breaking regression: any module
   migrated to `requires.system` can't deploy through current code.
+
+  2026-06-10 RESOLVED (verified): all cited deploy-side reads now route through the
+  schema getter `getSingularSystemSpec` — infrastructure-selector.ts:28 (throws
+  "missing requires.system configuration" / ".zone"), module-deploy.ts:419,476
+  (`getSingularSystemSpec(manifest)?.zone`), :671 (`isConfigOnly =
+  !getSingularSystemSpec(manifest)`), deploy-preflight.ts:244. A fleet-wide
+  `grep -rn "requires\.machine"` over apps/celilo/src returns zero direct reads.
+  infrastructure-selector.test.ts asserts `requires.system` and has a
+  `requires.system`-format happy-path case. Acceptance met; no `requires.machine`
+  reads remain outside history.
