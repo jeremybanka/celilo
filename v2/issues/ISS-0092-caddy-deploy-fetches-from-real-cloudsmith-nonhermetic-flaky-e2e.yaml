@@ -1,0 +1,110 @@
+id: ISS-0092
+title: "Known real-internet flake: caddy deploy can stall on a slow real-cloudsmith apt fetch and trip the 180s deploy cap (accepted for now; resilience options captured for the future)"
+status: open
+category: tech-debt
+severity: low
+created: 2026-06-11
+tags: [e2e, caddy, apt, cloudsmith, real-internet-dependency, flaky, deploy-timeout, accepted, deferred, cache-warming, retries]
+summary: |
+  full-stack-pipeline e2e can intermittently fail at the caddy stage: `celilo
+  module deploy caddy` is killed by its 180s timeout (exit 124) at the ansible
+  task "Install Caddy from apt". Reproduced live 2026-06-11: run 1 hung at caddy
+  on BOTH internal retries (exit 124, ~360s on caddy alone, 1326s total → 0/1);
+  an immediate keep'd re-run of the SAME images/code PASSED caddy in 452s (1/1).
+  Same code, same build — intermittent.
+
+  DECISION (2026-06-11): accept this as a tolerated REAL-INTERNET FLAKE for now.
+  The e2e is not hermetic and won't be short of NixOS-style pinning — every module
+  deploy does `apt update` + installs against real upstreams (ports.ubuntu.com for
+  prerequisites, dl.cloudsmith.io for caddy, etc.). cloudsmith is simply a flakier
+  endpoint than ports. We are NOT building a caddy-specific mirror or reviving the
+  apt cache right now. This issue is the write-up of the problem + the resilience
+  options, to be picked up if/when the flake becomes annoying enough to invest in.
+
+  Mechanism (confirmed by live repro):
+    - caddy installs from the REAL external repo https://dl.cloudsmith.io/... at
+      deploy time (modules/caddy/ansible/roles/caddy/tasks/main.yml.tpl). It is the
+      only HTTPS apt repo a target box uses; ports.ubuntu.com is plain http.
+    - When cloudsmith's CDN edge STALLS (connection accepted, transfer never
+      completes — distinct from cleanly unreachable, which apt just `Ign`ores in
+      ~35s and returns rc=0), apt's Retries=5 × Timeout=30s
+      (packages/e2e/config/apt/99retries.conf) burn >180s, tripping the
+      `celilo module deploy` cap → exit 124 at "Install Caddy from apt".
+    - Compounding: packages/e2e/config/resolver/unbound.conf forwards the root zone
+      to REAL public DNS (8.8.8.8/1.1.1.1), so dl.cloudsmith.io resolves over the
+      real internet and intermittently returns AAAA records the IPv4-only topology
+      can't route — another way to spend a connection attempt before IPv4 fallback.
+
+  Live repro evidence (keep'd stack, 2026-06-11):
+    - Routing caddy's cloudsmith fetch through a stalling proxy: `apt-get update`
+      took 212s with the baked Retries=5×30 config (> the 180s deploy cap), vs 48s
+      with a simulated Retries=3×10 bound.
+    - A plain `apt-get update` against real cloudsmith hung >120s then succeeded in
+      3s on the very next try — the intermittent real-egress stall, observed live,
+      unprompted. This is exactly why run 1 failed and run 2 passed.
+
+  Proven NOT the cause: apt-get update cold (~3s, 10x no stall), apt install caddy
+  fresh+upgrade (2-5s, 8x no stall), apt-daily/unattended lock contention (timers
+  disabled, pkg absent), caddy.service boot (minimal :80 Caddyfile, no ACME),
+  on_install ACME poll (runs after ansible, throws exit 1 not 124), the operator's
+  VPN specifically. And NOT the ISS-0087/0083/0009 code in 5088b12 (caddy is the
+  provider; those touch the consumer reconcile path / publish / dns-backfill).
+scope: |
+  Future resilience options (NONE implemented — deferred per the decision above),
+  roughly cheapest → most thorough. The suite stays non-hermetic in all of them;
+  the goal would be reducing exposure to a flaky real upstream, not eliminating it.
+
+    1. TAME THE RETRY MATH (packages/e2e/config/apt/99retries.conf). Lower
+       Retries/Timeout (e.g. 3×10 → ~48s worst case) so a stalled fetch fails fast
+       and LOUD instead of silently eating the 180s budget. Turns a confusing
+       exit-124 timeout into a quick, legible failure — but the run still FAILS
+       when cloudsmith stalls; it doesn't make it pass.
+       TRADEOFF (why this isn't a free win): the 5×30 config was deliberately set
+       BECAUSE direct upstream (after apt-cacher-ng was removed) returns partial
+       indexes on a cold update; the generous retries ride that out. Lowering them
+       risks reintroducing the "No package matching X" partial-index flake. Net:
+       trades one flake for the risk of another — needs thought, hence deferred.
+    2. REVIVE A SHARED APT CACHE, pre-seeded at build-infra. apt-cacher-ng was
+       REMOVED (packages/e2e/src/docker-compose-generator.ts:235,638). A cache
+       routed in front of ALL upstreams (ports + cloudsmith + future repos) and
+       pre-seeded when the build host has good internet would make test-time
+       fetches cache hits — generic, not per-repo. Caveat: a genuine cache miss
+       still falls through to real upstream and can stall; pre-seeding is the
+       load-bearing part.
+    3. PER-REPO IN-TOPOLOGY MIRROR (matches npm-registry-sim / apt-repo-sim):
+       serve the caddy .deb locally, map dl.cloudsmith.io → it via DNS + a trusted
+       cert. Most thorough for caddy, but whack-a-mole (next external repo needs
+       its own), and the HTTPS/DNS/TLS wiring is the fragile part. Superseded by
+       option 2 as the general approach.
+    4. Acquire::ForceIPv4 on target boxes (99retries.conf) or stop the resolver
+       handing back AAAA — removes the unroutable-IPv6 false-path. Minor; IPv6
+       fast-fails on this topology anyway (no v6 route), so this is cosmetic
+       relative to the stall itself.
+  Do NOT "fix" by bumping the 180s deploy timeout (masks it; violates the e2e
+  timeout discipline) or by pointing public DNS at an internal IP for a real host.
+acceptance:
+  - (If/when picked up) caddy's deploy no longer trips the 180s cap on a slow
+    real-cloudsmith fetch — either the fetch is served/cached locally, or the apt
+    retry budget is bounded well under the cap AND the partial-index regression it
+    guards against is handled another way.
+  - full-stack-pipeline's caddy stage is deterministic across N consecutive runs.
+  - Until then: this flake is a KNOWN, ACCEPTED real-internet dependency — a caddy
+    deploy failing with exit 124 at "Install Caddy from apt" is this, and a re-run
+    is the expected workaround (the stall is transient).
+related:
+  docs:
+    - modules/caddy/ansible/roles/caddy/tasks/main.yml.tpl
+    - packages/e2e/config/apt/99retries.conf
+    - packages/e2e/config/resolver/unbound.conf
+    - packages/e2e/src/docker-compose-generator.ts
+  issues: [ISS-0063, ISS-0064, ISS-0066, ISS-0074]
+notes: |
+  2026-06-11: Diagnosed live on a --keep'd full-stack-pipeline stack. Started from
+  an initial "it's your VPN" misattribution (wrong — the operator rightly pushed
+  back: e2e has never been environmental in that sense), narrowed to the real
+  mechanism above, then the operator made the call to ACCEPT the flake rather than
+  chase hermeticity: every deploy already depends on real apt egress, and full
+  hermetic sealing isn't realistic short of NixOS. So this is filed as the write-up
+  of a deferred problem, not active work. Sibling to the other "e2e depends on real
+  internet" issues (ISS-0064/0066) — if those get a general fix (e.g. a pre-seeded
+  apt cache, option 2), this flake goes away with them.
