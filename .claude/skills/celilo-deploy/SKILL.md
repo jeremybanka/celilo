@@ -52,6 +52,49 @@ Every celilo command AND every deploy-log read runs as `sudo -u celilo` on this 
 
 ---
 
+## Updating the celilo management system itself (celilo-mgr is APT-managed)
+
+**celilo-mgr's `celilo` is installed and upgraded via APT — NOT npm, NOT a global
+`bun add`, NOT a re-run of install.sh.** Do not assume otherwise: the
+`/var/celilo/node_modules/@celilo/*` dirs you'll see were laid down by the .deb's
+postinst, not by an npm install. Confirm the truth with **`apt-cache policy celilo`**
+(shows the installed version and the source `https://apt.celilo.computer stable main`).
+
+How it fits together (v2/CELILO_APT_PACKAGE.md):
+- The `celilo` **.deb is a thin wrapper pinned to one `@celilo/cli` version** — at
+  install time it `bun install @celilo/cli@<version>` into `/var/celilo` (mise-pinned
+  bun). **The .deb version == the `@celilo/cli` version.** npm is the source of
+  truth; the .deb just pins + installs it.
+- The apt repo at **apt.celilo.computer** *is* the **`celilo-apt-repo` module**
+  (reprepro + a Bun HTTP server exposing the `apt_publish` capability; GPG-signed
+  Release).
+
+To roll a new celilo version onto celilo-mgr (the full chain — npm alone is NOT
+enough; celilo-mgr won't see it until the .deb ships):
+1. **Publish `@celilo/cli@<v>` to npm** — `bun run publish` (see CLAUDE.md Publishing
+   Protocol; alpha during iteration). Note: `@celilo/e2e` 413s the publish (ISS-0047,
+   0.20 GB) — the cli still goes up first, but the run aborts before the *module*
+   publishes.
+2. **Build the .deb** for `<v>` — `bun run build:deb` (per modules/celilo-apt-repo
+   README) → `celilo_<v>_arm64.deb`.
+3. **Publish the .deb** via celilo-apt-repo's `apt_publish` capability (authenticated
+   HTTPS upload to `https://apt.celilo.computer/-/publish` → `reprepro
+   processincoming` → re-signs Release). Intended automated path: build-bus → forgejo
+   "build published" webhook → `apt_publish` (design D8).
+4. **On celilo-mgr:** `sudo apt update && sudo apt install celilo=<v>` (or
+   `sudo apt upgrade celilo` for latest) — the canonical upgrade path.
+
+⚠️ The exact `build:deb` + manual `apt_publish` invocations weren't fully exercised
+yet — confirm them against `modules/celilo-apt-repo/` + `v2/CELILO_APT_PACKAGE.md`
+before running, and prefer the build-bus automation once wired. But the SHAPE is
+fixed: **publish npm → build .deb → apt_publish to apt.celilo.computer → apt
+install/upgrade on celilo-mgr.** NEVER try to `bun add` / npm-install celilo onto
+celilo-mgr directly.
+
+Refs: v2/CELILO_APT_PACKAGE.md, modules/celilo-apt-repo/, apps/celilo/designs/OS_PACKAGE_DISTRIBUTION.md.
+
+---
+
 ## What celilo is (the model)
 
 - **Module** — a deployable unit (manifest + terraform + ansible). **Capability** —
