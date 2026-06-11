@@ -1,0 +1,48 @@
+id: ISS-0084
+title: A cli change that drops a celilo-variable breaks every deployed module whose .tpl still uses it — generation fails post-upgrade with a vague error
+status: open
+category: bug
+severity: high
+created: 2026-06-10
+tags: [cli, modules, celilo-variables, generation, migration, coupling, requires-system, upgrade]
+summary: |
+  Upgrading celilo-mgr to @celilo/cli@0.5.0-alpha.0 (which removed `requires.machine`
+  resolution per [[ISS-0082]]) made forgejo's in-place redeploy fail at GENERATION
+  with "Failed to resolve variables in templates:" — because celilo-mgr's *deployed*
+  forgejo module is the pre-migration copy whose terraform template still uses
+  `$self:requires.machine.cpu` etc., and the new cli no longer resolves that var.
+
+  Root: the cli's celilo-variable RESOLVER and the modules' TEMPLATE variables are
+  coupled. Dropping a variable from the cli silently breaks every already-deployed
+  module whose `.tpl` files still reference it. Running modules are unaffected; only
+  REDEPLOYS fail — so the breakage is latent until the next deploy. The repo's
+  modules are already migrated (forgejo's template uses `$self:requires.system.*`);
+  the deployed ones on celilo-mgr are stale because the module *publish* never
+  completed (blocked by [[ISS-0047]]).
+scope: |
+  Two parts:
+  1. Fail LOUDLY and PRECISELY. Generation's "Failed to resolve variables in
+     templates:" must name the unresolved variable(s), the module, and the template
+     file — so the cause ("this deployed module predates the cli's requires.system
+     migration") is obvious, not a guessing game.
+  2. Make the coupling manageable. A cli upgrade that drops a celilo-variable must be
+     paired with refreshing deployed modules to versions that don't use it. Options:
+     a preflight/compat check that flags deployed modules referencing variables the
+     current cli can't resolve; and/or a fleet-wide "refresh module sources" step
+     after a cli upgrade. (Per Rule 3.9 the answer is the coordinated refresh, NOT a
+     resolver fallback.)
+  For THIS migration: refresh every celilo-mgr module to its requires.system version
+  (re-publish modules once [[ISS-0047]] is fixed → re-import / fleet redeploy).
+acceptance:
+  - After a cli upgrade that drops a variable, generation either is prevented by a
+    compat preflight or fails with a precise error (unresolved var X in module Y,
+    template Z) — never a bare "Failed to resolve variables."
+  - There's a supported way to refresh all deployed module sources after a cli bump.
+related:
+  docs: []
+  issues: [ISS-0082, ISS-0059, ISS-0047]
+notes: |
+  2026-06-10: Hit live taking ISS-0055 to celilo-mgr. The cli upgrade landed fine
+  (@celilo/cli@0.5.0-alpha.0) but forgejo's in-place redeploy died at generation on
+  the stale `requires.machine` template. cli + modules must version together on a
+  stamp-out migration.

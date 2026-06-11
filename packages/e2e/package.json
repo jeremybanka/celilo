@@ -33,11 +33,7 @@
     "npm-registry-server/tsconfig.json",
     "npm-registry-server/src/",
     "scripts/",
-    "README.md",
-    "netapps/*.netapp",
-    "!netapps/celilo-registry.netapp",
-    ".celilo-website-cache/",
-    ".npm-registry-cache/"
+    "README.md"
   ],
   "dependencies": {
     "@celilo/cli-display": "workspace:^",
