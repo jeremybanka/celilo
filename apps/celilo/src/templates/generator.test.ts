@@ -12,6 +12,7 @@ import {
   injectProxmoxLxcDns,
   isTemplateFile,
   readTemplateFiles,
+  targetNodeFromTfState,
   writeGeneratedFiles,
 } from './generator';
 import type { GeneratedFile } from './types';
@@ -651,7 +652,7 @@ resource "proxmox_lxc" "container" {
       expect(out).toContain('  nameserver = "$self:lxc_nameserver"');
       expect(out).toContain('  lifecycle {');
       expect(out).toContain(
-        '    ignore_changes = [nameserver, network[0].hwaddr, rootfs[0].volume]',
+        '    ignore_changes = [nameserver, network[0].hwaddr, rootfs[0].volume, ssh_public_keys]',
       );
       // Injected immediately after the opening line, before author attributes.
       const lines = out.split('\n');
@@ -668,7 +669,7 @@ resource "proxmox_lxc" "container" {
       expect(out).not.toContain('nameserver = "$self:lxc_nameserver"');
       expect(out).toContain('  lifecycle {');
       expect(out).toContain(
-        '    ignore_changes = [nameserver, network[0].hwaddr, rootfs[0].volume]',
+        '    ignore_changes = [nameserver, network[0].hwaddr, rootfs[0].volume, ssh_public_keys]',
       );
     });
 
@@ -712,8 +713,34 @@ resource "proxmox_lxc" "container" {
       expect(out).toContain('    nameserver = "$self:lxc_nameserver"');
       expect(out).toContain('    lifecycle {');
       expect(out).toContain(
-        '      ignore_changes = [nameserver, network[0].hwaddr, rootfs[0].volume]',
+        '      ignore_changes = [nameserver, network[0].hwaddr, rootfs[0].volume, ssh_public_keys]',
       );
     });
+  });
+});
+
+describe("targetNodeFromTfState (ISS-0090 — terraform state is celilo's placement record)", () => {
+  test('reads the node from the proxmox_lxc target_node attribute', () => {
+    const state = {
+      resources: [
+        {
+          type: 'proxmox_lxc',
+          instances: [{ attributes: { target_node: 'node2', id: 'node2/lxc/200' } }],
+        },
+      ],
+    };
+    expect(targetNodeFromTfState(state)).toBe('node2');
+  });
+
+  test('falls back to parsing the resource id when target_node is absent', () => {
+    const state = {
+      resources: [{ type: 'proxmox_lxc', instances: [{ attributes: { id: 'node3/lxc/201' } }] }],
+    };
+    expect(targetNodeFromTfState(state)).toBe('node3');
+  });
+
+  test('returns null when there is no proxmox_lxc resource (fresh/empty state)', () => {
+    expect(targetNodeFromTfState({ resources: [] })).toBeNull();
+    expect(targetNodeFromTfState({})).toBeNull();
   });
 });

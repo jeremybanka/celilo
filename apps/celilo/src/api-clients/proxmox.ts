@@ -114,6 +114,18 @@ async function makeProxmoxRequest<T>(
         });
       });
 
+      // Fail fast instead of hanging on an unreachable host (no implicit timeout
+      // on https.request). Callers treat a failed result as "couldn't reach
+      // Proxmox" and fall back accordingly.
+      req.setTimeout(15_000, () => {
+        req.destroy();
+        resolve({
+          success: false,
+          message: 'Request timed out',
+          details: { timeoutMs: 15_000 },
+        });
+      });
+
       req.end();
     } catch (error) {
       resolve({
@@ -484,6 +496,51 @@ export async function listNodeStorage(
   ProxmoxResult<Array<{ storage: string; content: string; active: number; enabled: number }>>
 > {
   return makeProxmoxRequest(credentials, `/nodes/${nodeName}/storage`);
+}
+
+/**
+ * Find which Proxmox node a given VMID currently lives on.
+ *
+ * Queries the cluster resource inventory (`/cluster/resources`), which lists
+ * every guest across all nodes with its current node, and matches by VMID
+ * (unique cluster-wide). Returns the node name, or `null` if the VMID isn't
+ * present — i.e. the container hasn't been created yet (a first deploy).
+ *
+ * ISS-0090: this is celilo's source of truth for WHERE a system currently is.
+ * A redeploy must target the node Proxmox reports here, NOT re-derive placement
+ * from the service's `default_target_node` (which only governs new placement) —
+ * otherwise a changed default tries to relocate every running container.
+ */
+export async function getNodeForVmid(
+  credentials: ProxmoxCredentials,
+  vmid: number,
+): Promise<ProxmoxResult<string | null>> {
+  // makeProxmoxRequest sends only url.pathname, so a `?type=vm` filter would be
+  // dropped — fetch the full inventory and match by vmid client-side instead.
+  const result = await makeProxmoxRequest<Array<{ vmid?: number; node?: string }>>(
+    credentials,
+    '/cluster/resources',
+  );
+
+  if (!result.success) {
+    return result;
+  }
+
+  return { success: true, data: findNodeForVmid(result.data, vmid) };
+}
+
+/**
+ * Find the node a VMID lives on within a Proxmox cluster-resource list. Pure
+ * matching logic, split out from the network call for testability (Rule 10).
+ * Non-guest entries (storage/node rows) have no `vmid` and are skipped. Returns
+ * the node name, or `null` when the VMID isn't present.
+ */
+export function findNodeForVmid(
+  resources: Array<{ vmid?: number; node?: string }>,
+  vmid: number,
+): string | null {
+  const match = resources.find((r) => typeof r.vmid === 'number' && r.vmid === vmid);
+  return match?.node ?? null;
 }
 
 /**

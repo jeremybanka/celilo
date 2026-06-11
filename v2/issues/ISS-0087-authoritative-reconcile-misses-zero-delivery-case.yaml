@@ -1,0 +1,41 @@
+id: ISS-0087
+title: Authoritative public_web reconcile (ISS-0081 A1/A2) doesn't fail when a route is registered but ZERO providers reconcile it
+status: open
+category: bug
+severity: medium
+created: 2026-06-10
+tags: [iss-0081, capability-loader, reconcile, public_web, authoritative, dual-plane, false-success]
+summary: |
+  The ISS-0081 authoritative reconcile (apps/celilo/src/hooks/capability-loader.ts
+  onRoutesChanged) throws on `noDispatcher`, `timedOut`, or `failed > 0` — but NOT
+  on the case `events > 0 && succeeded === 0 && failed === 0`: a route WAS registered,
+  the dispatcher IS alive, yet ZERO providers reconciled it (no subscriber consumed
+  the routes_changed event). That registers a route nobody applied and reports success.
+
+  Found live: forgejo (deployed via celilo-mgr) registered git.celilo.computer's
+  reverse-proxy route and the deploy did NOT throw — but caddy had NO
+  reconcile_routes subscription on the bus at all (it was lost in the migration —
+  the event bus wasn't backed up, see [[ISS-0088]]), so the event had zero
+  deliveries. caddy never reconciled, git never got a cert. B5's public-URL health
+  check caught the end result, but the wiring step itself should have failed loudly
+  (no provider applied the route).
+scope: |
+  - capability-loader.ts onRoutesChanged: also throw when `reconcile.events > 0 &&
+    reconcile.succeeded === 0` (no provider reconciled the registered route). A
+    module that declares `requires: public_web` MUST have a provider consume its
+    route; zero deliveries means the route is not served — that's a failure, not a
+    benign "nothing to reconcile" (which is `events === 0`).
+  - Distinguish the two: `events === 0` (no routes changed → fine) vs `events > 0,
+    succeeded === 0` (route changed but nobody applied it → fail).
+acceptance:
+  - A route registered with no provider reconciling it fails the deploy at the wiring
+    step (not only later at the consumer's health check).
+related:
+  docs: []
+  issues: [ISS-0081, ISS-0086, ISS-0088]
+notes: |
+  2026-06-10: This hole let forgejo's git.celilo.computer route "succeed" silently
+  even though caddy had NO subscriber to consume the route (the bus subscriptions
+  were dropped in the migration — ISS-0088). The fix tightens A1/A2 to the same
+  standard as the rest of ISS-0081 — no silent success when the provider didn't
+  actually apply it.

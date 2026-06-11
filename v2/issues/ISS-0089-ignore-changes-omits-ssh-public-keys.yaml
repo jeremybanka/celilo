@@ -1,0 +1,42 @@
+id: ISS-0089
+title: ISS-0055 lifecycle ignore_changes omits ssh_public_keys → key drift forces a destructive REPLACE on old-deployed modules
+status: open
+category: bug
+severity: medium
+created: 2026-06-10
+tags: [iss-0055, terraform, proxmox, lxc, ignore_changes, ssh_public_keys, redeploy, forcenew]
+summary: |
+  caddy's redeploy plan included `ssh_public_keys ... # forces replacement`: the
+  LXC's create-time SSH keys differ from what the config now generates, and
+  ssh_public_keys is ForceNew in proxmox_lxc, so it triggers a destructive REPLACE.
+  The ISS-0055 generator (templates/generator.ts injectProxmoxLxcDns) injects
+  `ignore_changes = [nameserver, network[0].hwaddr, rootfs[0].volume]` but NOT
+  ssh_public_keys. Rotating or regenerating the authorized keys on an existing
+  container should NOT recreate it.
+
+  forgejo didn't hit this because it was deployed recently (its keys match the
+  current config); old deployments (caddy) drifted and do hit it. So as-is, any
+  old-deployed proxmox module will plan a REPLACE on its next deploy purely from key
+  drift.
+scope: |
+  - generator injectProxmoxLxcDns: add `ssh_public_keys` to the lifecycle
+    ignore_changes list.
+  - Audit the other proxmox_lxc create-time attributes that legitimately drift but
+    must NOT force a recreate, and include them (the caddy plan also showed churn on
+    bwlimit/force/restore/template/unique/ostype/current_node — most are
+    computed/known-after-apply and already benign, but confirm none force replace).
+  - Do NOT add target_node — a node change is real and must be migrated (ISS-0090),
+    not ignored.
+  - This is a generator change → republish @celilo/cli → upgrade celilo-mgr →
+    refresh the deployed modules' sources, same chain as the requires.system work.
+acceptance:
+  - An old-deployed proxmox module with drifted ssh_public_keys redeploys in-place
+    (no REPLACE attributable to key drift); only genuinely destructive changes
+    (e.g. node move) are flagged.
+related:
+  docs: []
+  issues: [ISS-0055, ISS-0090]
+notes: |
+  2026-06-10: Found on caddy's redeploy alongside the node2→node3 move (ISS-0090).
+  Two independent ForceNew triggers on the same plan; this one is a pure
+  ignore_changes omission, fixable in the generator.

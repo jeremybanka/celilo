@@ -105,9 +105,19 @@ Refs: v2/CELILO_APT_PACKAGE.md, modules/celilo-apt-repo/, apps/celilo/designs/OS
 - **Deploy pipeline:** generate → terraform CREATE/UPDATE (the ISS-0055 guard
   refuses destructive REPLACE) → SSH wait (fleet key) → ansible install → capability
   wiring (caddy/DNS/OIDC/firewall).
-- **Placement & IPs:** node = the service's `default_target_node`; IP = IPAM
-  first-free in `network.<zone>.subnet` minus exclusions. (See CLI_REFERENCE for how
-  to influence both — they're operator-settable, not things to hand-edit.)
+- **Placement & IPs:** for a NEW module, node = the service's `default_target_node`;
+  IP = IPAM first-free in `network.<zone>.subnet` minus exclusions. (See CLI_REFERENCE
+  for how to influence both — they're operator-settable, not things to hand-edit.)
+- **Placement is sticky on redeploy (ISS-0090):** `default_target_node` governs only
+  *new* placement. Re-deploying an existing container reads its node from the module's
+  terraform state (celilo's record of where it actually lives) and keeps it there —
+  changing the service default does NOT relocate running systems. So a redeploy after
+  a default change plans a clean in-place UPDATE on the original node, not a
+  destructive REPLACE. Relocating a module to a different node is a *deliberate*
+  operation (a future `module migrate <id> --to <node>`, which does the Proxmox
+  migration + reconciles state), never a side-effect of the default drifting. Also
+  (ISS-0089) `ssh_public_keys` is in the LXC `ignore_changes`, so rotating the fleet
+  key no longer forces a REPLACE on older deployments.
 - **Interview:** a deploy needing input emits `*.required.*` on the event bus and
   waits forever — hence the responder.
 - **Out-of-band = drift.** Anything done outside celilo (raw `pct`, editing a
@@ -161,8 +171,11 @@ another box.
 unreachable (internal DNS down → can't hairpin to `celilo.computer`), import the
 on-disk source and **say so**.
 
-**[3/7] Place + configure + preflight (~20s).** Confirm the node (service
-`default_target_node`) and tell the operator where it'll land. Set fleet config
+**[3/7] Place + configure + preflight (~20s).** Confirm the node and tell the
+operator where it'll land — a NEW module lands on the service `default_target_node`;
+a REDEPLOY stays on the node it's already on (read from terraform state, ISS-0090),
+so don't be alarmed if a redeploy's node differs from the current default. Set fleet
+config
 (`module config set`; let preflight name what's actually required — don't fight
 "invalid key"). Generate secrets server-side, never printed
 (`module secret set <id> <key> "$(openssl rand …)"`; retrievable via
