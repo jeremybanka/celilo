@@ -388,6 +388,16 @@ export async function loadCapabilityFunctions(
               `public_web reconcile for ${consumingModuleId}: ${reconcile.failed} delivery(ies) failed — caddy could not apply the route, so the hostname is not served.`,
             );
           }
+          // ISS-0087: a route WAS registered and the dispatcher IS alive, yet ZERO
+          // providers reconciled it (no subscriber consumed routes_changed). That
+          // registers a route nobody applied and would otherwise report success.
+          // `events === 0` means no routes changed (benign); `events > 0 &&
+          // succeeded === 0` means the route changed but nobody served it — a failure.
+          if (reconcile.events > 0 && reconcile.succeeded === 0) {
+            throw new Error(
+              `public_web route for ${consumingModuleId} changed (${reconcile.events} event(s)) but NO provider reconciled it — caddy has no reconcile_routes subscription on the bus, so the route is persisted yet never served (no site block, no cert). Ensure a public_web provider (caddy) is deployed and subscribed.`,
+            );
+          }
         },
       });
       debugLog(`public_web: loaded via framework implementation for ${consumingModuleId}`);

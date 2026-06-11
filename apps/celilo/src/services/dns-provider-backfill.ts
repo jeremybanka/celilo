@@ -15,7 +15,7 @@
  */
 
 import type { DnsInternalCapability, HookLogger } from '@celilo/capabilities';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import { capabilities as capabilitiesTable, modules, webRoutes } from '../db/schema';
 import { loadCapabilityFunctions, resolveFirewallNatIp } from '../hooks/capability-loader';
@@ -54,7 +54,19 @@ export async function backfillProviderDns(
 ): Promise<void> {
   logger.info(`dns_internal provider '${moduleId}' deployed — backfilling DNS for all systems`);
 
-  const deployed = db.select().from(modules).all();
+  // ISS-0009: register only DEPLOYED systems, never IMPORTED-but-undeployed
+  // modules (those have a hostname/target_ip configured but nothing serving at
+  // that address — registering an A record for them is a phantom record). A
+  // deployed system is INSTALLED or VERIFIED. The provider itself is already
+  // INSTALLED by the time backfill runs (module-deploy transitions state before
+  // calling this), but we union its id explicitly so the provider's own
+  // self-record is registered even if that transition order ever changes —
+  // critical in daemonless contexts where no dispatcher delivers system.created.
+  const deployed = db
+    .select()
+    .from(modules)
+    .where(or(inArray(modules.state, ['INSTALLED', 'VERIFIED']), eq(modules.id, moduleId)))
+    .all();
   const failures: string[] = [];
 
   // One register per deployed system across all modules — a module with N

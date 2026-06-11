@@ -29,7 +29,13 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join, relative } from 'node:path';
-import { ALPHA_TAG, alphaSkipDecision, nextAlphaNumber, stripAlphaSuffix } from './alpha';
+import {
+  ALPHA_TAG,
+  alphaSkipDecision,
+  nextAlphaNumber,
+  prereleaseDistTag,
+  stripAlphaSuffix,
+} from './alpha';
 import { REPO_ROOT, isPublished, readPkg } from './helpers';
 import type {
   PackageJson,
@@ -140,6 +146,10 @@ export function planWorkspace(opts: PlanWorkspaceInput): PlanWorkspaceOutput {
       workspaceVersions.set(name, versionToPublish);
     } else {
       versionToPublish = version;
+      // ISS-0083: a prerelease version in package.json (e.g. 0.5.0-alpha.0)
+      // must publish under its prerelease dist-tag, never `latest`. Only
+      // stable versions get `latest` (tag stays undefined).
+      tag = prereleaseDistTag(versionToPublish);
       if (isPublished(name, versionToPublish)) {
         skipReason = 'already published';
       }

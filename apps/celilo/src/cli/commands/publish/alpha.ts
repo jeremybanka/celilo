@@ -53,6 +53,29 @@ export function isAlphaVersion(version: string): boolean {
 }
 
 /**
+ * ISS-0083: the npm dist-tag a version must publish under, derived from
+ * its semver prerelease identifier. A prerelease (e.g. `0.5.0-alpha.0`,
+ * `1.0.0-beta.2`, `1.0.0-rc.1`) MUST be tagged with its prerelease name
+ * (`alpha`/`beta`/`rc`/…), NEVER `latest` — otherwise `npm install <pkg>`
+ * (no tag) pulls a prerelease, and the prerelease tag the .deb resolves
+ * (`@celilo/cli@alpha`) goes stale. A stable version returns undefined
+ * (publish defaults to `latest`, which is correct for stable).
+ *
+ * The tag is the FIRST dot-separated token of the prerelease component:
+ *   0.5.0-alpha.0   → "alpha"
+ *   1.0.0-beta.2    → "beta"
+ *   1.0.0-rc.1      → "rc"
+ *   1.0.0           → undefined (→ latest)
+ */
+export function prereleaseDistTag(version: string): string | undefined {
+  const dash = version.indexOf('-');
+  if (dash === -1) return undefined;
+  const prerelease = version.slice(dash + 1);
+  const identifier = prerelease.split('.')[0];
+  return identifier || undefined;
+}
+
+/**
  * Pure inner of `nextAlphaNumber`. Given the full list of versions
  * for a package (whatever `npm view <name> versions --json` returned)
  * and a target semver core, returns the next alpha N to ship.

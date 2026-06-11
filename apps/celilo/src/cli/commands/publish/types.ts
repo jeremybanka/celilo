@@ -166,8 +166,13 @@ export interface WorkspaceItem {
    * `X.Y.Z-alpha.N` for alpha mode, base-stripped for promote mode.
    */
   versionToPublish: string;
-  /** npm dist-tag override (only `'alpha'` for alpha mode; undefined → `@latest`). */
-  tag?: 'alpha';
+  /**
+   * npm dist-tag override. `'alpha'` for alpha mode; for normal mode a
+   * prerelease version (e.g. `0.5.0-alpha.0`) derives its tag from the
+   * prerelease identifier (ISS-0083) so it never lands on `@latest`.
+   * undefined → `@latest` (only for stable versions).
+   */
+  tag?: string;
   /**
    * Rewrite recipe applied to the package's package.json immediately
    * before `bun publish`. Restored from `originalPackageJson` after.

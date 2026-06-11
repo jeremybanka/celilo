@@ -14,6 +14,7 @@ import {
   isAlphaVersion,
   parsePackageSpec,
   pickNextAlphaN,
+  prereleaseDistTag,
   stripAlphaSuffix,
 } from './alpha';
 
@@ -77,6 +78,31 @@ describe('isAlphaVersion', () => {
     expect(isAlphaVersion('0.7.14')).toBe(false);
     expect(isAlphaVersion('0.7.14-beta.0')).toBe(false);
     expect(isAlphaVersion('0.7.14-alpha')).toBe(false); // no .N
+  });
+});
+
+describe('prereleaseDistTag (ISS-0083)', () => {
+  test('stable versions get no override → @latest', () => {
+    expect(prereleaseDistTag('0.5.0')).toBeUndefined();
+    expect(prereleaseDistTag('1.0.0')).toBeUndefined();
+    expect(prereleaseDistTag('10.20.30')).toBeUndefined();
+  });
+
+  test('prerelease versions derive their dist-tag from the identifier', () => {
+    expect(prereleaseDistTag('0.5.0-alpha.0')).toBe('alpha');
+    expect(prereleaseDistTag('0.5.0-alpha.3')).toBe('alpha');
+    expect(prereleaseDistTag('1.0.0-beta.2')).toBe('beta');
+    expect(prereleaseDistTag('1.0.0-rc.1')).toBe('rc');
+  });
+
+  test('prerelease without a dotted counter still yields its identifier', () => {
+    expect(prereleaseDistTag('1.0.0-alpha')).toBe('alpha');
+    expect(prereleaseDistTag('1.0.0-next')).toBe('next');
+  });
+
+  test('a prerelease NEVER maps to latest', () => {
+    expect(prereleaseDistTag('0.5.0-alpha.0')).not.toBe('latest');
+    expect(prereleaseDistTag('0.5.0-alpha.0')).not.toBeUndefined();
   });
 });
 
