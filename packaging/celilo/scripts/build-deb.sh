@@ -57,7 +57,15 @@ fi
 # would mangle `-1` into a `~1` prerelease). Example:
 #   CELILO_VERSION=0.4.0 CELILO_DEB_REVISION=1  →  deb 0.4.0-1, pins npm 0.4.0.
 DEB_REVISION="${CELILO_DEB_REVISION:-}"
-FULL_DEB_VERSION="${DEB_VERSION}${DEB_REVISION:+-${DEB_REVISION}}"
+# Optional Debian epoch (CELILO_EPOCH). Needed to supersede a previously-published
+# version that used a WRONG scheme — e.g. an early `.deb` versioned `0.5.0-alpha.1`
+# (dash = Debian revision → sorts ABOVE `0.5.0`), which the correct `0.5.0~alpha.2`
+# (tilde = prerelease → sorts BELOW `0.5.0`) cannot otherwise supersede. An epoch
+# (`1:0.5.0~alpha.2`) sorts above any epoch-0 version. Debian convention: the epoch
+# lives in the control Version but NOT in the .deb filename.
+DEB_EPOCH="${CELILO_EPOCH:-}"
+FILE_DEB_VERSION="${DEB_VERSION}${DEB_REVISION:+-${DEB_REVISION}}"
+FULL_DEB_VERSION="${DEB_EPOCH:+${DEB_EPOCH}:}${FILE_DEB_VERSION}"
 echo "build-deb: deb version $FULL_DEB_VERSION; postinst installs @celilo/cli@$NPM_SPEC (arch=$ARCH)"
 
 # ---------- prep a staging copy with the version substituted in ----------

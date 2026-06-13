@@ -202,7 +202,13 @@ Bun.serve({
       return await handlePublish(req);
     }
     if (req.method === 'GET') {
-      return handleStatic(url.pathname);
+      // Decode percent-encoding before resolving on disk: apt URL-encodes the
+      // `~` in prerelease pool filenames as `%7e` (e.g.
+      // `celilo_0.5.0%7ealpha.2_arm64.deb`), and `URL.pathname` leaves it
+      // encoded — so the un-decoded path missed the real `~` file and 404'd.
+      // decodeURI leaves reserved chars (`/`) encoded, and resolveStaticPath
+      // still normalizes + confirms the result stays under APT_REPO_ROOT.
+      return handleStatic(decodeURI(url.pathname));
     }
     return new Response('Method Not Allowed\n', { status: 405 });
   },
