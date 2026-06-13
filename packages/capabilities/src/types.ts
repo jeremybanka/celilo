@@ -126,7 +126,8 @@ export type HookName =
   | 'on_backup_analyze'
   | 'on_restore'
   | 'on_system_event'
-  | 'reconcile_routes';
+  | 'reconcile_routes'
+  | 'refresh_registrations';
 
 /**
  * A registered web route (matches the web_routes DB table shape).

@@ -12,10 +12,12 @@ import type {
   HookLogger,
 } from '@celilo/capabilities';
 import type { NamecheapConfig } from '../celilo/types';
-import { buildDdnsUpdateUrl, parseDdnsPasswords, parseDdnsResponse } from './register-host';
-
-const DDNS_ENDPOINT =
-  process.env.DDNS_ENDPOINT || 'https://dynamicdns.park-your-domain.com/update';
+import {
+  DDNS_ENDPOINT,
+  buildDdnsUpdateUrl,
+  parseDdnsPasswords,
+  parseDdnsResponse,
+} from './ddns-core';
 
 interface NamecheapSecrets {
   ddns_passwords: string;

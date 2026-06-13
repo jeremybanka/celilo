@@ -84,7 +84,12 @@ export type {
   CreateTokenRequest,
   CreateTokenResult,
 } from './idp';
-export type { DnsRegistrarCapability, RegisterHostRequest } from './dns-registrar';
+export type {
+  DnsRegistration,
+  DnsRegistrarCapability,
+  RefreshRegistrationsInputs,
+  RegisterHostRequest,
+} from './dns-registrar';
 export type {
   FirewallCapability,
   ExposeServiceRequest,

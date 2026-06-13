@@ -433,6 +433,42 @@ export const webRoutes = sqliteTable(
 );
 
 /**
+ * DNS registration ledger — one row per (provider, fqdn) the framework
+ * has successfully registered via dns_registrar.registerHost. Written
+ * framework-side by the capability loader (the only layer that knows
+ * both consumer and provider), read back to drive the provider's
+ * periodic refresh_registrations hook and the `celilo dns
+ * registrations` view. Rows die with either module via FK cascade; the
+ * remote DNS record itself stays (Namecheap DDNS has no delete API).
+ * See designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md (B2).
+ */
+export const dnsRegistrations = sqliteTable(
+  'dns_registrations',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    providerModuleId: text('provider_module_id')
+      .notNull()
+      .references(() => modules.id, { onDelete: 'cascade' }),
+    consumerModuleId: text('consumer_module_id')
+      .notNull()
+      .references(() => modules.id, { onDelete: 'cascade' }),
+    fqdn: text('fqdn').notNull(),
+    /** null = provider auto-detected the request's source IP (Namecheap-style). */
+    ip: text('ip'),
+    registeredAt: integer('registered_at', { mode: 'timestamp' })
+      .notNull()
+      .default(sql`(unixepoch())`),
+    refreshedAt: integer('refreshed_at', { mode: 'timestamp' }),
+  },
+  (table) => ({
+    providerFqdnUnique: uniqueIndex('dns_registrations_provider_fqdn_idx').on(
+      table.providerModuleId,
+      table.fqdn,
+    ),
+  }),
+);
+
+/**
  * Backup storage providers - destinations for backup archives
  * Supports local filesystem and S3-compatible storage (AWS S3, MinIO, Backblaze B2, Wasabi)
  */

@@ -59,6 +59,16 @@ CREATE TABLE IF NOT EXISTS dispatcher_heartbeat (
   pid              INTEGER NOT NULL,
   version          TEXT
 );
+
+-- Last emission per timer interval (timer.tick.* events; see timer.ts).
+-- Deliberately NOT derived from the events table: retention sweeps
+-- delete old events, which would make a quiet bus re-tick early.
+-- Additive table — IF NOT EXISTS upgrades existing buses in place, so
+-- SCHEMA_VERSION stays put (a bump would brick every live bus DB).
+CREATE TABLE IF NOT EXISTS timer_state (
+  interval         TEXT PRIMARY KEY,
+  last_emitted_at  INTEGER NOT NULL
+);
 `;
 
 export function applySchema(db: Database): void {

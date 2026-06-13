@@ -179,6 +179,22 @@ export const V1_HOOKS: ContractHooks = {
     outputs: {},
   },
   /**
+   * Periodic re-assertion of a dns_registrar provider's registered
+   * records (designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md B3). The
+   * framework populates `registrations` from the dns_registrations
+   * ledger (module scripts cannot read the celilo DB); the hook
+   * re-sends each {fqdn, ip} to the underlying DNS API and fails —
+   * loudly — if ANY record cannot be re-asserted. Typically driven by
+   * a `timer.tick.15m` subscription.
+   */
+  refresh_registrations: {
+    inputs: {
+      /** Array<{ fqdn: string; ip: string | null }>, framework-injected. */
+      registrations: { required: true },
+    },
+    outputs: {},
+  },
+  /**
    * Build-bus upstream publish hook. The executor passes the
    * PublishEvent fields as env vars (CELILO_EVENT_PAYLOAD,
    * CELILO_EVENT_PACKAGE_NAME, etc.) rather than as named inputs

@@ -641,6 +641,32 @@ This doc started as a forward-looking design. Substantial portions are now imple
 - *Watch dedup is per-watch.* Both the in-process `fireWatches` path and the cross-process polling path can deliver the same event id; each `WatchEntry` owns a `seenIds` set to dedupe. Without this, a single emit-and-poll cycle could fire the same handler twice.
 - *AI-agent participation is the headline payoff.* The doc started with this as a small wrapper-tool concept; in practice the responder pattern (Shape 2 above) is where the bus pays for itself — it lets AI assistants help with operator setup without driving a TUI.
 
+## Timer events (the bus's scheduler surface)
+
+Added 2026-06-12 (designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md): the
+running dispatcher doubles as celilo's only scheduler. Each loop tick it
+calls `emitDueTimerTicks` (`src/timer.ts`), which emits
+`timer.tick.<interval>` for a fixed menu of intervals — `5m`, `15m`,
+`1h`, `1d` — when BOTH (a) at least one subscriber pattern matches the
+type and (b) the interval has elapsed since the last emission, tracked
+in the `timer_state` table (NOT the retention-swept events table).
+Missed ticks are never backfilled: a bus that was down for a day emits
+one `timer.tick.15m` on resume, not 96. Payload:
+`{ interval, scheduled_at }`.
+
+Consumers are ordinary manifest `subscriptions:` — namecheap's
+`refresh_registrations` hook (re-assert all DDNS registrations) is the
+first; timer-driven backups are filed as ISS-0093. The menu is
+deliberately fixed: arbitrary per-subscriber intervals would mean
+parsing periods out of the subscriber table.
+
+Because everything event-driven now assumes a standing dispatcher, the
+celilo-mgmt module installs + enables a supervised `celilo events run`
+unit (`celilo events install-daemon --system`; systemd unit on Linux, a
+root LaunchDaemon on macOS) and both its on_install and health_check
+hooks fail loudly when `bus.health()` reports `no_dispatcher`
+(ISS-0086).
+
 ## Recommendation
 
 Build the bus as `@celilo/event-bus` in `infra/packages/event-bus/`. Surface is what's described above: emit, persistent-subscribe + transient-watch + linked-onEvent, defineHandler/defineQueryHandler, query/reply, typed event registry, heartbeat-driven health, default concurrency 4, retention sweep.

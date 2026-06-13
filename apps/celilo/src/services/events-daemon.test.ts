@@ -8,6 +8,7 @@ import {
   readInstalledUnit,
   renderLaunchdPlist,
   renderSystemdUnit,
+  resolveRunAsUser,
   uninstallDaemon,
 } from './events-daemon';
 
@@ -19,6 +20,7 @@ describe('renderSystemdUnit', () => {
       pollMs: 1000,
       concurrency: 4,
       home: '/home/op',
+      scope: 'user',
     });
     expect(out).toContain(
       'ExecStart=/usr/local/bin/celilo events run --poll-ms 1000 --concurrency 4',
@@ -26,6 +28,7 @@ describe('renderSystemdUnit', () => {
     expect(out).toContain('Environment=EVENT_BUS_DB=/var/lib/celilo/events.db');
     expect(out).toContain('Restart=on-failure');
     expect(out).toContain('WantedBy=default.target');
+    expect(out).not.toContain('User=');
   });
 
   it('honors --poll-ms and --concurrency overrides', () => {
@@ -35,8 +38,25 @@ describe('renderSystemdUnit', () => {
       pollMs: 250,
       concurrency: 8,
       home: '/h',
+      scope: 'user',
     });
     expect(out).toContain('--poll-ms 250 --concurrency 8');
+  });
+
+  it('system scope sets explicit User= and multi-user.target', () => {
+    const out = renderSystemdUnit({
+      celiloPath: '/usr/local/bin/celilo',
+      busDbPath: '/var/celilo/events.db',
+      pollMs: 1000,
+      concurrency: 4,
+      home: '/root',
+      scope: 'system',
+      runAsUser: 'celilo',
+    });
+    expect(out).toContain('User=celilo');
+    expect(out).toContain('WantedBy=multi-user.target');
+    expect(out).toContain('journalctl -u celilo-events.service');
+    expect(out).not.toContain('journalctl --user');
   });
 });
 
@@ -48,6 +68,7 @@ describe('renderLaunchdPlist', () => {
       pollMs: 1000,
       concurrency: 4,
       home: '/Users/op',
+      scope: 'user',
     });
     expect(out).toContain('<string>/Users/op/Library/Logs/celilo-events.out.log</string>');
     expect(out).toContain('<string>/Users/op/Library/Logs/celilo-events.err.log</string>');
@@ -55,6 +76,24 @@ describe('renderLaunchdPlist', () => {
     expect(out).toContain('<string>com.celilo.events</string>');
     expect(out).toContain('<key>RunAtLoad</key>');
     expect(out).toContain('<key>KeepAlive</key>');
+    expect(out).not.toContain('<key>UserName</key>');
+  });
+
+  it('system scope sets UserName and logs under /Library/Logs', () => {
+    const out = renderLaunchdPlist({
+      celiloPath: '/c',
+      busDbPath: '/db',
+      pollMs: 1000,
+      concurrency: 4,
+      home: '/Users/op',
+      scope: 'system',
+      runAsUser: 'celilo',
+    });
+    expect(out).toContain('<key>UserName</key>');
+    expect(out).toContain('<string>celilo</string>');
+    expect(out).toContain('<string>/Library/Logs/celilo-events.out.log</string>');
+    expect(out).toContain('<string>/Library/Logs/celilo-events.err.log</string>');
+    expect(out).not.toContain('/Users/op/Library/Logs');
   });
 });
 
@@ -68,6 +107,24 @@ describe('getDaemonUnitPath', () => {
     expect(getDaemonUnitPath('darwin', '/Users/op')).toBe(
       '/Users/op/Library/LaunchAgents/com.celilo.events.plist',
     );
+  });
+  it('returns the system paths for system scope', () => {
+    expect(getDaemonUnitPath('linux', '/home/op', 'system')).toBe(
+      '/etc/systemd/system/celilo-events.service',
+    );
+    expect(getDaemonUnitPath('darwin', '/Users/op', 'system')).toBe(
+      '/Library/LaunchDaemons/com.celilo.events.plist',
+    );
+  });
+});
+
+describe('resolveRunAsUser', () => {
+  it('honors an explicit override', () => {
+    expect(resolveRunAsUser('/var/celilo/events.db', 'celilo')).toBe('celilo');
+  });
+  it('falls back to the current user when the state dir is missing', () => {
+    const me = resolveRunAsUser('/no/such/dir/events.db');
+    expect(me.length).toBeGreaterThan(0);
   });
 });
 
@@ -99,6 +156,8 @@ describe('installDaemon / uninstallDaemon roundtrip', () => {
       busDbPath: '/var/lib/celilo/events.db',
     });
     expect(existsSync(installed.unitPath)).toBe(true);
+    expect(installed.scope).toBe('user');
+    expect(installed.runAsUser).toBeUndefined();
     expect(installed.unitPath).toBe(join(home, '.config/systemd/user/celilo-events.service'));
     expect(installed.nextSteps[0]).toContain('systemctl --user daemon-reload');
 

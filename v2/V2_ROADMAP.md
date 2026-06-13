@@ -4,8 +4,19 @@ claude --resume 2ed3f4c6-7880-4778-b389-781caa55bdb8
 
 ## Status
 
-**Updated 2026-05-27.** Coordinating doc for the v2 design documents.
+**Updated 2026-06-11.** Coordinating doc for the v2 design documents.
 This page tracks what's shipped, what's pending, and what's next.
+
+**Headline since the last refresh: the production cutover happened.**
+`celilo-mgr` is now the production management plane — the migration
+playbook ran (2026-05-31), the fleet reconciled to 7/7 under
+celilo-mgr, and the first post-migration coordinated publish landed
+2026-06-10 (`@celilo/cli 0.5.0-alpha.0` + 15 modules). turnip is
+functionally a dev client; the formal Phase G cutover (dev-only
+docs/config) is the only migration step still open. The migration
+shook out ~45 issues (ISS-0048..0092); the resolved ones live in
+`v2/issues/archive/`. The known open wound is the event-bus
+subscription chain on celilo-mgr (ISS-0086/0088/0091).
 
 Originally drafted 2026-05-13 with six docs and a four-wave plan; the
 real implementation order diverged as a few specs grew
@@ -28,13 +39,14 @@ original wave assignments.
 | [[v2/MODULES_SHIP_E2E_FIXTURES.md]] | Modules own their e2e variants; cele2e fetches from celilo.computer. | **Design open.** Architectural questions still to resolve. Absorbed PUBLILO Phase 6. |
 | [[v2/NPM_CACHE_NODE.md]] | Self-hosted npm proxy + write-through publish. | **Phase 1 shipped** (read-through cache, e2e green). Phases 2-5 (security-scan daemon, write-through publish, `npm_registry` capability, peer chaining) pending. |
 | [[v2/E2E_STATIC_CHECK.md]] | Catch ordering / config mistakes in cele2e tests before Docker boots. New doc; spun out of forgejo-deploy.test.ts iteration. | **Design captured.** Not implemented. |
-| [[v2/CELILO_MGMT_MIGRATION.md]] | Playbook: move production celilo state from `turnip` (laptop) to `celilo-mgr` (10.0.120.10). First real production deploy of MANAGEMENT_AS_NETAPP. | **Draft — blocked on prereqs.** Gated on apt package (P2 below) and migration e2e test (P5 below). |
-| [[v2/CELILO_APT_PACKAGE.md]] | `apt install celilo` as the canonical production install path. Local install at `/var/celilo`, mise-pinned bun, signed apt repo at apt.celilo.computer. | **Draft.** Hard prereq for CELILO_MGMT_MIGRATION. 5 phases planned; first 4 land before migration, CI publish (Phase 5) lands last. |
+| [[v2/CELILO_MGMT_MIGRATION.md]] | Playbook: move production celilo state from `turnip` (laptop) to `celilo-mgr` (10.0.120.10). First real production deploy of MANAGEMENT_AS_NETAPP. | **EXECUTED (2026-05-31).** celilo-mgr controls the fleet 7/7; first post-migration publish landed 2026-06-10. Phase G (cut turnip to dev-only) pending. The run surfaced ~45 issues (ISS-0048..0092); biggest open gap: event-bus subscriptions didn't survive (ISS-0086/0088/0091). |
+| [[v2/CELILO_APT_PACKAGE.md]] | `apt install celilo` as the canonical production install path. Local install at `/var/celilo`, mise-pinned bun, signed apt repo at apt.celilo.computer. | **Phases 1-4 SHIPPED** (debs build for both arches, celilo-apt-repo module deployed, 6-stage cele2e green; the migration installed from it). Phase 5 (CI-automated deb publish) pending — needs CI_PIPELINE Phase 2. |
 | [[v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md]] | `celilo-bootstrap` meta-package — combines `celilo` + management-server defaults. `apt install celilo-bootstrap` produces a working mgmt box in one step. | **SHIPPED (2026-05-30) — validated end-to-end.** Zero-prompt design (no debconf). Full `apt install celilo-bootstrap` cele2e is GREEN (`e2e/tests/bootstrap-apt.test.ts`, ~76s): a vanilla box installs from a simulated apt repo (`apt.celilo.lab`, mirrors `apt.celilo.computer`) and self-deploys celilo-mgmt over the local connection (machine add 127.0.0.1 → no SSH/key, `ansible_connection=local`), running as the unprivileged celilo user and `become: root` via the shipped broad sudo grant. The e2e surfaced + fixed four real bugs: (1) the deploy can't run synchronously in the postinst (apt-inside-dpkg reentrancy) → now DEFERRED via a systemd-oneshot-or-detached `deploy-once.sh` that waits for the apt lock; (2) `apt-key` is gone in Debian trixie → role uses the signed-by keyring + native arch; (3) deb⟂module state-dir split → reconciled on `/var/celilo` (deb `CELILO_DATA_DIR`, module `db_path`, role no longer chowns the dir to root); (4) the role's `bun add -g` clobbered the deb's celilo wrapper → skipped when celilo is present. `install_docker`/`install_terraform` now default false (the deb provides docker.io; terraform on-demand). Built on the localhost local-connection deploy core (also SHIPPED). |
 | [[v2/E2E_NETWORK_RANDOMIZATION.md]] | Randomize the e2e harness's `internal` /24 per run so no specific address range can be hard-coded into celilo. Stronger, integration-level version of NETWORK_CONFIG_TO_FIREWALL's product-level fix. | **Draft — deferred.** ~97 internal-IP hard-codings across ~15 test files + generator; do only on a green honest-harness baseline. Cheap product-level guarantee (randomized discovery unit test) ships with NETWORK_CONFIG_TO_FIREWALL Phase 1. |
-| [[v2/NETWORK_CONFIG_TO_FIREWALL.md]] | Progressive zone disclosure: celilo-mgmt discovers only the `internal` zone (+ DNS) it sits on; `dmz`/`app`/`secure` appear only when a firewall (`iptables`) provides them. Stops defaulting network addressing; makes celilo-mgmt question-free. Prerequisite for a silent `apt install celilo-bootstrap`. | **Phases 1+2 SHIPPED 2026-05-30** (commits 7ff94a5 + e55d324): stop-defaulting + discovery, iptables `provided_networks`, honest e2e harness (`deployFirewall`; full 21/21 regression green), celilo-mgmt deploy e2e (surfaced+fixed 8 latent bugs incl. 3 privilege-check blind spots that would have broken the migration). **Phase 3 SHIPPED 2026-05-30**: `dns_internal` handoff — deploying knot-unbound-internal repoints system `dns.primary` at it (prior upstream → `dns.fallback`); validated in aspect-fanout. **Phase 4** (unblocks `celilo-bootstrap`) pending. Deferred: DHCP coordination in `internal`; e2e internal-subnet randomization ([[v2/E2E_NETWORK_RANDOMIZATION.md]]). |
+| [[v2/NETWORK_CONFIG_TO_FIREWALL.md]] | Progressive zone disclosure: celilo-mgmt discovers only the `internal` zone (+ DNS) it sits on; `dmz`/`app`/`secure` appear only when a firewall (`iptables`) provides them. Stops defaulting network addressing; makes celilo-mgmt question-free. Prerequisite for a silent `apt install celilo-bootstrap`. | **Phases 1+2 SHIPPED 2026-05-30** (commits 7ff94a5 + e55d324): stop-defaulting + discovery, iptables `provided_networks`, honest e2e harness (`deployFirewall`; full 21/21 regression green), celilo-mgmt deploy e2e (surfaced+fixed 8 latent bugs incl. 3 privilege-check blind spots that would have broken the migration). **Phase 3 SHIPPED 2026-05-30**: `dns_internal` handoff — deploying knot-unbound-internal repoints system `dns.primary` at it (prior upstream → `dns.fallback`); validated in aspect-fanout. **Phase 4 SHIPPED** with CELILO_BOOTSTRAP_VIRTUAL_PACKAGE — the zero-prompt `apt install celilo-bootstrap` e2e is exactly Phase 4's done-when. Deferred: DHCP coordination in `internal`; e2e internal-subnet randomization ([[v2/E2E_NETWORK_RANDOMIZATION.md]]). |
 | [[v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md]] | First-class `hook:`/`hook_inputs:` subscription mode — a module reacts to an event by running one of its own hooks, via a single generic `celilo events run-hook` subprocess runner (fault-isolated). Replaces the bespoke `celilo internal-dns handle-event` command. Spun out of INTERNAL_DNS D5. | **SHIPPED (2026-06-02).** Schema + generic `events run-hook` runner + subscribe-time synthesis; subscriber-is-provider deleted the DNS bridge; backfill at deploy. L6 e2e dispatcher in; `technitium-pipeline` (+ a register/deregister stage) and `knot-unbound-dns` green. Surfaced+fixed 5 latent bugs (dispatcher SQLITE_MISMATCH, e2e npm CA trust, 3 homebridge deploy bugs); filed ISS-0008/0009. |
-| [[v2/ISSUE_DATABASE.md]] | Tracked tech-debt / audit / design-defect database — a directory of YAML files at `v2/issues/`, one defect *class* per file, with a definition-of-done that includes a recurrence gate. Distinct from `KNOWN_TEST_FAILURES.md` (transient). | **Accepted — schema settled.** `v2/issues/` seeded with ISS-0001..0006 (hand-rolled hook types, string-vs-literal-union, exterminate `primary_domain`, "no surprises" vs best-effort, module scripts not tsc-gated, imports typed `unknown`). Sequential ids, no `owner:`/build-bus-emit. Generator interface→type fix (part of ISS-0005) landed alongside. |
+| [[v2/ISSUE_DATABASE.md]] | Tracked tech-debt / audit / design-defect database — a directory of YAML files at `v2/issues/`, one defect *class* per file, with a definition-of-done that includes a recurrence gate. Distinct from `KNOWN_TEST_FAILURES.md` (transient). | **In heavy use.** ISS-0001..0092 filed (the migration alone produced ~45); resolved tickets archive to `v2/issues/archive/`. ~75 open. |
+| [[v2/PROXMOX_CAPACITY_AND_LIFECYCLE.md]] | Capacity-aware placement, safe resize, node cordon, LXC migration between nodes — plus a high-fidelity Proxmox e2e simulator as an explicit goal. New doc (2026-06, reviewed); spun out of live-migration pain (destructive terraform REPLACE, ISS-0055/0057). | **Design reviewed; phased into tickets ISS-0059..0062.** Phase 0 (`requires.machine` → `requires.system` rename, ISS-0059) **shipped**; redeploy-keeps-node + ssh-key-drift fixes (ISS-0089/0090) shipped 2026-06-10. Remaining phases unscheduled. |
 
 ## What's shipped (since the original roadmap)
 
@@ -127,6 +139,29 @@ Major bodies of work landed:
   (deprecation banner on the old form for one release).
 - `celilo restore` top-level command.
 
+**Production cutover (2026-05-28 → 2026-06-10) — the big one.**
+- CELILO_APT_PACKAGE Phases 1-4: nfpm-built `celilo` deb (both
+  arches), `modules/celilo-apt-repo/` (reprepro + GPG behind Caddy),
+  6-stage cele2e green ending in `apt install celilo` on a vanilla
+  box.
+- CELILO_BOOTSTRAP_VIRTUAL_PACKAGE: zero-prompt
+  `apt install celilo-bootstrap` self-deploys celilo-mgmt over a
+  local Ansible connection; e2e green. This also closed
+  NETWORK_CONFIG_TO_FIREWALL Phase 4.
+- CELILO_MGMT_MIGRATION executed 2026-05-31: backup on turnip →
+  bootstrap celilo-mgr via apt → `restore --force`. celilo-mgr now
+  controls the fleet 7/7.
+- Hardening fallout: the migration + first weeks of production
+  surfaced ~45 issues (ISS-0048..0092). Landed fixes include
+  self-contained module backups + restore source-path reconcile
+  (ISS-0051/0052), redeploy pinning a container to its actual node
+  (ISS-0090), ssh-key drift ignored on redeploy (ISS-0089),
+  prerelease publish tagging (ISS-0083), fail-loud zero-provider
+  route reconcile (ISS-0087), authentik LXC resize (ISS-0054), and
+  the `requires.machine` → `requires.system` rename (ISS-0059).
+- First post-migration coordinated publish (2026-06-10):
+  `@celilo/cli 0.5.0-alpha.0` + 15 modules.
+
 ## What's pending
 
 **Immediate next.** [[v2/CI_PIPELINE.md]] Phase 2 — self-hosted
@@ -179,52 +214,26 @@ doesn't exist yet. The operator can wire their own crontab to run
 verify.passed / verify.failed signals on the build bus, which is
 BUILD_BUS Phase 5 territory.
 
-**Production cutover initiative (new, 2026-05-28).** Three coupled docs
-land together to put celilo into real production on `celilo-mgr` for
-the first time:
+**Production cutover initiative — DONE (2026-05-31), tail items open.**
+The three coupled docs landed and the migration ran: apt packages
+(CELILO_APT_PACKAGE 1-4), the bootstrap meta-package
+(CELILO_BOOTSTRAP_VIRTUAL_PACKAGE), and the migration itself
+(CELILO_MGMT_MIGRATION). celilo graduated from "dev laptop with real
+state" to "production fleet with a real management server" — every
+production deploy now uses the apt-install path. Remaining tail:
 
-1. **CELILO_APT_PACKAGE** Phases 1-4 — `apt install celilo` works
-   end-to-end, manually-built debs uploaded to the apt repo (no CI
-   automation yet). Estimated ~3-5 days.
-   - **Phase 1 SHIPPED 2026-05-28** — nfpm-built `celilo_0.3.30_<arch>.deb`
-     (4.5 KB), validated end-to-end in Ubuntu 24.04 container: postinst
-     creates `celilo` user + `/var/celilo`, mise downloads pinned bun
-     + terraform, `bun add @celilo/cli` produces working install,
-     `celilo --version` → `celilo 0.3.30`.
-   - **Phase 2 SHIPPED 2026-05-28** — both arm64 + amd64 debs build
-     via `bun run build:deb`.
-   - **Phase 3 SHIPPED 2026-05-28** — `modules/celilo-apt-repo/`
-     scaffolded: manifest with `apt_publish` capability + caddy/dns
-     requires, Ansible role (reprepro + GPG import + Bun systemd unit),
-     on_install hook (caddy reverse_proxy + dns_registrar A record).
-     Module imports cleanly via `celilo module import`. Needs Proxmox
-     deploy + Phase 4 cele2e to fully validate.
-   - **Phase 4 SHIPPED 2026-05-29** — 6-stage cele2e test
-     (`modules/celilo-apt-repo/e2e/celilo-apt-deploy.test.ts`) green
-     (6/6, 4m20s): deploy → DNS+TLS → /gpg → upload .deb (reprepro
-     `includedeb` populates `pool/`) → apt update → `apt install
-     celilo` → `celilo --version` = 0.3.30. Known limitation: the
-     install client is `fw-ext` (external vantage) because an internal
-     node hits hairpin NAT reaching `apt.<domain>`; production
-     internal-client access needs `dns_internal` split-horizon (the
-     npm-cache-node pattern). All apt-package prereqs for the migration
-     are now cleared.
-2. **CELILO_MGMT_MIGRATION** — backup turnip → bootstrap celilo-mgr
-   via apt → restore. Runs once the above is green. Estimated ~1
-   day (the migration window itself), preceded by the e2e test
-   prerequisite (~1-2 days).
-3. **CELILO_APT_PACKAGE** Phase 5 — CI automation via
-   forgejo-runner + build-bus webhook + `apt_publish` capability.
-   Runs AFTER migration is live; needs CI_PIPELINE Phase 2 as a
-   prereq. Estimated ~1-2 days after CI_PIPELINE Phase 2 lands.
-4. **CELILO_BOOTSTRAP_VIRTUAL_PACKAGE** — v1.1 follow-up; not
-   blocking. Adds the meta-package for one-step mgmt-box installs.
-   Estimated ~0.5 day.
-
-This initiative is what graduates celilo from "dev laptop with real
-state" to "production fleet with a real management server." After it
-lands, every production deploy uses the apt-install path; turnip
-becomes a dev-only client.
+1. **Migration Phase G** — formally cut turnip over to dev-only.
+2. **CELILO_APT_PACKAGE Phase 5** — CI automation via forgejo-runner
+   + build-bus webhook + `apt_publish` capability. Needs CI_PIPELINE
+   Phase 2. Estimated ~1-2 days after the runner lands.
+3. **Event-bus subscription gap (production deficiency).** The
+   migration dropped event-bus subscriptions: celilo-mgr has no
+   running event dispatcher (ISS-0086), backup omits the
+   subscribers table (ISS-0088), and `module update` doesn't
+   (re)register subscriptions (ISS-0091). Until fixed, the
+   `on_upstream_publish` self-update flow and hook subscriptions
+   are dark in production. Competes with CI_PIPELINE Phase 2 for
+   "next" — it's a regression, not new capability.
 
 ## Dependency snapshot (current)
 
@@ -241,7 +250,9 @@ becomes a dev-only client.
   (CI         publish events fan-out)                       (CI_PIPELINE
   consumer                                                   Phase 4 — needs
   test)                                                      NPM_CACHE_NODE
-                                                             Phase 4 capability)
+                                                             Phase 4 capability;
+                                                             CELILO_APT Phase 5
+                                                             deb publish)
 ```
 
 NPM_CACHE_NODE Phase 4 (`npm_registry` capability) and CI_PIPELINE

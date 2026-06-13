@@ -10,6 +10,7 @@ import { COMMANDS, type CommandDef } from './command-registry';
 import { handleCapabilityInfo } from './commands/capability-info';
 import { handleCapabilityList } from './commands/capability-list';
 import { handleCompletion } from './commands/completion';
+import { handleDnsRegistrations } from './commands/dns';
 import {
   handleEventsAck,
   handleEventsDrain,
@@ -162,6 +163,7 @@ Commands:
   audit                    Top-level alias for 'system audit'
   events                   SQLite event-bus operations (status, tail, run dispatcher, etc.)
   capability               View registered module capabilities
+  dns                      View DNS bookkeeping (registrations ledger)
   package                  Create distributable .netapp packages from module source
   module                   Manage modules (import, list, configure, build, generate)
   service                  Manage container services (Proxmox, Digital Ocean)
@@ -265,9 +267,9 @@ Subcommands:
   repair                       Crash-recovery sweep without starting the dispatcher
   resume                       Alias for repair (acknowledges halt-on-recovery)
   respond                      Run the terminal responder; answer deploy prompts from another shell
-  install-daemon               Write a systemd/launchd user unit for the dispatcher
-  uninstall-daemon             Remove the installed supervisor unit
-  show-daemon                  Print the currently installed unit file
+  install-daemon [--system]    Write a systemd/launchd unit for the dispatcher (--system: management-plane scope)
+  uninstall-daemon [--system]  Remove the installed supervisor unit
+  show-daemon [--system]       Print the currently installed unit file
 
 Description:
   The event bus is a SQLite-backed pub/sub layer for celilo modules.
@@ -378,6 +380,32 @@ Related Commands:
     success: true,
     message: helpText.trim(),
   };
+}
+
+function displayDnsHelp(): CommandResult {
+  const helpText = `
+Celilo - DNS Bookkeeping
+
+Usage:
+  celilo dns <subcommand> [options]
+
+Subcommands:
+  registrations           List the DNS registration ledger
+
+Description:
+  Every successful dns_registrar.registerHost (e.g. a deploy registering
+  its public hostname with namecheap) is recorded in the registration
+  ledger. The provider's refresh_registrations hook re-asserts these on
+  a timer; REFRESHED shows when that last succeeded.
+
+Options:
+  --provider <module-id>  Only show registrations owned by one provider
+
+Examples:
+  celilo dns registrations
+  celilo dns registrations --provider namecheap
+`;
+  return { success: true, message: helpText };
 }
 
 function displayCapabilityHelp(): CommandResult {
@@ -1075,6 +1103,28 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     };
   }
 
+  if (parsed.command === 'dns') {
+    if (parsed.flags.help || parsed.flags.h) {
+      return displayDnsHelp();
+    }
+
+    if (!parsed.subcommand) {
+      return {
+        success: false,
+        error: 'DNS subcommand required\n\nRun "celilo dns --help" for usage',
+      };
+    }
+
+    if (parsed.subcommand === 'registrations') {
+      return handleDnsRegistrations(parsed.args, parsed.flags);
+    }
+
+    return {
+      success: false,
+      error: `Unknown dns subcommand: ${parsed.subcommand}\n\nRun "celilo dns --help" for usage`,
+    };
+  }
+
   if (parsed.command === 'capability') {
     if (parsed.flags.help || parsed.flags.h) {
       return displayCapabilityHelp();
@@ -1168,9 +1218,9 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       case 'install-daemon':
         return handleEventsInstallDaemon(parsed.args, parsed.flags);
       case 'uninstall-daemon':
-        return handleEventsUninstallDaemon();
+        return handleEventsUninstallDaemon(parsed.args, parsed.flags);
       case 'show-daemon':
-        return handleEventsShowDaemon();
+        return handleEventsShowDaemon(parsed.args, parsed.flags);
       default:
         return {
           success: false,

@@ -524,6 +524,16 @@ export const ModuleManifestSchema = z
          */
         reconcile_routes: LifecycleHookSchema.optional(),
         /**
+         * Periodic re-assertion of a dns_registrar provider's registered
+         * records. The framework injects the provider's dns_registrations
+         * ledger rows as the `registrations` input; the hook re-sends each
+         * one to the underlying DNS API and fails loudly if any cannot be
+         * re-asserted. Providers subscribe it to a `timer.tick.*` event.
+         * Part of the dns_registrar capability contract — see
+         * designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md (B3).
+         */
+        refresh_registrations: LifecycleHookSchema.optional(),
+        /**
          * Build-bus upstream publish hooks. Array (a module can react
          * to multiple upstream packages with different actions). See
          * [[v2/BUILD_BUS.md]] Phase 4.

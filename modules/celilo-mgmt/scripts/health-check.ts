@@ -6,16 +6,19 @@
  *   - celilo DB exists at the configured path and is readable.
  *   - The host appears in its own machine pool (self-registration
  *     succeeded at install time).
+ *   - The event-bus dispatcher has a live heartbeat (ISS-0086) — a
+ *     management box without one silently drops every event-driven
+ *     reconcile, so it is unhealthy, full stop.
  *
- * Future versions add: event-bus dispatcher liveness, build-bus
- * receiver port open, terraform-state-dir present, backup schedule
- * configured. Phase 1 is intentionally lightweight.
+ * Future versions add: build-bus receiver port open,
+ * terraform-state-dir present, backup schedule configured.
  */
 
 import { execSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { defineHook } from '@celilo/capabilities';
 import type { CeliloMgmtConfig } from '../celilo/types';
+import { DISPATCHER_REMEDIATION, probeDispatcher } from './dispatcher-liveness';
 
 export default defineHook<CeliloMgmtConfig, [], [], 'health_check'>({
   hook: 'health_check',
@@ -67,6 +70,27 @@ export default defineHook<CeliloMgmtConfig, [], [], 'health_check'>({
       };
     }
 
+    // Dispatcher liveness (ISS-0086): without a running dispatcher,
+    // every event-driven reconcile dies on the bus unnoticed.
+    let dispatcherStatus: string;
+    try {
+      dispatcherStatus = probeDispatcher();
+    } catch (err) {
+      dispatcherStatus = `unanswerable (${err instanceof Error ? err.message : String(err)})`;
+    }
+    if (dispatcherStatus !== 'healthy' && dispatcherStatus !== 'recovering') {
+      return {
+        status: 'unhealthy',
+        checks: [
+          {
+            name: 'event-dispatcher',
+            status: 'fail',
+            message: `Bus health is '${dispatcherStatus}'. ${DISPATCHER_REMEDIATION}`,
+          },
+        ],
+      };
+    }
+
     logger.info('celilo-mgmt healthy');
     return {
       status: 'healthy',
@@ -76,6 +100,11 @@ export default defineHook<CeliloMgmtConfig, [], [], 'health_check'>({
           name: 'self-registration',
           status: 'pass',
           message: `${config.hostname} present in machine pool`,
+        },
+        {
+          name: 'event-dispatcher',
+          status: 'pass',
+          message: `Bus health is '${dispatcherStatus}'`,
         },
       ],
     };

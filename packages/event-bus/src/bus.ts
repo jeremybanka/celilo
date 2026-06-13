@@ -210,6 +210,26 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     }
   }
 
+  /**
+   * True when at least one subscriber's pattern matches `type`. Same
+   * two-phase check as materializeDeliveries (SQL LIKE pre-filter,
+   * compiled-regex post-filter) without inserting anything. Used by
+   * the timer emitter to skip ticks nobody listens for.
+   */
+  hasSubscriberMatching(type: string): boolean {
+    const candidates = this.db
+      .query<{ pattern: string; segment_count: number }, [string]>(
+        `SELECT pattern, segment_count FROM subscribers WHERE ? LIKE like_pattern ESCAPE '\\'`,
+      )
+      .all(type);
+    const typeSegments = type.split('.').length;
+    for (const c of candidates) {
+      if (c.segment_count !== -1 && c.segment_count !== typeSegments) continue;
+      if (matchPattern(compilePattern(c.pattern), type)) return true;
+    }
+    return false;
+  }
+
   // --- subscribers ----------------------------------------------------
 
   subscribe(opts: SubscribeOptions): Subscriber {

@@ -1,6 +1,7 @@
 import type { Bus } from './bus';
 import { BUS_VERSION } from './bus';
 import { retentionSweep } from './sweeper';
+import { emitDueTimerTicks } from './timer';
 import type { DispatcherOptions } from './types';
 
 interface ClaimRow {
@@ -93,6 +94,14 @@ export function runDispatcher(
     while (!stopping) {
       try {
         writeHeartbeat(bus);
+        // Scheduler surface (timer.ts): emit due timer.tick.* events
+        // before claiming, so a tick's deliveries are claimable in the
+        // same pass. Subscriber- and interval-gated; cheap when idle.
+        try {
+          emitDueTimerTicks(bus);
+        } catch (err) {
+          console.error(`[event-bus dispatcher] timer emission failed:`, err);
+        }
         const claims = claimPending(bus, cfg.concurrency);
         if (claims.length > 0) {
           await Promise.all(claims.map((c) => runOne(bus, c)));

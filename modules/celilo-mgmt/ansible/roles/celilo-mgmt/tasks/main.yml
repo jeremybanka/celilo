@@ -77,3 +77,111 @@
 #     on_install hook and used to reach managed machines. The operator
 #     adds its public half to the machines celilo manages; the mgmt box
 #     does not authorize it for itself.
+
+# ── Event-bus dispatcher (ISS-0086) ──────────────────────────────
+# The management plane must always run a standing dispatcher, or every
+# event-driven capability reconcile (public_web.routes_changed → caddy,
+# timer.tick.* → scheduled hooks) is emitted into a bus with nothing
+# delivering it. designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md Part A.
+#
+# celilo renders the unit (`install-daemon --system --print`) and this
+# role performs the privileged write + enablement: the deb wrapper runs
+# celilo as the unprivileged celilo user, which cannot write
+# /etc/systemd/system itself. One renderer, tool-native enablement.
+#
+# Three box shapes, three supervisors:
+#   - systemd box  → /etc/systemd/system unit (real management boxes);
+#   - macOS        → /Library/LaunchDaemons plist;
+#   - init-less    → a detached `celilo events run` (containers/dev — no
+#                    init to supervise it, mirroring how celilo-bootstrap's
+#                    deploy-once.sh already detaches the deploy itself).
+# Either way the on_install hook then verifies a dispatcher is live and
+# fails the deploy loudly if not.
+#
+# `ansible_service_mgr` is unreliable here: it reports "systemd" whenever
+# the systemctl binary exists, even in a container where systemd is NOT
+# PID 1 (the deploy then dies with "System has not been booted with
+# systemd as init system"). Gate on /run/systemd/system instead — the
+# sd_booted() check systemctl itself uses, and exactly what the
+# celilo-bootstrap postinst keys off.
+- name: Detect whether systemd is the running init (sd_booted)
+  ansible.builtin.stat:
+    path: /run/systemd/system
+  register: celilo_systemd_dir
+
+- name: Render the dispatcher supervisor unit (system scope)
+  ansible.builtin.command:
+    cmd: celilo events install-daemon --system --print
+  environment:
+    PATH: /usr/local/bin:{{ ansible_env.PATH }}
+  register: celilo_events_unit
+  changed_when: false
+  when: celilo_systemd_dir.stat.exists or ansible_facts['os_family'] == 'Darwin'
+
+- name: Install the dispatcher systemd unit
+  ansible.builtin.copy:
+    content: "{{ celilo_events_unit.stdout }}\n"
+    dest: /etc/systemd/system/celilo-events.service
+    mode: "0644"
+  when: celilo_systemd_dir.stat.exists
+
+- name: Enable + start the dispatcher
+  ansible.builtin.systemd:
+    name: celilo-events.service
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: celilo_systemd_dir.stat.exists
+
+- name: Install the dispatcher LaunchDaemon plist (macOS)
+  ansible.builtin.copy:
+    content: "{{ celilo_events_unit.stdout }}\n"
+    dest: /Library/LaunchDaemons/com.celilo.events.plist
+    owner: root
+    group: wheel
+    mode: "0644"
+  when: ansible_facts['os_family'] == 'Darwin'
+
+- name: Check whether the dispatcher LaunchDaemon is loaded (macOS)
+  ansible.builtin.command:
+    cmd: launchctl print system/com.celilo.events
+  register: celilo_events_loaded
+  failed_when: false
+  changed_when: false
+  when: ansible_facts['os_family'] == 'Darwin'
+
+- name: Bootstrap the dispatcher LaunchDaemon (macOS)
+  ansible.builtin.command:
+    cmd: launchctl bootstrap system /Library/LaunchDaemons/com.celilo.events.plist
+  when:
+    - ansible_facts['os_family'] == 'Darwin'
+    - celilo_events_loaded.rc != 0
+
+# Init-less box (container/dev): no systemd, no launchd to run the unit.
+# Start a detached dispatcher so the management plane still delivers
+# events. `setsid … < /dev/null &` fully detaches it from this Ansible
+# session (it survives the connection closing) and frees the SSH pipes so
+# the task returns immediately — the same pattern celilo-bootstrap's
+# deploy-once.sh uses to detach the deploy. Idempotent: only start one if
+# the bus reports no live dispatcher (a re-deploy must not spawn a second).
+- name: Check whether a dispatcher is already live (init-less box)
+  ansible.builtin.command:
+    cmd: celilo events status
+  environment:
+    PATH: /usr/local/bin:{{ ansible_env.PATH }}
+  register: celilo_events_status
+  changed_when: false
+  failed_when: false
+  when:
+    - not celilo_systemd_dir.stat.exists
+    - ansible_facts['os_family'] != 'Darwin'
+
+- name: Start a detached dispatcher (init-less box)
+  ansible.builtin.shell:
+    cmd: setsid celilo events run >> /var/log/celilo-events.log 2>&1 < /dev/null &
+  environment:
+    PATH: /usr/local/bin:{{ ansible_env.PATH }}
+  when:
+    - not celilo_systemd_dir.stat.exists
+    - ansible_facts['os_family'] != 'Darwin'
+    - celilo_events_status.rc != 0 or 'no_dispatcher' in (celilo_events_status.stdout | default(''))

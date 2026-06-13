@@ -31,6 +31,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'audit',
       'backup',
       'capability',
+      'dns',
       'completion',
       'events',
       'help',
@@ -52,6 +53,11 @@ export async function getCompletions(words: string[], current: number): Promise<
   }
 
   const command = args[0];
+
+  // DNS subcommands
+  if (command === 'dns' && currentIndex === 1) {
+    return filterSuggestions(['registrations'], args[1] || '');
+  }
 
   // Capability subcommands
   if (command === 'capability' && currentIndex === 1) {

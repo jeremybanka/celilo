@@ -28,7 +28,7 @@ export default defineHook<CaddyConfig, [], [], 'reconcile_routes'>({
     const caddyIp = systems[0]?.ipv4_address ?? '';
     if (!caddyIp) {
       logger.warn('reconcile_routes: no deployed caddy system found — skipping');
-      return {};
+      return;
     }
 
     const routeView = (capabilities as Record<string, unknown>).web_routes as
@@ -53,6 +53,6 @@ export default defineHook<CaddyConfig, [], [], 'reconcile_routes'>({
       logger,
     });
 
-    return {};
+    return;
   },
 });

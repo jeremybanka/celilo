@@ -6,11 +6,11 @@ import {
 } from '@celilo/capabilities';
 import {
   buildDdnsUpdateUrl,
-  createNamecheapRegistrar,
   parseDdnsPasswords,
   parseDdnsResponse,
   splitFqdn,
-} from './register-host';
+} from './ddns-core';
+import { createNamecheapRegistrar } from './register-host';
 
 describe('parseDdnsResponse', () => {
   test('parses success response', () => {

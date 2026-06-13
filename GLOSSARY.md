@@ -16,6 +16,9 @@ Project-specific terminology for the Celilo home lab orchestration system.
 **Management Server**
 : Physical or virtual server that runs Celilo, module API services, and orchestrates deployments to other infrastructure. Resides in the Home network with routes to all VLANs.
 
+**Timer Event**
+: A `timer.tick.<interval>` event the standing event-bus dispatcher emits on a fixed menu of intervals (`5m`, `15m`, `1h`, `1d`). Only emitted when a subscriber's pattern matches (no junk events) and the interval has elapsed since the last emission; missed ticks are never backfilled. Modules consume them through ordinary manifest `subscriptions:` — e.g. namecheap's `refresh_registrations` hook subscribes to `timer.tick.15m` to re-assert its DDNS records. See `apps/celilo/designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md`.
+
 ## Module System
 
 **Module Manifest**

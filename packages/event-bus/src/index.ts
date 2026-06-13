@@ -17,6 +17,12 @@ export {
   type RecoveryResult,
 } from './dispatcher';
 export { defineHandler, defineQueryHandler, type HandlerEntrypoint } from './handler';
+export {
+  emitDueTimerTicks,
+  TIMER_INTERVALS,
+  type TimerInterval,
+  type TimerTickPayload,
+} from './timer';
 export { retentionSweep, type SweepResult } from './sweeper';
 export type {
   BusEvent,

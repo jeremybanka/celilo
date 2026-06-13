@@ -36,7 +36,12 @@ import { runNamedHook } from '../../hooks/run-named-hook';
 import type { HookName } from '../../hooks/types';
 import type { ModuleManifest } from '../../manifest/schema';
 import type { EnsureRequiredPayload } from '../../services/bus-interview';
-import { installDaemon, readInstalledUnit, uninstallDaemon } from '../../services/events-daemon';
+import {
+  installDaemon,
+  planDaemonInstall,
+  readInstalledUnit,
+  uninstallDaemon,
+} from '../../services/events-daemon';
 import { getArg, hasFlag } from '../parser';
 import type { CommandResult } from '../types';
 
@@ -778,27 +783,46 @@ function parseDurationMs(flag: string | boolean | undefined, defaultMs: number):
   }
 }
 
+function daemonScopeFrom(flags: Record<string, string | boolean>): 'user' | 'system' {
+  return flags.system ? 'system' : 'user';
+}
+
 /**
- * `celilo events install-daemon` — write a systemd user unit (Linux)
- * or launchd plist (macOS) that runs the dispatcher under supervision.
- * Writes the file but doesn't touch supervisor state — the operator
- * runs `systemctl --user enable --now ...` themselves so any change
- * is visible.
+ * `celilo events install-daemon` — write a systemd unit (Linux) or
+ * launchd plist (macOS) that runs the dispatcher under supervision.
+ * Default is a per-user unit; `--system` writes the system-scope unit
+ * (/etc/systemd/system, or a /Library/LaunchDaemons LaunchDaemon on
+ * macOS) that survives logout/reboot and runs as the celilo state-dir
+ * owner — the management-plane shape. Writes the file but doesn't
+ * touch supervisor state — the operator (or the celilo-mgmt Ansible
+ * role) runs the enable/bootstrap steps themselves so any change is
+ * visible.
  */
 export async function handleEventsInstallDaemon(
   _args: string[],
   flags: Record<string, string | boolean>,
 ): Promise<CommandResult> {
   try {
-    const result = installDaemon({
+    const options = {
       celiloPath: typeof flags['celilo-path'] === 'string' ? flags['celilo-path'] : undefined,
       pollMs: flags['poll-ms'] ? Number(flags['poll-ms']) : undefined,
       concurrency: flags.concurrency ? Number(flags.concurrency) : undefined,
-    });
+      scope: daemonScopeFrom(flags),
+    };
+    // --print: render-only, raw unit content on stdout. The celilo-mgmt
+    // Ansible role captures this and does the root-owned write itself
+    // (the deb wrapper runs celilo as the unprivileged celilo user, so
+    // a direct --system write would EACCES on /etc/systemd/system).
+    if (flags.print) {
+      const plan = planDaemonInstall(options);
+      return { success: true, message: plan.unitContent, rawOutput: true, data: plan };
+    }
+    const result = installDaemon(options);
     const lines = [
-      `Wrote ${result.platform} unit: ${shortenPath(result.unitPath)}`,
+      `Wrote ${result.platform} ${result.scope} unit: ${shortenPath(result.unitPath)}`,
       `  celilo:   ${shortenPath(result.celiloPath)}`,
       `  bus DB:   ${shortenPath(result.busDbPath)}`,
+      ...(result.runAsUser ? [`  runs as:  ${result.runAsUser}`] : []),
       '',
       'Next steps (run these yourself — install does not touch supervisor state):',
       ...result.nextSteps.map((s) => `  ${s}`),
@@ -813,13 +837,16 @@ export async function handleEventsInstallDaemon(
 }
 
 /**
- * `celilo events uninstall-daemon` — remove the supervisor unit file.
- * Symmetrical: prints the operator-facing disable steps, doesn't run
- * them.
+ * `celilo events uninstall-daemon` — remove the supervisor unit file
+ * (`--system` for the system-scope unit). Symmetrical: prints the
+ * operator-facing disable steps, doesn't run them.
  */
-export async function handleEventsUninstallDaemon(): Promise<CommandResult> {
+export async function handleEventsUninstallDaemon(
+  _args: string[],
+  flags: Record<string, string | boolean>,
+): Promise<CommandResult> {
   try {
-    const result = uninstallDaemon();
+    const result = uninstallDaemon({ scope: daemonScopeFrom(flags) });
     const lines = [
       result.removed
         ? `Removed unit: ${shortenPath(result.unitPath)}`
@@ -839,15 +866,20 @@ export async function handleEventsUninstallDaemon(): Promise<CommandResult> {
 
 /**
  * `celilo events show-daemon` — print whatever unit file is currently
- * installed so the operator can see exactly what the supervisor will
- * run, without grepping into platform-specific paths.
+ * installed (`--system` for the system-scope unit) so the operator can
+ * see exactly what the supervisor will run, without grepping into
+ * platform-specific paths.
  */
-export async function handleEventsShowDaemon(): Promise<CommandResult> {
-  const result = readInstalledUnit();
+export async function handleEventsShowDaemon(
+  _args: string[],
+  flags: Record<string, string | boolean>,
+): Promise<CommandResult> {
+  const scope = daemonScopeFrom(flags);
+  const result = readInstalledUnit({ scope });
   if (!result.exists) {
     return {
       success: true,
-      message: `No supervisor unit installed at ${shortenPath(result.path)}\n\nRun \`celilo events install-daemon\` to create one.`,
+      message: `No supervisor unit installed at ${shortenPath(result.path)}\n\nRun \`celilo events install-daemon${scope === 'system' ? ' --system' : ''}\` to create one.`,
     };
   }
   return {

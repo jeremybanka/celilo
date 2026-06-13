@@ -48,3 +48,34 @@ export interface DnsRegistrarCapability {
    */
   registerHost(request: RegisterHostRequest): Promise<HookResult>;
 }
+
+/**
+ * One ledger row handed to a provider's `refresh_registrations` hook.
+ * The framework records every successful `registerHost` in its
+ * dns_registrations ledger and injects the provider's rows back as the
+ * hook's `registrations` input — module scripts never read the celilo
+ * DB themselves.
+ */
+export interface DnsRegistration {
+  fqdn: string;
+  /** null = the original registration used source-IP auto-detection. */
+  ip: string | null;
+}
+
+/**
+ * Contract inputs for the `refresh_registrations` hook — part of the
+ * dns_registrar capability contract: every dns_registrar provider
+ * implements this hook (re-send each registration to the underlying
+ * DNS API; fail loudly if ANY cannot be re-asserted) and subscribes it
+ * to a `timer.tick.*` event, e.g.:
+ *
+ *   subscriptions:
+ *     - name: ddns-refresh
+ *       pattern: timer.tick.15m
+ *       hook: refresh_registrations
+ *
+ * See designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md (B3).
+ */
+export interface RefreshRegistrationsInputs {
+  registrations: DnsRegistration[];
+}

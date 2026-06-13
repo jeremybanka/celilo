@@ -19,6 +19,10 @@ import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { getModuleSystems } from '../services/deployed-systems';
+import {
+  listDnsRegistrations,
+  stampDnsRegistrationsRefreshed,
+} from '../services/dns-registrations';
 import { loadCapabilityFunctions } from './capability-loader';
 import { invokeHook } from './executor';
 import { loadHookConfigMap } from './load-hook-config';
@@ -125,12 +129,26 @@ export async function runNamedHook(
     : [];
   const capabilityFunctions = await loadCapabilityFunctions(moduleId, db, logger);
 
-  return invokeHook(
+  // refresh_registrations is fed by the framework: module scripts can't
+  // read the celilo DB, so the dns_registrations ledger rows for THIS
+  // provider are injected as the contract's `registrations` input
+  // (designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md B3). Authoritative —
+  // overrides any caller-supplied value.
+  let inputs = options.inputs ?? {};
+  if (hookName === 'refresh_registrations') {
+    const registrations = listDnsRegistrations(db, { providerModuleId: moduleId }).map((r) => ({
+      fqdn: r.fqdn,
+      ip: r.ip,
+    }));
+    inputs = { ...inputs, registrations };
+  }
+
+  const result = await invokeHook(
     module.sourcePath,
     hookName,
     manifest.celilo_contract,
     hookDef,
-    options.inputs ?? {},
+    inputs,
     configMap,
     secretMap,
     logger,
@@ -141,4 +159,12 @@ export async function runNamedHook(
       systems: getModuleSystems(moduleId, db),
     },
   );
+
+  // A fully successful refresh stamps the ledger so `celilo dns
+  // registrations` shows when each provider last re-asserted.
+  if (hookName === 'refresh_registrations' && result.success) {
+    stampDnsRegistrationsRefreshed(db, moduleId);
+  }
+
+  return result;
 }

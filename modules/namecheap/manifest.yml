@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: namecheap
 name: Namecheap Dynamic DNS
-version: 3.1.1
+version: 3.2.0
 description: Manages DNS A records via Namecheap Dynamic DNS API. Simple HTTP-based updates — no browser automation or IP whitelisting required.
 
 provides:
@@ -75,6 +75,26 @@ hooks:
   validate_config:
     script: ./scripts/health-check.ts
     timeout: 30000
+  # Periodic re-assertion of every DDNS name this provider has
+  # registered. The framework injects the dns_registrations ledger rows
+  # as the `registrations` input; the hook re-sends each one and throws
+  # if ANY fails (loud — a failed delivery in `celilo events`). Part of
+  # the dns_registrar capability contract; see
+  # apps/celilo/designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md (B3).
+  refresh_registrations:
+    script: ./scripts/refresh-registrations.ts
+    timeout: 120000
+
+# Driven by the dispatcher's timer events: every 15 minutes, re-assert
+# all registered names so records the registrar lost or that drifted
+# get re-pointed without operator action. max_attempts 1 — the next
+# tick IS the retry; backoff-retries would overlap the following tick.
+subscriptions:
+  - name: ddns-refresh
+    pattern: timer.tick.15m
+    hook: refresh_registrations
+    max_attempts: 1
+    timeout_ms: 120000
 
 e2e:
   tests_dir: e2e

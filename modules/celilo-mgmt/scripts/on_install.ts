@@ -27,6 +27,7 @@ import { dirname } from 'node:path';
 import { defineHook } from '@celilo/capabilities';
 import type { CeliloMgmtConfig } from '../celilo/types';
 import { discoverDns, discoverInternalNetwork, ensureFleetKey } from './discovery';
+import { DISPATCHER_REMEDIATION, waitForDispatcher } from './dispatcher-liveness';
 
 /**
  * Run the celilo CLI with argv passed directly (no shell). This matters
@@ -112,6 +113,19 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_install'>({
         `machine add returned non-zero (already registered?): ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+
+    // Dispatcher liveness gate (ISS-0086). The Ansible role started a
+    // dispatcher earlier in this same deploy via whichever supervisor the
+    // box has: a systemd unit, a launchd LaunchDaemon, or — on an init-less
+    // box (containers/dev) — a detached `celilo events run`. Either way: a
+    // management plane without a dispatcher is broken — fail the install,
+    // don't whisper.
+    logger.info('Verifying the event-bus dispatcher is running');
+    const dispatcherStatus = await waitForDispatcher();
+    if (dispatcherStatus === 'no_dispatcher') {
+      throw new Error(`celilo-mgmt on_install: ${DISPATCHER_REMEDIATION}`);
+    }
+    logger.info(`Event-bus dispatcher is live (status: ${dispatcherStatus})`);
 
     logger.info('celilo-mgmt on_install complete');
     return { success: true };

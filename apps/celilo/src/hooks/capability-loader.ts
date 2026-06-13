@@ -19,6 +19,7 @@ import {
 } from '@celilo/capabilities';
 import type {
   DnsInternalCapability,
+  DnsRegistrarCapability,
   HookLogger,
   RouteOps,
   RouteReadView,
@@ -30,6 +31,7 @@ import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { emitWebRoutesChangedAndWait } from '../services/celilo-events';
 import { getModuleSystems } from '../services/deployed-systems';
+import { withDnsRegistrationLedger } from '../services/dns-registrations';
 import { loadHookConfigMap } from './load-hook-config';
 
 /**
@@ -194,6 +196,20 @@ export async function loadCapabilityFunctions(
     const providerConfig = await loadModuleConfig(capability.moduleId, db);
     const providerSecrets = await loadModuleSecrets(capability.moduleId, masterKey, db);
 
+    // dns_registrar interfaces get the registration-ledger wrapper:
+    // every successful registerHost is recorded in dns_registrations so
+    // the provider's refresh_registrations hook can re-assert it later
+    // (designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md B2). The loader is
+    // the one layer that knows both provider and consumer.
+    const withLedgerIfDnsRegistrar = (iface: unknown): unknown =>
+      capName === 'dns_registrar'
+        ? withDnsRegistrationLedger(iface as DnsRegistrarCapability, {
+            db,
+            providerModuleId: capability.moduleId,
+            consumerModuleId: consumingModuleId,
+          })
+        : iface;
+
     try {
       // Dynamically import the capability module. Try the default export
       // first (the HOOK_API_V2 Phase 8 pattern), fall back to the legacy
@@ -217,7 +233,7 @@ export async function loadCapabilityFunctions(
           systems: getModuleSystems(capability.moduleId, db),
           logger,
         });
-        result[capName] = capabilityInterface;
+        result[capName] = withLedgerIfDnsRegistrar(capabilityInterface);
         debugLog(`${capName}: loaded via defineCapabilityFunction`);
         continue;
       }
@@ -233,7 +249,9 @@ export async function loadCapabilityFunctions(
       );
 
       if (capabilityInterface) {
-        result[capName] = wrapWithLogging(capabilityInterface as object, logger, capName);
+        result[capName] = withLedgerIfDnsRegistrar(
+          wrapWithLogging(capabilityInterface as object, logger, capName),
+        );
         debugLog(`${capName}: loaded via legacy factory`);
       }
     } catch (error) {
