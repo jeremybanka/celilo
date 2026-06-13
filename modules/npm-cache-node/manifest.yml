@@ -150,4 +150,4 @@ build:
   artifacts:
     - ansible/roles/npm-cache-node/files/npm-cache-server-linux-x86_64
     - ansible/roles/npm-cache-node/files/npm-cache-server-linux-aarch64
-# released: 2026-06-03T22:06:07Z
+# released: 2026-06-13T17:07:46Z
