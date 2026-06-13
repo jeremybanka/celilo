@@ -1,0 +1,63 @@
+id: ISS-0100
+title: apt/.deb upgrade of celilo-mgr does not run DB migrations — schema lags the code, runtime "no such table" errors
+status: open
+category: bug
+severity: high
+created: 2026-06-13
+tags: [apt, deb, celilo-apt-repo, migrations, drizzle, db, upgrade, celilo-mgmt, delivery-chain]
+
+summary: |
+  Upgrading celilo on the management box via apt (`apt install celilo=<v>` / `dpkg
+  -i`) installs the new @celilo/cli (postinst `bun add @celilo/cli@<v>`) but does
+  NOT apply pending DB migrations. So after an upgrade the SQLite schema lags the
+  new code, and the first feature that touches a new table fails at runtime — e.g.
+  a caddy deploy after the alpha.1→alpha.2 bump died with
+  `DNS registration failed: no such table: dns_registrations` (migration
+  apps/celilo/drizzle/0009_dns_registrations.sql never ran).
+
+  Root cause is two-sided:
+  1. The .deb postinst only installs the npm package; nothing runs migrations.
+  2. celilo's own auto-migrate (db/client.ts createDbClient) only runs the drizzle
+     migrator when `needsMigration()` says the DB is "fresh"; for an EXISTING
+     install with an OK-looking schema it returns false, so NEW drizzle migrations
+     (0009+) never auto-apply. New schema reaches existing DBs only via the
+     celilo-mgmt module's deploy (which runs migrations) or a from-scratch DB —
+     neither of which an apt upgrade triggers.
+
+scope: |
+  - The celilo upgrade path must apply pending drizzle migrations on an EXISTING
+    DB. Options (pick per design):
+    * .deb postinst runs a migrate step after `bun add` (e.g. `celilo system
+      migrate` — add the command if absent), OR
+    * celilo applies pending drizzle migrations on startup/getDb for existing DBs
+      too (not just fresh) — make the drizzle migrator authoritative instead of
+      the imperative `needsMigration` web_routes-style shims.
+  - Reconcile with celilo-mgmt's migration-running so there's ONE source of truth
+    for "apply pending migrations," reachable from the apt upgrade path.
+  - Operator-facing: an `apt upgrade celilo` (the documented upgrade per the
+    celilo-deploy skill) must leave the box fully functional with no manual
+    migrate step.
+  - Seed instance: 0009_dns_registrations missing on celilo-mgr after the
+    alpha.1→alpha.2 apt/dpkg upgrade; surfaced by a caddy redeploy.
+
+acceptance:
+  - After `apt install celilo=<newer>` on a box with an existing DB, all pending
+    drizzle migrations are applied automatically — no `no such table` at runtime.
+  - A regression test/check: upgrade a box whose DB predates a migration and
+    assert the table exists post-upgrade without a separate deploy.
+  - The migrate trigger has a single source of truth shared by the apt path and
+    celilo-mgmt.
+
+related:
+  docs: [v2/CELILO_APT_PACKAGE.md]
+  issues: [ISS-0099]
+
+notes: |
+  2026-06-13: Operator: "it sounds like the apt delivery pipeline does not
+  properly deal with migrations." Confirmed: I upgraded celilo-mgr alpha.1→alpha.2
+  with `dpkg -i` (the apt path's mechanism) and the DB never migrated; the next
+  caddy deploy hit `no such table: dns_registrations`. Immediate recovery for this
+  box: run the pending migrations (celilo-mgmt deploy, which runs them), then retry
+  caddy. The fix here is to make the upgrade itself migrate. Part of the same
+  "delivery chain" hardening as the apt-pool serve fix (committed 2d421ee) and the
+  CELILO_EPOCH version-ordering fix.

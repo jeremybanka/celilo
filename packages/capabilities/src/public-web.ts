@@ -471,11 +471,24 @@ function generateStaticBlock(route: WebRoute): string[] {
   // The earlier-shipped pattern was `{path} /index.html`, which
   // skipped step 2 and made every multi-page Astro route render the
   // root page (e.g., `celilo.computer/docs` served the homepage).
+  // Cache-Control (ISS-0102): content-hashed bundles under /assets/* are
+  // immutable (the hash changes every rebuild → safe to cache forever), but
+  // index.html and the SPA fallback MUST be no-cache so a browser always
+  // revalidates and never serves a stale index referencing deleted chunk
+  // hashes — which throws "Importing a module script failed" in the SPA. The
+  // two matchers are mutually exclusive so every response gets exactly one.
+  const cacheLines = [
+    '    @assets path /assets/*',
+    '    @html not path /assets/*',
+    '    header @assets Cache-Control "public, max-age=31536000, immutable"',
+    '    header @html Cache-Control "no-cache"',
+  ];
   if (route.path === '/') {
     return [
       `# ${route.slug} static site`,
       'handle {',
       `    root * /srv/www/${route.slug}`,
+      ...cacheLines,
       '    try_files {path} {path}/index.html /index.html',
       '    file_server',
       '}',
@@ -485,6 +498,7 @@ function generateStaticBlock(route: WebRoute): string[] {
     `# ${route.slug} static assets`,
     `handle_path ${route.path}/* {`,
     `    root * /srv/www/${route.slug}`,
+    ...cacheLines,
     '    try_files {path} {path}/index.html /index.html',
     '    file_server',
     '}',
@@ -792,13 +806,23 @@ export function createPublicWeb({
         request.sourceDir.endsWith('/') ? request.sourceDir : `${request.sourceDir}/`,
       );
 
-      // Create dest, clear old content, upload new content via tar over SSH.
+      // ADDITIVE upload (ISS-0102): do NOT wipe the dest. The build artifacts are
+      // content-hashed (index-<hash>.js, <Route>-<hash>.js) so a new release
+      // produces NEW filenames; the tar extract below overwrites index.html and
+      // adds the new chunks while LEAVING the old chunks in place. That way a
+      // browser still holding a stale index.html (HTTP cache, or an open tab
+      // mid-session) can still fetch the chunks it references — instead of 404ing
+      // and throwing "Importing a module script failed". Wiping the dir on every
+      // deploy is exactly what broke that. (Growth is bounded by content-hashing —
+      // unchanged files keep their name; a periodic prune of long-untouched files
+      // can bound it further, tracked in ISS-0102.)
+      //
       // stdio:'pipe' captures stderr so macOS tar's "Ignoring unknown extended
       // header keyword 'LIBARCHIVE.xattr.com.apple.provenance'" warnings don't
       // leak into the parent terminal. On non-zero exit, execSync throws with
       // the captured stderr in the error.
       execSync(
-        `ssh -o StrictHostKeyChecking=no root@${caddyIp} "rm -rf ${escapedDest} && mkdir -p ${escapedDest}"`,
+        `ssh -o StrictHostKeyChecking=no root@${caddyIp} "mkdir -p ${escapedDest}"`,
         { timeout: 30000, stdio: 'pipe' },
       );
 

@@ -30,6 +30,18 @@ scope: |
     ("Skipping SPA/API/WS smoke checks: smoketest_bot_token not yet provisioned"). The doc
     must say: scan the output for skipped/warn checks; a VERIFIED status with skipped smoke
     is NOT a clean bill of health.
+  - Broaden AGENTS.md beyond diagnosis to the celilo deploy/update MECHANICS agents keep
+    getting wrong:
+    * `celilo module update` (registry sweep) and `module update <path>` only REFRESH a
+      module's stored DEFINITION from the registry/source — they do NOT redeploy the
+      running fleet. Nothing on a system changes until `celilo module deploy <id>`. So a
+      controlled-order rollout of N updated modules is: `module update` (refresh all defs;
+      harmless, no fleet change) → `module deploy <id>` per module in dependency order. A
+      sweep is NOT a fleet-wide redeploy — this agent wrongly assumed it was and treated
+      it as dangerous.
+    * `module status <id>` reports the STORED definition's version/VERIFIED, which can be
+      AHEAD of the running container after an update-without-deploy (status said caddy
+      2.1.0+2 VERIFIED while the resolver still served the old behavior).
 
 acceptance:
   - celilo-deploy SKILL.md has a diagnosis section leading with `celilo module health
@@ -51,3 +63,11 @@ notes: |
   reach for the health-checks on the lunacycle module ... clean that process up ... into
   the celilo-deploy skill, and possibly an AGENTS.md in the celilo-cli module that our
   CLAUDE.md points to."
+
+  2026-06-13 (append): Operator flagged the agent's celilo model as weak — it mis-modeled
+  mechanics twice in one session: (1) reached for health_check late during diagnosis;
+  (2) assumed `module update` redeploys the fleet when it only refreshes definitions
+  (deploy is a separate `module deploy <id>` step). Captured the update-vs-deploy fact in
+  scope above; the AGENTS.md is the place to inoculate against this class of mistake.
+  See [[ISS-0099]] (filed on the same misunderstanding — its "sweep redeploys everything"
+  premise is wrong and is being corrected there).

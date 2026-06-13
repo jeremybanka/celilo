@@ -169,6 +169,24 @@ describe('generateCaddyfile', () => {
     expect(out).toContain('try_files {path} {path}/index.html /index.html');
   });
 
+  test('static-site sets Cache-Control: no-cache for index.html, immutable for /assets (ISS-0102)', () => {
+    // Without this, caddy serves index.html with only ETag/Last-Modified, so
+    // browsers heuristically cache it and serve a STALE index pointing at old
+    // chunk hashes after a rebuild → the SPA throws "Importing a module script
+    // failed". Hashed /assets/* are safe to cache forever (immutable).
+    const routes = [
+      makeRoute({ path: '/', hostname: 'www.example.com', slug: 'lunacycle', type: 'static' }),
+    ];
+    const out = generateCaddyfile(routes, {
+      hostnames: ['www.example.com'],
+      email: 'admin@example.com',
+    });
+    expect(out).toContain('@assets path /assets/*');
+    expect(out).toContain('@html not path /assets/*');
+    expect(out).toContain('header @assets Cache-Control "public, max-age=31536000, immutable"');
+    expect(out).toContain('header @html Cache-Control "no-cache"');
+  });
+
   test('reverse-proxy nested subpath strips the prefix before forwarding', () => {
     // Prefix-strip kicks in when path has two or more segments
     // (e.g. /lunacycle/api → backend sees /api). Single-segment
