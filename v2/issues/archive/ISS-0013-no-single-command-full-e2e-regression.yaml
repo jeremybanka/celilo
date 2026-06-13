@@ -1,6 +1,6 @@
 id: ISS-0013
 title: Make running the full e2e regression a single, discoverable command
-status: open
+status: resolved
 category: tech-debt
 severity: medium
 created: 2026-06-02
@@ -91,3 +91,11 @@ notes: |
   documented anywhere a human or agent would look. Recurrence gate: if a future
   reader can't run the full regression from RUNNING_CELE2E_TESTS.md alone, this
   isn't fixed.
+
+  2026-06-12 (resolved, commit 27dc78a): added `cele2e run --all` (module
+  suites + top-level e2e/tests in one invocation; resolveSuiteRoot resolves the
+  repo root via E2E_INVOKE_CWD, immune to the wrapper cd), `--all-modules`,
+  `cele2e list`, and `cele2e-run.sh --all` suite mode firing via the workspace
+  wrapper with the same RUNID/LOG/EXIT contract. RUNNING_CELE2E_TESTS.md +
+  CLAUDE.md name the command. Dogfooded: the full 24-test regression ran via
+  `cele2e-run.sh --all`. Recurrence gate met.

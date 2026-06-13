@@ -1,0 +1,53 @@
+id: ISS-0093
+title: Backup schedules never fire on their own — ride the timer.tick events so due backups run unattended
+status: open
+category: design
+severity: medium
+created: 2026-06-12
+tags: [backup, schedule, timer-events, event-bus, dispatcher, celilo-mgmt]
+
+summary: |
+  A module's backup `schedule:` (hourly/daily/weekly/monthly) is advisory: it is
+  only consulted when an operator happens to run `celilo backup create`
+  (isBackupDue in apps/celilo/src/services/backup-create.ts). Nothing in the
+  system ever invokes it on a clock, so "daily backups" silently means "backups
+  whenever someone remembers." The timer-event mechanism from
+  apps/celilo/designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md (dispatcher emits
+  timer.tick.<interval>; modules consume via manifest subscriptions) is the
+  natural trigger: subscribe to timer.tick.1h and let the existing due-gating
+  decide what actually runs.
+
+scope: |
+  - Likely home: celilo-mgmt gains a subscription `{ pattern: timer.tick.1h,
+    handler/hook → celilo backup create }` so every due module backup runs at
+    most an hour late. The due-check already no-ops cheaply when nothing is due.
+  - Semantics to settle before building (why this is category: design):
+    * timeout mismatch — celilo-mgmt's on_backup alone is allowed 600s; a
+      multi-module backup pass can exceed any sane delivery timeout_ms. May need
+      the handler to detach, or per-module fan-out, or a raised delivery budget.
+    * concurrency — a timer-fired backup racing a running deploy (or a second
+      tick racing a still-running backup pass) must be excluded or serialized.
+    * failure visibility — a failed scheduled backup must be loud (failed
+      delivery in `celilo events` at minimum; health_check surfacing is better).
+  - Depends on the standing dispatcher (ISS-0086 / design Part A) and timer
+    emission (design Part B); blocked until those land.
+
+acceptance:
+  - A module with schedule: hourly/daily gets backed up within one tick of due,
+    with no operator action, on a box running the standing dispatcher.
+  - A scheduled backup pass cannot run concurrently with itself or corrupt a
+    concurrent deploy (exclusion documented and tested).
+  - A failing scheduled backup is visible as a failed delivery (and/or fails
+    health_check) — not silent.
+  - Integration test: seed a due backup, emit timer.tick.1h, assert the backup
+    artifact exists and the schedule's last-run advances.
+
+related:
+  docs: [apps/celilo/designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md]
+  issues: [ISS-0086, ISS-0091]
+
+notes: |
+  2026-06-12: Filed from the operator's review comment on the dispatcher/timer
+  design ("I'd love to kick off backups with this system too"). Deliberately
+  split out of that design so backup-specific semantics (timeouts, concurrency,
+  exclusion with deploys) get their own pass instead of riding along.

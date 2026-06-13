@@ -52,7 +52,10 @@ acceptance:
 related:
   docs:
     - /etc/sudoers.d/celilo-mgmt (on celilo-mgr; installed by celilo-bootstrap)
-  issues: [ISS-0056]
+    - apps/celilo/designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md (A1b takes the
+      run-as-user slice — dispatcher unit runs with explicit User=<celilo state-dir
+      owner> so handler trees stay celilo-owned/signalable; cancel command stays here)
+  issues: [ISS-0056, ISS-0086]
 notes: |
   2026-06-09: Filed at operator request after `sudo -u celilo pkill` failed to
   stop a wrong-node/stuck technitium deploy and root pkill was required. Surfaced
@@ -60,3 +63,11 @@ notes: |
   cancelling a deploy currently needs root + that no cancel command exists).
   Companion to [[ISS-0056]] (celilo-native reboot) — both are "celilo should own
   this lifecycle action instead of raw host commands."
+
+  2026-06-12 (prerequisite landed, commit 247a717; staying OPEN): the celilo-mgmt
+  dispatcher now runs under an explicit run-as-user (systemd `User=celilo` /
+  launchd UserName / `sudo -u celilo` for the detached init-less case), so handler
+  subprocesses are celilo-owned and signalable WITHOUT root — the A1b slice from
+  the dispatcher design (ISS-0086 work). The actual `celilo deploy cancel` command
+  (clean stop, terraform-lock release, op marked cancelled) is still unbuilt; that
+  is this issue's real acceptance and remains open.

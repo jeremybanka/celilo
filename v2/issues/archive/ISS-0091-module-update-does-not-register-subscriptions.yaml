@@ -1,0 +1,54 @@
+id: ISS-0091
+title: module update (path-based) doesn't register event-bus subscriptions — only import does, so a refreshed module loses its reconcile subscriptions
+status: resolved
+category: bug
+severity: high
+created: 2026-06-10
+tags: [module, update, import, subscriptions, event-bus, reconcile, public_web, iss-0085, iss-0088]
+summary: |
+  Event-bus subscriptions are registered ONLY in src/module/import.ts:682
+  (registerModuleSubscriptions, from the manifest's `subscriptions:`). The
+  path-based `module update` (the ISS-0085 in-place-refresh workaround) does NOT
+  call it. So refreshing a deployed module via `module update` leaves its
+  subscriptions unregistered on the bus.
+
+  Found live: after refreshing caddy via `module update /tmp/.../caddy` + redeploy
+  (to get the requires.system template), caddy's `reconcile_routes` subscription is
+  STILL absent from the bus — the subscribers table holds only technitium's two
+  (technitium was `import`ed, not updated). git.celilo.computer serves because the
+  caddy DEPLOY reconciles the Caddyfile directly, but future
+  public_web.routes_changed events have no caddy consumer → no auto-reconcile. The
+  `subscribers add` CLI is URL/webhook-based, not for module hook subscriptions, so
+  there's no clean operator path to register it either.
+
+  This also means the [[ISS-0088]] recovery (re-register subscriptions dropped by the
+  bus-less migration) is INCOMPLETE when done via `module update` instead of import.
+scope: |
+  - `module update` must register the module's manifest subscriptions, mirroring
+    import.ts:682 (registerModuleSubscriptions is idempotent — safe to call on every
+    update). Same for the registry-update path when [[ISS-0085]] is built.
+  - Defense-in-depth: `module deploy` could ensure subscriptions are registered (a
+    deployed module with declared subscriptions but none on the bus is a bug).
+  - Provide an operator escape hatch: a CLI to (re-)register a module's manifest
+    subscriptions without a full re-import (which refuses "already exists").
+acceptance:
+  - After `module update <path|id>` (+ deploy), the module's manifest `subscriptions:`
+    are present on the bus and event-driven reconciles fire.
+  - caddy's reconcile_routes is registered so a later module's route change
+    auto-reconciles caddy.
+related:
+  docs: []
+  issues: [ISS-0085, ISS-0088, ISS-0090]
+notes: |
+  2026-06-10: Last gap after taking caddy + forgejo live on the ISS-0089/0090 fixes.
+  git.celilo.computer serves (HTTP 200, valid cert) and forgejo is healthy (3/3), but
+  caddy's reactive wiring won't fire on future route changes until its subscription
+  is registered. Immediate options: build this fix (module update registers subs) +
+  re-update caddy, or a one-off registration.
+
+  2026-06-12 (resolved, commit 247a717): `module update` now calls
+  registerModuleSubscriptions after re-registering capabilities (idempotent,
+  best-effort), mirroring import.ts. Unit test asserts a refreshed module's
+  manifest subscription lands on the bus. The defense-in-depth `module deploy`
+  ensure-subs + the standalone re-register CLI in `scope:` remain optional
+  follow-ups, not required by acceptance.

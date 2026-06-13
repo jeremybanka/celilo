@@ -43,3 +43,13 @@ notes: |
   live proof. ISS-0055 itself is PROVEN (forgejo in-place redeploy planned "No
   changes", no REPLACE). The remaining git.celilo.computer cert is gated on this
   dispatcher.
+
+  2026-06-12 (mechanism built + e2e-verified, commit 247a717; staying OPEN
+  pending production rollout): celilo-mgmt now installs + starts a supervised
+  dispatcher every deploy — systemd unit / launchd LaunchDaemon / detached
+  `celilo events run` on init-less boxes — and on_install/health_check fail
+  loudly without one. Verified live on the e2e bootstrap-apt box (no systemd):
+  dispatcher running, bus health "healthy". Acceptance is written against the
+  REAL celilo-mgr ("celilo-mgr runs the dispatcher … git.celilo.computer
+  serves"), so this can't close until the new celilo-mgmt is published +
+  rolled out to the fleet and git.celilo.computer is confirmed serving.
