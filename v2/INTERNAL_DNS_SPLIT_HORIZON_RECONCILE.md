@@ -74,19 +74,34 @@ the Ansible role and split the source of truth (exactly what caused this bug).
 2. **Knot control path:** does the knot `dns_internal` capability run on the knot
    host (local `knotc` socket) or remotely (needs ssh / generate-time zone
    injection)? **Recommend: resolve after technitium ships (Phase 3).**
-3. **Record value — the load-bearing one.** Two existing live paths disagree:
-   - `public-web.ts:683` registers a published route's hostname at the
-     **firewall NAT IP** (`firewallNatIp || caddyIp`) — "so internal users reach
-     the service via the iptables DNAT rules". This is the path that registers
-     `apt.celilo.computer`, so the backfill should match it.
-   - caddy `setup-network.ts:223-249` registers caddy's own hostnames at
-     **caddy's container IP**, explicitly noting the NAT IP "would be wrong for
+3. **Record value — RESOLVED (ISS-0094 / ISS-0095 / ISS-0098).** Two live paths
+   once disagreed:
+   - `public-web.ts` registered a published route's hostname at the **firewall
+     NAT IP** ("so internal users reach the service via the iptables DNAT rules").
+   - caddy `setup-network.ts` registered caddy's own hostnames at **caddy's own
+     container/DMZ IP** (commit 97dbc97), arguing the NAT IP "would be wrong for
      multi-network homelabs".
-   They may register different hostnames (no direct clash), but the value
-   semantics contradict. **Recommend: match `public-web.ts` (firewall NAT IP,
-   caddy-IP fallback) for web-route records, and file a follow-up to reconcile
-   the two paths.** Operator confirmation wanted — this decides what internal
-   clients actually connect to.
+
+   The DMZ-IP path was the bug. The shared internal resolver's real consumer is the
+   operator's **unmanaged LAN devices**, which reach caddy ONLY through the firewall
+   NAT ingress — they have no route into the 10-net zones to hit caddy's DMZ host IP.
+   So **caddy now registers the firewall natIp** (ISS-0094), matching `public-web.ts`.
+   The "natIp is wrong for cross-zone" reasoning was inverted: caddy's DMZ IP only
+   works on a flat single-network homelab. Corollaries shipped with it:
+   - **10-net zone clients do NOT use the shared resolver for caddy-fronted
+     hostnames.** A zone consumer that reaches e.g. `auth.<domain>` server-side
+     (forgejo OIDC auto-discover, lunacycle JWKS) gets a celilo-injected
+     **/etc/hosts** pin to caddy's DMZ ingress (ISS-0095) — never natIp, which the
+     app zone can't route to. The shared resolver answers natIp only for the LAN
+     devices celilo can't configure. dmz_ip is relayed to consumers via the `idp`
+     capability data (caddy public_web → authentik idp.data.dmz_ip → consumer).
+   - **The firewall must actually CREATE the natIp ingress** (assign natIp on its
+     internal interface + DNAT it to the service). `firewall.exposeService` now does
+     this on the direct-external path too, not just the upstream-delegation path
+     (ISS-0098); previously natIp was REPORTED but never created — prod worked only
+     because briq had it hard-coded.
+   - Known follow-up: the Technitium provider loses the FIRST record in an
+     on-demand-created zone (zone-creation race, ISS-0101).
 
 ## Related
 

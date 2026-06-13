@@ -118,6 +118,15 @@ their face of it. Crucially, the internal resolver learns the domain set
 **from the registrar**, via a *computed variable* (D1) — not a
 hand-maintained second list — so the two faces cannot drift.
 
+> **What "the LAN IP" means for caddy-fronted hostnames (ISS-0094/0095).** The
+> internal resolver answers the **firewall natIp** (the LAN-side DNAT ingress),
+> because its real consumer is the operator's *unmanaged* LAN devices, which can't
+> route into the 10-net zones to reach caddy's DMZ host IP. Managed **10-net zone**
+> clients do NOT use the shared resolver for these names: a zone consumer needing a
+> caddy-fronted hostname server-side (e.g. forgejo/lunacycle → `auth.<domain>`) gets
+> a celilo-injected `/etc/hosts` pin to caddy's DMZ ingress instead. See
+> [[v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md]] Decision 3.
+
 ```
    dns_registrar (namecheap)                dns_internal (technitium /
    real data:                               knot-unbound)
