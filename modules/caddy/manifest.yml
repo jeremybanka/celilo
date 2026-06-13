@@ -21,10 +21,15 @@ requires:
 provides:
   capabilities:
     - name: public_web
-      version: 3.0.0
+      version: 3.1.0
       data:
         hostnames: $self:hostnames
         zone: dmz
+        # caddy's own (DMZ) ingress IP — the address an in-zone consumer pins a
+        # caddy-fronted hostname to in /etc/hosts (ISS-0095). The shared internal
+        # resolver answers natIp for LAN devices (ISS-0094); managed 10-net systems
+        # don't use that resolver for these names, they pin dmz_ip locally.
+        dmz_ip: $infra:main.ipv4_address
         https_port: 443
         http_port: 80
         acme:

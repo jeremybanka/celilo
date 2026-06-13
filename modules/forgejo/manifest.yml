@@ -28,7 +28,7 @@ requires:
     - name: public_web
       version: 3.0.0
     - name: idp
-      version: 1.1.0
+      version: 1.2.0
     - name: firewall
       version: 1.0.0
     - name: dns_registrar
@@ -143,6 +143,18 @@ variables:
       # ".data" prefix in the path. `$capability:idp.auth_url`, not
       # `$capability:idp.data.auth_url`.
       derive_from: $capability:idp.auth_url
+
+    # ISS-0095: Forgejo is in a 10-net zone and reaches auth.<domain> server-side
+    # (OIDC auto-discover + back-channel). The shared resolver answers natIp (for
+    # LAN devices), which the app zone can't route to — so we pin auth.<domain> to
+    # caddy's DMZ ingress IP in /etc/hosts. dmz_ip comes from the idp capability,
+    # which relays it from caddy's public_web data.
+    - name: idp_dmz_ip
+      type: string
+      required: false
+      description: caddy DMZ ingress IP for auth.<domain>, pinned in /etc/hosts (derived from idp capability data)
+      source: capability
+      derive_from: $capability:idp.dmz_ip
 
   imports: []
 

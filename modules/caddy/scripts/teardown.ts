@@ -70,19 +70,19 @@ export async function caddyTeardown(deps: CaddyTeardownDeps): Promise<void> {
   const { systems, logger, capabilities, remoteExec = defaultRemoteExec } = deps;
 
   // Caddy's own host (already CIDR-stripped). v2/MODULE_SYSTEMS_ADDRESSING.md.
-  const containerIp = systems[0]?.ipv4_address ?? '';
+  const systemIp = systems[0]?.ipv4_address ?? '';
 
   // Reverse firewall.exposeService([80, 443]) from setup-network.ts.
   // The iptables module's unexposeService is idempotent — a missing rule
   // is logged but not fatal — so it's safe to call even if a previous
   // teardown attempt already cleared things.
-  if (capabilities.firewall && containerIp) {
+  if (capabilities.firewall && systemIp) {
     try {
       await capabilities.firewall.unexposeService({
-        internalIp: containerIp,
+        internalIp: systemIp,
         ports: [80, 443],
       });
-      logger.success(`Firewall rules removed for ${containerIp}:80,443`);
+      logger.success(`Firewall rules removed for ${systemIp}:80,443`);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       logger.warn(`Failed to unexpose service (continuing): ${msg}`);
@@ -96,17 +96,17 @@ export async function caddyTeardown(deps: CaddyTeardownDeps): Promise<void> {
   // off, etc.) doesn't wedge `module remove`. For container deploys,
   // terraform destroy after this hook nukes the LXC anyway; for machine
   // deploys, this leaves caddy stopped + state cleared.
-  if (containerIp) {
+  if (systemIp) {
     try {
-      remoteExec.stopCaddy(containerIp);
-      logger.info(`Stopped caddy service on ${containerIp}`);
+      remoteExec.stopCaddy(systemIp);
+      logger.info(`Stopped caddy service on ${systemIp}`);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       logger.warn(`Failed to stop caddy service (continuing): ${msg}`);
     }
     try {
-      remoteExec.cleanCaddyState(containerIp);
-      logger.info(`Cleared Caddyfile + certificate store on ${containerIp}`);
+      remoteExec.cleanCaddyState(systemIp);
+      logger.info(`Cleared Caddyfile + certificate store on ${systemIp}`);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       logger.warn(`Failed to clean caddy state (continuing): ${msg}`);

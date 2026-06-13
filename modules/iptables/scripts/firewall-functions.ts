@@ -166,6 +166,41 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
   const { run, config, upstreamFirewall, logger } = deps;
   const log = makeLog(logger);
 
+  // ISS-0098: assign the natIp on the firewall's own interface so it is a
+  // reachable ingress for clients in ANY zone — the address caddy registers in
+  // the internal resolver per ISS-0094. Idempotent (a second `ip addr add`
+  // just logs "already on"). Used by BOTH exposeService paths; previously only
+  // the upstream-delegation path did this, so a firewall WITH an external
+  // interface reported a natIp it never actually created.
+  // NOTE: `ip addr add` is not reboot-persistent (matches the firewall's other
+  // runtime rules, which rely on iptables-save for the DNAT side).
+  function ensureNatIpAssigned(): void {
+    if (!config.natIp) return;
+    const ifaceResult = run(
+      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${config.firewallIp} ${JSON.stringify(
+        `ip -o addr show to ${config.firewallIp}/32`,
+      )}`,
+      { timeoutMs: 10_000 },
+    );
+    if (!ifaceResult.ok) {
+      log(`Warning: could not ensure NAT IP: ${ifaceResult.stderr || ifaceResult.stdout}`);
+      return;
+    }
+    const iface = parseInterfaceFromAddrShow(ifaceResult.stdout);
+    if (!iface) {
+      log(`Warning: could not find interface for ${config.firewallIp}`);
+      return;
+    }
+    const addResult = run(
+      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${config.firewallIp} ${JSON.stringify(
+        `ip addr add ${config.natIp}/32 dev ${iface}`,
+      )}`,
+      { timeoutMs: 10_000 },
+    );
+    if (addResult.ok) log(`NAT IP ${config.natIp} added to ${iface}`);
+    else log(`NAT IP ${config.natIp} already on ${iface}`);
+  }
+
   return {
     async exposeService(opts: ExposeServiceOpts): Promise<ExposeServiceResult> {
       // Caller has to ask for at least one port — calling
@@ -214,6 +249,11 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
         externalIp = externalIface.ip;
         log(`Direct external access on ${externalIface.name} (${externalIp})`);
 
+        // ISS-0098: even with an external interface, assign the natIp locally so
+        // it's a reachable ingress for clients in any zone (ISS-0094 registers it
+        // in internal DNS for LAN/cross-zone clients).
+        ensureNatIpAssigned();
+
         for (const port of ports) {
           const dnatArgs = buildDnatArgs({
             natIp: '',
@@ -236,6 +276,26 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
             log(`Added ext DNAT: ${externalIp}:${port} → ${opts.internalIp}:${port}`);
           }
 
+          // ISS-0098: also DNAT the natIp (no `-i` interface restriction, so it
+          // matches traffic from any zone). The FORWARD rule below is dest-based,
+          // so it already permits the DNAT'd traffic regardless of source. No
+          // SNAT needed: return traffic routes back through this firewall (the
+          // service's gateway), so conntrack un-DNATs and client IPs are preserved.
+          if (config.natIp) {
+            const natDnatArgs = buildDnatArgs({
+              natIp: config.natIp,
+              protocol,
+              port,
+              destIp: opts.internalIp,
+            });
+            if (iptablesCheck(run, config.firewallIp, toCheckArgs(natDnatArgs))) {
+              log(`Rule already exists: DNAT ${config.natIp}:${port} → ${opts.internalIp}:${port}`);
+            } else {
+              iptables(run, config.firewallIp, natDnatArgs);
+              log(`Added DNAT: ${config.natIp}:${port} → ${opts.internalIp}:${port}`);
+            }
+          }
+
           if (!iptablesCheck(run, config.firewallIp, toCheckArgs(forwardArgs))) {
             iptables(run, config.firewallIp, forwardArgs);
             log(`Added FORWARD: allow ${opts.internalIp}:${port}/${protocol}`);
@@ -252,29 +312,7 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
       }
 
       // Upstream delegation path: ensure NAT IP is on an interface of this host.
-      const ifaceResult = run(
-        `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${config.firewallIp} ${JSON.stringify(
-          `ip -o addr show to ${config.firewallIp}/32`,
-        )}`,
-        { timeoutMs: 10_000 },
-      );
-      if (ifaceResult.ok) {
-        const iface = parseInterfaceFromAddrShow(ifaceResult.stdout);
-        if (iface) {
-          const addResult = run(
-            `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${config.firewallIp} ${JSON.stringify(
-              `ip addr add ${config.natIp}/32 dev ${iface}`,
-            )}`,
-            { timeoutMs: 10_000 },
-          );
-          if (addResult.ok) log(`NAT IP ${config.natIp} added to ${iface}`);
-          else log(`NAT IP ${config.natIp} already on ${iface}`);
-        } else {
-          log(`Warning: could not find interface for ${config.firewallIp}`);
-        }
-      } else {
-        log(`Warning: could not ensure NAT IP: ${ifaceResult.stderr || ifaceResult.stdout}`);
-      }
+      ensureNatIpAssigned();
 
       for (const port of ports) {
         const dnatArgs = buildDnatArgs({

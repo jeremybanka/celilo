@@ -36,6 +36,8 @@ the household primary domain to Authentik on every install.
   domain: string;
   /** OIDC issuer URL — derived from `domain` */
   auth_url?: string;
+  /** caddy's DMZ ingress IP, pulled from the public_web provider so it can be re-exposed in the idp capability data (ISS-0095). In-zone idp consumers pin auth.<domain> → this IP in /etc/hosts to reach the reverse proxy. */
+  caddy_dmz_ip?: string;
   /** Email address for the akadmin administrator account */
   admin_email: string;
   /** Authentik Docker image version tag */

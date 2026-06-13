@@ -168,8 +168,9 @@ export async function caddySetupNetwork(
   }
 
   const looseConfig = config as unknown as Record<string, unknown>;
-  const containerIp = systems[0]?.ipv4_address ?? '';
-  if (!containerIp) {
+  // caddy's OWN host IP, regardless of host kind (LXC / VPS / bare metal).
+  const systemIp = systems[0]?.ipv4_address ?? '';
+  if (!systemIp) {
     throw new Error('No deployed system found');
   }
 
@@ -190,16 +191,19 @@ export async function caddySetupNetwork(
   }
 
   let publicIp: string;
+  let natIp: string;
   try {
     const result = await capabilities.firewall.exposeService({
-      internalIp: containerIp,
+      internalIp: systemIp,
       ports: [80, 443],
       protocol: 'TCP',
       description: 'Caddy HTTPS reverse proxy',
     });
     publicIp = result.externalIp;
-    // result.natIp is no longer consumed — dns_internal records now
-    // point at containerIp (see the dns_internal block below).
+    // natIp is the firewall's internal NAT ingress — the address the shared
+    // internal resolver must hand to the operator's LAN devices (see the
+    // dns_internal block below). ISS-0094.
+    natIp = result.natIp;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     throw new Error(`Port exposure failed: ${msg}`);
@@ -237,27 +241,24 @@ export async function caddySetupNetwork(
   }
 
   if (capabilities.dns_internal) {
-    // Internal DNS records point at caddy's OWN host IP — not the
-    // firewall NAT IP. Other systems in app/secure/internal zones
-    // (LXCs, machines, the mgmt box, whatever) reach caddy via
-    // normal cross-zone routing through the firewall; they can't
-    // hit the firewall's internal NAT IP directly. natIp would
-    // only be the right target on a flat single-network homelab
-    // where the client and the firewall share an interface.
+    // The shared internal resolver exists for the operator's UNMANAGED LAN
+    // devices (browsers/phones), which reach caddy only through the firewall's
+    // NAT ingress — so register `natIp`, not caddy's own host IP. LAN devices
+    // have no route into the 10-net zones, so the host IP would be unreachable
+    // for them (the production outage in ISS-0094).
     //
-    // (The `containerIp` variable name predates this change and
-    // misleadingly presupposes caddy runs in a container — it's
-    // really just caddy's own IP regardless of whether it's a
-    // Proxmox LXC, a VPS, or bare metal. Rename pass tracked as
-    // a separate follow-up.)
+    // Managed 10-net systems must NOT resolve caddy-fronted names via this
+    // resolver at all: they reach peers by IP, or via a celilo-injected
+    // /etc/hosts entry for OIDC/TLS-bound hostnames (ISS-0095). So there is a
+    // single correct answer here — natIp — for the resolver's one real consumer.
     for (const fqdn of hostnames) {
       try {
         await capabilities.dns_internal.registerRecord({
           host: fqdn,
           type: 'A',
-          value: containerIp,
+          value: natIp,
         });
-        logger.success(`Internal DNS registered: ${fqdn} → ${containerIp}`);
+        logger.success(`Internal DNS registered: ${fqdn} → ${natIp}`);
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         logger.warn(`Internal DNS registration failed for ${fqdn} (non-fatal): ${msg}`);
@@ -282,14 +283,14 @@ export async function caddySetupNetwork(
       extraHostnames,
       email: acmeEmail,
       acmeCa: acmeCa || undefined,
-      caddyIp: containerIp,
+      caddyIp: systemIp,
       remoteExec,
       logger,
     });
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     throw new Error(
-      `Failed to load Caddyfile: ${msg}\n\nDNAT and DDNS are in place but Caddy didn't accept the new config. Check /etc/caddy/Caddyfile on ${containerIp} for syntax errors.`,
+      `Failed to load Caddyfile: ${msg}\n\nDNAT and DDNS are in place but Caddy didn't accept the new config. Check /etc/caddy/Caddyfile on ${systemIp} for syntax errors.`,
     );
   }
 
@@ -310,7 +311,7 @@ export async function caddySetupNetwork(
     while (stillPending.size > 0 && Date.now() < certDeadline) {
       pollIteration++;
       for (const h of [...stillPending]) {
-        if (remoteExec.certExists(containerIp, h)) {
+        if (remoteExec.certExists(systemIp, h)) {
           stillPending.delete(h);
           logger.success(`Cert ready: ${h}`);
         }

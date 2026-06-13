@@ -34,7 +34,7 @@ export async function caddyHealthCheck(deps: CaddyHealthDeps): Promise<HealthChe
   const { run, config, systems, logger } = deps;
   const checks: HealthCheckItem[] = [];
 
-  const containerIp = systems[0]?.ipv4_address ?? '';
+  const systemIp = systems[0]?.ipv4_address ?? '';
   // The first entry of `hostnames` is caddy's canonical FQDN (per
   // manifest.yml: "The first entry is the canonical default — routes
   // that don't pick a hostname go on it"). Pre-cleanup this field
@@ -45,7 +45,7 @@ export async function caddyHealthCheck(deps: CaddyHealthDeps): Promise<HealthChe
   const hostnames = Array.isArray(config.hostnames) ? config.hostnames : [];
   const fqdn = typeof hostnames[0] === 'string' ? hostnames[0] : '';
 
-  if (!containerIp) {
+  if (!systemIp) {
     return {
       status: 'unhealthy',
       checks: [{ name: 'config', status: 'fail', message: 'No deployed system found' }],
@@ -54,7 +54,7 @@ export async function caddyHealthCheck(deps: CaddyHealthDeps): Promise<HealthChe
 
   logger.info('Checking Caddy service...');
   const svcResult = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${containerIp} systemctl is-active caddy`,
+    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${systemIp} systemctl is-active caddy`,
   );
   checks.push({
     name: 'caddy_running',
@@ -68,7 +68,7 @@ export async function caddyHealthCheck(deps: CaddyHealthDeps): Promise<HealthChe
   if (fqdn) {
     logger.info(`Checking HTTP for ${fqdn}...`);
     const httpResult = run(
-      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${containerIp} "curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code}' http://localhost -H 'Host: ${fqdn}'"`,
+      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${systemIp} "curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code}' http://localhost -H 'Host: ${fqdn}'"`,
     );
     const statusCode = httpResult.stdout.trim();
     const isHealthy = statusCode === '200' || statusCode === '308';

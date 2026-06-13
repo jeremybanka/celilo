@@ -257,7 +257,7 @@ describe('caddySetupNetwork', () => {
     ).toBe(true);
   });
 
-  test('registers an internal A record for every configured hostname when dns_internal present', async () => {
+  test('registers an internal A record at the firewall natIp for every hostname when dns_internal present', async () => {
     const firewall = makeFirewall({ externalIp: '203.0.113.7', natIp: '10.0.10.5' });
     const dns_internal = makeDnsInternal();
 
@@ -269,16 +269,15 @@ describe('caddySetupNetwork', () => {
       ...setup(),
     });
 
-    // Internal DNS records point at caddy's OWN IP (baseSystems ipv4_address
-    // 10.0.20.5), NOT the firewall NAT IP (10.0.10.5). Internal clients in
-    // other zones reach caddy by routing to its real IP through the firewall;
-    // they can't hit the firewall's internal NAT IP directly (that only works
-    // on a flat single-network homelab). setup-network.ts:239-260 documents
-    // this deliberate choice — the firewall's natIp is intentionally ignored
-    // here. (The broader caddy-vs-public_web NAT-IP reconciliation is ISS-0029.)
+    // The shared internal resolver serves the operator's UNMANAGED LAN devices,
+    // which reach caddy only through the firewall's NAT ingress — so the record
+    // value is the firewall natIp (10.0.10.5), NOT caddy's own host IP
+    // (baseSystems ipv4_address 10.0.20.5, which the LAN can't route to). This
+    // is the ISS-0094 fix; managed 10-net systems don't use this resolver for
+    // caddy-fronted names (ISS-0095).
     expect(dns_internal.calls).toEqual([
-      { host: 'www.iamtheinternet.org', type: 'A', value: '10.0.20.5' },
-      { host: 'iamtheinternet.org', type: 'A', value: '10.0.20.5' },
+      { host: 'www.iamtheinternet.org', type: 'A', value: '10.0.10.5' },
+      { host: 'iamtheinternet.org', type: 'A', value: '10.0.10.5' },
     ]);
   });
 

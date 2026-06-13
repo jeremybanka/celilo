@@ -1,0 +1,82 @@
+id: ISS-0095
+title: 10-net→10-net hostname dependencies must resolve via celilo-injected /etc/hosts, not the shared internal resolver
+status: open
+category: design
+severity: high
+created: 2026-06-13
+tags: [dns, dns-internal, etc-hosts, provisioning, oidc, forgejo, authentik, lunacycle, capabilities, zones]
+
+summary: |
+  Some celilo-provisioned systems must reach a peer in another 10-net zone BY HOSTNAME,
+  not by IP, because the dependency is OIDC/TLS-bound: the configured issuer is
+  https://auth.<domain>, and OIDC validates the issuer string AND the TLS cert is for
+  that name, so a bare IP cannot be substituted. Examples: forgejo's OAuth source
+  (modules/forgejo/scripts/setup.ts:273 — auto-discover + back-channel token/userinfo
+  to auth.<domain>) and lunacycle-server's token validation (auth.example.net JWKS).
+  Today these systems resolve that hostname via the SHARED internal resolver
+  (knot-unbound rewrites every fleet system's /etc/resolv.conf to it). That conflates
+  two populations on one resolver — zone systems AND the operator's LAN devices — which
+  cannot share one answer (DMZ host IP vs natIp). That conflation is the root cause of
+  [[ISS-0094]]'s ping-pong. Principle (operator): systems on the 10-nets must NOT use
+  the shared DNS to reach other systems on the 10-net.
+
+scope: |
+  - New mechanism: at provision time, celilo injects a per-system /etc/hosts entry on a
+    consuming system mapping the dependency's hostname → the dependency's ROUTABLE ZONE IP
+    (e.g. forgejo gets `auth.<domain> -> <authentik zone IP>`). celilo already knows these
+    IPs (IPAM) and the cross-module link (capabilities), so no discovery is needed.
+    grep confirms no /etc/hosts / extra_hosts / host-entry injection exists today.
+  - Consumers to cover (seed instances, name the class not just these):
+    * forgejo  → auth.<domain>  (OIDC back-channel, setup.ts:273)
+    * lunacycle-server → auth.example.net (token/JWKS validation)
+    Any module that consumes the idp capability and talks to the issuer server-side.
+  - Decide the surface: most natural home is the idp capability conveying the routable
+    target + the framework writing the host entry (vs each module hand-rolling it).
+    Keep it explicit/operator-visible (no hidden auto-injection) per project norms.
+  - Bare IP is fine for non-TLS/non-OIDC deps; the host entry is specifically for the
+    cases where the hostname is load-bearing (cert + issuer match).
+
+acceptance:
+  - A 10-net consumer reaches its caddy-fronted/idp dependency by hostname with NO
+    dependency on the shared internal resolver (verifiable: break the shared resolver's
+    record for that name and the back-channel still works).
+  - forgejo OIDC login and lunacycle token validation both succeed with the shared
+    resolver answering natIp (i.e. after [[ISS-0094]] lands).
+  - The injected host entry is idempotent across redeploys and visible to the operator
+    (documented; not framework magic).
+  - `bunx tsc --noEmit` green; module unit tests green.
+  - Recurrence gate: e2e covers a zone consumer (forgejo or lunacycle) resolving its
+    issuer hostname via the injected host entry while the shared resolver returns natIp —
+    proving the two layers are decoupled. NOTE: most e2e tests use knot-unbound-internal
+    as the dns_internal provider; the test must not silently depend on knot serving the
+    zone view.
+
+related:
+  docs: [v2/INTERNAL_ZONE_SERVICE_DNS.md, v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md]
+  issues: [ISS-0094, ISS-0096]
+
+notes: |
+  2026-06-13: Filed alongside ISS-0094 from the same live diagnosis. This is the
+  companion that makes ISS-0094 safe — flipping the shared DNS to natIp without this
+  reproduces the forgejo "No route to host" that motivated 97dbc97. Operator drove the
+  model directly: "systems on the 10-networks shouldn't use DNS to reach other systems
+  in the 10-net" → "sounds like forgejo needs an /etc/host entry."
+
+  2026-06-13 design finding (scoping pass, before implementation): the /etc/hosts
+  target is CADDY's zone IP, NOT authentik's app-zone IP. auth.<domain> is TLS-
+  terminated by caddy (the ACME cert lives on caddy; authentik listens plain-HTTP
+  behind the reverse proxy), so a consumer connecting to https://auth.<domain> must
+  reach caddy. That is the SAME value 97dbc97 wrote into the shared resolver
+  (caddy systemIp, e.g. 10.0.10.10) — the fix is to move it from the shared resolver
+  into the consumer's LOCAL /etc/hosts. So the data source is the public_web/caddy
+  capability (caddy's reachable zone IP), NOT the idp capability. idp only supplies
+  the hostname (auth_url). Mechanism sketch: a caddy-fronted consumer that needs a
+  fronted hostname from inside the zones gets `<caddy_zone_ip> <fqdn>` in /etc/hosts
+  via an idempotent Ansible lineinfile, sourced from public_web. Generalizes beyond
+  OIDC to any 10-net consumer of a caddy-fronted name.
+
+  Status: NOT YET IMPLEMENTED. ISS-0094 + ISS-0096 landed (caddy now registers natIp;
+  containerIp→systemIp) and are green, but ISS-0094 must not DEPLOY to the fleet until
+  this lands, or zone consumers (forgejo, lunacycle-server) lose auth resolution. This
+  is a new cross-cutting capability/Ansible mechanism + its own e2e; deferred as its
+  own work unit rather than rushed.

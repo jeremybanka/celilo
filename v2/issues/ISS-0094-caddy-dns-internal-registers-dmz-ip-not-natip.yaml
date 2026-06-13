@@ -1,0 +1,64 @@
+id: ISS-0094
+title: caddy registers caddy's DMZ host IP (not the firewall natIp) in dns_internal — LAN devices can't reach any celilo site without the VPN
+status: open
+category: bug
+severity: high
+created: 2026-06-13
+tags: [dns, dns-internal, caddy, split-horizon, firewall, nat, lunacycle, technitium, knot-unbound]
+
+summary: |
+  caddy's on_install (modules/caddy/scripts/setup-network.ts:255) registers every
+  served hostname into the dns_internal capability with value = the caddy host's
+  own IP (the variable misnamed `containerIp`, e.g. the DMZ 10.0.10.10) instead of
+  the firewall NAT ingress (`result.natIp` from firewall.exposeService, currently
+  captured then discarded at line 200-202). The shared internal resolver
+  (Technitium in prod at 192.168.0.151; knot-unbound in e2e) is what the operator's
+  unmanaged LAN devices use (greenwave points the router's DHCP DNS at it). Those
+  devices live on the home LAN (192.168.0.0/24), which has NO route into the 10-net
+  zones — so www/auth/apex/celilo.computer all resolve to an unreachable 10.0.10.10
+  and every celilo-published site is dead from the home LAN unless the WireGuard VPN
+  (which bridges into 10.0.x) is up. Confirmed in production 2026-06-13: forcing the
+  resolve to the firewall LAN edge 192.168.0.253 returns 200 with the correct
+  Let's Encrypt cert and a working API; the bug is purely the registered DNS value.
+
+scope: |
+  - Fix site: modules/caddy/scripts/setup-network.ts, the `if (capabilities.dns_internal)`
+    block (~239-266). Register `result.natIp` as the A value, not `containerIp`.
+    Capture natIp from firewall.exposeService (line 200) instead of discarding it.
+    Update the misleading comment block (240-252) that argues for the host IP.
+  - This REVERSES commit 97dbc97 (2026-05-25), which switched natIp→host IP to fix
+    a forgejo "No route to host" symptom. That symptom was a 10-net→10-net-by-hostname
+    dependency leaning on the shared resolver — the WRONG layer. Flipping the DNS value
+    back without fixing that layer just relocates the outage onto zone clients (the
+    ping-pong). So this MUST land together with [[ISS-0095]] (celilo-injected /etc/hosts
+    for 10-net→10-net hostname deps). Do not ship one without the other.
+  - The internal-DNS record's ONLY legitimate consumer is the unmanaged LAN device.
+    10-net systems must not resolve caddy-fronted names via the shared resolver at all.
+
+acceptance:
+  - caddy registers `natIp` (the firewall NAT ingress) into dns_internal for every
+    served hostname; `natIp` is consumed from firewall.exposeService, not discarded.
+  - An operator LAN device (on the internal/192.168.0.x net, NO route to 10.0.x, no VPN)
+    resolves www/auth/apex via the shared resolver and successfully loads the site.
+  - Zone clients (forgejo, lunacycle-server) still reach auth.<domain> — via [[ISS-0095]],
+    not via the shared resolver.
+  - `bun test` in modules/caddy green; `bunx tsc --noEmit` green.
+  - Recurrence gate: an e2e test exists with a LAN-only vantage (a client on the
+    internal net with no route into the 10-net) that resolves the internal record and
+    connects — so a DMZ-IP answer FAILS the test the way it fails in production. The
+    current suite misses this because its "internal" clients are 10-net containers that
+    route to the DMZ host directly. See [[ISS-0095]] note on knot-unbound being the
+    e2e dns_internal provider.
+
+related:
+  docs: [v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md, v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md]
+  issues: [ISS-0095, ISS-0096]
+
+notes: |
+  2026-06-13: Filed from a live production diagnosis. Symptom reported by operator:
+  "lunacycle app deployed from celilo-mgr is not working" — worked only with the VPN on.
+  Root cause traced to the home-LAN resolver (192.168.0.151) handing out 10.0.10.10 for
+  every celilo domain. Operator identified the fix layer directly: dns_internal should
+  hold the NAT address; 10-net→10-net should never use the shared DNS (see [[ISS-0095]]).
+  git history: 8cb8838 introduced the dns_internal registration; 97dbc97 flipped it to
+  the host IP. This ticket flips it back, correctly this time, paired with ISS-0095.

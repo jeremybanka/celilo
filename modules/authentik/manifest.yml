@@ -8,7 +8,7 @@ description: Authentik identity provider with OIDC support. Deploys via Docker C
 requires:
   capabilities:
     - name: public_web
-      version: 3.0.0
+      version: 3.1.0
     - name: dns_registrar
       version: 4.0.0
     - name: firewall
@@ -23,7 +23,7 @@ requires:
 provides:
   capabilities:
     - name: idp
-      version: 1.1.0
+      version: 1.2.0
       data:
         # issuer_url is derived from the dns_registrar capability — the
         # well-known auth capability template no longer reaches across
@@ -31,6 +31,12 @@ provides:
         auth_url: $self:auth_url
         api_url: "http://$infra:main.ipv4_address:9000"
         admin_email: $self:admin_email
+        # caddy's DMZ ingress IP, relayed so in-zone idp consumers (forgejo,
+        # lunacycle) can pin auth.<domain> → this IP in /etc/hosts and reach the
+        # TLS-terminating reverse proxy without the shared resolver (ISS-0095).
+        # D9-safe: the data block references $self:caddy_dmz_ip, a variable that
+        # derives from $capability:public_web.dmz_ip (authentik consumes public_web).
+        dmz_ip: $self:caddy_dmz_ip
       functions:
         - create_oidc_client
         - revoke_oidc_client
@@ -79,6 +85,16 @@ variables:
       description: OIDC issuer URL — derived from `domain`
       source: capability
       derive_from: "https://auth.$self:domain"
+
+    - name: caddy_dmz_ip
+      type: string
+      required: false
+      description: >-
+        caddy's DMZ ingress IP, pulled from the public_web provider so it can be
+        re-exposed in the idp capability data (ISS-0095). In-zone idp consumers
+        pin auth.<domain> → this IP in /etc/hosts to reach the reverse proxy.
+      source: capability
+      derive_from: "$capability:public_web.dmz_ip"
 
     - name: admin_email
       type: string

@@ -31,7 +31,7 @@ describe('validateCapabilityVersions', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('provides[public_web]');
     expect(errors[0]).toContain('1.0.0');
-    expect(errors[0]).toContain('3.0.0');
+    expect(errors[0]).toContain('3.1.0');
   });
 
   test('error when provides[X].version is newer than runtime', () => {

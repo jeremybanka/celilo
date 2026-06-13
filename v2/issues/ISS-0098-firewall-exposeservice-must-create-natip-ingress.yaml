@@ -1,0 +1,68 @@
+id: ISS-0098
+title: firewall.exposeService must create the natIp ingress (internal-interface address + DNAT + hairpin) — currently hard-coded on briq, absent everywhere else
+status: open
+category: bug
+severity: high
+created: 2026-06-13
+tags: [firewall, iptables, nat, dnat, hairpin, exposeService, natip, dns-internal, iss-0094, e2e-fidelity]
+
+summary: |
+  `firewall.exposeService` returns a `natIp` (the intermediate NAT address between
+  the service and the external interface — e.g. 192.168.0.253) but never CREATES it:
+  it installs only the external-IP DNAT (e.g. `-d 100.100.0.100 -i eth3 --dport 443
+  -> DNAT 10.0.10.10:443`). The natIp address itself is not assigned to the firewall's
+  `internal` interface, and there is no `natIp:443 -> caddy` DNAT. In production this
+  works ONLY because briq has the `.253` address + its DNAT HARD-CODED (static config
+  celilo doesn't manage). On any celilo-managed firewall — and in the cele2e simulator
+  — natIp resolves to nothing. This is the missing half of ISS-0094: caddy now
+  registers natIp in the shared internal resolver for LAN devices, but nothing makes
+  natIp reachable→caddy unless it was hand-configured.
+
+scope: |
+  - Provider: the iptables (and where applicable greenwave) firewall module's
+    exposeService. It must, in addition to the external-IP DNAT:
+      1. Assign the natIp address on the firewall's `internal`-facing interface
+         (briq carries `.253` ALONGSIDE its primary `.254`).
+      2. Install `natIp:<port> -> <service>` DNAT for clients arriving on `internal`.
+      3. Install HAIRPIN NAT (DNAT + return-path SNAT/masquerade) so a client on a
+         DIFFERENT segment than natIp — e.g. the management box on a 10-net zone —
+         can reach natIp and get a correct return path. (A same-segment `internal`
+         client needs only the plain DNAT; the 10-net case needs the SNAT too.)
+  - The natIp value today appears to come from firewall config and matches briq's
+    hard-coded `.253`; reconcile where natIp is sourced so the module both REPORTS it
+    (exposeService result, already consumed by ISS-0094) and CREATES it.
+  - cele2e: once the module creates the ingress, the simulator's customer firewall
+    (fw-main) reproduces it automatically (sim runs the real module). The sim's
+    fw-main currently carries `internal .254` only and DNATs `:443` solely on
+    `isp-external 100.100.0.100` — confirmed dead `.253` (ping fail, no DNAT) on the
+    keep'd stack 1781352531463. No separate sim hack should be needed if the module
+    is fixed; if the sim needs the interface pre-declared, do it in the topology, not
+    by faking the rule.
+
+acceptance:
+  - exposeService creates the natIp address on `internal` + the natIp:port DNAT, not
+    just the external-IP DNAT.
+  - A client on `internal` (e.g. the operator's LAN device) reaches the service via
+    natIp:443 -> caddy.
+  - A client on a 10-net zone (e.g. the management box) reaches natIp via hairpin NAT
+    with a working return path.
+  - Recurrence gate (the test that exposed this): the forgejo (and lunacycle) public
+    health check, probing the public hostname from its deploy vantage, succeeds in
+    cele2e against the shared-resolver natIp answer — NOT only against caddy's dmz_ip.
+  - No hard-coded natIp assumption: a firewall celilo provisions from scratch serves
+    natIp without manual interface/DNAT config.
+
+related:
+  docs: [v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md]
+  issues: [ISS-0094, ISS-0095]
+
+notes: |
+  2026-06-13: Surfaced while e2e-validating ISS-0094/0095. forgejo-deploy got past
+  the /etc/hosts fix (ISS-0095 confirmed) and the dmz_ip capability chain, then failed
+  the public_url health check: mgmt (on `internal`) resolved forgejo -> natIp
+  192.168.0.253 (ISS-0094) and got 000, because the sim firewall holds `.254` only and
+  DNATs :443 solely on the external IP. Operator confirmed: `.253` SHOULD be created by
+  celilo's iptables module but is currently hard-coded on briq; and a 10-net management
+  box needs hairpin NAT to reach it. This is the firewall half of making ISS-0094's
+  natIp actually reachable; ISS-0094's "LAN device loads the site" acceptance depends
+  on it.

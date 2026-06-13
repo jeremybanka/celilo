@@ -1,0 +1,38 @@
+id: ISS-0096
+title: Rename misleading `containerIp` variable to `systemIp` in caddy setup-network.ts
+status: open
+category: tech-debt
+severity: low
+created: 2026-06-13
+tags: [naming, caddy, terminology, system-vs-machine]
+
+summary: |
+  In modules/caddy/scripts/setup-network.ts the variable `containerIp` (set from
+  systems[0].ipv4_address) holds caddy's OWN host IP regardless of whether caddy runs
+  as a Proxmox LXC, a VPS, or bare metal. The name presupposes a container and is
+  misleading — it should be `systemIp`, matching celilo's `system` terminology
+  (CLAUDE.md: `system` = any deployment host, covering both machines and
+  container_service instances). The in-code comment (lines ~248-252) already
+  acknowledges this and defers a "rename pass" — this ticket is that pass.
+
+scope: |
+  - modules/caddy/scripts/setup-network.ts: rename `containerIp` → `systemIp`
+    everywhere (declaration ~171, all reads incl. the dns_internal block, the
+    reconcileCaddyfile call's caddyIp arg, the ACME cert-poll loop, error messages).
+  - Update the deferral comment that references the rename.
+  - Check setup-network.test.ts and any sibling scripts for the same local name.
+  - Per CLAUDE Rule 3.9 (complete refactors): delete the old name entirely; no alias.
+
+acceptance:
+  - No occurrence of `containerIp` remains in modules/caddy/scripts/.
+  - `bunx tsc --noEmit` green; modules/caddy unit tests green.
+
+related:
+  docs: []
+  issues: [ISS-0094]
+
+notes: |
+  2026-06-13: Operator explicitly asked to log this ("`containerIp` is a bad variable
+  name. It should be systemIp. Please log a bug ticket for this.") while diagnosing
+  ISS-0094, which touches the same block. Natural to do the rename in the same change
+  as the ISS-0094 fix, but tracked separately so the bug fix isn't gated on cosmetics.

@@ -36,6 +36,9 @@ describe('createFirewallWithDeps — direct external access', () => {
   test('issues DNAT and FORWARD adds when check returns non-zero', async () => {
     const responses: MockRunnerResponse[] = [
       { match: 'ip -o addr show scope global', result: { ok: true, stdout: ipAddrShowExternal, stderr: '' } },
+      // ISS-0098: ensureNatIpAssigned looks up the firewall's interface and adds natIp.
+      { match: 'ip -o addr show to', result: { ok: true, stdout: '2: eth0 inet 192.168.0.254/24 scope global eth0', stderr: '' } },
+      { match: 'ip addr add', result: { ok: true, stdout: '', stderr: '' } },
       { match: '-C PREROUTING', result: { ok: false, stdout: '', stderr: 'no such rule' } },
       { match: '-A PREROUTING', result: { ok: true, stdout: '', stderr: '' } },
       { match: '-C FORWARD', result: { ok: false, stdout: '', stderr: 'no such rule' } },
@@ -53,16 +56,25 @@ describe('createFirewallWithDeps — direct external access', () => {
 
     expect(result).toEqual({ externalIp: '203.0.113.5', natIp: '192.168.0.253' });
 
-    const addDnat = calls.find((c) => c.cmd.includes('-A PREROUTING'));
+    // External-IP DNAT (restricted to the external interface).
+    const addDnat = calls.find((c) => c.cmd.includes('-A PREROUTING') && c.cmd.includes('-d 203.0.113.5'));
     expect(addDnat?.cmd).toContain('-i eth1');
-    expect(addDnat?.cmd).toContain('-d 203.0.113.5');
     expect(addDnat?.cmd).toContain('--dport 80');
     expect(addDnat?.cmd).toContain('--to-destination 10.0.10.10:80');
+
+    // ISS-0098: natIp DNAT — no `-i` interface restriction (reachable from any
+    // zone), and the natIp was assigned to the firewall's interface.
+    const natDnat = calls.find((c) => c.cmd.includes('-A PREROUTING') && c.cmd.includes('-d 192.168.0.253'));
+    expect(natDnat?.cmd).toContain('--to-destination 10.0.10.10:80');
+    expect(natDnat?.cmd).not.toContain('-i eth1');
+    expect(calls.some((c) => c.cmd.includes('ip addr add 192.168.0.253/32'))).toBe(true);
   });
 
   test('skips DNAT add when rule already exists', async () => {
     const responses: MockRunnerResponse[] = [
       { match: 'ip -o addr show scope global', result: { ok: true, stdout: ipAddrShowExternal, stderr: '' } },
+      { match: 'ip -o addr show to', result: { ok: true, stdout: '2: eth0 inet 192.168.0.254/24 scope global eth0', stderr: '' } },
+      { match: 'ip addr add', result: { ok: false, stdout: '', stderr: 'exists' } },
       { match: '-C PREROUTING', result: { ok: true, stdout: '', stderr: '' } },
       { match: '-C FORWARD', result: { ok: true, stdout: '', stderr: '' } },
       { match: 'iptables-save', result: { ok: true, stdout: '', stderr: '' } },
@@ -83,6 +95,8 @@ describe('createFirewallWithDeps — direct external access', () => {
   test('expands port ranges into individual rules', async () => {
     const responses: MockRunnerResponse[] = [
       { match: 'ip -o addr show scope global', result: { ok: true, stdout: ipAddrShowExternal, stderr: '' } },
+      { match: 'ip -o addr show to', result: { ok: true, stdout: '2: eth0 inet 192.168.0.254/24 scope global eth0', stderr: '' } },
+      { match: 'ip addr add', result: { ok: true, stdout: '', stderr: '' } },
       { match: '-C PREROUTING', result: { ok: false, stdout: '', stderr: 'n' } },
       { match: '-A PREROUTING', result: { ok: true, stdout: '', stderr: '' } },
       { match: '-C FORWARD', result: { ok: false, stdout: '', stderr: 'n' } },
@@ -98,10 +112,14 @@ describe('createFirewallWithDeps — direct external access', () => {
       description: 'range test',
     });
 
-    const dnatAdds = calls.filter((c) => c.cmd.includes('-A PREROUTING'));
-    expect(dnatAdds).toHaveLength(3);
-    const dports = dnatAdds.map((c) => c.cmd.match(/--dport (\d+)/)![1]).sort();
-    expect(dports).toEqual(['10', '11', '12']);
+    // Each port now emits TWO PREROUTING adds: the external-IP DNAT and the
+    // ISS-0098 natIp DNAT. Assert both families cover all three ports.
+    const extAdds = calls.filter((c) => c.cmd.includes('-A PREROUTING') && c.cmd.includes('-d 203.0.113.5'));
+    const natAdds = calls.filter((c) => c.cmd.includes('-A PREROUTING') && c.cmd.includes('-d 192.168.0.253'));
+    expect(extAdds).toHaveLength(3);
+    expect(natAdds).toHaveLength(3);
+    expect(extAdds.map((c) => c.cmd.match(/--dport (\d+)/)![1]).sort()).toEqual(['10', '11', '12']);
+    expect(natAdds.map((c) => c.cmd.match(/--dport (\d+)/)![1]).sort()).toEqual(['10', '11', '12']);
   });
 
   // Defect 3 (work-actually-happened invariant). Calling exposeService

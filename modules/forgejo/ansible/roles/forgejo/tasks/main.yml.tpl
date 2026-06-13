@@ -5,6 +5,31 @@
 # (Go embeds everything). We download it, drop a system user,
 # write app.ini, enable systemd, and Forgejo is up on port 3000.
 
+# ISS-0095: Forgejo's OIDC auto-discover + back-channel reach auth.<domain>
+# server-side from the app zone. The shared internal resolver answers natIp
+# (for LAN devices), which the app zone can't route to. Pin auth.<domain> to
+# caddy's DMZ ingress IP locally so the reverse proxy (which terminates TLS
+# for that name) is reachable. Skipped cleanly if idp data wasn't provided.
+- name: Derive auth hostname from the idp issuer URL (ISS-0095)
+  ansible.builtin.set_fact:
+    idp_auth_host: "{{ idp_auth_url | urlsplit('hostname') }}"
+  when: idp_auth_url | default('') | length > 0
+
+- name: Pin auth hostname to caddy's DMZ ingress in /etc/hosts (ISS-0095)
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '\s{{ idp_auth_host }}$'
+    line: "{{ idp_dmz_ip }} {{ idp_auth_host }}"
+    state: present
+    # /etc/hosts is a bind mount in containers (cele2e sim + some real
+    # runtimes), so the atomic tmp-then-rename fails with EBUSY. unsafe_writes
+    # falls back to an in-place write; on a regular file the atomic path is
+    # still used. Same idiom as the dns-client-config aspect's resolv.conf task.
+    unsafe_writes: true
+  when:
+    - idp_dmz_ip | default('') | length > 0
+    - idp_auth_host | default('') | length > 0
+
 - name: Update apt cache
   ansible.builtin.apt:
     update_cache: true

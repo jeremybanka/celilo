@@ -1,0 +1,53 @@
+id: ISS-0097
+title: Document the "deployed module misbehaving → run its health_check first" diagnostic workflow (celilo-deploy skill + apps/celilo/AGENTS.md)
+status: open
+category: docs
+severity: medium
+created: 2026-06-13
+tags: [diagnostics, health-check, celilo-deploy-skill, agents-md, claude-md, operator-ux, workflow]
+
+summary: |
+  When a deployed module misbehaves in production there is no documented first move, so
+  an agent (and operator) flails: in the 2026-06-13 lunacycle incident the diagnosis
+  burned many steps on ad-hoc probing (curl/dig/ssh/journal) before reaching for the
+  built-in `celilo module health <id> --debug`, which runs the module's health_check
+  hook (service/port/API + page-render + SPA/API/WS smoke) and is the correct first
+  step. The diagnostic entry point should be written down so it's the reflexive first
+  move, not a late discovery.
+
+scope: |
+  - celilo-deploy skill (.claude/skills/celilo-deploy/SKILL.md): add a "Diagnosing a
+    misbehaving deployed module" section. First move = `celilo module health <id> --debug`;
+    how to read the per-check output; then narrow (service → API → public path → auth).
+  - NEW apps/celilo/AGENTS.md (the celilo-cli module): durable agent guidance for working
+    in/around the CLI, including this diagnostic-first-move. No AGENTS.md exists anywhere
+    in the repo today — this establishes the convention.
+  - Top-level CLAUDE.md: add a pointer to apps/celilo/AGENTS.md (CLAUDE.md currently
+    references apps/celilo/*.md docs but no AGENTS.md).
+  - Must call out the HOLLOW-HEALTH caveat surfaced by the incident: `module health` can
+    report "healthy → VERIFIED" while skipping its only meaningful checks — e.g. lunacycle
+    skipped SPA/API/WS smoke because `smoketest_bot_token` was not provisioned
+    ("Skipping SPA/API/WS smoke checks: smoketest_bot_token not yet provisioned"). The doc
+    must say: scan the output for skipped/warn checks; a VERIFIED status with skipped smoke
+    is NOT a clean bill of health.
+
+acceptance:
+  - celilo-deploy SKILL.md has a diagnosis section leading with `celilo module health
+    <id> --debug` and the skipped-checks caveat.
+  - apps/celilo/AGENTS.md exists with the same first-move guidance; top-level CLAUDE.md
+    points to it.
+  - A reader following the doc reaches the right tool in one step for a "deployed module
+    X is broken" report.
+  - Recurrence gate: the skill/AGENTS guidance names the hollow-VERIFIED failure mode so a
+    future diagnosis doesn't trust a VERIFIED status that skipped its smoke checks.
+
+related:
+  docs: []
+  issues: [ISS-0094]
+
+notes: |
+  2026-06-13: Filed at operator request after the lunacycle diagnosis (root cause tracked
+  as [[ISS-0094]]). Operator: "it took a long time for you to understand that you need to
+  reach for the health-checks on the lunacycle module ... clean that process up ... into
+  the celilo-deploy skill, and possibly an AGENTS.md in the celilo-cli module that our
+  CLAUDE.md points to."
