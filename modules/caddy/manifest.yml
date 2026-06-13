@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: caddy
 name: Caddy Web Server
-version: 2.0.0
+version: 2.1.0
 description: Caddy reverse proxy with automatic HTTPS via HTTP-01 ACME challenges. Uses dns_registrar to register its hostname. Provides public_web capability for HTTPS ingress.
 
 requires:

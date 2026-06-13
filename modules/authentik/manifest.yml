@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: authentik
 name: Authentik Identity Provider
-version: 1.1.0
+version: 1.2.0
 description: Authentik identity provider with OIDC support. Deploys via Docker Compose (server, worker, PostgreSQL, Redis). Provides idp capability for OIDC client management.
 
 requires:
