@@ -56,6 +56,11 @@ export function getCompletions(words: string[], current: number): string[] {
     );
   }
 
+  if (command === 'list' && currentIndex >= 1) {
+    const used = new Set(args.slice(1));
+    return filterSuggestions(['--paths'].filter((f) => !used.has(f)), args[currentIndex] || '');
+  }
+
   if (command === 'completion' && currentIndex === 1) {
     return filterSuggestions(['zsh', 'bash'], args[1] || '');
   }
@@ -108,12 +113,16 @@ _cele2e() {
       case $line[1] in
         run)
           _arguments \\
+            '--all[Run the full regression: every module suite + top-level e2e/tests/]' \\
+            '--all-modules[Run e2e tests for all modules with e2e/ directories]' \\
             '--keep[Keep network running after tests]' \\
             '--reuse[Reuse existing network if running]' \\
             '--live[Use live (non-simulated) internet]' \\
             '--published[Use published .netapp packages]' \\
-            '--all-modules[Run e2e tests for all modules with e2e/ directories]' \\
             '*::test name or module path:_cele2e_run_args'
+          ;;
+        list)
+          _arguments '--paths[Also show each test file path]'
           ;;
         up)
           _arguments '1: :_cele2e_up_presets'
@@ -137,7 +146,7 @@ _cele2e() {
         completion)
           _arguments '1: :_cele2e_completion_shells'
           ;;
-        status|load|clear-timing)
+        status|load|clear-timing|list)
           ;;
       esac
       ;;
@@ -147,6 +156,7 @@ _cele2e() {
 _cele2e_commands() {
   local commands=(
     'run:Run e2e tests (pattern filters by test file name)'
+    'list:List every discoverable Docker e2e test (module + top-level)'
     'up:Start interactive test network'
     'down:Tear down running network'
     'build-infra:Rebuild @celilo/e2e Docker images and standard module .netapps'

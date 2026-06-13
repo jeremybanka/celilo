@@ -58,9 +58,10 @@
 set -u
 
 if [ $# -lt 1 ]; then
-  echo "Usage: $0 [--build] <test-name> [test-flags...]" >&2
+  echo "Usage: $0 [--build] <test-name|--all> [test-flags...]" >&2
   echo "  e.g. $0 iptables-deploy" >&2
   echo "       $0 --build install-sh    # rebuild infra first, then run" >&2
+  echo "       $0 --all                 # full regression (every module suite + top-level)" >&2
   exit 2
 fi
 
@@ -70,10 +71,17 @@ WANT_BUILD=0
 TEST_NAME=""
 EXTRA_ARGS=""
 WANT_KEEP=0
+SUITE_MODE=0
 for arg in "$@"; do
   case "$arg" in
     --build|--with-build)
       WANT_BUILD=1
+      ;;
+    --all)
+      # Full-regression suite mode: fire `cele2e run --all` (every module
+      # suite + the top-level e2e/tests/) instead of a single named test.
+      # Same detached RUNID/LOG/EXIT contract (ISS-0013).
+      SUITE_MODE=1
       ;;
     --keep)
       # Forward --keep to cele2e AND skip the wrapper's post-run
@@ -94,10 +102,31 @@ for arg in "$@"; do
   esac
 done
 
-if [ -z "$TEST_NAME" ]; then
-  echo "Usage: $0 [--build] <test-name> [test-flags...]" >&2
-  echo "  e.g. $0 --build install-sh" >&2
+# A bare literal `all` test-name is an alias for --all (so both
+# `cele2e-run.sh all` and `cele2e-run.sh --all` enter suite mode).
+if [ "$TEST_NAME" = "all" ]; then
+  SUITE_MODE=1
+  TEST_NAME=""
+fi
+
+if [ "$SUITE_MODE" = "1" ] && [ "$WANT_KEEP" = "1" ]; then
+  echo "ERROR: --keep is single-test only; it can't be combined with --all." >&2
+  echo "  Run one named test with --keep, or drop --keep for the full suite." >&2
   exit 2
+fi
+
+if [ "$SUITE_MODE" != "1" ] && [ -z "$TEST_NAME" ]; then
+  echo "Usage: $0 [--build] <test-name|--all> [test-flags...]" >&2
+  echo "  e.g. $0 --build install-sh" >&2
+  echo "       $0 --all              # full regression (every test)" >&2
+  exit 2
+fi
+
+# Human-readable label for logs, notifications, and the EXIT marker.
+if [ "$SUITE_MODE" = "1" ]; then
+  TEST_LABEL="all"
+else
+  TEST_LABEL="$TEST_NAME"
 fi
 RUNID=$(uuidgen | tr 'A-Z' 'a-z')
 LOG="/tmp/cele2e-$RUNID.log"
@@ -248,10 +277,22 @@ fi
 # mode auto-detection do its job — DON'T set E2E_TEST_DIR (that would
 # misroute the lookup). For the infra-root case, the override is what
 # makes infra/e2e/tests/ findable.
-if [ -f "$WORK_DIR/manifest.yml" ]; then
+if [ "$SUITE_MODE" = "1" ] || [ -f "$WORK_DIR/manifest.yml" ]; then
+  # Suite mode: the workspace `./cele2e run --all` resolves the repo root and
+  # sets E2E_TEST_DIR itself, so don't override it here.
   E2E_TEST_DIR_ARG=""
 else
   E2E_TEST_DIR_ARG="E2E_TEST_DIR=$INFRA_DIR/e2e"
+fi
+
+# Build the cele2e invocation. Suite mode uses the WORKSPACE wrapper
+# (`$INFRA_DIR/cele2e`) because `run --all` may not exist in the globally
+# installed/published cele2e on PATH; single-test mode uses whatever cele2e
+# PATH resolves (the wrapper forces $HOME/.bun/bin to win).
+if [ "$SUITE_MODE" = "1" ]; then
+  CELE2E_INVOKE="'$INFRA_DIR/cele2e' run --all --no-interactive$EXTRA_ARGS"
+else
+  CELE2E_INVOKE="cele2e run '$TEST_NAME' --no-interactive$EXTRA_ARGS"
 fi
 
 # Resolve the cleanup script path the same way pre-flight does, so the
@@ -277,7 +318,7 @@ cd "$WORK_DIR" && \
   env CELE2E_RUN_ID="$RUNID" \
       PATH="$HOME/.bun/bin:$PATH" \
       $E2E_TEST_DIR_ARG \
-  nohup bash -c "cele2e run '$TEST_NAME' --no-interactive $EXTRA_ARGS > '$LOG' 2>&1; rc=\$?; echo \"\$rc\" > '$EXIT_FILE'; if [ \"$WANT_KEEP\" != \"1\" ]; then '$POST_CLEANUP' >>'$LOG' 2>&1 || true; fi; echo \"=== EXIT \$rc ===\" >> '$LOG'; if [ \"\$rc\" = \"0\" ]; then status='passed'; verb='passed'; else status=\"failed (exit \$rc)\"; verb='failed'; fi; if [ -n '$NOTIFIER_BIN' ]; then '$NOTIFIER_BIN' -title \"cele2e: $TEST_NAME\" -message \"\$status — runid $RUNID_SHORT\" -sound Glass >/dev/null 2>&1; else osascript -e \"display notification \\\"\$status — runid $RUNID_SHORT\\\" with title \\\"cele2e: $TEST_NAME\\\" sound name \\\"Glass\\\"\" >/dev/null 2>&1; fi; say \"cele2e $TEST_NAME \$verb\" >/dev/null 2>&1 &" \
+  nohup bash -c "$CELE2E_INVOKE > '$LOG' 2>&1; rc=\$?; echo \"\$rc\" > '$EXIT_FILE'; if [ \"$WANT_KEEP\" != \"1\" ]; then '$POST_CLEANUP' >>'$LOG' 2>&1 || true; fi; echo \"=== EXIT \$rc ===\" >> '$LOG'; if [ \"\$rc\" = \"0\" ]; then status='passed'; verb='passed'; else status=\"failed (exit \$rc)\"; verb='failed'; fi; if [ -n '$NOTIFIER_BIN' ]; then '$NOTIFIER_BIN' -title \"cele2e: $TEST_LABEL\" -message \"\$status — runid $RUNID_SHORT\" -sound Glass >/dev/null 2>&1; else osascript -e \"display notification \\\"\$status — runid $RUNID_SHORT\\\" with title \\\"cele2e: $TEST_LABEL\\\" sound name \\\"Glass\\\"\" >/dev/null 2>&1; fi; say \"cele2e $TEST_LABEL \$verb\" >/dev/null 2>&1 &" \
   </dev/null >/dev/null 2>&1 & disown
 
 # Tiny sleep to let the spawn settle so we can confirm it actually
@@ -297,7 +338,7 @@ fi
 
 # Output for the caller to parse. Stable key=value lines.
 echo "RUNID=$RUNID"
-echo "TEST=$TEST_NAME"
+echo "TEST=$TEST_LABEL"
 echo "WORK_DIR=$WORK_DIR"
 echo "LOG=$LOG"
 echo "EXIT_FILE=$EXIT_FILE"

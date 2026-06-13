@@ -23,14 +23,20 @@ export interface FlagDef {
 export const COMMANDS: CommandDef[] = [
   {
     name: 'run',
-    description: 'Run e2e tests — pass a module path or pattern, or --all-modules',
+    description: 'Run e2e tests — pass a module path or pattern, or --all / --all-modules',
     flags: [
+      { name: '--all', description: 'Run the full regression: every module suite + top-level e2e/tests/' },
+      { name: '--all-modules', description: 'Run e2e tests for all modules with e2e/ directories' },
       { name: '--keep', description: 'Keep network running after tests' },
       { name: '--reuse', description: 'Reuse existing network if running' },
       { name: '--live', description: 'Use live (non-simulated) internet' },
       { name: '--published', description: 'Use published .netapp packages' },
-      { name: '--all-modules', description: 'Run e2e tests for all modules with e2e/ directories' },
     ],
+  },
+  {
+    name: 'list',
+    description: 'List every discoverable Docker e2e test (module + top-level)',
+    flags: [{ name: '--paths', description: 'Also show each test file path' }],
   },
   {
     name: 'up',
@@ -93,7 +99,7 @@ export const COMMANDS: CommandDef[] = [
 
 export const UP_PRESETS = ['--caddy', '--full-stack', '--infrastructure'];
 
-export const RUN_FLAGS = ['--keep', '--reuse', '--live', '--published', '--all-modules'];
+export const RUN_FLAGS = ['--all', '--all-modules', '--keep', '--reuse', '--live', '--published'];
 
 export const DOWN_FLAGS = ['--keep', '--all'];
 

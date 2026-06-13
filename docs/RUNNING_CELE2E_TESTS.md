@@ -4,10 +4,31 @@
 
 ```sh
 ~/.claude/scripts/claude-oom-cleanup.sh   # idempotent recovery
-infra/scripts/cele2e-run.sh <test-name>   # fire detached, prints RUNID + LOG
+infra/scripts/cele2e-run.sh <test-name>   # fire ONE test detached, prints RUNID + LOG
+infra/scripts/cele2e-run.sh --all         # fire the FULL regression (every test) detached
 tail -f /tmp/cele2e-<runid>.log           # watch progress in another terminal
 celilo events tail --limit 5 | grep -A 8 "e2e.run.completed.<runid>"   # structured result
 ```
+
+## Running the full regression (all tests)
+
+After a cross-cutting change, run **every** Docker e2e test — both the module
+suites (`modules/*/e2e/*.test.ts`) and the top-level ones (`e2e/tests/*.test.ts`)
+— with one command:
+
+```sh
+cele2e list               # see exactly what --all will run (grouped, with counts)
+cele2e run --all          # foreground, from the infra repo root
+infra/scripts/cele2e-run.sh --all   # same, but detached (the Claude-safe path)
+```
+
+`cele2e run --all` resolves the repo root itself (via `E2E_INVOKE_CWD`), so it
+works through the `./cele2e` wrapper's internal `cd` and is immune to which
+directory you invoke it from. `--all-modules` runs just the module suites (no
+top-level tests). The detached wrapper's `--all` mode uses the **workspace**
+`./cele2e` (not the globally-installed one) because `run --all` may not exist in
+an older published `cele2e`. A literal `cele2e-run.sh all` is accepted as an
+alias for `--all`.
 
 ## Why this script exists
 

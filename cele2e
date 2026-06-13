@@ -27,7 +27,8 @@ if [ ! -f "$CLI_SCRIPT" ]; then
     exit 1
 fi
 
-# Run from the e2e package dir so the CLI's PKG_DIR resolution lands on
-# the workspace, not on whatever cwd the user happens to be in.
+# Capture the original cwd for module discovery, then cd to PKG_DIR so
+# the CLI's PKG_DIR resolution lands on the workspace.
+export E2E_INVOKE_CWD="$PWD"
 cd "$PKG_DIR"
 exec bun run "$CLI_SCRIPT" "$@"

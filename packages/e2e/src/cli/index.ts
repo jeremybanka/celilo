@@ -16,7 +16,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { runBuild } from './build';
@@ -55,6 +55,53 @@ function detectTestDir(): { stateDir: string; testsPath: string } {
   return { stateDir: cwd, testsPath: join(cwd, 'tests') };
 }
 
+/**
+ * Resolve the repo root to scan for the full e2e suite (`run --all` / `list`).
+ *
+ * The workspace `./cele2e` wrapper cd's into packages/e2e before exec'ing, so
+ * process.cwd() points at the e2e package — useless for module discovery. The
+ * wrapper exports E2E_INVOKE_CWD with the operator's real PWD; we walk up from
+ * there (or process.cwd() as a fallback) to the nearest ancestor that has a
+ * `modules/` directory, which is the infra repo root. This is what makes the
+ * full-regression command immune to the wrapper's internal cd (ISS-0013).
+ */
+function resolveSuiteRoot(): string {
+  const start = resolve(process.env.E2E_INVOKE_CWD || process.cwd());
+  let dir = start;
+  for (;;) {
+    if (existsSync(join(dir, 'modules'))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return start;
+}
+
+/**
+ * Enumerate every discoverable Docker e2e test (all module suites + the repo's
+ * top-level e2e/tests/) as `{ name, file }`, sorted, with module tests first.
+ */
+function discoverSuiteTests(suiteRoot: string): { name: string; file: string; group: string }[] {
+  const out: { name: string; file: string; group: string }[] = [];
+  for (const moduleDir of findAllModules(suiteRoot)) {
+    const tp = join(moduleDir, 'e2e');
+    const testsDir = existsSync(join(moduleDir, 'manifest.yml'))
+      ? resolve(moduleDir, readManifestTestsDir(join(moduleDir, 'manifest.yml')) ?? 'e2e')
+      : tp;
+    if (!existsSync(testsDir)) continue;
+    for (const f of readdirSync(testsDir).filter((f) => f.endsWith('.test.ts')).sort()) {
+      out.push({ name: f.replace(/\.test\.ts$/, ''), file: join(testsDir, f), group: basename(moduleDir) });
+    }
+  }
+  const topLevel = join(suiteRoot, 'e2e', 'tests');
+  if (existsSync(topLevel)) {
+    for (const f of readdirSync(topLevel).filter((f) => f.endsWith('.test.ts')).sort()) {
+      out.push({ name: f.replace(/\.test\.ts$/, ''), file: join(topLevel, f), group: '(top-level)' });
+    }
+  }
+  return out;
+}
+
 function runScript(script: string, args: string[], env?: Record<string, string>): never {
   const result = spawnSync(join(BIN_DIR, script), args, {
     stdio: 'inherit',
@@ -72,6 +119,8 @@ Usage:
 
 Commands:
   run [pattern]     Run e2e tests (pattern filters by test file name)
+  run --all         Run the FULL regression: every module suite + top-level e2e/tests/
+  list              List every discoverable Docker e2e test (module + top-level)
   up [preset]       Start interactive test network
   down              Tear down running network
   build-infra [dirs...] Rebuild Docker images and package all modules as .netapps
@@ -84,6 +133,8 @@ Commands:
   completion <shell> Generate shell completion script (zsh|bash)
 
 Options for \`run\`:
+  --all             Run every module suite AND the top-level e2e/tests/ (full regression)
+  --all-modules     Run every module suite (no top-level tests)
   --keep            Keep network running after tests
   --reuse           Reuse existing network if running
   --live            Use live (non-simulated) internet
@@ -103,6 +154,8 @@ Options for \`build-infra\`:
   --skip-modules    Skip .netapp packaging (only rebuild Docker images)
 
 Examples:
+  cele2e run --all                  # FULL regression: every module suite + top-level e2e/tests/
+  cele2e list                       # enumerate every discoverable Docker e2e test
   cele2e run                        # in a module: run its tests; outside: run all modules' tests
   cele2e run deploy                 # run tests matching "deploy"
   cele2e run caddy-direct-internet  # from modules/, finds the matching module automatically
@@ -130,6 +183,34 @@ if (command === '--get-completions') {
 
 switch (command) {
   case 'run': {
+    // Full-suite modes (ISS-0013). `--all` runs every module suite AND the
+    // repo's top-level e2e/tests/ in one invocation; `--all-modules` runs just
+    // the module suites. Both resolve the repo root via resolveSuiteRoot() so
+    // they work through the `./cele2e` wrapper's cd into packages/e2e.
+    if (args.includes('--all') || args.includes('--all-modules')) {
+      const wantTopLevel = args.includes('--all');
+      const suiteRoot = resolveSuiteRoot();
+      const allModules = findAllModules(suiteRoot);
+      const env: Record<string, string> = {
+        E2E_TEST_DIR: join(suiteRoot, 'e2e'),
+        E2E_MODULE_DIRS: allModules.join('\n'),
+      };
+      const topLevel = join(suiteRoot, 'e2e', 'tests');
+      if (wantTopLevel && existsSync(topLevel)) {
+        env.E2E_TOP_LEVEL_TESTS = topLevel;
+      }
+      if (allModules.length === 0 && !env.E2E_TOP_LEVEL_TESTS) {
+        console.error(`No e2e tests found under ${suiteRoot}`);
+        console.error('Run from the infra repo root (or set E2E_INVOKE_CWD to it).');
+        process.exit(1);
+      }
+      runScript(
+        'e2e-run',
+        args.filter((a) => a !== '--all' && a !== '--all-modules'),
+        env,
+      );
+    }
+
     // Check if any non-flag arg is a module path (has manifest.yml)
     const modulePath = args
       .filter((a) => !a.startsWith('--'))
@@ -178,6 +259,29 @@ switch (command) {
 
     runScript('e2e-run', args, { E2E_TEST_DIR: stateDir, E2E_TESTS_PATH: detectedTestsPath });
     break;
+  }
+
+  case 'list': {
+    // Enumerate every discoverable Docker e2e test (module + top-level) so the
+    // suite is inspectable without reading runner.ts (ISS-0013).
+    const suiteRoot = resolveSuiteRoot();
+    const tests = discoverSuiteTests(suiteRoot);
+    if (tests.length === 0) {
+      console.error(`No e2e tests found under ${suiteRoot}`);
+      console.error('Run from the infra repo root (or set E2E_INVOKE_CWD to it).');
+      process.exit(1);
+    }
+    const wantPaths = args.includes('--paths');
+    let lastGroup = '';
+    for (const t of tests) {
+      if (t.group !== lastGroup) {
+        console.log(`\n${t.group}:`);
+        lastGroup = t.group;
+      }
+      console.log(wantPaths ? `  ${t.name}  ${t.file}` : `  ${t.name}`);
+    }
+    console.log(`\n${tests.length} tests. Run all: cele2e run --all`);
+    process.exit(0);
   }
 
   case 'up':

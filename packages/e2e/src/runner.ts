@@ -58,6 +58,8 @@ function resolveModuleTestsDir(dir: string): string {
 const testsPath = moduleDir
   ? resolveModuleTestsDir(moduleDir)
   : (process.env.E2E_TESTS_PATH ?? join(testDir, 'tests'));
+/** Set by `cele2e run --all` so a module-dirs run ALSO picks up the repo's top-level e2e/tests/. */
+const topLevelTestsPath = process.env.E2E_TOP_LEVEL_TESTS;
 const timingFile = join(testDir, '.e2e-timing.json');
 const persistentFile = join(testDir, '.e2e-persistent.json');
 
@@ -425,6 +427,22 @@ async function main() {
         .filter((f) => f.endsWith('.test.ts'))
         .sort()
         .map((f) => resolve(tp, f));
+      testFiles.push(...files);
+    }
+    // `cele2e run --all` sets E2E_MODULE_DIRS (every module) AND
+    // E2E_TOP_LEVEL_TESTS (the repo's top-level e2e/tests/), so one invocation
+    // covers BOTH the module suites and the top-level tests. Without this, the
+    // module branch and the testsPath branch below are mutually exclusive and
+    // no single run can cover everything (ISS-0013).
+    if (topLevelTestsPath) {
+      if (!existsSync(topLevelTestsPath)) {
+        console.error(`${red}No top-level tests directory found at ${topLevelTestsPath}${reset}`);
+        process.exit(1);
+      }
+      const files = readdirSync(topLevelTestsPath)
+        .filter((f) => f.endsWith('.test.ts'))
+        .sort()
+        .map((f) => resolve(topLevelTestsPath, f));
       testFiles.push(...files);
     }
   } else {
