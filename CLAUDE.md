@@ -742,6 +742,15 @@ bun run publish
 - For workspace drift, ask before bumping. Patch-vs-minor-vs-major is a judgment call you don't make alone.
 - Per `feedback_publish_via_stash.md`: clean the tree with `git worktree add /tmp/infra-publish-$(date +%s) HEAD` if needed, **never** `git stash` (has lost in-flight work twice).
 
+### Operating celilo on the server — `/celilo-deploy`
+
+To deploy / redeploy / update a module (or operate celilo at all) **on
+celilo-mgr**, use the **`/celilo-deploy`** skill — it knows the full CLI (so
+you don't reinvent commands celilo already has), verifies the server + its
+DNS, places modules correctly, attaches the interview responder, and streams
+clean numbered progress instead of raw SSH. Reach for it any time you'd
+otherwise hand-craft `ssh peba@10.0.120.10 'sudo -u celilo celilo …'`.
+
 ### Shipping a change all the way to the live fleet — `/celilo-release`
 
 Publishing is only stage 1. To get a committed change *running on
