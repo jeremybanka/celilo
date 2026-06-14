@@ -171,6 +171,47 @@ general fleet behavior. Reserve `machine` for the narrower
 celilo-specific meaning. Don't write "every machine in the zone"
 when you mean "every system" — that incorrectly excludes the LXCs.
 
+**⚠️ Terms of art — overloaded words (name the sense, never guess)**
+
+celilo reuses ordinary words for narrow concepts, and one word —
+`internal` — means three unrelated things. Misusing them produces
+plausible-but-wrong specs and code. Full definitions in
+[GLOSSARY.md](./GLOSSARY.md); the traps:
+
+- **`internal` is overloaded THREE ways — always say which:**
+  1. **the `internal` placement zone** — a semi-trusted network behind
+     the firewall (NAT outbound, port-forward inbound), shielded from
+     the uncontrolled `outside` internet. It MAY host the internal DNS
+     resolver and/or celilo-mgmt (co-locating mgmt here is valid but not
+     the most secure topology) — but those don't *define* it; the
+     firewall posture does. `dmz`/`app`/`secure` are the *firewall-
+     segmented* zones a firewall module adds; `external` (cloud/VPS) is a
+     fifth `NetworkZone`, deployable only once a VPS service (e.g. Digital
+     Ocean) is configured. (Older docs say "Home" for `internal`; prefer
+     `internal` — "home" wrongly implies a residence, but the same
+     topology applies to a business or any environment.)
+  2. **a split-horizon "internal zone"** — the internal DNS *view* of
+     a domain (e.g. the resolver's answers for `celilo.computer`),
+     nothing to do with placement.
+  3. **loose "internal" / "private"** — anything behind the firewall.
+     Avoid this sense in normative text; say which zone you mean.
+
+- **`zone`** = a celilo placement/security zone (`internal`/`dmz`/`app`/
+  `secure`/`external`) — NOT a DNS zone and NOT a VLAN per se.
+
+- **`natIp`** = the firewall's LAN-side DNAT ingress address, the role
+  by which internal/home devices reach a service that lives in a
+  segmented zone. Contrast a **zone-side IP** = a service's own
+  container address inside its zone (e.g. caddy's address in `dmz`),
+  which unmanaged LAN devices can't route to directly.
+
+**Two rules for writing about the network model:**
+1. When you write `internal`, name which of the three senses.
+2. **Never pin a literal address to a zone role.** Subnets are
+   operator config; a literal in a spec/test/doc (`10.0.10.10`,
+   `192.168.x`, even "10-net") reads as canonical and leaks into tests
+   and prod. Use roles — `internal`/`dmz`/`natIp`/"zone-side IP".
+
 **⚠️ CRITICAL: CLI User-Facing Identifiers**
 
 **Users should NEVER see or use UUIDs.** All CLI commands must use human-readable names:

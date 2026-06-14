@@ -1,0 +1,67 @@
+id: ISS-0106
+title: e2e routability assertions pass THROUGH DNS-value bugs — assert the resolved IP from a least-privileged (LAN-device) vantage, not reachability from the management container
+status: open
+category: bug
+severity: medium
+created: 2026-06-14
+tags: [e2e, dns, split-horizon, public-web, test-coverage, vantage, natIp, ISS-0101, ISS-0094, ISS-0095]
+
+summary: |
+  The management container the e2e harness drives from can route to the zone-side
+  container networks (where caddy/app/etc. run), so a public hostname that WRONGLY
+  resolves to caddy's DMZ-zone address is still reachable from that vantage. Any
+  assertion phrased as "the SPA loads" / "the endpoint responds" therefore passes
+  THROUGH a DNS-value bug that a real LAN device — on the operator's LAN, reaching
+  services only via the firewall natIp with no route to the zone-side networks —
+  would hit head-on.
+
+  This is a coverage CLASS, not a one-off: ISS-0101 shipped to prod precisely
+  because the original e2e asserted reachability from this privileged vantage and
+  saw green. The ISS-0101 fix worked around it for the single www case by asserting
+  the RESOLVED IP (dig the resolver, compare to firewall natIp) instead of
+  reachability. This ticket generalizes that fix into the harness so the class
+  can't recur: routability-sensitive assertions for public hostnames must be made
+  from the least-privileged vantage a real consumer occupies, or assert the record
+  value directly — never reachability from a vantage that bypasses the bug.
+
+scope: |
+  - Add a LAN-device vantage to the e2e topology: a container on the operator's LAN
+    with NO route to the zone-side container networks where services run, modelling
+    the unmanaged devices the shared resolver actually serves (per the LAN-vs-zone
+    model, [[project_dns_lan_vs_zone_resolution_model]]).
+  - Routability / cert / DNS assertions for public_web hostnames run from THAT
+    vantage (resolve + connect), not from the management container.
+  - Where a value check suffices, assert the resolved IP (== firewall natIp), not
+    reachability — reachability from a privileged vantage hides the bug.
+  - Browser-side ignoreHTTPSErrors stays the only allowed TLS relaxation (Pebble CA
+    not in the browser trust store); module/hook code paths keep real TLS.
+  - Seed instances: caddy-fronted www.<domain> (ISS-0101 recurrence), auth.<domain>
+    OIDC sign-in, any public_web FQDN whose internal answer is natIp.
+
+acceptance:
+  - A LAN-device vantage — on the operator's LAN, reaching services only via the
+    firewall natIp and with NO route to the zone-side container networks where
+    services run — exists in the e2e topology and is the vantage used for
+    public-hostname routability assertions.
+  - A public hostname that resolves to a service's zone-side container IP (e.g.
+    caddy's DMZ-zone address) instead of the firewall natIp FAILS the assertion —
+    whether by connecting from the LAN vantage or by asserting the resolved IP.
+  - With caddy's host forced to www, the celilo e2e suite (not only the separate
+    lunacycle deploy e2e) fails if www.<domain> resolves to caddy's zone-side IP and
+    passes only at the firewall natIp.
+  - Recurrence gate — no routability assertion for a public hostname is made from a
+    vantage that can route to the zone-side network where that hostname's service runs.
+
+related:
+  docs:
+    - apps/celilo/designs/SYSTEM_DNS_INFRA_NAMESPACE.md
+    - v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md
+  issues: [ISS-0101, ISS-0094, ISS-0095]
+
+notes: |
+  Filed 2026-06-14 at psbanka's request (architectural-review move #4 of 4, and
+  independent of the others). The lunacycle deploy e2e already asserts resolved-IP
+  for www; this brings the least-privileged-vantage principle into the celilo e2e
+  harness so future routability bugs (DNS value, DNAT, split-horizon) can't be
+  confirmed green from a vantage that routes around them. See the "Recurrence gate"
+  section of SYSTEM_DNS_INFRA_NAMESPACE.md for the value-assertion pattern.

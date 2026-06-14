@@ -108,6 +108,55 @@ the Ansible role and split the source of truth (exactly what caused this bug).
      "Technitium zone-creation race" framing was a red herring (the e2e repro
      disproved it). See apps/celilo/designs/SYSTEM_DNS_INFRA_NAMESPACE.md.
 
+## Endpoint: single-writer zone reconciler + record ownership/precedence
+
+**Design for review. 2026-06-14.** Added after the ISS-0101 post-mortem
+(architectural-review moves #2 and #3). The infra-namespace fix (ISS-0101) removed
+the acute www collision; this section names the durable shape that prevents the
+*class*.
+
+**The hazard.** The internal zone is an unowned, shared, mutable namespace with
+multiple uncoordinated writers — the live public_web path, the per-system identity
+bridge (`on_system_event`), the deploy-time `backfillProviderDns` /
+`backfillWebRouteDns`, and any future capability. They run in different processes
+at different times, and `registerRecord` writes with `overwrite:'true'`, so two
+writers for the same FQDN resolve by execution order, silently. ISS-0101 was one
+instance; namespacing identity under `infra` removed that one but not the class
+(two modules both publishing `auth.<domain>`, a backfill racing a live write, etc.).
+
+**Two layers, smallest-first:**
+
+1. **Record ownership + precedence (ISS-0105) — the incremental guardrail.**
+   Tag every record with its owner + intent (public_web service, per-system
+   identity, web-route backfill, manual). A write that would overwrite a record
+   owned by a *different* owner with a *different* value is a **conflict**: resolve
+   by **declared precedence**, not by timing, and log it loudly (the "no surprises"
+   principle, ISS-0004, finally applied to DNS). Same-owner/same-value rewrites stay
+   idempotent no-ops. Precedence order (highest wins):
+
+   ```
+   operator/manual  >  public_web service FQDN (natIp)  >  per-system identity (infra namespace)
+   ```
+
+   This lands as a conflict check in `registerRecord` in both providers — shippable
+   before the full reconciler exists.
+
+2. **Single-writer per-zone reconciler — the endpoint of this doc's direction.**
+   One component computes the COMPLETE desired record set for a zone from all
+   sources (deployed systems → `<host>.infra.<domain>`; published web routes →
+   FQDN at natIp; …), detects intra-set conflicts at PLAN time, applies the
+   precedence above, then converges the zone (add / update / delete) — the
+   Terraform/controller shape. This eliminates the multi-writer race structurally:
+   there is one writer, and conflicts surface before any write lands, regardless of
+   which process or event triggered the reconcile. The existing
+   `dns-provider-backfill.ts` (already a desired-state replay on every provider
+   deploy) is the seed; the endpoint extends it from "replay each source blindly"
+   to "compute the union, arbitrate, converge." Ownership/precedence (layer 1) is
+   the arbitration rule this reconciler enforces.
+
 ## Related
 
-- ISS-0029 (this), ISS-0022 (technitium aspect e2e), [[v2/LXC_INTERNAL_DNS.md]].
+- ISS-0029 (this), ISS-0105 (record ownership + precedence guardrail),
+  ISS-0106 (e2e least-privileged vantage), ISS-0101 (the resolved instance),
+  ISS-0004 (no-surprises), ISS-0022 (technitium aspect e2e),
+  apps/celilo/designs/SYSTEM_DNS_INFRA_NAMESPACE.md, [[v2/LXC_INTERNAL_DNS.md]].

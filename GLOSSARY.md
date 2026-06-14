@@ -14,10 +14,62 @@ Project-specific terminology for the Celilo home lab orchestration system.
 : Service interface that modules provide and consume. Defines a contract for functionality (e.g., `dns_external`, `idp`, `web`). Multiple modules can provide the same capability, and modules declare their capability dependencies in their manifest.
 
 **Management Server**
-: Physical or virtual server that runs Celilo, module API services, and orchestrates deployments to other infrastructure. Resides in the Home network with routes to all VLANs.
+: Physical or virtual server that runs Celilo, module API services, and orchestrates deployments to other infrastructure. Typically resides in the `internal` zone with routes to all zones (which is why it can reach segmented zones directly, unlike an unmanaged device).
 
 **Timer Event**
 : A `timer.tick.<interval>` event the standing event-bus dispatcher emits on a fixed menu of intervals (`5m`, `15m`, `1h`, `1d`). Only emitted when a subscriber's pattern matches (no junk events) and the interval has elapsed since the last emission; missed ticks are never backfilled. Modules consume them through ordinary manifest `subscriptions:` — e.g. namecheap's `refresh_registrations` hook subscribes to `timer.tick.15m` to re-assert its DDNS records. See `apps/celilo/designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md`.
+
+## Terms of Art — overloaded words
+
+celilo reuses ordinary words for narrow concepts. The entries below are the
+ones that have caused real bugs by being read in the wrong sense. **Two rules
+govern how to write about the network model:**
+
+1. **When you write `internal`, name which of the three senses you mean** (see
+   below). It is the single most overloaded word in the project.
+2. **Never pin a literal address to a zone role.** Zone subnets are operator
+   configuration — they are NOT canonical. A literal in a spec, test, or doc
+   (`10.0.10.10`, `192.168.x`, even "10-net") reads as authoritative and leaks
+   into tests and production as if it were. Describe zones by role and
+   reachability relationship (`internal`/`dmz`/`natIp`/"zone-side IP"), never by
+   address. (The codebase already hedges every subnet it mentions with "e.g.".)
+
+**`internal` — THREE distinct meanings:**
+
+1. **The `internal` placement zone** — a semi-trusted network protected by a
+   firewall (NAT outbound, port-forward inbound) from the uncontrolled `outside`
+   internet. It MAY host the internal DNS resolver, and MAY host the celilo-mgmt
+   deployment (co-locating management here is valid but not the most secure
+   topology) — but neither *defines* the zone; the firewall posture does. The
+   `dmz`/`app`/`secure` zones are the firewall-segmented zones that appear when a
+   firewall module is deployed; `external` (cloud/VPS) is a fifth `NetworkZone`,
+   deployable only once a VPS container-service (e.g. Digital Ocean) is configured.
+   Older docs call this the **"Home"** network — prefer `internal`; "home" wrongly
+   implies a residence, but the same topology applies to a business or any
+   environment.
+2. **A split-horizon "internal zone"** — the internal DNS *view* of a domain
+   (the resolver's answers for, e.g., `celilo.computer`). A DNS concept, unrelated
+   to placement.
+3. **Loose "internal" / "private"** — anything behind the firewall. Acceptable in
+   casual prose; in normative text (specs, acceptance criteria, code comments)
+   name the specific zone instead.
+
+**`zone`** (placement/security zone)
+: One of `internal` / `dmz` / `app` / `secure` / `external` (`NetworkZone` in
+`apps/celilo/src/capabilities/well-known.ts`). A celilo placement boundary — NOT
+a DNS zone, and not synonymous with a VLAN (a zone *maps to* a network the
+operator configures, but the zone is the role, the subnet is the config).
+
+**`natIp` vs zone-side IP**
+: **natIp** — the firewall's LAN-side DNAT ingress address: the role by which a
+device on the `internal` network reaches a service that lives in a
+firewall-segmented zone. The internal resolver answers caddy-fronted public
+hostnames with the natIp for exactly this reason (split-horizon; ISS-0094/0095).
+**Zone-side IP** — a service's own container address inside its segmented zone
+(e.g. caddy's address in `dmz`). Unmanaged LAN devices have no route to a
+zone-side IP — only the management server (which has routes to all VLANs) and
+peers within the segmentation do. A public hostname resolving to a zone-side IP
+instead of the natIp is the ISS-0101 bug class.
 
 ## Module System
 
@@ -76,12 +128,25 @@ Project-specific terminology for the Celilo home lab orchestration system.
 
 ## Infrastructure
 
-**VLAN (Virtual LAN)**
-: Network segment for isolating services by security level:
-- **Home** (192.168.0.0/24) - Home devices, management access
-- **DMZ** (10.0.10.0/24) - Public-facing services (external DNS)
-- **App** (10.0.20.0/24) - Internal applications (Grafana, etc.)
-- **Secure** (10.0.30.0/24) - Sensitive services (Authentik IDP)
+**Zones / VLANs**
+: A zone is a placement/security boundary; each maps to a network the operator
+configures. **The subnets below are illustrative examples, NOT canonical — zone
+addressing is never defaulted** (see Terms of Art, rule 2). The zones:
+- **internal** (semi-trusted LAN; older docs: "Home"; e.g. 192.168.0.0/24)
+  - a semi-trusted network behind the firewall (NAT outbound, port-forward inbound),
+    shielded from the `outside` internet. MAY host the internal DNS resolver and/or
+    the celilo-mgmt deployment (co-locating mgmt is valid but less secure) — neither
+    defines the zone; the firewall posture does. Devices here reach segmented zones
+    only via the firewall natIp; only the management server has routes to all zones.
+- **dmz** (e.g. 10.0.10.0/24) - public-facing services (caddy reverse proxy, external DNS)
+- **app** (e.g. 10.0.20.0/24) - internal applications (Grafana, etc.)
+- **secure** (e.g. 10.0.30.0/24) - sensitive services (Authentik IDP)
+- **external** - cloud/VPS hosts outside the internal network (no VLAN); a deployable
+  zone only once a VPS container-service (e.g. Digital Ocean) is configured.
+
+`dmz`/`app`/`secure` appear when a firewall module is deployed; `external` is for
+infrastructure hosted off-network. See Terms of Art for the three meanings of
+"internal" and the natIp-vs-zone-side-IP distinction.
 
 **Bootstrap**
 : Initial setup process that creates the management server, installs Celilo, and prepares the system for module deployment. "Phase 0" of the system.
