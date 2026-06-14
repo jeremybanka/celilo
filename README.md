@@ -59,11 +59,16 @@ design/           # architecture & technical design documents
 ## Quick start
 
 ```bash
-bun install
+bun run setup                       # installs workspace + per-module script deps
 cd apps/celilo
 bun run src/cli/index.ts --help     # explore the CLI
 bun test                            # unit tests
 ```
+
+> Use `bun run setup`, not a bare `bun install`. Each module under
+> `modules/*/scripts` has its own dependencies that the workspace install does not
+> cover; `bun run setup` installs both. Skipping it makes ~10 unit tests fail with
+> `Cannot find module '@celilo/capabilities'`.
 
 The CLI walks you through initializing a system, adding machines or container
 services, importing modules, and deploying them. Start with `system init` and
