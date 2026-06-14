@@ -48,14 +48,14 @@ scope: |
     "Testing Strategy" signature test guards.
 
 acceptance:
-  - `@celilo/e2e@<next>` publishes to npm successfully (tarball under npm's
+  - '`@celilo/e2e@<next>` publishes to npm successfully (tarball under npm''s
     payload limit) — the bundled netapps + workspace-tarball caches no
-    longer ride inside the package.
-  - cele2e build-infra still works in a fresh, zero-monorepo-context
-    consumer (the doc's signature test:
+    longer ride inside the package.'
+  - 'cele2e build-infra still works in a fresh, zero-monorepo-context
+    consumer (the doc''s signature test:
     `cd /tmp/freshdir && bun add -g @celilo/e2e@<v> && cele2e build-infra`),
     proving the fixtures are sourced from the registry rather than the
-    tarball.
+    tarball.'
   - (recurrence gate) A publish-time or CI check fails loudly if the
     @celilo/e2e tarball exceeds a sane size ceiling, so a future staged
     artifact can't silently re-bloat it past 413.

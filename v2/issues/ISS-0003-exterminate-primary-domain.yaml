@@ -33,7 +33,7 @@ scope: |
 
 acceptance:
   - No code path treats any one domain as the privileged/"primary" zone
-  - `primary_domain` system_config key removed or repurposed without precedence
+  - '`primary_domain` system_config key removed or repurposed without precedence'
   - Resolver zone set derives from registrar `domain_list` (∪ standalone anchor
     only when no registrar is present), documented in the design doc
   - INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md updated to match the implementation

@@ -57,8 +57,8 @@ acceptance:
     `www`) asserts www.<domain> resolves to the firewall natIp (.253), and the
     system record www.infra.<domain> holds caddy's container IP — reproduces the
     collision before the fix, passes after."
-  - Recurrence gate: the e2e asserts the resolved IP (not just reachability) so a
-    DMZ-IP regression can't pass through a vantage that happens to route to it.
+  - 'Recurrence gate: the e2e asserts the resolved IP (not just reachability) so a
+    DMZ-IP regression can''t pass through a vantage that happens to route to it.'
 
 related:
   docs: [v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md, v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md, apps/celilo/designs/SYSTEM_DNS_INFRA_NAMESPACE.md]

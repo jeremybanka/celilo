@@ -33,8 +33,8 @@ scope: |
     root (no cd), or set E2E_TEST_DIR for infra-level tests.
 
 acceptance:
-  - `./cele2e run <module-test>` from the repo root discovers and runs the test
-    (parity with the global `cele2e`), without a cd-induced "No test files matched".
+  - '`./cele2e run <module-test>` from the repo root discovers and runs the test
+    (parity with the global `cele2e`), without a cd-induced "No test files matched".'
   - The bin preserves the operator's invoking directory for discovery (capture
     $PWD before the cd and pass it through, or pass --cwd, or have the CLI take
     discovery-root from an explicit arg rather than process.cwd()).

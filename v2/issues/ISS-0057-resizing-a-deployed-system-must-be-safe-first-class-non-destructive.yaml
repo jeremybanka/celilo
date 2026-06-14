@@ -62,9 +62,9 @@ acceptance:
   - A resize does NOT trigger a destructive terraform replace; state stays coherent
     afterward (next `module deploy` plans `No changes`).
   - Reboot happens only when actually required, and is celilo-driven ([[ISS-0056]]).
-  - Regression gate: e2e resizes a deployed container module's memory and asserts
+  - 'Regression gate: e2e resizes a deployed container module''s memory and asserts
     the instance reflects the new size with its data intact and zero `destroy` in
-    any plan.
+    any plan.'
 
 related:
   docs: [v2/CELILO_MGMT_MIGRATION.md]

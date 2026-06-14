@@ -28,12 +28,12 @@ scope: |
   - Works for machine-pool hosts and provisioned container instances.
   - Tab completion for the command + module ids.
 acceptance:
-  - `celilo module logs caddy` (or a runtime flag) shows caddy's `journalctl -u caddy`
+  - '`celilo module logs caddy` (or a runtime flag) shows caddy''s `journalctl -u caddy`
     output over the fleet key — an operator can diagnose a crashed/failed service
-    (e.g. the start-timeout above) with no raw SSH.
+    (e.g. the start-timeout above) with no raw SSH.'
   - Deploy logs remain accessible; runtime vs deploy is unambiguous.
   - Tab completion + completion-coverage test.
-  - Recurrence gate: diagnosing why a module's service failed needs zero raw remote shell.
+  - 'Recurrence gate: diagnosing why a module''s service failed needs zero raw remote shell.'
 related:
   docs: []
   issues: [ISS-0075, ISS-0056, ISS-0053]

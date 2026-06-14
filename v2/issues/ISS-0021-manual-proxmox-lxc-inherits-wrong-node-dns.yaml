@@ -45,11 +45,11 @@ acceptance:
     left behind (this is the exact failure that left 10.0.10.53 stranded).
   - Reconcile is idempotent (no write when node DNS already matches intent) and
     runs on `system config set dns.primary|dns.fallback`.
-  - `celilo proxmox node dns show` reports per-node DNS vs intent; `... sync`
-    applies. Both have tab completion (completion coverage test passes).
-  - Recurrence gate: the node2/node3 stale-10.0.10.53 condition cannot recur —
+  - '`celilo proxmox node dns show` reports per-node DNS vs intent; `... sync`
+    applies. Both have tab completion (completion coverage test passes).'
+  - 'Recurrence gate: the node2/node3 stale-10.0.10.53 condition cannot recur —
     a node whose DNS drifts from intent is reported by `show` and repaired by
-    `sync`.
+    `sync`.'
 related:
   docs: [apps/celilo/designs/PROXMOX_NODE_DNS_OWNERSHIP.md, v2/LXC_INTERNAL_DNS.md]
   issues: [ISS-0060, ISS-0026]

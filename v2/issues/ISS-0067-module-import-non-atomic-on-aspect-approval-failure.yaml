@@ -36,8 +36,8 @@ acceptance:
   - Aspect-approvability is checked before side effects (DB write, source staging,
     collection/dep install), so the actionable "re-run with --accept-aspects" error
     fires cheaply and cleanly.
-  - Recurrence gate: a non-TTY import without --accept-aspects is idempotently
-    retryable (no "already exists" trap).
+  - 'Recurrence gate: a non-TTY import without --accept-aspects is idempotently
+    retryable (no "already exists" trap).'
 related:
   docs: [apps/celilo/src/cli/commands/module-import.ts]
   issues: []

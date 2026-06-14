@@ -36,8 +36,8 @@ acceptance:
   - Invariant-violation warn/skip sites converted to thrown errors that the
     event bus / CLI surfaces
   - Legitimate-optional skips kept, with a comment naming WHY they are optional
-  - Seed instance: technitium hook throws on missing own `dns_internal`; keeps
-    zero-zones as a benign skip
+  - 'Seed instance: technitium hook throws on missing own `dns_internal`; keeps
+    zero-zones as a benign skip'
   - A short "no surprises" principle documented (CLAUDE.md or a design note)
 
 related:

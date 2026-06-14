@@ -66,8 +66,8 @@ acceptance:
     capability-secret population and no interactive prompt (subsumes [[ISS-0071]]).
   - Setting/rotating a module secret is immediately reflected to consumers via the
     capability (no second write, no shadowing).
-  - `module status` shows one truth per field (no module-secret vs capability-secret
-    ambiguity).
+  - '`module status` shows one truth per field (no module-secret vs capability-secret
+    ambiguity).'
 related:
   docs:
     - apps/celilo/src/capabilities/secret-validation.ts

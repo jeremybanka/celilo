@@ -47,8 +47,8 @@ acceptance:
     clean in-place UPDATE on the module's actual node — no REPLACE, no move.
   - A container hand-migrated in Proxmox is adopted by celilo (state/record updated to
     the real node) rather than fought.
-  - `celilo module migrate <id> --to <node>` is the explicit, supported way to
-    relocate a system, preserving it.
+  - '`celilo module migrate <id> --to <node>` is the explicit, supported way to
+    relocate a system, preserving it.'
 related:
   docs: []
   issues: [ISS-0055, ISS-0089, ISS-0085, ISS-0088]

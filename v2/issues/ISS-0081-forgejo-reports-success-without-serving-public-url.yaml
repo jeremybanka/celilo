@@ -47,8 +47,8 @@ acceptance:
   - No "best-effort" capability wiring remains in forgejo (and the pattern is audited
     fleet-wide).
   - forgejo's health_check validates the public URL + SSH, declared in the manifest.
-  - Recurrence gate: no module can report deploy-success while its declared public
-    endpoint is unreachable.
+  - 'Recurrence gate: no module can report deploy-success while its declared public
+    endpoint is unreachable.'
 related:
   docs: []
   issues: [ISS-0079, ISS-0080, ISS-0055]

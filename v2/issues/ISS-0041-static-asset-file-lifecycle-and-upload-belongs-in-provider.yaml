@@ -39,9 +39,9 @@ scope: |
     real exerciser of this path.
 
 acceptance:
-  - `upload_static_assets`'s transfer/placement logic no longer lives in
-    @celilo/capabilities — it's owned by the caddy provider (matching where
-    Caddyfile rendering landed under ISS-0035), via an agreed abstract mechanism.
+  - '`upload_static_assets`''s transfer/placement logic no longer lives in
+    @celilo/capabilities — it''s owned by the caddy provider (matching where
+    Caddyfile rendering landed under ISS-0035), via an agreed abstract mechanism.'
   - Uninstalling a static-site module removes its placed files (no orphaned
     `/srv/www/<slug>` directories), as part of the same teardown that drops its
     routes.

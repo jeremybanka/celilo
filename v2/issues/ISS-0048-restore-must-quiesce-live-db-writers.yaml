@@ -45,10 +45,10 @@ scope: |
     warning is the in-process variant, this is the cross-process variant.
 
 acceptance:
-  - `celilo restore` automatically detects a running celilo DB-writer before the
+  - '`celilo restore` automatically detects a running celilo DB-writer before the
     swap and either (a) stops it → swaps → restarts it, or (b) refuses with an
     actionable error naming the unit/PID unless an explicit override flag is
-    passed. The operator no longer has to `systemctl`/`pgrep` by hand.
+    passed. The operator no longer has to `systemctl`/`pgrep` by hand.'
   - The post-restore "remember to restart the daemon" reminder is replaced by the
     automatic restart (kept only as a fallback on the override path).
   - A test exercises restore with a live DB-writer present and asserts the writer

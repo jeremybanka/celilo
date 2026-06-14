@@ -45,14 +45,14 @@ scope: |
     "10.0.20.10"` — generated outputs don't round-trip; minor but related.
 
 acceptance:
-  - `module deploy <container-module>` on an already-deployed, unchanged module
-    plans `No changes` (clean round-trip) — re-deploy is idempotent, not a replace.
+  - '`module deploy <container-module>` on an already-deployed, unchanged module
+    plans `No changes` (clean round-trip) — re-deploy is idempotent, not a replace.'
   - A mutable change (memory/cores/config) plans an in-place update, never a
     REPLACE.
   - When a REPLACE is genuinely required, there is a documented, gated path that
     backs up the container's data first and restores it after recreate.
-  - Regression gate: an e2e deploys a container module, re-deploys it unchanged,
-    and asserts the second plan is `No changes` (0 to destroy).
+  - 'Regression gate: an e2e deploys a container module, re-deploys it unchanged,
+    and asserts the second plan is `No changes` (0 to destroy).'
 
 related:
   docs: [v2/CELILO_MGMT_MIGRATION.md]

@@ -28,9 +28,9 @@ scope: |
   - A fleet form (`module upgrade --all` / `fleet refresh`) would satisfy [[ISS-0084]]'s
     "refresh all deployed module sources after a cli upgrade".
 acceptance:
-  - `celilo module update forgejo` (or upgrade) fetches forgejo@latest from the
-    registry, updates the deployed module's source, preserves the LXC + config; a
-    subsequent `module deploy` is an in-place UPDATE, not a REPLACE.
+  - '`celilo module update forgejo` (or upgrade) fetches forgejo@latest from the
+    registry, updates the deployed module''s source, preserves the LXC + config; a
+    subsequent `module deploy` is an in-place UPDATE, not a REPLACE.'
 related:
   docs: []
   issues: [ISS-0084, ISS-0055, ISS-0067, ISS-0059]

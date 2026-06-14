@@ -36,10 +36,10 @@ acceptance:
     `--accept-aspects` fails fast with a clear error naming the aspect and
     pointing to `--accept-aspects` — it never hangs.
   - A unit test covers the non-TTY fail-fast path of `promptAspectApproval`.
-  - Every e2e import of an aspect-bearing module passes `--accept-aspects`
+  - 'Every e2e import of an aspect-bearing module passes `--accept-aspects`
     (technitium-pipeline fixed). Recurrence gate: the fail-fast turns any future
     omission into an immediate, named error rather than a silent timeout, so the
-    next aspect-bearing module can't reintroduce the hang unnoticed.
+    next aspect-bearing module can''t reintroduce the hang unnoticed.'
 
 related:
   docs: []

@@ -44,14 +44,14 @@ scope: |
     patch.
 
 acceptance:
-  - `curl -D- https://<spa>/` shows `Cache-Control: no-cache` (or must-revalidate) on
-    index.html; `/assets/<hashed>.js` shows a long immutable max-age.
+  - '`curl -D- https://<spa>/` shows `Cache-Control: no-cache` (or must-revalidate) on
+    index.html; `/assets/<hashed>.js` shows a long immutable max-age.'
   - After a SPA rebuild (new chunk hashes), a browser that previously loaded the app
     gets the fresh index.html on next navigation (no stale-chunk import failure).
-  - Recurrence gate: an e2e (or unit check on the rendered Caddyfile) asserts the
+  - 'Recurrence gate: an e2e (or unit check on the rendered Caddyfile) asserts the
     Cache-Control directives are present for a static SPA route. NOTE: a fresh-browser
     e2e will NOT reproduce the stale-cache failure on its own — assert the HEADERS, or
-    simulate a redeploy + a client holding the old index.
+    simulate a redeploy + a client holding the old index.'
 
 related:
   docs: []

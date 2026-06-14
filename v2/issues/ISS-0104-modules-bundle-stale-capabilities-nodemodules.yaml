@@ -65,8 +65,8 @@ acceptance:
     rendered Caddyfile / served headers, not just the npm version.
   - ISS-0102 Cache-Control is live on a deployed SPA (curl -D- shows no-cache on
     index.html, immutable on /assets/*).
-  - Recurrence gate: a check that flags any modules/*/scripts/node_modules/@celilo/*
-    whose version differs from the workspace package version.
+  - 'Recurrence gate: a check that flags any modules/*/scripts/node_modules/@celilo/*
+    whose version differs from the workspace package version.'
 
 related:
   docs: []

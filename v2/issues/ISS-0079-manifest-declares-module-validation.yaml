@@ -33,8 +33,8 @@ scope: |
     declared.
 acceptance:
   - A module declares its validation checks in the manifest; the schema validates them.
-  - `celilo module …` can print what a module validates, so the deploy guarantee is
-    readable off the tin.
+  - '`celilo module …` can print what a module validates, so the deploy guarantee is
+    readable off the tin.'
   - The declared checks match what the module actually runs (lint/test enforces this).
 related:
   docs: []

@@ -33,12 +33,12 @@ scope: |
     same path a normal LXC module deploy uses).
 
 acceptance:
-  - `planAspectFanOut` targets machine-pool systems AND container_service LXCs
-    whose zone is in the aspect's `applicable_zones`; the returned plan's
-    `targetSystems` includes both, deduped by host.
-  - `materializeAspectAnsible` builds correct Ansible inventory rows for LXC
-    targets (ssh host = container IP, user = the LXC's deploy user, key = the
-    fleet key) so the role actually runs over SSH on the LXC.
+  - '`planAspectFanOut` targets machine-pool systems AND container_service LXCs
+    whose zone is in the aspect''s `applicable_zones`; the returned plan''s
+    `targetSystems` includes both, deduped by host.'
+  - '`materializeAspectAnsible` builds correct Ansible inventory rows for LXC
+    targets (ssh host = container IP, user = the LXC''s deploy user, key = the
+    fleet key) so the role actually runs over SSH on the LXC.'
   - The `dns-client-config` aspect, fanned out from a `dns_internal` provider,
     reaches and repairs an existing LXC's `/etc/resolv.conf`.
   - (recurrence gate) A test asserting that a zone containing a container_service

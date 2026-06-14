@@ -34,15 +34,15 @@ scope: |
     to on PATH — a separate, easily-stale artifact.
 
 acceptance:
-  - Running an e2e test cannot silently use a runner older than workspace HEAD:
+  - 'Running an e2e test cannot silently use a runner older than workspace HEAD:
     either the wrapper prefers the workspace runner, or it warns when the
-    resolved `cele2e` version is behind the workspace package.json.
-  - `cele2e-run.sh` documents/asserts which runner it uses, and the
+    resolved `cele2e` version is behind the workspace package.json.'
+  - '`cele2e-run.sh` documents/asserts which runner it uses, and the
     "run route-registering tests via the workspace runner" requirement is either
-    enforced or eliminated (by publishing the runner as part of the e2e change flow).
-  - A recurrence gate: a check (test or preflight) that fails when the
+    enforced or eliminated (by publishing the runner as part of the e2e change flow).'
+  - 'A recurrence gate: a check (test or preflight) that fails when the
     container-manager/runner source is newer than the installed `cele2e` the
-    wrapper would invoke.
+    wrapper would invoke.'
 
 related:
   docs: [infra/docs/RUNNING_CELE2E_TESTS.md, v2/BUILD_BUS.md]

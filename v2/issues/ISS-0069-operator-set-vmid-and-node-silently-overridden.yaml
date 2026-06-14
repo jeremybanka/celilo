@@ -47,8 +47,8 @@ acceptance:
     accurately names the values actually used (no false "honored" claims).
   - Operator can determine, before deploy, which node + vmid the LXC will get and
     why.
-  - Recurrence gate: an audit confirms every infra key is either honored or
-    rejected — none silently overridden.
+  - 'Recurrence gate: an audit confirms every infra key is either honored or
+    rejected — none silently overridden.'
 related:
   docs:
     - apps/celilo/designs/PROXMOX_NODE_DNS_OWNERSHIP.md

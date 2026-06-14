@@ -31,8 +31,8 @@ scope: |
   - Keep it advisory if the registrar can't be queried (don't block on a transient
     registrar error) — but surface it.
 acceptance:
-  - `module deploy <id> --preflight` flags a missing dns_registrar host (with
-    pre-create steps) before any infra is provisioned.
+  - '`module deploy <id> --preflight` flags a missing dns_registrar host (with
+    pre-create steps) before any infra is provisioned.'
   - A deploy no longer runs to completion only to fail at the last hook on a
     pre-creatable DNS host.
   - Works for the Namecheap (update-only DDNS) provider; degrades gracefully if the

@@ -31,11 +31,11 @@ scope: |
     restart is usually fine without a prompt; a public-ingress like caddy maybe warns).
   - Tab completion for the command + module ids.
 acceptance:
-  - `celilo module restart caddy` restarts caddy's service over the fleet key, then
-    reports the health result — no raw SSH, no hypervisor access.
+  - '`celilo module restart caddy` restarts caddy''s service over the fleet key, then
+    reports the health result — no raw SSH, no hypervisor access.'
   - Works whether the module runs on a machine-pool host or a provisioned container.
   - Has tab completion + a completion-coverage test.
-  - Recurrence gate: recovering a crashed module service needs zero raw remote shell.
+  - 'Recurrence gate: recovering a crashed module service needs zero raw remote shell.'
 related:
   docs: []
   issues: [ISS-0056, ISS-0055, ISS-0053]

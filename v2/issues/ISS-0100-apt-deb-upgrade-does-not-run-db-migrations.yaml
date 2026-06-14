@@ -43,8 +43,8 @@ scope: |
 acceptance:
   - After `apt install celilo=<newer>` on a box with an existing DB, all pending
     drizzle migrations are applied automatically — no `no such table` at runtime.
-  - A regression test/check: upgrade a box whose DB predates a migration and
-    assert the table exists post-upgrade without a separate deploy.
+  - 'A regression test/check: upgrade a box whose DB predates a migration and
+    assert the table exists post-upgrade without a separate deploy.'
   - The migrate trigger has a single source of truth shared by the apt path and
     celilo-mgmt.
 

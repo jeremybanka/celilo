@@ -33,14 +33,14 @@ scope: |
     emission (design Part B); blocked until those land.
 
 acceptance:
-  - A module with schedule: hourly/daily gets backed up within one tick of due,
-    with no operator action, on a box running the standing dispatcher.
+  - 'A module with schedule: hourly/daily gets backed up within one tick of due,
+    with no operator action, on a box running the standing dispatcher.'
   - A scheduled backup pass cannot run concurrently with itself or corrupt a
     concurrent deploy (exclusion documented and tested).
   - A failing scheduled backup is visible as a failed delivery (and/or fails
     health_check) — not silent.
-  - Integration test: seed a due backup, emit timer.tick.1h, assert the backup
-    artifact exists and the schedule's last-run advances.
+  - 'Integration test: seed a due backup, emit timer.tick.1h, assert the backup
+    artifact exists and the schedule''s last-run advances.'
 
 related:
   docs: [apps/celilo/designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md]

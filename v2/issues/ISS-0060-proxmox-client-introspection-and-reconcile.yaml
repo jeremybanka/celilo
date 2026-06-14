@@ -24,7 +24,7 @@ scope: |
     cordon + margin. Tab completion + coverage test.
 
 acceptance:
-  - `celilo proxmox node list` shows live per-node capacity from Proxmox.
+  - '`celilo proxmox node list` shows live per-node capacity from Proxmox.'
   - Module status/list show the REAL node (reconciled), not a stale DB value.
   - Stale reality fields removed from the DB/codepaths; no drift.
 

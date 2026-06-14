@@ -88,9 +88,9 @@ acceptance:
     retry budget is bounded well under the cap AND the partial-index regression it
     guards against is handled another way.
   - full-stack-pipeline's caddy stage is deterministic across N consecutive runs.
-  - Until then: this flake is a KNOWN, ACCEPTED real-internet dependency — a caddy
+  - 'Until then: this flake is a KNOWN, ACCEPTED real-internet dependency — a caddy
     deploy failing with exit 124 at "Install Caddy from apt" is this, and a re-run
-    is the expected workaround (the stall is transient).
+    is the expected workaround (the stall is transient).'
 related:
   docs:
     - modules/caddy/ansible/roles/caddy/tasks/main.yml.tpl

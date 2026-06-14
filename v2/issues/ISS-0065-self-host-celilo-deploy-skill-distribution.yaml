@@ -68,8 +68,8 @@ acceptance:
     installs the skill and `/celilo-deploy` works.
   - The plugin is versioned; updating the marketplace repo propagates via
     auto-update on git-backed sources.
-  - Authoring stays single-source (decide: author-in-infra-and-mirror, or
-    author-in-marketplace-repo) so the SKILL.md doesn't fork.
+  - 'Authoring stays single-source (decide: author-in-infra-and-mirror, or
+    author-in-marketplace-repo) so the SKILL.md doesn''t fork.'
 related:
   docs:
     - .claude/skills/celilo-deploy/SKILL.md

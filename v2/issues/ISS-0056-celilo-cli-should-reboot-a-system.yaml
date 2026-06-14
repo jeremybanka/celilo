@@ -35,9 +35,9 @@ scope: |
   - Tab completion for the command + hostnames.
 
 acceptance:
-  - `celilo machine reboot <hostname>` reboots that system over the fleet key,
+  - '`celilo machine reboot <hostname>` reboots that system over the fleet key,
     waits for it to come back, and reports healthy/failed — no manual SSH or
-    hypervisor access needed.
+    hypervisor access needed.'
   - Works for both machine-pool entries and provisioned container instances.
   - Prompts for confirmation (disruptive) unless `--yes`; refuses to silently
     reboot the celilo management host.

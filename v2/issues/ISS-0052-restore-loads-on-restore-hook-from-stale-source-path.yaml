@@ -43,10 +43,10 @@ scope: |
     getModuleStoragePath() at use time (or normalize source_path on DB open).
 
 acceptance:
-  - `celilo restore --force` succeeds onto a box whose DB carries a FOREIGN
+  - '`celilo restore --force` succeeds onto a box whose DB carries a FOREIGN
     module source_path (e.g. a macOS path on a Linux box) — the on_restore hook
     loads from getModuleStoragePath(), not the stale path. No EACCES, no manual
-    DB reset required first.
+    DB reset required first.'
   - (recurrence gate) The migration-restore e2e sets the target's celilo-mgmt
     source_path to a foreign path BEFORE restore and asserts the restore still
     succeeds — so a fresh-box-only test can't hide this again.

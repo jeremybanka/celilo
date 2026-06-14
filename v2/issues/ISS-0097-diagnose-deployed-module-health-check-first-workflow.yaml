@@ -50,8 +50,8 @@ acceptance:
     points to it.
   - A reader following the doc reaches the right tool in one step for a "deployed module
     X is broken" report.
-  - Recurrence gate: the skill/AGENTS guidance names the hollow-VERIFIED failure mode so a
-    future diagnosis doesn't trust a VERIFIED status that skipped its smoke checks.
+  - 'Recurrence gate: the skill/AGENTS guidance names the hollow-VERIFIED failure mode so a
+    future diagnosis doesn''t trust a VERIFIED status that skipped its smoke checks.'
 
 related:
   docs: []

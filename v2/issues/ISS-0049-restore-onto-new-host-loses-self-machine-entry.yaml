@@ -58,9 +58,9 @@ acceptance:
     with NO manual `machine add` — self-healed by the hook.
   - The reconcile is idempotent (same-host restore is a no-op; re-running doesn't
     duplicate the entry).
-  - The security model is documented: how the self-entry's SSH identity is
-    handled for the local-connection case, and why it can't be leveraged as a
-    foothold.
+  - 'The security model is documented: how the self-entry''s SSH identity is
+    handled for the local-connection case, and why it can''t be leveraged as a
+    foothold.'
   - A test exercises restore of host A's backup onto host B and asserts B ends up
     in its own pool as the celilo-mgmt-earmarked self-entry.
 

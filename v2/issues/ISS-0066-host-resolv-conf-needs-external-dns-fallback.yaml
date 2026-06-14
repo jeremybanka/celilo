@@ -55,9 +55,9 @@ acceptance:
   - The celilo management plane (celilo-mgr) can run `module deploy` / `terraform
     init` and reach Proxmox even when the internal DNS provider is down — no
     deadlock recovering the provider.
-  - Recurrence gate: destroying the dns_internal provider's LXC does NOT sever the
-    control plane's ability to redeploy it (the exact 2026-06-09 deadlock cannot
-    recur).
+  - 'Recurrence gate: destroying the dns_internal provider''s LXC does NOT sever the
+    control plane''s ability to redeploy it (the exact 2026-06-09 deadlock cannot
+    recur).'
 related:
   docs:
     - v2/LXC_INTERNAL_DNS.md

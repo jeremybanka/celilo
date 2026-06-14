@@ -46,11 +46,11 @@ acceptance:
     natIp:443 -> caddy.
   - A client on a 10-net zone (e.g. the management box) reaches natIp via hairpin NAT
     with a working return path.
-  - Recurrence gate (the test that exposed this): the forgejo (and lunacycle) public
+  - 'Recurrence gate (the test that exposed this): the forgejo (and lunacycle) public
     health check, probing the public hostname from its deploy vantage, succeeds in
-    cele2e against the shared-resolver natIp answer — NOT only against caddy's dmz_ip.
-  - No hard-coded natIp assumption: a firewall celilo provisions from scratch serves
-    natIp without manual interface/DNAT config.
+    cele2e against the shared-resolver natIp answer — NOT only against caddy''s dmz_ip.'
+  - 'No hard-coded natIp assumption: a firewall celilo provisions from scratch serves
+    natIp without manual interface/DNAT config.'
 
 related:
   docs: [v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md]

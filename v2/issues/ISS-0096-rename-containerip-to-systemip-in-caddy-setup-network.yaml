@@ -25,7 +25,7 @@ scope: |
 
 acceptance:
   - No occurrence of `containerIp` remains in modules/caddy/scripts/.
-  - `bunx tsc --noEmit` green; modules/caddy unit tests green.
+  - '`bunx tsc --noEmit` green; modules/caddy unit tests green.'
 
 related:
   docs: []

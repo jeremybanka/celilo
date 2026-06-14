@@ -28,8 +28,8 @@ scope: |
 acceptance:
   - Generated `<Module>Config` types imports from the provider's data_schema
     (string[]/object/etc.), not bare `unknown`
-  - `managed_domains` is typed `string[]` in TechnitiumConfig / DnsInternalConfig
-  - `safeParseArray` and equivalent ad-hoc import narrowing removed
+  - '`managed_domains` is typed `string[]` in TechnitiumConfig / DnsInternalConfig'
+  - '`safeParseArray` and equivalent ad-hoc import narrowing removed'
   - Generator unit tests cover an imported-array field
 
 related:
