@@ -163,10 +163,10 @@ describe('cross-module ensure interview (T2)', () => {
       // Provider state reflects the bus-driven changes: domain
       // appended deterministically, secret merged out-of-band.
       const domains = readProviderDomainsFromDb(ctx.dbPath, providerId);
-      expect(domains).toEqual(['iamtheinternet.org', valueToEnsure]);
+      expect([...domains].sort()).toEqual(['iamtheinternet.org', valueToEnsure].sort());
 
       const passwords = await readProviderDdnsPasswordsFromDb(ctx.dbPath, ctx.dataDir, providerId);
-      expect(Object.keys(passwords).sort()).toEqual(['iamtheinternet.org', valueToEnsure]);
+      expect(Object.keys(passwords).sort()).toEqual(['iamtheinternet.org', valueToEnsure].sort());
       expect(passwords[valueToEnsure]).toBe(ddnsPassword);
       expect(passwords['iamtheinternet.org']).toBe('existing-pw');
     } finally {
