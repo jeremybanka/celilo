@@ -742,6 +742,32 @@ bun run publish
 - For workspace drift, ask before bumping. Patch-vs-minor-vs-major is a judgment call you don't make alone.
 - Per `feedback_publish_via_stash.md`: clean the tree with `git worktree add /tmp/infra-publish-$(date +%s) HEAD` if needed, **never** `git stash` (has lost in-flight work twice).
 
+### Shipping a change all the way to the live fleet — `/celilo-release`
+
+Publishing is only stage 1. To get a committed change *running on
+celilo-mgr*, use the **`/celilo-release`** skill — it drives the full chain
+(publish → `.deb` → apt → `module update`/redeploy → verify) and bakes in
+the delivery-chain freshness gates that have bitten us repeatedly.
+
+The skill's load-bearing insight is the **"what changed → what must ship"
+decision** — each layer reaches the fleet by a *different* path, and
+shipping the wrong path silently fails to deliver the fix:
+
+- **A module's own script** (`modules/<m>/scripts/*`) → republish that
+  module → `module update` + `module deploy`. **No `.deb`.**
+- **`@celilo/capabilities`** (capability *implementation*) → publish
+  capabilities → **republish EVERY consuming module** (a module runs the
+  capability code it *bundles*, not the main install — ISS-0104) → redeploy.
+- **`@celilo/cli`** (`apps/celilo/src/**`) → publish cli → build `.deb` →
+  `apt_publish` → `apt upgrade` on celilo-mgr.
+- **A DB migration** → ships with the cli but apt won't auto-apply it
+  (ISS-0100) — verify/apply on celilo-mgr before deploys.
+
+`/celilo-release` composes `/ship-alpha` (publish) and `/celilo-deploy`
+(on-server redeploy); always **verify by the real signal** (dig the
+resolver, curl the header), never "it ran." Full chain + pitfalls:
+memory `project_celilo_release_rollout_chain`.
+
 ---
 
 **Path Conventions:**
