@@ -1,0 +1,26 @@
+# forgejo-runner config (managed by celilo). Phase B of v2/FORGEJO_RUNNER.md.
+#
+# The instance URL, registration token, runner name, and labels are supplied at
+# `forgejo-runner register` time by the on_install hook (scripts/setup.ts), and
+# persisted in the .runner state file below — they're intentionally not
+# duplicated here. This file holds only daemon-level settings.
+log:
+  level: info
+
+runner:
+  # Registration state written by `forgejo-runner register`.
+  file: /var/lib/forgejo-runner/.runner
+  # Max concurrent jobs (Decision: start at 1).
+  capacity: {{ runner_concurrency }}
+  timeout: 3h
+  fetch_timeout: 5s
+  fetch_interval: 2s
+
+cache:
+  enabled: true
+  dir: /var/lib/forgejo-runner/cache
+
+host:
+  # Host-mode jobs (Decision 3 — labels carry the `:host` suffix) execute their
+  # steps directly under this work dir as the forgejo-runner user; no Docker.
+  workdir_parent: /var/lib/forgejo-runner/work

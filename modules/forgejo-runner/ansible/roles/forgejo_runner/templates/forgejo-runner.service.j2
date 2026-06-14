@@ -1,0 +1,24 @@
+[Unit]
+Description=Forgejo Actions Runner (managed by celilo)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=forgejo-runner
+Group=forgejo-runner
+WorkingDirectory=/var/lib/forgejo-runner
+ExecStart=/usr/local/bin/forgejo-runner daemon --config /etc/forgejo-runner/config.yaml
+Restart=on-failure
+RestartSec=5s
+Environment=HOME=/var/lib/forgejo-runner
+
+# Hardening. Host-mode job steps run as this user inside /var/lib/forgejo-runner.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/forgejo-runner
+
+[Install]
+WantedBy=multi-user.target

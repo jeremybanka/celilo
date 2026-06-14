@@ -53,6 +53,7 @@ const FORGEJO_MODULE_DIR = join(import.meta.dir, '..');
 const AUTHENTIK_MODULE_DIR = join(import.meta.dir, '..', '..', 'authentik');
 const KNOT_MODULE_DIR = join(import.meta.dir, '..', '..', 'knot-unbound-internal');
 const PROBE_MODULE_DIR = join(import.meta.dir, '..', '..', 'git-forge-probe');
+const RUNNER_MODULE_DIR = join(import.meta.dir, '..', '..', 'forgejo-runner');
 
 const DOMAIN = 'iamtheinternet.org';
 const FORGEJO_FQDN = `forgejo.${DOMAIN}`;
@@ -68,6 +69,10 @@ const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
 
 const DNS_INT_IP = '192.168.0.10';
 const FORGEJO_IP = '10.0.20.42';
+const RUNNER_IP = '10.0.10.20';
+// Firewall NAT IP — the LAN-reachable ingress git-ssh.<fqdn> resolves to
+// (ISS-0094/0111). The firewall DNATs <nat_ip>:2222 → forgejo:2222.
+const FW_NAT_IP = '192.168.0.253';
 const AUTHENTIK_IP = '10.0.20.30';
 const TSIG_KEY = 'Y2VsaWxvLWZvcmdlam8tdGVzdC10c2lnLWtleQ==';
 
@@ -105,7 +110,7 @@ describe('forgejo deploy', () => {
     try {
       net = await network()
         .topology('direct-internet')
-        .dmz({ caddy: '10.0.10.10' })
+        .dmz({ caddy: '10.0.10.10', 'forgejo-runner': RUNNER_IP })
         .app({ authentik: AUTHENTIK_IP, forgejo: FORGEJO_IP })
         .internal({ 'dns-int': DNS_INT_IP })
         .start();
@@ -124,6 +129,7 @@ describe('forgejo deploy', () => {
       await net.publishModule(KNOT_MODULE_DIR);
       await net.publishModule(AUTHENTIK_MODULE_DIR);
       await net.publishModule(FORGEJO_MODULE_DIR);
+      await net.publishModule(RUNNER_MODULE_DIR);
 
       progress('adding machines', 'machines added');
       await net.celilo('machine add 10.0.10.10 --ssh-user root');
@@ -132,6 +138,7 @@ describe('forgejo deploy', () => {
       // without earmarks would race.
       await net.celilo(`machine add ${AUTHENTIK_IP} --ssh-user root --earmark authentik`);
       await net.celilo(`machine add ${FORGEJO_IP} --ssh-user root --earmark forgejo`);
+      await net.celilo(`machine add ${RUNNER_IP} --ssh-user root --earmark forgejo-runner`);
       await net.celilo(
         `machine add ${DNS_INT_IP} --ssh-user root --earmark knot-unbound-internal`,
       );
@@ -148,6 +155,7 @@ describe('forgejo deploy', () => {
       await net.celilo('module import caddy');
       await net.celilo('module import authentik');
       await net.celilo('module import forgejo');
+      await net.celilo('module import forgejo-runner');
 
       progress('configuring modules', 'modules configured');
       await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`);
@@ -174,6 +182,7 @@ describe('forgejo deploy', () => {
 
       await net.celilo(`module config set forgejo forgejo_fqdn ${FORGEJO_FQDN}`);
       await net.celilo(`module config set forgejo admin_email ${ADMIN_EMAIL}`);
+      await net.celilo('module config set forgejo-runner runner_name celilo-light-1');
 
       // namecheap first — it provides dns_registrar which knot
       // requires for its primary deploy.
@@ -764,7 +773,7 @@ describe('forgejo deploy', () => {
       `umask 077 && echo ${privKeyB64} | base64 -d > /tmp/forgejo_id && chmod 600 /tmp/forgejo_id`,
     );
 
-    progress('verifying git-ssh.<fqdn> resolves to forgejo internal IP', 'DNS verified');
+    progress('verifying git-ssh.<fqdn> resolves to the firewall NAT IP', 'DNS verified');
     // getent hosts prints "IP  HOSTNAME" — split on whitespace
     // in JS rather than piping to awk. The pipe-to-awk version got
     // tangled by outer-shell `$1` interpolation through the
@@ -773,12 +782,12 @@ describe('forgejo deploy', () => {
     const dnsCheck = await net.exec('management', `getent hosts ${GIT_SSH_FQDN}`);
     expect(dnsCheck.exitCode).toBe(0);
     const resolvedIp = dnsCheck.stdout.trim().split(/\s+/)[0];
-    // dns_internal points the SSH hostname straight at forgejo's
-    // container IP (10.0.20.42 in this test) — NOT caddy's DMZ IP
-    // (10.0.10.10) which would be wrong for SSH. The exact IP is
-    // the forgejo container's address; matching the assertion to
-    // FORGEJO_IP keeps the contract explicit.
-    expect(resolvedIp).toBe(FORGEJO_IP);
+    // dns_internal points the SSH hostname at the firewall NAT IP
+    // (ISS-0094/0111) — the same LAN-reachable ingress caddy-fronted
+    // hostnames use — NOT forgejo's container IP (LAN devices can't route
+    // into the service zone). The firewall DNATs <nat_ip>:2222 → forgejo:2222,
+    // so `ssh git@git-ssh.<fqdn>` still lands on forgejo's SSH.
+    expect(resolvedIp).toBe(FW_NAT_IP);
 
     progress('cloning the scratch repo over SSH from management', 'internal clone succeeded');
     // Fresh clone target dir; the external-path clone landed at
@@ -866,10 +875,44 @@ describe('forgejo deploy', () => {
     progress.done(`git_forge issued a real ${token.length}-char registration token from Forgejo`);
   }, 180_000);
 
+  // ── Stage 7b: forgejo-runner deploys + registers ─────────────────────────
+  //
+  // The Phase B payoff (v2/FORGEJO_RUNNER.md): deploy the runner to its dmz
+  // LXC. Its on_install hook calls git_forge.issue_runner_token (org `celilo`,
+  // created in stage 7), SSHes into the LXC, runs `forgejo-runner register`,
+  // and starts the daemon. We verify on the runner host directly — the .runner
+  // state file + the active systemd unit — because Forgejo 9.0 has no
+  // runner-list API (ISS-0110).
+
+  test('stage 7b: forgejo-runner registers against the forge and runs', async () => {
+    requireStage('forgejo deploy');
+
+    progress('deploying forgejo-runner', 'forgejo-runner deployed');
+    await net.celilo('module deploy forgejo-runner', 300_000);
+
+    progress('verifying the runner daemon is active', 'daemon active');
+    const unit = await net.exec('forgejo-runner', 'systemctl is-active forgejo-runner.service');
+    expect(unit.stdout.trim()).toBe('active');
+
+    progress('verifying the runner registered (.runner present)', 'runner registered');
+    const reg = await net.exec(
+      'forgejo-runner',
+      'test -f /var/lib/forgejo-runner/.runner && echo REGISTERED || echo MISSING',
+    );
+    expect(reg.stdout).toContain('REGISTERED');
+
+    progress.done('forgejo-runner deployed, registered against the forge, and running');
+  }, 360_000);
+
   // ── Stage 8: uninstall cleanly ───────────────────────────────────────────
 
   test('stage 8: module remove forgejo unwinds everything cleanly', async () => {
     requireStage('forgejo deploy');
+
+    // Remove the runner first — it consumes git_forge, so it would block the
+    // forgejo provider's removal otherwise.
+    progress('removing forgejo-runner', 'forgejo-runner removed');
+    await net.celilo('module remove forgejo-runner --force', 120_000);
 
     progress('running celilo module remove forgejo', 'forgejo removed');
     await net.celilo('module remove forgejo --force', 180_000);

@@ -50,9 +50,10 @@ provides:
     - name: git_forge
       version: 1.0.0
       data:
-        instance_url: "https://$self:forgejo_fqdn/"
-        ssh_clone_base: "ssh://git@$self:forgejo_fqdn:$self:ssh_external_port/"
-        api_url: "http://$infra:main.ipv4_address:3000"
+        # Bare $self refs only: cross-capability `derive_from` resolves a bare
+        # reference (like idp's auth_url), NOT a value with embedded template
+        # text. Consumers build composite URLs (https://<fqdn>/) from this.
+        forge_fqdn: "$self:forgejo_fqdn"
       functions:
         - issue_runner_token
 

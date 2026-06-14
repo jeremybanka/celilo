@@ -1,0 +1,135 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+celilo_contract: "1.0"
+id: forgejo-runner
+name: Forgejo Runner
+version: 0.1.0
+description: >-
+  Self-hosted Forgejo Actions runner (host-mode) for celilo CI. Phase B of
+  v2/FORGEJO_RUNNER.md. Consumes the forgejo server's git_forge capability to
+  obtain a registration token, installs act_runner, and registers a host-mode
+  runner that polls the forge for jobs. Outbound-only (no inbound exposure);
+  lives in the dmz so egress can be allow-listed (Decision 6). v1 ships the
+  `light` profile (unit tests / lint / publish dry-run / .deb build); the
+  Docker-capable `builder` profile (full cele2e) is a deliberate fast-follow.
+  Runner DEREGISTRATION on uninstall is deferred — Forgejo exposes no API/CLI
+  for it (see ISS-0110); for now removing the module destroys the host, which
+  stops the runner (it then shows "offline" in the forge until UI cleanup).
+
+requires:
+  capabilities:
+    - name: git_forge
+      version: 1.0.0
+  system:
+    cpu: 2
+    memory: 4096
+    disk: 40
+    storage: datacenter
+    zone: dmz
+
+provides:
+  capabilities: []
+
+variables:
+  owns:
+    - name: target_node
+      type: string
+      required: false
+      description: Proxmox node for LXC deployment (auto-derived from container service)
+      source: infrastructure
+
+    - name: lxc_template
+      type: string
+      required: false
+      description: LXC template path (auto-derived from container service)
+      source: infrastructure
+
+    - name: hostname
+      type: string
+      required: false
+      description: Container hostname
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      default: forgejo-runner
+
+    # Forgejo instance URL the runner registers against. Derived from the
+    # git_forge capability's data block (D9-safe: a source:capability variable
+    # referenced via $self: in any downstream template, never $capability: in a
+    # data block).
+    - name: forge_fqdn
+      type: string
+      required: false
+      description: Forgejo public hostname to register against (derived from git_forge capability)
+      source: capability
+      derive_from: $capability:git_forge.forge_fqdn
+
+    - name: runner_org
+      type: string
+      required: false
+      description: >-
+        Forgejo org the runner registers under. Org-scoped registration
+        (Decision 2) so one runner pool serves every repo in the org.
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      default: celilo
+
+    - name: runner_name
+      type: string
+      required: true
+      description: Stable name shown in Forgejo's runner list (e.g. celilo-light-1).
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+
+    - name: profile
+      type: string
+      required: false
+      description: >-
+        Runner profile — `light` (host-mode, no Docker; unit/lint/publish) or
+        `builder` (Docker-capable; full cele2e). v1 ships `light`.
+      source: user
+      default: light
+
+    - name: labels
+      type: string
+      required: false
+      description: >-
+        act_runner labels. `light` advertises host-mode native; `builder` adds
+        a celilo-builder host label so workflows can pin heavy jobs.
+      source: user
+      default: "native:host"
+
+    - name: concurrency
+      type: integer
+      required: false
+      description: Max concurrent jobs this runner accepts.
+      source: user
+      default: 1
+
+    - name: runner_version
+      type: string
+      required: false
+      description: >-
+        Pinned act_runner release to install (downloaded from
+        code.forgejo.org/forgejo/runner releases). Bump the default once a
+        newer release is verified locally — same policy as forgejo_version.
+      source: user
+      default: "6.3.1"
+
+  imports: []
+
+secrets:
+  declares: []
+
+hooks:
+  # on_install: obtain a registration token via git_forge and hand it to the
+  # Ansible act_runner role (one-time `act_runner register` + systemd daemon).
+  on_install:
+    script: ./scripts/setup.ts
+    timeout: 120000
+  # No on_uninstall: runner deregistration is deferred (ISS-0110). Module
+  # removal destroys the host, which stops the runner.
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 15000
+
+e2e:
+  tests_dir: e2e
