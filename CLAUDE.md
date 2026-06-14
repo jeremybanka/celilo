@@ -121,9 +121,10 @@ The only time to mention error origins is when asking the user "Should I fix the
 
 **Tech stack:**
 - Backend: TypeScript + Bun + tRPC + SQLite + Drizzle ORM
-- Frontend: React 18 + Vite + TanStack Query + Jotai + Tailwind CSS
+- CLI/TUI: Ink (React 19) terminal UI in `src/cli/tui/` — there is NO web frontend yet.
+  (A React/Vite/Tailwind web UI is planned — see design/TECHNICAL_DESIGN_UI_FRONTEND.md — but not built.)
 - IaC: Terraform (HCL) + Ansible (YAML)
-- Tools: Biome (formatting/linting), Vitest (testing)
+- Tools: Biome (formatting/linting), `bun test` (testing)
 
 **Running the CLI:**
 - Use the wrapper script: `./celilo <command>` (works from any directory)
