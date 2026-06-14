@@ -238,6 +238,30 @@ export async function publishOneModule(
     }
   }
 
+  // ISS-0104: a module's hooks resolve @celilo/* from its OWN bundled
+  // scripts/node_modules (gitignored, prone to going stale). Refresh that
+  // closure and refuse to ship a stale capability SDK — a stale bundle
+  // silently runs old capability code even after a clean republish.
+  const { refreshAndVerifyBundledDeps } = await import(
+    '../../services/module-validator/bundled-deps'
+  );
+  const depCheck = refreshAndVerifyBundledDeps(resolvedDir);
+  if (depCheck.mismatches.length > 0 && !opts.allowStale) {
+    return {
+      moduleDir,
+      status: 'failed',
+      message: [
+        `${moduleDir}: bundled @celilo dependency is stale vs the workspace (ISS-0104):`,
+        ...depCheck.mismatches.map(
+          (m) => `  ${m.pkg}: bundled ${m.bundled}, workspace ${m.workspace}`,
+        ),
+        '  The deployed module would run the bundled (older) capability code.',
+        `  Fix: cd ${join(moduleDir, 'scripts')} && bun install   (then retry)`,
+        '  --allow-stale skips this check.',
+      ].join('\n'),
+    };
+  }
+
   // Assemble release metadata for the .netapp.
   const releaseMetadata = buildReleaseMetadata({
     moduleId: name,
