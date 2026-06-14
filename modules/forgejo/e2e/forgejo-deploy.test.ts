@@ -52,6 +52,7 @@ import { chromium } from 'playwright';
 const FORGEJO_MODULE_DIR = join(import.meta.dir, '..');
 const AUTHENTIK_MODULE_DIR = join(import.meta.dir, '..', '..', 'authentik');
 const KNOT_MODULE_DIR = join(import.meta.dir, '..', '..', 'knot-unbound-internal');
+const PROBE_MODULE_DIR = join(import.meta.dir, '..', '..', 'git-forge-probe');
 
 const DOMAIN = 'iamtheinternet.org';
 const FORGEJO_FQDN = `forgejo.${DOMAIN}`;
@@ -808,9 +809,66 @@ describe('forgejo deploy', () => {
     progress.done('internal SSH path verified');
   }, 180_000);
 
-  // ── Stage 7: uninstall cleanly ───────────────────────────────────────────
+  // ── Stage 7: git_forge capability (issue/revoke runner token) ────────────
+  //
+  // Verifies the git_forge capability (v2/FORGEJO_RUNNER.md Phase A) against
+  // the REAL deployed Forgejo, before the forgejo-runner module (Phase B) is
+  // built on top of it. Creates the `celilo` org (the production registration
+  // scope), then deploys the hostless `git-forge-probe` consumer whose
+  // on_install hook calls capabilities.git_forge.issue_runner_token +
+  // revoke_runner. The capability function runs on `management` (where celilo
+  // runs) and authenticates to Forgejo's API as the bootstrap admin — the same
+  // path the runner module's setup hook will take. Proves the endpoint paths,
+  // the `{ token }` shape, Basic-auth-as-admin, and the runners-list shape
+  // that the unit tests can only assume.
 
-  test('stage 7: module remove forgejo unwinds everything cleanly', async () => {
+  test('stage 7: git_forge issues a real runner registration token', async () => {
+    requireStage('forgejo deploy');
+
+    progress('fetching the bootstrap admin password', 'admin password fetched');
+    const pwResult = await net.celilo('module secret get forgejo bootstrap_admin_password');
+    const adminPassword = pwResult.stdout
+      .split('\n')
+      .map((l: string) => l.trim())
+      .filter(Boolean)
+      .pop() as string;
+    expect(adminPassword.length).toBeGreaterThan(0);
+
+    // Create the `celilo` org — the production scope the runner registers
+    // against (matches the git_forge unit tests + FORGEJO_RUNNER Decision 2).
+    // 201 = created, 422 = already exists; both fine for idempotent reruns.
+    progress('creating the celilo org', 'celilo org created');
+    const orgResp = await net.exec(
+      'management',
+      `curl -s --max-time 10 --cacert ${PEBBLE_CERT} -o /dev/null -w '%{http_code}' -u '${FORGEJO_ADMIN_USERNAME}:${adminPassword}' -H 'Content-Type: application/json' -d '{"username":"celilo"}' https://${FORGEJO_FQDN}/api/v1/orgs`,
+    );
+    expect(['201', '422']).toContain(orgResp.stdout.trim());
+
+    // Publish + import the hostless probe consumer, then deploy it — its
+    // on_install hook exercises git_forge against the real Forgejo and writes
+    // the issued token to /tmp/git-forge-token.txt on `management`.
+    progress('publishing + importing git-forge-probe', 'probe imported');
+    await net.publishModule(PROBE_MODULE_DIR);
+    await net.celilo('module import git-forge-probe');
+
+    progress('deploying git-forge-probe (runs the git_forge hook)', 'probe deployed');
+    await net.celilo('module deploy git-forge-probe --debug', 120_000);
+
+    // Assert a real, non-empty registration token came back from Forgejo.
+    const token = (await net.exec('management', 'cat /tmp/git-forge-token.txt')).stdout.trim();
+    expect(token.length).toBeGreaterThan(0);
+
+    // Remove the probe so stage 8 can cleanly uninstall forgejo — a consumer
+    // of git_forge would otherwise block the provider's removal.
+    progress('removing git-forge-probe', 'probe removed');
+    await net.celilo('module remove git-forge-probe --force', 60_000);
+
+    progress.done(`git_forge issued a real ${token.length}-char registration token from Forgejo`);
+  }, 180_000);
+
+  // ── Stage 8: uninstall cleanly ───────────────────────────────────────────
+
+  test('stage 8: module remove forgejo unwinds everything cleanly', async () => {
     requireStage('forgejo deploy');
 
     progress('running celilo module remove forgejo', 'forgejo removed');

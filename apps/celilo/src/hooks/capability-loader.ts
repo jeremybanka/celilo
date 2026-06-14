@@ -62,6 +62,10 @@ const CAPABILITY_MODULE_MAP: Record<string, { script: string; legacyFactoryName:
     script: 'scripts/idp-functions.ts',
     legacyFactoryName: 'createIdp',
   },
+  git_forge: {
+    script: 'scripts/git-forge-functions.ts',
+    legacyFactoryName: 'createForgejoGitForge',
+  },
   dhcp_server: {
     script: 'scripts/dhcp-server-functions.ts',
     legacyFactoryName: 'default',

@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: forgejo
 name: Forgejo
-version: 0.1.2
+version: 0.2.0
 description: >-
   Self-hosted Forgejo git forge. Phase 1.1 of v2/CI_PIPELINE.md ships
   the bare deploy: Forgejo running on port 3000, accessible inside
@@ -41,9 +41,20 @@ requires:
     zone: app
 
 provides:
-  # Phase 2 will start providing a `git_forge` capability so the
-  # forgejo-actions runner module can declare it as a requirement.
-  capabilities: []
+  # v2/FORGEJO_RUNNER.md Decision 2: forgejo provides `git_forge` so the
+  # forgejo-actions runner module can mint a registration token (and
+  # deregister on teardown) through celilo's capability system rather than a
+  # hand-copied UI token. The functions authenticate to the Forgejo API as
+  # the bootstrap admin over HTTP Basic — see scripts/git-forge-functions.ts.
+  capabilities:
+    - name: git_forge
+      version: 1.0.0
+      data:
+        instance_url: "https://$self:forgejo_fqdn/"
+        ssh_clone_base: "ssh://git@$self:forgejo_fqdn:$self:ssh_external_port/"
+        api_url: "http://$infra:main.ipv4_address:3000"
+      functions:
+        - issue_runner_token
 
 variables:
   owns:

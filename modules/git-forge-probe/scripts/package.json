@@ -1,0 +1,7 @@
+{
+  "name": "git-forge-probe-celilo-hooks",
+  "private": true,
+  "dependencies": {
+    "@celilo/capabilities": "^0.4.0"
+  }
+}

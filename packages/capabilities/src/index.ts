@@ -85,6 +85,12 @@ export type {
   CreateTokenResult,
 } from './idp';
 export type {
+  GitForgeCapability,
+  GitForgeScope,
+  IssueRunnerTokenRequest,
+  IssueRunnerTokenResult,
+} from './git-forge';
+export type {
   DnsRegistration,
   DnsRegistrarCapability,
   RefreshRegistrationsInputs,
