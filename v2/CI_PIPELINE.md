@@ -669,12 +669,13 @@ Estimated effort: ~1 day each for 1.1–1.2, half a day for 1.3,
 ~1 day for 1.4, half a day for 1.5, ~1 day for 1.6. **~4 working
 days total for Phase 1.**
 
-### Phase 2 — Self-hosted runner
+### Phase 2 — Self-hosted runner — **SHIPPED (2026-06-14)**
 
-**Now designed in full in [[v2/FORGEJO_RUNNER.md]]** — new
-`modules/forgejo-runner/` + a `git_forge` capability the server
-provides; host-mode execution (so the e2e sim needs no nested Docker);
-light/builder profiles; full e2e plan. Summary:
+**Shipped per [[v2/FORGEJO_RUNNER.md]] Phases A+B** — the `git_forge`
+capability (5528baa) + `modules/forgejo-runner` light module (259a513),
+cele2e-green (deploys, SSH-registers against the real forge, runs as a
+daemon). Host-mode execution (so the e2e sim needs no nested Docker); the
+Docker `builder` profile is a deferred fast-follow. Original plan summary:
 
 - Add `modules/forgejo-runner/manifest.yml` (separate module from
   the server). Likely declares a `git_forge` capability dep —

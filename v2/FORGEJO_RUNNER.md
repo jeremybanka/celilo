@@ -2,7 +2,15 @@
 
 ## Status
 
-**Draft.** 2026-06-14. Focused spin-out of [[v2/CI_PIPELINE.md]] Phase 2,
+**Phases A+B SHIPPED 2026-06-14 — cele2e-green.** The `git_forge` capability
+(commit 5528baa) + `modules/forgejo-runner` light module (commit 259a513):
+deploys to a dmz LXC, pulls a registration token via `git_forge`, SSH-registers
+against the real forge, and runs as a systemd daemon — verified end-to-end in
+`forgejo-deploy.test.ts` stage 7b. **Next: Phase C** (`.forgejo/workflows/ci.yml`).
+The Docker `builder` profile (D) and runner deregistration (ISS-0110) are
+deferred.
+
+Originally drafted 2026-06-14 as a focused spin-out of [[v2/CI_PIPELINE.md]] Phase 2,
 which named the runner but only sketched it (~10 bullets, "~1 day") after
 spending ~700 lines on the *server*. The server (Phase 1) is **shipped**
 (`modules/forgejo` v0.1.2 — OIDC, SSH, e2e-green incl. real git push; the

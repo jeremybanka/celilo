@@ -41,8 +41,8 @@ original wave assignments.
 | [[v2/MANAGEMENT_AS_NETAPP.md]] | celilo-mgmt becomes a real module. | **Phases 1, 2, 3, 5, 6 shipped.** Phase 4 (backup/restore) moved into SYSTEM_BACKUP — also shipped. |
 | [[v2/SYSTEM_BACKUP_TERRAFORM_STATE.md]] | Management-server backup as celilo-mgmt's `on_backup` hook. New doc; spun out of MANAGEMENT_AS_NETAPP Phase 4. | **Phases 1-4 shipped.** Phase 5 (scheduled backups) deferred (needs cron in events daemon). |
 | [[v2/CELILO_BASE.md]] | Base-module aspects — per-zone fleet configuration via module composition. Spun out of forgejo's OIDC-issuer-resolution needs. | **Phases 1 + 1b shipped** (aspect mechanism + knot-unbound-internal aspect + forgejo e2e using it). **Phase 1c** (Proxmox terraform persistence) and **Phase 2** (additional triggers, fleet command surface) pending. |
-| [[v2/CI_PIPELINE.md]] | Forgejo as a celilo module + runner + workflows. Merged with the former FORGEJO.md. | **Phase 1 shipped** (forgejo server module, 1.1-1.6 — OIDC, SSH, e2e green incl. real git push). **Phase 3 repo-migration push DONE (2026-06-14): the public, history-scrubbed `infra` repo now self-hosts on the forge at `celilo/celilo`** (AGPL, 838 commits; `.forgejo/workflows/*` await the runner). Runner (Phase 2) now has a focused design — [[v2/FORGEJO_RUNNER.md]] — and is **next up**, introducing a `git_forge` capability the server provides. Phases 4-6 (publish workflow, build-bus emit, GitHub mirror) pending. |
-| [[v2/FORGEJO_RUNNER.md]] | Self-hosted Forgejo Actions runner as a celilo module (CI_PIPELINE Phase 2, expanded). New `modules/forgejo-runner/` + a `git_forge` capability on the server; host-mode execution; light/builder profiles. | **Design captured (2026-06-14).** Not implemented. The `git_forge` capability (Phase A) + a light host-mode runner + hello-world e2e (Phase B) are the ~1-day core; the Docker-heavy `builder` profile is a deliberate fast-follow. |
+| [[v2/CI_PIPELINE.md]] | Forgejo as a celilo module + runner + workflows. Merged with the former FORGEJO.md. | **Phase 1 shipped** (forgejo server module, 1.1-1.6 — OIDC, SSH, e2e green incl. real git push). **Phase 3 repo-migration push DONE (2026-06-14): the public, history-scrubbed `infra` repo now self-hosts on the forge at `celilo/celilo`** (AGPL, 838 commits; `.forgejo/workflows/*` await the runner). Runner (Phase 2) **SHIPPED (2026-06-14)** — `git_forge` capability + `modules/forgejo-runner` (light, host-mode), cele2e-green incl. real registration against the forge ([[v2/FORGEJO_RUNNER.md]] Phases A+B). **Next: Phase C** (`.forgejo/workflows/ci.yml`). Phases 4-6 (publish workflow, build-bus emit, GitHub mirror) pending. |
+| [[v2/FORGEJO_RUNNER.md]] | Self-hosted Forgejo Actions runner as a celilo module (CI_PIPELINE Phase 2, expanded). New `modules/forgejo-runner/` + a `git_forge` capability on the server; host-mode execution; light/builder profiles. | **Phases A+B SHIPPED (2026-06-14):** `git_forge` capability (5528baa) + `modules/forgejo-runner` light module (259a513), cele2e-green — deploys, SSH-registers against the real forge, runs as a daemon. **Phase C (CI workflow) next**; the Docker `builder` profile (D) + ISS-0110 (runner deregistration) deferred. |
 | [[v2/MODULES_SHIP_E2E_FIXTURES.md]] | Modules own their e2e variants; cele2e fetches from celilo.computer. | **Design open.** Architectural questions still to resolve. Absorbed PUBLILO Phase 6. |
 | [[v2/NPM_CACHE_NODE.md]] | Self-hosted npm proxy + write-through publish. | **Phase 1 shipped** (read-through cache, e2e green). Phases 2-5 (security-scan daemon, write-through publish, `npm_registry` capability, peer chaining) pending. |
 | [[v2/E2E_STATIC_CHECK.md]] | Catch ordering / config mistakes in cele2e tests before Docker boots. New doc; spun out of forgejo-deploy.test.ts iteration. | **Design captured.** Not implemented. |
@@ -181,15 +181,15 @@ Major bodies of work landed:
 
 ## What's pending
 
-**Immediate next.** [[v2/CI_PIPELINE.md]] Phase 2 — the self-hosted
-forgejo-runner module, now designed in detail in
-[[v2/FORGEJO_RUNNER.md]]. It adds a `git_forge` capability the server
-provides (Phase A), then a host-mode `light` runner + hello-world e2e
-(Phase B; ~1-day core). Strategic unblocker — PUBLILO Phase 5's CI
-consumer test, BUILD_BUS Phase 5 publish-event emission, NPM_CACHE_NODE
-Phase 4 (`npm_registry` the runner consumes), MODULES_SHIP_E2E_FIXTURES
-Phase 2, and the now-live forge's own `.forgejo/workflows/*` all need
-the runner to exist.
+**Immediate next.** [[v2/CI_PIPELINE.md]] Phase C / [[v2/FORGEJO_RUNNER.md]]
+Phase C — `.forgejo/workflows/ci.yml` (`bun run setup` + test + biome + tsc on
+push), now that the runner exists. Phases A+B (the `git_forge` capability + the
+host-mode `light` runner module) **shipped 2026-06-14, cele2e-green** — the
+runner deploys, SSH-registers against the real forge, and runs as a daemon.
+That unblocks PUBLILO Phase 5's CI consumer test, BUILD_BUS Phase 5
+publish-event emission, NPM_CACHE_NODE Phase 4 (`npm_registry` the runner
+consumes), MODULES_SHIP_E2E_FIXTURES Phase 2, and the now-live forge's own
+`.forgejo/workflows/*`.
 
 **After the runner.** CI_PIPELINE Phases 3-6: repo migration **(push
 done 2026-06-14; `.forgejo/workflows/*` remain)**, publish workflow
