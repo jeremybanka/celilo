@@ -117,7 +117,7 @@ blessed" vs. "third-party untrusted" tier. Operators who install a
 module are trusting it; the simulator inherits that trust.
 
 **S6. Network membership comes from the module's existing manifest.**
-Modules already declare `requires.machine.zone` in `manifest.yml`.
+Modules already declare `requires.system.zone` in `manifest.yml`.
 The e2e harness reads that to decide which network the module's target
 container attaches to. No re-declaration in a fixture-specific file.
 
@@ -235,7 +235,7 @@ existing structure:
   restore hook.
 - **Smoke tests** → `modules/<name>/tests/`. Already the place a
   module's tests live.
-- **Network zone** → `manifest.yml:requires.machine.zone`. Already
+- **Network zone** → `manifest.yml:requires.system.zone`. Already
   there.
 
 There's nothing left to put in a separate `e2e/` that doesn't fit

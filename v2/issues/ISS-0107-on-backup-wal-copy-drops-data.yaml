@@ -1,4 +1,4 @@
-id: ISS-0035
+id: ISS-0107
 title: Never raw-copy a live SQLite DB — WAL-mode hot copies silently drop committed data
 status: open
 category: bug

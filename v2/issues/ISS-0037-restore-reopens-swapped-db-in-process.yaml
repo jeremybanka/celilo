@@ -36,7 +36,7 @@ acceptance:
 
 related:
   docs: [v2/CELILO_MGMT_MIGRATION.md, apps/celilo/designs/P5_MIGRATION_E2E.md]
-  issues: [ISS-0035]
+  issues: [ISS-0107]
 
 notes: |
   2026-06-04 — Found by the P5 migration-restore e2e. Verified on a kept stack: the

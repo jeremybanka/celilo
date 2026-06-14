@@ -37,7 +37,7 @@ acceptance:
     cert — no "no dispatcher running" failure; git.celilo.computer serves.
 related:
   docs: []
-  issues: [ISS-0081, ISS-0042, ISS-0086]
+  issues: [ISS-0081, ISS-0042]
 notes: |
   2026-06-10: Surfaced by ISS-0081's authoritative reconcile during the ISS-0055
   live proof. ISS-0055 itself is PROVEN (forgejo in-place redeploy planned "No
