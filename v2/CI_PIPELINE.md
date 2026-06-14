@@ -11,6 +11,15 @@ that "someday" lands. Decisions here are tentative; the doc
 captures the intended shape so subsequent design docs can reference
 it without inventing the answer themselves.
 
+**Update 2026-06-14.** Phase 1 (server) is shipped, and the public,
+history-scrubbed `infra` repo now self-hosts on this forge
+(`celilo/celilo`, AGPL) — Phase 3's repo-migration *push* is done; only
+`.forgejo/workflows/*` remain (they need the runner). The Phase 2
+**runner** now has its own focused design — [[v2/FORGEJO_RUNNER.md]] —
+which expands the thin sketch in this doc's Implementation Plan and
+pins down the `git_forge` capability (the open question in the manifest
+sketch's `provides:` block).
+
 ## Context
 
 Today the celilo repo has no CI. Every test, every build, every
@@ -662,6 +671,11 @@ days total for Phase 1.**
 
 ### Phase 2 — Self-hosted runner
 
+**Now designed in full in [[v2/FORGEJO_RUNNER.md]]** — new
+`modules/forgejo-runner/` + a `git_forge` capability the server
+provides; host-mode execution (so the e2e sim needs no nested Docker);
+light/builder profiles; full e2e plan. Summary:
+
 - Add `modules/forgejo-runner/manifest.yml` (separate module from
   the server). Likely declares a `git_forge` capability dep —
   meaning Phase 1's forgejo module starts providing `git_forge` at
@@ -675,10 +689,14 @@ days total for Phase 1.**
 
 ### Phase 3 — Repo migration
 
-- Push the `infra` repo to forgejo. Decide forgejo-authoritative
-  vs GitHub-authoritative (see strategic Decision 8).
-- Add `.forgejo/workflows/test.yml` for the existing
-  `bun test src/` + `bun run test:integration` flow.
+- **Push DONE (2026-06-14):** the public, history-scrubbed `infra` repo
+  now lives on forgejo at `celilo/celilo` (AGPL, 838 commits); the real
+  home-lab config moved to a private `forgejo-admin/infra-private`.
+  Decision 8 resolved → **forgejo-authoritative**; the private GitHub
+  repo stays as the full-history archive and can become a read-only
+  mirror (Phase 6).
+- Remaining: add `.forgejo/workflows/test.yml` for the existing
+  `bun test` + `bun run test:integration` flow (needs the Phase 2 runner).
 
 ### Phase 4 — Publish workflow
 
