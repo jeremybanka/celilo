@@ -1,60 +1,76 @@
 id: ISS-0101
-title: Technitium dns_internal registerRecord loses the FIRST record in an on-demand-created zone (zone-creation race); full-deploy e2e can't catch it (uses knot-unbound, not Technitium)
+title: dns_internal per-system bridge writes system identity into the public namespace (<hostname>.<domain>), colliding with public_web FQDNs — caddy host named "www" clobbers www.<domain> → DMZ IP
 status: open
 category: bug
 severity: high
 created: 2026-06-13
-tags: [technitium, dns-internal, registerRecord, ensureZone, race, e2e-coverage, knot-unbound, provider-parity]
+tags: [technitium, knot-unbound-internal, dns-internal, on-system-event, public-web, split-horizon, namespace-collision, e2e-coverage, provider-parity]
 
 summary: |
-  When caddy registers several hostnames via the dns_internal capability and the
-  zone doesn't exist yet, Technitium's registerRecord loses the FIRST record.
-  ensureZone() calls Technitium `zones/create`, then registerRecord immediately
-  calls `zones/records/add` for the first host — the record added right after the
-  on-demand zone creation does not persist. Later records in the now-existing zone
-  persist fine.
+  ORIGINAL (wrong) framing: a Technitium zone-creation race that loses the FIRST
+  record in an on-demand-created zone. The e2e reproduction (swap knot→Technitium
+  in lunacycle's deploy test) DISPROVED that — no record was lost; the first
+  record persisted fine.
 
-  Prod evidence (rolling the ISS-0094 fix to the live fleet): caddy's deploy
-  registered www/auth/apex/celilo.computer/apt/git all at natIp; only
-  www.example.net (the FIRST record, which created the example.net zone) came
-  back as the stale 10.0.10.10 — the other 5 flipped. Re-running caddy's on_install
-  (zone already existed → ensureZone skipped create) made www stick. So the loss is
-  specifically the create-then-immediately-add-first-record path.
+  TRUE root cause (e2e-reproduced + live-stack confirmed): the dns_internal
+  per-system DNS bridge (`on_system_event`, both technitium and
+  knot-unbound-internal) registers every system as `<hostname>.<domain>` →
+  <container-IP> across EVERY managed registrar domain. That shares a namespace
+  with public_web service hostnames. caddy's LXC hostname is operator-set and is
+  naturally `www`, so the bridge writes `www.<domain>` → caddy's DMZ IP
+  (10.0.10.10), which is the SAME FQDN public_web/setup-network registers at the
+  firewall natIp (.253) for LAN devices. The bridge's container-IP write wins, so
+  `www.<domain>` resolves to caddy's unroutable DMZ IP. apex/auth survive because
+  they aren't any *system's* hostname. This is exactly prod's
+  `www.example.net → 10.0.10.10`.
+
+  Why "re-running caddy on_install fixed www" in prod: it re-asserted public_web's
+  natIp record after the bridge had run — not because a zone-creation race had
+  cleared. The race theory was a red herring.
 
 scope: |
-  - Fix modules/technitium/scripts/dns-internal-functions.ts:
-    registerRecord/ensureZone. After `zones/create`, the immediate `zones/records/add`
-    is unreliable. Make the first record reliable — read-back-and-retry the add, or
-    poll until the freshly-created zone is queryable/committed before adding. Pin the
-    exact mechanism from the e2e repro, not from guessing.
-  - E2E COVERAGE GAP (why this shipped): the full-deploy e2e chain (lunacycle deploy,
-    full-stack-pipeline, caddy multi-hostname) uses knot-unbound-internal as the
-    dns_internal provider — knot doesn't have this race, so those are green. PROD
-    uses Technitium. The Technitium pipeline e2e (modules/technitium/e2e) DOES run
-    Technitium but its registrations land in zones created earlier (Ansible/backfill),
-    never via ensureZone-on-demand — its own comment even notes "no assertion resolves
-    a name under" the on-demand zone. So no test exercises the create-then-add-first
-    path against Technitium.
-  - Repro plan (operator-directed): extend the Technitium pipeline e2e to register
-    >=2 hostnames into a brand-new zone via the capability (ensureZone path) and
-    assert the FIRST resolves. (Or swap knot-unbound->Technitium in a full-stack test.)
+  - FIX (operator-directed): namespace system identity under a literal `infra`
+    label so it can never collide with public service hostnames:
+    `<hostname>.infra.<domain>` → <container IP>. Applied to BOTH providers
+    (modules/technitium/scripts/on-system-event.ts +
+    modules/knot-unbound-internal/scripts/on-system-event.ts) for parity.
+    Design: apps/celilo/designs/SYSTEM_DNS_INFRA_NAMESPACE.md.
+  - caddy hostname: manifest default is already `caddy`; the namespace fix makes
+    even an operator-chosen `www` safe (system record becomes
+    www.infra.<domain>, public www.<domain> stays at natIp).
+  - No consumer migration: nothing resolves the old `<hostname>.<domain>`
+    per-system records — they're operator convenience (confirmed: only the two
+    writer handlers construct that FQDN). `.infra.` move breaks nothing.
+  - Prod self-heals: after the fix the bridge no longer writes `www.<domain>`,
+    so public_web's natIp record is no longer clobbered — next caddy deploy /
+    web-route backfill overwrites the stale 10.0.10.10. No manual cleanup.
+  - E2E COVERAGE GAP (why this shipped): the full-deploy chain used knot-unbound
+    (same bug, but its per-system records were never asserted BY IP), and the
+    "SPA renders" assertion passed straight through — the test's management
+    vantage can route to the DMZ IP, so reachability succeeded while resolution
+    was wrong. The gate must assert the RESOLVED IP.
 
 acceptance:
-  - An e2e against TECHNITIUM registers >=2 hostnames into an on-demand-created zone
-    and asserts ALL resolve (including the first) — reproduces the loss before the
-    fix, passes after.
-  - registerRecord reliably persists the first record after an on-demand zone create.
-  - Recurrence gate: the Technitium e2e covers the create-then-add-first path so this
-    can't regress silently.
+  - "[done] both providers register system identity as <hostname>.infra.<domain>;
+    unit tests assert the namespace on register + deregister (incl. multi-zone fan-out)."
+  - "[done] lunacycle deploy e2e (Technitium provider, caddy hostname forced to
+    `www`) asserts www.<domain> resolves to the firewall natIp (.253), and the
+    system record www.infra.<domain> holds caddy's container IP — reproduces the
+    collision before the fix, passes after."
+  - Recurrence gate: the e2e asserts the resolved IP (not just reachability) so a
+    DMZ-IP regression can't pass through a vantage that happens to route to it.
 
 related:
-  docs: [v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md]
-  issues: [ISS-0094]
+  docs: [v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md, v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md, apps/celilo/designs/SYSTEM_DNS_INFRA_NAMESPACE.md]
+  issues: [ISS-0094, ISS-0095, ISS-0098]
 
 notes: |
-  2026-06-13: Surfaced rolling ISS-0094 to prod. Operator: "stop guessing, repro in
-  e2e and fix there ... swap out knot-unbound-internal with technitium in that test
-  if need be." Prod was unblocked by re-running caddy on_install (workaround), so all
-  6 hostnames resolve at natIp now; this issue is the proper root-cause fix + the
-  missing e2e coverage. Connects to the broader theme that the agent's celilo model
-  is weak ([[ISS-0097]]) and that prod (Technitium) and e2e (knot-unbound) diverge.
+  2026-06-13: Filed originally as a Technitium zone-creation race. Operator: "stop
+  guessing, repro in e2e and fix there ... swap out knot-unbound-internal with
+  technitium in that test if need be." The repro disproved the race and surfaced
+  the real cause: a hostname-namespace collision between system identity and
+  public_web service FQDNs. Operator decision: namespace system identity under
+  `<system-name>.infra.<tld>` (and caddy's host is `caddy`). The original
+  ISS-0101 title/premise are preserved only in this notes history; the issue now
+  tracks the namespace fix. Connects to ISS-0097 (the agent's celilo model was
+  weak — the race theory was a guess) and the prod/e2e provider divergence.

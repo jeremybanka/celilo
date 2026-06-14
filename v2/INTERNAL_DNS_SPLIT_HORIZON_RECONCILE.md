@@ -100,8 +100,13 @@ the Ansible role and split the source of truth (exactly what caused this bug).
      this on the direct-external path too, not just the upstream-delegation path
      (ISS-0098); previously natIp was REPORTED but never created — prod worked only
      because briq had it hard-coded.
-   - Known follow-up: the Technitium provider loses the FIRST record in an
-     on-demand-created zone (zone-creation race, ISS-0101).
+   - Resolved follow-up (ISS-0101): the dns_internal per-system bridge used to
+     register system identity as `<hostname>.<domain>`, colliding with public_web
+     FQDNs — a caddy host named `www` overwrote `www.<domain>` with caddy's DMZ
+     IP. System identity now lives under `<hostname>.infra.<domain>` (both
+     providers), disjoint from the public service namespace. The earlier
+     "Technitium zone-creation race" framing was a red herring (the e2e repro
+     disproved it). See apps/celilo/designs/SYSTEM_DNS_INFRA_NAMESPACE.md.
 
 ## Related
 

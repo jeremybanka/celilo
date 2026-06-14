@@ -1,0 +1,76 @@
+id: ISS-0103
+title: A workspace minor bump leaves bun.lock + dependents' published cross-dep pins stale — `workspace:^` expands to the old version and installs of the dependent fail to resolve
+status: open
+category: bug
+severity: high
+created: 2026-06-13
+tags: [publish, delivery-chain, bun-lock, workspace-protocol, version-pinning, npm, capabilities, cli, e2e-build-infra]
+
+summary: |
+  When @celilo/capabilities was bumped 0.3.0-alpha.0 → 0.4.0 (a minor that
+  crosses the caret boundary), two stale artifacts were left behind:
+
+  1. **bun.lock** kept `packages/capabilities.version: 0.3.0-alpha.0`. `bun
+     install` (even `--force`) did NOT re-derive it from the bumped
+     package.json. Because `bun pm pack` expands `workspace:^` using the LOCK's
+     recorded version, every fresh pack of a dependent (apps/celilo →
+     @celilo/cli) pinned `@celilo/capabilities: ^0.3.0-alpha.0`.
+
+  2. **The published cli** (@celilo/cli@0.5.0-alpha.2 on npm) therefore declares
+     `@celilo/capabilities: ^0.3.0-alpha.0`, which EXCLUDES 0.4.0
+     (^0.3.0 = >=0.3.0 <0.4.0). npm has capabilities@0.4.0, so a real
+     `bun add @celilo/cli@0.5.0-alpha.2` fails: "No version matching
+     ^0.3.0-alpha.0 found for @celilo/capabilities (but package exists)".
+
+  Caught by cele2e build-infra (bake step ran install.sh → the resolve failed).
+  Stop-gap applied this session: hand-edited bun.lock capabilities → 0.4.0, so
+  the pack now pins ^0.4.0 and build-infra bakes clean. The published npm cli is
+  still broken until republished.
+
+scope: |
+  - bun.lock staleness: `bun install` did not update the workspace package's
+    recorded `version` after its package.json was bumped. Determine whether this
+    is a bun quirk we must work around (e.g. publish must `bun install
+    --lockfile-only` or regenerate the lock after any workspace version bump) or
+    an invocation issue. The publish driver (scripts/publish.ts) should refresh
+    + verify the lock as part of a version bump.
+  - Publish preflight gap: the existing workspace stale-version check (source
+    changed but version not bumped) does NOT catch the inverse — a dependency's
+    version bump that leaves a dependent's `workspace:^`-expanded pin
+    unsatisfiable, or a stale lock that makes the expansion wrong. Add a
+    preflight that, after packing, asserts every @celilo/* cross-dep range in
+    each tarball is satisfiable by the versions being published together.
+  - Republish: @celilo/cli@0.5.0-alpha.2 on npm pins ^0.3.0-alpha.0 and cannot
+    resolve capabilities@0.4.0 — it must be repacked/republished (new alpha)
+    with the corrected ^0.4.0 pin once the lock fix lands.
+  - Only `capabilities` broke because the bump crossed a caret minor boundary
+    (0.3→0.4). event-bus 0.1.5→0.1.6 and cli-display stayed within `^`, so they
+    resolved — but they're the same latent class.
+
+acceptance:
+  - After a workspace version bump, bun.lock records the new version and a fresh
+    `bun pm pack` of every dependent expands `workspace:^` to a range satisfied
+    by the bumped version.
+  - publish preflight fails loudly if any packed @celilo/* tarball declares a
+    cross-dep range not satisfiable by the co-published versions.
+  - @celilo/cli alpha republished with a capabilities pin that resolves against
+    capabilities@0.4.0.
+  - Recurrence gate: a check (unit or publish-preflight) that cross-dep ranges
+    resolve within the workspace set, so a minor bump can't silently ship an
+    unresolvable dependent again.
+
+related:
+  docs: []
+  issues: [ISS-0047, ISS-0100, ISS-0101]
+
+notes: |
+  2026-06-13: Surfaced while rebuilding cele2e infra to verify the ISS-0101 fix.
+  build-infra's bake failed: install.sh couldn't resolve
+  @celilo/capabilities@^0.3.0-alpha.0 against the registry-sim's
+  capabilities@0.4.0. Root cause traced to a stale bun.lock workspace version
+  that `bun install`/`--force` would not refresh; `bun pm pack` expands
+  `workspace:^` from the lock, so the dependent pinned the old major.minor.
+  Operator ethos: "fix the delivery chain along the way." Connects to the
+  publish protocol in CLAUDE.md (stale-version preflight) and [[ISS-0100]] (apt
+  pipeline didn't apply migrations) — both delivery-chain gaps surfaced in the
+  same prod-rollout effort.

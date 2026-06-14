@@ -447,6 +447,15 @@ deployed; technitium (a `dns_internal` provider) deploying now:
   its **own** zone set (`domain` ∪ `managed_domains`, both already in its
   injected config from the multi-zone work). The hook never enumerates
   systems and never touches the DB directly.
+- **System identity is namespaced under `infra` (ISS-0101):** the hook
+  registers `<hostname>.infra.<zone>`, NOT `<hostname>.<zone>`. The bare form
+  shared a namespace with public_web service hostnames — a caddy host named
+  `www` wrote `www.<domain>` → caddy's DMZ IP, clobbering the natIp record LAN
+  devices need. The `infra` label keeps system identity (container IPs, operator
+  convenience) disjoint from public service FQDNs (natIp, owned by public_web).
+  Nothing resolves these records programmatically; they're for operators
+  (`ssh caddy.infra.<domain>`). See
+  apps/celilo/designs/SYSTEM_DNS_INFRA_NAMESPACE.md.
 
 This keeps "how to put a host into DNS" in the module (where the operator
 expects DNS logic to live) while leaving "which systems exist / who's the

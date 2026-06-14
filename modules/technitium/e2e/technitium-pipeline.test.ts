@@ -302,24 +302,24 @@ describe('technitium DNS pipeline', () => {
         async () => {
           const r = await net.exec(
             'dns-int',
-            'dig @127.0.0.1 homebridge.iamtheinternet.org +short +time=5',
+            'dig @127.0.0.1 homebridge.infra.iamtheinternet.org +short +time=5',
           );
           return r.exitCode === 0 && r.stdout.trim() === '10.0.20.20';
         },
         45_000,
-        'homebridge.iamtheinternet.org registered via the event path',
+        'homebridge.infra.iamtheinternet.org registered via the event path',
       );
       // ...and in the second managed zone too (multi-zone via the event path).
       await net.waitFor(
         async () => {
           const r = await net.exec(
             'dns-int',
-            'dig @127.0.0.1 homebridge.celilo.computer +short +time=5',
+            'dig @127.0.0.1 homebridge.infra.celilo.computer +short +time=5',
           );
           return r.exitCode === 0 && r.stdout.trim() === '10.0.20.20';
         },
         15_000,
-        'homebridge.celilo.computer registered via the event path',
+        'homebridge.infra.celilo.computer registered via the event path',
       );
 
       // Remove homebridge → system.destroyed → dispatcher → on_system_event
@@ -332,13 +332,13 @@ describe('technitium DNS pipeline', () => {
         async () => {
           const r = await net.exec(
             'dns-int',
-            'dig @127.0.0.1 homebridge.iamtheinternet.org +short +time=5',
+            'dig @127.0.0.1 homebridge.infra.iamtheinternet.org +short +time=5',
           );
           // dig +short prints nothing once the record is gone.
           return r.exitCode === 0 && r.stdout.trim() === '';
         },
         45_000,
-        'homebridge.iamtheinternet.org deregistered after module remove',
+        'homebridge.infra.iamtheinternet.org deregistered after module remove',
       );
 
       progress.done('event-driven register + deregister verified');

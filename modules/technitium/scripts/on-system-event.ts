@@ -111,7 +111,13 @@ export async function technitiumOnSystemEvent(deps: TechnitiumSystemEventDeps): 
 
   const failures: string[] = [];
   for (const zone of zones) {
-    const fqdn = `${hostname}.${zone}`;
+    // System identity records live under a dedicated `infra` label so they
+    // can never collide with public service hostnames (public_web FQDNs like
+    // `www.<domain>`). caddy's LXC hostname is operator-set and is naturally
+    // `www`; without this namespace its system record (`www.<domain>` →
+    // caddy's DMZ IP) clobbers the natIp record public_web needs for LAN
+    // devices. See apps/celilo/designs/SYSTEM_DNS_INFRA_NAMESPACE.md (ISS-0101).
+    const fqdn = `${hostname}.infra.${zone}`;
     try {
       if (op === 'deregister') {
         await dns.deleteRecord({ host: fqdn, type: 'A', value: ip });
