@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: knot-unbound-internal
 name: Internal DNS Resolver (Knot + Unbound)
-version: 1.0.0
+version: 1.0.1
 description: Internal split-horizon DNS using Knot (authoritative) and Unbound (recursive). Lighter-weight alternative to Technitium — no .NET runtime, plain apt packages.
 
 requires:
