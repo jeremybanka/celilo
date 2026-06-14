@@ -1,0 +1,61 @@
+id: ISS-0109
+title: Evaluate migrating the issue database from in-repo YAML to Forgejo's native issue tracker
+status: open
+category: design
+severity: low
+created: 2026-06-14
+tags: [issue-database, forgejo, tooling, migration, agent-workflow, decision]
+
+summary: |
+  Now that Forgejo self-hosts the infra repo (CI_PIPELINE Phase 1 shipped), its
+  native issue tracker is a candidate home for the issue database that currently
+  lives as in-repo YAML under v2/issues. This ticket captures the decision criteria
+  so the call is made deliberately, not by drift.
+
+  The trade is essentially one axis: git-versioned + agent-native + structured
+  (YAML) versus web UI + PR-linking + search/board + auto-ids (Forgejo).
+
+  YAML strengths this project actively leans on:
+    - agent-native — Claude files, sweeps, dedupes, and gates issues by editing the
+      files directly (the entire 2026-06 hygiene sweep was "agents operate on files").
+    - versioned with the code — issues travel with branches and show up in diffs/PRs.
+    - structured schema (category/severity/scope/acceptance) is queryable; Forgejo
+      would flatten it into labels plus a free-form body (lossy).
+    - zero external dependency; survives Forgejo being down.
+
+  Forgejo strengths: web UI, search, labels, kanban board, PR auto-linking
+  ("closes #N"), auto-assigned ids (no manual id or duplicate management). All real,
+  but mostly quality-of-life for a single maintainer — none load-bearing today.
+
+scope: |
+  - The migration is near-one-way (issues leave git history permanently) and lossy
+    (structured schema collapses to labels + body). The Forgejo deployment is new.
+  - HARD GATE before any migration — build a Forgejo-issues agent surface (an MCP
+    server or a celilo CLI over the Forgejo API) so the "Claude files an issue"
+    workflow survives. Without it the agent-driven flow regresses to manual web entry.
+  - If migrating, map the schema deliberately — severity/category to labels,
+    scope/acceptance to body sections, related.issues to real cross-links.
+  - Decide the fate of the integrity gate (ISS-0108) and the YAML formatting layer
+    once Forgejo owns id assignment and validation natively.
+  - Standing recommendation (2026-06-14) — stay on YAML for now; revisit when there
+    is a concrete pull (wanting the board/search/PR-links often), gated on the agent
+    surface above.
+
+acceptance:
+  - A written decision is recorded here — migrate or stay — with the concrete
+    trigger that would change it.
+  - If migrate is chosen, the Forgejo-issues agent surface exists and is verified
+    BEFORE any tickets move.
+  - No partial or dual-maintained state — the issue DB has exactly one source of
+    truth at every point in the transition.
+
+related:
+  docs: [v2/CI_PIPELINE.md, v2/ISSUE_DATABASE.md, v2/FORGEJO_RUNNER.md]
+  issues: [ISS-0108]
+
+notes: |
+  Filed 2026-06-14 at psbanka's request, parking the Forgejo-issues-migration
+  question raised during the issue-DB hygiene sweep. Deliberately a decision/eval
+  ticket, not an implementation ticket — the recommendation is NOT to migrate yet,
+  and to gate any future migration on first building agent API access to Forgejo
+  issues so the file-native agent workflow is preserved.
