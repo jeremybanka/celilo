@@ -82,6 +82,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'status',
       'tail',
       'list-subscribers',
+      'resync-subscriptions',
       'list-pending',
       'drain',
       'run',

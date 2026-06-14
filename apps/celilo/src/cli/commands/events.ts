@@ -192,6 +192,34 @@ export async function handleEventsListSubscribers(): Promise<CommandResult> {
   }
 }
 
+/**
+ * `celilo events resync-subscriptions` — rebuild the bus `subscribers` table
+ * from every deployed module's manifest. The reactive layer is registered at
+ * DEPLOY time and lives in the bus, which a restore/migration starts EMPTY — so
+ * after a cutover this re-establishes who-reacts-to-what without redeploying
+ * every module (ISS-0088). Idempotent.
+ */
+export async function handleEventsResyncSubscriptions(): Promise<CommandResult> {
+  try {
+    const { resyncAllSubscriptions } = await import('../../services/module-subscriptions');
+    const result = resyncAllSubscriptions();
+    const lines = [
+      `Re-registered ${result.registered} subscription(s) from ${result.modules} deployed module(s).`,
+    ];
+    if (result.failures.length > 0) {
+      const detail = result.failures.map((f) => `  ${f.moduleId}: ${f.error}`).join('\n');
+      return {
+        success: false,
+        error: `${result.failures.length} module(s) failed to re-register subscriptions:\n${detail}`,
+      };
+    }
+    lines.push('', 'A running dispatcher will now deliver events to these handlers.');
+    return { success: true, message: lines.join('\n'), data: result };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function handleEventsListPending(
   _args: string[],
   flags: Record<string, string | boolean>,

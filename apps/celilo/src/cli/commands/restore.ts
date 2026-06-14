@@ -93,9 +93,38 @@ export async function handleRestore(
     );
   }
 
+  // Re-register event-bus subscriptions from the restored modules' manifests.
+  // The bus (events.db) is NOT in the backup envelope, so a restore/migration
+  // starts with an EMPTY subscribers table — every event-driven reconcile (caddy
+  // public_web, dns register, namecheap's 15m DDNS refresh, …) is dormant until
+  // subscriptions are re-registered (ISS-0088). Reconstruct them from durable
+  // celilo.db state rather than requiring a redeploy of every module. Best-effort:
+  // the DB was just swapped + reopened, so on an unhappy reopen, point the
+  // operator at the standalone command (which runs in a fresh process).
+  let subsResynced: { modules: number; registered: number } | undefined;
+  try {
+    const { resyncAllSubscriptions } = await import('../../services/module-subscriptions');
+    const r = resyncAllSubscriptions();
+    subsResynced = { modules: r.modules, registered: r.registered };
+    if (r.failures.length > 0) {
+      log.warn(
+        `Re-registered ${r.registered} subscription(s); ${r.failures.length} module(s) failed — run \`celilo events resync-subscriptions\` to retry.`,
+      );
+    }
+  } catch (err) {
+    log.warn(
+      `Restore landed but event-bus subscriptions were not re-registered: ${err instanceof Error ? err.message : String(err)}. Event-driven reconciles stay dormant until you run \`celilo events resync-subscriptions\`.`,
+    );
+  }
+
   // Build the success message.
   const lines: string[] = ['Restore complete.'];
   if (result.systemDbApplied) lines.push('  • celilo.db swapped into place');
+  if (subsResynced) {
+    lines.push(
+      `  • re-registered ${subsResynced.registered} event-bus subscription(s) from ${subsResynced.modules} deployed module(s)`,
+    );
+  }
   if (result.masterKeyApplied) lines.push('  • master.key swapped into place');
   if (result.sshKeyApplied) lines.push('  • fleet SSH key restored to <data-dir>/.ssh/');
   if (result.moduleSourcesApplied && result.moduleSourcesApplied > 0) {

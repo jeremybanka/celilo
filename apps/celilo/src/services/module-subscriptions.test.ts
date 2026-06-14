@@ -3,11 +3,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defineEvents, openBus } from '@celilo/event-bus';
+import { closeDb, getDb } from '../db/client';
 import { ModuleSubscriptionSchema } from '../manifest/schema';
 import type { ModuleManifest } from '../manifest/schema';
+import { setupTestDatabase as migrateDbFile } from '../test-utils/setup-test-db';
 import {
   registerModuleSubscriptions,
   resolveSubscription,
+  resyncAllSubscriptions,
   unregisterModuleSubscriptions,
 } from './module-subscriptions';
 
@@ -251,5 +254,90 @@ describe('register / unregister roundtrip', () => {
     } finally {
       bus.close();
     }
+  });
+});
+
+describe('resyncAllSubscriptions (ISS-0088)', () => {
+  let dir: string;
+  let busPath: string;
+
+  beforeEach(async () => {
+    closeDb();
+    dir = mkdtempSync(join(tmpdir(), 'resync-test-'));
+    busPath = join(dir, 'events.db');
+    process.env.CELILO_DB_PATH = join(dir, 'celilo.db');
+    process.env.EVENT_BUS_DB = busPath;
+    // Migrate the celilo.db file getDb() will open (resyncAllSubscriptions reads it).
+    const setupDb = await migrateDbFile(join(dir, 'celilo.db'));
+    setupDb.$client.close();
+  });
+  afterEach(() => {
+    closeDb();
+    process.env.CELILO_DB_PATH = undefined;
+    process.env.EVENT_BUS_DB = undefined;
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  });
+
+  function seedModule(
+    id: string,
+    state: string,
+    subs: Array<{ name: string; pattern: string; handler: string }>,
+  ): void {
+    const manifest = JSON.stringify({
+      celilo_contract: '1.0',
+      id,
+      name: id,
+      version: '1.0.0',
+      requires: { capabilities: [] },
+      provides: { capabilities: [] },
+      variables: { owns: [], imports: [] },
+      subscriptions: subs,
+    });
+    getDb().$client.run(
+      'INSERT INTO modules (id, name, version, source_path, manifest_data, state) VALUES (?, ?, ?, ?, ?, ?)',
+      [id, id, '1.0.0', '/p', manifest, state],
+    );
+  }
+
+  function subscriberNames(): string[] {
+    const bus = openBus({ dbPath: busPath, events: defineEvents({}) });
+    try {
+      return bus.db
+        .query<{ name: string }, []>('SELECT name FROM subscribers ORDER BY name')
+        .all()
+        .map((r) => r.name);
+    } finally {
+      bus.close();
+    }
+  }
+
+  it('registers subs for DEPLOYED modules only, skipping imported/undeployed', () => {
+    seedModule('caddy', 'VERIFIED', [
+      { name: 'reconcile', pattern: 'public_web.routes_changed', handler: 'echo' },
+    ]);
+    seedModule('technitium', 'INSTALLED', [
+      { name: 'dns', pattern: 'system.created.*', handler: 'echo' },
+    ]);
+    seedModule('forgejo', 'IMPORTED', [{ name: 'x', pattern: 'y', handler: 'echo' }]);
+    seedModule('greenwave', 'VERIFIED', []); // deployed but declares no subs
+
+    const result = resyncAllSubscriptions();
+
+    expect(result.modules).toBe(2); // caddy + technitium (forgejo not deployed, greenwave has none)
+    expect(result.registered).toBe(2);
+    expect(result.failures).toEqual([]);
+    // forgejo.x absent — it was IMPORTED, not deployed.
+    expect(subscriberNames()).toEqual(['caddy.reconcile', 'technitium.dns']);
+  });
+
+  it('is idempotent — a second resync does not duplicate rows', () => {
+    seedModule('caddy', 'VERIFIED', [{ name: 'reconcile', pattern: 'a', handler: 'echo' }]);
+    resyncAllSubscriptions();
+    resyncAllSubscriptions();
+    expect(subscriberNames()).toEqual(['caddy.reconcile']);
   });
 });

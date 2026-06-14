@@ -22,6 +22,7 @@ import {
   handleEventsRepair,
   handleEventsReply,
   handleEventsRespond,
+  handleEventsResyncSubscriptions,
   handleEventsRun,
   handleEventsRunHook,
   handleEventsShowDaemon,
@@ -257,6 +258,7 @@ Subcommands:
   status                       Print bus health as JSON
   tail [--type T] [--limit N]  Recent events as JSON
   list-subscribers             List persistent bus subscribers
+  resync-subscriptions         Rebuild subscribers from deployed modules' manifests (after a restore/migration)
   list-pending [--subscriber]  List pending deliveries
   drain [--concurrency N]      Process pending deliveries once and return
   run [--poll-ms N]            Run the long-running dispatcher (foreground)
@@ -1194,6 +1196,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleEventsTail(parsed.args, parsed.flags);
       case 'list-subscribers':
         return handleEventsListSubscribers();
+      case 'resync-subscriptions':
+        return handleEventsResyncSubscriptions();
       case 'list-pending':
         return handleEventsListPending(parsed.args, parsed.flags);
       case 'drain':

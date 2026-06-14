@@ -14,8 +14,12 @@
  * colliding.
  */
 
+import { join } from 'node:path';
 import { defineEvents, openBus } from '@celilo/event-bus';
-import { getEventBusPath } from '../config/paths';
+import { inArray } from 'drizzle-orm';
+import { getEventBusPath, getModuleStoragePath } from '../config/paths';
+import { getDb } from '../db/client';
+import { modules } from '../db/schema';
 import type { ModuleManifest, ModuleSubscription } from '../manifest/schema';
 
 /**
@@ -124,6 +128,51 @@ export function unregisterModuleSubscriptions(moduleId: string): {
   } finally {
     bus.close();
   }
+}
+
+/**
+ * Rebuild the event-bus `subscribers` table from every deployed module's
+ * manifest `subscriptions:`. The reactive layer (who-reacts-to-what) is
+ * registered at module DEPLOY time and lives in the bus (events.db), which a
+ * restore/migration starts EMPTY — so after a cutover, event-driven reconciles
+ * (caddy public_web, dns register, …) are dead until every module redeploys
+ * (ISS-0088). This reconstructs them from durable celilo.db state instead.
+ *
+ * Idempotent (registerModuleSubscriptions upserts by subscriber name). Per-module
+ * failures are collected, not thrown, so one bad manifest doesn't abort the rest.
+ */
+export function resyncAllSubscriptions(): {
+  modules: number;
+  registered: number;
+  failures: Array<{ moduleId: string; error: string }>;
+} {
+  const db = getDb();
+  const deployed = db
+    .select()
+    .from(modules)
+    .where(inArray(modules.state, ['INSTALLED', 'VERIFIED']))
+    .all();
+
+  let modulesWithSubs = 0;
+  let registered = 0;
+  const failures: Array<{ moduleId: string; error: string }> = [];
+
+  for (const mod of deployed) {
+    const manifest = mod.manifestData as unknown as ModuleManifest;
+    if (!manifest?.subscriptions?.length) continue;
+    // Code always lives at ${getModuleStoragePath()}/<id> by construction
+    // (import.ts) — the same path module-upgrade re-registers from (ISS-0091).
+    const modulePath = join(getModuleStoragePath(), mod.id);
+    try {
+      const result = registerModuleSubscriptions(manifest, modulePath);
+      registered += result.registered;
+      modulesWithSubs += 1;
+    } catch (err) {
+      failures.push({ moduleId: mod.id, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  return { modules: modulesWithSubs, registered, failures };
 }
 
 function scopedName(moduleId: string, subName: string): string {

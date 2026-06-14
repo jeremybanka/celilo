@@ -75,3 +75,19 @@ notes: |
   make restore re-register subscriptions from the restored modules' manifests; OR
   make a fleet redeploy a mandatory, VERIFIED step of the cutover. Either way the
   cutover must not be declared complete until (1)–(3) pass.
+
+  2026-06-14 (mechanism built — staying OPEN pending production rollout): chose fix
+  option 2 (re-register from the restored modules' manifests — no backup-format
+  change, and it self-heals a box that already migrated without the bus). New
+  resyncAllSubscriptions() rebuilds the `subscribers` table from every deployed
+  module's manifest `subscriptions:`, reusing the idempotent
+  registerModuleSubscriptions (the same path module-upgrade uses, ISS-0091).
+  Exposed as `celilo events resync-subscriptions` (the immediate celilo-mgr remedy)
+  and wired best-effort into `celilo restore` after the DB swap, with a clear
+  fallback to the command if the post-swap reopen is unhappy. Unit-tested
+  (deployed-only filter + idempotency). Acceptance is written against a REAL
+  restore/migration, so this closes only once the new cli ships to celilo-mgr
+  (cli → .deb → apt) and an event-driven reconcile is confirmed firing — e.g.
+  caddy public_web cert OR namecheap's 15m DDNS refresh. Same rollout gate as
+  ISS-0086 (the dispatcher), currently blocked by uncommitted forgejo work in the
+  tree (a publish would refuse the dirty tree / ship incomplete capability code).

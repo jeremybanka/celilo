@@ -107,6 +107,11 @@ export const COMMANDS: CommandDef[] = [
       },
       { name: 'list-subscribers', description: 'List persistent bus subscribers' },
       {
+        name: 'resync-subscriptions',
+        description:
+          "Rebuild subscribers from deployed modules' manifests (after a restore/migration)",
+      },
+      {
         name: 'list-pending',
         description: 'List pending deliveries',
         flags: [
