@@ -25,11 +25,11 @@ scope: |
   - The storage-verify write-test (~line 130) uses a string Body and so does
     NOT cover this; the test that gates this fix must upload a real file.
 acceptance:
-  - `celilo module backup celilo-mgmt --storage <s3>` uploads successfully to
-    S3 (no "request body terminated unexpectedly").
+  - '`celilo module backup celilo-mgmt --storage <s3>` uploads successfully to
+    S3 (no "request body terminated unexpectedly").'
   - A test uploads a real on-disk file (not a string) through the S3 provider —
     the recurrence gate — so the streaming path is covered.
-  - `celilo backup list` / restore can round-trip an S3 envelope.
+  - '`celilo backup list` / restore can round-trip an S3 envelope.'
 related:
   docs: [v2/CELILO_MGMT_MIGRATION.md]
   issues: [ISS-0014, ISS-0015]

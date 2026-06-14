@@ -40,8 +40,8 @@ acceptance:
     selection, preflight, and zone resolution.
   - The forgejo e2e gets past the knot-unbound-internal prerequisite (and on to
     exercising forgejo + ISS-0081).
-  - `grep -rn "requires?\.machine"` shows no direct reads outside the schema getter's
-    own legacy-fallback branch.
+  - '`grep -rn "requires?\.machine"` shows no direct reads outside the schema getter''s
+    own legacy-fallback branch.'
 related:
   docs: []
   issues: [ISS-0059, ISS-0081]

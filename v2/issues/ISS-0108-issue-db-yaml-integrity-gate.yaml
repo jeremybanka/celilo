@@ -1,0 +1,50 @@
+id: ISS-0108
+title: Enforce issue-database integrity — every ticket must be valid, schema-conformant YAML with a unique id and resolvable refs
+status: open
+category: tooling
+severity: low
+created: 2026-06-14
+tags: [issue-database, tooling, lint, ci, yaml, hygiene, recurrence-gate]
+
+summary: |
+  A 2026-06 terminology/hygiene sweep found the issue database was full of latent
+  integrity defects that nothing detected because nothing parses these files:
+    - 53 of 95 active tickets (and 7 of 12 archived) were not valid YAML — block
+      sequence scope/acceptance items starting with a backtick or @, or containing
+      a colon-space, were misread as implicit mapping keys.
+    - two unrelated tickets shared id ISS-0035 (masked: one of them did not parse).
+    - a ticket self-referenced in related.issues; several refs pointed at ids that
+      could not be indexed because their target files did not parse.
+  All instances are now fixed and a validator (scripts/lint-issues.ts) exists and
+  is wired into the pre-commit hook. This ticket tracks closing the gate fully so
+  the classes cannot recur.
+
+scope: |
+  - scripts/lint-issues.ts validates every v2/issues active + archive ticket: YAML
+    parses, required fields present, status/severity in enum, created is a date,
+    id is ISS-NNNN and matches the filename, ids are unique across the DB, and each
+    related.issues ref resolves and is not a self-reference. DONE.
+  - Wired into the local pre-commit hook and exposed as the root lint:issues
+    script. DONE (local hook is untracked — see remaining work).
+  - Remaining — make the gate SHARED, not just local: run lint:issues in CI (or a
+    tracked hook mechanism) once a CI pipeline exists, so the gate protects every
+    contributor and not only the maintainer's clone. Cross-link CI_PIPELINE.md.
+  - Optional follow-on (tracked separately): a dprint + pretty_yaml formatter pass
+    for consistent YAML/Markdown style across v2/, complementing this validator.
+
+acceptance:
+  - bun run lint:issues exits zero on the current database and non-zero on any
+    unparseable ticket, duplicate id, missing required field, or dangling/self ref.
+  - The validator runs automatically before a commit can land (pre-commit today).
+  - Recurrence gate — once CI exists, lint:issues runs in CI so a malformed ticket
+    fails the pipeline, not just the local hook.
+
+related:
+  docs: [v2/ISSUE_DATABASE.md, v2/CI_PIPELINE.md]
+
+notes: |
+  Filed 2026-06-14 at psbanka's request as the durable close-out of the issue-DB
+  hygiene found during the v2 terminology/consistency sweep (the same sweep that
+  produced the ISS-0035 de-duplication and the content-preserving YAML fixes). The
+  validator deliberately reuses the existing `yaml` parser and adds no heavy deps.
+  None of biome/oxlint/oxfmt validate YAML, so this stays a small bespoke gate.

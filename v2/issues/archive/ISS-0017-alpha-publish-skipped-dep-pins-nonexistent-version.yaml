@@ -26,9 +26,9 @@ scope: |
 acceptance:
   - A skipped workspace package's versionToPublish and consumer-pin both resolve
     to its existing alpha.{n-1}, not alpha.{n}.
-  - `bun run publish --alpha --alpha-modules` publishes a package whose only
+  - '`bun run publish --alpha --alpha-modules` publishes a package whose only
     drift is a skipped (unchanged) dependency, with the dep pinned to the
-    published alpha.
+    published alpha.'
   - Unit test covers the skip→pin-to-prior path (recurrence gate). [done]
 related:
   docs: [v2/FIRST_PUBLILO_ALPHA_TAGGING.md, v2/PUBLILO_CLI.md]
