@@ -64,6 +64,10 @@ conductor-data/
 conductor/backend/conductor-data/
 conductor.db
 
+# Celilo runtime data dir (dev mode: ./celilo-data/) — never commit
+apps/celilo/celilo-data/
+celilo-data/
+
 # Actual credential files (not source code)
 *.key
 *.pem
