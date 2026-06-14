@@ -1,0 +1,76 @@
+id: ISS-0111
+title: Non-HTTP service endpoints register their internal split-horizon DNS at the container IP, not the firewall NAT IP — unroutable from the LAN (forgejo git-ssh:2222)
+status: open
+category: bug
+severity: high
+created: 2026-06-14
+tags: [
+  dns,
+  split-horizon,
+  nat-ip,
+  firewall,
+  forgejo,
+  ssh,
+  public-web,
+  vantage,
+  ISS-0094,
+  ISS-0098,
+  ISS-0106,
+]
+
+summary: |
+  The split-horizon NAT-IP model (the internal resolver answers the firewall NAT IP,
+  not a container IP, so LAN devices reach services via the firewall DNAT) is wired
+  into the WEB path (caddy/public_web, ISS-0094) and the firewall DNAT (all exposed
+  ports, ISS-0098). But a NON-HTTP service that registers its OWN internal DNS record
+  — bypassing caddy — hardcoded the container IP and breaks from the LAN.
+
+  Concrete: forgejo's git-over-SSH. setup.ts wireInternalDns registered
+  git-ssh.<fqdn> -> containerIp (e.g. 10.0.20.14). From the LAN that 10-net address
+  is unroutable (it sits behind the firewall in the service zone), so
+  `git push ssh://git@git-ssh.git.celilo.computer:2222` times out, while the HTTPS
+  remote (caddy-fronted, -> NAT IP 192.168.0.253) works. Live-confirmed on celilo-mgr.
+
+  The firewall was already correct: firewall.exposeService (ISS-0098) installs a
+  NAT-IP-side DNAT for every exposed port with no interface restriction, so
+  natIp:2222 -> forgejo:2222 already works from any zone. Only the DNS record value
+  was wrong.
+
+scope: |
+  - Fix (shipped in this change): forgejo wireInternalDns registers git-ssh.<fqdn>
+    at the firewall NAT IP (returned by firewall.exposeService — the same value
+    caddy-fronted hostnames resolve to), not the container IP. Skips the record when
+    no NAT IP is available rather than registering an unroutable container-IP record.
+  - The CLASS: any non-HTTP service NOT fronted by caddy (a raw TCP service, a DB, a
+    registry) that registers its own internal split-horizon record must use the NAT
+    IP, never the container IP. Audit for other such registrations.
+  - Why it reached prod: the forgejo e2e SSH test pushed from a vantage that CAN
+    route to the container IP (the management/external vantage), not a LAN device —
+    the ISS-0106 coverage gap.
+
+acceptance:
+  - git-ssh.<fqdn> resolves (internal split-horizon) to the firewall NAT IP, and a
+    `git push` over SSH succeeds from a LAN device (not just the management container).
+  - Recurrence gate — the forgejo e2e asserts the git-ssh internal record value is
+    the NAT IP (not the container IP) AND pushes over SSH from a LAN-device vantage
+    with no route into the service zone (per ISS-0106).
+  - No other non-HTTP service registers an internal record at a container IP.
+
+related:
+  docs: [
+    v2/CI_PIPELINE.md,
+    v2/FORGEJO_RUNNER.md,
+    v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md,
+  ]
+  issues: [ISS-0094, ISS-0095, ISS-0098, ISS-0106, ISS-0101]
+
+notes: |
+  2026-06-14: Surfaced by psbanka pushing lunacycle to the new forgejo repo over SSH
+  from the LAN — it timed out while the HTTPS remote worked. Root-caused to
+  git-ssh.<fqdn> -> containerIp in forgejo setup.ts wireInternalDns. Fix shipped in
+  the same change (register at the exposeService NAT IP) with the setup unit test
+  updated; stays OPEN pending a republish of the forgejo module + redeploy to
+  celilo-mgr and a confirmed LAN-side `git push` over SSH. This is the web fix
+  (ISS-0094: DMZ IP -> NAT IP) applied to a non-HTTP service, and a sibling of
+  ISS-0106 — the e2e passed only because its SSH vantage could route to the
+  container IP.

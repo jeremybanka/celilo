@@ -192,7 +192,7 @@ export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
       'dns_registrar capability not available — deploy a registrar module (namecheap) first',
     );
   }
-  const publicIp = await wireSshExposure({
+  const { externalIp: publicIp, natIp } = await wireSshExposure({
     config,
     logger,
     firewall: capabilities.firewall,
@@ -205,19 +205,20 @@ export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
     publicIp,
   });
 
-  // Internal SSH path. The git-ssh.<fqdn> hostname resolves to
-  // caddy's DMZ IP via split-horizon DNS for HTTPS, but SSH needs to
-  // land directly on forgejo:2222 — caddy doesn't proxy SSH. Register
-  // a sibling internal A record so `ssh git@git-ssh.<fqdn>` works
-  // from inside the LAN too. Best-effort: if dns_internal isn't
-  // available (no knot-unbound-internal deployed), external SSH still
-  // works via the firewall DNAT.
+  // Internal SSH path (split-horizon). git-ssh.<fqdn> must resolve to the
+  // firewall NAT IP — the SAME LAN-reachable ingress caddy-fronted hostnames use
+  // (ISS-0094) — NOT forgejo's container IP: LAN devices can't route into the
+  // service zone, so a container-IP record times out (ISS-0111). caddy doesn't
+  // proxy SSH, but the firewall already DNATs natIp:<ssh_port> → forgejo:<ssh_port>
+  // (firewall.exposeService, ISS-0098), so the record just points there. Best-
+  // effort: if dns_internal isn't deployed, external SSH still works via the
+  // firewall's public DNAT.
   if (capabilities.dns_internal) {
     await wireInternalDns({
       config,
       logger,
       dns_internal: capabilities.dns_internal,
-      containerIp,
+      natIp,
     });
   } else {
     logger.warn(
@@ -401,7 +402,9 @@ interface WireSshExposureDeps {
   containerIp: string;
 }
 
-async function wireSshExposure(deps: WireSshExposureDeps): Promise<string> {
+async function wireSshExposure(
+  deps: WireSshExposureDeps,
+): Promise<{ externalIp: string; natIp: string }> {
   const { config, logger, firewall, containerIp } = deps;
   logger.info(
     `Exposing SSH on external port ${config.ssh_external_port} → ${containerIp}:${config.ssh_external_port}`,
@@ -416,8 +419,10 @@ async function wireSshExposure(deps: WireSshExposureDeps): Promise<string> {
     protocol: 'TCP',
     description: `Forgejo git-over-SSH (${config.forgejo_fqdn})`,
   });
-  logger.success(`SSH exposed: external ${result.externalIp}:${config.ssh_external_port}`);
-  return result.externalIp;
+  logger.success(
+    `SSH exposed: external ${result.externalIp} / NAT ${result.natIp || '(none)'} on :${config.ssh_external_port}`,
+  );
+  return { externalIp: result.externalIp, natIp: result.natIp };
 }
 
 interface WirePublicDnsDeps {
@@ -462,20 +467,31 @@ interface WireInternalDnsDeps {
   config: ForgejoConfig;
   logger: HookLogger;
   dns_internal: DnsInternalCapability;
-  containerIp: string;
+  natIp: string;
 }
 
 async function wireInternalDns(deps: WireInternalDnsDeps): Promise<void> {
-  const { config, logger, dns_internal, containerIp } = deps;
+  const { config, logger, dns_internal, natIp } = deps;
   const sshHost = gitSshHostname(config.forgejo_fqdn);
-  logger.info(`Registering internal DNS: ${sshHost} → ${containerIp} (SSH bypass of caddy)`);
+  if (!natIp) {
+    // No firewall NAT IP means nothing LAN-routable to point at. Registering the
+    // container IP would resolve to an address LAN devices can't reach — the
+    // ISS-0111 bug. Skip; external SSH still works via the public DNAT.
+    logger.warn(
+      `No firewall NAT IP available — skipping internal SSH DNS for ${sshHost}; LAN SSH would need a ~/.ssh/config override`,
+    );
+    return;
+  }
+  logger.info(
+    `Registering internal DNS: ${sshHost} → ${natIp} (firewall NAT IP; DNAT to forgejo:${config.ssh_external_port})`,
+  );
   try {
     await dns_internal.registerRecord({
       host: sshHost,
       type: 'A',
-      value: containerIp,
+      value: natIp,
     });
-    logger.success(`Internal DNS A record set: ${sshHost} → ${containerIp}`);
+    logger.success(`Internal DNS A record set: ${sshHost} → ${natIp}`);
   } catch (error) {
     // Non-fatal: external SSH still works via the firewall DNAT
     // path. Internal LAN clients fall back to using ~/.ssh/config

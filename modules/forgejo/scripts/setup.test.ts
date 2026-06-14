@@ -544,11 +544,12 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
     ).rejects.toThrow('firewall capability not available');
   });
 
-  test('registers internal DNS for git-ssh.<fqdn> pointing at the container IP', async () => {
-    // Internal DNS is the LAN-side half of split-horizon for the SSH
-    // hostname: external resolvers point git-ssh.<fqdn> at the
-    // firewall public IP (via dns_registrar), internal resolvers
-    // point it directly at forgejo so SSH bypasses caddy.
+  test('registers internal DNS for git-ssh.<fqdn> pointing at the firewall NAT IP', async () => {
+    // Internal DNS is the LAN-side half of split-horizon for the SSH hostname.
+    // It must point at the firewall NAT IP — the LAN-reachable ingress, same as
+    // caddy-fronted hostnames (ISS-0094) — NOT forgejo's container IP, which LAN
+    // devices can't route into the service zone to reach (ISS-0111). The firewall
+    // DNATs natIp:<ssh_port> → forgejo, so SSH still bypasses caddy.
     const caps = makeAllCaps();
     const { run } = makeRun();
     await forgejoSetup({
@@ -562,10 +563,9 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
     const req = caps.dns_internal.registerCalls[0];
     expect(req.host).toBe('git-ssh.forgejo.lab.example.com');
     expect(req.type).toBe('A');
-    // Internal A record points at the container IP, NOT the firewall
-    // public IP. Otherwise internal SSH traffic would hairpin through
-    // the firewall.
-    expect(req.value).toBe('10.0.20.42');
+    // The NAT IP returned by firewall.exposeService (10.0.0.1 in this mock),
+    // NOT the container IP (10.0.20.42) that LAN devices can't reach.
+    expect(req.value).toBe('10.0.0.1');
   });
 
   test('still succeeds when dns_internal capability is missing (best-effort)', async () => {
