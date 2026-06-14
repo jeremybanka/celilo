@@ -59,4 +59,3 @@ notes: |
   systems-addressing model (ISS-0011) — left rather than stamping in N=1
   assumptions. `check:modules` becomes a hard publish blocker once those 8 clear
   (i.e. once ISS-0011 lands). Resolve THIS issue then.
-

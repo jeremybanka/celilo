@@ -4,7 +4,17 @@ status: open
 category: bug
 severity: high
 created: 2026-06-13
-tags: [publish, delivery-chain, module-packaging, node_modules, capabilities, caddy, public-web, stale-bundle, ISS-0102]
+tags: [
+  publish,
+  delivery-chain,
+  module-packaging,
+  node_modules,
+  capabilities,
+  caddy,
+  public-web,
+  stale-bundle,
+  ISS-0102,
+]
 
 summary: |
   A module's hooks resolve `@celilo/capabilities` from the module's OWN bundled
@@ -65,8 +75,8 @@ acceptance:
     rendered Caddyfile / served headers, not just the npm version.
   - ISS-0102 Cache-Control is live on a deployed SPA (curl -D- shows no-cache on
     index.html, immutable on /assets/*).
-  - 'Recurrence gate: a check that flags any modules/*/scripts/node_modules/@celilo/*
-    whose version differs from the workspace package version.'
+  - "Recurrence gate: a check that flags any modules/*/scripts/node_modules/@celilo/*
+    whose version differs from the workspace package version."
 
 related:
   docs: []

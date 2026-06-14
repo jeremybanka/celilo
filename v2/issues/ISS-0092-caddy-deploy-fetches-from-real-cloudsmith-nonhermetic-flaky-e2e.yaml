@@ -4,7 +4,19 @@ status: open
 category: tech-debt
 severity: low
 created: 2026-06-11
-tags: [e2e, caddy, apt, cloudsmith, real-internet-dependency, flaky, deploy-timeout, accepted, deferred, cache-warming, retries]
+tags: [
+  e2e,
+  caddy,
+  apt,
+  cloudsmith,
+  real-internet-dependency,
+  flaky,
+  deploy-timeout,
+  accepted,
+  deferred,
+  cache-warming,
+  retries,
+]
 summary: |
   full-stack-pipeline e2e can intermittently fail at the caddy stage: `celilo
   module deploy caddy` is killed by its 180s timeout (exit 124) at the ansible

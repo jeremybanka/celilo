@@ -32,8 +32,8 @@ scope: |
 acceptance:
   - The cross-module mirror (and thus the backup envelope) contains
     terraform.tfstate + lock file only — no terraform-provider-* binaries.
-  - '`celilo module backup celilo-mgmt` to S3 completes in seconds, not minutes,
-    for the current fleet; resulting envelope is < ~1 MB (DB + key + state).'
+  - "`celilo module backup celilo-mgmt` to S3 completes in seconds, not minutes,
+    for the current fleet; resulting envelope is < ~1 MB (DB + key + state)."
   - Restore still yields a working deployment (providers re-fetched via
     terraform init) — verified end to end.
   - A test asserts no `.terraform/providers` path appears in the materialized

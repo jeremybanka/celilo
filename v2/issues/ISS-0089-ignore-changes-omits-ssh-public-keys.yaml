@@ -4,7 +4,16 @@ status: open
 category: bug
 severity: medium
 created: 2026-06-10
-tags: [iss-0055, terraform, proxmox, lxc, ignore_changes, ssh_public_keys, redeploy, forcenew]
+tags: [
+  iss-0055,
+  terraform,
+  proxmox,
+  lxc,
+  ignore_changes,
+  ssh_public_keys,
+  redeploy,
+  forcenew,
+]
 summary: |
   caddy's redeploy plan included `ssh_public_keys ... # forces replacement`: the
   LXC's create-time SSH keys differ from what the config now generates, and

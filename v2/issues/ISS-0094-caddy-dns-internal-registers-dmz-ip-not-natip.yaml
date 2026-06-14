@@ -4,7 +4,17 @@ status: open
 category: bug
 severity: high
 created: 2026-06-13
-tags: [dns, dns-internal, caddy, split-horizon, firewall, nat, lunacycle, technitium, knot-unbound]
+tags: [
+  dns,
+  dns-internal,
+  caddy,
+  split-horizon,
+  firewall,
+  nat,
+  lunacycle,
+  technitium,
+  knot-unbound,
+]
 
 summary: |
   caddy's on_install (modules/caddy/scripts/setup-network.ts:255) registers every
@@ -42,7 +52,7 @@ acceptance:
     resolves www/auth/apex via the shared resolver and successfully loads the site.
   - Zone clients (forgejo, lunacycle-server) still reach auth.<domain> — via [[ISS-0095]],
     not via the shared resolver.
-  - '`bun test` in modules/caddy green; `bunx tsc --noEmit` green.'
+  - "`bun test` in modules/caddy green; `bunx tsc --noEmit` green."
   - 'Recurrence gate: an e2e test exists with a LAN-only vantage (a client on the
     internal net with no route into the 10-net) that resolves the internal record and
     connects — so a DMZ-IP answer FAILS the test the way it fails in production. The
@@ -51,7 +61,10 @@ acceptance:
     e2e dns_internal provider.'
 
 related:
-  docs: [v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md, v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md]
+  docs: [
+    v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md,
+    v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md,
+  ]
   issues: [ISS-0095, ISS-0096]
 
 notes: |

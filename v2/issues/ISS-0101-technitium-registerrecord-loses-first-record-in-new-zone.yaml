@@ -4,7 +4,17 @@ status: open
 category: bug
 severity: high
 created: 2026-06-13
-tags: [technitium, knot-unbound-internal, dns-internal, on-system-event, public-web, split-horizon, namespace-collision, e2e-coverage, provider-parity]
+tags: [
+  technitium,
+  knot-unbound-internal,
+  dns-internal,
+  on-system-event,
+  public-web,
+  split-horizon,
+  namespace-collision,
+  e2e-coverage,
+  provider-parity,
+]
 
 summary: |
   ORIGINAL (wrong) framing: a Technitium zone-creation race that loses the FIRST
@@ -61,7 +71,11 @@ acceptance:
     DMZ-IP regression can''t pass through a vantage that happens to route to it.'
 
 related:
-  docs: [v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md, v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md, apps/celilo/designs/SYSTEM_DNS_INFRA_NAMESPACE.md]
+  docs: [
+    v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md,
+    v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md,
+    apps/celilo/designs/SYSTEM_DNS_INFRA_NAMESPACE.md,
+  ]
   issues: [ISS-0094, ISS-0095, ISS-0098]
 
 notes: |

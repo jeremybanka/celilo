@@ -4,7 +4,15 @@ status: open
 category: design
 severity: medium
 created: 2026-06-04
-tags: [public_web, static-site, caddy, provider-agnostic, lifecycle, uninstall, ISS-0035]
+tags: [
+  public_web,
+  static-site,
+  caddy,
+  provider-agnostic,
+  lifecycle,
+  uninstall,
+  ISS-0035,
+]
 
 summary: |
   Two related problems with static-site assets, both downstream of the ISS-0035

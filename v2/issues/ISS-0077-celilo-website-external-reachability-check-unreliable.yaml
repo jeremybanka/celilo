@@ -4,7 +4,14 @@ status: open
 category: bug
 severity: high
 created: 2026-06-10
-tags: [health-check, celilo-website, external-reachability, third-party, false-signal, observability]
+tags: [
+  health-check,
+  celilo-website,
+  external-reachability,
+  third-party,
+  false-signal,
+  observability,
+]
 summary: |
   `celilo module health celilo-website` reports "degraded (1/2 pass)":
     ✓ internal_http: https://celilo.computer/ → 200

@@ -4,7 +4,17 @@ status: open
 category: bug
 severity: high
 created: 2026-06-10
-tags: [forgejo, public_web, caddy, capability-wiring, best-effort, health-check, false-green, tls, acme]
+tags: [
+  forgejo,
+  public_web,
+  caddy,
+  capability-wiring,
+  best-effort,
+  health-check,
+  false-green,
+  tls,
+  acme,
+]
 summary: |
   Deploying forgejo + re-running its on_install reports SUCCESS and prints
   "Web UI: https://git.celilo.computer/ (HTTPS via Caddy)" — but the site does NOT
@@ -47,8 +57,8 @@ acceptance:
   - No "best-effort" capability wiring remains in forgejo (and the pattern is audited
     fleet-wide).
   - forgejo's health_check validates the public URL + SSH, declared in the manifest.
-  - 'Recurrence gate: no module can report deploy-success while its declared public
-    endpoint is unreachable.'
+  - "Recurrence gate: no module can report deploy-success while its declared public
+    endpoint is unreachable."
 related:
   docs: []
   issues: [ISS-0079, ISS-0080, ISS-0055]

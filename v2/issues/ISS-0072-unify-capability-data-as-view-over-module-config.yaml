@@ -13,7 +13,14 @@ severity: medium
 # secret_ref-backed secrets; stop materializing capabilities.data redundantly.
 # Severity high→medium accordingly.
 created: 2026-06-09
-tags: [capabilities, secrets, data-model, simplification, architecture, methodology]
+tags: [
+  capabilities,
+  secrets,
+  data-model,
+  simplification,
+  architecture,
+  methodology,
+]
 summary: |
   celilo currently keeps FOUR buckets of provider data: module_configs, module
   secrets, capability data, and capability_secrets. But a module's manifest already
@@ -66,8 +73,8 @@ acceptance:
     capability-secret population and no interactive prompt (subsumes [[ISS-0071]]).
   - Setting/rotating a module secret is immediately reflected to consumers via the
     capability (no second write, no shadowing).
-  - '`module status` shows one truth per field (no module-secret vs capability-secret
-    ambiguity).'
+  - "`module status` shows one truth per field (no module-secret vs capability-secret
+    ambiguity)."
 related:
   docs:
     - apps/celilo/src/capabilities/secret-validation.ts

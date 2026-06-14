@@ -22,9 +22,9 @@ scope: |
   - Tab completion + coverage test.
 
 acceptance:
-  - '`celilo proxmox migrate <instance> --to <node>` relocates the LXC; the
-    recorded node matches Proxmox afterward; data intact.'
-  - '`--auto` chooses a fitting, non-cordoned node; refuses if none.'
+  - "`celilo proxmox migrate <instance> --to <node>` relocates the LXC; the
+    recorded node matches Proxmox afterward; data intact."
+  - "`--auto` chooses a fitting, non-cordoned node; refuses if none."
   - Proxmox-sim e2e ([[ISS-0026]]) covers a migrate (0 destroy, node changes).
 
 related:

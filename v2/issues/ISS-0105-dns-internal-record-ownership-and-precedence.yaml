@@ -4,7 +4,18 @@ status: open
 category: tech-debt
 severity: medium
 created: 2026-06-14
-tags: [dns, dns-internal, technitium, knot, split-horizon, public-web, no-surprises, ISS-0004, ISS-0101, ISS-0029]
+tags: [
+  dns,
+  dns-internal,
+  technitium,
+  knot,
+  split-horizon,
+  public-web,
+  no-surprises,
+  ISS-0004,
+  ISS-0101,
+  ISS-0029,
+]
 
 summary: |
   The dns_internal capability's registerRecord writes every A record with

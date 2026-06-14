@@ -1,0 +1,8 @@
+{
+  // YAML-only formatting layer for the issue database (v2/issues). JS/TS stays on
+  // Biome; Markdown design docs are intentionally NOT formatted here.
+  // Run: bun run format / bun run format:check.
+  "includes": ["v2/**/*.yaml"],
+  "excludes": ["**/node_modules", "**/*.tmp*", "apps/celilo/.tmp-module-extract"],
+  "plugins": ["https://plugins.dprint.dev/g-plane/pretty_yaml-v0.6.0.wasm"]
+}

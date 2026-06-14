@@ -4,7 +4,15 @@ status: open
 category: docs
 severity: medium
 created: 2026-06-13
-tags: [diagnostics, health-check, celilo-deploy-skill, agents-md, claude-md, operator-ux, workflow]
+tags: [
+  diagnostics,
+  health-check,
+  celilo-deploy-skill,
+  agents-md,
+  claude-md,
+  operator-ux,
+  workflow,
+]
 
 summary: |
   When a deployed module misbehaves in production there is no documented first move, so

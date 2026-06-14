@@ -4,7 +4,15 @@ status: open
 category: design
 severity: high
 created: 2026-06-04
-tags: [capability, abstraction, public_web, caddy, provider-agnostic, event-bus, cleanup]
+tags: [
+  capability,
+  abstraction,
+  public_web,
+  caddy,
+  provider-agnostic,
+  event-bus,
+  cleanup,
+]
 
 summary: |
   `@celilo/capabilities` is the provider-AGNOSTIC contract layer every module
@@ -46,10 +54,10 @@ scope: |
       would false-positive on; the gate needs a comment/allow-list exclusion.
 
 acceptance:
-  - 'packages/capabilities/src/public-web.ts contains ZERO caddy-specific code:
+  - "packages/capabilities/src/public-web.ts contains ZERO caddy-specific code:
     no Caddyfile syntax, no `/etc/caddy`, no `caddy adapt`/:2019, no SSH-to-caddy,
     no `/srv/www`, no `caddy:caddy`. The Caddyfile generators + deploy/reload live
-    in modules/caddy.'
+    in modules/caddy."
   - '`public_web`''s `register_route` / `publishStaticSite` become provider-agnostic:
     validate + write to the celilo registry (web_routes / static store via
     routeOps) + SIGNAL the provider to reconcile. They no longer reach across to
@@ -61,15 +69,20 @@ acceptance:
     hook subscription — ISS-0027 machinery — and runs its reconcile hook).'
   - A second `public_web` provider (nginx/traefik) could be implemented entirely
     inside its own module, touching ZERO code in @celilo/capabilities.
-  - '(recurrence gate — policy) Add an explicit CLAUDE.md rule: no provider/module-
+  - "(recurrence gate — policy) Add an explicit CLAUDE.md rule: no provider/module-
     specific code in @celilo/capabilities (or the orchestrator); capabilities are
-    abstract contracts, providers implement them.'
+    abstract contracts, providers implement them."
   - (recurrence gate — automated) A test that scans packages/capabilities/src for
     the known provider/module names in CODE (not doc comments / allow-listed
     strings) and fails on a match — so the leak can't recur for ANY provider.
 
 related:
-  docs: [v2/PUBLIC_WEB_PROVIDER_RECONCILE.md, CLAUDE.md, v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md, v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md]
+  docs: [
+    v2/PUBLIC_WEB_PROVIDER_RECONCILE.md,
+    CLAUDE.md,
+    v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md,
+    v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md,
+  ]
   issues: [ISS-0032, ISS-0027]
 
 notes: |

@@ -54,17 +54,17 @@ acceptance:
     the same actionable error shape `module generate` produces (missing keys +
     remediation), instead of hanging. The aspect-consent family is covered, not
     just config/secret/ensure.
-  - 'The probe is skipped (deploy proceeds and waits) when a responder IS running —
+  - "The probe is skipped (deploy proceeds and waits) when a responder IS running —
     so the Path-B reactive flow still works: a probe-answerer (e.g. background
     `celilo events respond --values <map>`) keeps the deploy alive while the real
-    question stays pending for a reply.'
+    question stays pending for a reply."
   - The probe is skipped on a TTY (the built-in terminal-responder is the responder).
   - design/INTERACTIVE_DEPLOYS_VIA_BUS.md "No timeouts" section updated to reflect
     the chosen policy (probe-and-bail on non-TTY + no-responder) rather than
     contradicting it.
-  - 'Recurrence gate: a test asserting a non-TTY deploy with a missing required
+  - "Recurrence gate: a test asserting a non-TTY deploy with a missing required
     variable and no responder returns the fail-fast error (not a hang) — mirroring
-    the existing generate-command coverage.'
+    the existing generate-command coverage."
 
 related:
   docs: [design/INTERACTIVE_DEPLOYS_VIA_BUS.md]

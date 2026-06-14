@@ -37,7 +37,10 @@ acceptance:
   - Operator confirms the chosen target (it decides reachability).
 
 related:
-  docs: [v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md, v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md]
+  docs: [
+    v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md,
+    v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md,
+  ]
   issues: [ISS-0029, ISS-0032]
 
 notes: |

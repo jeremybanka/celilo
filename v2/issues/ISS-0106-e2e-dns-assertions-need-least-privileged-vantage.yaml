@@ -4,7 +4,18 @@ status: open
 category: bug
 severity: medium
 created: 2026-06-14
-tags: [e2e, dns, split-horizon, public-web, test-coverage, vantage, natIp, ISS-0101, ISS-0094, ISS-0095]
+tags: [
+  e2e,
+  dns,
+  split-horizon,
+  public-web,
+  test-coverage,
+  vantage,
+  natIp,
+  ISS-0101,
+  ISS-0094,
+  ISS-0095,
+]
 
 summary: |
   The management container the e2e harness drives from can route to the zone-side

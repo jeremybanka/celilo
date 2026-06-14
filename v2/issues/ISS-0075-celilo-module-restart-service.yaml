@@ -4,7 +4,16 @@ status: open
 category: feature
 severity: medium
 created: 2026-06-10
-tags: [cli, restart, service, lifecycle, recovery, management-plane, ssh, ergonomics]
+tags: [
+  cli,
+  restart,
+  service,
+  lifecycle,
+  recovery,
+  management-plane,
+  ssh,
+  ergonomics,
+]
 summary: |
   When a deployed module's service crashes, there is NO celilo-native way to restart
   it. The operator must SSH into the host and run `systemctl restart <service>` —
@@ -35,7 +44,7 @@ acceptance:
     reports the health result — no raw SSH, no hypervisor access.'
   - Works whether the module runs on a machine-pool host or a provisioned container.
   - Has tab completion + a completion-coverage test.
-  - 'Recurrence gate: recovering a crashed module service needs zero raw remote shell.'
+  - "Recurrence gate: recovering a crashed module service needs zero raw remote shell."
 related:
   docs: []
   issues: [ISS-0056, ISS-0055, ISS-0053]

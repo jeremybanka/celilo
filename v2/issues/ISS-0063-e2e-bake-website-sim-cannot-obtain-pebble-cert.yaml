@@ -4,7 +4,19 @@ status: open
 category: bug
 severity: high
 created: 2026-06-08
-tags: [e2e, build-infra, bake, website-sim, pebble, acme, comcast-resolver, dns, caddy, blocker, infra]
+tags: [
+  e2e,
+  build-infra,
+  bake,
+  website-sim,
+  pebble,
+  acme,
+  comcast-resolver,
+  dns,
+  caddy,
+  blocker,
+  infra,
+]
 
 summary: |
   `cele2e build-infra` fails at the bake step (packages/e2e/bin/e2e-bake-management):
@@ -53,12 +65,12 @@ scope: |
     the real resolver-timeout cause instead of a generic timeout.
 
 acceptance:
-  - '`cele2e build-infra` bakes cleanly: website-sim obtains a Pebble cert and serves
+  - "`cele2e build-infra` bakes cleanly: website-sim obtains a Pebble cert and serves
     celilo.computer/install.sh over HTTPS within the bake window, repeatably, after
-    long sessions and across multiple bakes.'
+    long sessions and across multiple bakes."
   - The shared website-sim does not wedge in ACME backoff between tests.
-  - 'Pin a regression note: e2e was green Jun 6, broke by Jun 8 with no e2e-infra code
-    change — capture what actually regressed (env vs latent ordering bug).'
+  - "Pin a regression note: e2e was green Jun 6, broke by Jun 8 with no e2e-infra code
+    change — capture what actually regressed (env vs latent ordering bug)."
 
 related:
   docs: [v2/PROXMOX_CAPACITY_AND_LIFECYCLE.md]

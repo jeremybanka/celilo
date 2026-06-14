@@ -4,7 +4,15 @@ status: open
 category: bug
 severity: high
 created: 2026-06-09
-tags: [dns, aspect, dns-internal, control-plane, resilience, deadlock, celilo-mgr]
+tags: [
+  dns,
+  aspect,
+  dns-internal,
+  control-plane,
+  resilience,
+  deadlock,
+  celilo-mgr,
+]
 summary: |
   The `dns-client-config` base-module aspect (technitium / knot, v2/LXC_INTERNAL_DNS.md
   Part 2) writes a SINGLE internal nameserver with NO external fallback:

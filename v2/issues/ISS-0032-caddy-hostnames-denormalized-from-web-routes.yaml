@@ -4,7 +4,15 @@ status: open
 category: design
 severity: high
 created: 2026-06-04
-tags: [caddy, public_web, web_routes, denormalization, dns, tls, source-of-truth]
+tags: [
+  caddy,
+  public_web,
+  web_routes,
+  denormalization,
+  dns,
+  tls,
+  source-of-truth,
+]
 
 summary: |
   `caddy.config.hostnames` is a denormalized copy of `SELECT DISTINCT hostname

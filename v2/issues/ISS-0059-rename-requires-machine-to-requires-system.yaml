@@ -4,7 +4,16 @@ status: open
 category: task
 severity: medium
 created: 2026-06-07
-tags: [manifest, schema, terminology, requires-system, generator, templates, proxmox-design, phase-0]
+tags: [
+  manifest,
+  schema,
+  terminology,
+  requires-system,
+  generator,
+  templates,
+  proxmox-design,
+  phase-0,
+]
 
 summary: |
   Phase 0 of v2/PROXMOX_CAPACITY_AND_LIFECYCLE.md. The manifest field

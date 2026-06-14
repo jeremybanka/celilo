@@ -4,7 +4,16 @@ status: resolved
 category: bug
 severity: high
 created: 2026-06-10
-tags: [iss-0059, requires-system, requires-machine, infrastructure-selection, deploy, regression, e2e-blocker, manifest]
+tags: [
+  iss-0059,
+  requires-system,
+  requires-machine,
+  infrastructure-selection,
+  deploy,
+  regression,
+  e2e-blocker,
+  manifest,
+]
 summary: |
   ISS-0059 / commit 5c197ad renamed module manifests' `requires.machine` →
   `requires.system`, but the DEPLOY-SIDE CODE still reads `requires.machine`

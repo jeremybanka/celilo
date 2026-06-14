@@ -4,7 +4,15 @@ status: open
 category: bug
 severity: medium
 created: 2026-06-06
-tags: [deploy, preflight, capabilities, cross_module_read, celilo-mgmt, privileged-capability, validation-divergence]
+tags: [
+  deploy,
+  preflight,
+  capabilities,
+  cross_module_read,
+  celilo-mgmt,
+  privileged-capability,
+  validation-divergence,
+]
 
 summary: |
   `celilo module deploy celilo-mgmt --preflight` fails with
@@ -33,9 +41,9 @@ scope: |
     preflight should match.
 
 acceptance:
-  - '`celilo module deploy celilo-mgmt --preflight` passes (no false
+  - "`celilo module deploy celilo-mgmt --preflight` passes (no false
     missing-capability error for cross_module_read) on a DB where no module
-    provides it — matching what the real deploy does.'
+    provides it — matching what the real deploy does."
   - preflight and deploy apply the SAME framework-granted-privilege exemption
     (ideally via the one shared predicate).
   - A test covers a module that requires a privileged capability passing

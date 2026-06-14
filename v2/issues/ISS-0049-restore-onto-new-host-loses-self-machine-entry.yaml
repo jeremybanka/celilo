@@ -4,7 +4,16 @@ status: open
 category: design
 severity: medium
 created: 2026-06-06
-tags: [restore, celilo-mgmt, machine-pool, on_restore, on_install, migration, self-management, security]
+tags: [
+  restore,
+  celilo-mgmt,
+  machine-pool,
+  on_restore,
+  on_install,
+  migration,
+  self-management,
+  security,
+]
 
 summary: |
   `celilo restore` overwrites the machine pool wholesale with the SOURCE box's
@@ -65,7 +74,11 @@ acceptance:
     in its own pool as the celilo-mgmt-earmarked self-entry.
 
 related:
-  docs: [v2/CELILO_MGMT_MIGRATION.md, v2/MANAGEMENT_AS_NETAPP.md, apps/celilo/designs/P5_MIGRATION_E2E.md]
+  docs: [
+    v2/CELILO_MGMT_MIGRATION.md,
+    v2/MANAGEMENT_AS_NETAPP.md,
+    apps/celilo/designs/P5_MIGRATION_E2E.md,
+  ]
   issues: [ISS-0048, ISS-0037]
 
 notes: |

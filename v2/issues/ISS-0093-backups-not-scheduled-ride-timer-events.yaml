@@ -33,8 +33,8 @@ scope: |
     emission (design Part B); blocked until those land.
 
 acceptance:
-  - 'A module with schedule: hourly/daily gets backed up within one tick of due,
-    with no operator action, on a box running the standing dispatcher.'
+  - "A module with schedule: hourly/daily gets backed up within one tick of due,
+    with no operator action, on a box running the standing dispatcher."
   - A scheduled backup pass cannot run concurrently with itself or corrupt a
     concurrent deploy (exclusion documented and tested).
   - A failing scheduled backup is visible as a failed delivery (and/or fails

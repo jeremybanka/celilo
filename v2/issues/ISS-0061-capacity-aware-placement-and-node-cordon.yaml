@@ -4,7 +4,17 @@ status: open
 category: feature
 severity: high
 created: 2026-06-07
-tags: [proxmox, placement, capacity, cordon, overcommit, headroom, reliability, proxmox-design, phase-2]
+tags: [
+  proxmox,
+  placement,
+  capacity,
+  cordon,
+  overcommit,
+  headroom,
+  reliability,
+  proxmox-design,
+  phase-2,
+]
 
 summary: |
   Phase 2 of v2/PROXMOX_CAPACITY_AND_LIFECYCLE.md. Make node selection

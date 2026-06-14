@@ -4,7 +4,15 @@ status: open
 category: bug
 severity: medium
 created: 2026-06-10
-tags: [iss-0081, capability-loader, reconcile, public_web, authoritative, dual-plane, false-success]
+tags: [
+  iss-0081,
+  capability-loader,
+  reconcile,
+  public_web,
+  authoritative,
+  dual-plane,
+  false-success,
+]
 summary: |
   The ISS-0081 authoritative reconcile (apps/celilo/src/hooks/capability-loader.ts
   onRoutesChanged) throws on `noDispatcher`, `timedOut`, or `failed > 0` — but NOT

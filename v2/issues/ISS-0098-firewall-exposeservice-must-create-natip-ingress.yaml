@@ -4,7 +4,18 @@ status: open
 category: bug
 severity: high
 created: 2026-06-13
-tags: [firewall, iptables, nat, dnat, hairpin, exposeService, natip, dns-internal, iss-0094, e2e-fidelity]
+tags: [
+  firewall,
+  iptables,
+  nat,
+  dnat,
+  hairpin,
+  exposeService,
+  natip,
+  dns-internal,
+  iss-0094,
+  e2e-fidelity,
+]
 
 summary: |
   `firewall.exposeService` returns a `natIp` (the intermediate NAT address between
@@ -49,8 +60,8 @@ acceptance:
   - 'Recurrence gate (the test that exposed this): the forgejo (and lunacycle) public
     health check, probing the public hostname from its deploy vantage, succeeds in
     cele2e against the shared-resolver natIp answer — NOT only against caddy''s dmz_ip.'
-  - 'No hard-coded natIp assumption: a firewall celilo provisions from scratch serves
-    natIp without manual interface/DNAT config.'
+  - "No hard-coded natIp assumption: a firewall celilo provisions from scratch serves
+    natIp without manual interface/DNAT config."
 
 related:
   docs: [v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md]

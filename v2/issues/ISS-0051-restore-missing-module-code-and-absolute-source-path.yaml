@@ -4,7 +4,17 @@ status: open
 category: design
 severity: high
 created: 2026-06-06
-tags: [restore, backup, migration, source-path, module-code, cross-platform, celilo-mgmt, generator, e2e-gap]
+tags: [
+  restore,
+  backup,
+  migration,
+  source-path,
+  module-code,
+  cross-platform,
+  celilo-mgmt,
+  generator,
+  e2e-gap,
+]
 
 summary: |
   After restoring a backup onto a DIFFERENT host, no module can be deployed:

@@ -4,7 +4,16 @@ status: open
 category: bug
 severity: high
 created: 2026-06-10
-tags: [cli, modules, celilo-variables, generation, migration, coupling, requires-system, upgrade]
+tags: [
+  cli,
+  modules,
+  celilo-variables,
+  generation,
+  migration,
+  coupling,
+  requires-system,
+  upgrade,
+]
 summary: |
   Upgrading celilo-mgr to @celilo/cli@0.5.0-alpha.0 (which removed `requires.machine`
   resolution per [[ISS-0082]]) made forgejo's in-place redeploy fail at GENERATION

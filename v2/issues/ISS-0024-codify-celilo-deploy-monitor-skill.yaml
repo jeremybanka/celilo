@@ -31,7 +31,11 @@ acceptance:
   - The `tail -f`/log path is surfaced in the first response after firing.
 
 related:
-  docs: [CLAUDE.md, v2/LXC_INTERNAL_DNS.md, design/INTERACTIVE_DEPLOYS_VIA_BUS.md]
+  docs: [
+    CLAUDE.md,
+    v2/LXC_INTERNAL_DNS.md,
+    design/INTERACTIVE_DEPLOYS_VIA_BUS.md,
+  ]
   issues: [ISS-0025]
 
 notes: |

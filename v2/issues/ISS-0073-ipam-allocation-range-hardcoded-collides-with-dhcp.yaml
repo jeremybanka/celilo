@@ -35,8 +35,8 @@ acceptance:
     .151–.254); it never hands out an address in the DHCP dynamic range.
   - Misconfiguration (range overlapping DHCP) is detectable/visible to the
     operator.
-  - 'Recurrence gate: deploying an auto-allocated (no target_ip) module to the home
-    LAN cannot collide with a DHCP-assigned address.'
+  - "Recurrence gate: deploying an auto-allocated (no target_ip) module to the home
+    LAN cannot collide with a DHCP-assigned address."
 related:
   docs:
     - apps/celilo/src/ipam/subnet-parser.ts

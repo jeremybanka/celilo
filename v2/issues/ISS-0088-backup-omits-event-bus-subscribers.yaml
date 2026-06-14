@@ -4,7 +4,16 @@ status: open
 category: bug
 severity: high
 created: 2026-06-10
-tags: [backup, restore, migration, event-bus, subscribers, reconcile, public_web, celilo-mgr]
+tags: [
+  backup,
+  restore,
+  migration,
+  event-bus,
+  subscribers,
+  reconcile,
+  public_web,
+  celilo-mgr,
+]
 summary: |
   apps/celilo/src/services/backup-create.ts captures celilo.db (+ celilo.db-wal),
   the encrypted secrets, the master key, and the fleet SSH key — but NOT events.db

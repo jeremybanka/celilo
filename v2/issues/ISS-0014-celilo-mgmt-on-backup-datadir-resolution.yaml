@@ -32,8 +32,8 @@ scope: |
 acceptance:
   - on_backup (and on_restore) resolve the data dir from a framework-provided
     context value, not from an env var that the CLI may not export.
-  - '`celilo module backup celilo-mgmt` succeeds on turnip (dev box, macOS data
-    dir, celilo-mgmt only IMPORTED) with NO CELILO_DB_PATH set in the env.'
+  - "`celilo module backup celilo-mgmt` succeeds on turnip (dev box, macOS data
+    dir, celilo-mgmt only IMPORTED) with NO CELILO_DB_PATH set in the env."
   - A test (unit or e2e) covers the no-env-var path so the regression can't
     return — the recurrence gate.
 related:

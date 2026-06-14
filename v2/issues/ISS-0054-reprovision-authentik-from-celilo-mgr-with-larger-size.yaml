@@ -4,7 +4,17 @@ status: open
 category: task
 severity: medium
 created: 2026-06-06
-tags: [authentik, reprovision, terraform, proxmox-lxc, resize, celilo-mgr, migration, backup-restore, oom]
+tags: [
+  authentik,
+  reprovision,
+  terraform,
+  proxmox-lxc,
+  resize,
+  celilo-mgr,
+  migration,
+  backup-restore,
+  oom,
+]
 
 summary: |
   authentik's LXC was provisioned at 1 GB RAM / 2 cpu (manifest

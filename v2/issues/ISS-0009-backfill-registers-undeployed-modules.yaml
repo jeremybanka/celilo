@@ -33,8 +33,8 @@ acceptance:
   - the provider's own self-record is still registered by backfill regardless of
     its mid-deploy state (no regression to dns-int registration in
     technitium-pipeline)
-  - 'a regression test: import+config a module, deploy a resolver, assert the
-    imported module did NOT get a record until it is itself deployed'
+  - "a regression test: import+config a module, deploy a resolver, assert the
+    imported module did NOT get a record until it is itself deployed"
 
 related:
   docs: [v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md]

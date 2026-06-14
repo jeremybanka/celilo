@@ -4,7 +4,19 @@ status: open
 category: bug
 severity: high
 created: 2026-06-10
-tags: [deploy, redeploy, proxmox, migration, target-node, default-target-node, iss-0055, terraform, lxc, placement, source-of-truth]
+tags: [
+  deploy,
+  redeploy,
+  proxmox,
+  migration,
+  target-node,
+  default-target-node,
+  iss-0055,
+  terraform,
+  lxc,
+  placement,
+  source-of-truth,
+]
 summary: |
   celilo re-derives a container module's `target_node` from the Proxmox service's
   `default_target_node` on EVERY deploy. But `default_target_node` means "where do
@@ -47,8 +59,8 @@ acceptance:
     clean in-place UPDATE on the module's actual node — no REPLACE, no move.
   - A container hand-migrated in Proxmox is adopted by celilo (state/record updated to
     the real node) rather than fought.
-  - '`celilo module migrate <id> --to <node>` is the explicit, supported way to
-    relocate a system, preserving it.'
+  - "`celilo module migrate <id> --to <node>` is the explicit, supported way to
+    relocate a system, preserving it."
 related:
   docs: []
   issues: [ISS-0055, ISS-0089, ISS-0085, ISS-0088]

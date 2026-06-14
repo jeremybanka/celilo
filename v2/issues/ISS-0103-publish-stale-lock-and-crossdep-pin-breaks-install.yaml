@@ -4,7 +4,17 @@ status: open
 category: bug
 severity: high
 created: 2026-06-13
-tags: [publish, delivery-chain, bun-lock, workspace-protocol, version-pinning, npm, capabilities, cli, e2e-build-infra]
+tags: [
+  publish,
+  delivery-chain,
+  bun-lock,
+  workspace-protocol,
+  version-pinning,
+  npm,
+  capabilities,
+  cli,
+  e2e-build-infra,
+]
 
 summary: |
   When @celilo/capabilities was bumped 0.3.0-alpha.0 → 0.4.0 (a minor that
@@ -53,8 +63,8 @@ acceptance:
     by the bumped version.
   - publish preflight fails loudly if any packed @celilo/* tarball declares a
     cross-dep range not satisfiable by the co-published versions.
-  - '@celilo/cli alpha republished with a capabilities pin that resolves against
-    capabilities@0.4.0.'
+  - "@celilo/cli alpha republished with a capabilities pin that resolves against
+    capabilities@0.4.0."
   - 'Recurrence gate: a check (unit or publish-preflight) that cross-dep ranges
     resolve within the workspace set, so a minor bump can''t silently ship an
     unresolvable dependent again.'

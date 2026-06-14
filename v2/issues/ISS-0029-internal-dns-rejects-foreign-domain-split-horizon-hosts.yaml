@@ -4,7 +4,15 @@ status: in-progress
 category: design
 severity: high
 created: 2026-06-04
-tags: [dns, dns_internal, split-horizon, technitium, knot, zones, registerRecord]
+tags: [
+  dns,
+  dns_internal,
+  split-horizon,
+  technitium,
+  knot,
+  zones,
+  registerRecord,
+]
 
 summary: |
   A module that publishes a public hostname outside the household's internal

@@ -4,7 +4,16 @@ status: open
 category: bug
 severity: high
 created: 2026-06-09
-tags: [technitium, ansible, first-run, e2e, fidelity, install-sh, upstream-drift, dns]
+tags: [
+  technitium,
+  ansible,
+  first-run,
+  e2e,
+  fidelity,
+  install-sh,
+  upstream-drift,
+  dns,
+]
 summary: |
   Deploying technitium to the live fleet (node3, 192.168.0.151) succeeded through
   terraform + SSH + apt + the Technitium install, the service started and is
@@ -58,8 +67,8 @@ acceptance:
   - e2e exercises the real install/first-run path (install.sh or equivalent), against
     the same pinned version the role installs — so a first-run/login regression fails
     e2e instead of only prod.
-  - 'Recurrence gate: an upstream Technitium change to first-run/login behavior is
-    caught by e2e (or pinned out), not discovered in production.'
+  - "Recurrence gate: an upstream Technitium change to first-run/login behavior is
+    caught by e2e (or pinned out), not discovered in production."
 related:
   docs:
     - modules/technitium/ansible/roles/technitium/tasks/main.yml

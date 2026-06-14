@@ -4,7 +4,17 @@ status: resolved
 category: bug
 severity: high
 created: 2026-06-10
-tags: [module, update, import, subscriptions, event-bus, reconcile, public_web, iss-0085, iss-0088]
+tags: [
+  module,
+  update,
+  import,
+  subscriptions,
+  event-bus,
+  reconcile,
+  public_web,
+  iss-0085,
+  iss-0088,
+]
 summary: |
   Event-bus subscriptions are registered ONLY in src/module/import.ts:682
   (registerModuleSubscriptions, from the manifest's `subscriptions:`). The

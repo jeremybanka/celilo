@@ -4,7 +4,22 @@ status: open
 category: feature
 severity: high
 created: 2026-06-06
-tags: [priority-very-high, resize, machine, container-service, proxmox-lxc, in-place, non-destructive, cli, manifest, defaults, terraform, ergonomics, ISS-0055, ISS-0056]
+tags: [
+  priority-very-high,
+  resize,
+  machine,
+  container-service,
+  proxmox-lxc,
+  in-place,
+  non-destructive,
+  cli,
+  manifest,
+  defaults,
+  terraform,
+  ergonomics,
+  ISS-0055,
+  ISS-0056,
+]
 
 summary: |
   Right now, changing the size (memory/cpu/disk) of an already-deployed system is

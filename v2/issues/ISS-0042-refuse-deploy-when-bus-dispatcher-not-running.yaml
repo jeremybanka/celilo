@@ -46,7 +46,10 @@ acceptance:
     heartbeat is stale/absent and proceeds when it''s fresh.'
 
 related:
-  docs: [v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md, v2/PUBLIC_WEB_PROVIDER_RECONCILE.md]
+  docs: [
+    v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md,
+    v2/PUBLIC_WEB_PROVIDER_RECONCILE.md,
+  ]
   issues: [ISS-0035, ISS-0025]
 
 notes: |

@@ -26,8 +26,8 @@ scope: |
     undefined must fall back to the default, not overwrite it).
 
 acceptance:
-  - '`celilo events run` with no --concurrency / --poll-ms flags starts and polls
-    without crashing'
+  - "`celilo events run` with no --concurrency / --poll-ms flags starts and polls
+    without crashing"
   - claimPending never receives an undefined LIMIT
 
 related:

@@ -4,7 +4,15 @@ status: open
 category: bug
 severity: high
 created: 2026-06-09
-tags: [migration, celilo-mgmt, zone-discovery, network, internal-zone, progressive-disclosure, collision]
+tags: [
+  migration,
+  celilo-mgmt,
+  zone-discovery,
+  network,
+  internal-zone,
+  progressive-disclosure,
+  collision,
+]
 summary: |
   On celilo-mgr (the management plane), `network.internal` is set to the management
   box's OWN subnet instead of the fleet's actual internal zone:

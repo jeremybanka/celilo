@@ -4,7 +4,16 @@ status: open
 category: feature
 severity: medium
 created: 2026-06-10
-tags: [cli, logs, journalctl, diagnostics, lifecycle, management-plane, ssh, ergonomics]
+tags: [
+  cli,
+  logs,
+  journalctl,
+  diagnostics,
+  lifecycle,
+  management-plane,
+  ssh,
+  ergonomics,
+]
 summary: |
   `celilo module logs <id>` today surfaces only celilo's own DEPLOY logs — and when
   there are none it just says "No deploy logs found for caddy." There is no

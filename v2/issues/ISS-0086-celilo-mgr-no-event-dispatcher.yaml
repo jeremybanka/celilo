@@ -4,7 +4,16 @@ status: open
 category: bug
 severity: high
 created: 2026-06-10
-tags: [celilo-mgr, dispatcher, event-bus, public_web, reconcile, celilo-mgmt, deploy, management-plane]
+tags: [
+  celilo-mgr,
+  dispatcher,
+  event-bus,
+  public_web,
+  reconcile,
+  celilo-mgmt,
+  deploy,
+  management-plane,
+]
 summary: |
   forgejo's in-place redeploy on celilo-mgr passed terraform (No changes — ISS-0055
   works) and ansible, then FAILED at the public_web wiring:
