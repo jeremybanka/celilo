@@ -37,20 +37,57 @@ Skim it at the start of any celilo task.
 One machine is the celilo server. **Every** celilo command runs there. **Never ask
 which machine. Never use the local `./celilo`. Never silently fall back.**
 
+The server's coordinates are **not** in this file — they're personal and live in
+`.claude/celilo-target.json` (git-ignored), written by `celilo-setup.ts`. Read it
+at the start of every run:
+
 ```
-CELILO_SERVER:
-  name:   celilo-mgr
-  ssh:    peba@10.0.120.10        # passwordless sudo
-  celilo: sudo -u celilo celilo   # state in /var/celilo, owned by the celilo user
+target = JSON.parse(.claude/celilo-target.json)
+  → target.alias        the SSH alias to reach the server (e.g. "celilo-prod")
+  → target.vpn.required  whether a VPN must be up first (see §0.2)
 ```
 
-> Only place the server is defined. If it changes (migration cutover/revert), the
-> operator edits these three lines.
+Then **every** command is `ssh <target.alias> 'sudo -u celilo celilo …'` — the alias
+resolves to the real host (over WireGuard if applicable) via the operator's
+`~/.ssh/config`. celilo's state is in `/var/celilo`, owned by the `celilo` user, so
+every celilo command AND every deploy-log read (`/var/celilo/*.log`) runs as
+`sudo -u celilo` on that box.
 
-Every celilo command AND every deploy-log read runs as `sudo -u celilo` on this box
-(`/var/celilo/*.log` are celilo-owned).
+> If `.claude/celilo-target.json` is missing, the operator hasn't run setup yet —
+> stop and point them at §0.1. Never guess a host or fall back to the local CLI.
 
 ---
+
+## §0.1 — ONE-TIME SETUP: point the skill at your server
+
+Reaching the server needs three personal artifacts (an SSH alias, a runtime
+pointer, and an allow rule). **Don't hand-edit them** — one script writes all three:
+
+```
+bun .claude/skills/celilo-setup.ts --ip <management-server-ip>
+# add --wireguard --wg-name <tunnel> if the box is only reachable over a VPN
+```
+
+It writes `~/.ssh/config` (the only place the IP lives), `.claude/celilo-target.json`
+(what §0 reads), and the `Bash(ssh <alias>:*)` rule in `.claude/settings.local.json`
+(personal + git-ignored). Re-runnable; `--dry-run` to preview; `--help` for options.
+
+One genuine caveat: that allow rule auto-approves every command on the alias,
+mutating ones included. For a skill whose whole job is running deploys that breadth
+is defensible — but it's why the operator runs setup and signs off on it, not Claude.
+Nothing in the tracked skill files names or routes to your box.
+
+---
+
+## §0.2 — IF A VPN IS REQUIRED (target.vpn.required === true)
+
+When `target.vpn` says a VPN is required, the alias only resolves once that tunnel
+is up. Before the first SSH in a run, check reachability —
+`ssh -o ConnectTimeout=5 <alias> true`. If it fails, the VPN is almost certainly
+down: surface it plainly and tell the operator to bring it up (offer the
+`! <target.vpn.up>` one-liner if recorded), then retry. **Never** improvise another
+box or auto-run a sudo VPN bring-up — bringing the tunnel up is the operator's call.
+
 
 ## Updating the celilo management system itself (celilo-mgr is APT-managed)
 

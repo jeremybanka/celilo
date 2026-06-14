@@ -145,10 +145,13 @@ regression:
 - **Ask before a workspace version bump** (semver is the operator's call).
   Module manifests auto-revision; alpha during iteration
   ([[feedback_alpha_publishes]]).
-- **celilo-mgr is `peba@10.0.120.10`, reached over WireGuard** (a 10-net
-  IP — not routable from the LAN gateway). If SSH times out, the VPN is
-  down — say so plainly, don't improvise another box (per `/celilo-deploy`
-  §0). Every celilo command + log read is `sudo -u celilo` there.
+- **The celilo server is reached via the SSH alias in
+  `.claude/celilo-target.json`** (written by `celilo-setup.ts`; the real IP
+  lives only in `~/.ssh/config`, so nothing names or routes to the box here).
+  If `target.vpn.required` and SSH times out, the VPN is down — say so
+  plainly, don't improvise another box (per `/celilo-deploy` §0–§0.2). Every
+  celilo command + log read is `sudo -u celilo` there. Missing file → the
+  operator hasn't run `bun .claude/skills/celilo-setup.ts --ip <ip>` yet.
 - **Don't bundle unrelated drift.** If the publish surfaces a pre-existing
   stale workspace package (e.g. an unshipped capabilities fix), surface it
   and let the operator decide scope — shipping it may widen the rollout

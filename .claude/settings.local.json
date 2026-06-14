@@ -2,6 +2,7 @@
   "permissions": {
     "allow": [
       "WebFetch(domain:registry.terraform.io)",
+      "Bash(ssh peba@10.0.120.10:*)",
       "WebFetch(domain:raw.githubusercontent.com)",
       "Bash(env)",
       "Bash(curl:*)",
