@@ -19,6 +19,10 @@ import {
 import { getSingularSystemSpec } from '../manifest/schema';
 import type { AnsibleCollection, ModuleManifest } from '../manifest/schema';
 import { validateZoneRequirements } from '../manifest/validate';
+import {
+  describeCapabilityProblem,
+  findBrokenCapabilityDerivations,
+} from '../services/fleet-checks';
 import { selectInfrastructure } from '../services/infrastructure-selector';
 import { upsertModuleConfig } from '../services/module-config';
 import type { InfrastructureSelection } from '../types/infrastructure';
@@ -777,6 +781,23 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       success: false,
       error: `Failed to build resolution context: ${errorMessage}`,
       details: error,
+    };
+  }
+
+  // Policy: fail loud at the source on a broken capability chain. A
+  // required `source: capability` var whose chain doesn't resolve is
+  // silently dropped during derivation, then surfaces downstream as a
+  // cryptic `$self:<x> not found` in some template. Assert it here against
+  // the resolved capabilities map so generate names the broken link and
+  // the provider to redeploy (ISS-0115; the data-plane sibling of ISS-0088).
+  const capProblems = findBrokenCapabilityDerivations(moduleId, manifest, context.capabilities);
+  if (capProblems.length > 0) {
+    return {
+      success: false,
+      error: `Cannot generate '${moduleId}': ${capProblems.length} capability-derived variable(s) won't resolve:\n${capProblems
+        .map((p) => `  - ${describeCapabilityProblem(p)}`)
+        .join('\n')}`,
+      details: capProblems,
     };
   }
 

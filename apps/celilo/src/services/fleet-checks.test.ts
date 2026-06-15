@@ -8,7 +8,13 @@ import { capabilities as capabilitiesTable, modules } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
 import { setupTestDatabase } from '../test-utils/setup-test-db';
 import { getDaemonUnitPath } from './events-daemon';
-import { checkCapabilityProviders, checkDispatcher, checkSubscribers } from './fleet-checks';
+import {
+  checkCapabilityProviders,
+  checkDispatcher,
+  checkSubscribers,
+  describeCapabilityProblem,
+  findBrokenCapabilityDerivations,
+} from './fleet-checks';
 
 const MINUTE = 60_000;
 
@@ -60,7 +66,7 @@ describe('checkDispatcher', () => {
   });
   afterEach(() => {
     bus.close();
-    delete process.env.EVENT_BUS_DB;
+    process.env.EVENT_BUS_DB = undefined;
     try {
       rmSync(dir, { recursive: true, force: true });
     } catch {
@@ -156,8 +162,8 @@ describe('checkSubscribers + checkCapabilityProviders', () => {
   afterEach(() => {
     bus.close();
     db.$client.close();
-    delete process.env.CELILO_DB_PATH;
-    delete process.env.EVENT_BUS_DB;
+    process.env.CELILO_DB_PATH = undefined;
+    process.env.EVENT_BUS_DB = undefined;
     try {
       rmSync(dir, { recursive: true, force: true });
     } catch {
@@ -294,5 +300,76 @@ describe('checkSubscribers + checkCapabilityProviders', () => {
       expect(f.status).toBe('ok');
       expect(f.detail.join(' ')).toContain('celilo capability chain');
     });
+  });
+});
+
+describe('findBrokenCapabilityDerivations (shared predicate)', () => {
+  const consumer = baseManifest({
+    id: 'forgejo',
+    variables: {
+      owns: [
+        {
+          name: 'idp_dmz_ip',
+          type: 'string',
+          required: true,
+          source: 'capability',
+          derive_from: '$capability:idp.dmz_ip',
+        },
+      ],
+      imports: [],
+    },
+  });
+
+  it('flags no-provider when the capability is absent from the map', () => {
+    const problems = findBrokenCapabilityDerivations('forgejo', consumer, {});
+    expect(problems).toHaveLength(1);
+    expect(problems[0].reason).toBe('no-provider');
+    expect(describeCapabilityProblem(problems[0])).toContain("no deployed module provides 'idp'");
+  });
+
+  it('flags empty-value when the field is present but empty', () => {
+    const problems = findBrokenCapabilityDerivations('forgejo', consumer, { idp: { dmz_ip: '' } });
+    expect(problems[0].reason).toBe('empty-value');
+  });
+
+  it('flags unresolved-ref when the resolved value is still a template', () => {
+    const problems = findBrokenCapabilityDerivations('forgejo', consumer, {
+      idp: { dmz_ip: '$self:caddy_dmz_ip' },
+    });
+    expect(problems[0].reason).toBe('unresolved-ref');
+    expect(problems[0].value).toBe('$self:caddy_dmz_ip');
+  });
+
+  it('returns nothing when the field resolves to a concrete value', () => {
+    const problems = findBrokenCapabilityDerivations('forgejo', consumer, {
+      idp: { dmz_ip: '10.0.10.10' },
+    });
+    expect(problems).toHaveLength(0);
+  });
+
+  it('walks dotted paths', () => {
+    const m = baseManifest({
+      id: 'consumer',
+      variables: {
+        owns: [
+          {
+            name: 'primary',
+            type: 'string',
+            required: true,
+            source: 'capability',
+            derive_from: '$capability:dns_external.server.ip.primary',
+          },
+        ],
+        imports: [],
+      },
+    });
+    const ok = findBrokenCapabilityDerivations('consumer', m, {
+      dns_external: { server: { ip: { primary: '1.2.3.4' } } },
+    });
+    expect(ok).toHaveLength(0);
+    const broken = findBrokenCapabilityDerivations('consumer', m, {
+      dns_external: { server: { ip: {} } },
+    });
+    expect(broken[0].reason).toBe('empty-value');
   });
 });

@@ -29,6 +29,7 @@ import { capabilities, moduleConfigs, modules, secrets } from '../db/schema';
 import { type ModuleManifest, getSingularSystemSpec } from '../manifest/schema';
 import { buildResolutionContext } from '../variables/context';
 import { E2E_CONFLICT_FIX, runningE2eContainers } from './e2e-guard';
+import { describeCapabilityProblem, findBrokenCapabilityDerivations } from './fleet-checks';
 
 export interface PreflightResult {
   success: boolean;
@@ -231,6 +232,30 @@ export async function runPreflight(
           suggestion: `Set it explicitly: celilo module config set ${moduleId} ${key} <value>`,
         });
       }
+    }
+
+    // 4b. Capability-derived variables resolve to a concrete value. The
+    // scan above only catches values that ARE present-but-templated; a
+    // required `source: capability` var whose chain is broken upstream is
+    // silently DROPPED during derivation (the hasUnresolved guard), so it's
+    // absent from selfConfig entirely and a template `$self:<x>` later dies
+    // with a cryptic "not found". Assert it here against the RESOLVED
+    // capabilities map so the operator gets the named missing link up front
+    // instead of at generate time (ISS-0095 / ISS-0115).
+    for (const problem of findBrokenCapabilityDerivations(
+      moduleId,
+      manifest,
+      context.capabilities,
+    )) {
+      errors.push({
+        category: problem.reason === 'no-provider' ? 'missing-capability' : 'unresolved-template',
+        message: describeCapabilityProblem(problem),
+        variable: problem.variable,
+        suggestion:
+          problem.reason === 'no-provider'
+            ? `Deploy a module that provides '${problem.capability}', then redeploy '${moduleId}'`
+            : `Redeploy '${problem.capability}'s provider so it populates ${problem.capability}.${problem.path}, then redeploy '${moduleId}'`,
+      });
     }
   } catch (error) {
     // Resolution context may fail — that's informative too

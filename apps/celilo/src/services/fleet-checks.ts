@@ -301,20 +301,39 @@ export function checkSubscribers(bus: Bus, db: DbClient): FleetFinding {
 
 /** A `$capability:<name>.<path>` reference parsed out of a derive_from. */
 interface CapabilityRef {
-  consumerModule: string;
   variable: string;
   capability: string;
   path: string;
 }
 
-function parseCapabilityRefs(consumerModule: string, manifest: ModuleManifest): CapabilityRef[] {
+export type CapabilityDerivationReason = 'no-provider' | 'empty-value' | 'unresolved-ref';
+
+/**
+ * A broken `source: capability` derivation found on a consumer module.
+ *  - `no-provider`: nothing in the capabilities map provides `capability`.
+ *  - `empty-value`: the field exists but is null/undefined/empty.
+ *  - `unresolved-ref`: the field is itself an unresolved template ref
+ *    (e.g. authentik's `idp.dmz_ip = $self:caddy_dmz_ip`) — the chain is
+ *    broken one+ hops upstream.
+ */
+export interface CapabilityDerivationProblem {
+  consumerModule: string;
+  variable: string;
+  capability: string;
+  path: string;
+  reason: CapabilityDerivationReason;
+  /** The offending value, for `unresolved-ref`. */
+  value?: string;
+}
+
+function parseCapabilityRefs(manifest: ModuleManifest): CapabilityRef[] {
   const refs: CapabilityRef[] = [];
   for (const v of manifest.variables?.owns ?? []) {
     if (v.source !== 'capability' || !v.derive_from) continue;
     const re = /\$\{?capability:([\w-]+)\.([\w.]+)/g;
     let m: RegExpExecArray | null = re.exec(v.derive_from);
     while (m !== null) {
-      refs.push({ consumerModule, variable: v.name, capability: m[1], path: m[2] });
+      refs.push({ variable: v.name, capability: m[1], path: m[2] });
       m = re.exec(v.derive_from);
     }
   }
@@ -332,56 +351,99 @@ function getNested(data: Record<string, unknown>, path: string): unknown {
 }
 
 /**
- * Every `source: capability` variable a deployed module derives must have
- * a live provider whose capability data carries the referenced field.
- * Catches the clean migration-drop break (provider never redeployed, so
- * its capability row is absent — forgejo's `$self:idp_dmz_ip not found`
- * class, ISS-0095/ISS-0115).
+ * The shared capability-derivation predicate (design D4: build once, call
+ * from the detector AND the preventer). For a consumer manifest and a map
+ * of capability-name → data, return every `source: capability` derivation
+ * that won't resolve.
  *
- * It does NOT fully resolve multi-hop chains: when the referenced field
- * is present but is itself a derived ref (authentik's `idp.dmz_ip =
- * $self:caddy_dmz_ip`), verifying it actually resolves needs the backward
- * chain-walker (ISS-0114). Rather than ship a second walker (design
- * D2.1), this flags such cases as "needs the chain trace" and points at
- * `celilo capability chain` — it stays a note, not a false-positive fail.
+ * The `capabilities` map can be either RAW (the doctor reads capability
+ * rows straight from the DB, so a still-derived field shows up as
+ * `unresolved-ref`) or RESOLVED (deploy preflight / generate pass
+ * `ResolutionContext.capabilities`, where `$self:` refs are already
+ * substituted against the provider's config — so a broken upstream link
+ * shows up as `empty-value` or `unresolved-ref`). Callers decide severity:
+ * the doctor treats `unresolved-ref` as "needs the ISS-0114 chain trace"
+ * (a note), while preflight/generate treat every reason as a hard error.
+ */
+export function findBrokenCapabilityDerivations(
+  consumerModule: string,
+  manifest: ModuleManifest,
+  capabilities: Record<string, Record<string, unknown> | undefined>,
+): CapabilityDerivationProblem[] {
+  const problems: CapabilityDerivationProblem[] = [];
+  for (const ref of parseCapabilityRefs(manifest)) {
+    const base = {
+      consumerModule,
+      variable: ref.variable,
+      capability: ref.capability,
+      path: ref.path,
+    };
+    const data = capabilities[ref.capability];
+    if (!data) {
+      problems.push({ ...base, reason: 'no-provider' });
+      continue;
+    }
+    const value = getNested(data, ref.path);
+    if (value === undefined || value === null || value === '') {
+      problems.push({ ...base, reason: 'empty-value' });
+      continue;
+    }
+    if (typeof value === 'string' && UNRESOLVED_REF.test(value)) {
+      problems.push({ ...base, reason: 'unresolved-ref', value });
+    }
+  }
+  return problems;
+}
+
+/** One-line human description of a broken derivation, shared by all callers. */
+export function describeCapabilityProblem(p: CapabilityDerivationProblem): string {
+  const head = `${p.consumerModule}.${p.variable} derives from $capability:${p.capability}.${p.path}`;
+  switch (p.reason) {
+    case 'no-provider':
+      return `${head}, but no deployed module provides '${p.capability}' — deploy/redeploy its provider first`;
+    case 'empty-value':
+      return `${head}, but the provider's '${p.capability}' data has no value there — redeploy the provider so it re-registers`;
+    case 'unresolved-ref':
+      return `${head}, which resolves to an unresolved ref (${p.value}) — its own upstream chain is broken; redeploy the provider chain (provider → consumer)`;
+  }
+}
+
+/**
+ * Every `source: capability` variable a deployed module derives must have
+ * a live provider whose capability data carries the referenced field
+ * (the forgejo `$self:idp_dmz_ip not found` class, ISS-0095/ISS-0115).
+ *
+ * Reads RAW capability data, so a present-but-still-derived field (e.g.
+ * authentik's `idp.dmz_ip = $self:caddy_dmz_ip`) can't be verified here
+ * without the backward chain-walker (ISS-0114). Rather than ship a second
+ * walker (design D2.1), those `unresolved-ref` cases are flagged as "needs
+ * the chain trace" — a note pointing at `celilo capability chain`, not a
+ * false-positive fail. (Deploy preflight + generate run the same predicate
+ * against the RESOLVED context, where the same break IS a hard error.)
  */
 export function checkCapabilityProviders(db: DbClient): FleetFinding {
   const deployed = loadDeployedModules(db);
   const capRows = db
-    .select({
-      name: capabilitiesTable.capabilityName,
-      data: capabilitiesTable.data,
-      moduleId: capabilitiesTable.moduleId,
-    })
+    .select({ name: capabilitiesTable.capabilityName, data: capabilitiesTable.data })
     .from(capabilitiesTable)
     .all();
-  const byName = new Map(capRows.map((r) => [r.name, r]));
+  const rawMap: Record<string, Record<string, unknown>> = {};
+  for (const r of capRows) rawMap[r.name] = r.data;
 
   const breaks: string[] = [];
   const traceNeeded: string[] = [];
   let refCount = 0;
 
   for (const mod of deployed) {
-    for (const ref of parseCapabilityRefs(mod.id, mod.manifest)) {
-      refCount++;
-      const provider = byName.get(ref.capability);
-      if (!provider) {
-        breaks.push(
-          `${ref.consumerModule}.${ref.variable} needs $capability:${ref.capability}.${ref.path}, but no deployed module provides '${ref.capability}'`,
-        );
-        continue;
-      }
-      const value = getNested(provider.data, ref.path);
-      if (value === undefined || value === null || value === '') {
-        breaks.push(
-          `${ref.consumerModule}.${ref.variable} needs $capability:${ref.capability}.${ref.path}, but provider '${provider.moduleId}' has no value there`,
-        );
-        continue;
-      }
-      if (typeof value === 'string' && UNRESOLVED_REF.test(value)) {
+    const problems = findBrokenCapabilityDerivations(mod.id, mod.manifest, rawMap);
+    refCount += parseCapabilityRefs(mod.manifest).length;
+    for (const p of problems) {
+      if (p.reason === 'unresolved-ref') {
         traceNeeded.push(
-          `${ref.consumerModule}.${ref.variable} ← ${ref.capability}.${ref.path} (= ${value})`,
+          `${p.consumerModule}.${p.variable} ← ${p.capability}.${p.path} (= ${p.value})`,
         );
+      } else {
+        breaks.push(describeCapabilityProblem(p));
       }
     }
   }
