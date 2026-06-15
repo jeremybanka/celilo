@@ -62,6 +62,8 @@ export type {
 export { createObserverTransport, vantageContainer, OBSERVER_PLACEMENTS } from './observer';
 export { classifyIp, isSegmentedZoneIp, isPublicLeakSafe } from './zone-classifier';
 export type { ZoneClass } from './zone-classifier';
+export { assertFrontedServicePositives, assertFrontedHostnames } from './vantage-helpers';
+export type { FrontedServiceExpectation } from './vantage-helpers';
 
 // Common fixtures
 export {
