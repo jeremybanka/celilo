@@ -1,74 +1,87 @@
 id: ISS-0112
-title: Build a celilo MCP server — expose celilo operations as a typed tool surface so agents and clients operate it natively instead of raw SSH + CLI
+title: Celilo as a server — a canonical tRPC API on celilo-mgr that the CLI, the MCP, and e2e all speak (supersedes the SSH/CLI MCP), with real auth + audit
 status: open
-category: feature
+category: design
 severity: medium
 created: 2026-06-14
 tags: [
   mcp,
-  agent,
-  tooling,
-  dx,
-  celilo-mcp,
+  trpc,
+  server,
+  api,
   cli,
-  automation,
-  read-only,
+  e2e,
+  auth,
+  audit,
+  architecture,
+  celilo-mgr,
   ISS-0109,
 ]
 
 summary: |
-  Watching the Forgejo/Gitea MCP in action (get_me, list_org_repos, search_users —
-  typed tools an agent calls directly, with no SSH, no CLI-output parsing, and no
-  per-call permission prompt for reads) made the case: celilo should have the same. A
-  celilo MCP server would expose celilo's operations as MCP tools so any agent session
-  (or other MCP client) operates celilo natively.
+  (Reframed 2026-06-14 from "build a celilo MCP" — the MCP is now one client of a bigger
+  idea, per psbanka.) Stop treating celilo as a command-line app; it is a server and
+  should be treated like one. celilo-mgr should run a bun tRPC API — another "UI" surface
+  alongside the CLI/TUI — and the CLI, the MCP, and the e2e harness should all speak THAT
+  one interface rather than reinventing it or maintaining two.
 
-  This is the structural answer to a friction hit repeatedly this session: an agent
-  asked "is there a dmz host?" and had to PUNT to the operator instead of just querying,
-  because reaching celilo means SSH-to-celilo-mgr + CLI ceremony + a permission prompt.
-  A read-only MCP tool (celilo.service_list) would just answer. The skill-update
-  band-aid (make read-only queries a reflex) patches the symptom; the MCP removes the
-  cause.
+  - The MCP talks tRPC directly (no SSH, no shelling out `sudo -u celilo celilo ...`),
+    and can target EITHER a live celilo-mgr OR an e2e instance modelling a network/config
+    issue — both via the same surface (ties into the ISS-0117 e2e probe-agent).
+  - The CLI is refactored into a tRPC client of the same API, so there is one source of
+    truth for "what celilo can do", not two interfaces drifting apart.
+  - Auth/audit: today celilo does NOT know who ran a command. The SSH key gets a human
+    onto the box, but they then `sudo -u celilo celilo ...` and celilo sees only the
+    `celilo` service user (the recorded "approver" is literally process.env.USER =
+    "celilo", not the operator). No human-level authn or who-ran-what audit exists. A
+    server is exactly where real auth + an audit log belong.
 
-  It also advances the agent-native direction flagged in ISS-0109 (forgejo-issues
-  migration): migrating off the file-native workflow needs a celilo agent surface
-  first. A celilo MCP IS that surface.
+  The original motivation still holds: agents shouldn't have to PUNT infra questions to
+  the operator because reaching celilo means SSH + CLI ceremony + a permission prompt
+  (the "why didn't it just run celilo service list" thread). A typed API removes the
+  cause; read-only queries just answer.
 
 scope: |
-  - Expose celilo's surface as MCP tools — thin typed adapters over the SAME operations
-    the CLI runs (CLAUDE.md Rule 10.5: adapter, not a reimplementation).
-  - READ-ONLY first (safe, promptless): service/machine/module list + status, system
-    status, events tail / list-subscribers, and a doctor/drift check if/when one exists.
-    Then MUTATING (module deploy/update, events resync, etc.) as a SEPARATELY SCOPED
-    tool set — the way the gitea token splits read:* vs write:* scopes.
-  - Transport + auth (decide): does the server run on celilo-mgr as the celilo user with
-    clients connecting remotely, or per-client over SSH? How does it authenticate, and
-    how are read-only vs mutating scopes granted (so a planning session gets reads, an
-    operating session gets writes)?
-  - Returns typed domain objects (Rule 10.6), not stringified CLI output.
-  - Relationship to the celilo-deploy skill: the skill's operator-facing narration still
-    matters for long deploys; the MCP is the typed data + query layer underneath, not a
-    replacement for the play-by-play UX.
+  - A celilo API server on celilo-mgr (bun; tRPC over HTTP and/or websocket — decide). It
+    is the canonical surface; the CLI/TUI/MCP/e2e are clients.
+  - Refactor the CLI to call the tRPC procedures rather than running command logic
+    in-process — one definition of celilo's operations.
+  - The MCP as a tRPC client (supersedes any SSH/CLI-shell MCP shape). Read-only tools
+    first (service/machine/module list + status, events, the doctor drift check), mutating
+    ops under a SEPARATELY-scoped grant (like the gitea token's read vs write scopes), so a
+    planning session gets reads and an operating session gets writes. Can drive a live
+    server OR an e2e-modelled instance.
+  - Authn + audit: identify the human/agent behind each call and record who-issued-what.
+    Decide the mechanism (bearer tokens, OIDC via the authentik already in the fleet,
+    mTLS / SSH-key-derived).
+  - Fold existing bespoke surfaces onto this API: the e2e probe-agent (ISS-0117) and event
+    observability (ISS-0116) become procedures rather than one-off transports.
+  - Large architectural shift — needs its own design doc; auth/audit may warrant a
+    separate issue.
 
 acceptance:
-  - An MCP server exposes at least the read-only inventory/status/events query tools,
-    callable from a Claude session, returning typed results.
-  - A read-only query (service list) works through the MCP with no SSH ceremony and no
-    per-call permission prompt on the read path.
-  - Mutating operations are exposed under a distinct, separately-grantable scope from
-    the read-only tools.
-  - A short design doc records the transport/auth/scope decisions before any build.
+  - celilo-mgr runs a tRPC API server; the CLI and the MCP are both clients of it (no
+    second, drifting interface).
+  - The MCP operates celilo over tRPC with no SSH or shell-out, against either a live
+    server or an e2e instance.
+  - Read-only operations work without a per-call permission prompt; mutating operations
+    sit under a distinct, separately-grantable scope.
+  - Each call is authenticated to a human/agent identity and recorded in an audit trail
+    (who issued which operation), not attributed to the celilo service user.
+  - A design doc records the transport (HTTP vs websocket), the auth mechanism, and the
+    CLI-as-client refactor before any build.
 
 related:
-  docs: [v2/ISSUE_DATABASE.md]
-  issues: [ISS-0109]
+  docs: []
+  issues: [ISS-0109, ISS-0113, ISS-0116, ISS-0117]
 
 notes: |
-  2026-06-14: Filed at psbanka's request after watching the Forgejo MCP answer org/repo
-  queries directly in a planning session — "I want a celilo MCP too." Anchored by the
-  recurring friction this session: agents punting infra questions to the operator
-  because reaching celilo is SSH + CLI + prompt (the "why didn't it just run celilo
-  service list" skill-update thread). The skill update is the band-aid; this is the
-  structural fix. Pairs with the agent-native thesis in [[ISS-0109]] (build the celilo
-  agent surface first) and would be the natural home to expose a future celilo doctor
-  drift check.
+  2026-06-14: Reframed by psbanka, who dropped the vision straight into this ticket:
+  "It's time to stop acting like celilo is a command-line app. Celilo is now a server and
+  needs to be treated like one." Leaning toward a bun tRPC server on celilo-mgr as another
+  UI surface, the CLI refactored onto it, and the MCP + e2e driving via the same tRPC. The
+  original "build an MCP" scope (a typed agent surface over celilo's ops, growing from the
+  Forgejo MCP demo + the agent-native thesis in [[ISS-0109]]) is now ONE client of this.
+  Confirmed today: celilo has NO human-level authn/audit — under sudo -u celilo it records
+  the service user, not the operator. Open questions for review: transport (websocket vs
+  HTTP tRPC), the auth mechanism, and whether auth/audit should be its own issue.
