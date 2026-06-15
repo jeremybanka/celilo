@@ -1,0 +1,76 @@
+id: ISS-0117
+title: Build an e2e vantage-point network-assertion framework — resolve/reach/TLS probes from a named vantage with zone classification (catches the e2e-green/prod-broke class)
+status: open
+category: feature
+severity: high
+created: 2026-06-14
+tags: [
+  e2e,
+  vantage,
+  dns,
+  reachability,
+  tls,
+  zones,
+  test-coverage,
+  probe-agent,
+  ISS-0106,
+]
+
+summary: |
+  Three bugs this session — ISS-0101 (www -> DMZ container IP), ISS-0111 (git-ssh ->
+  container IP), and the ISS-0095 risk — all passed e2e and broke in prod for ONE
+  reason: the test asserted network state from a box (the management container) with
+  routes into every zone, so it could reach things a real consumer can't. A green from
+  the wrong vantage is worse than no test.
+
+  This builds the missing layer: a typed assertion framework where every network check
+  runs FROM a named vantage (the box a real consumer occupies) and classifies results
+  against the zone topology. It is the e2e twin of celilo doctor (ISS-0113): the doctor
+  asserts real prod signal, this asserts real network signal from the right seat.
+
+  Full design: apps/celilo/designs/E2E_VANTAGE_ASSERTIONS.md. Subsumes ISS-0106 (its
+  least-privileged-vantage + assert-zone idea becomes phases 1-4 here).
+
+scope: |
+  - Transport: a typed probe-agent at each vantage exposing the verbs (no raw-shell
+    scraping; sidesteps the dockerExec host-shell footguns; same instinct as the MCP,
+    ISS-0112). Raw dockerExec stays as a developer escape hatch.
+  - Verbs (single options-object each; `from`/`vantage` required): resolveFrom (with
+    method system|dns{server}|hostfiles), assertResolvesInZone, assertResolves /
+    assertNxdomain, ping, assertReachable / assertUnreachable, assertHttps (real cert
+    chain + CN + CA provenance), http, inspectResolution (resolv.conf + /etc/hosts).
+  - Vantage taxonomy named by where the box sits: internalDevice (unmanaged LAN/Home,
+    no managed-zone route — the real user), dmzSystem/appSystem/secureSystem,
+    publicInternet, management (all-VLAN; explicit + rare). NO default vantage — `from`
+    is required so a new vantage can't silently change an existing test.
+  - Zone classification + the no-leak rule: a public answer must be (a) not in any
+    managed zone subnet (via ZONE_SUBNETS) and (b) not a reserved/special-use range
+    (loopback/link-local/0.0.0.0/multicast; IPv6 ULA). NOTE the sim's public IP is a
+    CGNAT stand-in, so use ZONE_SUBNETS + reserved-range, not a blanket RFC-1918 ban.
+  - Isolation as a first-class assertion (assertUnreachable across zones).
+  - Retrofit sweep: all 18 module e2e tests name their vantage and add the assertions
+    their module class needs (rubric in the design doc).
+
+acceptance:
+  - The probe-agent and the typed verbs run from a named vantage and return typed
+    results; raw dockerExec remains available as an escape hatch.
+  - An internalDevice vantage with no route into managed zones exists in the e2e topology.
+  - assertResolvesInZone FAILS when a public hostname resolves to a managed dmz/app/secure
+    container IP from internalDevice, and passes at the firewall natIp.
+  - Recurrence gates from internalDevice for the motivating bugs — caddy www at natIp,
+    forgejo git-ssh at natIp (ISS-0111), forgejo OIDC issuer via host-pin while the shared
+    resolver returns natIp (ISS-0095) — each fails if the IP/zone is wrong.
+  - All 18 module e2e tests name their vantage explicitly and carry the assertions their
+    module class requires per the rubric.
+
+related:
+  docs: [apps/celilo/designs/E2E_VANTAGE_ASSERTIONS.md]
+  issues: [ISS-0094, ISS-0095, ISS-0101, ISS-0106, ISS-0111, ISS-0112, ISS-0113]
+
+notes: |
+  2026-06-14: Co-designed with psbanka in the overseer session, growing out of the
+  ISS-0095 e2e recurrence-gate discussion. psbanka's refinements: no default vantage
+  (explicit `from` everywhere); a probe-agent transport over raw shell; the options-object
+  API with a resolve `method` (system/dns/hostfiles); rename lanDevice -> internalDevice;
+  drop the zonePeer abstraction for plain zone-named vantages. Subsumes ISS-0106 and is
+  the e2e twin of the celilo-doctor work (ISS-0113); the two share the zone classifier.

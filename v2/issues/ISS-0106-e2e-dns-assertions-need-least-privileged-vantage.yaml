@@ -67,7 +67,7 @@ related:
   docs:
     - apps/celilo/designs/SYSTEM_DNS_INFRA_NAMESPACE.md
     - v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md
-  issues: [ISS-0101, ISS-0094, ISS-0095]
+  issues: [ISS-0101, ISS-0094, ISS-0095, ISS-0117]
 
 notes: |
   Filed 2026-06-14 at psbanka's request (architectural-review move #4 of 4, and
@@ -76,3 +76,9 @@ notes: |
   harness so future routability bugs (DNS value, DNAT, split-horizon) can't be
   confirmed green from a vantage that routes around them. See the "Recurrence gate"
   section of SYSTEM_DNS_INFRA_NAMESPACE.md for the value-assertion pattern.
+
+  2026-06-14: SUBSUMED into ISS-0117 — the full e2e vantage-point assertion framework
+  (apps/celilo/designs/E2E_VANTAGE_ASSERTIONS.md). This ticket's "assert from a
+  least-privileged vantage + assert-resolves-in-zone" is phases 1-4 there (the
+  internalDevice vantage + the zone classifier + assertResolvesInZone). Keep ISS-0106
+  open as the specific DNS-value recurrence gate; track the framework under ISS-0117.
