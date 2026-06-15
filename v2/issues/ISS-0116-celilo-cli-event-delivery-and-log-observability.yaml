@@ -1,0 +1,89 @@
+id: ISS-0116
+title: celilo lacks first-class CLI surfaces for event-delivery outcomes and dispatcher logs — operators fall back to raw DB queries and journalctl
+status: open
+category: design
+severity: medium
+created: 2026-06-14
+tags: [
+  observability,
+  event-bus,
+  cli,
+  diagnostics,
+  dispatcher,
+  deliveries,
+  logging,
+]
+
+summary: |
+  When an operator needs to answer "did this event actually get delivered to its
+  subscriber, and did the handler succeed or fail?", celilo offers no CLI path.
+  `celilo events tail` shows EVENTS but not DELIVERIES; `list-pending` shows only
+  what is still queued; a `max_attempts: 1` subscriber that fails leaves NO trace
+  in any operator-visible surface. The only ways to get the answer today are
+  off-tool and environment-fragile: query `events.db` directly (no `sqlite3` on
+  the box; `bun` is mise-pinned and not on PATH under `sudo -u celilo`), or read
+  the dispatcher's systemd journal (`journalctl --user` is permission-gated and
+  returns "No journal files were opened due to insufficient permissions" under
+  `sudo -u`). This forces exactly the kind of dead-end debugging seen while
+  verifying the namecheap `timer.tick.15m` DDNS refresh: confirm the handler
+  PROCESS spawned, but be unable to confirm the handler SUCCEEDED through any
+  celilo command. Observability of the reactive layer must be a first-class CLI
+  surface, not a reach-around to raw storage.
+
+scope: |
+  Add `celilo events` (and where appropriate `celilo`) subcommands that expose
+  the data operators currently extract by hand:
+  - Delivery history / outcome: per-event and per-subscriber delivery rows with
+    status (pending/running/succeeded/failed), attempt count, last error, and
+    timestamps. e.g. `celilo events deliveries [--event <id>] [--subscriber <name>]
+    [--status failed] [--limit N]`. Today this lives only in the `deliveries`
+    table of `events.db`.
+  - Dispatcher logs: `celilo events logs [--follow] [--lines N]` that reads the
+    dispatcher's output regardless of supervision (systemd user unit journal,
+    or foreground) WITHOUT requiring the caller to be in the `systemd-journal`
+    group or to know the unit name. The journal is currently unreadable via
+    `sudo -u celilo journalctl --user`.
+  - Ad-hoc hook execution for verification: a way to run a subscriber's handler
+    on demand without manufacturing an event id. `celilo events run-hook <module>
+    <hook>` currently hard-requires a 3rd-arg event id ("events run-hook requires
+    an event id (3rd arg or $EVENT_ID)"), so an operator cannot simply "run the
+    namecheap ddns-refresh hook and see what it prints". Consider a
+    `--dry-run`/synthetic-event mode or a dedicated `celilo events test-hook`.
+  - A single "what happened to this event" trace: `celilo events show <id>`
+    that prints the event plus every delivery it produced and each outcome.
+  - All of the above must work as the celilo service user via the normal
+    `sudo -u celilo celilo ...` invocation — no sqlite3 binary, no PATH'd bun,
+    no journal group membership required.
+
+acceptance:
+  - "`celilo events deliveries --status failed` lists failed deliveries (subscriber,
+    event id/type, attempts, error) with zero raw-DB access."
+  - "`celilo events show <id>` prints the event and all its deliveries with per-
+    subscriber outcomes."
+  - "`celilo events logs` returns dispatcher output under `sudo -u celilo` without
+    journal-group membership or knowing the systemd unit name."
+  - An operator can execute a single subscriber's handler for verification without
+    inventing an event id (synthetic/dry-run path documented).
+  - Tab completion exists for the new subcommands (per CLAUDE.md completion rule).
+  - "Recurrence gate: an integration test asserts a deliberately-failed `max_attempts:1`
+    delivery is visible via a celilo CLI command (not just in the DB) — so a silent
+    failure surfaces through the tool."
+
+related:
+  docs: [
+    design/SQLITE_EVENT_BUS.md,
+  ]
+  issues: [ISS-0086, ISS-0088, ISS-0115]
+
+notes: |
+  2026-06-14: Filed at operator request during WORKSTREAM B (celilo-mgr
+  post-migration reconvergence). Surfaced while verifying the reactive-layer
+  fix: after restarting the dispatcher under its systemd unit, the new alpha-4
+  dispatcher emitted `timer.tick.15m` (event 106) and spawned
+  `events run-hook namecheap ddns-refresh 106`, but confirming the handler
+  SUCCEEDED required: (1) `sqlite3` — absent on the box; (2) `bun -e` against
+  events.db — bun not on PATH under `sudo -u`; (3) `journalctl --user` —
+  permission-denied. Each off-tool path failed, which is precisely the gap this
+  issue tracks. Ties into the broader LGTM observability direction (Prometheus/
+  Loki/Grafana/Tempo) but is narrower and immediately useful: the event bus
+  should be inspectable through its own CLI.
