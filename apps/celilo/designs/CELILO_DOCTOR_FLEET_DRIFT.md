@@ -63,7 +63,7 @@ prerequisites, and `@celilo/*` package-version drift. We add a third **section**
 
 | Check | Detects | Issue | Heal (`--fix`) |
 |---|---|---|---|
-| **dispatcher running** | no event dispatcher → reconciles/timers never deliver | ISS-0086 | suggest `celilo events install-daemon`; do not auto-install a daemon |
+| **dispatcher running, supervised & current** | no dispatcher — OR a running orphan on stale code that delivers but never emits timer ticks (see D5) | ISS-0086 | suggest `systemctl --user enable --now celilo-events.service` / `celilo events install-daemon`; do not auto-install |
 | **subscribers reflect the fleet** | bus `subscribers` ≠ deployed modules' manifest `subscriptions:` (e.g. after restore) | ISS-0088 | `celilo events resync-subscriptions` (already exists; safe + idempotent) |
 | **capability-derived config resolves** | a deployed module's `source: capability` / `derive_from` value is empty/unresolvable (e.g. `idp_dmz_ip` ← authentik idp.dmz_ip ← caddy public_web.dmz_ip) | ISS-0095 / idp_dmz_ip | name the ordered redeploy (provider→consumer); do not auto-redeploy |
 | **service DNS at natIp, not container IP** | an internal split-horizon record for a public/service hostname points at a zone-side container IP a LAN device can't route to | ISS-0094 / ISS-0111 | suggest the provider redeploy; flag the record |
@@ -114,7 +114,10 @@ predicates run at the introduction points:
    generate-time crash.
 2. **Generate-time** template resolution: an unresolved `$self:<x>` that derives from
    a capability should fail with the *named* missing link, not a generic "not found
-   in module configuration".
+   in module configuration". This is exactly ISS-0115's spec (the data-plane sibling
+   of ISS-0088 — migration drops *derived capability data*; forgejo's
+   `$self:idp_dmz_ip not found` was the symptom) — D4#2 plus the doctor's capability
+   check are how ISS-0115 gets satisfied.
 3. **Migration / restore DoD**: the cutover isn't "done" until the fleet section is
    green — dispatcher up, subscribers match the fleet, capability chains resolve.
    (ISS-0088 already mandates this in prose; this makes it a runnable gate:
@@ -122,6 +125,41 @@ predicates run at the introduction points:
 
 D4 is where C pays for itself: the detector's predicates become the preventer's
 assertions. Build the predicates once (D2), call them from both.
+
+### D5. Assert the real signal, not a proxy (the dispatcher lesson)
+
+Workstream B's reconvergence proved why a naive check is worse than none. The
+dispatcher *was running* on celilo-mgr — but it was a Jun-11 `events run` orphan
+(PPID 1, not systemd), predating today's alpha-4 upgrade, so its in-memory code
+lacked `emitDueTimerTicks`: healthy for delivery, silently never emitting timer
+ticks (the namecheap 15m DDNS never fired). A "is a dispatcher process running?"
+check reports **green while broken** — the same trap as ISS-0106 (the e2e passed
+from a privileged vantage) and ISS-0088 ("migration looks done, isn't").
+
+So every fleet check asserts the *outcome*, not a proxy for it. Concretely the
+**dispatcher check is four-part**: (1) a dispatcher is running, (2) it's the
+*supervised* one (systemd/launchd, survives reboot — not an orphan), (3) it's the
+*current* code (its reported version matches the installed CLI — the orphan's
+didn't), and (4) it's actually *emitting + delivering* (recent timer ticks,
+deliveries succeeding). The dispatcher heartbeat + the `deliveries` table carry (3)
+and (4) — reading them is the same introspection ISS-0116 exposes to operators.
+
+### D6. The reactive-layer cluster — division of labor
+
+Four issues converge on "make the reactive/capability/fleet layer inspectable and
+fail-loud." Keeping them distinct so the parallel sessions don't build conflicting
+things:
+
+- **ISS-0114** — the capability-chain *trace primitive* + interactive
+  `celilo capability chain` tool (the backward derive-from walk).
+- **ISS-0115** — the *bug + spec*: migration drops derived capability data; generate
+  must fail actionably (this doc's D4#2 + capability check satisfy it).
+- **ISS-0116** — *event/delivery/dispatcher observability* CLI: the `deliveries`
+  data + dispatcher logs the doctor's D5 check reads, and the operator-facing surface
+  its findings point to.
+- **ISS-0113 (this doc)** — the *sweep* tying them together: detect drift across all
+  of the above, built on 0114's primitive and 0116's introspection, satisfying 0115's
+  prevention.
 
 ## Implementation plan
 
@@ -159,7 +197,7 @@ assertions. Build the predicates once (D2), call them from both.
 ## Related
 
 - Issues: ISS-0086, ISS-0088, ISS-0094, ISS-0095, ISS-0106, ISS-0111, ISS-0112 (the
-  MCP that would expose these checks as tools), ISS-0114 (the capability-chain trace
-  primitive the capability check is built on — see D2.1).
+  MCP that would expose these checks as tools), ISS-0114 / ISS-0115 / ISS-0116 (the
+  reactive-layer cluster — see D6).
 - This is the detection/prevention counterpart to **workstream B** (the manual
   reconvergence) — once C/D land, B becomes a one-command check + named fixes.
