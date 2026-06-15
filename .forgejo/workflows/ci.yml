@@ -42,4 +42,4 @@ jobs:
         run: cd apps/celilo && mise exec -- bunx tsc --noEmit
 
       - name: Unit tests
-        run: mise exec -- bun run test
+        run: mise exec -- bun run test:unit

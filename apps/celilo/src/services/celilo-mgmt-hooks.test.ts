@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { skipIntegration } from '../test-utils/integration-guard';
 
 import type { HookContext } from '@celilo/capabilities';
 
@@ -77,7 +78,7 @@ function buildContext(extras: Record<string, unknown>): HookContext {
   } as HookContext;
 }
 
-describe('celilo-mgmt on_backup', () => {
+describe.skipIf(skipIntegration({ tools: ['wg'] }))('celilo-mgmt on_backup', () => {
   let dir: string;
   let backupDir: string;
   let crossModuleRoot: string;
@@ -214,7 +215,7 @@ describe('celilo-mgmt on_backup', () => {
   });
 });
 
-describe('celilo-mgmt on_restore', () => {
+describe.skipIf(skipIntegration({ tools: ['wg'] }))('celilo-mgmt on_restore', () => {
   let dir: string;
   let restoreDir: string;
   let crossModuleWriteRoot: string;

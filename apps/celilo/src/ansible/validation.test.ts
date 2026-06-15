@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { skipIntegration } from '../test-utils/integration-guard';
 import {
   isAnsibleInventoryAvailable,
   isAnsibleLintAvailable,
@@ -54,17 +55,23 @@ describe('validateWithAnsibleLint', () => {
 });
 
 describe('validatePlaybookSyntax', () => {
-  test('returns error when playbook does not exist', async () => {
-    const result = await validatePlaybookSyntax('/nonexistent/playbook.yml', '/tmp');
-    expect(result.success).toBe(false);
-    expect(result.error).toContain('Playbook not found');
-  });
+  test.skipIf(skipIntegration({ tools: ['ansible'] }))(
+    'returns error when playbook does not exist',
+    async () => {
+      const result = await validatePlaybookSyntax('/nonexistent/playbook.yml', '/tmp');
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('Playbook not found');
+    },
+  );
 
-  test('returns error when inventory does not exist', async () => {
-    const result = await validatePlaybookSyntax('/tmp/playbook.yml', '/nonexistent/inventory');
-    expect(result.success).toBe(false);
-    expect(result.error).toContain('not found');
-  });
+  test.skipIf(skipIntegration({ tools: ['ansible'] }))(
+    'returns error when inventory does not exist',
+    async () => {
+      const result = await validatePlaybookSyntax('/tmp/playbook.yml', '/nonexistent/inventory');
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('not found');
+    },
+  );
 
   test('returns error when ansible-playbook not installed', async () => {
     if (!isAnsiblePlaybookAvailable()) {
@@ -76,11 +83,14 @@ describe('validatePlaybookSyntax', () => {
 });
 
 describe('validateInventory', () => {
-  test('returns error when inventory does not exist', async () => {
-    const result = await validateInventory('/nonexistent/inventory');
-    expect(result.success).toBe(false);
-    expect(result.error).toContain('Inventory not found');
-  });
+  test.skipIf(skipIntegration({ tools: ['ansible'] }))(
+    'returns error when inventory does not exist',
+    async () => {
+      const result = await validateInventory('/nonexistent/inventory');
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('Inventory not found');
+    },
+  );
 
   test('returns error when ansible-inventory not installed', async () => {
     if (!isAnsibleInventoryAvailable()) {
