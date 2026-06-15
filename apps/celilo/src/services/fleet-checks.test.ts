@@ -17,6 +17,7 @@ import { getDaemonUnitPath } from './events-daemon';
 import {
   checkCapabilityProviders,
   checkDispatcher,
+  checkSchemaDrift,
   checkServiceDns,
   checkSubscribers,
   describeCapabilityProblem,
@@ -395,6 +396,29 @@ describe('checkSubscribers + checkCapabilityProviders', () => {
       const f = await checkServiceDns(db);
       expect(f.status).toBe('warn');
       expect(f.detail.join(' ')).toContain('known system IP');
+    });
+
+    it('does not crash when the ledger table is missing (defers to schema check)', async () => {
+      db.$client.run('DROP TABLE dns_internal_records');
+      const f = await checkServiceDns(db);
+      expect(f.status).toBe('ok');
+      expect(f.summary).toContain('ledger not present');
+    });
+  });
+
+  describe('checkSchemaDrift', () => {
+    it('is ok when every schema table is present (fresh migrated DB)', () => {
+      const f = checkSchemaDrift(db);
+      expect(f.status).toBe('ok');
+      expect(f.summary).toContain('schema tables present');
+    });
+
+    it('fails and names a table the running CLI expects but the DB lacks', () => {
+      db.$client.run('DROP TABLE dns_internal_records');
+      const f = checkSchemaDrift(db);
+      expect(f.status).toBe('fail');
+      expect(f.detail.join(' ')).toContain('dns_internal_records');
+      expect(f.remediation).toContain('migrations');
     });
   });
 });

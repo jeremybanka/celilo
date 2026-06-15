@@ -18,9 +18,11 @@
  */
 
 import type { Bus } from '@celilo/event-bus';
-import { inArray } from 'drizzle-orm';
+import { inArray, is } from 'drizzle-orm';
+import { SQLiteTable, getTableConfig } from 'drizzle-orm/sqlite-core';
 import { getModuleStoragePath } from '../config/paths';
 import type { DbClient } from '../db/client';
+import * as dbSchema from '../db/schema';
 import { capabilities as capabilitiesTable, modules } from '../db/schema';
 import { resolveFirewallNatIp } from '../hooks/capability-loader';
 import type { ModuleManifest } from '../manifest/schema';
@@ -75,6 +77,74 @@ function worst(statuses: FleetFindingStatus[]): FleetFindingStatus {
   if (statuses.includes('fail')) return 'fail';
   if (statuses.includes('warn')) return 'warn';
   return 'ok';
+}
+
+/**
+ * The DB schema the running CLI expects must actually exist on this box.
+ * celilo only runs drizzle's `migrate()` on a FRESH database; an existing
+ * install gets a hand-maintained CREATE/ALTER list in db/client.ts instead
+ * (ISS-0100). When that list drifts from the shipped migrations — e.g. a new
+ * migration adds a table nobody added to the list — the running code expects
+ * a table/column the DB doesn't have, and features fail at runtime.
+ *
+ * This asserts the outcome directly (track-agnostic): every table + column in
+ * the code's drizzle schema is present in the DB. A miss means migrations
+ * haven't reached this box. It does NOT count migration rows — an existing DB
+ * patched via the hand list legitimately lags `__drizzle_migrations` while
+ * its schema is current, so presence is the honest signal.
+ */
+export function checkSchemaDrift(db: DbClient): FleetFinding {
+  const raw = db.$client;
+  const present = new Set(
+    raw
+      .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type='table'")
+      .all()
+      .map((r) => r.name),
+  );
+
+  const missingTables: string[] = [];
+  const missingColumns: string[] = [];
+  let tableCount = 0;
+  for (const value of Object.values(dbSchema)) {
+    if (!is(value, SQLiteTable)) continue;
+    tableCount++;
+    const cfg = getTableConfig(value);
+    if (!present.has(cfg.name)) {
+      missingTables.push(cfg.name);
+      continue;
+    }
+    // cfg.name is from our own schema (never user input) — safe to inline.
+    const cols = new Set(
+      raw
+        .query<{ name: string }, []>(`SELECT name FROM pragma_table_info('${cfg.name}')`)
+        .all()
+        .map((r) => r.name),
+    );
+    for (const c of cfg.columns) {
+      if (!cols.has(c.name)) missingColumns.push(`${cfg.name}.${c.name}`);
+    }
+  }
+
+  const detail: string[] = [];
+  if (missingTables.length > 0) detail.push(`missing table(s): ${missingTables.join(', ')}`);
+  if (missingColumns.length > 0) detail.push(`missing column(s): ${missingColumns.join(', ')}`);
+  const status: FleetFindingStatus = detail.length > 0 ? 'fail' : 'ok';
+
+  return {
+    id: 'schema',
+    title: 'database schema matches the running CLI (migrations applied)',
+    status,
+    summary:
+      status === 'ok'
+        ? `all ${tableCount} schema tables present`
+        : 'database schema is behind the running CLI — migrations not applied',
+    detail,
+    remediation:
+      status === 'ok'
+        ? null
+        : 'apply the pending migrations on this box (the installed CLI ships them in its drizzle/ folder) — see ISS-0100',
+    autoFixable: false,
+  };
 }
 
 interface HeartbeatRow {
@@ -505,12 +575,26 @@ export function checkCapabilityProviders(db: DbClient): FleetFinding {
  * segmented zones, so container IPs are reachable).
  */
 export async function checkServiceDns(db: DbClient): Promise<FleetFinding> {
-  const records = listDnsInternalRecords(db);
   const base = {
     id: 'service-dns',
     title: 'service DNS points at the firewall natIp',
     autoFixable: false,
   } as const;
+
+  // The ledger table may be absent on a DB whose schema is behind (ISS-0100).
+  // Don't crash the whole doctor — the schema-drift check owns that signal.
+  let records: ReturnType<typeof listDnsInternalRecords>;
+  try {
+    records = listDnsInternalRecords(db);
+  } catch {
+    return {
+      ...base,
+      status: 'ok',
+      summary: 'internal-DNS ledger not present (schema behind — see the schema check)',
+      detail: [],
+      remediation: null,
+    };
+  }
 
   if (records.length === 0) {
     return {
@@ -600,6 +684,7 @@ export async function runFleetChecks(
   opts: RunFleetChecksOptions = {},
 ): Promise<FleetFinding[]> {
   return [
+    checkSchemaDrift(db),
     checkDispatcher(bus, { now: opts.now, installedCodeMtimeMs: opts.installedCodeMtimeMs }),
     checkSubscribers(bus, db),
     checkCapabilityProviders(db),

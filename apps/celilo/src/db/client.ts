@@ -113,6 +113,13 @@ function needsMigration(sqlite: Database): boolean {
       // 0008; existing installs get it here. Defaults to true so pre-existing
       // rows (all approvals) keep running; false = a durable refusal.
       'ALTER TABLE aspect_approvals ADD consented integer DEFAULT true NOT NULL',
+      // Internal-DNS A-record ledger (CELILO_DOCTOR_FLEET_DRIFT.md Phase 4).
+      // Fresh DBs get this via migration 0010; existing installs get it here
+      // because migrate() only runs on fresh DBs (ISS-0100). The doctor's
+      // schema-drift check is the safety net for when this list and the
+      // migrations diverge.
+      'CREATE TABLE IF NOT EXISTS dns_internal_records (id integer PRIMARY KEY AUTOINCREMENT NOT NULL, provider_module_id text NOT NULL, consumer_module_id text NOT NULL, host text NOT NULL, ip text NOT NULL, registered_at integer DEFAULT (unixepoch()) NOT NULL, FOREIGN KEY (provider_module_id) REFERENCES modules(id) ON UPDATE no action ON DELETE cascade, FOREIGN KEY (consumer_module_id) REFERENCES modules(id) ON UPDATE no action ON DELETE cascade)',
+      'CREATE UNIQUE INDEX IF NOT EXISTS dns_internal_records_provider_host_idx ON dns_internal_records (provider_module_id, host)',
     ];
 
     for (const stmt of alterStatements) {
