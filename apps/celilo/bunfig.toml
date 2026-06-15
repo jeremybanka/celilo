@@ -1,0 +1,5 @@
+# Preload runs before every `bun test` from this package — it silences celilo's
+# chatty console.{log,info,debug} so test output stays readable (CELILO_TEST_VERBOSE=1
+# restores it). See test-preload.ts.
+[test]
+preload = ["./test-preload.ts"]
