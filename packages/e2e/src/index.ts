@@ -46,7 +46,7 @@ export type {
   BrowserHandle,
   BrowserLauncher,
 } from './types';
-export { CeliloCommandError, ZONE_GATEWAYS, ZONE_SUBNETS } from './types';
+export { CeliloCommandError, internalNatIp, ZONE_GATEWAYS, ZONE_SUBNETS } from './types';
 
 // Vantage-point network assertions (ISS-0117)
 export { VantageProbe, VantageAssertionError } from './vantage';

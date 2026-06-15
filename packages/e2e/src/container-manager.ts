@@ -16,7 +16,7 @@ import type {
   ProxyOptions,
   SocksProxyHandle,
 } from './types';
-import { CeliloCommandError, ZONE_GATEWAYS, ZONE_SUBNETS } from './types';
+import { CeliloCommandError, internalNatIp, ZONE_GATEWAYS, ZONE_SUBNETS } from './types';
 
 /** Package root — where docker/, config/, simulators/ live */
 const PACKAGE_ROOT = join(__dirname, '..');
@@ -675,7 +675,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     async deployFirewall(opts = {}): Promise<void> {
       const zones = opts.zones ?? ['dmz', 'app', 'secure'];
       const firewallIp = ZONE_GATEWAYS.internal; // fw-main on internal
-      const natIp = opts.natIp ?? '192.168.0.253';
+      const natIp = opts.natIp ?? internalNatIp();
       const providedNetworks = zones.map((zone) => ({
         zone,
         subnet: ZONE_SUBNETS[zone],
@@ -950,7 +950,7 @@ export function reconnectNetwork(projectName: string): NetworkHandle {
     async deployFirewall(opts = {}): Promise<void> {
       const zones = opts.zones ?? ['dmz', 'app', 'secure'];
       const firewallIp = ZONE_GATEWAYS.internal; // fw-main on internal
-      const natIp = opts.natIp ?? '192.168.0.253';
+      const natIp = opts.natIp ?? internalNatIp();
       const providedNetworks = zones.map((zone) => ({
         zone,
         subnet: ZONE_SUBNETS[zone],

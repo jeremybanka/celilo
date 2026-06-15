@@ -357,3 +357,14 @@ export const ZONE_SUBNETS: Record<Zone, string> = {
   secure: '10.0.30.0/24',
   internal: '192.168.0.0/24',
 };
+
+/**
+ * The firewall's internal-side DNAT ingress (the natIp) in the e2e topology — the role by
+ * which an internal device reaches a service that lives in a segmented zone. Single source
+ * of truth: `deployFirewall` uses it as its default and tests assert against it, so the
+ * asserted natIp is by construction the one that was deployed. Reference this instead of
+ * hardcoding the address in a test.
+ */
+export function internalNatIp(): string {
+  return '192.168.0.253';
+}
