@@ -460,6 +460,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'audit',
       'update',
       'doctor',
+      'migrate',
     ];
     return filterSuggestions(subcommands, args[1] || '');
   }

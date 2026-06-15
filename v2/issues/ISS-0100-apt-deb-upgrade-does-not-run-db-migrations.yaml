@@ -53,21 +53,23 @@ scope: |
     got `dns_registrations` (0009) via a fresh bootstrap migrate, then apt-upgraded
     without migrating, then the hand list added later columns — so 0010/0011 are
     un-tracked but partially-present.
-  - SAFE TRANSITION (the shippable plan):
-    1. Make migrations themselves conflict-tolerant where cheap (`CREATE TABLE IF
-       NOT EXISTS`); but `ALTER TABLE ADD COLUMN` can't be `IF NOT EXISTS` in
-       SQLite, so (2) is required.
-    2. BASELINE existing DBs before running migrate(): introspect the actual schema
-       (the same table/column presence walk the [[ISS-0113]] `checkSchemaDrift`
-       doctor check already does) and stamp `__drizzle_migrations` so migrations
-       whose objects are already present are marked applied — then migrate() only
-       runs the genuinely-pending ones. (Phase 0 + no precious data also permits a
-       blunter path: rebuild-from-schema; but baseline-then-migrate is the
-       non-destructive one.)
-    3. Expose it as one command — `celilo system migrate` (idempotent: baseline if
-       needed, then apply pending) — and call it from BOTH the .deb postinst (after
-       `bun add`) and celilo-mgmt's deploy, so there's a single source of truth.
-    4. Delete the db/client.ts hand list once migrate() is authoritative.
+  - REFINED PLAN (2026-06-14, operator's call — implemented): an in-code baseline
+    that tolerates the frozen-watermark mess would be a mini-migrator running on
+    every open forever, to cope with a ONE-TIME artifact. drizzle's migrator is
+    watermark-only — it CANNOT apply migration N while skipping N+1, which is
+    celilo-mgr's exact state (has `backups.name`/0011, missing
+    `dns_internal_records`/0010). So instead:
+    1. CODE = the clean canonical drizzle path: `createDbClient` runs `migrate()`
+       on open for ALL DBs; the hand list is DELETED; no baseline machinery.
+       (DONE — `db/client.ts`, `db/migrate.ts`, `cli/commands/system-migrate.ts`,
+       shared `db/schema-introspection.ts`.)
+    2. One command — `celilo system migrate` (idempotent `migrate()` + drift
+       verify) — called from the .deb postinst (after `bun add`) and celilo-mgmt
+       deploy. (Command DONE; postinst/celilo-mgmt wiring pending.)
+    3. The SINGLE drifted DB (celilo-mgr) is REMEDIATED BY HAND once to a clean
+       drizzle state BEFORE the new code opens it — see the runbook in notes.
+       After that, migrate() is authoritative there forever.
+    4. `checkSchemaDrift` (doctor) is the detector for any DB still drifted.
   - Operator-facing: `apt upgrade celilo` must leave the box fully functional with
     no manual migrate step; `celilo system doctor` (the [[ISS-0113]] schema-drift
     check) must report the schema current afterward.
@@ -83,8 +85,9 @@ acceptance:
     column at runtime, and `celilo system doctor` schema check is green.
   - The drizzle migrator is the SINGLE migration mechanism; the imperative
     CREATE/ALTER hand list in db/client.ts is deleted (no second source of truth).
-  - A baseline step lets migrate() run safely on a DB that predates a migration's
-    tracking without "already exists" / "duplicate column" conflicts.
+  - celilo-mgr's DB is remediated by hand to a clean drizzle state (watermark at
+    the latest migration + any missing table created) before the new code opens
+    it; after that `migrate()` runs cleanly there with no manual step.
   - One `celilo system migrate` entrypoint, called by both the .deb postinst and
     celilo-mgmt deploy.
   - "Recurrence gate: an integration test upgrades a box whose DB predates a
@@ -120,3 +123,31 @@ notes: |
   Given it changes the migration STRATEGY on the live management plane, it should
   get a short design doc (per the Design Document Process) before the
   delete-the-hand-list step ships.
+
+  2026-06-14 (later): design doc written + approved
+  (apps/celilo/designs/DB_MIGRATION_STRATEGY.md), then REFINED — see the REFINED
+  PLAN in scope. The pure-drizzle code shipped (createDbClient migrate()-on-open,
+  hand list deleted, `celilo system migrate` command, shared schema-introspection,
+  doctor checkSchemaDrift). Remaining: wire `system migrate` into the postinst +
+  celilo-mgmt deploy, and the one-time celilo-mgr remediation (below).
+
+  REMEDIATION RUNBOOK for celilo-mgr (run with operator present, the new cli's
+  drizzle/ folder on the box, BEFORE the new code opens the DB; DB at
+  /var/celilo/celilo.db, owner `celilo`):
+    0. Back up first: `celilo backup` (or copy celilo.db + -wal + -shm aside).
+    1. VERIFY (read-only): inspect actual schema vs the shipped migrations —
+       which tables/columns are present, and the current max created_at in
+       `__drizzle_migrations`. Expected on celilo-mgr: `dns_internal_records`
+       MISSING, `backups.name` PRESENT, watermark frozen below 0010/0011.
+    2. Create any genuinely-missing table from its migration .sql, idempotently
+       (`CREATE TABLE IF NOT EXISTS dns_internal_records (...)` + its unique
+       index) — only the objects VERIFY showed absent.
+    3. Stamp the watermark: INSERT one `__drizzle_migrations` (hash, created_at)
+       row at the LATEST migration's `when` (0011 = 1781481660000; hash =
+       sha256 of 0011_backups_name.sql) so migrate() treats all current
+       migrations as applied. (Or stamp each missing journal entry; only the max
+       created_at matters to drizzle.)
+    4. Confirm: `celilo system doctor` schema check green; `celilo system
+       migrate` reports "up to date".
+  Only THEN upgrade celilo-mgr to the pure-drizzle cli. NOT YET EXECUTED —
+  awaiting operator permission.

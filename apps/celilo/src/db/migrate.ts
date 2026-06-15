@@ -1,17 +1,25 @@
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
-import { closeDb, createDbClient, findMigrationsFolder } from './client';
+import { type DbClient, closeDb, createDbClient, findMigrationsFolder } from './client';
 
 /**
- * Run database migrations
+ * Apply pending drizzle migrations to an open DB. Idempotent — drizzle applies
+ * only migrations newer than the latest recorded in `__drizzle_migrations`.
+ * The single migration mechanism (ISS-0100); createDbClient also calls this
+ * shape on open (auto-migrate).
+ */
+export function runMigrationsOn(db: DbClient): void {
+  migrate(db, { migrationsFolder: findMigrationsFolder() });
+}
+
+/**
+ * Run database migrations (standalone entrypoint — `bun run src/db/migrate.ts`).
+ * createDbClient already migrates on open; this re-asserts for explicit use.
  */
 export async function runMigrations(dbPath?: string) {
   console.log('Running database migrations...');
-
   const db = createDbClient(dbPath ? { path: dbPath } : undefined);
-
   try {
-    const migrationsFolder = findMigrationsFolder();
-    await migrate(db, { migrationsFolder });
+    runMigrationsOn(db);
     console.log('Migrations completed successfully');
   } catch (error) {
     console.error('Migration failed:', error);

@@ -957,6 +957,10 @@ export const COMMANDS: CommandDef[] = [
         ],
       },
       {
+        name: 'migrate',
+        description: 'Apply pending database migrations (idempotent; safe to re-run)',
+      },
+      {
         name: 'doctor',
         description:
           'Diagnose system prerequisites, @celilo/* version drift, and (on a management plane) fleet-runtime drift',

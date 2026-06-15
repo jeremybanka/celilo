@@ -42,152 +42,6 @@ export function findMigrationsFolder(): string {
 }
 
 /**
- * Check if database needs initialization (tables don't exist)
- */
-function needsMigration(sqlite: Database): boolean {
-  try {
-    // Check if the modules table exists at all (new database)
-    const result = sqlite
-      .query("SELECT name FROM sqlite_master WHERE type='table' AND name='modules'")
-      .get();
-    if (!result) return true; // New database — run full migrations
-
-    // Existing database — apply incremental schema updates
-    // Each statement is wrapped in try/catch (no-op if already applied)
-    const alterStatements = [
-      'ALTER TABLE capabilities ADD zones text',
-      'ALTER TABLE machines ADD earmarked_module text',
-      // web_routes' subdomain/custom_domain columns were folded into a
-      // single `hostname` field by migration 0004. Don't re-add them
-      // here — the migration drops and recreates the table.
-      // Backup system tables (Phase 1)
-      `CREATE TABLE IF NOT EXISTS backup_storages (
-        id text PRIMARY KEY NOT NULL,
-        storage_id text NOT NULL UNIQUE,
-        name text NOT NULL,
-        provider_name text NOT NULL,
-        credentials_encrypted text NOT NULL,
-        provider_config text NOT NULL,
-        verified integer DEFAULT 0 NOT NULL,
-        verified_at integer,
-        verification_error text,
-        is_default integer DEFAULT 0 NOT NULL,
-        created_at integer DEFAULT (unixepoch()) NOT NULL,
-        updated_at integer DEFAULT (unixepoch()) NOT NULL
-      )`,
-      `CREATE TABLE IF NOT EXISTS backups (
-        id text PRIMARY KEY NOT NULL,
-        module_id text REFERENCES modules(id) ON DELETE SET NULL,
-        storage_id text NOT NULL REFERENCES backup_storages(id),
-        storage_path text NOT NULL,
-        backup_type text NOT NULL,
-        module_version text,
-        schema_version text,
-        size_bytes integer,
-        metadata text DEFAULT '{}' NOT NULL,
-        status text DEFAULT 'in_progress' NOT NULL,
-        error_message text,
-        started_at integer DEFAULT (unixepoch()) NOT NULL,
-        completed_at integer
-      )`,
-      // Backup naming support
-      'ALTER TABLE backups ADD name text',
-      // Module systems (v2/MODULE_SYSTEMS_ADDRESSING.md) — a module's 0..N
-      // deployed hosts. Fresh DBs get this via migration 0007; existing installs
-      // get it here. Replaces the scalar target_ip/vmid rows in module_configs.
-      `CREATE TABLE IF NOT EXISTS module_systems (
-        module_id text NOT NULL REFERENCES modules(id) ON DELETE cascade,
-        name text NOT NULL,
-        hostname text NOT NULL,
-        ipv4_address text NOT NULL,
-        zone text NOT NULL,
-        infra_type text NOT NULL,
-        machine_id text REFERENCES machines(id),
-        service_id text REFERENCES container_services(id),
-        vmid integer,
-        created_at integer DEFAULT (unixepoch()) NOT NULL,
-        updated_at integer DEFAULT (unixepoch()) NOT NULL,
-        PRIMARY KEY (module_id, name)
-      )`,
-      // Aspect consent decision (ISS-0027). Fresh DBs get this via migration
-      // 0008; existing installs get it here. Defaults to true so pre-existing
-      // rows (all approvals) keep running; false = a durable refusal.
-      'ALTER TABLE aspect_approvals ADD consented integer DEFAULT true NOT NULL',
-      // Internal-DNS A-record ledger (CELILO_DOCTOR_FLEET_DRIFT.md Phase 4).
-      // Fresh DBs get this via migration 0010; existing installs get it here
-      // because migrate() only runs on fresh DBs (ISS-0100). The doctor's
-      // schema-drift check is the safety net for when this list and the
-      // migrations diverge.
-      'CREATE TABLE IF NOT EXISTS dns_internal_records (id integer PRIMARY KEY AUTOINCREMENT NOT NULL, provider_module_id text NOT NULL, consumer_module_id text NOT NULL, host text NOT NULL, ip text NOT NULL, registered_at integer DEFAULT (unixepoch()) NOT NULL, FOREIGN KEY (provider_module_id) REFERENCES modules(id) ON UPDATE no action ON DELETE cascade, FOREIGN KEY (consumer_module_id) REFERENCES modules(id) ON UPDATE no action ON DELETE cascade)',
-      'CREATE UNIQUE INDEX IF NOT EXISTS dns_internal_records_provider_host_idx ON dns_internal_records (provider_module_id, host)',
-    ];
-
-    for (const stmt of alterStatements) {
-      try {
-        sqlite.exec(stmt);
-      } catch {
-        // Column already exists — fine
-      }
-    }
-
-    // web_routes hostname migration (CADDY_HOSTNAME_LIST design).
-    // Drizzle's auto-migrate path (`migrate()`) only runs for fresh
-    // databases — for existing celilo installs we apply the schema
-    // change here. Phase 0 + no production users = destructive
-    // rebuild; modules repopulate routes on their next deploy.
-    try {
-      const cols = sqlite.query("SELECT name FROM pragma_table_info('web_routes')").all() as Array<{
-        name: string;
-      }>;
-      const hasHostname = cols.some((c) => c.name === 'hostname');
-      const hasOldColumns = cols.some((c) => c.name === 'subdomain' || c.name === 'custom_domain');
-      if (!hasHostname && cols.length > 0) {
-        // Old shape detected (or missing hostname) — drop and recreate.
-        // Wrap in a transaction so the table is never half-migrated.
-        sqlite.exec('BEGIN');
-        try {
-          sqlite.exec('DROP TABLE web_routes');
-          sqlite.exec(`CREATE TABLE web_routes (
-            id integer PRIMARY KEY AUTOINCREMENT NOT NULL,
-            slug text NOT NULL,
-            module_id text NOT NULL,
-            type text NOT NULL,
-            path text NOT NULL,
-            hostname text NOT NULL,
-            target_host text,
-            target_port integer,
-            websocket integer DEFAULT false NOT NULL,
-            content_hash text,
-            created_at integer DEFAULT (unixepoch()) NOT NULL,
-            updated_at integer DEFAULT (unixepoch()) NOT NULL,
-            FOREIGN KEY (module_id) REFERENCES modules(id) ON UPDATE no action ON DELETE cascade
-          )`);
-          sqlite.exec(
-            'CREATE UNIQUE INDEX web_routes_hostname_path_idx ON web_routes (hostname, path)',
-          );
-          sqlite.exec('COMMIT');
-          if (hasOldColumns) {
-            console.log(
-              'web_routes migrated to hostname-based schema. Modules will repopulate their routes on next deploy.',
-            );
-          }
-        } catch (err) {
-          sqlite.exec('ROLLBACK');
-          throw err;
-        }
-      }
-    } catch (err) {
-      console.error('Failed to migrate web_routes schema:', err);
-      throw err;
-    }
-
-    return false; // Schema is up to date
-  } catch {
-    return true;
-  }
-}
-
-/**
  * Create database client and run migrations if needed
  */
 export function createDbClient(config?: Partial<DatabaseConfig>) {
@@ -216,12 +70,21 @@ export function createDbClient(config?: Partial<DatabaseConfig>) {
 
   const db = drizzle(sqlite, { schema });
 
-  // Auto-run migrations if database is new
-  if (!readonly && needsMigration(sqlite)) {
+  // Apply migrations on open (ISS-0100). Drizzle's migrator is the single
+  // migration mechanism for ALL DBs — fresh and existing — and the only place
+  // schema changes live (the old imperative hand-list is gone). migrate() is
+  // idempotent: it applies every migration newer than the latest recorded in
+  // `__drizzle_migrations` and no-ops once current.
+  //
+  // One-time caveat (ISS-0100): an existing DB from the hand-list era has a
+  // frozen `__drizzle_migrations` watermark; it must be remediated by hand
+  // (stamp the watermark to the latest migration + create any missing table)
+  // BEFORE this code opens it, or migrate() re-runs already-applied migrations
+  // and throws. `celilo system doctor` (checkSchemaDrift) detects the drift.
+  if (!readonly) {
     try {
       const migrationsFolder = findMigrationsFolder();
       migrate(db, { migrationsFolder });
-      console.log('Database initialized with migrations');
     } catch (error) {
       console.error('Failed to run migrations:', error);
       throw error;
@@ -229,10 +92,9 @@ export function createDbClient(config?: Partial<DatabaseConfig>) {
   }
 
   // One-time upgrade backfill for the target_ip → module_systems refactor
-  // (v2/MODULE_SYSTEMS_ADDRESSING.md). Runs for both paths above: needsMigration
-  // has already ensured the module_systems table exists (via migration 0007 for
-  // a fresh DB, or the imperative CREATE for an existing install). A deployment
-  // created before the refactor has its host data only in module_configs /
+  // (v2/MODULE_SYSTEMS_ADDRESSING.md). migrate() above has ensured the
+  // module_systems table exists (migration 0007). A deployment created before
+  // the refactor has its host data only in module_configs /
   // ip_allocations / module_infrastructure and an EMPTY module_systems, so its
   // modules resolve to no system and the migrated hooks throw "No deployed
   // system found". This lifts that state across. Idempotent (skips modules

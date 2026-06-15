@@ -18,12 +18,11 @@
  */
 
 import type { Bus } from '@celilo/event-bus';
-import { inArray, is } from 'drizzle-orm';
-import { SQLiteTable, getTableConfig } from 'drizzle-orm/sqlite-core';
+import { inArray } from 'drizzle-orm';
 import { getModuleStoragePath } from '../config/paths';
 import type { DbClient } from '../db/client';
-import * as dbSchema from '../db/schema';
 import { capabilities as capabilitiesTable, modules } from '../db/schema';
+import { findSchemaDrift } from '../db/schema-introspection';
 import { resolveFirewallNatIp } from '../hooks/capability-loader';
 import type { ModuleManifest } from '../manifest/schema';
 import { getModuleSystems } from './deployed-systems';
@@ -94,36 +93,7 @@ function worst(statuses: FleetFindingStatus[]): FleetFindingStatus {
  * its schema is current, so presence is the honest signal.
  */
 export function checkSchemaDrift(db: DbClient): FleetFinding {
-  const raw = db.$client;
-  const present = new Set(
-    raw
-      .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type='table'")
-      .all()
-      .map((r) => r.name),
-  );
-
-  const missingTables: string[] = [];
-  const missingColumns: string[] = [];
-  let tableCount = 0;
-  for (const value of Object.values(dbSchema)) {
-    if (!is(value, SQLiteTable)) continue;
-    tableCount++;
-    const cfg = getTableConfig(value);
-    if (!present.has(cfg.name)) {
-      missingTables.push(cfg.name);
-      continue;
-    }
-    // cfg.name is from our own schema (never user input) — safe to inline.
-    const cols = new Set(
-      raw
-        .query<{ name: string }, []>(`SELECT name FROM pragma_table_info('${cfg.name}')`)
-        .all()
-        .map((r) => r.name),
-    );
-    for (const c of cfg.columns) {
-      if (!cols.has(c.name)) missingColumns.push(`${cfg.name}.${c.name}`);
-    }
-  }
+  const { missingTables, missingColumns, tableCount } = findSchemaDrift(db.$client);
 
   const detail: string[] = [];
   if (missingTables.length > 0) detail.push(`missing table(s): ${missingTables.join(', ')}`);
@@ -142,7 +112,7 @@ export function checkSchemaDrift(db: DbClient): FleetFinding {
     remediation:
       status === 'ok'
         ? null
-        : 'apply the pending migrations on this box (the installed CLI ships them in its drizzle/ folder) — see ISS-0100',
+        : 'run `celilo system migrate` to apply pending migrations on this box — see ISS-0100',
     autoFixable: false,
   };
 }
