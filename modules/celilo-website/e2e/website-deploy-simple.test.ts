@@ -16,7 +16,7 @@
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { network, progress } from '@celilo/e2e';
+import { assertFrontedServicePositives, network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const MODULE_DIR = join(import.meta.dir, '..');
@@ -42,6 +42,7 @@ describe('celilo-website deploy', () => {
       net = await network()
         .topology('direct-internet')
         .dmz({ caddy: '10.0.10.10' })
+        .observe('publicInternet')
         .start();
 
       progress('publishing celilo-website to e2e registry', 'module published');
@@ -142,6 +143,12 @@ describe('celilo-website deploy', () => {
     );
     expect(page.exitCode).toBe(0);
     expect(page.stdout.toLowerCase()).toContain('celilo');
+
+    // Positive vantage assertion (ISS-0117): from the public internet, the apex resolves to
+    // a public IP and serves valid HTTPS (real cert). Direct-internet topology has no home
+    // LAN, so there is no internalDevice/natIp seat to assert here.
+    progress('asserting public vantage', 'public vantage asserted');
+    await assertFrontedServicePositives(net, { fqdn: DOMAIN });
 
     progress.done('static site verified');
   }, 120_000);

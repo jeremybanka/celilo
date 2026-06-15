@@ -1,5 +1,5 @@
-import { afterAll, describe, expect, test } from 'bun:test';
-import { progress } from '@celilo/e2e';
+import { afterAll, describe, test } from 'bun:test';
+import { assertFrontedServicePositives, internalNatIp, progress } from '@celilo/e2e';
 import { CADDY_DEPLOYMENT } from '@celilo/e2e/fixtures';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
@@ -11,7 +11,7 @@ describe('caddy custom hostname', () => {
   });
 
   test('deploys caddy with custom hostname "deathstar" and serves HTTPS', async () => {
-    net = await CADDY_DEPLOYMENT().start();
+    net = await CADDY_DEPLOYMENT().observe('internalDevice', 'publicInternet').start();
 
     // Honest model: the firewall provides the dmz zone before any dmz
     // service is placed. deployFirewall adds fw-main, deploys iptables,
@@ -81,6 +81,14 @@ describe('caddy custom hostname', () => {
       30_000,
       'HTTPS response from deathstar.iamtheinternet.org',
     );
+
+    // Positive vantage assertions (ISS-0117): the internet resolves the name to a public
+    // IP and gets valid HTTPS; an internal device reaches the service via the firewall natIp.
+    progress('asserting vantages', 'vantages asserted');
+    await assertFrontedServicePositives(net, {
+      fqdn: 'deathstar.iamtheinternet.org',
+      natIp: internalNatIp(),
+    });
 
     progress.done('HTTPS verified with custom hostname deathstar');
   }, 300_000);
