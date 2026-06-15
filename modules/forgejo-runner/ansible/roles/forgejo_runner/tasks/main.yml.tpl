@@ -26,17 +26,50 @@
   ansible.builtin.set_fact:
     runner_already_registered: "{{ runner_state_stat.stat.exists }}"
 
-# Light-profile toolchain: a host-mode runner executes job steps directly as
-# the runner user, so the tools jobs use must be on the host. v1 installs the
-# git/curl baseline; bun/node (for real CI) come from the celilo deb on a
-# production builder — out of scope for the light e2e.
+# Light-profile toolchain. A host-mode runner executes job steps directly as the
+# runner user, so the tools jobs need must be on the host. We install a minimal
+# base + mise; each repo then declares its OWN toolchain (bun, node, ...) in its
+# .mise.toml, which the workflow materializes with `mise install`. No celilo
+# coupling, no pinned-bun straight-jacket — see
+# apps/celilo/designs/FORGEJO_CI_PUBLISH.md (D1).
 - name: Install base packages
   ansible.builtin.apt:
     name:
       - ca-certificates
       - curl
       - git
+      - gnupg            # dearmor the mise apt signing key
+      - build-essential  # native deps some toolchains + the .deb build job need
     state: present
+
+# mise provides the per-repo toolchain: apt -> mise -> repo-pinned tools, the
+# same path celilo's own boxes use. Installed GLOBALLY (/usr/bin/mise) so
+# host-mode jobs running as the forgejo-runner user can call it; tools then
+# materialize under each runner user's home via `mise install`.
+- name: Ensure apt keyrings directory exists
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Add mise apt signing key
+  ansible.builtin.shell:
+    cmd: set -o pipefail && curl -fsSL https://mise.jdx.dev/gpg-key.pub | gpg --dearmor -o /etc/apt/keyrings/mise.gpg
+    creates: /etc/apt/keyrings/mise.gpg
+  args:
+    executable: /bin/bash
+
+- name: Add mise apt repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/mise.gpg] https://mise.jdx.dev/deb stable main"
+    filename: mise
+    state: present
+
+- name: Install mise
+  ansible.builtin.apt:
+    name: mise
+    state: present
+    update_cache: true
 
 # Dedicated unprivileged user. Host-mode jobs run as this user; its home is
 # the work + state dir. The binary is root-owned and group-readable so a

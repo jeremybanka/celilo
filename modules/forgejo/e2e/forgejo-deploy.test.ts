@@ -901,7 +901,18 @@ describe('forgejo deploy', () => {
     );
     expect(reg.stdout).toContain('REGISTERED');
 
-    progress.done('forgejo-runner deployed, registered against the forge, and running');
+    // Phase 0 (FORGEJO_CI_PUBLISH D1): the role now provisions a minimal base +
+    // mise so jobs can bring their own toolchain via .mise.toml. The deploy
+    // running the role (apt mise repo + `apt install mise build-essential`) is
+    // the real test; assert both landed and respond. Full bun-via-mise
+    // materialization is exercised by the Phase 1 validation workflow on a live
+    // runner (where egress to tool sources is also in play).
+    progress('verifying the runner CI toolchain (mise + build-essential)', 'toolchain ready');
+    const tc = await net.exec('forgejo-runner', 'mise --version && gcc --version | head -1');
+    expect(tc.stdout).toMatch(/\d+\.\d+\.\d+/); // mise version line
+    expect(tc.stdout).toContain('gcc'); // build-essential present
+
+    progress.done('forgejo-runner deployed, registered, running, and CI-toolchain ready');
   }, 360_000);
 
   // ── Stage 8: uninstall cleanly ───────────────────────────────────────────
