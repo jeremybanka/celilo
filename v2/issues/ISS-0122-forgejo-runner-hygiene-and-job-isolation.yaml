@@ -1,0 +1,70 @@
+id: ISS-0122
+title: Bound disk + add job isolation for the host-mode forgejo-runner (accumulation, non-hermetic builds)
+status: open
+category: design
+severity: medium
+created: 2026-06-15
+tags: [
+  forgejo-runner,
+  ci,
+  hygiene,
+  isolation,
+  disk,
+  security,
+  host-mode,
+  ephemeral,
+  builder,
+]
+
+summary: |
+  The light/native:host forgejo-runner executes job steps directly on the host
+  as the forgejo-runner user, with no container/VM between jobs. act_runner
+  recreates the per-job WORKSPACE, but everything outside it persists and grows
+  unbounded across builds — mise tool versions (~/.local/share/mise, one per
+  distinct bun/node a repo pins, forever), the bun global cache
+  (~/.bun/install/cache), /tmp droppings, stale work dirs. Two consequences:
+  (1) the runner LXC's disk fills over time with nothing pruning it, and
+  (2) builds are NOT hermetic — job N runs on whatever job N-1 left behind
+  (warm caches help speed but invite cache poisoning / env drift). Acceptable
+  for trusted first-party CI (celilo, lunacycle); a real risk the moment
+  untrusted external-PR code runs on the shared host.
+
+scope: |
+  - Where: modules/forgejo-runner (the `light`/native:host profile). The host
+    state that accumulates: ~/.local/share/mise (tool installs), ~/.bun (cache),
+    /tmp, /var/lib/forgejo-runner/work (workspaces + cache dir). act_runner
+    cleans the job workspace, not the rest.
+  - Decide the approach (these are not mutually exclusive):
+      (a) Host-mode hygiene: a scheduled cleanup (systemd timer / cron) that
+          prunes old mise versions, the bun cache, /tmp, and stale work dirs on
+          a retention policy, plus a disk-usage check/alert. Keeps the fast warm
+          runner; bounds disk; does NOT fix hermeticity.
+      (b) Isolation: graduate to the `builder` profile (Docker -> fresh
+          container per job) or ephemeral runners (single-use, destroyed after
+          each job). Fixes both disk growth and hermeticity at the cost of
+          egress / spin-up — the D5 trade-off in FORGEJO_CI_PUBLISH.
+  - Gate untrusted code: until isolation (b) exists, the shared host-mode runner
+    must NOT run untrusted external-PR code (it can tamper with the host + the
+    next job). Document this constraint where runners/labels are configured.
+
+acceptance:
+  - "A decision is recorded (host-mode hygiene vs builder/ephemeral isolation, or a sequence of both) in apps/celilo/designs/FORGEJO_CI_PUBLISH.md, superseding the bare D5 deferral."
+  - "Disk growth is bounded: either a cleanup timer/cron prunes caches + old mise versions + /tmp + stale work dirs on a documented retention, or jobs run in single-use environments. A disk-usage signal exists (health-check or `system doctor`) that flags the runner LXC approaching full."
+  - "The non-hermetic / untrusted-code risk is documented, and running untrusted external-PR code on a shared host-mode runner is explicitly gated off until isolation lands."
+  - "Recurrence gate: a check (health-check, doctor, or e2e) asserts the runner's disk stays under a threshold over repeated builds, or that the cleanup mechanism runs."
+
+related:
+  docs:
+    - apps/celilo/designs/FORGEJO_CI_PUBLISH.md
+    - v2/FORGEJO_RUNNER.md
+  issues: [ISS-0110]
+
+notes: |
+  2026-06-15 — Filed at the operator's request during Phase 1 kickoff. While
+  starting the validation workflow, the operator asked whether the runner "just
+  sits around and collects garbage as builds run — does it never get refreshed
+  between builds?" The honest answer is yes: host-mode is fast (warm caches, no
+  spin-up) but dirty (persistent mutable host, no per-job refresh). This ticket
+  captures the hygiene + isolation gap and the host-mode-cleanup vs
+  builder/ephemeral decision it forces — sharpening WHEN we graduate off the
+  light profile (FORGEJO_CI_PUBLISH D5).
