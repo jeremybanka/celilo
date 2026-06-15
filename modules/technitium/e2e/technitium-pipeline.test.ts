@@ -191,8 +191,9 @@ describe('technitium DNS pipeline', () => {
 
       // Verify multi-zone REGISTRATION, not just that the zone exists. The
       // on_system_event hook (run by the provider's deploy-time backfill)
-      // registers technitium's own A record in EVERY managed zone — and the
-      // celilo.computer record comes ONLY from that hook (Ansible seeds the
+      // registers technitium's own per-system identity A record in EVERY managed
+      // zone, namespaced under <host>.infra.<domain> (ISS-0101) — and the
+      // infra.celilo.computer record comes ONLY from that hook (Ansible seeds the
       // primary `domain` zone only). So this directly exercises multi-zone
       // auto-registration; it would catch a regression where records land in
       // the wrong zone (v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md,
@@ -200,7 +201,7 @@ describe('technitium DNS pipeline', () => {
       progress('verifying multi-zone DNS registration', 'second-zone A record registered');
       const secondZoneRecord = await net.exec(
         'dns-int',
-        'dig @127.0.0.1 dns-int.celilo.computer +short +time=5',
+        'dig @127.0.0.1 dns-int.infra.celilo.computer +short +time=5',
       );
       expect(secondZoneRecord.exitCode).toBe(0);
       expect(secondZoneRecord.stdout.trim()).toBe('192.168.0.53');
