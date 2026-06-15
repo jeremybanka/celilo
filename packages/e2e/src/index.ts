@@ -37,6 +37,8 @@ export type {
   ExecResult,
   MachineSpec,
   Zone,
+  Vantage,
+  ObserverSpec,
   TopologyPreset,
   ProxyOptions,
   SocksProxyHandle,
@@ -45,6 +47,21 @@ export type {
   BrowserLauncher,
 } from './types';
 export { CeliloCommandError, ZONE_GATEWAYS, ZONE_SUBNETS } from './types';
+
+// Vantage-point network assertions (ISS-0117)
+export { VantageProbe, VantageAssertionError } from './vantage';
+export type {
+  ProbeTransport,
+  ResolveMethod,
+  ResolveResult,
+  HttpsResult,
+  CertInfo,
+  ResolutionInspection,
+  ExpectedZone,
+} from './vantage';
+export { createObserverTransport, vantageContainer, OBSERVER_PLACEMENTS } from './observer';
+export { classifyIp, isSegmentedZoneIp, isPublicLeakSafe } from './zone-classifier';
+export type { ZoneClass } from './zone-classifier';
 
 // Common fixtures
 export {

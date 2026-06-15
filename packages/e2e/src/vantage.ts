@@ -14,17 +14,12 @@
  * elsewhere, so the verbs stay pure and unit-testable without Docker.
  */
 
-import { type Zone } from './types';
+import { type Vantage, type Zone } from './types';
 import { classifyIp } from './zone-classifier';
 
-/** Where you probe FROM — named by network location (§D4). No default: `from` is always explicit. */
-export type Vantage =
-  | 'internalDevice' // unmanaged device on the internal/Home LAN; NO route into dmz/app/secure (the real end-user)
-  | 'dmzSystem'
-  | 'appSystem'
-  | 'secureSystem'
-  | 'publicInternet' // outside the firewall — what the real internet sees
-  | 'management'; // celilo-mgmt box; all-VLAN routes (the trap — explicit, rare)
+// `Vantage` is topology vocabulary — defined in ./types alongside Zone — and re-exported
+// here so verb-layer consumers can import it from the same module as the verbs.
+export type { Vantage };
 
 /** How a name is resolved (§D3) — lets us test the resolution layers independently. */
 export type ResolveMethod =

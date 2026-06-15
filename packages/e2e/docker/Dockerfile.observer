@@ -1,0 +1,26 @@
+# Observer — a passive vantage-point spy (ISS-0117).
+#
+# Carries the full probe toolbox (dig, curl, openssl, nc, ping, ip) so a single image
+# can be injected at any network location and assert resolve/reach/TLS from that seat.
+# It runs NO services and deploys NO modules — it never perturbs the system under test.
+# Its faithfulness as a vantage comes from the routing profile installed at startup
+# (see config/routing/observer-setup.sh), driven by the OBSERVER_* env the compose
+# generator sets per vantage.
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y \
+    dnsutils \
+    curl \
+    openssl \
+    netcat-openbsd \
+    iputils-ping \
+    iproute2 \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY config/routing/observer-setup.sh /startup.sh
+RUN chmod +x /startup.sh
+
+CMD ["/startup.sh"]

@@ -1,5 +1,25 @@
 export type Zone = 'dmz' | 'app' | 'secure' | 'internal';
 
+/**
+ * Where a network assertion is made FROM — named by the box's network location
+ * (ISS-0117 §D4). A vantage is realized in the topology by an `observer` container
+ * (passive spy with all probe tooling) placed at that location with a routing profile
+ * that mirrors a real device there. `from` is always explicit — there is no default
+ * vantage, so adding one can't silently change an existing test.
+ */
+export type Vantage =
+  | 'internalDevice' // unmanaged device on the internal/Home LAN; NO route into dmz/app/secure (the real end-user)
+  | 'dmzSystem'
+  | 'appSystem'
+  | 'secureSystem'
+  | 'publicInternet' // outside the firewall — what the real internet sees
+  | 'management'; // celilo-mgmt box; all-VLAN routes (the trap — explicit, rare)
+
+/** A request to inject an observer at a vantage (passive spy with controlled routing). */
+export interface ObserverSpec {
+  vantage: Vantage;
+}
+
 export interface MachineSpec {
   name: string;
   ip: string;
@@ -25,6 +45,13 @@ export interface NetworkConfig {
   managementVolumes: string[];
   /** Include a DHCP client container on the internal network */
   dhcpClient: boolean;
+  /**
+   * Observer vantages to inject into the topology. Each becomes an `observer-*`
+   * container — a passive spy carrying the probe tooling, placed at the named
+   * vantage's network location with a routing profile that mirrors a real device
+   * there (ISS-0117). Drive them via the VantageProbe transport.
+   */
+  observers?: ObserverSpec[];
   /**
    * Absolute path to the Celilo project root (the directory containing apps/celilo/).
    * Mounted into the management container at /celilo so the CLI is available.

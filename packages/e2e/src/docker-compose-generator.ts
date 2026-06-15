@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
+import { normalizeObservers, observerEnv, observerPlacement } from './observer';
 import { SIMULATOR_IPS } from './simulator-ips';
 import type { MachineSpec, NetworkConfig, TopologyPreset } from './types';
 import { ZONE_GATEWAYS } from './types';
@@ -501,6 +502,20 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
       build: { context: '.', dockerfile: 'docker/Dockerfile.dhcp-client' },
       networks: { internal: { ipv4_address: '192.168.0.210' } },
       cap_add: ['NET_ADMIN'],
+    });
+  }
+
+  // --- Observer vantages (passive spies; ISS-0117) ---
+  // Each is the SAME image at a different network location with a routing profile that
+  // mirrors a real device there — that routing profile is what makes it a faithful seat
+  // to assert from, rather than the all-VLAN management trap.
+  for (const spec of normalizeObservers(config.observers ?? [])) {
+    const p = observerPlacement(spec.vantage);
+    services[p.service] = baseService({
+      build: { context: '.', dockerfile: 'docker/Dockerfile.observer' },
+      networks: { [p.network]: { ipv4_address: p.ip } },
+      cap_add: ['NET_ADMIN'],
+      environment: observerEnv(p),
     });
   }
 

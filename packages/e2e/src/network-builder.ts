@@ -2,7 +2,7 @@ import { execSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { startNetwork } from './container-manager';
-import type { NetworkConfig, NetworkHandle, TopologyPreset } from './types';
+import type { NetworkConfig, NetworkHandle, TopologyPreset, Vantage } from './types';
 
 /**
  * If a mounted path looks like a celilo module (has scripts/package.json),
@@ -39,6 +39,7 @@ export class NetworkBuilder {
     secureMachines: [],
     internalMachines: [],
     dhcpClient: false,
+    observers: [],
     domain: 'iamtheinternet.org',
     ddnsPassword: 'test123',
     verifyRouting: process.env.VERIFY_ROUTING === '1',
@@ -101,6 +102,22 @@ export class NetworkBuilder {
 
   withDhcpClient(): this {
     this.config.dhcpClient = true;
+    return this;
+  }
+
+  /**
+   * Inject one or more observer vantages (ISS-0117) — passive spies carrying the probe
+   * toolbox, each placed at its vantage's network location with a routing profile that
+   * mirrors a real device there. Drive them via `createObserverTransport(handle)` +
+   * `VantageProbe`. `management` is not injectable (that vantage reuses the real
+   * management container).
+   *
+   *   network().dmz({ caddy: '10.0.10.10' }).observe('internalDevice', 'publicInternet')
+   */
+  observe(...vantages: Vantage[]): this {
+    for (const vantage of vantages) {
+      (this.config.observers ??= []).push({ vantage });
+    }
     return this;
   }
 
