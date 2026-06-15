@@ -202,7 +202,13 @@ export function createObserverTransport(handle: NetworkHandle): ProbeTransport {
 
     async tcpConnect(opts) {
       const c = vantageContainer(opts.from);
-      const res = await handle.exec(c, `nc -z -w 3 ${opts.host} ${opts.port}`, 8_000);
+      // bash's /dev/tcp builtin, not `nc`: the management box (a valid vantage) ships no
+      // netcat, whereas /dev/tcp works on every vantage. `timeout` bounds a hung connect.
+      const res = await handle.exec(
+        c,
+        `timeout 4 bash -c 'exec 3<>/dev/tcp/${opts.host}/${opts.port}'`,
+        8_000,
+      );
       return { connected: res.exitCode === 0, detail: res.exitCode === 0 ? undefined : 'connect failed/timed out' };
     },
 
