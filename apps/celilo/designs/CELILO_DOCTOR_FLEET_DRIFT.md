@@ -1,0 +1,143 @@
+# celilo doctor — fleet/runtime drift detection + defensive wiring
+
+## Status
+
+**Design for review. 2026-06-14.** Workstreams C (drift detection) + D (defensive
+hardening) from the celilo-mgr reconvergence planning. Author: Claude (Fable), at
+psbanka's request. Awaiting inline-comment review before implementation.
+
+## Context
+
+This session has been a game of whack-a-mole against **production drift** on
+celilo-mgr after the turnip→celilo-mgr migration. Each facet was found *by hand*,
+one debugging session at a time:
+
+- the event dispatcher wasn't running (ISS-0086)
+- the bus `subscribers` table was empty — the migration dropped it (ISS-0088)
+- the caddy→authentik→forgejo `dmz_ip` capability chain wasn't populated, so
+  forgejo can't regenerate (`$self:idp_dmz_ip not found`, ISS-0095 family)
+- a service hostname (forgejo git-ssh) was registered at its container IP instead
+  of the firewall natIp, unroutable from the LAN (ISS-0094 / ISS-0111)
+
+Every one of these was **silent** — no error until someone tried to use the thing.
+A migration that "looks done" but dropped the reactive layer and half the capability
+wiring is the dangerous kind of broken (ISS-0088's own words).
+
+The recurring meta-instinct of this session — terms-of-art guardrails, the issue-DB
+integrity gate, the e2e least-privileged vantage (ISS-0106) — is *turn hand-caught
+problems into automated detection*. This doc applies that instinct to production
+state.
+
+## User's vision
+
+Two coupled capabilities:
+
+- **C — `celilo doctor` detects drift.** One command an operator (or an agent) runs
+  against a live box that reports every drifted facet at once, with a remediation
+  for each — so the next migration/refactor doesn't require a multi-session manual
+  hunt. Run today on celilo-mgr it would surface ISS-0086, ISS-0088, `idp_dmz_ip`,
+  AND the git-ssh record in a single pass.
+- **D — celilo defends against drift.** The same checks, wired into the moments
+  drift is *introduced* (deploy, migration cutover, generate), so the system fails
+  loud at the source instead of silently weeks later.
+
+## Design decisions
+
+### D1. Extend `system doctor`, don't build a new command
+
+`celilo system doctor` already exists (`src/cli/commands/system-doctor.ts`) with the
+right bones: per-check findings (✔/⚠/✗), remediation hints, a summary, non-zero exit
+on issues, and an opt-in `--fix`. Today it has two **sections**: system
+prerequisites, and `@celilo/*` package-version drift. We add a third **section**:
+*fleet runtime*.
+
+- Keep the existing sections (install-environment health) untouched.
+- The new section is **state-aware** — it reads the celilo DB (modules,
+  capabilities), the event bus (`subscribers`, `dispatcher_heartbeat`), and the
+  module health surface. The existing two sections are stateless; this one isn't, so
+  it's skipped cleanly when there's no initialized DB (a fresh dev box).
+- Gate it so a dev-box `doctor` run isn't noisy: the fleet section runs only when a
+  celilo DB exists (i.e. on a management plane), or behind `--fleet`.
+
+### D2. The checks ARE this session's issues (one check per drift class)
+
+| Check | Detects | Issue | Heal (`--fix`) |
+|---|---|---|---|
+| **dispatcher running** | no event dispatcher → reconciles/timers never deliver | ISS-0086 | suggest `celilo events install-daemon`; do not auto-install a daemon |
+| **subscribers reflect the fleet** | bus `subscribers` ≠ deployed modules' manifest `subscriptions:` (e.g. after restore) | ISS-0088 | `celilo events resync-subscriptions` (already exists; safe + idempotent) |
+| **capability-derived config resolves** | a deployed module's `source: capability` / `derive_from` value is empty/unresolvable (e.g. `idp_dmz_ip` ← authentik idp.dmz_ip ← caddy public_web.dmz_ip) | ISS-0095 / idp_dmz_ip | name the ordered redeploy (provider→consumer); do not auto-redeploy |
+| **service DNS at natIp, not container IP** | an internal split-horizon record for a public/service hostname points at a zone-side container IP a LAN device can't route to | ISS-0094 / ISS-0111 | suggest the provider redeploy; flag the record |
+
+Each check yields a `FleetFinding { id, status, summary, detail, remediation, autoFixable }`
+in the existing finding shape. `--fix` runs only the checks marked `autoFixable` and
+non-destructive (today: subscribers resync). Everything else is *report + named
+manual remediation* — never an unattended prod redeploy (no-surprises; the operator
+owns cascading redeploys).
+
+### D3. Detection is read-only and cheap; healing is opt-in and conservative
+
+The default `doctor` run mutates nothing — it reads DB + bus + (optionally) probes
+the resolver. `--fix` is allow-listed to safe, idempotent operations. This mirrors
+the read-only-first / separately-scoped-mutation split we want for the celilo MCP
+(ISS-0112) — and the fleet checks are the natural first tools that MCP would expose.
+
+### D4 (workstream D). Wire the checks into where drift is BORN
+
+The detector is reactive (run it and find out). Defensiveness means the same
+predicates run at the introduction points:
+
+1. **Deploy preflight** (`deploy-preflight.ts`): before a deploy that depends on a
+   capability-derived value, assert the provider's capability data actually carries
+   it — so `idp_dmz_ip not found` becomes a clear preflight error ("authentik's
+   idp.dmz_ip is empty — redeploy authentik first") instead of a cryptic
+   generate-time crash.
+2. **Generate-time** template resolution: an unresolved `$self:<x>` that derives from
+   a capability should fail with the *named* missing link, not a generic "not found
+   in module configuration".
+3. **Migration / restore DoD**: the cutover isn't "done" until the fleet section is
+   green — dispatcher up, subscribers match the fleet, capability chains resolve.
+   (ISS-0088 already mandates this in prose; this makes it a runnable gate:
+   `celilo system doctor --fleet` must pass.)
+
+D4 is where C pays for itself: the detector's predicates become the preventer's
+assertions. Build the predicates once (D2), call them from both.
+
+## Implementation plan
+
+- **Phase 1 — the fleet section (C, read-only).** Add `runFleetChecks(): FleetFinding[]`
+  composing existing building blocks (`subscribers-status` / the bus heartbeat for
+  dispatcher + subscribers; capability-data lookups for the derived-value check).
+  Render as a third section in `system-doctor.ts`; skip cleanly with no DB. Unit-test
+  each predicate against a seeded isolated DB + bus (the pattern used in
+  `module-subscriptions.test.ts`).
+- **Phase 2 — `--fix` for the safe ones.** Wire subscribers-resync into `--fix`;
+  everything else stays report-only with a named remediation.
+- **Phase 3 — defensive wiring (D).** Lift the predicates into a shared module and
+  call them from deploy-preflight + generate + the migration DoD gate.
+- **Phase 4 — DNS-record check.** The natIp-vs-container-IP predicate (needs a
+  resolver probe or the registrar's record values); lands last because it's the
+  fuzziest to assert without a vantage (cf. ISS-0106).
+
+## Testing strategy
+
+- Per-predicate unit tests on isolated DB + bus (seed a fleet, drop the dispatcher /
+  empty the subscribers / null a capability value, assert the finding fires; then
+  heal and assert it clears).
+- A doctor-renders-fleet-section integration test.
+- No cele2e required for the detector; the migration-DoD gate (Phase 3) is the piece
+  an e2e would exercise.
+
+## Critical files
+
+- `apps/celilo/src/cli/commands/system-doctor.ts` — add the fleet section
+- `apps/celilo/src/services/` — new `fleet-checks.ts` (the shared predicates)
+- compose: `subscribers-status.ts`, the bus `dispatcher_heartbeat`,
+  `module-subscriptions.ts` (`resyncAllSubscriptions`), capability-data lookups
+- wire (Phase 3): `deploy-preflight.ts`, the generate path, the migration/restore DoD
+
+## Related
+
+- Issues: ISS-0086, ISS-0088, ISS-0094, ISS-0095, ISS-0106, ISS-0111, ISS-0112 (the
+  MCP that would expose these checks as tools).
+- This is the detection/prevention counterpart to **workstream B** (the manual
+  reconvergence) — once C/D land, B becomes a one-command check + named fixes.
