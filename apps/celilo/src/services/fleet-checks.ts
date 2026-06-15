@@ -22,9 +22,22 @@ import { inArray } from 'drizzle-orm';
 import { getModuleStoragePath } from '../config/paths';
 import type { DbClient } from '../db/client';
 import { capabilities as capabilitiesTable, modules } from '../db/schema';
+import { resolveFirewallNatIp } from '../hooks/capability-loader';
 import type { ModuleManifest } from '../manifest/schema';
+import { getModuleSystems } from './deployed-systems';
+import { listDnsInternalRecords } from './dns-internal-records';
 import { type SupervisorPlatform, readInstalledUnit } from './events-daemon';
 import { resolveSubscription } from './module-subscriptions';
+
+/**
+ * Zones reachable from the operator's LAN. A celilo placement zone other
+ * than `internal` is firewall-segmented — an unmanaged LAN device has no
+ * route into it, so an internal-DNS record pointing at a container IP there
+ * is unreachable (the bug). The `internal` zone IS the LAN, so a record at
+ * one of its systems' IPs is fine. (Never pin literal subnets to zones —
+ * compare by the zone role the system carries.)
+ */
+const LAN_REACHABLE_ZONE = 'internal';
 
 export type FleetFindingStatus = 'ok' | 'warn' | 'fail';
 
@@ -477,6 +490,100 @@ export function checkCapabilityProviders(db: DbClient): FleetFinding {
   };
 }
 
+/**
+ * Internal split-horizon DNS records for service hostnames must resolve to
+ * the firewall natIp (the LAN-reachable DNAT ingress), not a zone-side
+ * container IP a LAN device can't route to (ISS-0094 / ISS-0111). Reads the
+ * dns_internal ledger offline — every `registerRecord({type:'A'})` the
+ * capability loader saw — and compares each to the natIp:
+ *   - == natIp                              → ok
+ *   - a segmented-zone system's container IP → fail (unroutable from the LAN)
+ *   - an `internal`-zone system's IP         → ok (that zone IS the LAN)
+ *   - anything else                          → warn (unknown / possibly stale)
+ *
+ * Skipped cleanly when no firewall advertises a natIp (a flat network has no
+ * segmented zones, so container IPs are reachable).
+ */
+export async function checkServiceDns(db: DbClient): Promise<FleetFinding> {
+  const records = listDnsInternalRecords(db);
+  const base = {
+    id: 'service-dns',
+    title: 'service DNS points at the firewall natIp',
+    autoFixable: false,
+  } as const;
+
+  if (records.length === 0) {
+    return {
+      ...base,
+      status: 'ok',
+      summary: 'no internal DNS records registered',
+      detail: [],
+      remediation: null,
+    };
+  }
+
+  const natIp = await resolveFirewallNatIp(db);
+  if (!natIp) {
+    return {
+      ...base,
+      status: 'ok',
+      summary: `${records.length} internal DNS record(s); no firewall natIp to check against`,
+      detail: ['no firewall advertises a natIp — flat network, container IPs are LAN-reachable'],
+      remediation: null,
+    };
+  }
+
+  // Map every deployed system's container IP → its zone, so a record can be
+  // recognized as pointing at a segmented-zone container (the bug) vs an
+  // internal-zone (LAN) system.
+  const ipZone = new Map<string, { moduleId: string; zone: string }>();
+  for (const mod of loadDeployedModules(db)) {
+    for (const sys of getModuleSystems(mod.id, db)) {
+      if (sys.ipv4_address) ipZone.set(sys.ipv4_address, { moduleId: mod.id, zone: sys.zone });
+    }
+  }
+
+  const atContainer: string[] = [];
+  const atOther: string[] = [];
+  for (const r of records) {
+    if (r.ip === natIp) continue;
+    const owner = ipZone.get(r.ip);
+    if (owner && owner.zone !== LAN_REACHABLE_ZONE) {
+      atContainer.push(
+        `${r.host} → ${r.ip} (${owner.moduleId}'s ${owner.zone}-zone container IP — a LAN device can't route there; should be the natIp ${natIp})`,
+      );
+    } else if (!owner) {
+      atOther.push(`${r.host} → ${r.ip} (neither the natIp ${natIp} nor a known system IP)`);
+    }
+  }
+
+  const detail: string[] = [];
+  const statuses: FleetFindingStatus[] = [];
+  if (atContainer.length > 0) {
+    statuses.push('fail');
+    detail.push(...atContainer);
+  }
+  if (atOther.length > 0) {
+    statuses.push('warn');
+    detail.push(...atOther);
+  }
+
+  const status = worst(statuses);
+  return {
+    ...base,
+    status,
+    summary:
+      status === 'ok'
+        ? `${records.length} internal DNS record(s) resolve to the natIp or a LAN-reachable system`
+        : 'internal DNS records point at zone-side IPs unreachable from the LAN',
+    detail,
+    remediation:
+      status === 'fail'
+        ? 'redeploy the provider so it registers the record at the firewall natIp (firewall.exposeService result), not the container IP'
+        : null,
+  };
+}
+
 export interface RunFleetChecksOptions {
   now?: number;
   installedCodeMtimeMs?: number | null;
@@ -487,14 +594,15 @@ export interface RunFleetChecksOptions {
  * gating (skip when there's no celilo DB) and rendering; this just
  * returns the findings, in the order they're shown.
  */
-export function runFleetChecks(
+export async function runFleetChecks(
   bus: Bus,
   db: DbClient,
   opts: RunFleetChecksOptions = {},
-): FleetFinding[] {
+): Promise<FleetFinding[]> {
   return [
     checkDispatcher(bus, { now: opts.now, installedCodeMtimeMs: opts.installedCodeMtimeMs }),
     checkSubscribers(bus, db),
     checkCapabilityProviders(db),
+    await checkServiceDns(db),
   ];
 }

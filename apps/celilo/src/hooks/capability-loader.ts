@@ -31,6 +31,7 @@ import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { emitWebRoutesChangedAndWait } from '../services/celilo-events';
 import { getModuleSystems } from '../services/deployed-systems';
+import { withDnsInternalLedger } from '../services/dns-internal-records';
 import { withDnsRegistrationLedger } from '../services/dns-registrations';
 import { loadHookConfigMap } from './load-hook-config';
 
@@ -200,19 +201,27 @@ export async function loadCapabilityFunctions(
     const providerConfig = await loadModuleConfig(capability.moduleId, db);
     const providerSecrets = await loadModuleSecrets(capability.moduleId, masterKey, db);
 
-    // dns_registrar interfaces get the registration-ledger wrapper:
-    // every successful registerHost is recorded in dns_registrations so
-    // the provider's refresh_registrations hook can re-assert it later
-    // (designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md B2). The loader is
-    // the one layer that knows both provider and consumer.
-    const withLedgerIfDnsRegistrar = (iface: unknown): unknown =>
-      capName === 'dns_registrar'
-        ? withDnsRegistrationLedger(iface as DnsRegistrarCapability, {
-            db,
-            providerModuleId: capability.moduleId,
-            consumerModuleId: consumingModuleId,
-          })
-        : iface;
+    // dns_registrar and dns_internal interfaces get a registration-ledger
+    // wrapper: every successful registerHost / registerRecord is recorded so
+    // celilo has an offline record of what it asked DNS to serve. The
+    // external ledger feeds the provider's refresh_registrations hook
+    // (DISPATCHER_DAEMON_AND_TIMER_EVENTS.md B2); the internal ledger feeds
+    // the doctor's natIp drift check (CELILO_DOCTOR_FLEET_DRIFT.md Phase 4).
+    // The loader is the one layer that knows both provider and consumer.
+    const ledgerCtx = {
+      db,
+      providerModuleId: capability.moduleId,
+      consumerModuleId: consumingModuleId,
+    };
+    const withLedger = (iface: unknown): unknown => {
+      if (capName === 'dns_registrar') {
+        return withDnsRegistrationLedger(iface as DnsRegistrarCapability, ledgerCtx);
+      }
+      if (capName === 'dns_internal') {
+        return withDnsInternalLedger(iface as DnsInternalCapability, ledgerCtx);
+      }
+      return iface;
+    };
 
     try {
       // Dynamically import the capability module. Try the default export
@@ -237,7 +246,7 @@ export async function loadCapabilityFunctions(
           systems: getModuleSystems(capability.moduleId, db),
           logger,
         });
-        result[capName] = withLedgerIfDnsRegistrar(capabilityInterface);
+        result[capName] = withLedger(capabilityInterface);
         debugLog(`${capName}: loaded via defineCapabilityFunction`);
         continue;
       }
@@ -253,7 +262,7 @@ export async function loadCapabilityFunctions(
       );
 
       if (capabilityInterface) {
-        result[capName] = withLedgerIfDnsRegistrar(
+        result[capName] = withLedger(
           wrapWithLogging(capabilityInterface as object, logger, capName),
         );
         debugLog(`${capName}: loaded via legacy factory`);

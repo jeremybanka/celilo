@@ -469,6 +469,44 @@ export const dnsRegistrations = sqliteTable(
 );
 
 /**
+ * Internal split-horizon DNS A-record ledger. Mirrors `dns_registrations`
+ * but for the dns_internal capability (technitium/knot): the capability
+ * loader records every `dns_internal.registerRecord({type:'A'})` here so
+ * celilo has an offline, queryable record of what hostname → IP it asked
+ * the internal resolver to serve. Without this, the only source of truth
+ * is the resolver's own DB, requiring a live probe (ISS-0094 / ISS-0111).
+ *
+ * `celilo system doctor` reads this to assert service hostnames resolve to
+ * the firewall natIp (LAN-reachable) and not a zone-side container IP that
+ * a LAN device can't route to. Rows die with either module via FK cascade.
+ */
+export const dnsInternalRecords = sqliteTable(
+  'dns_internal_records',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    providerModuleId: text('provider_module_id')
+      .notNull()
+      .references(() => modules.id, { onDelete: 'cascade' }),
+    consumerModuleId: text('consumer_module_id')
+      .notNull()
+      .references(() => modules.id, { onDelete: 'cascade' }),
+    /** The registered hostname (e.g. "git-ssh.git.celilo.computer"). */
+    host: text('host').notNull(),
+    /** The A-record value celilo asked the resolver to serve. */
+    ip: text('ip').notNull(),
+    registeredAt: integer('registered_at', { mode: 'timestamp' })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (table) => ({
+    providerHostUnique: uniqueIndex('dns_internal_records_provider_host_idx').on(
+      table.providerModuleId,
+      table.host,
+    ),
+  }),
+);
+
+/**
  * Backup storage providers - destinations for backup archives
  * Supports local filesystem and S3-compatible storage (AWS S3, MinIO, Backblaze B2, Wasabi)
  */

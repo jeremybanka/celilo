@@ -4,13 +4,20 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { type Bus, defineEvents, openBus } from '@celilo/event-bus';
 import type { DbClient } from '../db/client';
-import { capabilities as capabilitiesTable, modules } from '../db/schema';
+import {
+  capabilities as capabilitiesTable,
+  dnsInternalRecords,
+  moduleConfigs,
+  moduleSystems,
+  modules,
+} from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
 import { setupTestDatabase } from '../test-utils/setup-test-db';
 import { getDaemonUnitPath } from './events-daemon';
 import {
   checkCapabilityProviders,
   checkDispatcher,
+  checkServiceDns,
   checkSubscribers,
   describeCapabilityProblem,
   findBrokenCapabilityDerivations,
@@ -299,6 +306,95 @@ describe('checkSubscribers + checkCapabilityProviders', () => {
       const f = checkCapabilityProviders(db);
       expect(f.status).toBe('ok');
       expect(f.detail.join(' ')).toContain('celilo capability chain');
+    });
+  });
+
+  describe('checkServiceDns', () => {
+    const NAT_IP = '192.168.0.253';
+
+    function seedFirewall(moduleId: string, natIp: string): void {
+      insertModule(moduleId, baseManifest({ id: moduleId, name: moduleId }));
+      db.insert(capabilitiesTable)
+        .values({ moduleId, capabilityName: 'firewall', version: '1.0.0', data: {} })
+        .run();
+      db.insert(moduleConfigs)
+        .values({ moduleId, key: 'nat_ip', value: natIp, valueJson: JSON.stringify(natIp) })
+        .run();
+    }
+
+    function seedSystem(moduleId: string, ip: string, zone: 'dmz' | 'internal'): void {
+      db.insert(moduleSystems)
+        .values({
+          moduleId,
+          name: 'main',
+          hostname: moduleId,
+          ipv4Address: ip,
+          zone,
+          infraType: 'container_service',
+        })
+        .run();
+    }
+
+    function seedRecord(provider: string, consumer: string, host: string, ip: string): void {
+      db.insert(dnsInternalRecords)
+        .values({ providerModuleId: provider, consumerModuleId: consumer, host, ip })
+        .run();
+    }
+
+    it('is ok when no internal DNS records are registered', async () => {
+      const f = await checkServiceDns(db);
+      expect(f.status).toBe('ok');
+      expect(f.summary).toContain('no internal DNS records');
+    });
+
+    it('skips (ok) when records exist but no firewall natIp is configured', async () => {
+      insertModule('technitium', baseManifest({ id: 'technitium', name: 'Technitium' }));
+      insertModule('caddy', baseManifest({ id: 'caddy', name: 'Caddy' }));
+      seedRecord('technitium', 'caddy', 'git.celilo.computer', '10.0.10.10');
+      const f = await checkServiceDns(db);
+      expect(f.status).toBe('ok');
+      expect(f.detail.join(' ')).toContain('no firewall');
+    });
+
+    it('is ok when a service record points at the natIp', async () => {
+      seedFirewall('iptables', NAT_IP);
+      insertModule('technitium', baseManifest({ id: 'technitium', name: 'Technitium' }));
+      insertModule('caddy', baseManifest({ id: 'caddy', name: 'Caddy' }));
+      seedRecord('technitium', 'caddy', 'git.celilo.computer', NAT_IP);
+      const f = await checkServiceDns(db);
+      expect(f.status).toBe('ok');
+    });
+
+    it('fails when a record points at a segmented-zone container IP', async () => {
+      seedFirewall('iptables', NAT_IP);
+      insertModule('technitium', baseManifest({ id: 'technitium', name: 'Technitium' }));
+      insertModule('forgejo', baseManifest({ id: 'forgejo', name: 'Forgejo' }));
+      seedSystem('forgejo', '10.0.20.14', 'dmz');
+      seedRecord('technitium', 'forgejo', 'git-ssh.git.celilo.computer', '10.0.20.14');
+      const f = await checkServiceDns(db);
+      expect(f.status).toBe('fail');
+      expect(f.detail.join(' ')).toContain('dmz-zone container IP');
+      expect(f.remediation).toContain('natIp');
+    });
+
+    it('is ok when a record points at an internal-zone (LAN) system IP', async () => {
+      seedFirewall('iptables', NAT_IP);
+      insertModule('technitium', baseManifest({ id: 'technitium', name: 'Technitium' }));
+      insertModule('homebridge', baseManifest({ id: 'homebridge', name: 'Homebridge' }));
+      seedSystem('homebridge', '192.168.0.50', 'internal');
+      seedRecord('technitium', 'homebridge', 'hb.celilo.computer', '192.168.0.50');
+      const f = await checkServiceDns(db);
+      expect(f.status).toBe('ok');
+    });
+
+    it('warns when a record points at neither the natIp nor a known system IP', async () => {
+      seedFirewall('iptables', NAT_IP);
+      insertModule('technitium', baseManifest({ id: 'technitium', name: 'Technitium' }));
+      insertModule('caddy', baseManifest({ id: 'caddy', name: 'Caddy' }));
+      seedRecord('technitium', 'caddy', 'stale.celilo.computer', '203.0.113.9');
+      const f = await checkServiceDns(db);
+      expect(f.status).toBe('warn');
+      expect(f.detail.join(' ')).toContain('known system IP');
     });
   });
 });

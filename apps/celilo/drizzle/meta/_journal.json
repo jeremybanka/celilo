@@ -71,6 +71,13 @@
       "when": 1781280898000,
       "tag": "0009_dns_registrations",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1781481600000,
+      "tag": "0010_dns_internal_records",
+      "breakpoints": true
     }
   ]
 }

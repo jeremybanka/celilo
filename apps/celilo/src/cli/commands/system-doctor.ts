@@ -341,11 +341,11 @@ function renderFleetFinding(f: FleetFinding): string[] {
  * cleanly on a fresh dev box with no DB unless `--fleet` forces it. `--fix`
  * runs only the auto-fixable checks (today: subscribers resync).
  */
-function renderFleetSection(opts: { forced: boolean; fix: boolean }): {
+async function renderFleetSection(opts: { forced: boolean; fix: boolean }): Promise<{
   lines: string[];
   failCount: number;
   warnCount: number;
-} {
+}> {
   const lines: string[] = ['Fleet runtime'];
   const dbExists = existsSync(getDbPath());
 
@@ -363,7 +363,9 @@ function renderFleetSection(opts: { forced: boolean; fix: boolean }): {
   const bus = openBus({ dbPath: getEventBusPath(), events: defineEvents({}) });
   try {
     const db = getDb();
-    let findings = runFleetChecks(bus, db, { installedCodeMtimeMs: installedEventBusMtime() });
+    let findings = await runFleetChecks(bus, db, {
+      installedCodeMtimeMs: installedEventBusMtime(),
+    });
 
     if (opts.fix) {
       const subscribers = findings.find((f) => f.id === 'subscribers');
@@ -514,7 +516,7 @@ export async function handleSystemDoctor(
 
   // Fleet-runtime section (state-aware; only renders on a management
   // plane with a celilo DB, or when --fleet forces it).
-  const fleet = renderFleetSection({ forced: flags.fleet === true, fix });
+  const fleet = await renderFleetSection({ forced: flags.fleet === true, fix });
   if (fleet.lines.length > 0) {
     lines.push(...fleet.lines);
     lines.push('');
