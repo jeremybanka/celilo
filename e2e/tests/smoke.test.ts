@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { network, progress, type NetworkHandle } from '@celilo/e2e';
+import { network, progress, ZONE_GATEWAYS, type NetworkHandle } from '@celilo/e2e';
 
 describe('e2e smoke test', () => {
   let net: NetworkHandle;
@@ -16,7 +16,7 @@ describe('e2e smoke test', () => {
 
     // Management can reach fw-main
     progress('pinging fw-main from management', 'fw-main reachable');
-    const pingFwMain = await net.exec('management', 'ping -c1 -W3 192.168.0.254');
+    const pingFwMain = await net.exec('management', `ping -c1 -W3 ${ZONE_GATEWAYS.internal}`);
     expect(pingFwMain.exitCode).toBe(0);
 
     // Management can reach dmz machine

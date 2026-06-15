@@ -368,3 +368,23 @@ export const ZONE_SUBNETS: Record<Zone, string> = {
 export function internalNatIp(): string {
   return '192.168.0.253';
 }
+
+/**
+ * The internal network's internet-facing gateway router (the greenwave / fw-isp sim) — the
+ * default route for internal devices toward the internet. Distinct from
+ * `ZONE_GATEWAYS.internal` (fw-main), which is the firewall to the segmented zones. Reference
+ * this instead of hardcoding the address in a test.
+ */
+export function greenwaveRouterIp(): string {
+  return '192.168.0.1';
+}
+
+/** The internal split-horizon DNS resolver (dns-int) in the e2e topology. */
+export function internalResolverIp(): string {
+  return '192.168.0.10';
+}
+
+/** The public upstream recursive resolver (the comcast-resolver sim). */
+export function publicResolverIp(): string {
+  return '100.100.0.1';
+}

@@ -12,7 +12,7 @@
  */
 
 import { afterAll, describe, expect, test } from 'bun:test';
-import { network, progress } from '@celilo/e2e';
+import { greenwaveRouterIp, network, progress, publicResolverIp, ZONE_GATEWAYS } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 describe('technitium DNS pipeline', () => {
@@ -46,7 +46,7 @@ describe('technitium DNS pipeline', () => {
     await net.deployFirewall({ zones: ['dmz', 'app'] });
 
     progress('adding machines', 'machines added');
-    await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
+    await net.celilo(`machine add ${greenwaveRouterIp()} --ssh-user root --earmark greenwave`);
     await net.celilo('machine add 192.168.0.53 --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone internal');
     await net.celilo('machine add 10.0.10.10 --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone dmz');
     await net.celilo('machine add 10.0.20.20 --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone app');
@@ -71,15 +71,15 @@ describe('technitium DNS pipeline', () => {
     await net.celilo(
       `module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123","celilo.computer":"test456"}'`,
     );
-    await net.celilo('module config set greenwave router_ip 192.168.0.1');
+    await net.celilo(`module config set greenwave router_ip ${greenwaveRouterIp()}`);
     await net.celilo('module secret set greenwave router_username admin');
     await net.celilo('module secret set greenwave router_password admin');
-    await net.celilo('module config set technitium upstream_dns 100.100.0.1');
+    await net.celilo(`module config set technitium upstream_dns ${publicResolverIp()}`);
     await net.celilo('module config set technitium target_ip 192.168.0.53/24');
     await net.celilo('module config set technitium vmid 9999');
     await net.celilo('module config set technitium hostname dns-int');
     await net.celilo('module config set technitium domain iamtheinternet.org');
-    await net.celilo('module config set technitium gateway 192.168.0.254');
+    await net.celilo(`module config set technitium gateway ${ZONE_GATEWAYS.internal}`);
     await net.celilo('module config set technitium vlan 0');
     await net.celilo('module secret set technitium admin_password technitium-admin-pass');
     await net.celilo('module secret set technitium api_token test-api-token');
@@ -111,8 +111,8 @@ describe('technitium DNS pipeline', () => {
 
     const leaseCheck = await net.exec('dhcp-client', 'cat /var/lib/dhcp/dhclient.leases 2>/dev/null');
     expect(leaseCheck.exitCode).toBe(0);
-    expect(leaseCheck.stdout).toContain('192.168.0.1');
-    progress.done('DHCP client has default DNS (192.168.0.1)');
+    expect(leaseCheck.stdout).toContain(greenwaveRouterIp());
+    progress.done(`DHCP client has default DNS (${greenwaveRouterIp()})`);
   }, 30_000);
 
   // Stage 3: Deploy technitium and verify DNS

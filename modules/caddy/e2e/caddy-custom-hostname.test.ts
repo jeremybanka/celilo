@@ -1,5 +1,5 @@
 import { afterAll, describe, test } from 'bun:test';
-import { assertFrontedServicePositives, internalNatIp, progress } from '@celilo/e2e';
+import { assertFrontedServicePositives, greenwaveRouterIp, internalNatIp, progress } from '@celilo/e2e';
 import { CADDY_DEPLOYMENT } from '@celilo/e2e/fixtures';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
@@ -21,7 +21,7 @@ describe('caddy custom hostname', () => {
     await net.deployFirewall({ zones: ['dmz'] });
 
     progress('adding machines', 'machines added');
-    await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
+    await net.celilo(`machine add ${greenwaveRouterIp()} --ssh-user root --earmark greenwave`);
     await net.celilo('machine add 10.0.10.10 --ssh-user root');
 
     progress('importing modules', 'modules imported');
@@ -33,7 +33,7 @@ describe('caddy custom hostname', () => {
     await net.celilo(
       `module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123"}'`,
     );
-    await net.celilo('module config set greenwave router_ip 192.168.0.1');
+    await net.celilo(`module config set greenwave router_ip ${greenwaveRouterIp()}`);
     await net.celilo('module secret set greenwave router_username admin');
     await net.celilo('module secret set greenwave router_password admin');
     await net.celilo('module config set caddy hostname deathstar');

@@ -19,7 +19,7 @@
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { network, progress } from '@celilo/e2e';
+import { assertFrontedServicePositives, network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const MODULE_DIR = join(import.meta.dir, '..');
@@ -63,6 +63,7 @@ describe('celilo-registry deploy', () => {
         // routes any docker exec against 'registry' to the shared-infra
         // stand-in (port 80, no target-setup) instead of this LXC.
         .app({ 'celilo-registry': '10.0.20.50' })
+        .observe('publicInternet')
         .start();
 
       progress('publishing celilo-registry to e2e registry', 'module published');
@@ -144,6 +145,11 @@ describe('celilo-registry deploy', () => {
     expect(config.dl).toContain(PATH_PREFIX);
     expect(config.api).toContain(DOMAIN);
     expect(config.api).toContain(PATH_PREFIX);
+
+    // Positive vantage assertion (ISS-0117): from the public internet, the registry host
+    // resolves to a public IP and serves valid HTTPS at the sparse-index config path.
+    progress('asserting public vantage', 'public vantage asserted');
+    await assertFrontedServicePositives(net, { fqdn: DOMAIN, path: `${PATH_PREFIX}/index/config.json` });
 
     progress.done('config.json verified');
   }, 120_000);

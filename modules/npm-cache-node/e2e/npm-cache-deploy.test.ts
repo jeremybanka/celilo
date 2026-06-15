@@ -34,7 +34,7 @@
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { network, progress } from '@celilo/e2e';
+import { assertFrontedServicePositives, network, progress, publicResolverIp } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const NPM_CACHE_MODULE_DIR = join(import.meta.dir, '..');
@@ -82,6 +82,7 @@ describe('npm-cache-node deploy', () => {
         .dmz({ caddy: '10.0.10.10' })
         .app({ 'npm-cache': NPM_CACHE_IP })
         .internal({ 'dns-int': DNS_INT_IP })
+        .observe('publicInternet')
         .start();
 
       progress('publishing modules to e2e registry', 'modules published');
@@ -112,7 +113,7 @@ describe('npm-cache-node deploy', () => {
 
       progress('configuring modules', 'modules configured');
       await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`);
-      await net.celilo('module config set knot-unbound-internal upstream_dns 100.100.0.1');
+      await net.celilo(`module config set knot-unbound-internal upstream_dns ${publicResolverIp()}`);
       await net.celilo(`module config set knot-unbound-internal domain ${DOMAIN}`);
       await net.celilo(
         `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
@@ -232,6 +233,11 @@ describe('npm-cache-node deploy', () => {
     );
     expect(lsResult.exitCode).toBe(0);
     expect(lsResult.stdout).toMatch(/\.tgz/);
+
+    // Positive vantage assertion (ISS-0117): from the public internet, the npm-cache host
+    // resolves to a public IP and serves valid HTTPS at /-/ping.
+    progress('asserting public vantage', 'public vantage asserted');
+    await assertFrontedServicePositives(net, { fqdn: NPM_CACHE_FQDN, path: '/-/ping' });
 
     progress.done('pass-through verified');
   }, 240_000);

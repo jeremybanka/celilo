@@ -27,7 +27,7 @@
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { network, progress } from '@celilo/e2e';
+import { network, progress, publicResolverIp } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const MODULE_DIR = join(import.meta.dir, '..');
@@ -94,7 +94,7 @@ describe('base-module aspect fan-out (knot-unbound-internal)', () => {
         `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
       );
       await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`);
-      await net.celilo('module config set knot-unbound-internal upstream_dns 100.100.0.1');
+      await net.celilo(`module config set knot-unbound-internal upstream_dns ${publicResolverIp()}`);
       await net.celilo(`module config set knot-unbound-internal domain ${DOMAIN}`);
 
       progress('deploying namecheap (registers dns_registrar capability)', 'namecheap deployed');
@@ -123,9 +123,9 @@ describe('base-module aspect fan-out (knot-unbound-internal)', () => {
     // demoting the previously-discovered upstream to dns.fallback.
     const primary = await net.celilo('system config get dns.primary');
     expect(primary.stdout).toContain(DNS_IP);
-    // The prior upstream (harness-seeded 100.100.0.1) is now the fallback.
+    // The prior upstream (harness-seeded public resolver) is now the fallback.
     const fallback = await net.celilo('system config get dns.fallback');
-    expect(fallback.stdout).toContain('100.100.0.1');
+    expect(fallback.stdout).toContain(publicResolverIp());
   });
 
   // ── Stage 2: assert resolv.conf landed on every fleet system ────────────

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { network, progress } from '@celilo/e2e';
+import { greenwaveRouterIp, network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 describe('caddy wrong zone', () => {
@@ -23,7 +23,7 @@ describe('caddy wrong zone', () => {
 
     // Add machines — caddy machine is on app zone, not dmz
     progress('adding machines (caddy on wrong zone)', 'machines added');
-    await net.celilo('machine add 192.168.0.1 --ssh-user root --earmark greenwave');
+    await net.celilo(`machine add ${greenwaveRouterIp()} --ssh-user root --earmark greenwave`);
     await net.celilo('machine add 10.0.20.10 --ssh-user root');
 
     // Import modules
@@ -37,7 +37,7 @@ describe('caddy wrong zone', () => {
     await net.celilo(
       `module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123"}'`,
     );
-    await net.celilo('module config set greenwave router_ip 192.168.0.1');
+    await net.celilo(`module config set greenwave router_ip ${greenwaveRouterIp()}`);
     await net.celilo('module secret set greenwave router_username admin');
     await net.celilo('module secret set greenwave router_password admin');
     await net.celilo('module config set caddy hostname www');

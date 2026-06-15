@@ -34,7 +34,7 @@
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { progress } from '@celilo/e2e';
+import { assertFrontedHostnames, progress } from '@celilo/e2e';
 import { CADDY_DEPLOYMENT } from '@celilo/e2e/fixtures';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
@@ -51,7 +51,7 @@ describe('caddy multi-hostname deploy', () => {
   });
 
   test('issues ACME certs for every configured hostname', async () => {
-    net = await CADDY_DEPLOYMENT().topology('direct-internet').start();
+    net = await CADDY_DEPLOYMENT().topology('direct-internet').observe('publicInternet').start();
 
     // Publish the local caddy source — without this the test pulls the
     // last-published version from the e2e registry, missing the very
@@ -121,6 +121,11 @@ describe('caddy multi-hostname deploy', () => {
         `HTTPS response from ${hostname}`,
       );
     }
+
+    // Positive vantage assertion (ISS-0117): from the public internet, every fronted hostname
+    // resolves to a public IP and serves valid HTTPS.
+    progress('asserting public vantage for all hostnames', 'public vantage asserted');
+    await assertFrontedHostnames(net, HOSTNAMES, {});
 
     progress.done('multi-hostname caddy verified end-to-end');
   }, 360_000);

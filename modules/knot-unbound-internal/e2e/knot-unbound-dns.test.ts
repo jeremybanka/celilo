@@ -11,7 +11,7 @@
  */
 
 import { afterAll, describe, test } from 'bun:test';
-import { network, progress } from '@celilo/e2e';
+import { network, progress, publicResolverIp } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const DOMAIN = 'iamtheinternet.org';
@@ -67,7 +67,7 @@ describe('knot + unbound internal DNS', () => {
 
       progress('configuring knot-unbound-internal', 'knot configured');
       await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`);
-      await net.celilo('module config set knot-unbound-internal upstream_dns 100.100.0.1');
+      await net.celilo(`module config set knot-unbound-internal upstream_dns ${publicResolverIp()}`);
       // `domain` is required (manifest.yml: source: user, required: true)
       // since commit cea7aec renamed it from primary_zone — no more
       // auto-derivation from $capability:dns_registrar.primary_domain.

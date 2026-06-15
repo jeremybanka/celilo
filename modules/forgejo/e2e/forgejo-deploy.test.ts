@@ -45,7 +45,7 @@
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { network, progress } from '@celilo/e2e';
+import { network, progress, publicResolverIp } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 import { chromium } from 'playwright';
 
@@ -159,7 +159,7 @@ describe('forgejo deploy', () => {
 
       progress('configuring modules', 'modules configured');
       await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`);
-      await net.celilo('module config set knot-unbound-internal upstream_dns 100.100.0.1');
+      await net.celilo(`module config set knot-unbound-internal upstream_dns ${publicResolverIp()}`);
       await net.celilo(`module config set knot-unbound-internal domain ${DOMAIN}`);
       await net.celilo(
         `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,

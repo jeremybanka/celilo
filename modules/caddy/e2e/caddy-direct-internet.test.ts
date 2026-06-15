@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { network, progress } from '@celilo/e2e';
+import { assertFrontedServicePositives, network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 describe('caddy with direct internet (fw-main on isp-external)', () => {
@@ -13,6 +13,7 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
     net = await network()
       .topology('direct-internet')
       .dmz({ caddy: '10.0.10.10' })
+      .observe('publicInternet')
       .start();
 
     // In direct-internet topology, fw-main is on isp-external (100.100.0.100)
@@ -92,6 +93,11 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
       30_000,
       'HTTPS response from www.iamtheinternet.org',
     );
+
+    // Positive vantage assertion (ISS-0117): from the public internet, the name resolves to
+    // a public IP and serves valid HTTPS. Direct-internet has no home LAN / natIp seat.
+    progress('asserting public vantage', 'public vantage asserted');
+    await assertFrontedServicePositives(net, { fqdn: 'www.iamtheinternet.org' });
 
     progress.done('caddy serves HTTPS without ISP router (direct internet)');
   }, 300_000);

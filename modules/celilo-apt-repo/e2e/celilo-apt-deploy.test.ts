@@ -47,7 +47,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { execSync } from 'node:child_process';
 import { join } from 'node:path';
-import { network, progress } from '@celilo/e2e';
+import { assertFrontedServicePositives, network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const MODULE_DIR = join(import.meta.dir, '..');
@@ -102,6 +102,7 @@ describe('celilo-apt-repo deploy', () => {
         .topology('direct-internet')
         .dmz({ caddy: '10.0.10.10' })
         .app({ 'apt-repo': '10.0.20.50' })
+        .observe('publicInternet')
         .start();
 
       progress('publishing celilo-apt-repo to e2e registry', 'module published');
@@ -242,6 +243,11 @@ describe('celilo-apt-repo deploy', () => {
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toContain('-----BEGIN PGP PUBLIC KEY BLOCK-----');
     expect(r.stdout).toContain('-----END PGP PUBLIC KEY BLOCK-----');
+
+    // Positive vantage assertion (ISS-0117): from the public internet, the apt hostname
+    // resolves to a public IP and serves valid HTTPS at /gpg.
+    progress('asserting public vantage', 'public vantage asserted');
+    await assertFrontedServicePositives(net, { fqdn: APT_HOSTNAME, path: '/gpg' });
 
     progress.done('/gpg endpoint serves expected armor block');
   }, 90_000);
