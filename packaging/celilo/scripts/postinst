@@ -53,11 +53,19 @@ case "$1" in
     sudo -u "$CELILO_USER" -H bash -c \
       "cd '$CELILO_HOME' && mise exec -- bun add @celilo/cli@$CELILO_VERSION --no-save --production"
 
-    # 6. Initialize the celilo DB if it doesn't exist.
-    #    'celilo system init --accept-defaults' is idempotent and
-    #    writes nothing if the DB is already populated.
+    # 6. Initialize a fresh DB, or migrate an existing one (ISS-0100).
+    #    A fresh DB: 'system init' creates + migrates it. An existing DB
+    #    (the upgrade case): 'system migrate' applies any pending drizzle
+    #    migrations so the schema never lags the just-installed code. Both
+    #    are idempotent. Fail-loud under `set -e`: a migrate failure blocks
+    #    the configure rather than shipping a half-migrated schema. An
+    #    existing DB from before the drizzle-authoritative change needs a
+    #    one-time hand remediation FIRST (see ISS-0100) — until then this
+    #    will (correctly) refuse.
     if [ ! -f "$CELILO_HOME/celilo.db" ]; then
       sudo -u "$CELILO_USER" -H /usr/local/bin/celilo system init --accept-defaults
+    else
+      sudo -u "$CELILO_USER" -H /usr/local/bin/celilo system migrate
     fi
     ;;
 
