@@ -62,6 +62,19 @@ variables:
       source: capability
       derive_from: $capability:git_forge.forge_fqdn
 
+    # caddy's dmz ingress IP for the forge. The runner lives in the dmz; the
+    # shared resolver answers the firewall natIp for forge_fqdn, which a dmz
+    # host can't route to (ISS-0095). setup.ts pins `forge_fqdn -> forge_dmz_ip`
+    # in the LXC's /etc/hosts before registering, so the register request (and
+    # the running daemon's polling) hit caddy's dmz IP in the same subnet.
+    # Mirrors forgejo's own idp_dmz_ip pin. Bare ref from the git_forge data.
+    - name: forge_dmz_ip
+      type: string
+      required: false
+      description: caddy dmz ingress IP for forge_fqdn, pinned in /etc/hosts (derived from git_forge capability)
+      source: capability
+      derive_from: $capability:git_forge.forge_dmz_ip
+
     - name: runner_org
       type: string
       required: false

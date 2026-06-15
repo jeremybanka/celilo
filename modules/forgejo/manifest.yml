@@ -54,6 +54,12 @@ provides:
         # reference (like idp's auth_url), NOT a value with embedded template
         # text. Consumers build composite URLs (https://<fqdn>/) from this.
         forge_fqdn: "$self:forgejo_fqdn"
+        # caddy's dmz ingress IP (= forgejo's own idp_dmz_ip — the same caddy
+        # terminates auth.<domain> AND git.<domain>). A dmz/10-net consumer (the
+        # forgejo-runner) pins forge_fqdn → this in /etc/hosts: the shared
+        # resolver answers the firewall natIp for the public FQDN, which a dmz
+        # host can't route to (ISS-0095). Bare $self ref — see forge_fqdn note.
+        forge_dmz_ip: "$self:idp_dmz_ip"
       functions:
         - issue_runner_token
 
