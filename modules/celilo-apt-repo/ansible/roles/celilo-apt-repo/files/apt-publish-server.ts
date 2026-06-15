@@ -116,7 +116,12 @@ async function handlePublish(req: Request): Promise<Response> {
   // X-Filename header (consumer sets it; reprepro reads the actual
   // version/arch out of the .deb so we just need a unique disk name).
   const filename = req.headers.get('X-Filename');
-  if (!filename || !/^celilo[a-z0-9_.+-]+\.deb$/.test(filename)) {
+  // Allow `~` (pre-release, e.g. 0.5.0~alpha.4) and `:` (epoch, e.g. 1:0.5.0) —
+  // both are valid in Debian versions and may appear in the .deb filename. The
+  // `^celilo`/`\.deb$` anchors plus the absence of `/` keep this traversal-safe;
+  // reprepro reads the real version from the .deb control, so the on-disk name
+  // need only be unique.
+  if (!filename || !/^celilo[a-z0-9_.+~:-]+\.deb$/.test(filename)) {
     return new Response('Bad Request: missing or invalid X-Filename\n', { status: 400 });
   }
 
