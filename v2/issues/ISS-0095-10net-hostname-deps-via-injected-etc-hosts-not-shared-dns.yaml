@@ -64,10 +64,11 @@ acceptance:
 
 related:
   docs: [
+    apps/celilo/designs/CADDY_HOST_PINS.md,
     v2/INTERNAL_ZONE_SERVICE_DNS.md,
     v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md,
   ]
-  issues: [ISS-0094, ISS-0096]
+  issues: [ISS-0094, ISS-0096, ISS-0114, ISS-0115]
 
 notes: |
   2026-06-13: Filed alongside ISS-0094 from the same live diagnosis. This is the
