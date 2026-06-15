@@ -30,10 +30,20 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
+import { defineEvents, openBus } from '@celilo/event-bus';
 import cliPkg from '../../../package.json' with { type: 'json' };
+import { getDbPath, getEventBusPath } from '../../config/paths';
+import { getDb } from '../../db/client';
+import {
+  type FleetFinding,
+  type FleetFindingStatus,
+  checkSubscribers,
+  runFleetChecks,
+} from '../../services/fleet-checks';
+import { resyncAllSubscriptions } from '../../services/module-subscriptions';
 import { checkAllPrerequisites, failingPrerequisites } from '../../system/prereqs';
 import type { CommandResult } from '../types';
 
@@ -296,6 +306,91 @@ function renderPrereqSection(): { lines: string[]; failingCount: number } {
   return { lines, failingCount: failingPrerequisites(checks).length };
 }
 
+/**
+ * mtime (ms) of the installed dispatcher code (`@celilo/event-bus`
+ * package.json). The fleet dispatcher check compares this against the
+ * running dispatcher's start time to spot a process on stale code. Null
+ * when the package can't be located (the staleness aspect is then skipped).
+ */
+function installedEventBusMtime(): number | null {
+  try {
+    const require = createRequire(import.meta.url);
+    return statSync(require.resolve('@celilo/event-bus/package.json')).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+const FLEET_GLYPH: Record<FleetFindingStatus, string> = {
+  ok: `${ANSI.green}✔${ANSI.reset}`,
+  warn: `${ANSI.yellow}⚠${ANSI.reset}`,
+  fail: `${ANSI.red}✗${ANSI.reset}`,
+};
+
+function renderFleetFinding(f: FleetFinding): string[] {
+  const lines = [`  ${FLEET_GLYPH[f.status]} ${f.title}  ${ANSI.dim}— ${f.summary}${ANSI.reset}`];
+  for (const d of f.detail) lines.push(`      ${ANSI.dim}${d}${ANSI.reset}`);
+  if (f.remediation && f.status !== 'ok')
+    lines.push(`    ${ANSI.dim}→ ${f.remediation}${ANSI.reset}`);
+  return lines;
+}
+
+/**
+ * The fleet-runtime section: dispatcher / subscribers / capability-chain
+ * drift, read from the celilo DB + event bus. State-aware, so it's skipped
+ * cleanly on a fresh dev box with no DB unless `--fleet` forces it. `--fix`
+ * runs only the auto-fixable checks (today: subscribers resync).
+ */
+function renderFleetSection(opts: { forced: boolean; fix: boolean }): {
+  lines: string[];
+  failCount: number;
+  warnCount: number;
+} {
+  const lines: string[] = ['Fleet runtime'];
+  const dbExists = existsSync(getDbPath());
+
+  if (!dbExists) {
+    if (opts.forced) {
+      lines.push(
+        `  ${ANSI.dim}skipped — no celilo database at ${getDbPath()} (not a management plane)${ANSI.reset}`,
+      );
+      return { lines, failCount: 0, warnCount: 0 };
+    }
+    // Dev box, no --fleet: don't render the section at all.
+    return { lines: [], failCount: 0, warnCount: 0 };
+  }
+
+  const bus = openBus({ dbPath: getEventBusPath(), events: defineEvents({}) });
+  try {
+    const db = getDb();
+    let findings = runFleetChecks(bus, db, { installedCodeMtimeMs: installedEventBusMtime() });
+
+    if (opts.fix) {
+      const subscribers = findings.find((f) => f.id === 'subscribers');
+      if (subscribers?.autoFixable && subscribers.status !== 'ok') {
+        const r = resyncAllSubscriptions();
+        lines.push(
+          `  ${ANSI.dim}--fix: re-registered ${r.registered} subscription(s) from ${r.modules} module(s).${ANSI.reset}`,
+        );
+        // Re-evaluate the subscribers finding so the section shows the healed state.
+        const healed = checkSubscribers(bus, db);
+        findings = findings.map((f) => (f.id === 'subscribers' ? healed : f));
+      }
+    }
+
+    let failCount = 0;
+    let warnCount = 0;
+    for (const f of findings) {
+      lines.push(...renderFleetFinding(f));
+      if (f.status === 'fail') failCount++;
+      else if (f.status === 'warn') warnCount++;
+    }
+    return { lines, failCount, warnCount };
+  } finally {
+    bus.close();
+  }
+}
+
 export async function handleSystemDoctor(
   _args: string[],
   flags: Record<string, string | boolean>,
@@ -397,61 +492,59 @@ export async function handleSystemDoctor(
 
   const fix = flags.fix === true;
 
+  // Drift repair (bun link). Does NOT early-return — the fleet section
+  // still runs on a --fix invocation so a single `--fix` heals both.
   if (fix && drifted.length > 0) {
     lines.push(`Repairing ${drifted.length} drifted package(s) with \`bun link\`:`);
     lines.push(...applyFix(drifted, cliRoot));
+    lines.push(`${ANSI.dim}\`bun unlink\` from each workspace dir reverses.${ANSI.reset}`);
     lines.push('');
+    // Linked from the workspace now — no longer drift for the summary.
+    driftCount = 0;
+    drifted.length = 0;
+  } else if (fix && drifted.length === 0) {
+    lines.push(`${ANSI.dim}--fix: no drifted packages to repair.${ANSI.reset}`);
+    lines.push('');
+  } else if (drifted.length > 0) {
     lines.push(
-      `${ANSI.dim}Re-run \`celilo system doctor\` to verify; \`bun unlink\` from each workspace dir reverses.${ANSI.reset}`,
+      `${ANSI.dim}Run \`celilo system doctor --fix\` to bun-link drifted packages from the workspace.${ANSI.reset}`,
     );
-    // Note: --fix only addresses drift, not missing prereqs. If prereqs
-    // failed, surface that even on a successful --fix run.
-    if (prereqResult.failingCount > 0) {
-      return {
-        success: false,
-        error: `${prereqResult.failingCount} system prerequisite(s) missing or below minimum — install before running celilo`,
-        details: lines.join('\n'),
-      };
-    }
-    return {
-      success: true,
-      message: lines.join('\n'),
-      rawOutput: true,
-    };
+    lines.push('');
   }
 
-  if (fix && drifted.length === 0) {
-    lines.push(`${ANSI.dim}--fix: nothing to repair.${ANSI.reset}`);
+  // Fleet-runtime section (state-aware; only renders on a management
+  // plane with a celilo DB, or when --fleet forces it).
+  const fleet = renderFleetSection({ forced: flags.fleet === true, fix });
+  if (fleet.lines.length > 0) {
+    lines.push(...fleet.lines);
+    lines.push('');
   }
 
-  if (driftCount > 0 || unresolvedCount > 0 || prereqResult.failingCount > 0) {
-    const summary: string[] = [];
-    if (prereqResult.failingCount > 0) {
-      summary.push(`${prereqResult.failingCount} prerequisite(s) missing/below-minimum`);
-    }
-    if (driftCount > 0) summary.push(`${driftCount} package(s) behind workspace`);
-    if (unresolvedCount > 0) summary.push(`${unresolvedCount} unresolved`);
-    if (drifted.length > 0) {
-      lines.push(
-        `${ANSI.dim}Run \`celilo system doctor --fix\` to bun-link drifted packages from the workspace.${ANSI.reset}`,
-      );
-    }
-    // Distinguish prereq-only from drift-only from both — the
-    // operator's next move is different.
-    const errorPrefix =
-      driftCount === 0 && unresolvedCount === 0
-        ? 'System prerequisites missing'
-        : prereqResult.failingCount === 0
-          ? 'Drift detected'
-          : 'Issues detected';
+  // Unified summary: anything that fails the run, with a per-cause count.
+  const problems: string[] = [];
+  if (prereqResult.failingCount > 0) {
+    problems.push(`${prereqResult.failingCount} prerequisite(s) missing/below-minimum`);
+  }
+  if (driftCount > 0) problems.push(`${driftCount} package(s) behind workspace`);
+  if (unresolvedCount > 0) problems.push(`${unresolvedCount} unresolved`);
+  if (fleet.failCount > 0) problems.push(`${fleet.failCount} fleet check(s) failing`);
+
+  if (problems.length > 0) {
     return {
       success: false,
-      error: `${errorPrefix}: ${summary.join(', ')}`,
+      error: `Issues detected: ${problems.join(', ')}`,
       details: lines.join('\n'),
     };
   }
 
-  lines.push(`${ANSI.green}OK${ANSI.reset} — no issues detected`);
+  // Fleet warnings don't fail the run, but they shouldn't read as a clean bill.
+  if (fleet.warnCount > 0) {
+    lines.push(
+      `${ANSI.yellow}OK with warnings${ANSI.reset} — ${fleet.warnCount} fleet warning(s); see above`,
+    );
+  } else {
+    lines.push(`${ANSI.green}OK${ANSI.reset} — no issues detected`);
+  }
   return {
     success: true,
     message: lines.join('\n'),

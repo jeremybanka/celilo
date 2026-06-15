@@ -1,0 +1,298 @@
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { type Bus, defineEvents, openBus } from '@celilo/event-bus';
+import type { DbClient } from '../db/client';
+import { capabilities as capabilitiesTable, modules } from '../db/schema';
+import type { ModuleManifest } from '../manifest/schema';
+import { setupTestDatabase } from '../test-utils/setup-test-db';
+import { getDaemonUnitPath } from './events-daemon';
+import { checkCapabilityProviders, checkDispatcher, checkSubscribers } from './fleet-checks';
+
+const MINUTE = 60_000;
+
+/** Seed a dispatcher heartbeat row directly (bypasses the running loop). */
+function seedHeartbeat(
+  bus: Bus,
+  opts: { startedAt: number; lastHeartbeat: number; pid?: number; version?: string },
+): void {
+  bus.db.run(
+    'INSERT INTO dispatcher_heartbeat (dispatcher_id, last_heartbeat, started_at, pid, version) VALUES (?, ?, ?, ?, ?)',
+    ['d1', opts.lastHeartbeat, opts.startedAt, opts.pid ?? 4242, opts.version ?? '0.1.0'],
+  );
+}
+
+/** Write a supervisor unit file so readInstalledUnit('user') sees it. */
+function installFakeUnit(home: string): void {
+  const path = getDaemonUnitPath('linux', home, 'user');
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, '[Unit]\nDescription=fake\n');
+}
+
+const baseManifest = (overrides: Partial<ModuleManifest> = {}): ModuleManifest => ({
+  celilo_contract: '1.0',
+  id: 'mod',
+  name: 'Mod',
+  version: '1.0.0',
+  requires: { capabilities: [] },
+  provides: { capabilities: [] },
+  variables: { owns: [], imports: [] },
+  ...overrides,
+});
+
+describe('checkDispatcher', () => {
+  let dir: string;
+  let dbPath: string;
+  let home: string;
+  let bus: Bus;
+  // Use real wall-clock: bus.health() reads Date.now() internally, so a
+  // synthetic past `now` would make every seeded heartbeat look stale.
+  let now: number;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'fleet-disp-'));
+    dbPath = join(dir, 'events.db');
+    home = join(dir, 'home');
+    now = Date.now();
+    process.env.EVENT_BUS_DB = dbPath;
+    bus = openBus({ dbPath, events: defineEvents({}) });
+  });
+  afterEach(() => {
+    bus.close();
+    delete process.env.EVENT_BUS_DB;
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  });
+
+  it('fails when no dispatcher has ever heartbeated', () => {
+    const f = checkDispatcher(bus, { now: now, home, platform: 'linux' });
+    expect(f.status).toBe('fail');
+    expect(f.summary).toContain('no live event dispatcher');
+    expect(f.remediation).toContain('enable --now celilo-events.service');
+  });
+
+  it('passes when running, supervised, current, and not behind on timer ticks', () => {
+    seedHeartbeat(bus, { startedAt: now - MINUTE, lastHeartbeat: now - 1000 });
+    installFakeUnit(home);
+    bus.subscribe({ name: 'namecheap.ddns', pattern: 'timer.tick.15m', handler: 'echo' });
+    bus.emitRaw('timer.tick.15m', { interval: '15m' });
+
+    const f = checkDispatcher(bus, {
+      now: now,
+      home,
+      platform: 'linux',
+      installedCodeMtimeMs: now - 2 * MINUTE, // code installed BEFORE the dispatcher started
+    });
+    expect(f.status).toBe('ok');
+  });
+
+  it('warns when the dispatcher is an orphan (no supervisor unit)', () => {
+    seedHeartbeat(bus, { startedAt: now - MINUTE, lastHeartbeat: now - 1000 });
+    // no unit file written
+    const f = checkDispatcher(bus, { now: now, home, platform: 'linux' });
+    expect(f.status).toBe('warn');
+    expect(f.detail.join(' ')).toContain('not under a supervisor');
+  });
+
+  it('warns when the dispatcher started before the installed code (stale)', () => {
+    seedHeartbeat(bus, { startedAt: now - 10 * MINUTE, lastHeartbeat: now - 1000 });
+    installFakeUnit(home);
+    const f = checkDispatcher(bus, {
+      now: now,
+      home,
+      platform: 'linux',
+      installedCodeMtimeMs: now - 5 * MINUTE, // code newer than the running dispatcher
+    });
+    expect(f.status).toBe('warn');
+    expect(f.detail.join(' ')).toContain('stale code');
+  });
+
+  it('warns when a timer subscriber exists but no tick was ever emitted', () => {
+    seedHeartbeat(bus, { startedAt: now - MINUTE, lastHeartbeat: now - 1000 });
+    installFakeUnit(home);
+    bus.subscribe({ name: 'namecheap.ddns', pattern: 'timer.tick.15m', handler: 'echo' });
+    // no tick emitted
+    const f = checkDispatcher(bus, { now: now, home, platform: 'linux' });
+    expect(f.status).toBe('warn');
+    expect(f.detail.join(' ')).toContain('no such tick has ever been emitted');
+  });
+
+  it('warns when the newest timer tick is older than the window', () => {
+    seedHeartbeat(bus, { startedAt: now - MINUTE, lastHeartbeat: now - 1000 });
+    installFakeUnit(home);
+    bus.subscribe({ name: 'namecheap.ddns', pattern: 'timer.tick.15m', handler: 'echo' });
+    bus.emitRaw('timer.tick.15m', { interval: '15m' });
+    // tick exists but is ancient relative to now (emitRaw stamps Date.now()).
+    bus.db.run("UPDATE events SET emitted_at = ? WHERE type = 'timer.tick.15m'", [
+      now - 30 * MINUTE,
+    ]);
+
+    const f = checkDispatcher(bus, { now: now, home, platform: 'linux' });
+    expect(f.status).toBe('warn');
+    expect(f.detail.join(' ')).toContain('not emitting on schedule');
+  });
+});
+
+describe('checkSubscribers + checkCapabilityProviders', () => {
+  let dir: string;
+  let dbPath: string;
+  let busPath: string;
+  let db: DbClient;
+  let bus: Bus;
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'fleet-subs-'));
+    dbPath = join(dir, 'celilo.db');
+    busPath = join(dir, 'events.db');
+    process.env.CELILO_DB_PATH = dbPath;
+    process.env.EVENT_BUS_DB = busPath;
+    db = await setupTestDatabase(dbPath);
+    bus = openBus({ dbPath: busPath, events: defineEvents({}) });
+  });
+  afterEach(() => {
+    bus.close();
+    db.$client.close();
+    delete process.env.CELILO_DB_PATH;
+    delete process.env.EVENT_BUS_DB;
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  });
+
+  function insertModule(id: string, manifest: ModuleManifest, state = 'VERIFIED' as const): void {
+    db.insert(modules)
+      .values({
+        id,
+        name: manifest.name,
+        version: manifest.version,
+        state,
+        manifestData: manifest as unknown as Record<string, unknown>,
+        sourcePath: `/src/${id}`,
+      })
+      .run();
+  }
+
+  describe('checkSubscribers', () => {
+    it('fails when a deployed module declares a subscription the bus is missing', () => {
+      insertModule(
+        'lunacycle',
+        baseManifest({
+          id: 'lunacycle',
+          subscriptions: [{ name: 'smoke', pattern: 'deploy.completed.$self', handler: 'echo' }],
+        }),
+      );
+      const f = checkSubscribers(bus, db);
+      expect(f.status).toBe('fail');
+      expect(f.autoFixable).toBe(true);
+      expect(f.detail.join(' ')).toContain('lunacycle.smoke');
+      expect(f.remediation).toContain('resync-subscriptions');
+    });
+
+    it('passes once the subscription is registered on the bus', () => {
+      insertModule(
+        'lunacycle',
+        baseManifest({
+          id: 'lunacycle',
+          subscriptions: [{ name: 'smoke', pattern: 'deploy.completed.$self', handler: 'echo' }],
+        }),
+      );
+      bus.subscribe({
+        name: 'lunacycle.smoke',
+        pattern: 'deploy.completed.lunacycle',
+        handler: 'echo',
+      });
+      const f = checkSubscribers(bus, db);
+      expect(f.status).toBe('ok');
+    });
+
+    it('warns about a stale subscriber with no deployed module', () => {
+      // No modules deployed, but a leftover subscriber lingers.
+      bus.subscribe({ name: 'ghost.sub', pattern: 'x', handler: 'echo' });
+      const f = checkSubscribers(bus, db);
+      expect(f.status).toBe('warn');
+      expect(f.detail.join(' ')).toContain('ghost.sub');
+    });
+  });
+
+  describe('checkCapabilityProviders', () => {
+    const consumer = (deriveFrom: string) =>
+      baseManifest({
+        id: 'forgejo',
+        name: 'Forgejo',
+        variables: {
+          owns: [
+            {
+              name: 'idp_dmz_ip',
+              type: 'string',
+              required: true,
+              source: 'capability',
+              derive_from: deriveFrom,
+            },
+          ],
+          imports: [],
+        },
+      });
+
+    it('fails when the consumed capability has no deployed provider', () => {
+      insertModule('forgejo', consumer('$capability:idp.dmz_ip'));
+      const f = checkCapabilityProviders(db);
+      expect(f.status).toBe('fail');
+      expect(f.detail.join(' ')).toContain("no deployed module provides 'idp'");
+    });
+
+    it('fails when the provider lacks the referenced field', () => {
+      insertModule('forgejo', consumer('$capability:idp.dmz_ip'));
+      insertModule('authentik', baseManifest({ id: 'authentik', name: 'Authentik' }));
+      db.insert(capabilitiesTable)
+        .values({
+          moduleId: 'authentik',
+          capabilityName: 'idp',
+          version: '1.0.0',
+          data: { auth_url: 'x' },
+        })
+        .run();
+      const f = checkCapabilityProviders(db);
+      expect(f.status).toBe('fail');
+      expect(f.detail.join(' ')).toContain('has no value there');
+    });
+
+    it('passes when the provider carries a concrete value', () => {
+      insertModule('forgejo', consumer('$capability:idp.dmz_ip'));
+      insertModule('authentik', baseManifest({ id: 'authentik', name: 'Authentik' }));
+      db.insert(capabilitiesTable)
+        .values({
+          moduleId: 'authentik',
+          capabilityName: 'idp',
+          version: '1.0.0',
+          data: { dmz_ip: '10.0.10.10' },
+        })
+        .run();
+      const f = checkCapabilityProviders(db);
+      expect(f.status).toBe('ok');
+    });
+
+    it('passes but flags a derived ref for the chain trace (ISS-0114)', () => {
+      // The workstream-B case: idp.dmz_ip is present but is itself a ref
+      // ($self:caddy_dmz_ip) — we can't verify it resolves without the walker.
+      insertModule('forgejo', consumer('$capability:idp.dmz_ip'));
+      insertModule('authentik', baseManifest({ id: 'authentik', name: 'Authentik' }));
+      db.insert(capabilitiesTable)
+        .values({
+          moduleId: 'authentik',
+          capabilityName: 'idp',
+          version: '1.0.0',
+          data: { dmz_ip: '$self:caddy_dmz_ip' },
+        })
+        .run();
+      const f = checkCapabilityProviders(db);
+      expect(f.status).toBe('ok');
+      expect(f.detail.join(' ')).toContain('celilo capability chain');
+    });
+  });
+});

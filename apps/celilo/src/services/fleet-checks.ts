@@ -1,0 +1,438 @@
+/**
+ * Fleet runtime drift detection — the predicates behind `celilo system
+ * doctor`'s fleet section (designs/CELILO_DOCTOR_FLEET_DRIFT.md, ISS-0113).
+ *
+ * Every facet of post-migration drift that workstream B caught by hand —
+ * a dead/stale dispatcher (ISS-0086), an empty `subscribers` table
+ * (ISS-0088), a capability chain that never re-derived (ISS-0095 /
+ * idp_dmz_ip) — becomes one check here. Each check asserts the *outcome*,
+ * not a proxy for it (design D5): "a dispatcher process exists" is not the
+ * same as "it's the supervised, current one that's actually emitting timer
+ * ticks", and the difference is exactly the bug B hit.
+ *
+ * Detection is read-only and cheap (design D3). These predicates are also
+ * the building blocks the defensive wiring (workstream D) and the celilo
+ * MCP (ISS-0112) call — so they take their bus + DB handles as arguments
+ * and return structured findings rather than rendering or exiting. The
+ * rendering + `--fix` orchestration lives in the doctor command.
+ */
+
+import type { Bus } from '@celilo/event-bus';
+import { inArray } from 'drizzle-orm';
+import { getModuleStoragePath } from '../config/paths';
+import type { DbClient } from '../db/client';
+import { capabilities as capabilitiesTable, modules } from '../db/schema';
+import type { ModuleManifest } from '../manifest/schema';
+import { type SupervisorPlatform, readInstalledUnit } from './events-daemon';
+import { resolveSubscription } from './module-subscriptions';
+
+export type FleetFindingStatus = 'ok' | 'warn' | 'fail';
+
+/**
+ * One drift facet's verdict. `autoFixable` marks the checks `--fix` may
+ * run unattended (today: subscribers resync only) — everything else is
+ * report + a named manual remediation, never a surprise prod redeploy.
+ */
+export interface FleetFinding {
+  /** Stable id for the check (e.g. 'dispatcher'); not user-facing prose. */
+  id: string;
+  title: string;
+  status: FleetFindingStatus;
+  summary: string;
+  /** Extra context lines, rendered indented under the summary. */
+  detail: string[];
+  /** A concrete next step, or null when status is ok. */
+  remediation: string | null;
+  autoFixable: boolean;
+}
+
+/**
+ * A timer subscriber should see a fresh tick within its interval plus
+ * slack. 15m is the shortest DDNS-refresh cadence (namecheap); a tick
+ * older than this means the dispatcher isn't emitting (the workstream-B
+ * stale-orphan symptom). One window covers the common case without
+ * parsing every interval name.
+ */
+const TIMER_TICK_MAX_AGE_MS = 20 * 60 * 1000;
+
+const UNRESOLVED_REF = /\$\{?(?:self|capability|infra|infrastructure|system|secret):/;
+
+/** Worst of a set of statuses (fail > warn > ok). */
+function worst(statuses: FleetFindingStatus[]): FleetFindingStatus {
+  if (statuses.includes('fail')) return 'fail';
+  if (statuses.includes('warn')) return 'warn';
+  return 'ok';
+}
+
+interface HeartbeatRow {
+  dispatcher_id: string;
+  last_heartbeat: number;
+  started_at: number;
+  pid: number;
+  version: string;
+}
+
+export interface DispatcherCheckOptions {
+  now?: number;
+  /**
+   * mtime (ms) of the installed dispatcher code (`@celilo/event-bus`
+   * package.json). A dispatcher whose `started_at` predates this is
+   * running stale in-memory code — the exact workstream-B orphan. Omit
+   * to skip the staleness aspect (e.g. unit tests, or when the package
+   * can't be located).
+   */
+  installedCodeMtimeMs?: number | null;
+  /** Override for readInstalledUnit — tests point this at a temp home. */
+  home?: string;
+  platform?: SupervisorPlatform;
+}
+
+/**
+ * The dispatcher check is four-part (design D5): a dispatcher is (1)
+ * running, (2) the *supervised* one (survives reboot, not an orphan),
+ * (3) running *current* code, and (4) actually emitting timer ticks +
+ * draining deliveries. A naive "is a process up?" check reports green
+ * while broken — that's the trap this exists to avoid.
+ */
+export function checkDispatcher(bus: Bus, opts: DispatcherCheckOptions = {}): FleetFinding {
+  const now = opts.now ?? Date.now();
+  const health = bus.health();
+  const hb = bus.db
+    .query<HeartbeatRow, []>(
+      'SELECT dispatcher_id, last_heartbeat, started_at, pid, version FROM dispatcher_heartbeat ORDER BY last_heartbeat DESC LIMIT 1',
+    )
+    .get();
+
+  const detail: string[] = [];
+  const statuses: FleetFindingStatus[] = [];
+  const remediations: string[] = [];
+
+  // (1) running — a fresh heartbeat. health() already classifies a
+  // stale/absent heartbeat as no_dispatcher.
+  if (health.status === 'no_dispatcher' || !hb) {
+    statuses.push('fail');
+    detail.push(
+      'no live dispatcher — heartbeat absent or stale (events are queueing, not delivered)',
+    );
+    remediations.push(
+      'start the dispatcher: `systemctl --user enable --now celilo-events.service` (or `celilo events install-daemon` then enable it)',
+    );
+    // Without a heartbeat there's nothing more to assert about it.
+    return {
+      id: 'dispatcher',
+      title: 'event dispatcher running, supervised & current',
+      status: 'fail',
+      summary: 'no live event dispatcher',
+      detail,
+      remediation: remediations.join('; '),
+      autoFixable: false,
+    };
+  }
+
+  const ageMs = health.lastHeartbeatAgeMs ?? now - hb.last_heartbeat;
+  detail.push(
+    `running (pid ${hb.pid}, heartbeat ${Math.round(ageMs / 1000)}s ago, code v${hb.version})`,
+  );
+  if (health.status === 'stuck') {
+    statuses.push('warn');
+    detail.push(
+      `${health.stuckRunningCount} delivery(ies) stuck in 'running' — possible crashed handler`,
+    );
+    remediations.push('`celilo events repair` to sweep stuck deliveries');
+  }
+
+  // (2) supervised — a unit file exists (user or system scope). A
+  // running dispatcher with NO unit is the orphan case: works now, gone
+  // after reboot.
+  const supervised =
+    readInstalledUnit({ scope: 'user', home: opts.home, platform: opts.platform }).exists ||
+    readInstalledUnit({ scope: 'system', home: opts.home, platform: opts.platform }).exists;
+  if (!supervised) {
+    statuses.push('warn');
+    detail.push('not under a supervisor unit — will not survive a reboot (orphan process)');
+    remediations.push('`celilo events install-daemon` then enable the unit so it is supervised');
+  }
+
+  // (3) current — started before the installed code was last written ⇒
+  // running stale in-memory code (delivers, but may not emit new event
+  // types like timer ticks). The workstream-B orphan, exactly.
+  if (opts.installedCodeMtimeMs != null && hb.started_at < opts.installedCodeMtimeMs) {
+    statuses.push('warn');
+    const startedAgoMin = Math.round((now - hb.started_at) / 60000);
+    detail.push(
+      `started ${startedAgoMin}min ago — before the last code update; running stale code, restart to pick it up`,
+    );
+    remediations.push('restart the dispatcher: `systemctl --user restart celilo-events.service`');
+  }
+
+  // (4) emitting + delivering. Only assert ticks if something subscribes
+  // to a timer (no subscriber ⇒ no expectation). Assert no piled-up
+  // failed deliveries either way.
+  const timerSub = bus.db
+    .query<{ pattern: string }, []>(
+      "SELECT pattern FROM subscribers WHERE pattern LIKE 'timer.tick.%' LIMIT 1",
+    )
+    .get();
+  if (timerSub) {
+    const latestTick = bus.recentEvents({ type: timerSub.pattern, limit: 1 })[0];
+    if (!latestTick) {
+      statuses.push('warn');
+      detail.push(
+        `a subscriber wants '${timerSub.pattern}' but no such tick has ever been emitted (refresh/DDNS not firing)`,
+      );
+      remediations.push('restart the dispatcher so it emits timer ticks');
+    } else if (now - latestTick.emittedAt > TIMER_TICK_MAX_AGE_MS) {
+      statuses.push('warn');
+      const ageMin = Math.round((now - latestTick.emittedAt) / 60000);
+      detail.push(
+        `last '${timerSub.pattern}' was ${ageMin}min ago — dispatcher not emitting on schedule`,
+      );
+      remediations.push('restart the dispatcher so it resumes emitting timer ticks');
+    }
+  }
+
+  const failed = bus.failedDeliveries({ limit: 50 });
+  if (failed.length > 0) {
+    statuses.push('warn');
+    const sample = failed[0]?.lastError ? ` (e.g. ${failed[0].lastError.split('\n')[0]})` : '';
+    detail.push(`${failed.length} failed/abandoned delivery(ies)${sample}`);
+    remediations.push('inspect failed deliveries and re-emit/repair as needed');
+  }
+
+  const status = worst(statuses);
+  return {
+    id: 'dispatcher',
+    title: 'event dispatcher running, supervised & current',
+    status,
+    summary:
+      status === 'ok'
+        ? 'dispatcher healthy, supervised, current, and emitting'
+        : 'dispatcher running but degraded',
+    detail,
+    remediation: remediations.length > 0 ? remediations.join('; ') : null,
+    autoFixable: false,
+  };
+}
+
+/** A deployed module + its parsed manifest (INSTALLED/VERIFIED only). */
+interface DeployedModule {
+  id: string;
+  manifest: ModuleManifest;
+}
+
+function loadDeployedModules(db: DbClient): DeployedModule[] {
+  const rows = db
+    .select()
+    .from(modules)
+    .where(inArray(modules.state, ['INSTALLED', 'VERIFIED']))
+    .all();
+  return rows.map((m) => ({ id: m.id, manifest: m.manifestData as unknown as ModuleManifest }));
+}
+
+/**
+ * The bus `subscribers` table must reflect what the deployed fleet's
+ * manifests declare. A restore/migration starts it EMPTY (ISS-0088), so
+ * every reactive subscription silently vanishes until a resync or a
+ * redeploy. Missing rows fail; stale rows (a since-removed module) warn.
+ */
+export function checkSubscribers(bus: Bus, db: DbClient): FleetFinding {
+  const deployed = loadDeployedModules(db);
+
+  // Expected: every (scoped name → pattern) the deployed manifests declare.
+  const expected = new Map<string, string>();
+  for (const mod of deployed) {
+    const subs = mod.manifest.subscriptions ?? [];
+    const modulePath = `${getModuleStoragePath()}/${mod.id}`;
+    for (const sub of subs) {
+      const resolved = resolveSubscription(sub, mod.id, modulePath);
+      expected.set(resolved.name, resolved.pattern);
+    }
+  }
+
+  const actualRows = bus.db
+    .query<{ name: string; pattern: string }, []>('SELECT name, pattern FROM subscribers')
+    .all();
+  const actual = new Map(actualRows.map((r) => [r.name, r.pattern]));
+
+  const missing: string[] = [];
+  const mismatched: string[] = [];
+  for (const [name, pattern] of expected) {
+    const have = actual.get(name);
+    if (have === undefined) missing.push(name);
+    else if (have !== pattern) mismatched.push(`${name} (manifest: ${pattern}, bus: ${have})`);
+  }
+  const stale = actualRows.map((r) => r.name).filter((name) => !expected.has(name));
+
+  const detail: string[] = [];
+  const statuses: FleetFindingStatus[] = [];
+  if (missing.length > 0) {
+    statuses.push('fail');
+    detail.push(
+      `${missing.length} subscription(s) declared by the fleet but missing from the bus: ${missing.join(', ')}`,
+    );
+  }
+  if (mismatched.length > 0) {
+    statuses.push('warn');
+    detail.push(
+      `${mismatched.length} subscription(s) with a pattern the bus disagrees on: ${mismatched.join('; ')}`,
+    );
+  }
+  if (stale.length > 0) {
+    statuses.push('warn');
+    detail.push(
+      `${stale.length} subscriber(s) on the bus with no deployed module: ${stale.join(', ')}`,
+    );
+  }
+
+  const status = worst(statuses);
+  return {
+    id: 'subscribers',
+    title: 'bus subscribers reflect the deployed fleet',
+    status,
+    summary:
+      status === 'ok'
+        ? `${expected.size} subscription(s) match the deployed fleet`
+        : 'bus subscribers drifted from the deployed fleet',
+    detail,
+    remediation: status === 'ok' ? null : '`celilo events resync-subscriptions` (safe, idempotent)',
+    autoFixable: status !== 'ok',
+  };
+}
+
+/** A `$capability:<name>.<path>` reference parsed out of a derive_from. */
+interface CapabilityRef {
+  consumerModule: string;
+  variable: string;
+  capability: string;
+  path: string;
+}
+
+function parseCapabilityRefs(consumerModule: string, manifest: ModuleManifest): CapabilityRef[] {
+  const refs: CapabilityRef[] = [];
+  for (const v of manifest.variables?.owns ?? []) {
+    if (v.source !== 'capability' || !v.derive_from) continue;
+    const re = /\$\{?capability:([\w-]+)\.([\w.]+)/g;
+    let m: RegExpExecArray | null = re.exec(v.derive_from);
+    while (m !== null) {
+      refs.push({ consumerModule, variable: v.name, capability: m[1], path: m[2] });
+      m = re.exec(v.derive_from);
+    }
+  }
+  return refs;
+}
+
+/** Walk a dotted path into a JSON object; undefined if any hop is absent. */
+function getNested(data: Record<string, unknown>, path: string): unknown {
+  let cur: unknown = data;
+  for (const seg of path.split('.')) {
+    if (cur == null || typeof cur !== 'object') return undefined;
+    cur = (cur as Record<string, unknown>)[seg];
+  }
+  return cur;
+}
+
+/**
+ * Every `source: capability` variable a deployed module derives must have
+ * a live provider whose capability data carries the referenced field.
+ * Catches the clean migration-drop break (provider never redeployed, so
+ * its capability row is absent — forgejo's `$self:idp_dmz_ip not found`
+ * class, ISS-0095/ISS-0115).
+ *
+ * It does NOT fully resolve multi-hop chains: when the referenced field
+ * is present but is itself a derived ref (authentik's `idp.dmz_ip =
+ * $self:caddy_dmz_ip`), verifying it actually resolves needs the backward
+ * chain-walker (ISS-0114). Rather than ship a second walker (design
+ * D2.1), this flags such cases as "needs the chain trace" and points at
+ * `celilo capability chain` — it stays a note, not a false-positive fail.
+ */
+export function checkCapabilityProviders(db: DbClient): FleetFinding {
+  const deployed = loadDeployedModules(db);
+  const capRows = db
+    .select({
+      name: capabilitiesTable.capabilityName,
+      data: capabilitiesTable.data,
+      moduleId: capabilitiesTable.moduleId,
+    })
+    .from(capabilitiesTable)
+    .all();
+  const byName = new Map(capRows.map((r) => [r.name, r]));
+
+  const breaks: string[] = [];
+  const traceNeeded: string[] = [];
+  let refCount = 0;
+
+  for (const mod of deployed) {
+    for (const ref of parseCapabilityRefs(mod.id, mod.manifest)) {
+      refCount++;
+      const provider = byName.get(ref.capability);
+      if (!provider) {
+        breaks.push(
+          `${ref.consumerModule}.${ref.variable} needs $capability:${ref.capability}.${ref.path}, but no deployed module provides '${ref.capability}'`,
+        );
+        continue;
+      }
+      const value = getNested(provider.data, ref.path);
+      if (value === undefined || value === null || value === '') {
+        breaks.push(
+          `${ref.consumerModule}.${ref.variable} needs $capability:${ref.capability}.${ref.path}, but provider '${provider.moduleId}' has no value there`,
+        );
+        continue;
+      }
+      if (typeof value === 'string' && UNRESOLVED_REF.test(value)) {
+        traceNeeded.push(
+          `${ref.consumerModule}.${ref.variable} ← ${ref.capability}.${ref.path} (= ${value})`,
+        );
+      }
+    }
+  }
+
+  const detail: string[] = [];
+  let status: FleetFindingStatus = 'ok';
+  if (breaks.length > 0) {
+    status = 'fail';
+    detail.push(...breaks);
+  }
+  if (traceNeeded.length > 0) {
+    detail.push(
+      `${traceNeeded.length} derived value(s) resolve through another capability — verify with \`celilo capability chain <module> <var>\` (ISS-0114): ${traceNeeded.join('; ')}`,
+    );
+  }
+
+  return {
+    id: 'capability-derived',
+    title: 'capability-derived config has live providers',
+    status,
+    summary:
+      status === 'ok'
+        ? `${refCount} capability-derived reference(s) have providers`
+        : 'capability-derived config is missing a provider',
+    detail,
+    remediation:
+      status === 'ok'
+        ? null
+        : 'redeploy the provider module(s) so they re-register capability data, then redeploy the consumer (provider → consumer order)',
+    autoFixable: false,
+  };
+}
+
+export interface RunFleetChecksOptions {
+  now?: number;
+  installedCodeMtimeMs?: number | null;
+}
+
+/**
+ * Run every fleet check against the given handles. The caller owns
+ * gating (skip when there's no celilo DB) and rendering; this just
+ * returns the findings, in the order they're shown.
+ */
+export function runFleetChecks(
+  bus: Bus,
+  db: DbClient,
+  opts: RunFleetChecksOptions = {},
+): FleetFinding[] {
+  return [
+    checkDispatcher(bus, { now: opts.now, installedCodeMtimeMs: opts.installedCodeMtimeMs }),
+    checkSubscribers(bus, db),
+    checkCapabilityProviders(db),
+  ];
+}

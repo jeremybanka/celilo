@@ -958,12 +958,19 @@ export const COMMANDS: CommandDef[] = [
       },
       {
         name: 'doctor',
-        description: 'Diagnose system prerequisites and @celilo/* version drift',
+        description:
+          'Diagnose system prerequisites, @celilo/* version drift, and (on a management plane) fleet-runtime drift',
         flags: [
           {
             name: 'fix',
             description:
-              'Repair drift by `bun link`-ing each drifted @celilo/* package from the workspace',
+              'Repair the auto-fixable findings: `bun link` drifted @celilo/* packages and resync bus subscribers',
+            takesValue: false,
+          },
+          {
+            name: 'fleet',
+            description:
+              'Force the fleet-runtime section (dispatcher, subscribers, capability chains) even without a celilo DB',
             takesValue: false,
           },
         ],
