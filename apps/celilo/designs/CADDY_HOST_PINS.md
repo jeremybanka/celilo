@@ -40,6 +40,13 @@ forgejo/tasks/main.yml.tpl`):
 (lunacycle) doesn't copy-paste it** — "the framework writes the host entry, not each
 module hand-rolling it."
 
+**The copy-paste has already started.** As of `3f30188` (workstream A), forgejo-runner
+hand-rolls the *same* pin to register against the forge FQDN before the shared resolver
+is wired — a second hand-rolled instance of this exact lineinfile, in a second module.
+That is two copies now, which is precisely the drift Option A prevents: the runner is the
+template for "the next consumer copies forgejo's task verbatim," and it would migrate off
+its hand-rolled pin the same way (delete the task, declare `host_pins`).
+
 ## Decision (flagged for operator)
 
 Three surfaces; **recommend Option A.**
@@ -92,8 +99,10 @@ this; lunacycle would copy forgejo's task verbatim.
    task (forgejo's exact shape), with the hostname extracted from `host` via
    `urlsplit('hostname')` when it's a URL. Lands as a base/early task so it precedes any
    task that resolves the fronted name.
-3. **Migrate forgejo**: delete the hand-rolled task; declare `host_pins`. (Parallel-work
-   note: forgejo is workstream A's module — coordinate / do this when its tree is quiet.)
+3. **Migrate forgejo AND forgejo-runner**: delete both hand-rolled tasks (forgejo's OIDC
+   pin and the runner's forge-FQDN pin from `3f30188`); declare `host_pins` on each.
+   (Parallel-work note: both are workstream A's modules — coordinate / do this when their
+   trees are quiet.)
 4. **Wire lunacycle** (separate repo): declare `host_pins` for `auth.lunacycle.net`.
 5. **e2e recurrence gate** (ISS-0095 acceptance): a zone consumer resolves its issuer via
    the injected pin **while the shared resolver returns natIp** — proving the two layers
@@ -110,7 +119,8 @@ this; lunacycle would copy forgejo's task verbatim.
 
 - `apps/celilo/src/manifest/schema.ts` — `host_pins` field
 - the ansible generator (playbook/task emission) — emit the lineinfile
-- `modules/forgejo/ansible/.../main.yml.tpl` + manifest — migrate off hand-rolled (coordinate w/ workstream A)
+- `modules/forgejo/ansible/.../main.yml.tpl` + manifest — migrate off hand-rolled OIDC pin (coordinate w/ workstream A)
+- `modules/forgejo-runner/ansible/.../main.yml.tpl` + manifest — migrate off the hand-rolled forge-FQDN pin (`3f30188`)
 - lunacycle manifest (separate repo)
 
 ## Related
