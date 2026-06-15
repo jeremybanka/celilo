@@ -8,6 +8,12 @@ apps/celilo/designs
 .env
 .venv/*
 .proxmox-api.env
+
+# Private home-lab content — lived only on the old unscrubbed lineage and must
+# NEVER land in this public repo. Belt-and-suspenders so a stray `git add` can't
+# stage leftover working-dir files (the pre-push hook is the other backstop).
+/reference_implementation/
+
 .claude/*
 **/.claude/
 
