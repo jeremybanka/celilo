@@ -68,7 +68,16 @@ acceptance:
 
 related:
   docs: [apps/celilo/designs/CELILO_DOCTOR_FLEET_DRIFT.md]
-  issues: [ISS-0086, ISS-0088, ISS-0094, ISS-0095, ISS-0106, ISS-0111, ISS-0112]
+  issues: [
+    ISS-0086,
+    ISS-0088,
+    ISS-0094,
+    ISS-0095,
+    ISS-0106,
+    ISS-0111,
+    ISS-0112,
+    ISS-0114,
+  ]
 
 notes: |
   2026-06-14: Filed at psbanka's request as workstreams C+D of the celilo-mgr

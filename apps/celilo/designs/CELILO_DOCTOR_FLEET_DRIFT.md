@@ -74,6 +74,27 @@ non-destructive (today: subscribers resync). Everything else is *report + named
 manual remediation* — never an unattended prod redeploy (no-surprises; the operator
 owns cascading redeploys).
 
+### D2.1. The capability-chain check is built on ISS-0114 — one walker, not two
+
+Session B filed **ISS-0114 (capability-chain trace)** from the same `idp_dmz_ip`
+rollout: an interactive `celilo capability chain <module> <var>` that walks a derived
+var *backward* through its `$capability:`/`$self:`/`$infra:` chain and pinpoints the
+first empty hop (the real break was authentik's empty `caddy_dmz_ip`, two hops upstream
+of where forgejo tripped). That backward-walk is the **shared primitive** — and it lives
+where derivation already resolves: `apps/celilo/src/variables/declarative-derivation.ts`.
+
+Build it ONCE, consume it in three places:
+1. the interactive trace (ISS-0114),
+2. this doctor's capability check (the finding is just "trace returned a broken hop"),
+3. the generate/preflight error of D4 (the message *names the broken hop* instead of
+   the generic last-hop "not found").
+
+It should also surface the **bare-vs-embedded-ref gotcha** ISS-0114 names — a
+cross-capability `derive_from` resolves a *bare* `$self:`/`$infra:` ref, not an embedded
+template — when that's the cause. Net: ISS-0114 owns the primitive + the interactive UX;
+ISS-0113 consumes it for the sweep and the fail-loud-at-source wiring. Don't ship two
+chain-walkers.
+
 ### D3. Detection is read-only and cheap; healing is opt-in and conservative
 
 The default `doctor` run mutates nothing — it reads DB + bus + (optionally) probes
@@ -138,6 +159,7 @@ assertions. Build the predicates once (D2), call them from both.
 ## Related
 
 - Issues: ISS-0086, ISS-0088, ISS-0094, ISS-0095, ISS-0106, ISS-0111, ISS-0112 (the
-  MCP that would expose these checks as tools).
+  MCP that would expose these checks as tools), ISS-0114 (the capability-chain trace
+  primitive the capability check is built on — see D2.1).
 - This is the detection/prevention counterpart to **workstream B** (the manual
   reconvergence) — once C/D land, B becomes a one-command check + named fixes.
