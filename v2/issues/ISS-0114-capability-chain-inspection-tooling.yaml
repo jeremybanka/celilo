@@ -1,0 +1,66 @@
+id: ISS-0114
+title: Add capability-chain inspection/diagnosis tooling to the celilo CLI/API
+status: open
+category: design
+severity: medium
+created: 2026-06-14
+tags: [capabilities, chains, cli, diagnostics, dx, api]
+
+summary: |
+  celilo capabilities form implicit multi-hop dependency CHAINS: one module's
+  capability data derives from another's, which derives from another's. When a
+  link resolves empty, the failure surfaces far downstream with a message that
+  names only the LAST hop and gives no hint WHERE the chain actually broke —
+  diagnosing it today requires manual DB archaeology across the `capabilities`
+  and `module_configs` tables, hop by hop. A first-class "chain" tool would make
+  these dependency chains inspectable and self-diagnosing, turning a
+  multi-query investigation into one command.
+
+scope: |
+  Concrete motivating chain (FORGEJO_RUNNER Phase C rollout, 2026-06-14):
+    caddy  public_web.dmz_ip = $infra:main.ipv4_address   (= 10.0.10.10)
+      └─> authentik  caddy_dmz_ip ← $capability:public_web.dmz_ip   ← BROKE: empty
+            └─> authentik  idp.dmz_ip = $self:caddy_dmz_ip
+                  └─> forgejo  idp_dmz_ip ← $capability:idp.dmz_ip   ← surfaced here
+  forgejo's deploy failed with `$self:idp_dmz_ip not found in module
+  configuration`, but the real break was two hops upstream (authentik never
+  re-derived caddy_dmz_ip after caddy started advertising it). A
+  `source: capability` var that resolves empty isn't stored, so the gap is
+  silent until a downstream consumer trips over it.
+
+  Where the data + logic live: the resolver (`apps/celilo/src/variables/` —
+  derive_from, $capability:/$self:/$infra: resolution), the `capabilities`
+  table (provider → capability_name → raw data templates), `module_configs`
+  (resolved per-module vars; empty-resolved capability vars are absent). A tool
+  could walk a derived var backward through its `$capability:` / `$self:` chain
+  across modules, show each hop's resolved value (or flag it empty), and
+  pinpoint the first broken link.
+
+acceptance:
+  - A CLI surface (e.g. `celilo capability chain <module> <var>` or
+    `celilo capability trace`) renders the full resolution chain for a
+    capability-derived variable — every provider→consumer hop, each hop's
+    resolved value or an explicit "empty/unresolved" marker, and the first
+    broken link highlighted.
+  - Works both ways — from a downstream symptom (forgejo.idp_dmz_ip) back to the
+    root, and from a provider's data forward to its consumers.
+  - Surfaces the bare-vs-embedded-ref gotcha (a value with embedded template
+    text won't resolve cross-capability — see related) when it's the cause.
+  - Recurrence gate — a test that feeds a known broken-link scenario and asserts
+    the tool reports the correct breaking hop.
+
+related:
+  docs: [v2/CI_PIPELINE.md, v2/FORGEJO_RUNNER.md]
+  issues: [ISS-0095]
+
+notes: |
+  2026-06-14 — Filed at the operator's request during the FORGEJO_RUNNER Phase C
+  fleet rollout. Redeploying forgejo@0.2.0 failed on `$self:idp_dmz_ip not
+  found`; diagnosing it took several hand-written bun:sqlite queries against the
+  production DB to walk caddy → authentik → forgejo and discover the break was
+  authentik's empty `caddy_dmz_ip`. The fix (redeploy authentik to re-derive it,
+  then forgejo) was trivial once located — but LOCATING it was the whole cost.
+  The operator: "I like this notion of a 'chain' in celilo — think about how we
+  could add chain tooling to the API." Closely related to the capability-data
+  bare-ref rule (a cross-capability derive resolves a bare `$self:`/`$infra:`
+  ref, not an embedded template) which a chain tool should also surface.
