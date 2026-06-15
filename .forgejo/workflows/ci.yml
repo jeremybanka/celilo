@@ -1,0 +1,13 @@
+# First CI workflow for celilo/celilo. Bring-up smoke test proving the
+# self-hosted forgejo-runner (celilo-light-1, dmz) executes jobs end to end.
+# Real lint/test/build jobs follow once the builder profile lands
+# (v2/FORGEJO_RUNNER.md).
+name: ci
+on: [push, workflow_dispatch]
+jobs:
+  smoke:
+    runs-on: native
+    steps:
+      - run: echo "celilo self-hosted runner executed a job"
+      - run: uname -a
+      - run: date -u
